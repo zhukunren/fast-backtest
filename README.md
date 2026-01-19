@@ -1,0 +1,132 @@
+# 急速回测系统 (重构版)
+
+高效的股票回测系统，支持全市场批量回测。
+
+## 项目结构
+
+```
+急速回测_重构版/
+├── config/                 # 配置层
+│   ├── app_config.py      # 配置管理
+│   └── config.ini         # 默认配置
+├── core/                   # 核心层
+│   ├── global_store.py    # 全局内存存储
+│   └── strategy_spec.py   # 策略元信息
+├── data/                   # 数据层
+│   └── data_loader.py     # MySQL/Tushare数据读取
+├── indicators/             # 指标层
+│   └── indicator_utils.py # 技术指标函数
+├── strategies/             # 策略层
+│   ├── base.py            # 策略基类
+│   ├── strategy_loader.py # 策略动态加载
+│   ├── strategy_utils.py  # 策略通用工具
+│   ├── templates/         # 策略模板
+│   ├── generated/         # 临时/AI策略（默认忽略）
+│   └── builtin/           # 内置策略示例
+├── backtest/               # 回测层
+│   ├── engine.py          # 单票回测
+│   ├── signal_processor.py   # 信号处理
+│   ├── trading_processor.py  # 交易处理
+│   ├── net_value_processor.py # 净值处理
+│   └── portfolio.py       # 组合回测编排
+├── main.py                 # 主入口
+├── tests/                  # 简单测试脚本
+└── output/                 # 输出目录
+```
+
+## 快速开始
+
+1. 配置数据库连接
+   编辑 `config/config.ini`，设置MySQL连接信息。
+
+2. 选择策略
+   在 `config/config.ini` 的 `[strategy] module` 中指定策略模块路径，
+   或设置环境变量 `STRATEGY_MODULE`。
+
+   示例（PowerShell）:
+   ```powershell
+   $env:STRATEGY_MODULE="strategies.builtin.sma_cross"
+   python main.py
+   ```
+
+3. 运行回测
+   ```bash
+   python main.py
+   ```
+
+## 策略开发
+
+策略文件必须包含:
+- `Strategy` 类 (继承 `BaseStrategy`)
+- `STRATEGY_META` 元信息
+- `trade_function(df)` 方法
+
+示例:
+```python
+from strategies.base import BaseStrategy
+
+class Strategy(BaseStrategy):
+    STRATEGY_META = {
+        "top_n": 8,
+        "sort_spec": ["-score"],
+        "append_stock_code_tiebreaker": True,
+        "portfolio_num_j": 4,
+        "portfolio_num_i": 2,
+    }
+
+    def trade_function(self, df):
+        df["direction"] = ""  # 'buy'/'sell'/''
+        df["score"] = 0.0
+        return df
+```
+
+内置策略示例:
+- `strategies.builtin.rsi30_rsi75d`
+- `strategies.builtin.sma_cross`
+- `strategies.builtin.breakout_20`
+- `strategies.builtin.mean_reversion_rsi`
+- `strategies.builtin.iter_121_trade_function_jf`
+- `strategies.builtin.trade_template_top8_4x2` (完整模板：TopN=8, portfolio=4x2)
+
+## 配置说明
+
+主要配置项 (`config/config.ini`):
+
+- `fast_pipeline`: 1=内存模式(快), 0=文件模式
+- `run_backtest`: 1=执行回测, 0=跳过
+- `compute_metrics`: 1=计算指标, 0=仅生成信号
+- `n_jobs`: 并行进程数 (auto=自动)
+
+## 性能优化
+
+- FAST_PIPELINE模式: 全内存操作，避免CSV I/O
+- Joblib并行: 多进程批量回测
+- 数据缓存: 行情数据LRU缓存
+
+## 测试
+
+无统一测试框架，可运行基础检查脚本：
+```powershell
+python tests/test_basic.py
+```
+
+## 复现检查（固定日期切片）
+
+用于验证重构后 TopN/组合输出是否稳定。
+
+1. 清理输出并运行回测（建议关闭 FAST_PIPELINE，确保落盘）:
+   ```powershell
+   $env:FAST_PIPELINE="0"
+   $env:CLEAR_OUTPUTS="1"
+   python main.py
+   ```
+2. 查看 TopN 切片（示例日期 2025-05-16）:
+   ```powershell
+@'
+import pandas as pd
+df = pd.read_csv(r"output\signal_data\merged_signals.csv")
+df["trade_date"] = pd.to_datetime(df["trade_date"]).dt.strftime("%Y-%m-%d")
+print(df[df["trade_date"] == "2025-05-16"][["trade_date", "stock_code"]].head(10))
+'@ | python -
+   ```
+3. 与原项目相同日期的 TopN/return_date 输出对比，确认一致性。

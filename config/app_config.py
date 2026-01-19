@@ -1,0 +1,320 @@
+"""
+配置管理模块 - 支持INI文件 + 环境变量覆盖
+"""
+from __future__ import annotations
+
+import configparser
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+from urllib.parse import quote_plus
+
+
+def _parse_bool(value: str, default: bool) -> bool:
+    if value is None:
+        return default
+    s = str(value).strip().lower()
+    if s in {"1", "true", "yes", "y", "on"}:
+        return True
+    if s in {"0", "false", "no", "n", "off"}:
+        return False
+    raise ValueError(f"无法解析为 bool: {value!r} (支持 1/0, true/false, yes/no, on/off)")
+
+
+def _parse_int(value: str, default: int) -> int:
+    if value is None:
+        return default
+    s = str(value).strip()
+    if s == "":
+        raise ValueError("无法解析为 int: 空字符串")
+    try:
+        return int(s)
+    except Exception:
+        raise ValueError(f"无法解析为 int: {value!r}") from None
+
+
+def _pick_env(name: str, fallback: str) -> str:
+    if name in os.environ:
+        return os.environ.get(name, "")
+    return fallback
+
+
+def _resolve_path(base: Path, raw: str) -> Path:
+    p = Path(str(raw).strip())
+    if not str(p):
+        return base
+    if p.is_absolute():
+        return p
+    return (base / p).resolve()
+
+
+@dataclass(frozen=True)
+class PathConfig:
+    repo_root: Path
+    data_root: Path
+    signal_data: Path
+    stock_data: Path
+    trade_data: Path
+    return_date: Path
+    return_date_with_returns: Path
+    net_value_unique_date: Path
+
+
+@dataclass(frozen=True)
+class BacktestConfig:
+    default_stock_code: str
+    start_time: str
+    end_time: str
+    universe_prefixes: tuple[str, ...]
+    exclude_bj: bool
+    exclude_st: bool
+
+
+@dataclass(frozen=True)
+class RunConfig:
+    clear_outputs: bool
+    clear_all_tables: bool
+    run_backtest: bool
+    plot_net_value: bool
+    compute_metrics: bool
+    fast_pipeline: bool
+    build_trade_segments: bool
+
+
+@dataclass(frozen=True)
+class JoblibConfig:
+    n_jobs: int
+    batch_size: object  # "auto" | int
+
+
+@dataclass(frozen=True)
+class PerformanceConfig:
+    price_cache_size: int
+    use_stock_list_cache: bool
+    refresh_stock_list_cache: bool
+    debug_stock_list: bool
+
+
+@dataclass(frozen=True)
+class StrategyConfig:
+    module: str
+
+
+@dataclass(frozen=True)
+class MysqlConfig:
+    host: str
+    port: int
+    user: str
+    password: str
+    charset: str
+    stock_db: str
+    index_db: str
+
+    def sqlalchemy_url(self, db_name: str) -> str:
+        user_q = quote_plus(self.user or "")
+        pwd = self.password or ""
+        pwd_q = quote_plus(pwd) if pwd else ""
+        auth = f"{user_q}:{pwd_q}" if pwd else f"{user_q}"
+        return f"mysql+pymysql://{auth}@{self.host}:{self.port}/{db_name}?charset={self.charset}"
+
+
+@dataclass(frozen=True)
+class TushareConfig:
+    token: str
+    exchange: str
+    trade_cal_start: str
+    trade_cal_end: str
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    paths: PathConfig
+    backtest: BacktestConfig
+    run: RunConfig
+    joblib: JoblibConfig
+    performance: PerformanceConfig
+    strategy: StrategyConfig
+    mysql: MysqlConfig
+    tushare: TushareConfig
+
+
+_CONFIG_CACHE: Optional[AppConfig] = None
+
+
+def load_config() -> AppConfig:
+    # 配置文件查找顺序：config目录 -> 项目根目录
+    config_dir = Path(__file__).resolve().parent
+    repo_root = config_dir.parent
+
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(
+        [
+            str(config_dir / "config.ini"),
+            str(config_dir / "config.local.ini"),
+            str(repo_root / "config.ini"),
+            str(repo_root / "config.local.ini"),
+        ],
+        encoding="utf-8",
+    )
+
+    # --- paths ---
+    data_root_raw = _pick_env("DATA_ROOT", parser.get("paths", "data_root", fallback="."))
+    data_root = _resolve_path(repo_root, data_root_raw or ".")
+
+    signal_dir_raw = parser.get("paths", "signal_data", fallback="output/signal_data")
+    stock_dir_raw = parser.get("paths", "stock_data", fallback="output/stock_data")
+    trade_dir_raw = parser.get("paths", "trade_data", fallback="output/trade_data")
+    return_dir_raw = parser.get("paths", "return_date", fallback="output/return_date")
+    return_wr_raw = parser.get("paths", "return_date_with_returns", fallback="output/return_date_with_returns")
+    net_value_raw = parser.get("paths", "net_value_unique_date", fallback="output/net_value_unique_date")
+
+    paths = PathConfig(
+        repo_root=repo_root,
+        data_root=data_root,
+        signal_data=_resolve_path(data_root, signal_dir_raw),
+        stock_data=_resolve_path(data_root, stock_dir_raw),
+        trade_data=_resolve_path(data_root, trade_dir_raw),
+        return_date=_resolve_path(data_root, return_dir_raw),
+        return_date_with_returns=_resolve_path(data_root, return_wr_raw),
+        net_value_unique_date=_resolve_path(data_root, net_value_raw),
+    )
+
+    # --- backtest ---
+    default_stock_code = _pick_env(
+        "DEFAULT_STOCK_CODE",
+        parser.get("backtest", "default_stock_code", fallback="688766.SH"),
+    ).strip() or "688766.SH"
+    start_time = _pick_env("START_TIME", parser.get("backtest", "start_time", fallback="20240101")).strip() or "20240101"
+    end_time = _pick_env("END_TIME", parser.get("backtest", "end_time", fallback="20251231")).strip() or "20251231"
+
+    prefixes_raw = parser.get("backtest", "universe_prefixes", fallback="300,301,688")
+    prefixes = tuple([p.strip() for p in str(prefixes_raw).split(",") if p.strip()])
+    exclude_bj = _parse_bool(_pick_env("EXCLUDE_BJ", parser.get("backtest", "exclude_bj", fallback="1")), True)
+    exclude_st = _parse_bool(_pick_env("EXCLUDE_ST", parser.get("backtest", "exclude_st", fallback="1")), True)
+
+    backtest = BacktestConfig(
+        default_stock_code=default_stock_code,
+        start_time=start_time,
+        end_time=end_time,
+        universe_prefixes=prefixes,
+        exclude_bj=exclude_bj,
+        exclude_st=exclude_st,
+    )
+
+    # --- run toggles ---
+    run = RunConfig(
+        clear_outputs=_parse_bool(_pick_env("CLEAR_OUTPUTS", parser.get("run", "clear_outputs", fallback="0")), False),
+        clear_all_tables=_parse_bool(_pick_env("CLEAR_ALL_TABLES", parser.get("run", "clear_all_tables", fallback="0")), False),
+        run_backtest=_parse_bool(_pick_env("RUN_BACKTEST", parser.get("run", "run_backtest", fallback="1")), True),
+        plot_net_value=_parse_bool(_pick_env("PLOT_NET_VALUE", parser.get("run", "plot_net_value", fallback="1")), True),
+        compute_metrics=_parse_bool(_pick_env("COMPUTE_METRICS", parser.get("run", "compute_metrics", fallback="1")), True),
+        fast_pipeline=_parse_bool(_pick_env("FAST_PIPELINE", parser.get("run", "fast_pipeline", fallback="1")), True),
+        build_trade_segments=_parse_bool(_pick_env("BUILD_TRADE_SEGMENTS", parser.get("run", "build_trade_segments", fallback="0")), False),
+    )
+
+    # --- joblib ---
+    n_jobs_raw = _pick_env("N_JOBS", parser.get("joblib", "n_jobs", fallback="auto")).strip().lower()
+    if n_jobs_raw in {"", "auto"}:
+        n_jobs = os.cpu_count() or 1
+    else:
+        n_jobs = _parse_int(n_jobs_raw, os.cpu_count() or 1)
+
+    batch_raw = _pick_env("JOBLIB_BATCH_SIZE", parser.get("joblib", "batch_size", fallback="auto")).strip().lower()
+    batch_size: object
+    if batch_raw in {"", "auto"}:
+        batch_size = "auto"
+    else:
+        batch_size = _parse_int(batch_raw, 1)
+
+    joblib_cfg = JoblibConfig(n_jobs=n_jobs, batch_size=batch_size)
+
+    # --- performance ---
+    price_cache_size = _parse_int(
+        _pick_env("PRICE_CACHE_SIZE", parser.get("performance", "price_cache_size", fallback="128")),
+        128,
+    )
+    if price_cache_size < 0:
+        raise ValueError(f"price_cache_size 不能为负数: {price_cache_size}")
+
+    use_stock_list_cache = _parse_bool(
+        _pick_env("USE_STOCK_LIST_CACHE", parser.get("performance", "use_stock_list_cache", fallback="1")),
+        True,
+    )
+    refresh_stock_list_cache = _parse_bool(
+        _pick_env("REFRESH_STOCK_LIST_CACHE", parser.get("performance", "refresh_stock_list_cache", fallback="0")),
+        False,
+    )
+    debug_stock_list = _parse_bool(
+        _pick_env("DEBUG_STOCK_LIST", parser.get("performance", "debug_stock_list", fallback="0")),
+        False,
+    )
+
+    perf = PerformanceConfig(
+        price_cache_size=price_cache_size,
+        use_stock_list_cache=use_stock_list_cache,
+        refresh_stock_list_cache=refresh_stock_list_cache,
+        debug_stock_list=debug_stock_list,
+    )
+
+    # --- strategy ---
+    strategy_module = _pick_env("STRATEGY_MODULE", parser.get("strategy", "module", fallback="")).strip()
+    if not strategy_module:
+        strategy_module = "strategies.builtin.rsi30_rsi75d"
+    strategy = StrategyConfig(module=strategy_module)
+
+    # --- mysql ---
+    mysql_host = _pick_env("MYSQL_HOST", parser.get("mysql", "host", fallback="localhost")).strip() or "localhost"
+    mysql_port = _parse_int(_pick_env("MYSQL_PORT", parser.get("mysql", "port", fallback="3306")), 3306)
+    mysql_user = _pick_env("MYSQL_USER", parser.get("mysql", "user", fallback="root")).strip() or "root"
+
+    password_env = parser.get("mysql", "password_env", fallback="MYSQL_PASSWORD").strip() or "MYSQL_PASSWORD"
+    mysql_password = _pick_env(password_env, parser.get("mysql", "password", fallback=""))
+    mysql_charset = _pick_env("MYSQL_CHARSET", parser.get("mysql", "charset", fallback="utf8mb4")).strip() or "utf8mb4"
+    stock_db = parser.get("mysql", "stock_db", fallback="stock_data").strip() or "stock_data"
+    index_db = parser.get("mysql", "index_db", fallback="index_data").strip() or "index_data"
+
+    mysql = MysqlConfig(
+        host=mysql_host,
+        port=mysql_port,
+        user=mysql_user,
+        password=mysql_password,
+        charset=mysql_charset,
+        stock_db=stock_db,
+        index_db=index_db,
+    )
+
+    # --- tushare ---
+    token_cfg = parser.get("tushare", "token", fallback="").strip()
+    token_env = parser.get("tushare", "token_env", fallback="TUSHARE_TOKEN").strip() or "TUSHARE_TOKEN"
+    token_env_alt = parser.get("tushare", "token_env_alt", fallback="TS_TOKEN").strip() or "TS_TOKEN"
+    token = os.environ.get(token_env) or os.environ.get(token_env_alt) or token_cfg
+
+    exchange = _pick_env("TUSHARE_EXCHANGE", parser.get("tushare", "exchange", fallback="")).strip()
+    cal_start = _pick_env("TRADE_CAL_START", parser.get("tushare", "trade_cal_start", fallback="")).strip() or start_time
+    cal_end = _pick_env("TRADE_CAL_END", parser.get("tushare", "trade_cal_end", fallback="")).strip() or end_time
+
+    tushare = TushareConfig(
+        token=token,
+        exchange=exchange,
+        trade_cal_start=cal_start,
+        trade_cal_end=cal_end,
+    )
+
+    return AppConfig(
+        paths=paths,
+        backtest=backtest,
+        run=run,
+        joblib=joblib_cfg,
+        performance=perf,
+        strategy=strategy,
+        mysql=mysql,
+        tushare=tushare,
+    )
+
+
+def get_config(*, reload: bool = False) -> AppConfig:
+    global _CONFIG_CACHE
+    if reload or _CONFIG_CACHE is None:
+        _CONFIG_CACHE = load_config()
+    return _CONFIG_CACHE

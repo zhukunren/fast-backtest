@@ -1,0 +1,131 @@
+"""
+组合回测编排
+"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+import pandas as pd
+
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import get_config
+from core import get_strategy_spec, write_strategy_spec
+from core import global_store as GS
+
+from .engine import backtest_all_stocks
+from .signal_processor import save_signal_data
+from .trading_processor import save_paper_trading_data
+from .net_value_processor import merge_net_value_from_trading_dfs, save_net_value_date, plot_net_value
+
+
+def compute_max_drawdown(series: pd.Series) -> float:
+    """计算最大回撤率"""
+    roll_max = series.cummax()
+    drawdown = (series - roll_max) / roll_max
+    max_drawdown = drawdown.min()
+    return abs(max_drawdown)
+
+
+def run_portfolio_backtest(
+    start_time: str,
+    end_time: str,
+    trade_func: callable,
+    fast_pipeline: bool = True,
+) -> Optional[pd.DataFrame]:
+    """
+    执行完整的组合回测流程
+
+    流程:
+    1. 批量单票回测
+    2. TopN信号提取
+    3. 滚动持仓生成
+    4. 组合净值计算
+
+    Args:
+        start_time: 回测开始日期 (YYYYMMDD)
+        end_time: 回测结束日期 (YYYYMMDD)
+        trade_func: 交易策略函数
+        fast_pipeline: 是否使用内存模式
+
+    Returns:
+        合并后的净值DataFrame
+    """
+    t0 = time.time()
+    cfg = get_config()
+    spec = get_strategy_spec()
+
+    print(
+        f"[STRATEGY] TopN={int(spec.top_n)} "
+        f"sort_spec={list(spec.sort_spec)} "
+        f"portfolio={int(spec.portfolio_num_j)}x{int(spec.portfolio_num_i)}"
+    )
+
+    # 记录策略参数
+    Path(cfg.paths.signal_data).mkdir(parents=True, exist_ok=True)
+    write_strategy_spec(Path(cfg.paths.signal_data) / "strategy_spec.json", spec)
+
+    # 1. 批量回测
+    if cfg.run.run_backtest:
+        results = backtest_all_stocks(start_time, end_time, trade_func)
+    else:
+        print("[SKIP] run_backtest=0，跳过批量回测")
+        results = []
+
+    merged_df = None
+
+    if fast_pipeline:
+        build_trade_segments = cfg.run.build_trade_segments
+        top10_df, trade_days = save_signal_data(
+            build_trade_segments=build_trade_segments,
+            return_data=True,
+            trade_func=trade_func,
+        )
+
+        if top10_df is None or top10_df.empty:
+            print("Top10 信号为空，跳过组合净值计算")
+            return None
+
+        trading_dfs = save_paper_trading_data(
+            clear_outputs=cfg.run.clear_outputs,
+            write_files=False,
+            signal_df=top10_df,
+            trade_days=trade_days,
+            trade_func=trade_func,
+        )
+        merged_df = merge_net_value_from_trading_dfs(trading_dfs, write_file=True)
+    else:
+        top10_df, trade_days = save_signal_data(
+            build_trade_segments=cfg.run.build_trade_segments,
+            return_data=True,
+            trade_func=trade_func,
+        )
+
+        if top10_df is None or top10_df.empty:
+            print("Top10 信号为空，跳过组合净值计算")
+            return None
+
+        save_paper_trading_data(signal_df=top10_df, trade_days=trade_days, trade_func=trade_func)
+        save_net_value_date()
+
+        merged_path = Path(cfg.paths.net_value_unique_date) / "merged_net_value_with_sum.csv"
+        merged_df = pd.read_csv(merged_path)
+
+    # 打印结果
+    if merged_df is not None and not merged_df.empty:
+        final_net_value = merged_df['sum_net_value'].iloc[-1]
+        max_drawdown = compute_max_drawdown(merged_df['sum_net_value'])
+
+        print("=" * 50)
+        print(f"回测周期: {start_time} ~ {end_time}")
+        print(f"出现买入信号的股票数量: {len(results)}")
+        print(f"累计收益率: {(final_net_value-1)*100:.2f}%")
+        print(f"最大回撤: {max_drawdown*100:.2f}%")
+        print(f"总耗时: {time.time()-t0:.2f}秒")
+        if cfg.run.plot_net_value:
+            plot_net_value(merged_df)
+
+    return merged_df

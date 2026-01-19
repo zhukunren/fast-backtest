@@ -1,0 +1,575 @@
+"""
+回测引擎 - 单票回测核心逻辑
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Optional, Dict, Any, Tuple
+
+import numpy as np
+import pandas as pd
+
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import get_config
+from core import get_strategy_spec, get_strategy_module, set_strategy_module
+from core import global_store as GS
+from data import read_ohlcv_from_mysql, select_time
+from strategies import load_strategy
+
+_STRATEGY_READY = False
+
+
+def _ensure_strategy_ready(trade_func=None) -> None:
+    global _STRATEGY_READY
+    if _STRATEGY_READY:
+        return
+
+    try:
+        get_strategy_module()
+        _STRATEGY_READY = True
+        return
+    except Exception:
+        pass
+
+    if trade_func is not None and hasattr(trade_func, "__self__") and trade_func.__self__ is not None:
+        set_strategy_module(trade_func.__self__)
+        _STRATEGY_READY = True
+        return
+
+    cfg = get_config()
+    strategy = load_strategy(cfg.strategy.module)
+    set_strategy_module(strategy)
+    _STRATEGY_READY = True
+
+
+def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
+                               stock_code: str = None, use_stop_loss: bool = False) -> pd.DataFrame:
+    """
+    从信号构建交易明细表
+    """
+    df = df.copy()
+    df.columns = df.columns.astype(str).str.lower()
+
+    if 'trade_date' in df.columns:
+        df = df.set_index('trade_date')
+    df.index = pd.to_datetime(df.index)
+    df.sort_index(inplace=True)
+
+    if signal_df is not None:
+        sig = signal_df.copy()
+        sig.columns = sig.columns.astype(str).str.lower()
+        if 'trade_date' in sig.columns:
+            sig = sig.set_index('trade_date')
+        sig.index = pd.to_datetime(sig.index)
+        sig.sort_index(inplace=True)
+        if 'direction' not in sig.columns:
+            raise KeyError("signal_df 必须包含 'direction' 列。")
+        df['direction'] = sig['direction'].reindex(df.index)
+    elif 'direction' not in df.columns:
+        raise KeyError("df 必须包含 'direction' 列，或提供 signal_df（含 direction）。")
+
+    directions = df['direction'].fillna('').values
+    dates = df.index.to_list()
+    n = len(df)
+
+    opens = df['open'].values
+    closes = df['close'].values
+
+    trades = []
+    holding = False
+    entry_idx = entry_price = None
+
+    for i in range(n - 1):
+        sig = directions[i]
+
+        if not holding and sig == 'buy':
+            entry_idx = i + 1
+            entry_price = opens[entry_idx]
+            holding = True
+
+        elif holding:
+            if use_stop_loss:
+                current_price = closes[i + 1]
+                drawdown = (current_price / entry_price - 1)
+
+                if drawdown <= -0.07:
+                    exit_idx = i + 1
+                    open_price = opens[exit_idx]
+                    open_drawdown = open_price / entry_price - 1
+
+                    if open_drawdown <= -0.07:
+                        exit_price = open_price
+                        actual_return = exit_price / entry_price - 1
+                    else:
+                        exit_price = entry_price * 0.93
+                        actual_return = -0.07
+
+                    trades.append({
+                        'entry_date': dates[entry_idx],
+                        'entry_price': entry_price,
+                        'exit_date': dates[exit_idx],
+                        'exit_price': exit_price,
+                        'hold_days': exit_idx - entry_idx,
+                        'return': actual_return,
+                        'buy_reason': 'signal',
+                        'sell_reason': 'stop_loss'
+                    })
+                    holding = False
+                    entry_idx = entry_price = None
+                    continue
+
+            if sig == 'sell':
+                exit_idx = i + 1
+                exit_price = opens[exit_idx]
+                trades.append({
+                    'entry_date': dates[entry_idx],
+                    'entry_price': entry_price,
+                    'exit_date': dates[exit_idx],
+                    'exit_price': exit_price,
+                    'hold_days': exit_idx - entry_idx,
+                    'return': exit_price / entry_price - 1,
+                    'buy_reason': 'signal',
+                    'sell_reason': 'signal'
+                })
+                holding = False
+                entry_idx = entry_price = None
+
+    if holding:
+        exit_idx = n - 1
+        exit_price = closes[exit_idx]
+        trades.append({
+            'entry_date': dates[entry_idx],
+            'entry_price': entry_price,
+            'exit_date': dates[exit_idx],
+            'exit_price': exit_price,
+            'hold_days': exit_idx - entry_idx,
+            'return': exit_price / entry_price - 1,
+            'buy_reason': 'signal',
+            'sell_reason': 'final_exit'
+        })
+
+    trades_df = pd.DataFrame(trades).rename(columns={
+        'entry_date': '买入日',
+        'buy_reason': '买入原因',
+        'entry_price': '买入价',
+        'exit_date': '卖出日',
+        'sell_reason': '卖出原因',
+        'exit_price': '卖出价',
+        'hold_days': '持仓日',
+        'return': '盈亏'
+    })
+
+    if stock_code is not None:
+        cfg = get_config()
+        os.makedirs(cfg.paths.trade_data, exist_ok=True)
+        path = os.path.join(str(cfg.paths.trade_data), f"{stock_code}_trades.csv")
+        trades_df.to_csv(path, index=False)
+
+    return trades_df
+
+
+def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_capital: float = 1) -> pd.DataFrame:
+    """
+    构建日度净值曲线
+    """
+    df = df.copy()
+    df.columns = df.columns.astype(str).str.lower()
+
+    if 'trade_date' in df.columns:
+        df = df.set_index('trade_date')
+
+    if not isinstance(df.index, pd.DatetimeIndex):
+        df.index = pd.to_datetime(df.index)
+    df.sort_index(inplace=True)
+
+    if 'direction' not in df.columns:
+        raise KeyError("df 缺少 'direction' 列，无法构建净值曲线。")
+
+    directions = df['direction'].fillna('')
+    n = len(df)
+
+    positions = np.zeros(n, dtype=int)
+    is_exit_day = np.zeros(n, dtype=bool)
+    holding = False
+
+    for i in range(n):
+        if i > 0:
+            sig = directions.iat[i - 1]
+            if sig == 'buy':
+                holding = True
+            elif sig == 'sell':
+                if holding:
+                    is_exit_day[i] = True
+                holding = False
+        positions[i] = int(holding)
+
+    open_arr = df['open'].to_numpy(dtype="float64")
+    close_arr = df['close'].to_numpy(dtype="float64")
+
+    daily_returns = np.zeros(n, dtype="float64")
+    for i in range(n):
+        prev_h = positions[i - 1] if i > 0 else 0
+        curr_h = positions[i]
+
+        if curr_h == 1 and prev_h == 0:
+            o = open_arr[i]
+            c = close_arr[i]
+            daily_returns[i] = (c / o - 1) if o else 0.0
+        elif curr_h == 1 and prev_h == 1:
+            c = close_arr[i]
+            c_prev = close_arr[i - 1]
+            daily_returns[i] = (c / c_prev - 1) if c_prev else 0.0
+        elif is_exit_day[i]:
+            o = open_arr[i]
+            c_prev = close_arr[i - 1]
+            daily_returns[i] = (o / c_prev - 1) if c_prev else 0.0
+        else:
+            daily_returns[i] = 0.0
+
+    equity_curve = np.cumprod(1 + daily_returns) * initial_capital
+    return pd.DataFrame(
+        {'equity': equity_curve, 'position': positions, 'daily_return': daily_returns},
+        index=df.index
+    )
+
+
+def backtest_results(df: pd.DataFrame, initial_capital: float = 1, stock_code: str = None,
+                     signal_df: pd.DataFrame = None) -> Tuple[Dict[str, Any], pd.DataFrame, pd.DataFrame]:
+    """
+    计算回测结果指标
+    """
+    df = df.copy()
+    df.columns = df.columns.astype(str).str.lower()
+
+    if 'trade_date' in df.columns:
+        df['trade_date'] = pd.to_datetime(df['trade_date'], errors='raise')
+        if df['trade_date'].isna().any():
+            bad = df.loc[df['trade_date'].isna()].head(5).to_dict(orient="records")
+            raise ValueError(f"df.trade_date 存在 NaT: {bad}")
+        df = df.set_index('trade_date')
+
+    if not isinstance(df.index, pd.DatetimeIndex):
+        df.index = pd.to_datetime(df.index)
+    df.sort_index(inplace=True)
+
+    if signal_df is not None:
+        sig = signal_df.copy()
+        sig.columns = sig.columns.astype(str).str.lower()
+        if 'trade_date' in sig.columns:
+            sig['trade_date'] = pd.to_datetime(sig['trade_date'], errors='raise')
+            sig = sig.set_index('trade_date')
+        if not isinstance(sig.index, pd.DatetimeIndex):
+            sig.index = pd.to_datetime(sig.index)
+        sig.sort_index(inplace=True)
+        if 'direction' not in sig.columns:
+            raise KeyError("signal_df 必须包含 'direction' 列。")
+        df['direction'] = sig['direction'].reindex(df.index)
+
+    trades_df = build_trades_from_signals(df, stock_code=stock_code)
+    equity_curve = build_daily_equity_curve(df, trades_df, initial_capital=initial_capital)
+
+    first_day = df.index[0]
+    last_day = df.index[-1]
+    if 'open' in df.columns and 'close' in df.columns:
+        start_price = df.loc[first_day, 'open']
+        end_price = df.loc[last_day, 'close']
+        benchmark_return = end_price / start_price - 1 if start_price != 0 else np.nan
+    else:
+        benchmark_return = np.nan
+
+    start_equity = equity_curve['equity'].iloc[0]
+    end_equity = equity_curve['equity'].iloc[-1]
+    strategy_return = end_equity / start_equity - 1
+    excess_return = strategy_return - benchmark_return if not np.isnan(benchmark_return) else np.nan
+
+    if trades_df.empty:
+        max_trade = min_trade = avg_trade = None
+        num_trades = pos_trades = neg_trades = zero_trades = 0
+        win_rate = None
+    else:
+        eps = 1e-8
+        max_trade = trades_df['盈亏'].max()
+        min_trade = trades_df['盈亏'].min()
+        avg_trade = trades_df['盈亏'].mean()
+        num_trades = len(trades_df)
+        pos_trades = (trades_df['盈亏'] > 0).sum()
+        neg_trades = (trades_df['盈亏'] < 0).sum()
+        zero_trades = (trades_df['盈亏'].abs() <= eps).sum()
+        win_rate = pos_trades / num_trades if num_trades else None
+
+    if 'position' in equity_curve.columns:
+        holding_days = int((equity_curve['position'] == 1).sum())
+        noholding_days = int((equity_curve['position'] == 0).sum())
+    else:
+        holding_days = noholding_days = 0
+
+    rolling_max = equity_curve['equity'].cummax()
+    drawdown = equity_curve['equity'] / rolling_max - 1
+    max_drawdown = drawdown.min()
+
+    daily_returns = equity_curve['equity'].pct_change().fillna(0)
+    sharpe_ratio = (daily_returns.mean() / daily_returns.std()) * np.sqrt(252) if daily_returns.std() != 0 else np.nan
+
+    annual_volatility = daily_returns.std() * np.sqrt(252)
+    benchmark_daily = df['close'].pct_change().fillna(0)
+    daily_excess = daily_returns - benchmark_daily
+    info_ratio = (daily_excess.mean() / daily_excess.std()) * np.sqrt(252) if daily_excess.std() != 0 else np.nan
+    cov_val = np.cov(daily_returns.to_numpy(), benchmark_daily.to_numpy())[0, 1]
+    var_bench = benchmark_daily.var()
+    beta = cov_val / var_bench if var_bench != 0 else np.nan
+
+    trade_mul = avg_trade * num_trades if avg_trade is not None else None
+
+    result = {
+        '代码': stock_code,
+        '同期标的涨跌幅': benchmark_return,
+        '累计收益率': strategy_return,
+        '超额收益率': excess_return,
+        '单笔交易最大收益': max_trade,
+        '单笔交易最低收益': min_trade,
+        '单笔平均收益率': avg_trade,
+        '收益率为正的交易笔数': pos_trades,
+        '收益率为负的交易笔数': neg_trades,
+        '收益率为0的交易笔数': zero_trades,
+        '持仓天数': holding_days,
+        '空仓天数': noholding_days,
+        '交易笔数': num_trades,
+        '胜率': win_rate,
+        '最大回撤': max_drawdown,
+        '年化夏普比率': sharpe_ratio,
+        '年化波动率': annual_volatility,
+        '信息比率': info_ratio,
+        '贝塔系数': beta,
+        '单笔平均收益率*交易笔数': trade_mul
+    }
+
+    percent_keys = [
+        '同期标的涨跌幅', '累计收益率', '超额收益率',
+        '单笔交易最大收益', '单笔交易最低收益', '单笔平均收益率',
+        '胜率', '最大回撤', '年化波动率'
+    ]
+
+    result = {
+        k: f"{v * 100:.2f}%" if k in percent_keys and isinstance(v, float) else v
+        for k, v in result.items()
+    }
+
+    return result, trades_df, equity_curve
+
+
+def backtest_one_stock(
+    stock_code: str,
+    start_time: str,
+    end_time: str,
+    trade_func: callable,
+    verbose: bool = False,
+    compute_metrics: bool = True,
+    return_payload: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """
+    单票回测
+
+    Args:
+        stock_code: 股票代码
+        start_time: 回测开始日期 (YYYYMMDD)
+        end_time: 回测结束日期 (YYYYMMDD)
+        trade_func: 交易策略函数
+        verbose: 是否打印详情
+        compute_metrics: 是否计算回测指标
+        return_payload: 是否返回详细数据
+
+    Returns:
+        回测结果字典或None
+    """
+    cfg = get_config()
+    _ensure_strategy_ready(trade_func)
+    spec = get_strategy_spec()
+    fast_pipeline = bool(cfg.run.fast_pipeline)
+
+    start_ts = pd.to_datetime(start_time, format="%Y%m%d")
+    end_ts = pd.to_datetime(end_time, format="%Y%m%d")
+    start_with_buffer = (start_ts - pd.Timedelta(days=250)).strftime("%Y%m%d")
+
+    try:
+        df = read_ohlcv_from_mysql(
+            stock_code,
+            "stock",
+            start_date=start_with_buffer,
+            end_date=end_ts.strftime("%Y%m%d"),
+        )
+    except Exception as e:
+        if verbose:
+            print(f"{stock_code}: 读取数据失败 - {e}")
+        return None
+
+    if df is None or df.empty:
+        return None
+
+    df = trade_func(df)
+    if df is None or df.empty:
+        return None
+
+    sort_cols = [c for c, _asc in spec.sort_spec if c and str(c).lower() not in {"trade_date"}]
+    missing_cols = [c for c in sort_cols if c not in df.columns]
+    if missing_cols:
+        raise KeyError(f"{stock_code}: 缺少 TopN 排序列 {missing_cols}")
+
+    df = select_time(df, start_ts.strftime("%Y%m%d"), end_ts.strftime("%Y%m%d"))
+    signal_df = df[df['direction'].isin(['buy', 'sell'])]
+    if signal_df.empty:
+        if verbose:
+            print(f"{stock_code}: 没有交易信号,跳过回测")
+        return None
+
+    sig_cols = []
+    for c in ["trade_date", "stock_code", "direction"]:
+        if c in signal_df.columns and c not in sig_cols:
+            sig_cols.append(c)
+    for c, _asc in spec.sort_spec:
+        if c in signal_df.columns and c not in sig_cols:
+            sig_cols.append(c)
+    signal_payload = signal_df.loc[:, sig_cols].copy()
+
+    if not fast_pipeline:
+        os.makedirs(cfg.paths.signal_data, exist_ok=True)
+        signal_payload.to_csv(
+            str(Path(cfg.paths.signal_data) / f"{stock_code}_signal.csv"),
+            index=False,
+        )
+
+    price_cols = [c for c in ["trade_date", "stock_code", "open", "close", "high", "low", "direction"] if c in df.columns]
+    df_price = df.loc[:, price_cols].copy()
+
+    if fast_pipeline:
+        if "stock_code" in df_price.columns:
+            df_price["stock_code"] = df_price["stock_code"].astype("category")
+        if "direction" in df_price.columns:
+            df_price["direction"] = df_price["direction"].astype("category")
+
+    if not fast_pipeline:
+        os.makedirs(cfg.paths.stock_data, exist_ok=True)
+        df_price.to_csv(
+            str(Path(cfg.paths.stock_data) / f"{stock_code}_data.csv"),
+            index=False,
+        )
+
+    if compute_metrics:
+        results = backtest_results(
+            df_price,
+            initial_capital=1,
+            stock_code=None if fast_pipeline else stock_code,
+        )
+        results[0]['stock_code'] = stock_code
+        code_val = results[0].get("代码")
+        if code_val is None or (isinstance(code_val, str) and code_val.strip() == "") or pd.isna(code_val):
+            results[0]["代码"] = stock_code
+
+        if fast_pipeline and return_payload:
+            has_buy = False
+            if "direction" in signal_payload.columns:
+                has_buy = bool((signal_payload["direction"] == "buy").any())
+            else:
+                has_buy = bool(not signal_payload.empty)
+            return {
+                "summary": results[0],
+                "stock_code": stock_code,
+                "signal_df": signal_payload,
+                "price_df": df_price if has_buy else None,
+            }
+        return results[0]
+
+    buy_cnt = int((signal_df["direction"] == "buy").sum()) if "direction" in signal_df.columns else int(len(signal_df))
+    sell_cnt = int((signal_df["direction"] == "sell").sum()) if "direction" in signal_df.columns else 0
+    summary = {
+        "stock_code": stock_code,
+        "代码": stock_code,
+        "买入信号数": buy_cnt,
+        "卖出信号数": sell_cnt,
+    }
+    if fast_pipeline:
+        has_buy = bool(buy_cnt > 0)
+        if return_payload:
+            return {
+                "summary": summary,
+                "stock_code": stock_code,
+                "signal_df": signal_payload,
+                "price_df": df_price if has_buy else None,
+            }
+    return summary
+
+
+def backtest_all_stocks(
+    start_time: str,
+    end_time: str,
+    trade_func: callable,
+) -> list:
+    """
+    批量回测所有股票
+    """
+    from joblib import Parallel, delayed
+    from tqdm import tqdm
+
+    cfg = get_config()
+    fast_pipeline = bool(cfg.run.fast_pipeline)
+
+    from data import get_all_stocks
+    all_stocks = get_all_stocks()
+
+    cond = pd.Series(True, index=all_stocks.index)
+    if cfg.backtest.exclude_bj:
+        cond &= ~(all_stocks['stock_code'].astype(str).str.contains('BJ', na=False))
+    if cfg.backtest.exclude_st:
+        cond &= ~(all_stocks['stock_name'].astype(str).str.contains('ST', na=False))
+    if cfg.backtest.universe_prefixes:
+        cond &= all_stocks['stock_code'].astype(str).str.startswith(cfg.backtest.universe_prefixes)
+    all_stocks = all_stocks[cond]
+    stock_code_list = all_stocks['stock_code'].tolist()
+
+    compute_metrics = cfg.run.compute_metrics
+    n_jobs = cfg.joblib.n_jobs
+    batch_size = cfg.joblib.batch_size
+
+    print(f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs}")
+
+    results = Parallel(
+        n_jobs=n_jobs,
+        backend='loky',
+        batch_size=batch_size,
+        inner_max_num_threads=1,
+    )(
+        delayed(backtest_one_stock)(code, start_time, end_time, trade_func,
+                                    compute_metrics=compute_metrics, return_payload=fast_pipeline)
+        for code in tqdm(stock_code_list)
+    )
+
+    results = [r for r in results if r is not None]
+    print("[OK] 批量回测完成")
+
+    all_results = []
+    if fast_pipeline:
+        GS.signal_data_dict.clear()
+        GS.stock_data_dict.clear()
+        for item in results:
+            if isinstance(item, dict) and "summary" in item:
+                all_results.append(item["summary"])
+                sig = item.get("signal_df")
+                if isinstance(sig, pd.DataFrame) and (not sig.empty):
+                    GS.signal_data_dict[item.get("stock_code") or sig["stock_code"].iloc[0]] = sig
+                price_df = item.get("price_df")
+                if isinstance(price_df, pd.DataFrame) and (not price_df.empty):
+                    GS.stock_data_dict[item.get("stock_code")] = price_df
+            else:
+                all_results.append(item)
+    else:
+        all_results.extend(results)
+
+    if all_results:
+        df_summary = pd.DataFrame(all_results)
+        if fast_pipeline:
+            GS.backtest_summary_df = df_summary.copy()
+        else:
+            df_summary.to_csv("backtest_summary.csv", index=False)
+
+    return all_results
