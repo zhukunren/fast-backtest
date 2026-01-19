@@ -16,6 +16,7 @@
 │   └── data_loader.py     # MySQL/Tushare数据读取
 ├── indicators/             # 指标层
 │   └── indicator_utils.py # 技术指标函数
+├── ai/                     # AI 策略工作流
 ├── strategies/             # 策略层
 │   ├── base.py            # 策略基类
 │   ├── strategy_loader.py # 策略动态加载
@@ -87,6 +88,24 @@ class Strategy(BaseStrategy):
 - `strategies.builtin.mean_reversion_rsi`
 - `strategies.builtin.iter_121_trade_function_jf`
 - `strategies.builtin.trade_template_top8_4x2` (完整模板：TopN=8, portfolio=4x2)
+
+## AI 策略迭代（Qwen）
+
+1. 配置 `config/config.ini` 的 `[ai]`：
+   - `api_key` 或 `api_key_env`（默认 `QWEN_API_KEY`）
+   - `model`（如 `qwen-plus`）
+   - `max_iters`、`temperature`、`max_tokens` 可按需调整
+2. 运行（自然语言 + 明确目标约束）：
+   ```powershell
+   python -m ai.strategy_workflow --request "生成趋势+动量策略，累计收益率>100%，最大回撤<10%"
+   ```
+3. 常用参数：
+   - `--request-file` 从文件读取需求
+   - `--start-time/--end-time` 限定回测区间
+   - `--fast-pipeline` 开启内存模式加速
+   - `--promote` 成功后复制到 `strategies/builtin/`
+   - `--update-config` 成功后写入 `config.ini` 的 `strategy.module`
+4. 输出目录：`output/ai_runs/<时间戳_名称>/`（每轮迭代策略代码 + 指标 JSON）
 
 ## 配置说明
 

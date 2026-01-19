@@ -12,6 +12,7 @@
 - `python main.py`: run the full workflow. Requires local data sources (e.g., MySQL) and may need network access for Tushare.
 - `python -m py_compile *.py`: fast syntax check before committing.
 - `python tests/test_basic.py`: basic import/config/strategy smoke checks (DB required for data tests).
+- `python -m ai.strategy_workflow --request "..."`: generate/iterate strategies with Qwen based on natural language goals.
 - PowerShell env vars:
   - `$env:TUSHARE_TOKEN="..."` or `$env:TS_TOKEN="..."` for the trading calendar.
   - `$env:CLEAR_OUTPUTS="1"` to clean known output folders.

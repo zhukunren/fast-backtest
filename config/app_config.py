@@ -34,6 +34,18 @@ def _parse_int(value: str, default: int) -> int:
         raise ValueError(f"无法解析为 int: {value!r}") from None
 
 
+def _parse_float(value: str, default: float) -> float:
+    if value is None:
+        return default
+    s = str(value).strip()
+    if s == "":
+        raise ValueError("无法解析为 float: 空字符串")
+    try:
+        return float(s)
+    except Exception:
+        raise ValueError(f"无法解析为 float: {value!r}") from None
+
+
 def _pick_env(name: str, fallback: str) -> str:
     if name in os.environ:
         return os.environ.get(name, "")
@@ -128,6 +140,20 @@ class TushareConfig:
 
 
 @dataclass(frozen=True)
+class AIConfig:
+    provider: str
+    api_key: str
+    model: str
+    base_url: str
+    temperature: float
+    max_tokens: int
+    timeout_sec: int
+    max_iters: int
+    output_dir: str
+    promote_on_success: bool
+
+
+@dataclass(frozen=True)
 class AppConfig:
     paths: PathConfig
     backtest: BacktestConfig
@@ -137,6 +163,7 @@ class AppConfig:
     strategy: StrategyConfig
     mysql: MysqlConfig
     tushare: TushareConfig
+    ai: AIConfig
 
 
 _CONFIG_CACHE: Optional[AppConfig] = None
@@ -301,6 +328,52 @@ def load_config() -> AppConfig:
         trade_cal_end=cal_end,
     )
 
+    # --- ai ---
+    ai_provider = _pick_env("AI_PROVIDER", parser.get("ai", "provider", fallback="qwen")).strip() or "qwen"
+    ai_key_env = parser.get("ai", "api_key_env", fallback="QWEN_API_KEY").strip() or "QWEN_API_KEY"
+    ai_key = _pick_env(ai_key_env, parser.get("ai", "api_key", fallback="")).strip()
+    ai_model = _pick_env("AI_MODEL", parser.get("ai", "model", fallback="qwen-plus")).strip() or "qwen-plus"
+    ai_base_url = _pick_env(
+        "AI_BASE_URL",
+        parser.get("ai", "base_url", fallback="https://dashscope.aliyuncs.com/compatible-mode/v1"),
+    ).strip() or "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    ai_temperature = _parse_float(
+        _pick_env("AI_TEMPERATURE", parser.get("ai", "temperature", fallback="0.2")),
+        0.2,
+    )
+    ai_max_tokens = _parse_int(
+        _pick_env("AI_MAX_TOKENS", parser.get("ai", "max_tokens", fallback="2500")),
+        2500,
+    )
+    ai_timeout = _parse_int(
+        _pick_env("AI_TIMEOUT_SEC", parser.get("ai", "timeout_sec", fallback="120")),
+        120,
+    )
+    ai_max_iters = _parse_int(
+        _pick_env("AI_MAX_ITERS", parser.get("ai", "max_iters", fallback="5")),
+        5,
+    )
+    ai_output_dir = _pick_env("AI_OUTPUT_DIR", parser.get("ai", "output_dir", fallback="output/ai_runs")).strip()
+    if not ai_output_dir:
+        ai_output_dir = "output/ai_runs"
+    ai_promote = _parse_bool(
+        _pick_env("AI_PROMOTE_ON_SUCCESS", parser.get("ai", "promote_on_success", fallback="0")),
+        False,
+    )
+
+    ai = AIConfig(
+        provider=ai_provider,
+        api_key=ai_key,
+        model=ai_model,
+        base_url=ai_base_url,
+        temperature=ai_temperature,
+        max_tokens=ai_max_tokens,
+        timeout_sec=ai_timeout,
+        max_iters=ai_max_iters,
+        output_dir=ai_output_dir,
+        promote_on_success=ai_promote,
+    )
+
     return AppConfig(
         paths=paths,
         backtest=backtest,
@@ -310,6 +383,7 @@ def load_config() -> AppConfig:
         strategy=strategy,
         mysql=mysql,
         tushare=tushare,
+        ai=ai,
     )
 
 

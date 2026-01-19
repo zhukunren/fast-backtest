@@ -13,6 +13,7 @@ from .app_config import (
     StrategyConfig,
     MysqlConfig,
     TushareConfig,
+    AIConfig,
 )
 
 __all__ = [
@@ -27,4 +28,5 @@ __all__ = [
     'StrategyConfig',
     'MysqlConfig',
     'TushareConfig',
+    'AIConfig',
 ]
