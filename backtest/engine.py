@@ -389,7 +389,8 @@ def backtest_one_stock(
 
     start_ts = pd.to_datetime(start_time, format="%Y%m%d")
     end_ts = pd.to_datetime(end_time, format="%Y%m%d")
-    start_with_buffer = (start_ts - pd.Timedelta(days=250)).strftime("%Y%m%d")
+    lookback_days = max(0, int(cfg.backtest.lookback_days))
+    start_with_buffer = (start_ts - pd.Timedelta(days=lookback_days)).strftime("%Y%m%d")
 
     try:
         df = read_ohlcv_from_mysql(
@@ -406,7 +407,18 @@ def backtest_one_stock(
     if df is None or df.empty:
         return None
 
+    t1_stats = {"shift": 0, "shift_fail": 0}
+    try:
+        from strategies.strategy_utils import reset_t1_stats, get_t1_stats
+    except Exception:
+        reset_t1_stats = None
+        get_t1_stats = None
+
+    if reset_t1_stats is not None:
+        reset_t1_stats()
     df = trade_func(df)
+    if get_t1_stats is not None:
+        t1_stats = get_t1_stats()
     if df is None or df.empty:
         return None
     df = normalize_trade_output(df, sort_spec=spec.sort_spec)
@@ -462,6 +474,8 @@ def backtest_one_stock(
             stock_code=None if fast_pipeline else stock_code,
         )
         results[0]['stock_code'] = stock_code
+        results[0]["_t1_shift_cnt"] = int(t1_stats.get("shift", 0))
+        results[0]["_t1_shift_fail_cnt"] = int(t1_stats.get("shift_fail", 0))
         code_val = results[0].get("代码")
         if code_val is None or (isinstance(code_val, str) and code_val.strip() == "") or pd.isna(code_val):
             results[0]["代码"] = stock_code
@@ -488,6 +502,8 @@ def backtest_one_stock(
         "买入信号数": buy_cnt,
         "卖出信号数": sell_cnt,
     }
+    summary["_t1_shift_cnt"] = int(t1_stats.get("shift", 0))
+    summary["_t1_shift_fail_cnt"] = int(t1_stats.get("shift_fail", 0))
     if fast_pipeline:
         has_buy = bool(buy_cnt > 0)
         if return_payload:
@@ -536,19 +552,42 @@ def backtest_all_stocks(
 
     print(f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs}")
 
-    results = Parallel(
-        n_jobs=n_jobs,
-        backend='loky',
-        batch_size=batch_size,
-        inner_max_num_threads=1,
-    )(
-        delayed(backtest_one_stock)(code, start_time, end_time, trade_func,
-                                    compute_metrics=compute_metrics, return_payload=fast_pipeline)
-        for code in tqdm(stock_code_list)
-    )
+    t1_prev = os.environ.get("T1_LOG_AGG")
+    os.environ["T1_LOG_AGG"] = "1"
+    try:
+        results = Parallel(
+            n_jobs=n_jobs,
+            backend='loky',
+            batch_size=batch_size,
+            inner_max_num_threads=1,
+        )(
+            delayed(backtest_one_stock)(code, start_time, end_time, trade_func,
+                                        compute_metrics=compute_metrics, return_payload=fast_pipeline)
+            for code in tqdm(stock_code_list)
+        )
+    finally:
+        if t1_prev is None:
+            os.environ.pop("T1_LOG_AGG", None)
+        else:
+            os.environ["T1_LOG_AGG"] = t1_prev
 
     results = [r for r in results if r is not None]
     print("[OK] 批量回测完成")
+
+    t1_total_shift = 0
+    t1_total_fail = 0
+    t1_stock_cnt = 0
+
+    def _collect_t1(summary: object) -> None:
+        nonlocal t1_total_shift, t1_total_fail, t1_stock_cnt
+        if not isinstance(summary, dict):
+            return
+        shift = int(summary.pop("_t1_shift_cnt", 0) or 0)
+        fail = int(summary.pop("_t1_shift_fail_cnt", 0) or 0)
+        if shift or fail:
+            t1_total_shift += shift
+            t1_total_fail += fail
+            t1_stock_cnt += 1
 
     all_results = []
     if fast_pipeline:
@@ -556,6 +595,7 @@ def backtest_all_stocks(
         store.stock_data_dict.clear()
         for item in results:
             if isinstance(item, dict) and "summary" in item:
+                _collect_t1(item["summary"])
                 all_results.append(item["summary"])
                 sig = item.get("signal_df")
                 if isinstance(sig, pd.DataFrame) and (not sig.empty):
@@ -564,9 +604,17 @@ def backtest_all_stocks(
                 if isinstance(price_df, pd.DataFrame) and (not price_df.empty):
                     store.stock_data_dict[item.get("stock_code")] = price_df
             else:
+                _collect_t1(item)
                 all_results.append(item)
     else:
+        for item in results:
+            _collect_t1(item)
         all_results.extend(results)
+
+    if t1_total_shift or t1_total_fail:
+        print(
+            f"[T+1] 全回测汇总：顺延{t1_total_shift}次，无法顺延{t1_total_fail}次，涉及{t1_stock_cnt}只股票"
+        )
 
     if all_results:
         df_summary = pd.DataFrame(all_results)

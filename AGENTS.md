@@ -37,7 +37,7 @@ data/ -> strategies/* -> backtest/engine -> signal_processor -> trading_processo
 - PRs should include: problem statement, reproduction steps, determinism/cleanup notes, and any new env vars or output artifacts.
 
 ## Configuration & Output Tips
-- Key env vars: `TUSHARE_TOKEN`, `CLEAR_OUTPUTS`, `CLEAR_ALL_TABLES`, `FAST_PIPELINE`, `STATE_MACHINE_JIT`, `AI_OUTPUT_DIR`.
+- Key env vars: `TUSHARE_TOKEN`, `CLEAR_OUTPUTS`, `CLEAR_ALL_TABLES`, `FAST_PIPELINE`, `STATE_MACHINE_JIT`, `NET_VALUE_JIT`, `LOOKBACK_DAYS`, `AI_OUTPUT_DIR`.
 - Run metadata and logs are written to `output/run_meta/` and `output/logs/`.
 - Generated data is gitignored (`output/`, `ai/output/`, `*.csv`).
 

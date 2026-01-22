@@ -14,7 +14,77 @@ from config import get_config
 from core import get_strategy_spec, resolve_trade_function, get_store, MemoryStore, normalize_signal_frame
 from data import get_trade_calendar, read_ohlcv_from_mysql, select_time
 from .trading_processor import extract_trade_segment
-from .net_value_processor import add_position_and_returns_close
+from .net_value_processor import add_position_and_returns_close_auto
+
+
+def _sanitize_exchange_key(raw: str) -> str:
+    raw = (raw or "").strip()
+    if not raw:
+        return "ALL"
+    out = []
+    for ch in raw:
+        if ch.isalnum() or ch in {"-", "_"}:
+            out.append(ch)
+        else:
+            out.append("_")
+    return "".join(out)
+
+
+def _normalize_date_key(raw: str) -> str:
+    raw = str(raw).strip()
+    if not raw:
+        return "unknown"
+    try:
+        ts = pd.to_datetime(raw, errors="raise")
+    except Exception:
+        return "".join(ch for ch in raw if ch.isalnum() or ch in {"-", "_"})
+    return ts.strftime("%Y%m%d")
+
+
+def _trade_cal_cache_path(cfg, exchange: str, start_date: str, end_date: str) -> Path:
+    cache_root = Path(cfg.paths.data_root) / ".cache" / "trade_calendar"
+    safe_exchange = _sanitize_exchange_key(exchange)
+    start_key = _normalize_date_key(start_date)
+    end_key = _normalize_date_key(end_date)
+    filename = f"trade_cal_{safe_exchange}_{start_key}_{end_key}.csv"
+    return cache_root / filename
+
+
+def _read_trade_cal_cache(path: Path) -> Optional[list[pd.Timestamp]]:
+    if not path.exists():
+        return None
+    try:
+        cached = pd.read_csv(path, dtype=str)
+    except Exception:
+        return None
+    if cached is None or cached.empty:
+        return None
+    if "trade_date" in cached.columns:
+        col = "trade_date"
+    elif "cal_date" in cached.columns:
+        col = "cal_date"
+    else:
+        return None
+    raw = cached[col].astype(str).str.strip()
+    if raw.str.fullmatch(r"\d{8}").all():
+        days = pd.to_datetime(raw, format="%Y%m%d", errors="coerce").dt.normalize()
+    else:
+        days = pd.to_datetime(raw, errors="coerce").dt.normalize()
+    if days.isna().any():
+        return None
+    out = sorted(days.tolist())
+    if out and all(d == pd.Timestamp("1970-01-01") for d in out):
+        return None
+    return out or None
+
+
+def _write_trade_cal_cache(path: Path, days: list[pd.Timestamp]) -> None:
+    try:
+        os.makedirs(path.parent, exist_ok=True)
+        payload = pd.DataFrame({"trade_date": [d.strftime("%Y%m%d") for d in days]})
+        payload.to_csv(path, index=False, encoding="utf-8-sig")
+    except Exception:
+        return
 
 
 def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
@@ -22,7 +92,13 @@ def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") ->
     使用 Tushare 获取交易日历（仅保留开市日）。
     """
     cfg = get_config()
-    cal = get_trade_calendar(start_date, end_date, exchange=exchange or cfg.tushare.exchange)
+    exchange = exchange or cfg.tushare.exchange
+    cache_path = _trade_cal_cache_path(cfg, exchange, start_date, end_date)
+    cached = _read_trade_cal_cache(cache_path)
+    if cached:
+        return cached
+
+    cal = get_trade_calendar(start_date, end_date, exchange=exchange)
     if cal is None or cal.empty:
         raise RuntimeError(
             f"Tushare trade_cal 返回空：exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
@@ -37,6 +113,7 @@ def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") ->
         raise RuntimeError(
             f"Tushare trade_cal 解析后交易日为空：exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
         )
+    _write_trade_cal_cache(cache_path, out)
     return out
 
 
@@ -246,7 +323,8 @@ def extract_trade_merage_segment_fast(
 
                 start_ts = pd.to_datetime(cfg.backtest.start_time, format="%Y%m%d", errors="raise").normalize()
                 end_ts = pd.to_datetime(cfg.backtest.end_time, format="%Y%m%d", errors="raise").normalize()
-                start_with_buffer = (start_ts - pd.Timedelta(days=250)).strftime("%Y%m%d")
+                lookback_days = max(0, int(cfg.backtest.lookback_days))
+                start_with_buffer = (start_ts - pd.Timedelta(days=lookback_days)).strftime("%Y%m%d")
                 df_mysql = read_ohlcv_from_mysql(code, "stock", start_date=start_with_buffer, end_date=end_ts.strftime("%Y%m%d"))
                 df_mysql = trade_func(df_mysql)
                 df_mysql = select_time(df_mysql, start_ts.strftime("%Y%m%d"), end_ts.strftime("%Y%m%d"))
@@ -274,7 +352,7 @@ def extract_trade_merage_segment_fast(
         try:
             price_df = _load_price_df(code)
             df_seg = extract_trade_segment(price_df, date, preprocessed=True)
-            df_seg = add_position_and_returns_close(df_seg)
+            df_seg = add_position_and_returns_close_auto(df_seg)
         except Exception as e:
             report_rows.append({"trade_date": date, "stock_code": code, "status": "failed", "reason": str(e)})
             continue

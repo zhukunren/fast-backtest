@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import numpy as np
 import pandas as pd
 
@@ -9,6 +10,83 @@ except Exception:
     njit = None
 
 _INDEX_CACHE: dict = {}
+_T1_SHIFT_TOTAL = 0
+_T1_SHIFT_FAIL_TOTAL = 0
+
+
+def _t1_log_aggregate_enabled() -> bool:
+    val = os.environ.get("T1_LOG_AGG", "")
+    return str(val).strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def _add_t1_stats(shift_cnt: int, shift_fail_cnt: int) -> None:
+    global _T1_SHIFT_TOTAL, _T1_SHIFT_FAIL_TOTAL
+    if shift_cnt:
+        _T1_SHIFT_TOTAL += int(shift_cnt)
+    if shift_fail_cnt:
+        _T1_SHIFT_FAIL_TOTAL += int(shift_fail_cnt)
+
+
+def reset_t1_stats() -> None:
+    global _T1_SHIFT_TOTAL, _T1_SHIFT_FAIL_TOTAL
+    _T1_SHIFT_TOTAL = 0
+    _T1_SHIFT_FAIL_TOTAL = 0
+
+
+def get_t1_stats(*, clear: bool = True) -> dict:
+    global _T1_SHIFT_TOTAL, _T1_SHIFT_FAIL_TOTAL
+    out = {"shift": int(_T1_SHIFT_TOTAL), "shift_fail": int(_T1_SHIFT_FAIL_TOTAL)}
+    if clear:
+        _T1_SHIFT_TOTAL = 0
+        _T1_SHIFT_FAIL_TOTAL = 0
+    return out
+
+
+def _count_t1_shifts(buy_raw: np.ndarray, sell_raw: np.ndarray) -> tuple[int, int]:
+    n = len(buy_raw)
+    in_trade = False
+    buy_pos = -1
+    pending_sell_pos = -1
+    shift_cnt = 0
+    shift_fail_cnt = 0
+
+    for i in range(n):
+        if not in_trade:
+            if buy_raw[i] and i < n - 1:
+                in_trade = True
+                buy_pos = i
+                pending_sell_pos = -1
+            continue
+
+        if buy_pos < 0:
+            in_trade = False
+            pending_sell_pos = -1
+            continue
+
+        if pending_sell_pos >= 0:
+            if i >= pending_sell_pos:
+                in_trade = False
+                buy_pos = -1
+                pending_sell_pos = -1
+            continue
+
+        if sell_raw[i] and (i > buy_pos):
+            if i == buy_pos + 1:
+                pending_sell_pos = i + 1
+                if pending_sell_pos < n:
+                    shift_cnt += 1
+                    continue
+                shift_fail_cnt += 1
+                in_trade = False
+                buy_pos = -1
+                pending_sell_pos = -1
+                continue
+
+            in_trade = False
+            buy_pos = -1
+            continue
+
+    return shift_cnt, shift_fail_cnt
 
 
 def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -182,6 +260,8 @@ def _apply_trade_state_machine_py(
     if trade_dates is None:
         trade_dates = np.array([""] * n)
     code_val = str(stock_code or "")
+    shift_cnt = 0
+    shift_fail_cnt = 0
 
     for i in range(n):
         if not in_trade:
@@ -209,21 +289,10 @@ def _apply_trade_state_machine_py(
             if i == buy_pos + 1:
                 pending_sell_pos = i + 1
                 if pending_sell_pos < n:
-                    if print_on_shift:
-                        buy_date = trade_dates[buy_pos]
-                        sell_date = trade_dates[i]
-                        delay_date = trade_dates[pending_sell_pos]
-                        print(
-                            f"[T+1] {code_val} 买入后次日卖出信号无效，已顺延：buy={buy_date} sell={sell_date} -> {delay_date}"
-                        )
+                    shift_cnt += 1
                     continue
 
-                if print_on_shift:
-                    buy_date = trade_dates[buy_pos]
-                    sell_date = trade_dates[i]
-                    print(
-                        f"[T+1] {code_val} 买入后次日卖出信号无法顺延（样本结束），保留卖出信号：buy={buy_date} sell={sell_date}"
-                    )
+                shift_fail_cnt += 1
                 sell_trade[i] = True
                 in_trade = False
                 buy_pos = None
@@ -234,6 +303,18 @@ def _apply_trade_state_machine_py(
             in_trade = False
             buy_pos = None
             continue
+
+    _add_t1_stats(shift_cnt, shift_fail_cnt)
+
+    if print_on_shift and (not _t1_log_aggregate_enabled()) and (shift_cnt or shift_fail_cnt):
+        code_label = code_val if code_val else "UNKNOWN"
+        parts = []
+        if shift_cnt:
+            parts.append(f"顺延{shift_cnt}次")
+        if shift_fail_cnt:
+            parts.append(f"无法顺延{shift_fail_cnt}次")
+        summary = "，".join(parts)
+        print(f"[T+1] {code_label} 买入后次日卖出信号汇总：{summary}")
 
     return buy_trade, sell_trade
 
@@ -323,7 +404,11 @@ def apply_trade_state_machine(
     """State machine with optional JIT path controlled by config."""
     if _should_use_state_machine_jit() and _apply_trade_state_machine_jit is not None:
         try:
-            return _apply_trade_state_machine_jit(buy_raw, sell_raw)
+            out = _apply_trade_state_machine_jit(buy_raw, sell_raw)
+            if _t1_log_aggregate_enabled():
+                shift_cnt, shift_fail_cnt = _count_t1_shifts(buy_raw, sell_raw)
+                _add_t1_stats(shift_cnt, shift_fail_cnt)
+            return out
         except Exception:
             pass
     return _apply_trade_state_machine_py(

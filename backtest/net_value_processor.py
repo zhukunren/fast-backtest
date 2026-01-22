@@ -12,6 +12,15 @@ import pandas as pd
 from config import get_config
 from core import get_store, MemoryStore
 
+try:
+    from numba import njit
+    _NUMBA_AVAILABLE = True
+except Exception:
+    njit = None
+    _NUMBA_AVAILABLE = False
+
+_NET_VALUE_JIT_WARNED = False
+
 
 def add_position_and_returns(df: pd.DataFrame) -> pd.DataFrame:
     """
@@ -68,6 +77,148 @@ def add_position_and_returns(df: pd.DataFrame) -> pd.DataFrame:
     df["net_value"] = (1 + pd.Series(daily_returns)).cumprod()
 
     return df
+
+
+if _NUMBA_AVAILABLE:
+
+    @njit(cache=True)
+    def _calc_position_returns_close_jit(open_arr, close_arr, entry_arr, exit_arr):
+        n = len(open_arr)
+        positions = np.zeros(n, dtype=np.int8)
+        buy_price = np.empty(n, dtype=np.float64)
+        sell_price = np.empty(n, dtype=np.float64)
+        daily_return = np.zeros(n, dtype=np.float64)
+        trade_return = np.empty(n, dtype=np.float64)
+        net_value = np.empty(n, dtype=np.float64)
+
+        buy_price.fill(np.nan)
+        sell_price.fill(np.nan)
+        trade_return.fill(np.nan)
+
+        prev_pos = 0
+        last_entry = np.nan
+        net = 1.0
+
+        for i in range(n):
+            e = entry_arr[i]
+            x = exit_arr[i]
+
+            curr = prev_pos
+            if prev_pos == 0 and e:
+                curr = 0 if x else 1
+            elif prev_pos == 1 and x:
+                curr = 0
+
+            positions[i] = curr
+
+            buy_exec = (prev_pos == 0) and e
+            sell_exec = ((prev_pos == 1) and x) or ((prev_pos == 0) and e and x)
+
+            if buy_exec:
+                buy_price[i] = open_arr[i]
+                last_entry = open_arr[i]
+            if sell_exec:
+                sell_price[i] = close_arr[i]
+
+            dr = 0.0
+            if buy_exec:
+                o = open_arr[i]
+                if o != 0:
+                    dr = close_arr[i] / o - 1.0
+            elif prev_pos == 1:
+                if i > 0:
+                    c_prev = close_arr[i - 1]
+                    if c_prev != 0:
+                        dr = close_arr[i] / c_prev - 1.0
+
+            daily_return[i] = dr
+            net = net * (1.0 + dr)
+            net_value[i] = net
+
+            if sell_exec:
+                if (not np.isnan(last_entry)) and last_entry != 0:
+                    trade_return[i] = sell_price[i] / last_entry - 1.0
+                else:
+                    trade_return[i] = 0.0
+
+            prev_pos = curr
+
+        return positions, buy_price, sell_price, daily_return, trade_return, net_value
+
+else:
+
+    def _calc_position_returns_close_jit(open_arr, close_arr, entry_arr, exit_arr):
+        raise RuntimeError("numba not available")
+
+
+def add_position_and_returns_close_jit(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    add_position_and_returns_close 的 numba 版本（需要 numba）。
+    """
+    if not _NUMBA_AVAILABLE:
+        raise RuntimeError("numba not available")
+
+    df = df.copy()
+    if "trade_date" in df.columns:
+        df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+        if df["trade_date"].isna().any():
+            bad = df.loc[df["trade_date"].isna()].head(5).to_dict(orient="records")
+            raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
+        df = df.sort_values("trade_date").reset_index(drop=True)
+    else:
+        df = df.reset_index(drop=True)
+
+    n = len(df)
+    direction = df["direction"].to_numpy()
+    entry = np.zeros(n, dtype=np.bool_)
+    exit_ = np.zeros(n, dtype=np.bool_)
+
+    for i in range(n):
+        exit_[i] = direction[i] == "sell"
+        if i > 0:
+            entry[i] = direction[i - 1] == "buy"
+
+    open_arr = pd.to_numeric(df["open"], errors="raise").to_numpy(dtype="float64", copy=False)
+    close_arr = pd.to_numeric(df["close"], errors="raise").to_numpy(dtype="float64", copy=False)
+
+    positions, buy_price, sell_price, daily_return, trade_return, net_value = _calc_position_returns_close_jit(
+        open_arr, close_arr, entry, exit_
+    )
+
+    df["position"] = positions
+    df["buy_price"] = buy_price
+    df["sell_price"] = sell_price
+    df["daily_return"] = daily_return
+    df["net_value"] = net_value
+    df["trade_return"] = trade_return
+
+    fmt_pct = lambda x: f"{x * 100:.2f}%" if pd.notna(x) else np.nan
+    df["daily_return_pct"] = df["daily_return"].apply(fmt_pct)
+    df["trade_return_pct"] = df["trade_return"].apply(fmt_pct)
+    return df
+
+
+def add_position_and_returns_close_auto(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    根据配置选择 numba / 纯 Python 版本。
+    """
+    global _NET_VALUE_JIT_WARNED
+    cfg = get_config()
+    use_jit = bool(cfg.performance.net_value_jit)
+
+    if use_jit and _NUMBA_AVAILABLE:
+        try:
+            return add_position_and_returns_close_jit(df)
+        except Exception as e:
+            if not _NET_VALUE_JIT_WARNED:
+                print(f"add_position_and_returns_close_jit 失败，已回退到纯 Python：{e}")
+                _NET_VALUE_JIT_WARNED = True
+    elif use_jit and (not _NUMBA_AVAILABLE):
+        if not _NET_VALUE_JIT_WARNED:
+            print("NET_VALUE_JIT=1 但未安装 numba，已回退到纯 Python。")
+            _NET_VALUE_JIT_WARNED = True
+
+    return add_position_and_returns_close(df)
 
 
 def add_position_and_returns_close(df: pd.DataFrame) -> pd.DataFrame:
@@ -253,7 +404,7 @@ def merge_net_value_from_trading_dfs(
     for name, df in trading_dfs.items():
         if df is None or df.empty:
             raise ValueError(f"{name}: trading_df 为空，无法计算净值。")
-        processed[name] = add_position_and_returns_close(df)
+        processed[name] = add_position_and_returns_close_auto(df)
 
     if not processed:
         raise ValueError("processed 为空，无法合并净值。")
@@ -413,7 +564,7 @@ def save_net_value_date(*, store: MemoryStore | None = None):
             df = store.return_date_dict.get(name)
             if df is None or df.empty:
                 raise ValueError(f"{name}: return_date 为空，无法计算净值。")
-            store.return_date_with_returns_dict[name] = add_position_and_returns_close(df)
+            store.return_date_with_returns_dict[name] = add_position_and_returns_close_auto(df)
         print("计算最终净值（fast_pipeline=1：输出写入内存）")
         merge_net_value_by_trade_date(store=store)
         print("净值数据处理完成（已写入 merged_net_value_df）")
@@ -433,7 +584,7 @@ def save_net_value_date(*, store: MemoryStore | None = None):
                 df = pd.read_csv(input_path)
             else:
                 df = pd.read_excel(input_path)
-            df_processed = add_position_and_returns_close(df)
+            df_processed = add_position_and_returns_close_auto(df)
             df_processed.to_csv(output_path, index=False)
             print(f"处理完成：{file}")
     print("计算最终净值")

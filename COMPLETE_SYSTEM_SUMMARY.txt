@@ -270,6 +270,8 @@ AI 生成与迭代流程:
   AI_MAX_ITERS   - 迭代次数
   AI_OUTPUT_DIR  - AI输出根目录
   STATE_MACHINE_JIT - 状态机JIT开关
+  NET_VALUE_JIT  - 净值计算JIT开关
+  LOOKBACK_DAYS  - 指标预热天数
   STRATEGY_MODULE - 策略模块
 
 ========================================================================

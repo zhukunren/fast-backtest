@@ -78,6 +78,7 @@ class BacktestConfig:
     default_stock_code: str
     start_time: str
     end_time: str
+    lookback_days: int
     universe_prefixes: tuple[str, ...]
     exclude_bj: bool
     exclude_st: bool
@@ -107,6 +108,7 @@ class PerformanceConfig:
     refresh_stock_list_cache: bool
     debug_stock_list: bool
     state_machine_jit: bool
+    net_value_jit: bool
 
 
 @dataclass(frozen=True)
@@ -233,6 +235,12 @@ def load_config() -> AppConfig:
     ).strip() or "688766.SH"
     start_time = _pick_env("START_TIME", parser.get("backtest", "start_time", fallback="20240101")).strip() or "20240101"
     end_time = _pick_env("END_TIME", parser.get("backtest", "end_time", fallback="20251231")).strip() or "20251231"
+    lookback_days = _parse_int(
+        _pick_env("LOOKBACK_DAYS", parser.get("backtest", "lookback_days", fallback="250")),
+        250,
+    )
+    if lookback_days < 0:
+        raise ValueError(f"lookback_days 不能为负数: {lookback_days}")
 
     prefixes_raw = parser.get("backtest", "universe_prefixes", fallback="300,301,688")
     prefixes = tuple([p.strip() for p in str(prefixes_raw).split(",") if p.strip()])
@@ -243,6 +251,7 @@ def load_config() -> AppConfig:
         default_stock_code=default_stock_code,
         start_time=start_time,
         end_time=end_time,
+        lookback_days=lookback_days,
         universe_prefixes=prefixes,
         exclude_bj=exclude_bj,
         exclude_st=exclude_st,
@@ -299,6 +308,10 @@ def load_config() -> AppConfig:
         _pick_env("STATE_MACHINE_JIT", parser.get("performance", "state_machine_jit", fallback="1")),
         True,
     )
+    net_value_jit = _parse_bool(
+        _pick_env("NET_VALUE_JIT", parser.get("performance", "net_value_jit", fallback="1")),
+        True,
+    )
 
     perf = PerformanceConfig(
         price_cache_size=price_cache_size,
@@ -306,6 +319,7 @@ def load_config() -> AppConfig:
         refresh_stock_list_cache=refresh_stock_list_cache,
         debug_stock_list=debug_stock_list,
         state_machine_jit=state_machine_jit,
+        net_value_jit=net_value_jit,
     )
 
     # --- strategy ---

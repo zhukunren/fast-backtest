@@ -261,7 +261,8 @@ def save_paper_trading_data(
 
                 start_ts = pd.to_datetime(cfg.backtest.start_time, format="%Y%m%d", errors="raise").normalize()
                 end_ts = pd.to_datetime(cfg.backtest.end_time, format="%Y%m%d", errors="raise").normalize()
-                start_with_buffer = (start_ts - pd.Timedelta(days=250)).strftime("%Y%m%d")
+                lookback_days = max(0, int(cfg.backtest.lookback_days))
+                start_with_buffer = (start_ts - pd.Timedelta(days=lookback_days)).strftime("%Y%m%d")
 
                 df_mysql = read_ohlcv_from_mysql(code, "stock", start_date=start_with_buffer, end_date=end_ts.strftime("%Y%m%d"))
                 df_mysql = trade_func(df_mysql)
