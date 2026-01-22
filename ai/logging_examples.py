@@ -20,7 +20,7 @@ def example_1_basic_logging():
     logger.warning("这是一条WARNING日志")
     logger.error("这是一条ERROR日志")
 
-    print("\n日志已保存到: output/logs/")
+    print("\n日志已保存到: ai/output/logs/")
     print("查看日志: python -m ai.log_viewer --read ai_strategy.log")
 
 
@@ -158,7 +158,7 @@ def example_6_exception_logging():
     except Exception as e:
         logger.exception("计算过程中发生异常")
 
-    print("\n异常日志已保存到: output/logs/example6_error.log")
+    print("\n异常日志已保存到: ai/output/logs/example6_error.log")
 
 
 def run_all_examples():

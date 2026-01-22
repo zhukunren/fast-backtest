@@ -13,6 +13,7 @@ from ai.strategy_generator import StrategyGenerator
 from ai.backtest_executor import BacktestExecutor
 from ai.metrics_analyzer import MetricsAnalyzer
 from ai.qwen_client import QwenClient
+from ai.logger import get_logger
 from config import get_config
 
 
@@ -42,6 +43,7 @@ class BasicAIEngine:
         self.executor = BacktestExecutor()
         self.analyzer = MetricsAnalyzer()
         self.output_dir = Path(cfg.ai.output_dir)
+        self.logger = get_logger("ai_basic")
 
     def generate_and_backtest(
         self,
@@ -75,6 +77,13 @@ class BasicAIEngine:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         base_dir = Path(output_dir) if output_dir else self.output_dir
         session_dir = base_dir / f"{timestamp}_{strategy_name}"
+        self.logger.info(
+            "基础生成开始: name=%s start=%s end=%s fast=%s",
+            strategy_name,
+            start_time,
+            end_time,
+            fast_pipeline,
+        )
         try:
             # 1. 生成代码（无约束，直接生成）
             session_dir.mkdir(parents=True, exist_ok=True)
@@ -124,9 +133,17 @@ class BasicAIEngine:
                 encoding='utf-8'
             )
 
+            self.logger.info(
+                "基础生成完成: name=%s return=%s drawdown=%s sharpe=%s",
+                strategy_name,
+                metrics.get("cum_return"),
+                metrics.get("max_drawdown"),
+                metrics.get("sharpe_ratio"),
+            )
             return result
 
         except Exception as e:
+            self.logger.exception("基础生成失败: stage=%s err=%s", stage, e)
             error_text = f"stage: {stage}\nerror: {e}\n\n{traceback.format_exc()}"
             try:
                 session_dir.mkdir(parents=True, exist_ok=True)
@@ -175,6 +192,7 @@ class VIPIterationEngine:
             max_tokens=cfg.ai.max_tokens,
         )
         self.output_dir = Path(cfg.ai.output_dir)
+        self.logger = get_logger("ai_vip")
 
     def optimize_with_constraints(
         self,
@@ -210,6 +228,13 @@ class VIPIterationEngine:
             }
         """
         try:
+            self.logger.info(
+                "VIP优化开始: name=%s max_iters=%s start=%s end=%s",
+                strategy_name,
+                max_iters,
+                start_time,
+                end_time,
+            )
             # 1. 解析约束
             constraints = self.parser.parse(constraints_text)
 
@@ -253,6 +278,7 @@ class VIPIterationEngine:
             return response
 
         except Exception as e:
+            self.logger.exception("VIP优化失败: %s", e)
             return {
                 'success': False,
                 'error': str(e),

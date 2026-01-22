@@ -12,6 +12,7 @@ from config import get_config
 from core.run_metadata import build_run_metadata, write_run_metadata
 from .backtest_executor import BacktestExecutor
 from .constraint_parser import Constraint
+from .logger import get_logger, IterationLogger
 from .metrics_analyzer import MetricsAnalyzer
 from .qwen_client import QwenClient
 from .strategy_generator import StrategyGenerator
@@ -50,6 +51,8 @@ class IterationEngine:
         self.executor = BacktestExecutor()
         self.analyzer = MetricsAnalyzer()
         self.output_base_dir = output_base_dir
+        self.logger = get_logger("ai_iteration")
+        self.iter_logger = IterationLogger(self.logger)
 
     def run(
         self,
@@ -118,6 +121,19 @@ class IterationEngine:
         prev_metrics = None
         failures = None
 
+        self.logger.info(
+            "迭代开始: run_id=%s name=%s max_iters=%s start=%s end=%s fast=%s",
+            run_id,
+            name_hint,
+            max_iters,
+            start_time,
+            end_time,
+            fast_pipeline,
+        )
+        if constraints:
+            for c in constraints:
+                self.logger.info("约束: %s %s %s", c.metric, c.op, c.value)
+
         print(f"[AI] 运行目录: {run_dir}")
         print(f"[AI] 约束条件:")
         for c in constraints:
@@ -126,6 +142,7 @@ class IterationEngine:
         # 迭代循环
         for i in range(1, max_iters + 1):
             print(f"\n[AI] 迭代 {i}/{max_iters}...")
+            self.iter_logger.log_iteration_start(i, max_iters)
             iter_dir = run_dir / "iterations" / f"iter_{i:03d}"
             iter_dir.mkdir(parents=True, exist_ok=True)
 
@@ -139,9 +156,11 @@ class IterationEngine:
                     failures=failures,
                     iteration=i,
                 )
+                self.iter_logger.log_code_generated(i, len(code.splitlines()))
             except Exception as e:
                 print(f"  [错误] 代码生成失败: {e}")
                 (iter_dir / "generation_error.txt").write_text(str(e), encoding="utf-8")
+                self.logger.exception("迭代 %s 代码生成失败: %s", i, e)
                 prev_metrics = None
                 failures = [str(e)]
                 continue
@@ -149,9 +168,11 @@ class IterationEngine:
             # 2. 验证语法
             try:
                 compile(code, "<strategy>", "exec")
+                self.iter_logger.log_syntax_validated(i)
             except SyntaxError as e:
                 print(f"  [错误] 语法错误: {e}")
                 (iter_dir / "compile_error.txt").write_text(str(e), encoding="utf-8")
+                self.logger.exception("迭代 %s 语法错误: %s", i, e)
                 prev_code = code
                 failures = [f"语法错误: {e}"]
                 continue
@@ -162,6 +183,7 @@ class IterationEngine:
 
             # 4. 回测
             try:
+                self.iter_logger.log_backtest_start(i)
                 merged_df = self.executor.run(
                     strategy_path, start_time, end_time, fast_pipeline=fast_pipeline
                 )
@@ -169,6 +191,7 @@ class IterationEngine:
             except Exception as e:
                 print(f"  [错误] 回测失败: {e}")
                 (iter_dir / "backtest_error.txt").write_text(str(e), encoding="utf-8")
+                self.logger.exception("迭代 %s 回测失败: %s", i, e)
                 metrics = {"error": str(e)}
 
             # 保存指标
@@ -184,6 +207,7 @@ class IterationEngine:
                 continue
 
             # 显示指标
+            self.iter_logger.log_backtest_complete(i, metrics)
             print(f"  [指标]")
             for key in ["cum_return", "max_drawdown", "sharpe_ratio", "win_rate"]:
                 if key in metrics:
@@ -195,6 +219,7 @@ class IterationEngine:
 
             # 5. 检查约束
             ok, failures_list = self._check_constraints(metrics, constraints)
+            self.iter_logger.log_constraints_check(i, ok, failures_list)
 
             # 更新最佳
             if best_metrics is None or self._is_better(metrics, best_metrics):
@@ -213,6 +238,7 @@ class IterationEngine:
 
             if ok:
                 print(f"  [成功] 约束条件全部满足！")
+                self.logger.info("迭代成功: run_id=%s best_iter=%s", run_id, i)
                 success_dir = run_dir / "success"
                 success_dir.mkdir(exist_ok=True)
                 final_path = success_dir / f"{name_hint}.py"
@@ -259,6 +285,8 @@ class IterationEngine:
         meta["extra"]["best_iteration"] = best_iteration
         meta["extra"]["best_metrics"] = best_metrics or {}
         write_run_metadata(run_dir, meta, filename="run_meta.json")
+
+        self.logger.warning("迭代失败: run_id=%s best_iter=%s", run_id, best_iteration)
 
         return IterationResult(
             success=False,

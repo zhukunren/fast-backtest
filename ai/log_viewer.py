@@ -8,10 +8,13 @@ from pathlib import Path
 from typing import List, Optional
 
 
+DEFAULT_LOG_DIR = Path(__file__).resolve().parent / "output" / "logs"
+
+
 class LogViewer:
     """日志查看器"""
 
-    def __init__(self, log_dir: Path = Path("output/logs")):
+    def __init__(self, log_dir: Path = DEFAULT_LOG_DIR):
         self.log_dir = log_dir
 
     def list_log_files(self) -> List[str]:
@@ -175,7 +178,7 @@ class CommandLineLogViewer:
         parser.add_argument('--stats', action='store_true', help='显示日志统计')
         parser.add_argument('--export', metavar='FILE', help='导出日志到文件')
         parser.add_argument('--format', choices=['txt', 'json'], default='txt', help='导出格式')
-        parser.add_argument('--dir', default='output/logs', help='日志目录')
+        parser.add_argument('--dir', default=str(DEFAULT_LOG_DIR), help='日志目录')
 
         args = parser.parse_args()
 

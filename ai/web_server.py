@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import threading
 import secrets
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from time import perf_counter
 from pathlib import Path
 from functools import wraps
 from contextlib import contextmanager
@@ -21,6 +23,7 @@ import pandas as pd
 from flask import (
     Flask,
     abort,
+    g,
     jsonify,
     redirect,
     render_template_string,
@@ -30,17 +33,23 @@ from flask import (
     url_for,
 )
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+if __package__ in (None, ""):
+    __package__ = "ai"
+
 from config import get_config
 
 from .constraint_parser import Constraint, ConstraintParser
 from .iteration_engine import IterationEngine
 from .dual_ai_engine import BasicAIEngine
+from .logger import get_logger
 from .metrics_analyzer import MetricsAnalyzer
 from .backtest_executor import BacktestExecutor
 from .strategy_generator import StrategyGenerator
 from .qwen_client import QwenClient
 from .auth_system import get_auth_system
-from core import get_store
 from .user_management import (
     UserRole,
     FeatureManager,
@@ -57,6 +66,41 @@ app.config["SESSION_TYPE"] = "filesystem"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=24)
 
 FRONTEND_DIST_DIR = Path(__file__).resolve().parent / "frontend_dist"
+
+WEB_LOGGER = get_logger("ai_web")
+
+
+@app.before_request
+def _access_log_start() -> None:
+    g._req_start = perf_counter()
+
+
+@app.after_request
+def _access_log_finish(response):
+    try:
+        start = getattr(g, "_req_start", None)
+        ms = (perf_counter() - start) * 1000.0 if start is not None else -1.0
+        remote = request.headers.get("X-Forwarded-For", request.remote_addr or "")
+        user_id = session.get("user_id") if "user_id" in session else ""
+        role = session.get("role") if "role" in session else ""
+        query_keys = ",".join(sorted(request.args.keys()))
+        query_part = f" query_keys={query_keys}" if query_keys else ""
+        size_part = f" bytes={int(request.content_length)}" if request.content_length is not None else ""
+        user_part = f" user_id={user_id} role={role}" if (user_id or role) else ""
+        WEB_LOGGER.info(
+            "access method=%s path=%s status=%s ms=%.2f%s%s ip=%s%s",
+            request.method,
+            request.path,
+            response.status_code,
+            ms,
+            query_part,
+            size_part,
+            remote,
+            user_part,
+        )
+    except Exception:
+        pass
+    return response
 
 @dataclass
 class JobState:
@@ -169,6 +213,27 @@ def _with_user_output_env(user_id: str):
         get_config(reload=True)
 
 
+@contextmanager
+def _with_ai_stats_env():
+    env_map = {
+        "RUN_BACKTEST": "1",
+        "COMPUTE_METRICS": "1",
+    }
+    old_env = {k: os.environ.get(k) for k in env_map.keys()}
+    for k, v in env_map.items():
+        os.environ[k] = v
+    try:
+        get_config(reload=True)
+        yield
+    finally:
+        for k, v in old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        get_config(reload=True)
+
+
 def _normalize_date(value: str) -> str:
     s = str(value or "").strip()
     if re.match(r"^\d{8}$", s):
@@ -215,8 +280,19 @@ def _goal_to_constraints(goal: str, target_value: object) -> list[Constraint]:
     return [Constraint(metric=metric, op=op, value=value, raw=raw)]
 
 
-def _append_job_log(job: JobRecord, message: str) -> None:
+def _log_web(message: str, log_type: str = "info") -> None:
+    if log_type == "error":
+        WEB_LOGGER.error(message)
+    elif log_type == "warning":
+        WEB_LOGGER.warning(message)
+    else:
+        WEB_LOGGER.info(message)
+
+
+def _append_job_log(job: JobRecord, message: str, log_type: str = "info") -> None:
     job.log_tail.append(f"[{datetime.now().strftime('%H:%M:%S')}] {message}")
+    prefix = f"job_id={job.job_id} user_id={job.user_id} "
+    _log_web(prefix + message, log_type=log_type)
 
 
 def _build_qwen_client() -> QwenClient:
@@ -2320,7 +2396,7 @@ def _run_backtest_job(job_id: str, user_id: str, payload: dict) -> None:
             job.error = f"generate_failed: {e}"
             job.ended_at = datetime.now()
             job.progress = {"status": "error", "overall_progress": 1.0, "message": "生成失败"}
-            _append_job_log(job, f"生成失败: {e}")
+            _append_job_log(job, f"生成失败: {e}", log_type="error")
             return
 
     if not strategy_path:
@@ -2328,7 +2404,7 @@ def _run_backtest_job(job_id: str, user_id: str, payload: dict) -> None:
         job.error = "strategy_not_found"
         job.ended_at = datetime.now()
         job.progress = {"status": "error", "overall_progress": 1.0, "message": "未找到策略"}
-        _append_job_log(job, "未找到策略文件")
+        _append_job_log(job, "未找到策略文件", log_type="error")
         return
 
     try:
@@ -2336,11 +2412,11 @@ def _run_backtest_job(job_id: str, user_id: str, payload: dict) -> None:
         _append_job_log(job, "执行回测")
         with CONFIG_LOCK:
             with _with_user_output_env(user_id):
-                executor = BacktestExecutor()
-                merged_df = executor.run(Path(strategy_path), start_time, end_time, fast_pipeline=True)
-                metrics = MetricsAnalyzer().compute(merged_df)
-                store = get_store()
-                summary_df = store.backtest_summary_df.copy() if store.backtest_summary_df is not None else None
+                with _with_ai_stats_env():
+                    executor = BacktestExecutor()
+                    merged_df = executor.run(Path(strategy_path), start_time, end_time, fast_pipeline=True)
+                    metrics = MetricsAnalyzer().compute(merged_df)
+                    summary_df = executor.get_summary_df()
 
         job.progress = {"status": "running", "overall_progress": 0.9, "message": "写入结果"}
         _append_job_log(job, "写入结果")
@@ -2362,7 +2438,7 @@ def _run_backtest_job(job_id: str, user_id: str, payload: dict) -> None:
         job.error = str(e)
         job.ended_at = datetime.now()
         job.progress = {"status": "error", "overall_progress": 1.0, "message": "回测失败"}
-        _append_job_log(job, f"回测失败: {e}")
+        _append_job_log(job, f"回测失败: {e}", log_type="error")
 
 
 def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
@@ -2390,7 +2466,7 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
         job.error = "invalid_goal"
         job.ended_at = datetime.now()
         job.progress = {"status": "error", "overall_progress": 1.0, "message": "目标无效"}
-        _append_job_log(job, "目标无效")
+        _append_job_log(job, "目标无效", log_type="warning")
         return
 
     try:
@@ -2444,11 +2520,11 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
 
         with CONFIG_LOCK:
             with _with_user_output_env(user_id):
-                executor = BacktestExecutor()
-                merged_df = executor.run(Path(best_path), start_time, end_time, fast_pipeline=True)
-                metrics = MetricsAnalyzer().compute(merged_df)
-                store = get_store()
-                summary_df = store.backtest_summary_df.copy() if store.backtest_summary_df is not None else None
+                with _with_ai_stats_env():
+                    executor = BacktestExecutor()
+                    merged_df = executor.run(Path(best_path), start_time, end_time, fast_pipeline=True)
+                    metrics = MetricsAnalyzer().compute(merged_df)
+                    summary_df = executor.get_summary_df()
 
         _finalize_job_outputs(
             job,
@@ -2473,7 +2549,7 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
         job.error = str(e)
         job.ended_at = datetime.now()
         job.progress = {"status": "error", "overall_progress": 1.0, "message": "VIP失败"}
-        _append_job_log(job, f"VIP失败: {e}")
+        _append_job_log(job, f"VIP失败: {e}", log_type="error")
 
 
 @app.route("/api/status", methods=["GET"])
@@ -2538,6 +2614,9 @@ def _run_generation(
         current_job._logs.append(
             {"seq": current_job._log_seq, "message": message, "type": log_type}
         )
+        job_id = getattr(current_job, "job_id", "")
+        prefix = f"job_id={job_id} " if job_id else ""
+        _log_web(prefix + message, log_type=log_type)
 
     try:
         if mode == "basic":

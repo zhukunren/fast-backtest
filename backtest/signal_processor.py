@@ -399,6 +399,8 @@ def save_signal_data(
     *,
     build_trade_segments: bool = False,
     return_data: bool = False,
+    start_time: str | None = None,
+    end_time: str | None = None,
     trade_func=None,
     store: MemoryStore | None = None,
 ) -> Tuple[Optional[pd.DataFrame], Optional[list[pd.Timestamp]]]:
@@ -410,7 +412,9 @@ def save_signal_data(
     fast_pipeline = bool(cfg.run.fast_pipeline)
     store = store or get_store()
 
-    trade_days = get_trade_cal_tushare(cfg.tushare.trade_cal_start, cfg.tushare.trade_cal_end, exchange=cfg.tushare.exchange or "")
+    cal_start = str(start_time or cfg.tushare.trade_cal_start or cfg.backtest.start_time)
+    cal_end = str(end_time or cfg.tushare.trade_cal_end or cfg.backtest.end_time)
+    trade_days = get_trade_cal_tushare(cal_start, cal_end, exchange=cfg.tushare.exchange or "")
     print(f"Tushare 返回 {len(trade_days)} 个交易日")
 
     signal_dir = str(cfg.paths.signal_data)
@@ -478,7 +482,9 @@ def save_signal_data(
 
     df_temp = df[df["trade_date"].dt.normalize().isin(trade_days)]
     df_temp = df_temp[df_temp["direction"] == "buy"]
-    df_temp = select_time(df_temp, start_time=cfg.backtest.start_time, end_time=cfg.backtest.end_time)
+    sel_start = str(start_time or cfg.backtest.start_time)
+    sel_end = str(end_time or cfg.backtest.end_time)
+    df_temp = select_time(df_temp, start_time=sel_start, end_time=sel_end)
     df_temp = df_temp.copy()
 
     sort_cols = ["trade_date"]

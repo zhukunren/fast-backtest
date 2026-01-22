@@ -18,6 +18,11 @@ AI Strategy Agent 配备了**企业级日志系统**，用于记录所有操作�
 | `ai_strategy_error.log` | 错误日志 | ERROR+ | 错误诊断 |
 | `ai_strategy_structured.jsonl` | 结构化日志 | INFO+ | 数据分析 |
 
+补充日志：
+- Web 服务：`ai_web.log`（包含访问请求）
+- 迭代引擎：`ai_iteration.log`
+- 回测执行：`ai_backtest.log`
+
 ### 特点
 
 ✓ **多层次日志** - DEBUG、INFO、WARNING、ERROR、CRITICAL
@@ -32,13 +37,15 @@ AI Strategy Agent 配备了**企业级日志系统**，用于记录所有操作�
 ## 日志位置
 
 ```
-output/logs/
+ai/output/logs/
 ├── ai_strategy.log              # 主日志（所有消息）
 ├── ai_strategy.log.1            # 备份1（自动轮转）
 ├── ai_strategy.log.2            # 备份2
 ├── ai_strategy_error.log        # 错误日志
 └── ai_strategy_structured.jsonl # JSON结构化日志
 ```
+
+可通过环境变量 `AI_LOG_DIR` 覆盖默认目录。
 
 ---
 
@@ -115,7 +122,7 @@ python -m ai.log_viewer --stats
 ======================================================================
 日志系统统计
 ======================================================================
-日志目录: output/logs
+日志目录: ai/output/logs
 总行数: 10,234
 文件大小: 45.23 MB
 
@@ -315,7 +322,7 @@ print(summary)
 from ai.logger import LogViewer
 from pathlib import Path
 
-viewer = LogViewer(Path("output/logs"))
+viewer = LogViewer(Path("ai/output/logs"))
 
 # 读取JSON日志
 json_logs = viewer.read_json_logs()
@@ -414,7 +421,7 @@ log_dir = Path("custom/log/path")
 100次生成：~500MB-2.5GB
 ```
 
-**建议**：定期清理 `output/logs` 目录
+**建议**：定期清理 `ai/output/logs` 目录
 
 ---
 
@@ -428,7 +435,7 @@ python -m ai.log_viewer --stats
 
 # 导出重要日志后删除
 python -m ai.log_viewer --export backup.json --format json
-rm output/logs/*.log*
+rm ai/output/logs/*.log*
 ```
 
 ### 找不到特定的日志
@@ -447,8 +454,8 @@ python -m ai.log_viewer \
 
 检查权限：
 ```bash
-ls -la output/logs
-chmod 755 output/logs
+ls -la ai/output/logs
+chmod 755 ai/output/logs
 ```
 
 ---

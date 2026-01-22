@@ -5,10 +5,20 @@ from __future__ import annotations
 import json
 import logging
 import logging.handlers
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+
+
+def _resolve_log_dir(log_dir: Optional[Path]) -> Path:
+    if log_dir is not None:
+        return Path(log_dir)
+    env_dir = os.environ.get("AI_LOG_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+    return Path(__file__).resolve().parent / "output" / "logs"
 
 # 日志级别颜色定义（仅在终端输出）
 class ColoredFormatter(logging.Formatter):
@@ -42,10 +52,10 @@ class AIStrategyLogger:
 
         Args:
             name: 日志器名称
-            log_dir: 日志目录（如果为None则使用output/logs）
+            log_dir: 日志目录（如果为None则使用 ai/output/logs）
         """
         self.name = name
-        self.log_dir = Path(log_dir or "output/logs")
+        self.log_dir = _resolve_log_dir(log_dir)
         self.log_dir.mkdir(parents=True, exist_ok=True)
 
         # 创建logger
@@ -275,16 +285,24 @@ class SessionLogger:
 
 # 全局日志实例
 _global_logger = None
+_LOGGER_CACHE: dict[str, AIStrategyLogger] = {}
 
-def get_logger(name: str = "ai_strategy") -> AIStrategyLogger:
-    """获取全局日志实例"""
+
+def get_logger(name: str = "ai_strategy", *, log_dir: Optional[Path] = None) -> AIStrategyLogger:
+    """获取日志实例（按名称缓存）"""
+    cached = _LOGGER_CACHE.get(name)
+    if cached is not None:
+        return cached
+    logger = AIStrategyLogger(name, log_dir=log_dir)
+    _LOGGER_CACHE[name] = logger
     global _global_logger
-    if _global_logger is None:
-        _global_logger = AIStrategyLogger(name)
-    return _global_logger
+    if _global_logger is None and name == "ai_strategy":
+        _global_logger = logger
+    return logger
 
 
 def set_logger(logger: AIStrategyLogger):
     """设置全局日志实例"""
     global _global_logger
     _global_logger = logger
+    _LOGGER_CACHE[logger.name] = logger

@@ -77,6 +77,7 @@ ai/
 
 输出目录：
 ├── ai/output/ai_runs/           (AI运行输出 + run_meta.json)
+├── ai/output/logs/              (AI日志)
 ├── output/run_meta/             (回测运行元信息)
 └── output/logs/                 (回测日志)
 
@@ -229,9 +230,12 @@ AI 生成与迭代流程:
   - ai_strategy.log              主日志 (所有消息)
   - ai_strategy_error.log        错误日志 (ERROR+)
   - ai_strategy_structured.jsonl JSON日志
+日志目录：
+  - ai/output/logs/
 
 运行元信息与回测日志：
   - AI运行：ai/output/ai_runs/<run>/run_meta.json
+  - AI日志：ai/output/logs/ai_strategy.log
   - 回测运行：output/run_meta/<run_id>.json、output/logs/backtest_<run_id>.log
 
 快速命令：
@@ -269,6 +273,7 @@ AI 生成与迭代流程:
   AI_MODEL       - 模型名
   AI_MAX_ITERS   - 迭代次数
   AI_OUTPUT_DIR  - AI输出根目录
+  AI_LOG_DIR     - AI日志目录
   STATE_MACHINE_JIT - 状态机JIT开关
   NET_VALUE_JIT  - 净值计算JIT开关
   LOOKBACK_DAYS  - 指标预热天数
@@ -402,9 +407,9 @@ Web界面问题：
   - 约束不满足 → 放宽条件，增加迭代次数
 
 日志问题：
-  - 无法查看 → 确保 output/logs 目录存在
+  - 无法查看 → 确保 ai/output/logs 或 output/logs 目录存在
   - 文件过大 → 导出后删除备份
-  - 权限错误 → chmod 755 output/logs
+  - 权限错误 → chmod 755 ai/output/logs 或 output/logs
   - 缺少 run_meta → 检查 output/run_meta/ 是否写入
 
 API问题：

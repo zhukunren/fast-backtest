@@ -96,6 +96,8 @@ def run_portfolio_backtest(
         top10_df, trade_days = save_signal_data(
             build_trade_segments=build_trade_segments,
             return_data=True,
+            start_time=start_time,
+            end_time=end_time,
             trade_func=trade_func,
             store=store,
         )
@@ -119,6 +121,8 @@ def run_portfolio_backtest(
         top10_df, trade_days = save_signal_data(
             build_trade_segments=cfg.run.build_trade_segments,
             return_data=True,
+            start_time=start_time,
+            end_time=end_time,
             trade_func=trade_func,
             store=store,
         )
