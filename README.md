@@ -17,6 +17,7 @@
 ├── indicators/             # 指标层
 │   └── indicator_utils.py # 技术指标函数
 ├── ai/                     # AI 策略工作流
+│   └── output/             # AI 生成输出 (ai_runs 等)
 ├── strategies/             # 策略层
 │   ├── base.py            # 策略基类
 │   ├── strategy_loader.py # 策略动态加载
@@ -32,7 +33,7 @@
 │   └── portfolio.py       # 组合回测编排
 ├── main.py                 # 主入口
 ├── tests/                  # 简单测试脚本
-└── output/                 # 输出目录
+└── output/                 # 回测输出目录 (signals/trades/net_value + run_meta/logs)
 ```
 
 ## 快速开始
@@ -57,12 +58,11 @@
 
 ## 策略开发
 
-策略文件必须包含:
-- `Strategy` 类 (继承 `BaseStrategy`)
-- `STRATEGY_META` 元信息
-- `trade_function(df)` 方法
+策略模块支持两种形式:
+1. 定义 `Strategy` 类 (继承 `BaseStrategy`)
+2. 直接提供 `STRATEGY_META` + `trade_function(df)`（系统会自动包装为策略类）
 
-示例:
+示例（类形式）:
 ```python
 from strategies.base import BaseStrategy
 
@@ -79,6 +79,22 @@ class Strategy(BaseStrategy):
         df["direction"] = ""  # 'buy'/'sell'/''
         df["score"] = 0.0
         return df
+```
+
+示例（函数形式）:
+```python
+STRATEGY_META = {
+    "top_n": 8,
+    "sort_spec": ["-score"],
+    "append_stock_code_tiebreaker": True,
+    "portfolio_num_j": 4,
+    "portfolio_num_i": 2,
+}
+
+def trade_function(df):
+    df["direction"] = ""  # 'buy'/'sell'/''
+    df["score"] = 0.0
+    return df
 ```
 
 内置策略示例:
@@ -105,7 +121,7 @@ class Strategy(BaseStrategy):
    - `--fast-pipeline` 开启内存模式加速
    - `--promote` 成功后复制到 `strategies/builtin/`
    - `--update-config` 成功后写入 `config.ini` 的 `strategy.module`
-4. 输出目录：`output/ai_runs/<时间戳_名称>/`（每轮迭代策略代码 + 指标 JSON）
+4. 输出目录：`ai/output/ai_runs/<时间戳_名称>/`（每轮迭代策略代码 + 指标 JSON）
 
 ## 配置说明
 
@@ -115,18 +131,28 @@ class Strategy(BaseStrategy):
 - `run_backtest`: 1=执行回测, 0=跳过
 - `compute_metrics`: 1=计算指标, 0=仅生成信号
 - `n_jobs`: 并行进程数 (auto=自动)
+- `batch_size`: Joblib 批大小 (auto=自动)
+- `state_machine_jit`: 1=启用状态机 JIT (需要 numba), 0=关闭
 
 ## 性能优化
 
 - FAST_PIPELINE模式: 全内存操作，避免CSV I/O
 - Joblib并行: 多进程批量回测
 - 数据缓存: 行情数据LRU缓存
+- 状态机可选Numba加速: `performance.state_machine_jit=1` 或 `STATE_MACHINE_JIT=1`
+
+## 运行元信息与日志
+
+- 回测元信息：`output/run_meta/<run_id>.json`
+- 回测日志：`output/logs/backtest_<run_id>.log`
 
 ## 测试
 
 无统一测试框架，可运行基础检查脚本：
 ```powershell
 python tests/test_basic.py
+python tests/test_state_machine.py
+python tests/test_schema.py
 ```
 
 ## 复现检查（固定日期切片）
@@ -141,11 +167,6 @@ python tests/test_basic.py
    ```
 2. 查看 TopN 切片（示例日期 2025-05-16）:
    ```powershell
-@'
-import pandas as pd
-df = pd.read_csv(r"output\signal_data\merged_signals.csv")
-df["trade_date"] = pd.to_datetime(df["trade_date"]).dt.strftime("%Y-%m-%d")
-print(df[df["trade_date"] == "2025-05-16"][["trade_date", "stock_code"]].head(10))
-'@ | python -
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
    ```
 3. 与原项目相同日期的 TopN/return_date 输出对比，确认一致性。

@@ -6,7 +6,7 @@ from .global_store import (
     merged_signals_df, signal_input_report_df, signal_daily_summary_df,
     all_trade_dates_df, all_trade_dates_report_df,
     return_date_dict, return_date_with_returns_dict, merged_net_value_df,
-    clear_memory_outputs
+    clear_memory_outputs, get_store, create_store, MemoryStore
 )
 from .strategy_spec import (
     get_strategy_spec,
@@ -17,6 +17,9 @@ from .strategy_spec import (
     get_strategy_module,
     resolve_trade_function,
 )
+from .run_logger import get_run_logger
+from .run_metadata import build_run_metadata, create_run_id, write_run_metadata
+from .schema import normalize_signal_frame, normalize_trade_output
 
 __all__ = [
     # global_store
@@ -24,8 +27,12 @@ __all__ = [
     'merged_signals_df', 'signal_input_report_df', 'signal_daily_summary_df',
     'all_trade_dates_df', 'all_trade_dates_report_df',
     'return_date_dict', 'return_date_with_returns_dict', 'merged_net_value_df',
-    'clear_memory_outputs',
+    'clear_memory_outputs', 'get_store', 'create_store', 'MemoryStore',
     # strategy_spec
     'get_strategy_spec', 'StrategySpec', 'parse_sort_spec', 'write_strategy_spec', 'set_strategy_module',
     'get_strategy_module', 'resolve_trade_function',
+    # run metadata/logging
+    'get_run_logger', 'build_run_metadata', 'create_run_id', 'write_run_metadata',
+    # schema
+    'normalize_signal_frame', 'normalize_trade_output',
 ]

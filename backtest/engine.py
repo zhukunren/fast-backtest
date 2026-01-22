@@ -13,8 +13,7 @@ import pandas as pd
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
-from core import get_strategy_spec, get_strategy_module, set_strategy_module
-from core import global_store as GS
+from core import get_strategy_spec, get_strategy_module, set_strategy_module, get_store, MemoryStore, normalize_trade_output
 from data import read_ohlcv_from_mysql, select_time
 from strategies import load_strategy
 
@@ -410,6 +409,7 @@ def backtest_one_stock(
     df = trade_func(df)
     if df is None or df.empty:
         return None
+    df = normalize_trade_output(df, sort_spec=spec.sort_spec)
 
     sort_cols = [c for c, _asc in spec.sort_spec if c and str(c).lower() not in {"trade_date"}]
     missing_cols = [c for c in sort_cols if c not in df.columns]
@@ -504,6 +504,8 @@ def backtest_all_stocks(
     start_time: str,
     end_time: str,
     trade_func: callable,
+    *,
+    store: MemoryStore | None = None,
 ) -> list:
     """
     批量回测所有股票
@@ -513,6 +515,7 @@ def backtest_all_stocks(
 
     cfg = get_config()
     fast_pipeline = bool(cfg.run.fast_pipeline)
+    store = store or get_store()
 
     from data import get_all_stocks
     all_stocks = get_all_stocks()
@@ -549,17 +552,17 @@ def backtest_all_stocks(
 
     all_results = []
     if fast_pipeline:
-        GS.signal_data_dict.clear()
-        GS.stock_data_dict.clear()
+        store.signal_data_dict.clear()
+        store.stock_data_dict.clear()
         for item in results:
             if isinstance(item, dict) and "summary" in item:
                 all_results.append(item["summary"])
                 sig = item.get("signal_df")
                 if isinstance(sig, pd.DataFrame) and (not sig.empty):
-                    GS.signal_data_dict[item.get("stock_code") or sig["stock_code"].iloc[0]] = sig
+                    store.signal_data_dict[item.get("stock_code") or sig["stock_code"].iloc[0]] = sig
                 price_df = item.get("price_df")
                 if isinstance(price_df, pd.DataFrame) and (not price_df.empty):
-                    GS.stock_data_dict[item.get("stock_code")] = price_df
+                    store.stock_data_dict[item.get("stock_code")] = price_df
             else:
                 all_results.append(item)
     else:
@@ -568,7 +571,7 @@ def backtest_all_stocks(
     if all_results:
         df_summary = pd.DataFrame(all_results)
         if fast_pipeline:
-            GS.backtest_summary_df = df_summary.copy()
+            store.backtest_summary_df = df_summary.copy()
         else:
             df_summary.to_csv("backtest_summary.csv", index=False)
 

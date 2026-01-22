@@ -51,6 +51,19 @@ def load_strategy(module_path: str) -> BaseStrategy:
         if issubclass(module.Strategy, BaseStrategy):
             return module.Strategy()
 
+    trade_func = getattr(module, "trade_function", None)
+    meta = getattr(module, "STRATEGY_META", None)
+    if callable(trade_func) and isinstance(meta, dict):
+        meta_copy = dict(meta)
+
+        class GeneratedStrategy(BaseStrategy):
+            STRATEGY_META = meta_copy
+
+            def trade_function(self, df):
+                return trade_func(df)
+
+        return GeneratedStrategy()
+
     raise ValueError(
         f"策略模块格式不正确: {module_path}\n"
         "需要定义 Strategy 类 (继承 BaseStrategy)"

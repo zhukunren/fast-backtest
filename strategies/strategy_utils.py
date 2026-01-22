@@ -1,6 +1,14 @@
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
+
+try:
+    from numba import njit
+except Exception:
+    njit = None
+
+_INDEX_CACHE: dict = {}
 
 
 def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -116,3 +124,212 @@ def align_timing_signal(timing_ok: pd.Series, df: pd.DataFrame) -> pd.Series:
             )
 
     return timing_ok.fillna(False).astype(bool)
+
+
+def read_index_cached(
+    symbol_code: str,
+    df: pd.DataFrame,
+    *,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    columns: list[str] | None = None,
+) -> pd.DataFrame:
+    from data import read_day_from_mysql
+
+    if start_date is None or end_date is None:
+        if df.empty:
+            raise ValueError("df is empty; cannot infer index date range.")
+        start_ts = pd.Timestamp(df["trade_date"].iloc[0]).normalize()
+        end_ts = pd.Timestamp(df["trade_date"].iloc[-1]).normalize()
+        if start_date is None:
+            start_date = start_ts.strftime("%Y%m%d")
+        if end_date is None:
+            end_date = end_ts.strftime("%Y%m%d")
+
+    cols_key = tuple(columns) if columns else None
+    key = (str(symbol_code), str(start_date or ""), str(end_date or ""), cols_key)
+
+    if key in _INDEX_CACHE:
+        return _INDEX_CACHE[key].copy()
+
+    out = read_day_from_mysql(
+        str(symbol_code),
+        symbol_type="index",
+        start_date=start_date,
+        end_date=end_date,
+        columns=columns,
+    )
+    _INDEX_CACHE[key] = out
+    return out.copy()
+
+
+def _apply_trade_state_machine_py(
+    buy_raw: np.ndarray,
+    sell_raw: np.ndarray,
+    trade_dates: np.ndarray | None = None,
+    stock_code: str | None = None,
+    print_on_shift: bool = True,
+) -> tuple[np.ndarray, np.ndarray]:
+    """状态机（A股 T+1）：买入次日开盘成交，卖出当日收盘成交；若买入后次日触发卖出则顺延一天。"""
+    n = len(buy_raw)
+    buy_trade = np.zeros(n, dtype=bool)
+    sell_trade = np.zeros(n, dtype=bool)
+
+    in_trade = False
+    buy_pos: int | None = None
+    pending_sell_pos: int | None = None
+
+    if trade_dates is None:
+        trade_dates = np.array([""] * n)
+    code_val = str(stock_code or "")
+
+    for i in range(n):
+        if not in_trade:
+            if buy_raw[i] and i < n - 1:
+                buy_trade[i] = True
+                in_trade = True
+                buy_pos = i
+                pending_sell_pos = None
+            continue
+
+        if buy_pos is None:
+            in_trade = False
+            pending_sell_pos = None
+            continue
+
+        if pending_sell_pos is not None:
+            if i >= pending_sell_pos:
+                sell_trade[i] = True
+                in_trade = False
+                buy_pos = None
+                pending_sell_pos = None
+            continue
+
+        if sell_raw[i] and (i > buy_pos):
+            if i == buy_pos + 1:
+                pending_sell_pos = i + 1
+                if pending_sell_pos < n:
+                    if print_on_shift:
+                        buy_date = trade_dates[buy_pos]
+                        sell_date = trade_dates[i]
+                        delay_date = trade_dates[pending_sell_pos]
+                        print(
+                            f"[T+1] {code_val} 买入后次日卖出信号无效，已顺延：buy={buy_date} sell={sell_date} -> {delay_date}"
+                        )
+                    continue
+
+                if print_on_shift:
+                    buy_date = trade_dates[buy_pos]
+                    sell_date = trade_dates[i]
+                    print(
+                        f"[T+1] {code_val} 买入后次日卖出信号无法顺延（样本结束），保留卖出信号：buy={buy_date} sell={sell_date}"
+                    )
+                sell_trade[i] = True
+                in_trade = False
+                buy_pos = None
+                pending_sell_pos = None
+                continue
+
+            sell_trade[i] = True
+            in_trade = False
+            buy_pos = None
+            continue
+
+    return buy_trade, sell_trade
+
+
+def _should_use_state_machine_jit() -> bool:
+    """Return True if JIT is enabled and available."""
+    use_jit = True
+    try:
+        from config import get_config
+
+        cfg = get_config()
+        if hasattr(cfg, "state_machine_jit"):
+            use_jit = bool(getattr(cfg, "state_machine_jit"))
+        else:
+            use_jit = bool(getattr(cfg.performance, "state_machine_jit", True))
+    except Exception:
+        use_jit = True
+    return bool(use_jit) and (njit is not None)
+
+
+if njit is not None:
+
+    @njit(cache=True)
+    def _apply_trade_state_machine_jit(
+        buy_raw: np.ndarray,
+        sell_raw: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Numba JIT version of the state machine (no printing, no trade_dates)."""
+        n = len(buy_raw)
+        buy_trade = np.zeros(n, dtype=np.bool_)
+        sell_trade = np.zeros(n, dtype=np.bool_)
+
+        in_trade = False
+        buy_pos = -1
+        pending_sell_pos = -1
+
+        for i in range(n):
+            if not in_trade:
+                if buy_raw[i] and i < n - 1:
+                    buy_trade[i] = True
+                    in_trade = True
+                    buy_pos = i
+                    pending_sell_pos = -1
+                continue
+
+            if buy_pos < 0:
+                in_trade = False
+                pending_sell_pos = -1
+                continue
+
+            if pending_sell_pos >= 0:
+                if i >= pending_sell_pos:
+                    sell_trade[i] = True
+                    in_trade = False
+                    buy_pos = -1
+                    pending_sell_pos = -1
+                continue
+
+            if sell_raw[i] and (i > buy_pos):
+                if i == buy_pos + 1:
+                    pending_sell_pos = i + 1
+                    if pending_sell_pos < n:
+                        continue
+                    sell_trade[i] = True
+                    in_trade = False
+                    buy_pos = -1
+                    pending_sell_pos = -1
+                    continue
+
+                sell_trade[i] = True
+                in_trade = False
+                buy_pos = -1
+                continue
+
+        return buy_trade, sell_trade
+else:
+    _apply_trade_state_machine_jit = None
+
+
+def apply_trade_state_machine(
+    buy_raw: np.ndarray,
+    sell_raw: np.ndarray,
+    trade_dates: np.ndarray | None = None,
+    stock_code: str | None = None,
+    print_on_shift: bool = True,
+) -> tuple[np.ndarray, np.ndarray]:
+    """State machine with optional JIT path controlled by config."""
+    if _should_use_state_machine_jit() and _apply_trade_state_machine_jit is not None:
+        try:
+            return _apply_trade_state_machine_jit(buy_raw, sell_raw)
+        except Exception:
+            pass
+    return _apply_trade_state_machine_py(
+        buy_raw,
+        sell_raw,
+        trade_dates=trade_dates,
+        stock_code=stock_code,
+        print_on_shift=print_on_shift,
+    )

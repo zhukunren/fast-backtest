@@ -15,10 +15,11 @@ import numpy as np
 import pandas as pd
 
 from config import get_config
-from core import get_strategy_spec, write_strategy_spec, clear_memory_outputs, set_strategy_module
+from core import get_strategy_spec, write_strategy_spec, clear_memory_outputs, set_strategy_module, create_store
+from core.run_logger import get_run_logger
+from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
 from strategies import load_strategy
 from backtest import run_portfolio_backtest
-
 
 def compute_max_drawdown(series: pd.Series) -> float:
     """计算最大回撤率"""
@@ -28,7 +29,7 @@ def compute_max_drawdown(series: pd.Series) -> float:
     return abs(max_drawdown)
 
 
-def clear_output_files(cfg) -> None:
+def clear_output_files(cfg, *, store=None) -> None:
     """清理输出文件"""
     for p in [
         cfg.paths.signal_data,
@@ -48,12 +49,28 @@ def clear_output_files(cfg) -> None:
                 continue
             child.unlink()
     print("输出目录清理完成")
-    clear_memory_outputs()
+    clear_memory_outputs(store=store)
 
 
 def main():
     t0 = time.time()
     cfg = get_config()
+    run_id = create_run_id()
+    store = create_store()
+    output_root = Path(cfg.paths.signal_data).parent
+    run_meta_dir = output_root / "run_meta"
+    logger = get_run_logger(run_id, output_root / "logs")
+    prefixes = ",".join(cfg.backtest.universe_prefixes)
+    if not prefixes:
+        prefixes = "ALL"
+    logger.info(
+        "run_start run_id=%s module=%s universe_prefixes=%s exclude_bj=%s exclude_st=%s",
+        run_id,
+        cfg.strategy.module,
+        prefixes,
+        cfg.backtest.exclude_bj,
+        cfg.backtest.exclude_st,
+    )
 
     # 清理输出
     if cfg.run.clear_all_tables:
@@ -66,11 +83,11 @@ def main():
                         os.remove(file_path)
                     except:
                         pass
-        clear_memory_outputs()
+        clear_memory_outputs(store=store)
         print("清理完成")
     elif cfg.run.clear_outputs:
         print("开始清理输出目录...")
-        clear_output_files(cfg)
+        clear_output_files(cfg, store=store)
 
     # 加载策略
     try:
@@ -78,8 +95,20 @@ def main():
         set_strategy_module(strategy)
         print(f"[STRATEGY] 已加载策略: {strategy}")
     except Exception as e:
+        logger.exception("strategy_load_failed module=%s", cfg.strategy.module)
         print(f"[ERROR] 无法加载策略: {e}")
         print("请检查 config.ini 的 [strategy] module 配置或 STRATEGY_MODULE 环境变量")
+        meta = build_run_metadata(
+            cfg,
+            run_id=run_id,
+            start_time=cfg.backtest.start_time,
+            end_time=cfg.backtest.end_time,
+            fast_pipeline=cfg.run.fast_pipeline,
+            strategy_module=cfg.strategy.module,
+            strategy_meta=None,
+            extra={"status": "failed", "reason": f"load_strategy: {e}"},
+        )
+        write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
         return
 
     spec = get_strategy_spec()
@@ -88,14 +117,37 @@ def main():
         f"sort_spec={list(spec.sort_spec)} "
         f"portfolio={int(spec.portfolio_num_j)}x{int(spec.portfolio_num_i)}"
     )
+    logger.info("strategy_loaded run_id=%s module=%s", run_id, cfg.strategy.module)
+    meta = build_run_metadata(
+        cfg,
+        run_id=run_id,
+        start_time=cfg.backtest.start_time,
+        end_time=cfg.backtest.end_time,
+        fast_pipeline=cfg.run.fast_pipeline,
+        strategy_module=cfg.strategy.module,
+        strategy_meta=spec,
+        extra={"status": "running"},
+    )
+    write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
 
     # 执行回测
-    merged_df = run_portfolio_backtest(
-        cfg.backtest.start_time,
-        cfg.backtest.end_time,
-        trade_func=strategy.trade_function,
-        fast_pipeline=cfg.run.fast_pipeline,
-    )
+    try:
+        merged_df = run_portfolio_backtest(
+            cfg.backtest.start_time,
+            cfg.backtest.end_time,
+            trade_func=strategy.trade_function,
+            fast_pipeline=cfg.run.fast_pipeline,
+            logger=logger,
+            run_id=run_id,
+            store=store,
+        )
+    except Exception as e:
+        logger.exception("run_portfolio_backtest_failed run_id=%s", run_id)
+        meta["extra"]["status"] = "failed"
+        meta["extra"]["reason"] = f"run_portfolio_backtest: {e}"
+        meta["duration_sec"] = float(time.time() - t0)
+        write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
+        raise
 
     # 输出结果
     print("\n" + "=" * 50)
@@ -109,6 +161,16 @@ def main():
         max_drawdown = compute_max_drawdown(merged_df['sum_net_value'])
         print(f"累计收益率: {(final_net_value - 1) * 100:.2f}%")
         print(f"最大回撤: {max_drawdown * 100:.2f}%")
+        meta["result"] = {
+            "final_net_value": float(final_net_value),
+            "cum_return": float(final_net_value - 1),
+            "max_drawdown": float(max_drawdown),
+        }
+
+    meta["duration_sec"] = float(time.time() - t0)
+    meta["extra"]["status"] = "completed"
+    write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
+    logger.info("run_complete run_id=%s duration=%.2f", run_id, meta["duration_sec"])
 
 
 if __name__ == '__main__':

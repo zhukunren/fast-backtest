@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 
 from strategies.base import BaseStrategy
-from .common import prepare_ohlcv, apply_trade_filter
+from strategies.builtin.common import finalize_signals, preprocess_ohlcv
+from strategies.strategy_utils import validate_sort_spec_columns
 
 
 class Strategy(BaseStrategy):
@@ -12,36 +13,25 @@ class Strategy(BaseStrategy):
         "top_n": 10,
         "sort_spec": ["-score"],
         "append_stock_code_tiebreaker": True,
-        "portfolio_num_j": 4,
+        "portfolio_num_j": 5,
         "portfolio_num_i": 2,
     }
 
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
-        df = prepare_ohlcv(df)
+        df = preprocess_ohlcv(df)
 
-        close = df["close"]
-        ma_fast = close.rolling(10, min_periods=10).mean()
-        ma_slow = close.rolling(30, min_periods=30).mean()
+        df["ma_fast"] = df["close"].rolling(10, min_periods=10).mean()
+        df["ma_slow"] = df["close"].rolling(30, min_periods=30).mean()
 
-        cross_up = (ma_fast > ma_slow) & (ma_fast.shift(1) <= ma_slow.shift(1))
-        cross_down = (ma_fast < ma_slow) & (ma_fast.shift(1) >= ma_slow.shift(1))
+        cross_up = (df["ma_fast"] > df["ma_slow"]) & (df["ma_fast"].shift(1) <= df["ma_slow"].shift(1))
+        cross_down = (df["ma_fast"] < df["ma_slow"]) & (df["ma_fast"].shift(1) >= df["ma_slow"].shift(1))
 
-        score = (ma_fast / ma_slow - 1).replace([np.inf, -np.inf], np.nan).fillna(0.0)
+        buy_cond = cross_up
+        sell_cond = cross_down
 
-        buy_trade, sell_trade = apply_trade_filter(
-            cross_up.fillna(False).to_numpy(dtype=bool),
-            cross_down.fillna(False).to_numpy(dtype=bool),
-        )
+        df["score"] = (df["ma_fast"] / df["ma_slow"] - 1.0).replace([np.inf, -np.inf], np.nan)
+        df["score"] = df["score"].fillna(-1e9).astype(float)
 
-        df["ma_fast"] = ma_fast
-        df["ma_slow"] = ma_slow
-        df["score"] = pd.to_numeric(score, errors="coerce").fillna(0.0)
-        df["BUY_SIGNAL"] = buy_trade
-        df["SELL_SIGNAL"] = sell_trade
-        df["direction"] = np.select(
-            [df["SELL_SIGNAL"], df["BUY_SIGNAL"]],
-            ["sell", "buy"],
-            default="",
-        )
-
+        df = finalize_signals(df, buy_cond, sell_cond)
+        validate_sort_spec_columns(df, self.STRATEGY_META.get("sort_spec"))
         return df

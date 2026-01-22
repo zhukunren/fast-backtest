@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from config import get_config
-from core import global_store as GS
+from core import get_store, MemoryStore
 
 
 def add_position_and_returns(df: pd.DataFrame) -> pd.DataFrame:
@@ -152,8 +152,9 @@ def add_position_and_returns_close(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def merge_net_value_by_trade_date() -> pd.DataFrame:
+def merge_net_value_by_trade_date(*, store: MemoryStore | None = None) -> pd.DataFrame:
     cfg = get_config()
+    store = store or get_store()
     fast_pipeline = bool(cfg.run.fast_pipeline)
     input_folder = str(cfg.paths.return_date_with_returns)
     output_folder = str(cfg.paths.net_value_unique_date)
@@ -163,7 +164,10 @@ def merge_net_value_by_trade_date() -> pd.DataFrame:
     dfs = []
 
     if fast_pipeline:
-        items = [(name, GS.return_date_with_returns_dict.get(name)) for name in sorted(GS.return_date_with_returns_dict.keys(), key=str.casefold)]
+        items = [
+            (name, store.return_date_with_returns_dict.get(name))
+            for name in sorted(store.return_date_with_returns_dict.keys(), key=str.casefold)
+        ]
         if not items:
             raise FileNotFoundError("fast_pipeline=1 但 return_date_with_returns_dict 为空。")
     else:
@@ -219,7 +223,7 @@ def merge_net_value_by_trade_date() -> pd.DataFrame:
     merged_df["sum_net_value"] = merged_df[value_cols].mean(axis=1, skipna=True)
 
     out = merged_df.reset_index().rename(columns={"index": "trade_date"})
-    GS.merged_net_value_df = out.copy()
+    store.merged_net_value_df = out.copy()
 
     if fast_pipeline:
         print("已完成净值合并（fast_pipeline=1：输出写入内存 merged_net_value_df）")
@@ -236,12 +240,14 @@ def merge_net_value_from_trading_dfs(
     *,
     output_folder: Optional[str] = None,
     write_file: bool = True,
+    store: MemoryStore | None = None,
 ) -> pd.DataFrame:
     if not trading_dfs:
         raise ValueError("trading_dfs 为空，无法合并净值。")
 
     cfg = get_config()
     fast_pipeline = bool(cfg.run.fast_pipeline)
+    store = store or get_store()
 
     processed = {}
     for name, df in trading_dfs.items():
@@ -253,8 +259,8 @@ def merge_net_value_from_trading_dfs(
         raise ValueError("processed 为空，无法合并净值。")
 
     if fast_pipeline:
-        GS.return_date_with_returns_dict.clear()
-        GS.return_date_with_returns_dict.update({k: v.copy() for k, v in processed.items()})
+        store.return_date_with_returns_dict.clear()
+        store.return_date_with_returns_dict.update({k: v.copy() for k, v in processed.items()})
 
     dfs = []
     for name, df in processed.items():
@@ -282,7 +288,7 @@ def merge_net_value_from_trading_dfs(
 
     out = merged.reset_index().rename(columns={"index": "trade_date"})
 
-    GS.merged_net_value_df = out.copy()
+    store.merged_net_value_df = out.copy()
 
     if write_file and (not fast_pipeline):
         out_dir = output_folder or str(cfg.paths.net_value_unique_date)
@@ -393,22 +399,23 @@ def plot_net_value(df, win_rates=None):
     fig.show()
 
 
-def save_net_value_date():
+def save_net_value_date(*, store: MemoryStore | None = None):
     print("开始处理组合净值...")
     cfg = get_config()
     fast_pipeline = bool(cfg.run.fast_pipeline)
+    store = store or get_store()
     input_folder = str(cfg.paths.return_date)
     output_folder = str(cfg.paths.return_date_with_returns)
 
     if fast_pipeline:
-        GS.return_date_with_returns_dict.clear()
-        for name in sorted(GS.return_date_dict.keys(), key=str.casefold):
-            df = GS.return_date_dict.get(name)
+        store.return_date_with_returns_dict.clear()
+        for name in sorted(store.return_date_dict.keys(), key=str.casefold):
+            df = store.return_date_dict.get(name)
             if df is None or df.empty:
                 raise ValueError(f"{name}: return_date 为空，无法计算净值。")
-            GS.return_date_with_returns_dict[name] = add_position_and_returns_close(df)
+            store.return_date_with_returns_dict[name] = add_position_and_returns_close(df)
         print("计算最终净值（fast_pipeline=1：输出写入内存）")
-        merge_net_value_by_trade_date()
+        merge_net_value_by_trade_date(store=store)
         print("净值数据处理完成（已写入 merged_net_value_df）")
         return
 
@@ -430,5 +437,5 @@ def save_net_value_date():
             df_processed.to_csv(output_path, index=False)
             print(f"处理完成：{file}")
     print("计算最终净值")
-    merge_net_value_by_trade_date()
+    merge_net_value_by_trade_date(store=store)
     print("净值数据处理完成")

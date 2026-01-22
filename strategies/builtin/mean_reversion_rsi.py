@@ -4,44 +4,32 @@ import numpy as np
 import pandas as pd
 
 from strategies.base import BaseStrategy
-from .common import prepare_ohlcv, apply_trade_filter, rsi
+from strategies.builtin.common import calc_rsi, finalize_signals, preprocess_ohlcv
+from strategies.strategy_utils import validate_sort_spec_columns
 
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
-        "top_n": 8,
+        "top_n": 10,
         "sort_spec": ["-score"],
         "append_stock_code_tiebreaker": True,
-        "portfolio_num_j": 4,
+        "portfolio_num_j": 5,
         "portfolio_num_i": 2,
     }
 
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
-        df = prepare_ohlcv(df)
+        df = preprocess_ohlcv(df)
 
-        close = df["close"]
-        ma20 = close.rolling(20, min_periods=20).mean()
-        rsi14 = rsi(close, 14)
+        df["ma_20"] = df["close"].rolling(20, min_periods=20).mean()
+        df["rsi_14"] = calc_rsi(df["close"], period=14)
+        df["dev"] = df["close"] / df["ma_20"] - 1.0
 
-        buy_cond = (rsi14 < 30) & (close < ma20)
-        sell_cond = rsi14 > 50
+        buy_cond = (df["rsi_14"] <= 30) & (df["dev"] <= -0.03)
+        sell_cond = (df["rsi_14"] >= 55) | (df["dev"] >= 0)
 
-        score = ((30 - rsi14) / 30.0).replace([np.inf, -np.inf], np.nan).fillna(0.0)
+        df["score"] = (-df["dev"]).replace([np.inf, -np.inf], np.nan)
+        df["score"] = df["score"].fillna(-1e9).astype(float)
 
-        buy_trade, sell_trade = apply_trade_filter(
-            buy_cond.fillna(False).to_numpy(dtype=bool),
-            sell_cond.fillna(False).to_numpy(dtype=bool),
-        )
-
-        df["ma20"] = ma20
-        df["rsi14"] = rsi14
-        df["score"] = pd.to_numeric(score, errors="coerce").fillna(0.0)
-        df["BUY_SIGNAL"] = buy_trade
-        df["SELL_SIGNAL"] = sell_trade
-        df["direction"] = np.select(
-            [df["SELL_SIGNAL"], df["BUY_SIGNAL"]],
-            ["sell", "buy"],
-            default="",
-        )
-
+        df = finalize_signals(df, buy_cond, sell_cond)
+        validate_sort_spec_columns(df, self.STRATEGY_META.get("sort_spec"))
         return df

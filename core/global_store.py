@@ -8,64 +8,92 @@ from typing import Dict, Optional
 
 import pandas as pd
 
+_STORE_DEFAULTS = {
+    # Backtest 阶段（单票输出）
+    "signal_data_dict": dict,
+    "stock_data_dict": dict,
+    "trade_data_dict": dict,
+    "backtest_summary_df": lambda: None,
+    # Paper 流水线（组合输出）
+    "merged_signals_df": lambda: None,
+    "signal_input_report_df": lambda: None,
+    "signal_daily_summary_df": lambda: None,
+    "all_trade_dates_df": lambda: None,
+    "all_trade_dates_report_df": lambda: None,
+    "return_date_dict": dict,
+    "return_date_with_returns_dict": dict,
+    "merged_net_value_df": lambda: None,
+}
+_STORE_FIELDS = set(_STORE_DEFAULTS.keys())
+
 # ==========
 # Backtest 阶段（单票输出）
 # ==========
-# signal_data/{stock}_signal.csv
-signal_data_dict: Dict[str, pd.DataFrame] = {}
-
-# stock_data/{stock}_data.csv
-stock_data_dict: Dict[str, pd.DataFrame] = {}
-
-# trade_data/{stock}_trades.csv
-trade_data_dict: Dict[str, pd.DataFrame] = {}
-
-# backtest_summary.csv
+signal_data_dict: Dict[str, pd.DataFrame] = _STORE_DEFAULTS["signal_data_dict"]()
+stock_data_dict: Dict[str, pd.DataFrame] = _STORE_DEFAULTS["stock_data_dict"]()
+trade_data_dict: Dict[str, pd.DataFrame] = _STORE_DEFAULTS["trade_data_dict"]()
 backtest_summary_df: Optional[pd.DataFrame] = None
 
 # ==========
 # Paper 流水线（组合输出）
 # ==========
-# signal_data/merged_signals.csv
 merged_signals_df: Optional[pd.DataFrame] = None
-
-# signal_data/signal_input_report.csv
 signal_input_report_df: Optional[pd.DataFrame] = None
-
-# signal_data/signal_daily_summary.csv
 signal_daily_summary_df: Optional[pd.DataFrame] = None
-
-# signal_data/all_trade_dates.csv / all_trade_dates_report.csv
 all_trade_dates_df: Optional[pd.DataFrame] = None
 all_trade_dates_report_df: Optional[pd.DataFrame] = None
-
-# return_date/{df_1_1,...}.csv
-return_date_dict: Dict[str, pd.DataFrame] = {}
-
-# return_date_with_returns/{df_1_1,...}_with_returns.csv
-return_date_with_returns_dict: Dict[str, pd.DataFrame] = {}
-
-# net_value_unique_date/merged_net_value_with_sum.csv
+return_date_dict: Dict[str, pd.DataFrame] = _STORE_DEFAULTS["return_date_dict"]()
+return_date_with_returns_dict: Dict[str, pd.DataFrame] = _STORE_DEFAULTS["return_date_with_returns_dict"]()
 merged_net_value_df: Optional[pd.DataFrame] = None
 
 
-def clear_memory_outputs() -> None:
+class MemoryStore:
+    """可选内存上下文；默认代理到模块级全局变量。"""
+
+    def __init__(self, *, use_global: bool = False) -> None:
+        object.__setattr__(self, "_use_global", use_global)
+        if not use_global:
+            for name, factory in _STORE_DEFAULTS.items():
+                object.__setattr__(self, name, factory())
+
+    def __getattr__(self, name: str):
+        if name in _STORE_FIELDS and object.__getattribute__(self, "_use_global"):
+            return globals()[name]
+        raise AttributeError(name)
+
+    def __setattr__(self, name: str, value) -> None:
+        if name in _STORE_FIELDS and object.__getattribute__(self, "_use_global"):
+            globals()[name] = value
+            return
+        object.__setattr__(self, name, value)
+
+    def clear(self) -> None:
+        self.signal_data_dict.clear()
+        self.stock_data_dict.clear()
+        self.trade_data_dict.clear()
+        self.return_date_dict.clear()
+        self.return_date_with_returns_dict.clear()
+
+        self.backtest_summary_df = None
+        self.merged_signals_df = None
+        self.signal_input_report_df = None
+        self.signal_daily_summary_df = None
+        self.all_trade_dates_df = None
+        self.all_trade_dates_report_df = None
+        self.merged_net_value_df = None
+
+
+_GLOBAL_STORE = MemoryStore(use_global=True)
+
+
+def get_store() -> MemoryStore:
+    return _GLOBAL_STORE
+
+
+def create_store() -> MemoryStore:
+    return MemoryStore(use_global=False)
+
+
+def clear_memory_outputs(store: MemoryStore | None = None) -> None:
     """清理所有内存数据"""
-    signal_data_dict.clear()
-    stock_data_dict.clear()
-    trade_data_dict.clear()
-    return_date_dict.clear()
-    return_date_with_returns_dict.clear()
-
-    global backtest_summary_df
-    global merged_signals_df, signal_input_report_df, signal_daily_summary_df
-    global all_trade_dates_df, all_trade_dates_report_df
-    global merged_net_value_df
-
-    backtest_summary_df = None
-    merged_signals_df = None
-    signal_input_report_df = None
-    signal_daily_summary_df = None
-    all_trade_dates_df = None
-    all_trade_dates_report_df = None
-    merged_net_value_df = None
+    (store or get_store()).clear()

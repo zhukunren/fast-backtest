@@ -1,3 +1,5 @@
+"""Qwen API客户端（OpenAI兼容格式）"""
+
 from __future__ import annotations
 
 import json
@@ -9,6 +11,8 @@ from typing import Any, Dict, List
 
 @dataclass
 class QwenClient:
+    """Qwen API客户端（OpenAI兼容格式）"""
+
     api_key: str
     model: str
     base_url: str
@@ -19,24 +23,38 @@ class QwenClient:
         messages: List[Dict[str, Any]],
         *,
         temperature: float = 0.2,
-        max_tokens: int = 2048,
+        max_tokens: int = 2500,
     ) -> str:
+        """
+        调用Qwen聊天API
+
+        Args:
+            messages: 消息列表 [{"role": "user", "content": "..."}]
+            temperature: 生成温度 0.0-1.0
+            max_tokens: 最大token数
+
+        Returns:
+            API响应内容（字符串）
+
+        Raises:
+            RuntimeError: API错误或网络错误
+        """
         if not self.api_key:
-            raise ValueError("Qwen API key is empty. Set [ai].api_key or QWEN_API_KEY.")
-        if not self.model:
-            raise ValueError("Qwen model is empty. Set [ai].model.")
+            raise ValueError("API key为空，请设置config.ini [ai] api_key")
 
         url = self.base_url.rstrip("/") + "/chat/completions"
         payload = {
             "model": self.model,
             "messages": messages,
-            "temperature": float(temperature),
-            "max_tokens": int(max_tokens),
+            "temperature": temperature,
+            "max_tokens": max_tokens,
         }
+
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+
         req = urllib.request.Request(
             url,
             data=json.dumps(payload).encode("utf-8"),
@@ -48,17 +66,23 @@ class QwenClient:
             with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
                 body = resp.read().decode("utf-8")
         except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", errors="ignore")
-            raise RuntimeError(f"Qwen API error {e.code}: {body}") from None
+            error_body = e.read().decode("utf-8", errors="ignore")
+            raise RuntimeError(f"Qwen API错误 {e.code}: {error_body}") from None
         except urllib.error.URLError as e:
-            raise RuntimeError(f"Qwen API request failed: {e}") from None
+            raise RuntimeError(f"网络请求失败: {e}") from None
+        except Exception as e:
+            raise RuntimeError(f"请求异常: {e}") from None
 
-        data = json.loads(body)
-        choices = data.get("choices") or []
-        if not choices:
-            raise RuntimeError(f"Qwen API response missing choices: {data}")
-        message = choices[0].get("message") or {}
-        content = message.get("content")
-        if not isinstance(content, str):
-            raise RuntimeError(f"Qwen API response missing content: {data}")
-        return content
+        try:
+            data = json.loads(body)
+            choices = data.get("choices", [])
+            if not choices:
+                raise RuntimeError(f"API响应缺少choices: {data}")
+            content = choices[0].get("message", {}).get("content")
+            if not content:
+                raise RuntimeError(f"API响应缺少content: {data}")
+            return content
+        except (json.JSONDecodeError, KeyError, IndexError) as e:
+            raise RuntimeError(
+                f"解析响应失败: {e}, body: {body[:200]}"
+            ) from None

@@ -1,0 +1,302 @@
+"""迭代优化引擎"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from config import get_config
+from core.run_metadata import build_run_metadata, write_run_metadata
+from .backtest_executor import BacktestExecutor
+from .constraint_parser import Constraint
+from .metrics_analyzer import MetricsAnalyzer
+from .qwen_client import QwenClient
+from .strategy_generator import StrategyGenerator
+
+
+@dataclass
+class IterationResult:
+    """迭代结果"""
+
+    success: bool
+    iterations: List[Dict]
+    best_metrics: Dict[str, float]
+    best_iteration: int
+    final_strategy_path: Optional[Path]
+    run_dir: Optional[Path]
+
+
+class IterationEngine:
+    """迭代优化引擎"""
+
+    def __init__(
+        self,
+        client: QwenClient,
+        template_path: Path,
+        output_base_dir: Path,
+        *,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+    ):
+        gen_kwargs = {}
+        if temperature is not None:
+            gen_kwargs["temperature"] = temperature
+        if max_tokens is not None:
+            gen_kwargs["max_tokens"] = max_tokens
+        self.generator = StrategyGenerator(client, template_path, **gen_kwargs)
+        self.executor = BacktestExecutor()
+        self.analyzer = MetricsAnalyzer()
+        self.output_base_dir = output_base_dir
+
+    def run(
+        self,
+        request: str,
+        constraints: List[Constraint],
+        max_iters: int,
+        start_time: str,
+        end_time: str,
+        *,
+        name_hint: str = "ai_strategy",
+        fast_pipeline: bool = True,
+    ) -> IterationResult:
+        """
+        执行迭代优化
+
+        Args:
+            request: 用户需求
+            constraints: 约束列表
+            max_iters: 最大迭代次数
+            start_time: 回测开始日期
+            end_time: 回测结束日期
+            name_hint: 策略名称
+            fast_pipeline: 快速模式
+
+        Returns:
+            迭代结果
+        """
+        # 创建运行目录
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        run_dir = self.output_base_dir / f"{timestamp}_{name_hint}"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        run_id = run_dir.name
+
+        cfg = get_config()
+        meta = build_run_metadata(
+            cfg,
+            run_id=run_id,
+            start_time=start_time,
+            end_time=end_time,
+            fast_pipeline=fast_pipeline,
+            strategy_module=str(self.generator.template_path),
+            strategy_meta=None,
+            extra={
+                "status": "running",
+                "ai": {
+                    "name_hint": name_hint,
+                    "max_iters": max_iters,
+                    "template_path": str(self.generator.template_path),
+                },
+            },
+        )
+        write_run_metadata(run_dir, meta, filename="run_meta.json")
+
+        # 保存请求和约束
+        (run_dir / "request.txt").write_text(request, encoding="utf-8")
+        (run_dir / "constraints.json").write_text(
+            json.dumps([asdict(c) for c in constraints], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+        # 迭代历史
+        iterations = []
+        best_metrics = None
+        best_iteration = -1
+        prev_code = None
+        prev_metrics = None
+        failures = None
+
+        print(f"[AI] 运行目录: {run_dir}")
+        print(f"[AI] 约束条件:")
+        for c in constraints:
+            print(f"  - {c.metric} {c.op} {c.value}")
+
+        # 迭代循环
+        for i in range(1, max_iters + 1):
+            print(f"\n[AI] 迭代 {i}/{max_iters}...")
+            iter_dir = run_dir / "iterations" / f"iter_{i:03d}"
+            iter_dir.mkdir(parents=True, exist_ok=True)
+
+            # 1. 生成代码
+            try:
+                code = self.generator.generate(
+                    request,
+                    constraints,
+                    prev_code=prev_code,
+                    prev_metrics=prev_metrics,
+                    failures=failures,
+                    iteration=i,
+                )
+            except Exception as e:
+                print(f"  [错误] 代码生成失败: {e}")
+                (iter_dir / "generation_error.txt").write_text(str(e), encoding="utf-8")
+                prev_metrics = None
+                failures = [str(e)]
+                continue
+
+            # 2. 验证语法
+            try:
+                compile(code, "<strategy>", "exec")
+            except SyntaxError as e:
+                print(f"  [错误] 语法错误: {e}")
+                (iter_dir / "compile_error.txt").write_text(str(e), encoding="utf-8")
+                prev_code = code
+                failures = [f"语法错误: {e}"]
+                continue
+
+            # 3. 保存代码
+            strategy_path = iter_dir / f"{name_hint}_iter_{i:03d}.py"
+            strategy_path.write_text(code, encoding="utf-8")
+
+            # 4. 回测
+            try:
+                merged_df = self.executor.run(
+                    strategy_path, start_time, end_time, fast_pipeline=fast_pipeline
+                )
+                metrics = self.analyzer.compute(merged_df)
+            except Exception as e:
+                print(f"  [错误] 回测失败: {e}")
+                (iter_dir / "backtest_error.txt").write_text(str(e), encoding="utf-8")
+                metrics = {"error": str(e)}
+
+            # 保存指标
+            (iter_dir / "metrics.json").write_text(
+                json.dumps(metrics, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+
+            if "error" in metrics:
+                prev_code = code
+                prev_metrics = None
+                failures = [metrics["error"]]
+                continue
+
+            # 显示指标
+            print(f"  [指标]")
+            for key in ["cum_return", "max_drawdown", "sharpe_ratio", "win_rate"]:
+                if key in metrics:
+                    val = metrics[key]
+                    if key in ["cum_return", "max_drawdown", "win_rate"]:
+                        print(f"    {key}: {val:.2%}")
+                    else:
+                        print(f"    {key}: {val:.2f}")
+
+            # 5. 检查约束
+            ok, failures_list = self._check_constraints(metrics, constraints)
+
+            # 更新最佳
+            if best_metrics is None or self._is_better(metrics, best_metrics):
+                best_metrics = metrics
+                best_iteration = i
+
+            # 记录迭代
+            iterations.append(
+                {
+                    "iteration": i,
+                    "metrics": metrics,
+                    "constraints_met": ok,
+                    "failures": failures_list,
+                }
+            )
+
+            if ok:
+                print(f"  [成功] 约束条件全部满足！")
+                success_dir = run_dir / "success"
+                success_dir.mkdir(exist_ok=True)
+                final_path = success_dir / f"{name_hint}.py"
+                final_path.write_text(code, encoding="utf-8")
+                (success_dir / "metrics.json").write_text(
+                    json.dumps(metrics, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+
+                meta["extra"]["status"] = "success"
+                meta["extra"]["best_iteration"] = i
+                meta["extra"]["best_metrics"] = metrics
+                write_run_metadata(run_dir, meta, filename="run_meta.json")
+
+                return IterationResult(
+                    success=True,
+                    iterations=iterations,
+                    best_metrics=metrics,
+                    best_iteration=i,
+                    final_strategy_path=final_path,
+                    run_dir=run_dir,
+                )
+
+            # 准备下一轮
+            print(f"  [未满足]")
+            for f in failures_list:
+                print(f"    - {f}")
+            prev_code = code
+            prev_metrics = metrics
+            failures = failures_list
+
+        # 未成功
+        print(f"\n[失败] 达到最大迭代次数 {max_iters}，未满足约束")
+        if best_iteration >= 0:
+            print(f"[最佳] 迭代 {best_iteration}:")
+            if best_metrics:
+                for key, val in best_metrics.items():
+                    if key in ["cum_return", "max_drawdown", "win_rate"]:
+                        print(f"  {key}: {val:.2%}")
+                    elif isinstance(val, float):
+                        print(f"  {key}: {val:.2f}")
+
+        meta["extra"]["status"] = "failed"
+        meta["extra"]["best_iteration"] = best_iteration
+        meta["extra"]["best_metrics"] = best_metrics or {}
+        write_run_metadata(run_dir, meta, filename="run_meta.json")
+
+        return IterationResult(
+            success=False,
+            iterations=iterations,
+            best_metrics=best_metrics or {},
+            best_iteration=best_iteration,
+            final_strategy_path=None,
+            run_dir=run_dir,
+        )
+
+    def _check_constraints(
+        self, metrics: Dict[str, float], constraints: List[Constraint]
+    ) -> Tuple[bool, List[str]]:
+        """检查约束"""
+        failures = []
+        for c in constraints:
+            if c.metric not in metrics:
+                failures.append(f"{c.metric} 未计算")
+                continue
+
+            value = metrics[c.metric]
+            ok = False
+            if c.op == ">=":
+                ok = value >= c.value
+            elif c.op == ">":
+                ok = value > c.value
+            elif c.op == "<=":
+                ok = value <= c.value
+            elif c.op == "<":
+                ok = value < c.value
+
+            if not ok:
+                failures.append(
+                    f"{c.metric}={value:.4f} 不满足 {c.op} {c.value:.4f}"
+                )
+
+        return (len(failures) == 0), failures
+
+    def _is_better(self, m1: Dict, m2: Dict) -> bool:
+        """比较两组指标（简单实现：优先累计收益）"""
+        return m1.get("cum_return", 0) > m2.get("cum_return", 0)

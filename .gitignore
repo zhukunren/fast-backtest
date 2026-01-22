@@ -10,6 +10,7 @@ venv/
 
 # 输出目录
 output/
+ai/output/
 signal_data/
 stock_data/
 trade_data/

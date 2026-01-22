@@ -12,8 +12,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from config import get_config
-from core import get_strategy_spec, resolve_trade_function
-from core import global_store as GS
+from core import get_strategy_spec, resolve_trade_function, get_store, MemoryStore
 from data import read_ohlcv_from_mysql, select_time
 
 
@@ -27,8 +26,7 @@ def clear_folder(folder_path: str) -> None:
 def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, preprocessed: bool = False) -> pd.DataFrame:
     """
     提取交易段落：
-    - buy 之后若第二行为 sell，则该 sell 无效并清除
-    - 若之后仍有 sell，用第一个有效 sell
+    - 若之后仍有 sell，用第一笔卖出
     - 若没有任何有效 sell，则取到最后一行，并在最后一行标注 sell
     - 包含卖出信号后的下一交易日（若存在），并清除该行 direction（避免被当作新的信号）
     """
@@ -74,28 +72,19 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
     tail = df.iloc[start_pos + 1:]
     sell_idxs = tail.index[tail["direction"] == "sell"]
 
-    invalid_sell_pos = None
     force_sell_at_end = False
     extra_day_included = False
+    sell_pos = None
 
     if sell_idxs.empty:
         end_pos = len(df) - 1
         force_sell_at_end = True
     else:
         sell_pos_list = [int(x) for x in sell_idxs.to_list()]
-
-        if sell_pos_list[0] == start_pos + 1:
-            invalid_sell_pos = sell_pos_list[0]
-            sell_pos_list = sell_pos_list[1:]
-
-        if not sell_pos_list:
-            end_pos = len(df) - 1
-            force_sell_at_end = True
-        else:
-            sell_pos = sell_pos_list[0]
-            extra_pos = sell_pos + 1
-            extra_day_included = extra_pos <= (len(df) - 1)
-            end_pos = extra_pos if extra_day_included else sell_pos
+        sell_pos = sell_pos_list[0]
+        extra_pos = sell_pos + 1
+        extra_day_included = extra_pos <= (len(df) - 1)
+        end_pos = extra_pos if extra_day_included else sell_pos
 
     segment = df.iloc[start_pos:end_pos + 1][cols_in].copy()
 
@@ -105,11 +94,6 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
     segment = segment[desired_cols]
     if isinstance(segment["direction"].dtype, pd.CategoricalDtype):
         segment["direction"] = segment["direction"].astype(object)
-
-    if invalid_sell_pos is not None:
-        invalid_idx = df.index[invalid_sell_pos]
-        if invalid_idx in segment.index:
-            segment.loc[invalid_idx, "direction"] = np.nan
 
     if force_sell_at_end and not segment.empty:
         segment.loc[segment.index[-1], "direction"] = "sell"
@@ -126,16 +110,18 @@ def save_paper_trading_data(
     signal_df: Optional[pd.DataFrame] = None,
     trade_days: Optional[List[pd.Timestamp] | pd.DataFrame] = None,
     trade_func=None,
+    store: MemoryStore | None = None,
 ) -> Dict[str, pd.DataFrame]:
     cfg = get_config()
     fast_pipeline = bool(cfg.run.fast_pipeline)
     trade_func = resolve_trade_function(trade_func)
+    store = store or get_store()
 
     folders = [str(cfg.paths.return_date), str(cfg.paths.return_date_with_returns)]
     if clear_outputs:
         if fast_pipeline:
-            GS.return_date_dict.clear()
-            GS.return_date_with_returns_dict.clear()
+            store.return_date_dict.clear()
+            store.return_date_with_returns_dict.clear()
         else:
             for folder in folders:
                 if os.path.isdir(folder):
@@ -145,16 +131,16 @@ def save_paper_trading_data(
 
     if signal_df is None:
         if fast_pipeline:
-            if GS.merged_signals_df is None or GS.merged_signals_df.empty:
+            if store.merged_signals_df is None or store.merged_signals_df.empty:
                 signal_path = os.path.join(str(cfg.paths.signal_data), "merged_signals.csv")
                 if os.path.exists(signal_path):
-                    GS.merged_signals_df = pd.read_csv(signal_path, usecols=["trade_date", "stock_code"])
+                    store.merged_signals_df = pd.read_csv(signal_path, usecols=["trade_date", "stock_code"])
                 else:
                     raise FileNotFoundError(
                         "fast_pipeline=1 且未提供 signal_df：请先运行 save_signal_data(return_data=True) 生成 TopN，"
                         f"或确保 {signal_path} 已存在。"
                     )
-            stock_df = GS.merged_signals_df.loc[:, ["trade_date", "stock_code"]].copy()
+            stock_df = store.merged_signals_df.loc[:, ["trade_date", "stock_code"]].copy()
         else:
             signal_path = os.path.join(str(cfg.paths.signal_data), "merged_signals.csv")
             if not os.path.exists(signal_path):
@@ -264,7 +250,7 @@ def save_paper_trading_data(
             price_cache.move_to_end(code)
             return price_cache[code]
 
-        df_mem = GS.stock_data_dict.get(code) if fast_pipeline else None
+        df_mem = store.stock_data_dict.get(code) if fast_pipeline else None
         if df_mem is not None:
             df = _normalize_price_df(code, df_mem, source="memory")
         else:
@@ -281,12 +267,12 @@ def save_paper_trading_data(
                 df_mysql = trade_func(df_mysql)
                 df_mysql = select_time(df_mysql, start_ts.strftime("%Y%m%d"), end_ts.strftime("%Y%m%d"))
                 df = _normalize_price_df(code, df_mysql, source="mysql")
-                GS.stock_data_dict[code] = df.copy()
+                store.stock_data_dict[code] = df.copy()
             else:
                 df_disk = pd.read_csv(path)
                 df = _normalize_price_df(code, df_disk, source="disk")
                 if fast_pipeline:
-                    GS.stock_data_dict[code] = df.copy()
+                    store.stock_data_dict[code] = df.copy()
 
         if cache_size > 0:
             price_cache[code] = df
@@ -318,32 +304,43 @@ def save_paper_trading_data(
                 last_row = rows[-1]
                 stock_code_val = last_row.get("stock_code")
                 row_is_empty = pd.isna(stock_code_val) or stock_code_val is None or str(stock_code_val).strip() == ""
+                last_dir = str(last_row.get("direction") or "").strip().lower()
+                allow_reentry = (not row_is_empty) and (last_dir == "sell")
 
                 assigned = False
-                if row_is_empty:
+                if row_is_empty or allow_reentry:
                     while sig_idx < len(signals):
                         code = str(signals[sig_idx]).strip()
                         sig_idx += 1
 
                         price_df = _load_price_df(code)
                         seg = extract_trade_segment(price_df, date, preprocessed=True)
+                        seg_for_concat = seg
+                        if len(seg_for_concat) >= 2:
+                            last_seg_dir = seg_for_concat.iloc[-1]["direction"]
+                            prev_seg_dir = seg_for_concat.iloc[-2]["direction"]
+                            if (pd.isna(last_seg_dir) or str(last_seg_dir).strip() == "") and str(prev_seg_dir).strip().lower() == "sell":
+                                seg_for_concat = seg_for_concat.iloc[:-1]
 
-                        first_date = pd.Timestamp(seg.iloc[0]["trade_date"]).normalize()
+                        first_date = pd.Timestamp(seg_for_concat.iloc[0]["trade_date"]).normalize()
                         if first_date != date:
                             raise RuntimeError(
                                 f"交易段落起点不匹配：signal_date={date} segment_first_date={first_date} stock_code={code}"
                             )
 
-                        row0 = seg.iloc[0]
-                        last_row["stock_code"] = row0["stock_code"]
-                        last_row["open"] = row0["open"]
-                        last_row["close"] = row0["close"]
-                        last_row["high"] = row0["high"]
-                        last_row["low"] = row0["low"]
-                        last_row["direction"] = row0["direction"]
+                        if row_is_empty:
+                            row0 = seg_for_concat.iloc[0]
+                            last_row["stock_code"] = row0["stock_code"]
+                            last_row["open"] = row0["open"]
+                            last_row["close"] = row0["close"]
+                            last_row["high"] = row0["high"]
+                            last_row["low"] = row0["low"]
+                            last_row["direction"] = row0["direction"]
 
-                        if len(seg) > 1:
-                            rows.extend(seg.iloc[1:][out_cols].to_dict("records"))
+                            if len(seg_for_concat) > 1:
+                                rows.extend(seg_for_concat.iloc[1:][out_cols].to_dict("records"))
+                        else:
+                            rows.extend(seg_for_concat[out_cols].to_dict("records"))
 
                         assigned = True
                         break
@@ -364,8 +361,8 @@ def save_paper_trading_data(
     out = {name: pd.DataFrame(rows, columns=out_cols) for name, rows in dfs_rows.items()}
 
     if fast_pipeline:
-        GS.return_date_dict.clear()
-        GS.return_date_dict.update({k: v.copy() for k, v in out.items()})
+        store.return_date_dict.clear()
+        store.return_date_dict.update({k: v.copy() for k, v in out.items()})
     else:
         if write_files:
             os.makedirs(cfg.paths.return_date, exist_ok=True)

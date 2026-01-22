@@ -11,8 +11,7 @@ from typing import Optional, Tuple
 import pandas as pd
 
 from config import get_config
-from core import get_strategy_spec, resolve_trade_function
-from core import global_store as GS
+from core import get_strategy_spec, resolve_trade_function, get_store, MemoryStore, normalize_signal_frame
 from data import get_trade_calendar, read_ohlcv_from_mysql, select_time
 from .trading_processor import extract_trade_segment
 from .net_value_processor import add_position_and_returns_close
@@ -53,7 +52,6 @@ def read_and_concat_excels(folder_path: str | Path) -> Tuple[pd.DataFrame, pd.Da
     def _read_excel_strict(path: str):
         return pd.read_excel(path), "auto"
 
-    required_cols = {"trade_date", "stock_code", "direction"}
     all_dfs = []
     records = []
 
@@ -90,26 +88,27 @@ def read_and_concat_excels(folder_path: str | Path) -> Tuple[pd.DataFrame, pd.Da
             records.append({"filename": filename, "status": "empty", "reason": "empty_dataframe", "engine": used_engine})
             continue
 
-        missing = required_cols - set(df.columns)
-        if missing:
+        try:
+            df_norm = normalize_signal_frame(df)
+        except Exception as e:
             records.append({
                 "filename": filename,
                 "status": "failed",
-                "reason": f"missing_required_columns: {sorted(missing)}",
+                "reason": f"invalid_signal_df: {e}",
                 "engine": used_engine,
                 "rows": int(df.shape[0]),
                 "cols": int(df.shape[1]),
             })
             continue
 
-        all_dfs.append(df)
+        all_dfs.append(df_norm)
         records.append({
             "filename": filename,
             "status": "ok",
             "reason": "",
             "engine": used_engine,
-            "rows": int(df.shape[0]),
-            "cols": int(df.shape[1]),
+            "rows": int(df_norm.shape[0]),
+            "cols": int(df_norm.shape[1]),
         })
 
     combined_df = pd.concat(all_dfs, ignore_index=True) if all_dfs else pd.DataFrame()
@@ -121,7 +120,6 @@ def read_and_concat_dict(stock_df_dict: dict[str, pd.DataFrame]) -> Tuple[pd.Dat
     """
     从内存字典读取信号数据并合并。
     """
-    required_cols = {"trade_date", "stock_code", "direction"}
     all_dfs = []
     records = []
 
@@ -138,24 +136,25 @@ def read_and_concat_dict(stock_df_dict: dict[str, pd.DataFrame]) -> Tuple[pd.Dat
             records.append({"stock": stock, "status": "empty", "reason": "empty_dataframe"})
             continue
 
-        missing = required_cols - set(df.columns)
-        if missing:
+        try:
+            df_norm = normalize_signal_frame(df)
+        except Exception as e:
             records.append({
                 "stock": stock,
                 "status": "failed",
-                "reason": f"missing_required_columns: {sorted(missing)}",
+                "reason": f"invalid_signal_df: {e}",
                 "rows": int(df.shape[0]),
                 "cols": int(df.shape[1]),
             })
             continue
 
-        all_dfs.append(df)
+        all_dfs.append(df_norm)
         records.append({
             "stock": stock,
             "status": "ok",
             "reason": "",
-            "rows": int(df.shape[0]),
-            "cols": int(df.shape[1]),
+            "rows": int(df_norm.shape[0]),
+            "cols": int(df_norm.shape[1]),
         })
 
     combined_df = pd.concat(all_dfs, ignore_index=True) if all_dfs else pd.DataFrame()
@@ -163,12 +162,18 @@ def read_and_concat_dict(stock_df_dict: dict[str, pd.DataFrame]) -> Tuple[pd.Dat
     return combined_df, report_df
 
 
-def extract_trade_merage_segment_fast(df: pd.DataFrame, *, trade_func=None) -> None:
+def extract_trade_merage_segment_fast(
+    df: pd.DataFrame,
+    *,
+    trade_func=None,
+    store: MemoryStore | None = None,
+) -> None:
     """
     提取并保存所有交易段落（严格版）。
     """
     cfg = get_config()
     fast_pipeline = bool(cfg.run.fast_pipeline)
+    store = store or get_store()
     output_dir = str(cfg.paths.signal_data)
     if not fast_pipeline:
         os.makedirs(output_dir, exist_ok=True)
@@ -230,7 +235,7 @@ def extract_trade_merage_segment_fast(df: pd.DataFrame, *, trade_func=None) -> N
             price_cache.move_to_end(code)
             return price_cache[code]
 
-        df_mem = GS.stock_data_dict.get(code) if fast_pipeline else None
+        df_mem = store.stock_data_dict.get(code) if fast_pipeline else None
         if df_mem is not None:
             price_df = _normalize_price_df(code, df_mem, source="memory")
         else:
@@ -246,11 +251,11 @@ def extract_trade_merage_segment_fast(df: pd.DataFrame, *, trade_func=None) -> N
                 df_mysql = trade_func(df_mysql)
                 df_mysql = select_time(df_mysql, start_ts.strftime("%Y%m%d"), end_ts.strftime("%Y%m%d"))
                 price_df = _normalize_price_df(code, df_mysql, source="mysql")
-                GS.stock_data_dict[code] = price_df.copy()
+                store.stock_data_dict[code] = price_df.copy()
             else:
                 price_df = _normalize_price_df(code, pd.read_csv(path), source=path)
                 if fast_pipeline:
-                    GS.stock_data_dict[code] = price_df.copy()
+                    store.stock_data_dict[code] = price_df.copy()
 
         if cache_size > 0:
             price_cache[code] = price_df
@@ -288,8 +293,8 @@ def extract_trade_merage_segment_fast(df: pd.DataFrame, *, trade_func=None) -> N
     report_df = pd.DataFrame(report_rows)
 
     if fast_pipeline:
-        GS.all_trade_dates_df = all_trade_dates.copy()
-        GS.all_trade_dates_report_df = report_df.copy()
+        store.all_trade_dates_df = all_trade_dates.copy()
+        store.all_trade_dates_report_df = report_df.copy()
     else:
         all_trade_path = os.path.join(output_dir, "all_trade_dates.csv")
         all_trade_dates.to_csv(all_trade_path, index=False, encoding="utf-8-sig")
@@ -317,6 +322,7 @@ def save_signal_data(
     build_trade_segments: bool = False,
     return_data: bool = False,
     trade_func=None,
+    store: MemoryStore | None = None,
 ) -> Tuple[Optional[pd.DataFrame], Optional[list[pd.Timestamp]]]:
     """
     合并信号并进行TopN排序
@@ -324,12 +330,13 @@ def save_signal_data(
     cfg = get_config()
     spec = get_strategy_spec()
     fast_pipeline = bool(cfg.run.fast_pipeline)
+    store = store or get_store()
 
     trade_days = get_trade_cal_tushare(cfg.tushare.trade_cal_start, cfg.tushare.trade_cal_end, exchange=cfg.tushare.exchange or "")
     print(f"Tushare 返回 {len(trade_days)} 个交易日")
 
     signal_dir = str(cfg.paths.signal_data)
-    if fast_pipeline and (not GS.signal_data_dict) and os.path.isdir(signal_dir):
+    if fast_pipeline and (not store.signal_data_dict) and os.path.isdir(signal_dir):
         for filename in sorted(os.listdir(signal_dir), key=str.casefold):
             lower = filename.lower()
             if not lower.endswith("_signal.csv"):
@@ -342,18 +349,20 @@ def save_signal_data(
                 continue
             if df_one is None or df_one.empty:
                 continue
-            if not {"trade_date", "stock_code", "direction"}.issubset(df_one.columns):
+            try:
+                df_one = normalize_signal_frame(df_one)
+            except Exception:
                 continue
-            GS.signal_data_dict[stock_code] = df_one
+            store.signal_data_dict[stock_code] = df_one
 
     if fast_pipeline:
-        df, read_report = read_and_concat_dict(GS.signal_data_dict)
+        df, read_report = read_and_concat_dict(store.signal_data_dict)
     else:
         df, read_report = read_and_concat_excels(signal_dir)
 
     report_path = os.path.join(signal_dir, "signal_input_report.csv")
     if fast_pipeline:
-        GS.signal_input_report_df = read_report.copy() if read_report is not None else None
+        store.signal_input_report_df = read_report.copy() if read_report is not None else None
     else:
         read_report.to_csv(report_path, index=False, encoding="utf-8-sig")
     report_loc = "内存(signal_input_report_df)" if fast_pipeline else report_path
@@ -441,7 +450,7 @@ def save_signal_data(
     )
     summary_path = os.path.join(signal_dir, "signal_daily_summary.csv")
     if fast_pipeline:
-        GS.signal_daily_summary_df = daily_summary.copy()
+        store.signal_daily_summary_df = daily_summary.copy()
     else:
         daily_summary.to_csv(summary_path, index=False, encoding="utf-8-sig")
     if not daily_summary.empty:
@@ -456,13 +465,13 @@ def save_signal_data(
 
     output_path = os.path.join(signal_dir, "merged_signals.csv")
     if fast_pipeline:
-        GS.merged_signals_df = df_top10_per_day.copy()
+        store.merged_signals_df = df_top10_per_day.copy()
     else:
         df_top10_per_day.to_csv(output_path, index=False, encoding="utf-8-sig")
         print(f"交易信号已保存为 {output_path}")
 
     if build_trade_segments:
-        extract_trade_merage_segment_fast(df_top10_per_day, trade_func=trade_func)
+        extract_trade_merage_segment_fast(df_top10_per_day, trade_func=trade_func, store=store)
 
     if return_data:
         return df_top10_per_day, trade_days

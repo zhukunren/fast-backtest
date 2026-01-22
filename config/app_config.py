@@ -106,6 +106,7 @@ class PerformanceConfig:
     use_stock_list_cache: bool
     refresh_stock_list_cache: bool
     debug_stock_list: bool
+    state_machine_jit: bool
 
 
 @dataclass(frozen=True)
@@ -189,12 +190,30 @@ def load_config() -> AppConfig:
     data_root_raw = _pick_env("DATA_ROOT", parser.get("paths", "data_root", fallback="."))
     data_root = _resolve_path(repo_root, data_root_raw or ".")
 
-    signal_dir_raw = parser.get("paths", "signal_data", fallback="output/signal_data")
-    stock_dir_raw = parser.get("paths", "stock_data", fallback="output/stock_data")
-    trade_dir_raw = parser.get("paths", "trade_data", fallback="output/trade_data")
-    return_dir_raw = parser.get("paths", "return_date", fallback="output/return_date")
-    return_wr_raw = parser.get("paths", "return_date_with_returns", fallback="output/return_date_with_returns")
-    net_value_raw = parser.get("paths", "net_value_unique_date", fallback="output/net_value_unique_date")
+    signal_dir_raw = _pick_env(
+        "SIGNAL_DATA_DIR",
+        parser.get("paths", "signal_data", fallback="output/signal_data"),
+    )
+    stock_dir_raw = _pick_env(
+        "STOCK_DATA_DIR",
+        parser.get("paths", "stock_data", fallback="output/stock_data"),
+    )
+    trade_dir_raw = _pick_env(
+        "TRADE_DATA_DIR",
+        parser.get("paths", "trade_data", fallback="output/trade_data"),
+    )
+    return_dir_raw = _pick_env(
+        "RETURN_DATE_DIR",
+        parser.get("paths", "return_date", fallback="output/return_date"),
+    )
+    return_wr_raw = _pick_env(
+        "RETURN_DATE_WITH_RETURNS_DIR",
+        parser.get("paths", "return_date_with_returns", fallback="output/return_date_with_returns"),
+    )
+    net_value_raw = _pick_env(
+        "NET_VALUE_UNIQUE_DATE_DIR",
+        parser.get("paths", "net_value_unique_date", fallback="output/net_value_unique_date"),
+    )
 
     paths = PathConfig(
         repo_root=repo_root,
@@ -276,12 +295,17 @@ def load_config() -> AppConfig:
         _pick_env("DEBUG_STOCK_LIST", parser.get("performance", "debug_stock_list", fallback="0")),
         False,
     )
+    state_machine_jit = _parse_bool(
+        _pick_env("STATE_MACHINE_JIT", parser.get("performance", "state_machine_jit", fallback="1")),
+        True,
+    )
 
     perf = PerformanceConfig(
         price_cache_size=price_cache_size,
         use_stock_list_cache=use_stock_list_cache,
         refresh_stock_list_cache=refresh_stock_list_cache,
         debug_stock_list=debug_stock_list,
+        state_machine_jit=state_machine_jit,
     )
 
     # --- strategy ---
@@ -353,9 +377,9 @@ def load_config() -> AppConfig:
         _pick_env("AI_MAX_ITERS", parser.get("ai", "max_iters", fallback="5")),
         5,
     )
-    ai_output_dir = _pick_env("AI_OUTPUT_DIR", parser.get("ai", "output_dir", fallback="output/ai_runs")).strip()
+    ai_output_dir = _pick_env("AI_OUTPUT_DIR", parser.get("ai", "output_dir", fallback="ai/output/ai_runs")).strip()
     if not ai_output_dir:
-        ai_output_dir = "output/ai_runs"
+        ai_output_dir = "ai/output/ai_runs"
     ai_promote = _parse_bool(
         _pick_env("AI_PROMOTE_ON_SUCCESS", parser.get("ai", "promote_on_success", fallback="0")),
         False,

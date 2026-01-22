@@ -13,8 +13,7 @@ import pandas as pd
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
-from core import get_strategy_spec, write_strategy_spec
-from core import global_store as GS
+from core import get_strategy_spec, write_strategy_spec, get_store, MemoryStore
 
 from .engine import backtest_all_stocks
 from .signal_processor import save_signal_data
@@ -35,6 +34,10 @@ def run_portfolio_backtest(
     end_time: str,
     trade_func: callable,
     fast_pipeline: bool = True,
+    *,
+    logger=None,
+    run_id: str | None = None,
+    store: MemoryStore | None = None,
 ) -> Optional[pd.DataFrame]:
     """
     执行完整的组合回测流程
@@ -56,6 +59,7 @@ def run_portfolio_backtest(
     """
     t0 = time.time()
     cfg = get_config()
+    store = store or get_store()
     spec = get_strategy_spec()
 
     print(
@@ -63,6 +67,14 @@ def run_portfolio_backtest(
         f"sort_spec={list(spec.sort_spec)} "
         f"portfolio={int(spec.portfolio_num_j)}x{int(spec.portfolio_num_i)}"
     )
+    if logger is not None:
+        logger.info(
+            "run_portfolio_backtest start run_id=%s start=%s end=%s fast=%s",
+            run_id,
+            start_time,
+            end_time,
+            fast_pipeline,
+        )
 
     # 记录策略参数
     Path(cfg.paths.signal_data).mkdir(parents=True, exist_ok=True)
@@ -70,9 +82,11 @@ def run_portfolio_backtest(
 
     # 1. 批量回测
     if cfg.run.run_backtest:
-        results = backtest_all_stocks(start_time, end_time, trade_func)
+        results = backtest_all_stocks(start_time, end_time, trade_func, store=store)
     else:
         print("[SKIP] run_backtest=0，跳过批量回测")
+        if logger is not None:
+            logger.info("skip backtest run_id=%s", run_id)
         results = []
 
     merged_df = None
@@ -83,10 +97,13 @@ def run_portfolio_backtest(
             build_trade_segments=build_trade_segments,
             return_data=True,
             trade_func=trade_func,
+            store=store,
         )
 
         if top10_df is None or top10_df.empty:
             print("Top10 信号为空，跳过组合净值计算")
+            if logger is not None:
+                logger.info("top10_empty run_id=%s", run_id)
             return None
 
         trading_dfs = save_paper_trading_data(
@@ -95,21 +112,25 @@ def run_portfolio_backtest(
             signal_df=top10_df,
             trade_days=trade_days,
             trade_func=trade_func,
+            store=store,
         )
-        merged_df = merge_net_value_from_trading_dfs(trading_dfs, write_file=True)
+        merged_df = merge_net_value_from_trading_dfs(trading_dfs, write_file=True, store=store)
     else:
         top10_df, trade_days = save_signal_data(
             build_trade_segments=cfg.run.build_trade_segments,
             return_data=True,
             trade_func=trade_func,
+            store=store,
         )
 
         if top10_df is None or top10_df.empty:
             print("Top10 信号为空，跳过组合净值计算")
+            if logger is not None:
+                logger.info("top10_empty run_id=%s", run_id)
             return None
 
-        save_paper_trading_data(signal_df=top10_df, trade_days=trade_days, trade_func=trade_func)
-        save_net_value_date()
+        save_paper_trading_data(signal_df=top10_df, trade_days=trade_days, trade_func=trade_func, store=store)
+        save_net_value_date(store=store)
 
         merged_path = Path(cfg.paths.net_value_unique_date) / "merged_net_value_with_sum.csv"
         merged_df = pd.read_csv(merged_path)
@@ -125,6 +146,14 @@ def run_portfolio_backtest(
         print(f"累计收益率: {(final_net_value-1)*100:.2f}%")
         print(f"最大回撤: {max_drawdown*100:.2f}%")
         print(f"总耗时: {time.time()-t0:.2f}秒")
+        if logger is not None:
+            logger.info(
+                "run_portfolio_backtest summary run_id=%s return=%.6f drawdown=%.6f duration=%.2f",
+                run_id,
+                final_net_value - 1,
+                max_drawdown,
+                time.time() - t0,
+            )
         if cfg.run.plot_net_value:
             plot_net_value(merged_df)
 
