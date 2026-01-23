@@ -366,6 +366,7 @@ def backtest_one_stock(
     verbose: bool = False,
     compute_metrics: bool = True,
     return_payload: bool = False,
+    return_status: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """
     单票回测
@@ -380,12 +381,23 @@ def backtest_one_stock(
         return_payload: 是否返回详细数据
 
     Returns:
-        回测结果字典或None
+        回测结果字典或None（return_status=True 时，失败返回含 _skip_reason 的字典）
     """
     cfg = get_config()
     _ensure_strategy_ready(trade_func)
     spec = get_strategy_spec()
     fast_pipeline = bool(cfg.run.fast_pipeline)
+
+    def _skip(reason: str, err: Optional[Exception] = None) -> Optional[Dict[str, Any]]:
+        if not return_status:
+            return None
+        payload = {
+            "_skip_reason": str(reason),
+            "stock_code": stock_code,
+        }
+        if err is not None:
+            payload["_skip_error"] = str(err)
+        return payload
 
     start_ts = pd.to_datetime(start_time, format="%Y%m%d")
     end_ts = pd.to_datetime(end_time, format="%Y%m%d")
@@ -402,10 +414,10 @@ def backtest_one_stock(
     except Exception as e:
         if verbose:
             print(f"{stock_code}: 读取数据失败 - {e}")
-        return None
+        return _skip("read_fail", e)
 
     if df is None or df.empty:
-        return None
+        return _skip("empty_price_df")
 
     t1_stats = {"shift": 0, "shift_fail": 0}
     try:
@@ -420,7 +432,7 @@ def backtest_one_stock(
     if get_t1_stats is not None:
         t1_stats = get_t1_stats()
     if df is None or df.empty:
-        return None
+        return _skip("trade_func_empty")
     df = normalize_trade_output(df, sort_spec=spec.sort_spec)
 
     sort_cols = [c for c, _asc in spec.sort_spec if c and str(c).lower() not in {"trade_date"}]
@@ -433,7 +445,7 @@ def backtest_one_stock(
     if signal_df.empty:
         if verbose:
             print(f"{stock_code}: 没有交易信号,跳过回测")
-        return None
+        return _skip("no_signal")
 
     sig_cols = []
     for c in ["trade_date", "stock_code", "direction"]:
@@ -561,8 +573,15 @@ def backtest_all_stocks(
             batch_size=batch_size,
             inner_max_num_threads=1,
         )(
-            delayed(backtest_one_stock)(code, start_time, end_time, trade_func,
-                                        compute_metrics=compute_metrics, return_payload=fast_pipeline)
+            delayed(backtest_one_stock)(
+                code,
+                start_time,
+                end_time,
+                trade_func,
+                compute_metrics=compute_metrics,
+                return_payload=fast_pipeline,
+                return_status=True,
+            )
             for code in tqdm(stock_code_list)
         )
     finally:
@@ -571,8 +590,32 @@ def backtest_all_stocks(
         else:
             os.environ["T1_LOG_AGG"] = t1_prev
 
-    results = [r for r in results if r is not None]
+    skip_items = []
+    kept = []
+    for item in results:
+        if isinstance(item, dict) and item.get("_skip_reason"):
+            skip_items.append(item)
+            continue
+        if item is not None:
+            kept.append(item)
+    results = kept
     print("[OK] 批量回测完成")
+
+    if skip_items:
+        from collections import Counter
+
+        reason_counts = Counter([s.get("_skip_reason", "unknown") for s in skip_items])
+        parts = [f"{k}={v}" for k, v in sorted(reason_counts.items())]
+        print(f"[DIAG] 跳过股票数: {len(skip_items)} ({', '.join(parts)})")
+
+        errors = [s for s in skip_items if s.get("_skip_error")]
+        if errors:
+            sample = errors[:5]
+            print("[DIAG] 读取失败样例:")
+            for row in sample:
+                code = row.get("stock_code")
+                err = row.get("_skip_error")
+                print(f"  - {code}: {err}")
 
     t1_total_shift = 0
     t1_total_fail = 0

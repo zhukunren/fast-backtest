@@ -7,7 +7,7 @@ import os
 import sys
 import time
 from pathlib import Path
-
+os.environ.setdefault("PLOTLY_RENDERER","browser")# 设置 plotly 默认渲染器为浏览器
 # 添加项目根目录到路径
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 

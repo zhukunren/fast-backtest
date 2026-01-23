@@ -21,6 +21,9 @@ from config import get_config
 
 
 _MYSQL_ENGINE_CACHE = {}
+_PYARROW_AVAILABLE = None
+_OHLCV_CACHE_WARNED = False
+_OHLCV_FORCE_REFRESH_RESET = False
 
 
 def _get_mysql_engine(db_name: str):
@@ -60,6 +63,183 @@ def _parse_date_yyyymmdd_or_iso(value):
     if pd.isna(ts_val):
         raise ValueError(f"无法解析日期: {value!r}")
     return pd.Timestamp(ts_val).normalize()
+
+
+def _normalize_cache_date(value: Optional[str]) -> str:
+    ts_val = _parse_date_yyyymmdd_or_iso(value)
+    if ts_val is None:
+        return "all"
+    return ts_val.strftime("%Y%m%d")
+
+
+def _sanitize_cache_key(raw: str) -> str:
+    raw = str(raw or "").strip()
+    if not raw:
+        return "unknown"
+    out = []
+    for ch in raw:
+        if ch.isalnum():
+            out.append(ch)
+        else:
+            out.append("_")
+    return "".join(out)
+
+
+def _resolve_cache_format(raw: str) -> str:
+    global _PYARROW_AVAILABLE, _OHLCV_CACHE_WARNED
+    fmt = str(raw or "").strip().lower()
+    if fmt in {"feather", "ftr"}:
+        fmt = "feather"
+    elif fmt in {"parquet", "pq"}:
+        fmt = "parquet"
+    else:
+        fmt = "csv"
+
+    if fmt in {"parquet", "feather"}:
+        if _PYARROW_AVAILABLE is None:
+            try:
+                import pyarrow  # noqa: F401
+                _PYARROW_AVAILABLE = True
+            except Exception:
+                _PYARROW_AVAILABLE = False
+        if not _PYARROW_AVAILABLE:
+            if not _OHLCV_CACHE_WARNED:
+                print("OHLCV cache: pyarrow not available, falling back to CSV cache.")
+                _OHLCV_CACHE_WARNED = True
+            fmt = "csv"
+    return fmt
+
+
+def _ohlcv_cache_path(cfg, symbol_code: str, symbol_type: str, start_date: Optional[str], end_date: Optional[str], fmt: str) -> Path:
+    raw_dir = getattr(cfg.performance, "ohlcv_cache_dir", ".cache/ohlcv")
+    base_dir = Path(str(raw_dir).strip() or ".cache/ohlcv")
+    if not base_dir.is_absolute():
+        base_dir = Path(cfg.paths.data_root) / base_dir
+    base = base_dir
+    safe_code = _sanitize_cache_key(symbol_code)
+    safe_type = _sanitize_cache_key(symbol_type or "stock")
+    start_key = _normalize_cache_date(start_date)
+    end_key = _normalize_cache_date(end_date)
+    filename = f"{safe_code}_{start_key}_{end_key}.{fmt}"
+    return base / safe_type / filename
+
+
+def _read_ohlcv_cache(path: Path, fmt: str) -> Optional[pd.DataFrame]:
+    if not path.exists():
+        return None
+    try:
+        if fmt == "parquet":
+            df = pd.read_parquet(path)
+        elif fmt == "feather":
+            df = pd.read_feather(path)
+        else:
+            df = pd.read_csv(path, encoding="utf-8-sig")
+    except Exception:
+        return None
+    if df is None or df.empty:
+        return None
+    return df
+
+
+def _write_ohlcv_cache(path: Path, df: pd.DataFrame, fmt: str) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + f".tmp.{os.getpid()}")
+        if fmt == "parquet":
+            df.to_parquet(tmp, index=False)
+        elif fmt == "feather":
+            df.reset_index(drop=True).to_feather(tmp)
+        else:
+            df.to_csv(tmp, index=False, encoding="utf-8-sig")
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except Exception:
+            pass
+
+
+def _reset_ohlcv_force_refresh(cfg) -> None:
+    global _OHLCV_FORCE_REFRESH_RESET
+    if _OHLCV_FORCE_REFRESH_RESET:
+        return
+    _OHLCV_FORCE_REFRESH_RESET = True
+
+    if "OHLCV_CACHE_FORCE_REFRESH" in os.environ:
+        os.environ["OHLCV_CACHE_FORCE_REFRESH"] = "0"
+        print("OHLCV cache: force refresh reset to 0 for current process (env var set).")
+        return
+
+    repo_root = Path(cfg.paths.repo_root)
+    config_dir = repo_root / "config"
+    candidates = [
+        config_dir / "config.ini",
+        config_dir / "config.local.ini",
+        repo_root / "config.ini",
+        repo_root / "config.local.ini",
+    ]
+    # Prefer the highest-precedence file that exists.
+    target = None
+    for path in reversed(candidates):
+        if path.exists():
+            target = path
+            break
+    if target is None:
+        return
+
+    try:
+        text = target.read_text(encoding="utf-8")
+    except Exception:
+        return
+
+    lines = text.splitlines(keepends=True)
+    out_lines = []
+    in_perf = False
+    found = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_perf and not found:
+                out_lines.append("ohlcv_cache_force_refresh = 0\n")
+                found = True
+            in_perf = stripped.lower() == "[performance]"
+            out_lines.append(line)
+            continue
+
+        if in_perf:
+            if stripped and (not stripped.startswith(("#", ";"))) and ("=" in stripped):
+                key = stripped.split("=", 1)[0].strip().lower()
+                if key == "ohlcv_cache_force_refresh":
+                    prefix = line.split("=", 1)[0].rstrip()
+                    suffix = line[len(prefix):]
+                    ending = "\n"
+                    if line.endswith("\r\n"):
+                        ending = "\r\n"
+                    out_lines.append(f"{prefix} = 0{ending}")
+                    found = True
+                    continue
+        out_lines.append(line)
+
+    if in_perf and not found:
+        out_lines.append("ohlcv_cache_force_refresh = 0\n")
+        found = True
+    if not found:
+        out_lines.append("\n[performance]\n")
+        out_lines.append("ohlcv_cache_force_refresh = 0\n")
+
+    tmp_path = target.with_suffix(target.suffix + f".tmp.{os.getpid()}")
+    try:
+        with tmp_path.open("w", encoding="utf-8") as f:
+            f.writelines(out_lines)
+        os.replace(tmp_path, target)
+        print(f"OHLCV cache: force refresh reset to 0 in {target}")
+    except Exception:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except Exception:
+            pass
 
 
 def read_day_from_mysql(
@@ -179,16 +359,54 @@ def read_ohlcv_from_mysql(
     """
     base_cols = ['trade_date', 'stock_code', 'open', 'high', 'low', 'close']
 
+    cfg = get_config()
+    use_cache = bool(getattr(cfg.performance, "use_ohlcv_cache", False))
+    force_refresh = bool(getattr(cfg.performance, "ohlcv_cache_force_refresh", False))
+    cache_fmt = None
+    cache_path = None
+    if use_cache and (not force_refresh):
+        cache_fmt = _resolve_cache_format(getattr(cfg.performance, "ohlcv_cache_format", "parquet"))
+        cache_path = _ohlcv_cache_path(cfg, symbol_code, symbol_type, start_date, end_date, cache_fmt)
+        cached = _read_ohlcv_cache(cache_path, cache_fmt)
+        if cached is not None and (not cached.empty):
+            cached["trade_date"] = pd.to_datetime(cached["trade_date"], errors="raise").dt.normalize()
+            cached = cached.sort_values("trade_date").reset_index(drop=True)
+            start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+            end_ts = _parse_date_yyyymmdd_or_iso(end_date)
+            if start_ts is not None:
+                cached = cached.loc[cached["trade_date"] >= start_ts]
+            if end_ts is not None:
+                cached = cached.loc[cached["trade_date"] <= end_ts]
+            if not cached.empty:
+                return cached
+    elif use_cache:
+        cache_fmt = _resolve_cache_format(getattr(cfg.performance, "ohlcv_cache_format", "parquet"))
+        cache_path = _ohlcv_cache_path(cfg, symbol_code, symbol_type, start_date, end_date, cache_fmt)
+
+    # Prefer "volume" to avoid a failed query when "vol" is absent.
     last_key_error = None
-    for vol_col in ('vol', 'volume'):
+    for vol_col in ("volume", "vol"):
         try:
-            return read_day_from_mysql(
+            df = read_day_from_mysql(
                 symbol_code,
                 symbol_type=symbol_type,
                 start_date=start_date,
                 end_date=end_date,
                 columns=base_cols + [vol_col],
             )
+            if "volume" not in df.columns and "vol" in df.columns:
+                df["volume"] = df["vol"]
+            keep_cols = [c for c in base_cols if c in df.columns]
+            if "volume" in df.columns:
+                keep_cols.append("volume")
+            if "vol" in df.columns and "vol" not in keep_cols:
+                keep_cols.append("vol")
+            df = df.loc[:, keep_cols].copy()
+            if use_cache and cache_path is not None and cache_fmt is not None:
+                _write_ohlcv_cache(cache_path, df, cache_fmt)
+                if force_refresh:
+                    _reset_ohlcv_force_refresh(cfg)
+            return df
         except KeyError as e:
             last_key_error = e
             continue

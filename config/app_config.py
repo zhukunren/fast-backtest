@@ -109,6 +109,10 @@ class PerformanceConfig:
     debug_stock_list: bool
     state_machine_jit: bool
     net_value_jit: bool
+    use_ohlcv_cache: bool
+    ohlcv_cache_format: str
+    ohlcv_cache_dir: str
+    ohlcv_cache_force_refresh: bool
 
 
 @dataclass(frozen=True)
@@ -125,13 +129,15 @@ class MysqlConfig:
     charset: str
     stock_db: str
     index_db: str
+    driver: str
 
     def sqlalchemy_url(self, db_name: str) -> str:
+        driver = (self.driver or "").strip() or "pymysql"
         user_q = quote_plus(self.user or "")
         pwd = self.password or ""
         pwd_q = quote_plus(pwd) if pwd else ""
         auth = f"{user_q}:{pwd_q}" if pwd else f"{user_q}"
-        return f"mysql+pymysql://{auth}@{self.host}:{self.port}/{db_name}?charset={self.charset}"
+        return f"mysql+{driver}://{auth}@{self.host}:{self.port}/{db_name}?charset={self.charset}"
 
 
 @dataclass(frozen=True)
@@ -312,6 +318,25 @@ def load_config() -> AppConfig:
         _pick_env("NET_VALUE_JIT", parser.get("performance", "net_value_jit", fallback="1")),
         True,
     )
+    use_ohlcv_cache = _parse_bool(
+        _pick_env("USE_OHLCV_CACHE", parser.get("performance", "use_ohlcv_cache", fallback="0")),
+        False,
+    )
+    ohlcv_cache_format = _pick_env(
+        "OHLCV_CACHE_FORMAT",
+        parser.get("performance", "ohlcv_cache_format", fallback="parquet"),
+    ).strip() or "parquet"
+    ohlcv_cache_dir = _pick_env(
+        "OHLCV_CACHE_DIR",
+        parser.get("performance", "ohlcv_cache_dir", fallback=".cache/ohlcv"),
+    ).strip() or ".cache/ohlcv"
+    ohlcv_cache_force_refresh = _parse_bool(
+        _pick_env(
+            "OHLCV_CACHE_FORCE_REFRESH",
+            parser.get("performance", "ohlcv_cache_force_refresh", fallback="0"),
+        ),
+        False,
+    )
 
     perf = PerformanceConfig(
         price_cache_size=price_cache_size,
@@ -320,6 +345,10 @@ def load_config() -> AppConfig:
         debug_stock_list=debug_stock_list,
         state_machine_jit=state_machine_jit,
         net_value_jit=net_value_jit,
+        use_ohlcv_cache=use_ohlcv_cache,
+        ohlcv_cache_format=ohlcv_cache_format,
+        ohlcv_cache_dir=ohlcv_cache_dir,
+        ohlcv_cache_force_refresh=ohlcv_cache_force_refresh,
     )
 
     # --- strategy ---
@@ -338,6 +367,7 @@ def load_config() -> AppConfig:
     mysql_charset = _pick_env("MYSQL_CHARSET", parser.get("mysql", "charset", fallback="utf8mb4")).strip() or "utf8mb4"
     stock_db = parser.get("mysql", "stock_db", fallback="stock_data").strip() or "stock_data"
     index_db = parser.get("mysql", "index_db", fallback="index_data").strip() or "index_data"
+    mysql_driver = _pick_env("MYSQL_DRIVER", parser.get("mysql", "driver", fallback="pymysql")).strip() or "pymysql"
 
     mysql = MysqlConfig(
         host=mysql_host,
@@ -347,6 +377,7 @@ def load_config() -> AppConfig:
         charset=mysql_charset,
         stock_db=stock_db,
         index_db=index_db,
+        driver=mysql_driver,
     )
 
     # --- tushare ---
