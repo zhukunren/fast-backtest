@@ -52,6 +52,7 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "default_stock_code": cfg.backtest.default_stock_code,
         "start_time": cfg.backtest.start_time,
         "end_time": cfg.backtest.end_time,
+        "lookback_days": cfg.backtest.lookback_days,
         "universe_prefixes": list(cfg.backtest.universe_prefixes),
         "exclude_bj": cfg.backtest.exclude_bj,
         "exclude_st": cfg.backtest.exclude_st,
@@ -64,6 +65,7 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "compute_metrics": cfg.run.compute_metrics,
         "fast_pipeline": cfg.run.fast_pipeline,
         "build_trade_segments": cfg.run.build_trade_segments,
+        "profile_timing": getattr(cfg.run, "profile_timing", False),
     }
     joblib_cfg = {
         "n_jobs": cfg.joblib.n_jobs,
@@ -75,6 +77,11 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "refresh_stock_list_cache": cfg.performance.refresh_stock_list_cache,
         "debug_stock_list": cfg.performance.debug_stock_list,
         "state_machine_jit": getattr(cfg.performance, "state_machine_jit", None),
+        "net_value_jit": getattr(cfg.performance, "net_value_jit", None),
+        "use_ohlcv_cache": getattr(cfg.performance, "use_ohlcv_cache", None),
+        "ohlcv_cache_format": getattr(cfg.performance, "ohlcv_cache_format", None),
+        "ohlcv_cache_dir": getattr(cfg.performance, "ohlcv_cache_dir", None),
+        "ohlcv_cache_force_refresh": getattr(cfg.performance, "ohlcv_cache_force_refresh", None),
     }
     strategy = {"module": cfg.strategy.module}
     mysql = {
@@ -83,6 +90,7 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "charset": cfg.mysql.charset,
         "stock_db": cfg.mysql.stock_db,
         "index_db": cfg.mysql.index_db,
+        "driver": getattr(cfg.mysql, "driver", None),
     }
     ai = {
         "provider": cfg.ai.provider,
@@ -150,6 +158,7 @@ def build_run_metadata(
         "CLEAR_OUTPUTS",
         "CLEAR_ALL_TABLES",
         "COMPUTE_METRICS",
+        "PROFILE_TIMING",
         "PRICE_CACHE_SIZE",
         "STATE_MACHINE_JIT",
         "AI_OUTPUT_DIR",

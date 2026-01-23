@@ -14,6 +14,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
 from core import get_strategy_spec, write_strategy_spec, get_store, MemoryStore
+from core.timing import StageTimer
 
 from .engine import backtest_all_stocks
 from .signal_processor import save_signal_data
@@ -61,6 +62,7 @@ def run_portfolio_backtest(
     cfg = get_config()
     store = store or get_store()
     spec = get_strategy_spec()
+    timer = StageTimer(enabled=bool(getattr(cfg.run, "profile_timing", False)))
 
     print(
         f"[STRATEGY] TopN={int(spec.top_n)} "
@@ -82,7 +84,8 @@ def run_portfolio_backtest(
 
     # 1. 批量回测
     if cfg.run.run_backtest:
-        results = backtest_all_stocks(start_time, end_time, trade_func, store=store)
+        with timer.measure("backtest_all_stocks"):
+            results = backtest_all_stocks(start_time, end_time, trade_func, store=store)
     else:
         print("[SKIP] run_backtest=0，跳过批量回测")
         if logger is not None:
@@ -93,14 +96,15 @@ def run_portfolio_backtest(
 
     if fast_pipeline:
         build_trade_segments = cfg.run.build_trade_segments
-        top10_df, trade_days = save_signal_data(
-            build_trade_segments=build_trade_segments,
-            return_data=True,
-            start_time=start_time,
-            end_time=end_time,
-            trade_func=trade_func,
-            store=store,
-        )
+        with timer.measure("save_signal_data"):
+            top10_df, trade_days = save_signal_data(
+                build_trade_segments=build_trade_segments,
+                return_data=True,
+                start_time=start_time,
+                end_time=end_time,
+                trade_func=trade_func,
+                store=store,
+            )
 
         if top10_df is None or top10_df.empty:
             print("Top10 信号为空，跳过组合净值计算")
@@ -108,24 +112,27 @@ def run_portfolio_backtest(
                 logger.info("top10_empty run_id=%s", run_id)
             return None
 
-        trading_dfs = save_paper_trading_data(
-            clear_outputs=cfg.run.clear_outputs,
-            write_files=False,
-            signal_df=top10_df,
-            trade_days=trade_days,
-            trade_func=trade_func,
-            store=store,
-        )
-        merged_df = merge_net_value_from_trading_dfs(trading_dfs, write_file=True, store=store)
+        with timer.measure("save_paper_trading_data"):
+            trading_dfs = save_paper_trading_data(
+                clear_outputs=cfg.run.clear_outputs,
+                write_files=False,
+                signal_df=top10_df,
+                trade_days=trade_days,
+                trade_func=trade_func,
+                store=store,
+            )
+        with timer.measure("merge_net_value"):
+            merged_df = merge_net_value_from_trading_dfs(trading_dfs, write_file=True, store=store)
     else:
-        top10_df, trade_days = save_signal_data(
-            build_trade_segments=cfg.run.build_trade_segments,
-            return_data=True,
-            start_time=start_time,
-            end_time=end_time,
-            trade_func=trade_func,
-            store=store,
-        )
+        with timer.measure("save_signal_data"):
+            top10_df, trade_days = save_signal_data(
+                build_trade_segments=cfg.run.build_trade_segments,
+                return_data=True,
+                start_time=start_time,
+                end_time=end_time,
+                trade_func=trade_func,
+                store=store,
+            )
 
         if top10_df is None or top10_df.empty:
             print("Top10 信号为空，跳过组合净值计算")
@@ -133,8 +140,10 @@ def run_portfolio_backtest(
                 logger.info("top10_empty run_id=%s", run_id)
             return None
 
-        save_paper_trading_data(signal_df=top10_df, trade_days=trade_days, trade_func=trade_func, store=store)
-        save_net_value_date(store=store)
+        with timer.measure("save_paper_trading_data"):
+            save_paper_trading_data(signal_df=top10_df, trade_days=trade_days, trade_func=trade_func, store=store)
+        with timer.measure("save_net_value_date"):
+            save_net_value_date(store=store)
 
         merged_path = Path(cfg.paths.net_value_unique_date) / "merged_net_value_with_sum.csv"
         merged_df = pd.read_csv(merged_path)
@@ -159,6 +168,13 @@ def run_portfolio_backtest(
                 time.time() - t0,
             )
         if cfg.run.plot_net_value:
-            plot_net_value(merged_df)
+            with timer.measure("plot_net_value"):
+                plot_net_value(merged_df)
+
+    if timer.enabled and timer.times:
+        summary = ", ".join(timer.summary())
+        print(f"[PROFILE] stage timings: {summary}")
+        if logger is not None:
+            logger.info("profile_timing run_id=%s %s", run_id, summary)
 
     return merged_df

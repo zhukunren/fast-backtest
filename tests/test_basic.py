@@ -12,7 +12,6 @@ if str(ROOT) not in sys.path:
 
 # 设置测试环境
 os.environ['FAST_PIPELINE'] = '1'
-os.environ['COMPUTE_METRICS'] = '1'
 
 def test_imports():
     """测试模块导入"""
@@ -22,7 +21,7 @@ def test_imports():
     from core import global_store as GS
     from data import read_ohlcv_from_mysql, get_all_stocks, select_time
     from strategies import load_strategy, BaseStrategy
-    from backtest import backtest_one_stock, run_portfolio_backtest
+    from backtest import backtest_all_stocks, run_portfolio_backtest
     print("   All imports OK!")
     return True
 
@@ -105,7 +104,7 @@ def test_trade_function():
 
 def main():
     print("=" * 60)
-    print("急速回测系统 - 重构版测试")
+    print("全市场回测系统 - 重构版测试")
     print("=" * 60)
 
     results = []

@@ -93,6 +93,7 @@ class RunConfig:
     compute_metrics: bool
     fast_pipeline: bool
     build_trade_segments: bool
+    profile_timing: bool
 
 
 @dataclass(frozen=True)
@@ -272,6 +273,7 @@ def load_config() -> AppConfig:
         compute_metrics=_parse_bool(_pick_env("COMPUTE_METRICS", parser.get("run", "compute_metrics", fallback="1")), True),
         fast_pipeline=_parse_bool(_pick_env("FAST_PIPELINE", parser.get("run", "fast_pipeline", fallback="1")), True),
         build_trade_segments=_parse_bool(_pick_env("BUILD_TRADE_SEGMENTS", parser.get("run", "build_trade_segments", fallback="0")), False),
+        profile_timing=_parse_bool(_pick_env("PROFILE_TIMING", parser.get("run", "profile_timing", fallback="0")), False),
     )
 
     # --- joblib ---

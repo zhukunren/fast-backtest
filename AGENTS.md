@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 - `main.py` orchestrates the pipeline: signal generation → TopN merge → rolling portfolio → net value.
-- `backtest/` holds the engine and processors (`engine.py`, `signal_processor.py`, `trading_processor.py`, `net_value_processor.py`, `portfolio.py`).
+- `backtest/` holds the batch engine and processors (`batch_engine.py`, `signal_processor.py`, `trading_processor.py`, `net_value_processor.py`, `portfolio.py`).
 - `strategies/` contains base/loader/utils, templates in `strategies/templates/`, and builtin examples in `strategies/builtin/`.
 - `data/`, `config/`, `core/` provide loaders, configuration, and shared helpers (strategy spec, in-memory store).
 - `tests/` contains lightweight smoke and regression tests. `tools/` contains helper scripts.
@@ -10,10 +10,11 @@
 
 ## Architecture Overview
 ```
-data/ -> strategies/* -> backtest/engine -> signal_processor -> trading_processor -> net_value_processor
+data/ -> strategies/* -> backtest/batch_engine -> signal_processor -> trading_processor -> net_value_processor
                       -> TopN merge -> rolling portfolio -> net value
 ```
 - `FAST_PIPELINE=1` keeps intermediate artifacts in memory via `core/global_store`.
+- Batch backtest requires market cache (`performance.use_market_cache=1`).
 
 ## Build, Test, and Development Commands
 - `python main.py`: run the full backtest workflow (requires DB data; Tushare may need network).

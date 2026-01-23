@@ -1,11 +1,11 @@
-# 急速回测系统 (重构版)
+# 全市场回测系统 (重构版)
 
 高效的股票回测系统，支持全市场批量回测。
 
 ## 项目结构
 
 ```
-急速回测_重构版/
+全市场回测_重构版/
 ├── config/                 # 配置层
 │   ├── app_config.py      # 配置管理
 │   └── config.ini         # 默认配置
@@ -26,7 +26,7 @@
 │   ├── generated/         # 临时/AI策略（默认忽略）
 │   └── builtin/           # 内置策略示例
 ├── backtest/               # 回测层
-│   ├── engine.py          # 单票回测
+│   ├── batch_engine.py    # 批量回测
 │   ├── signal_processor.py   # 信号处理
 │   ├── trading_processor.py  # 交易处理
 │   ├── net_value_processor.py # 净值处理

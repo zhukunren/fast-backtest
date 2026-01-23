@@ -16,6 +16,7 @@ import pandas as pd
 
 from config import get_config
 from core import get_strategy_spec, write_strategy_spec, clear_memory_outputs, set_strategy_module, create_store
+from core.config_validator import validate_config
 from core.run_logger import get_run_logger
 from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
 from strategies import load_strategy
@@ -60,6 +61,27 @@ def main():
     output_root = Path(cfg.paths.signal_data).parent
     run_meta_dir = output_root / "run_meta"
     logger = get_run_logger(run_id, output_root / "logs")
+
+    errors, warnings = validate_config(cfg)
+    for msg in warnings:
+        print(f"[WARN] {msg}")
+        logger.warning("config_warning: %s", msg)
+    if errors:
+        for msg in errors:
+            print(f"[ERROR] {msg}")
+            logger.error("config_error: %s", msg)
+        meta = build_run_metadata(
+            cfg,
+            run_id=run_id,
+            start_time=cfg.backtest.start_time,
+            end_time=cfg.backtest.end_time,
+            fast_pipeline=cfg.run.fast_pipeline,
+            strategy_module=cfg.strategy.module,
+            strategy_meta=None,
+            extra={"status": "failed", "reason": "config_validation"},
+        )
+        write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
+        return
     prefixes = ",".join(cfg.backtest.universe_prefixes)
     if not prefixes:
         prefixes = "ALL"
