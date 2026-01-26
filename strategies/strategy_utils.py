@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from typing import Callable
 import numpy as np
 import pandas as pd
 
@@ -9,17 +10,25 @@ try:
 except Exception:
     njit = None
 
-_INDEX_CACHE: dict = {}
+# Per-process timing result cache to avoid repeated timing computations.
+_INDEX_TIMING_CACHE: dict = {}
 _T1_SHIFT_TOTAL = 0
 _T1_SHIFT_FAIL_TOTAL = 0
 
 
+def clear_timing_cache() -> None:
+    """清空择时结果缓存，避免跨回测进程/多轮运行持续累积。"""
+    _INDEX_TIMING_CACHE.clear()
+
+
 def _t1_log_aggregate_enabled() -> bool:
+    """读取 T1_LOG_AGG 开关，判断是否聚合日志。"""
     val = os.environ.get("T1_LOG_AGG", "")
     return str(val).strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
 def _add_t1_stats(shift_cnt: int, shift_fail_cnt: int) -> None:
+    """累计 T+1 顺延统计。"""
     global _T1_SHIFT_TOTAL, _T1_SHIFT_FAIL_TOTAL
     if shift_cnt:
         _T1_SHIFT_TOTAL += int(shift_cnt)
@@ -28,12 +37,14 @@ def _add_t1_stats(shift_cnt: int, shift_fail_cnt: int) -> None:
 
 
 def reset_t1_stats() -> None:
+    """重置 T+1 统计计数。"""
     global _T1_SHIFT_TOTAL, _T1_SHIFT_FAIL_TOTAL
     _T1_SHIFT_TOTAL = 0
     _T1_SHIFT_FAIL_TOTAL = 0
 
 
 def get_t1_stats(*, clear: bool = True) -> dict:
+    """返回 T+1 统计，可选清空。"""
     global _T1_SHIFT_TOTAL, _T1_SHIFT_FAIL_TOTAL
     out = {"shift": int(_T1_SHIFT_TOTAL), "shift_fail": int(_T1_SHIFT_FAIL_TOTAL)}
     if clear:
@@ -43,6 +54,7 @@ def get_t1_stats(*, clear: bool = True) -> dict:
 
 
 def _count_t1_shifts(buy_raw: np.ndarray, sell_raw: np.ndarray) -> tuple[int, int]:
+    """统计买入次日卖出信号导致的顺延/失败次数。"""
     n = len(buy_raw)
     in_trade = False
     buy_pos = -1
@@ -90,6 +102,7 @@ def _count_t1_shifts(buy_raw: np.ndarray, sell_raw: np.ndarray) -> tuple[int, in
 
 
 def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """统一列名为小写，并规范 ts_code/vol 到 stock_code/volume。"""
     df.columns = df.columns.astype(str).str.lower()
     if "ts_code" in df.columns and "stock_code" not in df.columns:
         df = df.rename(columns={"ts_code": "stock_code"})
@@ -99,6 +112,7 @@ def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def parse_trade_date(df: pd.DataFrame) -> pd.DataFrame:
+    """解析 trade_date/date/datetime 或索引日期，输出规范化 trade_date。"""
     date_col = None
     for c in ("trade_date", "date", "datetime"):
         if c in df.columns:
@@ -124,6 +138,7 @@ def parse_trade_date(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def validate_required_columns(df: pd.DataFrame) -> None:
+    """校验必需列存在、可转数值，且 stock_code 非空。"""
     required = ["open", "high", "low", "close", "volume", "stock_code"]
     missing = [c for c in required if c not in df.columns]
     if missing:
@@ -144,6 +159,7 @@ def validate_required_columns(df: pd.DataFrame) -> None:
 
 
 def validate_no_duplicate_dates(df: pd.DataFrame) -> None:
+    """检查 trade_date 是否重复，避免滚动/shift 错位。"""
     dup_mask = df["trade_date"].duplicated(keep=False)
     if dup_mask.any():
         sample = df.loc[dup_mask, "trade_date"].head(10).astype(str).tolist()
@@ -151,8 +167,9 @@ def validate_no_duplicate_dates(df: pd.DataFrame) -> None:
 
 
 def validate_sort_spec_columns(df: pd.DataFrame, sort_spec: object) -> None:
+    """解析 sort_spec 并校验涉及列在 df 中存在（sort_spec 必填）。"""
     if sort_spec is None:
-        raise ValueError("sort_spec is required")
+        raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
 
     if isinstance(sort_spec, str):
         tokens = [x.strip() for x in sort_spec.split(",")]
@@ -177,7 +194,7 @@ def validate_sort_spec_columns(df: pd.DataFrame, sort_spec: object) -> None:
         cols.append(col)
 
     if not cols:
-        raise ValueError("sort_spec resolves to empty columns")
+        raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
 
     missing = [c for c in cols if c not in df.columns]
     if missing:
@@ -185,6 +202,7 @@ def validate_sort_spec_columns(df: pd.DataFrame, sort_spec: object) -> None:
 
 
 def align_timing_signal(timing_ok: pd.Series, df: pd.DataFrame) -> pd.Series:
+    """对齐择时信号到 df 索引，输出 bool Series。"""
     if not isinstance(timing_ok, pd.Series):
         timing_ok = pd.Series(timing_ok, index=df.index)
 
@@ -204,6 +222,75 @@ def align_timing_signal(timing_ok: pd.Series, df: pd.DataFrame) -> pd.Series:
     return timing_ok.fillna(False).astype(bool)
 
 
+def _build_timing_cache_key(build_time_ok: Callable[[str], pd.DataFrame], stock_code: str) -> tuple:
+    try:
+        from config import get_config
+
+        cfg = get_config()
+        start_time = str(cfg.backtest.start_time)
+        end_time = str(cfg.backtest.end_time)
+        offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
+    except Exception:
+        start_time = ""
+        end_time = ""
+        offset_days = 0
+    cache_by_stock = bool(getattr(build_time_ok, "_timing_cache_by_stock", False))
+    stock_key = str(stock_code or "") if cache_by_stock else ""
+    return (build_time_ok, stock_key, start_time, end_time, offset_days)
+
+
+def apply_timing_filter(
+    df: pd.DataFrame,
+    *,
+    build_time_ok: Callable[[str], pd.DataFrame] | None = None,
+    use_index_timing: bool = False,
+) -> pd.Series:
+    """对齐择时信号并返回 timing_ok（可选调用指数择时，结果会缓存）。"""
+    timing_ok = pd.Series(True, index=df.index)
+    df["time_ok"] = True
+
+    if use_index_timing:
+        if build_time_ok is None:
+            raise ValueError("build_time_ok is required when use_index_timing=True")
+
+        stock_code = ""
+        if "stock_code" in df.columns:
+            codes = df["stock_code"].dropna().astype(str).str.strip().unique()
+            if len(codes) == 1:
+                stock_code = codes[0]
+
+        cache_key = _build_timing_cache_key(build_time_ok, stock_code)
+        cached = _INDEX_TIMING_CACHE.get(cache_key)
+        if cached is None:
+            index_df = build_time_ok(stock_code)
+            if index_df is None or index_df.empty:
+                raise ValueError("index data empty for timing filter")
+            if "trade_date" not in index_df.columns or "time_ok" not in index_df.columns:
+                raise ValueError(f"index data missing columns: {index_df.columns.tolist()}")
+            index_df = index_df.copy()
+            index_df["trade_date"] = pd.to_datetime(index_df["trade_date"], errors="raise").dt.normalize()
+            index_df = index_df.sort_values("trade_date", kind="mergesort")
+            cache_df = index_df.loc[:, ["trade_date", "time_ok"]].copy()
+            _INDEX_TIMING_CACHE[cache_key] = cache_df
+            index_df = cache_df.copy()
+        else:
+            index_df = cached.copy()
+        if index_df is None or index_df.empty:
+            raise ValueError("index data empty for timing filter")
+        if "trade_date" not in index_df.columns or "time_ok" not in index_df.columns:
+            raise ValueError(f"index data missing columns: {index_df.columns.tolist()}")
+
+        idx_series = pd.Series(
+            index_df["time_ok"].astype(bool).to_numpy(),
+            index=index_df["trade_date"],
+        )
+        timing_ok = align_timing_signal(idx_series, df)
+        df["time_ok"] = timing_ok
+
+    timing_ok = df["time_ok"].fillna(False).astype(bool)
+    return timing_ok
+
+
 def read_index_cached(
     symbol_code: str,
     df: pd.DataFrame,
@@ -212,6 +299,7 @@ def read_index_cached(
     end_date: str | None = None,
     columns: list[str] | None = None,
 ) -> pd.DataFrame:
+    """读取指数数据（不缓存，择时结果由 apply_timing_filter 缓存）。"""
     from data import read_day_from_mysql
 
     if start_date is None or end_date is None:
@@ -224,12 +312,6 @@ def read_index_cached(
         if end_date is None:
             end_date = end_ts.strftime("%Y%m%d")
 
-    cols_key = tuple(columns) if columns else None
-    key = (str(symbol_code), str(start_date or ""), str(end_date or ""), cols_key)
-
-    if key in _INDEX_CACHE:
-        return _INDEX_CACHE[key].copy()
-
     out = read_day_from_mysql(
         str(symbol_code),
         symbol_type="index",
@@ -237,7 +319,6 @@ def read_index_cached(
         end_date=end_date,
         columns=columns,
     )
-    _INDEX_CACHE[key] = out
     return out.copy()
 
 
@@ -401,7 +482,7 @@ def apply_trade_state_machine(
     stock_code: str | None = None,
     print_on_shift: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """State machine with optional JIT path controlled by config."""
+    """按状态机生成最终买卖信号（优先 JIT，失败回退）。"""
     if _should_use_state_machine_jit() and _apply_trade_state_machine_jit is not None:
         try:
             out = _apply_trade_state_machine_jit(buy_raw, sell_raw)

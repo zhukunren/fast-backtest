@@ -97,3 +97,9 @@ def create_store() -> MemoryStore:
 def clear_memory_outputs(store: MemoryStore | None = None) -> None:
     """清理所有内存数据"""
     (store or get_store()).clear()
+    try:
+        from strategies.strategy_utils import clear_timing_cache
+    except Exception:
+        clear_timing_cache = None
+    if clear_timing_cache is not None:
+        clear_timing_cache()

@@ -4,7 +4,6 @@ import numpy as np
 import pandas as pd
 
 from strategies.strategy_utils import (
-    apply_trade_state_machine,
     normalize_columns,
     parse_trade_date,
     validate_no_duplicate_dates,
@@ -78,28 +77,10 @@ def finalize_signals(
     df["next_up_limit_ok"] = next_open_chg_pct < limit_pct
     buy_cond = buy_cond & df["next_up_limit_ok"].fillna(False)
 
-    df["BUY_SIGNAL"] = buy_cond.astype(bool)
-    df["SELL_SIGNAL"] = sell_cond.astype(bool)
-
-    df["BUY_SIGNAL_RAW"] = df["BUY_SIGNAL"].copy()
-    df["SELL_SIGNAL_RAW"] = df["SELL_SIGNAL"].copy()
-
-    buy_raw = df["BUY_SIGNAL_RAW"].fillna(False).to_numpy(dtype=bool)
-    sell_raw = df["SELL_SIGNAL_RAW"].fillna(False).to_numpy(dtype=bool)
-
-    trade_dates = df["trade_date"].dt.strftime("%Y-%m-%d").to_numpy()
-    code_val = str(df["stock_code"].iloc[0]) if "stock_code" in df.columns and len(df) > 0 else ""
-    buy_trade, sell_trade = apply_trade_state_machine(
-        buy_raw,
-        sell_raw,
-        trade_dates=trade_dates,
-        stock_code=code_val,
-        print_on_shift=True,
-    )
-
-    df["BUY_SIGNAL"] = buy_trade
-    df["SELL_SIGNAL"] = sell_trade
-
+    df["BUY_SIGNAL_RAW"] = buy_cond.astype(bool)
+    df["SELL_SIGNAL_RAW"] = sell_cond.astype(bool)
+    df["BUY_SIGNAL"] = df["BUY_SIGNAL_RAW"].copy()
+    df["SELL_SIGNAL"] = df["SELL_SIGNAL_RAW"].copy()
     df["direction"] = np.select(
         [df["SELL_SIGNAL"], df["BUY_SIGNAL"]],
         ["sell", "buy"],

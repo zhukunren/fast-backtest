@@ -14,8 +14,8 @@ from typing import Any, Callable, Optional
 @dataclass(frozen=True)
 class StrategySpec:
     top_n: int
-    sort_spec: tuple[tuple[str, bool], ...]  # (col, ascending)
-    append_stock_code_tiebreaker: bool
+    sort_spec: tuple[tuple[str, bool], ...]  # (col, ascending), required
+    use_index_timing: bool
     portfolio_num_j: int
     portfolio_num_i: int
 
@@ -23,7 +23,7 @@ class StrategySpec:
         return {
             "top_n": int(self.top_n),
             "sort_spec": [{"col": c, "ascending": bool(a)} for c, a in self.sort_spec],
-            "append_stock_code_tiebreaker": bool(self.append_stock_code_tiebreaker),
+            "use_index_timing": bool(self.use_index_timing),
             "portfolio_num_j": int(self.portfolio_num_j),
             "portfolio_num_i": int(self.portfolio_num_i),
         }
@@ -62,7 +62,7 @@ def parse_sort_spec(raw: Any) -> tuple[tuple[str, bool], ...]:
     - [("a", False), ("b", True)]
     """
     if raw is None:
-        raise ValueError("sort_spec 不能为空")
+        raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
 
     tokens: list[Any]
     if isinstance(raw, str):
@@ -112,7 +112,7 @@ def parse_sort_spec(raw: Any) -> tuple[tuple[str, bool], ...]:
         _add(s, ascending)
 
     if not out:
-        raise ValueError("sort_spec 解析结果为空（请至少提供 1 个排序列，例如 ['-score']）")
+        raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
     return tuple(out)
 
 
@@ -130,8 +130,6 @@ def _collect_strategy_meta(module: Any) -> dict[str, Any]:
         "TOP_N": "top_n",
         "TOP10_SORT_SPEC": "sort_spec",
         "TOPN_SORT_SPEC": "sort_spec",
-        "APPEND_STOCK_CODE_TIEBREAKER": "append_stock_code_tiebreaker",
-        "TOP10_APPEND_STOCK_CODE_TIEBREAKER": "append_stock_code_tiebreaker",
         "PORTFOLIO_NUM_J": "portfolio_num_j",
         "PORTFOLIO_NUM_I": "portfolio_num_i",
     }
@@ -166,23 +164,38 @@ def _get_strategy_spec_cached() -> StrategySpec:
     if not meta:
         raise KeyError(
             "策略必须定义 `STRATEGY_META`（或 STRATEGY_SPEC/STRATEGY_CONFIG）字典，"
-            "包含: top_n, sort_spec, append_stock_code_tiebreaker, portfolio_num_j, portfolio_num_i。"
+            "包含: sort_spec, portfolio_num_j, portfolio_num_i。"
         )
 
-    missing = [k for k in ("top_n", "sort_spec", "append_stock_code_tiebreaker", "portfolio_num_j", "portfolio_num_i") if k not in meta]
+    missing = [
+        k
+        for k in ("sort_spec", "portfolio_num_j", "portfolio_num_i")
+        if k not in meta
+    ]
     if missing:
         raise KeyError(f"STRATEGY_META 缺少字段: {missing}")
 
-    top_n = _require_int(meta.get("top_n"), field="top_n", min_value=1)
-    sort_spec = parse_sort_spec(meta.get("sort_spec"))
-    append_tie = _require_bool(meta.get("append_stock_code_tiebreaker"), field="append_stock_code_tiebreaker")
     num_j = _require_int(meta.get("portfolio_num_j"), field="portfolio_num_j", min_value=1)
     num_i = _require_int(meta.get("portfolio_num_i"), field="portfolio_num_i", min_value=1)
+    top_n = num_j * num_i
+    raw_top_n = meta.get("top_n")
+    if raw_top_n is not None:
+        top_n_val = _require_int(raw_top_n, field="top_n", min_value=1)
+        if top_n_val != top_n:
+            raise ValueError(
+                f"top_n 已由 portfolio_num_j*portfolio_num_i 推导，"
+                f"无需显式配置（当前推导为 {top_n}，收到 {top_n_val}）"
+            )
+    sort_spec = parse_sort_spec(meta.get("sort_spec"))
+    if "use_index_timing" in meta:
+        use_index_timing = _require_bool(meta.get("use_index_timing"), field="use_index_timing")
+    else:
+        use_index_timing = False
 
     return StrategySpec(
         top_n=top_n,
         sort_spec=sort_spec,
-        append_stock_code_tiebreaker=append_tie,
+        use_index_timing=use_index_timing,
         portfolio_num_j=num_j,
         portfolio_num_i=num_i,
     )

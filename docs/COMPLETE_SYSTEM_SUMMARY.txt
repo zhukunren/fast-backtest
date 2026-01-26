@@ -109,7 +109,7 @@ ai/
     |        +--> data/get_trade_calendar (Tushare)
     |
     +--> backtest/trading_processor.py (rolling portfolio)
-    |        +--> data/read_ohlcv_from_mysql (price cache)
+    |        +--> data/read_ohlcv_from_mysql
     |
     +--> backtest/net_value_processor.py (net value)
              +--> output/return_date, output/net_value_unique_date
@@ -276,7 +276,6 @@ AI 生成与迭代流程:
   AI_LOG_DIR     - AI日志目录
   STATE_MACHINE_JIT - 状态机JIT开关
   NET_VALUE_JIT  - 净值计算JIT开关
-  LOOKBACK_DAYS  - 指标预热天数
   STRATEGY_MODULE - 策略模块
 
 ========================================================================

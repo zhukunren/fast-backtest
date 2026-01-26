@@ -61,6 +61,15 @@ def sanitize_generated_code(text: str) -> str:
 class StrategyGenerator:
     """策略代码生成器"""
 
+    _EDITABLE_BLOCKS = (
+        "index_code",
+        "timing_filter",
+        "indicators",
+        "topn_features",
+        "timing",
+        "conditions",
+    )
+
     def __init__(
         self,
         client: QwenClient,
@@ -70,6 +79,7 @@ class StrategyGenerator:
         max_tokens: int = 2500,
     ):
         self.client = client
+        self.template_path = template_path
         self.template = template_path.read_text(encoding="utf-8")
         self.temperature = temperature
         self.max_tokens = max_tokens
@@ -163,7 +173,7 @@ class StrategyGenerator:
 {constraint_text}
 
 **重要规则**:
-1. 只允许修改<editable>标签内的代码块，其余代码保持不变
+1. 只允许修改<editable>标签内的代码块（index_code/timing_filter/indicators/topn_features/timing/conditions），其余代码保持不变
 2. 不允许新增/删除类、函数、全局变量或导入
 3. 不使用未来数据（shift只能用正数）
 4. score列不能有NaN（使用fillna填充）
@@ -173,7 +183,7 @@ class StrategyGenerator:
 8. 禁止 rolling(center=True) 与 bfill/backfill
 9. 原始行情列仅有 open/high/low/close/volume/trade_date（已统一为小写）
 10. shift/diff/pct_change 的周期必须是非负整数常量
-11. read_index_from_mysql 除 ts_code 外其余参数必须用关键字
+11. 择时逻辑只允许在 index_code/timing_filter 内修改，必须生成 bool 的 time_ok
 12. 禁止使用三引号或多行字符串；注释只用#单行
 13. 仅输出完整的Python代码，不要包含Markdown或解释文字
 
@@ -253,7 +263,7 @@ class StrategyGenerator:
         if meta_src:
             code = self._replace_strategy_meta(code, meta_src)
 
-        for block_id in ["indicators", "topn_features", "timing", "conditions"]:
+        for block_id in self._EDITABLE_BLOCKS:
             if block_id not in blocks:
                 raise RuntimeError(f"缺少 <editable id=\"{block_id}\"> 代码块")
             code = self._replace_editable_block(code, block_id, blocks[block_id])
@@ -303,7 +313,7 @@ class StrategyGenerator:
         self, code: str, *, allow_empty: bool = False
     ) -> Dict[str, str]:
         blocks: Dict[str, str] = {}
-        for block_id in ["indicators", "topn_features", "timing", "conditions"]:
+        for block_id in self._EDITABLE_BLOCKS:
             block = self._extract_editable_block(code, block_id)
             if not block and not allow_empty:
                 raise RuntimeError(f"未找到 <editable id=\"{block_id}\"> 代码块")
@@ -311,15 +321,26 @@ class StrategyGenerator:
                 blocks[block_id] = block
         return blocks
 
+    def _is_block_start(self, line: str, block_id: str) -> bool:
+        stripped = line.strip()
+        return stripped in {
+            f"# <editable id=\"{block_id}\">",
+            f"#<editable id=\"{block_id}\">",
+        }
+
+    def _is_block_end(self, line: str) -> bool:
+        stripped = line.strip()
+        return stripped in {"# </editable>", "#</editable>"}
+
     def _extract_editable_block(self, code: str, block_id: str) -> str:
         lines = code.splitlines()
         start = -1
         end = -1
         for i, line in enumerate(lines):
-            if line.strip().startswith(f"# <editable id=\"{block_id}\">"):
+            if self._is_block_start(line, block_id):
                 start = i
                 continue
-            if start >= 0 and line.strip().startswith("# </editable>"):
+            if start >= 0 and self._is_block_end(line):
                 end = i
                 break
         if start < 0 or end < 0 or end <= start:
@@ -332,10 +353,10 @@ class StrategyGenerator:
         start = -1
         end = -1
         for i, line in enumerate(lines):
-            if line.strip().startswith(f"# <editable id=\"{block_id}\">"):
+            if self._is_block_start(line, block_id):
                 start = i
                 continue
-            if start >= 0 and line.strip().startswith("# </editable>"):
+            if start >= 0 and self._is_block_end(line):
                 end = i
                 break
 
@@ -357,7 +378,9 @@ class StrategyGenerator:
             return f'# <editable id="{block_id}">\n{content}\n# </editable>\n'
 
         return (
-            _wrap("indicators", blocks.get("indicators", ""))
+            _wrap("index_code", blocks.get("index_code", ""))
+            + _wrap("timing_filter", blocks.get("timing_filter", ""))
+            + _wrap("indicators", blocks.get("indicators", ""))
             + _wrap("topn_features", blocks.get("topn_features", ""))
             + _wrap("timing", blocks.get("timing", ""))
             + _wrap("conditions", blocks.get("conditions", ""))

@@ -26,11 +26,12 @@
 │   ├── generated/         # 临时/AI策略（默认忽略）
 │   └── builtin/           # 内置策略示例
 ├── backtest/               # 回测层
-│   ├── batch_engine.py    # 批量回测
+│   ├── engine.py          # 单股/批量回测入口
 │   ├── signal_processor.py   # 信号处理
 │   ├── trading_processor.py  # 交易处理
 │   ├── net_value_processor.py # 净值处理
 │   └── portfolio.py       # 组合回测编排
+├── docs/                   # 文档/归档说明（系统总结、回测汇总等）
 ├── main.py                 # 主入口
 ├── tests/                  # 简单测试脚本
 └── output/                 # 回测输出目录 (signals/trades/net_value + run_meta/logs)
@@ -61,6 +62,7 @@
 策略模块支持两种形式:
 1. 定义 `Strategy` 类 (继承 `BaseStrategy`)
 2. 直接提供 `STRATEGY_META` + `trade_function(df)`（系统会自动包装为策略类）
+说明：`top_n` 不再显式配置，默认等于 `portfolio_num_j * portfolio_num_i`；`sort_spec` 必填，需在 trade_function 输出中提供对应排序列；策略必须输出 `BUY_SIGNAL_RAW/SELL_SIGNAL_RAW`，状态机由回测引擎统一处理；系统会自动使用 `stock_code` 作为稳定排序的最后一层。
 
 示例（类形式）:
 ```python
@@ -68,15 +70,15 @@ from strategies.base import BaseStrategy
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
-        "top_n": 8,
         "sort_spec": ["-score"],
-        "append_stock_code_tiebreaker": True,
         "portfolio_num_j": 4,
         "portfolio_num_i": 2,
     }
 
     def trade_function(self, df):
-        df["direction"] = ""  # 'buy'/'sell'/''
+        df["BUY_SIGNAL_RAW"] = False
+        df["SELL_SIGNAL_RAW"] = False
+        df["direction"] = ""  # 可选：原始方向，用于调试
         df["score"] = 0.0
         return df
 ```
@@ -84,15 +86,15 @@ class Strategy(BaseStrategy):
 示例（函数形式）:
 ```python
 STRATEGY_META = {
-    "top_n": 8,
     "sort_spec": ["-score"],
-    "append_stock_code_tiebreaker": True,
     "portfolio_num_j": 4,
     "portfolio_num_i": 2,
 }
 
 def trade_function(df):
-    df["direction"] = ""  # 'buy'/'sell'/''
+    df["BUY_SIGNAL_RAW"] = False
+    df["SELL_SIGNAL_RAW"] = False
+    df["direction"] = ""  # 可选：原始方向，用于调试
     df["score"] = 0.0
     return df
 ```
@@ -130,6 +132,7 @@ def trade_function(df):
 - `fast_pipeline`: 1=内存模式(快), 0=文件模式
 - `run_backtest`: 1=执行回测, 0=跳过
 - `compute_metrics`: 1=计算指标, 0=仅生成信号
+- `offset_days`: 数据预热交易日数（指标/择时使用；输出仍裁剪到 start/end）
 - `n_jobs`: 并行进程数 (auto=自动)
 - `batch_size`: Joblib 批大小 (auto=自动)
 - `state_machine_jit`: 1=启用状态机 JIT (需要 numba), 0=关闭
@@ -138,7 +141,6 @@ def trade_function(df):
 
 - FAST_PIPELINE模式: 全内存操作，避免CSV I/O
 - Joblib并行: 多进程批量回测
-- 数据缓存: 行情数据LRU缓存
 - 状态机可选Numba加速: `performance.state_machine_jit=1` 或 `STATE_MACHINE_JIT=1`
 
 ## 运行元信息与日志

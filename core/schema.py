@@ -7,7 +7,7 @@ import pandas as pd
 
 def _extract_sort_columns(sort_spec: object) -> list[str]:
     if sort_spec is None:
-        return []
+        raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
     if isinstance(sort_spec, str):
         tokens = [x.strip() for x in sort_spec.split(",")]
     elif isinstance(sort_spec, (list, tuple)):
@@ -29,6 +29,8 @@ def _extract_sort_columns(sort_spec: object) -> list[str]:
         if not col or col.lower() == "trade_date":
             continue
         cols.append(col)
+    if not cols:
+        raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
     return cols
 
 
@@ -61,14 +63,60 @@ def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def normalize_trade_output(df: pd.DataFrame, *, sort_spec: object | None = None) -> pd.DataFrame:
+def normalize_price_frame(
+    df: pd.DataFrame,
+    *,
+    stock_code: str | None = None,
+    source: str = "",
+) -> pd.DataFrame:
+    """Normalize a price frame (trade_date/stock_code/open/high/low/close/direction)."""
+    if df is None or df.empty:
+        prefix = f"{stock_code}: " if stock_code else ""
+        raise ValueError(f"{prefix}stock_data 为空（source={source}）。")
+
+    out = df.copy()
+    out.columns = out.columns.astype(str).str.lower()
+
+    required_cols = {"trade_date", "stock_code", "open", "close", "high", "low", "direction"}
+    missing = required_cols - set(out.columns)
+    if missing:
+        prefix = f"{stock_code}: " if stock_code else ""
+        raise KeyError(f"{prefix}stock_data 缺少列 {sorted(missing)}（source={source}）。")
+
+    out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.normalize()
+    if out["trade_date"].isna().any():
+        prefix = f"{stock_code}: " if stock_code else ""
+        raise ValueError(f"{prefix}stock_data 存在无法解析的 trade_date（source={source}）。")
+
+    for c in ("open", "close", "high", "low"):
+        out[c] = pd.to_numeric(out[c], errors="raise")
+        if out[c].isna().any():
+            prefix = f"{stock_code}: " if stock_code else ""
+            bad = out.loc[out[c].isna(), ["trade_date", "stock_code"]].head(5).to_dict(orient="records")
+            raise ValueError(f"{prefix}stock_data 列 {c} 存在 NaN（示例：{bad}）：{source}")
+
+    out = out.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+    if isinstance(out["direction"].dtype, pd.CategoricalDtype):
+        out["direction"] = out["direction"].astype(object)
+    out["direction"] = out["direction"].fillna("")
+    out = out[["trade_date", "stock_code", "open", "close", "high", "low", "direction"]]
+    if out.empty:
+        prefix = f"{stock_code}: " if stock_code else ""
+        raise ValueError(f"{prefix}stock_data 为空（标准化后为空，source={source}）。")
+    return out
+
+
+def normalize_trade_output(df: pd.DataFrame, *, sort_spec: object) -> pd.DataFrame:
     """Normalize trade_function output and validate required columns."""
     out = normalize_signal_frame(df)
 
-    if sort_spec is not None:
-        cols = _extract_sort_columns(sort_spec)
-        missing = [c for c in cols if c not in out.columns]
-        if missing:
-            raise KeyError(f"trade_function output missing sort_spec columns: {missing}")
+    raw_missing = {"buy_signal_raw", "sell_signal_raw"} - set([c.lower() for c in out.columns])
+    if raw_missing:
+        raise KeyError("trade_function output missing BUY_SIGNAL_RAW/SELL_SIGNAL_RAW")
+
+    cols = _extract_sort_columns(sort_spec)
+    missing = [c for c in cols if c not in out.columns]
+    if missing:
+        raise KeyError(f"trade_function output missing sort_spec columns: {missing}")
 
     return out

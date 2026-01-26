@@ -4,87 +4,23 @@
 from __future__ import annotations
 
 import os
-from collections import OrderedDict
 from pathlib import Path
 from typing import Optional, Tuple
 
 import pandas as pd
 
 from config import get_config
-from core import get_strategy_spec, resolve_trade_function, get_store, MemoryStore, normalize_signal_frame
-from data import get_trade_calendar, read_ohlcv_from_mysql, select_time
+from core import (
+    get_strategy_spec,
+    resolve_trade_function,
+    get_store,
+    MemoryStore,
+    normalize_signal_frame,
+    normalize_price_frame,
+)
+from data import get_trade_calendar
 from .trading_processor import extract_trade_segment
 from .net_value_processor import add_position_and_returns_close_auto
-
-
-def _sanitize_exchange_key(raw: str) -> str:
-    raw = (raw or "").strip()
-    if not raw:
-        return "ALL"
-    out = []
-    for ch in raw:
-        if ch.isalnum() or ch in {"-", "_"}:
-            out.append(ch)
-        else:
-            out.append("_")
-    return "".join(out)
-
-
-def _normalize_date_key(raw: str) -> str:
-    raw = str(raw).strip()
-    if not raw:
-        return "unknown"
-    try:
-        ts = pd.to_datetime(raw, errors="raise")
-    except Exception:
-        return "".join(ch for ch in raw if ch.isalnum() or ch in {"-", "_"})
-    return ts.strftime("%Y%m%d")
-
-
-def _trade_cal_cache_path(cfg, exchange: str, start_date: str, end_date: str) -> Path:
-    cache_root = Path(cfg.paths.data_root) / ".cache" / "trade_calendar"
-    safe_exchange = _sanitize_exchange_key(exchange)
-    start_key = _normalize_date_key(start_date)
-    end_key = _normalize_date_key(end_date)
-    filename = f"trade_cal_{safe_exchange}_{start_key}_{end_key}.csv"
-    return cache_root / filename
-
-
-def _read_trade_cal_cache(path: Path) -> Optional[list[pd.Timestamp]]:
-    if not path.exists():
-        return None
-    try:
-        cached = pd.read_csv(path, dtype=str)
-    except Exception:
-        return None
-    if cached is None or cached.empty:
-        return None
-    if "trade_date" in cached.columns:
-        col = "trade_date"
-    elif "cal_date" in cached.columns:
-        col = "cal_date"
-    else:
-        return None
-    raw = cached[col].astype(str).str.strip()
-    if raw.str.fullmatch(r"\d{8}").all():
-        days = pd.to_datetime(raw, format="%Y%m%d", errors="coerce").dt.normalize()
-    else:
-        days = pd.to_datetime(raw, errors="coerce").dt.normalize()
-    if days.isna().any():
-        return None
-    out = sorted(days.tolist())
-    if out and all(d == pd.Timestamp("1970-01-01") for d in out):
-        return None
-    return out or None
-
-
-def _write_trade_cal_cache(path: Path, days: list[pd.Timestamp]) -> None:
-    try:
-        os.makedirs(path.parent, exist_ok=True)
-        payload = pd.DataFrame({"trade_date": [d.strftime("%Y%m%d") for d in days]})
-        payload.to_csv(path, index=False, encoding="utf-8-sig")
-    except Exception:
-        return
 
 
 def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
@@ -93,11 +29,6 @@ def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") ->
     """
     cfg = get_config()
     exchange = exchange or cfg.tushare.exchange
-    cache_path = _trade_cal_cache_path(cfg, exchange, start_date, end_date)
-    cached = _read_trade_cal_cache(cache_path)
-    if cached:
-        return cached
-
     cal = get_trade_calendar(start_date, end_date, exchange=exchange)
     if cal is None or cal.empty:
         raise RuntimeError(
@@ -113,7 +44,6 @@ def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") ->
         raise RuntimeError(
             f"Tushare trade_cal 解析后交易日为空：exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
         )
-    _write_trade_cal_cache(cache_path, out)
     return out
 
 
@@ -275,71 +205,38 @@ def extract_trade_merage_segment_fast(
 
     temp = temp.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
 
-    cache_size = max(0, int(cfg.performance.price_cache_size))
-    price_cache: "OrderedDict[str, pd.DataFrame]" = OrderedDict()
-
-    def _normalize_price_df(code: str, price_df: pd.DataFrame, *, source: str) -> pd.DataFrame:
-        price_df = price_df.copy()
-        price_df.columns = price_df.columns.astype(str).str.lower()
-
-        required_cols = {"trade_date", "stock_code", "open", "close", "high", "low", "direction"}
-        missing = required_cols - set(price_df.columns)
-        if missing:
-            raise KeyError(f"{code}: stock_data 缺少列 {sorted(missing)}：{source}")
-
-        price_df["trade_date"] = pd.to_datetime(price_df["trade_date"], errors="raise").dt.normalize()
-        if price_df["trade_date"].isna().any():
-            bad = price_df.loc[price_df["trade_date"].isna()].head(5).to_dict(orient="records")
-            raise ValueError(f"{code}: stock_data trade_date 存在 NaT：{source} 示例：{bad}")
-
-        for c in ("open", "close", "high", "low"):
-            price_df[c] = pd.to_numeric(price_df[c], errors="raise")
-            if price_df[c].isna().any():
-                bad = price_df.loc[price_df[c].isna(), ["trade_date", "stock_code"]].head(5).to_dict(orient="records")
-                raise ValueError(f"{code}: stock_data 列 {c} 存在 NaN（示例：{bad}）：{source}")
-
-        price_df = price_df.sort_values("trade_date").reset_index(drop=True)
-        if isinstance(price_df["direction"].dtype, pd.CategoricalDtype):
-            price_df["direction"] = price_df["direction"].astype(object)
-        price_df["direction"] = price_df["direction"].fillna("")
-        price_df = price_df[["trade_date", "stock_code", "open", "close", "high", "low", "direction"]]
-        if price_df.empty:
-            raise ValueError(f"{code}: stock_data 为空：{source}")
-        return price_df
-
     def _load_price_df(code: str) -> pd.DataFrame:
-        if cache_size > 0 and code in price_cache:
-            price_cache.move_to_end(code)
-            return price_cache[code]
-
         df_mem = store.stock_data_dict.get(code) if fast_pipeline else None
         if df_mem is not None:
-            price_df = _normalize_price_df(code, df_mem, source="memory")
+            price_df = normalize_price_frame(df_mem, stock_code=code, source="memory")
         else:
             path = os.path.join(str(cfg.paths.stock_data), f"{code}_data.csv")
             if not os.path.exists(path):
                 if not fast_pipeline:
                     raise FileNotFoundError(f"{code}: stock_data 文件不存在：{path}")
+                from .engine import backtest_one_stock
 
-                start_ts = pd.to_datetime(cfg.backtest.start_time, format="%Y%m%d", errors="raise").normalize()
-                end_ts = pd.to_datetime(cfg.backtest.end_time, format="%Y%m%d", errors="raise").normalize()
-                lookback_days = max(0, int(cfg.backtest.lookback_days))
-                start_with_buffer = (start_ts - pd.Timedelta(days=lookback_days)).strftime("%Y%m%d")
-                df_mysql = read_ohlcv_from_mysql(code, "stock", start_date=start_with_buffer, end_date=end_ts.strftime("%Y%m%d"))
-                df_mysql = trade_func(df_mysql)
-                df_mysql = select_time(df_mysql, start_ts.strftime("%Y%m%d"), end_ts.strftime("%Y%m%d"))
-                price_df = _normalize_price_df(code, df_mysql, source="mysql")
+                result = backtest_one_stock(
+                    code,
+                    cfg.backtest.start_time,
+                    cfg.backtest.end_time,
+                    trade_func,
+                    compute_metrics=False,
+                    return_payload=True,
+                    return_status=True,
+                )
+                if isinstance(result, dict) and result.get("_skip_reason"):
+                    raise RuntimeError(
+                        f"{code}: 回测失败，无法生成 stock_data：{result.get('_skip_reason')}"
+                    )
+                if not isinstance(result, dict) or result.get("price_df") is None:
+                    raise RuntimeError(f"{code}: 回测未返回 price_df，无法生成 stock_data。")
+                price_df = normalize_price_frame(result["price_df"], stock_code=code, source="backtest_one_stock")
                 store.stock_data_dict[code] = price_df.copy()
             else:
-                price_df = _normalize_price_df(code, pd.read_csv(path), source=path)
+                price_df = normalize_price_frame(pd.read_csv(path), stock_code=code, source=path)
                 if fast_pipeline:
                     store.stock_data_dict[code] = price_df.copy()
-
-        if cache_size > 0:
-            price_cache[code] = price_df
-            price_cache.move_to_end(code)
-            while len(price_cache) > cache_size:
-                price_cache.popitem(last=False)
 
         return price_df
 
@@ -482,9 +379,6 @@ def save_signal_data(
 
     df_temp = df[df["trade_date"].dt.normalize().isin(trade_days)]
     df_temp = df_temp[df_temp["direction"] == "buy"]
-    sel_start = str(start_time or cfg.backtest.start_time)
-    sel_end = str(end_time or cfg.backtest.end_time)
-    df_temp = select_time(df_temp, start_time=sel_start, end_time=sel_end)
     df_temp = df_temp.copy()
 
     sort_cols = ["trade_date"]
@@ -506,11 +400,12 @@ def save_signal_data(
         sort_cols.append(col)
         sort_asc.append(bool(asc))
 
-    if spec.append_stock_code_tiebreaker and "stock_code" in df_temp.columns and "stock_code" not in sort_cols:
+    if "stock_code" in df_temp.columns and "stock_code" not in sort_cols:
+        # Use stock_code as the last stable tie-breaker.
         sort_cols.append("stock_code")
         sort_asc.append(True)
-    elif spec.append_stock_code_tiebreaker and "stock_code" not in df_temp.columns:
-        raise KeyError("append_stock_code_tiebreaker=1 但信号缺少 stock_code 列。")
+    elif "stock_code" not in df_temp.columns:
+        raise KeyError("信号缺少 stock_code 列，无法做稳定排序。")
 
     df_sorted = df_temp.sort_values(sort_cols, ascending=sort_asc, kind="mergesort")
     if {"trade_date", "stock_code"}.issubset(df_sorted.columns):

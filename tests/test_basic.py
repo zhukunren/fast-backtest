@@ -51,7 +51,6 @@ def test_strategy_loading():
     spec = get_strategy_spec()
 
     assert spec.top_n > 0, "top_n should be positive"
-    assert len(spec.sort_spec) > 0, "sort_spec should not be empty"
     print(f"   Strategy: TopN={spec.top_n}, sort={spec.sort_spec}")
     print("   Strategy loading OK!")
     return True
@@ -90,6 +89,8 @@ def test_trade_function():
         df_result = strategy.trade_function(df)
 
         assert 'direction' in df_result.columns, "Should have 'direction' column"
+        assert 'BUY_SIGNAL_RAW' in df_result.columns, "Should have 'BUY_SIGNAL_RAW' column"
+        assert 'SELL_SIGNAL_RAW' in df_result.columns, "Should have 'SELL_SIGNAL_RAW' column"
         assert 'score' in df_result.columns, "Should have 'score' column"
 
         buy_count = (df_result['direction'] == 'buy').sum()

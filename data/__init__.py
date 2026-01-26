@@ -7,6 +7,7 @@ from .data_loader import (
     get_all_stocks,
     select_time,
     get_trade_calendar,
+    compute_trade_date_offset,
 )
 
 __all__ = [
@@ -15,4 +16,5 @@ __all__ = [
     'get_all_stocks',
     'select_time',
     'get_trade_calendar',
+    'compute_trade_date_offset',
 ]

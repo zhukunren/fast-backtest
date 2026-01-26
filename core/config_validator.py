@@ -62,10 +62,8 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
             )
 
     # Tushare availability
-    if not cfg.performance.use_stock_list_cache and not cfg.tushare.token:
-        warnings.append(
-            "use_stock_list_cache=0 but Tushare token is empty; stock list fetch may fail offline."
-        )
+    if not cfg.tushare.token:
+        warnings.append("tushare.token is empty; stock list/trade calendar fetch may fail.")
 
     # Plotly dependency
     if cfg.run.plot_net_value:

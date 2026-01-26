@@ -8,8 +8,9 @@ import re
 import datetime as dt
 from pathlib import Path
 from typing import Optional, List
+from bisect import bisect_left, bisect_right
+from functools import lru_cache
 
-import numpy as np
 import pandas as pd
 import tushare as ts
 from sqlalchemy import create_engine
@@ -21,9 +22,14 @@ from config import get_config
 
 
 _MYSQL_ENGINE_CACHE = {}
-_PYARROW_AVAILABLE = None
-_OHLCV_CACHE_WARNED = False
-_OHLCV_FORCE_REFRESH_RESET = False
+_OFFSET_CLAMP_WARNED = False
+
+
+def _offset_clamp_log_enabled() -> bool:
+    val = os.environ.get("OFFSET_CLAMP_LOG", "")
+    if val is None or str(val).strip() == "":
+        return True
+    return str(val).strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _get_mysql_engine(db_name: str):
@@ -64,182 +70,6 @@ def _parse_date_yyyymmdd_or_iso(value):
         raise ValueError(f"无法解析日期: {value!r}")
     return pd.Timestamp(ts_val).normalize()
 
-
-def _normalize_cache_date(value: Optional[str]) -> str:
-    ts_val = _parse_date_yyyymmdd_or_iso(value)
-    if ts_val is None:
-        return "all"
-    return ts_val.strftime("%Y%m%d")
-
-
-def _sanitize_cache_key(raw: str) -> str:
-    raw = str(raw or "").strip()
-    if not raw:
-        return "unknown"
-    out = []
-    for ch in raw:
-        if ch.isalnum():
-            out.append(ch)
-        else:
-            out.append("_")
-    return "".join(out)
-
-
-def _resolve_cache_format(raw: str) -> str:
-    global _PYARROW_AVAILABLE, _OHLCV_CACHE_WARNED
-    fmt = str(raw or "").strip().lower()
-    if fmt in {"feather", "ftr"}:
-        fmt = "feather"
-    elif fmt in {"parquet", "pq"}:
-        fmt = "parquet"
-    else:
-        fmt = "csv"
-
-    if fmt in {"parquet", "feather"}:
-        if _PYARROW_AVAILABLE is None:
-            try:
-                import pyarrow  # noqa: F401
-                _PYARROW_AVAILABLE = True
-            except Exception:
-                _PYARROW_AVAILABLE = False
-        if not _PYARROW_AVAILABLE:
-            if not _OHLCV_CACHE_WARNED:
-                print("OHLCV cache: pyarrow not available, falling back to CSV cache.")
-                _OHLCV_CACHE_WARNED = True
-            fmt = "csv"
-    return fmt
-
-
-def _ohlcv_cache_path(cfg, symbol_code: str, symbol_type: str, start_date: Optional[str], end_date: Optional[str], fmt: str) -> Path:
-    raw_dir = getattr(cfg.performance, "ohlcv_cache_dir", ".cache/ohlcv")
-    base_dir = Path(str(raw_dir).strip() or ".cache/ohlcv")
-    if not base_dir.is_absolute():
-        base_dir = Path(cfg.paths.data_root) / base_dir
-    base = base_dir
-    safe_code = _sanitize_cache_key(symbol_code)
-    safe_type = _sanitize_cache_key(symbol_type or "stock")
-    start_key = _normalize_cache_date(start_date)
-    end_key = _normalize_cache_date(end_date)
-    filename = f"{safe_code}_{start_key}_{end_key}.{fmt}"
-    return base / safe_type / filename
-
-
-def _read_ohlcv_cache(path: Path, fmt: str) -> Optional[pd.DataFrame]:
-    if not path.exists():
-        return None
-    try:
-        if fmt == "parquet":
-            df = pd.read_parquet(path)
-        elif fmt == "feather":
-            df = pd.read_feather(path)
-        else:
-            df = pd.read_csv(path, encoding="utf-8-sig")
-    except Exception:
-        return None
-    if df is None or df.empty:
-        return None
-    return df
-
-
-def _write_ohlcv_cache(path: Path, df: pd.DataFrame, fmt: str) -> None:
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + f".tmp.{os.getpid()}")
-        if fmt == "parquet":
-            df.to_parquet(tmp, index=False)
-        elif fmt == "feather":
-            df.reset_index(drop=True).to_feather(tmp)
-        else:
-            df.to_csv(tmp, index=False, encoding="utf-8-sig")
-        os.replace(tmp, path)
-    except Exception:
-        try:
-            if tmp.exists():
-                tmp.unlink()
-        except Exception:
-            pass
-
-
-def _reset_ohlcv_force_refresh(cfg) -> None:
-    global _OHLCV_FORCE_REFRESH_RESET
-    if _OHLCV_FORCE_REFRESH_RESET:
-        return
-    _OHLCV_FORCE_REFRESH_RESET = True
-
-    if "OHLCV_CACHE_FORCE_REFRESH" in os.environ:
-        os.environ["OHLCV_CACHE_FORCE_REFRESH"] = "0"
-        print("OHLCV cache: force refresh reset to 0 for current process (env var set).")
-        return
-
-    repo_root = Path(cfg.paths.repo_root)
-    config_dir = repo_root / "config"
-    candidates = [
-        config_dir / "config.ini",
-        config_dir / "config.local.ini",
-        repo_root / "config.ini",
-        repo_root / "config.local.ini",
-    ]
-    # Prefer the highest-precedence file that exists.
-    target = None
-    for path in reversed(candidates):
-        if path.exists():
-            target = path
-            break
-    if target is None:
-        return
-
-    try:
-        text = target.read_text(encoding="utf-8")
-    except Exception:
-        return
-
-    lines = text.splitlines(keepends=True)
-    out_lines = []
-    in_perf = False
-    found = False
-    for line in lines:
-        stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            if in_perf and not found:
-                out_lines.append("ohlcv_cache_force_refresh = 0\n")
-                found = True
-            in_perf = stripped.lower() == "[performance]"
-            out_lines.append(line)
-            continue
-
-        if in_perf:
-            if stripped and (not stripped.startswith(("#", ";"))) and ("=" in stripped):
-                key = stripped.split("=", 1)[0].strip().lower()
-                if key == "ohlcv_cache_force_refresh":
-                    prefix = line.split("=", 1)[0].rstrip()
-                    suffix = line[len(prefix):]
-                    ending = "\n"
-                    if line.endswith("\r\n"):
-                        ending = "\r\n"
-                    out_lines.append(f"{prefix} = 0{ending}")
-                    found = True
-                    continue
-        out_lines.append(line)
-
-    if in_perf and not found:
-        out_lines.append("ohlcv_cache_force_refresh = 0\n")
-        found = True
-    if not found:
-        out_lines.append("\n[performance]\n")
-        out_lines.append("ohlcv_cache_force_refresh = 0\n")
-
-    tmp_path = target.with_suffix(target.suffix + f".tmp.{os.getpid()}")
-    try:
-        with tmp_path.open("w", encoding="utf-8") as f:
-            f.writelines(out_lines)
-        os.replace(tmp_path, target)
-        print(f"OHLCV cache: force refresh reset to 0 in {target}")
-    except Exception:
-        try:
-            if tmp_path.exists():
-                tmp_path.unlink()
-        except Exception:
-            pass
 
 
 def read_day_from_mysql(
@@ -359,30 +189,6 @@ def read_ohlcv_from_mysql(
     """
     base_cols = ['trade_date', 'stock_code', 'open', 'high', 'low', 'close']
 
-    cfg = get_config()
-    use_cache = bool(getattr(cfg.performance, "use_ohlcv_cache", False))
-    force_refresh = bool(getattr(cfg.performance, "ohlcv_cache_force_refresh", False))
-    cache_fmt = None
-    cache_path = None
-    if use_cache and (not force_refresh):
-        cache_fmt = _resolve_cache_format(getattr(cfg.performance, "ohlcv_cache_format", "parquet"))
-        cache_path = _ohlcv_cache_path(cfg, symbol_code, symbol_type, start_date, end_date, cache_fmt)
-        cached = _read_ohlcv_cache(cache_path, cache_fmt)
-        if cached is not None and (not cached.empty):
-            cached["trade_date"] = pd.to_datetime(cached["trade_date"], errors="raise").dt.normalize()
-            cached = cached.sort_values("trade_date").reset_index(drop=True)
-            start_ts = _parse_date_yyyymmdd_or_iso(start_date)
-            end_ts = _parse_date_yyyymmdd_or_iso(end_date)
-            if start_ts is not None:
-                cached = cached.loc[cached["trade_date"] >= start_ts]
-            if end_ts is not None:
-                cached = cached.loc[cached["trade_date"] <= end_ts]
-            if not cached.empty:
-                return cached
-    elif use_cache:
-        cache_fmt = _resolve_cache_format(getattr(cfg.performance, "ohlcv_cache_format", "parquet"))
-        cache_path = _ohlcv_cache_path(cfg, symbol_code, symbol_type, start_date, end_date, cache_fmt)
-
     # Prefer "volume" to avoid a failed query when "vol" is absent.
     last_key_error = None
     for vol_col in ("volume", "vol"):
@@ -402,10 +208,6 @@ def read_ohlcv_from_mysql(
             if "vol" in df.columns and "vol" not in keep_cols:
                 keep_cols.append("vol")
             df = df.loc[:, keep_cols].copy()
-            if use_cache and cache_path is not None and cache_fmt is not None:
-                _write_ohlcv_cache(cache_path, df, cache_fmt)
-                if force_refresh:
-                    _reset_ohlcv_force_refresh(cfg)
             return df
         except KeyError as e:
             last_key_error = e
@@ -421,18 +223,6 @@ def get_all_stocks() -> pd.DataFrame:
     获取所有A股股票列表
     """
     cfg = get_config()
-    cache_dir = cfg.paths.repo_root / ".cache"
-    cache_path = cache_dir / "stock_basic.csv"
-
-    use_cache = cfg.performance.use_stock_list_cache
-    refresh = cfg.performance.refresh_stock_list_cache
-
-    if use_cache and (not refresh) and cache_path.exists():
-        data = pd.read_csv(cache_path)
-        if not {'stock_code', 'stock_name'}.issubset(data.columns):
-            raise KeyError(f"缓存 stock_basic.csv 缺少列 stock_code/stock_name: {cache_path}")
-        return data
-
     token = cfg.tushare.token
     pro = ts.pro_api(token) if token else ts.pro_api()
     try:
@@ -444,10 +234,6 @@ def get_all_stocks() -> pd.DataFrame:
         print(data)
 
     data.rename(columns={'ts_code': 'stock_code', 'name': 'stock_name'}, inplace=True)
-
-    if use_cache:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        data.to_csv(cache_path, index=False, encoding="utf-8-sig")
 
     return data
 
@@ -529,3 +315,112 @@ def get_trade_calendar(start_date: str, end_date: str, exchange: str = '') -> pd
     df['cal_date'] = pd.to_datetime(df['cal_date'], format='%Y%m%d')
     df = df.sort_values('cal_date').reset_index(drop=True)
     return df
+
+
+@lru_cache(maxsize=32)
+def _cached_trade_days(cal_start: str, cal_end: str, exchange: str) -> tuple[pd.Timestamp, ...]:
+    cal = get_trade_calendar(cal_start, cal_end, exchange=exchange or "")
+    if cal is None or cal.empty:
+        raise RuntimeError(
+            f"trade_cal 为空: exchange={exchange!r} start_date={cal_start!r} end_date={cal_end!r}"
+        )
+    days = pd.to_datetime(cal["cal_date"], errors="raise").dt.normalize()
+    if days.isna().any():
+        bad = cal.loc[days.isna()].head(5).to_dict(orient="records")
+        raise ValueError(f"trade_cal cal_date 存在无法解析的日期（示例：{bad}）")
+    days = days.dropna().drop_duplicates().sort_values()
+    if days.empty:
+        raise RuntimeError(
+            f"trade_cal 解析后为空: exchange={exchange!r} start_date={cal_start!r} end_date={cal_end!r}"
+        )
+    return tuple(days.tolist())
+
+
+def compute_trade_date_offset(
+    start_time: str,
+    end_time: str,
+    offset_days: int,
+    *,
+    exchange: str = "",
+    cal_start: str | None = None,
+    cal_end: str | None = None,
+    allow_clamp: bool = False,
+    stock_code: str | None = None,
+) -> tuple[str, str]:
+    """
+    按交易日计算回测区间偏移（预热/缓冲）。
+    返回 (start_offset, end_offset)，格式为 YYYYMMDD。
+    """
+    start_ts = _parse_date_yyyymmdd_or_iso(start_time)
+    end_ts = _parse_date_yyyymmdd_or_iso(end_time)
+    if start_ts is None or end_ts is None:
+        raise ValueError("start_time/end_time 不能为空")
+    if start_ts > end_ts:
+        raise ValueError(f"start_time 不能晚于 end_time: {start_time!r} > {end_time!r}")
+
+    offset_days = int(offset_days or 0)
+    if offset_days <= 0:
+        return start_ts.strftime("%Y%m%d"), end_ts.strftime("%Y%m%d")
+
+    buffer_days = max(30, offset_days * 2 + 30)
+    auto_start = start_ts - pd.Timedelta(days=buffer_days)
+    auto_end = end_ts + pd.Timedelta(days=buffer_days)
+
+    if cal_start:
+        cal_start_ts = _parse_date_yyyymmdd_or_iso(cal_start)
+        if cal_start_ts is None:
+            cal_start_ts = auto_start
+        else:
+            cal_start_ts = min(cal_start_ts, auto_start)
+    else:
+        cal_start_ts = auto_start
+
+    if cal_end:
+        cal_end_ts = _parse_date_yyyymmdd_or_iso(cal_end)
+        if cal_end_ts is None:
+            cal_end_ts = auto_end
+        else:
+            cal_end_ts = max(cal_end_ts, auto_end)
+    else:
+        cal_end_ts = auto_end
+
+    cal_start_str = cal_start_ts.strftime("%Y%m%d")
+    cal_end_str = cal_end_ts.strftime("%Y%m%d")
+    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange or "")
+
+    start_idx = bisect_left(trade_days, start_ts)
+    if start_idx >= len(trade_days):
+        raise ValueError(
+            f"start_time 超出交易日历范围: start_time={start_time!r} cal_end={cal_end_str!r}"
+        )
+    end_idx = bisect_right(trade_days, end_ts) - 1
+    if end_idx < 0:
+        raise ValueError(
+            f"end_time 早于交易日历范围: end_time={end_time!r} cal_start={cal_start_str!r}"
+        )
+
+    start_offset_idx = start_idx - offset_days
+    end_offset_idx = end_idx + offset_days
+    if start_offset_idx < 0 or end_offset_idx >= len(trade_days):
+        if not allow_clamp:
+            raise ValueError(
+                "offset_days 超出交易日历范围，请扩大 tushare.trade_cal_start/end 或减少 offset_days。"
+            )
+        start_offset_idx = max(0, start_offset_idx)
+        end_offset_idx = min(len(trade_days) - 1, end_offset_idx)
+        if _offset_clamp_log_enabled():
+            global _OFFSET_CLAMP_WARNED
+            if not _OFFSET_CLAMP_WARNED:
+                _OFFSET_CLAMP_WARNED = True
+                code_label = f" stock_code={stock_code}" if stock_code else ""
+                print(
+                    "[WARN] offset_days 超出交易日历范围，已使用可用边界："
+                    f"{code_label} "
+                    f"start={trade_days[start_offset_idx].strftime('%Y%m%d')} "
+                    f"end={trade_days[end_offset_idx].strftime('%Y%m%d')}"
+                )
+
+    return (
+        trade_days[start_offset_idx].strftime("%Y%m%d"),
+        trade_days[end_offset_idx].strftime("%Y%m%d"),
+    )

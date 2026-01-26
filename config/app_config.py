@@ -78,7 +78,7 @@ class BacktestConfig:
     default_stock_code: str
     start_time: str
     end_time: str
-    lookback_days: int
+    offset_days: int
     universe_prefixes: tuple[str, ...]
     exclude_bj: bool
     exclude_st: bool
@@ -104,16 +104,9 @@ class JoblibConfig:
 
 @dataclass(frozen=True)
 class PerformanceConfig:
-    price_cache_size: int
-    use_stock_list_cache: bool
-    refresh_stock_list_cache: bool
     debug_stock_list: bool
     state_machine_jit: bool
     net_value_jit: bool
-    use_ohlcv_cache: bool
-    ohlcv_cache_format: str
-    ohlcv_cache_dir: str
-    ohlcv_cache_force_refresh: bool
 
 
 @dataclass(frozen=True)
@@ -242,13 +235,13 @@ def load_config() -> AppConfig:
     ).strip() or "688766.SH"
     start_time = _pick_env("START_TIME", parser.get("backtest", "start_time", fallback="20240101")).strip() or "20240101"
     end_time = _pick_env("END_TIME", parser.get("backtest", "end_time", fallback="20251231")).strip() or "20251231"
-    lookback_days = _parse_int(
-        _pick_env("LOOKBACK_DAYS", parser.get("backtest", "lookback_days", fallback="250")),
-        250,
-    )
-    if lookback_days < 0:
-        raise ValueError(f"lookback_days 不能为负数: {lookback_days}")
-
+    offset_raw = parser.get("backtest", "offset_days", fallback="0")
+    if "OFFSET_DAYS" in os.environ:
+        offset_raw = os.environ.get("OFFSET_DAYS", "0")
+    elif "LOOKBACK_DAYS" in os.environ:
+        offset_raw = os.environ.get("LOOKBACK_DAYS", "0")
+    offset_raw = str(offset_raw).strip()
+    offset_days = _parse_int(offset_raw or "0", 0)
     prefixes_raw = parser.get("backtest", "universe_prefixes", fallback="300,301,688")
     prefixes = tuple([p.strip() for p in str(prefixes_raw).split(",") if p.strip()])
     exclude_bj = _parse_bool(_pick_env("EXCLUDE_BJ", parser.get("backtest", "exclude_bj", fallback="1")), True)
@@ -258,7 +251,7 @@ def load_config() -> AppConfig:
         default_stock_code=default_stock_code,
         start_time=start_time,
         end_time=end_time,
-        lookback_days=lookback_days,
+        offset_days=offset_days,
         universe_prefixes=prefixes,
         exclude_bj=exclude_bj,
         exclude_st=exclude_st,
@@ -293,21 +286,6 @@ def load_config() -> AppConfig:
     joblib_cfg = JoblibConfig(n_jobs=n_jobs, batch_size=batch_size)
 
     # --- performance ---
-    price_cache_size = _parse_int(
-        _pick_env("PRICE_CACHE_SIZE", parser.get("performance", "price_cache_size", fallback="128")),
-        128,
-    )
-    if price_cache_size < 0:
-        raise ValueError(f"price_cache_size 不能为负数: {price_cache_size}")
-
-    use_stock_list_cache = _parse_bool(
-        _pick_env("USE_STOCK_LIST_CACHE", parser.get("performance", "use_stock_list_cache", fallback="1")),
-        True,
-    )
-    refresh_stock_list_cache = _parse_bool(
-        _pick_env("REFRESH_STOCK_LIST_CACHE", parser.get("performance", "refresh_stock_list_cache", fallback="0")),
-        False,
-    )
     debug_stock_list = _parse_bool(
         _pick_env("DEBUG_STOCK_LIST", parser.get("performance", "debug_stock_list", fallback="0")),
         False,
@@ -320,37 +298,11 @@ def load_config() -> AppConfig:
         _pick_env("NET_VALUE_JIT", parser.get("performance", "net_value_jit", fallback="1")),
         True,
     )
-    use_ohlcv_cache = _parse_bool(
-        _pick_env("USE_OHLCV_CACHE", parser.get("performance", "use_ohlcv_cache", fallback="0")),
-        False,
-    )
-    ohlcv_cache_format = _pick_env(
-        "OHLCV_CACHE_FORMAT",
-        parser.get("performance", "ohlcv_cache_format", fallback="parquet"),
-    ).strip() or "parquet"
-    ohlcv_cache_dir = _pick_env(
-        "OHLCV_CACHE_DIR",
-        parser.get("performance", "ohlcv_cache_dir", fallback=".cache/ohlcv"),
-    ).strip() or ".cache/ohlcv"
-    ohlcv_cache_force_refresh = _parse_bool(
-        _pick_env(
-            "OHLCV_CACHE_FORCE_REFRESH",
-            parser.get("performance", "ohlcv_cache_force_refresh", fallback="0"),
-        ),
-        False,
-    )
 
     perf = PerformanceConfig(
-        price_cache_size=price_cache_size,
-        use_stock_list_cache=use_stock_list_cache,
-        refresh_stock_list_cache=refresh_stock_list_cache,
         debug_stock_list=debug_stock_list,
         state_machine_jit=state_machine_jit,
         net_value_jit=net_value_jit,
-        use_ohlcv_cache=use_ohlcv_cache,
-        ohlcv_cache_format=ohlcv_cache_format,
-        ohlcv_cache_dir=ohlcv_cache_dir,
-        ohlcv_cache_force_refresh=ohlcv_cache_force_refresh,
     )
 
     # --- strategy ---

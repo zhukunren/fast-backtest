@@ -1,0 +1,17 @@
+digraph module_deps {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontsize=10];
+  "backtest" -> "config" [label="5"];
+  "backtest" -> "core" [label="6"];
+  "backtest" -> "data" [label="3"];
+  "backtest" -> "strategies" [label="3"];
+  "core" -> "strategies" [label="1"];
+  "data" -> "config" [label="1"];
+  "main" -> "backtest" [label="1"];
+  "main" -> "config" [label="1"];
+  "main" -> "core" [label="4"];
+  "main" -> "strategies" [label="1"];
+  "strategies" -> "config" [label="3"];
+  "strategies" -> "core" [label="1"];
+  "strategies" -> "data" [label="3"];
+}

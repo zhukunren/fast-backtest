@@ -52,7 +52,7 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "default_stock_code": cfg.backtest.default_stock_code,
         "start_time": cfg.backtest.start_time,
         "end_time": cfg.backtest.end_time,
-        "lookback_days": cfg.backtest.lookback_days,
+        "offset_days": getattr(cfg.backtest, "offset_days", 0),
         "universe_prefixes": list(cfg.backtest.universe_prefixes),
         "exclude_bj": cfg.backtest.exclude_bj,
         "exclude_st": cfg.backtest.exclude_st,
@@ -72,16 +72,9 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "batch_size": cfg.joblib.batch_size,
     }
     performance = {
-        "price_cache_size": cfg.performance.price_cache_size,
-        "use_stock_list_cache": cfg.performance.use_stock_list_cache,
-        "refresh_stock_list_cache": cfg.performance.refresh_stock_list_cache,
         "debug_stock_list": cfg.performance.debug_stock_list,
         "state_machine_jit": getattr(cfg.performance, "state_machine_jit", None),
         "net_value_jit": getattr(cfg.performance, "net_value_jit", None),
-        "use_ohlcv_cache": getattr(cfg.performance, "use_ohlcv_cache", None),
-        "ohlcv_cache_format": getattr(cfg.performance, "ohlcv_cache_format", None),
-        "ohlcv_cache_dir": getattr(cfg.performance, "ohlcv_cache_dir", None),
-        "ohlcv_cache_force_refresh": getattr(cfg.performance, "ohlcv_cache_force_refresh", None),
     }
     strategy = {"module": cfg.strategy.module}
     mysql = {
@@ -159,8 +152,9 @@ def build_run_metadata(
         "CLEAR_ALL_TABLES",
         "COMPUTE_METRICS",
         "PROFILE_TIMING",
-        "PRICE_CACHE_SIZE",
         "STATE_MACHINE_JIT",
+        "OFFSET_DAYS",
+        "LOOKBACK_DAYS",
         "AI_OUTPUT_DIR",
         "AI_MODEL",
         "AI_TEMPERATURE",
@@ -181,6 +175,7 @@ def build_run_metadata(
             "start_time": start_time,
             "end_time": end_time,
             "fast_pipeline": fast_pipeline,
+            "offset_days": getattr(cfg.backtest, "offset_days", 0),
         },
         "config": _config_snapshot(cfg),
         "env_overrides": _safe_env_snapshot(env_keys),

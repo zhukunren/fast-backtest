@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import os
-from collections import OrderedDict
 from typing import Dict, List, Optional
 
 import numpy as np
@@ -12,8 +11,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from config import get_config
-from core import get_strategy_spec, resolve_trade_function, get_store, MemoryStore
-from data import read_ohlcv_from_mysql, select_time
+from core import get_strategy_spec, resolve_trade_function, get_store, MemoryStore, normalize_price_frame
 
 
 def clear_folder(folder_path: str) -> None:
@@ -214,72 +212,39 @@ def save_paper_trading_data(
                 for d in init_dates
             ]
 
-    cache_size = max(0, int(cfg.performance.price_cache_size))
-    price_cache: "OrderedDict[str, pd.DataFrame]" = OrderedDict()
-
-    def _normalize_price_df(code: str, df: pd.DataFrame, *, source: str) -> pd.DataFrame:
-        if df is None or df.empty:
-            raise ValueError(f"{code}: stock_data 为空（source={source}）。")
-
-        out = df.copy()
-        out.columns = out.columns.astype(str).str.lower()
-
-        required_cols = {"trade_date", "stock_code", "open", "close", "high", "low", "direction"}
-        missing = required_cols - set(out.columns)
-        if missing:
-            raise KeyError(f"{code}: stock_data 缺少列 {sorted(missing)}（source={source}）。")
-
-        out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.normalize()
-        if out["trade_date"].isna().any():
-            raise ValueError(f"{code}: stock_data 存在无法解析的 trade_date（source={source}）。")
-
-        for c in ("open", "close", "high", "low"):
-            out[c] = pd.to_numeric(out[c], errors="raise")
-
-        out = out.sort_values("trade_date").reset_index(drop=True)
-        if isinstance(out["direction"].dtype, pd.CategoricalDtype):
-            out["direction"] = out["direction"].astype(object)
-        out["direction"] = out["direction"].fillna("")
-        out = out[["trade_date", "stock_code", "open", "close", "high", "low", "direction"]]
-        if out.empty:
-            raise ValueError(f"{code}: stock_data 为空（标准化后为空，source={source}）。")
-        return out
-
     def _load_price_df(code: str) -> pd.DataFrame:
-        if cache_size > 0 and code in price_cache:
-            price_cache.move_to_end(code)
-            return price_cache[code]
-
         df_mem = store.stock_data_dict.get(code) if fast_pipeline else None
         if df_mem is not None:
-            df = _normalize_price_df(code, df_mem, source="memory")
+            df = normalize_price_frame(df_mem, stock_code=code, source="memory")
         else:
             path = os.path.join(str(cfg.paths.stock_data), f"{code}_data.csv")
             if not os.path.exists(path):
                 if not fast_pipeline:
                     raise FileNotFoundError(f"缺少 stock_data 文件：{path}")
+                from .engine import backtest_one_stock
 
-                start_ts = pd.to_datetime(cfg.backtest.start_time, format="%Y%m%d", errors="raise").normalize()
-                end_ts = pd.to_datetime(cfg.backtest.end_time, format="%Y%m%d", errors="raise").normalize()
-                lookback_days = max(0, int(cfg.backtest.lookback_days))
-                start_with_buffer = (start_ts - pd.Timedelta(days=lookback_days)).strftime("%Y%m%d")
-
-                df_mysql = read_ohlcv_from_mysql(code, "stock", start_date=start_with_buffer, end_date=end_ts.strftime("%Y%m%d"))
-                df_mysql = trade_func(df_mysql)
-                df_mysql = select_time(df_mysql, start_ts.strftime("%Y%m%d"), end_ts.strftime("%Y%m%d"))
-                df = _normalize_price_df(code, df_mysql, source="mysql")
+                result = backtest_one_stock(
+                    code,
+                    cfg.backtest.start_time,
+                    cfg.backtest.end_time,
+                    trade_func,
+                    compute_metrics=False,
+                    return_payload=True,
+                    return_status=True,
+                )
+                if isinstance(result, dict) and result.get("_skip_reason"):
+                    raise RuntimeError(
+                        f"{code}: 回测失败，无法生成 stock_data：{result.get('_skip_reason')}"
+                    )
+                if not isinstance(result, dict) or result.get("price_df") is None:
+                    raise RuntimeError(f"{code}: 回测未返回 price_df，无法生成 stock_data。")
+                df = normalize_price_frame(result["price_df"], stock_code=code, source="backtest_one_stock")
                 store.stock_data_dict[code] = df.copy()
             else:
                 df_disk = pd.read_csv(path)
-                df = _normalize_price_df(code, df_disk, source="disk")
+                df = normalize_price_frame(df_disk, stock_code=code, source="disk")
                 if fast_pipeline:
                     store.stock_data_dict[code] = df.copy()
-
-        if cache_size > 0:
-            price_cache[code] = df
-            price_cache.move_to_end(code)
-            while len(price_cache) > cache_size:
-                price_cache.popitem(last=False)
 
         return df
 

@@ -12,7 +12,6 @@ class Strategy(BaseStrategy):
     STRATEGY_META = {
         "top_n": 10,
         "sort_spec": ["-score"],
-        "append_stock_code_tiebreaker": True,
         "portfolio_num_j": 5,
         "portfolio_num_i": 2,
     }

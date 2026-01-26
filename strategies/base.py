@@ -14,9 +14,8 @@ class BaseStrategy(ABC):
     def STRATEGY_META(self) -> Dict[str, Any]:
         """
         策略元信息，必须包含以下字段:
-        - top_n: int, 每日取前N个信号
-        - sort_spec: list, 排序规则，如 ["-score"]
-        - append_stock_code_tiebreaker: bool, 是否用stock_code打破平局
+        - top_n: 不再显式配置，等于 portfolio_num_j * portfolio_num_i
+        - sort_spec: 必填，排序规则，如 ["-score"]
         - portfolio_num_j: int, 仓位数
         - portfolio_num_i: int, 每仓位子仓数
         """
@@ -31,8 +30,8 @@ class BaseStrategy(ABC):
             df: DataFrame，必须包含 trade_date, stock_code, open, high, low, close, volume
 
         输出:
-            df: DataFrame，新增 direction 列 ('buy'/'sell'/'')
-                以及 sort_spec 中定义的排序指标列
+            df: DataFrame，必须包含 BUY_SIGNAL_RAW/SELL_SIGNAL_RAW（仅原始信号）
+                sort_spec 对应排序指标列必需
         """
         pass
 

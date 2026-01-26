@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
 from core import get_strategy_spec, get_strategy_module, set_strategy_module, get_store, MemoryStore, normalize_trade_output
-from data import read_ohlcv_from_mysql, select_time
+from data import read_ohlcv_from_mysql, compute_trade_date_offset
 from strategies import load_strategy
 
 _STRATEGY_READY = False
@@ -387,6 +387,13 @@ def backtest_one_stock(
     _ensure_strategy_ready(trade_func)
     spec = get_strategy_spec()
     fast_pipeline = bool(cfg.run.fast_pipeline)
+    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
+    start_eval = None
+    end_eval = None
+    if offset_days > 0:
+        start_eval = pd.to_datetime(start_time, format="%Y%m%d", errors="raise").normalize()
+        end_eval = pd.to_datetime(end_time, format="%Y%m%d", errors="raise").normalize()
+    warmup_shortfall_info = None
 
     def _skip(reason: str, err: Optional[Exception] = None) -> Optional[Dict[str, Any]]:
         if not return_status:
@@ -395,20 +402,38 @@ def backtest_one_stock(
             "_skip_reason": str(reason),
             "stock_code": stock_code,
         }
+        if warmup_shortfall_info is not None:
+            payload["_warmup_shortfall"] = warmup_shortfall_info
         if err is not None:
             payload["_skip_error"] = str(err)
         return payload
 
-    start_ts = pd.to_datetime(start_time, format="%Y%m%d")
-    end_ts = pd.to_datetime(end_time, format="%Y%m%d")
-    lookback_days = max(0, int(cfg.backtest.lookback_days))
-    start_with_buffer = (start_ts - pd.Timedelta(days=lookback_days)).strftime("%Y%m%d")
+    start_time_read = start_time
+    end_time_read = end_time
+    if offset_days > 0:
+        try:
+            start_time_read, end_time_read = compute_trade_date_offset(
+                start_time,
+                end_time,
+                offset_days,
+                exchange=cfg.tushare.exchange,
+                cal_start=cfg.tushare.trade_cal_start,
+                cal_end=cfg.tushare.trade_cal_end,
+                allow_clamp=True,
+                stock_code=stock_code,
+            )
+        except Exception as e:
+            if verbose:
+                print(f"{stock_code}: 计算预热交易日失败 - {e}")
+            return _skip("offset_calc_fail", e)
 
+    start_ts = pd.to_datetime(start_time_read, format="%Y%m%d")
+    end_ts = pd.to_datetime(end_time_read, format="%Y%m%d")
     try:
         df = read_ohlcv_from_mysql(
             stock_code,
             "stock",
-            start_date=start_with_buffer,
+            start_date=start_ts.strftime("%Y%m%d"),
             end_date=end_ts.strftime("%Y%m%d"),
         )
     except Exception as e:
@@ -418,6 +443,25 @@ def backtest_one_stock(
 
     if df is None or df.empty:
         return _skip("empty_price_df")
+
+    if offset_days > 0 and "trade_date" in df.columns and start_eval is not None:
+        td_series = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+        if td_series.isna().any():
+            bad = df.loc[td_series.isna()].head(5).to_dict(orient="records")
+            raise ValueError(f"{stock_code}: trade_date 存在 NaT（示例：{bad}）")
+        pre_count = int((td_series < start_eval).sum())
+        if pre_count < offset_days:
+            actual_start = td_series.min()
+            actual_end = td_series.max()
+            actual_start_str = actual_start.strftime("%Y%m%d") if pd.notna(actual_start) else ""
+            actual_end_str = actual_end.strftime("%Y%m%d") if pd.notna(actual_end) else ""
+            warmup_shortfall_info = {
+                "stock_code": stock_code,
+                "pre_count": int(pre_count),
+                "offset_days": int(offset_days),
+                "actual_start": actual_start_str,
+                "actual_end": actual_end_str,
+            }
 
     t1_stats = {"shift": 0, "shift_fail": 0}
     try:
@@ -429,10 +473,65 @@ def backtest_one_stock(
     if reset_t1_stats is not None:
         reset_t1_stats()
     df = trade_func(df)
-    if get_t1_stats is not None:
-        t1_stats = get_t1_stats()
     if df is None or df.empty:
         return _skip("trade_func_empty")
+
+    eval_mask = None
+    if "trade_date" in df.columns:
+        df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+    if offset_days > 0 and "trade_date" in df.columns and start_eval is not None:
+        eval_mask = (df["trade_date"] >= start_eval) & (df["trade_date"] <= end_eval)
+
+    if not {"BUY_SIGNAL_RAW", "SELL_SIGNAL_RAW"}.issubset(df.columns):
+        raise KeyError(f"{stock_code}: 策略必须输出 BUY_SIGNAL_RAW/SELL_SIGNAL_RAW（不再兼容旧信号格式）")
+
+    buy_raw = df["BUY_SIGNAL_RAW"].fillna(False).to_numpy(dtype=bool)
+    sell_raw = df["SELL_SIGNAL_RAW"].fillna(False).to_numpy(dtype=bool)
+
+    if reset_t1_stats is not None:
+        reset_t1_stats()
+    if eval_mask is not None:
+        outside = ~eval_mask.to_numpy()
+        if outside.any():
+            buy_raw[outside] = False
+            sell_raw[outside] = False
+        end_mask = (df["trade_date"] == end_eval).to_numpy()
+        if end_mask.any():
+            buy_raw[end_mask] = False
+
+    from strategies.strategy_utils import apply_trade_state_machine
+
+    trade_dates = (
+        df["trade_date"].dt.strftime("%Y-%m-%d").to_numpy()
+        if "trade_date" in df.columns
+        else np.array([""] * len(df))
+    )
+    code_val = str(df["stock_code"].iloc[0]) if "stock_code" in df.columns and len(df) > 0 else ""
+    buy_trade, sell_trade = apply_trade_state_machine(
+        buy_raw,
+        sell_raw,
+        trade_dates=trade_dates,
+        stock_code=code_val,
+        print_on_shift=False,
+    )
+
+    df["BUY_SIGNAL_RAW"] = pd.Series(buy_raw, index=df.index)
+    df["SELL_SIGNAL_RAW"] = pd.Series(sell_raw, index=df.index)
+    df["BUY_SIGNAL"] = buy_trade
+    df["SELL_SIGNAL"] = sell_trade
+    df["direction"] = np.select(
+        [df["SELL_SIGNAL"], df["BUY_SIGNAL"]],
+        ["sell", "buy"],
+        default="",
+    )
+
+    if eval_mask is not None:
+        df = df.loc[eval_mask].copy()
+        if df.empty:
+            return _skip("trade_func_empty")
+
+    if get_t1_stats is not None:
+        t1_stats = get_t1_stats()
     df = normalize_trade_output(df, sort_spec=spec.sort_spec)
 
     sort_cols = [c for c, _asc in spec.sort_spec if c and str(c).lower() not in {"trade_date"}]
@@ -440,7 +539,6 @@ def backtest_one_stock(
     if missing_cols:
         raise KeyError(f"{stock_code}: 缺少 TopN 排序列 {missing_cols}")
 
-    df = select_time(df, start_ts.strftime("%Y%m%d"), end_ts.strftime("%Y%m%d"))
     signal_df = df[df['direction'].isin(['buy', 'sell'])]
     if signal_df.empty:
         if verbose:
@@ -488,6 +586,8 @@ def backtest_one_stock(
         results[0]['stock_code'] = stock_code
         results[0]["_t1_shift_cnt"] = int(t1_stats.get("shift", 0))
         results[0]["_t1_shift_fail_cnt"] = int(t1_stats.get("shift_fail", 0))
+        if warmup_shortfall_info is not None:
+            results[0]["_warmup_shortfall"] = warmup_shortfall_info
         code_val = results[0].get("代码")
         if code_val is None or (isinstance(code_val, str) and code_val.strip() == "") or pd.isna(code_val):
             results[0]["代码"] = stock_code
@@ -516,6 +616,8 @@ def backtest_one_stock(
     }
     summary["_t1_shift_cnt"] = int(t1_stats.get("shift", 0))
     summary["_t1_shift_fail_cnt"] = int(t1_stats.get("shift_fail", 0))
+    if warmup_shortfall_info is not None:
+        summary["_warmup_shortfall"] = warmup_shortfall_info
     if fast_pipeline:
         has_buy = bool(buy_cnt > 0)
         if return_payload:
@@ -545,6 +647,22 @@ def backtest_all_stocks(
     fast_pipeline = bool(cfg.run.fast_pipeline)
     store = store or get_store()
 
+    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
+    if offset_days > 0:
+        try:
+            compute_trade_date_offset(
+                start_time,
+                end_time,
+                offset_days,
+                exchange=cfg.tushare.exchange,
+                cal_start=cfg.tushare.trade_cal_start,
+                cal_end=cfg.tushare.trade_cal_end,
+                allow_clamp=True,
+                stock_code="ALL",
+            )
+        except Exception as e:
+            print(f"[WARN] offset_days 总览计算失败：{e}")
+
     from data import get_all_stocks
     all_stocks = get_all_stocks()
 
@@ -565,7 +683,9 @@ def backtest_all_stocks(
     print(f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs}")
 
     t1_prev = os.environ.get("T1_LOG_AGG")
+    offset_warn_prev = os.environ.get("OFFSET_CLAMP_LOG")
     os.environ["T1_LOG_AGG"] = "1"
+    os.environ["OFFSET_CLAMP_LOG"] = "0"
     try:
         results = Parallel(
             n_jobs=n_jobs,
@@ -589,6 +709,10 @@ def backtest_all_stocks(
             os.environ.pop("T1_LOG_AGG", None)
         else:
             os.environ["T1_LOG_AGG"] = t1_prev
+        if offset_warn_prev is None:
+            os.environ.pop("OFFSET_CLAMP_LOG", None)
+        else:
+            os.environ["OFFSET_CLAMP_LOG"] = offset_warn_prev
 
     skip_items = []
     kept = []
@@ -659,11 +783,48 @@ def backtest_all_stocks(
             f"[T+1] 全回测汇总：顺延{t1_total_shift}次，无法顺延{t1_total_fail}次，涉及{t1_stock_cnt}只股票"
         )
 
+    if offset_days > 0:
+        warmup_shortfalls = []
+        for item in all_results:
+            if isinstance(item, dict) and item.get("_warmup_shortfall"):
+                warmup_shortfalls.append(item["_warmup_shortfall"])
+        for item in skip_items:
+            if isinstance(item, dict) and item.get("_warmup_shortfall"):
+                warmup_shortfalls.append(item["_warmup_shortfall"])
+
+        if warmup_shortfalls:
+            uniq = {}
+            for info in warmup_shortfalls:
+                code = str(info.get("stock_code") or "")
+                if not code:
+                    code = f"UNKNOWN_{len(uniq)}"
+                uniq[code] = info
+            items = list(uniq.values())
+            pre_counts = [int(i.get("pre_count", 0) or 0) for i in items]
+            min_pre = min(pre_counts)
+            max_pre = max(pre_counts)
+            avg_pre = sum(pre_counts) / len(pre_counts)
+            items_sorted = sorted(items, key=lambda x: int(x.get("pre_count", 0) or 0))
+            sample = items_sorted[:5]
+            print(
+                f"[WARN] 预热不足汇总：{len(items)}只股票 pre_count<offset_days={offset_days} "
+                f"(min/mean/max={min_pre}/{avg_pre:.1f}/{max_pre})"
+            )
+            for info in sample:
+                code = info.get("stock_code") or "UNKNOWN"
+                pre_cnt = info.get("pre_count")
+                start_str = info.get("actual_start") or ""
+                end_str = info.get("actual_end") or ""
+                range_str = f"{start_str}~{end_str}" if start_str and end_str else "UNKNOWN"
+                print(f"  - {code}: pre_count={pre_cnt}, range={range_str}")
+
     if all_results:
         df_summary = pd.DataFrame(all_results)
         if fast_pipeline:
             store.backtest_summary_df = df_summary.copy()
         else:
-            df_summary.to_csv("backtest_summary.csv", index=False)
+            output_root = Path(cfg.paths.signal_data).parent
+            output_root.mkdir(parents=True, exist_ok=True)
+            df_summary.to_csv(output_root / "backtest_summary.csv", index=False)
 
     return all_results

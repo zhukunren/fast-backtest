@@ -19,7 +19,7 @@ from .strategy_spec import (
 )
 from .run_logger import get_run_logger
 from .run_metadata import build_run_metadata, create_run_id, write_run_metadata
-from .schema import normalize_signal_frame, normalize_trade_output
+from .schema import normalize_signal_frame, normalize_trade_output, normalize_price_frame
 
 __all__ = [
     # global_store
@@ -34,5 +34,5 @@ __all__ = [
     # run metadata/logging
     'get_run_logger', 'build_run_metadata', 'create_run_id', 'write_run_metadata',
     # schema
-    'normalize_signal_frame', 'normalize_trade_output',
+    'normalize_signal_frame', 'normalize_trade_output', 'normalize_price_frame',
 ]

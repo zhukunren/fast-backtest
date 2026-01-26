@@ -14,11 +14,11 @@ config/
   └─ config.ini         # Default settings (MySQL, strategy path, backtest range, n_jobs)
 
 core/
-  ├─ global_store.py    # In-memory cache for FAST_PIPELINE mode
+  ├─ global_store.py    # In-memory store for FAST_PIPELINE mode
   └─ strategy_spec.py   # Strategy metadata parser (TopN rules, portfolio config)
 
 data/
-  └─ data_loader.py     # MySQL/Tushare data providers with LRU caching
+  └─ data_loader.py     # MySQL/Tushare data providers
 
 indicators/
   └─ indicator_utils.py # Reusable technical indicator functions (RSI, MACD, Bollinger Bands, ATR, KDJ, ADX)
@@ -120,12 +120,12 @@ Edit `config/config.ini` or set environment variables (env var overrides INI):
 |-----|---------|---------|---------|
 | `STRATEGY_MODULE` | Strategy module path | From config.ini | `strategies.builtin.sma_cross` |
 | `FAST_PIPELINE` | 1=memory mode (fast, no intermediate CSV), 0=file mode | 1 | `$env:FAST_PIPELINE="0"` |
+| `OFFSET_DAYS` | Warmup trading days for indicators/timing | 0 | `$env:OFFSET_DAYS="250"` |
 | `RUN_BACKTEST` | 1=run backtest, 0=skip | 1 | |
 | `COMPUTE_METRICS` | 1=compute backtest metrics, 0=signals only | 1 | |
 | `N_JOBS` | Joblib processes (auto=detect CPU cores) | auto | `$env:N_JOBS="4"` |
 | `CLEAR_OUTPUTS` | 1=clean known output folders before run | 0 | `$env:CLEAR_OUTPUTS="1"` |
 | `CLEAR_ALL_TABLES` | 1=recursively delete all .csv/.xlsx | 0 | `$env:CLEAR_ALL_TABLES="1"` |
-| `PRICE_CACHE_SIZE` | LRU cache limit for OHLCV data | 128 | |
 | `AI_PROVIDER` | AI service provider (reserved for future use) | qwen | |
 | `AI_MODEL` | AI model name (e.g., qwen-plus, qwen-max) | qwen-plus | `$env:AI_MODEL="qwen-max"` |
 | `AI_BASE_URL` | AI service endpoint URL | Qwen compatible endpoint | |
@@ -165,9 +165,7 @@ from strategies.base import BaseStrategy
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
-        "top_n": 10,                          # Stocks to select
         "sort_spec": ["-score"],              # Ranking: "-col" (desc), "col" (asc)
-        "append_stock_code_tiebreaker": True, # Use stock_code for tie-breaking
         "portfolio_num_j": 5,                 # Portfolio positions
         "portfolio_num_i": 2,                 # Stocks per position
     }
@@ -176,14 +174,14 @@ class Strategy(BaseStrategy):
         # df has: open, high, low, close, volume, stock_code, trade_date
         # Must return df with:
         #   - "direction" column: "buy" / "sell" / ""
-        #   - Ranking columns (e.g., "score") used by sort_spec
+        #   - Ranking columns (e.g., "score") used by sort_spec (required)
         # Signals generated on close (t), executed at next open (t+1)
         return df
 ```
 
 ### Template Features
 - **Preprocessing**: Data normalization, date parsing, validation (read-only)
-- **Index loading**: Optional cached MySQL index for market timing (e.g., CSI 300)
+- **Index loading**: Optional MySQL index for market timing (e.g., CSI 300)
 - **Limit-up protection**: Automatic gap-up filter by board (Main 9.8%, ChiNext 19.8%, ST 4.9%)
 - **Trade sequencing**: Ensures proper buy→sell ordering
 
@@ -253,7 +251,6 @@ print(trades[["entry_date", "entry_price", "exit_date", "exit_price", "return_pc
 1. **Stale CSV files**: Delete `output/` and run with `CLEAR_OUTPUTS=1` before re-running
 2. **Non-deterministic sorting**: Always `sort_values()` + `reset_index()` before shifting
 3. **Index misalignment**: Market index date range must cover strategy date range
-4. **Memory explosion**: Reduce `PRICE_CACHE_SIZE` if OOM errors occur during batch backtest
 5. **Signal filtering**: Ensure buy/sell signals don't overlap (use `apply_trade_filter()`)
 6. **Limit-up edge cases**: Review ST stock definitions; China uses `*ST` prefix for warning
 
@@ -261,7 +258,6 @@ print(trades[["entry_date", "entry_price", "exit_date", "exit_price", "return_pc
 
 - **FAST_PIPELINE=1**: ~2-3× speedup vs. file mode by skipping CSV I/O
 - **N_JOBS=auto**: Joblib detects CPU cores; override for restricted environments
-- **Data caching**: LRU cache on OHLCV data (default 128 stock slots)
 - **Batch size tuning**: See `Joblib` config in `app_config.py` for `batch_size` parameter
 
 ## AI Strategy Framework (Qwen Integration)
