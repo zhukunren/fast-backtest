@@ -1,0 +1,281 @@
+from __future__ import annotations
+
+from enum import Enum, auto
+
+import numpy as np
+import pandas as pd
+
+
+class RiskState(Enum):
+    """净值风控 FSM 状态。"""
+
+    NORMAL = auto()
+    REDUCE_80 = auto()
+    REDUCE_50 = auto()
+    CLEAR = auto()
+
+
+class DrawdownState(Enum):
+    """回撤风控 FSM 状态。"""
+
+    NORMAL = auto()
+    WARNING = auto()
+    DANGER = auto()
+    LOCK = auto()
+
+
+def _nv_state_from_equity(equity: float) -> RiskState:
+    if equity < 0.5:
+        return RiskState.CLEAR
+    if equity < 0.8:
+        return RiskState.REDUCE_50
+    if equity < 0.9:
+        return RiskState.REDUCE_80
+    return RiskState.NORMAL
+
+
+def _nv_ratio_from_state(state: RiskState) -> float:
+    if state == RiskState.NORMAL:
+        return 1.0
+    if state == RiskState.REDUCE_80:
+        return 0.8
+    if state == RiskState.REDUCE_50:
+        return 0.5
+    return 0.1
+
+
+def _dd_state_from_drawdown(
+    dd: float,
+    warn_dd: float,
+    danger_dd: float,
+    lock_dd: float,
+) -> DrawdownState:
+    if dd <= lock_dd:
+        return DrawdownState.LOCK
+    if dd <= danger_dd:
+        return DrawdownState.DANGER
+    if dd <= warn_dd:
+        return DrawdownState.WARNING
+    return DrawdownState.NORMAL
+
+
+def _dd_ratio_from_state(state: DrawdownState) -> float:
+    if state == DrawdownState.NORMAL:
+        return 1.0
+    if state == DrawdownState.WARNING:
+        return 0.8
+    if state == DrawdownState.DANGER:
+        return 0.5
+    return 0.1
+
+
+def _build_position(entry: np.ndarray, exit_: np.ndarray) -> np.ndarray:
+    pos = np.zeros(len(entry), dtype=int)
+    prev = 0
+    for i in range(len(entry)):
+        if prev == 0 and entry[i]:
+            pos[i] = 0 if exit_[i] else 1
+        elif prev == 1 and exit_[i]:
+            pos[i] = 0
+        else:
+            pos[i] = prev
+        prev = pos[i]
+    return pos
+
+
+def _compute_daily_return(
+    open_s: pd.Series,
+    close_s: pd.Series,
+    entry: np.ndarray,
+    exit_: np.ndarray,
+    position: np.ndarray,
+) -> np.ndarray:
+    prev_pos = np.roll(position, 1)
+    prev_pos[0] = 0
+
+    intraday = (prev_pos == 0) & entry & exit_
+    open_only = (prev_pos == 0) & entry & (~exit_)
+    hold_or_close = prev_pos == 1
+
+    oc = (close_s / open_s - 1.0).where(open_s != 0, 0.0)
+    cc = (close_s / close_s.shift(1) - 1.0).where(close_s.shift(1) != 0, 0.0)
+    cc.iloc[0] = 0.0
+
+    daily = np.zeros(len(open_s), dtype="float64")
+    daily[intraday | open_only] = oc.to_numpy()[intraday | open_only]
+    daily[hold_or_close] = cc.to_numpy()[hold_or_close]
+    return daily
+
+
+def apply_risk_fsm(
+    daily_returns: np.ndarray,
+    buy_exec: np.ndarray,
+    sell_exec: np.ndarray,
+    position: np.ndarray,
+    *,
+    warn_dd: float,
+    danger_dd: float,
+    lock_dd: float,
+) -> dict[str, np.ndarray]:
+    """基于净值/回撤阈值的风控 FSM（收盘更新，收盘换仓）。"""
+    nv_state = RiskState.NORMAL
+    dd_state = DrawdownState.NORMAL
+    nv_ratio = 1.0
+    dd_ratio = 1.0
+
+    equity = 1.0
+    peak = 1.0
+    cash = equity
+    invested = 0.0
+    current_ratio = 1.0
+    pending_reduce = False
+    ratio_tol = 1e-12
+
+    n = len(daily_returns)
+    risk_state = np.empty(n, dtype=object)
+    nv_position_ratio = np.zeros(n, dtype="float64")
+    dd_state_list = np.empty(n, dtype=object)
+    dd_position_ratio = np.zeros(n, dtype="float64")
+    final_position_ratio = np.zeros(n, dtype="float64")
+    equity_final = np.zeros(n, dtype="float64")
+    cash_equity = np.zeros(n, dtype="float64")
+    invested_equity = np.zeros(n, dtype="float64")
+    drawdown = np.zeros(n, dtype="float64")
+
+    for i in range(n):
+        if buy_exec[i]:
+            cash = equity * (1 - current_ratio)
+            invested = equity - cash
+
+        risk_state[i] = nv_state.name
+        nv_position_ratio[i] = nv_ratio
+        dd_state_list[i] = dd_state.name
+        dd_position_ratio[i] = dd_ratio
+        final_position_ratio[i] = current_ratio
+
+        invested = invested * (1 + daily_returns[i])
+        equity = cash + invested
+
+        if sell_exec[i]:
+            cash = equity
+            invested = 0.0
+
+        if equity > peak:
+            peak = equity
+        dd = equity / peak - 1.0
+        drawdown[i] = dd
+
+        nv_state = _nv_state_from_equity(equity)
+        nv_ratio = _nv_ratio_from_state(nv_state)
+        dd_state = _dd_state_from_drawdown(dd, warn_dd, danger_dd, lock_dd)
+        dd_ratio = _dd_ratio_from_state(dd_state)
+
+        next_ratio = nv_ratio if nv_ratio < dd_ratio else dd_ratio
+
+        if pending_reduce:
+            if next_ratio < current_ratio:
+                current_ratio = next_ratio
+                if position[i] == 1:
+                    cash = equity * (1 - current_ratio)
+                    invested = equity - cash
+                else:
+                    cash = equity
+                    invested = 0.0
+            pending_reduce = False
+
+        if abs(next_ratio - current_ratio) > ratio_tol:
+            # 买入当天触发减仓，延迟到 T+2 收盘复核
+            if next_ratio < current_ratio and buy_exec[i] and position[i] == 1:
+                pending_reduce = True
+            else:
+                current_ratio = next_ratio
+                if position[i] == 1:
+                    cash = equity * (1 - current_ratio)
+                    invested = equity - cash
+                else:
+                    cash = equity
+                    invested = 0.0
+
+        equity_final[i] = equity
+        cash_equity[i] = cash
+        invested_equity[i] = invested
+
+    return {
+        "risk_state": risk_state,
+        "nv_position_ratio": nv_position_ratio,
+        "drawdown": drawdown,
+        "dd_state": dd_state_list,
+        "dd_position_ratio": dd_position_ratio,
+        "final_position_ratio": final_position_ratio,
+        "equity_final": equity_final,
+        "cash_equity": cash_equity,
+        "invested_equity": invested_equity,
+    }
+
+
+def apply_risk_control(
+    df: pd.DataFrame,
+    *,
+    warn_dd: float = -0.10,
+    danger_dd: float = -0.20,
+    lock_dd: float = -0.30,
+    keep_raw_net_value: bool = True,
+) -> pd.DataFrame:
+    """
+    对净值序列应用风控，输出 risk_* 相关字段，并用风控后净值覆盖 net_value。
+    """
+    out = df.copy()
+
+    if "trade_date" in out.columns:
+        out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.normalize()
+        if out["trade_date"].isna().any():
+            bad = out.loc[out["trade_date"].isna()].head(5).to_dict(orient="records")
+            raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
+        out = out.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+
+    for col in ("open", "close", "direction"):
+        if col not in out.columns:
+            raise KeyError(f"risk_control 缺少列: {col}")
+
+    direction = out["direction"].fillna("").astype(str).str.lower()
+    entry = direction.shift(1).eq("buy").to_numpy(dtype=bool)
+    exit_ = direction.eq("sell").to_numpy(dtype=bool)
+
+    if "position" in out.columns:
+        position = pd.to_numeric(out["position"], errors="raise").fillna(0).astype(int).to_numpy()
+    else:
+        position = _build_position(entry, exit_)
+        out["position"] = position
+
+    prev_pos = np.roll(position, 1)
+    prev_pos[0] = 0
+    buy_exec = (prev_pos == 0) & entry
+    sell_exec = ((prev_pos == 1) & exit_) | ((prev_pos == 0) & entry & exit_)
+
+    if "daily_return" in out.columns:
+        daily_returns = pd.to_numeric(out["daily_return"], errors="raise").to_numpy(dtype="float64")
+        if np.isnan(daily_returns).any():
+            raise ValueError("daily_return 存在 NaN，无法进行风控计算。")
+    else:
+        open_s = pd.to_numeric(out["open"], errors="raise")
+        close_s = pd.to_numeric(out["close"], errors="raise")
+        daily_returns = _compute_daily_return(open_s, close_s, entry, exit_, position)
+        out["daily_return"] = daily_returns
+
+    risk_cols = apply_risk_fsm(
+        daily_returns,
+        buy_exec,
+        sell_exec,
+        position,
+        warn_dd=warn_dd,
+        danger_dd=danger_dd,
+        lock_dd=lock_dd,
+    )
+    for key, val in risk_cols.items():
+        out[key] = val
+
+    if keep_raw_net_value and "net_value" in out.columns and "net_value_raw" not in out.columns:
+        out["net_value_raw"] = out["net_value"]
+    out["net_value"] = out["equity_final"]
+    out["utilization_rate"] = out["final_position_ratio"]
+    return out

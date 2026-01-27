@@ -93,4 +93,14 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
     if cfg.run.build_trade_segments:
         warnings.append("build_trade_segments=1 adds per-signal segment extraction and slows down runs.")
 
+    if getattr(cfg.run, "risk_control", False):
+        warn_dd = float(getattr(cfg.run, "risk_warn_dd", -0.10))
+        danger_dd = float(getattr(cfg.run, "risk_danger_dd", -0.20))
+        lock_dd = float(getattr(cfg.run, "risk_lock_dd", -0.30))
+        if not (lock_dd <= danger_dd <= warn_dd <= 0):
+            warnings.append(
+                "risk_control=1 but drawdown thresholds are not ordered: "
+                f"lock={lock_dd}, danger={danger_dd}, warn={warn_dd} (expected lock<=danger<=warn<=0)."
+            )
+
     return errors, warnings

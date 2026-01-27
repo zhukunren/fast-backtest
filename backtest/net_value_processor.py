@@ -11,6 +11,7 @@ import pandas as pd
 
 from config import get_config
 from core import get_store, MemoryStore
+from .risk_control import apply_risk_control
 
 try:
     from numba import njit
@@ -404,7 +405,15 @@ def merge_net_value_from_trading_dfs(
     for name, df in trading_dfs.items():
         if df is None or df.empty:
             raise ValueError(f"{name}: trading_df 为空，无法计算净值。")
-        processed[name] = add_position_and_returns_close_auto(df)
+        processed_df = add_position_and_returns_close_auto(df)
+        if cfg.run.risk_control:
+            processed_df = apply_risk_control(
+                processed_df,
+                warn_dd=cfg.run.risk_warn_dd,
+                danger_dd=cfg.run.risk_danger_dd,
+                lock_dd=cfg.run.risk_lock_dd,
+            )
+        processed[name] = processed_df
 
     if not processed:
         raise ValueError("processed 为空，无法合并净值。")
@@ -564,7 +573,15 @@ def save_net_value_date(*, store: MemoryStore | None = None):
             df = store.return_date_dict.get(name)
             if df is None or df.empty:
                 raise ValueError(f"{name}: return_date 为空，无法计算净值。")
-            store.return_date_with_returns_dict[name] = add_position_and_returns_close_auto(df)
+            processed = add_position_and_returns_close_auto(df)
+            if cfg.run.risk_control:
+                processed = apply_risk_control(
+                    processed,
+                    warn_dd=cfg.run.risk_warn_dd,
+                    danger_dd=cfg.run.risk_danger_dd,
+                    lock_dd=cfg.run.risk_lock_dd,
+                )
+            store.return_date_with_returns_dict[name] = processed
         print("计算最终净值（fast_pipeline=1：输出写入内存）")
         merge_net_value_by_trade_date(store=store)
         print("净值数据处理完成（已写入 merged_net_value_df）")
@@ -585,6 +602,13 @@ def save_net_value_date(*, store: MemoryStore | None = None):
             else:
                 df = pd.read_excel(input_path)
             df_processed = add_position_and_returns_close_auto(df)
+            if cfg.run.risk_control:
+                df_processed = apply_risk_control(
+                    df_processed,
+                    warn_dd=cfg.run.risk_warn_dd,
+                    danger_dd=cfg.run.risk_danger_dd,
+                    lock_dd=cfg.run.risk_lock_dd,
+                )
             df_processed.to_csv(output_path, index=False)
             print(f"处理完成：{file}")
     print("计算最终净值")
