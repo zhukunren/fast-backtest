@@ -14,6 +14,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
 from core import get_strategy_spec, write_strategy_spec, get_store, MemoryStore
+from core.execution_policy import get_execution_policy
 from core.timing import StageTimer
 
 from .engine import backtest_all_stocks
@@ -77,6 +78,17 @@ def run_portfolio_backtest(
             end_time,
             fast_pipeline,
         )
+        try:
+            policy = get_execution_policy(cfg)
+            logger.info(
+                "execution_policy buy_timing=%s sell_timing=%s shift_t1_sell=%s allow_intraday=%s",
+                policy.buy_timing,
+                policy.sell_timing,
+                policy.shift_t1_sell,
+                policy.allow_intraday,
+            )
+        except Exception as e:
+            logger.warning("execution_policy_invalid error=%s", e)
 
     # 记录策略参数
     Path(cfg.paths.signal_data).mkdir(parents=True, exist_ok=True)

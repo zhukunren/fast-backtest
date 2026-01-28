@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from config import get_config
+from core.execution_policy import get_execution_policy
 from core import get_store, MemoryStore
 from .risk_control import apply_risk_control
 
@@ -35,6 +36,52 @@ def _get_risk_ratios(cfg):
         cfg.run.risk_dd_ratio_danger,
         cfg.run.risk_dd_ratio_lock,
     )
+
+
+def _summarize_risk_control(name: str, df: pd.DataFrame) -> dict:
+    out = {"portfolio": name}
+    if "risk_state" in df.columns:
+        state_counts = df["risk_state"].value_counts(dropna=False).to_dict()
+        for key, val in state_counts.items():
+            out[f"risk_state_{key}"] = int(val)
+    if "dd_state" in df.columns:
+        dd_counts = df["dd_state"].value_counts(dropna=False).to_dict()
+        for key, val in dd_counts.items():
+            out[f"dd_state_{key}"] = int(val)
+    if "drawdown" in df.columns:
+        out["max_drawdown"] = float(pd.to_numeric(df["drawdown"], errors="coerce").min())
+    if "utilization_rate" in df.columns:
+        out["avg_utilization"] = float(pd.to_numeric(df["utilization_rate"], errors="coerce").mean())
+    return out
+
+
+def _write_risk_summary(
+    processed: dict[str, pd.DataFrame],
+    *,
+    store: MemoryStore | None = None,
+    output_folder: str | None = None,
+) -> None:
+    if not processed:
+        return
+    rows = []
+    for name, df in processed.items():
+        if df is None or df.empty:
+            continue
+        rows.append(_summarize_risk_control(name, df))
+    if not rows:
+        return
+    summary_df = pd.DataFrame(rows)
+    store = store or get_store()
+    cfg = get_config()
+    if bool(cfg.run.fast_pipeline):
+        store.risk_control_summary_df = summary_df.copy()
+        print(f"[RISK_SUMMARY] stored=memory rows={len(summary_df)}")
+        return
+    out_dir = output_folder or str(cfg.paths.net_value_unique_date)
+    os.makedirs(out_dir, exist_ok=True)
+    output_path = os.path.join(out_dir, "risk_control_summary.csv")
+    summary_df.to_csv(output_path, index=False)
+    print(f"[RISK_SUMMARY] stored={output_path} rows={len(summary_df)}")
 
 
 def add_position_and_returns(df: pd.DataFrame) -> pd.DataFrame:
@@ -220,6 +267,10 @@ def add_position_and_returns_close_auto(df: pd.DataFrame) -> pd.DataFrame:
     global _NET_VALUE_JIT_WARNED
     cfg = get_config()
     use_jit = bool(cfg.performance.net_value_jit)
+    policy = get_execution_policy(cfg)
+
+    if policy.sell_timing == "next_open":
+        return add_position_and_returns(df)
 
     if use_jit and _NUMBA_AVAILABLE:
         try:
@@ -432,6 +483,9 @@ def merge_net_value_from_trading_dfs(
             )
         processed[name] = processed_df
 
+    if cfg.run.risk_control:
+        _write_risk_summary(processed, store=store, output_folder=output_folder)
+
     if not processed:
         raise ValueError("processed 为空，无法合并净值。")
 
@@ -586,6 +640,7 @@ def save_net_value_date(*, store: MemoryStore | None = None):
     output_folder = str(cfg.paths.return_date_with_returns)
 
     if fast_pipeline:
+        processed_summary = {}
         store.return_date_with_returns_dict.clear()
         for name in sorted(store.return_date_dict.keys(), key=str.casefold):
             df = store.return_date_dict.get(name)
@@ -601,7 +656,10 @@ def save_net_value_date(*, store: MemoryStore | None = None):
                     nv_ratios=nv_ratios,
                     dd_ratios=dd_ratios,
                 )
+                processed_summary[name] = processed
             store.return_date_with_returns_dict[name] = processed
+        if cfg.run.risk_control:
+            _write_risk_summary(processed_summary, store=store, output_folder=output_folder)
         print("计算最终净值（fast_pipeline=1：输出写入内存）")
         merge_net_value_by_trade_date(store=store)
         print("净值数据处理完成（已写入 merged_net_value_df）")
@@ -609,6 +667,7 @@ def save_net_value_date(*, store: MemoryStore | None = None):
 
     os.makedirs(output_folder, exist_ok=True)
 
+    processed_summary = {}
     for file in sorted(os.listdir(input_folder), key=str.casefold):
         if file.lower().endswith((".csv", ".xls", ".xlsx")):
             input_path = os.path.join(input_folder, file)
@@ -631,8 +690,11 @@ def save_net_value_date(*, store: MemoryStore | None = None):
                     nv_ratios=nv_ratios,
                     dd_ratios=dd_ratios,
                 )
+                processed_summary[filename] = df_processed
             df_processed.to_csv(output_path, index=False)
             print(f"处理完成：{file}")
+    if cfg.run.risk_control:
+        _write_risk_summary(processed_summary, store=store, output_folder=output_folder)
     print("计算最终净值")
     merge_net_value_by_trade_date(store=store)
     print("净值数据处理完成")

@@ -17,8 +17,9 @@ import pandas as pd
 from config import get_config
 from core import get_strategy_spec, write_strategy_spec, clear_memory_outputs, set_strategy_module, create_store
 from core.config_validator import validate_config
-from core.run_logger import get_run_logger
+from core.run_logger import get_run_logger, log_kv
 from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
+from core.execution_policy import get_execution_policy
 from strategies import load_strategy
 from backtest import run_portfolio_backtest
 
@@ -61,6 +62,18 @@ def main():
     output_root = Path(cfg.paths.signal_data).parent
     run_meta_dir = output_root / "run_meta"
     logger = get_run_logger(run_id, output_root / "logs")
+    try:
+        policy = get_execution_policy(cfg)
+        log_kv(
+            logger,
+            "execution_policy",
+            buy_timing=policy.buy_timing,
+            sell_timing=policy.sell_timing,
+            shift_t1_sell=policy.shift_t1_sell,
+            allow_intraday=policy.allow_intraday,
+        )
+    except Exception as e:
+        logger.warning("execution_policy_invalid error=%s", e)
 
     errors, warnings = validate_config(cfg)
     for msg in warnings:

@@ -23,3 +23,9 @@ def get_run_logger(run_id: str, log_dir: Path, *, name: str = "backtest") -> log
     logger.addHandler(file_handler)
 
     return logger
+
+
+def log_kv(logger: logging.Logger, event: str, **fields) -> None:
+    parts = [f"{k}={v}" for k, v in fields.items()]
+    msg = f"{event} " + " ".join(parts) if parts else event
+    logger.info(msg)

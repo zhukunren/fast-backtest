@@ -143,6 +143,11 @@ def trade_function(df):
 - `n_jobs`: 并行进程数 (auto=自动)
 - `batch_size`: Joblib 批大小 (auto=自动)
 - `state_machine_jit`: 1=启用状态机 JIT (需要 numba), 0=关闭
+- `exec_buy_timing`: 买入执行口径（默认 `next_open`）
+- `exec_sell_timing`: 卖出执行口径（默认 `signal_close`，可选 `next_open`）
+- `exec_shift_t1`: 1=买入后次日卖出信号顺延，避免 T+1 违规
+- `check_trade_calendar`: 1=启用交易日历与行情缺失检查
+- `trade_calendar_missing_warn_ratio`: 缺失占比阈值，超过则报警
 
 ## 性能优化
 
@@ -154,6 +159,7 @@ def trade_function(df):
 
 - 回测元信息：`output/run_meta/<run_id>.json`
 - 回测日志：`output/logs/backtest_<run_id>.log`
+- 风控摘要（开启 risk_control）：`output/net_value_unique_date/risk_control_summary.csv`（或 FAST_PIPELINE 内存）
 
 ## 测试
 
@@ -162,6 +168,7 @@ def trade_function(df):
 python tests/test_basic.py
 python tests/test_state_machine.py
 python tests/test_schema.py
+python tests/test_end_to_end_consistency.py
 ```
 
 ## 复现检查（固定日期切片）
@@ -179,3 +186,9 @@ python tests/test_schema.py
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
    ```
 3. 与原项目相同日期的 TopN/return_date 输出对比，确认一致性。
+
+## 数据偏差与完整性提醒
+
+- 幸存者偏差：股票池使用 `tushare.stock_basic(list_status='L')` 和当前 ST/BJ 标记筛选，
+  历史回测可能存在幸存者偏差。若需要严格历史成分，请接入历史成分/退市列表。
+- 行情完整性：可通过 `check_trade_calendar=1` 启用交易日历对齐检查，超过缺失阈值会报警。

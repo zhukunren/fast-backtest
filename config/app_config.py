@@ -106,6 +106,12 @@ class RunConfig:
     risk_dd_ratio_warning: float
     risk_dd_ratio_danger: float
     risk_dd_ratio_lock: float
+    exec_buy_timing: str
+    exec_sell_timing: str
+    exec_shift_t1: bool
+    exec_allow_intraday: bool
+    check_trade_calendar: bool
+    trade_calendar_missing_warn_ratio: float
 
 
 @dataclass(frozen=True)
@@ -314,6 +320,21 @@ def load_config() -> AppConfig:
         risk_dd_ratio_lock=_parse_float(
             _pick_env("RISK_DD_RATIO_LOCK", parser.get("run", "risk_dd_ratio_lock", fallback="0.3")),
             0.3,
+        ),
+        exec_buy_timing=_pick_env("EXEC_BUY_TIMING", parser.get("run", "exec_buy_timing", fallback="next_open")).strip().lower() or "next_open",
+        exec_sell_timing=_pick_env("EXEC_SELL_TIMING", parser.get("run", "exec_sell_timing", fallback="signal_close")).strip().lower() or "signal_close",
+        exec_shift_t1=_parse_bool(_pick_env("EXEC_SHIFT_T1", parser.get("run", "exec_shift_t1", fallback="1")), True),
+        exec_allow_intraday=_parse_bool(_pick_env("EXEC_ALLOW_INTRADAY", parser.get("run", "exec_allow_intraday", fallback="0")), False),
+        check_trade_calendar=_parse_bool(
+            _pick_env("CHECK_TRADE_CALENDAR", parser.get("run", "check_trade_calendar", fallback="0")),
+            False,
+        ),
+        trade_calendar_missing_warn_ratio=_parse_float(
+            _pick_env(
+                "TRADE_CALENDAR_MISSING_WARN_RATIO",
+                parser.get("run", "trade_calendar_missing_warn_ratio", fallback="0.05"),
+            ),
+            0.05,
         ),
     )
 

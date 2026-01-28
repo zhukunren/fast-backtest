@@ -66,6 +66,12 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "fast_pipeline": cfg.run.fast_pipeline,
         "build_trade_segments": cfg.run.build_trade_segments,
         "profile_timing": getattr(cfg.run, "profile_timing", False),
+        "exec_buy_timing": getattr(cfg.run, "exec_buy_timing", None),
+        "exec_sell_timing": getattr(cfg.run, "exec_sell_timing", None),
+        "exec_shift_t1": getattr(cfg.run, "exec_shift_t1", None),
+        "exec_allow_intraday": getattr(cfg.run, "exec_allow_intraday", None),
+        "check_trade_calendar": getattr(cfg.run, "check_trade_calendar", None),
+        "trade_calendar_missing_warn_ratio": getattr(cfg.run, "trade_calendar_missing_warn_ratio", None),
     }
     joblib_cfg = {
         "n_jobs": cfg.joblib.n_jobs,
@@ -155,6 +161,12 @@ def build_run_metadata(
         "STATE_MACHINE_JIT",
         "OFFSET_DAYS",
         "LOOKBACK_DAYS",
+        "EXEC_BUY_TIMING",
+        "EXEC_SELL_TIMING",
+        "EXEC_SHIFT_T1",
+        "EXEC_ALLOW_INTRADAY",
+        "CHECK_TRADE_CALENDAR",
+        "TRADE_CALENDAR_MISSING_WARN_RATIO",
         "AI_OUTPUT_DIR",
         "AI_MODEL",
         "AI_TEMPERATURE",
@@ -181,6 +193,12 @@ def build_run_metadata(
         "env_overrides": _safe_env_snapshot(env_keys),
         "versions": _version_snapshot(),
     }
+    try:
+        from core.execution_policy import get_execution_policy
+
+        meta["execution_policy"] = get_execution_policy(cfg).to_dict()
+    except Exception:
+        meta["execution_policy"] = None
     if extra:
         meta["extra"] = extra
     return meta

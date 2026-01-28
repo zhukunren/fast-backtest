@@ -93,6 +93,14 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
     if cfg.run.build_trade_segments:
         warnings.append("build_trade_segments=1 adds per-signal segment extraction and slows down runs.")
 
+    # Execution policy validation
+    try:
+        from core.execution_policy import get_execution_policy
+
+        get_execution_policy(cfg)
+    except Exception as e:
+        errors.append(f"invalid execution policy: {e}")
+
     if getattr(cfg.run, "risk_control", False):
         warn_dd = float(getattr(cfg.run, "risk_warn_dd", -0.10))
         danger_dd = float(getattr(cfg.run, "risk_danger_dd", -0.20))

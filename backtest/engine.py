@@ -14,20 +14,33 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
 from core import get_strategy_spec, get_strategy_module, set_strategy_module, get_store, MemoryStore, normalize_trade_output
-from data import read_ohlcv_from_mysql, compute_trade_date_offset
+from core.execution_policy import get_execution_policy
+from data import read_ohlcv_from_mysql, compute_trade_date_offset, get_trade_days_cached
 from strategies import load_strategy
 
 _STRATEGY_READY = False
+_STRATEGY_TOKEN = None
+
+
+def _strategy_token_from(trade_func=None) -> tuple[str, str]:
+    if trade_func is not None and hasattr(trade_func, "__self__") and trade_func.__self__ is not None:
+        return ("bound", str(id(trade_func.__self__)))
+    if trade_func is not None:
+        return ("func", str(id(trade_func)))
+    cfg = get_config()
+    return ("module", str(cfg.strategy.module))
 
 
 def _ensure_strategy_ready(trade_func=None) -> None:
-    global _STRATEGY_READY
-    if _STRATEGY_READY:
+    global _STRATEGY_READY, _STRATEGY_TOKEN
+    token = _strategy_token_from(trade_func)
+    if _STRATEGY_READY and _STRATEGY_TOKEN == token:
         return
 
     try:
         get_strategy_module()
         _STRATEGY_READY = True
+        _STRATEGY_TOKEN = token
         return
     except Exception:
         pass
@@ -35,12 +48,14 @@ def _ensure_strategy_ready(trade_func=None) -> None:
     if trade_func is not None and hasattr(trade_func, "__self__") and trade_func.__self__ is not None:
         set_strategy_module(trade_func.__self__)
         _STRATEGY_READY = True
+        _STRATEGY_TOKEN = token
         return
 
     cfg = get_config()
     strategy = load_strategy(cfg.strategy.module)
     set_strategy_module(strategy)
     _STRATEGY_READY = True
+    _STRATEGY_TOKEN = token
 
 
 def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
@@ -50,6 +65,7 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
     """
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
+    policy = get_execution_policy()
 
     if 'trade_date' in df.columns:
         df = df.set_index('trade_date')
@@ -114,8 +130,16 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
                     continue
 
             if sig == 'sell':
-                exit_idx = i
-                exit_price = closes[exit_idx]
+                if policy.sell_timing == "next_open":
+                    if i < n - 1:
+                        exit_idx = i + 1
+                        exit_price = opens[exit_idx]
+                    else:
+                        exit_idx = i
+                        exit_price = closes[exit_idx]
+                else:
+                    exit_idx = i
+                    exit_price = closes[exit_idx]
                 trades.append({
                     'entry_date': dates[entry_idx],
                     'entry_price': entry_price,
@@ -169,6 +193,7 @@ def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_
     """
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
+    policy = get_execution_policy()
 
     if 'trade_date' in df.columns:
         df = df.set_index('trade_date')
@@ -217,8 +242,14 @@ def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_
     mask_close = (prev_pos == 1) & exit_
 
     daily_returns = np.zeros(n, dtype="float64")
-    daily_returns[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
-    daily_returns[mask_hold | mask_close] = cc_return[mask_hold | mask_close]
+    if policy.sell_timing == "next_open":
+        daily_returns[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
+        daily_returns[mask_hold] = cc_return[mask_hold]
+        oc_prev = np.where(prev_close != 0, open_arr / prev_close - 1, 0.0)
+        daily_returns[mask_close] = oc_prev[mask_close]
+    else:
+        daily_returns[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
+        daily_returns[mask_hold | mask_close] = cc_return[mask_hold | mask_close]
 
     equity_curve = np.cumprod(1 + daily_returns) * initial_capital
     return pd.DataFrame(
@@ -448,6 +479,35 @@ def backtest_one_stock(
 
     if df is None or df.empty:
         return _skip("empty_price_df")
+
+    if cfg.run.check_trade_calendar:
+        try:
+            if "trade_date" not in df.columns:
+                raise ValueError("缺少 trade_date 列")
+            df_days = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+            if df_days.isna().any():
+                raise ValueError("trade_date 存在 NaT")
+
+            check_start = start_eval if start_eval is not None else start_ts
+            check_end = end_eval if end_eval is not None else end_ts
+            trade_days = get_trade_days_cached(
+                check_start.strftime("%Y%m%d"),
+                check_end.strftime("%Y%m%d"),
+                exchange=cfg.tushare.exchange or "",
+            )
+            if trade_days:
+                actual_days = set(df_days.tolist())
+                missing = [d for d in trade_days if d not in actual_days]
+                missing_ratio = len(missing) / len(trade_days)
+                warn_ratio = float(getattr(cfg.run, "trade_calendar_missing_warn_ratio", 0.05) or 0.05)
+                if missing_ratio >= warn_ratio:
+                    sample = [d.strftime("%Y%m%d") for d in missing[:5]]
+                    print(
+                        f"[CALENDAR_GAP] stock={stock_code} expected={len(trade_days)} "
+                        f"missing={len(missing)} ratio={missing_ratio:.4f} sample={sample}"
+                    )
+        except Exception as e:
+            print(f"[CALENDAR_GAP] stock={stock_code} check_failed={e}")
 
     if offset_days > 0 and "trade_date" in df.columns and start_eval is not None:
         td_series = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()

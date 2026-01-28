@@ -424,3 +424,22 @@ def compute_trade_date_offset(
         trade_days[start_offset_idx].strftime("%Y%m%d"),
         trade_days[end_offset_idx].strftime("%Y%m%d"),
     )
+
+
+def get_trade_days_cached(
+    start_date: str,
+    end_date: str,
+    *,
+    exchange: str = "",
+) -> list[pd.Timestamp]:
+    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
+    if start_ts is None or end_ts is None:
+        raise ValueError("start_date/end_date 不能为空")
+    if start_ts > end_ts:
+        raise ValueError(f"start_date 不能晚于 end_date: {start_date!r} > {end_date!r}")
+
+    cal_start_str = start_ts.strftime("%Y%m%d")
+    cal_end_str = end_ts.strftime("%Y%m%d")
+    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange or "")
+    return [d for d in trade_days if start_ts <= d <= end_ts]

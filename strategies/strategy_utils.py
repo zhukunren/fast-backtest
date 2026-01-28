@@ -328,6 +328,8 @@ def _apply_trade_state_machine_py(
     trade_dates: np.ndarray | None = None,
     stock_code: str | None = None,
     print_on_shift: bool = True,
+    *,
+    shift_t1_sell: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
     """状态机（A股 T+1）：买入次日开盘成交，卖出当日收盘成交；若买入后次日触发卖出则顺延一天。"""
     n = len(buy_raw)
@@ -367,7 +369,7 @@ def _apply_trade_state_machine_py(
             continue
 
         if sell_raw[i] and (i > buy_pos):
-            if i == buy_pos + 1:
+            if i == buy_pos + 1 and shift_t1_sell:
                 pending_sell_pos = i + 1
                 if pending_sell_pos < n:
                     shift_cnt += 1
@@ -385,17 +387,18 @@ def _apply_trade_state_machine_py(
             buy_pos = None
             continue
 
-    _add_t1_stats(shift_cnt, shift_fail_cnt)
+    if shift_t1_sell:
+        _add_t1_stats(shift_cnt, shift_fail_cnt)
 
-    if print_on_shift and (not _t1_log_aggregate_enabled()) and (shift_cnt or shift_fail_cnt):
-        code_label = code_val if code_val else "UNKNOWN"
-        parts = []
-        if shift_cnt:
-            parts.append(f"顺延{shift_cnt}次")
-        if shift_fail_cnt:
-            parts.append(f"无法顺延{shift_fail_cnt}次")
-        summary = "，".join(parts)
-        print(f"[T+1] {code_label} 买入后次日卖出信号汇总：{summary}")
+        if print_on_shift and (not _t1_log_aggregate_enabled()) and (shift_cnt or shift_fail_cnt):
+            code_label = code_val if code_val else "UNKNOWN"
+            parts = []
+            if shift_cnt:
+                parts.append(f"顺延{shift_cnt}次")
+            if shift_fail_cnt:
+                parts.append(f"无法顺延{shift_fail_cnt}次")
+            summary = "，".join(parts)
+            print(f"[T+1] {code_label} 买入后次日卖出信号汇总：{summary}")
 
     return buy_trade, sell_trade
 
@@ -414,6 +417,15 @@ def _should_use_state_machine_jit() -> bool:
     except Exception:
         use_jit = True
     return bool(use_jit) and (njit is not None)
+
+
+def _should_shift_t1_sell() -> bool:
+    try:
+        from core.execution_policy import get_execution_policy
+
+        return bool(get_execution_policy().shift_t1_sell)
+    except Exception:
+        return True
 
 
 if njit is not None:
@@ -483,7 +495,8 @@ def apply_trade_state_machine(
     print_on_shift: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
     """按状态机生成最终买卖信号（优先 JIT，失败回退）。"""
-    if _should_use_state_machine_jit() and _apply_trade_state_machine_jit is not None:
+    shift_t1_sell = _should_shift_t1_sell()
+    if shift_t1_sell and _should_use_state_machine_jit() and _apply_trade_state_machine_jit is not None:
         try:
             out = _apply_trade_state_machine_jit(buy_raw, sell_raw)
             if _t1_log_aggregate_enabled():
@@ -498,4 +511,5 @@ def apply_trade_state_machine(
         trade_dates=trade_dates,
         stock_code=stock_code,
         print_on_shift=print_on_shift,
+        shift_t1_sell=shift_t1_sell,
     )
