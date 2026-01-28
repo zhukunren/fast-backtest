@@ -23,6 +23,9 @@ class DrawdownState(Enum):
     DANGER = auto()
     LOCK = auto()
 
+_NV_RATIO_DEFAULT = (1.0, 0.8, 0.5, 0.3)
+_DD_RATIO_DEFAULT = (1.0, 0.8, 0.5, 0.3)
+
 
 def _nv_state_from_equity(equity: float) -> RiskState:
     if equity < 0.5:
@@ -34,14 +37,15 @@ def _nv_state_from_equity(equity: float) -> RiskState:
     return RiskState.NORMAL
 
 
-def _nv_ratio_from_state(state: RiskState) -> float:
+def _nv_ratio_from_state(state: RiskState, ratios: tuple[float, float, float, float]) -> float:
+    normal, reduce_80, reduce_50, clear = ratios
     if state == RiskState.NORMAL:
-        return 1.0
+        return normal
     if state == RiskState.REDUCE_80:
-        return 0.8
+        return reduce_80
     if state == RiskState.REDUCE_50:
-        return 0.5
-    return 0.1
+        return reduce_50
+    return clear
 
 
 def _dd_state_from_drawdown(
@@ -59,14 +63,15 @@ def _dd_state_from_drawdown(
     return DrawdownState.NORMAL
 
 
-def _dd_ratio_from_state(state: DrawdownState) -> float:
+def _dd_ratio_from_state(state: DrawdownState, ratios: tuple[float, float, float, float]) -> float:
+    normal, warning, danger, lock = ratios
     if state == DrawdownState.NORMAL:
-        return 1.0
+        return normal
     if state == DrawdownState.WARNING:
-        return 0.8
+        return warning
     if state == DrawdownState.DANGER:
-        return 0.5
-    return 0.1
+        return danger
+    return lock
 
 
 def _build_position(entry: np.ndarray, exit_: np.ndarray) -> np.ndarray:
@@ -116,8 +121,15 @@ def apply_risk_fsm(
     warn_dd: float,
     danger_dd: float,
     lock_dd: float,
+    nv_ratios: tuple[float, float, float, float] | None = None,
+    dd_ratios: tuple[float, float, float, float] | None = None,
 ) -> dict[str, np.ndarray]:
     """基于净值/回撤阈值的风控 FSM（收盘更新，收盘换仓）。"""
+    if nv_ratios is None:
+        nv_ratios = _NV_RATIO_DEFAULT
+    if dd_ratios is None:
+        dd_ratios = _DD_RATIO_DEFAULT
+
     nv_state = RiskState.NORMAL
     dd_state = DrawdownState.NORMAL
     nv_ratio = 1.0
@@ -147,12 +159,6 @@ def apply_risk_fsm(
             cash = equity * (1 - current_ratio)
             invested = equity - cash
 
-        risk_state[i] = nv_state.name
-        nv_position_ratio[i] = nv_ratio
-        dd_state_list[i] = dd_state.name
-        dd_position_ratio[i] = dd_ratio
-        final_position_ratio[i] = current_ratio
-
         invested = invested * (1 + daily_returns[i])
         equity = cash + invested
 
@@ -166,9 +172,9 @@ def apply_risk_fsm(
         drawdown[i] = dd
 
         nv_state = _nv_state_from_equity(equity)
-        nv_ratio = _nv_ratio_from_state(nv_state)
+        nv_ratio = _nv_ratio_from_state(nv_state, nv_ratios)
         dd_state = _dd_state_from_drawdown(dd, warn_dd, danger_dd, lock_dd)
-        dd_ratio = _dd_ratio_from_state(dd_state)
+        dd_ratio = _dd_ratio_from_state(dd_state, dd_ratios)
 
         next_ratio = nv_ratio if nv_ratio < dd_ratio else dd_ratio
 
@@ -184,7 +190,7 @@ def apply_risk_fsm(
             pending_reduce = False
 
         if abs(next_ratio - current_ratio) > ratio_tol:
-            # 买入当天触发减仓，延迟到 T+2 收盘复核
+            # 买入执行日触发减仓，延迟到下一交易日收盘复核（信号日视角为 T+2）
             if next_ratio < current_ratio and buy_exec[i] and position[i] == 1:
                 pending_reduce = True
             else:
@@ -196,6 +202,11 @@ def apply_risk_fsm(
                     cash = equity
                     invested = 0.0
 
+        risk_state[i] = nv_state.name
+        nv_position_ratio[i] = nv_ratio
+        dd_state_list[i] = dd_state.name
+        dd_position_ratio[i] = dd_ratio
+        final_position_ratio[i] = current_ratio
         equity_final[i] = equity
         cash_equity[i] = cash
         invested_equity[i] = invested
@@ -219,6 +230,8 @@ def apply_risk_control(
     warn_dd: float = -0.10,
     danger_dd: float = -0.20,
     lock_dd: float = -0.30,
+    nv_ratios: tuple[float, float, float, float] | None = None,
+    dd_ratios: tuple[float, float, float, float] | None = None,
     keep_raw_net_value: bool = True,
 ) -> pd.DataFrame:
     """
@@ -270,6 +283,8 @@ def apply_risk_control(
         warn_dd=warn_dd,
         danger_dd=danger_dd,
         lock_dd=lock_dd,
+        nv_ratios=nv_ratios,
+        dd_ratios=dd_ratios,
     )
     for key, val in risk_cols.items():
         out[key] = val

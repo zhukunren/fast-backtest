@@ -23,6 +23,20 @@ except Exception:
 _NET_VALUE_JIT_WARNED = False
 
 
+def _get_risk_ratios(cfg):
+    return (
+        cfg.run.risk_nv_ratio_normal,
+        cfg.run.risk_nv_ratio_warning,
+        cfg.run.risk_nv_ratio_danger,
+        cfg.run.risk_nv_ratio_clear,
+    ), (
+        cfg.run.risk_dd_ratio_normal,
+        cfg.run.risk_dd_ratio_warning,
+        cfg.run.risk_dd_ratio_danger,
+        cfg.run.risk_dd_ratio_lock,
+    )
+
+
 def add_position_and_returns(df: pd.DataFrame) -> pd.DataFrame:
     """
     计算日收益率，买入信号第二天开盘买，卖出信号第二天开盘卖
@@ -400,6 +414,7 @@ def merge_net_value_from_trading_dfs(
     cfg = get_config()
     fast_pipeline = bool(cfg.run.fast_pipeline)
     store = store or get_store()
+    nv_ratios, dd_ratios = _get_risk_ratios(cfg)
 
     processed = {}
     for name, df in trading_dfs.items():
@@ -412,6 +427,8 @@ def merge_net_value_from_trading_dfs(
                 warn_dd=cfg.run.risk_warn_dd,
                 danger_dd=cfg.run.risk_danger_dd,
                 lock_dd=cfg.run.risk_lock_dd,
+                nv_ratios=nv_ratios,
+                dd_ratios=dd_ratios,
             )
         processed[name] = processed_df
 
@@ -564,6 +581,7 @@ def save_net_value_date(*, store: MemoryStore | None = None):
     cfg = get_config()
     fast_pipeline = bool(cfg.run.fast_pipeline)
     store = store or get_store()
+    nv_ratios, dd_ratios = _get_risk_ratios(cfg)
     input_folder = str(cfg.paths.return_date)
     output_folder = str(cfg.paths.return_date_with_returns)
 
@@ -580,6 +598,8 @@ def save_net_value_date(*, store: MemoryStore | None = None):
                     warn_dd=cfg.run.risk_warn_dd,
                     danger_dd=cfg.run.risk_danger_dd,
                     lock_dd=cfg.run.risk_lock_dd,
+                    nv_ratios=nv_ratios,
+                    dd_ratios=dd_ratios,
                 )
             store.return_date_with_returns_dict[name] = processed
         print("计算最终净值（fast_pipeline=1：输出写入内存）")
@@ -608,6 +628,8 @@ def save_net_value_date(*, store: MemoryStore | None = None):
                     warn_dd=cfg.run.risk_warn_dd,
                     danger_dd=cfg.run.risk_danger_dd,
                     lock_dd=cfg.run.risk_lock_dd,
+                    nv_ratios=nv_ratios,
+                    dd_ratios=dd_ratios,
                 )
             df_processed.to_csv(output_path, index=False)
             print(f"处理完成：{file}")

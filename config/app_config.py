@@ -98,6 +98,14 @@ class RunConfig:
     risk_warn_dd: float
     risk_danger_dd: float
     risk_lock_dd: float
+    risk_nv_ratio_normal: float
+    risk_nv_ratio_warning: float
+    risk_nv_ratio_danger: float
+    risk_nv_ratio_clear: float
+    risk_dd_ratio_normal: float
+    risk_dd_ratio_warning: float
+    risk_dd_ratio_danger: float
+    risk_dd_ratio_lock: float
 
 
 @dataclass(frozen=True)
@@ -275,6 +283,38 @@ def load_config() -> AppConfig:
         risk_warn_dd=_parse_float(_pick_env("RISK_WARN_DD", parser.get("run", "risk_warn_dd", fallback="-0.10")), -0.10),
         risk_danger_dd=_parse_float(_pick_env("RISK_DANGER_DD", parser.get("run", "risk_danger_dd", fallback="-0.20")), -0.20),
         risk_lock_dd=_parse_float(_pick_env("RISK_LOCK_DD", parser.get("run", "risk_lock_dd", fallback="-0.30")), -0.30),
+        risk_nv_ratio_normal=_parse_float(
+            _pick_env("RISK_NV_RATIO_NORMAL", parser.get("run", "risk_nv_ratio_normal", fallback="1.0")),
+            1.0,
+        ),
+        risk_nv_ratio_warning=_parse_float(
+            _pick_env("RISK_NV_RATIO_WARNING", parser.get("run", "risk_nv_ratio_warning", fallback="0.8")),
+            0.8,
+        ),
+        risk_nv_ratio_danger=_parse_float(
+            _pick_env("RISK_NV_RATIO_DANGER", parser.get("run", "risk_nv_ratio_danger", fallback="0.5")),
+            0.5,
+        ),
+        risk_nv_ratio_clear=_parse_float(
+            _pick_env("RISK_NV_RATIO_CLEAR", parser.get("run", "risk_nv_ratio_clear", fallback="0.3")),
+            0.3,
+        ),
+        risk_dd_ratio_normal=_parse_float(
+            _pick_env("RISK_DD_RATIO_NORMAL", parser.get("run", "risk_dd_ratio_normal", fallback="1.0")),
+            1.0,
+        ),
+        risk_dd_ratio_warning=_parse_float(
+            _pick_env("RISK_DD_RATIO_WARNING", parser.get("run", "risk_dd_ratio_warning", fallback="0.8")),
+            0.8,
+        ),
+        risk_dd_ratio_danger=_parse_float(
+            _pick_env("RISK_DD_RATIO_DANGER", parser.get("run", "risk_dd_ratio_danger", fallback="0.5")),
+            0.5,
+        ),
+        risk_dd_ratio_lock=_parse_float(
+            _pick_env("RISK_DD_RATIO_LOCK", parser.get("run", "risk_dd_ratio_lock", fallback="0.3")),
+            0.3,
+        ),
     )
 
     # --- joblib ---
