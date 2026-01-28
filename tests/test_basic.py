@@ -89,8 +89,8 @@ def test_trade_function():
         df_result = strategy.trade_function(df)
 
         assert 'direction' in df_result.columns, "Should have 'direction' column"
-        assert 'BUY_SIGNAL_RAW' in df_result.columns, "Should have 'BUY_SIGNAL_RAW' column"
-        assert 'SELL_SIGNAL_RAW' in df_result.columns, "Should have 'SELL_SIGNAL_RAW' column"
+        assert 'buy_signal_raw' in df_result.columns, "Should have 'buy_signal_raw' column"
+        assert 'sell_signal_raw' in df_result.columns, "Should have 'sell_signal_raw' column"
         assert 'score' in df_result.columns, "Should have 'score' column"
 
         buy_count = (df_result['direction'] == 'buy').sum()

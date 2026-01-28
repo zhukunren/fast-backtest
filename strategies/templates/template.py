@@ -263,14 +263,14 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     df["next_up_limit_ok"] = next_open_chg_pct < limit_pct
     buy_cond = buy_cond & df["next_up_limit_ok"].fillna(False)
 
-    df["BUY_SIGNAL_RAW"] = buy_cond.astype(bool)
-    df["SELL_SIGNAL_RAW"] = sell_cond.astype(bool)
+    df["buy_signal_raw"] = buy_cond.astype(bool)
+    df["sell_signal_raw"] = sell_cond.astype(bool)
 
-    df["BUY_SIGNAL"] = df["BUY_SIGNAL_RAW"].copy()
-    df["SELL_SIGNAL"] = df["SELL_SIGNAL_RAW"].copy()
+    df["buy_signal"] = df["buy_signal_raw"].copy()
+    df["sell_signal"] = df["sell_signal_raw"].copy()
 
     df["direction"] = np.select(
-        [df["SELL_SIGNAL"], df["BUY_SIGNAL"]],
+        [df["sell_signal"], df["buy_signal"]],
         ["sell", "buy"],
         default="",
     )

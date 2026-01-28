@@ -30,7 +30,7 @@ class BaseStrategy(ABC):
             df: DataFrame，必须包含 trade_date, stock_code, open, high, low, close, volume
 
         输出:
-            df: DataFrame，必须包含 BUY_SIGNAL_RAW/SELL_SIGNAL_RAW（仅原始信号）
+            df: DataFrame，必须包含 buy_signal_raw/sell_signal_raw（仅原始信号）
                 sort_spec 对应排序指标列必需
         """
         pass

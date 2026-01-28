@@ -30,5 +30,6 @@ This folder contains the canonical template used for AI or manual strategy creat
 - Always sort by `trade_date` before any rolling or shift.
 - TopN sorting appends `stock_code` as the final stable tie-breaker.
 - `sort_spec` is required; its columns must exist in the returned df and be numeric.
-- Strategies must output `BUY_SIGNAL_RAW/SELL_SIGNAL_RAW`; the engine will derive final signals.
+- Strategies must output `buy_signal_raw/sell_signal_raw`; the engine will derive final signals.
 - `build_time_ok(stock_code)` should return an index df with `time_ok`, and `apply_timing_filter` aligns it to the stock df.
+- Execution semantics: buy at next-day open, sell at signal-day close; next-day sell signals are shifted to avoid T+1 violations.

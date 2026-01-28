@@ -110,9 +110,18 @@ def normalize_trade_output(df: pd.DataFrame, *, sort_spec: object) -> pd.DataFra
     """Normalize trade_function output and validate required columns."""
     out = normalize_signal_frame(df)
 
-    raw_missing = {"buy_signal_raw", "sell_signal_raw"} - set([c.lower() for c in out.columns])
+    signal_cols = {"buy_signal_raw", "sell_signal_raw", "buy_signal", "sell_signal"}
+    for col in list(out.columns):
+        low = str(col).lower()
+        if low in signal_cols and col != low:
+            if low in out.columns:
+                out = out.drop(columns=[col])
+            else:
+                out = out.rename(columns={col: low})
+
+    raw_missing = {"buy_signal_raw", "sell_signal_raw"} - set(out.columns)
     if raw_missing:
-        raise KeyError("trade_function output missing BUY_SIGNAL_RAW/SELL_SIGNAL_RAW")
+        raise KeyError("trade_function output missing buy_signal_raw/sell_signal_raw")
 
     cols = _extract_sort_columns(sort_spec)
     missing = [c for c in cols if c not in out.columns]

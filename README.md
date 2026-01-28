@@ -62,7 +62,7 @@
 策略模块支持两种形式:
 1. 定义 `Strategy` 类 (继承 `BaseStrategy`)
 2. 直接提供 `STRATEGY_META` + `trade_function(df)`（系统会自动包装为策略类）
-说明：`top_n` 不再显式配置，默认等于 `portfolio_num_j * portfolio_num_i`；`sort_spec` 必填，需在 trade_function 输出中提供对应排序列；策略必须输出 `BUY_SIGNAL_RAW/SELL_SIGNAL_RAW`，状态机由回测引擎统一处理；系统会自动使用 `stock_code` 作为稳定排序的最后一层。
+说明：`top_n` 不再显式配置，默认等于 `portfolio_num_j * portfolio_num_i`；`sort_spec` 必填，需在 trade_function 输出中提供对应排序列；策略必须输出 `buy_signal_raw/sell_signal_raw`（小写），状态机由回测引擎统一处理；系统会自动使用 `stock_code` 作为稳定排序的最后一层。
 
 示例（类形式）:
 ```python
@@ -76,8 +76,8 @@ class Strategy(BaseStrategy):
     }
 
     def trade_function(self, df):
-        df["BUY_SIGNAL_RAW"] = False
-        df["SELL_SIGNAL_RAW"] = False
+        df["buy_signal_raw"] = False
+        df["sell_signal_raw"] = False
         df["direction"] = ""  # 可选：原始方向，用于调试
         df["score"] = 0.0
         return df
@@ -92,8 +92,8 @@ STRATEGY_META = {
 }
 
 def trade_function(df):
-    df["BUY_SIGNAL_RAW"] = False
-    df["SELL_SIGNAL_RAW"] = False
+    df["buy_signal_raw"] = False
+    df["sell_signal_raw"] = False
     df["direction"] = ""  # 可选：原始方向，用于调试
     df["score"] = 0.0
     return df
@@ -106,6 +106,13 @@ def trade_function(df):
 - `strategies.builtin.mean_reversion_rsi`
 - `strategies.builtin.iter_121_trade_function_jf`
 - `strategies.builtin.trade_template_top8_4x2` (完整模板：TopN=8, portfolio=4x2)
+
+## 交易执行与 T+1 语义
+
+- `trade_function` 仅输出原始信号（raw）；回测引擎先用状态机生成最终买卖信号。
+- 买入信号在 **T+1 开盘** 成交；卖出信号在 **信号日收盘** 成交。
+- 若买入后次日触发卖出信号，状态机会 **顺延到下一交易日收盘**，避免违反 T+1。
+- 净值计算与回测指标均基于状态机处理后的 `direction`。
 
 ## AI 策略迭代（Qwen）
 

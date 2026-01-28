@@ -80,30 +80,24 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
     holding = False
     entry_idx = entry_price = None
 
-    for i in range(n - 1):
+    for i in range(n):
         sig = directions[i]
 
         if not holding and sig == 'buy':
-            entry_idx = i + 1
-            entry_price = opens[entry_idx]
-            holding = True
+            if i < n - 1:
+                entry_idx = i + 1
+                entry_price = opens[entry_idx]
+                holding = True
 
         elif holding:
             if use_stop_loss:
-                current_price = closes[i + 1]
+                current_price = closes[i]
                 drawdown = (current_price / entry_price - 1)
 
                 if drawdown <= -0.07:
-                    exit_idx = i + 1
-                    open_price = opens[exit_idx]
-                    open_drawdown = open_price / entry_price - 1
-
-                    if open_drawdown <= -0.07:
-                        exit_price = open_price
-                        actual_return = exit_price / entry_price - 1
-                    else:
-                        exit_price = entry_price * 0.93
-                        actual_return = -0.07
+                    exit_idx = i
+                    exit_price = current_price
+                    actual_return = exit_price / entry_price - 1
 
                     trades.append({
                         'entry_date': dates[entry_idx],
@@ -120,8 +114,8 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
                     continue
 
             if sig == 'sell':
-                exit_idx = i + 1
-                exit_price = opens[exit_idx]
+                exit_idx = i
+                exit_price = closes[exit_idx]
                 trades.append({
                     'entry_date': dates[entry_idx],
                     'entry_price': entry_price,
@@ -189,43 +183,42 @@ def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_
     directions = df['direction'].fillna('')
     n = len(df)
 
-    positions = np.zeros(n, dtype=int)
-    is_exit_day = np.zeros(n, dtype=bool)
-    holding = False
+    entry = directions.shift(1).eq("buy").fillna(False).to_numpy(dtype=bool)
+    exit_ = directions.eq("sell").fillna(False).to_numpy(dtype=bool)
 
+    positions = np.zeros(n, dtype=int)
+    prev = 0
     for i in range(n):
-        if i > 0:
-            sig = directions.iat[i - 1]
-            if sig == 'buy':
-                holding = True
-            elif sig == 'sell':
-                if holding:
-                    is_exit_day[i] = True
-                holding = False
-        positions[i] = int(holding)
+        e = entry[i]
+        x = exit_[i]
+        if prev == 0 and e:
+            curr = 0 if x else 1
+        elif prev == 1 and x:
+            curr = 0
+        else:
+            curr = prev
+        positions[i] = curr
+        prev = curr
 
     open_arr = df['open'].to_numpy(dtype="float64")
     close_arr = df['close'].to_numpy(dtype="float64")
+    prev_close = np.roll(close_arr, 1)
+    prev_close[0] = 0.0
+
+    oc_return = np.where(open_arr != 0, close_arr / open_arr - 1, 0.0)
+    cc_return = np.where(prev_close != 0, close_arr / prev_close - 1, 0.0)
+    cc_return[0] = 0.0
+
+    prev_pos = np.roll(positions, 1)
+    prev_pos[0] = 0
+    mask_intraday = (prev_pos == 0) & entry & exit_
+    mask_open_only = (prev_pos == 0) & entry & (~exit_)
+    mask_hold = (prev_pos == 1) & (~exit_)
+    mask_close = (prev_pos == 1) & exit_
 
     daily_returns = np.zeros(n, dtype="float64")
-    for i in range(n):
-        prev_h = positions[i - 1] if i > 0 else 0
-        curr_h = positions[i]
-
-        if curr_h == 1 and prev_h == 0:
-            o = open_arr[i]
-            c = close_arr[i]
-            daily_returns[i] = (c / o - 1) if o else 0.0
-        elif curr_h == 1 and prev_h == 1:
-            c = close_arr[i]
-            c_prev = close_arr[i - 1]
-            daily_returns[i] = (c / c_prev - 1) if c_prev else 0.0
-        elif is_exit_day[i]:
-            o = open_arr[i]
-            c_prev = close_arr[i - 1]
-            daily_returns[i] = (o / c_prev - 1) if c_prev else 0.0
-        else:
-            daily_returns[i] = 0.0
+    daily_returns[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
+    daily_returns[mask_hold | mask_close] = cc_return[mask_hold | mask_close]
 
     equity_curve = np.cumprod(1 + daily_returns) * initial_capital
     return pd.DataFrame(
@@ -395,6 +388,18 @@ def backtest_one_stock(
         end_eval = pd.to_datetime(end_time, format="%Y%m%d", errors="raise").normalize()
     warmup_shortfall_info = None
 
+    def _canonicalize_raw_signal_cols(df_in: pd.DataFrame) -> pd.DataFrame:
+        signal_cols = {"buy_signal_raw", "sell_signal_raw"}
+        out_df = df_in
+        for col in list(out_df.columns):
+            low = str(col).lower()
+            if low in signal_cols and col != low:
+                if low in out_df.columns:
+                    out_df = out_df.drop(columns=[col])
+                else:
+                    out_df = out_df.rename(columns={col: low})
+        return out_df
+
     def _skip(reason: str, err: Optional[Exception] = None) -> Optional[Dict[str, Any]]:
         if not return_status:
             return None
@@ -475,6 +480,7 @@ def backtest_one_stock(
     df = trade_func(df)
     if df is None or df.empty:
         return _skip("trade_func_empty")
+    df = _canonicalize_raw_signal_cols(df)
 
     eval_mask = None
     if "trade_date" in df.columns:
@@ -482,11 +488,11 @@ def backtest_one_stock(
     if offset_days > 0 and "trade_date" in df.columns and start_eval is not None:
         eval_mask = (df["trade_date"] >= start_eval) & (df["trade_date"] <= end_eval)
 
-    if not {"BUY_SIGNAL_RAW", "SELL_SIGNAL_RAW"}.issubset(df.columns):
-        raise KeyError(f"{stock_code}: 策略必须输出 BUY_SIGNAL_RAW/SELL_SIGNAL_RAW（不再兼容旧信号格式）")
+    if not {"buy_signal_raw", "sell_signal_raw"}.issubset(df.columns):
+        raise KeyError(f"{stock_code}: 策略必须输出 buy_signal_raw/sell_signal_raw（小写）")
 
-    buy_raw = df["BUY_SIGNAL_RAW"].fillna(False).to_numpy(dtype=bool)
-    sell_raw = df["SELL_SIGNAL_RAW"].fillna(False).to_numpy(dtype=bool)
+    buy_raw = df["buy_signal_raw"].fillna(False).to_numpy(dtype=bool)
+    sell_raw = df["sell_signal_raw"].fillna(False).to_numpy(dtype=bool)
 
     if reset_t1_stats is not None:
         reset_t1_stats()
@@ -515,12 +521,12 @@ def backtest_one_stock(
         print_on_shift=False,
     )
 
-    df["BUY_SIGNAL_RAW"] = pd.Series(buy_raw, index=df.index)
-    df["SELL_SIGNAL_RAW"] = pd.Series(sell_raw, index=df.index)
-    df["BUY_SIGNAL"] = buy_trade
-    df["SELL_SIGNAL"] = sell_trade
+    df["buy_signal_raw"] = pd.Series(buy_raw, index=df.index)
+    df["sell_signal_raw"] = pd.Series(sell_raw, index=df.index)
+    df["buy_signal"] = buy_trade
+    df["sell_signal"] = sell_trade
     df["direction"] = np.select(
-        [df["SELL_SIGNAL"], df["BUY_SIGNAL"]],
+        [df["sell_signal"], df["buy_signal"]],
         ["sell", "buy"],
         default="",
     )

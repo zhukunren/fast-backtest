@@ -19,8 +19,8 @@ def main() -> int:
             "stock_code": [" 000001.SZ ", "000001.SZ"],
             "direction": ["BUY", "sell"],
             "score": [1.0, 2.0],
-            "BUY_SIGNAL_RAW": [True, False],
-            "SELL_SIGNAL_RAW": [False, True],
+            "buy_signal_raw": [True, False],
+            "sell_signal_raw": [False, True],
         }
     )
     norm = normalize_trade_output(df, sort_spec=["-score"])
@@ -36,8 +36,8 @@ def main() -> int:
             "trade_date": ["2024-01-02"],
             "stock_code": ["000001.SZ"],
             "direction": ["HOLD"],
-            "BUY_SIGNAL_RAW": [False],
-            "SELL_SIGNAL_RAW": [False],
+            "buy_signal_raw": [False],
+            "sell_signal_raw": [False],
         }
     )
     try:

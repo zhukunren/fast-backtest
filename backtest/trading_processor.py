@@ -132,24 +132,24 @@ def save_paper_trading_data(
             if store.merged_signals_df is None or store.merged_signals_df.empty:
                 signal_path = os.path.join(str(cfg.paths.signal_data), "merged_signals.csv")
                 if os.path.exists(signal_path):
-                    store.merged_signals_df = pd.read_csv(signal_path, usecols=["trade_date", "stock_code"])
+                    store.merged_signals_df = pd.read_csv(signal_path)
                 else:
                     raise FileNotFoundError(
                         "fast_pipeline=1 且未提供 signal_df：请先运行 save_signal_data(return_data=True) 生成 TopN，"
                         f"或确保 {signal_path} 已存在。"
                     )
-            stock_df = store.merged_signals_df.loc[:, ["trade_date", "stock_code"]].copy()
+            stock_df = store.merged_signals_df.copy()
         else:
             signal_path = os.path.join(str(cfg.paths.signal_data), "merged_signals.csv")
             if not os.path.exists(signal_path):
                 raise FileNotFoundError(f"merged_signals.csv 不存在：{signal_path}")
-            stock_df = pd.read_csv(signal_path, usecols=["trade_date", "stock_code"])
+            stock_df = pd.read_csv(signal_path)
     else:
         if signal_df is None or signal_df.empty:
             raise ValueError("传入的 signal_df 为空，无法生成滚动交易列表。")
         if not {"trade_date", "stock_code"}.issubset(signal_df.columns):
             raise KeyError("传入的 signal_df 缺少必要列（trade_date/stock_code），无法生成滚动交易列表。")
-        stock_df = signal_df.loc[:, ["trade_date", "stock_code"]].copy()
+        stock_df = signal_df.copy()
 
     stock_df["trade_date"] = pd.to_datetime(stock_df["trade_date"], errors="raise").dt.normalize()
     if stock_df["trade_date"].isna().any():
@@ -161,6 +161,31 @@ def save_paper_trading_data(
 
     if stock_df.empty:
         raise RuntimeError("TopN 信号为空，无法生成滚动交易列表。")
+
+    spec = get_strategy_spec()
+    sort_cols = []
+    sort_asc = []
+    for col, asc in spec.sort_spec:
+        if not col:
+            continue
+        if str(col).lower() == "trade_date":
+            continue
+        sort_cols.append(col)
+        sort_asc.append(bool(asc))
+
+    missing = [c for c in sort_cols if c not in stock_df.columns]
+    if missing:
+        raise KeyError(
+            f"TopN 信号缺少排序列 {missing}，无法稳定分配滚动持仓。"
+            "请在 merged_signals.csv / signal_df 保留排序字段。"
+        )
+
+    sort_cols_full = ["trade_date"] + sort_cols
+    sort_asc_full = [True] + sort_asc
+    if "stock_code" not in sort_cols_full:
+        sort_cols_full.append("stock_code")
+        sort_asc_full.append(True)
+    stock_df = stock_df.sort_values(sort_cols_full, ascending=sort_asc_full, kind="mergesort").reset_index(drop=True)
 
     signals_by_date: Dict[pd.Timestamp, List[str]] = {
         d: g["stock_code"].astype(str).tolist()
@@ -187,7 +212,6 @@ def save_paper_trading_data(
 
     next_date_map = {trade_days[i]: trade_days[i + 1] for i in range(len(trade_days) - 1)}
 
-    spec = get_strategy_spec()
     num_j = int(spec.portfolio_num_j)
     num_i = int(spec.portfolio_num_i)
     out_cols = ["trade_date", "stock_code", "open", "close", "high", "low", "direction"]
