@@ -17,6 +17,7 @@ from core import (
     MemoryStore,
     normalize_signal_frame,
     normalize_price_frame,
+    DIRECTION_BUY, SIGNAL_COL_DIRECTION,
 )
 from data import get_trade_calendar
 from .trading_processor import extract_trade_segment
@@ -364,16 +365,16 @@ def save_signal_data(
 
     if df is None or df.empty:
         raise RuntimeError("合并后的信号为空：请检查 signal_data/*_signal.csv 是否生成成功。")
-    if not {"trade_date", "stock_code", "direction"}.issubset(df.columns):
-        raise KeyError("合并后的信号缺少必要列（trade_date/stock_code/direction）。")
+    if not {"trade_date", "stock_code", SIGNAL_COL_DIRECTION}.issubset(df.columns):
+        raise KeyError(f"合并后的信号缺少必要列（trade_date/stock_code/{SIGNAL_COL_DIRECTION}）。")
 
-    df = df[df["direction"] == "buy"]
+    df = df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
     print(f"合并后的 DataFrame 共有 {len(df)} 行，{len(df.columns)} 列")
-    print(f"买入信号数量：{len(df[df['direction'] == 'buy'])}")
+    print(f"买入信号数量：{len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY])}")
     print("交易日", len(trade_days))
     if not trade_days:
         raise RuntimeError("交易日历为空，无法生成 TopN。")
-    print("平均每个交易日买入信号数量：", len(df[df["direction"] == "buy"]) / len(trade_days))
+    print("平均每个交易日买入信号数量：", len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]) / len(trade_days))
 
     df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
     if df["trade_date"].isna().any():
@@ -381,7 +382,7 @@ def save_signal_data(
         raise ValueError(f"合并信号 trade_date 存在 NaT（示例：{bad}）")
 
     df_temp = df[df["trade_date"].dt.normalize().isin(trade_days)]
-    df_temp = df_temp[df_temp["direction"] == "buy"]
+    df_temp = df_temp[df_temp[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
     df_temp = df_temp.copy()
 
     sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != "trade_date"]

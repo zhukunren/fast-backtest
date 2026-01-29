@@ -21,14 +21,7 @@ from .engine import backtest_all_stocks
 from .signal_processor import save_signal_data
 from .trading_processor import save_paper_trading_data
 from .net_value_processor import merge_net_value_from_trading_dfs, save_net_value_date, plot_net_value
-
-
-def compute_max_drawdown(series: pd.Series) -> float:
-    """计算最大回撤率"""
-    roll_max = series.cummax()
-    drawdown = (series - roll_max) / roll_max
-    max_drawdown = drawdown.min()
-    return abs(max_drawdown)
+from .metrics import compute_max_drawdown
 
 
 def run_portfolio_backtest(

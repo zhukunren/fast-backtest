@@ -13,10 +13,15 @@ import pandas as pd
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
-from core import get_strategy_spec, get_strategy_module, set_strategy_module, get_store, MemoryStore, normalize_trade_output
+from core import (
+    get_strategy_spec, get_strategy_module, set_strategy_module, get_store, MemoryStore, normalize_trade_output,
+    SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
+    DIRECTION_BUY, DIRECTION_SELL
+)
 from core.execution_policy import get_execution_policy
 from data import read_ohlcv_from_mysql, compute_trade_date_offset, get_trade_days_cached
 from strategies import load_strategy
+from .metrics import backtest_results
 
 _STRATEGY_READY = False
 _STRATEGY_TOKEN = None
@@ -61,7 +66,58 @@ def _ensure_strategy_ready(trade_func=None) -> None:
 def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
                                stock_code: str = None, use_stop_loss: bool = False) -> pd.DataFrame:
     """
-    从信号构建交易明细表
+    从买卖信号构建交易详细记录
+
+    核心逻辑：遍历时间序列，根据 direction 列信号执行交易，记录每笔完整交易。
+
+    交易执行规则（状态机）：
+    ```
+    状态     信号      执行                  下一状态
+    -----   ------    ---               ----------
+    空仓     buy      T+1 open 建仓      持仓
+    持仓     sell     T+1 open 平仓      空仓（或close_price则T close）
+    持仓     无信号   继续持仓            持仓
+    持仓     (最后)   使用最后close平仓   空仓
+    ```
+
+    风险控制：
+    - use_stop_loss=True: 启用 7% 硬止损（当收益 < -7% 时强制平仓）
+    - 默认信号驱动，无自动止损
+
+    执行时机：
+    - buy 信号：在信号日的次日（T+1）open 价格成交
+    - sell 信号：
+      - 若 sell_timing="next_open"（默认）：T+1 open 平仓
+      - 若 sell_timing="close_price"：T close 平仓
+
+    输出字段：
+    - 买入日/价: 建仓日期和价格
+    - 卖出日/价: 平仓日期和价格
+    - 持仓日: 持仓天数（交易日计）
+    - 盈亏: 交易收益率 = (exit_price / entry_price) - 1
+    - 买卖原因: 记录是信号还是其他原因（如 stop_loss, final_exit）
+
+    Args:
+        df: OHLCV数据，必需列：open, close, direction（或由 signal_df 提供）
+            索引必须是 trade_date（datetime）或可转换为 datetime
+        signal_df: 可选的外部信号源，若提供则覆盖 df 的 direction 列
+        stock_code: 股票代码，若提供则自动保存交易记录到 CSV
+        use_stop_loss: 是否启用 7% 硬止损（默认 False）
+
+    Returns:
+        交易DataFrame，每行一笔交易，包含：
+        [买入日, 买入原因, 买入价, 卖出日, 卖出原因, 卖出价, 持仓日, 盈亏]
+
+        盈亏为收益率（-0.07 表示 -7%, 0.15 表示 +15%）
+
+    Raises:
+        KeyError: 如果缺少 direction 列
+
+    Examples:
+        >>> trades = build_trades_from_signals(df, stock_code='000001.SZ')
+        >>> print(f"总交易数: {len(trades)}")
+        >>> print(f"平均收益: {trades['盈亏'].mean():.2%}")
+        >>> # 输出: trades.csv 已保存到 cfg.paths.trade_data
     """
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
@@ -189,7 +245,51 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
 
 def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_capital: float = 1) -> pd.DataFrame:
     """
-    构建日度净值曲线
+    从信号数据构建日度净值曲线
+
+    核心算法：
+    1. 从 direction 列提取买卖信号，构建持仓状态序列
+    2. 根据执行策略（next_open/close_price）计算日收益
+    3. 累积计算净值曲线
+
+    持仓状态转换逻辑（状态机）：
+    - prev=0（空仓），entry=True（买信号）→ curr=1（建仓）
+    - prev=0（空仓），entry=True & exit=True & no_intraday → curr=1（建仓，当天卖出拒绝）
+    - prev=1（持仓），exit=True（卖信号）→ curr=0（平仓）
+    - 否则持有前一状态
+
+    收益计算模式（基于 execution_policy）：
+    1. next_open 模式（默认）：
+       - 当天建仓：从 open 到 close（当日收益）
+       - 持仓期间：close-to-close（隔日收益）
+       - 当天平仓：从 open 到 close（平仓日收益）
+
+    2. close_price 模式：
+       - 所有情况：close-to-close（隔日收益）
+
+    Args:
+        df: OHLCV数据，必须包含 direction 列，索引为 trade_date
+        trades_df: 交易记录（用于兼容性，当前未使用）
+        initial_capital: 初始资金，默认 1.0（用于归一化）
+
+    Returns:
+        包含以下列的 DataFrame：
+        - equity: 净值序列（考虑初始资金）
+        - position: 持仓状态（0=空仓，1=持仓）
+        - daily_return: 日收益率
+
+    Raises:
+        KeyError: 如果 df 缺少 direction 列
+
+    Examples:
+        >>> import pandas as pd
+        >>> df = pd.DataFrame({
+        ...     'open': [100, 101, 102],
+        ...     'close': [101, 102, 101],
+        ...     'direction': ['buy', '', 'sell']
+        ... })
+        >>> result = build_daily_equity_curve(df, None, initial_capital=10000)
+        >>> print(result[['position', 'daily_return', 'equity']].head())
     """
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
@@ -279,7 +379,58 @@ def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_
 def backtest_results(df: pd.DataFrame, initial_capital: float = 1, stock_code: str = None,
                      signal_df: pd.DataFrame = None) -> Tuple[Dict[str, Any], pd.DataFrame, pd.DataFrame]:
     """
-    计算回测结果指标
+    计算回测综合指标
+
+    从价格数据和交易信号生成完整的回测报告，包括收益、风险、效率等指标。
+
+    指标分类：
+
+    1. **收益指标**：
+       - 累计收益率: (end_equity - start_equity) / start_equity
+       - 超额收益率: 策略收益 - 基准收益
+       - 同期标的涨跌幅: 作为收益基准
+
+    2. **交易统计**：
+       - 交易笔数: 完整买卖对数
+       - 胜率: 盈利交易数 / 总交易数
+       - 单笔平均收益: 平均每笔交易的收益
+       - 持仓/空仓天数
+
+    3. **风险指标**：
+       - 最大回撤: max((peak - value) / peak)，负数表示
+       - 年化波动率: 日收益率标准差 * sqrt(252)
+
+    4. **效率指标（风险调整收益）**：
+       - 夏普比率（Sharpe）: (日均收益 / 日收益波动) * sqrt(252)，无风险利率=0
+       - 信息比率（Information Ratio）: (日均超额收益 / 日超额收益波动) * sqrt(252)
+       - 贝塔系数: 策略与基准的协方差 / 基准方差（衡量系统风险）
+
+    Args:
+        df: OHLCV数据，索引为 trade_date，必需列：open, close
+        initial_capital: 初始资金，用于净值计算（默认 1.0，即100%收益率制）
+        stock_code: 股票代码，仅用于结果标识
+        signal_df: 可选的外部信号DataFrame，若提供则覆盖 df 的 direction 列
+
+    Returns:
+        元组 (result_dict, trades_df, equity_curve)：
+        - result_dict: 所有指标的字典，含有 20+ 个关键指标
+        - trades_df: 每笔交易的详细记录（entry_date, entry_price, exit_date, exit_price, 盈亏等）
+        - equity_curve: 日度净值时间序列，含 equity, position, daily_return 列
+
+    Raises:
+        KeyError: 如果缺少必需列（direction）
+        ValueError: 如果 trade_date 包含 NaT
+
+    Notes:
+        - 所有百分比指标自动格式化为 "X.XX%" 字符串
+        - NaN 值表示无法计算（如胜率在无交易时）
+        - 基准收益由 start_price 到 end_price 的涨跌幅定义
+
+    Examples:
+        >>> df_result, trades, equity = backtest_results(df, initial_capital=10000, stock_code='000001.SZ')
+        >>> print(f"累计收益率: {df_result['累计收益率']}")
+        >>> print(f"最大回撤: {df_result['最大回撤']}")
+        >>> print(f"夏普比率: {df_result['年化夏普比率']}")
     """
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
@@ -438,7 +589,7 @@ def backtest_one_stock(
     warmup_shortfall_info = None
 
     def _canonicalize_raw_signal_cols(df_in: pd.DataFrame) -> pd.DataFrame:
-        signal_cols = {"buy_signal_raw", "sell_signal_raw"}
+        signal_cols = {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW}
         out_df = df_in
         for col in list(out_df.columns):
             low = str(col).lower()
@@ -566,11 +717,11 @@ def backtest_one_stock(
     if offset_days > 0 and "trade_date" in df.columns and start_eval is not None:
         eval_mask = (df["trade_date"] >= start_eval) & (df["trade_date"] <= end_eval)
 
-    if not {"buy_signal_raw", "sell_signal_raw"}.issubset(df.columns):
-        raise KeyError(f"{stock_code}: 策略必须输出 buy_signal_raw/sell_signal_raw（小写）")
+    if not {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW}.issubset(df.columns):
+        raise KeyError(f"{stock_code}: 策略必须输出 {SIGNAL_COL_BUY_RAW}/{SIGNAL_COL_SELL_RAW}（小写）")
 
-    buy_raw = df["buy_signal_raw"].fillna(False).to_numpy(dtype=bool)
-    sell_raw = df["sell_signal_raw"].fillna(False).to_numpy(dtype=bool)
+    buy_raw = df[SIGNAL_COL_BUY_RAW].fillna(False).to_numpy(dtype=bool)
+    sell_raw = df[SIGNAL_COL_SELL_RAW].fillna(False).to_numpy(dtype=bool)
 
     if reset_t1_stats is not None:
         reset_t1_stats()
@@ -599,13 +750,13 @@ def backtest_one_stock(
         print_on_shift=False,
     )
 
-    df["buy_signal_raw"] = pd.Series(buy_raw, index=df.index)
-    df["sell_signal_raw"] = pd.Series(sell_raw, index=df.index)
-    df["buy_signal"] = buy_trade
-    df["sell_signal"] = sell_trade
-    df["direction"] = np.select(
-        [df["sell_signal"], df["buy_signal"]],
-        ["sell", "buy"],
+    df[SIGNAL_COL_BUY_RAW] = pd.Series(buy_raw, index=df.index)
+    df[SIGNAL_COL_SELL_RAW] = pd.Series(sell_raw, index=df.index)
+    df[SIGNAL_COL_BUY] = buy_trade
+    df[SIGNAL_COL_SELL] = sell_trade
+    df[SIGNAL_COL_DIRECTION] = np.select(
+        [df[SIGNAL_COL_SELL], df[SIGNAL_COL_BUY]],
+        [DIRECTION_SELL, DIRECTION_BUY],
         default="",
     )
 
@@ -678,8 +829,8 @@ def backtest_one_stock(
 
         if fast_pipeline and return_payload:
             has_buy = False
-            if "direction" in signal_payload.columns:
-                has_buy = bool((signal_payload["direction"] == "buy").any())
+            if SIGNAL_COL_DIRECTION in signal_payload.columns:
+                has_buy = bool((signal_payload[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).any())
             else:
                 has_buy = bool(not signal_payload.empty)
             return {
@@ -690,8 +841,8 @@ def backtest_one_stock(
             }
         return results[0]
 
-    buy_cnt = int((signal_df["direction"] == "buy").sum()) if "direction" in signal_df.columns else int(len(signal_df))
-    sell_cnt = int((signal_df["direction"] == "sell").sum()) if "direction" in signal_df.columns else 0
+    buy_cnt = int((signal_df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).sum()) if SIGNAL_COL_DIRECTION in signal_df.columns else int(len(signal_df))
+    sell_cnt = int((signal_df[SIGNAL_COL_DIRECTION] == DIRECTION_SELL).sum()) if SIGNAL_COL_DIRECTION in signal_df.columns else 0
     summary = {
         "stock_code": stock_code,
         "代码": stock_code,

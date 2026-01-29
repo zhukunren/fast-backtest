@@ -1,4 +1,31 @@
-"""Qwen API客户端（OpenAI兼容格式）"""
+"""[核心AI组件] Qwen API客户端（OpenAI兼容格式）
+
+这是AI引擎的基础通信层，负责：
+- 与Qwen API通信
+- 消息格式转换（OpenAI兼容）
+- 错误处理和重试
+
+使用示例:
+    from ai import QwenClient
+    from config import get_config
+
+    cfg = get_config()
+    client = QwenClient(
+        api_key=cfg.ai_api_key,
+        model="qwen-plus",
+        base_url="https://api.qwenai.com"
+    )
+
+    response = client.chat(
+        messages=[{"role": "user", "content": "帮我写个RSI策略"}],
+        temperature=0.2,
+        max_tokens=2500
+    )
+    print(response)
+
+配置来源: config/config.ini [ai] 部分或环境变量
+详见: ai/AI_ARCHITECTURE.md -> QwenClient
+"""
 
 from __future__ import annotations
 

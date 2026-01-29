@@ -1,0 +1,493 @@
+# Pydantic 数据验证文档
+
+## 概述
+
+本文档说明如何使用项目中的 Pydantic 数据模型进行数据验证。
+
+Pydantic 提供：
+- ✅ **自动类型检查** - 拒绝无效的数据类型
+- ✅ **字段验证** - 自定义验证规则（范围、关系等）
+- ✅ **详细错误** - 明确指出问题所在和位置
+- ✅ **类型提示** - IDE 支持，改善开发体验
+
+---
+
+## 模型列表
+
+### 1. SignalRecord - 交易信号
+
+**用途**: 验证单个交易信号的合法性
+
+**字段**:
+```python
+from core import SignalRecord
+from datetime import datetime
+
+signal = SignalRecord(
+    trade_date=datetime(2025, 1, 29),  # 交易日期
+    stock_code="000001.SZ",             # 股票代码（必填，非空）
+    direction="buy"                     # 买卖方向：buy/sell/""
+)
+```
+
+**验证规则**:
+- `trade_date`: 有效的日期时间
+- `stock_code`: 非空字符串
+- `direction`: 必须是 "buy"、"sell" 或空字符串
+
+**错误示例**:
+```python
+# 错误 1: 空的 stock_code
+SignalRecord(trade_date="2025-01-29", stock_code="", direction="buy")
+# ValidationError: stock_code 不能为空
+
+# 错误 2: 无效的 direction
+SignalRecord(trade_date="2025-01-29", stock_code="000001.SZ", direction="hold")
+# ValidationError: direction 只能是 'buy', 'sell' 或空字符串
+```
+
+---
+
+### 2. PriceRecord - K线数据
+
+**用途**: 验证OHLCV（开高低收量）数据的有效性
+
+**字段**:
+```python
+from core import PriceRecord
+
+price = PriceRecord(
+    trade_date="2025-01-29",
+    stock_code="000001.SZ",
+    open=10.5,      # 开盘价（> 0）
+    high=11.0,      # 最高价（> 0，>= low）
+    low=10.2,       # 最低价（> 0）
+    close=10.8      # 收盘价（> 0，在 [low, high] 之间）
+)
+```
+
+**验证规则**:
+- 所有价格字段必须 > 0
+- `high` >= `low`
+- `close` 必须在 `[low, high]` 之间
+- `stock_code` 非空
+
+**错误示例**:
+```python
+# 错误 1: high < low
+PriceRecord(
+    trade_date="2025-01-29",
+    stock_code="000001.SZ",
+    open=10.5, high=10.0, low=10.5, close=10.8
+)
+# ValidationError: high(10.0) 必须 >= low(10.5)
+
+# 错误 2: close > high
+PriceRecord(
+    trade_date="2025-01-29",
+    stock_code="000001.SZ",
+    open=10.5, high=11.0, low=10.2, close=11.5
+)
+# ValidationError: close(11.5) 必须 <= high(11.0)
+```
+
+---
+
+### 3. TradeRecord - 交易记录
+
+**用途**: 验证完整的买入-卖出交易对
+
+**字段**:
+```python
+from core import TradeRecord
+
+trade = TradeRecord(
+    entry_date="2025-01-10",
+    entry_price=10.5,           # 买入价格（> 0）
+    exit_date="2025-01-20",     # 卖出日期（>= entry_date）
+    exit_price=11.0,            # 卖出价格（> 0）
+    return_pct=0.0476,          # 收益率（小数形式）
+    hold_days=10,               # 持仓天数（>= 0）
+    entry_reason="RSI过低",     # 买入原因（可选）
+    exit_reason="获利了结"      # 卖出原因（可选）
+)
+```
+
+**验证规则**:
+- `entry_price` > 0
+- `exit_price` > 0（如果提供）
+- `exit_date` >= `entry_date`（如果提供）
+- `return_pct` 在合理范围 [-0.99, 10.0]
+- `hold_days` >= 0
+
+**错误示例**:
+```python
+# 错误 1: exit_date < entry_date
+TradeRecord(
+    entry_date="2025-01-20",
+    entry_price=10.5,
+    exit_date="2025-01-10",  # 错误：早于买入日期
+    exit_price=11.0
+)
+# ValidationError: exit_date 必须 >= entry_date
+
+# 错误 2: return_pct 超出合理范围
+TradeRecord(
+    entry_date="2025-01-10",
+    entry_price=10.5,
+    exit_date="2025-01-20",
+    exit_price=11.0,
+    return_pct=50.0  # 错误：超过 1000%（可能数据错误）
+)
+# ValidationError: return_pct(50.0) 超过 1000%
+```
+
+---
+
+### 4. StrategySignalOutput - 策略输出
+
+**用途**: 验证策略 `trade_function()` 输出的信号
+
+**字段**:
+```python
+from core import StrategySignalOutput
+
+output = StrategySignalOutput(
+    trade_date="2025-01-29",
+    stock_code="000001.SZ",
+    buy_signal_raw=0.8,      # 买入信号强度 [0, 1]
+    sell_signal_raw=0.2,     # 卖出信号强度 [0, 1]
+    buy_signal=1,            # 买入标志 (0/1)
+    sell_signal=0,           # 卖出标志 (0/1)
+    direction="buy",         # 方向（可选）
+    score=0.95               # 排序特征（额外字段）
+)
+```
+
+**验证规则**:
+- `buy_signal_raw`, `sell_signal_raw` 在 [0, 1]
+- `buy_signal`, `sell_signal` 为 0 或 1
+- `stock_code` 非空
+- 允许额外字段（用于排序特征）
+
+**错误示例**:
+```python
+# 错误: 信号强度超出范围
+StrategySignalOutput(
+    trade_date="2025-01-29",
+    stock_code="000001.SZ",
+    buy_signal_raw=1.5,  # 错误：超过 1.0
+    sell_signal_raw=0.2,
+    buy_signal=1,
+    sell_signal=0
+)
+# ValidationError: 信号强度必须在 [0, 1] 范围
+```
+
+---
+
+### 5. BacktestMetrics - 回测指标
+
+**用途**: 验证回测性能指标的合理性
+
+**字段**:
+```python
+from core import BacktestMetrics
+
+metrics = BacktestMetrics(
+    cumulative_return=0.5,          # 累计收益率 50%
+    max_drawdown=-0.25,             # 最大回撤 -25%
+    annualized_return=0.4,          # 年化收益率 40%（可选）
+    annualized_volatility=0.2,      # 年化波动率 20%（可选）
+    sharpe_ratio=1.5,               # 夏普比率（可选）
+    win_rate=0.55,                  # 胜率 55%（可选）
+    trade_count=45,                 # 交易次数
+    final_net_value=1.5             # 最终净值
+)
+```
+
+**验证规则**:
+- `win_rate`（如果提供）必须在 [0, 1]
+- `trade_count` >= 0
+- 允许 None 值（对于未计算的指标）
+
+**错误示例**:
+```python
+# 错误: win_rate 超出范围
+BacktestMetrics(
+    cumulative_return=0.5,
+    max_drawdown=-0.25,
+    win_rate=1.5  # 错误：超过 1.0
+)
+# ValidationError: win_rate 必须在 [0, 1] 范围
+```
+
+---
+
+### 6. RiskControlConfig - 风控配置
+
+**用途**: 验证风控参数的合理性和一致性
+
+**字段**:
+```python
+from core import RiskControlConfig
+
+config = RiskControlConfig(
+    warn_drawdown=0.1,      # 预警回撤 10%（>= 0, <= 1）
+    danger_drawdown=0.2,    # 危险回撤 20%（> warn）
+    lock_drawdown=0.3       # 锁定回撤 30%（> danger）
+)
+```
+
+**验证规则**:
+- 所有值在 [0, 1] 范围
+- `danger_drawdown` > `warn_drawdown`
+- `lock_drawdown` > `danger_drawdown`
+
+**错误示例**:
+```python
+# 错误: danger 不大于 warn
+RiskControlConfig(
+    warn_drawdown=0.2,
+    danger_drawdown=0.2,  # 错误：应该 > warn
+    lock_drawdown=0.3
+)
+# ValidationError: danger_drawdown 必须 > warn_drawdown
+```
+
+---
+
+## 使用场景
+
+### 场景 1: 验证 DataFrame 中的信号数据
+
+**旧方式**（手动验证）:
+```python
+def validate_signals(df):
+    if "trade_date" not in df.columns:
+        raise ValueError("缺少 trade_date 列")
+    if "stock_code" not in df.columns:
+        raise ValueError("缺少 stock_code 列")
+    # ... 更多手动验证
+```
+
+**新方式**（使用 Pydantic）:
+```python
+from core import SignalRecord
+import pandas as pd
+
+def validate_signals(df):
+    """使用 Pydantic 验证信号数据"""
+    records = []
+    for _, row in df.iterrows():
+        # Pydantic 自动类型转换和验证
+        record = SignalRecord(**row.to_dict())
+        records.append(record)
+    return records
+```
+
+### 场景 2: 构建和验证回测结果
+
+**使用 Pydantic**:
+```python
+from core import BacktestMetrics
+
+# 构建指标对象
+metrics = BacktestMetrics(
+    cumulative_return=0.5,
+    max_drawdown=-0.25,
+    sharpe_ratio=1.5,
+    trade_count=45
+)
+
+# 自动转换为 JSON（用于保存）
+metrics_json = metrics.model_dump_json()
+
+# 从 JSON 恢复（带自动验证）
+metrics_restored = BacktestMetrics.model_validate_json(metrics_json)
+```
+
+### 场景 3: API 边界验证
+
+**使用 Pydantic**:
+```python
+from core import PriceRecord
+
+def process_price_data(price_dict):
+    """API 入口 - 验证所有输入数据"""
+    try:
+        price = PriceRecord(**price_dict)
+        # 数据已验证，可以放心使用
+        return calculate_returns(price)
+    except ValidationError as e:
+        # 捕获验证错误，返回用户友好的错误信息
+        return {"error": str(e), "details": e.errors()}
+```
+
+---
+
+## 迁移指南
+
+### 步骤 1: 了解现有验证逻辑
+
+查看 `core/schema.py` 中的现有验证：
+```python
+def normalize_signal_frame(df):
+    # 手动验证代码...
+    if (out["stock_code"] == "").any():
+        raise ValueError("stock_code empty")
+```
+
+### 步骤 2: 识别对应的 Pydantic 模型
+
+| 旧函数 | 新模型 |
+|------|-------|
+| `normalize_signal_frame()` | `SignalRecord` |
+| `normalize_price_frame()` | `PriceRecord` |
+| `normalize_trade_output()` | `StrategySignalOutput` |
+
+### 步骤 3: 在代码中使用新模型
+
+```python
+# 旧方式
+from core import normalize_signal_frame
+df = normalize_signal_frame(raw_df)
+
+# 新方式（逐行验证）
+from core import SignalRecord
+signals = [SignalRecord(**row) for _, row in raw_df.iterrows()]
+```
+
+### 步骤 4: 选择性迁移
+
+不需要一次迁移所有代码。可以：
+1. 在新代码中使用 Pydantic
+2. 保留旧的 `normalize_*` 函数用于向后兼容
+3. 逐步替换内部实现
+
+---
+
+## 最佳实践
+
+### ✅ 推荐做法
+
+1. **在 API 边界验证**
+   ```python
+   # 在函数入口验证外部输入
+   def backtest_one_stock(df, strategy):
+       price = PriceRecord(**df.iloc[0].to_dict())
+       # 之后可以信任数据
+   ```
+
+2. **使用模型的序列化**
+   ```python
+   # 保存为 JSON
+   json_str = metrics.model_dump_json()
+
+   # 从 JSON 恢复（带验证）
+   metrics = BacktestMetrics.model_validate_json(json_str)
+   ```
+
+3. **链式验证（多个模型）**
+   ```python
+   trade = TradeRecord(
+       entry_date="2025-01-10",
+       entry_price=10.5,
+       exit_date="2025-01-20",
+       exit_price=11.0
+   )
+   # 所有字段关系已验证
+   ```
+
+### ❌ 避免做法
+
+1. **不要在紧密循环中过度验证**
+   ```python
+   # 不好: 对 10000 行数据逐行验证
+   for row in huge_df.iterrows():
+       record = SignalRecord(**row)  # 性能问题
+
+   # 更好: 批量验证或分页验证
+   for chunk in df.groupby(chunk_size):
+       records = [SignalRecord(**r) for r in chunk]
+   ```
+
+2. **不要关闭验证**
+   ```python
+   # 不好: 跳过验证
+   record = SignalRecord.model_validate(data, from_attributes=True)
+
+   # 推荐: 始终验证
+   record = SignalRecord(**data)
+   ```
+
+---
+
+## 常见问题
+
+### Q: Pydantic 会减缓性能吗？
+
+A: Pydantic V2 使用 Rust 后端，性能很好。主要开销在：
+- 类型检查（通常 <1ms 每条记录）
+- 自定义验证函数
+
+建议：
+- 在 API 边界验证一次
+- 不在紧密循环中重复验证
+- 使用 `model_validate` 跳过某些检查（仅在必要时）
+
+### Q: 如何处理 NaN 和 None？
+
+A: Pydantic 支持 `Optional` 字段：
+```python
+from typing import Optional
+
+class TradeRecord(BaseModel):
+    exit_date: Optional[datetime] = None  # 允许 None
+    exit_price: Optional[float] = None
+```
+
+### Q: 如何添加自定义验证？
+
+A: 使用 `@field_validator` 装饰器：
+```python
+from pydantic import field_validator
+
+class MyModel(BaseModel):
+    value: float
+
+    @field_validator('value')
+    @classmethod
+    def check_positive(cls, v):
+        if v < 0:
+            raise ValueError('must be positive')
+        return v
+```
+
+### Q: 如何将 DataFrame 转换为模型列表？
+
+A: 使用列表推导式或 `apply`：
+```python
+# 方式 1: 列表推导式
+records = [SignalRecord(**row) for _, row in df.iterrows()]
+
+# 方式 2: apply（更快）
+records = df.apply(lambda row: SignalRecord(**row), axis=1).tolist()
+
+# 方式 3: 直接字典列表
+records = [SignalRecord(**d) for d in df.to_dict('records')]
+```
+
+---
+
+## 相关文件
+
+- `core/models.py` - Pydantic 模型定义
+- `core/schema.py` - 现有验证函数（向后兼容）
+- `IMPROVEMENTS_SUMMARY.md` - Task #10 完成说明
+
+---
+
+**文档版本**: 1.0
+**最后更新**: 2025-01-29
+**维护者**: Claude Code

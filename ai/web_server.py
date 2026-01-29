@@ -1,4 +1,11 @@
-"""Web服务器 - 提供AI策略Agent的Web前端"""
+"""[可选基础设施] Web服务器 - 提供AI策略Agent的Web前端
+
+警告: 本模块属于可选的Web基础设施，需要额外依赖(Flask, Jinja2等)
+     如不需要Web UI，无需导入此模块
+
+核心AI功能请参考: ai.IterationEngine, ai.StrategyGenerator等
+详见: ai/AI_ARCHITECTURE.md
+"""
 
 from __future__ import annotations
 

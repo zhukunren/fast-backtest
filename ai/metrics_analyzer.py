@@ -1,18 +1,43 @@
-"""指标分析器"""
+"""[核心AI组件] 指标分析器
+
+负责计算详细的回测性能指标，用于评估策略质量
+
+计算的关键指标:
+  - cum_return: 累计收益率
+  - sharpe_ratio: 夏普比率（风险调整收益）
+  - information_ratio: 信息比率
+  - max_drawdown: 最大回撤
+  - win_rate: 胜率
+  - 以及其他...
+
+使用示例:
+    from ai import MetricsAnalyzer
+    import pandas as pd
+
+    analyzer = MetricsAnalyzer()
+    net_value_df = pd.read_csv("output/net_value_unique_date/merged_net_value.csv")
+
+    metrics = analyzer.compute(net_value_df)
+
+    print(f"累计收益率: {metrics['cum_return']:.2%}")
+    print(f"最大回撤: {metrics['max_drawdown']:.2%}")
+    print(f"夏普比率: {metrics['sharpe_ratio']:.4f}")
+
+详见: ai/AI_ARCHITECTURE.md -> MetricsAnalyzer
+"""
 
 from __future__ import annotations
 
 from typing import Dict
+from pathlib import Path
+import sys
 
 import numpy as np
 import pandas as pd
 
-
-def compute_max_drawdown(series: pd.Series) -> float:
-    """计算最大回撤"""
-    roll_max = series.cummax()
-    drawdown = (series - roll_max) / roll_max
-    return abs(drawdown.min()) if len(drawdown) > 0 else 0.0
+# 添加父目录到路径以导入 backtest 模块
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from backtest.metrics import compute_max_drawdown
 
 
 class MetricsAnalyzer:

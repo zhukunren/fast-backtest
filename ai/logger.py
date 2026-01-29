@@ -1,4 +1,10 @@
-"""日志系统 - 专业的多层次日志管理"""
+"""[可选基础设施] 日志系统 - 专业的多层次日志管理
+
+警告: 本模块属于可选的日志基础设施
+     如需基础日志，推荐使用Python标准库: import logging
+
+详见: ai/AI_ARCHITECTURE.md
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,30 @@
-"""回测执行器"""
+"""[核心AI组件] 回测执行器
+
+负责在生成的策略上执行完整回测，计算性能指标
+
+功能:
+  - 加载策略代码
+  - 执行回测引擎
+  - 收集性能指标
+  - 返回回测摘要
+
+使用示例:
+    from ai import BacktestExecutor
+    from pathlib import Path
+
+    executor = BacktestExecutor()
+    summary = executor.run(
+        strategy_path=Path("ai/output/ai_runs/my_strategy.py"),
+        start_time="2023-01-01",
+        end_time="2025-01-01",
+        fast_pipeline=True
+    )
+
+    print(f"累计收益率: {summary['cum_return']:.2%}")
+    print(f"夏普比率: {summary['sharpe_ratio']:.4f}")
+
+详见: ai/AI_ARCHITECTURE.md -> BacktestExecutor
+"""
 
 from __future__ import annotations
 

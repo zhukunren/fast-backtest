@@ -12,6 +12,7 @@ import pandas as pd
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core import get_store, MemoryStore
+from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
 from core.strategy_spec import get_strategy_risk_config
 from .risk_control import apply_risk_control
 
@@ -325,9 +326,9 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
     exit_ = np.zeros(n, dtype=np.bool_)
 
     for i in range(n):
-        exit_[i] = direction[i] == "sell"
+        exit_[i] = direction[i] == DIRECTION_SELL
         if i > 0:
-            entry[i] = direction[i - 1] == "buy"
+            entry[i] = direction[i - 1] == DIRECTION_BUY
 
     open_arr = pd.to_numeric(df["open"], errors="raise").to_numpy(dtype="float64", copy=False)
     close_arr = pd.to_numeric(df["close"], errors="raise").to_numpy(dtype="float64", copy=False)
@@ -398,8 +399,8 @@ def add_position_and_returns_close(df: pd.DataFrame, *, allow_intraday: bool | N
             allow_intraday = False
     n = len(df)
 
-    df["entry"] = (df["direction"].shift(1) == "buy")
-    df["exit"] = (df["direction"] == "sell")
+    df["entry"] = (df[SIGNAL_COL_DIRECTION].shift(1) == DIRECTION_BUY)
+    df["exit"] = (df[SIGNAL_COL_DIRECTION] == DIRECTION_SELL)
 
     entry = df["entry"].fillna(False).astype(bool)
     exit_ = df["exit"].fillna(False).astype(bool)

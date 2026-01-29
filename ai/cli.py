@@ -1,4 +1,10 @@
-"""AI策略Agent命令行接口"""
+"""[可选基础设施] AI策略Agent命令行接口
+
+警告: 本模块属于可选的CLI基础设施
+     核心AI功能请直接导入和使用: from ai import IterationEngine
+
+详见: ai/AI_ARCHITECTURE.md
+"""
 
 from __future__ import annotations
 

@@ -22,13 +22,7 @@ from core.run_metadata import build_run_metadata, create_run_id, write_run_metad
 from core.execution_policy import get_execution_policy
 from strategies import load_strategy
 from backtest import run_portfolio_backtest
-
-def compute_max_drawdown(series: pd.Series) -> float:
-    """计算最大回撤率"""
-    roll_max = series.cummax()
-    drawdown = (series - roll_max) / roll_max
-    max_drawdown = drawdown.min()
-    return abs(max_drawdown)
+from backtest.metrics import compute_max_drawdown
 
 
 def clear_output_files(cfg, *, store=None) -> None:
@@ -124,8 +118,16 @@ def main():
                     file_path = os.path.join(root, file)
                     try:
                         os.remove(file_path)
-                    except:
+                    except FileNotFoundError:
+                        # 文件已被删除，无需处理
                         pass
+                    except PermissionError as e:
+                        # 权限错误不能忽略
+                        logger.error("permission_denied file=%s error=%s", file_path, e)
+                        print(f"[WARN] 无法删除文件（权限不足）: {file_path}")
+                    except Exception as e:
+                        # 其他异常记录日志但继续清理
+                        logger.warning("file_delete_failed file=%s error=%s", file_path, e)
         clear_memory_outputs(store=store)
         print("清理完成")
     elif cfg.run.clear_outputs:

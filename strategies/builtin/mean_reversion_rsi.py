@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from strategies.base import BaseStrategy
-from strategies.builtin.common import calc_rsi, finalize_signals, preprocess_ohlcv
+from strategies.builtin.common import compute_RSI, finalize_signals, preprocess_ohlcv
 from strategies.strategy_utils import validate_sort_spec_columns
 
 
@@ -38,7 +38,7 @@ class Strategy(BaseStrategy):
         df = preprocess_ohlcv(df)
 
         df["ma_20"] = df["close"].rolling(20, min_periods=20).mean()
-        df["rsi_14"] = calc_rsi(df["close"], period=14)
+        df["rsi_14"] = compute_RSI(df["close"], period=14)
         df["dev"] = df["close"] / df["ma_20"] - 1.0
 
         buy_cond = (df["rsi_14"] <= 30) & (df["dev"] <= -0.03)

@@ -12,6 +12,7 @@ from tqdm import tqdm
 
 from config import get_config
 from core import get_strategy_spec, resolve_trade_function, get_store, MemoryStore, normalize_price_frame
+from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
 
 
 def clear_folder(folder_path: str) -> None:
@@ -23,10 +24,48 @@ def clear_folder(folder_path: str) -> None:
 
 def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, preprocessed: bool = False) -> pd.DataFrame:
     """
-    提取交易段落：
-    - 若之后仍有 sell，用第一笔卖出
-    - 若没有任何有效 sell，则取到最后一行，并在最后一行标注 sell
-    - 包含卖出信号后的下一交易日（若存在），并清除该行 direction（避免被当作新的信号）
+    从价格序列中提取单笔交易段落
+
+    核心功能：根据买入信号日期，提取从该买入点到对应卖出点的完整交易段落。
+    支持两种场景：
+    1. 有卖出信号：提取买入日至第一个卖出日（含卖出后一交易日）
+    2. 无卖出信号：提取买入日至时间序列末尾（自动在末日标注卖出）
+
+    状态机逻辑：
+    ```
+    买入日期       中间持仓期间         卖出日期        后续日期(可选)
+    [BUY signal]  [持仓，无信号]  [SELL signal]  [NaN signal]
+    执行成交①     持仓中①          执行平仓①       不再成交
+    ```
+
+    关键设计：
+    - T日信号在T+1日执行（next-bar-open 执行策略）
+    - 若卖出后仍有交易数据，包含卖出后一日的价格（用于计算卖出时的收益）
+    - 最后一日的 direction 列被清空，防止被误认为新信号
+
+    Args:
+        price_df: 价格DataFrame，需要包含列：
+                 trade_date（日期）, stock_code（代码）, open/high/low/close（价格）, direction（信号）
+        start_date: 买入信号日期，作为交易段的起点
+        preprocessed: 是否已预处理（trade_date已是datetime类型且已排序）
+                     True: 跳过日期解析和排序，加快处理
+                     False: 执行完整预处理（默认）
+
+    Returns:
+        包含交易全过程的DataFrame，列顺序为：
+        [trade_date, stock_code, open, high, low, close, direction]
+        - direction: 买入日=买入信号，卖出日=卖出信号，其他日期=空值/NaN
+
+    Raises:
+        ValueError: price_df 为空或包含 NaT
+        KeyError: 缺少必需列
+        RuntimeError: 找不到指定日期的买入信号或买入信号在最后一日
+
+    Examples:
+        >>> # 获取 2025-05-16 的买入信号交易段
+        >>> segment = extract_trade_segment(price_df, pd.Timestamp('2025-05-16'))
+        >>> print(f"交易从 {segment['trade_date'].iloc[0]} 到 {segment['trade_date'].iloc[-1]}")
+        >>> print(f"持仓天数: {len(segment)}")
     """
     desired_cols = ["trade_date", "stock_code", "open", "close", "high", "low", "direction"]
 
@@ -57,7 +96,7 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
     cols_in = list(desired_cols)
 
     start_date = pd.Timestamp(start_date).normalize()
-    buy_mask = (df["direction"] == "buy") & (df["trade_date"] == start_date)
+    buy_mask = (df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY) & (df["trade_date"] == start_date)
     buy_idxs = df.index[buy_mask]
 
     if buy_idxs.empty:
@@ -68,7 +107,7 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
         raise RuntimeError(f"提取交易段落失败：买入信号位于样本最后一天 trade_date={start_date}，无法 next-bar-open 成交。")
 
     tail = df.iloc[start_pos + 1:]
-    sell_idxs = tail.index[tail["direction"] == "sell"]
+    sell_idxs = tail.index[tail[SIGNAL_COL_DIRECTION] == DIRECTION_SELL]
 
     force_sell_at_end = False
     extra_day_included = False
@@ -94,10 +133,10 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
         segment["direction"] = segment["direction"].astype(object)
 
     if force_sell_at_end and not segment.empty:
-        segment.loc[segment.index[-1], "direction"] = "sell"
+        segment.loc[segment.index[-1], SIGNAL_COL_DIRECTION] = DIRECTION_SELL
 
     if (not force_sell_at_end) and extra_day_included and (not segment.empty):
-        segment.loc[segment.index[-1], "direction"] = np.nan
+        segment.loc[segment.index[-1], SIGNAL_COL_DIRECTION] = np.nan
 
     return segment
 

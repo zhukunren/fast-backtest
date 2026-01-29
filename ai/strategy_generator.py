@@ -1,4 +1,41 @@
-"""策略代码生成器"""
+"""[核心AI组件] 策略代码生成器
+
+将提示词和约束条件转换为可执行的Python策略代码
+
+核心功能:
+  1. generate(prompt, constraints) - 生成初始策略代码
+  2. refine(code, feedback, constraints) - 根据回测结果迭代改进
+
+编辑块 (可被AI修改的代码段):
+  - indicators: 技术指标计算
+  - topn_features: TopN排名特征
+  - timing_filter: 市场时机过滤
+  - conditions: 买卖信号条件
+
+使用示例:
+    from ai import StrategyGenerator, QwenClient
+    from pathlib import Path
+
+    client = QwenClient(...)
+    gen = StrategyGenerator(
+        client=client,
+        template_path=Path("strategies/templates/basic.py")
+    )
+
+    code = gen.generate(
+        prompt="基于RSI和MACD的均值回归策略，适合高波动性股票",
+        constraints=[...] # Constraint对象列表
+    )
+
+    # 根据回测反馈迭代
+    improved_code = gen.refine(
+        code=code,
+        feedback="夏普比率太低，需要改进风险控制",
+        constraints=[...]
+    )
+
+详见: ai/AI_ARCHITECTURE.md -> StrategyGenerator
+"""
 
 from __future__ import annotations
 

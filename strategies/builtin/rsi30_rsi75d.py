@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from strategies.base import BaseStrategy
-from strategies.builtin.common import calc_rsi, finalize_signals, preprocess_ohlcv
+from strategies.builtin.common import compute_RSI, finalize_signals, preprocess_ohlcv
 from strategies.strategy_utils import validate_sort_spec_columns
 
 
@@ -37,7 +37,7 @@ class Strategy(BaseStrategy):
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
         df = preprocess_ohlcv(df)
 
-        df["rsi_14"] = calc_rsi(df["close"], period=14)
+        df["rsi_14"] = compute_RSI(df["close"], period=14)
 
         buy_cond = df["rsi_14"] <= 30
         sell_cond = df["rsi_14"] >= 75

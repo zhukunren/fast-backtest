@@ -1,4 +1,27 @@
-"""约束条件解析器"""
+"""[核心AI组件] 约束条件解析器
+
+负责将自然语言约束条件转换为结构化的 Constraint 对象
+供 IterationEngine 用于优化循环中的目标检查
+
+支持的约束条件:
+  - 累计收益率 (cum_return): >= 50%, > 100% 等
+  - 最大回撤 (max_drawdown): < 30%, <= 25% 等
+  - 夏普比率 (sharpe_ratio): > 1.5, >= 2.0 等
+  - 胜率 (win_rate): > 60%, >= 55% 等
+
+使用示例:
+    from ai import ConstraintParser
+
+    parser = ConstraintParser()
+    constraints = parser.parse(
+        "累计收益率 > 50%, 最大回撤 < 30%, 夏普比率 > 1.5"
+    )
+
+    for c in constraints:
+        print(f"{c.metric} {c.op} {c.value}")
+
+详见: ai/AI_ARCHITECTURE.md -> ConstraintParser
+"""
 
 from __future__ import annotations
 

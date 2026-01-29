@@ -2,9 +2,31 @@
 AI策略Agent 使用指南
 
 这是一个完整的AI驱动策略生成和优化系统。
+
+重要: 2025年重构 - 模块现已分为核心引擎和可选基础设施
+详见: AI_ARCHITECTURE.md
 """
 
 # AI Strategy Agent - Complete Implementation Guide
+
+## 📋 快速导航
+
+**新用户请先阅读**: [AI_ARCHITECTURE.md](AI_ARCHITECTURE.md) - 完整的架构设计和最佳实践
+
+### 核心功能 (推荐使用)
+- **IterationEngine** - 自动优化循环
+- **StrategyGenerator** - 策略代码生成
+- **BacktestExecutor** - 回测执行
+- **MetricsAnalyzer** - 性能指标计算
+- **QwenClient** - Qwen API通信
+- **ConstraintParser** - 约束条件解析
+
+### 可选基础设施 (Web/CLI)
+- **web_server.py** - Flask Web服务器 (可选)
+- **cli.py** - 命令行工具 (可选)
+- **logger.py** - 日志系统 (可选)
+
+---
 
 ## Overview
 

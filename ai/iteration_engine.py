@@ -1,4 +1,51 @@
-"""迭代优化引擎"""
+"""[核心AI组件] 迭代优化引擎 - AI驱动的策略优化循环
+
+这是AI模块的核心编排器，自动化实现以下流程:
+  1. 生成初始策略 (StrategyGenerator)
+  2. 执行回测 (BacktestExecutor)
+  3. 计算指标 (MetricsAnalyzer)
+  4. 对比约束条件 (ConstraintParser)
+  5. 根据结果反馈给AI
+  6. 循环迭代直至达到目标
+
+使用示例:
+    from ai import IterationEngine, ConstraintParser, QwenClient
+    from pathlib import Path
+    from config import get_config
+
+    cfg = get_config()
+    client = QwenClient(
+        api_key=cfg.ai_api_key,
+        model=cfg.ai_model,
+        base_url=cfg.ai_base_url
+    )
+
+    engine = IterationEngine(
+        client=client,
+        template_path=Path("strategies/templates/basic.py"),
+        output_base_dir=Path("ai/output/ai_runs")
+    )
+
+    parser = ConstraintParser()
+    constraints = parser.parse("累计收益率 > 50%, 夏普比率 > 1.5")
+
+    result = engine.optimize(
+        prompt="优化一个基于RSI和布林带的策略，适合ChiNext",
+        constraints=constraints,
+        max_iterations=5
+    )
+
+    if result.success:
+        print(f"✓ 优化成功！")
+        print(f"  最终策略: {result.final_strategy_path}")
+        print(f"  最好的迭代: 第{result.best_iteration}次")
+        for metric, value in result.best_metrics.items():
+            print(f"    {metric}: {value:.4f}")
+    else:
+        print(f"✗ 未达成目标，最接近的结果在第{result.best_iteration}次迭代")
+
+详见: ai/AI_ARCHITECTURE.md -> IterationEngine
+"""
 
 from __future__ import annotations
 
