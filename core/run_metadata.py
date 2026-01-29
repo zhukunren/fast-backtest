@@ -60,7 +60,6 @@ def _config_snapshot(cfg) -> dict[str, Any]:
     run = {
         "clear_outputs": cfg.run.clear_outputs,
         "clear_all_tables": cfg.run.clear_all_tables,
-        "run_backtest": cfg.run.run_backtest,
         "plot_net_value": cfg.run.plot_net_value,
         "compute_metrics": cfg.run.compute_metrics,
         "fast_pipeline": cfg.run.fast_pipeline,

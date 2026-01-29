@@ -74,12 +74,15 @@ def _dd_ratio_from_state(state: DrawdownState, ratios: tuple[float, float, float
     return lock
 
 
-def _build_position(entry: np.ndarray, exit_: np.ndarray) -> np.ndarray:
+def _build_position(entry: np.ndarray, exit_: np.ndarray, *, allow_intraday: bool = True) -> np.ndarray:
     pos = np.zeros(len(entry), dtype=int)
     prev = 0
     for i in range(len(entry)):
         if prev == 0 and entry[i]:
-            pos[i] = 0 if exit_[i] else 1
+            if exit_[i] and (not allow_intraday):
+                pos[i] = 1
+            else:
+                pos[i] = 0 if exit_[i] else 1
         elif prev == 1 and exit_[i]:
             pos[i] = 0
         else:
@@ -94,12 +97,18 @@ def _compute_daily_return(
     entry: np.ndarray,
     exit_: np.ndarray,
     position: np.ndarray,
+    *,
+    allow_intraday: bool = True,
 ) -> np.ndarray:
     prev_pos = np.roll(position, 1)
     prev_pos[0] = 0
 
-    intraday = (prev_pos == 0) & entry & exit_
-    open_only = (prev_pos == 0) & entry & (~exit_)
+    if allow_intraday:
+        intraday = (prev_pos == 0) & entry & exit_
+        open_only = (prev_pos == 0) & entry & (~exit_)
+    else:
+        intraday = np.zeros(len(entry), dtype=bool)
+        open_only = (prev_pos == 0) & entry
     hold_or_close = prev_pos == 1
 
     oc = (close_s / open_s - 1.0).where(open_s != 0, 0.0)
@@ -253,17 +262,26 @@ def apply_risk_control(
     direction = out["direction"].fillna("").astype(str).str.lower()
     entry = direction.shift(1).eq("buy").to_numpy(dtype=bool)
     exit_ = direction.eq("sell").to_numpy(dtype=bool)
+    try:
+        from core.execution_policy import get_execution_policy
+
+        allow_intraday = bool(get_execution_policy().allow_intraday)
+    except Exception:
+        allow_intraday = False
 
     if "position" in out.columns:
         position = pd.to_numeric(out["position"], errors="raise").fillna(0).astype(int).to_numpy()
     else:
-        position = _build_position(entry, exit_)
+        position = _build_position(entry, exit_, allow_intraday=allow_intraday)
         out["position"] = position
 
     prev_pos = np.roll(position, 1)
     prev_pos[0] = 0
     buy_exec = (prev_pos == 0) & entry
-    sell_exec = ((prev_pos == 1) & exit_) | ((prev_pos == 0) & entry & exit_)
+    if allow_intraday:
+        sell_exec = ((prev_pos == 1) & exit_) | ((prev_pos == 0) & entry & exit_)
+    else:
+        sell_exec = (prev_pos == 1) & exit_
 
     if "daily_return" in out.columns:
         daily_returns = pd.to_numeric(out["daily_return"], errors="raise").to_numpy(dtype="float64")
@@ -272,7 +290,7 @@ def apply_risk_control(
     else:
         open_s = pd.to_numeric(out["open"], errors="raise")
         close_s = pd.to_numeric(out["close"], errors="raise")
-        daily_returns = _compute_daily_return(open_s, close_s, entry, exit_, position)
+        daily_returns = _compute_daily_return(open_s, close_s, entry, exit_, position, allow_intraday=allow_intraday)
         out["daily_return"] = daily_returns
 
     risk_cols = apply_risk_fsm(

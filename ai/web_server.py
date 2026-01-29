@@ -216,7 +216,6 @@ def _with_user_output_env(user_id: str):
 @contextmanager
 def _with_ai_stats_env():
     env_map = {
-        "RUN_BACKTEST": "1",
         "COMPUTE_METRICS": "1",
     }
     old_env = {k: os.environ.get(k) for k in env_map.keys()}

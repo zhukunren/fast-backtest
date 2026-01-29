@@ -84,6 +84,100 @@ def _write_risk_summary(
     print(f"[RISK_SUMMARY] stored={output_path} rows={len(summary_df)}")
 
 
+def _build_risk_events(name: str, df: pd.DataFrame) -> list[dict]:
+    if df is None or df.empty:
+        return []
+    if "trade_date" in df.columns:
+        dates = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+    else:
+        dates = pd.Series(pd.to_datetime(df.index, errors="raise").normalize())
+    util_col = None
+    for col in ("final_position_ratio", "utilization_rate", "position"):
+        if col in df.columns:
+            util_col = col
+            break
+    if util_col is None:
+        return []
+    ratios = pd.to_numeric(df[util_col], errors="coerce").fillna(1.0).to_numpy(dtype="float64")
+    active = ratios < 0.999999
+    if not active.any():
+        return []
+
+    risk_state = df["risk_state"].astype(str).to_numpy() if "risk_state" in df.columns else None
+    dd_state = df["dd_state"].astype(str).to_numpy() if "dd_state" in df.columns else None
+    drawdown = pd.to_numeric(df["drawdown"], errors="coerce").to_numpy() if "drawdown" in df.columns else None
+
+    rows: list[dict] = []
+    start_idx = None
+    for i in range(len(active)):
+        if active[i] and start_idx is None:
+            start_idx = i
+            continue
+        if (not active[i]) and (start_idx is not None):
+            end_idx = i - 1
+            row = {
+                "portfolio": name,
+                "trigger_date": dates.iloc[start_idx],
+                "end_date": dates.iloc[end_idx],
+                "duration_days": int(end_idx - start_idx + 1),
+                "recovery_date": dates.iloc[i],
+            }
+            if risk_state is not None:
+                row["trigger_risk_state"] = risk_state[start_idx]
+            if dd_state is not None:
+                row["trigger_dd_state"] = dd_state[start_idx]
+            if drawdown is not None:
+                row["min_drawdown"] = float(np.nanmin(drawdown[start_idx:end_idx + 1]))
+            rows.append(row)
+            start_idx = None
+
+    if start_idx is not None:
+        end_idx = len(active) - 1
+        row = {
+            "portfolio": name,
+            "trigger_date": dates.iloc[start_idx],
+            "end_date": dates.iloc[end_idx],
+            "duration_days": int(end_idx - start_idx + 1),
+            "recovery_date": None,
+        }
+        if risk_state is not None:
+            row["trigger_risk_state"] = risk_state[start_idx]
+        if dd_state is not None:
+            row["trigger_dd_state"] = dd_state[start_idx]
+        if drawdown is not None:
+            row["min_drawdown"] = float(np.nanmin(drawdown[start_idx:end_idx + 1]))
+        rows.append(row)
+
+    return rows
+
+
+def _write_risk_events(
+    processed: dict[str, pd.DataFrame],
+    *,
+    store: MemoryStore | None = None,
+    output_folder: str | None = None,
+) -> None:
+    if not processed:
+        return
+    rows: list[dict] = []
+    for name, df in processed.items():
+        rows.extend(_build_risk_events(name, df))
+    if not rows:
+        return
+    events_df = pd.DataFrame(rows)
+    store = store or get_store()
+    cfg = get_config()
+    if bool(cfg.run.fast_pipeline):
+        store.risk_control_events_df = events_df.copy()
+        print(f"[RISK_EVENTS] stored=memory rows={len(events_df)}")
+        return
+    out_dir = output_folder or str(cfg.paths.net_value_unique_date)
+    os.makedirs(out_dir, exist_ok=True)
+    output_path = os.path.join(out_dir, "risk_control_events.csv")
+    events_df.to_csv(output_path, index=False)
+    print(f"[RISK_EVENTS] stored={output_path} rows={len(events_df)}")
+
+
 def add_position_and_returns(df: pd.DataFrame) -> pd.DataFrame:
     """
     计算日收益率，买入信号第二天开盘买，卖出信号第二天开盘卖
@@ -94,7 +188,6 @@ def add_position_and_returns(df: pd.DataFrame) -> pd.DataFrame:
         if df["trade_date"].isna().any():
             bad = df.loc[df["trade_date"].isna()].head(5).to_dict(orient="records")
             raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
-        df = df.sort_values("trade_date").reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
     n = len(df)
@@ -144,7 +237,7 @@ def add_position_and_returns(df: pd.DataFrame) -> pd.DataFrame:
 if _NUMBA_AVAILABLE:
 
     @njit(cache=True)
-    def _calc_position_returns_close_jit(open_arr, close_arr, entry_arr, exit_arr):
+    def _calc_position_returns_close_jit(open_arr, close_arr, entry_arr, exit_arr, allow_intraday):
         n = len(open_arr)
         positions = np.zeros(n, dtype=np.int8)
         buy_price = np.empty(n, dtype=np.float64)
@@ -167,14 +260,20 @@ if _NUMBA_AVAILABLE:
 
             curr = prev_pos
             if prev_pos == 0 and e:
-                curr = 0 if x else 1
+                if x and (not allow_intraday):
+                    curr = 1
+                else:
+                    curr = 0 if x else 1
             elif prev_pos == 1 and x:
                 curr = 0
 
             positions[i] = curr
 
             buy_exec = (prev_pos == 0) and e
-            sell_exec = ((prev_pos == 1) and x) or ((prev_pos == 0) and e and x)
+            if allow_intraday:
+                sell_exec = ((prev_pos == 1) and x) or ((prev_pos == 0) and e and x)
+            else:
+                sell_exec = (prev_pos == 1) and x
 
             if buy_exec:
                 buy_price[i] = open_arr[i]
@@ -213,7 +312,7 @@ else:
         raise RuntimeError("numba not available")
 
 
-def add_position_and_returns_close_jit(df: pd.DataFrame) -> pd.DataFrame:
+def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool = False) -> pd.DataFrame:
     """
     add_position_and_returns_close 的 numba 版本（需要 numba）。
     """
@@ -226,7 +325,6 @@ def add_position_and_returns_close_jit(df: pd.DataFrame) -> pd.DataFrame:
         if df["trade_date"].isna().any():
             bad = df.loc[df["trade_date"].isna()].head(5).to_dict(orient="records")
             raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
-        df = df.sort_values("trade_date").reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
 
@@ -244,7 +342,7 @@ def add_position_and_returns_close_jit(df: pd.DataFrame) -> pd.DataFrame:
     close_arr = pd.to_numeric(df["close"], errors="raise").to_numpy(dtype="float64", copy=False)
 
     positions, buy_price, sell_price, daily_return, trade_return, net_value = _calc_position_returns_close_jit(
-        open_arr, close_arr, entry, exit_
+        open_arr, close_arr, entry, exit_, bool(allow_intraday)
     )
 
     df["position"] = positions
@@ -269,12 +367,13 @@ def add_position_and_returns_close_auto(df: pd.DataFrame) -> pd.DataFrame:
     use_jit = bool(cfg.performance.net_value_jit)
     policy = get_execution_policy(cfg)
 
+    allow_intraday = bool(getattr(policy, "allow_intraday", False))
     if policy.sell_timing == "next_open":
         return add_position_and_returns(df)
 
     if use_jit and _NUMBA_AVAILABLE:
         try:
-            return add_position_and_returns_close_jit(df)
+            return add_position_and_returns_close_jit(df, allow_intraday=allow_intraday)
         except Exception as e:
             if not _NET_VALUE_JIT_WARNED:
                 print(f"add_position_and_returns_close_jit 失败，已回退到纯 Python：{e}")
@@ -284,10 +383,10 @@ def add_position_and_returns_close_auto(df: pd.DataFrame) -> pd.DataFrame:
             print("NET_VALUE_JIT=1 但未安装 numba，已回退到纯 Python。")
             _NET_VALUE_JIT_WARNED = True
 
-    return add_position_and_returns_close(df)
+    return add_position_and_returns_close(df, allow_intraday=allow_intraday)
 
 
-def add_position_and_returns_close(df: pd.DataFrame) -> pd.DataFrame:
+def add_position_and_returns_close(df: pd.DataFrame, *, allow_intraday: bool | None = None) -> pd.DataFrame:
     """
     计算日收益率：
     - 买入信号第二天开盘买
@@ -299,9 +398,13 @@ def add_position_and_returns_close(df: pd.DataFrame) -> pd.DataFrame:
         if df["trade_date"].isna().any():
             bad = df.loc[df["trade_date"].isna()].head(5).to_dict(orient="records")
             raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
-        df = df.sort_values("trade_date").reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
+    if allow_intraday is None:
+        try:
+            allow_intraday = bool(get_execution_policy().allow_intraday)
+        except Exception:
+            allow_intraday = False
     n = len(df)
 
     df["entry"] = (df["direction"].shift(1) == "buy")
@@ -314,7 +417,10 @@ def add_position_and_returns_close(df: pd.DataFrame) -> pd.DataFrame:
     prev = 0
     for e, x in zip(entry.to_numpy(dtype=bool), exit_.to_numpy(dtype=bool)):
         if prev == 0 and e:
-            curr = 0 if x else 1
+            if x and (not allow_intraday):
+                curr = 1
+            else:
+                curr = 0 if x else 1
         elif prev == 1 and x:
             curr = 0
         else:
@@ -325,7 +431,10 @@ def add_position_and_returns_close(df: pd.DataFrame) -> pd.DataFrame:
     prev_pos = df["position"].shift(1).fillna(0).astype(int)
 
     buy_exec = (prev_pos == 0) & (df["entry"])
-    sell_exec = ((prev_pos == 1) & (df["exit"])) | ((prev_pos == 0) & df["entry"] & df["exit"])
+    if allow_intraday:
+        sell_exec = ((prev_pos == 1) & (df["exit"])) | ((prev_pos == 0) & df["entry"] & df["exit"])
+    else:
+        sell_exec = (prev_pos == 1) & (df["exit"])
 
     df["buy_price"] = df["open"].where(buy_exec, np.nan)
     df["sell_price"] = df["close"].where(sell_exec, np.nan)
@@ -335,8 +444,12 @@ def add_position_and_returns_close(df: pd.DataFrame) -> pd.DataFrame:
     close_price = df["close"]
     prev_close = df["close"].shift(1)
 
-    mask_intraday = (prev_pos == 0) & df["entry"] & df["exit"]
-    mask_open_only = (prev_pos == 0) & df["entry"] & (~df["exit"])
+    if allow_intraday:
+        mask_intraday = (prev_pos == 0) & df["entry"] & df["exit"]
+        mask_open_only = (prev_pos == 0) & df["entry"] & (~df["exit"])
+    else:
+        mask_intraday = pd.Series(False, index=df.index)
+        mask_open_only = (prev_pos == 0) & df["entry"]
     mask_hold = (prev_pos == 1) & (~df["exit"])
     mask_close = (prev_pos == 1) & df["exit"]
 
@@ -379,6 +492,7 @@ def merge_net_value_by_trade_date(*, store: MemoryStore | None = None) -> pd.Dat
         os.makedirs(output_folder, exist_ok=True)
 
     dfs = []
+    pos_frames = []
 
     if fast_pipeline:
         items = [
@@ -417,7 +531,17 @@ def merge_net_value_by_trade_date(*, store: MemoryStore | None = None) -> pd.Dat
         if missing_cols:
             raise KeyError(f"净值数据缺少列 {sorted(missing_cols)}：{name}")
 
-        df = df.loc[:, ["trade_date", "net_value"]].copy()
+        util_col = None
+        for col in ("final_position_ratio", "utilization_rate", "position"):
+            if col in df.columns:
+                util_col = col
+                break
+
+        use_cols = ["trade_date", "net_value"]
+        if util_col is not None and util_col not in use_cols:
+            use_cols.append(util_col)
+
+        df = df.loc[:, use_cols].copy()
         df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
         if df["trade_date"].isna().any():
             raise ValueError(f"净值数据存在无法解析的 trade_date：{name}")
@@ -426,10 +550,20 @@ def merge_net_value_by_trade_date(*, store: MemoryStore | None = None) -> pd.Dat
         if df["net_value"].isna().any():
             raise ValueError(f"净值数据存在无法解析的 net_value：{name}")
 
+        if util_col is None:
+            df["utilization_rate"] = 0.0
+        else:
+            df["utilization_rate"] = pd.to_numeric(df[util_col], errors="coerce").fillna(0.0)
+
         df = df.sort_values("trade_date", kind="mergesort").drop_duplicates(subset=["trade_date"], keep="last")
         df = df.set_index("trade_date")
-        df = df.rename(columns={"net_value": f"{name}_net_value"})
-        dfs.append(df)
+        df["position_value"] = df["net_value"] * df["utilization_rate"]
+
+        net_df = df.loc[:, ["net_value"]].rename(columns={"net_value": f"{name}_net_value"})
+        pos_df = df.loc[:, ["position_value"]].rename(columns={"position_value": f"{name}_position_value"})
+
+        dfs.append(net_df)
+        pos_frames.append(pos_df)
 
     merged_df = pd.concat(dfs, axis=1, sort=True)
     merged_df = merged_df.sort_index()
@@ -438,6 +572,19 @@ def merge_net_value_by_trade_date(*, store: MemoryStore | None = None) -> pd.Dat
     merged_df[value_cols] = merged_df[value_cols].apply(pd.to_numeric, errors="raise")
     merged_df[value_cols] = merged_df[value_cols].ffill()
     merged_df["sum_net_value"] = merged_df[value_cols].mean(axis=1, skipna=True)
+
+    if pos_frames:
+        pos_df = pd.concat(pos_frames, axis=1, sort=True).sort_index()
+        pos_cols = list(pos_df.columns)
+        pos_df[pos_cols] = pos_df[pos_cols].apply(pd.to_numeric, errors="coerce")
+        pos_df = pos_df.reindex(merged_df.index).ffill()
+        sum_nv = merged_df[value_cols].sum(axis=1, skipna=True)
+        sum_pos = pos_df[pos_cols].sum(axis=1, skipna=True)
+        ratio = sum_pos / sum_nv.replace(0, np.nan)
+        utilization_rate = ratio.fillna(0.0).to_numpy()
+        position_value = (sum_pos / len(pos_cols)).to_numpy()
+        merged_df["utilization_rate"] = utilization_rate
+        merged_df["position_value"] = position_value
 
     out = merged_df.reset_index().rename(columns={"index": "trade_date"})
     store.merged_net_value_df = out.copy()
@@ -485,6 +632,7 @@ def merge_net_value_from_trading_dfs(
 
     if cfg.run.risk_control:
         _write_risk_summary(processed, store=store, output_folder=output_folder)
+        _write_risk_events(processed, store=store, output_folder=output_folder)
 
     if not processed:
         raise ValueError("processed 为空，无法合并净值。")
@@ -494,20 +642,39 @@ def merge_net_value_from_trading_dfs(
         store.return_date_with_returns_dict.update({k: v.copy() for k, v in processed.items()})
 
     dfs = []
+    pos_frames = []
     for name, df in processed.items():
         if df is None or df.empty:
             raise ValueError(f"{name}: processed df 为空。")
         if "trade_date" not in df.columns or "net_value" not in df.columns:
             raise KeyError(f"{name}: 缺少 trade_date/net_value 列，无法合并净值。")
 
-        temp = df.loc[:, ["trade_date", "net_value"]].copy()
+        util_col = None
+        for col in ("final_position_ratio", "utilization_rate", "position"):
+            if col in df.columns:
+                util_col = col
+                break
+
+        use_cols = ["trade_date", "net_value"]
+        if util_col is not None and util_col not in use_cols:
+            use_cols.append(util_col)
+
+        temp = df.loc[:, use_cols].copy()
         temp["trade_date"] = pd.to_datetime(temp["trade_date"], errors="raise").dt.normalize()
         temp = temp.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
         temp["net_value"] = pd.to_numeric(temp["net_value"], errors="raise")
         temp = temp.drop_duplicates(subset=["trade_date"], keep="last")
         temp = temp.set_index("trade_date")
-        temp = temp.rename(columns={"net_value": f"{name}_with_returns_net_value"})
-        dfs.append(temp)
+        if util_col is None:
+            temp["utilization_rate"] = 0.0
+        else:
+            temp["utilization_rate"] = pd.to_numeric(temp[util_col], errors="coerce").fillna(0.0)
+        temp["position_value"] = temp["net_value"] * temp["utilization_rate"]
+
+        net_df = temp.loc[:, ["net_value"]].rename(columns={"net_value": f"{name}_with_returns_net_value"})
+        pos_df = temp.loc[:, ["position_value"]].rename(columns={"position_value": f"{name}_position_value"})
+        dfs.append(net_df)
+        pos_frames.append(pos_df)
 
     if not dfs:
         raise ValueError("dfs 为空，无法合并净值。")
@@ -516,6 +683,17 @@ def merge_net_value_from_trading_dfs(
     value_cols = list(merged.columns)
     merged[value_cols] = merged[value_cols].apply(pd.to_numeric, errors="raise").ffill()
     merged["sum_net_value"] = merged[value_cols].mean(axis=1, skipna=True)
+
+    if pos_frames:
+        pos_df = pd.concat(pos_frames, axis=1, sort=True).sort_index()
+        pos_cols = list(pos_df.columns)
+        pos_df[pos_cols] = pos_df[pos_cols].apply(pd.to_numeric, errors="coerce")
+        pos_df = pos_df.reindex(merged.index).ffill()
+        sum_nv = merged[value_cols].sum(axis=1, skipna=True)
+        sum_pos = pos_df[pos_cols].sum(axis=1, skipna=True)
+        ratio = sum_pos / sum_nv.replace(0, np.nan)
+        merged["utilization_rate"] = ratio.fillna(0.0).to_numpy()
+        merged["position_value"] = (sum_pos / len(pos_cols)).to_numpy()
 
     out = merged.reset_index().rename(columns={"index": "trade_date"})
 
@@ -550,11 +728,12 @@ def plot_net_value(df, win_rates=None):
         shared_xaxes=True,
         row_heights=[0.7, 0.3],
         vertical_spacing=0.05,
-        subplot_titles=("净值走势图", "资金利用率"),
+        specs=[[{}], [{"secondary_y": True}]],
+        subplot_titles=("净值走势图", "仓位/市值"),
     )
 
     for col in df.columns:
-        if col not in ("trade_date", "trade_date_str", "utilization_rate"):
+        if col not in ("trade_date", "trade_date_str", "utilization_rate", "position_value"):
             if isinstance(win_rates, dict) and "日胜率" in win_rates:
                 legend_name = col
             else:
@@ -576,7 +755,31 @@ def plot_net_value(df, win_rates=None):
                 col=1,
             )
 
-    if "utilization_rate" in df.columns:
+    if "position_value" in df.columns:
+        fig.add_trace(
+            go.Bar(
+                x=df["trade_date_str"],
+                y=df["position_value"],
+                name="真实市值",
+                opacity=0.6,
+            ),
+            row=2,
+            col=1,
+            secondary_y=False,
+        )
+        if "utilization_rate" in df.columns:
+            fig.add_trace(
+                go.Scatter(
+                    x=df["trade_date_str"],
+                    y=df["utilization_rate"],
+                    mode="lines",
+                    name="资金利用率",
+                ),
+                row=2,
+                col=1,
+                secondary_y=True,
+            )
+    elif "utilization_rate" in df.columns:
         fig.add_trace(
             go.Bar(
                 x=df["trade_date_str"],
@@ -586,6 +789,7 @@ def plot_net_value(df, win_rates=None):
             ),
             row=2,
             col=1,
+            secondary_y=False,
         )
 
     main_title = "净值与资金利用率"
@@ -625,7 +829,8 @@ def plot_net_value(df, win_rates=None):
     )
 
     fig.update_yaxes(title_text="净值", row=1, col=1)
-    fig.update_yaxes(title_text="资金利用率", tickformat=".0%", row=2, col=1)
+    fig.update_yaxes(title_text="市值", row=2, col=1, secondary_y=False)
+    fig.update_yaxes(title_text="资金利用率", tickformat=".0%", row=2, col=1, secondary_y=True)
 
     fig.show()
 
@@ -660,6 +865,7 @@ def save_net_value_date(*, store: MemoryStore | None = None):
             store.return_date_with_returns_dict[name] = processed
         if cfg.run.risk_control:
             _write_risk_summary(processed_summary, store=store, output_folder=output_folder)
+            _write_risk_events(processed_summary, store=store, output_folder=output_folder)
         print("计算最终净值（fast_pipeline=1：输出写入内存）")
         merge_net_value_by_trade_date(store=store)
         print("净值数据处理完成（已写入 merged_net_value_df）")
@@ -695,6 +901,7 @@ def save_net_value_date(*, store: MemoryStore | None = None):
             print(f"处理完成：{file}")
     if cfg.run.risk_control:
         _write_risk_summary(processed_summary, store=store, output_folder=output_folder)
+        _write_risk_events(processed_summary, store=store, output_folder=output_folder)
     print("计算最终净值")
     merge_net_value_by_trade_date(store=store)
     print("净值数据处理完成")

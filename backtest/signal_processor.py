@@ -47,7 +47,11 @@ def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") ->
     return out
 
 
-def read_and_concat_excels(folder_path: str | Path) -> Tuple[pd.DataFrame, pd.DataFrame]:
+def read_and_concat_excels(
+    folder_path: str | Path,
+    *,
+    allowed_stock_codes: set[str] | None = None,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
     读取信号文件夹下所有信号文件，纵向合并。
     返回合并数据与读取报告。
@@ -82,6 +86,13 @@ def read_and_concat_excels(folder_path: str | Path) -> Tuple[pd.DataFrame, pd.Da
             continue
 
         filepath = os.path.join(str(folder_path), filename)
+        if allowed_stock_codes is not None:
+            base = os.path.splitext(filename)[0]
+            if base.endswith("_signal"):
+                base = base[: -len("_signal")]
+            if base not in allowed_stock_codes:
+                records.append({"filename": filename, "status": "skipped", "reason": "not_in_allowlist"})
+                continue
         try:
             if ext == ".csv":
                 df, used_engine = _read_csv_strict(filepath)
@@ -123,14 +134,22 @@ def read_and_concat_excels(folder_path: str | Path) -> Tuple[pd.DataFrame, pd.Da
     return combined_df, report_df
 
 
-def read_and_concat_dict(stock_df_dict: dict[str, pd.DataFrame]) -> Tuple[pd.DataFrame, pd.DataFrame]:
+def read_and_concat_dict(
+    stock_df_dict: dict[str, pd.DataFrame],
+    *,
+    allowed_stock_codes: set[str] | None = None,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
     从内存字典读取信号数据并合并。
     """
     all_dfs = []
     records = []
 
-    for stock in sorted(stock_df_dict.keys(), key=str):
+    keys = sorted(stock_df_dict.keys(), key=str)
+    if allowed_stock_codes is not None:
+        keys = [k for k in keys if k in allowed_stock_codes]
+
+    for stock in keys:
         df = stock_df_dict.get(stock)
 
         if df is None:
@@ -299,6 +318,7 @@ def save_signal_data(
     start_time: str | None = None,
     end_time: str | None = None,
     trade_func=None,
+    allowed_stock_codes: set[str] | None = None,
     store: MemoryStore | None = None,
 ) -> Tuple[Optional[pd.DataFrame], Optional[list[pd.Timestamp]]]:
     """
@@ -315,29 +335,12 @@ def save_signal_data(
     print(f"Tushare 返回 {len(trade_days)} 个交易日")
 
     signal_dir = str(cfg.paths.signal_data)
-    if fast_pipeline and (not store.signal_data_dict) and os.path.isdir(signal_dir):
-        for filename in sorted(os.listdir(signal_dir), key=str.casefold):
-            lower = filename.lower()
-            if not lower.endswith("_signal.csv"):
-                continue
-            stock_code = filename[: -len("_signal.csv")]
-            path = os.path.join(signal_dir, filename)
-            try:
-                df_one = pd.read_csv(path, encoding="utf-8-sig")
-            except Exception:
-                continue
-            if df_one is None or df_one.empty:
-                continue
-            try:
-                df_one = normalize_signal_frame(df_one)
-            except Exception:
-                continue
-            store.signal_data_dict[stock_code] = df_one
-
     if fast_pipeline:
-        df, read_report = read_and_concat_dict(store.signal_data_dict)
+        if not store.signal_data_dict:
+            raise RuntimeError("fast_pipeline=1 但 signal_data_dict 为空：请先运行批量回测生成信号。")
+        df, read_report = read_and_concat_dict(store.signal_data_dict, allowed_stock_codes=allowed_stock_codes)
     else:
-        df, read_report = read_and_concat_excels(signal_dir)
+        df, read_report = read_and_concat_excels(signal_dir, allowed_stock_codes=allowed_stock_codes)
 
     report_path = os.path.join(signal_dir, "signal_input_report.csv")
     if fast_pipeline:
@@ -380,6 +383,10 @@ def save_signal_data(
     df_temp = df[df["trade_date"].dt.normalize().isin(trade_days)]
     df_temp = df_temp[df_temp["direction"] == "buy"]
     df_temp = df_temp.copy()
+
+    sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != "trade_date"]
+    if not sort_spec_cols:
+        raise KeyError("TopN 排序列为空：请在策略中提供 rank/score 等排序字段。")
 
     sort_cols = ["trade_date"]
     sort_asc = [True]

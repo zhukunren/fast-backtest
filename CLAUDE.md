@@ -121,7 +121,6 @@ Edit `config/config.ini` or set environment variables (env var overrides INI):
 | `STRATEGY_MODULE` | Strategy module path | From config.ini | `strategies.builtin.sma_cross` |
 | `FAST_PIPELINE` | 1=memory mode (fast, no intermediate CSV), 0=file mode | 1 | `$env:FAST_PIPELINE="0"` |
 | `OFFSET_DAYS` | Warmup trading days for indicators/timing | 0 | `$env:OFFSET_DAYS="250"` |
-| `RUN_BACKTEST` | 1=run backtest, 0=skip | 1 | |
 | `COMPUTE_METRICS` | 1=compute backtest metrics, 0=signals only | 1 | |
 | `N_JOBS` | Joblib processes (auto=detect CPU cores) | auto | `$env:N_JOBS="4"` |
 | `CLEAR_OUTPUTS` | 1=clean known output folders before run | 0 | `$env:CLEAR_OUTPUTS="1"` |

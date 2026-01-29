@@ -88,7 +88,6 @@ class BacktestConfig:
 class RunConfig:
     clear_outputs: bool
     clear_all_tables: bool
-    run_backtest: bool
     plot_net_value: bool
     compute_metrics: bool
     fast_pipeline: bool
@@ -279,7 +278,6 @@ def load_config() -> AppConfig:
     run = RunConfig(
         clear_outputs=_parse_bool(_pick_env("CLEAR_OUTPUTS", parser.get("run", "clear_outputs", fallback="0")), False),
         clear_all_tables=_parse_bool(_pick_env("CLEAR_ALL_TABLES", parser.get("run", "clear_all_tables", fallback="0")), False),
-        run_backtest=_parse_bool(_pick_env("RUN_BACKTEST", parser.get("run", "run_backtest", fallback="1")), True),
         plot_net_value=_parse_bool(_pick_env("PLOT_NET_VALUE", parser.get("run", "plot_net_value", fallback="1")), True),
         compute_metrics=_parse_bool(_pick_env("COMPUTE_METRICS", parser.get("run", "compute_metrics", fallback="1")), True),
         fast_pipeline=_parse_bool(_pick_env("FAST_PIPELINE", parser.get("run", "fast_pipeline", fallback="1")), True),

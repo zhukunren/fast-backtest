@@ -127,29 +127,11 @@ def save_paper_trading_data(
 
     print("生成滚动交易列表中...")
 
-    if signal_df is None:
-        if fast_pipeline:
-            if store.merged_signals_df is None or store.merged_signals_df.empty:
-                signal_path = os.path.join(str(cfg.paths.signal_data), "merged_signals.csv")
-                if os.path.exists(signal_path):
-                    store.merged_signals_df = pd.read_csv(signal_path)
-                else:
-                    raise FileNotFoundError(
-                        "fast_pipeline=1 且未提供 signal_df：请先运行 save_signal_data(return_data=True) 生成 TopN，"
-                        f"或确保 {signal_path} 已存在。"
-                    )
-            stock_df = store.merged_signals_df.copy()
-        else:
-            signal_path = os.path.join(str(cfg.paths.signal_data), "merged_signals.csv")
-            if not os.path.exists(signal_path):
-                raise FileNotFoundError(f"merged_signals.csv 不存在：{signal_path}")
-            stock_df = pd.read_csv(signal_path)
-    else:
-        if signal_df is None or signal_df.empty:
-            raise ValueError("传入的 signal_df 为空，无法生成滚动交易列表。")
-        if not {"trade_date", "stock_code"}.issubset(signal_df.columns):
-            raise KeyError("传入的 signal_df 缺少必要列（trade_date/stock_code），无法生成滚动交易列表。")
-        stock_df = signal_df.copy()
+    if signal_df is None or signal_df.empty:
+        raise ValueError("未提供 signal_df：请使用 save_signal_data(return_data=True) 传入本次回测的 TopN。")
+    if not {"trade_date", "stock_code"}.issubset(signal_df.columns):
+        raise KeyError("传入的 signal_df 缺少必要列（trade_date/stock_code），无法生成滚动交易列表。")
+    stock_df = signal_df.copy()
 
     stock_df["trade_date"] = pd.to_datetime(stock_df["trade_date"], errors="raise").dt.normalize()
     if stock_df["trade_date"].isna().any():
@@ -163,6 +145,10 @@ def save_paper_trading_data(
         raise RuntimeError("TopN 信号为空，无法生成滚动交易列表。")
 
     spec = get_strategy_spec()
+    sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != "trade_date"]
+    if not sort_spec_cols:
+        raise KeyError("TopN 排序列为空：请在策略中提供 rank/score 等排序字段。")
+
     sort_cols = []
     sort_asc = []
     for col, asc in spec.sort_spec:

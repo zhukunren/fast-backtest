@@ -211,13 +211,18 @@ def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_
     entry = directions.shift(1).eq("buy").fillna(False).to_numpy(dtype=bool)
     exit_ = directions.eq("sell").fillna(False).to_numpy(dtype=bool)
 
+    allow_intraday = bool(getattr(policy, "allow_intraday", False))
+
     positions = np.zeros(n, dtype=int)
     prev = 0
     for i in range(n):
         e = entry[i]
         x = exit_[i]
         if prev == 0 and e:
-            curr = 0 if x else 1
+            if x and (not allow_intraday):
+                curr = 1
+            else:
+                curr = 0 if x else 1
         elif prev == 1 and x:
             curr = 0
         else:
@@ -230,14 +235,25 @@ def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_
     prev_close = np.roll(close_arr, 1)
     prev_close[0] = 0.0
 
-    oc_return = np.where(open_arr != 0, close_arr / open_arr - 1, 0.0)
-    cc_return = np.where(prev_close != 0, close_arr / prev_close - 1, 0.0)
+    oc_return = np.zeros(n, dtype="float64")
+    oc_mask = open_arr != 0
+    if oc_mask.any():
+        oc_return[oc_mask] = close_arr[oc_mask] / open_arr[oc_mask] - 1.0
+
+    cc_return = np.zeros(n, dtype="float64")
+    cc_mask = prev_close != 0
+    if cc_mask.any():
+        cc_return[cc_mask] = close_arr[cc_mask] / prev_close[cc_mask] - 1.0
     cc_return[0] = 0.0
 
     prev_pos = np.roll(positions, 1)
     prev_pos[0] = 0
-    mask_intraday = (prev_pos == 0) & entry & exit_
-    mask_open_only = (prev_pos == 0) & entry & (~exit_)
+    if allow_intraday:
+        mask_intraday = (prev_pos == 0) & entry & exit_
+        mask_open_only = (prev_pos == 0) & entry & (~exit_)
+    else:
+        mask_intraday = np.zeros(n, dtype=bool)
+        mask_open_only = (prev_pos == 0) & entry
     mask_hold = (prev_pos == 1) & (~exit_)
     mask_close = (prev_pos == 1) & exit_
 
@@ -245,7 +261,9 @@ def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_
     if policy.sell_timing == "next_open":
         daily_returns[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
         daily_returns[mask_hold] = cc_return[mask_hold]
-        oc_prev = np.where(prev_close != 0, open_arr / prev_close - 1, 0.0)
+        oc_prev = np.zeros(n, dtype="float64")
+        if cc_mask.any():
+            oc_prev[cc_mask] = open_arr[cc_mask] / prev_close[cc_mask] - 1.0
         daily_returns[mask_close] = oc_prev[mask_close]
     else:
         daily_returns[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]

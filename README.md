@@ -137,7 +137,6 @@ def trade_function(df):
 主要配置项 (`config/config.ini`):
 
 - `fast_pipeline`: 1=内存模式(快), 0=文件模式
-- `run_backtest`: 1=执行回测, 0=跳过
 - `compute_metrics`: 1=计算指标, 0=仅生成信号
 - `offset_days`: 数据预热交易日数（指标/择时使用；输出仍裁剪到 start/end）
 - `n_jobs`: 并行进程数 (auto=自动)
@@ -146,6 +145,7 @@ def trade_function(df):
 - `exec_buy_timing`: 买入执行口径（默认 `next_open`）
 - `exec_sell_timing`: 卖出执行口径（默认 `signal_close`，可选 `next_open`）
 - `exec_shift_t1`: 1=买入后次日卖出信号顺延，避免 T+1 违规
+- `exec_allow_intraday`: 1=允许同日进出（仅在 `signal_close` 生效），0=禁用
 - `check_trade_calendar`: 1=启用交易日历与行情缺失检查
 - `trade_calendar_missing_warn_ratio`: 缺失占比阈值，超过则报警
 
@@ -160,6 +160,7 @@ def trade_function(df):
 - 回测元信息：`output/run_meta/<run_id>.json`
 - 回测日志：`output/logs/backtest_<run_id>.log`
 - 风控摘要（开启 risk_control）：`output/net_value_unique_date/risk_control_summary.csv`（或 FAST_PIPELINE 内存）
+- 风控事件（触发/持续/恢复）：`output/net_value_unique_date/risk_control_events.csv`（或 FAST_PIPELINE 内存）
 
 ## 测试
 

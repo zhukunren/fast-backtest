@@ -14,7 +14,6 @@ if str(ROOT) not in sys.path:
 
 GRID_SCRATCH = Path("output") / "grid_search" / "scratch"
 os.environ.setdefault("FAST_PIPELINE", "1")
-os.environ.setdefault("RUN_BACKTEST", "1")
 os.environ.setdefault("PLOT_NET_VALUE", "0")
 os.environ.setdefault("COMPUTE_METRICS", "0")
 os.environ.setdefault("PROFILE_TIMING", "0")
