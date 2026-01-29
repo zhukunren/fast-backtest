@@ -14,6 +14,24 @@ class Strategy(BaseStrategy):
         "sort_spec": ["-score"],
         "portfolio_num_j": 5,
         "portfolio_num_i": 2,
+        "risk_control": {
+            "enable_nv": False,   # 净值风控开关
+            "enable_dd": False,   # 回撤风控开关
+            # 回撤阈值（负值）：warning/danger/lock
+            "warn_dd": -0.05,
+            "danger_dd": -0.08,
+            "lock_dd": -0.12,
+            # 风控仓位比例（净值风控）
+            "nv_ratio_normal": 1.0,
+            "nv_ratio_warning": 0.8,
+            "nv_ratio_danger": 0.5,
+            "nv_ratio_clear": 0.3,
+            # 风控仓位比例（回撤风控）
+            "dd_ratio_normal": 1.0,
+            "dd_ratio_warning": 0.8,
+            "dd_ratio_danger": 0.5,
+            "dd_ratio_lock": 0.3,
+        },
     }
 
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:

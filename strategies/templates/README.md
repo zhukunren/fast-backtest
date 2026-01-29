@@ -12,7 +12,8 @@ This folder contains the canonical template used for AI or manual strategy creat
 ## How to Use
 1. Copy the template to `strategies/builtin/` (tracked) or `strategies/generated/` (temporary).
 2. Edit only the `<editable>` blocks plus `STRATEGY_META`. Enable timing via `STRATEGY_META["use_index_timing"]`.
-3. Point the runner to your module:
+3. Risk control is configured in `STRATEGY_META["risk_control"]` with independent `enable_nv` / `enable_dd` toggles.
+4. Point the runner to your module:
    ```powershell
    $env:STRATEGY_MODULE="strategies.builtin.my_strategy"
    python main.py

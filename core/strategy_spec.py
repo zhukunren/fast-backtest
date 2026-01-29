@@ -29,6 +29,32 @@ class StrategySpec:
         }
 
 
+@dataclass(frozen=True)
+class RiskControlSpec:
+    enable_nv: bool
+    enable_dd: bool
+    warn_dd: float
+    danger_dd: float
+    lock_dd: float
+    nv_ratios: tuple[float, float, float, float]
+    dd_ratios: tuple[float, float, float, float]
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.enable_nv) or bool(self.enable_dd)
+
+    def to_dict(self) -> dict:
+        return {
+            "enable_nv": bool(self.enable_nv),
+            "enable_dd": bool(self.enable_dd),
+            "warn_dd": float(self.warn_dd),
+            "danger_dd": float(self.danger_dd),
+            "lock_dd": float(self.lock_dd),
+            "nv_ratios": list(self.nv_ratios),
+            "dd_ratios": list(self.dd_ratios),
+        }
+
+
 def _require_bool(value: Any, *, field: str) -> bool:
     if value is None:
         raise ValueError(f"{field} 不能为空（需要 bool 或可解析的字符串）")
@@ -52,6 +78,37 @@ def _require_int(value: Any, *, field: str, min_value: int = 1) -> int:
     if v < min_value:
         raise ValueError(f"{field} 必须 >= {min_value}，实际为 {v}")
     return v
+
+
+def _optional_bool(value: Any, *, field: str, default: bool) -> bool:
+    if value is None:
+        return default
+    return _require_bool(value, field=field)
+
+
+def _optional_float(value: Any, *, field: str, default: float) -> float:
+    if value is None:
+        return default
+    try:
+        return float(str(value).strip())
+    except Exception:
+        raise ValueError(f"{field} 无法解析为 float: {value!r}") from None
+
+
+def _parse_ratio_tuple(value: Any, *, field: str, default: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    if value is None:
+        return default
+    if isinstance(value, str):
+        parts = [x.strip() for x in value.split(",") if x.strip()]
+        value = parts
+    if isinstance(value, (list, tuple)):
+        if len(value) != 4:
+            raise ValueError(f"{field} 需要 4 个数值，实际为 {len(value)}: {value!r}")
+        try:
+            return tuple(float(x) for x in value)  # type: ignore[return-value]
+        except Exception:
+            raise ValueError(f"{field} 无法解析为 float 列表: {value!r}") from None
+    raise ValueError(f"{field} 类型不支持: {type(value).__name__} (支持 list/tuple/逗号分隔字符串)")
 
 
 def parse_sort_spec(raw: Any) -> tuple[tuple[str, bool], ...]:
@@ -140,6 +197,105 @@ def _collect_strategy_meta(module: Any) -> dict[str, Any]:
     return meta
 
 
+def _collect_risk_meta(meta: dict[str, Any]) -> dict[str, Any]:
+    risk: dict[str, Any] = {}
+    for key in ("risk_control", "risk_config", "risk"):
+        raw = meta.get(key)
+        if isinstance(raw, dict):
+            risk.update(raw)
+    for k, v in meta.items():
+        if not isinstance(k, str):
+            continue
+        if k.startswith("risk_") and k not in risk:
+            risk[k] = v
+    return risk
+
+
+def get_strategy_risk_config() -> RiskControlSpec:
+    """
+    从策略模块读取风控配置（净值/回撤独立开关）。
+    """
+    module = get_strategy_module()
+    meta = _collect_strategy_meta(module)
+    risk = _collect_risk_meta(meta)
+
+    enable_nv = _optional_bool(
+        risk.get("enable_nv", risk.get("risk_nv_enable", risk.get("risk_nv_enabled"))),
+        field="risk.enable_nv",
+        default=False,
+    )
+    enable_dd = _optional_bool(
+        risk.get("enable_dd", risk.get("risk_dd_enable", risk.get("risk_dd_enabled"))),
+        field="risk.enable_dd",
+        default=False,
+    )
+
+    warn_dd = _optional_float(risk.get("warn_dd", risk.get("risk_warn_dd")), field="risk.warn_dd", default=-0.10)
+    danger_dd = _optional_float(risk.get("danger_dd", risk.get("risk_danger_dd")), field="risk.danger_dd", default=-0.20)
+    lock_dd = _optional_float(risk.get("lock_dd", risk.get("risk_lock_dd")), field="risk.lock_dd", default=-0.30)
+
+    nv_ratio_normal = _optional_float(
+        risk.get("nv_ratio_normal", risk.get("risk_nv_ratio_normal")),
+        field="risk.nv_ratio_normal",
+        default=1.0,
+    )
+    nv_ratio_warning = _optional_float(
+        risk.get("nv_ratio_warning", risk.get("risk_nv_ratio_warning")),
+        field="risk.nv_ratio_warning",
+        default=0.8,
+    )
+    nv_ratio_danger = _optional_float(
+        risk.get("nv_ratio_danger", risk.get("risk_nv_ratio_danger")),
+        field="risk.nv_ratio_danger",
+        default=0.5,
+    )
+    nv_ratio_clear = _optional_float(
+        risk.get("nv_ratio_clear", risk.get("risk_nv_ratio_clear")),
+        field="risk.nv_ratio_clear",
+        default=0.3,
+    )
+    dd_ratio_normal = _optional_float(
+        risk.get("dd_ratio_normal", risk.get("risk_dd_ratio_normal")),
+        field="risk.dd_ratio_normal",
+        default=1.0,
+    )
+    dd_ratio_warning = _optional_float(
+        risk.get("dd_ratio_warning", risk.get("risk_dd_ratio_warning")),
+        field="risk.dd_ratio_warning",
+        default=0.8,
+    )
+    dd_ratio_danger = _optional_float(
+        risk.get("dd_ratio_danger", risk.get("risk_dd_ratio_danger")),
+        field="risk.dd_ratio_danger",
+        default=0.5,
+    )
+    dd_ratio_lock = _optional_float(
+        risk.get("dd_ratio_lock", risk.get("risk_dd_ratio_lock")),
+        field="risk.dd_ratio_lock",
+        default=0.3,
+    )
+
+    nv_ratios = _parse_ratio_tuple(
+        risk.get("nv_ratios", risk.get("risk_nv_ratios")),
+        field="risk.nv_ratios",
+        default=(nv_ratio_normal, nv_ratio_warning, nv_ratio_danger, nv_ratio_clear),
+    )
+    dd_ratios = _parse_ratio_tuple(
+        risk.get("dd_ratios", risk.get("risk_dd_ratios")),
+        field="risk.dd_ratios",
+        default=(dd_ratio_normal, dd_ratio_warning, dd_ratio_danger, dd_ratio_lock),
+    )
+
+    return RiskControlSpec(
+        enable_nv=enable_nv,
+        enable_dd=enable_dd,
+        warn_dd=warn_dd,
+        danger_dd=danger_dd,
+        lock_dd=lock_dd,
+        nv_ratios=nv_ratios,
+        dd_ratios=dd_ratios,
+    )
+
 # 缓存的策略模块引用
 _strategy_module_cache: Optional[Any] = None
 
@@ -214,7 +370,13 @@ def write_strategy_spec(path: str | Path, spec: StrategySpec) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
 
-    payload = json.dumps(spec.to_dict(), ensure_ascii=False, indent=2)
+    payload_dict = spec.to_dict()
+    try:
+        payload_dict["risk_control"] = get_strategy_risk_config().to_dict()
+    except Exception:
+        payload_dict["risk_control"] = None
+
+    payload = json.dumps(payload_dict, ensure_ascii=False, indent=2)
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(payload, encoding="utf-8")
     os.replace(str(tmp), str(p))

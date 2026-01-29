@@ -432,7 +432,7 @@ def save_signal_data(
         .fillna(0)
         .astype(int)
         .reset_index()
-        .sort_values("trade_date")
+        .sort_values("trade_date", kind="mergesort")
     )
     summary_path = os.path.join(signal_dir, "signal_daily_summary.csv")
     if fast_pipeline:

@@ -72,6 +72,7 @@ def _parse_date_yyyymmdd_or_iso(value):
 
 
 
+
 def read_day_from_mysql(
     symbol_code: str,
     symbol_type: str = 'stock',
@@ -168,7 +169,7 @@ def read_day_from_mysql(
         bad = df.loc[df['trade_date'].isna()].head(5).to_dict(orient="records")
         raise ValueError(f"MySQL 返回的 trade_date 存在 NaT: 示例={bad}")
 
-    df.sort_values(by='trade_date', inplace=True)
+    df.sort_values(by='trade_date', kind="mergesort", inplace=True)
     df.reset_index(drop=True, inplace=True)
     df.rename(columns={'ts_code': 'stock_code'}, inplace=True)
 
@@ -313,7 +314,7 @@ def get_trade_calendar(start_date: str, end_date: str, exchange: str = '') -> pd
         raise RuntimeError(f"Tushare trade_cal 获取失败: err={e}") from e
 
     df['cal_date'] = pd.to_datetime(df['cal_date'], format='%Y%m%d')
-    df = df.sort_values('cal_date').reset_index(drop=True)
+    df = df.sort_values('cal_date', kind="mergesort").reset_index(drop=True)
     return df
 
 
@@ -328,7 +329,7 @@ def _cached_trade_days(cal_start: str, cal_end: str, exchange: str) -> tuple[pd.
     if days.isna().any():
         bad = cal.loc[days.isna()].head(5).to_dict(orient="records")
         raise ValueError(f"trade_cal cal_date 存在无法解析的日期（示例：{bad}）")
-    days = days.dropna().drop_duplicates().sort_values()
+    days = days.dropna().drop_duplicates().sort_values(kind="mergesort")
     if days.empty:
         raise RuntimeError(
             f"trade_cal 解析后为空: exchange={exchange!r} start_date={cal_start!r} end_date={cal_end!r}"

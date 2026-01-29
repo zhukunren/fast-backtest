@@ -257,6 +257,7 @@ AI 生成与迭代流程:
 ========================================================================
 
 主配置文件：config/config.ini
+说明：风控参数已迁移至策略 `STRATEGY_META["risk_control"]`（净值/回撤独立开关）。
 
 [ai] 部分：
   api_key        - Qwen API密钥
@@ -291,6 +292,8 @@ AI 生成与迭代流程:
   - tests/test_basic.py
   - tests/test_state_machine.py
   - tests/test_schema.py
+  - tests/test_segment_order.py
+  - tests/test_risk_config.py
   - ai/test_e2e.py
 
 ========================================================================

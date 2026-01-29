@@ -95,6 +95,14 @@ def main():
         )
         write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
         return
+    print(
+        "[RUN] fast_pipeline=%s compute_metrics=%s build_trade_segments=%s"
+        % (
+            bool(cfg.run.fast_pipeline),
+            bool(cfg.run.compute_metrics),
+            bool(getattr(cfg.run, "build_trade_segments", False)),
+        )
+    )
     prefixes = ",".join(cfg.backtest.universe_prefixes)
     if not prefixes:
         prefixes = "ALL"
@@ -147,6 +155,23 @@ def main():
         return
 
     spec = get_strategy_spec()
+    try:
+        from core.strategy_spec import get_strategy_risk_config
+
+        risk_cfg = get_strategy_risk_config()
+        if risk_cfg.enabled:
+            warn_dd = float(risk_cfg.warn_dd)
+            danger_dd = float(risk_cfg.danger_dd)
+            lock_dd = float(risk_cfg.lock_dd)
+            if not (lock_dd <= danger_dd <= warn_dd <= 0):
+                msg = (
+                    "risk_control thresholds not ordered: "
+                    f"lock={lock_dd}, danger={danger_dd}, warn={warn_dd} (expected lock<=danger<=warn<=0)"
+                )
+                print(f"[WARN] {msg}")
+                logger.warning("risk_control_config %s", msg)
+    except Exception as e:
+        logger.warning("risk_control_config_invalid error=%s", e)
     print(
         f"[STRATEGY] TopN={int(spec.top_n)} "
         f"sort_spec={list(spec.sort_spec)} "

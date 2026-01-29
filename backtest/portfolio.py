@@ -94,6 +94,7 @@ def run_portfolio_backtest(
     Path(cfg.paths.signal_data).mkdir(parents=True, exist_ok=True)
     write_strategy_spec(Path(cfg.paths.signal_data) / "strategy_spec.json", spec)
 
+    # Pipeline: batch backtest -> TopN -> rolling portfolio -> net value
     # 1. 批量回测（每次回测独立生成信号）
     with timer.measure("backtest_all_stocks"):
         results = backtest_all_stocks(start_time, end_time, trade_func, store=store)

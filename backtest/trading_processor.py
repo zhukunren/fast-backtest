@@ -46,7 +46,7 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
         df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
         if df["trade_date"].isna().any():
             raise ValueError("trade_date 存在 NaT，无法提取交易段落。")
-        df = df.sort_values("trade_date").reset_index(drop=True)
+        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
     else:
         if not isinstance(df.index, pd.RangeIndex):
             df = df.reset_index(drop=True)

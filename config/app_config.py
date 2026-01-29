@@ -93,18 +93,6 @@ class RunConfig:
     fast_pipeline: bool
     build_trade_segments: bool
     profile_timing: bool
-    risk_control: bool
-    risk_warn_dd: float
-    risk_danger_dd: float
-    risk_lock_dd: float
-    risk_nv_ratio_normal: float
-    risk_nv_ratio_warning: float
-    risk_nv_ratio_danger: float
-    risk_nv_ratio_clear: float
-    risk_dd_ratio_normal: float
-    risk_dd_ratio_warning: float
-    risk_dd_ratio_danger: float
-    risk_dd_ratio_lock: float
     exec_buy_timing: str
     exec_sell_timing: str
     exec_shift_t1: bool
@@ -283,42 +271,6 @@ def load_config() -> AppConfig:
         fast_pipeline=_parse_bool(_pick_env("FAST_PIPELINE", parser.get("run", "fast_pipeline", fallback="1")), True),
         build_trade_segments=_parse_bool(_pick_env("BUILD_TRADE_SEGMENTS", parser.get("run", "build_trade_segments", fallback="0")), False),
         profile_timing=_parse_bool(_pick_env("PROFILE_TIMING", parser.get("run", "profile_timing", fallback="0")), False),
-        risk_control=_parse_bool(_pick_env("RISK_CONTROL", parser.get("run", "risk_control", fallback="0")), False),
-        risk_warn_dd=_parse_float(_pick_env("RISK_WARN_DD", parser.get("run", "risk_warn_dd", fallback="-0.10")), -0.10),
-        risk_danger_dd=_parse_float(_pick_env("RISK_DANGER_DD", parser.get("run", "risk_danger_dd", fallback="-0.20")), -0.20),
-        risk_lock_dd=_parse_float(_pick_env("RISK_LOCK_DD", parser.get("run", "risk_lock_dd", fallback="-0.30")), -0.30),
-        risk_nv_ratio_normal=_parse_float(
-            _pick_env("RISK_NV_RATIO_NORMAL", parser.get("run", "risk_nv_ratio_normal", fallback="1.0")),
-            1.0,
-        ),
-        risk_nv_ratio_warning=_parse_float(
-            _pick_env("RISK_NV_RATIO_WARNING", parser.get("run", "risk_nv_ratio_warning", fallback="0.8")),
-            0.8,
-        ),
-        risk_nv_ratio_danger=_parse_float(
-            _pick_env("RISK_NV_RATIO_DANGER", parser.get("run", "risk_nv_ratio_danger", fallback="0.5")),
-            0.5,
-        ),
-        risk_nv_ratio_clear=_parse_float(
-            _pick_env("RISK_NV_RATIO_CLEAR", parser.get("run", "risk_nv_ratio_clear", fallback="0.3")),
-            0.3,
-        ),
-        risk_dd_ratio_normal=_parse_float(
-            _pick_env("RISK_DD_RATIO_NORMAL", parser.get("run", "risk_dd_ratio_normal", fallback="1.0")),
-            1.0,
-        ),
-        risk_dd_ratio_warning=_parse_float(
-            _pick_env("RISK_DD_RATIO_WARNING", parser.get("run", "risk_dd_ratio_warning", fallback="0.8")),
-            0.8,
-        ),
-        risk_dd_ratio_danger=_parse_float(
-            _pick_env("RISK_DD_RATIO_DANGER", parser.get("run", "risk_dd_ratio_danger", fallback="0.5")),
-            0.5,
-        ),
-        risk_dd_ratio_lock=_parse_float(
-            _pick_env("RISK_DD_RATIO_LOCK", parser.get("run", "risk_dd_ratio_lock", fallback="0.3")),
-            0.3,
-        ),
         exec_buy_timing=_pick_env("EXEC_BUY_TIMING", parser.get("run", "exec_buy_timing", fallback="next_open")).strip().lower() or "next_open",
         exec_sell_timing=_pick_env("EXEC_SELL_TIMING", parser.get("run", "exec_sell_timing", fallback="signal_close")).strip().lower() or "signal_close",
         exec_shift_t1=_parse_bool(_pick_env("EXEC_SHIFT_T1", parser.get("run", "exec_shift_t1", fallback="1")), True),

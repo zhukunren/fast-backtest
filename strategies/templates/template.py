@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from data.data_loader import read_day_from_mysql
 from strategies.strategy_utils import (
     apply_timing_filter,
     normalize_columns,
@@ -30,12 +29,31 @@ STRATEGY_META = {
     "use_index_timing": False,  # 是否启用择时
     "portfolio_num_j": 5,  # 滚动仓位，资金分为N个仓位
     "portfolio_num_i": 2,  # 每个仓位分平均分N个子仓位
+    "risk_control": {
+        "enable_nv": False,   # 净值风控开关
+        "enable_dd": False,   # 回撤风控开关
+        # 回撤阈值（负值）：warning/danger/lock
+        "warn_dd": -0.05,
+        "danger_dd": -0.08,
+        "lock_dd": -0.12,
+        # 风控仓位比例（净值风控）
+        "nv_ratio_normal": 1.0,
+        "nv_ratio_warning": 0.8,
+        "nv_ratio_danger": 0.5,
+        "nv_ratio_clear": 0.3,
+        # 风控仓位比例（回撤风控）
+        "dd_ratio_normal": 1.0,
+        "dd_ratio_warning": 0.8,
+        "dd_ratio_danger": 0.5,
+        "dd_ratio_lock": 0.3,
+    },
 }
 
 # ==========================================================
 # AI 修改提示（务必遵守）
 # - 择时逻辑通过公共函数 apply_timing_filter 调用 build_time_ok
 # - 是否启用择时通过 STRATEGY_META["use_index_timing"] 控制
+# - 风控通过 STRATEGY_META["risk_control"] 控制（enable_nv/enable_dd）
 # - time_ok: bool，True=允许买入；仅影响 buy_cond
 # - score: sort_spec 必填时，必须提供对应字段，必须数值型，NaN 建议填极小值
 # - direction: 只能在信号生成区写入 buy/sell/""
@@ -153,7 +171,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     df["vol_ratio"] = df["volume"] / df["vol_ma_20"]
     df["vol_ratio"] = df["vol_ratio"].replace([np.inf, -np.inf], np.nan)
     # </editable>
-
+    
     # ==========================================================
     # 1.2) TopN 排名特征计算区（ONLY topn-rank features）需AI自主决策，禁止使用未来数据
     # ==========================================================

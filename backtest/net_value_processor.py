@@ -12,6 +12,7 @@ import pandas as pd
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core import get_store, MemoryStore
+from core.strategy_spec import get_strategy_risk_config
 from .risk_control import apply_risk_control
 
 try:
@@ -24,18 +25,8 @@ except Exception:
 _NET_VALUE_JIT_WARNED = False
 
 
-def _get_risk_ratios(cfg):
-    return (
-        cfg.run.risk_nv_ratio_normal,
-        cfg.run.risk_nv_ratio_warning,
-        cfg.run.risk_nv_ratio_danger,
-        cfg.run.risk_nv_ratio_clear,
-    ), (
-        cfg.run.risk_dd_ratio_normal,
-        cfg.run.risk_dd_ratio_warning,
-        cfg.run.risk_dd_ratio_danger,
-        cfg.run.risk_dd_ratio_lock,
-    )
+def _get_risk_cfg():
+    return get_strategy_risk_config()
 
 
 def _summarize_risk_control(name: str, df: pd.DataFrame) -> dict:
@@ -612,25 +603,27 @@ def merge_net_value_from_trading_dfs(
     cfg = get_config()
     fast_pipeline = bool(cfg.run.fast_pipeline)
     store = store or get_store()
-    nv_ratios, dd_ratios = _get_risk_ratios(cfg)
+    risk_cfg = _get_risk_cfg()
 
     processed = {}
     for name, df in trading_dfs.items():
         if df is None or df.empty:
             raise ValueError(f"{name}: trading_df 为空，无法计算净值。")
         processed_df = add_position_and_returns_close_auto(df)
-        if cfg.run.risk_control:
+        if risk_cfg.enabled:
             processed_df = apply_risk_control(
                 processed_df,
-                warn_dd=cfg.run.risk_warn_dd,
-                danger_dd=cfg.run.risk_danger_dd,
-                lock_dd=cfg.run.risk_lock_dd,
-                nv_ratios=nv_ratios,
-                dd_ratios=dd_ratios,
+                enable_nv=risk_cfg.enable_nv,
+                enable_dd=risk_cfg.enable_dd,
+                warn_dd=risk_cfg.warn_dd,
+                danger_dd=risk_cfg.danger_dd,
+                lock_dd=risk_cfg.lock_dd,
+                nv_ratios=risk_cfg.nv_ratios,
+                dd_ratios=risk_cfg.dd_ratios,
             )
         processed[name] = processed_df
 
-    if cfg.run.risk_control:
+    if risk_cfg.enabled:
         _write_risk_summary(processed, store=store, output_folder=output_folder)
         _write_risk_events(processed, store=store, output_folder=output_folder)
 
@@ -840,7 +833,7 @@ def save_net_value_date(*, store: MemoryStore | None = None):
     cfg = get_config()
     fast_pipeline = bool(cfg.run.fast_pipeline)
     store = store or get_store()
-    nv_ratios, dd_ratios = _get_risk_ratios(cfg)
+    risk_cfg = _get_risk_cfg()
     input_folder = str(cfg.paths.return_date)
     output_folder = str(cfg.paths.return_date_with_returns)
 
@@ -852,18 +845,20 @@ def save_net_value_date(*, store: MemoryStore | None = None):
             if df is None or df.empty:
                 raise ValueError(f"{name}: return_date 为空，无法计算净值。")
             processed = add_position_and_returns_close_auto(df)
-            if cfg.run.risk_control:
+            if risk_cfg.enabled:
                 processed = apply_risk_control(
                     processed,
-                    warn_dd=cfg.run.risk_warn_dd,
-                    danger_dd=cfg.run.risk_danger_dd,
-                    lock_dd=cfg.run.risk_lock_dd,
-                    nv_ratios=nv_ratios,
-                    dd_ratios=dd_ratios,
+                    enable_nv=risk_cfg.enable_nv,
+                    enable_dd=risk_cfg.enable_dd,
+                    warn_dd=risk_cfg.warn_dd,
+                    danger_dd=risk_cfg.danger_dd,
+                    lock_dd=risk_cfg.lock_dd,
+                    nv_ratios=risk_cfg.nv_ratios,
+                    dd_ratios=risk_cfg.dd_ratios,
                 )
                 processed_summary[name] = processed
             store.return_date_with_returns_dict[name] = processed
-        if cfg.run.risk_control:
+        if risk_cfg.enabled:
             _write_risk_summary(processed_summary, store=store, output_folder=output_folder)
             _write_risk_events(processed_summary, store=store, output_folder=output_folder)
         print("计算最终净值（fast_pipeline=1：输出写入内存）")
@@ -887,19 +882,21 @@ def save_net_value_date(*, store: MemoryStore | None = None):
             else:
                 df = pd.read_excel(input_path)
             df_processed = add_position_and_returns_close_auto(df)
-            if cfg.run.risk_control:
+            if risk_cfg.enabled:
                 df_processed = apply_risk_control(
                     df_processed,
-                    warn_dd=cfg.run.risk_warn_dd,
-                    danger_dd=cfg.run.risk_danger_dd,
-                    lock_dd=cfg.run.risk_lock_dd,
-                    nv_ratios=nv_ratios,
-                    dd_ratios=dd_ratios,
+                    enable_nv=risk_cfg.enable_nv,
+                    enable_dd=risk_cfg.enable_dd,
+                    warn_dd=risk_cfg.warn_dd,
+                    danger_dd=risk_cfg.danger_dd,
+                    lock_dd=risk_cfg.lock_dd,
+                    nv_ratios=risk_cfg.nv_ratios,
+                    dd_ratios=risk_cfg.dd_ratios,
                 )
                 processed_summary[filename] = df_processed
             df_processed.to_csv(output_path, index=False)
             print(f"处理完成：{file}")
-    if cfg.run.risk_control:
+    if risk_cfg.enabled:
         _write_risk_summary(processed_summary, store=store, output_folder=output_folder)
         _write_risk_events(processed_summary, store=store, output_folder=output_folder)
     print("计算最终净值")

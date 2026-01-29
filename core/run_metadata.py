@@ -198,6 +198,12 @@ def build_run_metadata(
         meta["execution_policy"] = get_execution_policy(cfg).to_dict()
     except Exception:
         meta["execution_policy"] = None
+    try:
+        from core.strategy_spec import get_strategy_risk_config
+
+        meta["risk_control"] = get_strategy_risk_config().to_dict()
+    except Exception:
+        meta["risk_control"] = None
     if extra:
         meta["extra"] = extra
     return meta

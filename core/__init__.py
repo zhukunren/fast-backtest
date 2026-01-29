@@ -11,11 +11,13 @@ from .global_store import (
 from .strategy_spec import (
     get_strategy_spec,
     StrategySpec,
+    RiskControlSpec,
     parse_sort_spec,
     write_strategy_spec,
     set_strategy_module,
     get_strategy_module,
     resolve_trade_function,
+    get_strategy_risk_config,
 )
 from .run_logger import get_run_logger
 from .run_metadata import build_run_metadata, create_run_id, write_run_metadata
@@ -31,8 +33,8 @@ __all__ = [
     'risk_control_summary_df',
     'clear_memory_outputs', 'get_store', 'create_store', 'MemoryStore',
     # strategy_spec
-    'get_strategy_spec', 'StrategySpec', 'parse_sort_spec', 'write_strategy_spec', 'set_strategy_module',
-    'get_strategy_module', 'resolve_trade_function',
+    'get_strategy_spec', 'StrategySpec', 'RiskControlSpec', 'parse_sort_spec', 'write_strategy_spec',
+    'set_strategy_module', 'get_strategy_module', 'resolve_trade_function', 'get_strategy_risk_config',
     # run metadata/logging
     'get_run_logger', 'build_run_metadata', 'create_run_id', 'write_run_metadata',
     # schema

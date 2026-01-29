@@ -62,7 +62,7 @@
 策略模块支持两种形式:
 1. 定义 `Strategy` 类 (继承 `BaseStrategy`)
 2. 直接提供 `STRATEGY_META` + `trade_function(df)`（系统会自动包装为策略类）
-说明：`top_n` 不再显式配置，默认等于 `portfolio_num_j * portfolio_num_i`；`sort_spec` 必填，需在 trade_function 输出中提供对应排序列；策略必须输出 `buy_signal_raw/sell_signal_raw`（小写），状态机由回测引擎统一处理；系统会自动使用 `stock_code` 作为稳定排序的最后一层。
+说明：`top_n` 不再显式配置，默认等于 `portfolio_num_j * portfolio_num_i`；`sort_spec` 必填，需在 trade_function 输出中提供对应排序列；策略必须输出 `buy_signal_raw/sell_signal_raw`（小写），状态机由回测引擎统一处理；系统会自动使用 `stock_code` 作为稳定排序的最后一层；风控通过 `STRATEGY_META["risk_control"]` 配置（`enable_nv` / `enable_dd` 独立开关）。
 
 示例（类形式）:
 ```python
@@ -89,6 +89,21 @@ STRATEGY_META = {
     "sort_spec": ["-score"],
     "portfolio_num_j": 4,
     "portfolio_num_i": 2,
+    "risk_control": {
+        "enable_nv": True,
+        "enable_dd": False,
+        "warn_dd": -0.05,
+        "danger_dd": -0.08,
+        "lock_dd": -0.12,
+        "nv_ratio_normal": 1.0,
+        "nv_ratio_warning": 0.8,
+        "nv_ratio_danger": 0.5,
+        "nv_ratio_clear": 0.3,
+        "dd_ratio_normal": 1.0,
+        "dd_ratio_warning": 0.8,
+        "dd_ratio_danger": 0.5,
+        "dd_ratio_lock": 0.3,
+    },
 }
 
 def trade_function(df):
@@ -136,6 +151,8 @@ def trade_function(df):
 
 主要配置项 (`config/config.ini`):
 
+- 配置优先级：环境变量 > `config.local.ini` > `config/config.ini`
+- 可选使用 `config/config.local.ini` 覆盖本机参数（已在 .gitignore 忽略）
 - `fast_pipeline`: 1=内存模式(快), 0=文件模式
 - `compute_metrics`: 1=计算指标, 0=仅生成信号
 - `offset_days`: 数据预热交易日数（指标/择时使用；输出仍裁剪到 start/end）
@@ -148,6 +165,7 @@ def trade_function(df):
 - `exec_allow_intraday`: 1=允许同日进出（仅在 `signal_close` 生效），0=禁用
 - `check_trade_calendar`: 1=启用交易日历与行情缺失检查
 - `trade_calendar_missing_warn_ratio`: 缺失占比阈值，超过则报警
+- 风控参数已迁移至策略 `STRATEGY_META["risk_control"]`（净值/回撤独立开关）
 
 ## 性能优化
 
@@ -155,11 +173,17 @@ def trade_function(df):
 - Joblib并行: 多进程批量回测
 - 状态机可选Numba加速: `performance.state_machine_jit=1` 或 `STATE_MACHINE_JIT=1`
 
+## 常见变慢原因
+
+- MySQL 逐股读取耗时：可缩短日期范围或减少股票池
+- `build_trade_segments=1` 会对每个信号提取交易段落，明显增加耗时
+- `check_trade_calendar=1` 会逐股对齐交易日历，适合排查问题时开启
+
 ## 运行元信息与日志
 
 - 回测元信息：`output/run_meta/<run_id>.json`
 - 回测日志：`output/logs/backtest_<run_id>.log`
-- 风控摘要（开启 risk_control）：`output/net_value_unique_date/risk_control_summary.csv`（或 FAST_PIPELINE 内存）
+- 风控摘要（策略 `STRATEGY_META["risk_control"]` 启用）：`output/net_value_unique_date/risk_control_summary.csv`（或 FAST_PIPELINE 内存）
 - 风控事件（触发/持续/恢复）：`output/net_value_unique_date/risk_control_events.csv`（或 FAST_PIPELINE 内存）
 
 ## 测试
@@ -170,6 +194,8 @@ python tests/test_basic.py
 python tests/test_state_machine.py
 python tests/test_schema.py
 python tests/test_end_to_end_consistency.py
+python tests/test_segment_order.py
+python tests/test_risk_config.py
 ```
 
 ## 复现检查（固定日期切片）

@@ -127,6 +127,8 @@ def apply_risk_fsm(
     sell_exec: np.ndarray,
     position: np.ndarray,
     *,
+    enable_nv: bool = True,
+    enable_dd: bool = True,
     warn_dd: float,
     danger_dd: float,
     lock_dd: float,
@@ -180,10 +182,18 @@ def apply_risk_fsm(
         dd = equity / peak - 1.0
         drawdown[i] = dd
 
-        nv_state = _nv_state_from_equity(equity)
-        nv_ratio = _nv_ratio_from_state(nv_state, nv_ratios)
-        dd_state = _dd_state_from_drawdown(dd, warn_dd, danger_dd, lock_dd)
-        dd_ratio = _dd_ratio_from_state(dd_state, dd_ratios)
+        if enable_nv:
+            nv_state = _nv_state_from_equity(equity)
+            nv_ratio = _nv_ratio_from_state(nv_state, nv_ratios)
+        else:
+            nv_state = RiskState.NORMAL
+            nv_ratio = 1.0
+        if enable_dd:
+            dd_state = _dd_state_from_drawdown(dd, warn_dd, danger_dd, lock_dd)
+            dd_ratio = _dd_ratio_from_state(dd_state, dd_ratios)
+        else:
+            dd_state = DrawdownState.NORMAL
+            dd_ratio = 1.0
 
         next_ratio = nv_ratio if nv_ratio < dd_ratio else dd_ratio
 
@@ -236,6 +246,8 @@ def apply_risk_fsm(
 def apply_risk_control(
     df: pd.DataFrame,
     *,
+    enable_nv: bool = True,
+    enable_dd: bool = True,
     warn_dd: float = -0.10,
     danger_dd: float = -0.20,
     lock_dd: float = -0.30,
@@ -298,6 +310,8 @@ def apply_risk_control(
         buy_exec,
         sell_exec,
         position,
+        enable_nv=enable_nv,
+        enable_dd=enable_dd,
         warn_dd=warn_dd,
         danger_dd=danger_dd,
         lock_dd=lock_dd,
