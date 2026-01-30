@@ -14,6 +14,9 @@ from .app_config import (
     MysqlConfig,
     TushareConfig,
     AIConfig,
+    TransactionCostConfig,
+    PortfolioConfig,
+    TradeConstraintConfig,
 )
 
 __all__ = [
@@ -29,4 +32,7 @@ __all__ = [
     'MysqlConfig',
     'TushareConfig',
     'AIConfig',
+    'TransactionCostConfig',
+    'PortfolioConfig',
+    'TradeConstraintConfig',
 ]

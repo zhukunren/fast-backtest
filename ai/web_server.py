@@ -4,7 +4,7 @@
      如不需要Web UI，无需导入此模块
 
 核心AI功能请参考: ai.IterationEngine, ai.StrategyGenerator等
-详见: ai/AI_ARCHITECTURE.md
+详见: docs/ai/AI_ARCHITECTURE.md
 """
 
 from __future__ import annotations

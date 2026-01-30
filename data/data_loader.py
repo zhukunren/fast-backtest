@@ -12,10 +12,6 @@ from bisect import bisect_left, bisect_right
 from functools import lru_cache
 
 import pandas as pd
-import tushare as ts
-from sqlalchemy import create_engine
-from sqlalchemy.exc import SQLAlchemyError
-
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
@@ -23,6 +19,107 @@ from config import get_config
 
 _MYSQL_ENGINE_CACHE = {}
 _OFFSET_CLAMP_WARNED = False
+
+
+def _get_local_data_dir() -> Path | None:
+    env_val = os.environ.get("LOCAL_DATA_DIR") or os.environ.get("SAMPLE_DATA_DIR")
+    if env_val:
+        return Path(env_val).resolve()
+    return None
+
+
+def _resolve_local_price_path(local_dir: Path, symbol_code: str) -> Path | None:
+    candidates = [
+        local_dir / "prices" / f"{symbol_code}.csv",
+        local_dir / f"{symbol_code}.csv",
+        local_dir / "prices" / f"{symbol_code.replace('.', '_')}.csv",
+        local_dir / f"{symbol_code.replace('.', '_')}.csv",
+    ]
+    for path in candidates:
+        if path.exists():
+            return path
+    return None
+
+
+def _read_local_day(
+    local_dir: Path,
+    symbol_code: str,
+    *,
+    start_date: Optional[str],
+    end_date: Optional[str],
+    columns: Optional[List[str]],
+) -> pd.DataFrame:
+    path = _resolve_local_price_path(local_dir, symbol_code)
+    if path is None:
+        raise FileNotFoundError(f"本地行情文件不存在: {symbol_code} dir={local_dir}")
+
+    df = pd.read_csv(path)
+    if df.empty:
+        raise RuntimeError(f"本地行情文件为空: {path}")
+
+    df.columns = df.columns.astype(str)
+    if "trade_date" not in df.columns:
+        raise KeyError(f"本地行情文件缺少 trade_date 列: {path}")
+
+    td_raw = df["trade_date"].astype(str).str.strip()
+    if td_raw.str.fullmatch(r"\d{8}").all():
+        trade_dates = pd.to_datetime(td_raw, format="%Y%m%d", errors="raise")
+    else:
+        trade_dates = pd.to_datetime(td_raw, errors="raise")
+    if trade_dates.isna().any():
+        bad = df.loc[trade_dates.isna()].head(5).to_dict(orient="records")
+        raise ValueError(f"本地行情 trade_date 存在 NaT: {bad}")
+    df["trade_date"] = trade_dates
+
+    if "stock_code" not in df.columns:
+        if "ts_code" in df.columns:
+            df["stock_code"] = df["ts_code"]
+        else:
+            df["stock_code"] = symbol_code
+
+    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
+    if start_ts is not None:
+        df = df.loc[df["trade_date"] >= start_ts]
+    if end_ts is not None:
+        df = df.loc[df["trade_date"] <= end_ts]
+
+    if columns is not None:
+        raw_cols = []
+        for c in columns:
+            if c is None:
+                continue
+            cs = str(c).strip()
+            if not cs:
+                continue
+            if cs.lower() == "ts_code":
+                cs = "stock_code"
+            raw_cols.append(cs)
+
+        if not any(str(c).lower() == "trade_date" for c in raw_cols):
+            raw_cols.insert(0, "trade_date")
+
+        seen = set()
+        wanted = []
+        for c in raw_cols:
+            cl = str(c).lower()
+            if cl in seen:
+                continue
+            seen.add(cl)
+            wanted.append(c)
+
+        missing = [c for c in wanted if c not in df.columns]
+        if missing:
+            raise KeyError(f"本地行情缺少列: {missing} file={path}")
+        df = df.loc[:, wanted].copy()
+
+    df.sort_values(by="trade_date", kind="mergesort", inplace=True)
+    df.reset_index(drop=True, inplace=True)
+
+    if "vol" in df.columns and "volume" not in df.columns:
+        df["volume"] = df["vol"]
+
+    return df
 
 
 def _offset_clamp_log_enabled() -> bool:
@@ -39,6 +136,11 @@ def _get_mysql_engine(db_name: str):
     engine = _MYSQL_ENGINE_CACHE.get(url)
     if engine is not None:
         return engine
+    try:
+        from sqlalchemy import create_engine
+        from sqlalchemy.exc import SQLAlchemyError
+    except Exception as e:
+        raise RuntimeError(f"SQLAlchemy 未安装，无法连接 MySQL: {e}") from e
     try:
         engine = create_engine(
             url,
@@ -93,6 +195,16 @@ def read_day_from_mysql(
     返回:
         DataFrame，包含行情数据
     """
+    local_dir = _get_local_data_dir()
+    if local_dir is not None:
+        return _read_local_day(
+            local_dir,
+            symbol_code,
+            start_date=start_date,
+            end_date=end_date,
+            columns=columns,
+        )
+
     table_name = symbol_code.replace('.', '_')
     cfg = get_config()
     db_name = cfg.mysql.stock_db if symbol_type == 'stock' else cfg.mysql.index_db
@@ -143,6 +255,7 @@ def read_day_from_mysql(
         query += " WHERE " + " AND ".join(where)
 
     try:
+        from sqlalchemy.exc import SQLAlchemyError
         df = pd.read_sql(query, con=engine)
     except SQLAlchemyError as e:
         err_msg = str(e.__dict__.get('orig')) or str(e)
@@ -223,8 +336,28 @@ def get_all_stocks() -> pd.DataFrame:
     """
     获取所有A股股票列表
     """
+    local_dir = _get_local_data_dir()
+    if local_dir is not None:
+        path = local_dir / "stock_basic.csv"
+        if not path.exists():
+            raise FileNotFoundError(f"本地 stock_basic.csv 不存在: {path}")
+        data = pd.read_csv(path)
+        data.columns = data.columns.astype(str)
+        if "ts_code" in data.columns and "stock_code" not in data.columns:
+            data.rename(columns={"ts_code": "stock_code"}, inplace=True)
+        if "name" in data.columns and "stock_name" not in data.columns:
+            data.rename(columns={"name": "stock_name"}, inplace=True)
+        missing = [c for c in ["stock_code", "stock_name"] if c not in data.columns]
+        if missing:
+            raise KeyError(f"本地 stock_basic.csv 缺少列: {missing}")
+        return data
+
     cfg = get_config()
     token = cfg.tushare.token
+    try:
+        import tushare as ts
+    except Exception as e:
+        raise RuntimeError(f"Tushare 未安装，无法获取股票列表: {e}") from e
     pro = ts.pro_api(token) if token else ts.pro_api()
     try:
         data = pro.stock_basic(exchange='', list_status='L', fields='ts_code,symbol,name,area,industry,list_date')
@@ -299,8 +432,29 @@ def get_trade_calendar(start_date: str, end_date: str, exchange: str = '') -> pd
     """
     获取交易日历
     """
+    local_dir = _get_local_data_dir()
+    if local_dir is not None:
+        path = local_dir / "trade_calendar.csv"
+        if path.exists():
+            df = pd.read_csv(path)
+            df.columns = df.columns.astype(str)
+            if "cal_date" not in df.columns:
+                if "trade_date" in df.columns:
+                    df.rename(columns={"trade_date": "cal_date"}, inplace=True)
+                elif "date" in df.columns:
+                    df.rename(columns={"date": "cal_date"}, inplace=True)
+            if "cal_date" not in df.columns:
+                raise KeyError(f"本地 trade_calendar.csv 缺少 cal_date 列: {path}")
+            df["cal_date"] = pd.to_datetime(df["cal_date"], format="%Y%m%d", errors="raise")
+            df = df.sort_values("cal_date", kind="mergesort").reset_index(drop=True)
+            return df
+
     cfg = get_config()
     token = cfg.tushare.token
+    try:
+        import tushare as ts
+    except Exception as e:
+        raise RuntimeError(f"Tushare 未安装，无法获取交易日历: {e}") from e
     pro = ts.pro_api(token) if token else ts.pro_api()
 
     try:

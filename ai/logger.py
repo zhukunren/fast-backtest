@@ -3,7 +3,7 @@
 警告: 本模块属于可选的日志基础设施
      如需基础日志，推荐使用Python标准库: import logging
 
-详见: ai/AI_ARCHITECTURE.md
+详见: docs/ai/AI_ARCHITECTURE.md
 """
 
 from __future__ import annotations

@@ -12,6 +12,34 @@ Pydantic 提供：
 
 ---
 
+## 运行时开关与抽样
+
+默认关闭，可通过环境变量或 `config/config.ini` 的 `[run]` 开关开启：
+
+```powershell
+# 环境变量
+$env:PYDANTIC_VALIDATE="1"
+$env:PYDANTIC_VALIDATE_SAMPLE="200"  # <=0 表示全量
+```
+
+```ini
+[run]
+pydantic_validate = 1
+pydantic_validate_sample = 200
+```
+
+说明：
+- `pydantic_validate=1` 才启用校验
+- `pydantic_validate_sample` 为抽样行数，减少性能开销
+
+当前默认接入点（启用后自动校验）：
+- `normalize_signal_frame()` → `SignalRecord`
+- `normalize_price_frame()` → `PriceRecord`
+- 交易记录（`build_trades_from_signals`）→ `TradeRecord`
+- 回测指标（`backtest_results`）→ `BacktestMetrics`
+
+---
+
 ## 模型列表
 
 ### 1. SignalRecord - 交易信号
@@ -379,7 +407,13 @@ signals = [SignalRecord(**row) for _, row in raw_df.iterrows()]
        # 之后可以信任数据
    ```
 
-2. **使用模型的序列化**
+2. **使用抽样验证避免性能问题**
+   ```python
+   # 仅校验首尾样本，降低成本
+   $env:PYDANTIC_VALIDATE_SAMPLE="200"
+   ```
+
+3. **使用模型的序列化**
    ```python
    # 保存为 JSON
    json_str = metrics.model_dump_json()
@@ -388,7 +422,7 @@ signals = [SignalRecord(**row) for _, row in raw_df.iterrows()]
    metrics = BacktestMetrics.model_validate_json(json_str)
    ```
 
-3. **链式验证（多个模型）**
+4. **链式验证（多个模型）**
    ```python
    trade = TradeRecord(
        entry_date="2025-01-10",
@@ -483,11 +517,12 @@ records = [SignalRecord(**d) for d in df.to_dict('records')]
 ## 相关文件
 
 - `core/models.py` - Pydantic 模型定义
+- `core/validation.py` - 校验开关与抽样逻辑
 - `core/schema.py` - 现有验证函数（向后兼容）
-- `IMPROVEMENTS_SUMMARY.md` - Task #10 完成说明
+- `docs/archive/IMPROVEMENTS_SUMMARY.md` - Task #10 完成说明
 
 ---
 
-**文档版本**: 1.0
-**最后更新**: 2025-01-29
+**文档版本**: 1.1
+**最后更新**: 2026-01-30
 **维护者**: Claude Code

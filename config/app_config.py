@@ -99,6 +99,8 @@ class RunConfig:
     exec_allow_intraday: bool
     check_trade_calendar: bool
     trade_calendar_missing_warn_ratio: float
+    pydantic_validate: bool
+    pydantic_validate_sample: int
 
 
 @dataclass(frozen=True)
@@ -162,6 +164,40 @@ class AIConfig:
 
 
 @dataclass(frozen=True)
+class TransactionCostConfig:
+    enable: bool
+    commission_rate: float
+    min_commission: float
+    stamp_duty_rate: float
+    slippage_bps: float
+    include_buy_commission: bool
+    include_sell_commission: bool
+
+
+@dataclass(frozen=True)
+class PortfolioConfig:
+    engine: str
+    initial_capital: float
+    position_size_method: str
+    max_positions: int
+    max_single_position_pct: float
+    max_gross_exposure: float
+    cash_buffer_pct: float
+    allow_partial_fill: bool
+    lot_size: int
+
+
+@dataclass(frozen=True)
+class TradeConstraintConfig:
+    enable_no_trade_day: bool
+    enable_limit: bool
+    limit_up_pct: float
+    limit_down_pct: float
+    enable_volume_limit: bool
+    max_participation_rate: float
+
+
+@dataclass(frozen=True)
 class AppConfig:
     paths: PathConfig
     backtest: BacktestConfig
@@ -172,6 +208,9 @@ class AppConfig:
     mysql: MysqlConfig
     tushare: TushareConfig
     ai: AIConfig
+    transaction_cost: TransactionCostConfig
+    portfolio: PortfolioConfig
+    trade_constraints: TradeConstraintConfig
 
 
 _CONFIG_CACHE: Optional[AppConfig] = None
@@ -285,6 +324,14 @@ def load_config() -> AppConfig:
                 parser.get("run", "trade_calendar_missing_warn_ratio", fallback="0.05"),
             ),
             0.05,
+        ),
+        pydantic_validate=_parse_bool(
+            _pick_env("PYDANTIC_VALIDATE", parser.get("run", "pydantic_validate", fallback="0")),
+            False,
+        ),
+        pydantic_validate_sample=_parse_int(
+            _pick_env("PYDANTIC_VALIDATE_SAMPLE", parser.get("run", "pydantic_validate_sample", fallback="200")),
+            200,
         ),
     )
 
@@ -416,6 +463,136 @@ def load_config() -> AppConfig:
         promote_on_success=ai_promote,
     )
 
+    # --- transaction_cost ---
+    tc_enable = _parse_bool(
+        _pick_env("TC_ENABLE", parser.get("transaction_cost", "enable", fallback="0")),
+        False,
+    )
+    tc_commission = _parse_float(
+        _pick_env("TC_COMMISSION_RATE", parser.get("transaction_cost", "commission_rate", fallback="0.0003")),
+        0.0003,
+    )
+    tc_min_commission = _parse_float(
+        _pick_env("TC_MIN_COMMISSION", parser.get("transaction_cost", "min_commission", fallback="5")),
+        5.0,
+    )
+    tc_stamp = _parse_float(
+        _pick_env("TC_STAMP_DUTY_RATE", parser.get("transaction_cost", "stamp_duty_rate", fallback="0.001")),
+        0.001,
+    )
+    tc_slippage = _parse_float(
+        _pick_env("TC_SLIPPAGE_BPS", parser.get("transaction_cost", "slippage_bps", fallback="5")),
+        5.0,
+    )
+    tc_buy_comm = _parse_bool(
+        _pick_env("TC_INCLUDE_BUY_COMMISSION", parser.get("transaction_cost", "include_buy_commission", fallback="1")),
+        True,
+    )
+    tc_sell_comm = _parse_bool(
+        _pick_env("TC_INCLUDE_SELL_COMMISSION", parser.get("transaction_cost", "include_sell_commission", fallback="1")),
+        True,
+    )
+
+    transaction_cost = TransactionCostConfig(
+        enable=tc_enable,
+        commission_rate=tc_commission,
+        min_commission=tc_min_commission,
+        stamp_duty_rate=tc_stamp,
+        slippage_bps=tc_slippage,
+        include_buy_commission=tc_buy_comm,
+        include_sell_commission=tc_sell_comm,
+    )
+
+    # --- portfolio ---
+    engine = _pick_env("PORTFOLIO_ENGINE", parser.get("portfolio", "engine", fallback="legacy")).strip().lower()
+    if not engine:
+        engine = "legacy"
+    initial_capital = _parse_float(
+        _pick_env("PORTFOLIO_INITIAL_CAPITAL", parser.get("portfolio", "initial_capital", fallback="1000000")),
+        1000000.0,
+    )
+    position_size_method = _pick_env(
+        "PORTFOLIO_POSITION_SIZE_METHOD",
+        parser.get("portfolio", "position_size_method", fallback="equal"),
+    ).strip().lower() or "equal"
+    max_positions = _parse_int(
+        _pick_env("PORTFOLIO_MAX_POSITIONS", parser.get("portfolio", "max_positions", fallback="0")),
+        0,
+    )
+    max_single_position_pct = _parse_float(
+        _pick_env(
+            "PORTFOLIO_MAX_SINGLE_POSITION_PCT",
+            parser.get("portfolio", "max_single_position_pct", fallback="0.25"),
+        ),
+        0.25,
+    )
+    max_gross_exposure = _parse_float(
+        _pick_env(
+            "PORTFOLIO_MAX_GROSS_EXPOSURE",
+            parser.get("portfolio", "max_gross_exposure", fallback="1.0"),
+        ),
+        1.0,
+    )
+    cash_buffer_pct = _parse_float(
+        _pick_env("PORTFOLIO_CASH_BUFFER_PCT", parser.get("portfolio", "cash_buffer_pct", fallback="0.05")),
+        0.05,
+    )
+    allow_partial_fill = _parse_bool(
+        _pick_env("PORTFOLIO_ALLOW_PARTIAL_FILL", parser.get("portfolio", "allow_partial_fill", fallback="1")),
+        True,
+    )
+    lot_size = _parse_int(
+        _pick_env("PORTFOLIO_LOT_SIZE", parser.get("portfolio", "lot_size", fallback="100")),
+        100,
+    )
+
+    portfolio = PortfolioConfig(
+        engine=engine,
+        initial_capital=initial_capital,
+        position_size_method=position_size_method,
+        max_positions=max_positions,
+        max_single_position_pct=max_single_position_pct,
+        max_gross_exposure=max_gross_exposure,
+        cash_buffer_pct=cash_buffer_pct,
+        allow_partial_fill=allow_partial_fill,
+        lot_size=lot_size,
+    )
+
+    # --- trade constraints ---
+    tc_enable_no_trade = _parse_bool(
+        _pick_env("TC_NO_TRADE_DAY", parser.get("trade_constraints", "enable_no_trade_day", fallback="1")),
+        True,
+    )
+    tc_enable_limit = _parse_bool(
+        _pick_env("TC_LIMIT_ENABLE", parser.get("trade_constraints", "enable_limit", fallback="1")),
+        True,
+    )
+    tc_limit_up = _parse_float(
+        _pick_env("TC_LIMIT_UP_PCT", parser.get("trade_constraints", "limit_up_pct", fallback="0.1")),
+        0.1,
+    )
+    tc_limit_down = _parse_float(
+        _pick_env("TC_LIMIT_DOWN_PCT", parser.get("trade_constraints", "limit_down_pct", fallback="0.1")),
+        0.1,
+    )
+    tc_enable_volume = _parse_bool(
+        _pick_env("TC_VOLUME_LIMIT", parser.get("trade_constraints", "enable_volume_limit", fallback="0")),
+        False,
+    )
+    tc_participation = _parse_float(
+        _pick_env("TC_MAX_PARTICIPATION", parser.get("trade_constraints", "max_participation_rate", fallback="0.05")),
+        0.05,
+    )
+
+    trade_constraints = TradeConstraintConfig(
+        enable_no_trade_day=tc_enable_no_trade,
+        enable_limit=tc_enable_limit,
+        limit_up_pct=tc_limit_up,
+        limit_down_pct=tc_limit_down,
+        enable_volume_limit=tc_enable_volume,
+        max_participation_rate=tc_participation,
+    )
+
     return AppConfig(
         paths=paths,
         backtest=backtest,
@@ -426,6 +603,9 @@ def load_config() -> AppConfig:
         mysql=mysql,
         tushare=tushare,
         ai=ai,
+        transaction_cost=transaction_cost,
+        portfolio=portfolio,
+        trade_constraints=trade_constraints,
     )
 
 

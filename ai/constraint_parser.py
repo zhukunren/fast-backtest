@@ -20,7 +20,7 @@
     for c in constraints:
         print(f"{c.metric} {c.op} {c.value}")
 
-详见: ai/AI_ARCHITECTURE.md -> ConstraintParser
+详见: docs/ai/AI_ARCHITECTURE.md -> ConstraintParser
 """
 
 from __future__ import annotations

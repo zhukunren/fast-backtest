@@ -24,7 +24,7 @@
     print(response)
 
 配置来源: config/config.ini [ai] 部分或环境变量
-详见: ai/AI_ARCHITECTURE.md -> QwenClient
+详见: docs/ai/AI_ARCHITECTURE.md -> QwenClient
 """
 
 from __future__ import annotations

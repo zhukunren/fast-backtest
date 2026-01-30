@@ -3,7 +3,7 @@
 警告: 本模块属于可选的CLI基础设施
      核心AI功能请直接导入和使用: from ai import IterationEngine
 
-详见: ai/AI_ARCHITECTURE.md
+详见: docs/ai/AI_ARCHITECTURE.md
 """
 
 from __future__ import annotations

@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
 from core.execution_policy import get_execution_policy
+from core.validation import maybe_validate_metrics
 from .trade_builder import build_trades_from_signals
 
 
@@ -319,6 +320,21 @@ def backtest_results(df: pd.DataFrame, initial_capital: float = 1, stock_code: s
     beta = cov_val / var_bench if var_bench != 0 else np.nan
 
     trade_mul = avg_trade * num_trades if avg_trade is not None else None
+
+    raw_metrics = {
+        "cumulative_return": float(strategy_return) if strategy_return is not None else 0.0,
+        "max_drawdown": float(max_drawdown) if max_drawdown is not None else 0.0,
+        "annualized_return": None,
+        "annualized_volatility": float(annual_volatility) if annual_volatility is not None else None,
+        "sharpe_ratio": float(sharpe_ratio) if sharpe_ratio is not None else None,
+        "sortino_ratio": None,
+        "calmar_ratio": None,
+        "win_rate": float(win_rate) if win_rate is not None else None,
+        "profit_loss_ratio": None,
+        "trade_count": int(num_trades),
+        "final_net_value": float(end_equity) if end_equity is not None else 1.0,
+    }
+    maybe_validate_metrics(raw_metrics, source="backtest_results")
 
     result = {
         '代码': stock_code,

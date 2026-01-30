@@ -1,48 +1,59 @@
-# Repository Guidelines
+# Agent 指南（去重版）
 
-## Project Structure & Module Organization
-- `main.py` orchestrates the pipeline: signal generation → TopN merge → rolling portfolio → net value.
-- `backtest/` holds the backtest engine and processors (`engine.py`, `signal_processor.py`, `trading_processor.py`, `net_value_processor.py`, `portfolio.py`).
-- `strategies/` contains base/loader/utils, templates in `strategies/templates/`, and builtin examples in `strategies/builtin/`.
-- `data/`, `config/`, `core/` provide loaders, configuration, and shared helpers (strategy spec, in-memory store).
-- `tests/` contains lightweight smoke and regression tests. `tools/` contains helper scripts.
-- Outputs: backtest artifacts under `output/`; AI runs under `ai/output/ai_runs/`.
-- Docs: `docs/` stores archived summaries and notes.
+本文件只保留**代理执行需要的规则与注意事项**，避免与 `docs/handbook.md` 重复。
+系统概览与配置细节请优先参考：
+- `docs/handbook.md`
+- `docs/README.md`（文档索引）
 
-## Architecture Overview
-```
-data/ -> strategies/* -> backtest/engine -> signal_processor -> trading_processor -> net_value_processor
-                      -> TopN merge -> rolling portfolio -> net value
-```
-- `FAST_PIPELINE=1` keeps intermediate artifacts in memory via `core/global_store`.
+---
 
-## Build, Test, and Development Commands
-- `python main.py`: run the full backtest workflow (requires DB data; Tushare may need network).
-- `python -m py_compile *.py`: quick syntax check.
-- `python tests/test_basic.py`: import/config/strategy smoke checks (DB required).
-- `python tests/test_state_machine.py`: validates JIT vs non-JIT state machine consistency.
-- `python tests/test_schema.py`: validates schema normalization rules.
-- `python -m ai.cli --request "..." --name "demo"`: AI strategy generation loop.
+## 1. 代码风格与命名
 
-## Coding Style & Naming Conventions
-- Python, 4-space indentation; UTF-8 files; avoid emoji in logs (Windows console GBK risk).
-- Prefer `snake_case` and descriptive filenames (e.g., `paper_*_data.py`).
-- Determinism: always sort file lists with `sorted(os.listdir(...), key=str.casefold)` and sort by `trade_date` before any `shift()`/rolling alignment.
+- Python 4 空格缩进，UTF-8 文件
+- 避免日志中使用 emoji（Windows 控制台编码风险）
+- 使用 `snake_case`；文件名尽量描述性
 
-## Testing Guidelines
-- No formal test framework; run scripts directly.
-- When changing merge/trading logic, add a reproducible check and validate a fixed date slice (e.g., `tools/check_topn_slice.py --date 2025-05-16`).
+---
 
-## Commit & Pull Request Guidelines
-- Commit messages: short, imperative, often Chinese (e.g., `fix net value curve`).
-- PRs should include: problem statement, reproduction steps, determinism/cleanup notes, and any new env vars or output artifacts.
+## 2. 确定性要求
 
-## Configuration & Output Tips
-- Key env vars: `TUSHARE_TOKEN`, `CLEAR_OUTPUTS`, `CLEAR_ALL_TABLES`, `FAST_PIPELINE`, `STATE_MACHINE_JIT`, `NET_VALUE_JIT`, `AI_OUTPUT_DIR`, `AI_LOG_DIR`.
-- Run metadata and backtest logs are written to `output/run_meta/` and `output/logs/`; AI logs are written to `ai/output/logs/`.
-- Generated data is gitignored (`output/`, `ai/output/`, `*.csv`).
+- 所有文件列表必须排序：`sorted(os.listdir(...), key=str.casefold)`
+- 任何 `shift()`/rolling 之前必须按 `trade_date` 排序
 
-## Security & Configuration Tips
-- Keep secrets out of git; prefer `config/config.local.ini` or env vars for API keys/DB passwords.
-- `CLEAR_ALL_TABLES=1` deletes all `*.csv`/`*.xlsx` under the repo; use only when intended.
-- Run metadata masks sensitive env keys but still treat logs as internal artifacts.
+---
+
+## 3. 测试与回归建议
+
+- 修改合并/交易逻辑后，必须提供**可复现验证**
+- 推荐固定日期切片对比：
+  ```
+  python tools/check_topn_slice.py --date 2025-05-16 --top 10
+  ```
+- 无 DB 时优先跑离线 smoke：
+  ```
+  python tests/test_offline_smoke.py
+  ```
+
+---
+
+## 4. 配置与安全
+
+- 秘钥与密码不要提交到 git
+- `CLEAR_ALL_TABLES=1` 会删除仓库内所有 CSV/XLSX（谨慎）
+- `FAST_PIPELINE=1` 默认内存模式，不落盘
+
+---
+
+## 5. 文档更新规则
+
+文档变更时需同步更新：
+- `docs/README.md`（索引）
+- 如涉及使用方式，更新 `README.md`
+- 如涉及验证/协议，更新 `docs/validation/pydantic.md`
+
+---
+
+## 6. 快速指引
+
+完整项目与流程说明在：
+- `docs/handbook.md`

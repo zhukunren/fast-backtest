@@ -25,6 +25,8 @@ _STORE_DEFAULTS = {
     "merged_net_value_df": lambda: None,
     "risk_control_summary_df": lambda: None,
     "risk_control_events_df": lambda: None,
+    "portfolio_orders_df": lambda: None,
+    "portfolio_fills_df": lambda: None,
 }
 _STORE_FIELDS = set(_STORE_DEFAULTS.keys())
 
@@ -49,6 +51,8 @@ return_date_with_returns_dict: Dict[str, pd.DataFrame] = _STORE_DEFAULTS["return
 merged_net_value_df: Optional[pd.DataFrame] = None
 risk_control_summary_df: Optional[pd.DataFrame] = None
 risk_control_events_df: Optional[pd.DataFrame] = None
+portfolio_orders_df: Optional[pd.DataFrame] = None
+portfolio_fills_df: Optional[pd.DataFrame] = None
 
 
 class MemoryStore:
@@ -87,6 +91,8 @@ class MemoryStore:
         self.merged_net_value_df = None
         self.risk_control_summary_df = None
         self.risk_control_events_df = None
+        self.portfolio_orders_df = None
+        self.portfolio_fills_df = None
 
 
 _GLOBAL_STORE = MemoryStore(use_global=True)

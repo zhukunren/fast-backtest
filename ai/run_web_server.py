@@ -3,7 +3,7 @@
 警告: 本脚本属于可选的Web基础设施
      核心AI功能可独立运行，无需Web服务器
 
-详见: ai/AI_ARCHITECTURE.md
+详见: docs/ai/AI_ARCHITECTURE.md
 """
 
 import os

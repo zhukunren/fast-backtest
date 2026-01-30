@@ -44,7 +44,7 @@
     else:
         print(f"✗ 未达成目标，最接近的结果在第{result.best_iteration}次迭代")
 
-详见: ai/AI_ARCHITECTURE.md -> IterationEngine
+详见: docs/ai/AI_ARCHITECTURE.md -> IterationEngine
 """
 
 from __future__ import annotations

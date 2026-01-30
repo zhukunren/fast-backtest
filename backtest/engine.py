@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from typing import Optional, Dict, Any, Tuple
 
@@ -19,6 +20,7 @@ from core import (
     DIRECTION_BUY, DIRECTION_SELL
 )
 from core.execution_policy import get_execution_policy
+from core.validation import maybe_validate_trade_records
 from data import read_ohlcv_from_mysql, compute_trade_date_offset, get_trade_days_cached
 from strategies import load_strategy
 from .metrics import backtest_results
@@ -233,6 +235,8 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
         'hold_days': '持仓日',
         'return': '盈亏'
     })
+
+    maybe_validate_trade_records(trades_df, source=f"engine.build_trades_from_signals:{stock_code or ''}".strip(":"))
 
     if stock_code is not None:
         cfg = get_config()
@@ -581,6 +585,9 @@ def backtest_one_stock(
     spec = get_strategy_spec()
     fast_pipeline = bool(cfg.run.fast_pipeline)
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
+    t_read_sec = 0.0
+    t_trade_func_sec = 0.0
+    t_state_machine_sec = 0.0
     start_eval = None
     end_eval = None
     if offset_days > 0:
@@ -607,6 +614,12 @@ def backtest_one_stock(
             "_skip_reason": str(reason),
             "stock_code": stock_code,
         }
+        if t_read_sec > 0:
+            payload["_t_read_sec"] = float(t_read_sec)
+        if t_trade_func_sec > 0:
+            payload["_t_trade_func_sec"] = float(t_trade_func_sec)
+        if t_state_machine_sec > 0:
+            payload["_t_state_machine_sec"] = float(t_state_machine_sec)
         if warmup_shortfall_info is not None:
             payload["_warmup_shortfall"] = warmup_shortfall_info
         if err is not None:
@@ -635,13 +648,17 @@ def backtest_one_stock(
     start_ts = pd.to_datetime(start_time_read, format="%Y%m%d")
     end_ts = pd.to_datetime(end_time_read, format="%Y%m%d")
     try:
+        t_read_start = time.perf_counter()
         df = read_ohlcv_from_mysql(
             stock_code,
             "stock",
             start_date=start_ts.strftime("%Y%m%d"),
             end_date=end_ts.strftime("%Y%m%d"),
         )
+        t_read_sec = time.perf_counter() - t_read_start
     except Exception as e:
+        if "t_read_start" in locals():
+            t_read_sec = time.perf_counter() - t_read_start
         if verbose:
             print(f"{stock_code}: 读取数据失败 - {e}")
         return _skip("read_fail", e)
@@ -706,7 +723,9 @@ def backtest_one_stock(
 
     if reset_t1_stats is not None:
         reset_t1_stats()
+    t_trade_start = time.perf_counter()
     df = trade_func(df)
+    t_trade_func_sec = time.perf_counter() - t_trade_start
     if df is None or df.empty:
         return _skip("trade_func_empty")
     df = _canonicalize_raw_signal_cols(df)
@@ -742,6 +761,7 @@ def backtest_one_stock(
         else np.array([""] * len(df))
     )
     code_val = str(df["stock_code"].iloc[0]) if "stock_code" in df.columns and len(df) > 0 else ""
+    t_state_start = time.perf_counter()
     buy_trade, sell_trade = apply_trade_state_machine(
         buy_raw,
         sell_raw,
@@ -749,6 +769,7 @@ def backtest_one_stock(
         stock_code=code_val,
         print_on_shift=False,
     )
+    t_state_machine_sec = time.perf_counter() - t_state_start
 
     df[SIGNAL_COL_BUY_RAW] = pd.Series(buy_raw, index=df.index)
     df[SIGNAL_COL_SELL_RAW] = pd.Series(sell_raw, index=df.index)
@@ -796,7 +817,7 @@ def backtest_one_stock(
             index=False,
         )
 
-    price_cols = [c for c in ["trade_date", "stock_code", "open", "close", "high", "low", "direction"] if c in df.columns]
+    price_cols = [c for c in ["trade_date", "stock_code", "open", "close", "high", "low", "direction", "volume"] if c in df.columns]
     df_price = df.loc[:, price_cols].copy()
 
     if fast_pipeline:
@@ -821,6 +842,12 @@ def backtest_one_stock(
         results[0]['stock_code'] = stock_code
         results[0]["_t1_shift_cnt"] = int(t1_stats.get("shift", 0))
         results[0]["_t1_shift_fail_cnt"] = int(t1_stats.get("shift_fail", 0))
+        if t_read_sec > 0:
+            results[0]["_t_read_sec"] = float(t_read_sec)
+        if t_trade_func_sec > 0:
+            results[0]["_t_trade_func_sec"] = float(t_trade_func_sec)
+        if t_state_machine_sec > 0:
+            results[0]["_t_state_machine_sec"] = float(t_state_machine_sec)
         if warmup_shortfall_info is not None:
             results[0]["_warmup_shortfall"] = warmup_shortfall_info
         code_val = results[0].get("代码")
@@ -851,6 +878,12 @@ def backtest_one_stock(
     }
     summary["_t1_shift_cnt"] = int(t1_stats.get("shift", 0))
     summary["_t1_shift_fail_cnt"] = int(t1_stats.get("shift_fail", 0))
+    if t_read_sec > 0:
+        summary["_t_read_sec"] = float(t_read_sec)
+    if t_trade_func_sec > 0:
+        summary["_t_trade_func_sec"] = float(t_trade_func_sec)
+    if t_state_machine_sec > 0:
+        summary["_t_state_machine_sec"] = float(t_state_machine_sec)
     if warmup_shortfall_info is not None:
         summary["_warmup_shortfall"] = warmup_shortfall_info
     if fast_pipeline:
@@ -1052,6 +1085,47 @@ def backtest_all_stocks(
                 end_str = info.get("actual_end") or ""
                 range_str = f"{start_str}~{end_str}" if start_str and end_str else "UNKNOWN"
                 print(f"  - {code}: pre_count={pre_cnt}, range={range_str}")
+
+    timing_stats = {
+        "read": {"sum": 0.0, "cnt": 0},
+        "trade_func": {"sum": 0.0, "cnt": 0},
+        "state_machine": {"sum": 0.0, "cnt": 0},
+    }
+
+    def _collect_timing(summary: object) -> None:
+        if not isinstance(summary, dict):
+            return
+        t_read = summary.get("_t_read_sec")
+        if t_read is not None:
+            timing_stats["read"]["sum"] += float(t_read)
+            timing_stats["read"]["cnt"] += 1
+        t_trade = summary.get("_t_trade_func_sec")
+        if t_trade is not None:
+            timing_stats["trade_func"]["sum"] += float(t_trade)
+            timing_stats["trade_func"]["cnt"] += 1
+        t_state = summary.get("_t_state_machine_sec")
+        if t_state is not None:
+            timing_stats["state_machine"]["sum"] += float(t_state)
+            timing_stats["state_machine"]["cnt"] += 1
+
+    for item in all_results:
+        _collect_timing(item)
+    for item in skip_items:
+        _collect_timing(item)
+
+    if any(stats["cnt"] > 0 for stats in timing_stats.values()):
+        read_cnt = timing_stats["read"]["cnt"]
+        trade_cnt = timing_stats["trade_func"]["cnt"]
+        state_cnt = timing_stats["state_machine"]["cnt"]
+        read_avg = timing_stats["read"]["sum"] / read_cnt if read_cnt else 0.0
+        trade_avg = timing_stats["trade_func"]["sum"] / trade_cnt if trade_cnt else 0.0
+        state_avg = timing_stats["state_machine"]["sum"] / state_cnt if state_cnt else 0.0
+        print(
+            "[PROFILE_DETAIL] per_stock_avg "
+            f"read={read_avg:.4f}s(n={read_cnt}) "
+            f"trade_func={trade_avg:.4f}s(n={trade_cnt}) "
+            f"state_machine={state_avg:.4f}s(n={state_cnt})"
+        )
 
     if all_results:
         df_summary = pd.DataFrame(all_results)

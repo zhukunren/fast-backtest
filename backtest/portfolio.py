@@ -21,6 +21,7 @@ from .engine import backtest_all_stocks
 from .signal_processor import save_signal_data
 from .trading_processor import save_paper_trading_data
 from .net_value_processor import merge_net_value_from_trading_dfs, save_net_value_date, plot_net_value
+from .broker_engine import run_broker_portfolio
 from .metrics import compute_max_drawdown
 
 
@@ -181,17 +182,21 @@ def run_portfolio_backtest(
                 logger.info("top10_empty run_id=%s", run_id)
             return None
 
-        with timer.measure("save_paper_trading_data"):
-            trading_dfs = save_paper_trading_data(
-                clear_outputs=cfg.run.clear_outputs,
-                write_files=False,
-                signal_df=top10_df,
-                trade_days=trade_days,
-                trade_func=trade_func,
-                store=store,
-            )
-        with timer.measure("merge_net_value"):
-            merged_df = merge_net_value_from_trading_dfs(trading_dfs, write_file=True, store=store)
+        if str(getattr(cfg.portfolio, "engine", "legacy")).lower() == "broker":
+            with timer.measure("broker_portfolio"):
+                merged_df = run_broker_portfolio(top10_df, trade_days, store=store)
+        else:
+            with timer.measure("save_paper_trading_data"):
+                trading_dfs = save_paper_trading_data(
+                    clear_outputs=cfg.run.clear_outputs,
+                    write_files=False,
+                    signal_df=top10_df,
+                    trade_days=trade_days,
+                    trade_func=trade_func,
+                    store=store,
+                )
+            with timer.measure("merge_net_value"):
+                merged_df = merge_net_value_from_trading_dfs(trading_dfs, write_file=True, store=store)
     else:
         with timer.measure("save_signal_data"):
             top10_df, trade_days = save_signal_data(
@@ -210,13 +215,17 @@ def run_portfolio_backtest(
                 logger.info("top10_empty run_id=%s", run_id)
             return None
 
-        with timer.measure("save_paper_trading_data"):
-            save_paper_trading_data(signal_df=top10_df, trade_days=trade_days, trade_func=trade_func, store=store)
-        with timer.measure("save_net_value_date"):
-            save_net_value_date(store=store)
+        if str(getattr(cfg.portfolio, "engine", "legacy")).lower() == "broker":
+            with timer.measure("broker_portfolio"):
+                merged_df = run_broker_portfolio(top10_df, trade_days, store=store)
+        else:
+            with timer.measure("save_paper_trading_data"):
+                save_paper_trading_data(signal_df=top10_df, trade_days=trade_days, trade_func=trade_func, store=store)
+            with timer.measure("save_net_value_date"):
+                save_net_value_date(store=store)
 
-        merged_path = Path(cfg.paths.net_value_unique_date) / "merged_net_value_with_sum.csv"
-        merged_df = pd.read_csv(merged_path)
+            merged_path = Path(cfg.paths.net_value_unique_date) / "merged_net_value_with_sum.csv"
+            merged_df = pd.read_csv(merged_path)
 
     # 打印结果
     if merged_df is not None and not merged_df.empty:

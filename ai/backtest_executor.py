@@ -23,7 +23,7 @@
     print(f"累计收益率: {summary['cum_return']:.2%}")
     print(f"夏普比率: {summary['sharpe_ratio']:.4f}")
 
-详见: ai/AI_ARCHITECTURE.md -> BacktestExecutor
+详见: docs/ai/AI_ARCHITECTURE.md -> BacktestExecutor
 """
 
 from __future__ import annotations

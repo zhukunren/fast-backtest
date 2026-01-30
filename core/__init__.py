@@ -39,6 +39,12 @@ from .models import (
     SignalRecord, PriceRecord, TradeRecord, StrategySignalOutput,
     BacktestMetrics, RiskControlConfig
 )
+from .validation import (
+    maybe_validate_signal_frame,
+    maybe_validate_price_frame,
+    maybe_validate_trade_records,
+    maybe_validate_metrics,
+)
 
 __all__ = [
     # global_store
@@ -70,4 +76,7 @@ __all__ = [
     # pydantic models
     'SignalRecord', 'PriceRecord', 'TradeRecord', 'StrategySignalOutput',
     'BacktestMetrics', 'RiskControlConfig',
+    # pydantic validators
+    'maybe_validate_signal_frame', 'maybe_validate_price_frame',
+    'maybe_validate_trade_records', 'maybe_validate_metrics',
 ]

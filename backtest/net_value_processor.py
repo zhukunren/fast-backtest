@@ -11,10 +11,12 @@ import pandas as pd
 
 from config import get_config
 from core.execution_policy import get_execution_policy
-from core import get_store, MemoryStore
+from core import get_store, MemoryStore, get_strategy_spec
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
 from core.strategy_spec import get_strategy_risk_config
 from .risk_control import apply_risk_control
+from .costs import apply_slippage, cost_from_config, is_cost_enabled, get_tc
+from .constraints import is_no_trade_day, is_limit_locked, max_trade_qty
 
 try:
     from numba import njit
@@ -28,6 +30,18 @@ _NET_VALUE_JIT_WARNED = False
 
 def _get_risk_cfg():
     return get_strategy_risk_config()
+
+
+def _slot_initial_capital(cfg) -> float:
+    try:
+        spec = get_strategy_spec()
+        slots = int(spec.portfolio_num_j) * int(spec.portfolio_num_i)
+    except Exception:
+        slots = 1
+    total = float(getattr(cfg.portfolio, "initial_capital", 1.0) or 1.0)
+    if slots <= 0:
+        slots = 1
+    return total / slots
 
 
 def _summarize_risk_control(name: str, df: pd.DataFrame) -> dict:
@@ -223,6 +237,332 @@ def add_position_and_returns(df: pd.DataFrame) -> pd.DataFrame:
     df["daily_return"] = daily_returns
     df["net_value"] = (1 + pd.Series(daily_returns)).cumprod()
 
+    buy_exec = pd.Series(False, index=df.index)
+    sell_exec = pd.Series(False, index=df.index)
+    for i in range(n):
+        if i > 0:
+            sig = df.loc[i - 1, "direction"]
+            if sig == "buy":
+                buy_exec.iloc[i] = True
+            elif sig == "sell":
+                sell_exec.iloc[i] = True
+    df = _apply_costs_rate(df, buy_exec=buy_exec, sell_exec=sell_exec)
+
+    return df
+
+
+def _apply_costs_rate(
+    df: pd.DataFrame,
+    *,
+    buy_exec: pd.Series,
+    sell_exec: pd.Series,
+) -> pd.DataFrame:
+    cfg = get_config()
+    tc = get_tc(cfg)
+    if not is_cost_enabled(cfg):
+        return df
+
+    buy_rate = 0.0
+    sell_rate = 0.0
+    if bool(getattr(tc, "include_buy_commission", True)):
+        buy_rate += float(getattr(tc, "commission_rate", 0.0))
+    if bool(getattr(tc, "include_sell_commission", True)):
+        sell_rate += float(getattr(tc, "commission_rate", 0.0))
+    sell_rate += float(getattr(tc, "stamp_duty_rate", 0.0))
+    slippage_rate = float(getattr(tc, "slippage_bps", 0.0)) / 10000.0
+    if slippage_rate > 0:
+        buy_rate += slippage_rate
+        sell_rate += slippage_rate
+
+    df["cost_rate"] = 0.0
+    if buy_rate:
+        df.loc[buy_exec, "cost_rate"] = df.loc[buy_exec, "cost_rate"] + buy_rate
+    if sell_rate:
+        df.loc[sell_exec, "cost_rate"] = df.loc[sell_exec, "cost_rate"] + sell_rate
+    df["daily_return"] = df["daily_return"] - df["cost_rate"]
+    df["net_value"] = (1 + df["daily_return"]).cumprod()
+    return df
+
+
+def add_position_and_returns_cash(
+    df: pd.DataFrame,
+    *,
+    initial_capital: float,
+    allow_intraday: bool | None = None,
+) -> pd.DataFrame:
+    """
+    基于现金/持仓的净值计算（含交易成本与股数）。
+    """
+    cfg = get_config()
+    tc = get_tc(cfg)
+    df = df.copy()
+    if "trade_date" in df.columns:
+        df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+        if df["trade_date"].isna().any():
+            bad = df.loc[df["trade_date"].isna()].head(5).to_dict(orient="records")
+            raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
+    else:
+        df = df.reset_index(drop=True)
+
+    policy = None
+    if allow_intraday is None:
+        try:
+            policy = get_execution_policy()
+            allow_intraday = bool(policy.allow_intraday)
+        except Exception:
+            allow_intraday = False
+    else:
+        try:
+            policy = get_execution_policy()
+        except Exception:
+            policy = None
+
+    open_s = pd.to_numeric(df["open"], errors="coerce").fillna(0.0)
+    close_s = pd.to_numeric(df["close"], errors="coerce").fillna(0.0)
+    high_s = pd.to_numeric(df["high"], errors="coerce").fillna(0.0)
+    low_s = pd.to_numeric(df["low"], errors="coerce").fillna(0.0)
+    vol_s = None
+    if "volume" in df.columns:
+        vol_s = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0)
+    direction = df[SIGNAL_COL_DIRECTION].fillna("").astype(str).str.lower()
+    entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
+    if policy is not None and policy.sell_timing == "next_open":
+        exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
+        allow_intraday = False
+    else:
+        exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
+
+    lot_size = max(int(getattr(cfg.portfolio, "lot_size", 100) or 100), 1)
+    cash_buffer_pct = float(getattr(cfg.portfolio, "cash_buffer_pct", 0.0) or 0.0)
+    allow_partial_fill = bool(getattr(cfg.portfolio, "allow_partial_fill", True))
+    cons = cfg.trade_constraints
+
+    n = len(df)
+    cash = float(initial_capital)
+    shares = 0
+    position = np.zeros(n, dtype=int)
+    shares_arr = np.zeros(n, dtype=int)
+    buy_price = np.full(n, np.nan)
+    sell_price = np.full(n, np.nan)
+    daily_return = np.zeros(n, dtype="float64")
+    equity_arr = np.zeros(n, dtype="float64")
+    cash_arr = np.zeros(n, dtype="float64")
+    position_value_arr = np.zeros(n, dtype="float64")
+    commission_arr = np.zeros(n, dtype="float64")
+    stamp_arr = np.zeros(n, dtype="float64")
+    slippage_arr = np.zeros(n, dtype="float64")
+    total_cost_arr = np.zeros(n, dtype="float64")
+
+    prev_equity = float(initial_capital)
+
+    pending_sell = False
+    prev_close_arr = close_s.shift(1).fillna(0.0).to_numpy()
+
+    for i in range(n):
+        prev_pos = 1 if shares > 0 else 0
+        e = entry[i]
+        x = exit_[i] or pending_sell
+
+        buy_exec = False
+        sell_exec = False
+        if prev_pos == 0 and e:
+            if x and (not allow_intraday):
+                buy_exec = True
+            else:
+                buy_exec = True
+                sell_exec = bool(x)
+        elif prev_pos == 1 and x:
+            sell_exec = True
+
+        if buy_exec:
+            open_price = float(open_s.iloc[i]) if open_s.iloc[i] else 0.0
+            high_price = float(high_s.iloc[i]) if high_s.iloc[i] else 0.0
+            low_price = float(low_s.iloc[i]) if low_s.iloc[i] else 0.0
+            close_price = float(close_s.iloc[i]) if close_s.iloc[i] else 0.0
+            volume = float(vol_s.iloc[i]) if vol_s is not None else None
+            prev_close = float(prev_close_arr[i]) if prev_close_arr[i] else None
+            if cons.enable_no_trade_day and is_no_trade_day(
+                open_price=open_price,
+                high_price=high_price,
+                low_price=low_price,
+                close_price=close_price,
+                volume=volume,
+            ):
+                buy_exec = False
+            elif cons.enable_limit and is_limit_locked(
+                open_price=open_price,
+                high_price=high_price,
+                low_price=low_price,
+                close_price=close_price,
+                prev_close=prev_close,
+                limit_up_pct=cons.limit_up_pct,
+                limit_down_pct=cons.limit_down_pct,
+                side="buy",
+            ):
+                buy_exec = False
+
+        if buy_exec:
+            open_price = float(open_s.iloc[i]) if open_s.iloc[i] else 0.0
+            exec_price = apply_slippage(open_price, "buy", tc.slippage_bps if is_cost_enabled(cfg) else 0.0)
+            equity_est = cash + shares * float(close_s.iloc[i])
+            max_gross = float(getattr(cfg.portfolio, "max_gross_exposure", 1.0) or 1.0)
+            target_total = equity_est * max_gross
+            invested = shares * float(close_s.iloc[i])
+            remaining_target = max(target_total - invested, 0.0)
+            budget = min(cash * (1 - cash_buffer_pct), remaining_target)
+            if budget > 0 and exec_price > 0:
+                qty = int(budget // exec_price)
+                qty = (qty // lot_size) * lot_size
+            else:
+                qty = 0
+            if cons.enable_volume_limit and vol_s is not None:
+                max_qty = max_trade_qty(
+                    volume=float(vol_s.iloc[i]),
+                    participation_rate=float(cons.max_participation_rate),
+                    lot_size=lot_size,
+                )
+                if max_qty > 0:
+                    qty = min(qty, max_qty)
+
+            if qty > 0:
+                notional = qty * exec_price
+                slippage_cost = max(exec_price - open_price, 0.0) * qty
+                commission = 0.0
+                stamp_tax = 0.0
+                total_cost = slippage_cost
+                if is_cost_enabled(cfg):
+                    breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=slippage_cost)
+                    commission = breakdown.commission
+                    stamp_tax = breakdown.stamp_tax
+                    slippage_cost = breakdown.slippage_cost
+                    total_cost = breakdown.total
+                needed = notional + total_cost
+
+                if needed > cash and allow_partial_fill:
+                    affordable = max(cash - total_cost, 0.0)
+                    qty = int(affordable // exec_price)
+                    qty = (qty // lot_size) * lot_size
+                    if qty > 0:
+                        notional = qty * exec_price
+                        slippage_cost = max(exec_price - open_price, 0.0) * qty
+                        commission = 0.0
+                        stamp_tax = 0.0
+                        total_cost = slippage_cost
+                        if is_cost_enabled(cfg):
+                            breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=slippage_cost)
+                            commission = breakdown.commission
+                            stamp_tax = breakdown.stamp_tax
+                            slippage_cost = breakdown.slippage_cost
+                            total_cost = breakdown.total
+                        needed = notional + total_cost
+                    else:
+                        needed = 0.0
+                if needed > 0 and needed <= cash and qty > 0:
+                    cash -= needed
+                    shares += qty
+                    buy_price[i] = exec_price
+                    commission_arr[i] = commission
+                    stamp_arr[i] = stamp_tax
+                    slippage_arr[i] = slippage_cost
+                    total_cost_arr[i] = total_cost
+
+        if sell_exec and shares > 0:
+            open_price = float(open_s.iloc[i]) if open_s.iloc[i] else 0.0
+            high_price = float(high_s.iloc[i]) if high_s.iloc[i] else 0.0
+            low_price = float(low_s.iloc[i]) if low_s.iloc[i] else 0.0
+            close_price = float(close_s.iloc[i]) if close_s.iloc[i] else 0.0
+            volume = float(vol_s.iloc[i]) if vol_s is not None else None
+            prev_close = float(prev_close_arr[i]) if prev_close_arr[i] else None
+            if cons.enable_no_trade_day and is_no_trade_day(
+                open_price=open_price,
+                high_price=high_price,
+                low_price=low_price,
+                close_price=close_price,
+                volume=volume,
+            ):
+                sell_exec = False
+                pending_sell = True
+            elif cons.enable_limit and is_limit_locked(
+                open_price=open_price,
+                high_price=high_price,
+                low_price=low_price,
+                close_price=close_price,
+                prev_close=prev_close,
+                limit_up_pct=cons.limit_up_pct,
+                limit_down_pct=cons.limit_down_pct,
+                side="sell",
+            ):
+                sell_exec = False
+                pending_sell = True
+
+        if sell_exec and shares > 0:
+            exit_price_raw = float(close_s.iloc[i]) if close_s.iloc[i] else 0.0
+            exec_price = apply_slippage(exit_price_raw, "sell", tc.slippage_bps if is_cost_enabled(cfg) else 0.0)
+            qty_to_sell = shares
+            if cons.enable_volume_limit and vol_s is not None:
+                max_qty = max_trade_qty(
+                    volume=float(vol_s.iloc[i]),
+                    participation_rate=float(cons.max_participation_rate),
+                    lot_size=lot_size,
+                )
+                if max_qty > 0:
+                    qty_to_sell = min(qty_to_sell, max_qty)
+                else:
+                    qty_to_sell = 0
+            if qty_to_sell <= 0:
+                pending_sell = True
+                sell_exec = False
+            if sell_exec:
+                notional = qty_to_sell * exec_price
+            slippage_cost = max(exit_price_raw - exec_price, 0.0) * qty_to_sell
+            commission = 0.0
+            stamp_tax = 0.0
+            total_cost = slippage_cost
+            if is_cost_enabled(cfg):
+                breakdown = cost_from_config(cfg, side="sell", notional=notional, slippage_cost=slippage_cost)
+                commission = breakdown.commission
+                stamp_tax = breakdown.stamp_tax
+                slippage_cost = breakdown.slippage_cost
+                total_cost = breakdown.total
+            cash += notional - total_cost
+            sell_price[i] = exec_price
+            commission_arr[i] = commission
+            stamp_arr[i] = stamp_tax
+            slippage_arr[i] = slippage_cost
+            total_cost_arr[i] = total_cost
+            shares -= qty_to_sell
+            pending_sell = shares > 0
+
+        position_value = shares * float(close_s.iloc[i])
+        equity = cash + position_value
+        equity_arr[i] = equity
+        cash_arr[i] = cash
+        position_value_arr[i] = position_value
+        position[i] = 1 if shares > 0 else 0
+        shares_arr[i] = shares
+        if i == 0:
+            daily_return[i] = 0.0
+        else:
+            daily_return[i] = equity / prev_equity - 1 if prev_equity else 0.0
+        prev_equity = equity
+
+    df["position"] = position
+    df["shares"] = shares_arr
+    df["buy_price"] = buy_price
+    df["sell_price"] = sell_price
+    df["cash"] = cash_arr
+    df["position_value_abs"] = position_value_arr
+    df["position_value"] = position_value_arr / float(initial_capital)
+    df["equity"] = equity_arr
+    df["daily_return"] = daily_return
+    df["net_value"] = equity_arr / float(initial_capital)
+    df["utilization_rate"] = np.where(equity_arr != 0, position_value_arr / equity_arr, 0.0)
+    df["commission"] = commission_arr
+    df["stamp_tax"] = stamp_arr
+    df["slippage_cost"] = slippage_arr
+    df["total_cost"] = total_cost_arr
+    fmt_pct = lambda x: f"{x * 100:.2f}%" if pd.notna(x) else np.nan
+    df["daily_return_pct"] = df["daily_return"].apply(fmt_pct)
     return df
 
 
@@ -363,6 +703,9 @@ def add_position_and_returns_close_auto(df: pd.DataFrame) -> pd.DataFrame:
     if policy.sell_timing == "next_open":
         return add_position_and_returns(df)
 
+    if is_cost_enabled(cfg):
+        return add_position_and_returns_close(df, allow_intraday=allow_intraday)
+
     if use_jit and _NUMBA_AVAILABLE:
         try:
             return add_position_and_returns_close_jit(df, allow_intraday=allow_intraday)
@@ -469,6 +812,8 @@ def add_position_and_returns_close(df: pd.DataFrame, *, allow_intraday: bool | N
     fmt_pct = lambda x: f"{x * 100:.2f}%" if pd.notna(x) else np.nan
     df["daily_return_pct"] = df["daily_return"].apply(fmt_pct)
     df["trade_return_pct"] = df["trade_return"].apply(fmt_pct)
+
+    df = _apply_costs_rate(df, buy_exec=buy_exec, sell_exec=sell_exec)
 
     df.drop(columns=["entry", "exit"], inplace=True)
     return df
@@ -610,7 +955,13 @@ def merge_net_value_from_trading_dfs(
     for name, df in trading_dfs.items():
         if df is None or df.empty:
             raise ValueError(f"{name}: trading_df 为空，无法计算净值。")
-        processed_df = add_position_and_returns_close_auto(df)
+        if str(getattr(cfg.portfolio, "engine", "legacy")).lower() == "slot":
+            processed_df = add_position_and_returns_cash(
+                df,
+                initial_capital=_slot_initial_capital(cfg),
+            )
+        else:
+            processed_df = add_position_and_returns_close_auto(df)
         if risk_cfg.enabled:
             processed_df = apply_risk_control(
                 processed_df,
@@ -845,7 +1196,13 @@ def save_net_value_date(*, store: MemoryStore | None = None):
             df = store.return_date_dict.get(name)
             if df is None or df.empty:
                 raise ValueError(f"{name}: return_date 为空，无法计算净值。")
-            processed = add_position_and_returns_close_auto(df)
+            if str(getattr(cfg.portfolio, "engine", "legacy")).lower() == "slot":
+                processed = add_position_and_returns_cash(
+                    df,
+                    initial_capital=_slot_initial_capital(cfg),
+                )
+            else:
+                processed = add_position_and_returns_close_auto(df)
             if risk_cfg.enabled:
                 processed = apply_risk_control(
                     processed,
@@ -882,7 +1239,13 @@ def save_net_value_date(*, store: MemoryStore | None = None):
                 df = pd.read_csv(input_path)
             else:
                 df = pd.read_excel(input_path)
-            df_processed = add_position_and_returns_close_auto(df)
+            if str(getattr(cfg.portfolio, "engine", "legacy")).lower() == "slot":
+                df_processed = add_position_and_returns_cash(
+                    df,
+                    initial_capital=_slot_initial_capital(cfg),
+                )
+            else:
+                df_processed = add_position_and_returns_close_auto(df)
             if risk_cfg.enabled:
                 df_processed = apply_risk_control(
                     df_processed,

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Iterable
-
 import pandas as pd
+
+from core.validation import maybe_validate_signal_frame, maybe_validate_price_frame
 
 
 def _extract_sort_columns(sort_spec: object) -> list[str]:
@@ -60,6 +60,7 @@ def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     if invalid:
         raise ValueError(f"signal_df direction invalid values: {sorted(invalid)}")
 
+    maybe_validate_signal_frame(out, source="normalize_signal_frame")
     return out
 
 
@@ -99,10 +100,14 @@ def normalize_price_frame(
     if isinstance(out["direction"].dtype, pd.CategoricalDtype):
         out["direction"] = out["direction"].astype(object)
     out["direction"] = out["direction"].fillna("")
-    out = out[["trade_date", "stock_code", "open", "close", "high", "low", "direction"]]
+    base_cols = ["trade_date", "stock_code", "open", "close", "high", "low", "direction"]
+    if "volume" in out.columns:
+        base_cols.append("volume")
+    out = out[base_cols]
     if out.empty:
         prefix = f"{stock_code}: " if stock_code else ""
         raise ValueError(f"{prefix}stock_data 为空（标准化后为空，source={source}）。")
+    maybe_validate_price_frame(out, source=f"normalize_price_frame:{source or 'unknown'}")
     return out
 
 

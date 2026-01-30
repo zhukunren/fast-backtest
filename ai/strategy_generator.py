@@ -34,7 +34,7 @@
         constraints=[...]
     )
 
-详见: ai/AI_ARCHITECTURE.md -> StrategyGenerator
+详见: docs/ai/AI_ARCHITECTURE.md -> StrategyGenerator
 """
 
 from __future__ import annotations

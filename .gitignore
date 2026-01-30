@@ -44,6 +44,10 @@ config.local.ini
 *.xlsx
 *.xls
 
+# 示例数据（需要纳入版本控制）
+!data/sample/
+!data/sample/**/*.csv
+
 # 临时文件
 *.tmp
 *.bak

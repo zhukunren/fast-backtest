@@ -67,7 +67,8 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
         >>> print(f"交易从 {segment['trade_date'].iloc[0]} 到 {segment['trade_date'].iloc[-1]}")
         >>> print(f"持仓天数: {len(segment)}")
     """
-    desired_cols = ["trade_date", "stock_code", "open", "close", "high", "low", "direction"]
+    base_cols = ["trade_date", "stock_code", "open", "close", "high", "low", "direction"]
+    optional_cols = ["volume"]
 
     if price_df is None or len(price_df) == 0:
         raise ValueError("price_df 为空，无法提取交易段落。")
@@ -90,10 +91,10 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
         if not isinstance(df.index, pd.RangeIndex):
             df = df.reset_index(drop=True)
 
-    missing_cols = [c for c in desired_cols if c not in df.columns]
+    missing_cols = [c for c in base_cols if c not in df.columns]
     if missing_cols:
         raise KeyError(f"price_df 缺少列 {missing_cols}，无法提取交易段落。")
-    cols_in = list(desired_cols)
+    cols_in = base_cols + [c for c in optional_cols if c in df.columns]
 
     start_date = pd.Timestamp(start_date).normalize()
     buy_mask = (df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY) & (df["trade_date"] == start_date)
@@ -125,10 +126,13 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
 
     segment = df.iloc[start_pos:end_pos + 1][cols_in].copy()
 
-    for c in desired_cols:
+    for c in base_cols:
         if c not in segment.columns:
             segment[c] = np.nan
-    segment = segment[desired_cols]
+    for c in optional_cols:
+        if c not in segment.columns:
+            segment[c] = np.nan
+    segment = segment[base_cols + optional_cols]
     if isinstance(segment["direction"].dtype, pd.CategoricalDtype):
         segment["direction"] = segment["direction"].astype(object)
 
@@ -239,7 +243,7 @@ def save_paper_trading_data(
 
     num_j = int(spec.portfolio_num_j)
     num_i = int(spec.portfolio_num_i)
-    out_cols = ["trade_date", "stock_code", "open", "close", "high", "low", "direction"]
+    out_cols = ["trade_date", "stock_code", "open", "close", "high", "low", "direction", "volume"]
     dfs_rows: Dict[str, List[dict]] = {}
     keys: List[str] = []
 
@@ -351,6 +355,8 @@ def save_paper_trading_data(
                             last_row["high"] = row0["high"]
                             last_row["low"] = row0["low"]
                             last_row["direction"] = row0["direction"]
+                            if "volume" in row0:
+                                last_row["volume"] = row0["volume"]
 
                             if len(seg_for_concat) > 1:
                                 rows.extend(seg_for_concat.iloc[1:][out_cols].to_dict("records"))
@@ -369,6 +375,7 @@ def save_paper_trading_data(
                         "high": np.nan,
                         "low": np.nan,
                         "direction": None,
+                        "volume": np.nan,
                     })
 
                 pbar.update(1)

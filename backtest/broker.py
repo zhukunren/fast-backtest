@@ -1,0 +1,339 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import logging
+from typing import Dict, Iterable, Optional
+
+from .order import Order, Fill, Position, Side
+from .costs import apply_slippage, cost_from_config, is_cost_enabled, get_tc
+
+logger = logging.getLogger(__name__)
+
+@dataclass
+class BrokerConfig:
+    initial_cash: float
+    lot_size: int = 100
+    allow_partial_fill: bool = True
+    cash_buffer_pct: float = 0.0
+
+
+@dataclass
+class SimpleBroker:
+    cfg: BrokerConfig
+    cost_cfg: object
+    cash: float = 0.0
+    positions: Dict[str, Position] = field(default_factory=dict)
+    orders: list[Order] = field(default_factory=list)
+    fills: list[Fill] = field(default_factory=list)
+    _missing_price_logs: set[tuple[str, str]] = field(default_factory=set, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.cash <= 0:
+            self.cash = float(self.cfg.initial_cash)
+
+    def _next_order_id(self) -> str:
+        return f"order_{len(self.orders) + 1}"
+
+    def _record_order(self, order: Order) -> None:
+        self.orders.append(order)
+
+    def _record_fill(self, fill: Fill) -> None:
+        self.fills.append(fill)
+
+    def position_qty(self, stock_code: str) -> int:
+        pos = self.positions.get(stock_code)
+        return int(pos.qty) if pos else 0
+
+    def mark_to_market(
+        self,
+        price_map: Dict[str, float],
+        trade_date: str | None = None,
+        *,
+        log_missing: bool = False,
+    ) -> float:
+        equity = float(self.cash)
+        date_key = str(trade_date) if trade_date is not None else ""
+        for code, pos in self.positions.items():
+            price = price_map.get(code)
+            if price is None:
+                if log_missing and trade_date is not None:
+                    key = (code, date_key)
+                    if key not in self._missing_price_logs:
+                        logger.warning(
+                            "mark_to_market_missing_price code=%s date=%s fallback=last_price last_price=%s",
+                            code,
+                            date_key,
+                            pos.last_price,
+                        )
+                        self._missing_price_logs.add(key)
+                price = pos.last_price
+            if price is None:
+                continue
+            pos.last_price = float(price)
+            if trade_date is not None:
+                pos.last_date = str(trade_date)
+            equity += pos.qty * pos.last_price
+        return equity
+
+    def buy(
+        self,
+        *,
+        trade_date: str,
+        stock_code: str,
+        price: float,
+        qty: int,
+    ) -> Optional[Fill]:
+        if qty <= 0:
+            self._record_order(
+                Order(
+                    order_id=self._next_order_id(),
+                    trade_date=trade_date,
+                    stock_code=stock_code,
+                    side="buy",
+                    qty=0,
+                    price=float(price),
+                    status="skipped",
+                    reason="qty<=0",
+                )
+            )
+            return None
+
+        lot = max(int(self.cfg.lot_size or 1), 1)
+        qty = (qty // lot) * lot
+        if qty <= 0:
+            self._record_order(
+                Order(
+                    order_id=self._next_order_id(),
+                    trade_date=trade_date,
+                    stock_code=stock_code,
+                    side="buy",
+                    qty=0,
+                    price=float(price),
+                    status="skipped",
+                    reason="below_lot_size",
+                )
+            )
+            return None
+
+        tc = get_tc(self.cost_cfg)
+        slippage_bps = tc.slippage_bps if is_cost_enabled(self.cost_cfg) else 0.0
+        exec_price = apply_slippage(price, "buy", slippage_bps)
+        notional = qty * exec_price
+        slippage_cost = max(exec_price - float(price), 0.0) * qty
+
+        if notional <= 0:
+            self._record_order(
+                Order(
+                    order_id=self._next_order_id(),
+                    trade_date=trade_date,
+                    stock_code=stock_code,
+                    side="buy",
+                    qty=0,
+                    price=float(exec_price),
+                    status="rejected",
+                    reason="notional<=0",
+                )
+            )
+            return None
+
+        total_cost = 0.0
+        commission = 0.0
+        stamp_tax = 0.0
+        if is_cost_enabled(self.cost_cfg):
+            breakdown = cost_from_config(
+                self.cost_cfg,
+                side="buy",
+                notional=notional,
+                slippage_cost=slippage_cost,
+            )
+            commission = breakdown.commission
+            stamp_tax = breakdown.stamp_tax
+            total_cost = breakdown.total
+        else:
+            total_cost = slippage_cost
+
+        needed = notional + total_cost
+        if needed > self.cash:
+            if not self.cfg.allow_partial_fill:
+                self._record_order(
+                    Order(
+                        order_id=self._next_order_id(),
+                        trade_date=trade_date,
+                        stock_code=stock_code,
+                        side="buy",
+                        qty=qty,
+                        price=float(exec_price),
+                        status="rejected",
+                        reason="insufficient_cash",
+                    )
+                )
+                return None
+            # reduce qty to affordable
+            affordable = max(self.cash - total_cost, 0.0)
+            qty = int(affordable // exec_price)
+            qty = (qty // lot) * lot
+            if qty <= 0:
+                self._record_order(
+                    Order(
+                        order_id=self._next_order_id(),
+                        trade_date=trade_date,
+                        stock_code=stock_code,
+                        side="buy",
+                        qty=0,
+                        price=float(exec_price),
+                        status="rejected",
+                        reason="insufficient_cash",
+                    )
+                )
+                return None
+            notional = qty * exec_price
+            if is_cost_enabled(self.cost_cfg):
+                breakdown = cost_from_config(
+                    self.cost_cfg,
+                    side="buy",
+                    notional=notional,
+                    slippage_cost=slippage_cost,
+                )
+                commission = breakdown.commission
+                stamp_tax = breakdown.stamp_tax
+                total_cost = breakdown.total
+            else:
+                total_cost = slippage_cost
+            needed = notional + total_cost
+
+        order_id = self._next_order_id()
+        self._record_order(
+            Order(
+                order_id=order_id,
+                trade_date=trade_date,
+                stock_code=stock_code,
+                side="buy",
+                qty=qty,
+                price=float(exec_price),
+                status="filled",
+            )
+        )
+        self.cash -= needed
+
+        pos = self.positions.get(stock_code)
+        if pos is None:
+            pos = Position(stock_code=stock_code, qty=0, avg_cost=0.0, last_price=float(exec_price))
+            self.positions[stock_code] = pos
+        new_qty = pos.qty + qty
+        if new_qty > 0:
+            pos.avg_cost = (pos.avg_cost * pos.qty + exec_price * qty) / new_qty
+        pos.qty = new_qty
+        pos.last_price = float(exec_price)
+        pos.last_date = trade_date
+
+        fill = Fill(
+            order_id=order_id,
+            trade_date=trade_date,
+            stock_code=stock_code,
+            side="buy",
+            qty=qty,
+            price=float(exec_price),
+            commission=float(commission),
+            stamp_tax=float(stamp_tax),
+            slippage_cost=float(slippage_cost),
+            total_cost=float(total_cost),
+            cash_delta=-float(needed),
+        )
+        self._record_fill(fill)
+        return fill
+
+    def sell(
+        self,
+        *,
+        trade_date: str,
+        stock_code: str,
+        price: float,
+        qty: Optional[int] = None,
+    ) -> Optional[Fill]:
+        pos = self.positions.get(stock_code)
+        if pos is None or pos.qty <= 0:
+            self._record_order(
+                Order(
+                    order_id=self._next_order_id(),
+                    trade_date=trade_date,
+                    stock_code=stock_code,
+                    side="sell",
+                    qty=0,
+                    price=float(price),
+                    status="skipped",
+                    reason="no_position",
+                )
+            )
+            return None
+
+        qty_to_sell = pos.qty if qty is None else min(int(qty), pos.qty)
+        if qty_to_sell <= 0:
+            return None
+
+        tc = get_tc(self.cost_cfg)
+        slippage_bps = tc.slippage_bps if is_cost_enabled(self.cost_cfg) else 0.0
+        exec_price = apply_slippage(price, "sell", slippage_bps)
+        notional = qty_to_sell * exec_price
+        slippage_cost = max(float(price) - exec_price, 0.0) * qty_to_sell
+
+        total_cost = 0.0
+        commission = 0.0
+        stamp_tax = 0.0
+        if is_cost_enabled(self.cost_cfg):
+            breakdown = cost_from_config(
+                self.cost_cfg,
+                side="sell",
+                notional=notional,
+                slippage_cost=slippage_cost,
+            )
+            commission = breakdown.commission
+            stamp_tax = breakdown.stamp_tax
+            total_cost = breakdown.total
+        else:
+            total_cost = slippage_cost
+
+        proceeds = notional - total_cost
+        order_id = self._next_order_id()
+        self._record_order(
+            Order(
+                order_id=order_id,
+                trade_date=trade_date,
+                stock_code=stock_code,
+                side="sell",
+                qty=qty_to_sell,
+                price=float(exec_price),
+                status="filled",
+            )
+        )
+        self.cash += proceeds
+        pos.qty -= qty_to_sell
+        pos.last_price = float(exec_price)
+        pos.last_date = trade_date
+        if pos.qty <= 0:
+            self.positions.pop(stock_code, None)
+
+        fill = Fill(
+            order_id=order_id,
+            trade_date=trade_date,
+            stock_code=stock_code,
+            side="sell",
+            qty=qty_to_sell,
+            price=float(exec_price),
+            commission=float(commission),
+            stamp_tax=float(stamp_tax),
+            slippage_cost=float(slippage_cost),
+            total_cost=float(total_cost),
+            cash_delta=float(proceeds),
+        )
+        self._record_fill(fill)
+        return fill
+
+    def close_all(self, *, trade_date: str, price_map: Dict[str, float]) -> None:
+        for code in list(self.positions.keys()):
+            price = price_map.get(code)
+            if price is None:
+                continue
+            self.sell(trade_date=trade_date, stock_code=code, price=price, qty=None)
+
+    def equity(self, price_map: Dict[str, float]) -> float:
+        return self.mark_to_market(price_map)

@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
 from core.execution_policy import get_execution_policy
+from core.validation import maybe_validate_trade_records
 
 
 def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
@@ -190,6 +191,8 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
         'hold_days': '持仓日',
         'return': '盈亏'
     })
+
+    maybe_validate_trade_records(trades_df, source=f"build_trades_from_signals:{stock_code or ''}".strip(":"))
 
     if stock_code is not None:
         cfg = get_config()

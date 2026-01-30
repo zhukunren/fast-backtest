@@ -23,7 +23,7 @@
     print(f"最大回撤: {metrics['max_drawdown']:.2%}")
     print(f"夏普比率: {metrics['sharpe_ratio']:.4f}")
 
-详见: ai/AI_ARCHITECTURE.md -> MetricsAnalyzer
+详见: docs/ai/AI_ARCHITECTURE.md -> MetricsAnalyzer
 """
 
 from __future__ import annotations

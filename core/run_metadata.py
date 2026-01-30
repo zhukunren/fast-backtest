@@ -71,6 +71,8 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "exec_allow_intraday": getattr(cfg.run, "exec_allow_intraday", None),
         "check_trade_calendar": getattr(cfg.run, "check_trade_calendar", None),
         "trade_calendar_missing_warn_ratio": getattr(cfg.run, "trade_calendar_missing_warn_ratio", None),
+        "pydantic_validate": getattr(cfg.run, "pydantic_validate", None),
+        "pydantic_validate_sample": getattr(cfg.run, "pydantic_validate_sample", None),
     }
     joblib_cfg = {
         "n_jobs": cfg.joblib.n_jobs,
@@ -101,6 +103,34 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "output_dir": cfg.ai.output_dir,
         "promote_on_success": cfg.ai.promote_on_success,
     }
+    transaction_cost = {
+        "enable": getattr(cfg.transaction_cost, "enable", False),
+        "commission_rate": getattr(cfg.transaction_cost, "commission_rate", None),
+        "min_commission": getattr(cfg.transaction_cost, "min_commission", None),
+        "stamp_duty_rate": getattr(cfg.transaction_cost, "stamp_duty_rate", None),
+        "slippage_bps": getattr(cfg.transaction_cost, "slippage_bps", None),
+        "include_buy_commission": getattr(cfg.transaction_cost, "include_buy_commission", None),
+        "include_sell_commission": getattr(cfg.transaction_cost, "include_sell_commission", None),
+    }
+    portfolio = {
+        "engine": getattr(cfg.portfolio, "engine", None),
+        "initial_capital": getattr(cfg.portfolio, "initial_capital", None),
+        "position_size_method": getattr(cfg.portfolio, "position_size_method", None),
+        "max_positions": getattr(cfg.portfolio, "max_positions", None),
+        "max_single_position_pct": getattr(cfg.portfolio, "max_single_position_pct", None),
+        "max_gross_exposure": getattr(cfg.portfolio, "max_gross_exposure", None),
+        "cash_buffer_pct": getattr(cfg.portfolio, "cash_buffer_pct", None),
+        "allow_partial_fill": getattr(cfg.portfolio, "allow_partial_fill", None),
+        "lot_size": getattr(cfg.portfolio, "lot_size", None),
+    }
+    trade_constraints = {
+        "enable_no_trade_day": getattr(cfg.trade_constraints, "enable_no_trade_day", None),
+        "enable_limit": getattr(cfg.trade_constraints, "enable_limit", None),
+        "limit_up_pct": getattr(cfg.trade_constraints, "limit_up_pct", None),
+        "limit_down_pct": getattr(cfg.trade_constraints, "limit_down_pct", None),
+        "enable_volume_limit": getattr(cfg.trade_constraints, "enable_volume_limit", None),
+        "max_participation_rate": getattr(cfg.trade_constraints, "max_participation_rate", None),
+    }
     return {
         "paths": paths,
         "backtest": backtest,
@@ -110,6 +140,9 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "strategy": strategy,
         "mysql": mysql,
         "ai": ai,
+        "transaction_cost": transaction_cost,
+        "portfolio": portfolio,
+        "trade_constraints": trade_constraints,
     }
 
 
@@ -166,6 +199,8 @@ def build_run_metadata(
         "EXEC_ALLOW_INTRADAY",
         "CHECK_TRADE_CALENDAR",
         "TRADE_CALENDAR_MISSING_WARN_RATIO",
+        "PYDANTIC_VALIDATE",
+        "PYDANTIC_VALIDATE_SAMPLE",
         "AI_OUTPUT_DIR",
         "AI_MODEL",
         "AI_TEMPERATURE",
@@ -175,6 +210,26 @@ def build_run_metadata(
         "TUSHARE_TOKEN",
         "TS_TOKEN",
         "QWEN_API_KEY",
+        "TC_ENABLE",
+        "TC_COMMISSION_RATE",
+        "TC_MIN_COMMISSION",
+        "TC_STAMP_DUTY_RATE",
+        "TC_SLIPPAGE_BPS",
+        "PORTFOLIO_ENGINE",
+        "PORTFOLIO_INITIAL_CAPITAL",
+        "PORTFOLIO_POSITION_SIZE_METHOD",
+        "PORTFOLIO_MAX_POSITIONS",
+        "PORTFOLIO_MAX_SINGLE_POSITION_PCT",
+        "PORTFOLIO_MAX_GROSS_EXPOSURE",
+        "PORTFOLIO_CASH_BUFFER_PCT",
+        "PORTFOLIO_ALLOW_PARTIAL_FILL",
+        "PORTFOLIO_LOT_SIZE",
+        "TC_NO_TRADE_DAY",
+        "TC_LIMIT_ENABLE",
+        "TC_LIMIT_UP_PCT",
+        "TC_LIMIT_DOWN_PCT",
+        "TC_VOLUME_LIMIT",
+        "TC_MAX_PARTICIPATION",
     ]
 
     meta = {
