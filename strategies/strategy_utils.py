@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from typing import Callable
+from typing import Callable, Optional
 import numpy as np
 import pandas as pd
 
@@ -239,13 +239,44 @@ def _build_timing_cache_key(build_time_ok: Callable[[str], pd.DataFrame], stock_
     return (build_time_ok, stock_key, start_time, end_time, offset_days)
 
 
+def _should_apply_timing_in_trade_func() -> bool:
+    """
+    决定是否在 trade_function 内直接应用择时过滤。
+    默认关闭（将择时移至后处理阶段），可在 config.ini 的 [run] 段通过
+    apply_timing_in_trade_function = 1 打开。
+    """
+    try:
+        from config import get_config
+
+        cfg = get_config()
+        run_cfg = getattr(cfg, "run", None)
+        val = getattr(run_cfg, "apply_timing_in_trade_function", None)
+        if val is not None:
+            return str(val).strip().lower() in {"1", "true", "yes", "y", "on"}
+    except Exception:
+        # 配置不可用时保持默认（不在 trade_function 内过滤）
+        pass
+
+    return False
+
+
 def apply_timing_filter(
     df: pd.DataFrame,
     *,
     build_time_ok: Callable[[str], pd.DataFrame] | None = None,
     use_index_timing: bool = False,
+    apply_filter: Optional[bool] = None,
 ) -> pd.Series:
-    """对齐择时信号并返回 timing_ok（可选调用指数择时，结果会缓存）。"""
+    """
+    对齐择时信号并返回 timing_ok。
+
+    参数
+    ----
+    apply_filter:
+        - True: 返回真实的 timing_ok（立即生效）
+        - False: 始终返回全 True（仅写入 df['time_ok'] 供后续阶段使用）
+        - None: 按默认策略决定（默认 False，将择时移到汇总阶段）
+    """
     timing_ok = pd.Series(True, index=df.index)
     df["time_ok"] = True
 
@@ -288,7 +319,12 @@ def apply_timing_filter(
         df["time_ok"] = timing_ok
 
     timing_ok = df["time_ok"].fillna(False).astype(bool)
-    return timing_ok
+
+    # 决定是否立即应用过滤
+    apply_now = _should_apply_timing_in_trade_func() if apply_filter is None else bool(apply_filter)
+    if apply_now:
+        return timing_ok
+    return pd.Series(True, index=df.index, dtype=bool)
 
 
 def read_index_cached(
@@ -300,7 +336,7 @@ def read_index_cached(
     columns: list[str] | None = None,
 ) -> pd.DataFrame:
     """读取指数数据（不缓存，择时结果由 apply_timing_filter 缓存）。"""
-    from data import read_day_from_mysql
+    from data import read_daily_from_mysql
 
     if start_date is None or end_date is None:
         if df.empty:
@@ -312,7 +348,7 @@ def read_index_cached(
         if end_date is None:
             end_date = end_ts.strftime("%Y%m%d")
 
-    out = read_day_from_mysql(
+    out = read_daily_from_mysql(
         str(symbol_code),
         symbol_type="index",
         start_date=start_date,

@@ -2062,9 +2062,9 @@ def api_stock_kline(stock_code: str):
 
     if df is None:
         try:
-            from data import read_day_from_mysql
+            from data import read_daily_from_mysql
 
-            df = read_day_from_mysql(
+            df = read_daily_from_mysql(
                 stock_code,
                 start_date=start_time or None,
                 end_date=end_time or None,

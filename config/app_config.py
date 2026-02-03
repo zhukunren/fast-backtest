@@ -130,6 +130,8 @@ class MysqlConfig:
     charset: str
     stock_db: str
     index_db: str
+    ths_index_db: str
+    ths_index_member_db: str
     driver: str
 
     def sqlalchemy_url(self, db_name: str) -> str:
@@ -221,7 +223,10 @@ def load_config() -> AppConfig:
     config_dir = Path(__file__).resolve().parent
     repo_root = config_dir.parent
 
-    parser = configparser.ConfigParser(interpolation=None)
+    parser = configparser.ConfigParser(
+        interpolation=None,
+        inline_comment_prefixes=("#", ";"),
+    )
     parser.read(
         [
             str(config_dir / "config.ini"),
@@ -387,6 +392,14 @@ def load_config() -> AppConfig:
     mysql_charset = _pick_env("MYSQL_CHARSET", parser.get("mysql", "charset", fallback="utf8mb4")).strip() or "utf8mb4"
     stock_db = parser.get("mysql", "stock_db", fallback="stock_data").strip() or "stock_data"
     index_db = parser.get("mysql", "index_db", fallback="index_data").strip() or "index_data"
+    ths_index_db = _pick_env(
+        "THS_INDEX_DB",
+        parser.get("mysql", "ths_index_db", fallback="ths_index_daily"),
+    ).strip() or "ths_index_daily"
+    ths_index_member_db = _pick_env(
+        "THS_INDEX_MEMBER_DB",
+        parser.get("mysql", "ths_index_member_db", fallback="ths_index_member"),
+    ).strip() or "ths_index_member"
     mysql_driver = _pick_env("MYSQL_DRIVER", parser.get("mysql", "driver", fallback="pymysql")).strip() or "pymysql"
 
     mysql = MysqlConfig(
@@ -397,6 +410,8 @@ def load_config() -> AppConfig:
         charset=mysql_charset,
         stock_db=stock_db,
         index_db=index_db,
+        ths_index_db=ths_index_db,
+        ths_index_member_db=ths_index_member_db,
         driver=mysql_driver,
     )
 

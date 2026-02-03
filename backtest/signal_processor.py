@@ -14,6 +14,7 @@ from core import (
     get_strategy_spec,
     resolve_trade_function,
     get_store,
+    get_strategy_module,
     MemoryStore,
     normalize_signal_frame,
     normalize_price_frame,
@@ -22,6 +23,7 @@ from core import (
 from data import get_trade_calendar
 from .trading_processor import extract_trade_segment
 from .net_value_processor import add_position_and_returns_close_auto
+from strategies.strategy_utils import apply_timing_filter
 
 
 def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
@@ -362,13 +364,14 @@ def save_signal_data(
                 f"信号文件读取失败/空表：{len(bad)} 个文件（详情：{report_loc}）。"
                 f"示例：{bad.head(5).to_dict(orient='records')}"
             )
-
+    
     if df is None or df.empty:
         raise RuntimeError("合并后的信号为空：请检查 signal_data/*_signal.csv 是否生成成功。")
     if not {"trade_date", "stock_code", SIGNAL_COL_DIRECTION}.issubset(df.columns):
         raise KeyError(f"合并后的信号缺少必要列（trade_date/stock_code/{SIGNAL_COL_DIRECTION}）。")
 
     df = df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
+    df.to_csv("signal_data_concat.csv")
     print(f"合并后的 DataFrame 共有 {len(df)} 行，{len(df.columns)} 列")
     print(f"买入信号数量：{len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY])}")
     print("交易日", len(trade_days))
@@ -384,6 +387,24 @@ def save_signal_data(
     df_temp = df[df["trade_date"].dt.normalize().isin(trade_days)]
     df_temp = df_temp[df_temp[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
     df_temp = df_temp.copy()
+
+    if spec.use_index_timing:
+        if "time_ok" in df_temp.columns:
+            timing_ok = df_temp["time_ok"].fillna(False).astype(bool)
+        else:
+            module = get_strategy_module()
+            build_time_ok = getattr(module, "build_time_ok", None)
+            if build_time_ok is None:
+                raise AttributeError("策略模块缺少 build_time_ok，无法在汇总后应用择时过滤。")
+            timing_ok = apply_timing_filter(
+                df_temp,
+                build_time_ok=build_time_ok,
+                use_index_timing=True,
+                apply_filter=True,
+            )
+        removed = len(df_temp) - int(timing_ok.sum())
+        df_temp = df_temp.loc[timing_ok].copy()
+        print(f"择时过滤：移除 {removed} 条 time_ok=False 的买入信号，剩余 {len(df_temp)} 条。")
 
     sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != "trade_date"]
     if not sort_spec_cols:

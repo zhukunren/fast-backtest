@@ -742,6 +742,13 @@ def backtest_one_stock(
     buy_raw = df[SIGNAL_COL_BUY_RAW].fillna(False).to_numpy(dtype=bool)
     sell_raw = df[SIGNAL_COL_SELL_RAW].fillna(False).to_numpy(dtype=bool)
 
+    # 将择时过滤移至 trade_function 之后，统一在此处应用（若启用）
+    if spec.use_index_timing and "time_ok" in df.columns:
+        time_ok_mask = df["time_ok"].fillna(False).to_numpy(dtype=bool)
+        if len(time_ok_mask) != len(buy_raw):
+            raise ValueError(f"{stock_code}: time_ok 长度与信号不一致（{len(time_ok_mask)} vs {len(buy_raw)}）。")
+        buy_raw = np.logical_and(buy_raw, time_ok_mask)
+
     if reset_t1_stats is not None:
         reset_t1_stats()
     if eval_mask is not None:
@@ -805,6 +812,8 @@ def backtest_one_stock(
     for c in ["trade_date", "stock_code", "direction"]:
         if c in signal_df.columns and c not in sig_cols:
             sig_cols.append(c)
+    if "time_ok" in signal_df.columns and "time_ok" not in sig_cols:
+        sig_cols.append("time_ok")
     for c, _asc in spec.sort_spec:
         if c in signal_df.columns and c not in sig_cols:
             sig_cols.append(c)

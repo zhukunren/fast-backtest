@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import re
+import configparser
 import datetime as dt
 from pathlib import Path
 from typing import Optional, List
@@ -14,7 +15,12 @@ from functools import lru_cache
 import pandas as pd
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from config import get_config
+from config import get_config, MysqlConfig
+
+
+class TableNotFoundError(Exception):
+    """MySQL 表不存在异常"""
+    pass
 
 
 _MYSQL_ENGINE_CACHE = {}
@@ -22,6 +28,9 @@ _OFFSET_CLAMP_WARNED = False
 
 
 def _get_local_data_dir() -> Path | None:
+    """
+    获取本地数据目录（如果设置了环境变量）
+    """
     env_val = os.environ.get("LOCAL_DATA_DIR") or os.environ.get("SAMPLE_DATA_DIR")
     if env_val:
         return Path(env_val).resolve()
@@ -41,7 +50,7 @@ def _resolve_local_price_path(local_dir: Path, symbol_code: str) -> Path | None:
     return None
 
 
-def _read_local_day(
+def _read_local_daily(
     local_dir: Path,
     symbol_code: str,
     *,
@@ -122,11 +131,114 @@ def _read_local_day(
     return df
 
 
+def _normalize_ths_index_code_column(df: pd.DataFrame) -> pd.DataFrame:
+    if "ths_index_code" in df.columns:
+        return df
+    if "ts_code" in df.columns:
+        return df.rename(columns={"ts_code": "ths_index_code"})
+    if "stock_code" in df.columns:
+        return df.rename(columns={"stock_code": "ths_index_code"})
+    return df
+
+def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[List[str]]) -> pd.DataFrame:
+    if columns is None:
+        return df
+
+    raw_cols = []
+    for c in columns:
+        if c is None:
+            continue
+        cs = str(c).strip()
+        if not cs:
+            continue
+        cl = cs.lower()
+        if cl in {"index_code", "ths_index_code", "ts_code", "stock_code"}:
+            cs = "ths_index_code"
+        raw_cols.append(cs)
+
+    if not any(str(c).lower() == "trade_date" for c in raw_cols):
+        raw_cols.insert(0, "trade_date")
+
+    seen = set()
+    wanted = []
+    for c in raw_cols:
+        cl = str(c).lower()
+        if cl in seen:
+            continue
+        seen.add(cl)
+        wanted.append(c)
+
+    missing = [c for c in wanted if c not in df.columns]
+    if missing:
+        raise KeyError(f"行情缺少列: {missing}")
+
+    return df.loc[:, wanted].copy()
+
+
 def _offset_clamp_log_enabled() -> bool:
     val = os.environ.get("OFFSET_CLAMP_LOG", "")
     if val is None or str(val).strip() == "":
         return True
     return str(val).strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _format_sa_error(exc) -> str:
+    return str(getattr(exc, "__dict__", {}).get("orig")) or str(exc)
+
+
+def _is_access_denied(err_msg: str) -> bool:
+    return "access denied" in err_msg.lower()
+
+
+def _load_mysql_cfg_from_files() -> MysqlConfig | None:
+    """
+    从 config.ini/config.local.ini 直接读取 MySQL 配置（不受环境变量影响）。
+    用于 env 凭据 1045 被拒时的兜底重试。
+    """
+    config_dir = Path(__file__).resolve().parent.parent / "config"
+    repo_root = config_dir.parent
+    parser = configparser.ConfigParser(
+        interpolation=None,
+        inline_comment_prefixes=("#", ";"),
+    )
+    parser.read(
+        [
+            str(config_dir / "config.ini"),
+            str(config_dir / "config.local.ini"),
+            str(repo_root / "config.ini"),
+            str(repo_root / "config.local.ini"),
+        ],
+        encoding="utf-8",
+    )
+    if not parser.has_section("mysql"):
+        return None
+
+    def _get(name: str, default: str) -> str:
+        return parser.get("mysql", name, fallback=default).strip() or default
+
+    host = _get("host", "localhost")
+    port = int(_get("port", "3306") or "3306")
+    user = _get("user", "root")
+    password = parser.get("mysql", "password", fallback="")
+    charset = _get("charset", "utf8mb4")
+    stock_db = _get("stock_db", "stock_data")
+    index_db = _get("index_db", "index_data")
+    ths_index_db = _get("ths_index_db", "ths_index_daily")
+    ths_index_member_db = _get("ths_index_member_db", "ths_index_member")
+    driver = _get("driver", "pymysql")
+
+    return MysqlConfig(
+        host=host,
+        port=port,
+        user=user,
+        password=password,
+        charset=charset,
+        stock_db=stock_db,
+        index_db=index_db,
+        ths_index_db=ths_index_db,
+        ths_index_member_db=ths_index_member_db,
+        driver=driver,
+    )
 
 
 def _get_mysql_engine(db_name: str):
@@ -137,22 +249,53 @@ def _get_mysql_engine(db_name: str):
     if engine is not None:
         return engine
     try:
-        from sqlalchemy import create_engine
+        from sqlalchemy import create_engine, text
         from sqlalchemy.exc import SQLAlchemyError
     except Exception as e:
         raise RuntimeError(f"SQLAlchemy 未安装，无法连接 MySQL: {e}") from e
-    try:
-        engine = create_engine(
-            url,
+
+    def _build_engine(mysql_cfg: MysqlConfig):
+        return create_engine(
+            mysql_cfg.sqlalchemy_url(db_name),
             pool_pre_ping=True,
             pool_size=1,
             max_overflow=0,
         )
-    except SQLAlchemyError as e:
-        raise ConnectionError(f"创建 SQLAlchemy engine 失败: db={db_name!r} url={url!r} err={e}") from e
 
-    _MYSQL_ENGINE_CACHE[url] = engine
-    return engine
+    def _probe_engine(engine_obj):
+        with engine_obj.connect() as conn:
+            conn.execute(text("SELECT 1"))
+
+    # 首选使用当前配置（可能被环境变量覆盖）
+    try:
+        engine = _build_engine(cfg.mysql)
+        _probe_engine(engine)
+        _MYSQL_ENGINE_CACHE[url] = engine
+        return engine
+    except SQLAlchemyError as e:
+        err_msg = _format_sa_error(e)
+        if not _is_access_denied(err_msg):
+            raise ConnectionError(f"创建/验证 SQLAlchemy engine 失败: db={db_name!r} url={url!r} err={err_msg}") from e
+        # 仅 1045 场景尝试回退到纯配置文件凭据
+        fallback_cfg = _load_mysql_cfg_from_files()
+        if fallback_cfg is None:
+            raise ConnectionError(f"SQL 登录被拒绝，且无法加载本地配置进行回退: db={db_name!r} user={cfg.mysql.user!r}") from e
+        if fallback_cfg.user == cfg.mysql.user and fallback_cfg.password == cfg.mysql.password:
+            raise ConnectionError(f"SQL 登录被拒绝: db={db_name!r} user={cfg.mysql.user!r} err={err_msg}") from e
+        try:
+            fallback_engine = _build_engine(fallback_cfg)
+            _probe_engine(fallback_engine)
+            print(
+                f"[WARN] MySQL 登录失败(user={cfg.mysql.user}), 已回退到 config.ini 凭据 user={fallback_cfg.user}"
+            )
+            _MYSQL_ENGINE_CACHE[url] = fallback_engine
+            return fallback_engine
+        except SQLAlchemyError as e2:
+            err_msg2 = _format_sa_error(e2)
+            raise ConnectionError(
+                f"主凭据与回退凭据均认证失败: primary_user={cfg.mysql.user!r} fallback_user={fallback_cfg.user!r} "
+                f"db={db_name!r} err_primary={err_msg} err_fallback={err_msg2}"
+            ) from e2
 
 
 def _parse_date_yyyymmdd_or_iso(value):
@@ -175,7 +318,7 @@ def _parse_date_yyyymmdd_or_iso(value):
 
 
 
-def read_day_from_mysql(
+def read_daily_from_mysql(
     symbol_code: str,
     symbol_type: str = 'stock',
     start_date: Optional[str] = None,
@@ -197,7 +340,7 @@ def read_day_from_mysql(
     """
     local_dir = _get_local_data_dir()
     if local_dir is not None:
-        return _read_local_day(
+        return _read_local_daily(
             local_dir,
             symbol_code,
             start_date=start_date,
@@ -291,6 +434,206 @@ def read_day_from_mysql(
 
     return df
 
+def read_thsindex_daily_from_mysql(
+    ths_index_code: str,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    columns: Optional[List[str]] = None
+) -> pd.DataFrame:
+    """
+    从 MySQL 数据库读取同花顺板块指数日线行情数据。
+
+    参数:
+        ths_index_code: 同花顺指数代码，如 "7000001.ti"
+        start_date: 起始日期 (YYYYMMDD)
+        end_date: 结束日期 (YYYYMMDD)
+        columns: 需要读取的列，None表示全部
+
+    返回:
+        DataFrame，包含行情数据
+    """
+    local_dir = _get_local_data_dir()
+    if local_dir is not None:
+        df = _read_local_daily(
+            local_dir,
+            ths_index_code,
+            start_date=start_date,
+            end_date=end_date,
+            columns=None,
+        )
+        df = _normalize_ths_index_code_column(df)
+        return _select_ths_index_columns(df, columns)
+
+    table_name = ths_index_code
+    alt_table_name = None
+    if "." in ths_index_code:
+        alt_table_name = ths_index_code.replace(".", "_")
+    cfg = get_config()
+    db_name = cfg.mysql.ths_index_db
+
+    engine = _get_mysql_engine(db_name)
+    if engine is None:
+        raise ConnectionError(f"MySQL engine 为空: db={db_name!r} ths_index_code={ths_index_code!r}")
+
+    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
+
+    def _dedupe_cols(raw_cols: list[str]) -> tuple[list[str], str]:
+        seen = set()
+        wanted_cols = []
+        for c in raw_cols:
+            cl = str(c).lower()
+            if cl in seen:
+                continue
+            seen.add(cl)
+            wanted_cols.append(c)
+        cols_sql = ", ".join([f"`{c}`" for c in wanted_cols])
+        return wanted_cols, cols_sql
+
+    col_candidates: list[list[str] | None] = []
+    if columns is None:
+        col_candidates = [None]
+    else:
+        raw_cols = []
+        for c in columns:
+            if c is None:
+                continue
+            cs = str(c).strip()
+            if cs == "":
+                continue
+            if cs.lower() in {"index_code", "ths_index_code", "stock_code", "ts_code"}:
+                cs = "ts_code"
+            raw_cols.append(cs)
+
+        if not any(str(c).lower() == "trade_date" for c in raw_cols):
+            raw_cols.insert(0, "trade_date")
+
+        col_candidates.append(raw_cols)
+        if any(str(c).lower() == "volume" for c in raw_cols) and not any(str(c).lower() == "vol" for c in raw_cols):
+            raw_cols_alt = ["vol" if str(c).lower() == "volume" else c for c in raw_cols]
+            col_candidates.append(raw_cols_alt)
+
+    where = []
+    if start_ts is not None:
+        where.append(f"`trade_date` >= '{start_ts.strftime('%Y%m%d')}'")
+    if end_ts is not None:
+        end_excl = (end_ts + pd.Timedelta(days=1)).strftime('%Y%m%d')
+        where.append(f"`trade_date` < '{end_excl}'")
+    def _build_query(tname: str, cols_sql: str) -> str:
+        q = f"SELECT {cols_sql} FROM `{tname}`"
+        if where:
+            q += " WHERE " + " AND ".join(where)
+        return q
+
+    def _read_table(tname: str, cols_sql: str, wanted_cols: list[str] | None) -> pd.DataFrame:
+        query = _build_query(tname, cols_sql)
+        try:
+            from sqlalchemy.exc import SQLAlchemyError
+            return pd.read_sql(query, con=engine)
+        except SQLAlchemyError as e:
+            err_msg = str(e.__dict__.get('orig')) or str(e)
+            if 'doesn\'t exist' in err_msg or 'Unknown table' in err_msg:
+                raise FileNotFoundError(
+                    f"MySQL 表不存在: db={db_name!r} table={tname!r} ths_index_code={ths_index_code!r}"
+                ) from e
+            if wanted_cols is not None and ("Unknown column" in err_msg or "unknown column" in err_msg):
+                raise KeyError(
+                    f"MySQL 查询列不存在: db={db_name!r} table={tname!r} wanted_cols={wanted_cols}"
+                ) from e
+            raise RuntimeError(
+                f"MySQL 查询失败: db={db_name!r} table={tname!r} ths_index_code={ths_index_code!r} err={err_msg}"
+            ) from e
+
+    table_candidates = [table_name]
+    if alt_table_name and alt_table_name != table_name:
+        table_candidates.append(alt_table_name)
+
+    df = None
+    used_table_name = None
+    last_key_error: KeyError | None = None
+    last_table_not_found: FileNotFoundError | None = None
+    for tname in table_candidates:
+        for raw_cols in col_candidates:
+            if raw_cols is None:
+                wanted_cols = None
+                cols_sql = "*"
+            else:
+                wanted_cols, cols_sql = _dedupe_cols(raw_cols)
+            try:
+                df = _read_table(tname, cols_sql, wanted_cols)
+                used_table_name = tname
+                break
+            except KeyError as e:
+                last_key_error = e
+                continue
+            except FileNotFoundError as e:
+                last_table_not_found = e
+                break
+        if df is not None:
+            break
+
+    if df is None:
+        if last_key_error is not None:
+            raise last_key_error
+        if last_table_not_found is not None:
+            if alt_table_name and alt_table_name != table_name:
+                raise FileNotFoundError(
+                    f"MySQL 表不存在: db={db_name!r} table={table_name!r} or {alt_table_name!r} "
+                    f"ths_index_code={ths_index_code!r}"
+                ) from last_table_not_found
+            raise last_table_not_found
+        raise RuntimeError(f"MySQL 查询失败: db={db_name!r} ths_index_code={ths_index_code!r} 未知原因")
+
+    if df.empty:
+        raise RuntimeError(
+            f"MySQL 查询结果为空: db={db_name!r} table={used_table_name!r} ths_index_code={ths_index_code!r} "
+            f"start_date={start_date!r} end_date={end_date!r}"
+        )
+
+    df['trade_date'] = pd.to_datetime(df['trade_date'], errors="raise")
+    if df['trade_date'].isna().any():
+        bad = df.loc[df['trade_date'].isna()].head(5).to_dict(orient="records")
+        raise ValueError(f"MySQL 返回的 trade_date 存在 NaT: 示例={bad}")
+
+    df.sort_values(by='trade_date', kind="mergesort", inplace=True)
+    df.reset_index(drop=True, inplace=True)
+    df = _normalize_ths_index_code_column(df)
+
+    if 'vol' in df.columns and 'volume' not in df.columns:
+        df['volume'] = df['vol']
+
+    return _select_ths_index_columns(df, columns)
+
+def read_thsindex_member_from_mysql(ths_index_code: str) -> pd.DataFrame:
+    table_name = ths_index_code.lower().replace(".", "_")
+
+    cfg = get_config()
+    db_name = cfg.mysql.ths_index_member_db
+    engine = _get_mysql_engine(db_name)
+    if engine is None:
+        raise ConnectionError(
+            f"MySQL engine 为空: db={db_name!r} ths_index_code={ths_index_code!r}"
+        )
+
+    with engine.connect() as conn:
+        from sqlalchemy import text
+        exists = conn.execute(
+            text("""
+                SELECT 1
+                FROM information_schema.tables
+                WHERE table_schema = :db
+                  AND table_name = :tbl
+            """),
+            {"db": db_name, "tbl": table_name}
+        ).fetchone()
+
+        if not exists:
+            raise TableNotFoundError(
+                f"表不存在: {db_name}.{table_name} (由 {ths_index_code} 映射)"
+            )
+
+    query = f"SELECT * FROM `{table_name}`"
+    return pd.read_sql(query, con=engine)
 
 def read_ohlcv_from_mysql(
     symbol_code: str,
@@ -307,7 +650,7 @@ def read_ohlcv_from_mysql(
     last_key_error = None
     for vol_col in ("volume", "vol"):
         try:
-            df = read_day_from_mysql(
+            df = read_daily_from_mysql(
                 symbol_code,
                 symbol_type=symbol_type,
                 start_date=start_date,
@@ -598,3 +941,4 @@ def get_trade_days_cached(
     cal_end_str = end_ts.strftime("%Y%m%d")
     trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange or "")
     return [d for d in trade_days if start_ts <= d <= end_ts]
+
