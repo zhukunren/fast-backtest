@@ -635,6 +635,7 @@ def read_thsindex_member_from_mysql(ths_index_code: str) -> pd.DataFrame:
     query = f"SELECT * FROM `{table_name}`"
     return pd.read_sql(query, con=engine)
 
+
 def read_ohlcv_from_mysql(
     symbol_code: str,
     symbol_type: str = 'stock',

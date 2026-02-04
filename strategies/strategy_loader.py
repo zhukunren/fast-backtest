@@ -62,6 +62,12 @@ def load_strategy(module_path: str) -> BaseStrategy:
             def trade_function(self, df):
                 return trade_func(df)
 
+            # 透传可选的择时构建函数，便于汇总阶段调用
+            if hasattr(module, "build_time_ok"):
+                build_time_ok = staticmethod(module.build_time_ok)  # type: ignore[attr-defined]
+            if hasattr(module, "build_board_time_ok"):
+                build_board_time_ok = staticmethod(module.build_board_time_ok)  # type: ignore[attr-defined]
+
         return GeneratedStrategy()
 
     raise ValueError(

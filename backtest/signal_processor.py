@@ -20,10 +20,10 @@ from core import (
     normalize_price_frame,
     DIRECTION_BUY, SIGNAL_COL_DIRECTION,
 )
+from strategies.strategy_utils import apply_timing_filter, get_board_members, get_all_board_codes
 from data import get_trade_calendar
 from .trading_processor import extract_trade_segment
 from .net_value_processor import add_position_and_returns_close_auto
-from strategies.strategy_utils import apply_timing_filter
 
 
 def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
@@ -371,7 +371,6 @@ def save_signal_data(
         raise KeyError(f"合并后的信号缺少必要列（trade_date/stock_code/{SIGNAL_COL_DIRECTION}）。")
 
     df = df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
-    df.to_csv("signal_data_concat.csv")
     print(f"合并后的 DataFrame 共有 {len(df)} 行，{len(df.columns)} 列")
     print(f"买入信号数量：{len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY])}")
     print("交易日", len(trade_days))
@@ -388,6 +387,7 @@ def save_signal_data(
     df_temp = df_temp[df_temp[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
     df_temp = df_temp.copy()
 
+    # 指数择时过滤
     if spec.use_index_timing:
         if "time_ok" in df_temp.columns:
             timing_ok = df_temp["time_ok"].fillna(False).astype(bool)
@@ -404,7 +404,54 @@ def save_signal_data(
             )
         removed = len(df_temp) - int(timing_ok.sum())
         df_temp = df_temp.loc[timing_ok].copy()
-        print(f"择时过滤：移除 {removed} 条 time_ok=False 的买入信号，剩余 {len(df_temp)} 条。")
+        print(f"指数择时过滤：移除 {removed} 条 time_ok=False 的买入信号，剩余 {len(df_temp)} 条。")
+
+    # 多板块择时 & 成分过滤（按日 OR：当日通过的板块，其成分股保留；未通过的板块成分剔除）
+    board_keep_mask = pd.Series(False, index=df_temp.index)
+    board_codes = list(spec.board_index_codes)
+    if not board_codes and (spec.use_board_timing or spec.require_board_member):
+        board_codes = list(get_all_board_codes())
+    if board_codes:
+        # 预先读取策略模块的构建函数（若需要）
+        module = get_strategy_module()
+        build_board_time_ok = getattr(module, "build_board_time_ok", None)
+
+        for code in board_codes:
+            # 成分过滤（可选）
+            if spec.require_board_member:
+                members = get_board_members(code)
+                member_mask = df_temp["stock_code"].astype(str).str.upper().isin(members)
+            else:
+                member_mask = pd.Series(True, index=df_temp.index)
+
+            # 择时过滤（可选）
+            if spec.use_board_timing:
+                if "board_time_ok" in df_temp.columns:
+                    # 若上游已生成聚合列，则直接使用
+                    time_mask = df_temp["board_time_ok"].fillna(False).astype(bool)
+                else:
+                    if build_board_time_ok is None:
+                        raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
+                    board_df = build_board_time_ok(code)
+                    board_series = pd.Series(
+                        board_df.get("board_time_ok", board_df.get("time_ok")).astype(bool).to_numpy(),
+                        index=board_df["trade_date"],
+                    )
+                    board_series = board_series[~board_series.index.duplicated(keep="last")]
+                    time_mask = board_series.reindex(df_temp["trade_date"]).fillna(False).astype(bool)
+                    # 对齐到 df_temp 索引，避免与 RangeIndex 对齐导致混合类型排序
+                    time_mask.index = df_temp.index
+            else:
+                time_mask = pd.Series(True, index=df_temp.index)
+
+            per_board_keep = member_mask & time_mask
+            board_keep_mask = board_keep_mask | per_board_keep
+
+        df_temp["board_time_ok"] = board_keep_mask  # 记录最终通过的标记
+        if not board_keep_mask.all():
+            removed = len(board_keep_mask) - int(board_keep_mask.sum())
+            df_temp = df_temp.loc[board_keep_mask].copy()
+            print(f"板块过滤：移除 {removed} 条不满足板块条件的买入信号，剩余 {len(df_temp)} 条。")
 
     sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != "trade_date"]
     if not sort_spec_cols:

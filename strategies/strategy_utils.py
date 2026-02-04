@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import os
-from typing import Callable, Optional
+import json
+from pathlib import Path
+from functools import lru_cache
+from typing import Callable, Optional, Set, Tuple
 import numpy as np
 import pandas as pd
 
@@ -258,6 +261,72 @@ def _should_apply_timing_in_trade_func() -> bool:
         pass
 
     return False
+
+
+@lru_cache(maxsize=1)
+def _load_board_member_dict() -> dict:
+    """
+    固定从 data/ths_index_member_dict.json 读取板块成分映射。
+    """
+    repo_root = Path(__file__).resolve().parent.parent
+    json_path = repo_root / "data" / "ths_index_member_dict.json"
+    if not json_path.exists():
+        raise FileNotFoundError(f"未找到板块成分文件: {json_path}")
+    try:
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+    except Exception as e:
+        raise RuntimeError(f"读取板块成分 JSON 失败: {json_path}: {e}") from e
+    if not isinstance(data, dict):
+        raise TypeError(f"板块成分 JSON 格式错误（需 dict），实际: {type(data).__name__}")
+    return data
+
+
+@lru_cache(maxsize=256)
+def get_board_members(ths_index_code: str) -> Set[str]:
+    """
+    固定从 ths_index_member_dict.json 读取成分股，返回大写 stock_code 集合。
+    """
+    ths_index_code = str(ths_index_code or "").strip()
+    if not ths_index_code:
+        return set()
+
+    data = _load_board_member_dict()
+    members = data.get(ths_index_code) or data.get(ths_index_code.upper()) or data.get(ths_index_code.lower())
+    if members is None:
+        raise KeyError(f"板块成分未找到: {ths_index_code}，请确认 ths_index_member_dict.json 是否包含该代码")
+    if not isinstance(members, (list, tuple)):
+        raise TypeError(f"板块成分应为列表，{ths_index_code} 实际为 {type(members).__name__}")
+    return {str(c).strip().upper() for c in members if str(c).strip()}
+
+
+@lru_cache(maxsize=1)
+def get_all_board_codes() -> Tuple[str, ...]:
+    """
+    返回本地板块列表（ths_index_member_dict.json 的全部 key），保持排序。
+    """
+    data = _load_board_member_dict()
+    return tuple(sorted(data.keys(), key=str.casefold))
+
+
+def read_board_index_cached(
+    ths_index_code: str,
+    df: pd.DataFrame,
+    *,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    columns: list[str] | None = None,
+) -> pd.DataFrame:
+    """
+    读取同花顺板块指数行情（不缓存，择时缓存由 apply_timing_filter 负责）。
+    """
+    from data.data_loader import read_thsindex_daily_from_mysql
+
+    return read_thsindex_daily_from_mysql(
+        ths_index_code,
+        start_date=start_date,
+        end_date=end_date,
+        columns=columns,
+    )
 
 
 def apply_timing_filter(

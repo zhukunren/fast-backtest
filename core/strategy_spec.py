@@ -16,6 +16,9 @@ class StrategySpec:
     top_n: int
     sort_spec: tuple[tuple[str, bool], ...]  # (col, ascending), required
     use_index_timing: bool
+    use_board_timing: bool
+    board_index_codes: tuple[str, ...]  # 支持多个板块
+    require_board_member: bool
     portfolio_num_j: int
     portfolio_num_i: int
 
@@ -24,6 +27,9 @@ class StrategySpec:
             "top_n": int(self.top_n),
             "sort_spec": [{"col": c, "ascending": bool(a)} for c, a in self.sort_spec],
             "use_index_timing": bool(self.use_index_timing),
+            "use_board_timing": bool(self.use_board_timing),
+            "board_index_codes": list(self.board_index_codes),
+            "require_board_member": bool(self.require_board_member),
             "portfolio_num_j": int(self.portfolio_num_j),
             "portfolio_num_i": int(self.portfolio_num_i),
         }
@@ -343,15 +349,25 @@ def _get_strategy_spec_cached() -> StrategySpec:
                 f"无需显式配置（当前推导为 {top_n}，收到 {top_n_val}）"
             )
     sort_spec = parse_sort_spec(meta.get("sort_spec"))
-    if "use_index_timing" in meta:
-        use_index_timing = _require_bool(meta.get("use_index_timing"), field="use_index_timing")
+    use_index_timing = _require_bool(meta.get("use_index_timing", False), field="use_index_timing")
+    use_board_timing = _require_bool(meta.get("use_board_timing", False), field="use_board_timing")
+    board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
+    if isinstance(board_raw, str):
+        board_tokens = [s.strip() for s in str(board_raw).split(",") if s.strip()]
+    elif isinstance(board_raw, (list, tuple)):
+        board_tokens = [str(s).strip() for s in board_raw if str(s).strip()]
     else:
-        use_index_timing = False
+        board_tokens = []
+    board_tokens = tuple(dict.fromkeys(board_tokens))  # 去重保持顺序
+    require_board_member = _require_bool(meta.get("require_board_member", bool(board_tokens)), field="require_board_member")
 
     return StrategySpec(
         top_n=top_n,
         sort_spec=sort_spec,
         use_index_timing=use_index_timing,
+        use_board_timing=use_board_timing,
+        board_index_codes=board_tokens,
+        require_board_member=require_board_member,
         portfolio_num_j=num_j,
         portfolio_num_i=num_i,
     )

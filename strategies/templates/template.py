@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+from functools import lru_cache
 import numpy as np
 import pandas as pd
 from strategies.strategy_utils import (
     apply_timing_filter,
+    align_timing_signal,
+    get_board_members,
+    get_all_board_codes,
     normalize_columns,
     parse_trade_date,
     read_index_cached,
+    read_board_index_cached,
     validate_no_duplicate_dates,
     validate_required_columns,
     validate_sort_spec_columns,
@@ -27,6 +32,9 @@ from strategies.strategy_utils import (
 STRATEGY_META = {
     "sort_spec": ["-score"],
     "use_index_timing": False,  # 是否启用择时
+    "use_board_timing": False,  # 是否启用板块指数择时
+    "board_index_codes": ['883300.TI'],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
+    "require_board_member": True,  # 是否仅允许板块成分股参与买入
     "portfolio_num_j": 5,  # 滚动仓位，资金分为N个仓位
     "portfolio_num_i": 2,  # 每个仓位分平均分N个子仓位
     "risk_control": {
@@ -116,6 +124,78 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     #</editable>
     return index_df
 
+
+# ==========================================================
+# 板块择时函数（可选）
+# - 返回带 board_time_ok 的板块指数 df
+# ==========================================================
+def build_board_time_ok(board_code: str) -> pd.DataFrame:
+    """
+    计算板块择时信号并返回指数 df（包含 trade_date/board_time_ok）。
+    默认示例：5 日均线在 60 日均线上方视为 time_ok。
+    """
+    from config import get_config
+    from data import compute_trade_date_offset
+
+    board_code = str(board_code or "").strip()
+    if not board_code:
+        raise ValueError("board_code 不能为空，请在 STRATEGY_META['board_index_code'] 配置。")
+
+    cfg = get_config()
+    start_date = str(cfg.backtest.start_time)
+    end_date = str(cfg.backtest.end_time)
+    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
+    if offset_days > 0:
+        start_date, end_date = compute_trade_date_offset(
+            start_date,
+            end_date,
+            offset_days,
+            exchange=cfg.tushare.exchange,
+            cal_start=cfg.tushare.trade_cal_start,
+            cal_end=cfg.tushare.trade_cal_end,
+            allow_clamp=True,
+            stock_code=board_code,
+        )
+
+    idx_df = read_board_index_cached(
+        board_code,
+        pd.DataFrame(),
+        start_date=start_date,
+        end_date=end_date,
+        columns=["trade_date", "close", "volume", "open", "high", "low"],
+    )
+    if idx_df is None or idx_df.empty:
+        raise ValueError(f"板块指数数据为空: {board_code}")
+    if "trade_date" not in idx_df.columns or "close" not in idx_df.columns:
+        raise ValueError(f"板块指数缺少必要列: {idx_df.columns.tolist()}")
+
+    idx_df = idx_df.copy()
+    idx_df["trade_date"] = pd.to_datetime(idx_df["trade_date"], errors="raise").dt.normalize()
+    idx_df = idx_df.sort_values("trade_date", kind="mergesort")
+
+    idx_df["close"] = pd.to_numeric(idx_df["close"], errors="raise")
+    idx_df["ma5"] = idx_df["close"].rolling(5, min_periods=5).mean()
+    idx_df["ma60"] = idx_df["close"].rolling(60, min_periods=60).mean()
+    idx_df["board_time_ok"] = (idx_df["ma5"] > idx_df["ma60"]).fillna(False).astype(bool)
+    # apply_timing_filter 期望列名 time_ok
+    idx_df["time_ok"] = idx_df["board_time_ok"]
+    return idx_df[["trade_date", "time_ok", "board_time_ok"]]
+
+
+
+@lru_cache(maxsize=16)
+def _board_timing_builder(board_code: str):
+    """
+    返回可用于 apply_timing_filter 的板块择时函数，带缓存以避免重复读取日线。
+    """
+
+    def _fn(_ignored_stock_code: str) -> pd.DataFrame:
+        return build_board_time_ok(board_code)
+
+    # 告诉 _build_timing_cache_key 按板块级别缓存（不含个股）
+    _fn._timing_cache_by_stock = False  # type: ignore[attr-defined]
+    return _fn
+
 # ==========================================================
 # 主策略函数
 # ==========================================================
@@ -203,13 +283,66 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     # <editable id="timing">
     # ======示例： 指数择时：指数在60日均线之上才允许买入 ======
     use_index_timing = bool(STRATEGY_META.get("use_index_timing", False))
+    use_board_timing = bool(STRATEGY_META.get("use_board_timing", False))
+    require_board_member = bool(STRATEGY_META.get("require_board_member", False))
+
+    raw_board = STRATEGY_META.get("board_index_codes", STRATEGY_META.get("board_index_code", ""))
+    if isinstance(raw_board, str):
+        board_codes = [s.strip() for s in raw_board.split(",") if s.strip()]
+    elif isinstance(raw_board, (list, tuple)):
+        board_codes = [str(s).strip() for s in raw_board if str(s).strip()]
+    else:
+        board_codes = []
+    board_codes = list(dict.fromkeys(board_codes))  # 去重保持顺序
+
+    if not board_codes and (use_board_timing or require_board_member):
+        board_codes = list(get_all_board_codes())
+    # 若未显式指定 require_board_member，则随板块配置自动开启
+    if "require_board_member" not in STRATEGY_META:
+        require_board_member = bool(board_codes)
     # </editable>
 
     timing_ok = apply_timing_filter(
         df,
         build_time_ok=build_time_ok,
         use_index_timing=use_index_timing,
+        apply_filter=False,  # 统一在汇总阶段过滤
     )
+
+    # 板块择时与成分标记（多板块，按日 OR：通过的板块成分标为 True）
+    board_member_ok = pd.Series(False, index=df.index)
+    board_time_ok = pd.Series(False, index=df.index)
+    if board_codes:
+        member_masks = []
+        time_masks = []
+        for code in board_codes:
+            try:
+                members = get_board_members(code)
+            except Exception as e:
+                raise RuntimeError(f"读取板块成分失败: {code}: {e}") from e
+            if require_board_member:
+                member_masks.append(df["stock_code"].astype(str).str.upper().isin(members))
+            else:
+                member_masks.append(pd.Series(True, index=df.index))
+
+            if use_board_timing:
+                board_df = build_board_time_ok(code)
+                idx_series = pd.Series(
+                    board_df["board_time_ok"].astype(bool).to_numpy(),
+                    index=board_df["trade_date"],
+                )
+                time_masks.append(align_timing_signal(idx_series, df))
+            else:
+                time_masks.append(pd.Series(True, index=df.index))
+
+        # OR：任一板块通过即可
+        for mask in member_masks:
+            board_member_ok |= mask
+        for mask in time_masks:
+            board_time_ok |= mask
+
+    df["board_member_ok"] = board_member_ok
+    df["board_time_ok"] = board_time_ok
 
     # ==========================================================
     # 2) 条件计算区（ONLY conditions）需AI自主决策，禁止使用未来数据
@@ -234,8 +367,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     sell_cond = sell_cond.fillna(False)
     # </editable>
 
-    # timing_ok 已由 apply_timing_filter 对齐（只影响买入）
-    buy_cond = buy_cond & timing_ok
+    # timing_ok / board_* 在汇总阶段再过滤，这里不拦截买入
 
     # ==========================================================
     # === SIGNAL BLOCK BEGIN (DO NOT EDIT) ===
