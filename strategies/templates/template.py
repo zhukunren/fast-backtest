@@ -8,6 +8,7 @@ from strategies.strategy_utils import (
     align_timing_signal,
     get_board_members,
     get_all_board_codes,
+    _should_apply_timing_in_trade_func,
     normalize_columns,
     parse_trade_date,
     read_index_cached,
@@ -31,10 +32,10 @@ from strategies.strategy_utils import (
 # ==========================================================
 STRATEGY_META = {
     "sort_spec": ["-score"],
-    "use_index_timing": False,  # 是否启用择时
-    "use_board_timing": False,  # 是否启用板块指数择时
-    "board_index_codes": ['883300.TI'],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
-    "require_board_member": True,  # 是否仅允许板块成分股参与买入
+    "use_index_timing": True,  # 是否启用择时
+    "use_board_timing": True,  # 是否启用板块指数择时
+    "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
+    "require_board_member": False,  # 是否仅允许板块成分股参与买入
     "portfolio_num_j": 5,  # 滚动仓位，资金分为N个仓位
     "portfolio_num_i": 2,  # 每个仓位分平均分N个子仓位
     "risk_control": {
@@ -285,6 +286,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     use_index_timing = bool(STRATEGY_META.get("use_index_timing", False))
     use_board_timing = bool(STRATEGY_META.get("use_board_timing", False))
     require_board_member = bool(STRATEGY_META.get("require_board_member", False))
+    apply_now = _should_apply_timing_in_trade_func()
 
     raw_board = STRATEGY_META.get("board_index_codes", STRATEGY_META.get("board_index_code", ""))
     if isinstance(raw_board, str):
@@ -306,24 +308,23 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
         df,
         build_time_ok=build_time_ok,
         use_index_timing=use_index_timing,
-        apply_filter=False,  # 统一在汇总阶段过滤
+        apply_filter=apply_now,  # 仅在需要时于 trade_function 内计算
     )
 
     # 板块择时与成分标记（多板块，按日 OR：通过的板块成分标为 True）
-    board_member_ok = pd.Series(False, index=df.index)
-    board_time_ok = pd.Series(False, index=df.index)
-    if board_codes:
-        member_masks = []
-        time_masks = []
+    # 板块择时与成分标记：仅在需要在 trade_function 内过滤时才计算，默认交给汇总阶段
+    if apply_now and board_codes:
+        board_member_ok = pd.Series(False, index=df.index)
+        board_time_ok = pd.Series(False, index=df.index)
         for code in board_codes:
             try:
                 members = get_board_members(code)
             except Exception as e:
                 raise RuntimeError(f"读取板块成分失败: {code}: {e}") from e
             if require_board_member:
-                member_masks.append(df["stock_code"].astype(str).str.upper().isin(members))
+                member_mask = df["stock_code"].astype(str).str.upper().isin(members)
             else:
-                member_masks.append(pd.Series(True, index=df.index))
+                member_mask = pd.Series(True, index=df.index)
 
             if use_board_timing:
                 board_df = build_board_time_ok(code)
@@ -331,18 +332,15 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
                     board_df["board_time_ok"].astype(bool).to_numpy(),
                     index=board_df["trade_date"],
                 )
-                time_masks.append(align_timing_signal(idx_series, df))
+                time_mask = align_timing_signal(idx_series, df)
             else:
-                time_masks.append(pd.Series(True, index=df.index))
+                time_mask = pd.Series(True, index=df.index)
 
-        # OR：任一板块通过即可
-        for mask in member_masks:
-            board_member_ok |= mask
-        for mask in time_masks:
-            board_time_ok |= mask
+            board_member_ok |= member_mask
+            board_time_ok |= time_mask
 
-    df["board_member_ok"] = board_member_ok
-    df["board_time_ok"] = board_time_ok
+        df["board_member_ok"] = board_member_ok
+        df["board_time_ok"] = board_time_ok
 
     # ==========================================================
     # 2) 条件计算区（ONLY conditions）需AI自主决策，禁止使用未来数据

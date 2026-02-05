@@ -222,7 +222,12 @@ def align_timing_signal(timing_ok: pd.Series, df: pd.DataFrame) -> pd.Series:
                 f"len(timing_ok)={len(timing_ok)} len(df)={len(df)}"
             )
 
-    return timing_ok.fillna(False).astype(bool)
+    # 避免 pandas future warning：手动填补缺失值再推断类型
+    if timing_ok.isna().any():
+        timing_ok = timing_ok.copy()
+        timing_ok.loc[timing_ok.isna()] = False
+    timing_ok = timing_ok.infer_objects(copy=False)
+    return timing_ok.astype(bool)
 
 
 def _build_timing_cache_key(build_time_ok: Callable[[str], pd.DataFrame], stock_code: str) -> tuple:
@@ -346,10 +351,10 @@ def apply_timing_filter(
         - False: 始终返回全 True（仅写入 df['time_ok'] 供后续阶段使用）
         - None: 按默认策略决定（默认 False，将择时移到汇总阶段）
     """
-    timing_ok = pd.Series(True, index=df.index)
-    df["time_ok"] = True
+    apply_now = _should_apply_timing_in_trade_func() if apply_filter is None else bool(apply_filter)
+    timing_ok = pd.Series(True, index=df.index, dtype=bool)
 
-    if use_index_timing:
+    if use_index_timing and apply_now:
         if build_time_ok is None:
             raise ValueError("build_time_ok is required when use_index_timing=True")
 
@@ -387,12 +392,10 @@ def apply_timing_filter(
         timing_ok = align_timing_signal(idx_series, df)
         df["time_ok"] = timing_ok
 
-    timing_ok = df["time_ok"].fillna(False).astype(bool)
+        # 立即应用过滤（在 trade_function 阶段）
+        return timing_ok.fillna(False).astype(bool)
 
-    # 决定是否立即应用过滤
-    apply_now = _should_apply_timing_in_trade_func() if apply_filter is None else bool(apply_filter)
-    if apply_now:
-        return timing_ok
+    # 默认：不在 trade_function 内过滤，交给汇总阶段计算；这里返回全 True，且不写 time_ok 列
     return pd.Series(True, index=df.index, dtype=bool)
 
 

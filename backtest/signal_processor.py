@@ -428,7 +428,12 @@ def save_signal_data(
             if spec.use_board_timing:
                 if "board_time_ok" in df_temp.columns:
                     # 若上游已生成聚合列，则直接使用
-                    time_mask = df_temp["board_time_ok"].fillna(False).astype(bool)
+                    time_mask = (
+                        df_temp["board_time_ok"]
+                        .fillna(False)
+                        .infer_objects(copy=False)
+                        .astype(bool)
+                    )
                 else:
                     if build_board_time_ok is None:
                         raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
@@ -438,7 +443,7 @@ def save_signal_data(
                         index=board_df["trade_date"],
                     )
                     board_series = board_series[~board_series.index.duplicated(keep="last")]
-                    time_mask = board_series.reindex(df_temp["trade_date"]).fillna(False).astype(bool)
+                    time_mask = board_series.reindex(df_temp["trade_date"], fill_value=False).astype(bool)
                     # 对齐到 df_temp 索引，避免与 RangeIndex 对齐导致混合类型排序
                     time_mask.index = df_temp.index
             else:
