@@ -11,21 +11,27 @@ def is_no_trade_day(
     close_price: float | None,
     volume: float | None = None,
 ) -> bool:
-    try:
-        if volume is not None and float(volume) <= 0:
-            return True
-    except Exception:
-        return True
-
+    """
+    更保守的停牌/无量判断：
+    - 任一价格缺失/不可解析 → 视为不可成交
+    - 成交量缺失/非正数 → 视为不可成交
+    """
     prices = [open_price, high_price, low_price, close_price]
     try:
-        prices_f = [float(p) for p in prices if p is not None]
+        prices_f = [float(p) for p in prices]
     except Exception:
         return True
-    if len(prices_f) != 4:
+    if any((not math.isfinite(p)) for p in prices_f):
         return True
-    if volume is None:
-        return False
+
+    try:
+        if volume is None:
+            return True
+        vol_f = float(volume)
+    except Exception:
+        return True
+    if (not math.isfinite(vol_f)) or vol_f <= 0:
+        return True
     return False
 
 

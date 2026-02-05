@@ -11,7 +11,8 @@
 - 项目介绍与快速开始：`README.md`
 - 代理/协作者指引：`AGENTS.md`
 - Claude 使用说明：`CLAUDE.md`
-- 合并版使用手册：`docs/handbook.md`（配置/执行语义/风控/性能，2026-02-05 更新）
+- 合并版使用手册：`docs/handbook.md`（含信号预检与候补 TopN 说明，2026-02-05 更新）
+  - 涨跌停幅现已内置板块推断，config 可不填（详见手册第 10 节）
 
 ### 1.2 体系架构与系统概览
 - 简要架构说明：`docs/architecture/README.md`

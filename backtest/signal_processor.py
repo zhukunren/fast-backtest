@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import math
 from pathlib import Path
 from typing import Optional, Tuple
 
@@ -24,6 +25,7 @@ from strategies.strategy_utils import apply_timing_filter, get_board_members, ge
 from data import get_trade_calendar
 from .trading_processor import extract_trade_segment
 from .net_value_processor import add_position_and_returns_close_auto
+from .constraints import is_limit_locked, is_no_trade_day
 
 
 def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
@@ -189,6 +191,117 @@ def read_and_concat_dict(
     combined_df = pd.concat(all_dfs, ignore_index=True) if all_dfs else pd.DataFrame()
     report_df = pd.DataFrame(records)
     return combined_df, report_df
+
+
+def _precheck_tradable(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    对买入信号做可成交预检：
+    - 次日开盘涨停则过滤（板块化限幅，与撮合层一致）
+    - 无量/停牌（enable_no_trade_day）过滤
+    - 缺少行情/next_bar 视为不可成交
+    仅过滤 buy，卖出留给状态机处理。
+    """
+    cfg = get_config()
+    cons = cfg.trade_constraints
+    if not (bool(getattr(cfg.run, "precheck_tradable_topn", False)) and cons):
+        return df
+
+    df = df.copy()
+    df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+    df = df.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
+
+    # 预先读取 next_open/prev_close 需要的价格：用 already normalized price frames in store if available
+    store = get_store()
+    price_cache = store.stock_data_dict if bool(cfg.run.fast_pipeline) else {}
+
+    def _load_price(code: str) -> pd.DataFrame | None:
+        if code in price_cache:
+            return normalize_price_frame(price_cache[code], stock_code=code, source="memory")
+        path = os.path.join(str(cfg.paths.stock_data), f"{code}_data.csv")
+        if not os.path.exists(path):
+            return None
+        return normalize_price_frame(pd.read_csv(path), stock_code=code, source=path)
+
+    filtered = []
+    drop_missing_price = 0
+    drop_no_next_bar = 0
+    drop_no_trade = 0
+    drop_limit = 0
+    for code, g in df.groupby("stock_code", sort=False):
+        price_df = _load_price(str(code).strip())
+        if price_df is None or price_df.empty:
+            drop_missing_price += len(g)
+            continue
+        price_df = price_df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        price_df["trade_date"] = pd.to_datetime(price_df["trade_date"], errors="raise").dt.normalize()
+        price_df = price_df.drop_duplicates(subset=["trade_date"], keep="last")
+        price_map = price_df.set_index("trade_date")
+
+        keep_mask = []
+        for row in g.itertuples():
+            # 仅对买入信号进行过滤；若没有显式 buy_signal 列则按 direction 判断
+            is_buy = True
+            if hasattr(row, "buy_signal") or hasattr(row, "buy_signal_raw"):
+                is_buy = bool(getattr(row, "buy_signal", False) or getattr(row, "buy_signal_raw", False))
+            elif hasattr(row, "direction"):
+                try:
+                    is_buy = getattr(row, "direction") == DIRECTION_BUY or str(getattr(row, "direction")).lower() == "buy"
+                except Exception:
+                    is_buy = True
+
+            if is_buy:
+                t = pd.Timestamp(row.trade_date).normalize()
+                if t not in price_map.index:
+                    drop_missing_price += 1
+                    keep_mask.append(False)
+                    continue
+                idx = price_map.index.get_loc(t)
+                if idx == len(price_map.index) - 1:
+                    drop_no_next_bar += 1
+                    continue
+                next_open = price_map.iloc[idx + 1]["open"]
+                prev_close = price_map.iloc[idx]["close"]
+                high = price_map.iloc[idx]["high"]
+                low = price_map.iloc[idx]["low"]
+                vol = price_map.iloc[idx]["volume"] if "volume" in price_map.columns else None
+                # 无量/停牌过滤
+                if cons.enable_no_trade_day and is_no_trade_day(
+                    open_price=price_map.iloc[idx + 1]["open"],
+                    high_price=price_map.iloc[idx + 1]["high"],
+                    low_price=price_map.iloc[idx + 1]["low"],
+                    close_price=price_map.iloc[idx + 1]["close"],
+                    volume=vol,
+                ):
+                    drop_no_trade += 1
+                    keep_mask.append(False)
+                    continue
+                # 涨停过滤
+                if is_limit_locked(
+                    open_price=price_map.iloc[idx + 1]["open"],
+                    high_price=price_map.iloc[idx + 1]["high"],
+                    low_price=price_map.iloc[idx + 1]["low"],
+                    close_price=price_map.iloc[idx + 1]["close"],
+                    prev_close=prev_close,
+                    limit_up_pct=cons.limit_up_pct,
+                    limit_down_pct=cons.limit_down_pct,
+                    side="buy",
+                    stock_code=code,
+                ):
+                    drop_limit += 1
+                    keep_mask.append(False)
+                    continue
+            keep_mask.append(True)
+        g = g.loc[keep_mask].reset_index(drop=True)
+        filtered.append(g)
+
+    out = pd.concat(filtered, ignore_index=True) if filtered else pd.DataFrame(columns=df.columns)
+    total_drop = drop_missing_price + drop_no_next_bar + drop_no_trade + drop_limit
+    if total_drop > 0:
+        print(
+            f"预检过滤：{total_drop} 条（缺行情 {drop_missing_price}，无 next_bar {drop_no_next_bar}，"
+            f"停牌/无量 {drop_no_trade}，涨停 {drop_limit}）。"
+        )
+    return out
 
 
 def extract_trade_merage_segment_fast(
@@ -387,6 +500,13 @@ def save_signal_data(
     df_temp = df_temp[df_temp[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
     df_temp = df_temp.copy()
 
+    # 预检：过滤次日涨停/无量停牌，减少 TopN 与撮合结果的偏差
+    before_precheck = len(df_temp)
+    df_temp = _precheck_tradable(df_temp)
+    after_precheck = len(df_temp)
+    if before_precheck != after_precheck:
+        print(f"信号预检：移除 {before_precheck - after_precheck} 条不可成交的买入信号（涨停/停牌等），剩余 {after_precheck} 条。")
+
     # 指数择时过滤
     if spec.use_index_timing:
         if "time_ok" in df_temp.columns:
@@ -492,17 +612,31 @@ def save_signal_data(
     if {"trade_date", "stock_code"}.issubset(df_sorted.columns):
         df_sorted = df_sorted.drop_duplicates(subset=["trade_date", "stock_code"], keep="first")
 
-    df_top10_per_day = (
+    candidate_factor = float(getattr(cfg.run, "topn_candidate_factor", 1.0) or 1.0)
+    candidate_n = max(int(math.ceil(float(spec.top_n) * candidate_factor)), int(spec.top_n))
+
+    df_candidates = (
         df_sorted
         .groupby("trade_date", sort=False)
-        .head(int(spec.top_n))
+        .head(candidate_n)
         .reset_index(drop=True)
     )
 
+    if candidate_n > int(spec.top_n):
+        df_top10_per_day = (
+            df_candidates
+            .groupby("trade_date", sort=False)
+            .head(int(spec.top_n))
+            .reset_index(drop=True)
+        )
+    else:
+        df_top10_per_day = df_candidates.copy()
+
     daily_all = df_sorted.groupby("trade_date", sort=False).size().rename("signal_cnt")
-    daily_top = df_top10_per_day.groupby("trade_date", sort=False).size().rename("top10_cnt")
+    daily_candidate = df_candidates.groupby("trade_date", sort=False).size().rename("candidate_cnt")
+    daily_top = df_top10_per_day.groupby("trade_date", sort=False).size().rename("top_cnt")
     daily_summary = (
-        pd.concat([daily_all, daily_top], axis=1)
+        pd.concat([daily_all, daily_candidate, daily_top], axis=1)
         .fillna(0)
         .astype(int)
         .reset_index()
@@ -520,14 +654,18 @@ def save_signal_data(
             f"signal_cnt(min/mean/max)={daily_summary['signal_cnt'].min()}/"
             f"{daily_summary['signal_cnt'].mean():.2f}/"
             f"{daily_summary['signal_cnt'].max()}；"
-            f"TopN<= {int(spec.top_n)}（详情：{summary_loc}）"
+            f"候补<= {candidate_n}；TopN<= {int(spec.top_n)}（详情：{summary_loc}）"
         )
 
     output_path = os.path.join(signal_dir, "merged_signals.csv")
+    candidate_output_path = os.path.join(signal_dir, "merged_signals_candidates.csv")
     if fast_pipeline:
         store.merged_signals_df = df_top10_per_day.copy()
+        store.merged_signals_candidates_df = df_candidates.copy()
     else:
         df_top10_per_day.to_csv(output_path, index=False, encoding="utf-8-sig")
+        if candidate_n > int(spec.top_n):
+            df_candidates.to_csv(candidate_output_path, index=False, encoding="utf-8-sig")
         print(f"交易信号已保存为 {output_path}")
 
     if build_trade_segments:

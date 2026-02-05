@@ -13,6 +13,7 @@ from tqdm import tqdm
 from config import get_config
 from core import get_strategy_spec, resolve_trade_function, get_store, MemoryStore, normalize_price_frame
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
+from .constraints import is_no_trade_day, is_limit_locked
 
 
 def clear_folder(folder_path: str) -> None:
@@ -221,6 +222,26 @@ def save_paper_trading_data(
         for d, g in stock_df.groupby("trade_date", sort=False)
     }
 
+    # 候补信号（TopN 候选）用于递补：topn_candidate_factor>1 时尝试加载
+    candidate_by_date: Dict[pd.Timestamp, List[str]] = {}
+    candidate_factor = float(getattr(cfg.run, "topn_candidate_factor", 1.0) or 1.0)
+    if candidate_factor > 1.0:
+        cand_df = None
+        if fast_pipeline:
+            cand_df = getattr(store, "merged_signals_candidates_df", None)
+        else:
+            cand_path = os.path.join(str(cfg.paths.signal_data), "merged_signals_candidates.csv")
+            if os.path.exists(cand_path):
+                cand_df = pd.read_csv(cand_path)
+        if cand_df is not None and len(cand_df) > 0:
+            cand_df = cand_df.copy()
+            cand_df["trade_date"] = pd.to_datetime(cand_df["trade_date"], errors="raise").dt.normalize()
+            cand_df = cand_df.sort_values(sort_cols_full, ascending=sort_asc_full, kind="mergesort").reset_index(drop=True)
+            candidate_by_date = {
+                d: g["stock_code"].astype(str).tolist()
+                for d, g in cand_df.groupby("trade_date", sort=False)
+            }
+
     cal_start_ts = stock_df["trade_date"].min()
     cal_end_ts = stock_df["trade_date"].max()
 
@@ -301,11 +322,22 @@ def save_paper_trading_data(
 
         return df
 
+    cons = cfg.trade_constraints
     total = len(trade_days) * len(keys)
+    skip_missing_price = 0
+    skip_no_next_bar = 0
+    skip_no_trade = 0
+    skip_limit = 0
     with tqdm(total=total, desc="处理中") as pbar:
         for date in trade_days:
             date = pd.Timestamp(date).normalize()
-            signals = signals_by_date.get(date, [])
+            base_signals = signals_by_date.get(date, [])
+            extra_signals = candidate_by_date.get(date, [])
+            signals: List[str] = []
+            for code in base_signals + extra_signals:
+                c = str(code).strip()
+                if c and c not in signals:
+                    signals.append(c)
             sig_idx = 0
 
             for key in keys:
@@ -332,8 +364,52 @@ def save_paper_trading_data(
                         code = str(signals[sig_idx]).strip()
                         sig_idx += 1
 
-                        price_df = _load_price_df(code)
-                        seg = extract_trade_segment(price_df, date, preprocessed=True)
+                        try:
+                            price_df = _load_price_df(code)
+                        except Exception:
+                            skip_missing_price += 1
+                            continue
+
+                        idx_list = price_df.index[price_df["trade_date"] == date].tolist()
+                        if not idx_list:
+                            skip_missing_price += 1
+                            continue
+                        idx = idx_list[0]
+                        if idx >= len(price_df) - 1:
+                            skip_no_next_bar += 1
+                            continue
+
+                        row_next = price_df.iloc[idx + 1]
+                        prev_close = price_df.iloc[idx]["close"]
+                        if cons.enable_no_trade_day and is_no_trade_day(
+                            open_price=row_next.get("open"),
+                            high_price=row_next.get("high"),
+                            low_price=row_next.get("low"),
+                            close_price=row_next.get("close"),
+                            volume=row_next.get("volume") if "volume" in row_next else None,
+                        ):
+                            skip_no_trade += 1
+                            continue
+                        if cons.enable_limit and is_limit_locked(
+                            open_price=row_next.get("open"),
+                            high_price=row_next.get("high"),
+                            low_price=row_next.get("low"),
+                            close_price=row_next.get("close"),
+                            prev_close=prev_close,
+                            limit_up_pct=cons.limit_up_pct,
+                            limit_down_pct=cons.limit_down_pct,
+                            side="buy",
+                            stock_code=code,
+                        ):
+                            skip_limit += 1
+                            continue
+
+                        try:
+                            seg = extract_trade_segment(price_df, date, preprocessed=True)
+                        except Exception:
+                            skip_missing_price += 1
+                            continue
+
                         seg_for_concat = seg
                         if len(seg_for_concat) >= 2:
                             last_seg_dir = seg_for_concat.iloc[-1]["direction"]
@@ -391,5 +467,12 @@ def save_paper_trading_data(
             for name, df_out in out.items():
                 df_out.to_csv(os.path.join(str(cfg.paths.return_date), f"{name}.csv"), index=False)
             print("滚动交易列表已保存")
+
+    skipped_total = skip_missing_price + skip_no_next_bar + skip_no_trade + skip_limit
+    if skipped_total > 0:
+        print(
+            f"滚动分配约束过滤：缺行情/异常 {skip_missing_price}，无next_bar {skip_no_next_bar}，"
+            f"停牌/无量 {skip_no_trade}，涨跌停 {skip_limit}。"
+        )
 
     return out

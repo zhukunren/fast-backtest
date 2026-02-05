@@ -53,6 +53,7 @@ def _build_trade_plan(
     *,
     trade_days: list[pd.Timestamp],
     store: MemoryStore | None = None,
+    rank_map: dict[tuple[str, pd.Timestamp], int] | None = None,
 ) -> list[TradePlan]:
     cfg = get_config()
     policy = get_execution_policy(cfg)
@@ -127,7 +128,12 @@ def _build_trade_plan(
                 )
             )
 
-    plans.sort(key=lambda x: (x.entry_date, x.stock_code))
+    def _rank(code: str, date: pd.Timestamp) -> int:
+        if rank_map is None:
+            return 0
+        return rank_map.get((code, pd.Timestamp(date).normalize()), 10**9)
+
+    plans.sort(key=lambda x: (x.entry_date, _rank(x.stock_code, x.signal_date), x.stock_code))
     return plans
 
 
@@ -173,6 +179,7 @@ def run_broker_portfolio(
     cfg = get_config()
     store = store or get_store()
     spec = get_strategy_spec()
+    fast_pipeline = bool(cfg.run.fast_pipeline)
     if signal_df is None or signal_df.empty:
         raise ValueError("signal_df 为空，无法执行 broker 回测。")
     if not trade_days:
@@ -181,11 +188,45 @@ def run_broker_portfolio(
     signal_df = signal_df.copy()
     signal_df["trade_date"] = pd.to_datetime(signal_df["trade_date"], errors="raise").dt.normalize()
 
+    sort_cols = ["trade_date"]
+    sort_asc = [True]
+    for col, asc in spec.sort_spec:
+        if not col or str(col).lower() == "trade_date":
+            continue
+        sort_cols.append(col)
+        sort_asc.append(bool(asc))
+    if "stock_code" not in sort_cols:
+        sort_cols.append("stock_code")
+        sort_asc.append(True)
+    signal_df = signal_df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").reset_index(drop=True)
+
+    candidate_factor = float(getattr(cfg.run, "topn_candidate_factor", 1.0) or 1.0)
+    if candidate_factor > 1.0:
+        cand_df = None
+        if fast_pipeline:
+            cand_df = getattr(store, "merged_signals_candidates_df", None)
+        else:
+            cand_path = os.path.join(str(cfg.paths.signal_data), "merged_signals_candidates.csv")
+            if os.path.exists(cand_path):
+                cand_df = pd.read_csv(cand_path)
+        if cand_df is not None and len(cand_df) > 0:
+            cand_df = cand_df.copy()
+            cand_df["trade_date"] = pd.to_datetime(cand_df["trade_date"], errors="raise").dt.normalize()
+            cand_df = cand_df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").reset_index(drop=True)
+            signal_df = pd.concat([signal_df, cand_df], ignore_index=True)
+            signal_df = signal_df.drop_duplicates(subset=["trade_date", "stock_code"], keep="first")
+            signal_df = signal_df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").reset_index(drop=True)
+
+    rank_map = {
+        (str(row.stock_code).strip(), pd.Timestamp(row.trade_date).normalize()): idx
+        for idx, row in signal_df.iterrows()
+    }
+
     trade_days = [pd.Timestamp(d).normalize() for d in trade_days if pd.notna(d)]
     trade_days = sorted(trade_days)
     last_trade_date = trade_days[-1]
 
-    plans = _build_trade_plan(signal_df, trade_days=trade_days, store=store)
+    plans = _build_trade_plan(signal_df, trade_days=trade_days, store=store, rank_map=rank_map)
     if not plans:
         raise RuntimeError("broker 模式下未生成任何交易计划。")
 

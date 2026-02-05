@@ -18,6 +18,8 @@
 - FAST_PIPELINE 内存模式 / 磁盘输出双模式
 - 交易成本、涨跌停/停牌/成交量约束（`slot`/`broker`）
 - 策略元信息驱动：`sort_spec`、指数/板块择时、组合维度、净值/回撤风控
+- TopN 前置信号预检（涨停/停牌，板块化涨跌停幅）与候补截取（`topn_candidate_factor`）
+- legacy/slot 路线同样执行停牌/涨跌停约束，并按候补顺序递补，无法成交则留空；broker 路线也会读取候补信号并按优先级下单
 - 离线 sample 数据与冒烟测试；AI (Qwen) 生成策略可直接回测
 
 ---
@@ -49,8 +51,9 @@ python tools/ci_smoke.py
 - 股票池过滤：`universe_prefixes`，`exclude_bj`，`exclude_st`
 - 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`
 - 管道：`FAST_PIPELINE`，`clear_outputs` / `clear_all_tables`，`build_trade_segments`，`compute_metrics`，`profile_timing`
+- 信号预检：`precheck_tradable_topn`（默认 1，过滤次日涨停/停牌），`topn_candidate_factor`（候补倍数，默认 2.0）
 - 组合：`[portfolio] engine=legacy|slot|broker`，`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
-- 成本/约束：`[transaction_cost] enable`，`[trade_constraints] enable_no_trade_day/enable_limit/enable_volume_limit`
+- 成本/约束：`[transaction_cost] enable`，`[trade_constraints] enable_no_trade_day/enable_limit/enable_volume_limit`；涨跌停幅可不填，默认主板 ±10%，科/创 ±19.8%，北交所 ±29.8%，ST ±4.9%，可用环境变量 `TC_LIMIT_UP_PCT/TC_LIMIT_DOWN_PCT` 覆写
 - 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`n_jobs` / `batch_size`
 - AI：`[ai] provider=qwen，model（默认 qwen3-max），api_key/base_url/output_dir`
 

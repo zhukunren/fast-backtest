@@ -66,12 +66,16 @@ python tools/ci_smoke.py
 
 ## 5. 回测流程（数据流）
 ```
-data_loader -> trade_function (策略) -> backtest/engine.py (单票信号)
+data_loader -> trade_function (策略)
+            -> signal_precheck（涨跌停/停牌预检，候补截取）
             -> backtest/signal_processor.py (TopN 合并/交易日校验)
             -> backtest/trading_processor.py 或 broker_engine.py (滚动组合)
             -> backtest/net_value_processor.py (净值/收益合并)
             -> output/* 或 core/global_store (FAST_PIPELINE)
 ```
+预检说明：
+- `[run] precheck_tradable_topn=1` 默认开启，对买入信号检查“次日开盘涨停/停牌无量”，提前过滤。
+- `[run] topn_candidate_factor>1` 时按 `top_n * factor` 取候选，回落到最终 TopN，生成 `merged_signals.csv` 与候选 `merged_signals_candidates.csv`（FAST_PIPELINE 对应内存缓存）。
 `main.py` 负责配置校验、策略加载、执行策略、记录 run_meta / 日志。
 
 ---
@@ -116,13 +120,20 @@ data_loader -> trade_function (策略) -> backtest/engine.py (单票信号)
 
 配置：`[portfolio] engine`，`initial_capital`，`position_size_method`（equal/score_weighted），`max_positions`（0=自动 j×i），`max_single_position_pct`，`max_gross_exposure`，`cash_buffer_pct`，`allow_partial_fill`，`lot_size`。
 
+### 9.1 信号预检与候补（TopN 前置过滤）
+- 开关：`[run] precheck_tradable_topn=1`（默认开启）。对买入信号执行“次日开盘涨停/停牌无量”预检，板块化涨跌停幅：科/创 19.8%、北交所 29.8%、ST 4.9%（默认 10%）。  
+- 候补：`[run] topn_candidate_factor>1` 时按 `top_n * factor` 取候选并写出 `merged_signals_candidates.csv`（FAST_PIPELINE 写入内存 `store.merged_signals_candidates_df`），再回落到最终 TopN `merged_signals.csv`。  
+- 目的：减少 TopN 信号与撮合/净值结果的偏差，为状态机/成交约束失败时提供递补空间（引擎仍保留底层约束校验）。  
+- legacy/slot 路线也在滚动分配阶段应用停牌/涨跌停约束，按候补顺序尝试递补；若全部候选不可成交，则该槽位留空等待下一交易日。broker 路线同样会读取候补信号，并按日内排序优先级决定下单顺序。  
+
 ---
 
 ## 10. 交易成本与成交约束
 - 成本（`[transaction_cost]`，仅 slot/broker）：`enable`，`commission_rate`，`min_commission`，`stamp_duty_rate`，`slippage_bps`，`include_buy_commission`，`include_sell_commission`。
 - 约束（`[trade_constraints]`，仅 slot/broker）：  
   - `enable_no_trade_day`（停牌/无量不可成交）  
-  - `enable_limit` + `limit_up_pct/limit_down_pct`  
+  - `enable_limit`（涨跌停约束，默认开）  
+  - 涨跌停幅：可不在配置中填写，系统自动推断——主板 ±10%，创业/科创 ±19.8%，北交所 ±29.8%，ST ±4.9%；如需强制覆盖，可设置环境变量 `TC_LIMIT_UP_PCT` / `TC_LIMIT_DOWN_PCT`  
   - `enable_volume_limit` + `max_participation_rate`
 
 ---
