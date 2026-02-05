@@ -11,14 +11,15 @@
 - 项目介绍与快速开始：`README.md`
 - 代理/协作者指引：`AGENTS.md`
 - Claude 使用说明：`CLAUDE.md`
-- 合并版使用手册：`docs/handbook.md`
+- 合并版使用手册：`docs/handbook.md`（配置/执行语义/风控/性能，2026-02-05 更新）
 
 ### 1.2 体系架构与系统概览
+- 简要架构说明：`docs/architecture/README.md`
 - 完整系统归档总结：`docs/archive/COMPLETE_SYSTEM_SUMMARY.txt`
 - 架构图与依赖关系：`docs/graphs/`（dot/png + README）
 
 ### 1.3 校验与数据契约
-- Pydantic 校验总览：`docs/validation/pydantic.md`
+- Pydantic 校验与抽样开关：`docs/validation/pydantic.md`
 
 ### 1.4 AI 策略工作流
 （已统一迁移到 docs/ai/）
@@ -26,6 +27,7 @@
 - AI 架构说明：`docs/ai/AI_ARCHITECTURE.md`
 - AI Web 指南：`docs/ai/WEB_GUIDE.md`
 - AI 日志指南：`docs/ai/LOGGING_GUIDE.md`
+- 默认提供者：Qwen（兼容 OpenAI，默认模型 qwen3-max）
 
 ---
 
@@ -102,6 +104,7 @@ docs/
 | 项目总览 | `README.md` | 入门与使用 |
 | 代理指南 | `AGENTS.md` | 协作与维护 |
 | 使用手册 | `docs/handbook.md` | 合并版综合说明 |
+| 架构概览 | `docs/architecture/README.md` | 架构入口与图谱导航 |
 | Pydantic 校验 | `docs/validation/pydantic.md` | 数据契约 |
 | AI 使用指南 | `docs/ai/README.md` | AI 策略迭代 |
 | 系统归档 | `docs/archive/COMPLETE_SYSTEM_SUMMARY.txt` | 历史完整总结 |

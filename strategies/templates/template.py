@@ -15,8 +15,8 @@ from strategies.strategy_utils import (
     read_board_index_cached,
     validate_no_duplicate_dates,
     validate_required_columns,
-    validate_sort_spec_columns,
 )
+from strategies.templates.guardrails import apply_guardrails
 
 # ==========================================================
 # AI 策略元信息（允许 AI 修改）
@@ -369,60 +369,12 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
 
     # ==========================================================
     # === SIGNAL BLOCK BEGIN (DO NOT EDIT) ===
-    # 3) 信号生成区（DO NOT EDIT）AI不可修改
+    # 3) 信号生成区（固定函数，AI 不可修改）
     # 作用:
-    #   - 将 buy_cond/sell_cond 写入 RAW（状态机在回测引擎中统一处理）
+    #   - 涨停过滤 + 标准信号列写入
+    #   - 校验 sort_spec 需要的列
     # ==========================================================
-
-    # 如果下一日开盘涨停，则买入信号无效（此处未来数据用法正确，AI不可修改）
-    next_open = df["open"].shift(-1)
-    prev_close = df["close"].replace(0, np.nan)
-    next_open_chg_pct = (next_open / prev_close - 1.0) * 100.0
-
-    code_series = df["stock_code"].astype(str)
-    if len(code_series) > 0 and code_series.nunique(dropna=False) == 1:
-        code_val = code_series.iloc[0].strip().upper()
-        code_no_suffix = code_val.split(".")[0]
-        is_bj = code_val.endswith(".BJ") or code_no_suffix.startswith("BJ")
-        is_kc = code_no_suffix.startswith("688") or code_no_suffix.startswith("689")
-        is_cy = code_no_suffix.startswith("300") or code_no_suffix.startswith("301")
-        is_st = code_no_suffix.startswith("ST") or code_no_suffix.startswith("*ST")
-
-        limit_pct_val = 9.8
-        if is_kc or is_cy:
-            limit_pct_val = 19.8
-        if is_bj:
-            limit_pct_val = 29.8
-        if is_st and not (is_kc or is_cy or is_bj):
-            limit_pct_val = 4.9
-        limit_pct = pd.Series(limit_pct_val, index=df.index, dtype="float64")
-    else:
-        code = code_series.str.upper().str.strip()
-        code_no_suffix = code.str.split(".").str[0]
-        is_bj = code.str.endswith(".BJ") | code_no_suffix.str.startswith("BJ")
-        is_kc = code_no_suffix.str.startswith("688") | code_no_suffix.str.startswith("689")
-        is_cy = code_no_suffix.str.startswith("300") | code_no_suffix.str.startswith("301")
-        is_st = code_no_suffix.str.match(r"^\*?ST")
-
-        limit_pct = pd.Series(9.8, index=df.index)
-        limit_pct = limit_pct.mask(is_kc | is_cy, 19.8)
-        limit_pct = limit_pct.mask(is_bj, 29.8)
-        limit_pct = limit_pct.mask(is_st & ~(is_kc | is_cy | is_bj), 4.9)
-    df["next_up_limit_ok"] = next_open_chg_pct < limit_pct
-    buy_cond = buy_cond & df["next_up_limit_ok"].fillna(False)
-
-    df["buy_signal_raw"] = buy_cond.astype(bool)
-    df["sell_signal_raw"] = sell_cond.astype(bool)
-
-    df["buy_signal"] = df["buy_signal_raw"].copy()
-    df["sell_signal"] = df["sell_signal_raw"].copy()
-
-    df["direction"] = np.select(
-        [df["sell_signal"], df["buy_signal"]],
-        ["sell", "buy"],
-        default="",
-    )
+    df = apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
     # === SIGNAL BLOCK END ===
 
-    validate_sort_spec_columns(df, STRATEGY_META["sort_spec"])
     return df

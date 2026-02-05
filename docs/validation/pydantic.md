@@ -29,13 +29,13 @@ pydantic_validate_sample = 200
 ```
 
 说明：
-- `pydantic_validate=1` 才启用校验
-- `pydantic_validate_sample` 为抽样行数，减少性能开销
+- `pydantic_validate=1` 才启用校验（环境变量/ini 均支持大小写）
+- `pydantic_validate_sample` 为抽样行数，减少性能开销（<=0 全量）
 
 当前默认接入点（启用后自动校验）：
 - `normalize_signal_frame()` → `SignalRecord`
 - `normalize_price_frame()` → `PriceRecord`
-- 交易记录（`build_trades_from_signals`）→ `TradeRecord`
+- 交易记录（`build_trades_from_signals` / `maybe_validate_trade_records`）→ `TradeRecord`
 - 回测指标（`backtest_results`）→ `BacktestMetrics`
 
 ---
@@ -523,6 +523,6 @@ records = [SignalRecord(**d) for d in df.to_dict('records')]
 
 ---
 
-**文档版本**: 1.1
-**最后更新**: 2026-01-30
+**文档版本**: 1.2
+**最后更新**: 2026-02-05
 **维护者**: Claude Code

@@ -1,28 +1,34 @@
 # 全市场回测系统（重构版）
 
-高效的股票回测系统，支持全市场批量回测、TopN 组合与净值输出。
+高效的股票批量回测与组合引擎，覆盖 TopN 择股、T+1 执行、滚动组合、交易成本/约束以及 AI 策略生成。
 
 ---
 
 ## 文档入口
+- `docs/README.md`（索引）
+- `docs/handbook.md`（综合使用手册）
+- `docs/validation/pydantic.md`（数据校验）
+- `docs/ai/README.md`（AI 工作流）
 
-- 文档索引与规范：`docs/README.md`
-- 合并版使用手册：`docs/handbook.md`
-- Pydantic 校验文档：`docs/validation/pydantic.md`
-- AI 工作流文档：`docs/ai/README.md`
+---
+
+## 核心特性
+- 单票批量回测 → TopN 合并 → 滚动组合（`legacy` / `slot` / `broker`）
+- A 股执行语义：买入 T+1 open，卖出 `signal_close` 或 `next_open`；支持 T+1 顺延与同日进出开关
+- FAST_PIPELINE 内存模式 / 磁盘输出双模式
+- 交易成本、涨跌停/停牌/成交量约束（`slot`/`broker`）
+- 策略元信息驱动：`sort_spec`、指数/板块择时、组合维度、净值/回撤风控
+- 离线 sample 数据与冒烟测试；AI (Qwen) 生成策略可直接回测
 
 ---
 
 ## 快速开始
+### 数据库模式（默认）
+1) 配置 `config/config.ini` 或 `config/config.local.ini` 的 MySQL / Tushare  
+2) 选择策略：`$env:STRATEGY_MODULE="strategies.builtin.sma_cross"`  
+3) 运行：`python main.py`
 
-### 1) 使用数据库数据（默认）
-```powershell
-# 配置 config/config.ini 中的 MySQL
-$env:STRATEGY_MODULE="strategies.builtin.sma_cross"
-python main.py
-```
-
-### 2) 离线样例数据（无需 DB/Tushare）
+### 离线样例（无需 DB/Tushare）
 ```powershell
 $env:LOCAL_DATA_DIR="data/sample"
 $env:STRATEGY_MODULE="strategies.builtin.offline_smoke"
@@ -31,29 +37,48 @@ $env:PORTFOLIO_ENGINE="legacy"
 python tests/test_offline_smoke.py
 ```
 
----
-
-## 常用命令
-
-```
-python main.py
-python tests/test_basic.py
-python tests/test_schema.py
+### 一键冒烟 / CI
+```powershell
 python tools/ci_smoke.py
 ```
 
 ---
 
-## 策略开发（摘要）
+## 配置速查（常用开关）
+- 回测窗口：`[backtest] start_time/end_time/offset_days`
+- 股票池过滤：`universe_prefixes`，`exclude_bj`，`exclude_st`
+- 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`
+- 管道：`FAST_PIPELINE`，`clear_outputs` / `clear_all_tables`，`build_trade_segments`，`compute_metrics`，`profile_timing`
+- 组合：`[portfolio] engine=legacy|slot|broker`，`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
+- 成本/约束：`[transaction_cost] enable`，`[trade_constraints] enable_no_trade_day/enable_limit/enable_volume_limit`
+- 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`n_jobs` / `batch_size`
+- AI：`[ai] provider=qwen，model（默认 qwen3-max），api_key/base_url/output_dir`
 
-- `trade_function` 必须输出：`buy_signal_raw`/`sell_signal_raw`、`direction`、`trade_date`、`stock_code`
-- `sort_spec` 必填，`top_n` 由 `portfolio_num_j * portfolio_num_i` 自动推导
-
-完整策略开发规范见：`docs/handbook.md`
+详解见 `docs/handbook.md`。
 
 ---
 
-## 详细说明
+## 输出与日志
+- FAST_PIPELINE=1：中间结果保存在内存 `core/global_store`
+- FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / net_value_unique_date）
+- 运行元信息：`output/run_meta/<run_id>.json`
+- 日志：`output/logs/backtest_<run_id>.log`
+- 可选净值图：`run.plot_net_value=1`
 
-更多配置、执行语义、引擎与输出细节请参考：
-`docs/handbook.md`。
+---
+
+## 测试
+- 基础：`python tests/test_basic.py`
+- 校验：`python tests/test_schema.py`
+- 执行语义：`python tests/test_execution_semantics.py`
+- 风控/约束：`python tests/test_risk_control.py`，`python tests/test_risk_config.py`，`python tests/test_segment_order.py`
+- 离线：`python tests/test_offline_smoke.py`
+- 端到端一致性：`python tests/test_end_to_end_consistency.py`
+
+---
+
+## 文档导航
+`docs/README.md` → 索引  
+`docs/handbook.md` → 详细手册  
+`docs/ai/README.md` → AI 工作流  
+`docs/validation/pydantic.md` → Pydantic 校验

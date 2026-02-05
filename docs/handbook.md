@@ -1,36 +1,36 @@
 # 项目使用手册（合并版）
 
-本手册整合了原 `README.md` 与 `AGENTS.md` 中重复的“项目结构/运行流程/配置/验证”等内容，
-作为**唯一的综合说明**。其余文档保持为索引或专用主题文档。
+本手册整合 “使用/配置/流程/验证” 说明，作为**唯一综合入口**。架构图与索引请见 `docs/README.md`。
 
 ---
 
 ## 1. 项目定位
-
-全市场批量回测系统（重构版），支持：
-- 全市场/分板块股票池
-- TopN 选股与滚动组合
-- T+1 执行语义
-- 风控、交易成本、成交约束（可选）
-- 组合引擎（legacy/slot/broker）
-- FAST_PIPELINE 内存模式
-- AI 策略生成
-- 离线样例数据回归
+全市场批量回测系统，支持：
+- 全市场/分板块股票池与 TopN 滚动组合
+- A 股 T+1 执行语义，可配置卖出时点、同日进出、T+1 顺延
+- 组合引擎：`legacy`（无资金成本）、`slot`（槽位现金管理）、`broker`（订单撮合、部分成交、批量约束）
+- 交易成本 / 涨跌停 / 停牌 / 成交量约束（`slot`/`broker`）
+- FAST_PIPELINE 内存模式与磁盘落盘双路线
+- 策略元信息驱动的指数/板块择时与净值/回撤风控
+- AI 生成策略（Qwen），离线样例数据可回归
 
 ---
 
-## 2. 快速开始
+## 2. 环境与依赖
+- Python 3.9+（建议 3.10+）
+- MySQL（行情库/指数库，可选）与 Tushare Token（交易日历）
+- 本地覆盖配置：`config/config.local.ini`（已 gitignore）
+- 可通过环境变量覆盖任意配置；示例见第 11 节
 
-### 2.1 使用数据库数据（默认）
-1. 配置 `config/config.ini` 中的 MySQL 信息  
-2. 选择策略模块（`STRATEGY_MODULE` 或 `config.ini`）  
-3. 运行：
-```powershell
-python main.py
-```
+---
 
-### 2.2 离线样例数据回归
-无需 DB / Tushare：
+## 3. 快速开始
+### 3.1 数据库模式（默认）
+1) 配置 `config/config.ini` 或 `config/config.local.ini` 的 MySQL / Tushare  
+2) 选择策略：`$env:STRATEGY_MODULE="strategies.builtin.sma_cross"`  
+3) 运行：`python main.py`
+
+### 3.2 离线样例（无 DB/Tushare）
 ```powershell
 $env:LOCAL_DATA_DIR="data/sample"
 $env:STRATEGY_MODULE="strategies.builtin.offline_smoke"
@@ -39,209 +39,175 @@ $env:PORTFOLIO_ENGINE="legacy"
 python tests/test_offline_smoke.py
 ```
 
-### 2.3 一键 Smoke
+### 3.3 一键冒烟 / CI
 ```powershell
 python tools/ci_smoke.py
 ```
 
 ---
 
-## 3. 项目结构
-
+## 4. 项目结构
 ```
 全市场回测_重构版/
 ├── main.py                  # 主入口
-├── backtest/                # 回测核心
-├── strategies/              # 策略层
-├── data/                    # 数据层（含本地样例）
-├── core/                    # 核心协议/常量/校验/元信息
-├── config/                  # 配置加载与默认配置
-├── tests/                   # 测试脚本
+├── backtest/                # 回测核心流水线
+├── strategies/              # 策略层（builtin/custom/templates/generated）
+├── data/                    # 数据层（含 sample / 板块成分字典）
+├── core/                    # 协议、校验、元信息、全局存储
+├── config/                  # 配置与加载
+├── tests/                   # 测试
 ├── tools/                   # 工具脚本
 ├── output/                  # 回测输出（gitignore）
-├── ai/                      # AI 策略工作流（文档位于 docs/ai）
-└── docs/                    # 文档索引与归档
+├── ai/                      # AI 工作流（文档见 docs/ai）
+└── docs/                    # 文档
 ```
 
 ---
 
-## 4. 数据流与执行流程
-
+## 5. 回测流程（数据流）
 ```
-data/ -> strategy.trade_function -> backtest/engine
-       -> signal_processor (TopN)
-       -> trading_processor (rolling portfolio)
-       -> net_value_processor (net value)
+data_loader -> trade_function (策略) -> backtest/engine.py (单票信号)
+            -> backtest/signal_processor.py (TopN 合并/交易日校验)
+            -> backtest/trading_processor.py 或 broker_engine.py (滚动组合)
+            -> backtest/net_value_processor.py (净值/收益合并)
+            -> output/* 或 core/global_store (FAST_PIPELINE)
 ```
-
-`main.py` 会完成：
-1. 加载配置与策略
-2. 批量回测（信号）
-3. TopN 汇总
-4. 滚动组合 & 净值
+`main.py` 负责配置校验、策略加载、执行策略、记录 run_meta / 日志。
 
 ---
 
-## 5. 交易执行语义（T+1）
-
-- `trade_function` 仅输出 raw 信号（`buy_signal_raw`/`sell_signal_raw`）
-- 状态机统一处理：
-  - 买入：**T+1 开盘**成交
-  - 卖出：默认 **信号日收盘**成交
-  - 买入后次日卖出信号触发会顺延，避免 T+1 违规
-
----
-
-## 6. 策略开发要求
-
-策略输出必须包含：
-- `trade_date`, `stock_code`
-- `buy_signal_raw` / `sell_signal_raw`
-- `direction`
-- 排序列（`sort_spec` 对应）
-
-`top_n` 由 `portfolio_num_j * portfolio_num_i` 自动推导，不再手动指定。
+## 6. 执行语义（Execution Policy）
+- 配置项（`[run]`）：  
+  - `exec_buy_timing`：仅支持 `next_open`（买入信号 T+1 开盘成交）  
+  - `exec_sell_timing`：`signal_close`（默认，信号日收盘）或 `next_open`  
+  - `exec_shift_t1`：1=买入后次日出现卖出信号则顺延至再下一日，防止 T+1 违规  
+  - `exec_allow_intraday`：1=允许同日进出（仅在 sell=signal_close 时合法）  
+- 处理位置：统一由状态机 / execution_policy 控制，策略侧仅输出原始信号。
 
 ---
 
-## 7. 配置与常用环境变量
-
-### 7.1 配置优先级
-环境变量 > `config/config.local.ini` > `config/config.ini`
-
-### 7.2 常用变量（示例）
-```
-FAST_PIPELINE=1
-CLEAR_OUTPUTS=1
-STATE_MACHINE_JIT=1
-EXEC_SELL_TIMING=signal_close
-PYDANTIC_VALIDATE=1
-LOCAL_DATA_DIR=data/sample
-```
+## 7. 策略开发要求
+- `trade_function` 输出必含：`trade_date`、`stock_code`、`buy_signal_raw`、`sell_signal_raw`、`direction`（buy/sell/""），以及排序字段。
+- `STRATEGY_META` 关键字段：  
+  - `sort_spec`（必填）：支持 "-score" / ["-score"] / [("score", False)]，TopN 时自动带上 `stock_code` 作稳定排序  
+  - `portfolio_num_j` × `portfolio_num_i`：滚动仓位 × 子仓位，系统自动 `top_n = j * i`  
+  - 择时：`use_index_timing`，`use_board_timing`，`board_index_codes`（列表或逗号分隔），`require_board_member`  
+  - 风控：`risk_control` → `enable_nv/enable_dd`，阈值 `warn_dd/danger_dd/lock_dd`（负值），对应仓位比例 `nv_ratio_* / dd_ratio_*`  
+- 择时应用位置：`apply_timing_in_trade_function`（默认 1）为“策略内过滤”；置 0 时改在 TopN 阶段统一应用。  
+- 板块成分：从 `data/ths_index_member_dict.json` 读取，`get_board_members()` / `get_all_board_codes()` 提供缓存。  
+- 推荐在 `trade_function` 内：先 `normalize_columns` → `parse_trade_date` → 校验 → 计算信号 → `apply_timing_filter`。
 
 ---
 
-## 8. 数据源
-
-### 8.1 MySQL（默认）
-从 `config/config.ini` 读取 DB 连接信息。
-
-### 8.2 Tushare
-用于股票列表 / 交易日历。
-
-### 8.3 本地样例数据
-设置 `LOCAL_DATA_DIR` 使用 `data/sample/`。
+## 8. 股票池与数据源
+- MySQL：股票/指数日线，连接信息位于 `[mysql]`，可通过 `*_env` 覆盖。
+- Tushare：交易日历、指数信息，token 通过 `tushare.token` 或环境变量设置。
+- 本地样例：`LOCAL_DATA_DIR=data/sample` 时所有行情/信号均走本地 CSV。
+- 股票池过滤：`universe_prefixes=300,301,688`（创业板/科创板）；`exclude_bj`、`exclude_st` 开关。
+- 预热窗口：`offset_days`（交易日数）自动向前扩展日期，适配均线等指标。
+- 交易日校验：`check_trade_calendar=1` 时对照 Tushare 日历，缺失占比超过 `trade_calendar_missing_warn_ratio` 警告。
 
 ---
 
 ## 9. 组合引擎
+- `legacy`：最快，忽略资金/成本/约束，用于快速验证信号。
+- `slot`：槽位平均分配资金，支持交易成本与成交约束。
+- `broker`：订单级撮合，支持部分成交（`allow_partial_fill`）、一手股数（`lot_size`），交易计划基于信号日→执行日映射。
 
-- `legacy`：最快，不处理资金/成本  
-- `slot`：槽位级现金管理  
-- `broker`：资金池 + 订单撮合  
-
-配置项：`[portfolio] engine`
+配置：`[portfolio] engine`，`initial_capital`，`position_size_method`（equal/score_weighted），`max_positions`（0=自动 j×i），`max_single_position_pct`，`max_gross_exposure`，`cash_buffer_pct`，`allow_partial_fill`，`lot_size`。
 
 ---
 
-## 10. 交易成本与约束
-
-交易成本配置在 `[transaction_cost]`。  
-成交约束配置在 `[trade_constraints]`。  
-
-注意：成交约束仅在 `slot` / `broker` 引擎生效。
+## 10. 交易成本与成交约束
+- 成本（`[transaction_cost]`，仅 slot/broker）：`enable`，`commission_rate`，`min_commission`，`stamp_duty_rate`，`slippage_bps`，`include_buy_commission`，`include_sell_commission`。
+- 约束（`[trade_constraints]`，仅 slot/broker）：  
+  - `enable_no_trade_day`（停牌/无量不可成交）  
+  - `enable_limit` + `limit_up_pct/limit_down_pct`  
+  - `enable_volume_limit` + `max_participation_rate`
 
 ---
 
 ## 11. FAST_PIPELINE 与输出
-
-### 11.1 FAST_PIPELINE=1
-- 中间数据保存在 `core/global_store` 内存中
-- 大量 CSV 不会落盘，速度更快
-
-### 11.2 FAST_PIPELINE=0
-- 信号、交易、净值等写入 `output/`
-- 便于回归对比与调试
-
-### 11.3 输出目录
-- `output/signal_data/`：单票信号
-- `output/stock_data/`：行情切片
-- `output/trade_data/`：交易明细
-- `output/return_date/` & `output/return_date_with_returns/`
-- `output/net_value_unique_date/`
-- `output/run_meta/`：运行元数据
-- `output/logs/`：日志
+- FAST_PIPELINE=1：  
+  - 中间表写入 `core/global_store`；必要的 `stock_data` 会缓存到内存  
+  - `trade_data/` 等 CSV 不落盘，适合大批量回测
+- FAST_PIPELINE=0：  
+  - 输出目录：`signal_data/`、`stock_data/`、`trade_data/`、`return_date/`、`return_date_with_returns/`、`net_value_unique_date/`  
+  - `output/run_meta/<run_id>.json`：配置、策略 spec、执行状态与结果  
+  - `output/logs/backtest_<run_id>.log`：运行日志  
+- 净值合并文件：`output/net_value_unique_date/merged_net_value_with_sum.csv`
+- `build_trade_segments=1` 会生成逐段交易切片（性能开销大）。
 
 ---
 
-## 12. Pydantic 数据校验（可选）
-
-默认关闭，启用后在关键边界做抽样校验：
-```
-PYDANTIC_VALIDATE=1
-PYDANTIC_VALIDATE_SAMPLE=200  # <=0 为全量
-```
-详细说明见 `docs/validation/pydantic.md`。
+## 12. 配置优先级与环境变量
+- 优先级：环境变量 > `config/config.local.ini` > `config/config.ini`
+- 常用环境变量（均支持小写）：  
+  - 路径/模式：`FAST_PIPELINE`，`CLEAR_OUTPUTS`，`CLEAR_ALL_TABLES`（危险：删除仓库内所有 CSV/XLSX），`LOCAL_DATA_DIR`  
+  - 执行：`STRATEGY_MODULE`，`PORTFOLIO_ENGINE`，`EXEC_SELL_TIMING`，`EXEC_SHIFT_T1`，`EXEC_ALLOW_INTRADAY`  
+  - 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`N_JOBS`，`BATCH_SIZE`，`PROFILE_TIMING`  
+  - 校验：`PYDANTIC_VALIDATE`，`PYDANTIC_VALIDATE_SAMPLE`  
+  - 数据：`UNIVERSE_PREFIXES`，`OFFSET_DAYS`，`CHECK_TRADE_CALENDAR`  
+  - AI：`QWEN_API_KEY` / `AI_MODEL` / `AI_MAX_ITERS` / `AI_OUTPUT_DIR`
 
 ---
 
 ## 13. 性能与确定性
-
-- 任何 `os.listdir` 使用 `sorted(..., key=str.casefold)`  
-- 任何 `shift` / rolling 之前必须先按 `trade_date` 排序  
-- `STATE_MACHINE_JIT` 与 `NET_VALUE_JIT` 可显著加速  
-- `build_trade_segments=1` 会明显拖慢回测
-
----
-
-## 14. 测试与回归
-
-### 14.1 基础脚本
-```
-python tests/test_basic.py
-python tests/test_schema.py
-python tests/test_state_machine.py
-```
-
-### 14.2 离线 smoke
-```
-python tests/test_offline_smoke.py
-```
-
-### 14.3 TopN 固定日期切片
-```
-python tools/check_topn_slice.py --date 2025-05-16 --top 10
-```
+- 任何 `os.listdir` 均使用 `sorted(..., key=str.casefold)`；任何 `shift` / rolling 前先按 `trade_date` 排序。
+- `STATE_MACHINE_JIT` / `NET_VALUE_JIT` 可显著提速（依赖 numba）。
+- `profile_timing=1` 打印阶段耗时；`compute_metrics=1` 输出单票回测统计。
+- `n_jobs` / `batch_size` 控制并行；`build_trade_segments=1` 与 `compute_metrics=1` 会放慢。
+- `apply_timing_in_trade_function=0` 可避免策略侧遗漏择时（推荐测试阶段关闭策略内过滤，统一后处理）。
 
 ---
 
-## 15. AI 策略工作流
-
-AI 文档已统一到 `docs/ai/`：
-- `docs/ai/README.md`
-- `docs/ai/AI_ARCHITECTURE.md`
-- `docs/ai/WEB_GUIDE.md`
-- `docs/ai/LOGGING_GUIDE.md`
+## 14. 数据校验（Pydantic）
+- 开关：`PYDANTIC_VALIDATE=1`（抽样行数 `PYDANTIC_VALIDATE_SAMPLE`，<=0 全量）。
+- 触发点：`normalize_signal_frame`、`normalize_price_frame`、`build_trades_from_signals`、`backtest_results` 等关键边界。
+- 模型与示例详见 `docs/validation/pydantic.md`。
 
 ---
 
-## 16. 安全与配置注意事项
-
-- 密钥不要提交 git，使用 `config.local.ini` 或环境变量  
-- `CLEAR_ALL_TABLES=1` 会删除仓库内所有 CSV/XLSX（慎用）  
-- 运行日志/元信息仍视为内部数据
-
----
-
-## 17. 常见问题
-
-- `plot_net_value=1` 需要安装 `plotly`  
-- 无 DB 时可使用 `LOCAL_DATA_DIR`  
-- TopN 为空会直接跳过组合回测  
-- 风控配置在策略 `STRATEGY_META["risk_control"]`
+## 15. 测试与回归
+- 基础：`python tests/test_basic.py`，`python tests/test_schema.py`
+- 执行语义：`python tests/test_state_machine.py`，`python tests/test_execution_semantics.py`
+- 风控/约束：`python tests/test_risk_control.py`，`python tests/test_risk_config.py`，`python tests/test_segment_order.py`
+- 一致性：`python tests/test_end_to_end_consistency.py`
+- 离线 smoke：`python tests/test_offline_smoke.py`
+- 冒烟集合：`python tools/ci_smoke.py`
+- TopN 切片对比：`python tools/check_topn_slice.py --date 2025-05-16 --top 10`
 
 ---
 
-## 18. 文档入口
+## 16. 工具脚本
+- `tools/check_topn_slice.py`：指定日期的 TopN 对比
+- `tools/ci_smoke.py`：编译 + schema + offline smoke
+- `tools/grid_search_manual.py`：参数网格搜索
+- `tools/add_trade_date_indexes.py`：为输出添加交易日索引列
 
-文档索引与规范：`docs/README.md`
+---
+
+## 17. AI 策略工作流
+- Qwen OpenAI 兼容接口，默认模型 `qwen3-max`（配置 `[ai]`）。
+- 入口：`docs/ai/README.md`，`docs/ai/AI_ARCHITECTURE.md`，`docs/ai/WEB_GUIDE.md`，`docs/ai/LOGGING_GUIDE.md`。
+- 生成的策略可选择自动提升到 `strategies/builtin/` 并直接用回测主链路。
+
+---
+
+## 18. 安全与注意事项
+- 密钥/密码请放 `config.local.ini` 或环境变量，勿提交到 git。
+- `CLEAR_ALL_TABLES=1` 会删除仓库内所有 CSV/XLSX，谨慎使用。
+- 回测日志与 run_meta 属于内部数据，注意脱敏。
+
+---
+
+## 19. 常见问题
+- `plot_net_value=1` 需安装 `plotly`；无 GUI 时请关闭。
+- TopN 为空将跳过组合回测（可能因择时/信号全部被过滤）。
+- 卖出配置：`exec_allow_intraday=1` 仅在 `exec_sell_timing=signal_close` 时有效。
+- 交易日缺口：开启 `check_trade_calendar` 以定位缺失行情。
+
+---
+
+## 20. 文档入口
+- 索引与规范：`docs/README.md`

@@ -238,8 +238,8 @@ Edit `config/config.ini` or use environment variables:
 ```ini
 [ai]
 provider = qwen
-api_key = sk-xxxxx          # Or set QWEN_API_KEY env var
-model = qwen-plus           # or qwen-max
+api_key = sk-xxxxx          # 推荐用 QWEN_API_KEY / AI_API_KEY 环境变量
+model = qwen3-max           # 也可使用 qwen-plus / qwen-max
 base_url = https://dashscope.aliyuncs.com/compatible-mode/v1
 temperature = 0.2           # LLM creativity
 max_tokens = 2500           # Max output length
