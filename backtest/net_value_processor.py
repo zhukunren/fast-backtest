@@ -296,6 +296,9 @@ def add_position_and_returns_cash(
     cfg = get_config()
     tc = get_tc(cfg)
     df = df.copy()
+    stock_code_val = None
+    if "stock_code" in df.columns and not df["stock_code"].empty:
+        stock_code_val = str(df["stock_code"].iloc[0]).strip()
     if "trade_date" in df.columns:
         df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
         if df["trade_date"].isna().any():
@@ -398,6 +401,7 @@ def add_position_and_returns_cash(
                 limit_up_pct=cons.limit_up_pct,
                 limit_down_pct=cons.limit_down_pct,
                 side="buy",
+                stock_code=stock_code_val,
             ):
                 buy_exec = False
 
@@ -491,6 +495,7 @@ def add_position_and_returns_cash(
                 limit_up_pct=cons.limit_up_pct,
                 limit_down_pct=cons.limit_down_pct,
                 side="sell",
+                stock_code=stock_code_val,
             ):
                 sell_exec = False
                 pending_sell = True

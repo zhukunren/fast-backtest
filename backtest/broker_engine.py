@@ -289,6 +289,7 @@ def run_broker_portfolio(
                     limit_up_pct=constraints.limit_up_pct,
                     limit_down_pct=constraints.limit_down_pct,
                     side="sell",
+                    stock_code=code,
                 ):
                     pending_exits[code] = "open"
                     continue
@@ -374,6 +375,7 @@ def run_broker_portfolio(
                     limit_up_pct=constraints.limit_up_pct,
                     limit_down_pct=constraints.limit_down_pct,
                     side="buy",
+                    stock_code=plan.stock_code,
                 ):
                     continue
 
