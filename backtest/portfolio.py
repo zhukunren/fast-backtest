@@ -11,8 +11,14 @@ import numpy as np
 import pandas as pd
 
 from config import get_config
-from core import get_strategy_spec, write_strategy_spec, get_store, MemoryStore
-from core.execution_policy import get_execution_policy
+from core import (
+    get_strategy_spec,
+    write_strategy_spec,
+    get_store,
+    MemoryStore,
+    ExecutionContext,
+    get_execution_context,
+)
 from core.timing import StageTimer
 
 from .engine import backtest_all_stocks
@@ -55,7 +61,9 @@ def run_portfolio_backtest(
     cfg = get_config()
     store = store or get_store()
     spec = get_strategy_spec()
-    execution_policy = get_execution_policy(cfg)
+    execution_policy = get_execution_context(cfg).execution_policy
+    ctx = get_execution_context(cfg)
+    output_root = Path(cfg.paths.signal_data).parent
     timer = StageTimer(enabled=bool(getattr(cfg.run, "profile_timing", False)))
 
     print(
@@ -71,17 +79,14 @@ def run_portfolio_backtest(
             end_time,
             fast_pipeline,
         )
-        try:
-            policy = get_execution_policy(cfg)
-            logger.info(
-                "execution_policy buy_timing=%s sell_timing=%s shift_t1_sell=%s allow_intraday=%s",
-                policy.buy_timing,
-                policy.sell_timing,
-                policy.shift_t1_sell,
-                policy.allow_intraday,
-            )
-        except Exception as e:
-            logger.warning("execution_policy_invalid error=%s", e)
+        policy = execution_policy
+        logger.info(
+            "execution_policy buy_timing=%s sell_timing=%s shift_t1_sell=%s allow_intraday=%s",
+            policy.buy_timing,
+            policy.sell_timing,
+            policy.shift_t1_sell,
+            policy.allow_intraday,
+        )
 
     # 记录策略参数
     Path(cfg.paths.signal_data).mkdir(parents=True, exist_ok=True)
@@ -171,6 +176,9 @@ def run_portfolio_backtest(
             trade_func=trade_func,
             allowed_stock_codes=set(signal_codes),
             store=store,
+            execution_policy=execution_policy,
+            ctx=ctx,
+            logger=logger,
         )
 
     if top10_df is None or top10_df.empty:
@@ -183,7 +191,14 @@ def run_portfolio_backtest(
 
     if use_broker:
         with timer.measure("broker_portfolio"):
-            merged_df = run_broker_portfolio(top10_df, trade_days, store=store)
+            merged_df = run_broker_portfolio(
+                top10_df,
+                trade_days,
+                store=store,
+                logger=logger,
+                run_id=run_id,
+                log_dir=output_root / "logs",
+            )
     else:
         with timer.measure("save_paper_trading_data"):
             trading_dfs = save_paper_trading_data(
@@ -193,12 +208,15 @@ def run_portfolio_backtest(
                 trade_days=trade_days,
                 trade_func=trade_func,
                 store=store,
+                execution_policy=execution_policy,
+                ctx=ctx,
             )
         with timer.measure("merge_net_value"):
             merged_df = merge_net_value_from_trading_dfs(
                 trading_dfs,
                 write_file=not fast_pipeline,
                 store=store,
+                execution_policy=execution_policy,
             )
 
     # 打印结果

@@ -248,9 +248,9 @@ def build_run_metadata(
         "versions": _version_snapshot(),
     }
     try:
-        from core.execution_policy import get_execution_policy
+        from core.execution_context import get_execution_context
 
-        meta["execution_policy"] = get_execution_policy(cfg).to_dict()
+        meta["execution_policy"] = get_execution_context(cfg).execution_policy.to_dict()
     except Exception:
         meta["execution_policy"] = None
     try:

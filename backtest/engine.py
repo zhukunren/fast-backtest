@@ -15,17 +15,26 @@ from config import get_config
 from core import (
     get_strategy_spec, get_strategy_module, set_strategy_module, get_store, MemoryStore, normalize_trade_output,
     SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
-    DIRECTION_BUY, DIRECTION_SELL
+    DIRECTION_BUY, DIRECTION_SELL, ExecutionPolicy
 )
 from core.data_utils import assert_sorted_unique_index
-from core.execution_policy import get_execution_policy
 from core.validation import maybe_validate_trade_records
 from data import read_ohlcv_from_mysql, compute_trade_date_offset, get_trade_days_cached
 from strategies import load_strategy
-from .metrics import backtest_results
+from .state_machine import apply_trade_state_machine
 
 _STRATEGY_READY = False
 _STRATEGY_TOKEN = None
+
+
+def _default_execution_policy() -> ExecutionPolicy:
+    # 默认 next_open / signal_close，禁用 shift_t1_sell 与日内
+    return ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
 
 
 def _strategy_token_from(trade_func=None) -> tuple[str, str]:
@@ -123,7 +132,9 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
     """
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
-    policy = execution_policy or get_execution_policy()
+    if execution_policy is None:
+        execution_policy = _default_execution_policy()
+    policy = execution_policy
 
     if 'trade_date' in df.columns:
         df = df.set_index('trade_date')
@@ -162,6 +173,7 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
         trade_dates=trade_dates,
         stock_code=stock_code,
         print_on_shift=False,
+        shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
     )
 
     trades = []
@@ -323,7 +335,9 @@ def build_daily_equity_curve(
     """
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
-    policy = execution_policy or get_execution_policy()
+    if execution_policy is None:
+        execution_policy = _default_execution_policy()
+    policy = execution_policy
 
     if 'trade_date' in df.columns:
         df = df.set_index('trade_date')
@@ -331,6 +345,7 @@ def build_daily_equity_curve(
     if not isinstance(df.index, pd.DatetimeIndex):
         df.index = pd.to_datetime(df.index)
     df.sort_index(inplace=True)
+    assert_sorted_unique_index(df, name="trade_date")
 
     if 'direction' not in df.columns:
         raise KeyError("df 缺少 'direction' 列，无法构建净值曲线。")
@@ -348,6 +363,7 @@ def build_daily_equity_curve(
         trade_dates=trade_dates,
         stock_code=None,
         print_on_shift=False,
+        shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
     )
     entry = pd.Series(buy_trade).shift(1).fillna(False).to_numpy(dtype=bool)
     exit_ = pd.Series(sell_trade).shift(1).fillna(False).to_numpy(dtype=bool)
@@ -994,7 +1010,8 @@ def backtest_all_stocks(
     stock_code_list = all_stocks['stock_code'].tolist()
 
     compute_metrics = cfg.run.compute_metrics
-    execution_policy = execution_policy or get_execution_policy()
+    if execution_policy is None:
+        execution_policy = _default_execution_policy()
     n_jobs = cfg.joblib.n_jobs
     batch_size = cfg.joblib.batch_size
 

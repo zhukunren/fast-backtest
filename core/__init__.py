@@ -21,6 +21,8 @@ from .run_logger import get_run_logger
 from .run_metadata import build_run_metadata, create_run_id, write_run_metadata
 from .schema import normalize_signal_frame, normalize_trade_output, normalize_price_frame
 from .execution_policy import ExecutionPolicy, get_execution_policy
+from .execution_context import ExecutionContext, get_execution_context
+from .invariants import assert_sorted_unique, ensure_trade_date_normalized, assert_positive_float, assert_direction_values
 from .constants import (
     DIRECTION_BUY, DIRECTION_SELL, DIRECTION_NONE, VALID_DIRECTIONS,
     SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
@@ -55,7 +57,9 @@ __all__ = [
     # schema
     'normalize_signal_frame', 'normalize_trade_output', 'normalize_price_frame',
     # execution policy
-    'ExecutionPolicy', 'get_execution_policy',
+    'ExecutionPolicy', 'get_execution_policy', 'ExecutionContext', 'get_execution_context',
+    # invariants
+    'assert_sorted_unique', 'ensure_trade_date_normalized', 'assert_positive_float', 'assert_direction_values',
     # constants
     'DIRECTION_BUY', 'DIRECTION_SELL', 'DIRECTION_NONE', 'VALID_DIRECTIONS',
     'SIGNAL_COL_BUY_RAW', 'SIGNAL_COL_SELL_RAW', 'SIGNAL_COL_BUY', 'SIGNAL_COL_SELL', 'SIGNAL_COL_DIRECTION',

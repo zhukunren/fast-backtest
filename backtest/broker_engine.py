@@ -10,8 +10,16 @@ import numpy as np
 import pandas as pd
 
 from config import get_config
-from core import get_strategy_spec, get_store, MemoryStore, normalize_price_frame
-from core.execution_policy import get_execution_policy
+from core import (
+    get_strategy_spec,
+    get_store,
+    MemoryStore,
+    normalize_price_frame,
+    get_execution_context,
+    get_run_logger,
+    ensure_trade_date_normalized,
+    assert_sorted_unique,
+)
 from .broker import BrokerConfig, SimpleBroker
 from .portfolio_allocator import allocate_weights
 from .trading_processor import extract_trade_segment
@@ -56,14 +64,14 @@ def _build_trade_plan(
     rank_map: dict[tuple[str, pd.Timestamp], int] | None = None,
 ) -> list[TradePlan]:
     cfg = get_config()
-    policy = get_execution_policy(cfg)
+    ctx = get_execution_context(cfg)
+    policy = ctx.execution_policy
     store = store or get_store()
 
     if signal_df is None or signal_df.empty:
         return []
 
-    signal_df = signal_df.copy()
-    signal_df["trade_date"] = pd.to_datetime(signal_df["trade_date"], errors="raise").dt.normalize()
+    signal_df = ensure_trade_date_normalized(signal_df.copy(), col="trade_date")
     trade_day_set = set([pd.Timestamp(d).normalize() for d in trade_days])
 
     plans: list[TradePlan] = []
@@ -175,18 +183,22 @@ def run_broker_portfolio(
     trade_days: list[pd.Timestamp],
     *,
     store: MemoryStore | None = None,
+    logger=None,
+    run_id: str | None = None,
+    log_dir=None,
 ) -> pd.DataFrame:
     cfg = get_config()
     store = store or get_store()
     spec = get_strategy_spec()
+    if logger is None and run_id and log_dir:
+        logger = get_run_logger(run_id, log_dir)
     fast_pipeline = bool(cfg.run.fast_pipeline)
     if signal_df is None or signal_df.empty:
         raise ValueError("signal_df 为空，无法执行 broker 回测。")
     if not trade_days:
         raise ValueError("trade_days 为空，无法执行 broker 回测。")
 
-    signal_df = signal_df.copy()
-    signal_df["trade_date"] = pd.to_datetime(signal_df["trade_date"], errors="raise").dt.normalize()
+    signal_df = ensure_trade_date_normalized(signal_df.copy(), col="trade_date")
 
     sort_cols = ["trade_date"]
     sort_asc = [True]
@@ -199,6 +211,13 @@ def run_broker_portfolio(
         sort_cols.append("stock_code")
         sort_asc.append(True)
     signal_df = signal_df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").reset_index(drop=True)
+    assert_sorted_unique(signal_df, ["trade_date", "stock_code"], name="broker signal_df")
+    if logger:
+        logger.info(
+            "broker signals loaded rows=%d trade_days=%d",
+            len(signal_df),
+            len(trade_days),
+        )
 
     candidate_factor = float(getattr(cfg.run, "topn_candidate_factor", 1.0) or 1.0)
     if candidate_factor > 1.0:

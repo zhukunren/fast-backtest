@@ -10,9 +10,9 @@ import numpy as np
 import pandas as pd
 
 from config import get_config
-from core.execution_policy import get_execution_policy
-from core import get_store, MemoryStore, get_strategy_spec
-from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
+from core.execution_policy import ExecutionPolicy
+from core import get_store, MemoryStore, get_strategy_spec, ensure_trade_date_normalized, assert_sorted_unique
+from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION, FLOAT_TOLERANCE
 from core.strategy_spec import get_strategy_risk_config
 from .risk_control import apply_risk_control
 from .costs import apply_slippage, cost_from_config, is_cost_enabled, get_tc
@@ -26,6 +26,15 @@ except Exception:
     _NUMBA_AVAILABLE = False
 
 _NET_VALUE_JIT_WARNED = False
+
+
+def _default_execution_policy() -> ExecutionPolicy:
+    return ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
 
 
 def _get_risk_cfg():
@@ -190,10 +199,9 @@ def add_position_and_returns(df: pd.DataFrame) -> pd.DataFrame:
     """
     df = df.copy()
     if "trade_date" in df.columns:
-        df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
-        if df["trade_date"].isna().any():
-            bad = df.loc[df["trade_date"].isna()].head(5).to_dict(orient="records")
-            raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
+        df = ensure_trade_date_normalized(df, col="trade_date")
+        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        assert_sorted_unique(df, ["trade_date"], name="net_value trade_date")
     else:
         df = df.reset_index(drop=True)
     n = len(df)
@@ -289,6 +297,7 @@ def add_position_and_returns_cash(
     *,
     initial_capital: float,
     allow_intraday: bool | None = None,
+    execution_policy=None,
 ) -> pd.DataFrame:
     """
     基于现金/持仓的净值计算（含交易成本与股数）。
@@ -300,25 +309,16 @@ def add_position_and_returns_cash(
     if "stock_code" in df.columns and not df["stock_code"].empty:
         stock_code_val = str(df["stock_code"].iloc[0]).strip()
     if "trade_date" in df.columns:
-        df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
-        if df["trade_date"].isna().any():
-            bad = df.loc[df["trade_date"].isna()].head(5).to_dict(orient="records")
-            raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
+        df = ensure_trade_date_normalized(df, col="trade_date")
+        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        assert_sorted_unique(df, ["trade_date"], name="cash trade_date")
     else:
         df = df.reset_index(drop=True)
 
-    policy = None
+    execution_policy = execution_policy or _default_execution_policy()
+    policy = execution_policy
     if allow_intraday is None:
-        try:
-            policy = get_execution_policy()
-            allow_intraday = bool(policy.allow_intraday)
-        except Exception:
-            allow_intraday = False
-    else:
-        try:
-            policy = get_execution_policy()
-        except Exception:
-            policy = None
+        allow_intraday = bool(policy.allow_intraday)
 
     open_s = pd.to_numeric(df["open"], errors="coerce").fillna(0.0)
     close_s = pd.to_numeric(df["close"], errors="coerce").fillna(0.0)
@@ -695,21 +695,29 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
     return df
 
 
-def add_position_and_returns_close_auto(df: pd.DataFrame) -> pd.DataFrame:
+def add_position_and_returns_close_auto(
+    df: pd.DataFrame,
+    *,
+    execution_policy=None,
+) -> pd.DataFrame:
     """
     根据配置选择 numba / 纯 Python 版本。
     """
     global _NET_VALUE_JIT_WARNED
     cfg = get_config()
     use_jit = bool(cfg.performance.net_value_jit)
-    policy = get_execution_policy(cfg)
+    policy = execution_policy or _default_execution_policy()
 
     allow_intraday = bool(getattr(policy, "allow_intraday", False))
     if policy.sell_timing == "next_open":
         return add_position_and_returns(df)
 
     if is_cost_enabled(cfg):
-        return add_position_and_returns_close(df, allow_intraday=allow_intraday)
+        return add_position_and_returns_close(
+            df,
+            allow_intraday=allow_intraday,
+            execution_policy=policy,
+        )
 
     if use_jit and _NUMBA_AVAILABLE:
         try:
@@ -726,7 +734,12 @@ def add_position_and_returns_close_auto(df: pd.DataFrame) -> pd.DataFrame:
     return add_position_and_returns_close(df, allow_intraday=allow_intraday)
 
 
-def add_position_and_returns_close(df: pd.DataFrame, *, allow_intraday: bool | None = None) -> pd.DataFrame:
+def add_position_and_returns_close(
+    df: pd.DataFrame,
+    *,
+    allow_intraday: bool | None = None,
+    execution_policy=None,
+) -> pd.DataFrame:
     """
     计算日收益率：
     - 买入信号第二天开盘买
@@ -734,17 +747,14 @@ def add_position_and_returns_close(df: pd.DataFrame, *, allow_intraday: bool | N
     """
     df = df.copy()
     if "trade_date" in df.columns:
-        df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
-        if df["trade_date"].isna().any():
-            bad = df.loc[df["trade_date"].isna()].head(5).to_dict(orient="records")
-            raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
+        df = ensure_trade_date_normalized(df, col="trade_date")
+        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        assert_sorted_unique(df, ["trade_date"], name="net_value trade_date")
     else:
         df = df.reset_index(drop=True)
+    execution_policy = execution_policy or _default_execution_policy()
     if allow_intraday is None:
-        try:
-            allow_intraday = bool(get_execution_policy().allow_intraday)
-        except Exception:
-            allow_intraday = False
+        allow_intraday = bool(execution_policy.allow_intraday)
     n = len(df)
 
     df["entry"] = (df[SIGNAL_COL_DIRECTION].shift(1) == DIRECTION_BUY)
@@ -793,11 +803,11 @@ def add_position_and_returns_close(df: pd.DataFrame, *, allow_intraday: bool | N
     mask_hold = (prev_pos == 1) & (~df["exit"])
     mask_close = (prev_pos == 1) & df["exit"]
 
-    oc_return = (close_price / open_price - 1).where(open_price != 0, 0.0)
+    oc_return = (close_price / open_price - 1).where(open_price.abs() > FLOAT_TOLERANCE, 0.0)
     daily_return.loc[mask_open_only] = oc_return.loc[mask_open_only]
     daily_return.loc[mask_intraday] = oc_return.loc[mask_intraday]
 
-    cc_return = (close_price / prev_close - 1).where(prev_close != 0, 0.0)
+    cc_return = (close_price / prev_close - 1).where(prev_close.abs() > FLOAT_TOLERANCE, 0.0)
     hold_or_close = mask_hold | mask_close
     daily_return.loc[hold_or_close] = cc_return.loc[hold_or_close]
 
@@ -808,7 +818,7 @@ def add_position_and_returns_close(df: pd.DataFrame, *, allow_intraday: bool | N
     entry_price_ffill = entry_price.ffill()
 
     trade_return = pd.Series(np.nan, index=df.index, dtype="float64")
-    valid_entry = entry_price_ffill.notna() & (entry_price_ffill != 0)
+    valid_entry = entry_price_ffill.notna() & (entry_price_ffill.abs() > FLOAT_TOLERANCE)
     mask_sell_valid = sell_exec & valid_entry
     trade_return.loc[mask_sell_valid] = df.loc[mask_sell_valid, "sell_price"] / entry_price_ffill.loc[mask_sell_valid] - 1
     trade_return.loc[sell_exec & (~valid_entry)] = 0.0
@@ -947,7 +957,9 @@ def merge_net_value_from_trading_dfs(
     output_folder: Optional[str] = None,
     write_file: bool = True,
     store: MemoryStore | None = None,
+    execution_policy=None,
 ) -> pd.DataFrame:
+    execution_policy = execution_policy or _default_execution_policy()
     if not trading_dfs:
         raise ValueError("trading_dfs 为空，无法合并净值。")
 
@@ -964,12 +976,14 @@ def merge_net_value_from_trading_dfs(
             processed_df = add_position_and_returns_cash(
                 df,
                 initial_capital=_slot_initial_capital(cfg),
+                execution_policy=execution_policy,
             )
         else:
-            processed_df = add_position_and_returns_close_auto(df)
+            processed_df = add_position_and_returns_close_auto(df, execution_policy=execution_policy)
         if risk_cfg.enabled:
             processed_df = apply_risk_control(
                 processed_df,
+                allow_intraday=bool(execution_policy.allow_intraday),
                 enable_nv=risk_cfg.enable_nv,
                 enable_dd=risk_cfg.enable_dd,
                 warn_dd=risk_cfg.warn_dd,
@@ -1010,8 +1024,15 @@ def merge_net_value_from_trading_dfs(
             use_cols.append(util_col)
 
         temp = df.loc[:, use_cols].copy()
-        temp["trade_date"] = pd.to_datetime(temp["trade_date"], errors="raise").dt.normalize()
+        temp = ensure_trade_date_normalized(temp, col="trade_date")
         temp = temp.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        dup_mask = temp.duplicated(subset=["trade_date"])
+        if dup_mask.any():
+            dup_cnt = int(dup_mask.sum())
+            sample = temp.loc[dup_mask, ["trade_date"]].head(5).to_dict(orient="records")
+            print(f"[WARN] {name}: trade_date duplicates {dup_cnt}, sample={sample}; keeping last per date.")
+            temp = temp.drop_duplicates(subset=["trade_date"], keep="last").reset_index(drop=True)
+        assert_sorted_unique(temp, ["trade_date"], name=f"{name} trade_date")
         temp["net_value"] = pd.to_numeric(temp["net_value"], errors="raise")
         temp = temp.drop_duplicates(subset=["trade_date"], keep="last")
         temp = temp.set_index("trade_date")
@@ -1185,7 +1206,8 @@ def plot_net_value(df, win_rates=None):
     fig.show()
 
 
-def save_net_value_date(*, store: MemoryStore | None = None):
+def save_net_value_date(*, store: MemoryStore | None = None, execution_policy=None):
+    execution_policy = execution_policy or _default_execution_policy()
     print("开始处理组合净值...")
     cfg = get_config()
     fast_pipeline = bool(cfg.run.fast_pipeline)
@@ -1205,12 +1227,14 @@ def save_net_value_date(*, store: MemoryStore | None = None):
                 processed = add_position_and_returns_cash(
                     df,
                     initial_capital=_slot_initial_capital(cfg),
+                    execution_policy=execution_policy,
                 )
             else:
-                processed = add_position_and_returns_close_auto(df)
+                processed = add_position_and_returns_close_auto(df, execution_policy=execution_policy)
             if risk_cfg.enabled:
                 processed = apply_risk_control(
                     processed,
+                    allow_intraday=bool(execution_policy.allow_intraday),
                     enable_nv=risk_cfg.enable_nv,
                     enable_dd=risk_cfg.enable_dd,
                     warn_dd=risk_cfg.warn_dd,
@@ -1248,12 +1272,14 @@ def save_net_value_date(*, store: MemoryStore | None = None):
                 df_processed = add_position_and_returns_cash(
                     df,
                     initial_capital=_slot_initial_capital(cfg),
+                    execution_policy=execution_policy,
                 )
             else:
-                df_processed = add_position_and_returns_close_auto(df)
+                df_processed = add_position_and_returns_close_auto(df, execution_policy=execution_policy)
             if risk_cfg.enabled:
                 df_processed = apply_risk_control(
                     df_processed,
+                    allow_intraday=bool(execution_policy.allow_intraday),
                     enable_nv=risk_cfg.enable_nv,
                     enable_dd=risk_cfg.enable_dd,
                     warn_dd=risk_cfg.warn_dd,

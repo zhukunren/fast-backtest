@@ -4,6 +4,9 @@
 """
 from __future__ import annotations
 
+import threading
+import threading
+import contextvars
 from typing import Dict, Optional
 
 import pandas as pd
@@ -32,7 +35,7 @@ _STORE_FIELDS = set(_STORE_DEFAULTS.keys())
 
 
 class MemoryStore:
-    """可选内存上下文；默认代理到模块级全局变量。"""
+    """内存上下文；线程/协程隔离。"""
 
     def __init__(self) -> None:
         for name, factory in _STORE_DEFAULTS.items():
@@ -58,7 +61,8 @@ class MemoryStore:
         self.portfolio_fills_df = None
 
 
-_GLOBAL_STORE = None  # 延迟初始化，避免多进程隐式共享
+_STORE_LOCAL = threading.local()  # 线程隔离
+_STORE_CTX: contextvars.ContextVar[MemoryStore | None] = contextvars.ContextVar("codex_store", default=None)
 
 
 def clear_memory_outputs(store: MemoryStore | None = None) -> None:
@@ -72,15 +76,32 @@ def clear_memory_outputs(store: MemoryStore | None = None) -> None:
         clear_timing_cache()
 
 
+def _get_thread_store() -> MemoryStore | None:
+    return getattr(_STORE_LOCAL, "store", None)
+
+
+def _set_thread_store(store: MemoryStore) -> None:
+    _STORE_LOCAL.store = store
+
+
 def get_store() -> MemoryStore:
     """
-    懒初始化的全局 store；为每个进程单独持有，避免 joblib 进程间隐式共享。
+    懒初始化的 store：
+    - 优先使用 asyncio ContextVar，保障协程隔离
+    - 否则回退线程本地存储
     """
-    global _GLOBAL_STORE
-    if _GLOBAL_STORE is None:
-        _GLOBAL_STORE = MemoryStore()
-    return _GLOBAL_STORE
+    store = _STORE_CTX.get()
+    if store is None:
+        store = _get_thread_store()
+    if store is None:
+        store = MemoryStore()
+        _set_thread_store(store)
+        _STORE_CTX.set(store)
+    return store
 
 
 def create_store() -> MemoryStore:
-    return MemoryStore()
+    store = MemoryStore()
+    _STORE_CTX.set(store)
+    _set_thread_store(store)
+    return store

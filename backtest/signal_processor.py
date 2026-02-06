@@ -19,7 +19,13 @@ from core import (
     MemoryStore,
     normalize_signal_frame,
     normalize_price_frame,
-    DIRECTION_BUY, SIGNAL_COL_DIRECTION,
+    DIRECTION_BUY,
+    SIGNAL_COL_DIRECTION,
+    ExecutionContext,
+    ensure_trade_date_normalized,
+    assert_sorted_unique,
+    assert_direction_values,
+    get_run_logger,
 )
 from core.signal_schema import normalize_sort_spec, ensure_required_columns
 from strategies.strategy_utils import apply_timing_filter, get_board_members, get_all_board_codes
@@ -323,6 +329,8 @@ def extract_trade_merage_segment_fast(
     *,
     trade_func=None,
     store: MemoryStore | None = None,
+    execution_policy=None,
+    ctx: ExecutionContext | None = None,
 ) -> None:
     """
     提取并保存所有交易段落（严格版）。
@@ -340,6 +348,7 @@ def extract_trade_merage_segment_fast(
         raise KeyError("extract_trade_merage_segment_fast: 输入 df 缺少 trade_date/stock_code 列。")
 
     trade_func = resolve_trade_function(trade_func)
+    execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
 
     temp = df.copy()
     temp["trade_date"] = pd.to_datetime(temp["trade_date"], errors="raise").dt.normalize()
@@ -373,6 +382,7 @@ def extract_trade_merage_segment_fast(
                     compute_metrics=False,
                     return_payload=True,
                     return_status=True,
+                    execution_policy=execution_policy,
                 )
                 if isinstance(result, dict) and result.get("_skip_reason"):
                     raise RuntimeError(
@@ -398,7 +408,7 @@ def extract_trade_merage_segment_fast(
         try:
             price_df = _load_price_df(code)
             df_seg = extract_trade_segment(price_df, date, preprocessed=True)
-            df_seg = add_position_and_returns_close_auto(df_seg)
+            df_seg = add_position_and_returns_close_auto(df_seg, execution_policy=execution_policy)
         except Exception as e:
             report_rows.append({"trade_date": date, "stock_code": code, "status": "failed", "reason": str(e)})
             continue
@@ -450,6 +460,9 @@ def save_signal_data(
     trade_func=None,
     allowed_stock_codes: set[str] | None = None,
     store: MemoryStore | None = None,
+    execution_policy=None,
+    ctx: ExecutionContext | None = None,
+    logger=None,
 ) -> Tuple[Optional[pd.DataFrame], Optional[list[pd.Timestamp]]]:
     """
     合并信号并进行TopN排序
@@ -458,6 +471,7 @@ def save_signal_data(
     spec = get_strategy_spec()
     fast_pipeline = bool(cfg.run.fast_pipeline)
     store = store or get_store()
+    execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
 
     cal_start = str(start_time or cfg.tushare.trade_cal_start or cfg.backtest.start_time)
     cal_end = str(end_time or cfg.tushare.trade_cal_end or cfg.backtest.end_time)
@@ -497,24 +511,23 @@ def save_signal_data(
     if not {"trade_date", "stock_code", SIGNAL_COL_DIRECTION}.issubset(df.columns):
         raise KeyError(f"合并后的信号缺少必要列（trade_date/stock_code/{SIGNAL_COL_DIRECTION}）。")
 
+    df = ensure_trade_date_normalized(df, col="trade_date")
     df = df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
-    print(f"合并后的 DataFrame 共有 {len(df)} 行，{len(df.columns)} 列")
-    print(f"买入信号数量：{len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY])}")
-    print("交易日", len(trade_days))
+    merged_cnt = len(df)
+    buy_cnt = len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY])
+    trade_day_cnt = len(trade_days)
+    msg = f"merged_signals rows={merged_cnt} buy_rows={buy_cnt} trade_days={trade_day_cnt}"
+    if logger:
+        logger.info(msg)
+    else:
+        print(msg)
     if not trade_days:
         raise RuntimeError("交易日历为空，无法生成 TopN。")
     print("平均每个交易日买入信号数量：", len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]) / len(trade_days))
 
-    df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
-    if df["trade_date"].isna().any():
-        bad = df.loc[df["trade_date"].isna(), ["trade_date", "stock_code"]].head(5).to_dict(orient="records")
-        raise ValueError(f"合并信号 trade_date 存在 NaT（示例：{bad}）")
-    # 断言排序与唯一性
     df = df.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
-    dup_mask = df.duplicated(subset=["trade_date", "stock_code"])
-    if dup_mask.any():
-        sample = df.loc[dup_mask, ["trade_date", "stock_code"]].head(5)
-        raise ValueError(f"合并信号 trade_date+stock_code 存在重复：{sample.to_dict(orient='records')}")
+    assert_sorted_unique(df, ["trade_date", "stock_code"], name="signal_df trade_date+stock_code")
+    assert_direction_values(df, col=SIGNAL_COL_DIRECTION)
 
     df_temp = df[df["trade_date"].dt.normalize().isin(trade_days)]
     df_temp = df_temp[df_temp[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
@@ -525,7 +538,12 @@ def save_signal_data(
     df_temp = _precheck_tradable(df_temp, store=store)
     after_precheck = len(df_temp)
     if before_precheck != after_precheck:
-        print(f"信号预检：移除 {before_precheck - after_precheck} 条不可成交的买入信号（涨停/停牌等），剩余 {after_precheck} 条。")
+        precheck_removed = before_precheck - after_precheck
+        msg = f"precheck_filtered={precheck_removed} remaining={after_precheck}"
+        if logger:
+            logger.info(msg)
+        else:
+            print(f"信号预检：移除 {precheck_removed} 条不可成交买入信号，剩余 {after_precheck} 条。")
 
     # 指数择时过滤
     if spec.use_index_timing:
@@ -710,7 +728,13 @@ def save_signal_data(
         print(f"交易信号已保存为 {output_path}")
 
     if build_trade_segments:
-        extract_trade_merage_segment_fast(df_top10_per_day, trade_func=trade_func, store=store)
+        extract_trade_merage_segment_fast(
+            df_top10_per_day,
+            trade_func=trade_func,
+            store=store,
+            execution_policy=execution_policy,
+            ctx=ctx,
+        )
 
     if return_data:
         return df_top10_per_day, trade_days

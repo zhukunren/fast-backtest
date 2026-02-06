@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import Iterable, List, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
+# 将仓库根目录加入 sys.path，确保脚本直接运行时可以找到 config 等模块
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 # 安全默认：避免误删全局 CSV / 弹出多窗口
 os.environ.setdefault("CLEAR_ALL_TABLES", "0")

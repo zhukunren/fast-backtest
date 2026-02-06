@@ -11,7 +11,17 @@ import pandas as pd
 from tqdm import tqdm
 
 from config import get_config
-from core import get_strategy_spec, resolve_trade_function, get_store, MemoryStore, normalize_price_frame
+from core import (
+    get_strategy_spec,
+    resolve_trade_function,
+    get_store,
+    MemoryStore,
+    normalize_price_frame,
+    ExecutionContext,
+    ensure_trade_date_normalized,
+    assert_sorted_unique,
+    assert_direction_values,
+)
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
 from .constraints import is_no_trade_day, is_limit_locked
 
@@ -84,10 +94,9 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
 
     if not preprocessed:
         df = price_df.copy()
-        df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
-        if df["trade_date"].isna().any():
-            raise ValueError("trade_date 存在 NaT，无法提取交易段落。")
+        df = ensure_trade_date_normalized(df, col="trade_date")
         df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        assert_sorted_unique(df, ["trade_date"], name="price_df trade_date")
     else:
         if not isinstance(df.index, pd.RangeIndex):
             df = df.reset_index(drop=True)
@@ -153,6 +162,8 @@ def save_paper_trading_data(
     trade_days: Optional[List[pd.Timestamp] | pd.DataFrame] = None,
     trade_func=None,
     store: MemoryStore | None = None,
+    execution_policy=None,
+    ctx: ExecutionContext | None = None,
 ) -> Dict[str, pd.DataFrame]:
     cfg = get_config()
     fast_pipeline = bool(cfg.run.fast_pipeline)
@@ -173,6 +184,13 @@ def save_paper_trading_data(
 
     if signal_df is None or signal_df.empty:
         raise ValueError("未提供 signal_df：请使用 save_signal_data(return_data=True) 传入本次回测的 TopN。")
+    signal_df = signal_df.copy()
+    signal_df["trade_date"] = pd.to_datetime(signal_df["trade_date"], errors="raise").dt.normalize()
+    signal_df = signal_df.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
+    if not signal_df["trade_date"].is_monotonic_increasing:
+        raise AssertionError("signal_df trade_date 未按升序排列")
+    assert_sorted_unique(signal_df, ["trade_date", "stock_code"], name="signal_df trade_date+stock_code")
+    assert_direction_values(signal_df, col=SIGNAL_COL_DIRECTION)
     if not {"trade_date", "stock_code"}.issubset(signal_df.columns):
         raise KeyError("传入的 signal_df 缺少必要列（trade_date/stock_code），无法生成滚动交易列表。")
     stock_df = signal_df.copy()

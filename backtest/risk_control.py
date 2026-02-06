@@ -4,6 +4,8 @@ from enum import Enum, auto
 
 import numpy as np
 import pandas as pd
+from core.constants import DIRECTION_BUY, DIRECTION_SELL
+from core.constants import DIRECTION_BUY, DIRECTION_SELL
 
 
 class RiskState(Enum):
@@ -254,6 +256,7 @@ def apply_risk_control(
     nv_ratios: tuple[float, float, float, float] | None = None,
     dd_ratios: tuple[float, float, float, float] | None = None,
     keep_raw_net_value: bool = True,
+    allow_intraday: bool | None = None,
 ) -> pd.DataFrame:
     """
     对净值序列应用风控，输出 risk_* 相关字段，并用风控后净值覆盖 net_value。
@@ -272,13 +275,9 @@ def apply_risk_control(
             raise KeyError(f"risk_control 缺少列: {col}")
 
     direction = out["direction"].fillna("").astype(str).str.lower()
-    entry = direction.shift(1).eq("buy").to_numpy(dtype=bool)
-    exit_ = direction.eq("sell").to_numpy(dtype=bool)
-    try:
-        from core.execution_policy import get_execution_policy
-
-        allow_intraday = bool(get_execution_policy().allow_intraday)
-    except Exception:
+    entry = direction.shift(1).eq(DIRECTION_BUY).to_numpy(dtype=bool)
+    exit_ = direction.eq(DIRECTION_SELL).to_numpy(dtype=bool)
+    if allow_intraday is None:
         allow_intraday = False
 
     if "position" in out.columns:

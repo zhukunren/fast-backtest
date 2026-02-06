@@ -121,6 +121,8 @@ def _read_local_daily(
         df = df.loc[:, wanted].copy()
 
     df.sort_values(by="trade_date", kind="mergesort", inplace=True)
+    if not df["trade_date"].is_monotonic_increasing:
+        raise AssertionError(f"本地行情 trade_date 未升序排序: {path}")
     df.reset_index(drop=True, inplace=True)
 
     if "vol" in df.columns and "volume" not in df.columns:

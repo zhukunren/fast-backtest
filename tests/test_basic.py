@@ -5,7 +5,10 @@ import os
 import sys
 from pathlib import Path
 
-# tests 仍运行在仓库根路径下，可省略 sys.path 操作
+# 确保项目根路径在 sys.path（兼容直接运行 python tests/test_basic.py）
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 # 设置测试环境
 os.environ['FAST_PIPELINE'] = '1'

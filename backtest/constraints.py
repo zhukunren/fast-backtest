@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from core.constants import FLOAT_TOLERANCE
 
 
 def is_no_trade_day(
@@ -23,6 +24,8 @@ def is_no_trade_day(
         return True
     if any((not math.isfinite(p)) for p in prices_f):
         return True
+    if any(abs(p) <= FLOAT_TOLERANCE for p in prices_f):
+        return True
 
     try:
         if volume is None:
@@ -30,7 +33,7 @@ def is_no_trade_day(
         vol_f = float(volume)
     except Exception:
         return True
-    if (not math.isfinite(vol_f)) or vol_f <= 0:
+    if (not math.isfinite(vol_f)) or vol_f <= FLOAT_TOLERANCE:
         return True
     return False
 
@@ -97,10 +100,10 @@ def is_limit_locked(
     limit_up_pct, limit_down_pct = _infer_limit_pct(stock_code, limit_up_pct, limit_down_pct)
 
     # only treat as locked when bar is flat (no intraday range)
-    if not (o == h == l == c):
+    if not (abs(o - h) <= FLOAT_TOLERANCE and abs(h - l) <= FLOAT_TOLERANCE and abs(l - c) <= FLOAT_TOLERANCE):
         return False
 
-    tol = 1e-6
+    tol = FLOAT_TOLERANCE
     if side == "buy":
         limit_up = _limit_price(prev_close, limit_up_pct, side="up")
         return c >= limit_up - tol

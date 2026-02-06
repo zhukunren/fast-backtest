@@ -15,12 +15,17 @@ import numpy as np
 import pandas as pd
 
 from config import get_config
-from core.execution_policy import get_execution_policy
+from core.execution_policy import ExecutionPolicy
 from core.validation import maybe_validate_trade_records
 
 
-def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
-                               stock_code: str = None, use_stop_loss: bool = False) -> pd.DataFrame:
+def build_trades_from_signals(
+    df: pd.DataFrame,
+    signal_df: pd.DataFrame = None,
+    stock_code: str = None,
+    use_stop_loss: bool = False,
+    execution_policy=None,
+) -> pd.DataFrame:
     """
     从买卖信号构建交易详细记录
 
@@ -77,12 +82,19 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
     """
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
-    policy = get_execution_policy()
+    policy = execution_policy or ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
 
     if 'trade_date' in df.columns:
         df = df.set_index('trade_date')
     df.index = pd.to_datetime(df.index)
     df.sort_index(inplace=True)
+    if not df.index.is_monotonic_increasing:
+        raise AssertionError("trade_date 索引未升序排序（trade_builder）")
 
     if signal_df is not None:
         sig = signal_df.copy()
@@ -91,6 +103,8 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
             sig = sig.set_index('trade_date')
         sig.index = pd.to_datetime(sig.index)
         sig.sort_index(inplace=True)
+        if not sig.index.is_monotonic_increasing:
+            raise AssertionError("signal_df trade_date 未升序排序（trade_builder）")
         if 'direction' not in sig.columns:
             raise KeyError("signal_df 必须包含 'direction' 列。")
         df['direction'] = sig['direction'].reindex(df.index)

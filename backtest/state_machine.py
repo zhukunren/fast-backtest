@@ -15,7 +15,6 @@ except Exception:  # pragma: no cover
     njit = None
 
 from config import get_config
-from core.execution_policy import get_execution_policy
 
 # 线程隔离的 T+1 统计，避免多线程/多任务污染
 _STATS = threading.local()
@@ -204,14 +203,6 @@ def _should_use_state_machine_jit() -> bool:
         return False
 
 
-def _should_shift_t1_sell() -> bool:
-    try:
-        policy = get_execution_policy(get_config())
-        return bool(getattr(policy, "shift_t1_sell", False))
-    except Exception:
-        return False
-
-
 def apply_trade_state_machine(
     buy_raw: np.ndarray,
     sell_raw: np.ndarray,
@@ -219,6 +210,7 @@ def apply_trade_state_machine(
     *,
     print_on_shift: bool = True,
     stock_code: str | None = None,  # 兼容旧调用，忽略
+    shift_t1_sell: bool = False,
 ) -> Tuple[np.ndarray, np.ndarray]:
     if buy_raw.shape != sell_raw.shape:
         raise ValueError(f"buy/sell shape mismatch: {buy_raw.shape} vs {sell_raw.shape}")
@@ -226,7 +218,6 @@ def apply_trade_state_machine(
     if trade_dates is not None and len(trade_dates) != n:
         raise ValueError(f"trade_dates length mismatch: {len(trade_dates)} vs signals {n}")
     stats = _get_stats_obj()
-    shift_t1_sell = _should_shift_t1_sell()
     if shift_t1_sell and _should_use_state_machine_jit() and _apply_trade_state_machine_jit is not None:
         try:
             out = _apply_trade_state_machine_jit(buy_raw, sell_raw)

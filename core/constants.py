@@ -71,3 +71,6 @@ STOP_LOSS_THRESHOLD = -0.07  # 7% 停损
 DEFAULT_WARN_DD = -0.05       # 警告回撤
 DEFAULT_DANGER_DD = -0.08     # 危险回撤
 DEFAULT_LOCK_DD = -0.12       # 锁定回撤
+
+# 浮点容差
+FLOAT_TOLERANCE = 1e-9
