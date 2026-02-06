@@ -30,50 +30,13 @@ _STORE_DEFAULTS = {
 }
 _STORE_FIELDS = set(_STORE_DEFAULTS.keys())
 
-# ==========
-# Backtest 阶段（单票输出）
-# ==========
-signal_data_dict: Dict[str, pd.DataFrame] = _STORE_DEFAULTS["signal_data_dict"]()
-stock_data_dict: Dict[str, pd.DataFrame] = _STORE_DEFAULTS["stock_data_dict"]()
-trade_data_dict: Dict[str, pd.DataFrame] = _STORE_DEFAULTS["trade_data_dict"]()
-backtest_summary_df: Optional[pd.DataFrame] = None
-
-# ==========
-# Paper 流水线（组合输出）
-# ==========
-merged_signals_df: Optional[pd.DataFrame] = None
-signal_input_report_df: Optional[pd.DataFrame] = None
-signal_daily_summary_df: Optional[pd.DataFrame] = None
-all_trade_dates_df: Optional[pd.DataFrame] = None
-all_trade_dates_report_df: Optional[pd.DataFrame] = None
-return_date_dict: Dict[str, pd.DataFrame] = _STORE_DEFAULTS["return_date_dict"]()
-return_date_with_returns_dict: Dict[str, pd.DataFrame] = _STORE_DEFAULTS["return_date_with_returns_dict"]()
-merged_net_value_df: Optional[pd.DataFrame] = None
-risk_control_summary_df: Optional[pd.DataFrame] = None
-risk_control_events_df: Optional[pd.DataFrame] = None
-portfolio_orders_df: Optional[pd.DataFrame] = None
-portfolio_fills_df: Optional[pd.DataFrame] = None
-
 
 class MemoryStore:
     """可选内存上下文；默认代理到模块级全局变量。"""
 
-    def __init__(self, *, use_global: bool = False) -> None:
-        object.__setattr__(self, "_use_global", use_global)
-        if not use_global:
-            for name, factory in _STORE_DEFAULTS.items():
-                object.__setattr__(self, name, factory())
-
-    def __getattr__(self, name: str):
-        if name in _STORE_FIELDS and object.__getattribute__(self, "_use_global"):
-            return globals()[name]
-        raise AttributeError(name)
-
-    def __setattr__(self, name: str, value) -> None:
-        if name in _STORE_FIELDS and object.__getattribute__(self, "_use_global"):
-            globals()[name] = value
-            return
-        object.__setattr__(self, name, value)
+    def __init__(self) -> None:
+        for name, factory in _STORE_DEFAULTS.items():
+            object.__setattr__(self, name, factory())
 
     def clear(self) -> None:
         self.signal_data_dict.clear()
@@ -95,15 +58,7 @@ class MemoryStore:
         self.portfolio_fills_df = None
 
 
-_GLOBAL_STORE = MemoryStore(use_global=True)
-
-
-def get_store() -> MemoryStore:
-    return _GLOBAL_STORE
-
-
-def create_store() -> MemoryStore:
-    return MemoryStore(use_global=False)
+_GLOBAL_STORE = None  # 延迟初始化，避免多进程隐式共享
 
 
 def clear_memory_outputs(store: MemoryStore | None = None) -> None:
@@ -115,3 +70,17 @@ def clear_memory_outputs(store: MemoryStore | None = None) -> None:
         clear_timing_cache = None
     if clear_timing_cache is not None:
         clear_timing_cache()
+
+
+def get_store() -> MemoryStore:
+    """
+    懒初始化的全局 store；为每个进程单独持有，避免 joblib 进程间隐式共享。
+    """
+    global _GLOBAL_STORE
+    if _GLOBAL_STORE is None:
+        _GLOBAL_STORE = MemoryStore()
+    return _GLOBAL_STORE
+
+
+def create_store() -> MemoryStore:
+    return MemoryStore()

@@ -5,10 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-# Ensure repo root is on sys.path when running from tests/.
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+# tests 仍运行在仓库根路径下，可省略 sys.path 操作
 
 # 设置测试环境
 os.environ['FAST_PIPELINE'] = '1'

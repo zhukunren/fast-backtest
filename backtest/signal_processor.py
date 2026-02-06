@@ -21,6 +21,7 @@ from core import (
     normalize_price_frame,
     DIRECTION_BUY, SIGNAL_COL_DIRECTION,
 )
+from core.signal_schema import normalize_sort_spec, ensure_required_columns
 from strategies.strategy_utils import apply_timing_filter, get_board_members, get_all_board_codes
 from data import get_trade_calendar
 from .trading_processor import extract_trade_segment
@@ -193,12 +194,12 @@ def read_and_concat_dict(
     return combined_df, report_df
 
 
-def _precheck_tradable(df: pd.DataFrame) -> pd.DataFrame:
+def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd.DataFrame:
     """
     对买入信号做可成交预检：
     - 次日开盘涨停则过滤（板块化限幅，与撮合层一致）
     - 无量/停牌（enable_no_trade_day）过滤
-    - 缺少行情/next_bar 视为不可成交
+    - 缺少行情/next_bar 记警告但默认放行（避免误杀 TopN）
     仅过滤 buy，卖出留给状态机处理。
     """
     cfg = get_config()
@@ -206,12 +207,12 @@ def _precheck_tradable(df: pd.DataFrame) -> pd.DataFrame:
     if not (bool(getattr(cfg.run, "precheck_tradable_topn", False)) and cons):
         return df
 
+    store = store or get_store()
     df = df.copy()
     df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
     df = df.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
 
     # 预先读取 next_open/prev_close 需要的价格：用 already normalized price frames in store if available
-    store = get_store()
     price_cache = store.stock_data_dict if bool(cfg.run.fast_pipeline) else {}
 
     def _load_price(code: str) -> pd.DataFrame | None:
@@ -223,14 +224,15 @@ def _precheck_tradable(df: pd.DataFrame) -> pd.DataFrame:
         return normalize_price_frame(pd.read_csv(path), stock_code=code, source=path)
 
     filtered = []
-    drop_missing_price = 0
-    drop_no_next_bar = 0
+    warn_missing_price = 0
+    warn_no_next_bar = 0
     drop_no_trade = 0
     drop_limit = 0
     for code, g in df.groupby("stock_code", sort=False):
         price_df = _load_price(str(code).strip())
         if price_df is None or price_df.empty:
-            drop_missing_price += len(g)
+            warn_missing_price += len(g)
+            filtered.append(g)
             continue
         price_df = price_df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
         price_df["trade_date"] = pd.to_datetime(price_df["trade_date"], errors="raise").dt.normalize()
@@ -252,18 +254,28 @@ def _precheck_tradable(df: pd.DataFrame) -> pd.DataFrame:
             if is_buy:
                 t = pd.Timestamp(row.trade_date).normalize()
                 if t not in price_map.index:
-                    drop_missing_price += 1
-                    keep_mask.append(False)
+                    warn_missing_price += 1
+                    keep_mask.append(True)
                     continue
                 idx = price_map.index.get_loc(t)
                 if idx == len(price_map.index) - 1:
-                    drop_no_next_bar += 1
+                    warn_no_next_bar += 1
+                    keep_mask.append(True)
                     continue
                 next_open = price_map.iloc[idx + 1]["open"]
                 prev_close = price_map.iloc[idx]["close"]
                 high = price_map.iloc[idx]["high"]
                 low = price_map.iloc[idx]["low"]
                 vol = price_map.iloc[idx]["volume"] if "volume" in price_map.columns else None
+                # 价格有效性校验
+                try:
+                    vals = [float(next_open), float(prev_close), float(high), float(low)]
+                    if any(pd.isna(v) or not math.isfinite(v) for v in vals):
+                        raise ValueError("nan_or_inf")
+                except Exception:
+                    warn_missing_price += 1
+                    keep_mask.append(True)
+                    continue
                 # 无量/停牌过滤
                 if cons.enable_no_trade_day and is_no_trade_day(
                     open_price=price_map.iloc[idx + 1]["open"],
@@ -295,12 +307,14 @@ def _precheck_tradable(df: pd.DataFrame) -> pd.DataFrame:
         filtered.append(g)
 
     out = pd.concat(filtered, ignore_index=True) if filtered else pd.DataFrame(columns=df.columns)
-    total_drop = drop_missing_price + drop_no_next_bar + drop_no_trade + drop_limit
-    if total_drop > 0:
-        print(
-            f"预检过滤：{total_drop} 条（缺行情 {drop_missing_price}，无 next_bar {drop_no_next_bar}，"
-            f"停牌/无量 {drop_no_trade}，涨停 {drop_limit}）。"
+    if any(x > 0 for x in [warn_missing_price, warn_no_next_bar, drop_no_trade, drop_limit]):
+        msg = (
+            "预检结果："
+            f"缺行情{warn_missing_price}，无next_bar{warn_no_next_bar}，"
+            f"停牌/无量过滤{drop_no_trade}，涨停过滤{drop_limit}。"
+            "（缺行情/无next_bar 已放行，仅记录告警）"
         )
+        print(msg)
     return out
 
 
@@ -495,6 +509,12 @@ def save_signal_data(
     if df["trade_date"].isna().any():
         bad = df.loc[df["trade_date"].isna(), ["trade_date", "stock_code"]].head(5).to_dict(orient="records")
         raise ValueError(f"合并信号 trade_date 存在 NaT（示例：{bad}）")
+    # 断言排序与唯一性
+    df = df.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
+    dup_mask = df.duplicated(subset=["trade_date", "stock_code"])
+    if dup_mask.any():
+        sample = df.loc[dup_mask, ["trade_date", "stock_code"]].head(5)
+        raise ValueError(f"合并信号 trade_date+stock_code 存在重复：{sample.to_dict(orient='records')}")
 
     df_temp = df[df["trade_date"].dt.normalize().isin(trade_days)]
     df_temp = df_temp[df_temp[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
@@ -502,7 +522,7 @@ def save_signal_data(
 
     # 预检：过滤次日涨停/无量停牌，减少 TopN 与撮合结果的偏差
     before_precheck = len(df_temp)
-    df_temp = _precheck_tradable(df_temp)
+    df_temp = _precheck_tradable(df_temp, store=store)
     after_precheck = len(df_temp)
     if before_precheck != after_precheck:
         print(f"信号预检：移除 {before_precheck - after_precheck} 条不可成交的买入信号（涨停/停牌等），剩余 {after_precheck} 条。")
@@ -578,13 +598,12 @@ def save_signal_data(
             df_temp = df_temp.loc[board_keep_mask].copy()
             print(f"板块过滤：移除 {removed} 条不满足板块条件的买入信号，剩余 {len(df_temp)} 条。")
 
-    sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != "trade_date"]
-    if not sort_spec_cols:
-        raise KeyError("TopN 排序列为空：请在策略中提供 rank/score 等排序字段。")
+    sort_spec_list = normalize_sort_spec(spec.sort_spec, allow_empty=False)
+    sort_spec_cols = [col for col, _asc in sort_spec_list]
 
     sort_cols = ["trade_date"]
     sort_asc = [True]
-    for col, asc in spec.sort_spec:
+    for col, asc in sort_spec_list:
         if not col:
             continue
         if str(col).lower() == "trade_date":
@@ -656,6 +675,28 @@ def save_signal_data(
             f"{daily_summary['signal_cnt'].max()}；"
             f"候补<= {candidate_n}；TopN<= {int(spec.top_n)}（详情：{summary_loc}）"
         )
+        shortage = daily_summary[daily_summary["top_cnt"] < int(spec.top_n)]
+        if not shortage.empty:
+            print(
+                f"[WARN] {len(shortage)} 天 TopN 不足：示例 {shortage.head(3).to_dict(orient='records')}"
+            )
+            # 若不足，尝试用候补补满
+            if candidate_n > int(spec.top_n):
+                need_map = shortage.set_index("trade_date")["top_cnt"].to_dict()
+                filled = []
+                for d, g in df_candidates.groupby("trade_date", sort=False):
+                    need = int(spec.top_n) - int(need_map.get(d, int(spec.top_n)))
+                    if need > 0:
+                        extra = g.head(int(spec.top_n))
+                        filled.append(extra)
+                if filled:
+                    df_top10_per_day = (
+                        pd.concat([df_top10_per_day] + filled, ignore_index=True)
+                        .sort_values(["trade_date"] + sort_cols[1:], ascending=[True] + sort_asc[1:], kind="mergesort")
+                        .groupby("trade_date", sort=False)
+                        .head(int(spec.top_n))
+                        .reset_index(drop=True)
+                    )
 
     output_path = os.path.join(signal_dir, "merged_signals.csv")
     candidate_output_path = os.path.join(signal_dir, "merged_signals_candidates.csv")

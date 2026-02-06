@@ -13,8 +13,6 @@ from bisect import bisect_left, bisect_right
 from functools import lru_cache
 
 import pandas as pd
-import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config, MysqlConfig
 
 

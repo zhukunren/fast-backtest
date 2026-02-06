@@ -11,14 +11,13 @@ from typing import Optional, Dict, Any, Tuple
 import numpy as np
 import pandas as pd
 
-import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
 from core import (
     get_strategy_spec, get_strategy_module, set_strategy_module, get_store, MemoryStore, normalize_trade_output,
     SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
     DIRECTION_BUY, DIRECTION_SELL
 )
+from core.data_utils import assert_sorted_unique_index
 from core.execution_policy import get_execution_policy
 from core.validation import maybe_validate_trade_records
 from data import read_ohlcv_from_mysql, compute_trade_date_offset, get_trade_days_cached
@@ -66,7 +65,8 @@ def _ensure_strategy_ready(trade_func=None) -> None:
 
 
 def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
-                               stock_code: str = None, use_stop_loss: bool = False) -> pd.DataFrame:
+                               stock_code: str = None, use_stop_loss: bool = False,
+                               execution_policy=None) -> pd.DataFrame:
     """
     从买卖信号构建交易详细记录
 
@@ -123,12 +123,13 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
     """
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
-    policy = get_execution_policy()
+    policy = execution_policy or get_execution_policy()
 
     if 'trade_date' in df.columns:
         df = df.set_index('trade_date')
     df.index = pd.to_datetime(df.index)
     df.sort_index(inplace=True)
+    assert_sorted_unique_index(df, name="trade_date")
 
     if signal_df is not None:
         sig = signal_df.copy()
@@ -137,6 +138,7 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
             sig = sig.set_index('trade_date')
         sig.index = pd.to_datetime(sig.index)
         sig.sort_index(inplace=True)
+        assert_sorted_unique_index(sig, name="trade_date")
         if 'direction' not in sig.columns:
             raise KeyError("signal_df 必须包含 'direction' 列。")
         df['direction'] = sig['direction'].reindex(df.index)
@@ -150,36 +152,52 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
     opens = df['open'].values
     closes = df['close'].values
 
+    # 统一状态机产出的执行信号
+    buy_raw = directions == 'buy'
+    sell_raw = directions == 'sell'
+    trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
+    buy_exec, sell_exec = apply_trade_state_machine(
+        buy_raw,
+        sell_raw,
+        trade_dates=trade_dates,
+        stock_code=stock_code,
+        print_on_shift=False,
+    )
+
     trades = []
     holding = False
     entry_idx = entry_price = None
+    skipped_last_buy = 0
+    orphan_sell = 0
 
     for i in range(n):
-        sig = directions[i]
-
-        if not holding and sig == 'buy':
+        if not holding and buy_exec[i]:
             if i < n - 1:
                 entry_idx = i + 1
                 entry_price = opens[entry_idx]
                 holding = True
+            else:
+                skipped_last_buy += 1
+            continue
 
-        elif holding:
+        if not holding and sell_exec[i]:
+            orphan_sell += 1
+            continue
+
+        if holding:
             if use_stop_loss:
                 current_price = closes[i]
                 drawdown = (current_price / entry_price - 1)
-
                 if drawdown <= -0.07:
                     exit_idx = i
                     exit_price = current_price
-                    actual_return = exit_price / entry_price - 1
-
                     trades.append({
                         'entry_date': dates[entry_idx],
                         'entry_price': entry_price,
                         'exit_date': dates[exit_idx],
                         'exit_price': exit_price,
                         'hold_days': exit_idx - entry_idx,
-                        'return': actual_return,
+                        'return': exit_price / entry_price - 1,
                         'buy_reason': 'signal',
                         'sell_reason': 'stop_loss'
                     })
@@ -187,14 +205,10 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
                     entry_idx = entry_price = None
                     continue
 
-            if sig == 'sell':
-                if policy.sell_timing == "next_open":
-                    if i < n - 1:
-                        exit_idx = i + 1
-                        exit_price = opens[exit_idx]
-                    else:
-                        exit_idx = i
-                        exit_price = closes[exit_idx]
+            if sell_exec[i]:
+                if policy.sell_timing == "next_open" and i < n - 1:
+                    exit_idx = i + 1
+                    exit_price = opens[exit_idx]
                 else:
                     exit_idx = i
                     exit_price = closes[exit_idx]
@@ -243,11 +257,23 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
         os.makedirs(cfg.paths.trade_data, exist_ok=True)
         path = os.path.join(str(cfg.paths.trade_data), f"{stock_code}_trades.csv")
         trades_df.to_csv(path, index=False)
+    if skipped_last_buy or orphan_sell:
+        msg = []
+        if skipped_last_buy:
+            msg.append(f"末日买信号无法T+1执行 {skipped_last_buy}")
+        if orphan_sell:
+            msg.append(f"无持仓卖信号 {orphan_sell}")
+        print(f"[WARN] build_trades_from_signals: {'; '.join(msg)} stock={stock_code or 'UNKNOWN'}")
 
     return trades_df
 
 
-def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_capital: float = 1) -> pd.DataFrame:
+def build_daily_equity_curve(
+    df: pd.DataFrame,
+    trades_df: pd.DataFrame,
+    initial_capital: float = 1,
+    execution_policy=None,
+) -> pd.DataFrame:
     """
     从信号数据构建日度净值曲线
 
@@ -297,7 +323,7 @@ def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_
     """
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
-    policy = get_execution_policy()
+    policy = execution_policy or get_execution_policy()
 
     if 'trade_date' in df.columns:
         df = df.set_index('trade_date')
@@ -312,8 +338,19 @@ def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_
     directions = df['direction'].fillna('')
     n = len(df)
 
-    entry = directions.shift(1).eq("buy").fillna(False).to_numpy(dtype=bool)
-    exit_ = directions.eq("sell").fillna(False).to_numpy(dtype=bool)
+    # 统一状态机：将 direction 当作原始信号，再经状态机生成执行信号
+    buy_raw = directions.eq("buy").to_numpy(dtype=bool)
+    sell_raw = directions.eq("sell").to_numpy(dtype=bool)
+    trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
+    buy_trade, sell_trade = apply_trade_state_machine(
+        buy_raw,
+        sell_raw,
+        trade_dates=trade_dates,
+        stock_code=None,
+        print_on_shift=False,
+    )
+    entry = pd.Series(buy_trade).shift(1).fillna(False).to_numpy(dtype=bool)
+    exit_ = pd.Series(sell_trade).shift(1).fillna(False).to_numpy(dtype=bool)
 
     allow_intraday = bool(getattr(policy, "allow_intraday", False))
 
@@ -381,7 +418,8 @@ def build_daily_equity_curve(df: pd.DataFrame, trades_df: pd.DataFrame, initial_
 
 
 def backtest_results(df: pd.DataFrame, initial_capital: float = 1, stock_code: str = None,
-                     signal_df: pd.DataFrame = None) -> Tuple[Dict[str, Any], pd.DataFrame, pd.DataFrame]:
+                     signal_df: pd.DataFrame = None,
+                     execution_policy=None) -> Tuple[Dict[str, Any], pd.DataFrame, pd.DataFrame]:
     """
     计算回测综合指标
 
@@ -463,8 +501,8 @@ def backtest_results(df: pd.DataFrame, initial_capital: float = 1, stock_code: s
             raise KeyError("signal_df 必须包含 'direction' 列。")
         df['direction'] = sig['direction'].reindex(df.index)
 
-    trades_df = build_trades_from_signals(df, stock_code=stock_code)
-    equity_curve = build_daily_equity_curve(df, trades_df, initial_capital=initial_capital)
+    trades_df = build_trades_from_signals(df, stock_code=stock_code, execution_policy=execution_policy)
+    equity_curve = build_daily_equity_curve(df, trades_df, initial_capital=initial_capital, execution_policy=execution_policy)
 
     first_day = df.index[0]
     last_day = df.index[-1]
@@ -564,6 +602,7 @@ def backtest_one_stock(
     compute_metrics: bool = True,
     return_payload: bool = False,
     return_status: bool = False,
+    execution_policy=None,
 ) -> Optional[Dict[str, Any]]:
     """
     单票回测
@@ -716,7 +755,7 @@ def backtest_one_stock(
 
     t1_stats = {"shift": 0, "shift_fail": 0}
     try:
-        from strategies.strategy_utils import reset_t1_stats, get_t1_stats
+        from backtest.state_machine import reset_t1_stats, get_t1_stats
     except Exception:
         reset_t1_stats = None
         get_t1_stats = None
@@ -760,7 +799,7 @@ def backtest_one_stock(
         if end_mask.any():
             buy_raw[end_mask] = False
 
-    from strategies.strategy_utils import apply_trade_state_machine
+    from backtest.state_machine import apply_trade_state_machine
 
     trade_dates = (
         df["trade_date"].dt.strftime("%Y-%m-%d").to_numpy()
@@ -913,6 +952,7 @@ def backtest_all_stocks(
     trade_func: callable,
     *,
     store: MemoryStore | None = None,
+    execution_policy=None,
 ) -> list:
     """
     批量回测所有股票
@@ -954,6 +994,7 @@ def backtest_all_stocks(
     stock_code_list = all_stocks['stock_code'].tolist()
 
     compute_metrics = cfg.run.compute_metrics
+    execution_policy = execution_policy or get_execution_policy()
     n_jobs = cfg.joblib.n_jobs
     batch_size = cfg.joblib.batch_size
 
@@ -978,6 +1019,7 @@ def backtest_all_stocks(
                 compute_metrics=compute_metrics,
                 return_payload=fast_pipeline,
                 return_status=True,
+                execution_policy=execution_policy,
             )
             for code in tqdm(stock_code_list)
         )

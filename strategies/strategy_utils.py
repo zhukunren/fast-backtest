@@ -15,8 +15,6 @@ except Exception:
 
 # Per-process timing result cache to avoid repeated timing computations.
 _INDEX_TIMING_CACHE: dict = {}
-_T1_SHIFT_TOTAL = 0
-_T1_SHIFT_FAIL_TOTAL = 0
 
 
 def clear_timing_cache() -> None:
@@ -24,84 +22,16 @@ def clear_timing_cache() -> None:
     _INDEX_TIMING_CACHE.clear()
 
 
-def _t1_log_aggregate_enabled() -> bool:
-    """读取 T1_LOG_AGG 开关，判断是否聚合日志。"""
-    val = os.environ.get("T1_LOG_AGG", "")
-    return str(val).strip().lower() in {"1", "true", "yes", "y", "on"}
-
-
-def _add_t1_stats(shift_cnt: int, shift_fail_cnt: int) -> None:
-    """累计 T+1 顺延统计。"""
-    global _T1_SHIFT_TOTAL, _T1_SHIFT_FAIL_TOTAL
-    if shift_cnt:
-        _T1_SHIFT_TOTAL += int(shift_cnt)
-    if shift_fail_cnt:
-        _T1_SHIFT_FAIL_TOTAL += int(shift_fail_cnt)
-
-
 def reset_t1_stats() -> None:
-    """重置 T+1 统计计数。"""
-    global _T1_SHIFT_TOTAL, _T1_SHIFT_FAIL_TOTAL
-    _T1_SHIFT_TOTAL = 0
-    _T1_SHIFT_FAIL_TOTAL = 0
+    """兼容旧接口，直接复用 backtest.state_machine 实现。"""
+    from backtest.state_machine import reset_t1_stats as _reset
+    return _reset()
 
 
 def get_t1_stats(*, clear: bool = True) -> dict:
-    """返回 T+1 统计，可选清空。"""
-    global _T1_SHIFT_TOTAL, _T1_SHIFT_FAIL_TOTAL
-    out = {"shift": int(_T1_SHIFT_TOTAL), "shift_fail": int(_T1_SHIFT_FAIL_TOTAL)}
-    if clear:
-        _T1_SHIFT_TOTAL = 0
-        _T1_SHIFT_FAIL_TOTAL = 0
-    return out
-
-
-def _count_t1_shifts(buy_raw: np.ndarray, sell_raw: np.ndarray) -> tuple[int, int]:
-    """统计买入次日卖出信号导致的顺延/失败次数。"""
-    n = len(buy_raw)
-    in_trade = False
-    buy_pos = -1
-    pending_sell_pos = -1
-    shift_cnt = 0
-    shift_fail_cnt = 0
-
-    for i in range(n):
-        if not in_trade:
-            if buy_raw[i] and i < n - 1:
-                in_trade = True
-                buy_pos = i
-                pending_sell_pos = -1
-            continue
-
-        if buy_pos < 0:
-            in_trade = False
-            pending_sell_pos = -1
-            continue
-
-        if pending_sell_pos >= 0:
-            if i >= pending_sell_pos:
-                in_trade = False
-                buy_pos = -1
-                pending_sell_pos = -1
-            continue
-
-        if sell_raw[i] and (i > buy_pos):
-            if i == buy_pos + 1:
-                pending_sell_pos = i + 1
-                if pending_sell_pos < n:
-                    shift_cnt += 1
-                    continue
-                shift_fail_cnt += 1
-                in_trade = False
-                buy_pos = -1
-                pending_sell_pos = -1
-                continue
-
-            in_trade = False
-            buy_pos = -1
-            continue
-
-    return shift_cnt, shift_fail_cnt
+    """兼容旧接口，直接复用 backtest.state_machine 实现。"""
+    from backtest.state_machine import get_t1_stats as _get
+    return _get(clear=clear)
 
 
 def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -430,194 +360,8 @@ def read_index_cached(
     return out.copy()
 
 
-def _apply_trade_state_machine_py(
-    buy_raw: np.ndarray,
-    sell_raw: np.ndarray,
-    trade_dates: np.ndarray | None = None,
-    stock_code: str | None = None,
-    print_on_shift: bool = True,
-    *,
-    shift_t1_sell: bool = True,
-) -> tuple[np.ndarray, np.ndarray]:
-    """状态机（A股 T+1）：买入次日开盘成交，卖出当日收盘成交；若买入后次日触发卖出则顺延一天。"""
-    n = len(buy_raw)
-    buy_trade = np.zeros(n, dtype=bool)
-    sell_trade = np.zeros(n, dtype=bool)
-
-    in_trade = False
-    buy_pos: int | None = None
-    pending_sell_pos: int | None = None
-
-    if trade_dates is None:
-        trade_dates = np.array([""] * n)
-    code_val = str(stock_code or "")
-    shift_cnt = 0
-    shift_fail_cnt = 0
-
-    for i in range(n):
-        if not in_trade:
-            if buy_raw[i] and i < n - 1:
-                buy_trade[i] = True
-                in_trade = True
-                buy_pos = i
-                pending_sell_pos = None
-            continue
-
-        if buy_pos is None:
-            in_trade = False
-            pending_sell_pos = None
-            continue
-
-        if pending_sell_pos is not None:
-            if i >= pending_sell_pos:
-                sell_trade[i] = True
-                in_trade = False
-                buy_pos = None
-                pending_sell_pos = None
-            continue
-
-        if sell_raw[i] and (i > buy_pos):
-            if i == buy_pos + 1 and shift_t1_sell:
-                pending_sell_pos = i + 1
-                if pending_sell_pos < n:
-                    shift_cnt += 1
-                    continue
-
-                shift_fail_cnt += 1
-                sell_trade[i] = True
-                in_trade = False
-                buy_pos = None
-                pending_sell_pos = None
-                continue
-
-            sell_trade[i] = True
-            in_trade = False
-            buy_pos = None
-            continue
-
-    if shift_t1_sell:
-        _add_t1_stats(shift_cnt, shift_fail_cnt)
-
-        if print_on_shift and (not _t1_log_aggregate_enabled()) and (shift_cnt or shift_fail_cnt):
-            code_label = code_val if code_val else "UNKNOWN"
-            parts = []
-            if shift_cnt:
-                parts.append(f"顺延{shift_cnt}次")
-            if shift_fail_cnt:
-                parts.append(f"无法顺延{shift_fail_cnt}次")
-            summary = "，".join(parts)
-            print(f"[T+1] {code_label} 买入后次日卖出信号汇总：{summary}")
-
-    return buy_trade, sell_trade
-
-
-def _should_use_state_machine_jit() -> bool:
-    """Return True if JIT is enabled and available."""
-    use_jit = True
-    try:
-        from config import get_config
-
-        cfg = get_config()
-        if hasattr(cfg, "state_machine_jit"):
-            use_jit = bool(getattr(cfg, "state_machine_jit"))
-        else:
-            use_jit = bool(getattr(cfg.performance, "state_machine_jit", True))
-    except Exception:
-        use_jit = True
-    return bool(use_jit) and (njit is not None)
-
-
-def _should_shift_t1_sell() -> bool:
-    try:
-        from core.execution_policy import get_execution_policy
-
-        return bool(get_execution_policy().shift_t1_sell)
-    except Exception:
-        return True
-
-
-if njit is not None:
-
-    @njit(cache=True)
-    def _apply_trade_state_machine_jit(
-        buy_raw: np.ndarray,
-        sell_raw: np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Numba JIT version of the state machine (no printing, no trade_dates)."""
-        n = len(buy_raw)
-        buy_trade = np.zeros(n, dtype=np.bool_)
-        sell_trade = np.zeros(n, dtype=np.bool_)
-
-        in_trade = False
-        buy_pos = -1
-        pending_sell_pos = -1
-
-        for i in range(n):
-            if not in_trade:
-                if buy_raw[i] and i < n - 1:
-                    buy_trade[i] = True
-                    in_trade = True
-                    buy_pos = i
-                    pending_sell_pos = -1
-                continue
-
-            if buy_pos < 0:
-                in_trade = False
-                pending_sell_pos = -1
-                continue
-
-            if pending_sell_pos >= 0:
-                if i >= pending_sell_pos:
-                    sell_trade[i] = True
-                    in_trade = False
-                    buy_pos = -1
-                    pending_sell_pos = -1
-                continue
-
-            if sell_raw[i] and (i > buy_pos):
-                if i == buy_pos + 1:
-                    pending_sell_pos = i + 1
-                    if pending_sell_pos < n:
-                        continue
-                    sell_trade[i] = True
-                    in_trade = False
-                    buy_pos = -1
-                    pending_sell_pos = -1
-                    continue
-
-                sell_trade[i] = True
-                in_trade = False
-                buy_pos = -1
-                continue
-
-        return buy_trade, sell_trade
-else:
-    _apply_trade_state_machine_jit = None
-
-
-def apply_trade_state_machine(
-    buy_raw: np.ndarray,
-    sell_raw: np.ndarray,
-    trade_dates: np.ndarray | None = None,
-    stock_code: str | None = None,
-    print_on_shift: bool = True,
-) -> tuple[np.ndarray, np.ndarray]:
-    """按状态机生成最终买卖信号（优先 JIT，失败回退）。"""
-    shift_t1_sell = _should_shift_t1_sell()
-    if shift_t1_sell and _should_use_state_machine_jit() and _apply_trade_state_machine_jit is not None:
-        try:
-            out = _apply_trade_state_machine_jit(buy_raw, sell_raw)
-            if _t1_log_aggregate_enabled():
-                shift_cnt, shift_fail_cnt = _count_t1_shifts(buy_raw, sell_raw)
-                _add_t1_stats(shift_cnt, shift_fail_cnt)
-            return out
-        except Exception:
-            pass
-    return _apply_trade_state_machine_py(
-        buy_raw,
-        sell_raw,
-        trade_dates=trade_dates,
-        stock_code=stock_code,
-        print_on_shift=print_on_shift,
-        shift_t1_sell=shift_t1_sell,
-    )
+"""
+状态机逻辑已迁移至 backtest.state_machine。
+此处仅保持兼容性的导出，避免双实现漂移。
+"""
+from backtest.state_machine import apply_trade_state_machine  # noqa: E402,F401

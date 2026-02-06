@@ -100,7 +100,7 @@ def is_limit_locked(
     if not (o == h == l == c):
         return False
 
-    tol = 1e-8
+    tol = 1e-6
     if side == "buy":
         limit_up = _limit_price(prev_close, limit_up_pct, side="up")
         return c >= limit_up - tol

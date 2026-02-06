@@ -7,10 +7,8 @@
 """
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
 from core import get_strategy_spec, set_strategy_module
 from strategies import load_strategy

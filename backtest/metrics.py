@@ -14,8 +14,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core.validation import maybe_validate_metrics

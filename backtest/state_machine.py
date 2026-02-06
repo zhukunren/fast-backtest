@@ -1,0 +1,251 @@
+"""
+状态机与 T+1 统计（从 strategies.strategy_utils 抽离，供引擎层使用）。
+"""
+from __future__ import annotations
+
+import os
+import threading
+from typing import Tuple
+
+import numpy as np
+
+try:
+    from numba import njit
+except Exception:  # pragma: no cover
+    njit = None
+
+from config import get_config
+from core.execution_policy import get_execution_policy
+
+# 线程隔离的 T+1 统计，避免多线程/多任务污染
+_STATS = threading.local()
+
+
+def _get_stats_obj():
+    if not hasattr(_STATS, "shift_total"):
+        _STATS.shift_total = 0
+        _STATS.shift_fail_total = 0
+    return _STATS
+
+
+def reset_t1_stats() -> None:
+    stats = _get_stats_obj()
+    stats.shift_total = 0
+    stats.shift_fail_total = 0
+
+
+def get_t1_stats(*, clear: bool = True) -> dict:
+    stats = _get_stats_obj()
+    out = {"shift": int(stats.shift_total), "shift_fail": int(stats.shift_fail_total)}
+    if clear:
+        stats.shift_total = 0
+        stats.shift_fail_total = 0
+    return out
+
+
+def _t1_log_aggregate_enabled() -> bool:
+    val = os.environ.get("T1_LOG_AGG", "")
+    return str(val).strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def _count_t1_shifts(buy_raw: np.ndarray, sell_raw: np.ndarray) -> tuple[int, int]:
+    n = len(buy_raw)
+    in_trade = False
+    buy_pos = -1
+    pending_sell_pos = -1
+    shift_cnt = 0
+    shift_fail_cnt = 0
+
+    for i in range(n):
+        if not in_trade:
+            if buy_raw[i] and i < n - 1:
+                in_trade = True
+                buy_pos = i
+                pending_sell_pos = -1
+            continue
+
+        if buy_pos < 0:
+            in_trade = False
+            pending_sell_pos = -1
+            continue
+
+        if pending_sell_pos >= 0:
+            if i >= pending_sell_pos:
+                in_trade = False
+                buy_pos = -1
+                pending_sell_pos = -1
+            continue
+
+        if sell_raw[i] and (i > buy_pos):
+            if i == buy_pos + 1:
+                pending_sell_pos = i + 1
+                if pending_sell_pos < n:
+                    shift_cnt += 1
+                    continue
+                shift_fail_cnt += 1
+                in_trade = False
+                buy_pos = -1
+                pending_sell_pos = -1
+                continue
+
+            in_trade = False
+            buy_pos = -1
+            continue
+
+    return shift_cnt, shift_fail_cnt
+
+
+def _apply_trade_state_machine_py(
+    buy_raw: np.ndarray,
+    sell_raw: np.ndarray,
+    trade_dates: np.ndarray | None = None,
+    *,
+    print_on_shift: bool = True,
+) -> tuple[np.ndarray, np.ndarray]:
+    n = len(buy_raw)
+    buy_trade = np.zeros(n, dtype=np.bool_)
+    sell_trade = np.zeros(n, dtype=np.bool_)
+
+    orphan_sell = 0
+    shift_fail = 0
+
+    in_trade = False
+    buy_pos = -1
+    for i in range(n):
+        if not in_trade:
+            if buy_raw[i] and i < n - 1:
+                buy_trade[i] = True
+                in_trade = True
+                buy_pos = i
+            elif sell_raw[i]:
+                orphan_sell += 1
+            continue
+
+        if buy_pos < 0:
+            in_trade = False
+            continue
+
+        if sell_raw[i] and (i > buy_pos):
+            if i == buy_pos + 1:
+                shift_pos = i + 1
+                if shift_pos < n:
+                    sell_trade[shift_pos] = True
+                    if print_on_shift and trade_dates is not None and len(trade_dates) == n:
+                        try:
+                            print(
+                                f"[T+1 SHIFT] {trade_dates[i]} buy@{trade_dates[buy_pos]} -> sell shifted to {trade_dates[shift_pos]}"
+                            )
+                        except Exception:
+                            pass
+                else:
+                    shift_fail += 1
+                    if print_on_shift and trade_dates is not None and len(trade_dates) == n:
+                        try:
+                            print(
+                                f"[T+1 SHIFT FAIL] {trade_dates[i]} buy@{trade_dates[buy_pos]} cannot shift sell beyond series"
+                            )
+                        except Exception:
+                            pass
+                in_trade = False
+                buy_pos = -1
+            else:
+                sell_trade[i] = True
+                in_trade = False
+                buy_pos = -1
+            continue
+
+    return buy_trade, sell_trade
+
+
+if njit is not None:  # pragma: no cover
+
+    @njit(cache=True)
+    def _apply_trade_state_machine_jit(buy_raw: np.ndarray, sell_raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        n = len(buy_raw)
+        buy_trade = np.zeros(n, dtype=np.bool_)
+        sell_trade = np.zeros(n, dtype=np.bool_)
+
+        in_trade = False
+        buy_pos = -1
+        for i in range(n):
+            if not in_trade:
+                if buy_raw[i] and i < n - 1:
+                    buy_trade[i] = True
+                    in_trade = True
+                    buy_pos = i
+                continue
+
+            if buy_pos < 0:
+                in_trade = False
+                continue
+
+            if sell_raw[i] and (i > buy_pos):
+                if i == buy_pos + 1:
+                    shift_pos = i + 1
+                    if shift_pos < n:
+                        sell_trade[shift_pos] = True
+                    # else drop sell
+                else:
+                    sell_trade[i] = True
+                in_trade = False
+                buy_pos = -1
+                continue
+
+        return buy_trade, sell_trade
+else:  # pragma: no cover
+    _apply_trade_state_machine_jit = None
+
+
+def _should_use_state_machine_jit() -> bool:
+    try:
+        cfg = get_config()
+        return bool(getattr(cfg.performance, "state_machine_jit", False))
+    except Exception:
+        return False
+
+
+def _should_shift_t1_sell() -> bool:
+    try:
+        policy = get_execution_policy(get_config())
+        return bool(getattr(policy, "shift_t1_sell", False))
+    except Exception:
+        return False
+
+
+def apply_trade_state_machine(
+    buy_raw: np.ndarray,
+    sell_raw: np.ndarray,
+    trade_dates: np.ndarray | None = None,
+    *,
+    print_on_shift: bool = True,
+    stock_code: str | None = None,  # 兼容旧调用，忽略
+) -> Tuple[np.ndarray, np.ndarray]:
+    if buy_raw.shape != sell_raw.shape:
+        raise ValueError(f"buy/sell shape mismatch: {buy_raw.shape} vs {sell_raw.shape}")
+    n = len(buy_raw)
+    if trade_dates is not None and len(trade_dates) != n:
+        raise ValueError(f"trade_dates length mismatch: {len(trade_dates)} vs signals {n}")
+    stats = _get_stats_obj()
+    shift_t1_sell = _should_shift_t1_sell()
+    if shift_t1_sell and _should_use_state_machine_jit() and _apply_trade_state_machine_jit is not None:
+        try:
+            out = _apply_trade_state_machine_jit(buy_raw, sell_raw)
+            if _t1_log_aggregate_enabled():
+                shift_cnt, shift_fail_cnt = _count_t1_shifts(buy_raw, sell_raw)
+                stats.shift_total += int(shift_cnt)
+                stats.shift_fail_total += int(shift_fail_cnt)
+            return out
+        except Exception:
+            pass
+
+    out = _apply_trade_state_machine_py(
+        buy_raw,
+        sell_raw,
+        trade_dates=trade_dates,
+        print_on_shift=print_on_shift,
+    )
+    if shift_t1_sell and _t1_log_aggregate_enabled():
+        shift_cnt, shift_fail_cnt = _count_t1_shifts(buy_raw, sell_raw)
+        stats.shift_total += int(shift_cnt)
+        stats.shift_fail_total += int(shift_fail_cnt)
+    return out

@@ -1,3 +1,0 @@
-# 文档迁移说明
-
-该文档已迁移至 `docs/ai/WEB_GUIDE.md`。

@@ -18,8 +18,7 @@ except ImportError:
     print("  pip install flask")
     sys.exit(1)
 
-# 添加项目根目录
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# 添加项目根目录（已改用包导入，可省略 sys.path 操作）
 
 from ai.web_server import app
 

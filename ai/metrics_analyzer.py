@@ -35,8 +35,6 @@ import sys
 import numpy as np
 import pandas as pd
 
-# 添加父目录到路径以导入 backtest 模块
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from backtest.metrics import compute_max_drawdown
 
 

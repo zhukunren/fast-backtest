@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from strategies.strategy_utils import apply_trade_state_machine
+from backtest.state_machine import apply_trade_state_machine
 from backtest.net_value_processor import add_position_and_returns_close
 
 
