@@ -197,6 +197,7 @@ class TradeConstraintConfig:
     limit_down_pct: float
     enable_volume_limit: bool
     max_participation_rate: float
+    require_next_bar: bool
 
 
 @dataclass(frozen=True)
@@ -598,6 +599,10 @@ def load_config() -> AppConfig:
         _pick_env("TC_MAX_PARTICIPATION", parser.get("trade_constraints", "max_participation_rate", fallback="0.05")),
         0.05,
     )
+    tc_require_next_bar = _parse_bool(
+        _pick_env("TC_REQUIRE_NEXT_BAR", parser.get("trade_constraints", "require_next_bar", fallback="1")),
+        True,
+    )
 
     trade_constraints = TradeConstraintConfig(
         enable_no_trade_day=tc_enable_no_trade,
@@ -606,6 +611,7 @@ def load_config() -> AppConfig:
         limit_down_pct=tc_limit_down,
         enable_volume_limit=tc_enable_volume,
         max_participation_rate=tc_participation,
+        require_next_bar=tc_require_next_bar,
     )
 
     return AppConfig(

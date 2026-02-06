@@ -130,6 +130,7 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "limit_down_pct": getattr(cfg.trade_constraints, "limit_down_pct", None),
         "enable_volume_limit": getattr(cfg.trade_constraints, "enable_volume_limit", None),
         "max_participation_rate": getattr(cfg.trade_constraints, "max_participation_rate", None),
+        "require_next_bar": getattr(cfg.trade_constraints, "require_next_bar", None),
     }
     return {
         "paths": paths,
@@ -230,6 +231,7 @@ def build_run_metadata(
         "TC_LIMIT_DOWN_PCT",
         "TC_VOLUME_LIMIT",
         "TC_MAX_PARTICIPATION",
+        "TC_REQUIRE_NEXT_BAR",
     ]
 
     meta = {

@@ -41,7 +41,14 @@ def clear_output_files(cfg, *, store=None) -> None:
                 continue
             if child.suffix.lower() not in {".csv", ".xlsx", ".xls"}:
                 continue
-            child.unlink()
+            try:
+                child.unlink()
+            except FileNotFoundError:
+                continue
+            except PermissionError as e:
+                print(f"[WARN] 无法删除文件（权限不足）: {child} error={e}")
+            except Exception as e:
+                print(f"[WARN] 删除文件失败: {child} error={e}")
     print("输出目录清理完成")
     clear_memory_outputs(store=store)
 
@@ -109,24 +116,8 @@ def main():
 
     # 清理输出
     if cfg.run.clear_all_tables:
-        print("开始清理文件...")
-        for root, dirs, files in os.walk(str(cfg.paths.repo_root)):
-            for file in files:
-                if file.lower().endswith(('.xlsx', '.csv')):
-                    file_path = os.path.join(root, file)
-                    try:
-                        os.remove(file_path)
-                    except FileNotFoundError:
-                        # 文件已被删除，无需处理
-                        pass
-                    except PermissionError as e:
-                        # 权限错误不能忽略
-                        logger.error("permission_denied file=%s error=%s", file_path, e)
-                        print(f"[WARN] 无法删除文件（权限不足）: {file_path}")
-                    except Exception as e:
-                        # 其他异常记录日志但继续清理
-                        logger.warning("file_delete_failed file=%s error=%s", file_path, e)
-        clear_memory_outputs(store=store)
+        print("开始清理输出目录（已限定为 config.paths.* 输出路径，避免误删源码）...")
+        clear_output_files(cfg, store=store)
         print("清理完成")
     elif cfg.run.clear_outputs:
         print("开始清理输出目录...")

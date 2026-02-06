@@ -23,7 +23,7 @@ from core import (
     assert_direction_values,
 )
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
-from .constraints import is_no_trade_day, is_limit_locked
+from .constraints import is_tradable
 
 
 def clear_folder(folder_path: str) -> None:
@@ -342,6 +342,7 @@ def save_paper_trading_data(
 
     cons = cfg.trade_constraints
     total = len(trade_days) * len(keys)
+    warn_missing_price = 0
     skip_missing_price = 0
     skip_no_next_bar = 0
     skip_no_trade = 0
@@ -397,30 +398,25 @@ def save_paper_trading_data(
                             skip_no_next_bar += 1
                             continue
 
-                        row_next = price_df.iloc[idx + 1]
-                        prev_close = price_df.iloc[idx]["close"]
-                        if cons.enable_no_trade_day and is_no_trade_day(
-                            open_price=row_next.get("open"),
-                            high_price=row_next.get("high"),
-                            low_price=row_next.get("low"),
-                            close_price=row_next.get("close"),
-                            volume=row_next.get("volume") if "volume" in row_next else None,
-                        ):
-                            skip_no_trade += 1
-                            continue
-                        if cons.enable_limit and is_limit_locked(
-                            open_price=row_next.get("open"),
-                            high_price=row_next.get("high"),
-                            low_price=row_next.get("low"),
-                            close_price=row_next.get("close"),
-                            prev_close=prev_close,
-                            limit_up_pct=cons.limit_up_pct,
-                            limit_down_pct=cons.limit_down_pct,
+                        bar_today = price_df.iloc[idx]
+                        bar_next = price_df.iloc[idx + 1]
+                        ok, reason = is_tradable(
+                            bar_today=bar_today,
+                            bar_next=bar_next,
+                            cons=cons,
                             side="buy",
                             stock_code=code,
-                        ):
-                            skip_limit += 1
+                        )
+                        if not ok:
+                            if reason == "no_trade_day":
+                                skip_no_trade += 1
+                            elif reason == "limit_locked":
+                                skip_limit += 1
+                            else:
+                                skip_missing_price += 1
                             continue
+                        if reason == "missing_price":
+                            warn_missing_price += 1
 
                         try:
                             seg = extract_trade_segment(price_df, date, preprocessed=True)
@@ -487,10 +483,18 @@ def save_paper_trading_data(
             print("滚动交易列表已保存")
 
     skipped_total = skip_missing_price + skip_no_next_bar + skip_no_trade + skip_limit
-    if skipped_total > 0:
-        print(
-            f"滚动分配约束过滤：缺行情/异常 {skip_missing_price}，无next_bar {skip_no_next_bar}，"
-            f"停牌/无量 {skip_no_trade}，涨跌停 {skip_limit}。"
-        )
+    if skipped_total > 0 or warn_missing_price > 0:
+        parts = []
+        if skip_missing_price:
+            parts.append(f"缺行情/异常过滤 {skip_missing_price}")
+        if skip_no_next_bar:
+            parts.append(f"无next_bar {skip_no_next_bar}")
+        if skip_no_trade:
+            parts.append(f"停牌/无量 {skip_no_trade}")
+        if skip_limit:
+            parts.append(f"涨跌停 {skip_limit}")
+        if warn_missing_price:
+            parts.append(f"缺行情/异常放行 {warn_missing_price}")
+        print("滚动分配约束结果：" + "，".join(parts) + "。")
 
     return out

@@ -113,6 +113,84 @@ def is_limit_locked(
     return False
 
 
+def is_tradable(
+    *,
+    bar_today,
+    bar_next,
+    cons,
+    side: str,
+    stock_code: str | None = None,
+) -> tuple[bool, str]:
+    """
+    统一的可成交性判定，用于 TopN 预检与槽位分配。
+
+    返回 (ok, reason)，reason 取值：
+    - "ok"：可成交
+    - "missing_price"：缺少今日或次日行情（require_next_bar=0 时仅告警并放行）
+    - "no_trade_day"：停牌/无量
+    - "limit_locked"：涨跌停封板
+    """
+    require_next = getattr(cons, "require_next_bar", True)
+    if bar_today is None or bar_next is None:
+        if not require_next:
+            return True, "missing_price"
+        return False, "missing_price"
+
+    def _get(obj, key):
+        return obj.get(key) if hasattr(obj, "get") else obj[key]
+
+    try:
+        prev_close = _get(bar_today, "close")
+        open_price = _get(bar_next, "open")
+        high_price = _get(bar_next, "high")
+        low_price = _get(bar_next, "low")
+        close_price = _get(bar_next, "close")
+        try:
+            volume = _get(bar_next, "volume")
+        except Exception:
+            volume = None
+    except Exception:
+        if not require_next:
+            return True, "missing_price"
+        return False, "missing_price"
+
+    prices = [prev_close, open_price, high_price, low_price, close_price]
+    try:
+        prices_f = [float(p) for p in prices]
+    except Exception:
+        if not require_next:
+            return True, "missing_price"
+        return False, "missing_price"
+    if any((not math.isfinite(p)) for p in prices_f):
+        if not require_next:
+            return True, "missing_price"
+        return False, "missing_price"
+
+    if cons.enable_no_trade_day and is_no_trade_day(
+        open_price=open_price,
+        high_price=high_price,
+        low_price=low_price,
+        close_price=close_price,
+        volume=volume,
+    ):
+        return False, "no_trade_day"
+
+    if cons.enable_limit and is_limit_locked(
+        open_price=open_price,
+        high_price=high_price,
+        low_price=low_price,
+        close_price=close_price,
+        prev_close=prev_close,
+        limit_up_pct=cons.limit_up_pct,
+        limit_down_pct=cons.limit_down_pct,
+        side=side,
+        stock_code=stock_code,
+    ):
+        return False, "limit_locked"
+
+    return True, "ok"
+
+
 def max_trade_qty(
     *,
     volume: float | None,

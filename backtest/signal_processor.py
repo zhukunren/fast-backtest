@@ -32,7 +32,7 @@ from strategies.strategy_utils import apply_timing_filter, get_board_members, ge
 from data import get_trade_calendar
 from .trading_processor import extract_trade_segment
 from .net_value_processor import add_position_and_returns_close_auto
-from .constraints import is_limit_locked, is_no_trade_day
+from .constraints import is_tradable
 
 
 def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
@@ -205,7 +205,7 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
     对买入信号做可成交预检：
     - 次日开盘涨停则过滤（板块化限幅，与撮合层一致）
     - 无量/停牌（enable_no_trade_day）过滤
-    - 缺少行情/next_bar 记警告但默认放行（避免误杀 TopN）
+    - 缺少行情/next_bar：默认过滤，可通过 config.trade_constraints.require_next_bar=0 放行
     仅过滤 buy，卖出留给状态机处理。
     """
     cfg = get_config()
@@ -231,12 +231,15 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
 
     filtered = []
     warn_missing_price = 0
-    warn_no_next_bar = 0
+    drop_missing_price = 0
     drop_no_trade = 0
     drop_limit = 0
     for code, g in df.groupby("stock_code", sort=False):
         price_df = _load_price(str(code).strip())
         if price_df is None or price_df.empty:
+            if cons.require_next_bar:
+                drop_missing_price += len(g)
+                continue
             warn_missing_price += len(g)
             filtered.append(g)
             continue
@@ -260,67 +263,59 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
             if is_buy:
                 t = pd.Timestamp(row.trade_date).normalize()
                 if t not in price_map.index:
-                    warn_missing_price += 1
-                    keep_mask.append(True)
+                    if cons.require_next_bar:
+                        drop_missing_price += 1
+                        keep_mask.append(False)
+                    else:
+                        warn_missing_price += 1
+                        keep_mask.append(True)
                     continue
                 idx = price_map.index.get_loc(t)
-                if idx == len(price_map.index) - 1:
-                    warn_no_next_bar += 1
-                    keep_mask.append(True)
+                if idx >= len(price_map.index) - 1:
+                    if cons.require_next_bar:
+                        drop_missing_price += 1
+                        keep_mask.append(False)
+                    else:
+                        warn_missing_price += 1
+                        keep_mask.append(True)
                     continue
-                next_open = price_map.iloc[idx + 1]["open"]
-                prev_close = price_map.iloc[idx]["close"]
-                high = price_map.iloc[idx]["high"]
-                low = price_map.iloc[idx]["low"]
-                vol = price_map.iloc[idx]["volume"] if "volume" in price_map.columns else None
-                # 价格有效性校验
-                try:
-                    vals = [float(next_open), float(prev_close), float(high), float(low)]
-                    if any(pd.isna(v) or not math.isfinite(v) for v in vals):
-                        raise ValueError("nan_or_inf")
-                except Exception:
-                    warn_missing_price += 1
-                    keep_mask.append(True)
-                    continue
-                # 无量/停牌过滤
-                if cons.enable_no_trade_day and is_no_trade_day(
-                    open_price=price_map.iloc[idx + 1]["open"],
-                    high_price=price_map.iloc[idx + 1]["high"],
-                    low_price=price_map.iloc[idx + 1]["low"],
-                    close_price=price_map.iloc[idx + 1]["close"],
-                    volume=vol,
-                ):
-                    drop_no_trade += 1
-                    keep_mask.append(False)
-                    continue
-                # 涨停过滤
-                if is_limit_locked(
-                    open_price=price_map.iloc[idx + 1]["open"],
-                    high_price=price_map.iloc[idx + 1]["high"],
-                    low_price=price_map.iloc[idx + 1]["low"],
-                    close_price=price_map.iloc[idx + 1]["close"],
-                    prev_close=prev_close,
-                    limit_up_pct=cons.limit_up_pct,
-                    limit_down_pct=cons.limit_down_pct,
+
+                bar_today = price_map.iloc[idx]
+                bar_next = price_map.iloc[idx + 1]
+                ok, reason = is_tradable(
+                    bar_today=bar_today,
+                    bar_next=bar_next,
+                    cons=cons,
                     side="buy",
                     stock_code=code,
-                ):
-                    drop_limit += 1
+                )
+                if not ok:
+                    if reason == "no_trade_day":
+                        drop_no_trade += 1
+                    elif reason == "limit_locked":
+                        drop_limit += 1
+                    else:
+                        drop_missing_price += 1
                     keep_mask.append(False)
                     continue
+                if reason == "missing_price":
+                    warn_missing_price += 1
             keep_mask.append(True)
         g = g.loc[keep_mask].reset_index(drop=True)
         filtered.append(g)
 
     out = pd.concat(filtered, ignore_index=True) if filtered else pd.DataFrame(columns=df.columns)
-    if any(x > 0 for x in [warn_missing_price, warn_no_next_bar, drop_no_trade, drop_limit]):
-        msg = (
-            "预检结果："
-            f"缺行情{warn_missing_price}，无next_bar{warn_no_next_bar}，"
-            f"停牌/无量过滤{drop_no_trade}，涨停过滤{drop_limit}。"
-            "（缺行情/无next_bar 已放行，仅记录告警）"
-        )
-        print(msg)
+    if any(x > 0 for x in [warn_missing_price, drop_missing_price, drop_no_trade, drop_limit]):
+        parts = []
+        if warn_missing_price:
+            parts.append(f"缺行情/缺next_bar 放行 {warn_missing_price}")
+        if drop_missing_price:
+            parts.append(f"缺行情/缺next_bar 过滤 {drop_missing_price}")
+        if drop_no_trade:
+            parts.append(f"停牌/无量过滤 {drop_no_trade}")
+        if drop_limit:
+            parts.append(f"涨停过滤 {drop_limit}")
+        print("预检结果：" + "，".join(parts) + "。")
     return out
 
 
