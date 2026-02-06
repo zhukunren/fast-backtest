@@ -53,6 +53,7 @@ from .backtest_executor import BacktestExecutor
 from .strategy_generator import StrategyGenerator
 from .qwen_client import QwenClient
 from .auth_system import get_auth_system
+from .path_utils import sanitize_strategy_name
 from .user_management import (
     UserRole,
     FeatureManager,
@@ -180,6 +181,51 @@ def _safe_user_id(user_id: str) -> str:
     return safe or "user"
 
 
+_BUILTIN_MODULE_RE = re.compile(r"^strategies\.builtin\.([A-Za-z0-9_]+)$")
+
+
+def _safe_strategy_name(name: str) -> str:
+    return sanitize_strategy_name(name, default="ai_strategy")
+
+
+def _is_under(path: Path, root: Path) -> bool:
+    try:
+        path_res = path.resolve()
+        root_res = root.resolve()
+    except Exception:
+        return False
+    try:
+        return path_res.is_relative_to(root_res)
+    except AttributeError:
+        path_norm = os.path.normcase(str(path_res))
+        root_norm = os.path.normcase(str(root_res))
+        return os.path.commonpath([path_norm, root_norm]) == root_norm
+
+
+def _resolve_existing_strategy_path(user_id: str, raw: str) -> Optional[Path]:
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    module_match = _BUILTIN_MODULE_RE.match(s)
+    if module_match:
+        builtin_path = Path("strategies") / "builtin" / f"{module_match.group(1)}.py"
+        return builtin_path.resolve() if builtin_path.exists() else None
+    path = Path(s)
+    if not path.is_absolute():
+        path = _get_user_output_root(user_id) / path
+    if path.suffix == "":
+        path = path.with_suffix(".py")
+    try:
+        path_res = path.resolve()
+    except Exception:
+        return None
+    user_root = _get_user_output_root(user_id).resolve()
+    builtin_root = (Path("strategies") / "builtin").resolve()
+    if not (_is_under(path_res, user_root) or _is_under(path_res, builtin_root)):
+        return None
+    return path_res if path_res.exists() else None
+
+
 def _get_user_output_root(user_id: str) -> Path:
     safe_user = _safe_user_id(user_id)
     return Path("output") / "users" / safe_user
@@ -250,12 +296,12 @@ def _normalize_date(value: str) -> str:
     return digits[:8] if len(digits) >= 8 else s
 
 
-def _normalize_percent_target(value: object) -> float:
+def _normalize_percent_target(value: object, *, allow_percent: bool) -> float:
     try:
         v = float(value)
     except Exception:
         return 0.0
-    if abs(v) > 1:
+    if allow_percent and abs(v) > 1:
         return v / 100.0
     return v
 
@@ -264,7 +310,6 @@ def _goal_to_constraints(goal: str, target_value: object) -> list[Constraint]:
     g = str(goal or "").strip().upper()
     if not g:
         return []
-    value = float(_normalize_percent_target(target_value))
     metric = ""
     op = ">="
     if g in {"MAX_SHARPE", "MAX_SHARPE_RATIO"}:
@@ -278,6 +323,8 @@ def _goal_to_constraints(goal: str, target_value: object) -> list[Constraint]:
         metric = "win_rate"
     else:
         return []
+    allow_percent = metric in {"cum_return", "max_drawdown", "win_rate"}
+    value = float(_normalize_percent_target(target_value, allow_percent=allow_percent))
     raw = f"{metric} {op} {value}"
     return [Constraint(metric=metric, op=op, value=value, raw=raw)]
 
@@ -1866,7 +1913,8 @@ def generate_strategy():
 
     data = request.get_json(silent=True) or {}
     request_text = str(data.get("strategy_request") or data.get("request") or "").strip()
-    strategy_name = str(data.get("strategy_name") or data.get("strategyName") or "ai_strategy").strip() or "ai_strategy"
+    raw_strategy_name = str(data.get("strategy_name") or data.get("strategyName") or "ai_strategy").strip()
+    strategy_name = _safe_strategy_name(raw_strategy_name)
 
     if not request_text:
         return jsonify({"ok": False, "error": "strategy_request_required"}), 400
@@ -2132,20 +2180,22 @@ def api_optimize():
     metrics = data.get("current_metrics") or data.get("metrics") or {}
     if not isinstance(metrics, dict):
         metrics = {}
+    if "cum_return" not in metrics and "total_return" in metrics:
+        metrics["cum_return"] = metrics.get("total_return")
 
     target_desc = ""
     if goal:
         if goal.upper() in {"MAX_RETURN", "MAX_TOTAL_RETURN"}:
-            target_desc = f"目标: 提高累计收益率(>= {(_normalize_percent_target(target_value) * 100):.2f}%)"
+            target_desc = f"目标: 提高累计收益率(>= {(_normalize_percent_target(target_value, allow_percent=True) * 100):.2f}%)"
         elif goal.upper() in {"MIN_DRAWDOWN", "MIN_MAX_DRAWDOWN"}:
-            target_desc = f"目标: 降低最大回撤(<= {(_normalize_percent_target(target_value) * 100):.2f}%)"
+            target_desc = f"目标: 降低最大回撤(<= {(_normalize_percent_target(target_value, allow_percent=True) * 100):.2f}%)"
         elif goal.upper() in {"MAX_SHARPE", "MAX_SHARPE_RATIO"}:
             target_desc = f"目标: 提高夏普比率(>= {float(target_value or 0):.2f})"
         elif goal.upper() in {"HIGH_WIN_RATE", "MAX_WIN_RATE"}:
-            target_desc = f"目标: 提高胜率(>= {(_normalize_percent_target(target_value) * 100):.2f}%)"
+            target_desc = f"目标: 提高胜率(>= {(_normalize_percent_target(target_value, allow_percent=True) * 100):.2f}%)"
 
     metrics_lines = []
-    for key in ["total_return", "max_drawdown", "sharpe_ratio", "win_rate", "trade_cnt", "stock_cnt"]:
+    for key in ["cum_return", "max_drawdown", "sharpe_ratio", "win_rate", "trade_cnt", "stock_cnt"]:
         if key in metrics:
             metrics_lines.append(f"{key}: {metrics.get(key)}")
     metrics_text = "; ".join(metrics_lines) if metrics_lines else "无"
@@ -2369,12 +2419,22 @@ def _run_backtest_job(job_id: str, user_id: str, payload: dict) -> None:
     start_time = _normalize_date(payload.get("start_time") or cfg.backtest.start_time)
     end_time = _normalize_date(payload.get("end_time") or cfg.backtest.end_time)
     strategy_request = str(payload.get("strategy_request") or "").strip()
-    strategy_path = str(payload.get("trade_function_file") or "").strip()
+    raw_strategy_path = str(payload.get("trade_function_file") or "").strip()
+    strategy_path = _resolve_existing_strategy_path(user_id, raw_strategy_path)
+    if raw_strategy_path and strategy_path is None:
+        job.status = "error"
+        job.error = "strategy_path_invalid"
+        job.ended_at = datetime.now()
+        job.progress = {"status": "error", "overall_progress": 1.0, "message": "策略路径无效"}
+        _append_job_log(job, "策略路径无效", log_type="warning")
+        return
 
     last_state = USER_LAST_STRATEGY.get(user_id, {})
     last_request = str(last_state.get("strategy_request") or "").strip()
     if not strategy_path and (not strategy_request or last_request == strategy_request):
-        strategy_path = str(last_state.get("strategy_path") or "").strip()
+        strategy_path = _resolve_existing_strategy_path(
+            user_id, str(last_state.get("strategy_path") or "")
+        )
 
     if strategy_request and (not strategy_path or last_request != strategy_request):
         try:
@@ -2387,10 +2447,10 @@ def _run_backtest_job(job_id: str, user_id: str, payload: dict) -> None:
             out_path = session_dir / "ai_strategy.py"
             out_path.write_text(code, encoding="utf-8")
             (session_dir / "request.txt").write_text(strategy_request, encoding="utf-8")
-            strategy_path = str(out_path)
+            strategy_path = out_path
             USER_LAST_STRATEGY[user_id] = {
                 "strategy_request": strategy_request,
-                "strategy_path": strategy_path,
+                "strategy_path": str(strategy_path),
                 "generated_at": datetime.now().isoformat(),
             }
         except Exception as e:
@@ -2729,22 +2789,37 @@ def _run_generation_optimize(
     template_path = Path("strategies") / "templates" / "template.py"
     output_dir = Path(cfg.ai.output_dir)
 
-    class LoggingIterationEngine(IterationEngine):
-        def run(self, *args, **kwargs):
-            # 监听迭代过程并记录日志
-            for i in range(kwargs.get("max_iters", 5)):
-                current_job._current_iter = i + 1
-                log(f"迭代 {i+1}/{kwargs['max_iters']}", "info")
+    class _WebIterationLogger:
+        def __init__(self, log_fn):
+            self._log = log_fn
 
-            return super().run(*args, **kwargs)
+        def log_iteration_start(self, iteration_num: int, max_iters_val: int):
+            current_job._current_iter = iteration_num
+            self._log(f"迭代 {iteration_num}/{max_iters_val}", "info")
 
-    engine = LoggingIterationEngine(
+        def log_code_generated(self, iteration_num: int, code_lines: int):
+            pass
+
+        def log_syntax_validated(self, iteration_num: int):
+            pass
+
+        def log_backtest_start(self, iteration_num: int):
+            pass
+
+        def log_backtest_complete(self, iteration_num: int, metrics: dict):
+            pass
+
+        def log_constraints_check(self, iteration_num: int, met: bool, failures: list):
+            pass
+
+    engine = IterationEngine(
         client,
         template_path,
         output_dir,
         temperature=cfg.ai.temperature,
         max_tokens=cfg.ai.max_tokens,
     )
+    engine.iter_logger = _WebIterationLogger(log)
 
     # 运行迭代
     log("开始迭代优化...", "info")

@@ -7,6 +7,8 @@ import os
 import sys
 import time
 from pathlib import Path
+import builtins
+from dataclasses import dataclass, field
 os.environ.setdefault("PLOTLY_RENDERER","browser")  # 设置 plotly 默认渲染器为浏览器
 
 import numpy as np
@@ -21,6 +23,85 @@ from core.execution_policy import get_execution_policy
 from strategies import load_strategy
 from backtest import run_portfolio_backtest
 from backtest.metrics import compute_max_drawdown
+
+
+@dataclass
+class WarningCollector:
+    warn_messages: list[tuple[str, str]] = field(default_factory=list)
+    logger: object | None = None
+
+    def _log(self, logger, tag: str, msg: str) -> None:
+        level = "warning" if tag in ("[WARN]", "[CALENDAR_GAP]") else "info"
+        try:
+            getattr(logger, level)("print_tag %s", msg)
+        except Exception:
+            pass
+
+    def add(self, msg: str, *, tag: str = "") -> None:
+        self.warn_messages.append((tag, msg))
+        if self.logger is not None:
+            self._log(self.logger, tag, msg)
+
+    def set_logger(self, logger) -> None:
+        self.logger = logger
+        for tag, msg in self.warn_messages:
+            self._log(logger, tag, msg)
+
+    def emit_summary(self, printer) -> None:
+        if self.logger is not None:
+            for handler in getattr(self.logger, "handlers", []):
+                try:
+                    handler.flush()
+                except Exception:
+                    pass
+        total = len(self.warn_messages)
+        log_path = os.environ.get("TAG_LOG_PATH", "").strip()
+        if log_path:
+            try:
+                total = 0
+                with open(log_path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        if " print_tag " in line:
+                            total += 1
+            except Exception:
+                pass
+        if total <= 0:
+            return
+        printer(f"TAG汇总：共 {total} 条（详情见日志）")
+
+
+def _install_print_hooks(*, suppress_info: bool, warn_collector: WarningCollector):
+    """Wrap print to aggregate warnings; optionally suppress non-warning info."""
+    orig_print = builtins.print
+
+    def _extract_tag(text: str) -> str:
+        s = text.lstrip()
+        if not s.startswith("["):
+            return ""
+        end = s.find("]")
+        if end <= 1:
+            return ""
+        return s[: end + 1]
+
+    def hooked_print(*args, **kwargs):
+        file = kwargs.get("file", None)
+        if file is not None and file is not sys.stdout:
+            return orig_print(*args, **kwargs)
+        if not args:
+            return orig_print(*args, **kwargs)
+        msg = " ".join(str(a) for a in args)
+        tag = _extract_tag(msg)
+        if tag in ("[ERROR]", "[FAIL]"):
+            return orig_print(*args, **kwargs)
+        if tag:
+            warn_collector.add(msg, tag=tag)
+            return None
+        if suppress_info:
+            return None
+        return orig_print(*args, **kwargs)
+
+    builtins.print = hooked_print
+    return orig_print
 
 
 def clear_output_files(cfg, *, store=None) -> None:
@@ -56,11 +137,19 @@ def clear_output_files(cfg, *, store=None) -> None:
 def main():
     t0 = time.time()
     cfg = get_config()
+    warn_collector = WarningCollector()
+    raw_print = _install_print_hooks(
+        suppress_info=bool(getattr(cfg.run, "quiet", False)),
+        warn_collector=warn_collector,
+    )
     run_id = create_run_id()
     store = create_store()
     output_root = Path(cfg.paths.signal_data).parent
     run_meta_dir = output_root / "run_meta"
     logger = get_run_logger(run_id, output_root / "logs")
+    log_path = output_root / "logs" / f"backtest_{run_id}.log"
+    os.environ["TAG_LOG_PATH"] = str(log_path)
+    warn_collector.set_logger(logger)
     try:
         policy = get_execution_policy(cfg)
         log_kv(
@@ -93,6 +182,7 @@ def main():
             extra={"status": "failed", "reason": "config_validation"},
         )
         write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
+        warn_collector.emit_summary(raw_print)
         return
     print(
         "[RUN] fast_pipeline=%s compute_metrics=%s build_trade_segments=%s"
@@ -143,6 +233,7 @@ def main():
             extra={"status": "failed", "reason": f"load_strategy: {e}"},
         )
         write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
+        warn_collector.emit_summary(raw_print)
         return
 
     spec = get_strategy_spec()
@@ -198,20 +289,22 @@ def main():
         meta["extra"]["reason"] = f"run_portfolio_backtest: {e}"
         meta["duration_sec"] = float(time.time() - t0)
         write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
+        warn_collector.emit_summary(raw_print)
         raise
 
     # 输出结果
-    print("\n" + "=" * 50)
-    print("全部任务完成")
-    print(f"回测周期: {cfg.backtest.start_time} ~ {cfg.backtest.end_time}")
-    print(f"回测范围: 创业板、科创板")
-    print(f"总耗时: {time.time() - t0:.2f} 秒")
+    warn_collector.emit_summary(raw_print)
+    raw_print("\n" + "=" * 50)
+    raw_print("全部任务完成")
+    raw_print(f"回测周期: {cfg.backtest.start_time} ~ {cfg.backtest.end_time}")
+    raw_print(f"回测范围: 创业板、科创板")
+    raw_print(f"总耗时: {time.time() - t0:.2f} 秒")
 
     if merged_df is not None and not merged_df.empty and 'sum_net_value' in merged_df.columns:
         final_net_value = merged_df['sum_net_value'].iloc[-1]
         max_drawdown = compute_max_drawdown(merged_df['sum_net_value'])
-        print(f"累计收益率: {(final_net_value - 1) * 100:.2f}%")
-        print(f"最大回撤: {max_drawdown * 100:.2f}%")
+        raw_print(f"累计收益率: {(final_net_value - 1) * 100:.2f}%")
+        raw_print(f"最大回撤: {max_drawdown * 100:.2f}%")
         meta["result"] = {
             "final_net_value": float(final_net_value),
             "cum_return": float(final_net_value - 1),

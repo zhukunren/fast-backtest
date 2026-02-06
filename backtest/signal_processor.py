@@ -29,7 +29,7 @@ from core import (
 )
 from core.signal_schema import normalize_sort_spec, ensure_required_columns
 from strategies.strategy_utils import apply_timing_filter, get_board_members, get_all_board_codes
-from data import get_trade_calendar
+from data import get_trade_days_cached
 from .trading_processor import extract_trade_segment
 from .net_value_processor import add_position_and_returns_close_auto
 from .constraints import is_tradable
@@ -41,22 +41,12 @@ def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") ->
     """
     cfg = get_config()
     exchange = exchange or cfg.tushare.exchange
-    cal = get_trade_calendar(start_date, end_date, exchange=exchange)
-    if cal is None or cal.empty:
+    days = get_trade_days_cached(start_date, end_date, exchange=exchange)
+    if not days:
         raise RuntimeError(
-            f"Tushare trade_cal 返回空：exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
+            f"trade_cal 为空：exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
         )
-
-    days = pd.to_datetime(cal["cal_date"], errors="raise").dt.normalize()
-    if days.isna().any():
-        bad = cal.loc[days.isna()].head(5).to_dict(orient="records")
-        raise ValueError(f"Tushare trade_cal cal_date 存在无法解析的日期（示例：{bad}）")
-    out = sorted(days.tolist())
-    if not out:
-        raise RuntimeError(
-            f"Tushare trade_cal 解析后交易日为空：exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
-        )
-    return out
+    return list(days)
 
 
 def read_and_concat_excels(
@@ -693,15 +683,25 @@ def save_signal_data(
             print(
                 f"[WARN] {len(shortage)} 天 TopN 不足：示例 {shortage.head(3).to_dict(orient='records')}"
             )
-            # 若不足，尝试用候补补满
+            # 若不足，候补仅在当日候选数超过 TopN 时才有意义
             if candidate_n > int(spec.top_n):
-                need_map = shortage.set_index("trade_date")["top_cnt"].to_dict()
                 filled = []
                 for d, g in df_candidates.groupby("trade_date", sort=False):
-                    need = int(spec.top_n) - int(need_map.get(d, int(spec.top_n)))
+                    if len(g) <= int(spec.top_n):
+                        continue
+                    existing = set(
+                        df_top10_per_day.loc[df_top10_per_day["trade_date"] == d, "stock_code"]
+                        .astype(str)
+                        .tolist()
+                    )
+                    extra = g.loc[~g["stock_code"].astype(str).isin(existing)]
+                    if extra.empty:
+                        continue
+                    need = int(spec.top_n) - int(
+                        df_top10_per_day.loc[df_top10_per_day["trade_date"] == d].shape[0]
+                    )
                     if need > 0:
-                        extra = g.head(int(spec.top_n))
-                        filled.append(extra)
+                        filled.append(extra.head(need))
                 if filled:
                     df_top10_per_day = (
                         pd.concat([df_top10_per_day] + filled, ignore_index=True)
@@ -710,6 +710,13 @@ def save_signal_data(
                         .head(int(spec.top_n))
                         .reset_index(drop=True)
                     )
+
+    if not df_top10_per_day.empty:
+        df_top10_per_day = (
+            df_top10_per_day.sort_values(sort_cols, ascending=sort_asc, kind="mergesort")
+            .drop_duplicates(subset=["trade_date", "stock_code"], keep="first")
+            .reset_index(drop=True)
+        )
 
     output_path = os.path.join(signal_dir, "merged_signals.csv")
     candidate_output_path = os.path.join(signal_dir, "merged_signals_candidates.csv")

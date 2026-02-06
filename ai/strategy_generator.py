@@ -177,7 +177,7 @@ class StrategyGenerator:
         cleaned_code = sanitize_generated_code(raw_code)
 
         meta_src = self._extract_strategy_meta(cleaned_code)
-        blocks = self._extract_editable_blocks(cleaned_code)
+        blocks = self._extract_editable_blocks(cleaned_code, allow_empty=True)
         rendered = self._render_template(blocks, meta_src=meta_src)
 
         return sanitize_generated_code(rendered)
@@ -352,10 +352,11 @@ class StrategyGenerator:
         blocks: Dict[str, str] = {}
         for block_id in self._EDITABLE_BLOCKS:
             block = self._extract_editable_block(code, block_id)
+            if block is None:
+                raise RuntimeError(f"未找到 <editable id=\"{block_id}\"> 代码块")
             if not block and not allow_empty:
                 raise RuntimeError(f"未找到 <editable id=\"{block_id}\"> 代码块")
-            if block.strip():
-                blocks[block_id] = block
+            blocks[block_id] = block
         return blocks
 
     def _is_block_start(self, line: str, block_id: str) -> bool:
@@ -369,7 +370,7 @@ class StrategyGenerator:
         stripped = line.strip()
         return stripped in {"# </editable>", "#</editable>"}
 
-    def _extract_editable_block(self, code: str, block_id: str) -> str:
+    def _extract_editable_block(self, code: str, block_id: str) -> Optional[str]:
         lines = code.splitlines()
         start = -1
         end = -1
@@ -381,7 +382,7 @@ class StrategyGenerator:
                 end = i
                 break
         if start < 0 or end < 0 or end <= start:
-            return ""
+            return None
         block_lines = lines[start + 1 : end]
         return textwrap.dedent("\n".join(block_lines)).strip("\n")
 

@@ -18,6 +18,7 @@ from core import (
     DIRECTION_BUY, DIRECTION_SELL, ExecutionPolicy
 )
 from core.data_utils import assert_sorted_unique_index
+from core.tag_logger import tag_print
 from core.validation import maybe_validate_trade_records
 from data import read_ohlcv_from_mysql, compute_trade_date_offset, get_trade_days_cached
 from strategies import load_strategy
@@ -275,7 +276,7 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
             msg.append(f"末日买信号无法T+1执行 {skipped_last_buy}")
         if orphan_sell:
             msg.append(f"无持仓卖信号 {orphan_sell}")
-        print(f"[WARN] build_trades_from_signals: {'; '.join(msg)} stock={stock_code or 'UNKNOWN'}")
+        tag_print(f"[WARN] build_trades_from_signals: {'; '.join(msg)} stock={stock_code or 'UNKNOWN'}")
 
     return trades_df
 
@@ -743,12 +744,12 @@ def backtest_one_stock(
                 warn_ratio = float(getattr(cfg.run, "trade_calendar_missing_warn_ratio", 0.05) or 0.05)
                 if missing_ratio >= warn_ratio:
                     sample = [d.strftime("%Y%m%d") for d in missing[:5]]
-                    print(
+                    tag_print(
                         f"[CALENDAR_GAP] stock={stock_code} expected={len(trade_days)} "
                         f"missing={len(missing)} ratio={missing_ratio:.4f} sample={sample}"
                     )
         except Exception as e:
-            print(f"[CALENDAR_GAP] stock={stock_code} check_failed={e}")
+            tag_print(f"[CALENDAR_GAP] stock={stock_code} check_failed={e}")
 
     if offset_days > 0 and "trade_date" in df.columns and start_eval is not None:
         td_series = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
@@ -994,7 +995,7 @@ def backtest_all_stocks(
                 stock_code="ALL",
             )
         except Exception as e:
-            print(f"[WARN] offset_days 总览计算失败：{e}")
+            tag_print(f"[WARN] offset_days 总览计算失败：{e}")
 
     from data import get_all_stocks
     all_stocks = get_all_stocks()
@@ -1038,7 +1039,7 @@ def backtest_all_stocks(
                 return_status=True,
                 execution_policy=execution_policy,
             )
-            for code in tqdm(stock_code_list)
+            for code in tqdm(stock_code_list, disable=bool(getattr(cfg.run, "quiet", False)))
         )
     finally:
         if t1_prev is None:
@@ -1059,23 +1060,23 @@ def backtest_all_stocks(
         if item is not None:
             kept.append(item)
     results = kept
-    print("[OK] 批量回测完成")
+    tag_print("[OK] 批量回测完成")
 
     if skip_items:
         from collections import Counter
 
         reason_counts = Counter([s.get("_skip_reason", "unknown") for s in skip_items])
         parts = [f"{k}={v}" for k, v in sorted(reason_counts.items())]
-        print(f"[DIAG] 跳过股票数: {len(skip_items)} ({', '.join(parts)})")
+        tag_print(f"[DIAG] 跳过股票数: {len(skip_items)} ({', '.join(parts)})")
 
         errors = [s for s in skip_items if s.get("_skip_error")]
         if errors:
             sample = errors[:5]
-            print("[DIAG] 读取失败样例:")
+            tag_print("[DIAG] 读取失败样例:")
             for row in sample:
                 code = row.get("stock_code")
                 err = row.get("_skip_error")
-                print(f"  - {code}: {err}")
+                tag_print(f"[DIAG] - {code}: {err}")
 
     t1_total_shift = 0
     t1_total_fail = 0
@@ -1115,7 +1116,7 @@ def backtest_all_stocks(
         all_results.extend(results)
 
     if t1_total_shift or t1_total_fail:
-        print(
+        tag_print(
             f"[T+1] 全回测汇总：顺延{t1_total_shift}次，无法顺延{t1_total_fail}次，涉及{t1_stock_cnt}只股票"
         )
 
@@ -1142,7 +1143,7 @@ def backtest_all_stocks(
             avg_pre = sum(pre_counts) / len(pre_counts)
             items_sorted = sorted(items, key=lambda x: int(x.get("pre_count", 0) or 0))
             sample = items_sorted[:5]
-            print(
+            tag_print(
                 f"[WARN] 预热不足汇总：{len(items)}只股票 pre_count<offset_days={offset_days} "
                 f"(min/mean/max={min_pre}/{avg_pre:.1f}/{max_pre})"
             )
@@ -1152,7 +1153,7 @@ def backtest_all_stocks(
                 start_str = info.get("actual_start") or ""
                 end_str = info.get("actual_end") or ""
                 range_str = f"{start_str}~{end_str}" if start_str and end_str else "UNKNOWN"
-                print(f"  - {code}: pre_count={pre_cnt}, range={range_str}")
+                tag_print(f"[WARN] - {code}: pre_count={pre_cnt}, range={range_str}")
 
     timing_stats = {
         "read": {"sum": 0.0, "cnt": 0},
@@ -1188,7 +1189,7 @@ def backtest_all_stocks(
         read_avg = timing_stats["read"]["sum"] / read_cnt if read_cnt else 0.0
         trade_avg = timing_stats["trade_func"]["sum"] / trade_cnt if trade_cnt else 0.0
         state_avg = timing_stats["state_machine"]["sum"] / state_cnt if state_cnt else 0.0
-        print(
+        tag_print(
             "[PROFILE_DETAIL] per_stock_avg "
             f"read={read_avg:.4f}s(n={read_cnt}) "
             f"trade_func={trade_avg:.4f}s(n={trade_cnt}) "

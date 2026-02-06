@@ -146,6 +146,7 @@ data_loader -> trade_function (策略)
   - 输出目录：`signal_data/`、`stock_data/`、`trade_data/`、`return_date/`、`return_date_with_returns/`、`net_value_unique_date/`  
   - `output/run_meta/<run_id>.json`：配置、策略 spec、执行状态与结果  
   - `output/logs/backtest_<run_id>.log`：运行日志  
+- 控制台输出：以 `[TAG]` 开头的行不再逐条打印，统一输出汇总；详细内容写入日志（`[ERROR]`/`[FAIL]` 仍会直接输出）。  
 - 净值合并文件：`output/net_value_unique_date/merged_net_value_with_sum.csv`
 - `build_trade_segments=1` 会生成逐段交易切片（性能开销大）。
 
@@ -154,7 +155,7 @@ data_loader -> trade_function (策略)
 ## 12. 配置优先级与环境变量
 - 优先级：环境变量 > `config/config.local.ini` > `config/config.ini`
 - 常用环境变量（均支持小写）：  
-  - 路径/模式：`FAST_PIPELINE`，`CLEAR_OUTPUTS`，`CLEAR_ALL_TABLES`（危险：删除仓库内所有 CSV/XLSX），`LOCAL_DATA_DIR`  
+  - 路径/模式：`FAST_PIPELINE`，`CLEAR_OUTPUTS`，`CLEAR_ALL_TABLES`（仅清理输出目录内 CSV/XLSX），`RUN_QUIET`，`LOCAL_DATA_DIR`  
   - 执行：`STRATEGY_MODULE`，`PORTFOLIO_ENGINE`，`EXEC_SELL_TIMING`，`EXEC_SHIFT_T1`，`EXEC_ALLOW_INTRADAY`  
   - 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`N_JOBS`，`BATCH_SIZE`，`PROFILE_TIMING`  
   - 校验：`PYDANTIC_VALIDATE`，`PYDANTIC_VALIDATE_SAMPLE`  
@@ -167,6 +168,7 @@ data_loader -> trade_function (策略)
 - 任何 `os.listdir` 均使用 `sorted(..., key=str.casefold)`；任何 `shift` / rolling 前先按 `trade_date` 排序。
 - `STATE_MACHINE_JIT` / `NET_VALUE_JIT` 可显著提速（依赖 numba）。
 - `profile_timing=1` 打印阶段耗时；`compute_metrics=1` 输出单票回测统计。
+- `quiet=1` 仅输出必要信息；带 `[TAG]` 的日志统一汇总到控制台，详情进日志。
 - `n_jobs` / `batch_size` 控制并行；`build_trade_segments=1` 与 `compute_metrics=1` 会放慢。
 - `apply_timing_in_trade_function=0` 可避免策略侧遗漏择时（推荐测试阶段关闭策略内过滤，统一后处理）。
 
@@ -207,7 +209,7 @@ data_loader -> trade_function (策略)
 
 ## 18. 安全与注意事项
 - 密钥/密码请放 `config.local.ini` 或环境变量，勿提交到 git。
-- `CLEAR_ALL_TABLES=1` 会删除仓库内所有 CSV/XLSX，谨慎使用。
+- `CLEAR_ALL_TABLES=1` 仅清理 `config.paths.*` 输出目录内 CSV/XLSX。
 - 回测日志与 run_meta 属于内部数据，注意脱敏。
 
 ---

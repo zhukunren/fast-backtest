@@ -347,7 +347,7 @@ def save_paper_trading_data(
     skip_no_next_bar = 0
     skip_no_trade = 0
     skip_limit = 0
-    with tqdm(total=total, desc="处理中") as pbar:
+    with tqdm(total=total, desc="处理中", disable=bool(getattr(cfg.run, "quiet", False))) as pbar:
         for date in trade_days:
             date = pd.Timestamp(date).normalize()
             base_signals = signals_by_date.get(date, [])

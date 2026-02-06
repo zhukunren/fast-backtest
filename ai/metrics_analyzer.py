@@ -72,15 +72,17 @@ class MetricsAnalyzer:
         daily_returns = series.pct_change().dropna()
         num_days = len(series)
 
+        trading_days = 252.0
+
         # 年化收益
         if num_days > 1:
-            annualized_return = (1 + cum_return) ** (365.0 / num_days) - 1.0
+            annualized_return = (1 + cum_return) ** (trading_days / num_days) - 1.0
         else:
             annualized_return = 0.0
 
         # 年化波动率
         if len(daily_returns) > 1:
-            annualized_vol = daily_returns.std() * np.sqrt(252)
+            annualized_vol = daily_returns.std() * np.sqrt(trading_days)
         else:
             annualized_vol = 0.0
 

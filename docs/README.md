@@ -12,7 +12,7 @@
 - 依赖安装：`requirements.txt`（根目录，pip 安装）
 - 代理/协作者指引：`AGENTS.md`
 - Claude 使用说明：`CLAUDE.md`
-- 合并版使用手册：`docs/handbook.md`（含信号预检与候补 TopN 说明，2026-02-05 更新）
+- 合并版使用手册：`docs/handbook.md`（含信号预检/候补 TopN 与 TAG 控制台汇总说明，2026-02-06 更新）
   - 涨跌停幅现已内置板块推断，config 可不填（详见手册第 10 节）
 
 ### 1.2 体系架构与系统概览

@@ -82,7 +82,7 @@ class ConstraintParser:
                 op_pattern = "|".join(re.escape(v) for v in op_variants)
                 pattern = rf"{metric_pattern}\s*({op_pattern})\s*([0-9]+(?:\.[0-9]+)?%?)"
 
-                for match in re.finditer(pattern, text):
+                for match in re.finditer(pattern, text, flags=re.IGNORECASE):
                     raw_value = match.group(3)
 
                     # 解析数值（支持百分号）
@@ -103,7 +103,27 @@ class ConstraintParser:
                 f"支持的格式示例: '收益率>100%', '最大回撤<10%', '夏普比率>=2'"
             )
 
-        return constraints
+        return self._dedupe_constraints(constraints)
+
+    def _dedupe_constraints(self, constraints: List[Constraint]) -> List[Constraint]:
+        """同指标同操作符去重，保留更严格的阈值"""
+        out: dict[tuple[str, str], Constraint] = {}
+        for c in constraints:
+            key = (c.metric, c.op)
+            existing = out.get(key)
+            if existing is None:
+                out[key] = c
+                continue
+            out[key] = self._pick_stricter(existing, c)
+        return list(out.values())
+
+    def _pick_stricter(self, a: Constraint, b: Constraint) -> Constraint:
+        """比较两个同(op,metric)约束，返回更严格者"""
+        if a.op in (">", ">="):
+            return a if a.value >= b.value else b
+        if a.op in ("<", "<="):
+            return a if a.value <= b.value else b
+        return a
 
     def _parse_value(self, raw: str) -> float:
         """解析数值（支持百分号）"""

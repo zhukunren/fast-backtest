@@ -63,6 +63,7 @@ from .logger import get_logger, IterationLogger
 from .metrics_analyzer import MetricsAnalyzer
 from .qwen_client import QwenClient
 from .strategy_generator import StrategyGenerator
+from .path_utils import sanitize_strategy_name
 
 
 @dataclass
@@ -127,6 +128,10 @@ class IterationEngine:
         Returns:
             迭代结果
         """
+        safe_name = sanitize_strategy_name(name_hint)
+        if safe_name != str(name_hint or "").strip():
+            self.logger.info("策略名已规范化: raw=%s safe=%s", name_hint, safe_name)
+        name_hint = safe_name
         # 创建运行目录
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         run_dir = self.output_base_dir / f"{timestamp}_{name_hint}"
@@ -221,6 +226,7 @@ class IterationEngine:
                 (iter_dir / "compile_error.txt").write_text(str(e), encoding="utf-8")
                 self.logger.exception("迭代 %s 语法错误: %s", i, e)
                 prev_code = code
+                prev_metrics = None
                 failures = [f"语法错误: {e}"]
                 continue
 

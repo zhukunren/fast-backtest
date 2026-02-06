@@ -93,6 +93,10 @@ class RunConfig:
     fast_pipeline: bool
     build_trade_segments: bool
     profile_timing: bool
+    quiet: bool
+    apply_timing_in_trade_function: bool
+    precheck_tradable_topn: bool
+    topn_candidate_factor: float
     exec_buy_timing: str
     exec_sell_timing: str
     exec_shift_t1: bool
@@ -316,6 +320,28 @@ def load_config() -> AppConfig:
         fast_pipeline=_parse_bool(_pick_env("FAST_PIPELINE", parser.get("run", "fast_pipeline", fallback="1")), True),
         build_trade_segments=_parse_bool(_pick_env("BUILD_TRADE_SEGMENTS", parser.get("run", "build_trade_segments", fallback="0")), False),
         profile_timing=_parse_bool(_pick_env("PROFILE_TIMING", parser.get("run", "profile_timing", fallback="0")), False),
+        quiet=_parse_bool(_pick_env("RUN_QUIET", parser.get("run", "quiet", fallback="0")), False),
+        apply_timing_in_trade_function=_parse_bool(
+            _pick_env(
+                "APPLY_TIMING_IN_TRADE_FUNCTION",
+                parser.get("run", "apply_timing_in_trade_function", fallback="0"),
+            ),
+            False,
+        ),
+        precheck_tradable_topn=_parse_bool(
+            _pick_env(
+                "PRECHECK_TRADABLE_TOPN",
+                parser.get("run", "precheck_tradable_topn", fallback="0"),
+            ),
+            False,
+        ),
+        topn_candidate_factor=_parse_float(
+            _pick_env(
+                "TOPN_CANDIDATE_FACTOR",
+                parser.get("run", "topn_candidate_factor", fallback="1.0"),
+            ),
+            1.0,
+        ),
         exec_buy_timing=_pick_env("EXEC_BUY_TIMING", parser.get("run", "exec_buy_timing", fallback="next_open")).strip().lower() or "next_open",
         exec_sell_timing=_pick_env("EXEC_SELL_TIMING", parser.get("run", "exec_sell_timing", fallback="signal_close")).strip().lower() or "signal_close",
         exec_shift_t1=_parse_bool(_pick_env("EXEC_SHIFT_T1", parser.get("run", "exec_shift_t1", fallback="1")), True),

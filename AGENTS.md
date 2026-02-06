@@ -39,8 +39,9 @@
 ## 4. 配置与安全
 
 - 秘钥与密码不要提交到 git
-- `CLEAR_ALL_TABLES=1` 会删除仓库内所有 CSV/XLSX（谨慎）
+- `CLEAR_ALL_TABLES=1` 现仅清理 `config.paths.*` 输出目录内的 CSV/XLSX（更安全）
 - `FAST_PIPELINE=1` 默认内存模式，不落盘
+- `require_next_bar=0` 仅放行缺行情/缺 next_bar（记录告警），但仍会过滤停牌/无量与涨跌停
 
 ---
 
@@ -57,3 +58,4 @@
 
 完整项目与流程说明在：
 - `docs/handbook.md`
+  - 控制台 TAG 汇总与日志细节说明也在该文档

@@ -14,6 +14,7 @@ from ai.backtest_executor import BacktestExecutor
 from ai.metrics_analyzer import MetricsAnalyzer
 from ai.qwen_client import QwenClient
 from ai.logger import get_logger
+from ai.path_utils import sanitize_strategy_name
 from config import get_config
 
 
@@ -74,6 +75,10 @@ class BasicAIEngine:
             }
         """
         stage = "init"
+        safe_name = sanitize_strategy_name(strategy_name)
+        if safe_name != str(strategy_name or "").strip():
+            self.logger.info("策略名已规范化: raw=%s safe=%s", strategy_name, safe_name)
+        strategy_name = safe_name
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         base_dir = Path(output_dir) if output_dir else self.output_dir
         session_dir = base_dir / f"{timestamp}_{strategy_name}"
@@ -228,6 +233,10 @@ class VIPIterationEngine:
             }
         """
         try:
+            safe_name = sanitize_strategy_name(strategy_name)
+            if safe_name != str(strategy_name or "").strip():
+                self.logger.info("策略名已规范化: raw=%s safe=%s", strategy_name, safe_name)
+            strategy_name = safe_name
             self.logger.info(
                 "VIP优化开始: name=%s max_iters=%s start=%s end=%s",
                 strategy_name,
@@ -286,11 +295,13 @@ class VIPIterationEngine:
 
     def _promote_strategy(self, strategy_path: Path, name: str):
         """提升策略到builtin"""
-        target = Path("strategies/builtin") / f"{name}.py"
+        safe_name = sanitize_strategy_name(name)
+        target = Path("strategies/builtin") / f"{safe_name}.py"
         target.write_text(strategy_path.read_text(encoding="utf-8"), encoding="utf-8")
 
     def _update_config(self, name: str):
         """更新config.ini"""
+        name = sanitize_strategy_name(name)
         cfg_path = Path("config/config.ini")
         lines = cfg_path.read_text(encoding="utf-8").splitlines()
         out = []

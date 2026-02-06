@@ -17,11 +17,13 @@ from config import get_config
 from .constraint_parser import ConstraintParser
 from .iteration_engine import IterationEngine
 from .qwen_client import QwenClient
+from .path_utils import sanitize_strategy_name
 
 
 def promote_strategy(src: Path, name: str) -> Path:
     """提升策略到builtin"""
-    target = Path("strategies") / "builtin" / f"{name}.py"
+    safe_name = sanitize_strategy_name(name)
+    target = Path("strategies") / "builtin" / f"{safe_name}.py"
     target.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
     print(f"[提升] {target}")
     return target
