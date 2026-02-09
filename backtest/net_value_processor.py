@@ -989,6 +989,9 @@ def merge_net_value_from_trading_dfs(
                 warn_dd=risk_cfg.warn_dd,
                 danger_dd=risk_cfg.danger_dd,
                 lock_dd=risk_cfg.lock_dd,
+                nv_warn=risk_cfg.nv_warn,
+                nv_danger=risk_cfg.nv_danger,
+                nv_clear=risk_cfg.nv_clear,
                 nv_ratios=risk_cfg.nv_ratios,
                 dd_ratios=risk_cfg.dd_ratios,
             )
@@ -1240,6 +1243,9 @@ def save_net_value_date(*, store: MemoryStore | None = None, execution_policy=No
                     warn_dd=risk_cfg.warn_dd,
                     danger_dd=risk_cfg.danger_dd,
                     lock_dd=risk_cfg.lock_dd,
+                    nv_warn=risk_cfg.nv_warn,
+                    nv_danger=risk_cfg.nv_danger,
+                    nv_clear=risk_cfg.nv_clear,
                     nv_ratios=risk_cfg.nv_ratios,
                     dd_ratios=risk_cfg.dd_ratios,
                 )
@@ -1285,6 +1291,9 @@ def save_net_value_date(*, store: MemoryStore | None = None, execution_policy=No
                     warn_dd=risk_cfg.warn_dd,
                     danger_dd=risk_cfg.danger_dd,
                     lock_dd=risk_cfg.lock_dd,
+                    nv_warn=risk_cfg.nv_warn,
+                    nv_danger=risk_cfg.nv_danger,
+                    nv_clear=risk_cfg.nv_clear,
                     nv_ratios=risk_cfg.nv_ratios,
                     dd_ratios=risk_cfg.dd_ratios,
                 )

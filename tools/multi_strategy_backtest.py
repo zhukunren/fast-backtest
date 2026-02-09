@@ -1,11 +1,12 @@
 """
-多策略顺序回测入口：依次运行 strategies/builtin 下的策略。
+多策略顺序回测入口：默认运行 strategies/builtin，可通过参数指定目录。
 """
 from __future__ import annotations
 
 import os
 import sys
 import time
+import csv
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, List, Optional
@@ -75,19 +76,35 @@ class StrategyResult:
     error: Optional[str] = None
 
 
-def discover_builtin_modules() -> List[str]:
-    builtin_dir = ROOT / "strategies" / "builtin"
-    modules: List[str] = []
-    for path in sorted(builtin_dir.glob("*.py"), key=lambda p: p.name.casefold()):
+def _discover_strategy_files(strategy_dir: Path) -> List[Path]:
+    files: List[Path] = []
+    if not strategy_dir.is_dir():
+        return files
+    for path in sorted(strategy_dir.glob("*.py"), key=lambda p: p.name.casefold()):
         stem = path.stem
         if stem in {"__init__", "common"} or stem.startswith("__"):
             continue
-        modules.append(f"strategies.builtin.{stem}")
+        files.append(path)
+    return files
+
+
+def discover_builtin_modules() -> List[str]:
+    builtin_dir = ROOT / "strategies" / "generated"
+    modules: List[str] = []
+    for path in _discover_strategy_files(builtin_dir):
+        modules.append(f"strategies.generated.{path.stem}")
     return modules
 
 
+def _module_slug(module: str) -> str:
+    p = Path(module)
+    if p.suffix and p.exists():
+        return p.stem
+    return module.split(".")[-1]
+
+
 def prepare_env(module: str, base_output: Path) -> Path:
-    slug = module.split(".")[-1]
+    slug = _module_slug(module)
     out_root = base_output / slug
     env_map = {
         "STRATEGY_MODULE": module,
@@ -120,6 +137,40 @@ def _select_targets(argv: Iterable[str], discovered: List[str]) -> List[str]:
         wanted.append(token)
     wanted = sorted(dict.fromkeys(wanted), key=str.casefold)
     available = set(discovered)
+    missing = [m for m in wanted if m not in available]
+    if missing:
+        print(f"[WARN] 未找到策略: {', '.join(missing)}")
+    return [m for m in wanted if m in available]
+
+
+def _select_targets_in_dir(argv: Iterable[str], strategy_dir: Path, discovered: List[Path]) -> List[str]:
+    if not argv:
+        return [str(p) for p in discovered]
+    wanted: List[str] = []
+    for raw in argv:
+        token = raw.strip()
+        if not token:
+            continue
+        p = Path(token)
+        if p.exists() and p.is_file():
+            wanted.append(str(p))
+            continue
+        match = None
+        for cand in discovered:
+            if cand.name == token or cand.stem == token or cand.name.casefold() == token.casefold():
+                match = cand
+                break
+        if match is not None:
+            wanted.append(str(match))
+            continue
+        if not token.lower().endswith(".py"):
+            cand = strategy_dir / f"{token}.py"
+            if cand.exists():
+                wanted.append(str(cand))
+                continue
+        wanted.append(token)
+    wanted = sorted(dict.fromkeys(wanted), key=str.casefold)
+    available = {str(p) for p in discovered}
     missing = [m for m in wanted if m not in available]
     if missing:
         print(f"[WARN] 未找到策略: {', '.join(missing)}")
@@ -253,9 +304,68 @@ def run_one(module: str) -> StrategyResult:
     )
 
 
+def _write_summary_csv(results: List[StrategyResult], output_dir: Path) -> Path:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / "summary.csv"
+    fieldnames = [
+        "module",
+        "status",
+        "duration_sec",
+        "output_dir",
+        "cum_return",
+        "max_drawdown",
+        "error",
+    ]
+    with path.open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        for res in results:
+            writer.writerow(
+                {
+                    "module": res.module,
+                    "status": res.status,
+                    "duration_sec": round(res.duration, 6),
+                    "output_dir": str(res.output_dir),
+                    "cum_return": "" if res.cum_return is None else res.cum_return,
+                    "max_drawdown": "" if res.max_drawdown is None else res.max_drawdown,
+                    "error": "" if not res.error else res.error,
+                }
+            )
+    return path
+
+
+def _parse_strategy_dir(argv: List[str]) -> tuple[Optional[Path], List[str]]:
+    args = list(argv)
+    strategy_dir: Optional[Path] = None
+    if "--dir" in args:
+        i = args.index("--dir")
+        if i + 1 < len(args):
+            strategy_dir = Path(args[i + 1])
+            del args[i : i + 2]
+    elif "--path" in args:
+        i = args.index("--path")
+        if i + 1 < len(args):
+            strategy_dir = Path(args[i + 1])
+            del args[i : i + 2]
+    elif args:
+        p = Path(args[0])
+        if p.exists() and p.is_dir():
+            strategy_dir = p
+            del args[0]
+    env_dir = os.environ.get("STRATEGY_DIR", "").strip()
+    if strategy_dir is None and env_dir:
+        strategy_dir = Path(env_dir)
+    return strategy_dir, args
+
+
 def main() -> int:
-    discovered = discover_builtin_modules()
-    targets = _select_targets(sys.argv[1:], discovered)
+    strategy_dir, rest_args = _parse_strategy_dir(sys.argv[1:])
+    if strategy_dir is not None:
+        discovered_files = _discover_strategy_files(strategy_dir)
+        targets = _select_targets_in_dir(rest_args, strategy_dir, discovered_files)
+    else:
+        discovered = discover_builtin_modules()
+        targets = _select_targets(rest_args, discovered)
     if not targets:
         print("未找到可回测的策略模块")
         return 1
@@ -280,6 +390,8 @@ def main() -> int:
         if res.error:
             line += f", error={res.error}"
         print(line)
+    summary_path = _write_summary_csv(results, BASE_OUTPUT)
+    print(f"汇总CSV已写入: {summary_path}")
     return 0 if all(r.status in {"completed", "no_signal"} for r in results) else 1
 
 

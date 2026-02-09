@@ -27,14 +27,20 @@ class DrawdownState(Enum):
 
 _NV_RATIO_DEFAULT = (1.0, 0.8, 0.5, 0.3)
 _DD_RATIO_DEFAULT = (1.0, 0.8, 0.5, 0.3)
+_NV_THRESH_DEFAULT = (0.9, 0.8, 0.5)
 
 
-def _nv_state_from_equity(equity: float) -> RiskState:
-    if equity < 0.5:
+def _nv_state_from_equity(
+    equity: float,
+    warn_nv: float,
+    danger_nv: float,
+    clear_nv: float,
+) -> RiskState:
+    if equity < clear_nv:
         return RiskState.CLEAR
-    if equity < 0.8:
+    if equity < danger_nv:
         return RiskState.REDUCE_50
-    if equity < 0.9:
+    if equity < warn_nv:
         return RiskState.REDUCE_80
     return RiskState.NORMAL
 
@@ -134,6 +140,9 @@ def apply_risk_fsm(
     warn_dd: float,
     danger_dd: float,
     lock_dd: float,
+    nv_warn: float | None = None,
+    nv_danger: float | None = None,
+    nv_clear: float | None = None,
     nv_ratios: tuple[float, float, float, float] | None = None,
     dd_ratios: tuple[float, float, float, float] | None = None,
 ) -> dict[str, np.ndarray]:
@@ -142,6 +151,12 @@ def apply_risk_fsm(
         nv_ratios = _NV_RATIO_DEFAULT
     if dd_ratios is None:
         dd_ratios = _DD_RATIO_DEFAULT
+    if nv_warn is None:
+        nv_warn = _NV_THRESH_DEFAULT[0]
+    if nv_danger is None:
+        nv_danger = _NV_THRESH_DEFAULT[1]
+    if nv_clear is None:
+        nv_clear = _NV_THRESH_DEFAULT[2]
 
     nv_state = RiskState.NORMAL
     dd_state = DrawdownState.NORMAL
@@ -185,7 +200,7 @@ def apply_risk_fsm(
         drawdown[i] = dd
 
         if enable_nv:
-            nv_state = _nv_state_from_equity(equity)
+            nv_state = _nv_state_from_equity(equity, nv_warn, nv_danger, nv_clear)
             nv_ratio = _nv_ratio_from_state(nv_state, nv_ratios)
         else:
             nv_state = RiskState.NORMAL
@@ -253,6 +268,9 @@ def apply_risk_control(
     warn_dd: float = -0.10,
     danger_dd: float = -0.20,
     lock_dd: float = -0.30,
+    nv_warn: float = 0.9,
+    nv_danger: float = 0.8,
+    nv_clear: float = 0.5,
     nv_ratios: tuple[float, float, float, float] | None = None,
     dd_ratios: tuple[float, float, float, float] | None = None,
     keep_raw_net_value: bool = True,
@@ -314,6 +332,9 @@ def apply_risk_control(
         warn_dd=warn_dd,
         danger_dd=danger_dd,
         lock_dd=lock_dd,
+        nv_warn=nv_warn,
+        nv_danger=nv_danger,
+        nv_clear=nv_clear,
         nv_ratios=nv_ratios,
         dd_ratios=dd_ratios,
     )

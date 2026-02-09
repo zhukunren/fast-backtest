@@ -41,6 +41,10 @@ STRATEGY_META = {
     "risk_control": {
         "enable_nv": False,   # 净值风控开关
         "enable_dd": False,   # 回撤风控开关
+        # 净值触发阈值（净值 < 阈值触发对应状态）
+        "nv_warn": 0.9,
+        "nv_danger": 0.8,
+        "nv_clear": 0.5,
         # 回撤阈值（负值）：warning/danger/lock
         "warn_dd": -0.05,
         "danger_dd": -0.08,
@@ -70,7 +74,7 @@ STRATEGY_META = {
 
 # ==========================================================
 # AI 择时函数（固定名称，AI 决策择时逻辑）
-# - 仅修改 build_time_ok中的<editable> 区域 
+# - 仅修改 build_time_ok中的<editable> 区域
 # 约定：返回带 time_ok 列的指数 df
 # ==========================================================
 def build_time_ok(stock_code: str) -> pd.DataFrame:
@@ -105,7 +109,7 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
         pd.DataFrame(),
         start_date=start_date,
         end_date=end_date,
-        columns=["trade_date", "close",'volume','amount','high','low','open'],
+        columns=["trade_date", "close", "volume", "amount", "high", "low", "open"],
     )
     if index_df is None or index_df.empty:
         raise ValueError(f"index data empty for timing filter: stock_code={stock_code}")
@@ -181,7 +185,6 @@ def build_board_time_ok(board_code: str) -> pd.DataFrame:
     # apply_timing_filter 期望列名 time_ok
     idx_df["time_ok"] = idx_df["board_time_ok"]
     return idx_df[["trade_date", "time_ok", "board_time_ok"]]
-
 
 
 @lru_cache(maxsize=16)

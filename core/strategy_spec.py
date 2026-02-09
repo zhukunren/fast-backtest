@@ -42,6 +42,9 @@ class RiskControlSpec:
     warn_dd: float
     danger_dd: float
     lock_dd: float
+    nv_warn: float
+    nv_danger: float
+    nv_clear: float
     nv_ratios: tuple[float, float, float, float]
     dd_ratios: tuple[float, float, float, float]
 
@@ -56,6 +59,9 @@ class RiskControlSpec:
             "warn_dd": float(self.warn_dd),
             "danger_dd": float(self.danger_dd),
             "lock_dd": float(self.lock_dd),
+            "nv_warn": float(self.nv_warn),
+            "nv_danger": float(self.nv_danger),
+            "nv_clear": float(self.nv_clear),
             "nv_ratios": list(self.nv_ratios),
             "dd_ratios": list(self.dd_ratios),
         }
@@ -239,6 +245,21 @@ def get_strategy_risk_config() -> RiskControlSpec:
     warn_dd = _optional_float(risk.get("warn_dd", risk.get("risk_warn_dd")), field="risk.warn_dd", default=-0.10)
     danger_dd = _optional_float(risk.get("danger_dd", risk.get("risk_danger_dd")), field="risk.danger_dd", default=-0.20)
     lock_dd = _optional_float(risk.get("lock_dd", risk.get("risk_lock_dd")), field="risk.lock_dd", default=-0.30)
+    nv_warn = _optional_float(
+        risk.get("nv_warn", risk.get("nv_warning", risk.get("risk_nv_warn", risk.get("risk_nv_warning")))),
+        field="risk.nv_warn",
+        default=0.9,
+    )
+    nv_danger = _optional_float(
+        risk.get("nv_danger", risk.get("risk_nv_danger")),
+        field="risk.nv_danger",
+        default=0.8,
+    )
+    nv_clear = _optional_float(
+        risk.get("nv_clear", risk.get("risk_nv_clear")),
+        field="risk.nv_clear",
+        default=0.5,
+    )
 
     nv_ratio_normal = _optional_float(
         risk.get("nv_ratio_normal", risk.get("risk_nv_ratio_normal")),
@@ -298,6 +319,9 @@ def get_strategy_risk_config() -> RiskControlSpec:
         warn_dd=warn_dd,
         danger_dd=danger_dd,
         lock_dd=lock_dd,
+        nv_warn=nv_warn,
+        nv_danger=nv_danger,
+        nv_clear=nv_clear,
         nv_ratios=nv_ratios,
         dd_ratios=dd_ratios,
     )
