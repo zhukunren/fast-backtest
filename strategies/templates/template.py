@@ -102,7 +102,7 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     if not stock_code:
         stock_code = "UNKNOWN"
     #<editable id="index_code">
-    index_code = "000300.SH" #可选指数：000300.SH(沪深300) 000001.SH(上证指数) 399001.SZ(深证成指) 000016.SH(上证50) 000905.SH(中证1000) 000300.SH(沪深300) 
+    index_code = "399006.SH" #可选指数：000300.SH(沪深300) 000001.SH(上证指数) 399001.SZ(深证成指) 000016.SH(上证50) 000905.SH(中证1000) 000300.SH(沪深300) 
     #</editable>
     index_df = read_index_cached(
         index_code,

@@ -6,7 +6,7 @@
 
 ## 文档入口
 - `docs/README.md`（索引）
-- `docs/handbook.md`（综合使用手册）
+- `docs/handbook.md`（综合使用手册，含多因子框架改造方向）
 - `docs/validation/pydantic.md`（数据校验）
 - `docs/ai/README.md`（AI 工作流）
 

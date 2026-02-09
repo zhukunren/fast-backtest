@@ -89,7 +89,7 @@ def _discover_strategy_files(strategy_dir: Path) -> List[Path]:
 
 
 def discover_builtin_modules() -> List[str]:
-    builtin_dir = ROOT / "strategies" / "generated"
+    builtin_dir = ROOT / "qualified_functions" 
     modules: List[str] = []
     for path in _discover_strategy_files(builtin_dir):
         modules.append(f"strategies.generated.{path.stem}")

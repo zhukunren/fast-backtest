@@ -101,6 +101,24 @@ data_loader -> trade_function (策略)
 - 板块成分：从 `data/ths_index_member_dict.json` 读取，`get_board_members()` / `get_all_board_codes()` 提供缓存。  
 - 推荐在 `trade_function` 内：先 `normalize_columns` → `parse_trade_date` → 校验 → 计算信号 → `apply_timing_filter`。
 
+### 7.1 多因子框架改造方向（规划，未落地）
+目标：在现有 TopN 信号框架上，引入“多因子横截面排序”的标准化流程（仅规划，尚未实现）。
+
+**方向 A：轻量多因子 TopN（低成本）**
+- 因子由 `trade_function` 计算并合成 `score`，`sort_spec=["-score"]`。
+- 不做横截面标准化/中性化，适合快速迭代与线上验证。
+- 仅策略层改动，无需改动回测流水线。
+
+**方向 B：标准横截面多因子（中性化）**
+- 在 TopN 合并阶段（`backtest/signal_processor.py`）对同日候选集做横截面处理：rank/z-score/去极值。
+- 可接入市值/行业数据做中性化（分组 z-score 或回归残差化）。
+- 需要保证同日因子可比性，并处理缺失值/对齐策略。
+
+**方向 C：全市场横截面多因子（研究级）**
+- 新增“全量因子面板”输出（`backtest/engine.py` 增加 `*_factor.csv` 或内存存储）。
+- 用全市场日度因子面板做横截面标准化/中性化，再生成 `score_cs` 用于 TopN。
+- 数据量大、IO 成本高，但研究质量更高。
+
 ---
 
 ## 8. 股票池与数据源

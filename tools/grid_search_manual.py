@@ -105,7 +105,7 @@ def _replace_strategy_meta(code: str, *, use_index_timing: bool, num_j: int, num
 
 
 def _build_common_blocks(use_index_timing: bool) -> Dict[str, str]:
-    index_code = 'index_code = "399006.SZ"'
+    index_code = 'index_code = "000001.SH"'
     timing_filter = "\n".join(
         [
             "# ======指数择时：中期趋势向上才允许买入======",
@@ -700,6 +700,10 @@ def main() -> int:
     for params in breakout_diversify:
         candidates.append(("breakout", params, False, 3, 1))
         candidates.append(("breakout", params, False, 5, 2))
+
+    family_filter = os.environ.get("GRID_FAMILY", "").strip().lower()
+    if family_filter:
+        candidates = [c for c in candidates if c[0] == family_filter]
 
     results: List[RunResult] = []
     t0 = time.time()
