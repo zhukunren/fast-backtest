@@ -33,7 +33,7 @@ from strategies.templates.guardrails import apply_guardrails
 STRATEGY_META = {
     "sort_spec": ["-score"],
     "use_index_timing": True,  # 是否启用择时
-    "use_board_timing": True,  # 是否启用板块指数择时
+    "use_board_timing": False,  # 是否启用板块指数择时
     "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
     "require_board_member": False,  # 是否仅允许板块成分股参与买入
     "portfolio_num_j": 5,  # 滚动仓位，资金分为N个仓位
@@ -41,6 +41,10 @@ STRATEGY_META = {
     "risk_control": {
         "enable_nv": False,   # 净值风控开关
         "enable_dd": False,   # 回撤风控开关
+        # 净值触发阈值（净值 < 阈值触发对应状态）
+        "nv_warn": 0.9,
+        "nv_danger": 0.8,
+        "nv_clear": 0.5,
         # 回撤阈值（负值）：warning/danger/lock
         "warn_dd": -0.05,
         "danger_dd": -0.08,
@@ -98,7 +102,7 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     if not stock_code:
         stock_code = "UNKNOWN"
     #<editable id="index_code">
-    index_code = "000001.SH"
+    index_code = "000300.SH"
     #</editable>
     index_df = read_index_cached(
         index_code,
@@ -116,11 +120,12 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     index_df["trade_date"] = pd.to_datetime(index_df["trade_date"], errors="raise").dt.normalize()
     index_df = index_df.sort_values("trade_date", kind="mergesort")
     #<editable id="timing_filter">
-    # timing: momentum (10/20)
+    # timing: HS300 trend filter (MA20 > MA60) with 20-day momentum
     index_df["close"] = pd.to_numeric(index_df["close"], errors="raise")
-    ret_s = index_df["close"].pct_change(10)
-    ret_l = index_df["close"].pct_change(20)
-    idx_signal = (ret_s > 0) & (ret_l > 0)
+    ma20 = index_df["close"].rolling(20, min_periods=20).mean()
+    ma60 = index_df["close"].rolling(60, min_periods=60).mean()
+    mom_20 = index_df["close"].pct_change(20)
+    idx_signal = (ma20 > ma60) & (mom_20 > 0)
     index_df["time_ok"] = idx_signal.fillna(False).astype(bool)
     #</editable>
     return index_df
@@ -232,40 +237,52 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     # 1) 指标计算区（ONLY indicators）需AI自主决策，禁止使用未来数据
     # ==========================================================
     # <editable id="indicators">
-    # ====== Style 23: Volatility-Confirmed Reversal (id=1002) ======
+    # ====== Style 60: Relative Strength Trend with Low Volatility (id=1006) ======
     df["ret_1"] = df["close"].pct_change(1)
-    df["ret_3"] = df["close"].pct_change(3)
-    df["ret_5"] = df["close"].pct_change(8)
-    df["vol_ma"] = df["volume"].rolling(30, min_periods=30).mean()
-    df["vol_ratio"] = df["volume"] / df["vol_ma"]
-    df["ma_fast"] = df["close"].rolling(20, min_periods=20).mean()
-    df["ma_fast_slope"] = df["ma_fast"] - df["ma_fast"].shift(3)
-    df["vol_ratio"] = df["vol_ratio"].replace([np.inf, -np.inf], np.nan)
+    df["ret_5"] = df["close"].pct_change(5)
+    df["ret_20"] = df["close"].pct_change(20)
+    df["ret_60"] = df["close"].pct_change(60)
+    df["ret_120"] = df["close"].pct_change(120)
 
-    # 当日振幅
+    # 均线趋势
+    df["ma20"] = df["close"].rolling(20, min_periods=20).mean()
+    df["ma60"] = df["close"].rolling(60, min_periods=60).mean()
+    df["ma120"] = df["close"].rolling(120, min_periods=120).mean()
+    df["ma20_slope"] = df["ma20"] - df["ma20"].shift(5)
+
+    # 波动率与日内振幅
+    df["vol_20"] = df["ret_1"].rolling(20, min_periods=20).std()
+    df["vol_60"] = df["ret_1"].rolling(60, min_periods=60).std()
     df["range_pct"] = (df["high"] - df["low"]) / df["close"]
 
-    # RSI(6)
-    delta = df["close"].diff()
-    gain = delta.clip(lower=0).rolling(6, min_periods=6).mean()
-    loss = (-delta.clip(upper=0)).rolling(6, min_periods=6).mean()
-    rs = gain / loss
-    df["rsi_6"] = 100 - (100 / (1 + rs))
+    # 量能
+    df["vol_ma20"] = df["volume"].rolling(20, min_periods=20).mean()
+    df["vol_ratio"] = (df["volume"] / df["vol_ma20"]).replace([np.inf, -np.inf], np.nan)
     # </editable>
-
+    
     # ==========================================================
     # 1.2) TopN 排名特征计算区（ONLY topn-rank features）需AI自主决策，禁止使用未来数据
     # ==========================================================
     # <editable id="topn_features">
-    # ====== TopN Score ======
-    rsi_score = ((60 - df["rsi_6"]) / 60.0).clip(lower=0.0, upper=1.0)
-    score_raw = (
-        (-df["ret_1"])
-        + 0.6 * (df["vol_ratio"] - 1.0)
-        - 1.8 * df["range_pct"]
-        + 0.1 * rsi_score
+    # ====== TopN 评分：相对强度 + 趋势 + 量能 - 波动惩罚 ======
+    trend_score = (df["ma20"] / df["ma60"] - 1.0).clip(lower=-0.2, upper=0.3)
+    mom_score = (0.7 * df["ret_60"] + 0.3 * df["ret_20"]).clip(lower=-0.3, upper=1.0)
+    rs_score = (df["ret_120"] - df["ret_20"]).clip(lower=-0.4, upper=0.8)
+    vol_boost = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=2.5)
+    vol_penalty = df["vol_20"].clip(lower=0.0, upper=0.12) + 0.5 * df["vol_60"].clip(
+        lower=0.0, upper=0.12
     )
-    df["score"] = score_raw.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+    range_penalty = df["range_pct"].clip(lower=0.0, upper=0.15)
+
+    raw_score = (
+        1.2 * mom_score
+        + 0.7 * trend_score
+        + 0.5 * rs_score
+        + 0.3 * vol_boost
+        - 1.4 * vol_penalty
+        - 0.4 * range_penalty
+    )
+    df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
     # </editable>
 
     # ==========================================================
@@ -336,15 +353,19 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     # 2) 条件计算区（ONLY conditions）需AI自主决策，禁止使用未来数据
     # ==========================================================
     # <editable id="conditions">
-    # ====== Conditions ======
-    buy_cond = (
-        (df["ret_1"] < -0.03)
-        & (df["vol_ratio"] > 1.3)
-        & (df["close"] > df["ma_fast"])
-        & (df["ma_fast_slope"] > 0)
-        & (df["range_pct"] > 0.01)
-    )
-    sell_cond = (df["ret_1"] > 0) | (df["ret_5"] > 0.04) | (df["close"] < df["ma_fast"])
+    # ====== 入场：强势趋势 + 低波动 + 量能稳定 ======
+    trend_ok = (df["ma20"] > df["ma60"]) & (df["ma60"] > df["ma120"]) & (df["ma20_slope"] > 0)
+    momentum_ok = (df["ret_60"] > 0.20) & (df["ret_20"] > 0.05)
+    vol_ok = (df["vol_20"] < 0.08) & (df["range_pct"] < 0.12)
+    volume_ok = (df["vol_ratio"] > 0.8) & (df["vol_ratio"] < 3.0)
+    buy_cond = trend_ok & momentum_ok & vol_ok & volume_ok
+
+    # ====== 出场：趋势破坏或动量衰减 ======
+    trend_break = df["close"] < df["ma20"]
+    momentum_break = (df["ret_20"] < -0.05) | (df["ret_60"] < 0.05)
+    hard_stop = df["ret_1"] < -0.09
+    sell_cond = trend_break | momentum_break | hard_stop
+
     buy_cond = buy_cond.fillna(False)
     sell_cond = sell_cond.fillna(False)
     # </editable>

@@ -62,6 +62,13 @@ def clear_output_files(cfg, *, store=None) -> None:
     clear_memory_outputs(store=store)
 
 
+# ===== 用户配置区域 =====
+# 修改下面的目录路径来指定批量回测的策略目录
+BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "generated"
+# 其他常用目录：
+# BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "custom"
+# ===== 配置区域结束 =====
+
 BASE_OUTPUT = ROOT / "output" / "multi_strategy"
 
 
@@ -89,7 +96,7 @@ def _discover_strategy_files(strategy_dir: Path) -> List[Path]:
 
 
 def discover_builtin_modules() -> List[str]:
-    builtin_dir = ROOT / "qualified_functions" 
+    builtin_dir = BACKTEST_STRATEGY_DIR
     modules: List[str] = []
     for path in _discover_strategy_files(builtin_dir):
         modules.append(f"strategies.generated.{path.stem}")

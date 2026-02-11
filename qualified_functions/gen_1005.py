@@ -33,7 +33,7 @@ from strategies.templates.guardrails import apply_guardrails
 STRATEGY_META = {
     "sort_spec": ["-score"],
     "use_index_timing": True,  # 是否启用择时
-    "use_board_timing": True,  # 是否启用板块指数择时
+    "use_board_timing": False,  # 是否启用板块指数择时
     "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
     "require_board_member": False,  # 是否仅允许板块成分股参与买入
     "portfolio_num_j": 5,  # 滚动仓位，资金分为N个仓位
@@ -102,7 +102,7 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
     if not stock_code:
         stock_code = "UNKNOWN"
     #<editable id="index_code">
-    index_code = "000001.SH" #可选指数：000300.SH(沪深300) 000001.SH(上证指数) 399001.SZ(深证成指) 000016.SH(上证50) 000905.SH(中证1000)
+    index_code = "000001.SH"
     #</editable>
     index_df = read_index_cached(
         index_code,
@@ -236,49 +236,57 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     # 1) 指标计算区（ONLY indicators）需AI自主决策，禁止使用未来数据
     # ==========================================================
     # <editable id="indicators">
-    # ======风格：下影线反转 + 放量确认（无未来函数）======
+    # ====== Style 46: Bollinger Oversold Rebound (id=1005) ======
     df["ret_1"] = df["close"].pct_change(1)
     df["ret_3"] = df["close"].pct_change(3)
-    df["ret_5"] = df["close"].pct_change(8)
+    df["ret_5"] = df["close"].pct_change(5)
 
-    df["vol_ma"] = df["volume"].rolling(30, min_periods=30).mean()
-    df["vol_ratio"] = df["volume"] / df["vol_ma"]
+    # Bollinger & z-score
+    df["ma20"] = df["close"].rolling(20, min_periods=20).mean()
+    df["std_20"] = df["close"].rolling(20, min_periods=20).std()
+    df["upper"] = df["ma20"] + 2.0 * df["std_20"]
+    df["lower"] = df["ma20"] - 2.0 * df["std_20"]
+    df["zscore"] = (df["close"] - df["ma20"]) / df["std_20"]
+
+    # RSI(14)
+    delta = df["close"].diff()
+    gain = delta.clip(lower=0).rolling(14, min_periods=14).mean()
+    loss = (-delta.clip(upper=0)).rolling(14, min_periods=14).mean()
+    rs = gain / loss
+    df["rsi_14"] = 100 - (100 / (1 + rs))
+
+    # 量能
+    df["vol_ma20"] = df["volume"].rolling(20, min_periods=20).mean()
+    df["vol_ratio"] = df["volume"] / df["vol_ma20"]
     df["vol_ratio"] = df["vol_ratio"].replace([np.inf, -np.inf], np.nan)
 
-    df["ma_fast"] = df["close"].rolling(20, min_periods=20).mean()
-    df["ma_fast_slope"] = df["ma_fast"] - df["ma_fast"].shift(3)
-
-    # K线结构
-    candle_range = (df["high"] - df["low"]).replace(0, np.nan)
-    body = (df["close"] - df["open"]).abs()
-    lower_shadow = (df[["open", "close"]].min(axis=1) - df["low"]).clip(lower=0)
+    # 振幅与收盘位置
+    price_range = (df["high"] - df["low"]).replace(0, np.nan)
     df["range_pct"] = (df["high"] - df["low"]) / df["close"]
-    df["lower_shadow_pct"] = lower_shadow / candle_range
-    df["body_pct"] = body / candle_range
+    df["close_pos"] = (df["close"] - df["low"]) / price_range
 
-    # RSI(6)
-    delta = df["close"].diff()
-    gain = delta.clip(lower=0).rolling(6, min_periods=6).mean()
-    loss = (-delta.clip(upper=0)).rolling(6, min_periods=6).mean()
-    rs = gain / loss
-    df["rsi_6"] = 100 - (100 / (1 + rs))
+    prev_close = df["close"].shift(1)
+    df["gap"] = df["open"] / prev_close - 1.0
     # </editable>
     
     # ==========================================================
     # 1.2) TopN 排名特征计算区（ONLY topn-rank features）需AI自主决策，禁止使用未来数据
     # ==========================================================
     # <editable id="topn_features">
-    # ======TopN 评分：下影线强度 + 放量 + 反转幅度======
-    rsi_score = ((60 - df["rsi_6"]) / 60.0).clip(lower=0.0, upper=1.0)
-    raw_score = (
-        (-df["ret_1"])
-        + 0.6 * (df["vol_ratio"] - 1.0)
-        - 1.8 * df["range_pct"]
-        + 0.1 * rsi_score
-        + 0.05 * df["lower_shadow_pct"]
-    )
+    # ====== TopN 评分：超跌程度 + 放量反转 + 低风险 ======
+    z_score = (-df["zscore"]).clip(lower=0.0, upper=4.0)
+    rsi_score = ((40 - df["rsi_14"]) / 40.0).clip(lower=0.0, upper=1.0)
+    vol_boost = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=3.0)
+    close_strength = df["close_pos"].clip(lower=0.0, upper=1.0)
+    range_penalty = df["range_pct"].clip(lower=0.0, upper=0.20)
 
-    # 关键：避免 NaN 导致排序退化
+    raw_score = (
+        1.20 * z_score
+        + 0.80 * rsi_score
+        + 0.50 * vol_boost
+        + 0.30 * close_strength
+        - 0.90 * range_penalty
+    )
     df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
     # </editable>
 
@@ -350,17 +358,19 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     # 2) 条件计算区（ONLY conditions）需AI自主决策，禁止使用未来数据
     # ==========================================================
     # <editable id="conditions">
-    # ======入场：长下影线反转 + 放量 + 均线向上======
-    buy_cond = (
-        (df["ret_1"] < -0.03)
-        & (df["vol_ratio"] > 1.3)
-        & (df["close"] > df["ma_fast"])
-        & (df["ma_fast_slope"] > 0)
-        & (df["range_pct"] > 0.01)
-    )
+    # ====== 入场：触及下轨 + RSI 超跌 + 放量收回 ======
+    oversold = (df["close"] < df["lower"]) | (df["zscore"] < -1.2)
+    rsi_ok = df["rsi_14"] < 35
+    volume_ok = df["vol_ratio"] > 1.2
+    rebound_ok = df["close_pos"] > 0.6
+    drop_ok = (df["gap"] < -0.01) | (df["ret_1"] < -0.03)
+    risk_ok = df["range_pct"] < 0.12
+    buy_cond = oversold & rsi_ok & volume_ok & rebound_ok & drop_ok & risk_ok
 
-    # ======出场：反弹结束或跌破短均线======
-    sell_cond = (df["ret_1"] > 0) | (df["ret_5"] > 0.04) | (df["close"] < df["ma_fast"])
+    # ====== 出场：回归均线 / RSI 回暖 / 止损 ======
+    take_profit = (df["close"] >= df["ma20"]) | (df["rsi_14"] > 55) | (df["ret_3"] > 0.06)
+    stop_loss = (df["close"] < df["lower"] * 0.97) | (df["ret_1"] < -0.07)
+    sell_cond = take_profit | stop_loss
 
     buy_cond = buy_cond.fillna(False)
     sell_cond = sell_cond.fillna(False)

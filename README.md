@@ -9,6 +9,8 @@
 - `docs/handbook.md`（综合使用手册，含多因子框架改造方向）
 - `docs/validation/pydantic.md`（数据校验）
 - `docs/ai/README.md`（AI 工作流）
+- `docs/management_report_2026-02-11_final.docx`（管理层汇报，简版）
+- `docs/management_report_2026-02-11_fixed_v2.docx`（管理层汇报，长版）
 
 ---
 
