@@ -40,6 +40,7 @@ from config import get_config
 from core import clear_memory_outputs, set_strategy_module, create_store, MemoryStore
 from strategies import load_strategy
 from .logger import get_logger
+from .strategy_security import validate_strategy_path_security
 
 
 class BacktestExecutor:
@@ -85,6 +86,7 @@ class BacktestExecutor:
 
         # 动态加载策略
         try:
+            validate_strategy_path_security(strategy_path)
             self.logger.info(
                 "回测开始: strategy=%s start=%s end=%s fast=%s",
                 strategy_path,
@@ -96,6 +98,8 @@ class BacktestExecutor:
             set_strategy_module(strategy)
         except Exception as e:
             self.logger.exception("策略加载失败: %s", e)
+            if isinstance(e, ValueError):
+                raise RuntimeError(f"策略安全校验失败: {e}") from None
             raise RuntimeError(f"策略加载失败: {e}") from None
 
         # 执行回测
