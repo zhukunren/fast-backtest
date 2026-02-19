@@ -165,6 +165,8 @@ class AIConfig:
     max_tokens: int
     timeout_sec: int
     max_iters: int
+    candidates_per_iter: int
+    candidate_gen_workers: int
     output_dir: str
     promote_on_success: bool
 
@@ -461,13 +463,22 @@ def load_config() -> AppConfig:
 
     # --- ai ---
     ai_provider = _pick_env("AI_PROVIDER", parser.get("ai", "provider", fallback="qwen")).strip() or "qwen"
-    ai_key_env = parser.get("ai", "api_key_env", fallback="QWEN_API_KEY").strip() or "QWEN_API_KEY"
+    provider_norm = ai_provider.lower()
+    default_key_env = "OPENAI_API_KEY" if provider_norm in {"openai", "codex"} else "QWEN_API_KEY"
+    default_model = "gpt-4o-mini" if provider_norm in {"openai", "codex"} else "qwen-plus"
+    default_base_url = (
+        "https://api.openai.com/v1"
+        if provider_norm in {"openai", "codex"}
+        else "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    )
+
+    ai_key_env = parser.get("ai", "api_key_env", fallback=default_key_env).strip() or default_key_env
     ai_key = _pick_env(ai_key_env, parser.get("ai", "api_key", fallback="")).strip()
-    ai_model = _pick_env("AI_MODEL", parser.get("ai", "model", fallback="qwen-plus")).strip() or "qwen-plus"
+    ai_model = _pick_env("AI_MODEL", parser.get("ai", "model", fallback=default_model)).strip() or default_model
     ai_base_url = _pick_env(
         "AI_BASE_URL",
-        parser.get("ai", "base_url", fallback="https://dashscope.aliyuncs.com/compatible-mode/v1"),
-    ).strip() or "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        parser.get("ai", "base_url", fallback=default_base_url),
+    ).strip() or default_base_url
     ai_temperature = _parse_float(
         _pick_env("AI_TEMPERATURE", parser.get("ai", "temperature", fallback="0.2")),
         0.2,
@@ -484,6 +495,16 @@ def load_config() -> AppConfig:
         _pick_env("AI_MAX_ITERS", parser.get("ai", "max_iters", fallback="5")),
         5,
     )
+    ai_candidates_per_iter = _parse_int(
+        _pick_env("AI_CANDIDATES_PER_ITER", parser.get("ai", "candidates_per_iter", fallback="1")),
+        1,
+    )
+    ai_candidates_per_iter = max(1, ai_candidates_per_iter)
+    ai_candidate_gen_workers = _parse_int(
+        _pick_env("AI_CANDIDATE_GEN_WORKERS", parser.get("ai", "candidate_gen_workers", fallback="0")),
+        0,
+    )
+    ai_candidate_gen_workers = max(0, ai_candidate_gen_workers)
     ai_output_dir = _pick_env("AI_OUTPUT_DIR", parser.get("ai", "output_dir", fallback="ai/output/ai_runs")).strip()
     if not ai_output_dir:
         ai_output_dir = "ai/output/ai_runs"
@@ -501,6 +522,8 @@ def load_config() -> AppConfig:
         max_tokens=ai_max_tokens,
         timeout_sec=ai_timeout,
         max_iters=ai_max_iters,
+        candidates_per_iter=ai_candidates_per_iter,
+        candidate_gen_workers=ai_candidate_gen_workers,
         output_dir=ai_output_dir,
         promote_on_success=ai_promote,
     )

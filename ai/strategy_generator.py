@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .constraint_parser import Constraint
-from .qwen_client import QwenClient
+from .llm_client import LLMClient
 
 _CODE_FENCE_RE = re.compile(r"```(?:python)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 _CTRL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
@@ -109,7 +109,7 @@ class StrategyGenerator:
 
     def __init__(
         self,
-        client: QwenClient,
+        client: LLMClient,
         template_path: Path,
         *,
         temperature: float = 0.2,

@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ai import ConstraintParser, IterationEngine, QwenClient
+from ai import ConstraintParser, IterationEngine, build_llm_client
 from config import get_config
 
 
@@ -37,18 +37,14 @@ def test_ai_smoke_initialization() -> None:
     for c in constraints:
         print(f"  - Constraint: {c.metric} {c.op} {c.value}")
 
-    # 3. 测试Qwen客户端初始化
-    print("\n[TEST 3] Qwen Client Initialization...")
-    client = QwenClient(
-        api_key=cfg.ai.api_key,
-        model=cfg.ai.model,
-        base_url=cfg.ai.base_url,
-        timeout_sec=cfg.ai.timeout_sec,
-    )
-    assert client.model == cfg.ai.model, "QwenClient model mismatch"
-    print("[OK] Qwen client initialized successfully")
-    print(f"  - Model: {client.model}")
-    print(f"  - Base URL: {client.base_url}")
+    # 3. 测试LLM客户端初始化
+    print("\n[TEST 3] LLM Client Initialization...")
+    client = build_llm_client(cfg.ai)
+    assert getattr(client, "model", "") == cfg.ai.model, "LLM client model mismatch"
+    print("[OK] LLM client initialized successfully")
+    print(f"  - Provider: {cfg.ai.provider}")
+    print(f"  - Model: {getattr(client, 'model', '')}")
+    print(f"  - Base URL: {getattr(client, 'base_url', '')}")
 
     # 4. 测试迭代引擎初始化
     print("\n[TEST 4] Iteration Engine Initialization...")

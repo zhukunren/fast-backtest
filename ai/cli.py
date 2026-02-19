@@ -16,7 +16,7 @@ from config import get_config
 
 from .constraint_parser import ConstraintParser
 from .iteration_engine import IterationEngine
-from .qwen_client import QwenClient
+from .client_factory import build_llm_client
 from .path_utils import sanitize_strategy_name
 
 
@@ -70,6 +70,16 @@ def main() -> int:
     parser.add_argument("--promote", action="store_true", help="成功后提升到builtin")
     parser.add_argument("--update-config", action="store_true", help="更新config.ini")
     parser.add_argument("--optimize", action="store_true", help="启用VIP约束优化模式")
+    parser.add_argument(
+        "--candidate-count",
+        type=int,
+        help="每轮候选数（默认使用配置 ai.candidates_per_iter）",
+    )
+    parser.add_argument(
+        "--candidate-gen-workers",
+        type=int,
+        help="候选并发生成线程数（默认使用配置 ai.candidate_gen_workers）",
+    )
 
     args = parser.parse_args()
 
@@ -95,14 +105,9 @@ def main() -> int:
 
     # 初始化组件
     try:
-        client = QwenClient(
-            api_key=cfg.ai.api_key,
-            model=cfg.ai.model,
-            base_url=cfg.ai.base_url,
-            timeout_sec=cfg.ai.timeout_sec,
-        )
+        client = build_llm_client(cfg.ai)
     except Exception as e:
-        print(f"[错误] 初始化Qwen客户端失败: {e}")
+        print(f"[错误] 初始化AI客户端失败: {e}")
         return 1
 
     if args.optimize:
@@ -134,6 +139,8 @@ def main() -> int:
             end_time,
             name_hint=args.name,
             fast_pipeline=fast_pipeline,
+            candidate_count=args.candidate_count,
+            candidate_gen_workers=args.candidate_gen_workers,
         )
 
         # 后处理

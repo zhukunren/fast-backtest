@@ -15,7 +15,10 @@
 """
 
 # ============= 核心AI生成功能 =============
+from .llm_client import LLMClient
+from .client_factory import build_llm_client
 from .qwen_client import QwenClient
+from .openai_client import OpenAIClient
 from .constraint_parser import Constraint, ConstraintParser
 from .strategy_generator import StrategyGenerator
 from .backtest_executor import BacktestExecutor
@@ -41,7 +44,10 @@ def _lazy_import_ui():
 
 __all__ = [
     # 核心AI生成API
+    "LLMClient",
+    "build_llm_client",
     "QwenClient",
+    "OpenAIClient",
     "ConstraintParser",
     "Constraint",
     "StrategyGenerator",
@@ -55,7 +61,10 @@ __all__ = [
 __version__ = "1.0.0"
 __components__ = {
     "core": [
+        "LLMClient",        # LLM 客户端协议
+        "build_llm_client", # 根据 provider 构建客户端
         "QwenClient",        # Qwen API客户端
+        "OpenAIClient",      # OpenAI API客户端
         "ConstraintParser",  # 约束条件解析
         "StrategyGenerator", # 策略代码生成
         "BacktestExecutor",  # 回测执行

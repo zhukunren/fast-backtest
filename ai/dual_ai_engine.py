@@ -12,7 +12,7 @@ from ai.constraint_parser import Constraint, ConstraintParser
 from ai.strategy_generator import StrategyGenerator
 from ai.backtest_executor import BacktestExecutor
 from ai.metrics_analyzer import MetricsAnalyzer
-from ai.qwen_client import QwenClient
+from ai.client_factory import build_llm_client
 from ai.logger import get_logger
 from ai.path_utils import sanitize_strategy_name
 from ai.strategy_security import validate_strategy_code_security
@@ -30,12 +30,7 @@ class BasicAIEngine:
 
     def __init__(self):
         cfg = get_config()
-        self.client = QwenClient(
-            api_key=cfg.ai.api_key,
-            model=cfg.ai.model,
-            base_url=cfg.ai.base_url,
-            timeout_sec=cfg.ai.timeout_sec,
-        )
+        self.client = build_llm_client(cfg.ai)
         self.generator = StrategyGenerator(
             self.client,
             Path("strategies/templates/template.py"),
@@ -187,12 +182,7 @@ class VIPIterationEngine:
         from ai.iteration_engine import IterationEngine
 
         cfg = get_config()
-        self.client = QwenClient(
-            api_key=cfg.ai.api_key,
-            model=cfg.ai.model,
-            base_url=cfg.ai.base_url,
-            timeout_sec=cfg.ai.timeout_sec,
-        )
+        self.client = build_llm_client(cfg.ai)
         self.parser = ConstraintParser()
         self.iteration_engine = IterationEngine(
             self.client,

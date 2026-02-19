@@ -53,7 +53,7 @@ from .logger import get_logger
 from .metrics_analyzer import MetricsAnalyzer
 from .backtest_executor import BacktestExecutor
 from .strategy_generator import StrategyGenerator
-from .qwen_client import QwenClient
+from .client_factory import build_llm_client
 from .auth_system import get_auth_system
 from .path_utils import sanitize_strategy_name
 from .user_management import (
@@ -630,19 +630,19 @@ def _append_job_log(job: JobRecord, message: str, log_type: str = "info") -> Non
     _log_web(prefix + message, log_type=log_type)
 
 
-def _build_qwen_client() -> QwenClient:
+def _build_llm_client():
     cfg = get_config()
-    return QwenClient(
-        api_key=cfg.ai.api_key,
-        model=cfg.ai.model,
-        base_url=cfg.ai.base_url,
-        timeout_sec=cfg.ai.timeout_sec,
-    )
+    return build_llm_client(cfg.ai)
+
+
+def _build_qwen_client():
+    # 兼容旧调用名称
+    return _build_llm_client()
 
 
 def _build_strategy_generator() -> StrategyGenerator:
     cfg = get_config()
-    client = _build_qwen_client()
+    client = _build_llm_client()
     return StrategyGenerator(
         client,
         Path("strategies/templates/template.py"),
@@ -2523,7 +2523,7 @@ def api_optimize():
     prompt = "\n".join([line for line in prompt_lines if line])
 
     try:
-        client = _build_qwen_client()
+        client = _build_llm_client()
         cfg = get_config()
         response = client.chat(
             messages=[
@@ -2846,6 +2846,14 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
     start_time = _normalize_date(payload.get("start_time") or cfg.backtest.start_time)
     end_time = _normalize_date(payload.get("end_time") or cfg.backtest.end_time)
     max_iters = int(payload.get("max_iters") or cfg.ai.max_iters or 5)
+    try:
+        candidate_count = int(payload.get("candidate_count") or payload.get("candidates_per_iter") or 0)
+    except Exception:
+        candidate_count = 0
+    try:
+        candidate_gen_workers = int(payload.get("candidate_gen_workers") or 0)
+    except Exception:
+        candidate_gen_workers = 0
     goal = payload.get("goal")
     target_value = payload.get("target_value")
     constraints = _goal_to_constraints(goal, target_value)
@@ -2863,7 +2871,7 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
         with CONFIG_LOCK:
             with _with_user_output_env(user_id):
                 engine = IterationEngine(
-                    _build_qwen_client(),
+            _build_llm_client(),
                     Path("strategies/templates/template.py"),
                     _get_user_output_root(user_id) / "ai_runs",
                     temperature=cfg.ai.temperature,
@@ -2877,6 +2885,8 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
                     end_time=end_time,
                     name_hint="vip_strategy",
                     fast_pipeline=True,
+                    candidate_count=(candidate_count if candidate_count > 0 else None),
+                    candidate_gen_workers=(candidate_gen_workers if candidate_gen_workers > 0 else None),
                 )
 
         vip_iters = []
@@ -3093,6 +3103,8 @@ def _run_generation_optimize(
     log("模式: 约束优化", "info")
 
     cfg = get_config()
+    candidate_count = max(1, int(getattr(cfg.ai, "candidates_per_iter", 1)))
+    candidate_gen_workers = max(0, int(getattr(cfg.ai, "candidate_gen_workers", 0)))
 
     # 解析约束
     log("解析约束条件...", "info")
@@ -3102,13 +3114,8 @@ def _run_generation_optimize(
         log(f"  - {c.metric} {c.op} {c.value}", "info")
 
     # 初始化组件
-    log("初始化Qwen客户端...", "info")
-    client = QwenClient(
-        api_key=cfg.ai.api_key,
-        model=cfg.ai.model,
-        base_url=cfg.ai.base_url,
-        timeout_sec=cfg.ai.timeout_sec,
-    )
+    log("初始化AI客户端...", "info")
+    client = _build_llm_client()
 
     # 创建引擎
     template_path = Path("strategies") / "templates" / "template.py"
@@ -3156,6 +3163,8 @@ def _run_generation_optimize(
         end_time,
         name_hint=name,
         fast_pipeline=fast_pipeline,
+        candidate_count=candidate_count,
+        candidate_gen_workers=(candidate_gen_workers if candidate_gen_workers > 0 else None),
     )
 
     if result.success:
