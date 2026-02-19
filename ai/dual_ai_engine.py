@@ -15,6 +15,7 @@ from ai.metrics_analyzer import MetricsAnalyzer
 from ai.qwen_client import QwenClient
 from ai.logger import get_logger
 from ai.path_utils import sanitize_strategy_name
+from ai.strategy_security import validate_strategy_code_security
 from config import get_config
 
 
@@ -98,6 +99,10 @@ class BasicAIEngine:
                 constraints=[],
                 iteration=1,
             )
+
+            # 安全校验：阻止危险导入/调用进入执行链路
+            stage = "security_check"
+            validate_strategy_code_security(code, source=f"basic_generate:{strategy_name}")
 
             # 2. 验证语法
             stage = "compile"

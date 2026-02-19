@@ -64,6 +64,7 @@ from .metrics_analyzer import MetricsAnalyzer
 from .qwen_client import QwenClient
 from .strategy_generator import StrategyGenerator
 from .path_utils import sanitize_strategy_name
+from .strategy_security import validate_strategy_code_security
 
 
 @dataclass
@@ -217,17 +218,18 @@ class IterationEngine:
                 failures = [str(e)]
                 continue
 
-            # 2. 验证语法
+            # 2. 安全与语法校验
             try:
+                validate_strategy_code_security(code, source=f"{run_id}:iter_{i:03d}")
                 compile(code, "<strategy>", "exec")
                 self.iter_logger.log_syntax_validated(i)
-            except SyntaxError as e:
-                print(f"  [错误] 语法错误: {e}")
+            except (SyntaxError, ValueError) as e:
+                print(f"  [错误] 校验失败: {e}")
                 (iter_dir / "compile_error.txt").write_text(str(e), encoding="utf-8")
-                self.logger.exception("迭代 %s 语法错误: %s", i, e)
+                self.logger.exception("迭代 %s 代码校验失败: %s", i, e)
                 prev_code = code
                 prev_metrics = None
-                failures = [f"语法错误: {e}"]
+                failures = [f"代码校验失败: {e}"]
                 continue
 
             # 3. 保存代码

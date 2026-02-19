@@ -3,6 +3,7 @@ import json
 import pytest
 
 from ai.auth_system import SimpleAuthSystem
+from ai.strategy_security import validate_strategy_code_security
 from data.data_loader import _quote_sql_identifier
 
 
@@ -64,3 +65,24 @@ def test_quote_sql_identifier_accepts_whitelist(identifier, allow_dot, expected)
 def test_quote_sql_identifier_rejects_unsafe(identifier):
     with pytest.raises(ValueError):
         _quote_sql_identifier(identifier, kind="table", allow_dot=True)
+
+
+def test_strategy_security_accepts_safe_code():
+    code = """
+def trade_function(df):
+    df = df.copy()
+    df["signal"] = 0
+    return df
+"""
+    validate_strategy_code_security(code, source="unit_test_safe")
+
+
+def test_strategy_security_rejects_unsafe_import():
+    code = """
+import os
+
+def trade_function(df):
+    return df
+"""
+    with pytest.raises(ValueError, match="strategy_unsafe_import"):
+        validate_strategy_code_security(code, source="unit_test_unsafe")
