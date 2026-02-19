@@ -1,4 +1,4 @@
-"""端到端测试脚本"""
+"""AI 模块初始化冒烟测试（历史文件名保留为 test_e2e）。"""
 
 import sys
 from pathlib import Path
@@ -11,10 +11,10 @@ from ai import ConstraintParser, IterationEngine, QwenClient
 from config import get_config
 
 
-def test_e2e() -> None:
-    """端到端测试"""
+def test_ai_smoke_initialization() -> None:
+    """验证 AI 核心组件初始化与约束解析，不覆盖完整生成-回测闭环。"""
     print("=" * 60)
-    print("End-to-end Test: AI Strategy Agent")
+    print("Smoke Test: AI Strategy Agent Initialization")
     print("=" * 60)
 
     # 1. 测试配置加载
@@ -94,7 +94,7 @@ Features:
 
 if __name__ == "__main__":
     try:
-        test_e2e()
+        test_ai_smoke_initialization()
         sys.exit(0)
     except AssertionError as e:
         print(f"[FAIL] {e}")

@@ -22,9 +22,9 @@ def main() -> int:
 
     if _run([sys.executable, "-m", "compileall", "-q", "core", "backtest", "strategies", "data", "tests", "tools"], env=env) != 0:
         return 1
-    if _run([sys.executable, "tests/test_schema.py"], env=env) != 0:
-        return 1
     if _run([sys.executable, "tests/test_offline_smoke.py"], env=env) != 0:
+        return 1
+    if _run([sys.executable, "-m", "pytest", "-q"], env=env) != 0:
         return 1
 
     print("[OK] ci_smoke passed")
