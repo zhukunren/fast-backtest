@@ -1,9 +1,16 @@
 """
 测试脚本 - 验证回测系统
 """
+from __future__ import annotations
+
 import os
 import sys
+from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
 
 # 确保项目根路径在 sys.path（兼容直接运行 python tests/test_basic.py）
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,69 +18,140 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # 设置测试环境
-os.environ['FAST_PIPELINE'] = '1'
+os.environ["FAST_PIPELINE"] = "1"
 
-def test_imports():
+
+def _prepare_sample_data(sample_dir: Path) -> None:
+    prices_dir = sample_dir / "prices"
+    prices_dir.mkdir(parents=True, exist_ok=True)
+
+    trade_days = pd.bdate_range("2024-01-02", "2024-06-28")
+    x = np.arange(len(trade_days), dtype=float)
+
+    stock_code = "300001.SZ"
+    close = 10.0 + 0.03 * x + 0.6 * np.sin(x / 4.0)
+    open_ = close * (1.0 + 0.001 * np.cos(x / 3.5))
+    high = np.maximum(open_, close) * 1.01
+    low = np.minimum(open_, close) * 0.99
+    volume = 800_000 + (x.astype(int) % 15) * 10_000
+
+    price_df = pd.DataFrame(
+        {
+            "trade_date": trade_days.strftime("%Y%m%d"),
+            "stock_code": stock_code,
+            "open": open_.round(4),
+            "high": high.round(4),
+            "low": low.round(4),
+            "close": close.round(4),
+            "volume": volume.astype(int),
+        }
+    )
+    price_df.to_csv(prices_dir / f"{stock_code}.csv", index=False)
+
+    stock_basic_df = pd.DataFrame(
+        {
+            "stock_code": [stock_code],
+            "stock_name": ["BASIC_TEST"],
+        }
+    )
+    stock_basic_df.to_csv(sample_dir / "stock_basic.csv", index=False)
+
+    trade_cal_df = pd.DataFrame(
+        {
+            "cal_date": trade_days.strftime("%Y%m%d"),
+        }
+    )
+    trade_cal_df.to_csv(sample_dir / "trade_calendar.csv", index=False)
+
+
+@lru_cache(maxsize=1)
+def _get_sample_dir() -> Path:
+    sample_dir = ROOT / "output" / "_tmp_tests" / "test_basic_sample"
+    sample_dir.mkdir(parents=True, exist_ok=True)
+    _prepare_sample_data(sample_dir)
+    return sample_dir
+
+
+@contextmanager
+def _with_local_test_env():
+    env_keys = ["LOCAL_DATA_DIR", "STRATEGY_MODULE", "OFFSET_DAYS", "FAST_PIPELINE"]
+    old_env = {k: os.environ.get(k) for k in env_keys}
+
+    os.environ["LOCAL_DATA_DIR"] = str(_get_sample_dir())
+    os.environ["STRATEGY_MODULE"] = "strategies.builtin.offline_smoke"
+    os.environ["OFFSET_DAYS"] = "0"
+    os.environ["FAST_PIPELINE"] = "1"
+
+    from config import get_config
+
+    get_config(reload=True)
+    try:
+        yield
+    finally:
+        for k, v in old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        get_config(reload=True)
+
+
+def test_imports() -> None:
     """测试模块导入"""
     print("1. Testing imports...")
-    from config import get_config
-    from core import get_strategy_spec, set_strategy_module, clear_memory_outputs
-    from core import global_store as GS
-    from data import read_ohlcv_from_mysql, get_all_stocks, select_time
-    from strategies import load_strategy, BaseStrategy
-    from backtest import backtest_all_stocks, run_portfolio_backtest
+    from config import get_config  # noqa: F401
+    from core import get_strategy_spec, set_strategy_module, clear_memory_outputs  # noqa: F401
+    from core import global_store as GS  # noqa: F401
+    from data import read_ohlcv_from_mysql, get_all_stocks, select_time  # noqa: F401
+    from strategies import load_strategy, BaseStrategy  # noqa: F401
+    from backtest import backtest_all_stocks, run_portfolio_backtest  # noqa: F401
     print("   All imports OK!")
-    return True
 
 
-def test_config():
+def test_config() -> None:
     """测试配置加载"""
     print("2. Testing config...")
     from config import get_config
-    cfg = get_config()
+
+    cfg = get_config(reload=True)
     assert cfg.backtest.start_time, "start_time should not be empty"
     assert cfg.backtest.end_time, "end_time should not be empty"
     print(f"   Config: {cfg.backtest.start_time} ~ {cfg.backtest.end_time}")
     print("   Config OK!")
-    return True
 
 
-def test_strategy_loading():
+def test_strategy_loading() -> None:
     """测试策略加载"""
     print("3. Testing strategy loading...")
     from config import get_config
     from strategies import load_strategy
     from core import set_strategy_module, get_strategy_spec
 
-    cfg = get_config()
-    strategy = load_strategy(cfg.strategy.module)
-    set_strategy_module(strategy)
-    spec = get_strategy_spec()
+    with _with_local_test_env():
+        cfg = get_config(reload=True)
+        strategy = load_strategy(cfg.strategy.module)
+        set_strategy_module(strategy)
+        spec = get_strategy_spec()
 
-    assert spec.top_n > 0, "top_n should be positive"
-    print(f"   Strategy: TopN={spec.top_n}, sort={spec.sort_spec}")
-    print("   Strategy loading OK!")
-    return True
+        assert spec.top_n > 0, "top_n should be positive"
+        print(f"   Strategy: TopN={spec.top_n}, sort={spec.sort_spec}")
+        print("   Strategy loading OK!")
 
 
-def test_data_loading():
+def test_data_loading() -> None:
     """测试数据加载"""
     print("4. Testing data loading...")
     from data import read_ohlcv_from_mysql
 
-    try:
-        df = read_ohlcv_from_mysql('300001.SZ', 'stock', start_date='20240101', end_date='20240301')
+    with _with_local_test_env():
+        df = read_ohlcv_from_mysql("300001.SZ", "stock", start_date="20240101", end_date="20240301")
         assert not df.empty, "DataFrame should not be empty"
-        assert 'close' in df.columns, "Should have 'close' column"
+        assert "close" in df.columns, "Should have 'close' column"
         print(f"   Data loaded: {len(df)} rows")
         print("   Data loading OK!")
-        return True
-    except Exception as e:
-        print(f"   Data loading failed (may need DB): {e}")
-        return False
 
 
-def test_trade_function():
+def test_trade_function() -> None:
     """测试交易策略函数"""
     print("5. Testing trade function...")
     from config import get_config
@@ -81,57 +159,52 @@ def test_trade_function():
     from strategies import load_strategy
     from core import set_strategy_module
 
-    try:
-        cfg = get_config()
+    with _with_local_test_env():
+        cfg = get_config(reload=True)
         strategy = load_strategy(cfg.strategy.module)
         set_strategy_module(strategy)
-        df = read_ohlcv_from_mysql('300001.SZ', 'stock', start_date='20230101', end_date='20231231')
+        df = read_ohlcv_from_mysql("300001.SZ", "stock", start_date="20240101", end_date="20240628")
         df_result = strategy.trade_function(df)
 
-        assert 'direction' in df_result.columns, "Should have 'direction' column"
-        assert 'buy_signal_raw' in df_result.columns, "Should have 'buy_signal_raw' column"
-        assert 'sell_signal_raw' in df_result.columns, "Should have 'sell_signal_raw' column"
-        assert 'score' in df_result.columns, "Should have 'score' column"
+        assert "direction" in df_result.columns, "Should have 'direction' column"
+        assert "buy_signal_raw" in df_result.columns, "Should have 'buy_signal_raw' column"
+        assert "sell_signal_raw" in df_result.columns, "Should have 'sell_signal_raw' column"
+        assert "score" in df_result.columns, "Should have 'score' column"
 
-        buy_count = (df_result['direction'] == 'buy').sum()
-        sell_count = (df_result['direction'] == 'sell').sum()
+        buy_count = int((df_result["direction"] == "buy").sum())
+        sell_count = int((df_result["direction"] == "sell").sum())
+        assert buy_count >= 0 and sell_count >= 0
         print(f"   Trade signals: buy={buy_count}, sell={sell_count}")
         print("   Trade function OK!")
-        return True
-    except Exception as e:
-        print(f"   Trade function test failed: {e}")
-        return False
 
 
-def main():
+def main() -> bool:
     print("=" * 60)
     print("全市场回测系统 - 重构版测试")
     print("=" * 60)
 
-    results = []
-    results.append(("Imports", test_imports()))
-    results.append(("Config", test_config()))
-    results.append(("Strategy", test_strategy_loading()))
-    results.append(("Data", test_data_loading()))
-    results.append(("Trade Function", test_trade_function()))
-
-    print("\n" + "=" * 60)
-    print("测试结果:")
-    print("=" * 60)
+    tests = [
+        ("Imports", test_imports),
+        ("Config", test_config),
+        ("Strategy", test_strategy_loading),
+        ("Data", test_data_loading),
+        ("Trade Function", test_trade_function),
+    ]
 
     passed = 0
-    for name, result in results:
-        status = "PASS" if result else "FAIL"
-        print(f"  {name}: {status}")
-        if result:
+    for name, fn in tests:
+        try:
+            fn()
+            print(f"  {name}: PASS")
             passed += 1
+        except Exception as e:
+            print(f"  {name}: FAIL ({e})")
 
-    print(f"\n总计: {passed}/{len(results)} 测试通过")
+    print(f"\n总计: {passed}/{len(tests)} 测试通过")
     print("=" * 60)
+    return passed == len(tests)
 
-    return passed == len(results)
 
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     success = main()
     sys.exit(0 if success else 1)

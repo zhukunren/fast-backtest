@@ -3,12 +3,15 @@
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from ai import ConstraintParser, IterationEngine, QwenClient
 from config import get_config
 
 
-def test_e2e():
+def test_e2e() -> None:
     """端到端测试"""
     print("=" * 60)
     print("End-to-end Test: AI Strategy Agent")
@@ -16,57 +19,47 @@ def test_e2e():
 
     # 1. 测试配置加载
     print("\n[TEST 1] Config Loading...")
-    try:
-        cfg = get_config()
-        print("[OK] Config loaded successfully")
-        print(f"  - AI model: {cfg.ai.model}")
-        print(f"  - Backtest dates: {cfg.backtest.start_time} ~ {cfg.backtest.end_time}")
-    except Exception as e:
-        print(f"[FAIL] Config load failed: {e}")
-        return False
+    cfg = get_config(reload=True)
+    assert cfg.ai.model, "ai.model should not be empty"
+    assert cfg.backtest.start_time and cfg.backtest.end_time, "backtest date range should not be empty"
+    print("[OK] Config loaded successfully")
+    print(f"  - AI model: {cfg.ai.model}")
+    print(f"  - Backtest dates: {cfg.backtest.start_time} ~ {cfg.backtest.end_time}")
 
     # 2. 测试约束解析
     print("\n[TEST 2] Constraint Parsing...")
-    try:
-        parser = ConstraintParser()
-        request = "收益率>50%,回撤<15%"
-        constraints = parser.parse(request)
-        print("[OK] Constraint parsing successful")
-        print(f"  - Request: {request}")
-        for c in constraints:
-            print(f"  - Constraint: {c.metric} {c.op} {c.value}")
-    except Exception as e:
-        print(f"[FAIL] Constraint parsing failed: {e}")
-        return False
+    parser = ConstraintParser()
+    request = "收益率>50%,回撤<15%"
+    constraints = parser.parse(request)
+    assert constraints, "constraints should not be empty"
+    print("[OK] Constraint parsing successful")
+    print(f"  - Request: {request}")
+    for c in constraints:
+        print(f"  - Constraint: {c.metric} {c.op} {c.value}")
 
     # 3. 测试Qwen客户端初始化
     print("\n[TEST 3] Qwen Client Initialization...")
-    try:
-        client = QwenClient(
-            api_key=cfg.ai.api_key,
-            model=cfg.ai.model,
-            base_url=cfg.ai.base_url,
-            timeout_sec=cfg.ai.timeout_sec,
-        )
-        print("[OK] Qwen client initialized successfully")
-        print(f"  - Model: {client.model}")
-        print(f"  - Base URL: {client.base_url}")
-    except Exception as e:
-        print(f"[FAIL] Qwen client init failed: {e}")
-        return False
+    client = QwenClient(
+        api_key=cfg.ai.api_key,
+        model=cfg.ai.model,
+        base_url=cfg.ai.base_url,
+        timeout_sec=cfg.ai.timeout_sec,
+    )
+    assert client.model == cfg.ai.model, "QwenClient model mismatch"
+    print("[OK] Qwen client initialized successfully")
+    print(f"  - Model: {client.model}")
+    print(f"  - Base URL: {client.base_url}")
 
     # 4. 测试迭代引擎初始化
     print("\n[TEST 4] Iteration Engine Initialization...")
-    try:
-        template_path = Path("strategies") / "templates" / "template.py"
-        output_dir = Path(cfg.ai.output_dir)
-        engine = IterationEngine(client, template_path, output_dir)
-        print("[OK] Iteration engine initialized successfully")
-        print(f"  - Template: {template_path}")
-        print(f"  - Output dir: {output_dir}")
-    except Exception as e:
-        print(f"[FAIL] Iteration engine init failed: {e}")
-        return False
+    template_path = Path("strategies") / "templates" / "template.py"
+    assert template_path.exists(), f"template missing: {template_path}"
+    output_dir = Path(cfg.ai.output_dir)
+    engine = IterationEngine(client, template_path, output_dir)
+    assert engine is not None
+    print("[OK] Iteration engine initialized successfully")
+    print(f"  - Template: {template_path}")
+    print(f"  - Output dir: {output_dir}")
 
     # 5. 演示流程说明
     print("\n[INFO] Complete Workflow Description")
@@ -97,9 +90,12 @@ Features:
     print("\n" + "=" * 60)
     print("All tests passed! System is ready.")
     print("=" * 60)
-    return True
 
 
 if __name__ == "__main__":
-    success = test_e2e()
-    sys.exit(0 if success else 1)
+    try:
+        test_e2e()
+        sys.exit(0)
+    except AssertionError as e:
+        print(f"[FAIL] {e}")
+        sys.exit(1)
