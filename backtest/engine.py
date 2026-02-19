@@ -366,8 +366,13 @@ def build_daily_equity_curve(
         print_on_shift=False,
         shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
     )
-    entry = pd.Series(buy_trade).shift(1).fillna(False).to_numpy(dtype=bool)
-    exit_ = pd.Series(sell_trade).shift(1).fillna(False).to_numpy(dtype=bool)
+    buy_trade = np.asarray(buy_trade, dtype=bool)
+    sell_trade = np.asarray(sell_trade, dtype=bool)
+    entry = np.zeros(n, dtype=bool)
+    exit_ = np.zeros(n, dtype=bool)
+    if n > 1:
+        entry[1:] = buy_trade[:-1]
+        exit_[1:] = sell_trade[:-1]
 
     allow_intraday = bool(getattr(policy, "allow_intraday", False))
 
