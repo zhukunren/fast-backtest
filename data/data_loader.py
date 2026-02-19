@@ -23,6 +23,22 @@ class TableNotFoundError(Exception):
 
 _MYSQL_ENGINE_CACHE = {}
 _OFFSET_CLAMP_WARNED = False
+_SQL_TABLE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.]+$")
+_SQL_COLUMN_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
+
+
+def _quote_sql_identifier(identifier: str, *, kind: str, allow_dot: bool = False) -> str:
+    """
+    对动态 SQL 标识符做白名单校验并安全引用。
+    仅允许字母/数字/下划线（表名可选允许点号）。
+    """
+    raw = str(identifier or "").strip()
+    if raw == "":
+        raise ValueError(f"SQL {kind} 不能为空")
+    pattern = _SQL_TABLE_IDENT_RE if allow_dot else _SQL_COLUMN_IDENT_RE
+    if not pattern.fullmatch(raw):
+        raise ValueError(f"非法 SQL {kind}: {identifier!r}")
+    return f"`{raw}`"
 
 
 def _get_local_data_dir() -> Path | None:
@@ -349,6 +365,7 @@ def read_daily_from_mysql(
         )
 
     table_name = symbol_code.replace('.', '_')
+    table_ident = _quote_sql_identifier(table_name, kind="table")
     cfg = get_config()
     db_name = cfg.mysql.stock_db if symbol_type == 'stock' else cfg.mysql.index_db
 
@@ -385,9 +402,9 @@ def read_daily_from_mysql(
             seen.add(cl)
             wanted_cols.append(c)
 
-        cols_sql = ", ".join([f"`{c}`" for c in wanted_cols])
+        cols_sql = ", ".join([_quote_sql_identifier(c, kind="column") for c in wanted_cols])
 
-    query = f"SELECT {cols_sql} FROM `{table_name}`"
+    query = f"SELECT {cols_sql} FROM {table_ident}"
     where = []
     if start_ts is not None:
         where.append(f"`trade_date` >= '{start_ts.strftime('%Y%m%d')}'")
@@ -487,7 +504,7 @@ def read_thsindex_daily_from_mysql(
                 continue
             seen.add(cl)
             wanted_cols.append(c)
-        cols_sql = ", ".join([f"`{c}`" for c in wanted_cols])
+        cols_sql = ", ".join([_quote_sql_identifier(c, kind="column") for c in wanted_cols])
         return wanted_cols, cols_sql
 
     col_candidates: list[list[str] | None] = []
@@ -520,7 +537,8 @@ def read_thsindex_daily_from_mysql(
         end_excl = (end_ts + pd.Timedelta(days=1)).strftime('%Y%m%d')
         where.append(f"`trade_date` < '{end_excl}'")
     def _build_query(tname: str, cols_sql: str) -> str:
-        q = f"SELECT {cols_sql} FROM `{tname}`"
+        table_ident = _quote_sql_identifier(tname, kind="table", allow_dot=True)
+        q = f"SELECT {cols_sql} FROM {table_ident}"
         if where:
             q += " WHERE " + " AND ".join(where)
         return q
@@ -606,6 +624,7 @@ def read_thsindex_daily_from_mysql(
 
 def read_thsindex_member_from_mysql(ths_index_code: str) -> pd.DataFrame:
     table_name = ths_index_code.lower().replace(".", "_")
+    table_ident = _quote_sql_identifier(table_name, kind="table")
 
     cfg = get_config()
     db_name = cfg.mysql.ths_index_member_db
@@ -632,7 +651,7 @@ def read_thsindex_member_from_mysql(ths_index_code: str) -> pd.DataFrame:
                 f"表不存在: {db_name}.{table_name} (由 {ths_index_code} 映射)"
             )
 
-    query = f"SELECT * FROM `{table_name}`"
+    query = f"SELECT * FROM {table_ident}"
     return pd.read_sql(query, con=engine)
 
 

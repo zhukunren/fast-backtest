@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -24,6 +25,7 @@ from pathlib import Path
 from functools import wraps
 from contextlib import contextmanager
 from typing import Optional
+from urllib.parse import urlparse
 
 import pandas as pd
 
@@ -68,6 +70,14 @@ app.config["JSON_AS_ASCII"] = False
 app.secret_key = secrets.token_hex(32)
 app.config["SESSION_TYPE"] = "filesystem"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=24)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = str(os.environ.get("WEB_COOKIE_SECURE", "")).strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 
 FRONTEND_DIST_DIR = Path(__file__).resolve().parent / "frontend_dist"
 
@@ -77,6 +87,25 @@ WEB_LOGGER = get_logger("ai_web")
 @app.before_request
 def _access_log_start() -> None:
     g._req_start = perf_counter()
+
+
+@app.before_request
+def _same_origin_guard():
+    """
+    对状态变更 API 做同源校验，降低 CSRF 风险。
+    """
+    if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
+        return None
+    if not request.path.startswith("/api/"):
+        return None
+
+    origin = request.headers.get("Origin", "").strip()
+    referer = request.headers.get("Referer", "").strip()
+    if origin and not _same_origin(origin):
+        return jsonify({"ok": False, "error": "forbidden_origin"}), 403
+    if (not origin) and referer and not _same_origin(referer):
+        return jsonify({"ok": False, "error": "forbidden_origin"}), 403
+    return None
 
 
 @app.after_request
@@ -143,8 +172,265 @@ CONFIG_LOCK = threading.Lock()
 USER_LAST_STRATEGY: dict[str, dict] = {}
 USER_LAST_JOB: dict[str, str] = {}
 
+# 登录防暴力破解（按来源IP限制）
+LOGIN_MAX_ATTEMPTS = max(3, int(os.environ.get("WEB_LOGIN_MAX_ATTEMPTS", "10")))
+LOGIN_WINDOW_MINUTES = max(1, int(os.environ.get("WEB_LOGIN_WINDOW_MINUTES", "10")))
+LOGIN_WINDOW = timedelta(minutes=LOGIN_WINDOW_MINUTES)
+LOGIN_ATTEMPTS: dict[str, deque[datetime]] = {}
+LOGIN_LOCK = threading.Lock()
+
+# 作业内存保留策略
+JOB_RETENTION_HOURS = max(1, int(os.environ.get("WEB_JOB_RETENTION_HOURS", "24")))
+JOB_MAX_RECORDS = max(100, int(os.environ.get("WEB_JOB_MAX_RECORDS", "500")))
+
+# 策略代码安全校验（用于 Web 生成/回测入口）
+_BANNED_IMPORT_ROOTS = {
+    "os",
+    "sys",
+    "subprocess",
+    "socket",
+    "shutil",
+    "pathlib",
+    "importlib",
+    "ctypes",
+    "multiprocessing",
+    "threading",
+    "requests",
+    "urllib",
+    "http",
+    "builtins",
+}
+_BANNED_CALL_NAMES = {"eval", "exec", "compile", "open", "__import__", "input", "breakpoint"}
+_BANNED_ATTR_CALLS = {
+    "os.system",
+    "os.popen",
+    "os.remove",
+    "os.unlink",
+    "os.rmdir",
+    "shutil.rmtree",
+    "subprocess.Popen",
+    "subprocess.run",
+    "subprocess.call",
+    "subprocess.check_call",
+    "subprocess.check_output",
+}
+_SYMBOL_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.]{0,31}$")
+
 
 # ==================== 权限装饰器 ====================
+
+
+def _parse_session_role(raw_role: object) -> UserRole:
+    try:
+        return UserRole(str(raw_role or "user"))
+    except Exception:
+        return UserRole.USER
+
+
+def _session_effective_role() -> UserRole:
+    role = _parse_session_role(session.get("role", "user"))
+    if role != UserRole.VIP:
+        return role
+
+    vip_until_raw = session.get("vip_until")
+    if not vip_until_raw:
+        return role
+    try:
+        vip_until = datetime.fromisoformat(str(vip_until_raw))
+    except Exception:
+        return UserRole.USER
+    return role if datetime.now() < vip_until else UserRole.USER
+
+
+def _client_ip() -> str:
+    forwarded = request.headers.get("X-Forwarded-For", "").strip()
+    if forwarded:
+        return forwarded.split(",")[0].strip() or "unknown"
+    return request.remote_addr or "unknown"
+
+
+def _login_rate_limited(ip: str) -> bool:
+    now = datetime.now()
+    with LOGIN_LOCK:
+        bucket = LOGIN_ATTEMPTS.setdefault(ip, deque())
+        while bucket and (now - bucket[0]) > LOGIN_WINDOW:
+            bucket.popleft()
+        return len(bucket) >= LOGIN_MAX_ATTEMPTS
+
+
+def _record_login_failure(ip: str) -> None:
+    now = datetime.now()
+    with LOGIN_LOCK:
+        bucket = LOGIN_ATTEMPTS.setdefault(ip, deque())
+        while bucket and (now - bucket[0]) > LOGIN_WINDOW:
+            bucket.popleft()
+        bucket.append(now)
+
+
+def _clear_login_failures(ip: str) -> None:
+    with LOGIN_LOCK:
+        LOGIN_ATTEMPTS.pop(ip, None)
+
+
+def _same_origin(url: str) -> bool:
+    if not url:
+        return True
+    try:
+        got = urlparse(url)
+        expected = urlparse(request.host_url)
+    except Exception:
+        return False
+    return got.scheme == expected.scheme and got.netloc == expected.netloc
+
+
+def _sanitize_symbol_code(raw: str) -> str:
+    code = str(raw or "").strip().upper()
+    if not _SYMBOL_CODE_RE.fullmatch(code):
+        raise ValueError("symbol_code_invalid")
+    return code
+
+
+def _is_builtin_strategy_path(path: Path) -> bool:
+    builtin_root = (Path("strategies") / "builtin").resolve()
+    return _is_under(path, builtin_root)
+
+
+def _get_attr_chain(node: ast.AST) -> str:
+    parts: list[str] = []
+    cur = node
+    while isinstance(cur, ast.Attribute):
+        parts.append(cur.attr)
+        cur = cur.value
+    if isinstance(cur, ast.Name):
+        parts.append(cur.id)
+    return ".".join(reversed(parts))
+
+
+def _validate_strategy_code_security(code: str, *, source: str) -> None:
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as e:
+        raise ValueError(f"strategy_syntax_invalid: {source}: {e}") from None
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".")[0]
+                if root in _BANNED_IMPORT_ROOTS:
+                    raise ValueError(f"strategy_unsafe_import: {alias.name}")
+        elif isinstance(node, ast.ImportFrom):
+            mod = str(node.module or "")
+            root = mod.split(".")[0] if mod else ""
+            if root in _BANNED_IMPORT_ROOTS:
+                raise ValueError(f"strategy_unsafe_import: {mod}")
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                if node.func.id in _BANNED_CALL_NAMES:
+                    raise ValueError(f"strategy_unsafe_call: {node.func.id}")
+            elif isinstance(node.func, ast.Attribute):
+                chain = _get_attr_chain(node.func)
+                if chain in _BANNED_ATTR_CALLS:
+                    raise ValueError(f"strategy_unsafe_call: {chain}")
+
+
+def _validate_strategy_path_security(path: Path) -> None:
+    p = Path(path).resolve()
+    # builtin 策略视为受信任发布内容；用户侧策略执行前必须过静态安全校验
+    if _is_builtin_strategy_path(p):
+        return
+    code = p.read_text(encoding="utf-8")
+    _validate_strategy_code_security(code, source=str(p))
+
+
+def _prune_jobs_locked() -> None:
+    now = datetime.now()
+    cutoff = now - timedelta(hours=JOB_RETENTION_HOURS)
+
+    for job_id, job in list(JOB_STORE.items()):
+        if job.ended_at and job.ended_at < cutoff:
+            JOB_STORE.pop(job_id, None)
+
+    if len(JOB_STORE) > JOB_MAX_RECORDS:
+        ended_jobs = [
+            (jid, j)
+            for jid, j in JOB_STORE.items()
+            if j.ended_at is not None
+        ]
+        ended_jobs.sort(key=lambda x: x[1].ended_at or x[1].created_at)
+        overflow = len(JOB_STORE) - JOB_MAX_RECORDS
+        for jid, _job in ended_jobs[:overflow]:
+            JOB_STORE.pop(jid, None)
+
+    for user_id, jid in list(USER_LAST_JOB.items()):
+        if jid not in JOB_STORE:
+            USER_LAST_JOB.pop(user_id, None)
+
+
+def _build_legacy_status_payload(job: JobRecord) -> dict:
+    status_map = {
+        "queued": "running",
+        "running": "running",
+        "done": "completed",
+        "error": "error",
+    }
+    mapped_status = status_map.get(job.status, "running")
+
+    progress = job.progress if isinstance(job.progress, dict) else {}
+    overall_progress = progress.get("overall_progress")
+    try:
+        pct = int(float(overall_progress) * 100.0)
+        pct = max(0, min(100, pct))
+        current_iter = pct
+        max_iters = 100
+    except Exception:
+        current_iter = 1 if mapped_status == "completed" else 0
+        max_iters = 1
+
+    log_tail = list(job.log_tail)[-50:]
+    log_lines = [
+        {"seq": idx + 1, "message": str(msg), "type": "info"}
+        for idx, msg in enumerate(log_tail)
+    ]
+
+    job_results = None
+    if mapped_status == "completed":
+        if job.result_payload is None:
+            try:
+                job.result_payload = _build_results_payload(job)
+            except Exception:
+                WEB_LOGGER.exception("build results payload failed for legacy status: job_id=%s", job.job_id)
+                job.result_payload = {}
+
+        if isinstance(job.result_payload, dict):
+            result = dict(job.result_payload)
+            result.setdefault("success", True)
+            if "best_metrics" not in result:
+                perf = result.get("performance")
+                if isinstance(perf, dict):
+                    result["best_metrics"] = {
+                        "cum_return": perf.get("total_return"),
+                        "max_drawdown": perf.get("max_drawdown"),
+                        "sharpe_ratio": perf.get("sharpe_ratio"),
+                    }
+            if "final_strategy_code" not in result:
+                strategy_path = job.files.get("strategy.py")
+                if strategy_path and Path(strategy_path).exists():
+                    try:
+                        result["final_strategy_code"] = Path(strategy_path).read_text(encoding="utf-8")
+                    except Exception:
+                        pass
+            job_results = result
+
+    return {
+        "job_status": {
+            "status": mapped_status,
+            "current_iter": current_iter,
+            "max_iters": max_iters,
+            "log_lines": log_lines,
+        },
+        "job_results": job_results,
+        "job_error": job.error if mapped_status == "error" else None,
+    }
 
 
 def require_login(f):
@@ -164,7 +450,7 @@ def require_vip(f):
         if "user_id" not in session:
             return redirect(url_for("login"))
 
-        user_role = UserRole(session.get("role", "user"))
+        user_role = _session_effective_role()
         if user_role not in (UserRole.VIP, UserRole.ADMIN):
             return "权限不足，需要VIP会员", 403
 
@@ -1789,18 +2075,26 @@ def login():
 
     user_id = request.form.get("user_id", "").strip()
     password = request.form.get("password", "").strip()
+    client_ip = _client_ip()
+    if _login_rate_limited(client_ip):
+        return render_template_string(LOGIN_TEMPLATE, error="登录尝试过多，请稍后再试")
 
     auth_system = get_auth_system()
     user_profile = auth_system.authenticate(user_id, password)
 
     if user_profile is None:
+        _record_login_failure(client_ip)
         return render_template_string(LOGIN_TEMPLATE, error="用户名或密码错误")
+
+    _clear_login_failures(client_ip)
+    effective_role = user_profile.get_effective_role()
 
     # 存储到session
     session["user_id"] = user_profile.user_id
     session["username"] = user_profile.username
-    session["role"] = user_profile.role.value
+    session["role"] = effective_role.value
     session["vip_until"] = user_profile.vip_until.isoformat() if user_profile.vip_until else None
+    session["csrf_token"] = secrets.token_urlsafe(24)
     session.permanent = True
 
     return redirect(url_for("dashboard"))
@@ -1874,7 +2168,7 @@ def serve_frontend_routes(path: str):
 @require_login
 def api_user_info():
     """获取用户信息API"""
-    user_role = UserRole(session.get("role", "user"))
+    user_role = _session_effective_role()
     limiter = get_call_limiter()
 
     # 获取各功能剩余次数
@@ -1888,7 +2182,7 @@ def api_user_info():
     return jsonify({
         "user_id": session.get("user_id"),
         "username": session.get("username"),
-        "role": session.get("role"),
+        "role": user_role.value,
         "vip_until": session.get("vip_until"),
         "remaining_calls": remaining_calls,
         "features": [f.type.value for f in FeatureManager.get_user_features(user_role)],
@@ -1908,7 +2202,7 @@ def generate_strategy():
         return jsonify({"ok": False, "error": "未登录"}), 401
 
     user_id = session["user_id"]
-    user_role = UserRole(session.get("role", "user"))
+    user_role = _session_effective_role()
     limiter = get_call_limiter()
 
     data = request.get_json(silent=True) or {}
@@ -1937,6 +2231,9 @@ def generate_strategy():
         generator = _build_strategy_generator()
         code = generator.generate(request_text, constraints=[], iteration=1)
 
+        stage = "security_check"
+        _validate_strategy_code_security(code, source="generated_strategy")
+
         stage = "compile"
         compile(code, "<strategy>", "exec")
 
@@ -1960,12 +2257,13 @@ def generate_strategy():
             }
         )
     except Exception as e:
+        WEB_LOGGER.exception("generate failed: user_id=%s stage=%s", user_id, stage)
         try:
             session_dir.mkdir(parents=True, exist_ok=True)
             (session_dir / "error.txt").write_text(f"stage: {stage}\nerror: {e}\n", encoding="utf-8")
         except Exception:
             pass
-        return jsonify({"ok": False, "error": "generate_failed", "detail": {"stage": stage, "error": str(e)}})
+        return jsonify({"ok": False, "error": "generate_failed", "detail": {"stage": stage}}), 500
 
 
 @app.route("/api/backtest", methods=["POST"])
@@ -1974,7 +2272,7 @@ def api_backtest():
         return jsonify({"ok": False, "error": "未登录"}), 401
 
     user_id = session["user_id"]
-    user_role = UserRole(session.get("role", "user"))
+    user_role = _session_effective_role()
     limiter = get_call_limiter()
 
     if not FeatureManager.has_feature(user_role, FeatureType.BACKTEST):
@@ -1998,6 +2296,7 @@ def api_backtest():
     )
 
     with JOB_LOCK:
+        _prune_jobs_locked()
         JOB_STORE[job_id] = job
         USER_LAST_JOB[user_id] = job_id
 
@@ -2018,6 +2317,7 @@ def api_job_status(job_id: str):
 
     user_id = session["user_id"]
     with JOB_LOCK:
+        _prune_jobs_locked()
         job = JOB_STORE.get(job_id)
 
     if job is None or job.user_id != user_id:
@@ -2045,6 +2345,7 @@ def api_job_results(job_id: str):
 
     user_id = session["user_id"]
     with JOB_LOCK:
+        _prune_jobs_locked()
         job = JOB_STORE.get(job_id)
 
     if job is None or job.user_id != user_id:
@@ -2068,6 +2369,7 @@ def api_job_download(job_id: str, filename: str):
 
     user_id = session["user_id"]
     with JOB_LOCK:
+        _prune_jobs_locked()
         job = JOB_STORE.get(job_id)
 
     if job is None or job.user_id != user_id:
@@ -2084,6 +2386,10 @@ def api_job_download(job_id: str, filename: str):
 def api_stock_kline(stock_code: str):
     if "user_id" not in session:
         return jsonify({"ok": False, "error": "未登录"}), 401
+    try:
+        symbol_code = _sanitize_symbol_code(stock_code)
+    except ValueError:
+        return jsonify({"ok": False, "error": "symbol_code_invalid"}), 400
 
     qs = request.args or {}
     start_time = _normalize_date(qs.get("start", ""))
@@ -2100,7 +2406,7 @@ def api_stock_kline(stock_code: str):
     with CONFIG_LOCK:
         with _with_user_output_env(user_id):
             cfg = get_config()
-            path = Path(cfg.paths.stock_data) / f"{stock_code}_data.csv"
+            path = Path(cfg.paths.stock_data) / f"{symbol_code}_data.csv"
             if path.exists():
                 df = pd.read_csv(path)
 
@@ -2109,15 +2415,16 @@ def api_stock_kline(stock_code: str):
             from data import read_daily_from_mysql
 
             df = read_daily_from_mysql(
-                stock_code,
+                symbol_code,
                 start_date=start_time or None,
                 end_date=end_time or None,
                 columns=["trade_date", "open", "high", "low", "close", "vol"],
             )
             if "vol" in df.columns and "volume" not in df.columns:
                 df = df.rename(columns={"vol": "volume"})
-        except Exception as e:
-            return jsonify({"ok": False, "error": str(e)})
+        except Exception:
+            WEB_LOGGER.exception("kline query failed: user_id=%s symbol=%s", user_id, symbol_code)
+            return jsonify({"ok": False, "error": "kline_query_failed"}), 500
 
     df = df.copy()
     if "trade_date" in df.columns:
@@ -2144,7 +2451,7 @@ def api_stock_kline(stock_code: str):
     return jsonify(
         {
             "ok": True,
-            "stock_code": stock_code,
+            "stock_code": symbol_code,
             "rows": df[cols].to_dict(orient="records"),
         }
     )
@@ -2156,7 +2463,7 @@ def api_optimize():
         return jsonify({"ok": False, "error": "未登录"}), 401
 
     user_id = session["user_id"]
-    user_role = UserRole(session.get("role", "user"))
+    user_role = _session_effective_role()
     limiter = get_call_limiter()
 
     if user_role not in (UserRole.VIP, UserRole.ADMIN):
@@ -2226,8 +2533,9 @@ def api_optimize():
             temperature=max(0.1, min(0.7, cfg.ai.temperature)),
             max_tokens=min(1200, max(400, cfg.ai.max_tokens)),
         )
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
+    except Exception:
+        WEB_LOGGER.exception("optimize failed: user_id=%s", user_id)
+        return jsonify({"ok": False, "error": "optimize_failed"}), 500
 
     parsed = _parse_json_from_text(response)
     if not parsed:
@@ -2247,7 +2555,7 @@ def api_vip_start():
         return jsonify({"ok": False, "error": "未登录"}), 401
 
     user_id = session["user_id"]
-    user_role = UserRole(session.get("role", "user"))
+    user_role = _session_effective_role()
     if user_role not in (UserRole.VIP, UserRole.ADMIN):
         return jsonify({"ok": False, "error": "权限不足"}), 403
 
@@ -2279,6 +2587,7 @@ def api_vip_start():
     )
 
     with JOB_LOCK:
+        _prune_jobs_locked()
         JOB_STORE[job_id] = job
         USER_LAST_JOB[user_id] = job_id
 
@@ -2440,6 +2749,7 @@ def _run_backtest_job(job_id: str, user_id: str, payload: dict) -> None:
         try:
             generator = _build_strategy_generator()
             code = generator.generate(strategy_request, constraints=[], iteration=1)
+            _validate_strategy_code_security(code, source="generated_backtest_strategy")
             compile(code, "<strategy>", "exec")
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
             session_dir = _get_user_output_root(user_id) / "ai_runs" / f"{ts}_ai_strategy"
@@ -2453,12 +2763,13 @@ def _run_backtest_job(job_id: str, user_id: str, payload: dict) -> None:
                 "strategy_path": str(strategy_path),
                 "generated_at": datetime.now().isoformat(),
             }
-        except Exception as e:
+        except Exception:
+            WEB_LOGGER.exception("backtest generate failed: job_id=%s user_id=%s", job_id, user_id)
             job.status = "error"
-            job.error = f"generate_failed: {e}"
+            job.error = "generate_failed"
             job.ended_at = datetime.now()
             job.progress = {"status": "error", "overall_progress": 1.0, "message": "生成失败"}
-            _append_job_log(job, f"生成失败: {e}", log_type="error")
+            _append_job_log(job, "生成失败", log_type="error")
             return
 
     if not strategy_path:
@@ -2467,6 +2778,22 @@ def _run_backtest_job(job_id: str, user_id: str, payload: dict) -> None:
         job.ended_at = datetime.now()
         job.progress = {"status": "error", "overall_progress": 1.0, "message": "未找到策略"}
         _append_job_log(job, "未找到策略文件", log_type="error")
+        return
+
+    try:
+        _validate_strategy_path_security(Path(strategy_path))
+    except Exception:
+        WEB_LOGGER.exception(
+            "backtest strategy security check failed: job_id=%s user_id=%s path=%s",
+            job_id,
+            user_id,
+            strategy_path,
+        )
+        job.status = "error"
+        job.error = "strategy_security_violation"
+        job.ended_at = datetime.now()
+        job.progress = {"status": "error", "overall_progress": 1.0, "message": "策略安全校验失败"}
+        _append_job_log(job, "策略安全校验失败", log_type="error")
         return
 
     try:
@@ -2495,12 +2822,13 @@ def _run_backtest_job(job_id: str, user_id: str, payload: dict) -> None:
         job.ended_at = datetime.now()
         job.progress = {"status": "done", "overall_progress": 1.0, "message": "完成"}
         _append_job_log(job, "完成")
-    except Exception as e:
+    except Exception:
+        WEB_LOGGER.exception("backtest run failed: job_id=%s user_id=%s", job_id, user_id)
         job.status = "error"
-        job.error = str(e)
+        job.error = "backtest_failed"
         job.ended_at = datetime.now()
         job.progress = {"status": "error", "overall_progress": 1.0, "message": "回测失败"}
-        _append_job_log(job, f"回测失败: {e}", log_type="error")
+        _append_job_log(job, "回测失败", log_type="error")
 
 
 def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
@@ -2580,6 +2908,22 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
         if best_path is None:
             raise RuntimeError("VIP优化未生成策略")
 
+        try:
+            _validate_strategy_path_security(Path(best_path))
+        except Exception:
+            WEB_LOGGER.exception(
+                "vip strategy security check failed: job_id=%s user_id=%s path=%s",
+                job_id,
+                user_id,
+                best_path,
+            )
+            job.status = "error"
+            job.error = "strategy_security_violation"
+            job.ended_at = datetime.now()
+            job.progress = {"status": "error", "overall_progress": 1.0, "message": "策略安全校验失败"}
+            _append_job_log(job, "策略安全校验失败", log_type="error")
+            return
+
         with CONFIG_LOCK:
             with _with_user_output_env(user_id):
                 with _with_ai_stats_env():
@@ -2606,50 +2950,31 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
             "details": {"vip": {"iterations": vip_iters}},
         }
         _append_job_log(job, "VIP完成")
-    except Exception as e:
+    except Exception:
+        WEB_LOGGER.exception("vip run failed: job_id=%s user_id=%s", job_id, user_id)
         job.status = "error"
-        job.error = str(e)
+        job.error = "vip_failed"
         job.ended_at = datetime.now()
         job.progress = {"status": "error", "overall_progress": 1.0, "message": "VIP失败"}
-        _append_job_log(job, f"VIP失败: {e}", log_type="error")
+        _append_job_log(job, "VIP失败", log_type="error")
 
 
 @app.route("/api/status", methods=["GET"])
 def get_status():
     """获取任务状态 - 需要登录"""
-    global current_job, job_results, job_error
-
-    # 权限检查
     if "user_id" not in session:
         return jsonify({"job_status": None}), 401
 
-    if current_job is None:
+    user_id = session["user_id"]
+    with JOB_LOCK:
+        _prune_jobs_locked()
+        job_id = USER_LAST_JOB.get(user_id)
+        job = JOB_STORE.get(job_id) if job_id else None
+
+    if job is None:
         return jsonify({"job_status": None})
 
-    # 获取日志
-    log_lines = getattr(current_job, "_logs", [])
-
-    status = "running"
-    if job_results is not None:
-        status = "completed"
-    elif job_error is not None:
-        status = "error"
-
-    current_iter = getattr(current_job, "_current_iter", 0)
-    max_iters = getattr(current_job, "_max_iters", 5)
-
-    return jsonify(
-        {
-            "job_status": {
-                "status": status,
-                "current_iter": current_iter,
-                "max_iters": max_iters,
-                "log_lines": log_lines[-50:],  # 只返回最近50条日志
-            },
-            "job_results": job_results,
-            "job_error": job_error,
-        }
-    )
+    return jsonify(_build_legacy_status_payload(job))
 
 
 def _run_generation(

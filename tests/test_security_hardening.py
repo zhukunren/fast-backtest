@@ -1,0 +1,66 @@
+import json
+
+import pytest
+
+from ai.auth_system import SimpleAuthSystem
+from data.data_loader import _quote_sql_identifier
+
+
+def test_create_user_stores_hashed_password(tmp_path):
+    users_file = tmp_path / "users.json"
+    auth = SimpleAuthSystem(users_file)
+
+    assert auth.create_user("alice", "s3cr3t", "Alice", "alice@example.com")
+
+    users = json.loads(users_file.read_text(encoding="utf-8"))
+    stored = users["alice"]["password"]
+    assert stored != "s3cr3t"
+    assert stored.startswith("pbkdf2_sha256$")
+
+    assert auth.authenticate("alice", "s3cr3t") is not None
+    assert auth.authenticate("alice", "wrong-password") is None
+
+
+def test_plaintext_password_is_migrated_on_startup(tmp_path):
+    users_file = tmp_path / "users.json"
+    users_file.write_text(
+        json.dumps(
+            {
+                "legacy": {
+                    "password": "legacy123",
+                    "username": "Legacy User",
+                    "role": "user",
+                    "created_at": "2026-01-01T00:00:00",
+                }
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    auth = SimpleAuthSystem(users_file)
+    users = json.loads(users_file.read_text(encoding="utf-8"))
+    assert users["legacy"]["password"].startswith("pbkdf2_sha256$")
+    assert auth.authenticate("legacy", "legacy123") is not None
+
+
+@pytest.mark.parametrize(
+    ("identifier", "allow_dot", "expected"),
+    [
+        ("000001_SZ", False, "`000001_SZ`"),
+        ("ths_7000001_ti", False, "`ths_7000001_ti`"),
+        ("7000001.ti", True, "`7000001.ti`"),
+    ],
+)
+def test_quote_sql_identifier_accepts_whitelist(identifier, allow_dot, expected):
+    assert _quote_sql_identifier(identifier, kind="table", allow_dot=allow_dot) == expected
+
+
+@pytest.mark.parametrize(
+    "identifier",
+    ["", "a b", "a;b", "a`b", "a/b", "a\\b", "../table", "name--comment"],
+)
+def test_quote_sql_identifier_rejects_unsafe(identifier):
+    with pytest.raises(ValueError):
+        _quote_sql_identifier(identifier, kind="table", allow_dot=True)
