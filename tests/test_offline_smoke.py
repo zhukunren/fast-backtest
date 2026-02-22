@@ -133,7 +133,6 @@ def main() -> int:
                 "20250102",
                 "20250331",
                 trade_func=strategy.trade_function,
-                fast_pipeline=True,
                 store=create_store(),
             )
 

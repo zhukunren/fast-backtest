@@ -17,8 +17,10 @@ from core import (
     SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
     DIRECTION_BUY, DIRECTION_SELL, ExecutionPolicy
 )
+from core.global_store import require_store
+from core.pipeline_io import is_fast_pipeline, should_write_outputs
+from core.logging_utils import log_info, log_warn
 from core.data_utils import assert_sorted_unique_index
-from core.tag_logger import tag_print
 from core.validation import maybe_validate_trade_records
 from data import read_ohlcv_from_mysql, compute_trade_date_offset, get_trade_days_cached
 from strategies import load_strategy
@@ -72,6 +74,290 @@ def _ensure_strategy_ready(trade_func=None) -> None:
     set_strategy_module(strategy)
     _STRATEGY_READY = True
     _STRATEGY_TOKEN = token
+
+
+def _canonicalize_raw_signal_cols(df_in: pd.DataFrame) -> pd.DataFrame:
+    signal_cols = {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW}
+    out_df = df_in
+    for col in list(out_df.columns):
+        low = str(col).lower()
+        if low in signal_cols and col != low:
+            if low in out_df.columns:
+                out_df = out_df.drop(columns=[col])
+            else:
+                out_df = out_df.rename(columns={col: low})
+    return out_df
+
+
+def _check_trade_calendar(
+    df: pd.DataFrame,
+    *,
+    stock_code: str,
+    start_eval: pd.Timestamp | None,
+    end_eval: pd.Timestamp | None,
+    start_ts: pd.Timestamp,
+    end_ts: pd.Timestamp,
+    cfg,
+) -> None:
+    if not bool(getattr(cfg.run, "check_trade_calendar", False)):
+        return
+    try:
+        if "trade_date" not in df.columns:
+            raise ValueError("缺少 trade_date 列")
+        df_days = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+        if df_days.isna().any():
+            raise ValueError("trade_date 存在 NaT")
+
+        check_start = start_eval if start_eval is not None else start_ts
+        check_end = end_eval if end_eval is not None else end_ts
+        trade_days = get_trade_days_cached(
+            check_start.strftime("%Y%m%d"),
+            check_end.strftime("%Y%m%d"),
+            exchange=cfg.tushare.exchange or "",
+        )
+        if trade_days:
+            actual_days = set(df_days.tolist())
+            missing = [d for d in trade_days if d not in actual_days]
+            missing_ratio = len(missing) / len(trade_days)
+            warn_ratio = float(getattr(cfg.run, "trade_calendar_missing_warn_ratio", 0.05) or 0.05)
+            if missing_ratio >= warn_ratio:
+                sample = [d.strftime("%Y%m%d") for d in missing[:5]]
+                log_info(
+                    f"[CALENDAR_GAP] stock={stock_code} expected={len(trade_days)} "
+                    f"missing={len(missing)} ratio={missing_ratio:.4f} sample={sample}"
+                )
+    except Exception as e:
+        log_info(f"[CALENDAR_GAP] stock={stock_code} check_failed={e}")
+
+
+def _collect_warmup_shortfall(
+    df: pd.DataFrame,
+    *,
+    stock_code: str,
+    start_eval: pd.Timestamp | None,
+    offset_days: int,
+) -> dict | None:
+    if offset_days <= 0 or "trade_date" not in df.columns or start_eval is None:
+        return None
+    td_series = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+    if td_series.isna().any():
+        bad = df.loc[td_series.isna()].head(5).to_dict(orient="records")
+        raise ValueError(f"{stock_code}: trade_date 存在 NaT（示例：{bad}）")
+    pre_count = int((td_series < start_eval).sum())
+    if pre_count >= offset_days:
+        return None
+    actual_start = td_series.min()
+    actual_end = td_series.max()
+    actual_start_str = actual_start.strftime("%Y%m%d") if pd.notna(actual_start) else ""
+    actual_end_str = actual_end.strftime("%Y%m%d") if pd.notna(actual_end) else ""
+    return {
+        "stock_code": stock_code,
+        "pre_count": int(pre_count),
+        "offset_days": int(offset_days),
+        "actual_start": actual_start_str,
+        "actual_end": actual_end_str,
+    }
+
+
+def _build_signal_payload(df: pd.DataFrame, spec) -> tuple[pd.DataFrame, pd.DataFrame]:
+    signal_df = df[df["direction"].isin(["buy", "sell"])]
+    if signal_df.empty:
+        return signal_df, signal_df
+
+    sig_cols: list[str] = []
+    for c in ["trade_date", "stock_code", "direction"]:
+        if c in signal_df.columns and c not in sig_cols:
+            sig_cols.append(c)
+    if "time_ok" in signal_df.columns and "time_ok" not in sig_cols:
+        sig_cols.append("time_ok")
+    for c, _asc in spec.sort_spec:
+        if c in signal_df.columns and c not in sig_cols:
+            sig_cols.append(c)
+    signal_payload = signal_df.loc[:, sig_cols].copy()
+    return signal_df, signal_payload
+
+
+def _write_signal_and_price_outputs(
+    *,
+    cfg,
+    write_outputs: bool,
+    fast_pipeline: bool,
+    stock_code: str,
+    signal_payload: pd.DataFrame,
+    df_price: pd.DataFrame,
+) -> None:
+    if write_outputs:
+        os.makedirs(cfg.paths.signal_data, exist_ok=True)
+        signal_payload.to_csv(
+            str(Path(cfg.paths.signal_data) / f"{stock_code}_signal.csv"),
+            index=False,
+        )
+
+    if fast_pipeline:
+        if "stock_code" in df_price.columns:
+            df_price["stock_code"] = df_price["stock_code"].astype("category")
+        if "direction" in df_price.columns:
+            df_price["direction"] = df_price["direction"].astype("category")
+
+    if write_outputs:
+        os.makedirs(cfg.paths.stock_data, exist_ok=True)
+        df_price.to_csv(
+            str(Path(cfg.paths.stock_data) / f"{stock_code}_data.csv"),
+            index=False,
+        )
+
+
+def _resolve_trade_window(
+    *,
+    cfg,
+    stock_code: str,
+    start_time: str,
+    end_time: str,
+    offset_days: int,
+) -> tuple[str, str, pd.Timestamp | None, pd.Timestamp | None]:
+    start_eval = None
+    end_eval = None
+    if offset_days > 0:
+        start_eval = pd.to_datetime(start_time, format="%Y%m%d", errors="raise").normalize()
+        end_eval = pd.to_datetime(end_time, format="%Y%m%d", errors="raise").normalize()
+
+    start_time_read = start_time
+    end_time_read = end_time
+    if offset_days > 0:
+        start_time_read, end_time_read = compute_trade_date_offset(
+            start_time,
+            end_time,
+            offset_days,
+            exchange=cfg.tushare.exchange,
+            cal_start=cfg.tushare.trade_cal_start,
+            cal_end=cfg.tushare.trade_cal_end,
+            allow_clamp=True,
+            stock_code=stock_code,
+        )
+
+    return start_time_read, end_time_read, start_eval, end_eval
+
+
+def _read_price_df(
+    *,
+    stock_code: str,
+    start_time_read: str,
+    end_time_read: str,
+) -> tuple[pd.DataFrame, float, pd.Timestamp, pd.Timestamp]:
+    start_ts = pd.to_datetime(start_time_read, format="%Y%m%d")
+    end_ts = pd.to_datetime(end_time_read, format="%Y%m%d")
+    t_read_start = time.perf_counter()
+    df = read_ohlcv_from_mysql(
+        stock_code,
+        "stock",
+        start_date=start_ts.strftime("%Y%m%d"),
+        end_date=end_ts.strftime("%Y%m%d"),
+    )
+    t_read_sec = time.perf_counter() - t_read_start
+    return df, t_read_sec, start_ts, end_ts
+
+
+def _apply_trade_func_and_state_machine(
+    df: pd.DataFrame,
+    *,
+    trade_func: callable,
+    spec,
+    stock_code: str,
+    offset_days: int,
+    start_eval: pd.Timestamp | None,
+    end_eval: pd.Timestamp | None,
+) -> tuple[pd.DataFrame | None, float, float, dict, str | None]:
+    t1_stats = {"shift": 0, "shift_fail": 0}
+    try:
+        from backtest.state_machine import reset_t1_stats, get_t1_stats
+    except Exception:
+        reset_t1_stats = None
+        get_t1_stats = None
+
+    if reset_t1_stats is not None:
+        reset_t1_stats()
+    t_trade_start = time.perf_counter()
+    df = trade_func(df)
+    t_trade_func_sec = time.perf_counter() - t_trade_start
+    if df is None or df.empty:
+        return None, t_trade_func_sec, 0.0, t1_stats, "trade_func_empty"
+
+    df = _canonicalize_raw_signal_cols(df)
+
+    eval_mask = None
+    if "trade_date" in df.columns:
+        df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+    if offset_days > 0 and "trade_date" in df.columns and start_eval is not None:
+        eval_mask = (df["trade_date"] >= start_eval) & (df["trade_date"] <= end_eval)
+
+    if not {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW}.issubset(df.columns):
+        raise KeyError(f"{stock_code}: 策略必须输出 {SIGNAL_COL_BUY_RAW}/{SIGNAL_COL_SELL_RAW}（小写）")
+
+    buy_raw = df[SIGNAL_COL_BUY_RAW].fillna(False).to_numpy(dtype=bool)
+    sell_raw = df[SIGNAL_COL_SELL_RAW].fillna(False).to_numpy(dtype=bool)
+
+    # 将择时过滤移至 trade_function 之后，统一在此处应用（若启用）
+    if spec.use_index_timing and "time_ok" in df.columns:
+        time_ok_mask = df["time_ok"].fillna(False).to_numpy(dtype=bool)
+        if len(time_ok_mask) != len(buy_raw):
+            raise ValueError(f"{stock_code}: time_ok 长度与信号不一致（{len(time_ok_mask)} vs {len(buy_raw)}）。")
+        buy_raw = np.logical_and(buy_raw, time_ok_mask)
+
+    if reset_t1_stats is not None:
+        reset_t1_stats()
+    if eval_mask is not None:
+        outside = ~eval_mask.to_numpy()
+        if outside.any():
+            buy_raw[outside] = False
+            sell_raw[outside] = False
+        end_mask = (df["trade_date"] == end_eval).to_numpy()
+        if end_mask.any():
+            buy_raw[end_mask] = False
+
+    from backtest.state_machine import apply_trade_state_machine
+
+    trade_dates = (
+        df["trade_date"].dt.strftime("%Y-%m-%d").to_numpy()
+        if "trade_date" in df.columns
+        else np.array([""] * len(df))
+    )
+    code_val = str(df["stock_code"].iloc[0]) if "stock_code" in df.columns and len(df) > 0 else ""
+    t_state_start = time.perf_counter()
+    buy_trade, sell_trade = apply_trade_state_machine(
+        buy_raw,
+        sell_raw,
+        trade_dates=trade_dates,
+        stock_code=code_val,
+        print_on_shift=False,
+    )
+    t_state_machine_sec = time.perf_counter() - t_state_start
+
+    df[SIGNAL_COL_BUY_RAW] = pd.Series(buy_raw, index=df.index)
+    df[SIGNAL_COL_SELL_RAW] = pd.Series(sell_raw, index=df.index)
+    df[SIGNAL_COL_BUY] = buy_trade
+    df[SIGNAL_COL_SELL] = sell_trade
+    df[SIGNAL_COL_DIRECTION] = np.select(
+        [df[SIGNAL_COL_SELL], df[SIGNAL_COL_BUY]],
+        [DIRECTION_SELL, DIRECTION_BUY],
+        default="",
+    )
+
+    if eval_mask is not None:
+        df = df.loc[eval_mask].copy()
+        if df.empty:
+            return None, t_trade_func_sec, t_state_machine_sec, t1_stats, "trade_func_empty"
+
+    if get_t1_stats is not None:
+        t1_stats = get_t1_stats()
+
+    df = normalize_trade_output(df, sort_spec=spec.sort_spec)
+
+    sort_cols = [c for c, _asc in spec.sort_spec if c and str(c).lower() not in {"trade_date"}]
+    missing_cols = [c for c in sort_cols if c not in df.columns]
+    if missing_cols:
+        raise KeyError(f"{stock_code}: 缺少 TopN 排序列 {missing_cols}")
+
+    return df, t_trade_func_sec, t_state_machine_sec, t1_stats, None
 
 
 def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
@@ -276,7 +562,7 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
             msg.append(f"末日买信号无法T+1执行 {skipped_last_buy}")
         if orphan_sell:
             msg.append(f"无持仓卖信号 {orphan_sell}")
-        tag_print(f"[WARN] build_trades_from_signals: {'; '.join(msg)} stock={stock_code or 'UNKNOWN'}")
+        log_warn(f"[WARN] build_trades_from_signals: {'; '.join(msg)} stock={stock_code or 'UNKNOWN'}")
 
     return trades_df
 
@@ -644,29 +930,15 @@ def backtest_one_stock(
     cfg = get_config()
     _ensure_strategy_ready(trade_func)
     spec = get_strategy_spec()
-    fast_pipeline = bool(cfg.run.fast_pipeline)
+    fast_pipeline = is_fast_pipeline(cfg)
+    write_outputs = should_write_outputs(cfg)
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
     t_read_sec = 0.0
     t_trade_func_sec = 0.0
     t_state_machine_sec = 0.0
     start_eval = None
     end_eval = None
-    if offset_days > 0:
-        start_eval = pd.to_datetime(start_time, format="%Y%m%d", errors="raise").normalize()
-        end_eval = pd.to_datetime(end_time, format="%Y%m%d", errors="raise").normalize()
     warmup_shortfall_info = None
-
-    def _canonicalize_raw_signal_cols(df_in: pd.DataFrame) -> pd.DataFrame:
-        signal_cols = {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW}
-        out_df = df_in
-        for col in list(out_df.columns):
-            low = str(col).lower()
-            if low in signal_cols and col != low:
-                if low in out_df.columns:
-                    out_df = out_df.drop(columns=[col])
-                else:
-                    out_df = out_df.rename(columns={col: low})
-        return out_df
 
     def _skip(reason: str, err: Optional[Exception] = None) -> Optional[Dict[str, Any]]:
         if not return_status:
@@ -687,220 +959,85 @@ def backtest_one_stock(
             payload["_skip_error"] = str(err)
         return payload
 
-    start_time_read = start_time
-    end_time_read = end_time
-    if offset_days > 0:
-        try:
-            start_time_read, end_time_read = compute_trade_date_offset(
-                start_time,
-                end_time,
-                offset_days,
-                exchange=cfg.tushare.exchange,
-                cal_start=cfg.tushare.trade_cal_start,
-                cal_end=cfg.tushare.trade_cal_end,
-                allow_clamp=True,
-                stock_code=stock_code,
-            )
-        except Exception as e:
-            if verbose:
-                print(f"{stock_code}: 计算预热交易日失败 - {e}")
-            return _skip("offset_calc_fail", e)
-
-    start_ts = pd.to_datetime(start_time_read, format="%Y%m%d")
-    end_ts = pd.to_datetime(end_time_read, format="%Y%m%d")
     try:
-        t_read_start = time.perf_counter()
-        df = read_ohlcv_from_mysql(
-            stock_code,
-            "stock",
-            start_date=start_ts.strftime("%Y%m%d"),
-            end_date=end_ts.strftime("%Y%m%d"),
+        start_time_read, end_time_read, start_eval, end_eval = _resolve_trade_window(
+            cfg=cfg,
+            stock_code=stock_code,
+            start_time=start_time,
+            end_time=end_time,
+            offset_days=offset_days,
         )
-        t_read_sec = time.perf_counter() - t_read_start
     except Exception as e:
-        if "t_read_start" in locals():
-            t_read_sec = time.perf_counter() - t_read_start
         if verbose:
-            print(f"{stock_code}: 读取数据失败 - {e}")
+            log_warn(f"{stock_code}: 计算预热交易日失败 - {e}")
+        return _skip("offset_calc_fail", e)
+
+    try:
+        df, t_read_sec, start_ts, end_ts = _read_price_df(
+            stock_code=stock_code,
+            start_time_read=start_time_read,
+            end_time_read=end_time_read,
+        )
+    except Exception as e:
+        if verbose:
+            log_warn(f"{stock_code}: 读取数据失败 - {e}")
         return _skip("read_fail", e)
 
     if df is None or df.empty:
         return _skip("empty_price_df")
 
-    if cfg.run.check_trade_calendar:
-        try:
-            if "trade_date" not in df.columns:
-                raise ValueError("缺少 trade_date 列")
-            df_days = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
-            if df_days.isna().any():
-                raise ValueError("trade_date 存在 NaT")
-
-            check_start = start_eval if start_eval is not None else start_ts
-            check_end = end_eval if end_eval is not None else end_ts
-            trade_days = get_trade_days_cached(
-                check_start.strftime("%Y%m%d"),
-                check_end.strftime("%Y%m%d"),
-                exchange=cfg.tushare.exchange or "",
-            )
-            if trade_days:
-                actual_days = set(df_days.tolist())
-                missing = [d for d in trade_days if d not in actual_days]
-                missing_ratio = len(missing) / len(trade_days)
-                warn_ratio = float(getattr(cfg.run, "trade_calendar_missing_warn_ratio", 0.05) or 0.05)
-                if missing_ratio >= warn_ratio:
-                    sample = [d.strftime("%Y%m%d") for d in missing[:5]]
-                    tag_print(
-                        f"[CALENDAR_GAP] stock={stock_code} expected={len(trade_days)} "
-                        f"missing={len(missing)} ratio={missing_ratio:.4f} sample={sample}"
-                    )
-        except Exception as e:
-            tag_print(f"[CALENDAR_GAP] stock={stock_code} check_failed={e}")
-
-    if offset_days > 0 and "trade_date" in df.columns and start_eval is not None:
-        td_series = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
-        if td_series.isna().any():
-            bad = df.loc[td_series.isna()].head(5).to_dict(orient="records")
-            raise ValueError(f"{stock_code}: trade_date 存在 NaT（示例：{bad}）")
-        pre_count = int((td_series < start_eval).sum())
-        if pre_count < offset_days:
-            actual_start = td_series.min()
-            actual_end = td_series.max()
-            actual_start_str = actual_start.strftime("%Y%m%d") if pd.notna(actual_start) else ""
-            actual_end_str = actual_end.strftime("%Y%m%d") if pd.notna(actual_end) else ""
-            warmup_shortfall_info = {
-                "stock_code": stock_code,
-                "pre_count": int(pre_count),
-                "offset_days": int(offset_days),
-                "actual_start": actual_start_str,
-                "actual_end": actual_end_str,
-            }
-
-    t1_stats = {"shift": 0, "shift_fail": 0}
-    try:
-        from backtest.state_machine import reset_t1_stats, get_t1_stats
-    except Exception:
-        reset_t1_stats = None
-        get_t1_stats = None
-
-    if reset_t1_stats is not None:
-        reset_t1_stats()
-    t_trade_start = time.perf_counter()
-    df = trade_func(df)
-    t_trade_func_sec = time.perf_counter() - t_trade_start
-    if df is None or df.empty:
-        return _skip("trade_func_empty")
-    df = _canonicalize_raw_signal_cols(df)
-
-    eval_mask = None
-    if "trade_date" in df.columns:
-        df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
-    if offset_days > 0 and "trade_date" in df.columns and start_eval is not None:
-        eval_mask = (df["trade_date"] >= start_eval) & (df["trade_date"] <= end_eval)
-
-    if not {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW}.issubset(df.columns):
-        raise KeyError(f"{stock_code}: 策略必须输出 {SIGNAL_COL_BUY_RAW}/{SIGNAL_COL_SELL_RAW}（小写）")
-
-    buy_raw = df[SIGNAL_COL_BUY_RAW].fillna(False).to_numpy(dtype=bool)
-    sell_raw = df[SIGNAL_COL_SELL_RAW].fillna(False).to_numpy(dtype=bool)
-
-    # 将择时过滤移至 trade_function 之后，统一在此处应用（若启用）
-    if spec.use_index_timing and "time_ok" in df.columns:
-        time_ok_mask = df["time_ok"].fillna(False).to_numpy(dtype=bool)
-        if len(time_ok_mask) != len(buy_raw):
-            raise ValueError(f"{stock_code}: time_ok 长度与信号不一致（{len(time_ok_mask)} vs {len(buy_raw)}）。")
-        buy_raw = np.logical_and(buy_raw, time_ok_mask)
-
-    if reset_t1_stats is not None:
-        reset_t1_stats()
-    if eval_mask is not None:
-        outside = ~eval_mask.to_numpy()
-        if outside.any():
-            buy_raw[outside] = False
-            sell_raw[outside] = False
-        end_mask = (df["trade_date"] == end_eval).to_numpy()
-        if end_mask.any():
-            buy_raw[end_mask] = False
-
-    from backtest.state_machine import apply_trade_state_machine
-
-    trade_dates = (
-        df["trade_date"].dt.strftime("%Y-%m-%d").to_numpy()
-        if "trade_date" in df.columns
-        else np.array([""] * len(df))
+    _check_trade_calendar(
+        df,
+        stock_code=stock_code,
+        start_eval=start_eval,
+        end_eval=end_eval,
+        start_ts=start_ts,
+        end_ts=end_ts,
+        cfg=cfg,
     )
-    code_val = str(df["stock_code"].iloc[0]) if "stock_code" in df.columns and len(df) > 0 else ""
-    t_state_start = time.perf_counter()
-    buy_trade, sell_trade = apply_trade_state_machine(
-        buy_raw,
-        sell_raw,
-        trade_dates=trade_dates,
-        stock_code=code_val,
-        print_on_shift=False,
-    )
-    t_state_machine_sec = time.perf_counter() - t_state_start
-
-    df[SIGNAL_COL_BUY_RAW] = pd.Series(buy_raw, index=df.index)
-    df[SIGNAL_COL_SELL_RAW] = pd.Series(sell_raw, index=df.index)
-    df[SIGNAL_COL_BUY] = buy_trade
-    df[SIGNAL_COL_SELL] = sell_trade
-    df[SIGNAL_COL_DIRECTION] = np.select(
-        [df[SIGNAL_COL_SELL], df[SIGNAL_COL_BUY]],
-        [DIRECTION_SELL, DIRECTION_BUY],
-        default="",
+    warmup_shortfall_info = _collect_warmup_shortfall(
+        df,
+        stock_code=stock_code,
+        start_eval=start_eval,
+        offset_days=offset_days,
     )
 
-    if eval_mask is not None:
-        df = df.loc[eval_mask].copy()
-        if df.empty:
-            return _skip("trade_func_empty")
+    df, t_trade_func_sec, t_state_machine_sec, t1_stats, skip_reason = _apply_trade_func_and_state_machine(
+        df,
+        trade_func=trade_func,
+        spec=spec,
+        stock_code=stock_code,
+        offset_days=offset_days,
+        start_eval=start_eval,
+        end_eval=end_eval,
+    )
+    if skip_reason:
+        return _skip(skip_reason)
 
-    if get_t1_stats is not None:
-        t1_stats = get_t1_stats()
-    df = normalize_trade_output(df, sort_spec=spec.sort_spec)
-
-    sort_cols = [c for c, _asc in spec.sort_spec if c and str(c).lower() not in {"trade_date"}]
-    missing_cols = [c for c in sort_cols if c not in df.columns]
-    if missing_cols:
-        raise KeyError(f"{stock_code}: 缺少 TopN 排序列 {missing_cols}")
-
-    signal_df = df[df['direction'].isin(['buy', 'sell'])]
+    signal_df, signal_payload = _build_signal_payload(df, spec)
     if signal_df.empty:
         if verbose:
-            print(f"{stock_code}: 没有交易信号,跳过回测")
+            log_info(f"{stock_code}: 没有交易信号,跳过回测")
         return _skip("no_signal")
-
-    sig_cols = []
-    for c in ["trade_date", "stock_code", "direction"]:
-        if c in signal_df.columns and c not in sig_cols:
-            sig_cols.append(c)
-    if "time_ok" in signal_df.columns and "time_ok" not in sig_cols:
-        sig_cols.append("time_ok")
-    for c, _asc in spec.sort_spec:
-        if c in signal_df.columns and c not in sig_cols:
-            sig_cols.append(c)
-    signal_payload = signal_df.loc[:, sig_cols].copy()
-
-    if not fast_pipeline:
-        os.makedirs(cfg.paths.signal_data, exist_ok=True)
-        signal_payload.to_csv(
-            str(Path(cfg.paths.signal_data) / f"{stock_code}_signal.csv"),
-            index=False,
-        )
 
     price_cols = [c for c in ["trade_date", "stock_code", "open", "close", "high", "low", "direction", "volume"] if c in df.columns]
     df_price = df.loc[:, price_cols].copy()
 
-    if fast_pipeline:
-        if "stock_code" in df_price.columns:
-            df_price["stock_code"] = df_price["stock_code"].astype("category")
-        if "direction" in df_price.columns:
-            df_price["direction"] = df_price["direction"].astype("category")
+    _write_signal_and_price_outputs(
+        cfg=cfg,
+        write_outputs=write_outputs,
+        fast_pipeline=fast_pipeline,
+        stock_code=stock_code,
+        signal_payload=signal_payload,
+        df_price=df_price,
+    )
 
-    if not fast_pipeline:
-        os.makedirs(cfg.paths.stock_data, exist_ok=True)
-        df_price.to_csv(
-            str(Path(cfg.paths.stock_data) / f"{stock_code}_data.csv"),
-            index=False,
+    if write_outputs:
+        # 非 fast_pipeline 下输出 trade_data，落盘行为仅由 fast_pipeline 控制
+        build_trades_from_signals(
+            df_price,
+            stock_code=stock_code,
+            execution_policy=execution_policy,
         )
 
     if compute_metrics:
@@ -983,8 +1120,12 @@ def backtest_all_stocks(
     from tqdm import tqdm
 
     cfg = get_config()
-    fast_pipeline = bool(cfg.run.fast_pipeline)
-    store = store or get_store()
+    fast_pipeline = is_fast_pipeline(cfg)
+    write_outputs = should_write_outputs(cfg)
+    if fast_pipeline:
+        store = require_store(store, name="backtest_all_stocks")
+    else:
+        store = store or get_store()
 
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
     if offset_days > 0:
@@ -1000,7 +1141,7 @@ def backtest_all_stocks(
                 stock_code="ALL",
             )
         except Exception as e:
-            tag_print(f"[WARN] offset_days 总览计算失败：{e}")
+            log_warn(f"[WARN] offset_days 总览计算失败：{e}")
 
     from data import get_all_stocks
     all_stocks = get_all_stocks()
@@ -1021,7 +1162,7 @@ def backtest_all_stocks(
     n_jobs = cfg.joblib.n_jobs
     batch_size = cfg.joblib.batch_size
 
-    print(f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs}")
+    log_info(f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs}")
 
     t1_prev = os.environ.get("T1_LOG_AGG")
     offset_warn_prev = os.environ.get("OFFSET_CLAMP_LOG")
@@ -1065,23 +1206,23 @@ def backtest_all_stocks(
         if item is not None:
             kept.append(item)
     results = kept
-    tag_print("[OK] 批量回测完成")
+    log_info("[OK] 批量回测完成")
 
     if skip_items:
         from collections import Counter
 
         reason_counts = Counter([s.get("_skip_reason", "unknown") for s in skip_items])
         parts = [f"{k}={v}" for k, v in sorted(reason_counts.items())]
-        tag_print(f"[DIAG] 跳过股票数: {len(skip_items)} ({', '.join(parts)})")
+        log_info(f"[DIAG] 跳过股票数: {len(skip_items)} ({', '.join(parts)})")
 
         errors = [s for s in skip_items if s.get("_skip_error")]
         if errors:
             sample = errors[:5]
-            tag_print("[DIAG] 读取失败样例:")
+            log_info("[DIAG] 读取失败样例:")
             for row in sample:
                 code = row.get("stock_code")
                 err = row.get("_skip_error")
-                tag_print(f"[DIAG] - {code}: {err}")
+                log_info(f"[DIAG] - {code}: {err}")
 
     t1_total_shift = 0
     t1_total_fail = 0
@@ -1121,7 +1262,7 @@ def backtest_all_stocks(
         all_results.extend(results)
 
     if t1_total_shift or t1_total_fail:
-        tag_print(
+        log_info(
             f"[T+1] 全回测汇总：顺延{t1_total_shift}次，无法顺延{t1_total_fail}次，涉及{t1_stock_cnt}只股票"
         )
 
@@ -1148,7 +1289,7 @@ def backtest_all_stocks(
             avg_pre = sum(pre_counts) / len(pre_counts)
             items_sorted = sorted(items, key=lambda x: int(x.get("pre_count", 0) or 0))
             sample = items_sorted[:5]
-            tag_print(
+            log_warn(
                 f"[WARN] 预热不足汇总：{len(items)}只股票 pre_count<offset_days={offset_days} "
                 f"(min/mean/max={min_pre}/{avg_pre:.1f}/{max_pre})"
             )
@@ -1158,7 +1299,7 @@ def backtest_all_stocks(
                 start_str = info.get("actual_start") or ""
                 end_str = info.get("actual_end") or ""
                 range_str = f"{start_str}~{end_str}" if start_str and end_str else "UNKNOWN"
-                tag_print(f"[WARN] - {code}: pre_count={pre_cnt}, range={range_str}")
+                log_warn(f"[WARN] - {code}: pre_count={pre_cnt}, range={range_str}")
 
     timing_stats = {
         "read": {"sum": 0.0, "cnt": 0},
@@ -1194,7 +1335,7 @@ def backtest_all_stocks(
         read_avg = timing_stats["read"]["sum"] / read_cnt if read_cnt else 0.0
         trade_avg = timing_stats["trade_func"]["sum"] / trade_cnt if trade_cnt else 0.0
         state_avg = timing_stats["state_machine"]["sum"] / state_cnt if state_cnt else 0.0
-        tag_print(
+        log_info(
             "[PROFILE_DETAIL] per_stock_avg "
             f"read={read_avg:.4f}s(n={read_cnt}) "
             f"trade_func={trade_avg:.4f}s(n={trade_cnt}) "
@@ -1205,7 +1346,7 @@ def backtest_all_stocks(
         df_summary = pd.DataFrame(all_results)
         if fast_pipeline:
             store.backtest_summary_df = df_summary.copy()
-        else:
+        elif write_outputs:
             output_root = Path(cfg.paths.signal_data).parent
             output_root.mkdir(parents=True, exist_ok=True)
             df_summary.to_csv(output_root / "backtest_summary.csv", index=False)

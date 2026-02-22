@@ -27,6 +27,9 @@ from core import (
     assert_direction_values,
     get_run_logger,
 )
+from core.global_store import require_store
+from core.pipeline_io import is_fast_pipeline, should_write_outputs
+from core.logging_utils import log_info, log_warn
 from core.signal_schema import normalize_sort_spec, ensure_required_columns
 from strategies.strategy_utils import apply_timing_filter, get_board_members, get_all_board_codes
 from data import get_trade_days_cached
@@ -199,17 +202,19 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
     仅过滤 buy，卖出留给状态机处理。
     """
     cfg = get_config()
+    fast_pipeline = is_fast_pipeline(cfg)
     cons = cfg.trade_constraints
     if not (bool(getattr(cfg.run, "precheck_tradable_topn", False)) and cons):
         return df
 
-    store = store or get_store()
+    if fast_pipeline:
+        store = require_store(store, name="_precheck_tradable")
     df = df.copy()
     df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
     df = df.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
 
     # 预先读取 next_open/prev_close 需要的价格：用 already normalized price frames in store if available
-    price_cache = store.stock_data_dict if bool(cfg.run.fast_pipeline) else {}
+    price_cache = store.stock_data_dict if fast_pipeline else {}
 
     def _load_price(code: str) -> pd.DataFrame | None:
         if code in price_cache:
@@ -305,7 +310,7 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
             parts.append(f"停牌/无量过滤 {drop_no_trade}")
         if drop_limit:
             parts.append(f"涨停过滤 {drop_limit}")
-        print("预检结果：" + "，".join(parts) + "。")
+        log_info("预检结果：" + "，".join(parts) + "。")
     return out
 
 
@@ -321,10 +326,15 @@ def extract_trade_merage_segment_fast(
     提取并保存所有交易段落（严格版）。
     """
     cfg = get_config()
-    fast_pipeline = bool(cfg.run.fast_pipeline)
-    store = store or get_store()
+    fast_pipeline = is_fast_pipeline(cfg)
+    write_outputs = should_write_outputs(cfg)
+    allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
+    if fast_pipeline:
+        store = require_store(store, name="extract_trade_merage_segment_fast")
+    else:
+        store = store or get_store()
     output_dir = str(cfg.paths.signal_data)
-    if not fast_pipeline:
+    if write_outputs:
         os.makedirs(output_dir, exist_ok=True)
 
     if df is None or df.empty:
@@ -348,35 +358,16 @@ def extract_trade_merage_segment_fast(
 
     temp = temp.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
 
-    def _load_price_df(code: str) -> pd.DataFrame:
+    def _load_price_df(code: str) -> pd.DataFrame | None:
         df_mem = store.stock_data_dict.get(code) if fast_pipeline else None
         if df_mem is not None:
             price_df = normalize_price_frame(df_mem, stock_code=code, source="memory")
         else:
             path = os.path.join(str(cfg.paths.stock_data), f"{code}_data.csv")
             if not os.path.exists(path):
-                if not fast_pipeline:
-                    raise FileNotFoundError(f"{code}: stock_data 文件不存在：{path}")
-                from .engine import backtest_one_stock
-
-                result = backtest_one_stock(
-                    code,
-                    cfg.backtest.start_time,
-                    cfg.backtest.end_time,
-                    trade_func,
-                    compute_metrics=False,
-                    return_payload=True,
-                    return_status=True,
-                    execution_policy=execution_policy,
-                )
-                if isinstance(result, dict) and result.get("_skip_reason"):
-                    raise RuntimeError(
-                        f"{code}: 回测失败，无法生成 stock_data：{result.get('_skip_reason')}"
-                    )
-                if not isinstance(result, dict) or result.get("price_df") is None:
-                    raise RuntimeError(f"{code}: 回测未返回 price_df，无法生成 stock_data。")
-                price_df = normalize_price_frame(result["price_df"], stock_code=code, source="backtest_one_stock")
-                store.stock_data_dict[code] = price_df.copy()
+                if allow_missing_stock_data:
+                    return None
+                raise FileNotFoundError(f"{code}: stock_data 文件不存在：{path}")
             else:
                 price_df = normalize_price_frame(pd.read_csv(path), stock_code=code, source=path)
                 if fast_pipeline:
@@ -392,6 +383,14 @@ def extract_trade_merage_segment_fast(
 
         try:
             price_df = _load_price_df(code)
+            if price_df is None or price_df.empty:
+                report_rows.append({
+                    "trade_date": date,
+                    "stock_code": code,
+                    "status": "skipped",
+                    "reason": "missing_stock_data",
+                })
+                continue
             df_seg = extract_trade_segment(price_df, date, preprocessed=True)
             df_seg = add_position_and_returns_close_auto(df_seg, execution_policy=execution_policy)
         except Exception as e:
@@ -414,7 +413,7 @@ def extract_trade_merage_segment_fast(
     if fast_pipeline:
         store.all_trade_dates_df = all_trade_dates.copy()
         store.all_trade_dates_report_df = report_df.copy()
-    else:
+    elif write_outputs:
         all_trade_path = os.path.join(output_dir, "all_trade_dates.csv")
         all_trade_dates.to_csv(all_trade_path, index=False, encoding="utf-8-sig")
 
@@ -423,13 +422,19 @@ def extract_trade_merage_segment_fast(
 
     total = len(report_df)
     ok = int((report_df["status"] == "ok").sum()) if total else 0
-    failed = total - ok
+    failed = int((report_df["status"] == "failed").sum()) if total else 0
+    skipped = int((report_df["status"] == "skipped").sum()) if total else 0
     report_loc = "内存(all_trade_dates_report_df)" if fast_pipeline else report_path
-    print(f"交易段落提取：总数 {total}，成功 {ok}，失败 {failed}（详情：{report_loc}）")
+    log_info(f"交易段落提取：总数 {total}，成功 {ok}，失败 {failed}，跳过 {skipped}（详情：{report_loc}）")
     if fast_pipeline:
-        print("交易信号已写入内存 all_trade_dates_df")
+        log_info("交易信号已写入内存 all_trade_dates_df")
     else:
-        print("交易信号已保存为 all_trade_dates.csv")
+        log_info("交易信号已保存为 all_trade_dates.csv")
+
+    if skipped > 0:
+        log_warn(
+            f"交易段落提取：跳过 {skipped} 条缺行情（allow_missing_stock_data=1）。"
+        )
 
     if failed:
         bad = report_df[report_df["status"] == "failed"].head(5).to_dict(orient="records")
@@ -454,14 +459,18 @@ def save_signal_data(
     """
     cfg = get_config()
     spec = get_strategy_spec()
-    fast_pipeline = bool(cfg.run.fast_pipeline)
-    store = store or get_store()
+    fast_pipeline = is_fast_pipeline(cfg)
+    write_outputs = should_write_outputs(cfg)
+    if fast_pipeline:
+        store = require_store(store, name="save_signal_data")
+    else:
+        store = store or get_store()
     execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
 
     cal_start = str(start_time or cfg.tushare.trade_cal_start or cfg.backtest.start_time)
     cal_end = str(end_time or cfg.tushare.trade_cal_end or cfg.backtest.end_time)
     trade_days = get_trade_cal_tushare(cal_start, cal_end, exchange=cfg.tushare.exchange or "")
-    print(f"Tushare 返回 {len(trade_days)} 个交易日")
+    log_info(f"Tushare 返回 {len(trade_days)} 个交易日", logger)
 
     signal_dir = str(cfg.paths.signal_data)
     if fast_pipeline:
@@ -474,14 +483,14 @@ def save_signal_data(
     report_path = os.path.join(signal_dir, "signal_input_report.csv")
     if fast_pipeline:
         store.signal_input_report_df = read_report.copy() if read_report is not None else None
-    else:
+    elif write_outputs:
         read_report.to_csv(report_path, index=False, encoding="utf-8-sig")
     report_loc = "内存(signal_input_report_df)" if fast_pipeline else report_path
     if read_report is not None and not read_report.empty and "status" in read_report.columns:
         summary = read_report["status"].value_counts(dropna=False).to_dict()
-        print(f"信号文件读取：{summary}（详情：{report_loc}）")
+        log_info(f"信号文件读取：{summary}（详情：{report_loc}）", logger)
     else:
-        print(f"信号文件读取：无文件或无报告（{report_loc}）")
+        log_info(f"信号文件读取：无文件或无报告（{report_loc}）", logger)
 
     if read_report is not None and not read_report.empty and "status" in read_report.columns:
         bad = read_report[read_report["status"].isin(["failed", "empty"])].copy()
@@ -502,13 +511,14 @@ def save_signal_data(
     buy_cnt = len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY])
     trade_day_cnt = len(trade_days)
     msg = f"merged_signals rows={merged_cnt} buy_rows={buy_cnt} trade_days={trade_day_cnt}"
-    if logger:
-        logger.info(msg)
-    else:
-        print(msg)
+    log_info(msg, logger)
     if not trade_days:
         raise RuntimeError("交易日历为空，无法生成 TopN。")
-    print("平均每个交易日买入信号数量：", len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]) / len(trade_days))
+    log_info(
+        "平均每个交易日买入信号数量："
+        f"{len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]) / len(trade_days):.4f}",
+        logger,
+    )
 
     df = df.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
     assert_sorted_unique(df, ["trade_date", "stock_code"], name="signal_df trade_date+stock_code")
@@ -525,10 +535,11 @@ def save_signal_data(
     if before_precheck != after_precheck:
         precheck_removed = before_precheck - after_precheck
         msg = f"precheck_filtered={precheck_removed} remaining={after_precheck}"
-        if logger:
-            logger.info(msg)
-        else:
-            print(f"信号预检：移除 {precheck_removed} 条不可成交买入信号，剩余 {after_precheck} 条。")
+        log_info(msg, logger)
+        log_info(
+            f"信号预检：移除 {precheck_removed} 条不可成交买入信号，剩余 {after_precheck} 条。",
+            logger,
+        )
 
     # 指数择时过滤
     if spec.use_index_timing:
@@ -547,7 +558,7 @@ def save_signal_data(
             )
         removed = len(df_temp) - int(timing_ok.sum())
         df_temp = df_temp.loc[timing_ok].copy()
-        print(f"指数择时过滤：移除 {removed} 条 time_ok=False 的买入信号，剩余 {len(df_temp)} 条。")
+        log_info(f"指数择时过滤：移除 {removed} 条 time_ok=False 的买入信号，剩余 {len(df_temp)} 条。", logger)
 
     # 多板块择时 & 成分过滤（按日 OR：当日通过的板块，其成分股保留；未通过的板块成分剔除）
     board_keep_mask = pd.Series(False, index=df_temp.index)
@@ -599,7 +610,7 @@ def save_signal_data(
         if not board_keep_mask.all():
             removed = len(board_keep_mask) - int(board_keep_mask.sum())
             df_temp = df_temp.loc[board_keep_mask].copy()
-            print(f"板块过滤：移除 {removed} 条不满足板块条件的买入信号，剩余 {len(df_temp)} 条。")
+            log_info(f"板块过滤：移除 {removed} 条不满足板块条件的买入信号，剩余 {len(df_temp)} 条。", logger)
 
     sort_spec_list = normalize_sort_spec(spec.sort_spec, allow_empty=False)
     sort_spec_cols = [col for col, _asc in sort_spec_list]
@@ -667,21 +678,23 @@ def save_signal_data(
     summary_path = os.path.join(signal_dir, "signal_daily_summary.csv")
     if fast_pipeline:
         store.signal_daily_summary_df = daily_summary.copy()
-    else:
+    elif write_outputs:
         daily_summary.to_csv(summary_path, index=False, encoding="utf-8-sig")
     if not daily_summary.empty:
         summary_loc = "内存(signal_daily_summary_df)" if fast_pipeline else summary_path
-        print(
+        log_info(
             f"每日信号统计：天数 {len(daily_summary)}，"
             f"signal_cnt(min/mean/max)={daily_summary['signal_cnt'].min()}/"
             f"{daily_summary['signal_cnt'].mean():.2f}/"
             f"{daily_summary['signal_cnt'].max()}；"
-            f"候补<= {candidate_n}；TopN<= {int(spec.top_n)}（详情：{summary_loc}）"
+            f"候补<= {candidate_n}；TopN<= {int(spec.top_n)}（详情：{summary_loc}）",
+            logger,
         )
         shortage = daily_summary[daily_summary["top_cnt"] < int(spec.top_n)]
         if not shortage.empty:
-            print(
-                f"[WARN] {len(shortage)} 天 TopN 不足：示例 {shortage.head(3).to_dict(orient='records')}"
+            log_warn(
+                f"{len(shortage)} 天 TopN 不足：示例 {shortage.head(3).to_dict(orient='records')}",
+                logger,
             )
             # 若不足，候补仅在当日候选数超过 TopN 时才有意义
             if candidate_n > int(spec.top_n):
@@ -723,11 +736,11 @@ def save_signal_data(
     if fast_pipeline:
         store.merged_signals_df = df_top10_per_day.copy()
         store.merged_signals_candidates_df = df_candidates.copy()
-    else:
+    elif write_outputs:
         df_top10_per_day.to_csv(output_path, index=False, encoding="utf-8-sig")
         if candidate_n > int(spec.top_n):
             df_candidates.to_csv(candidate_output_path, index=False, encoding="utf-8-sig")
-        print(f"交易信号已保存为 {output_path}")
+        log_info(f"交易信号已保存为 {output_path}", logger)
 
     if build_trade_segments:
         extract_trade_merage_segment_fast(

@@ -105,6 +105,7 @@ class RunConfig:
     trade_calendar_missing_warn_ratio: float
     pydantic_validate: bool
     pydantic_validate_sample: int
+    allow_missing_stock_data: bool
 
 
 @dataclass(frozen=True)
@@ -366,6 +367,13 @@ def load_config() -> AppConfig:
         pydantic_validate_sample=_parse_int(
             _pick_env("PYDANTIC_VALIDATE_SAMPLE", parser.get("run", "pydantic_validate_sample", fallback="200")),
             200,
+        ),
+        allow_missing_stock_data=_parse_bool(
+            _pick_env(
+                "ALLOW_MISSING_STOCK_DATA",
+                parser.get("run", "allow_missing_stock_data", fallback="0"),
+            ),
+            False,
         ),
     )
 

@@ -29,8 +29,13 @@ def assert_sorted_unique(
             raise AssertionError(f"{name} 在 {by} 上存在重复: {dup.to_dict(orient='records')}")
 
 
-def ensure_trade_date_normalized(df: pd.DataFrame, col: str = "trade_date") -> pd.DataFrame:
-    """规范化 trade_date 列为日期且无 NaT。"""
+def ensure_trade_date_normalized(
+    df: pd.DataFrame,
+    col: str = "trade_date",
+    *,
+    require_unique: bool = False,
+) -> pd.DataFrame:
+    """规范化 trade_date 列为日期且无 NaT。可选校验唯一性。"""
     if col not in df.columns:
         return df
     out = df.copy()
@@ -38,6 +43,9 @@ def ensure_trade_date_normalized(df: pd.DataFrame, col: str = "trade_date") -> p
     if out[col].isna().any():
         bad = out.loc[out[col].isna(), [col]].head(5).to_dict(orient="records")
         raise ValueError(f"{col} 存在 NaT：{bad}")
+    if require_unique and out[col].duplicated().any():
+        dup = out.loc[out[col].duplicated(), col].unique()[:5]
+        raise ValueError(f"{col} 存在重复：{dup}")
     return out
 
 

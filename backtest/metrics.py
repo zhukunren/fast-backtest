@@ -13,7 +13,6 @@ from typing import Tuple, Dict, Any, Optional
 import pandas as pd
 
 from core.validation import maybe_validate_metrics
-from .trade_builder import build_trades_from_signals
 
 
 def compute_max_drawdown(series: pd.Series) -> float:

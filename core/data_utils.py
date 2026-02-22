@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from core.invariants import ensure_trade_date_normalized
+
 
 def normalize_trade_date(df: pd.DataFrame, col: str = "trade_date") -> pd.DataFrame:
     """
@@ -9,16 +11,7 @@ def normalize_trade_date(df: pd.DataFrame, col: str = "trade_date") -> pd.DataFr
     """
     if col not in df.columns:
         return df
-    out = df.copy()
-    out[col] = pd.to_datetime(out[col], errors="raise")
-    out[col] = out[col].dt.normalize()
-    if out[col].isna().any():
-        bad = out.loc[out[col].isna(), [col]].head(5).to_dict(orient="records")
-        raise ValueError(f"{col} 规范化后存在 NaT：{bad}")
-    if out[col].duplicated().any():
-        dup = out.loc[out[col].duplicated(), col].unique()[:5]
-        raise ValueError(f"{col} 存在重复：{dup}")
-    return out
+    return ensure_trade_date_normalized(df, col=col, require_unique=True)
 
 
 def assert_sorted_unique_index(df: pd.DataFrame, name: str = "trade_date") -> None:

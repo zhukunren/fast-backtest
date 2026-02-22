@@ -122,8 +122,7 @@ executor = BacktestExecutor()
 summary = executor.run(
     strategy_path=Path("ai/output/ai_runs/strategy.py"),
     start_time="2023-01-01",
-    end_time="2025-01-01",
-    fast_pipeline=True
+    end_time="2025-01-01"
 )
 # 返回值: 包含 cum_return, sharpe_ratio, max_drawdown 等指标的DataFrame
 ```

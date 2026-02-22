@@ -114,7 +114,6 @@ class BasicAIEngine:
                 strategy_path,
                 start_time,
                 end_time,
-                fast_pipeline=fast_pipeline,
             )
 
             # 5. 计算指标

@@ -62,7 +62,7 @@ python tools/benchmark_ai_models.py `
 - 回测窗口：`[backtest] start_time/end_time/offset_days`
 - 股票池过滤：`universe_prefixes`，`exclude_bj`，`exclude_st`
 - 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`
-- 管道：`FAST_PIPELINE`，`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_trade_segments`，`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）
+- 管道：`FAST_PIPELINE`，`allow_missing_stock_data`（缺行情是否允许跳过），`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_trade_segments`，`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）
 - 信号预检：`precheck_tradable_topn`（默认 0），`topn_candidate_factor`（候补倍数，默认 1.0），`require_next_bar`（默认 1，缺 next_bar/行情视为不可成交并过滤）
 - 组合：`[portfolio] engine=legacy|slot|broker`，`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
 - 成本/约束：`[transaction_cost] enable`，`[trade_constraints] enable_no_trade_day/enable_limit/enable_volume_limit`；涨跌停幅可不填，默认主板 ±10%，科/创 ±19.8%，北交所 ±29.8%，ST ±4.9%，可用环境变量 `TC_LIMIT_UP_PCT/TC_LIMIT_DOWN_PCT` 覆写
@@ -75,7 +75,7 @@ python tools/benchmark_ai_models.py `
 
 ## 输出与日志
 - FAST_PIPELINE=1：中间结果保存在内存 `core/global_store`
-- FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / net_value_unique_date）
+- FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / return_date_with_returns / net_value_unique_date）
 - 运行元信息：`output/run_meta/<run_id>.json`
 - 日志：`output/logs/backtest_<run_id>.log`
 - 控制台：以 `[TAG]` 开头的行不再逐条打印，统一汇总；详细内容写入日志（`[ERROR]`/`[FAIL]` 仍直接输出）

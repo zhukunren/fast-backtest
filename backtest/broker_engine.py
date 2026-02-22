@@ -20,6 +20,8 @@ from core import (
     ensure_trade_date_normalized,
     assert_sorted_unique,
 )
+from core.global_store import require_store
+from core.pipeline_io import is_fast_pipeline
 from .broker import BrokerConfig, SimpleBroker
 from .portfolio_allocator import allocate_weights
 from .trading_processor import extract_trade_segment
@@ -39,8 +41,11 @@ class TradePlan:
 
 def _load_price_df(code: str, *, store: MemoryStore | None = None) -> pd.DataFrame:
     cfg = get_config()
-    store = store or get_store()
-    fast_pipeline = bool(cfg.run.fast_pipeline)
+    fast_pipeline = is_fast_pipeline(cfg)
+    if fast_pipeline:
+        store = require_store(store, name="_load_price_df")
+    else:
+        store = store or get_store()
     df_mem = store.stock_data_dict.get(code) if fast_pipeline else None
     if df_mem is not None:
         return normalize_price_frame(df_mem, stock_code=code, source="memory")
@@ -66,7 +71,11 @@ def _build_trade_plan(
     cfg = get_config()
     ctx = get_execution_context(cfg)
     policy = ctx.execution_policy
-    store = store or get_store()
+    fast_pipeline = is_fast_pipeline(cfg)
+    if fast_pipeline:
+        store = require_store(store, name="_build_trade_plan")
+    else:
+        store = store or get_store()
 
     if signal_df is None or signal_df.empty:
         return []
@@ -188,11 +197,14 @@ def run_broker_portfolio(
     log_dir=None,
 ) -> pd.DataFrame:
     cfg = get_config()
-    store = store or get_store()
+    fast_pipeline = is_fast_pipeline(cfg)
+    if fast_pipeline:
+        store = require_store(store, name="run_broker_portfolio")
+    else:
+        store = store or get_store()
     spec = get_strategy_spec()
     if logger is None and run_id and log_dir:
         logger = get_run_logger(run_id, log_dir)
-    fast_pipeline = bool(cfg.run.fast_pipeline)
     if signal_df is None or signal_df.empty:
         raise ValueError("signal_df 为空，无法执行 broker 回测。")
     if not trade_days:
@@ -513,7 +525,7 @@ def run_broker_portfolio(
     df_out["daily_return"] = df_out["net_value"].pct_change().fillna(0.0)
     df_out["sum_net_value"] = df_out["net_value"]
 
-    if bool(cfg.run.fast_pipeline):
+    if fast_pipeline:
         store.merged_net_value_df = df_out.copy()
         if broker.orders:
             store.portfolio_orders_df = pd.DataFrame([o.__dict__ for o in broker.orders])

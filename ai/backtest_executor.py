@@ -16,8 +16,7 @@
     summary = executor.run(
         strategy_path=Path("ai/output/ai_runs/my_strategy.py"),
         start_time="2023-01-01",
-        end_time="2025-01-01",
-        fast_pipeline=True
+        end_time="2025-01-01"
     )
 
     print(f"累计收益率: {summary['cum_return']:.2%}")
@@ -61,8 +60,6 @@ class BacktestExecutor:
         strategy_path: Path,
         start_time: str,
         end_time: str,
-        *,
-        fast_pipeline: bool = True,
     ) -> pd.DataFrame:
         """
         执行回测
@@ -71,8 +68,6 @@ class BacktestExecutor:
             strategy_path: 策略文件路径
             start_time: 开始日期 YYYYMMDD
             end_time: 结束日期 YYYYMMDD
-            fast_pipeline: 是否使用快速模式
-
         Returns:
             merged_df: 包含sum_net_value列的净值DataFrame
 
@@ -88,11 +83,10 @@ class BacktestExecutor:
         try:
             validate_strategy_path_security(strategy_path)
             self.logger.info(
-                "回测开始: strategy=%s start=%s end=%s fast=%s",
+                "回测开始: strategy=%s start=%s end=%s",
                 strategy_path,
                 start_time,
                 end_time,
-                fast_pipeline,
             )
             strategy = load_strategy(str(strategy_path))
             set_strategy_module(strategy)
@@ -108,7 +102,6 @@ class BacktestExecutor:
                 start_time=start_time,
                 end_time=end_time,
                 trade_func=strategy.trade_function,
-                fast_pipeline=fast_pipeline,
                 store=store,
             )
         except Exception as e:

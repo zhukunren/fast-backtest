@@ -22,6 +22,9 @@ from core import (
     assert_sorted_unique,
     assert_direction_values,
 )
+from core.global_store import require_store
+from core.pipeline_io import is_fast_pipeline, should_write_outputs
+from core.logging_utils import log_info
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
 from .constraints import is_tradable
 
@@ -157,7 +160,6 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
 
 def save_paper_trading_data(
     clear_outputs: bool = True,
-    write_files: bool = True,
     signal_df: Optional[pd.DataFrame] = None,
     trade_days: Optional[List[pd.Timestamp] | pd.DataFrame] = None,
     trade_func=None,
@@ -166,9 +168,14 @@ def save_paper_trading_data(
     ctx: ExecutionContext | None = None,
 ) -> Dict[str, pd.DataFrame]:
     cfg = get_config()
-    fast_pipeline = bool(cfg.run.fast_pipeline)
+    fast_pipeline = is_fast_pipeline(cfg)
+    write_outputs = should_write_outputs(cfg)
+    allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
     trade_func = resolve_trade_function(trade_func)
-    store = store or get_store()
+    if fast_pipeline:
+        store = require_store(store, name="save_paper_trading_data")
+    else:
+        store = store or get_store()
 
     folders = [str(cfg.paths.return_date), str(cfg.paths.return_date_with_returns)]
     if clear_outputs:
@@ -180,7 +187,7 @@ def save_paper_trading_data(
                 if os.path.isdir(folder):
                     clear_folder(folder)
 
-    print("生成滚动交易列表中...")
+    log_info("生成滚动交易列表中...")
 
     if signal_df is None or signal_df.empty:
         raise ValueError("未提供 signal_df：请使用 save_signal_data(return_data=True) 传入本次回测的 TopN。")
@@ -311,27 +318,7 @@ def save_paper_trading_data(
         else:
             path = os.path.join(str(cfg.paths.stock_data), f"{code}_data.csv")
             if not os.path.exists(path):
-                if not fast_pipeline:
-                    raise FileNotFoundError(f"缺少 stock_data 文件：{path}")
-                from .engine import backtest_one_stock
-
-                result = backtest_one_stock(
-                    code,
-                    cfg.backtest.start_time,
-                    cfg.backtest.end_time,
-                    trade_func,
-                    compute_metrics=False,
-                    return_payload=True,
-                    return_status=True,
-                )
-                if isinstance(result, dict) and result.get("_skip_reason"):
-                    raise RuntimeError(
-                        f"{code}: 回测失败，无法生成 stock_data：{result.get('_skip_reason')}"
-                    )
-                if not isinstance(result, dict) or result.get("price_df") is None:
-                    raise RuntimeError(f"{code}: 回测未返回 price_df，无法生成 stock_data。")
-                df = normalize_price_frame(result["price_df"], stock_code=code, source="backtest_one_stock")
-                store.stock_data_dict[code] = df.copy()
+                raise FileNotFoundError(f"缺少 stock_data 文件：{path}")
             else:
                 df_disk = pd.read_csv(path)
                 df = normalize_price_frame(df_disk, stock_code=code, source="disk")
@@ -385,6 +372,11 @@ def save_paper_trading_data(
 
                         try:
                             price_df = _load_price_df(code)
+                        except FileNotFoundError:
+                            if not allow_missing_stock_data:
+                                raise
+                            skip_missing_price += 1
+                            continue
                         except Exception:
                             skip_missing_price += 1
                             continue
@@ -475,12 +467,11 @@ def save_paper_trading_data(
     if fast_pipeline:
         store.return_date_dict.clear()
         store.return_date_dict.update({k: v.copy() for k, v in out.items()})
-    else:
-        if write_files:
-            os.makedirs(cfg.paths.return_date, exist_ok=True)
-            for name, df_out in out.items():
-                df_out.to_csv(os.path.join(str(cfg.paths.return_date), f"{name}.csv"), index=False)
-            print("滚动交易列表已保存")
+    elif write_outputs:
+        os.makedirs(cfg.paths.return_date, exist_ok=True)
+        for name, df_out in out.items():
+            df_out.to_csv(os.path.join(str(cfg.paths.return_date), f"{name}.csv"), index=False)
+        log_info("滚动交易列表已保存")
 
     skipped_total = skip_missing_price + skip_no_next_bar + skip_no_trade + skip_limit
     if skipped_total > 0 or warn_missing_price > 0:
@@ -495,6 +486,6 @@ def save_paper_trading_data(
             parts.append(f"涨跌停 {skip_limit}")
         if warn_missing_price:
             parts.append(f"缺行情/异常放行 {warn_missing_price}")
-        print("滚动分配约束结果：" + "，".join(parts) + "。")
+        log_info("滚动分配约束结果：" + "，".join(parts) + "。")
 
     return out

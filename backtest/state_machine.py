@@ -15,6 +15,7 @@ except Exception:  # pragma: no cover
     njit = None
 
 from config import get_config
+from core.logging_utils import log_info
 
 # 线程隔离的 T+1 统计，避免多线程/多任务污染
 _STATS = threading.local()
@@ -131,7 +132,7 @@ def _apply_trade_state_machine_py(
                     sell_trade[shift_pos] = True
                     if print_on_shift and trade_dates is not None and len(trade_dates) == n:
                         try:
-                            print(
+                            log_info(
                                 f"[T+1 SHIFT] {trade_dates[i]} buy@{trade_dates[buy_pos]} -> sell shifted to {trade_dates[shift_pos]}"
                             )
                         except Exception:
@@ -140,7 +141,7 @@ def _apply_trade_state_machine_py(
                     shift_fail += 1
                     if print_on_shift and trade_dates is not None and len(trade_dates) == n:
                         try:
-                            print(
+                            log_info(
                                 f"[T+1 SHIFT FAIL] {trade_dates[i]} buy@{trade_dates[buy_pos]} cannot shift sell beyond series"
                             )
                         except Exception:

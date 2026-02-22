@@ -2803,7 +2803,7 @@ def _run_backtest_job(job_id: str, user_id: str, payload: dict) -> None:
             with _with_user_output_env(user_id):
                 with _with_ai_stats_env():
                     executor = BacktestExecutor()
-                    merged_df = executor.run(Path(strategy_path), start_time, end_time, fast_pipeline=True)
+                    merged_df = executor.run(Path(strategy_path), start_time, end_time)
                     metrics = MetricsAnalyzer().compute(merged_df)
                     summary_df = executor.get_summary_df()
 
@@ -2938,7 +2938,7 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
             with _with_user_output_env(user_id):
                 with _with_ai_stats_env():
                     executor = BacktestExecutor()
-                    merged_df = executor.run(Path(best_path), start_time, end_time, fast_pipeline=True)
+                    merged_df = executor.run(Path(best_path), start_time, end_time)
                     metrics = MetricsAnalyzer().compute(merged_df)
                     summary_df = executor.get_summary_df()
 

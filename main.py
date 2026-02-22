@@ -278,7 +278,6 @@ def main():
             cfg.backtest.start_time,
             cfg.backtest.end_time,
             trade_func=strategy.trade_function,
-            fast_pipeline=cfg.run.fast_pipeline,
             logger=logger,
             run_id=run_id,
             store=store,

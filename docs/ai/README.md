@@ -126,7 +126,6 @@ merged_df = executor.run(
     strategy_path=Path("ai_strategy.py"),
     start_time="20240101",
     end_time="20251231",
-    fast_pipeline=True,
 )
 ```
 

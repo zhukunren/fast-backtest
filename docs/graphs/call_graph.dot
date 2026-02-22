@@ -11,12 +11,9 @@ digraph call_graph {
   "backtest.net_value_processor.add_position_and_returns_close_auto" -> "backtest.net_value_processor.add_position_and_returns_close_jit";
   "backtest.net_value_processor.add_position_and_returns_close_jit" -> "backtest.net_value_processor._calc_position_returns_close_jit";
   "backtest.net_value_processor.merge_net_value_from_trading_dfs" -> "backtest.net_value_processor.add_position_and_returns_close_auto";
-  "backtest.net_value_processor.save_net_value_date" -> "backtest.net_value_processor.add_position_and_returns_close_auto";
-  "backtest.net_value_processor.save_net_value_date" -> "backtest.net_value_processor.merge_net_value_by_trade_date";
   "backtest.portfolio.run_portfolio_backtest" -> "backtest.engine.backtest_all_stocks";
   "backtest.portfolio.run_portfolio_backtest" -> "backtest.net_value_processor.merge_net_value_from_trading_dfs";
   "backtest.portfolio.run_portfolio_backtest" -> "backtest.net_value_processor.plot_net_value";
-  "backtest.portfolio.run_portfolio_backtest" -> "backtest.net_value_processor.save_net_value_date";
   "backtest.portfolio.run_portfolio_backtest" -> "backtest.portfolio.compute_max_drawdown";
   "backtest.portfolio.run_portfolio_backtest" -> "backtest.signal_processor.save_signal_data";
   "backtest.portfolio.run_portfolio_backtest" -> "backtest.trading_processor.save_paper_trading_data";

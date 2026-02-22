@@ -64,13 +64,12 @@ def _run_once() -> pd.DataFrame:
 
     trading_dfs = save_paper_trading_data(
         clear_outputs=True,
-        write_files=False,
         signal_df=signal_df,
         trade_days=list(trade_days),
         trade_func=strategy.trade_function,
         store=store,
     )
-    merged = merge_net_value_from_trading_dfs(trading_dfs, write_file=False, store=store)
+    merged = merge_net_value_from_trading_dfs(trading_dfs, store=store)
     return merged
 
 

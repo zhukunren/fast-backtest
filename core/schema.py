@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from core.invariants import ensure_trade_date_normalized
 from core.validation import maybe_validate_signal_frame, maybe_validate_price_frame
 
 
@@ -44,11 +45,7 @@ def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     if missing:
         raise KeyError(f"signal_df missing columns: {sorted(missing)}")
 
-    out = df.copy()
-    out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.normalize()
-    if out["trade_date"].isna().any():
-        bad = out.loc[out["trade_date"].isna()].head(5).to_dict(orient="records")
-        raise ValueError(f"signal_df trade_date has NaT (sample): {bad}")
+    out = ensure_trade_date_normalized(df, col="trade_date")
 
     out["stock_code"] = out["stock_code"].astype(str).str.strip()
     if (out["stock_code"] == "").any():
@@ -84,10 +81,7 @@ def normalize_price_frame(
         prefix = f"{stock_code}: " if stock_code else ""
         raise KeyError(f"{prefix}stock_data 缺少列 {sorted(missing)}（source={source}）。")
 
-    out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.normalize()
-    if out["trade_date"].isna().any():
-        prefix = f"{stock_code}: " if stock_code else ""
-        raise ValueError(f"{prefix}stock_data 存在无法解析的 trade_date（source={source}）。")
+    out = ensure_trade_date_normalized(out, col="trade_date")
 
     for c in ("open", "close", "high", "low"):
         out[c] = pd.to_numeric(out[c], errors="raise")

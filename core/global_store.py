@@ -105,3 +105,9 @@ def create_store() -> MemoryStore:
     _STORE_CTX.set(store)
     _set_thread_store(store)
     return store
+
+
+def require_store(store: MemoryStore | None, *, name: str) -> MemoryStore:
+    if store is None:
+        raise ValueError(f"{name}: store 不能为空，请显式传入 MemoryStore。")
+    return store

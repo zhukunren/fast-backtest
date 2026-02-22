@@ -306,7 +306,6 @@ class IterationEngine:
                         strategy_path,
                         start_time,
                         end_time,
-                        fast_pipeline=fast_pipeline,
                     )
                     metrics = self.analyzer.compute(merged_df)
                     self.iter_logger.log_backtest_complete(i, metrics)

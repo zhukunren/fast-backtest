@@ -19,12 +19,14 @@ from core import (
     ExecutionContext,
     get_execution_context,
 )
+from core.pipeline_io import is_fast_pipeline
+from core.logging_utils import log_info, log_warn
 from core.timing import StageTimer
 
 from .engine import backtest_all_stocks
 from .signal_processor import save_signal_data
 from .trading_processor import save_paper_trading_data
-from .net_value_processor import merge_net_value_from_trading_dfs, save_net_value_date, plot_net_value
+from .net_value_processor import merge_net_value_from_trading_dfs, plot_net_value
 from .broker_engine import run_broker_portfolio
 from .metrics import compute_max_drawdown
 
@@ -33,7 +35,6 @@ def run_portfolio_backtest(
     start_time: str,
     end_time: str,
     trade_func: callable,
-    fast_pipeline: bool = True,
     *,
     logger=None,
     run_id: str | None = None,
@@ -52,24 +53,28 @@ def run_portfolio_backtest(
         start_time: 回测开始日期 (YYYYMMDD)
         end_time: 回测结束日期 (YYYYMMDD)
         trade_func: 交易策略函数
-        fast_pipeline: 是否使用内存模式
-
     Returns:
         合并后的净值DataFrame
     """
     t0 = time.time()
     cfg = get_config()
-    store = store or get_store()
+    fast_pipeline = is_fast_pipeline(cfg)
+    if fast_pipeline:
+        from core.global_store import require_store
+        store = require_store(store, name="run_portfolio_backtest")
+    else:
+        store = store or get_store()
     spec = get_strategy_spec()
     execution_policy = get_execution_context(cfg).execution_policy
     ctx = get_execution_context(cfg)
     output_root = Path(cfg.paths.signal_data).parent
     timer = StageTimer(enabled=bool(getattr(cfg.run, "profile_timing", False)))
 
-    print(
+    log_info(
         f"[STRATEGY] TopN={int(spec.top_n)} "
         f"sort_spec={list(spec.sort_spec)} "
-        f"portfolio={int(spec.portfolio_num_j)}x{int(spec.portfolio_num_i)}"
+        f"portfolio={int(spec.portfolio_num_j)}x{int(spec.portfolio_num_i)}",
+        logger,
     )
     if logger is not None:
         logger.info(
@@ -107,7 +112,7 @@ def run_portfolio_backtest(
         if df_summary.empty:
             return
 
-        print(f"出现买入信号的股票数量 {len(df_summary)}")
+        log_info(f"出现买入信号的股票数量 {len(df_summary)}", logger)
 
         def _sum_col(name: str) -> float:
             if name not in df_summary.columns:
@@ -122,22 +127,22 @@ def run_portfolio_backtest(
 
         if trade_cnt:
             avg_rate = trade_mul / trade_cnt
-            print(f"交易笔数 {int(trade_cnt)}")
-            print(f"平均每笔交易收益率: {avg_rate:.2%}")
+            log_info(f"交易笔数 {int(trade_cnt)}", logger)
+            log_info(f"平均每笔交易收益率: {avg_rate:.2%}", logger)
         else:
-            print("交易笔数 0")
-            print("平均每笔交易收益率: N/A")
+            log_info("交易笔数 0", logger)
+            log_info("平均每笔交易收益率: N/A", logger)
 
         if pos_cnt or neg_cnt or zero_cnt:
-            print(f"收益为正的交易笔数：{int(pos_cnt)}")
-            print(f"收益为负的交易笔数：{int(neg_cnt)}")
-            print(f"收益率为0的交易笔数: {int(zero_cnt)}")
+            log_info(f"收益为正的交易笔数：{int(pos_cnt)}", logger)
+            log_info(f"收益为负的交易笔数：{int(neg_cnt)}", logger)
+            log_info(f"收益率为0的交易笔数: {int(zero_cnt)}", logger)
             denom = pos_cnt + neg_cnt
             if denom:
                 win_rate = pos_cnt / denom
-                print(f"胜率：{win_rate * 100:.2f}%")
+                log_info(f"胜率：{win_rate * 100:.2f}%", logger)
             else:
-                print("胜率：N/A")
+                log_info("胜率：N/A", logger)
 
     if bool(cfg.run.compute_metrics):
         _print_backtest_summary_stats(results)
@@ -160,7 +165,7 @@ def run_portfolio_backtest(
 
     signal_codes = _extract_signal_codes(results)
     if not signal_codes:
-        print("本次回测未产生任何信号，跳过后续流程")
+        log_warn("本次回测未产生任何信号，跳过后续流程", logger)
         if logger is not None:
             logger.info("no_signal run_id=%s", run_id)
         return None
@@ -182,7 +187,7 @@ def run_portfolio_backtest(
         )
 
     if top10_df is None or top10_df.empty:
-        print("Top10 信号为空，跳过组合净值计算")
+        log_warn("Top10 信号为空，跳过组合净值计算", logger)
         if logger is not None:
             logger.info("top10_empty run_id=%s", run_id)
         return None
@@ -203,7 +208,6 @@ def run_portfolio_backtest(
         with timer.measure("save_paper_trading_data"):
             trading_dfs = save_paper_trading_data(
                 clear_outputs=cfg.run.clear_outputs,
-                write_files=not fast_pipeline,
                 signal_df=top10_df,
                 trade_days=trade_days,
                 trade_func=trade_func,
@@ -214,7 +218,6 @@ def run_portfolio_backtest(
         with timer.measure("merge_net_value"):
             merged_df = merge_net_value_from_trading_dfs(
                 trading_dfs,
-                write_file=not fast_pipeline,
                 store=store,
                 execution_policy=execution_policy,
             )
@@ -224,12 +227,12 @@ def run_portfolio_backtest(
         final_net_value = merged_df['sum_net_value'].iloc[-1]
         max_drawdown = compute_max_drawdown(merged_df['sum_net_value'])
 
-        print("=" * 50)
-        print(f"回测周期: {start_time} ~ {end_time}")
-        print(f"出现买入信号的股票数量: {len(results)}")
-        print(f"累计收益率: {(final_net_value-1)*100:.2f}%")
-        print(f"最大回撤: {max_drawdown*100:.2f}%")
-        print(f"总耗时: {time.time()-t0:.2f}秒")
+        log_info("=" * 50, logger)
+        log_info(f"回测周期: {start_time} ~ {end_time}", logger)
+        log_info(f"出现买入信号的股票数量: {len(results)}", logger)
+        log_info(f"累计收益率: {(final_net_value-1)*100:.2f}%", logger)
+        log_info(f"最大回撤: {max_drawdown*100:.2f}%", logger)
+        log_info(f"总耗时: {time.time()-t0:.2f}秒", logger)
         if logger is not None:
             logger.info(
                 "run_portfolio_backtest summary run_id=%s return=%.6f drawdown=%.6f duration=%.2f",
@@ -244,7 +247,7 @@ def run_portfolio_backtest(
 
     if timer.enabled and timer.times:
         summary = ", ".join(timer.summary())
-        print(f"[PROFILE] stage timings: {summary}")
+        log_info(f"[PROFILE] stage timings: {summary}", logger)
         if logger is not None:
             logger.info("profile_timing run_id=%s %s", run_id, summary)
 
