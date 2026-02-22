@@ -25,7 +25,7 @@ from core.timing import StageTimer
 
 from .engine import backtest_all_stocks
 from .signal_processor import save_signal_data
-from .trading_processor import save_paper_trading_data
+from .trading_processor import build_trade_segments
 from .net_value_processor import merge_net_value_from_trading_dfs, plot_net_value
 from .broker_engine import run_broker_portfolio
 from .metrics import compute_max_drawdown
@@ -68,7 +68,7 @@ def run_portfolio_backtest(
     execution_policy = get_execution_context(cfg).execution_policy
     ctx = get_execution_context(cfg)
     output_root = Path(cfg.paths.signal_data).parent
-    timer = StageTimer(enabled=bool(getattr(cfg.run, "profile_timing", False)))
+    timer = StageTimer(enabled=bool(cfg.run.profile_timing))
 
     log_info(
         f"[STRATEGY] TopN={int(spec.top_n)} "
@@ -205,8 +205,8 @@ def run_portfolio_backtest(
                 log_dir=output_root / "logs",
             )
     else:
-        with timer.measure("save_paper_trading_data"):
-            trading_dfs = save_paper_trading_data(
+        with timer.measure("build_trade_segments"):
+            trading_dfs = build_trade_segments(
                 clear_outputs=cfg.run.clear_outputs,
                 signal_df=top10_df,
                 trade_days=trade_days,

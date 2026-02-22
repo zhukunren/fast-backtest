@@ -641,12 +641,12 @@ def load_config() -> AppConfig:
         True,
     )
     tc_limit_up = _parse_float(
-        _pick_env("TC_LIMIT_UP_PCT", parser.get("trade_constraints", "limit_up_pct", fallback="0.1")),
-        0.1,
+        _pick_env("TC_LIMIT_UP_PCT", parser.get("trade_constraints", "limit_up_pct", fallback="0.098")),
+        0.098,
     )
     tc_limit_down = _parse_float(
-        _pick_env("TC_LIMIT_DOWN_PCT", parser.get("trade_constraints", "limit_down_pct", fallback="0.1")),
-        0.1,
+        _pick_env("TC_LIMIT_DOWN_PCT", parser.get("trade_constraints", "limit_down_pct", fallback="0.098")),
+        0.098,
     )
     tc_enable_volume = _parse_bool(
         _pick_env("TC_VOLUME_LIMIT", parser.get("trade_constraints", "enable_volume_limit", fallback="0")),

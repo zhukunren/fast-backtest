@@ -10,4 +10,5 @@ This folder contains project documentation. Key areas:
 
 Notable files:
 
-- `docs/graphs/call_graph.dot` - Call graph for core modules.
+- `docs/graphs/call_graph.dot` - Call graph for core modules (update after refactors).
+- `docs/ai/README.md` - AI Strategy Agent usage guide and workflows.

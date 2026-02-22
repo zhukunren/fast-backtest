@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 import math
-from core.constants import FLOAT_TOLERANCE
+from core.constants import (
+    FLOAT_TOLERANCE,
+    LIMIT_UP_PCT_CYTECH,
+    LIMIT_UP_PCT_BEIJING,
+    LIMIT_UP_PCT_ST,
+)
 
 
 def is_no_trade_day(
@@ -64,14 +69,14 @@ def _infer_limit_pct(stock_code: str | None, up_pct: float, down_pct: float) -> 
     up = up_pct
     down = down_pct
     if is_kc or is_cy:
-        up = 0.198
-        down = 0.198
+        up = LIMIT_UP_PCT_CYTECH
+        down = LIMIT_UP_PCT_CYTECH
     if is_bj:
-        up = 0.298
-        down = 0.298
+        up = LIMIT_UP_PCT_BEIJING
+        down = LIMIT_UP_PCT_BEIJING
     if is_st and not (is_kc or is_cy or is_bj):
-        up = 0.049
-        down = 0.049
+        up = LIMIT_UP_PCT_ST
+        down = LIMIT_UP_PCT_ST
     return up, down
 
 

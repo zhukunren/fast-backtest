@@ -15,13 +15,15 @@ from config import get_config
 from core import (
     get_strategy_spec, get_strategy_module, set_strategy_module, get_store, MemoryStore, normalize_trade_output,
     SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
-    DIRECTION_BUY, DIRECTION_SELL, ExecutionPolicy
+    DIRECTION_BUY, DIRECTION_SELL, ExecutionPolicy,
+    COL_TRADE_DATE, COL_STOCK_CODE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO,
 )
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.logging_utils import log_info, log_warn
 from core.data_utils import assert_sorted_unique_index
 from core.validation import maybe_validate_trade_records
+from core.validators import normalize_direction_series, is_empty_value
 from data import read_ohlcv_from_mysql, compute_trade_date_offset, get_trade_days_cached
 from strategies import load_strategy
 from .state_machine import apply_trade_state_machine
@@ -99,7 +101,7 @@ def _check_trade_calendar(
     end_ts: pd.Timestamp,
     cfg,
 ) -> None:
-    if not bool(getattr(cfg.run, "check_trade_calendar", False)):
+    if not bool(cfg.run.check_trade_calendar):
         return
     try:
         if "trade_date" not in df.columns:
@@ -119,7 +121,7 @@ def _check_trade_calendar(
             actual_days = set(df_days.tolist())
             missing = [d for d in trade_days if d not in actual_days]
             missing_ratio = len(missing) / len(trade_days)
-            warn_ratio = float(getattr(cfg.run, "trade_calendar_missing_warn_ratio", 0.05) or 0.05)
+            warn_ratio = float(cfg.run.trade_calendar_missing_warn_ratio or DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO)
             if missing_ratio >= warn_ratio:
                 sample = [d.strftime("%Y%m%d") for d in missing[:5]]
                 log_info(
@@ -160,12 +162,13 @@ def _collect_warmup_shortfall(
 
 
 def _build_signal_payload(df: pd.DataFrame, spec) -> tuple[pd.DataFrame, pd.DataFrame]:
-    signal_df = df[df["direction"].isin(["buy", "sell"])]
+    dir_series = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
+    signal_df = df[dir_series.isin([DIRECTION_BUY, DIRECTION_SELL])]
     if signal_df.empty:
         return signal_df, signal_df
 
     sig_cols: list[str] = []
-    for c in ["trade_date", "stock_code", "direction"]:
+    for c in [COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION]:
         if c in signal_df.columns and c not in sig_cols:
             sig_cols.append(c)
     if "time_ok" in signal_df.columns and "time_ok" not in sig_cols:
@@ -194,8 +197,8 @@ def _write_signal_and_price_outputs(
         )
 
     if fast_pipeline:
-        if "stock_code" in df_price.columns:
-            df_price["stock_code"] = df_price["stock_code"].astype("category")
+        if COL_STOCK_CODE in df_price.columns:
+            df_price[COL_STOCK_CODE] = df_price[COL_STOCK_CODE].astype("category")
         if "direction" in df_price.columns:
             df_price["direction"] = df_price["direction"].astype("category")
 
@@ -423,8 +426,8 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
         execution_policy = _default_execution_policy()
     policy = execution_policy
 
-    if 'trade_date' in df.columns:
-        df = df.set_index('trade_date')
+    if COL_TRADE_DATE in df.columns:
+        df = df.set_index(COL_TRADE_DATE)
     df.index = pd.to_datetime(df.index)
     df.sort_index(inplace=True)
     assert_sorted_unique_index(df, name="trade_date")
@@ -432,18 +435,18 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
     if signal_df is not None:
         sig = signal_df.copy()
         sig.columns = sig.columns.astype(str).str.lower()
-        if 'trade_date' in sig.columns:
-            sig = sig.set_index('trade_date')
+        if COL_TRADE_DATE in sig.columns:
+            sig = sig.set_index(COL_TRADE_DATE)
         sig.index = pd.to_datetime(sig.index)
         sig.sort_index(inplace=True)
         assert_sorted_unique_index(sig, name="trade_date")
-        if 'direction' not in sig.columns:
+        if SIGNAL_COL_DIRECTION not in sig.columns:
             raise KeyError("signal_df 必须包含 'direction' 列。")
-        df['direction'] = sig['direction'].reindex(df.index)
-    elif 'direction' not in df.columns:
+        df[SIGNAL_COL_DIRECTION] = sig[SIGNAL_COL_DIRECTION].reindex(df.index)
+    elif SIGNAL_COL_DIRECTION not in df.columns:
         raise KeyError("df 必须包含 'direction' 列，或提供 signal_df（含 direction）。")
 
-    directions = df['direction'].fillna('').values
+    directions = normalize_direction_series(df[SIGNAL_COL_DIRECTION]).to_numpy()
     dates = df.index.to_list()
     n = len(df)
 
@@ -451,8 +454,8 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
     closes = df['close'].values
 
     # 统一状态机产出的执行信号
-    buy_raw = directions == 'buy'
-    sell_raw = directions == 'sell'
+    buy_raw = directions == DIRECTION_BUY
+    sell_raw = directions == DIRECTION_SELL
     trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
     buy_exec, sell_exec = apply_trade_state_machine(
         buy_raw,
@@ -626,23 +629,23 @@ def build_daily_equity_curve(
         execution_policy = _default_execution_policy()
     policy = execution_policy
 
-    if 'trade_date' in df.columns:
-        df = df.set_index('trade_date')
+    if COL_TRADE_DATE in df.columns:
+        df = df.set_index(COL_TRADE_DATE)
 
     if not isinstance(df.index, pd.DatetimeIndex):
         df.index = pd.to_datetime(df.index)
     df.sort_index(inplace=True)
     assert_sorted_unique_index(df, name="trade_date")
 
-    if 'direction' not in df.columns:
+    if SIGNAL_COL_DIRECTION not in df.columns:
         raise KeyError("df 缺少 'direction' 列，无法构建净值曲线。")
 
-    directions = df['direction'].fillna('')
+    directions = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     n = len(df)
 
     # 统一状态机：将 direction 当作原始信号，再经状态机生成执行信号
-    buy_raw = directions.eq("buy").to_numpy(dtype=bool)
-    sell_raw = directions.eq("sell").to_numpy(dtype=bool)
+    buy_raw = directions.eq(DIRECTION_BUY).to_numpy(dtype=bool)
+    sell_raw = directions.eq(DIRECTION_SELL).to_numpy(dtype=bool)
     trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
     buy_trade, sell_trade = apply_trade_state_machine(
         buy_raw,
@@ -785,12 +788,12 @@ def backtest_results(df: pd.DataFrame, initial_capital: float = 1, stock_code: s
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
 
-    if 'trade_date' in df.columns:
-        df['trade_date'] = pd.to_datetime(df['trade_date'], errors='raise')
-        if df['trade_date'].isna().any():
-            bad = df.loc[df['trade_date'].isna()].head(5).to_dict(orient="records")
+    if COL_TRADE_DATE in df.columns:
+        df[COL_TRADE_DATE] = pd.to_datetime(df[COL_TRADE_DATE], errors='raise')
+        if df[COL_TRADE_DATE].isna().any():
+            bad = df.loc[df[COL_TRADE_DATE].isna()].head(5).to_dict(orient="records")
             raise ValueError(f"df.trade_date 存在 NaT: {bad}")
-        df = df.set_index('trade_date')
+        df = df.set_index(COL_TRADE_DATE)
 
     if not isinstance(df.index, pd.DatetimeIndex):
         df.index = pd.to_datetime(df.index)
@@ -799,15 +802,15 @@ def backtest_results(df: pd.DataFrame, initial_capital: float = 1, stock_code: s
     if signal_df is not None:
         sig = signal_df.copy()
         sig.columns = sig.columns.astype(str).str.lower()
-        if 'trade_date' in sig.columns:
-            sig['trade_date'] = pd.to_datetime(sig['trade_date'], errors='raise')
-            sig = sig.set_index('trade_date')
+        if COL_TRADE_DATE in sig.columns:
+            sig[COL_TRADE_DATE] = pd.to_datetime(sig[COL_TRADE_DATE], errors='raise')
+            sig = sig.set_index(COL_TRADE_DATE)
         if not isinstance(sig.index, pd.DatetimeIndex):
             sig.index = pd.to_datetime(sig.index)
         sig.sort_index(inplace=True)
-        if 'direction' not in sig.columns:
+        if SIGNAL_COL_DIRECTION not in sig.columns:
             raise KeyError("signal_df 必须包含 'direction' 列。")
-        df['direction'] = sig['direction'].reindex(df.index)
+        df[SIGNAL_COL_DIRECTION] = sig[SIGNAL_COL_DIRECTION].reindex(df.index)
 
     trades_df = build_trades_from_signals(df, stock_code=stock_code, execution_policy=execution_policy)
     equity_curve = build_daily_equity_curve(df, trades_df, initial_capital=initial_capital, execution_policy=execution_policy)
@@ -1058,7 +1061,7 @@ def backtest_one_stock(
         if warmup_shortfall_info is not None:
             results[0]["_warmup_shortfall"] = warmup_shortfall_info
         code_val = results[0].get("代码")
-        if code_val is None or (isinstance(code_val, str) and code_val.strip() == "") or pd.isna(code_val):
+        if is_empty_value(code_val):
             results[0]["代码"] = stock_code
 
         if fast_pipeline and return_payload:
@@ -1185,7 +1188,7 @@ def backtest_all_stocks(
                 return_status=True,
                 execution_policy=execution_policy,
             )
-            for code in tqdm(stock_code_list, disable=bool(getattr(cfg.run, "quiet", False)))
+            for code in tqdm(stock_code_list, disable=bool(cfg.run.quiet))
         )
     finally:
         if t1_prev is None:

@@ -163,7 +163,6 @@ result = engine.run(
     start_time="20240101",
     end_time="20251231",
     name_hint="my_strategy",
-    fast_pipeline=True,
 )
 
 if result.success:
@@ -210,7 +209,6 @@ python -m ai.cli \
   --request "趋势策略，收益率>50%" \
   --name "trend" \
   --max-iters 10 \
-  --fast-pipeline \
   --clear-outputs
 ```
 
@@ -351,7 +349,7 @@ python -m ai.cli --request "..."
 
 ## Performance Tips
 
-1. **Fast Mode**: Use `--fast-pipeline` to avoid CSV I/O (default: enabled)
+1. **Fast Mode**: Use `config.ini` 中的 `run.fast_pipeline`（或环境变量 `FAST_PIPELINE`）控制是否落盘 CSV
 2. **Batch Size**: Adjust `batch_size` in config.ini for parallel backtest
 3. **Cache**: Reuse computed data between iterations (automatically done)
 4. **Temperature**: Lower temperature (0.1-0.3) for more consistent generation

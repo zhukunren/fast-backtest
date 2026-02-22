@@ -246,17 +246,12 @@ def main() -> int:
     parser.add_argument("--end-time", help="回测结束日期 YYYYMMDD")
     parser.add_argument("--name-prefix", default="bench", help="运行名提示前缀")
     parser.add_argument("--output-dir", help="输出目录")
-    parser.add_argument(
-        "--no-fast-pipeline",
-        action="store_true",
-        help="禁用 fast_pipeline（默认启用）",
-    )
     args = parser.parse_args()
 
     cfg = get_config()
     start_time = args.start_time or cfg.backtest.start_time
     end_time = args.end_time or cfg.backtest.end_time
-    fast_pipeline = not bool(args.no_fast_pipeline)
+    run_fast_pipeline = bool(getattr(cfg.run, "fast_pipeline", False))
 
     if args.model_spec:
         model_specs = [_parse_model_spec(x) for x in args.model_spec]
@@ -346,7 +341,6 @@ def main() -> int:
                     start_time=start_time,
                     end_time=end_time,
                     name_hint=f"{args.name_prefix}_{case_name}_{spec.tag}",
-                    fast_pipeline=fast_pipeline,
                     candidate_count=max(1, int(args.candidate_count)),
                     candidate_gen_workers=max(0, int(args.candidate_gen_workers)),
                 )
@@ -417,7 +411,7 @@ def main() -> int:
                     "candidate_gen_workers": int(args.candidate_gen_workers),
                     "start_time": start_time,
                     "end_time": end_time,
-                    "fast_pipeline": fast_pipeline,
+                    "fast_pipeline": run_fast_pipeline,
                     "cases_total": len(cases),
                 },
                 "model_specs": [asdict(x) for x in model_specs],

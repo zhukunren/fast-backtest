@@ -65,7 +65,6 @@ def main() -> int:
     parser.add_argument("--max-iters", type=int, help="最大迭代次数")
     parser.add_argument("--start-time", help="回测开始日期 YYYYMMDD")
     parser.add_argument("--end-time", help="回测结束日期 YYYYMMDD")
-    parser.add_argument("--fast-pipeline", action="store_true", help="强制快速模式")
     parser.add_argument("--clear-outputs", action="store_true", help="清理输出")
     parser.add_argument("--promote", action="store_true", help="成功后提升到builtin")
     parser.add_argument("--update-config", action="store_true", help="更新config.ini")
@@ -101,7 +100,6 @@ def main() -> int:
     max_iters = args.max_iters or cfg.ai.max_iters
     start_time = args.start_time or cfg.backtest.start_time
     end_time = args.end_time or cfg.backtest.end_time
-    fast_pipeline = args.fast_pipeline or cfg.run.fast_pipeline
 
     # 初始化组件
     try:
@@ -138,7 +136,6 @@ def main() -> int:
             start_time,
             end_time,
             name_hint=args.name,
-            fast_pipeline=fast_pipeline,
             candidate_count=args.candidate_count,
             candidate_gen_workers=args.candidate_gen_workers,
         )
@@ -160,7 +157,6 @@ def main() -> int:
         strategy_name=args.name,
         start_time=start_time,
         end_time=end_time,
-        fast_pipeline=fast_pipeline,
     )
 
     if result.get("success"):

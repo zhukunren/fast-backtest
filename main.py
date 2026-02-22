@@ -189,7 +189,7 @@ def main():
         % (
             bool(cfg.run.fast_pipeline),
             bool(cfg.run.compute_metrics),
-            bool(getattr(cfg.run, "build_trade_segments", False)),
+            bool(cfg.run.build_trade_segments),
         )
     )
     prefixes = ",".join(cfg.backtest.universe_prefixes)

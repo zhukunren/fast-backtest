@@ -21,6 +21,8 @@ from core import (
     normalize_price_frame,
     DIRECTION_BUY,
     SIGNAL_COL_DIRECTION,
+    COL_TRADE_DATE,
+    COL_STOCK_CODE,
     ExecutionContext,
     ensure_trade_date_normalized,
     assert_sorted_unique,
@@ -31,6 +33,8 @@ from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.logging_utils import log_info, log_warn
 from core.signal_schema import normalize_sort_spec, ensure_required_columns
+from core.validators import is_buy_signal
+from core.normalizers import dedup_by_trade_date, dedup_by_date_code
 from strategies.strategy_utils import apply_timing_filter, get_board_members, get_all_board_codes
 from data import get_trade_days_cached
 from .trading_processor import extract_trade_segment
@@ -204,14 +208,14 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
     cfg = get_config()
     fast_pipeline = is_fast_pipeline(cfg)
     cons = cfg.trade_constraints
-    if not (bool(getattr(cfg.run, "precheck_tradable_topn", False)) and cons):
+    if not (cfg.run.precheck_tradable_topn and cons):
         return df
 
     if fast_pipeline:
         store = require_store(store, name="_precheck_tradable")
     df = df.copy()
-    df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
-    df = df.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
+    df[COL_TRADE_DATE] = pd.to_datetime(df[COL_TRADE_DATE], errors="raise").dt.normalize()
+    df = df.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
 
     # 预先读取 next_open/prev_close 需要的价格：用 already normalized price frames in store if available
     price_cache = store.stock_data_dict if fast_pipeline else {}
@@ -238,10 +242,8 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
             warn_missing_price += len(g)
             filtered.append(g)
             continue
-        price_df = price_df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        price_df["trade_date"] = pd.to_datetime(price_df["trade_date"], errors="raise").dt.normalize()
-        price_df = price_df.drop_duplicates(subset=["trade_date"], keep="last")
-        price_map = price_df.set_index("trade_date")
+        price_df = dedup_by_trade_date(price_df, date_col=COL_TRADE_DATE, keep="last")
+        price_map = price_df.set_index(COL_TRADE_DATE)
 
         keep_mask = []
         for row in g.itertuples():
@@ -250,10 +252,7 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
             if hasattr(row, "buy_signal") or hasattr(row, "buy_signal_raw"):
                 is_buy = bool(getattr(row, "buy_signal", False) or getattr(row, "buy_signal_raw", False))
             elif hasattr(row, "direction"):
-                try:
-                    is_buy = getattr(row, "direction") == DIRECTION_BUY or str(getattr(row, "direction")).lower() == "buy"
-                except Exception:
-                    is_buy = True
+                is_buy = is_buy_signal(getattr(row, "direction", ""))
 
             if is_buy:
                 t = pd.Timestamp(row.trade_date).normalize()
@@ -328,7 +327,7 @@ def extract_trade_merage_segment_fast(
     cfg = get_config()
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
-    allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
+    allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
     if fast_pipeline:
         store = require_store(store, name="extract_trade_merage_segment_fast")
     else:
@@ -339,24 +338,24 @@ def extract_trade_merage_segment_fast(
 
     if df is None or df.empty:
         raise ValueError("extract_trade_merage_segment_fast: 输入 df 为空。")
-    if not {"trade_date", "stock_code"}.issubset(df.columns):
+    if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(df.columns):
         raise KeyError("extract_trade_merage_segment_fast: 输入 df 缺少 trade_date/stock_code 列。")
 
     trade_func = resolve_trade_function(trade_func)
     execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
 
     temp = df.copy()
-    temp["trade_date"] = pd.to_datetime(temp["trade_date"], errors="raise").dt.normalize()
-    if temp["trade_date"].isna().any():
-        bad = temp.loc[temp["trade_date"].isna(), ["trade_date", "stock_code"]].head(5).to_dict(orient="records")
+    temp[COL_TRADE_DATE] = pd.to_datetime(temp[COL_TRADE_DATE], errors="raise").dt.normalize()
+    if temp[COL_TRADE_DATE].isna().any():
+        bad = temp.loc[temp[COL_TRADE_DATE].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
         raise ValueError(f"输入 df.trade_date 存在 NaT（示例：{bad}）")
 
-    temp["stock_code"] = temp["stock_code"].astype(str).str.strip()
-    if (temp["stock_code"] == "").any():
-        bad = temp.loc[temp["stock_code"] == "", ["trade_date", "stock_code"]].head(5).to_dict(orient="records")
+    temp[COL_STOCK_CODE] = temp[COL_STOCK_CODE].astype(str).str.strip()
+    if (temp[COL_STOCK_CODE] == "").any():
+        bad = temp.loc[temp[COL_STOCK_CODE] == "", [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
         raise ValueError(f"输入 df.stock_code 存在空值（示例：{bad}）")
 
-    temp = temp.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
+    temp = temp.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
 
     def _load_price_df(code: str) -> pd.DataFrame | None:
         df_mem = store.stock_data_dict.get(code) if fast_pipeline else None
@@ -385,8 +384,8 @@ def extract_trade_merage_segment_fast(
             price_df = _load_price_df(code)
             if price_df is None or price_df.empty:
                 report_rows.append({
-                    "trade_date": date,
-                    "stock_code": code,
+                    COL_TRADE_DATE: date,
+                    COL_STOCK_CODE: code,
                     "status": "skipped",
                     "reason": "missing_stock_data",
                 })
@@ -394,13 +393,13 @@ def extract_trade_merage_segment_fast(
             df_seg = extract_trade_segment(price_df, date, preprocessed=True)
             df_seg = add_position_and_returns_close_auto(df_seg, execution_policy=execution_policy)
         except Exception as e:
-            report_rows.append({"trade_date": date, "stock_code": code, "status": "failed", "reason": str(e)})
+            report_rows.append({COL_TRADE_DATE: date, COL_STOCK_CODE: code, "status": "failed", "reason": str(e)})
             continue
 
         segments.append(df_seg)
-        report_rows.append({"trade_date": date, "stock_code": code, "status": "ok", "reason": "", "segment_rows": int(len(df_seg))})
+        report_rows.append({COL_TRADE_DATE: date, COL_STOCK_CODE: code, "status": "ok", "reason": "", "segment_rows": int(len(df_seg))})
 
-    base_cols = ["trade_date", "stock_code", "open", "close", "direction", "buy_price", "sell_price", "trade_return_pct"]
+    base_cols = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", SIGNAL_COL_DIRECTION, "buy_price", "sell_price", "trade_return_pct"]
     all_trade_dates = pd.concat(segments, ignore_index=True) if segments else pd.DataFrame(columns=base_cols)
     if not all_trade_dates.empty:
         missing = [c for c in base_cols if c not in all_trade_dates.columns]
@@ -502,10 +501,10 @@ def save_signal_data(
     
     if df is None or df.empty:
         raise RuntimeError("合并后的信号为空：请检查 signal_data/*_signal.csv 是否生成成功。")
-    if not {"trade_date", "stock_code", SIGNAL_COL_DIRECTION}.issubset(df.columns):
+    if not {COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION}.issubset(df.columns):
         raise KeyError(f"合并后的信号缺少必要列（trade_date/stock_code/{SIGNAL_COL_DIRECTION}）。")
 
-    df = ensure_trade_date_normalized(df, col="trade_date")
+    df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
     df = df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
     merged_cnt = len(df)
     buy_cnt = len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY])
@@ -520,11 +519,11 @@ def save_signal_data(
         logger,
     )
 
-    df = df.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
-    assert_sorted_unique(df, ["trade_date", "stock_code"], name="signal_df trade_date+stock_code")
+    df = df.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
+    assert_sorted_unique(df, [COL_TRADE_DATE, COL_STOCK_CODE], name="signal_df trade_date+stock_code")
     assert_direction_values(df, col=SIGNAL_COL_DIRECTION)
 
-    df_temp = df[df["trade_date"].dt.normalize().isin(trade_days)]
+    df_temp = df[df[COL_TRADE_DATE].dt.normalize().isin(trade_days)]
     df_temp = df_temp[df_temp[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
     df_temp = df_temp.copy()
 
@@ -594,10 +593,10 @@ def save_signal_data(
                     board_df = build_board_time_ok(code)
                     board_series = pd.Series(
                         board_df.get("board_time_ok", board_df.get("time_ok")).astype(bool).to_numpy(),
-                        index=board_df["trade_date"],
+                        index=board_df[COL_TRADE_DATE],
                     )
                     board_series = board_series[~board_series.index.duplicated(keep="last")]
-                    time_mask = board_series.reindex(df_temp["trade_date"], fill_value=False).astype(bool)
+                    time_mask = board_series.reindex(df_temp[COL_TRADE_DATE], fill_value=False).astype(bool)
                     # 对齐到 df_temp 索引，避免与 RangeIndex 对齐导致混合类型排序
                     time_mask.index = df_temp.index
             else:
@@ -615,12 +614,12 @@ def save_signal_data(
     sort_spec_list = normalize_sort_spec(spec.sort_spec, allow_empty=False)
     sort_spec_cols = [col for col, _asc in sort_spec_list]
 
-    sort_cols = ["trade_date"]
+    sort_cols = [COL_TRADE_DATE]
     sort_asc = [True]
     for col, asc in sort_spec_list:
         if not col:
             continue
-        if str(col).lower() == "trade_date":
+        if str(col).lower() == COL_TRADE_DATE:
             continue
         if col not in df_temp.columns:
             raise KeyError(f"TopN 排序列缺失：{col!r}（请在策略中计算并写入信号文件）。")
@@ -628,7 +627,7 @@ def save_signal_data(
         if col not in {"stock_code", "direction"}:
             df_temp[col] = pd.to_numeric(df_temp[col], errors="raise")
             if df_temp[col].isna().any():
-                bad_rows = df_temp.loc[df_temp[col].isna(), ["trade_date", "stock_code"]].head(5)
+                bad_rows = df_temp.loc[df_temp[col].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5)
                 raise ValueError(f"TopN 排序列 {col!r} 存在 NaN（示例：{bad_rows.to_dict(orient='records')}）。")
 
         sort_cols.append(col)
@@ -642,15 +641,22 @@ def save_signal_data(
         raise KeyError("信号缺少 stock_code 列，无法做稳定排序。")
 
     df_sorted = df_temp.sort_values(sort_cols, ascending=sort_asc, kind="mergesort")
-    if {"trade_date", "stock_code"}.issubset(df_sorted.columns):
-        df_sorted = df_sorted.drop_duplicates(subset=["trade_date", "stock_code"], keep="first")
+    if {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(df_sorted.columns):
+        df_sorted = dedup_by_date_code(
+            df_sorted,
+            date_col=COL_TRADE_DATE,
+            code_col=COL_STOCK_CODE,
+            keep="first",
+            sort_cols=sort_cols,
+            sort_asc=sort_asc,
+        )
 
-    candidate_factor = float(getattr(cfg.run, "topn_candidate_factor", 1.0) or 1.0)
+    candidate_factor = float(cfg.run.topn_candidate_factor or 1.0)
     candidate_n = max(int(math.ceil(float(spec.top_n) * candidate_factor)), int(spec.top_n))
 
     df_candidates = (
         df_sorted
-        .groupby("trade_date", sort=False)
+        .groupby(COL_TRADE_DATE, sort=False)
         .head(candidate_n)
         .reset_index(drop=True)
     )
@@ -658,22 +664,22 @@ def save_signal_data(
     if candidate_n > int(spec.top_n):
         df_top10_per_day = (
             df_candidates
-            .groupby("trade_date", sort=False)
+            .groupby(COL_TRADE_DATE, sort=False)
             .head(int(spec.top_n))
             .reset_index(drop=True)
         )
     else:
         df_top10_per_day = df_candidates.copy()
 
-    daily_all = df_sorted.groupby("trade_date", sort=False).size().rename("signal_cnt")
-    daily_candidate = df_candidates.groupby("trade_date", sort=False).size().rename("candidate_cnt")
-    daily_top = df_top10_per_day.groupby("trade_date", sort=False).size().rename("top_cnt")
+    daily_all = df_sorted.groupby(COL_TRADE_DATE, sort=False).size().rename("signal_cnt")
+    daily_candidate = df_candidates.groupby(COL_TRADE_DATE, sort=False).size().rename("candidate_cnt")
+    daily_top = df_top10_per_day.groupby(COL_TRADE_DATE, sort=False).size().rename("top_cnt")
     daily_summary = (
         pd.concat([daily_all, daily_candidate, daily_top], axis=1)
         .fillna(0)
         .astype(int)
         .reset_index()
-        .sort_values("trade_date", kind="mergesort")
+        .sort_values(COL_TRADE_DATE, kind="mergesort")
     )
     summary_path = os.path.join(signal_dir, "signal_daily_summary.csv")
     if fast_pipeline:
@@ -699,11 +705,11 @@ def save_signal_data(
             # 若不足，候补仅在当日候选数超过 TopN 时才有意义
             if candidate_n > int(spec.top_n):
                 filled = []
-                for d, g in df_candidates.groupby("trade_date", sort=False):
+                for d, g in df_candidates.groupby(COL_TRADE_DATE, sort=False):
                     if len(g) <= int(spec.top_n):
                         continue
                     existing = set(
-                        df_top10_per_day.loc[df_top10_per_day["trade_date"] == d, "stock_code"]
+                        df_top10_per_day.loc[df_top10_per_day[COL_TRADE_DATE] == d, COL_STOCK_CODE]
                         .astype(str)
                         .tolist()
                     )
@@ -711,24 +717,27 @@ def save_signal_data(
                     if extra.empty:
                         continue
                     need = int(spec.top_n) - int(
-                        df_top10_per_day.loc[df_top10_per_day["trade_date"] == d].shape[0]
+                        df_top10_per_day.loc[df_top10_per_day[COL_TRADE_DATE] == d].shape[0]
                     )
                     if need > 0:
                         filled.append(extra.head(need))
                 if filled:
                     df_top10_per_day = (
                         pd.concat([df_top10_per_day] + filled, ignore_index=True)
-                        .sort_values(["trade_date"] + sort_cols[1:], ascending=[True] + sort_asc[1:], kind="mergesort")
-                        .groupby("trade_date", sort=False)
+                        .sort_values([COL_TRADE_DATE] + sort_cols[1:], ascending=[True] + sort_asc[1:], kind="mergesort")
+                        .groupby(COL_TRADE_DATE, sort=False)
                         .head(int(spec.top_n))
                         .reset_index(drop=True)
                     )
 
     if not df_top10_per_day.empty:
-        df_top10_per_day = (
-            df_top10_per_day.sort_values(sort_cols, ascending=sort_asc, kind="mergesort")
-            .drop_duplicates(subset=["trade_date", "stock_code"], keep="first")
-            .reset_index(drop=True)
+        df_top10_per_day = dedup_by_date_code(
+            df_top10_per_day,
+            date_col=COL_TRADE_DATE,
+            code_col=COL_STOCK_CODE,
+            keep="first",
+            sort_cols=sort_cols,
+            sort_asc=sort_asc,
         )
 
     output_path = os.path.join(signal_dir, "merged_signals.csv")

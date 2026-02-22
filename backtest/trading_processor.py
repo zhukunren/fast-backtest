@@ -21,11 +21,15 @@ from core import (
     ensure_trade_date_normalized,
     assert_sorted_unique,
     assert_direction_values,
+    COL_TRADE_DATE,
+    COL_STOCK_CODE,
 )
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.logging_utils import log_info
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
+from core.validators import is_empty_value, normalize_direction, is_sell_signal
+from .signal_candidates import load_candidate_signals
 from .constraints import is_tradable
 
 
@@ -81,25 +85,25 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
         >>> print(f"交易从 {segment['trade_date'].iloc[0]} 到 {segment['trade_date'].iloc[-1]}")
         >>> print(f"持仓天数: {len(segment)}")
     """
-    base_cols = ["trade_date", "stock_code", "open", "close", "high", "low", "direction"]
+    base_cols = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION]
     optional_cols = ["volume"]
 
     if price_df is None or len(price_df) == 0:
         raise ValueError("price_df 为空，无法提取交易段落。")
 
-    if "trade_date" not in price_df.columns:
+    if COL_TRADE_DATE not in price_df.columns:
         raise KeyError("price_df 缺少 trade_date 列，无法提取交易段落。")
 
     df = price_df
     if preprocessed:
-        if not pd.api.types.is_datetime64_any_dtype(df["trade_date"]):
+        if not pd.api.types.is_datetime64_any_dtype(df[COL_TRADE_DATE]):
             raise TypeError("preprocessed=True 但 price_df['trade_date'] 不是 datetime64 类型。")
 
     if not preprocessed:
         df = price_df.copy()
-        df = ensure_trade_date_normalized(df, col="trade_date")
-        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        assert_sorted_unique(df, ["trade_date"], name="price_df trade_date")
+        df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+        df = df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        assert_sorted_unique(df, [COL_TRADE_DATE], name="price_df trade_date")
     else:
         if not isinstance(df.index, pd.RangeIndex):
             df = df.reset_index(drop=True)
@@ -110,7 +114,7 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
     cols_in = base_cols + [c for c in optional_cols if c in df.columns]
 
     start_date = pd.Timestamp(start_date).normalize()
-    buy_mask = (df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY) & (df["trade_date"] == start_date)
+    buy_mask = (df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY) & (df[COL_TRADE_DATE] == start_date)
     buy_idxs = df.index[buy_mask]
 
     if buy_idxs.empty:
@@ -146,8 +150,8 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
         if c not in segment.columns:
             segment[c] = np.nan
     segment = segment[base_cols + optional_cols]
-    if isinstance(segment["direction"].dtype, pd.CategoricalDtype):
-        segment["direction"] = segment["direction"].astype(object)
+    if isinstance(segment[SIGNAL_COL_DIRECTION].dtype, pd.CategoricalDtype):
+        segment[SIGNAL_COL_DIRECTION] = segment[SIGNAL_COL_DIRECTION].astype(object)
 
     if force_sell_at_end and not segment.empty:
         segment.loc[segment.index[-1], SIGNAL_COL_DIRECTION] = DIRECTION_SELL
@@ -158,7 +162,7 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
     return segment
 
 
-def save_paper_trading_data(
+def build_trade_segments(
     clear_outputs: bool = True,
     signal_df: Optional[pd.DataFrame] = None,
     trade_days: Optional[List[pd.Timestamp] | pd.DataFrame] = None,
@@ -170,10 +174,10 @@ def save_paper_trading_data(
     cfg = get_config()
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
-    allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
+    allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
     trade_func = resolve_trade_function(trade_func)
     if fast_pipeline:
-        store = require_store(store, name="save_paper_trading_data")
+        store = require_store(store, name="build_trade_segments")
     else:
         store = store or get_store()
 
@@ -192,29 +196,29 @@ def save_paper_trading_data(
     if signal_df is None or signal_df.empty:
         raise ValueError("未提供 signal_df：请使用 save_signal_data(return_data=True) 传入本次回测的 TopN。")
     signal_df = signal_df.copy()
-    signal_df["trade_date"] = pd.to_datetime(signal_df["trade_date"], errors="raise").dt.normalize()
-    signal_df = signal_df.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
-    if not signal_df["trade_date"].is_monotonic_increasing:
+    signal_df[COL_TRADE_DATE] = pd.to_datetime(signal_df[COL_TRADE_DATE], errors="raise").dt.normalize()
+    signal_df = signal_df.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
+    if not signal_df[COL_TRADE_DATE].is_monotonic_increasing:
         raise AssertionError("signal_df trade_date 未按升序排列")
-    assert_sorted_unique(signal_df, ["trade_date", "stock_code"], name="signal_df trade_date+stock_code")
+    assert_sorted_unique(signal_df, [COL_TRADE_DATE, COL_STOCK_CODE], name="signal_df trade_date+stock_code")
     assert_direction_values(signal_df, col=SIGNAL_COL_DIRECTION)
-    if not {"trade_date", "stock_code"}.issubset(signal_df.columns):
+    if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(signal_df.columns):
         raise KeyError("传入的 signal_df 缺少必要列（trade_date/stock_code），无法生成滚动交易列表。")
     stock_df = signal_df.copy()
 
-    stock_df["trade_date"] = pd.to_datetime(stock_df["trade_date"], errors="raise").dt.normalize()
-    if stock_df["trade_date"].isna().any():
+    stock_df[COL_TRADE_DATE] = pd.to_datetime(stock_df[COL_TRADE_DATE], errors="raise").dt.normalize()
+    if stock_df[COL_TRADE_DATE].isna().any():
         raise ValueError("TopN 信号存在无法解析的 trade_date（请检查 merged_signals.csv / signal_df）。")
 
-    stock_df["stock_code"] = stock_df["stock_code"].astype(str).str.strip()
-    if (stock_df["stock_code"] == "").any():
+    stock_df[COL_STOCK_CODE] = stock_df[COL_STOCK_CODE].astype(str).str.strip()
+    if (stock_df[COL_STOCK_CODE] == "").any():
         raise ValueError("TopN 信号存在空 stock_code（请检查 merged_signals.csv / signal_df）。")
 
     if stock_df.empty:
         raise RuntimeError("TopN 信号为空，无法生成滚动交易列表。")
 
     spec = get_strategy_spec()
-    sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != "trade_date"]
+    sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != COL_TRADE_DATE]
     if not sort_spec_cols:
         raise KeyError("TopN 排序列为空：请在策略中提供 rank/score 等排序字段。")
 
@@ -223,7 +227,7 @@ def save_paper_trading_data(
     for col, asc in spec.sort_spec:
         if not col:
             continue
-        if str(col).lower() == "trade_date":
+        if str(col).lower() == COL_TRADE_DATE:
             continue
         sort_cols.append(col)
         sort_asc.append(bool(asc))
@@ -235,7 +239,7 @@ def save_paper_trading_data(
             "请在 merged_signals.csv / signal_df 保留排序字段。"
         )
 
-    sort_cols_full = ["trade_date"] + sort_cols
+    sort_cols_full = [COL_TRADE_DATE] + sort_cols
     sort_asc_full = [True] + sort_asc
     if "stock_code" not in sort_cols_full:
         sort_cols_full.append("stock_code")
@@ -243,38 +247,34 @@ def save_paper_trading_data(
     stock_df = stock_df.sort_values(sort_cols_full, ascending=sort_asc_full, kind="mergesort").reset_index(drop=True)
 
     signals_by_date: Dict[pd.Timestamp, List[str]] = {
-        d: g["stock_code"].astype(str).tolist()
-        for d, g in stock_df.groupby("trade_date", sort=False)
+        d: g[COL_STOCK_CODE].astype(str).tolist()
+        for d, g in stock_df.groupby(COL_TRADE_DATE, sort=False)
     }
 
     # 候补信号（TopN 候选）用于递补：topn_candidate_factor>1 时尝试加载
     candidate_by_date: Dict[pd.Timestamp, List[str]] = {}
-    candidate_factor = float(getattr(cfg.run, "topn_candidate_factor", 1.0) or 1.0)
-    if candidate_factor > 1.0:
-        cand_df = None
-        if fast_pipeline:
-            cand_df = getattr(store, "merged_signals_candidates_df", None)
-        else:
-            cand_path = os.path.join(str(cfg.paths.signal_data), "merged_signals_candidates.csv")
-            if os.path.exists(cand_path):
-                cand_df = pd.read_csv(cand_path)
-        if cand_df is not None and len(cand_df) > 0:
-            cand_df = cand_df.copy()
-            cand_df["trade_date"] = pd.to_datetime(cand_df["trade_date"], errors="raise").dt.normalize()
-            cand_df = cand_df.sort_values(sort_cols_full, ascending=sort_asc_full, kind="mergesort").reset_index(drop=True)
-            candidate_by_date = {
-                d: g["stock_code"].astype(str).tolist()
-                for d, g in cand_df.groupby("trade_date", sort=False)
-            }
+    cand_df = load_candidate_signals(
+        sort_cols=sort_cols_full,
+        sort_asc=sort_asc_full,
+        store=store,
+        cfg=cfg,
+        fast_pipeline=fast_pipeline,
+        signal_dir=cfg.paths.signal_data,
+    )
+    if cand_df is not None:
+        candidate_by_date = {
+            d: g[COL_STOCK_CODE].astype(str).tolist()
+            for d, g in cand_df.groupby(COL_TRADE_DATE, sort=False)
+        }
 
-    cal_start_ts = stock_df["trade_date"].min()
-    cal_end_ts = stock_df["trade_date"].max()
+    cal_start_ts = stock_df[COL_TRADE_DATE].min()
+    cal_end_ts = stock_df[COL_TRADE_DATE].max()
 
     if trade_days is None:
         raise ValueError("trade_days 不能为空：请从 save_signal_data(return_data=True) 传入交易日历。")
     if isinstance(trade_days, pd.DataFrame):
-        if "trade_date" in trade_days.columns:
-            trade_days = trade_days["trade_date"].to_list()
+        if COL_TRADE_DATE in trade_days.columns:
+            trade_days = trade_days[COL_TRADE_DATE].to_list()
         elif "cal_date" in trade_days.columns:
             trade_days = trade_days["cal_date"].to_list()
         else:
@@ -289,7 +289,7 @@ def save_paper_trading_data(
 
     num_j = int(spec.portfolio_num_j)
     num_i = int(spec.portfolio_num_i)
-    out_cols = ["trade_date", "stock_code", "open", "close", "high", "low", "direction", "volume"]
+    out_cols = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION, "volume"]
     dfs_rows: Dict[str, List[dict]] = {}
     keys: List[str] = []
 
@@ -300,13 +300,13 @@ def save_paper_trading_data(
             keys.append(key)
             dfs_rows[key] = [
                 {
-                    "trade_date": d,
-                    "stock_code": None,
+                    COL_TRADE_DATE: d,
+                    COL_STOCK_CODE: None,
                     "open": np.nan,
                     "close": np.nan,
                     "high": np.nan,
                     "low": np.nan,
-                    "direction": None,
+                    SIGNAL_COL_DIRECTION: None,
                 }
                 for d in init_dates
             ]
@@ -334,7 +334,7 @@ def save_paper_trading_data(
     skip_no_next_bar = 0
     skip_no_trade = 0
     skip_limit = 0
-    with tqdm(total=total, desc="处理中", disable=bool(getattr(cfg.run, "quiet", False))) as pbar:
+    with tqdm(total=total, desc="处理中", disable=bool(cfg.run.quiet)) as pbar:
         for date in trade_days:
             date = pd.Timestamp(date).normalize()
             base_signals = signals_by_date.get(date, [])
@@ -348,7 +348,7 @@ def save_paper_trading_data(
 
             for key in keys:
                 rows = dfs_rows[key]
-                last_date = pd.Timestamp(rows[-1]["trade_date"]).normalize()
+                last_date = pd.Timestamp(rows[-1][COL_TRADE_DATE]).normalize()
                 if last_date != date:
                     pbar.update(1)
                     continue
@@ -359,10 +359,10 @@ def save_paper_trading_data(
                     continue
 
                 last_row = rows[-1]
-                stock_code_val = last_row.get("stock_code")
-                row_is_empty = pd.isna(stock_code_val) or stock_code_val is None or str(stock_code_val).strip() == ""
-                last_dir = str(last_row.get("direction") or "").strip().lower()
-                allow_reentry = (not row_is_empty) and (last_dir == "sell")
+                stock_code_val = last_row.get(COL_STOCK_CODE)
+                row_is_empty = is_empty_value(stock_code_val)
+                last_dir = normalize_direction(last_row.get(SIGNAL_COL_DIRECTION))
+                allow_reentry = (not row_is_empty) and is_sell_signal(last_dir)
 
                 assigned = False
                 if row_is_empty or allow_reentry:
@@ -381,7 +381,7 @@ def save_paper_trading_data(
                             skip_missing_price += 1
                             continue
 
-                        idx_list = price_df.index[price_df["trade_date"] == date].tolist()
+                        idx_list = price_df.index[price_df[COL_TRADE_DATE] == date].tolist()
                         if not idx_list:
                             skip_missing_price += 1
                             continue
@@ -418,12 +418,12 @@ def save_paper_trading_data(
 
                         seg_for_concat = seg
                         if len(seg_for_concat) >= 2:
-                            last_seg_dir = seg_for_concat.iloc[-1]["direction"]
-                            prev_seg_dir = seg_for_concat.iloc[-2]["direction"]
-                            if (pd.isna(last_seg_dir) or str(last_seg_dir).strip() == "") and str(prev_seg_dir).strip().lower() == "sell":
+                            last_seg_dir = seg_for_concat.iloc[-1][SIGNAL_COL_DIRECTION]
+                            prev_seg_dir = seg_for_concat.iloc[-2][SIGNAL_COL_DIRECTION]
+                            if is_empty_value(last_seg_dir) and is_sell_signal(prev_seg_dir):
                                 seg_for_concat = seg_for_concat.iloc[:-1]
 
-                        first_date = pd.Timestamp(seg_for_concat.iloc[0]["trade_date"]).normalize()
+                        first_date = pd.Timestamp(seg_for_concat.iloc[0][COL_TRADE_DATE]).normalize()
                         if first_date != date:
                             raise RuntimeError(
                                 f"交易段落起点不匹配：signal_date={date} segment_first_date={first_date} stock_code={code}"
@@ -431,12 +431,12 @@ def save_paper_trading_data(
 
                         if row_is_empty:
                             row0 = seg_for_concat.iloc[0]
-                            last_row["stock_code"] = row0["stock_code"]
+                            last_row[COL_STOCK_CODE] = row0[COL_STOCK_CODE]
                             last_row["open"] = row0["open"]
                             last_row["close"] = row0["close"]
                             last_row["high"] = row0["high"]
                             last_row["low"] = row0["low"]
-                            last_row["direction"] = row0["direction"]
+                            last_row[SIGNAL_COL_DIRECTION] = row0[SIGNAL_COL_DIRECTION]
                             if "volume" in row0:
                                 last_row["volume"] = row0["volume"]
 
@@ -450,13 +450,13 @@ def save_paper_trading_data(
 
                 if not assigned:
                     rows.append({
-                        "trade_date": next_date,
-                        "stock_code": None,
+                        COL_TRADE_DATE: next_date,
+                        COL_STOCK_CODE: None,
                         "open": np.nan,
                         "close": np.nan,
                         "high": np.nan,
                         "low": np.nan,
-                        "direction": None,
+                        SIGNAL_COL_DIRECTION: None,
                         "volume": np.nan,
                     })
 

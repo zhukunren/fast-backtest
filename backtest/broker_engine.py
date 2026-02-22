@@ -19,13 +19,21 @@ from core import (
     get_run_logger,
     ensure_trade_date_normalized,
     assert_sorted_unique,
+    COL_TRADE_DATE,
+    COL_STOCK_CODE,
+    DEFAULT_LOT_SIZE,
+    SIGNAL_COL_DIRECTION,
+    DIRECTION_SELL,
 )
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline
+from core.validators import normalize_direction_series
+from core.normalizers import dedup_by_date_code
 from .broker import BrokerConfig, SimpleBroker
 from .portfolio_allocator import allocate_weights
 from .trading_processor import extract_trade_segment
 from .constraints import is_no_trade_day, is_limit_locked, max_trade_qty
+from .signal_candidates import load_candidate_signals
 
 logger = logging.getLogger(__name__)
 
@@ -80,11 +88,11 @@ def _build_trade_plan(
     if signal_df is None or signal_df.empty:
         return []
 
-    signal_df = ensure_trade_date_normalized(signal_df.copy(), col="trade_date")
+    signal_df = ensure_trade_date_normalized(signal_df.copy(), col=COL_TRADE_DATE)
     trade_day_set = set([pd.Timestamp(d).normalize() for d in trade_days])
 
     plans: list[TradePlan] = []
-    grouped = signal_df.groupby("stock_code", sort=False)
+    grouped = signal_df.groupby(COL_STOCK_CODE, sort=False)
     seen = set()
     for code, df_code in grouped:
         code = str(code).strip()
@@ -106,9 +114,10 @@ def _build_trade_plan(
 
             if seg is None or seg.empty:
                 continue
-            if "direction" not in seg.columns:
+            if SIGNAL_COL_DIRECTION not in seg.columns:
                 continue
-            sell_rows = seg[seg["direction"].astype(str).str.lower() == "sell"]
+            dir_series = normalize_direction_series(seg[SIGNAL_COL_DIRECTION])
+            sell_rows = seg[dir_series == DIRECTION_SELL]
             if sell_rows.empty:
                 exit_date = pd.Timestamp(seg.iloc[-1]["trade_date"]).normalize()
             else:
@@ -210,17 +219,17 @@ def run_broker_portfolio(
     if not trade_days:
         raise ValueError("trade_days 为空，无法执行 broker 回测。")
 
-    signal_df = ensure_trade_date_normalized(signal_df.copy(), col="trade_date")
+    signal_df = ensure_trade_date_normalized(signal_df.copy(), col=COL_TRADE_DATE)
 
-    sort_cols = ["trade_date"]
+    sort_cols = [COL_TRADE_DATE]
     sort_asc = [True]
     for col, asc in spec.sort_spec:
-        if not col or str(col).lower() == "trade_date":
+        if not col or str(col).lower() == COL_TRADE_DATE:
             continue
         sort_cols.append(col)
         sort_asc.append(bool(asc))
-    if "stock_code" not in sort_cols:
-        sort_cols.append("stock_code")
+    if COL_STOCK_CODE not in sort_cols:
+        sort_cols.append(COL_STOCK_CODE)
         sort_asc.append(True)
     signal_df = signal_df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").reset_index(drop=True)
     assert_sorted_unique(signal_df, ["trade_date", "stock_code"], name="broker signal_df")
@@ -231,22 +240,24 @@ def run_broker_portfolio(
             len(trade_days),
         )
 
-    candidate_factor = float(getattr(cfg.run, "topn_candidate_factor", 1.0) or 1.0)
-    if candidate_factor > 1.0:
-        cand_df = None
-        if fast_pipeline:
-            cand_df = getattr(store, "merged_signals_candidates_df", None)
-        else:
-            cand_path = os.path.join(str(cfg.paths.signal_data), "merged_signals_candidates.csv")
-            if os.path.exists(cand_path):
-                cand_df = pd.read_csv(cand_path)
-        if cand_df is not None and len(cand_df) > 0:
-            cand_df = cand_df.copy()
-            cand_df["trade_date"] = pd.to_datetime(cand_df["trade_date"], errors="raise").dt.normalize()
-            cand_df = cand_df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").reset_index(drop=True)
-            signal_df = pd.concat([signal_df, cand_df], ignore_index=True)
-            signal_df = signal_df.drop_duplicates(subset=["trade_date", "stock_code"], keep="first")
-            signal_df = signal_df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").reset_index(drop=True)
+    cand_df = load_candidate_signals(
+        sort_cols=sort_cols,
+        sort_asc=sort_asc,
+        store=store,
+        cfg=cfg,
+        fast_pipeline=fast_pipeline,
+        signal_dir=cfg.paths.signal_data,
+    )
+    if cand_df is not None and len(cand_df) > 0:
+        signal_df = pd.concat([signal_df, cand_df], ignore_index=True)
+        signal_df = dedup_by_date_code(
+            signal_df,
+            date_col=COL_TRADE_DATE,
+            code_col=COL_STOCK_CODE,
+            keep="first",
+            sort_cols=sort_cols,
+            sort_asc=sort_asc,
+        )
 
     rank_map = {
         (str(row.stock_code).strip(), pd.Timestamp(row.trade_date).normalize()): idx
@@ -267,7 +278,7 @@ def run_broker_portfolio(
         entries_by_date[plan.entry_date].append(plan)
         exits_by_date[plan.exit_date].append(plan)
 
-    lot_size = int(getattr(cfg.portfolio, "lot_size", 100) or 100)
+    lot_size = int(cfg.portfolio.lot_size or DEFAULT_LOT_SIZE)
     broker = SimpleBroker(
         cfg=BrokerConfig(
             initial_cash=float(cfg.portfolio.initial_capital),
@@ -283,7 +294,7 @@ def run_broker_portfolio(
         score_col = spec.sort_spec[0][0]
 
     price_cache: Dict[str, pd.DataFrame] = {}
-    codes = sorted(set(signal_df["stock_code"].astype(str).tolist()))
+    codes = sorted(set(signal_df[COL_STOCK_CODE].astype(str).tolist()))
     for code in codes:
         price_cache[code] = _load_price_df(code, store=store)
 
@@ -291,7 +302,7 @@ def run_broker_portfolio(
     pending_exits: dict[str, str] = {}
 
     daily_rows = []
-    max_positions_cfg = int(cfg.portfolio.max_positions or 0)
+    max_positions_cfg = int(cfg.portfolio.max_positions) if cfg.portfolio.max_positions is not None else 0
     if max_positions_cfg <= 0:
         max_positions_cfg = int(spec.portfolio_num_j) * int(spec.portfolio_num_i)
     if max_positions_cfg <= 0:
@@ -392,7 +403,7 @@ def run_broker_portfolio(
         entries = entries_by_date.get(date, [])
         if entries:
             signal_date = entries[0].signal_date
-            signals_today = signal_df[signal_df["trade_date"] == signal_date].copy()
+            signals_today = signal_df[signal_df[COL_TRADE_DATE] == signal_date].copy()
             if signals_today.empty:
                 signals_today = pd.DataFrame([{"stock_code": p.stock_code} for p in entries])
 
@@ -411,7 +422,7 @@ def run_broker_portfolio(
             )
             weight_map = {code: w for code, w in weights}
 
-            max_gross = float(getattr(cfg.portfolio, "max_gross_exposure", 1.0) or 1.0)
+            max_gross = float(cfg.portfolio.max_gross_exposure or 1.0)
             target_total = equity_before * max_gross
             remaining_target = max(target_total - invested_value, 0.0)
             available_cash = broker.cash * (1 - float(cfg.portfolio.cash_buffer_pct))
@@ -455,7 +466,7 @@ def run_broker_portfolio(
                 if weight <= 0:
                     continue
                 budget = available_cash * weight
-                max_single = float(getattr(cfg.portfolio, "max_single_position_pct", 1.0) or 1.0)
+                max_single = float(cfg.portfolio.max_single_position_pct or 1.0)
                 existing_value = 0.0
                 pos = broker.positions.get(plan.stock_code)
                 if pos is not None:

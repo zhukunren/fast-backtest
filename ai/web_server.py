@@ -1760,10 +1760,6 @@ HTML_TEMPLATE = """
                     <label>选项</label>
                     <div class="checkbox-group">
                         <label>
-                            <input type="checkbox" id="fastPipeline" checked>
-                            快速模式 (FAST_PIPELINE)
-                        </label>
-                        <label>
                             <input type="checkbox" id="promote">
                             成功后提升到builtin
                         </label>
@@ -1849,7 +1845,6 @@ HTML_TEMPLATE = """
             const maxIters = parseInt(document.getElementById('maxIters').value);
             const startTime = document.getElementById('startTime').value;
             const endTime = document.getElementById('endTime').value;
-            const fastPipeline = document.getElementById('fastPipeline').checked;
             const promote = document.getElementById('promote').checked;
             const updateConfig = document.getElementById('updateConfig').checked;
             const params = new URLSearchParams(window.location.search);
@@ -1890,7 +1885,6 @@ HTML_TEMPLATE = """
                         maxIters,
                         startTime,
                         endTime,
-                        fastPipeline,
                         promote,
                         updateConfig,
                         mode: requestMode,
@@ -2884,7 +2878,6 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
                     start_time=start_time,
                     end_time=end_time,
                     name_hint="vip_strategy",
-                    fast_pipeline=True,
                     candidate_count=(candidate_count if candidate_count > 0 else None),
                     candidate_gen_workers=(candidate_gen_workers if candidate_gen_workers > 0 else None),
                 )
@@ -2993,7 +2986,6 @@ def _run_generation(
     max_iters,
     start_time,
     end_time,
-    fast_pipeline,
     promote,
     update_config,
     mode,
@@ -3023,7 +3015,6 @@ def _run_generation(
                 name,
                 start_time,
                 end_time,
-                fast_pipeline,
             )
         else:
             _run_generation_optimize(
@@ -3033,7 +3024,6 @@ def _run_generation(
                 max_iters,
                 start_time,
                 end_time,
-                fast_pipeline,
             )
     except Exception as e:
         log(f"错误: {str(e)}", "error")
@@ -3046,7 +3036,6 @@ def _run_generation_basic(
     name,
     start_time,
     end_time,
-    fast_pipeline,
 ):
     """基础生成任务（无约束）"""
     global current_job, job_results, job_error
@@ -3063,7 +3052,6 @@ def _run_generation_basic(
         strategy_name=name,
         start_time=start_time,
         end_time=end_time,
-        fast_pipeline=fast_pipeline,
     )
 
     if result.get("success"):
@@ -3093,7 +3081,6 @@ def _run_generation_optimize(
     max_iters,
     start_time,
     end_time,
-    fast_pipeline,
 ):
     """VIP优化任务（带约束）"""
     global current_job, job_results, job_error
@@ -3162,7 +3149,6 @@ def _run_generation_optimize(
         start_time,
         end_time,
         name_hint=name,
-        fast_pipeline=fast_pipeline,
         candidate_count=candidate_count,
         candidate_gen_workers=(candidate_gen_workers if candidate_gen_workers > 0 else None),
     )

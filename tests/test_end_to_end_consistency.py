@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 from config import get_config
 from core import create_store, set_strategy_module
 from strategies.base import BaseStrategy
-from backtest.trading_processor import save_paper_trading_data
+from backtest.trading_processor import build_trade_segments
 from backtest.net_value_processor import merge_net_value_from_trading_dfs
 
 
@@ -62,7 +62,7 @@ def _run_once() -> pd.DataFrame:
     signal_df, trade_days, price_df = _build_inputs()
     store.stock_data_dict["000001.SZ"] = price_df
 
-    trading_dfs = save_paper_trading_data(
+    trading_dfs = build_trade_segments(
         clear_outputs=True,
         signal_df=signal_df,
         trade_days=list(trade_days),

@@ -16,7 +16,7 @@ digraph call_graph {
   "backtest.portfolio.run_portfolio_backtest" -> "backtest.net_value_processor.plot_net_value";
   "backtest.portfolio.run_portfolio_backtest" -> "backtest.portfolio.compute_max_drawdown";
   "backtest.portfolio.run_portfolio_backtest" -> "backtest.signal_processor.save_signal_data";
-  "backtest.portfolio.run_portfolio_backtest" -> "backtest.trading_processor.save_paper_trading_data";
+  "backtest.portfolio.run_portfolio_backtest" -> "backtest.trading_processor.build_trade_segments";
   "backtest.signal_processor._load_price_df" -> "backtest.engine.backtest_one_stock";
   "backtest.signal_processor.extract_trade_merage_segment_fast" -> "backtest.net_value_processor.add_position_and_returns_close_auto";
   "backtest.signal_processor.extract_trade_merage_segment_fast" -> "backtest.signal_processor._load_price_df";
@@ -28,9 +28,9 @@ digraph call_graph {
   "backtest.signal_processor.save_signal_data" -> "backtest.signal_processor.read_and_concat_dict";
   "backtest.signal_processor.save_signal_data" -> "backtest.signal_processor.read_and_concat_excels";
   "backtest.trading_processor._load_price_df" -> "backtest.engine.backtest_one_stock";
-  "backtest.trading_processor.save_paper_trading_data" -> "backtest.trading_processor._load_price_df";
-  "backtest.trading_processor.save_paper_trading_data" -> "backtest.trading_processor.clear_folder";
-  "backtest.trading_processor.save_paper_trading_data" -> "backtest.trading_processor.extract_trade_segment";
+  "backtest.trading_processor.build_trade_segments" -> "backtest.trading_processor._load_price_df";
+  "backtest.trading_processor.build_trade_segments" -> "backtest.trading_processor.clear_folder";
+  "backtest.trading_processor.build_trade_segments" -> "backtest.trading_processor.extract_trade_segment";
   "config.app_config.get_config" -> "config.app_config.load_config";
   "config.app_config.load_config" -> "config.app_config._parse_bool";
   "config.app_config.load_config" -> "config.app_config._parse_float";

@@ -113,7 +113,6 @@ class IterationEngine:
         end_time: str,
         *,
         name_hint: str = "ai_strategy",
-        fast_pipeline: bool = True,
         candidate_count: Optional[int] = None,
         candidate_gen_workers: Optional[int] = None,
     ) -> IterationResult:
@@ -127,7 +126,6 @@ class IterationEngine:
             start_time: 回测开始日期
             end_time: 回测结束日期
             name_hint: 策略名称
-            fast_pipeline: 快速模式
 
         Returns:
             迭代结果
@@ -143,6 +141,7 @@ class IterationEngine:
         run_id = run_dir.name
 
         cfg = get_config()
+        run_fast_pipeline = bool(getattr(cfg.run, "fast_pipeline", False))
         cfg_candidate_count = max(1, int(getattr(cfg.ai, "candidates_per_iter", 1)))
         candidate_count = max(1, int(candidate_count or cfg_candidate_count))
 
@@ -160,7 +159,7 @@ class IterationEngine:
             run_id=run_id,
             start_time=start_time,
             end_time=end_time,
-            fast_pipeline=fast_pipeline,
+            fast_pipeline=run_fast_pipeline,
             strategy_module=str(self.generator.template_path),
             strategy_meta=None,
             extra={
@@ -198,7 +197,7 @@ class IterationEngine:
             candidate_gen_workers,
             start_time,
             end_time,
-            fast_pipeline,
+            run_fast_pipeline,
         )
         if constraints:
             for c in constraints:

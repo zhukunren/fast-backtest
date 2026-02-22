@@ -15,7 +15,16 @@ from core import get_store, MemoryStore, get_strategy_spec, ensure_trade_date_no
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.logging_utils import log_info, log_warn
-from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION, FLOAT_TOLERANCE
+from core.constants import (
+    DIRECTION_BUY,
+    DIRECTION_SELL,
+    SIGNAL_COL_DIRECTION,
+    FLOAT_TOLERANCE,
+    DEFAULT_LOT_SIZE,
+    COL_TRADE_DATE,
+)
+from core.normalizers import dedup_by_trade_date
+from core.validators import normalize_direction_series, normalize_direction
 from core.strategy_spec import get_strategy_risk_config
 from .risk_control import apply_risk_control
 from .costs import apply_slippage, cost_from_config, is_cost_enabled, get_tc
@@ -203,9 +212,9 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
     计算日收益率，买入信号第二天开盘买，卖出信号第二天开盘卖
     """
     df = df.copy()
-    if "trade_date" in df.columns:
-        df = ensure_trade_date_normalized(df, col="trade_date")
-        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+    if COL_TRADE_DATE in df.columns:
+        df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+        df = df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
     n = len(df)
@@ -216,10 +225,10 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
 
     for i in range(n):
         if i > 0:
-            sig = df.loc[i - 1, "direction"]
-            if sig == "buy":
+            sig = normalize_direction(df.loc[i - 1, SIGNAL_COL_DIRECTION])
+            if sig == DIRECTION_BUY:
                 holding = True
-            elif sig == "sell":
+            elif sig == DIRECTION_SELL:
                 if holding:
                     is_exit_day[i] = True
                 holding = False
@@ -254,10 +263,10 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
         sell_exec = pd.Series(False, index=df.index)
         for i in range(n):
             if i > 0:
-                sig = df.loc[i - 1, "direction"]
-                if sig == "buy":
+                sig = normalize_direction(df.loc[i - 1, SIGNAL_COL_DIRECTION])
+                if sig == DIRECTION_BUY:
                     buy_exec.iloc[i] = True
-                elif sig == "sell":
+                elif sig == DIRECTION_SELL:
                     sell_exec.iloc[i] = True
         df = _apply_costs_rate(df, buy_exec=buy_exec, sell_exec=sell_exec)
 
@@ -339,7 +348,7 @@ def _infer_exec_flags_close(
     *,
     allow_intraday: bool,
 ) -> tuple[pd.Series, pd.Series]:
-    direction = df[SIGNAL_COL_DIRECTION].fillna("").astype(str).str.lower()
+    direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     entry = direction.shift(1).eq(DIRECTION_BUY)
     exit_ = direction.eq(DIRECTION_SELL)
     prev_pos = df["position"].shift(1).fillna(0).astype(int)
@@ -352,7 +361,7 @@ def _infer_exec_flags_close(
 
 
 def _infer_exec_flags_next_open(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
-    direction = df[SIGNAL_COL_DIRECTION].fillna("").astype(str).str.lower()
+    direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     buy_exec = direction.shift(1).eq(DIRECTION_BUY)
     sell_exec = direction.shift(1).eq(DIRECTION_SELL)
     return buy_exec, sell_exec
@@ -392,7 +401,7 @@ def add_position_and_returns_cash(
     vol_s = None
     if "volume" in df.columns:
         vol_s = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0)
-    direction = df[SIGNAL_COL_DIRECTION].fillna("").astype(str).str.lower()
+    direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
     if policy is not None and policy.sell_timing == "next_open":
         exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
@@ -400,7 +409,7 @@ def add_position_and_returns_cash(
     else:
         exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
 
-    lot_size = max(int(getattr(cfg.portfolio, "lot_size", 100) or 100), 1)
+    lot_size = max(int(cfg.portfolio.lot_size or DEFAULT_LOT_SIZE), 1)
     cash_buffer_pct = float(getattr(cfg.portfolio, "cash_buffer_pct", 0.0) or 0.0)
     allow_partial_fill = bool(getattr(cfg.portfolio, "allow_partial_fill", True))
     cons = cfg.trade_constraints
@@ -1020,7 +1029,7 @@ def merge_net_value_from_trading_dfs(
         ]
         cost_df = cost_df.loc[:, [c for c in cols if c in cost_df.columns]]
         store.cost_summary_df = cost_df.copy()
-        if not bool(getattr(cfg.run, "quiet", False)):
+        if not bool(cfg.run.quiet):
             log_info("[COST_SUMMARY] per-portfolio trade counts and cost impact:")
             log_info(cost_df.to_string(index=False))
         total_buy = int(pd.to_numeric(cost_df["buy_cnt"], errors="coerce").fillna(0).sum())
@@ -1031,7 +1040,7 @@ def merge_net_value_from_trading_dfs(
         if np.isfinite(avg_pre) and avg_pre:
             if np.isfinite(avg_post):
                 total_drag = 1.0 - (avg_post / avg_pre)
-        if not bool(getattr(cfg.run, "quiet", False)):
+        if not bool(cfg.run.quiet):
             drag_pct = f"{total_drag * 100:.2f}%" if np.isfinite(total_drag) else "nan"
             log_info(
                 "[COST_SUMMARY] total_buy="
@@ -1061,18 +1070,23 @@ def merge_net_value_from_trading_dfs(
             use_cols.append(util_col)
 
         temp = df.loc[:, use_cols].copy()
-        temp = ensure_trade_date_normalized(temp, col="trade_date")
-        temp = temp.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        dup_mask = temp.duplicated(subset=["trade_date"])
+        temp = ensure_trade_date_normalized(temp, col=COL_TRADE_DATE)
+        temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        dup_mask = temp.duplicated(subset=[COL_TRADE_DATE])
         if dup_mask.any():
             dup_cnt = int(dup_mask.sum())
-            sample = temp.loc[dup_mask, ["trade_date"]].head(5).to_dict(orient="records")
+            sample = temp.loc[dup_mask, [COL_TRADE_DATE]].head(5).to_dict(orient="records")
             log_warn(f"{name}: trade_date duplicates {dup_cnt}, sample={sample}; keeping last per date.")
-            temp = temp.drop_duplicates(subset=["trade_date"], keep="last").reset_index(drop=True)
-        assert_sorted_unique(temp, ["trade_date"], name=f"{name} trade_date")
+        temp = dedup_by_trade_date(
+            temp,
+            date_col=COL_TRADE_DATE,
+            keep="last",
+            sort_cols=[COL_TRADE_DATE],
+            sort_asc=[True],
+        )
+        assert_sorted_unique(temp, [COL_TRADE_DATE], name=f"{name} trade_date")
         temp["net_value"] = pd.to_numeric(temp["net_value"], errors="raise")
-        temp = temp.drop_duplicates(subset=["trade_date"], keep="last")
-        temp = temp.set_index("trade_date")
+        temp = temp.set_index(COL_TRADE_DATE)
         if util_col is None:
             temp["utilization_rate"] = 0.0
         else:

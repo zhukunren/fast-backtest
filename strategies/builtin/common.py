@@ -13,29 +13,14 @@ from indicators.indicator_utils import compute_RSI
 from core.constants import (
     SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
     DIRECTION_BUY, DIRECTION_SELL, DIRECTION_NONE,
-    RISK_COL_NEXT_UP_LIMIT_OK
+    RISK_COL_NEXT_UP_LIMIT_OK,
+    LIMIT_UP_PERCENT_MAIN,
+    LIMIT_UP_PERCENT_CYTECH,
+    LIMIT_UP_PERCENT_BEIJING,
+    LIMIT_UP_PERCENT_ST,
 )
 
 # ============================================================================
-# 涨停板保护配置
-# ============================================================================
-# 中国股市各板块的涨停幅度限制，用于风控过滤
-# 当次日开盘价相对于前一交易日收盘价的涨幅超过该限制时，被视为"涨停"，
-# 无法正常成交，需要过滤掉这些交易信号
-#
-# 定义：
-# - 主板（沪深京）：最多涨停 9.8%
-# - 创业板 (300/301)：最多涨停 19.8%（2020年后实施）
-# - 科创板 (688/689)：最多涨停 19.8%（2020年后实施）
-# - 北交所 (.BJ)：最多涨停 29.8%（新股上市后的前5个交易日）
-# - ST股票：涨跌幅限制 ±4.9%（退市警示期间）
-#
-LIMIT_UP_PERCENT_MAIN = 9.8      # 主板（沪深）
-LIMIT_UP_PERCENT_CYTECH = 19.8   # 创业板和科创板
-LIMIT_UP_PERCENT_BEIJING = 29.8  # 北交所
-LIMIT_UP_PERCENT_ST = 4.9        # ST股票
-
-
 def preprocess_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df = normalize_columns(df)

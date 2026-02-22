@@ -49,7 +49,6 @@ class BasicAIEngine:
         start_time: str,
         end_time: str,
         *,
-        fast_pipeline: bool = True,
         output_dir: Optional[Path] = None,
     ) -> Dict:
         """
@@ -79,11 +78,10 @@ class BasicAIEngine:
         base_dir = Path(output_dir) if output_dir else self.output_dir
         session_dir = base_dir / f"{timestamp}_{strategy_name}"
         self.logger.info(
-            "基础生成开始: name=%s start=%s end=%s fast=%s",
+            "基础生成开始: name=%s start=%s end=%s",
             strategy_name,
             start_time,
             end_time,
-            fast_pipeline,
         )
         try:
             # 1. 生成代码（无约束，直接生成）
@@ -249,7 +247,6 @@ class VIPIterationEngine:
                 start_time=start_time,
                 end_time=end_time,
                 name_hint=strategy_name,
-                fast_pipeline=True,
             )
 
             # 3. 构建响应

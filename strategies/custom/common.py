@@ -11,6 +11,10 @@ from core.constants import (
     SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
     DIRECTION_BUY, DIRECTION_SELL, DIRECTION_NONE,
     RISK_COL_NEXT_UP_LIMIT_OK,
+    LIMIT_UP_PERCENT_MAIN,
+    LIMIT_UP_PERCENT_CYTECH,
+    LIMIT_UP_PERCENT_BEIJING,
+    LIMIT_UP_PERCENT_ST,
 )
 
 
@@ -123,13 +127,13 @@ def finalize_signals(
         is_cy = code_no_suffix.startswith("300") or code_no_suffix.startswith("301")
         is_st = code_no_suffix.startswith("ST") or code_no_suffix.startswith("*ST")
 
-        limit_pct_val = 9.8
+        limit_pct_val = LIMIT_UP_PERCENT_MAIN
         if is_kc or is_cy:
-            limit_pct_val = 19.8
+            limit_pct_val = LIMIT_UP_PERCENT_CYTECH
         if is_bj:
-            limit_pct_val = 29.8
+            limit_pct_val = LIMIT_UP_PERCENT_BEIJING
         if is_st and not (is_kc or is_cy or is_bj):
-            limit_pct_val = 4.9
+            limit_pct_val = LIMIT_UP_PERCENT_ST
         limit_pct = pd.Series(limit_pct_val, index=df.index, dtype="float64")
     else:
         code = code_series.str.upper().str.strip()
@@ -139,10 +143,10 @@ def finalize_signals(
         is_cy = code_no_suffix.str.startswith("300") | code_no_suffix.str.startswith("301")
         is_st = code_no_suffix.str.match(r"^\*?ST")
 
-        limit_pct = pd.Series(9.8, index=df.index)
-        limit_pct = limit_pct.mask(is_kc | is_cy, 19.8)
-        limit_pct = limit_pct.mask(is_bj, 29.8)
-        limit_pct = limit_pct.mask(is_st & ~(is_kc | is_cy | is_bj), 4.9)
+        limit_pct = pd.Series(LIMIT_UP_PERCENT_MAIN, index=df.index)
+        limit_pct = limit_pct.mask(is_kc | is_cy, LIMIT_UP_PERCENT_CYTECH)
+        limit_pct = limit_pct.mask(is_bj, LIMIT_UP_PERCENT_BEIJING)
+        limit_pct = limit_pct.mask(is_st & ~(is_kc | is_cy | is_bj), LIMIT_UP_PERCENT_ST)
 
     df[RISK_COL_NEXT_UP_LIMIT_OK] = next_open_chg_pct < limit_pct
     buy_cond = buy_cond & df[RISK_COL_NEXT_UP_LIMIT_OK].fillna(False)
