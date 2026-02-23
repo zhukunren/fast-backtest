@@ -16,7 +16,7 @@ from core import (
     get_strategy_spec, get_strategy_module, set_strategy_module, get_store, MemoryStore, normalize_trade_output,
     SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
     DIRECTION_BUY, DIRECTION_SELL, ExecutionPolicy,
-    COL_TRADE_DATE, COL_STOCK_CODE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO,
+    COL_TRADE_DATE, COL_STOCK_CODE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO, STOP_LOSS_THRESHOLD,
 )
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
@@ -24,22 +24,15 @@ from core.logging_utils import log_info, log_warn
 from core.data_utils import assert_sorted_unique_index
 from core.validation import maybe_validate_trade_records
 from core.validators import normalize_direction_series, is_empty_value
+from core.execution_policy import get_execution_policy
+from core.returns_calculator import compute_positions_and_returns
+from core.strategy_spec import StrategySpec
 from data import read_ohlcv_from_mysql, compute_trade_date_offset, get_trade_days_cached
 from strategies import load_strategy
 from .state_machine import apply_trade_state_machine
 
 _STRATEGY_READY = False
 _STRATEGY_TOKEN = None
-
-
-def _default_execution_policy() -> ExecutionPolicy:
-    # 默认 next_open / signal_close，禁用 shift_t1_sell 与日内
-    return ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
-    )
 
 
 def _strategy_token_from(trade_func=None) -> tuple[str, str]:
@@ -161,7 +154,7 @@ def _collect_warmup_shortfall(
     }
 
 
-def _build_signal_payload(df: pd.DataFrame, spec) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _build_signal_payload(df: pd.DataFrame, spec: StrategySpec) -> tuple[pd.DataFrame, pd.DataFrame]:
     dir_series = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     signal_df = df[dir_series.isin([DIRECTION_BUY, DIRECTION_SELL])]
     if signal_df.empty:
@@ -176,7 +169,7 @@ def _build_signal_payload(df: pd.DataFrame, spec) -> tuple[pd.DataFrame, pd.Data
     for c, _asc in spec.sort_spec:
         if c in signal_df.columns and c not in sig_cols:
             sig_cols.append(c)
-    signal_payload = signal_df.loc[:, sig_cols].copy()
+    signal_payload = signal_df.loc[:, sig_cols]
     return signal_df, signal_payload
 
 
@@ -363,9 +356,13 @@ def _apply_trade_func_and_state_machine(
     return df, t_trade_func_sec, t_state_machine_sec, t1_stats, None
 
 
-def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
-                               stock_code: str = None, use_stop_loss: bool = False,
-                               execution_policy=None) -> pd.DataFrame:
+def build_trades_from_signals(
+    df: pd.DataFrame,
+    signal_df: pd.DataFrame | None = None,
+    stock_code: str | None = None,
+    use_stop_loss: bool = False,
+    execution_policy: ExecutionPolicy | None = None,
+) -> pd.DataFrame:
     """
     从买卖信号构建交易详细记录
 
@@ -423,7 +420,7 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
     if execution_policy is None:
-        execution_policy = _default_execution_policy()
+        execution_policy = get_execution_policy()
     policy = execution_policy
 
     if COL_TRADE_DATE in df.columns:
@@ -453,18 +450,30 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
     opens = df['open'].values
     closes = df['close'].values
 
-    # 统一状态机产出的执行信号
-    buy_raw = directions == DIRECTION_BUY
-    sell_raw = directions == DIRECTION_SELL
-    trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
-    buy_exec, sell_exec = apply_trade_state_machine(
-        buy_raw,
-        sell_raw,
-        trade_dates=trade_dates,
-        stock_code=stock_code,
-        print_on_shift=False,
-        shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
-    )
+    # 若已有执行信号列，复用，避免重复应用状态机
+    buy_exec = None
+    sell_exec = None
+    if signal_df is not None:
+        if SIGNAL_COL_BUY in sig.columns and SIGNAL_COL_SELL in sig.columns:
+            buy_exec = sig[SIGNAL_COL_BUY].reindex(df.index).fillna(False).to_numpy(dtype=bool)
+            sell_exec = sig[SIGNAL_COL_SELL].reindex(df.index).fillna(False).to_numpy(dtype=bool)
+    elif SIGNAL_COL_BUY in df.columns and SIGNAL_COL_SELL in df.columns:
+        buy_exec = df[SIGNAL_COL_BUY].fillna(False).to_numpy(dtype=bool)
+        sell_exec = df[SIGNAL_COL_SELL].fillna(False).to_numpy(dtype=bool)
+
+    if buy_exec is None or sell_exec is None:
+        # 统一状态机产出的执行信号
+        buy_raw = directions == DIRECTION_BUY
+        sell_raw = directions == DIRECTION_SELL
+        trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
+        buy_exec, sell_exec = apply_trade_state_machine(
+            buy_raw,
+            sell_raw,
+            trade_dates=trade_dates,
+            stock_code=stock_code,
+            print_on_shift=False,
+            shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
+        )
 
     trades = []
     holding = False
@@ -474,6 +483,7 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
 
     for i in range(n):
         if not holding and buy_exec[i]:
+            # T+1：信号日买入在下一交易日开盘成交
             if i < n - 1:
                 entry_idx = i + 1
                 entry_price = opens[entry_idx]
@@ -490,7 +500,7 @@ def build_trades_from_signals(df: pd.DataFrame, signal_df: pd.DataFrame = None,
             if use_stop_loss:
                 current_price = closes[i]
                 drawdown = (current_price / entry_price - 1)
-                if drawdown <= -0.07:
+                if drawdown <= STOP_LOSS_THRESHOLD:
                     exit_idx = i
                     exit_price = current_price
                     trades.append({
@@ -574,7 +584,7 @@ def build_daily_equity_curve(
     df: pd.DataFrame,
     trades_df: pd.DataFrame,
     initial_capital: float = 1,
-    execution_policy=None,
+    execution_policy: ExecutionPolicy | None = None,
 ) -> pd.DataFrame:
     """
     从信号数据构建日度净值曲线
@@ -626,7 +636,7 @@ def build_daily_equity_curve(
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
     if execution_policy is None:
-        execution_policy = _default_execution_policy()
+        execution_policy = get_execution_policy()
     policy = execution_policy
 
     if COL_TRADE_DATE in df.columns:
@@ -643,20 +653,26 @@ def build_daily_equity_curve(
     directions = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     n = len(df)
 
-    # 统一状态机：将 direction 当作原始信号，再经状态机生成执行信号
-    buy_raw = directions.eq(DIRECTION_BUY).to_numpy(dtype=bool)
-    sell_raw = directions.eq(DIRECTION_SELL).to_numpy(dtype=bool)
-    trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
-    buy_trade, sell_trade = apply_trade_state_machine(
-        buy_raw,
-        sell_raw,
-        trade_dates=trade_dates,
-        stock_code=None,
-        print_on_shift=False,
-        shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
-    )
-    buy_trade = np.asarray(buy_trade, dtype=bool)
-    sell_trade = np.asarray(sell_trade, dtype=bool)
+    # 若已有执行信号列，复用，避免重复应用状态机
+    buy_trade = None
+    sell_trade = None
+    if SIGNAL_COL_BUY in df.columns and SIGNAL_COL_SELL in df.columns:
+        buy_trade = df[SIGNAL_COL_BUY].fillna(False).to_numpy(dtype=bool)
+        sell_trade = df[SIGNAL_COL_SELL].fillna(False).to_numpy(dtype=bool)
+    if buy_trade is None or sell_trade is None:
+        buy_raw = directions.eq(DIRECTION_BUY).to_numpy(dtype=bool)
+        sell_raw = directions.eq(DIRECTION_SELL).to_numpy(dtype=bool)
+        trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
+        buy_trade, sell_trade = apply_trade_state_machine(
+            buy_raw,
+            sell_raw,
+            trade_dates=trade_dates,
+            stock_code=None,
+            print_on_shift=False,
+            shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
+        )
+        buy_trade = np.asarray(buy_trade, dtype=bool)
+        sell_trade = np.asarray(sell_trade, dtype=bool)
     entry = np.zeros(n, dtype=bool)
     exit_ = np.zeros(n, dtype=bool)
     if n > 1:
@@ -665,61 +681,16 @@ def build_daily_equity_curve(
 
     allow_intraday = bool(getattr(policy, "allow_intraday", False))
 
-    positions = np.zeros(n, dtype=int)
-    prev = 0
-    for i in range(n):
-        e = entry[i]
-        x = exit_[i]
-        if prev == 0 and e:
-            if x and (not allow_intraday):
-                curr = 1
-            else:
-                curr = 0 if x else 1
-        elif prev == 1 and x:
-            curr = 0
-        else:
-            curr = prev
-        positions[i] = curr
-        prev = curr
-
     open_arr = df['open'].to_numpy(dtype="float64")
     close_arr = df['close'].to_numpy(dtype="float64")
-    prev_close = np.roll(close_arr, 1)
-    prev_close[0] = 0.0
-
-    oc_return = np.zeros(n, dtype="float64")
-    oc_mask = open_arr != 0
-    if oc_mask.any():
-        oc_return[oc_mask] = close_arr[oc_mask] / open_arr[oc_mask] - 1.0
-
-    cc_return = np.zeros(n, dtype="float64")
-    cc_mask = prev_close != 0
-    if cc_mask.any():
-        cc_return[cc_mask] = close_arr[cc_mask] / prev_close[cc_mask] - 1.0
-    cc_return[0] = 0.0
-
-    prev_pos = np.roll(positions, 1)
-    prev_pos[0] = 0
-    if allow_intraday:
-        mask_intraday = (prev_pos == 0) & entry & exit_
-        mask_open_only = (prev_pos == 0) & entry & (~exit_)
-    else:
-        mask_intraday = np.zeros(n, dtype=bool)
-        mask_open_only = (prev_pos == 0) & entry
-    mask_hold = (prev_pos == 1) & (~exit_)
-    mask_close = (prev_pos == 1) & exit_
-
-    daily_returns = np.zeros(n, dtype="float64")
-    if policy.sell_timing == "next_open":
-        daily_returns[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
-        daily_returns[mask_hold] = cc_return[mask_hold]
-        oc_prev = np.zeros(n, dtype="float64")
-        if cc_mask.any():
-            oc_prev[cc_mask] = open_arr[cc_mask] / prev_close[cc_mask] - 1.0
-        daily_returns[mask_close] = oc_prev[mask_close]
-    else:
-        daily_returns[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
-        daily_returns[mask_hold | mask_close] = cc_return[mask_hold | mask_close]
+    positions, _buy_exec, _sell_exec, daily_returns = compute_positions_and_returns(
+        open_arr,
+        close_arr,
+        entry,
+        exit_,
+        allow_intraday=allow_intraday,
+        sell_timing=str(getattr(policy, "sell_timing", "")),
+    )
 
     equity_curve = np.cumprod(1 + daily_returns) * initial_capital
     return pd.DataFrame(
@@ -728,9 +699,13 @@ def build_daily_equity_curve(
     )
 
 
-def backtest_results(df: pd.DataFrame, initial_capital: float = 1, stock_code: str = None,
-                     signal_df: pd.DataFrame = None,
-                     execution_policy=None) -> Tuple[Dict[str, Any], pd.DataFrame, pd.DataFrame]:
+def backtest_results(
+    df: pd.DataFrame,
+    initial_capital: float = 1,
+    stock_code: str | None = None,
+    signal_df: pd.DataFrame | None = None,
+    execution_policy: ExecutionPolicy | None = None,
+) -> Tuple[Dict[str, Any], pd.DataFrame, pd.DataFrame]:
     """
     计算回测综合指标
 
@@ -1161,7 +1136,7 @@ def backtest_all_stocks(
 
     compute_metrics = cfg.run.compute_metrics
     if execution_policy is None:
-        execution_policy = _default_execution_policy()
+        execution_policy = get_execution_policy()
     n_jobs = cfg.joblib.n_jobs
     batch_size = cfg.joblib.batch_size
 

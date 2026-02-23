@@ -32,9 +32,14 @@ def dedup_by_trade_date(
     keep: str = "last",
     sort_cols: Sequence[str] | None = None,
     sort_asc: Sequence[bool] | None = None,
+    presorted: bool = False,
+    assume_normalized: bool = False,
 ) -> pd.DataFrame:
     """按 trade_date 去重（默认保留最后一条）。"""
-    out = normalize_and_sort_df(df, date_col=date_col, sort_cols=sort_cols, sort_asc=sort_asc)
+    if presorted:
+        out = df if assume_normalized else ensure_trade_date_normalized(df, col=date_col)
+    else:
+        out = normalize_and_sort_df(df, date_col=date_col, sort_cols=sort_cols, sort_asc=sort_asc)
     out = out.drop_duplicates(subset=[date_col], keep=keep)
     return out.reset_index(drop=True)
 
@@ -47,11 +52,16 @@ def dedup_by_date_code(
     keep: str = "first",
     sort_cols: Sequence[str] | None = None,
     sort_asc: Sequence[bool] | None = None,
+    presorted: bool = False,
+    assume_normalized: bool = False,
 ) -> pd.DataFrame:
     """按 trade_date + stock_code 去重（默认保留第一条）。"""
     if sort_cols is None:
         sort_cols = [date_col, code_col]
         sort_asc = [True, True]
-    out = normalize_and_sort_df(df, date_col=date_col, sort_cols=sort_cols, sort_asc=sort_asc)
+    if presorted:
+        out = df if assume_normalized else ensure_trade_date_normalized(df, col=date_col)
+    else:
+        out = normalize_and_sort_df(df, date_col=date_col, sort_cols=sort_cols, sort_asc=sort_asc)
     out = out.drop_duplicates(subset=[date_col, code_col], keep=keep)
     return out.reset_index(drop=True)

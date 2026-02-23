@@ -170,6 +170,9 @@ class AIConfig:
     candidate_gen_workers: int
     output_dir: str
     promote_on_success: bool
+    static_validate: bool
+    min_trades: int
+    min_num_days: int
 
 
 @dataclass(frozen=True)
@@ -520,6 +523,20 @@ def load_config() -> AppConfig:
         _pick_env("AI_PROMOTE_ON_SUCCESS", parser.get("ai", "promote_on_success", fallback="0")),
         False,
     )
+    ai_static_validate = _parse_bool(
+        _pick_env("AI_STATIC_VALIDATE", parser.get("ai", "static_validate", fallback="1")),
+        True,
+    )
+    ai_min_trades = _parse_int(
+        _pick_env("AI_MIN_TRADES", parser.get("ai", "min_trades", fallback="1")),
+        1,
+    )
+    ai_min_trades = max(ai_min_trades, 0)
+    ai_min_num_days = _parse_int(
+        _pick_env("AI_MIN_NUM_DAYS", parser.get("ai", "min_num_days", fallback="2")),
+        2,
+    )
+    ai_min_num_days = max(ai_min_num_days, 0)
 
     ai = AIConfig(
         provider=ai_provider,
@@ -534,6 +551,9 @@ def load_config() -> AppConfig:
         candidate_gen_workers=ai_candidate_gen_workers,
         output_dir=ai_output_dir,
         promote_on_success=ai_promote,
+        static_validate=ai_static_validate,
+        min_trades=ai_min_trades,
+        min_num_days=ai_min_num_days,
     )
 
     # --- transaction_cost ---

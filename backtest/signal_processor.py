@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 from typing import Optional, Tuple
 
+import numpy as np
 import pandas as pd
 
 from config import get_config
@@ -18,23 +19,22 @@ from core import (
     get_strategy_module,
     MemoryStore,
     normalize_signal_frame,
-    normalize_price_frame,
+    normalize_signal_frame_strict,
     DIRECTION_BUY,
     SIGNAL_COL_DIRECTION,
     COL_TRADE_DATE,
     COL_STOCK_CODE,
     ExecutionContext,
     ensure_trade_date_normalized,
-    assert_sorted_unique,
-    assert_direction_values,
     get_run_logger,
 )
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.logging_utils import log_info, log_warn
-from core.signal_schema import normalize_sort_spec, ensure_required_columns
-from core.validators import is_buy_signal
+from core.signal_schema import normalize_sort_spec
+from core.validators import normalize_direction_series
 from core.normalizers import dedup_by_trade_date, dedup_by_date_code
+from core.price_cache import PriceDataCache
 from strategies.strategy_utils import apply_timing_filter, get_board_members, get_all_board_codes
 from data import get_trade_days_cached
 from .trading_processor import extract_trade_segment
@@ -42,9 +42,9 @@ from .net_value_processor import add_position_and_returns_close_auto
 from .constraints import is_tradable
 
 
-def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
+def get_trade_days(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
     """
-    使用 Tushare 获取交易日历（仅保留开市日）。
+    获取交易日历（仅保留开市日，优先使用本地缓存/数据源）。
     """
     cfg = get_config()
     exchange = exchange or cfg.tushare.exchange
@@ -56,7 +56,7 @@ def get_trade_cal_tushare(start_date: str, end_date: str, exchange: str = "") ->
     return list(days)
 
 
-def read_and_concat_excels(
+def read_and_concat_signal_files(
     folder_path: str | Path,
     *,
     allowed_stock_codes: set[str] | None = None,
@@ -143,7 +143,7 @@ def read_and_concat_excels(
     return combined_df, report_df
 
 
-def read_and_concat_dict(
+def read_and_concat_signal_dict(
     stock_df_dict: dict[str, pd.DataFrame],
     *,
     allowed_stock_codes: set[str] | None = None,
@@ -197,6 +197,8 @@ def read_and_concat_dict(
     return combined_df, report_df
 
 
+
+
 def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd.DataFrame:
     """
     对买入信号做可成交预检：
@@ -214,19 +216,15 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
     if fast_pipeline:
         store = require_store(store, name="_precheck_tradable")
     df = df.copy()
-    df[COL_TRADE_DATE] = pd.to_datetime(df[COL_TRADE_DATE], errors="raise").dt.normalize()
-    df = df.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
+    df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+    df = df.reset_index(drop=True)
 
-    # 预先读取 next_open/prev_close 需要的价格：用 already normalized price frames in store if available
-    price_cache = store.stock_data_dict if fast_pipeline else {}
-
-    def _load_price(code: str) -> pd.DataFrame | None:
-        if code in price_cache:
-            return normalize_price_frame(price_cache[code], stock_code=code, source="memory")
-        path = os.path.join(str(cfg.paths.stock_data), f"{code}_data.csv")
-        if not os.path.exists(path):
-            return None
-        return normalize_price_frame(pd.read_csv(path), stock_code=code, source=path)
+    price_cache = PriceDataCache(
+        cfg=cfg,
+        store=store,
+        use_store=fast_pipeline,
+        allow_missing=True,
+    )
 
     filtered = []
     warn_missing_price = 0
@@ -234,7 +232,8 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
     drop_no_trade = 0
     drop_limit = 0
     for code, g in df.groupby("stock_code", sort=False):
-        price_df = _load_price(str(code).strip())
+        code = str(code).strip()
+        price_df = price_cache.get(code, allow_missing=True)
         if price_df is None or price_df.empty:
             if cons.require_next_bar:
                 drop_missing_price += len(g)
@@ -242,59 +241,71 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
             warn_missing_price += len(g)
             filtered.append(g)
             continue
-        price_df = dedup_by_trade_date(price_df, date_col=COL_TRADE_DATE, keep="last")
-        price_map = price_df.set_index(COL_TRADE_DATE)
+        price_df = dedup_by_trade_date(
+            price_df,
+            date_col=COL_TRADE_DATE,
+            keep="last",
+            presorted=True,
+            assume_normalized=True,
+        )
+        price_dates = pd.Index(price_df[COL_TRADE_DATE])
+        # 仅对 buy 行做逐行判断，减少 Python 开销
+        if "buy_signal" in g.columns or "buy_signal_raw" in g.columns:
+            buy_mask = pd.Series(False, index=g.index)
+            if "buy_signal" in g.columns:
+                buy_mask = buy_mask | g["buy_signal"].fillna(False).astype(bool)
+            if "buy_signal_raw" in g.columns:
+                buy_mask = buy_mask | g["buy_signal_raw"].fillna(False).astype(bool)
+            is_buy = buy_mask.to_numpy(dtype=bool)
+        elif "direction" in g.columns:
+            dirs = normalize_direction_series(g["direction"])
+            is_buy = dirs.eq(DIRECTION_BUY).to_numpy(dtype=bool)
+        else:
+            is_buy = np.ones(len(g), dtype=bool)
 
-        keep_mask = []
-        for row in g.itertuples():
-            # 仅对买入信号进行过滤；若没有显式 buy_signal 列则按 direction 判断
-            is_buy = True
-            if hasattr(row, "buy_signal") or hasattr(row, "buy_signal_raw"):
-                is_buy = bool(getattr(row, "buy_signal", False) or getattr(row, "buy_signal_raw", False))
-            elif hasattr(row, "direction"):
-                is_buy = is_buy_signal(getattr(row, "direction", ""))
-
-            if is_buy:
-                t = pd.Timestamp(row.trade_date).normalize()
-                if t not in price_map.index:
-                    if cons.require_next_bar:
-                        drop_missing_price += 1
-                        keep_mask.append(False)
-                    else:
-                        warn_missing_price += 1
-                        keep_mask.append(True)
-                    continue
-                idx = price_map.index.get_loc(t)
-                if idx >= len(price_map.index) - 1:
-                    if cons.require_next_bar:
-                        drop_missing_price += 1
-                        keep_mask.append(False)
-                    else:
-                        warn_missing_price += 1
-                        keep_mask.append(True)
-                    continue
-
-                bar_today = price_map.iloc[idx]
-                bar_next = price_map.iloc[idx + 1]
-                ok, reason = is_tradable(
-                    bar_today=bar_today,
-                    bar_next=bar_next,
-                    cons=cons,
-                    side="buy",
-                    stock_code=code,
-                )
-                if not ok:
-                    if reason == "no_trade_day":
-                        drop_no_trade += 1
-                    elif reason == "limit_locked":
-                        drop_limit += 1
-                    else:
-                        drop_missing_price += 1
-                    keep_mask.append(False)
-                    continue
-                if reason == "missing_price":
+        trade_dates = g[COL_TRADE_DATE].to_numpy()
+        idx_pos = price_dates.get_indexer(trade_dates)
+        keep_mask = np.ones(len(g), dtype=bool)
+        last_idx = len(price_df) - 1
+        for i in range(len(g)):
+            if not is_buy[i]:
+                continue
+            idx = int(idx_pos[i])
+            if idx < 0:
+                if cons.require_next_bar:
+                    drop_missing_price += 1
+                    keep_mask[i] = False
+                else:
                     warn_missing_price += 1
-            keep_mask.append(True)
+                continue
+            if idx >= last_idx:
+                if cons.require_next_bar:
+                    drop_missing_price += 1
+                    keep_mask[i] = False
+                else:
+                    warn_missing_price += 1
+                continue
+
+            bar_today = price_df.iloc[idx]
+            bar_next = price_df.iloc[idx + 1]
+            ok, reason = is_tradable(
+                bar_today=bar_today,
+                bar_next=bar_next,
+                cons=cons,
+                side="buy",
+                stock_code=code,
+            )
+            if not ok:
+                if reason == "no_trade_day":
+                    drop_no_trade += 1
+                elif reason == "limit_locked":
+                    drop_limit += 1
+                else:
+                    drop_missing_price += 1
+                keep_mask[i] = False
+                continue
+            if reason == "missing_price":
+                warn_missing_price += 1
         g = g.loc[keep_mask].reset_index(drop=True)
         filtered.append(g)
 
@@ -313,7 +324,7 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
     return out
 
 
-def extract_trade_merage_segment_fast(
+def build_all_trade_segments(
     df: pd.DataFrame,
     *,
     trade_func=None,
@@ -329,7 +340,7 @@ def extract_trade_merage_segment_fast(
     write_outputs = should_write_outputs(cfg)
     allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
     if fast_pipeline:
-        store = require_store(store, name="extract_trade_merage_segment_fast")
+        store = require_store(store, name="build_all_trade_segments")
     else:
         store = store or get_store()
     output_dir = str(cfg.paths.signal_data)
@@ -337,9 +348,9 @@ def extract_trade_merage_segment_fast(
         os.makedirs(output_dir, exist_ok=True)
 
     if df is None or df.empty:
-        raise ValueError("extract_trade_merage_segment_fast: 输入 df 为空。")
+        raise ValueError("build_all_trade_segments: 输入 df 为空。")
     if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(df.columns):
-        raise KeyError("extract_trade_merage_segment_fast: 输入 df 缺少 trade_date/stock_code 列。")
+        raise KeyError("build_all_trade_segments: 输入 df 缺少 trade_date/stock_code 列。")
 
     trade_func = resolve_trade_function(trade_func)
     execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
@@ -357,22 +368,15 @@ def extract_trade_merage_segment_fast(
 
     temp = temp.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
 
-    def _load_price_df(code: str) -> pd.DataFrame | None:
-        df_mem = store.stock_data_dict.get(code) if fast_pipeline else None
-        if df_mem is not None:
-            price_df = normalize_price_frame(df_mem, stock_code=code, source="memory")
-        else:
-            path = os.path.join(str(cfg.paths.stock_data), f"{code}_data.csv")
-            if not os.path.exists(path):
-                if allow_missing_stock_data:
-                    return None
-                raise FileNotFoundError(f"{code}: stock_data 文件不存在：{path}")
-            else:
-                price_df = normalize_price_frame(pd.read_csv(path), stock_code=code, source=path)
-                if fast_pipeline:
-                    store.stock_data_dict[code] = price_df.copy()
+    price_cache = PriceDataCache(
+        cfg=cfg,
+        store=store,
+        use_store=fast_pipeline,
+        allow_missing=allow_missing_stock_data,
+    )
 
-        return price_df
+    def _load_price_df(code: str) -> pd.DataFrame | None:
+        return price_cache.get(code, allow_missing=allow_missing_stock_data)
 
     segments = []
     report_rows = []
@@ -418,6 +422,8 @@ def extract_trade_merage_segment_fast(
 
         report_path = os.path.join(output_dir, "all_trade_dates_report.csv")
         report_df.to_csv(report_path, index=False, encoding="utf-8-sig")
+
+
 
     total = len(report_df)
     ok = int((report_df["status"] == "ok").sum()) if total else 0
@@ -468,16 +474,16 @@ def save_signal_data(
 
     cal_start = str(start_time or cfg.tushare.trade_cal_start or cfg.backtest.start_time)
     cal_end = str(end_time or cfg.tushare.trade_cal_end or cfg.backtest.end_time)
-    trade_days = get_trade_cal_tushare(cal_start, cal_end, exchange=cfg.tushare.exchange or "")
+    trade_days = get_trade_days(cal_start, cal_end, exchange=cfg.tushare.exchange or "")
     log_info(f"Tushare 返回 {len(trade_days)} 个交易日", logger)
 
     signal_dir = str(cfg.paths.signal_data)
     if fast_pipeline:
         if not store.signal_data_dict:
             raise RuntimeError("fast_pipeline=1 但 signal_data_dict 为空：请先运行批量回测生成信号。")
-        df, read_report = read_and_concat_dict(store.signal_data_dict, allowed_stock_codes=allowed_stock_codes)
+        df, read_report = read_and_concat_signal_dict(store.signal_data_dict, allowed_stock_codes=allowed_stock_codes)
     else:
-        df, read_report = read_and_concat_excels(signal_dir, allowed_stock_codes=allowed_stock_codes)
+        df, read_report = read_and_concat_signal_files(signal_dir, allowed_stock_codes=allowed_stock_codes)
 
     report_path = os.path.join(signal_dir, "signal_input_report.csv")
     if fast_pipeline:
@@ -504,7 +510,7 @@ def save_signal_data(
     if not {COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION}.issubset(df.columns):
         raise KeyError(f"合并后的信号缺少必要列（trade_date/stock_code/{SIGNAL_COL_DIRECTION}）。")
 
-    df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+    df = normalize_signal_frame_strict(df)
     df = df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
     merged_cnt = len(df)
     buy_cnt = len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY])
@@ -520,12 +526,9 @@ def save_signal_data(
     )
 
     df = df.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
-    assert_sorted_unique(df, [COL_TRADE_DATE, COL_STOCK_CODE], name="signal_df trade_date+stock_code")
-    assert_direction_values(df, col=SIGNAL_COL_DIRECTION)
 
     df_temp = df[df[COL_TRADE_DATE].dt.normalize().isin(trade_days)]
     df_temp = df_temp[df_temp[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
-    df_temp = df_temp.copy()
 
     # 预检：过滤次日涨停/无量停牌，减少 TopN 与撮合结果的偏差
     before_precheck = len(df_temp)
@@ -649,6 +652,8 @@ def save_signal_data(
             keep="first",
             sort_cols=sort_cols,
             sort_asc=sort_asc,
+            presorted=True,
+            assume_normalized=True,
         )
 
     candidate_factor = float(cfg.run.topn_candidate_factor or 1.0)
@@ -669,7 +674,7 @@ def save_signal_data(
             .reset_index(drop=True)
         )
     else:
-        df_top10_per_day = df_candidates.copy()
+        df_top10_per_day = df_candidates
 
     daily_all = df_sorted.groupby(COL_TRADE_DATE, sort=False).size().rename("signal_cnt")
     daily_candidate = df_candidates.groupby(COL_TRADE_DATE, sort=False).size().rename("candidate_cnt")
@@ -752,7 +757,7 @@ def save_signal_data(
         log_info(f"交易信号已保存为 {output_path}", logger)
 
     if build_trade_segments:
-        extract_trade_merage_segment_fast(
+        build_all_trade_segments(
             df_top10_per_day,
             trade_func=trade_func,
             store=store,

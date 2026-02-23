@@ -4,8 +4,8 @@ from enum import Enum, auto
 
 import numpy as np
 import pandas as pd
-from core.constants import DIRECTION_BUY, DIRECTION_SELL
-from core.constants import DIRECTION_BUY, DIRECTION_SELL
+from core.constants import DIRECTION_BUY, DIRECTION_SELL, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
+from core.validators import normalize_direction_series
 
 
 class RiskState(Enum):
@@ -281,18 +281,18 @@ def apply_risk_control(
     """
     out = df.copy()
 
-    if "trade_date" in out.columns:
-        out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.normalize()
-        if out["trade_date"].isna().any():
-            bad = out.loc[out["trade_date"].isna()].head(5).to_dict(orient="records")
+    if COL_TRADE_DATE in out.columns:
+        out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
+        if out[COL_TRADE_DATE].isna().any():
+            bad = out.loc[out[COL_TRADE_DATE].isna()].head(5).to_dict(orient="records")
             raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
-        out = out.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
 
-    for col in ("open", "close", "direction"):
+    for col in ("open", "close", SIGNAL_COL_DIRECTION):
         if col not in out.columns:
             raise KeyError(f"risk_control 缺少列: {col}")
 
-    direction = out["direction"].fillna("").astype(str).str.lower()
+    direction = normalize_direction_series(out[SIGNAL_COL_DIRECTION])
     entry = direction.shift(1).eq(DIRECTION_BUY).to_numpy(dtype=bool)
     exit_ = direction.eq(DIRECTION_SELL).to_numpy(dtype=bool)
     if allow_intraday is None:

@@ -99,6 +99,8 @@ def _build_trade_plan(
         if not code:
             continue
         price_df = _load_price_df(code, store=store)
+        dates = pd.to_datetime(price_df["trade_date"], errors="raise").dt.normalize().tolist()
+        date_index = {d: idx for idx, d in enumerate(dates)}
         for row in df_code.itertuples():
             signal_date = pd.Timestamp(row.trade_date).normalize()
             key = (code, signal_date)
@@ -109,7 +111,21 @@ def _build_trade_plan(
                 continue
             try:
                 seg = extract_trade_segment(price_df, signal_date, preprocessed=True)
-            except Exception:
+            except (KeyError, ValueError, RuntimeError) as e:
+                logger.warning(
+                    "extract_trade_segment_failed code=%s date=%s error=%s",
+                    code,
+                    str(signal_date.date()),
+                    e,
+                )
+                continue
+            except Exception as e:
+                logger.exception(
+                    "extract_trade_segment_unexpected code=%s date=%s error=%s",
+                    code,
+                    str(signal_date.date()),
+                    e,
+                )
                 continue
 
             if seg is None or seg.empty:
@@ -123,11 +139,10 @@ def _build_trade_plan(
             else:
                 exit_date = pd.Timestamp(sell_rows.iloc[0]["trade_date"]).normalize()
 
-            dates = pd.to_datetime(price_df["trade_date"], errors="raise").dt.normalize().tolist()
-            try:
-                entry_idx = dates.index(signal_date) + 1
-            except ValueError:
+            entry_pos = date_index.get(signal_date)
+            if entry_pos is None:
                 continue
+            entry_idx = entry_pos + 1
             if entry_idx >= len(dates):
                 continue
             entry_date = dates[entry_idx]
@@ -135,12 +150,11 @@ def _build_trade_plan(
             exit_exec_date = exit_date
             exit_price_type = "close"
             if policy.sell_timing == "next_open":
-                try:
-                    exit_idx = dates.index(exit_date) + 1
-                except ValueError:
-                    exit_idx = None
-                if exit_idx is not None and exit_idx < len(dates):
-                    exit_exec_date = dates[exit_idx]
+                exit_pos = date_index.get(exit_date)
+                if exit_pos is not None:
+                    exit_idx = exit_pos + 1
+                    if exit_idx < len(dates):
+                        exit_exec_date = dates[exit_idx]
                     exit_price_type = "open"
 
             plans.append(

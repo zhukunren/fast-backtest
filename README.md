@@ -77,6 +77,7 @@ python tools/benchmark_ai_models.py `
 - FAST_PIPELINE=1：中间结果保存在内存 `core/global_store`
 - FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / return_date_with_returns / net_value_unique_date）
 - 运行元信息：`output/run_meta/<run_id>.json`
+- 运行元信息包含 Git 信息与数据清单；若设置 `LOCAL_DATA_DIR`，默认会写入 `<LOCAL_DATA_DIR>/manifest.json`（可用 `DATA_MANIFEST_WRITE=0` 关闭）
 - 日志：`output/logs/backtest_<run_id>.log`
 - 控制台：以 `[TAG]` 开头的行不再逐条打印，统一汇总；详细内容写入日志（`[ERROR]`/`[FAIL]` 仍直接输出）
 - 可选净值图：`run.plot_net_value=1`
@@ -90,6 +91,7 @@ python tools/benchmark_ai_models.py `
 - 风控/约束：`python tests/test_risk_control.py`，`python tests/test_risk_config.py`，`python tests/test_segment_order.py`
 - 离线：`python tests/test_offline_smoke.py`
 - 端到端一致性：`python tests/test_end_to_end_consistency.py`
+- 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线）
 
 ---
 

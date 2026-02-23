@@ -57,9 +57,9 @@ def _get_settings() -> ValidationSettings:
         try:
             cfg = get_config()
             if enabled is None:
-                enabled = bool(getattr(cfg.run, "pydantic_validate", False))
+                enabled = bool(cfg.run.pydantic_validate)
             if sample_size is None:
-                sample_size = int(getattr(cfg.run, "pydantic_validate_sample", 0) or 0)
+                sample_size = int(cfg.run.pydantic_validate_sample or 0)
         except Exception:
             enabled = enabled if enabled is not None else False
             sample_size = sample_size if sample_size is not None else 0
@@ -143,4 +143,3 @@ def maybe_validate_metrics(metrics: dict, *, source: str = "backtest_metrics") -
     if not settings.enabled:
         return
     _validate_records([metrics], BacktestMetrics, source=source)
-

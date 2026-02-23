@@ -16,7 +16,6 @@ from core import (
     resolve_trade_function,
     get_store,
     MemoryStore,
-    normalize_price_frame,
     ExecutionContext,
     ensure_trade_date_normalized,
     assert_sorted_unique,
@@ -28,13 +27,15 @@ from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.logging_utils import log_info
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
-from core.validators import is_empty_value, normalize_direction, is_sell_signal
+from core.validators import is_empty_value, normalize_direction, normalize_direction_series, is_sell_signal
+from core.price_cache import PriceDataCache
+from core.exceptions import PriceDataError
 from .signal_candidates import load_candidate_signals
 from .constraints import is_tradable
 
 
 def clear_folder(folder_path: str) -> None:
-    for filename in os.listdir(folder_path):
+    for filename in sorted(os.listdir(folder_path), key=str.casefold):
         file_path = os.path.join(folder_path, filename)
         if os.path.isfile(file_path):
             os.remove(file_path)
@@ -200,6 +201,8 @@ def build_trade_segments(
     signal_df = signal_df.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
     if not signal_df[COL_TRADE_DATE].is_monotonic_increasing:
         raise AssertionError("signal_df trade_date 未按升序排列")
+    if SIGNAL_COL_DIRECTION in signal_df.columns:
+        signal_df[SIGNAL_COL_DIRECTION] = normalize_direction_series(signal_df[SIGNAL_COL_DIRECTION])
     assert_sorted_unique(signal_df, [COL_TRADE_DATE, COL_STOCK_CODE], name="signal_df trade_date+stock_code")
     assert_direction_values(signal_df, col=SIGNAL_COL_DIRECTION)
     if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(signal_df.columns):
@@ -311,21 +314,15 @@ def build_trade_segments(
                 for d in init_dates
             ]
 
-    def _load_price_df(code: str) -> pd.DataFrame:
-        df_mem = store.stock_data_dict.get(code) if fast_pipeline else None
-        if df_mem is not None:
-            df = normalize_price_frame(df_mem, stock_code=code, source="memory")
-        else:
-            path = os.path.join(str(cfg.paths.stock_data), f"{code}_data.csv")
-            if not os.path.exists(path):
-                raise FileNotFoundError(f"缺少 stock_data 文件：{path}")
-            else:
-                df_disk = pd.read_csv(path)
-                df = normalize_price_frame(df_disk, stock_code=code, source="disk")
-                if fast_pipeline:
-                    store.stock_data_dict[code] = df.copy()
+    price_cache = PriceDataCache(
+        cfg=cfg,
+        store=store,
+        use_store=fast_pipeline,
+        allow_missing=allow_missing_stock_data,
+    )
 
-        return df
+    def _load_price_df(code: str) -> pd.DataFrame | None:
+        return price_cache.get(code, allow_missing=allow_missing_stock_data)
 
     cons = cfg.trade_constraints
     total = len(trade_days) * len(keys)
@@ -372,12 +369,14 @@ def build_trade_segments(
 
                         try:
                             price_df = _load_price_df(code)
-                        except FileNotFoundError:
+                        except PriceDataError:
                             if not allow_missing_stock_data:
                                 raise
                             skip_missing_price += 1
                             continue
-                        except Exception:
+                        if price_df is None:
+                            if not allow_missing_stock_data:
+                                raise PriceDataError(f"{code}: stock_data 缺失")
                             skip_missing_price += 1
                             continue
 

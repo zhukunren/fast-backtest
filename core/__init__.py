@@ -19,7 +19,12 @@ from .strategy_spec import (
 )
 from .run_logger import get_run_logger
 from .run_metadata import build_run_metadata, create_run_id, write_run_metadata
-from .schema import normalize_signal_frame, normalize_trade_output, normalize_price_frame
+from .schema import (
+    normalize_signal_frame,
+    normalize_signal_frame_strict,
+    normalize_trade_output,
+    normalize_price_frame,
+)
 from .execution_policy import ExecutionPolicy, get_execution_policy
 from .execution_context import ExecutionContext, get_execution_context
 from .invariants import assert_sorted_unique, ensure_trade_date_normalized, assert_positive_float, assert_direction_values
@@ -31,13 +36,18 @@ from .constants import (
     OHLCV_COLS, RISK_COL_NEXT_UP_LIMIT_OK,
     LIMIT_UP_PCT_MAIN, LIMIT_UP_PCT_CYTECH, LIMIT_UP_PCT_BEIJING, LIMIT_UP_PCT_ST,
     LIMIT_UP_PERCENT_MAIN, LIMIT_UP_PERCENT_CYTECH, LIMIT_UP_PERCENT_BEIJING, LIMIT_UP_PERCENT_ST,
-    DEFAULT_LOT_SIZE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO,
+    DEFAULT_LOT_SIZE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO, POSITION_UTILIZATION_THRESHOLD,
     STOP_LOSS_THRESHOLD, DEFAULT_WARN_DD, DEFAULT_DANGER_DD, DEFAULT_LOCK_DD
 )
 from .exceptions import (
-    BacktestError, StrategyError, DataError, ConfigError, EngineError,
-    SignalError, TradeError, MetricsError,
-    DataFormatError, StrategyLoadError, StrategyExecutionError, ValidationError
+    BacktestError,
+    StrategyError,
+    DataValidationError,
+    PriceDataError,
+    SignalExtractionError,
+    TradeSegmentError,
+    ConfigurationError,
+    ValidationError,
 )
 from .models import (
     SignalRecord, PriceRecord, TradeRecord, StrategySignalOutput,
@@ -59,7 +69,7 @@ __all__ = [
     # run metadata/logging
     'get_run_logger', 'build_run_metadata', 'create_run_id', 'write_run_metadata',
     # schema
-    'normalize_signal_frame', 'normalize_trade_output', 'normalize_price_frame',
+    'normalize_signal_frame', 'normalize_signal_frame_strict', 'normalize_trade_output', 'normalize_price_frame',
     # execution policy
     'ExecutionPolicy', 'get_execution_policy', 'ExecutionContext', 'get_execution_context',
     # invariants
@@ -73,11 +83,11 @@ __all__ = [
     'LIMIT_UP_PCT_MAIN', 'LIMIT_UP_PCT_CYTECH', 'LIMIT_UP_PCT_BEIJING', 'LIMIT_UP_PCT_ST',
     'LIMIT_UP_PERCENT_MAIN', 'LIMIT_UP_PERCENT_CYTECH', 'LIMIT_UP_PERCENT_BEIJING', 'LIMIT_UP_PERCENT_ST',
     'DEFAULT_LOT_SIZE', 'DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO',
+    'POSITION_UTILIZATION_THRESHOLD',
     'STOP_LOSS_THRESHOLD', 'DEFAULT_WARN_DD', 'DEFAULT_DANGER_DD', 'DEFAULT_LOCK_DD',
     # exceptions
-    'BacktestError', 'StrategyError', 'DataError', 'ConfigError', 'EngineError',
-    'SignalError', 'TradeError', 'MetricsError',
-    'DataFormatError', 'StrategyLoadError', 'StrategyExecutionError', 'ValidationError',
+    'BacktestError', 'StrategyError', 'DataValidationError', 'PriceDataError',
+    'SignalExtractionError', 'TradeSegmentError', 'ConfigurationError', 'ValidationError',
     # pydantic models
     'SignalRecord', 'PriceRecord', 'TradeRecord', 'StrategySignalOutput',
     'BacktestMetrics', 'RiskControlConfig',

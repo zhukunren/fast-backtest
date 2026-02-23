@@ -3,9 +3,10 @@ from __future__ import annotations
 import pandas as pd
 
 from core.invariants import ensure_trade_date_normalized
+from core.constants import COL_TRADE_DATE
 
 
-def normalize_trade_date(df: pd.DataFrame, col: str = "trade_date") -> pd.DataFrame:
+def normalize_trade_date(df: pd.DataFrame, col: str = COL_TRADE_DATE) -> pd.DataFrame:
     """
     统一规范化 trade_date 列为日期（去除时间），并断言无 NaT / 重复。
     """

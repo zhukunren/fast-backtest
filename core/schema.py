@@ -2,8 +2,20 @@ from __future__ import annotations
 
 import pandas as pd
 
-from core.invariants import ensure_trade_date_normalized
+from core.invariants import ensure_trade_date_normalized, assert_sorted_unique
 from core.validation import maybe_validate_signal_frame, maybe_validate_price_frame
+from core.constants import (
+    COL_TRADE_DATE,
+    COL_STOCK_CODE,
+    SIGNAL_COL_DIRECTION,
+    SIGNAL_COL_BUY_RAW,
+    SIGNAL_COL_SELL_RAW,
+    SIGNAL_COL_BUY,
+    SIGNAL_COL_SELL,
+    VALID_DIRECTIONS,
+)
+from core.validators import normalize_direction_series
+from core.logging_utils import log_warn
 
 
 def _extract_sort_columns(sort_spec: object) -> list[str]:
@@ -27,7 +39,7 @@ def _extract_sort_columns(sort_spec: object) -> list[str]:
             if s.startswith("-") or s.startswith("+"):
                 s = s[1:].strip()
             col = s
-        if not col or col.lower() == "trade_date":
+        if not col or col.lower() == COL_TRADE_DATE:
             continue
         cols.append(col)
     if not cols:
@@ -40,24 +52,42 @@ def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     if df is None or df.empty:
         raise ValueError("signal_df is empty")
 
-    required = {"trade_date", "stock_code", "direction"}
+    required = {COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION}
     missing = required - set(df.columns)
     if missing:
         raise KeyError(f"signal_df missing columns: {sorted(missing)}")
 
-    out = ensure_trade_date_normalized(df, col="trade_date")
+    out = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+    if COL_STOCK_CODE in out.columns:
+        out = out.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
+    else:
+        out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
 
-    out["stock_code"] = out["stock_code"].astype(str).str.strip()
-    if (out["stock_code"] == "").any():
-        bad = out.loc[out["stock_code"] == "", ["trade_date", "stock_code"]].head(5).to_dict(orient="records")
+    out[COL_STOCK_CODE] = out[COL_STOCK_CODE].astype(str).str.strip()
+    if (out[COL_STOCK_CODE] == "").any():
+        bad = out.loc[out[COL_STOCK_CODE] == "", [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
         raise ValueError(f"signal_df stock_code empty (sample): {bad}")
 
-    out["direction"] = out["direction"].fillna("").astype(str).str.strip().str.lower()
-    invalid = set(out["direction"].unique()) - {"", "buy", "sell"}
+    out[SIGNAL_COL_DIRECTION] = normalize_direction_series(out[SIGNAL_COL_DIRECTION])
+    invalid = set(out[SIGNAL_COL_DIRECTION].unique()) - VALID_DIRECTIONS
     if invalid:
         raise ValueError(f"signal_df direction invalid values: {sorted(invalid)}")
 
     maybe_validate_signal_frame(out, source="normalize_signal_frame")
+    return out
+
+
+def normalize_signal_frame_strict(
+    df: pd.DataFrame,
+    *,
+    require_unique: bool = True,
+) -> pd.DataFrame:
+    """
+    规范化 + 严格验证（可选唯一性）。
+    """
+    out = normalize_signal_frame(df)
+    if require_unique and {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(out.columns):
+        assert_sorted_unique(out, [COL_TRADE_DATE, COL_STOCK_CODE], name="signal_df trade_date+stock_code")
     return out
 
 
@@ -75,32 +105,33 @@ def normalize_price_frame(
     out = df.copy()
     out.columns = out.columns.astype(str).str.lower()
 
-    required_cols = {"trade_date", "stock_code", "open", "close", "high", "low", "direction"}
+    required_cols = {COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION}
     missing = required_cols - set(out.columns)
     if missing:
         prefix = f"{stock_code}: " if stock_code else ""
         raise KeyError(f"{prefix}stock_data 缺少列 {sorted(missing)}（source={source}）。")
 
-    out = ensure_trade_date_normalized(out, col="trade_date")
+    out = ensure_trade_date_normalized(out, col=COL_TRADE_DATE)
 
     for c in ("open", "close", "high", "low"):
         out[c] = pd.to_numeric(out[c], errors="raise")
         if out[c].isna().any():
             prefix = f"{stock_code}: " if stock_code else ""
-            bad = out.loc[out[c].isna(), ["trade_date", "stock_code"]].head(5).to_dict(orient="records")
+            bad = out.loc[out[c].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
             raise ValueError(f"{prefix}stock_data 列 {c} 存在 NaN（示例：{bad}）：{source}")
 
-    out = out.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-    if isinstance(out["direction"].dtype, pd.CategoricalDtype):
-        out["direction"] = out["direction"].astype(object)
-    out["direction"] = out["direction"].fillna("")
-    base_cols = ["trade_date", "stock_code", "open", "close", "high", "low", "direction"]
+    out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+    if isinstance(out[SIGNAL_COL_DIRECTION].dtype, pd.CategoricalDtype):
+        out[SIGNAL_COL_DIRECTION] = out[SIGNAL_COL_DIRECTION].astype(object)
+    out[SIGNAL_COL_DIRECTION] = normalize_direction_series(out[SIGNAL_COL_DIRECTION])
+    base_cols = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION]
     if "volume" in out.columns:
         base_cols.append("volume")
     out = out[base_cols]
     if out.empty:
         prefix = f"{stock_code}: " if stock_code else ""
         raise ValueError(f"{prefix}stock_data 为空（标准化后为空，source={source}）。")
+    out.attrs["_normalized_price_frame"] = True
     maybe_validate_price_frame(out, source=f"normalize_price_frame:{source or 'unknown'}")
     return out
 
@@ -109,7 +140,7 @@ def normalize_trade_output(df: pd.DataFrame, *, sort_spec: object) -> pd.DataFra
     """Normalize trade_function output and validate required columns."""
     out = normalize_signal_frame(df)
 
-    signal_cols = {"buy_signal_raw", "sell_signal_raw", "buy_signal", "sell_signal"}
+    signal_cols = {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL}
     for col in list(out.columns):
         low = str(col).lower()
         if low in signal_cols and col != low:
@@ -118,7 +149,7 @@ def normalize_trade_output(df: pd.DataFrame, *, sort_spec: object) -> pd.DataFra
             else:
                 out = out.rename(columns={col: low})
 
-    raw_missing = {"buy_signal_raw", "sell_signal_raw"} - set(out.columns)
+    raw_missing = {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW} - set(out.columns)
     if raw_missing:
         raise KeyError("trade_function output missing buy_signal_raw/sell_signal_raw")
 
@@ -143,7 +174,7 @@ def normalize_trade_output(df: pd.DataFrame, *, sort_spec: object) -> pd.DataFra
                 import warnings
 
                 warnings.warn(msg)
-                print(f"[WARN] {msg}")
+                log_warn(msg)
     except Exception:
         # 配置或元信息不可用时忽略
         pass

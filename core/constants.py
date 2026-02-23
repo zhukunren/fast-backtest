@@ -90,6 +90,9 @@ OHLCV_COLS = {"open", "high", "low", "close", "volume", "stock_code", "trade_dat
 DEFAULT_LOT_SIZE = 100
 DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO = 0.05
 
+# 头寸利用率阈值（接近满仓时视为非活跃）
+POSITION_UTILIZATION_THRESHOLD = 0.999999
+
 # ============================================================================
 # 单位和阈值
 # ============================================================================

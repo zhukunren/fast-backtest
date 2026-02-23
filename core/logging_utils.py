@@ -47,3 +47,18 @@ def log_error(msg: str, logger: Any = None) -> None:
         except Exception:
             pass
     tag_print(tagged_msg)
+
+
+def log_metric(name: str, logger: Any = None, **kwargs) -> None:
+    items = " ".join(f"{k}={v}" for k, v in kwargs.items())
+    msg = f"[METRIC] {name}"
+    if items:
+        msg = f"{msg} {items}"
+    log_info(msg, logger)
+
+
+def log_stage(stage: str, status: str, *, logger: Any = None, duration_ms: float | None = None) -> None:
+    msg = f"[STAGE] {stage} {status}"
+    if duration_ms is not None:
+        msg = f"{msg} ({duration_ms:.0f}ms)"
+    log_info(msg, logger)

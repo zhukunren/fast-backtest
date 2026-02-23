@@ -31,35 +31,13 @@ from core import (
     write_run_metadata,
     get_run_logger,
 )
+from core.output_utils import clear_output_files
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
 from backtest import run_portfolio_backtest
 from backtest.metrics import compute_max_drawdown
 from strategies import load_strategy
 from strategies.strategy_utils import clear_timing_cache
-
-
-def clear_output_files(cfg, *, store=None) -> None:
-    """清理输出文件"""
-    for p in [
-        cfg.paths.signal_data,
-        cfg.paths.stock_data,
-        cfg.paths.trade_data,
-        cfg.paths.return_date,
-        cfg.paths.return_date_with_returns,
-        cfg.paths.net_value_unique_date,
-    ]:
-        p = Path(p)
-        if not p.is_dir():
-            continue
-        for child in sorted(p.iterdir(), key=lambda x: str(x.name).casefold()):
-            if not child.is_file():
-                continue
-            if child.suffix.lower() not in {".csv", ".xlsx", ".xls"}:
-                continue
-            child.unlink()
-    print("输出目录清理完成")
-    clear_memory_outputs(store=store)
 
 
 # ===== 用户配置区域 =====

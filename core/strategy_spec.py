@@ -193,19 +193,6 @@ def _collect_strategy_meta(module: Any) -> dict[str, Any]:
         if isinstance(v, dict):
             meta.update(v)
 
-    # 兼容：模块级别的常量写法
-    attr_map = {
-        "TOP10_N": "top_n",
-        "TOP_N": "top_n",
-        "TOP10_SORT_SPEC": "sort_spec",
-        "TOPN_SORT_SPEC": "sort_spec",
-        "PORTFOLIO_NUM_J": "portfolio_num_j",
-        "PORTFOLIO_NUM_I": "portfolio_num_i",
-    }
-    for attr, key in attr_map.items():
-        if hasattr(module, attr):
-            meta[key] = getattr(module, attr)
-
     return meta
 
 

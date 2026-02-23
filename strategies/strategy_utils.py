@@ -7,6 +7,7 @@ from functools import lru_cache
 from typing import Callable, Optional, Set, Tuple
 import numpy as np
 import pandas as pd
+from core.constants import COL_TRADE_DATE, COL_STOCK_CODE
 
 try:
     from numba import njit
@@ -37,8 +38,8 @@ def get_t1_stats(*, clear: bool = True) -> dict:
 def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
     """统一列名为小写，并规范 ts_code/vol 到 stock_code/volume。"""
     df.columns = df.columns.astype(str).str.lower()
-    if "ts_code" in df.columns and "stock_code" not in df.columns:
-        df = df.rename(columns={"ts_code": "stock_code"})
+    if "ts_code" in df.columns and COL_STOCK_CODE not in df.columns:
+        df = df.rename(columns={"ts_code": COL_STOCK_CODE})
     if "vol" in df.columns and "volume" not in df.columns:
         df = df.rename(columns={"vol": "volume"})
     return df
@@ -47,7 +48,7 @@ def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
 def parse_trade_date(df: pd.DataFrame) -> pd.DataFrame:
     """解析 trade_date/date/datetime 或索引日期，输出规范化 trade_date。"""
     date_col = None
-    for c in ("trade_date", "date", "datetime"):
+    for c in (COL_TRADE_DATE, "date", "datetime"):
         if c in df.columns:
             date_col = c
             break
@@ -57,13 +58,13 @@ def parse_trade_date(df: pd.DataFrame) -> pd.DataFrame:
         if df[date_col].isna().any():
             bad = df.loc[df[date_col].isna()].head(5).to_dict(orient="records")
             raise ValueError(f"{date_col} has invalid dates: {bad}")
-        df["trade_date"] = df[date_col]
+        df[COL_TRADE_DATE] = df[date_col]
     else:
         df = df.reset_index(drop=False)
         idx_col = df.columns[0]
-        df["trade_date"] = pd.to_datetime(df[idx_col], errors="raise").dt.normalize()
-        if df["trade_date"].isna().any():
-            bad = df.loc[df["trade_date"].isna()].head(5).to_dict(orient="records")
+        df[COL_TRADE_DATE] = pd.to_datetime(df[idx_col], errors="raise").dt.normalize()
+        if df[COL_TRADE_DATE].isna().any():
+            bad = df.loc[df[COL_TRADE_DATE].isna()].head(5).to_dict(orient="records")
             raise ValueError(f"index dates invalid: {bad}")
         df = df.drop(columns=[idx_col])
 
@@ -72,7 +73,7 @@ def parse_trade_date(df: pd.DataFrame) -> pd.DataFrame:
 
 def validate_required_columns(df: pd.DataFrame) -> None:
     """校验必需列存在、可转数值，且 stock_code 非空。"""
-    required = ["open", "high", "low", "close", "volume", "stock_code"]
+    required = ["open", "high", "low", "close", "volume", COL_STOCK_CODE]
     missing = [c for c in required if c not in df.columns]
     if missing:
         raise ValueError(f"missing required columns: {missing}")
@@ -80,22 +81,22 @@ def validate_required_columns(df: pd.DataFrame) -> None:
     for c in ("open", "high", "low", "close", "volume"):
         df[c] = pd.to_numeric(df[c], errors="raise")
         if df[c].isna().any():
-            bad = df.loc[df[c].isna(), ["trade_date", "stock_code"]].head(5).to_dict(orient="records")
+            bad = df.loc[df[c].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
             raise ValueError(f"{c} contains NaN: {bad}")
 
-    if df["stock_code"].isna().any() or (df["stock_code"].astype(str).str.strip() == "").any():
+    if df[COL_STOCK_CODE].isna().any() or (df[COL_STOCK_CODE].astype(str).str.strip() == "").any():
         bad = df.loc[
-            df["stock_code"].isna() | (df["stock_code"].astype(str).str.strip() == ""),
-            ["trade_date", "stock_code"],
+            df[COL_STOCK_CODE].isna() | (df[COL_STOCK_CODE].astype(str).str.strip() == ""),
+            [COL_TRADE_DATE, COL_STOCK_CODE],
         ].head(5)
         raise ValueError(f"stock_code contains empty values: {bad.to_dict(orient='records')}")
 
 
 def validate_no_duplicate_dates(df: pd.DataFrame) -> None:
     """检查 trade_date 是否重复，避免滚动/shift 错位。"""
-    dup_mask = df["trade_date"].duplicated(keep=False)
+    dup_mask = df[COL_TRADE_DATE].duplicated(keep=False)
     if dup_mask.any():
-        sample = df.loc[dup_mask, "trade_date"].head(10).astype(str).tolist()
+        sample = df.loc[dup_mask, COL_TRADE_DATE].head(10).astype(str).tolist()
         raise ValueError(f"trade_date has duplicates: {sample}")
 
 
@@ -122,7 +123,7 @@ def validate_sort_spec_columns(df: pd.DataFrame, sort_spec: object) -> None:
             if s.startswith("-") or s.startswith("+"):
                 s = s[1:].strip()
             col = s
-        if not col or col.lower() == "trade_date":
+        if not col or col.lower() == COL_TRADE_DATE:
             continue
         cols.append(col)
 
@@ -140,9 +141,9 @@ def align_timing_signal(timing_ok: pd.Series, df: pd.DataFrame) -> pd.Series:
         timing_ok = pd.Series(timing_ok, index=df.index)
 
     if not timing_ok.index.equals(df.index):
-        if isinstance(timing_ok.index, pd.DatetimeIndex) and "trade_date" in df.columns:
+        if isinstance(timing_ok.index, pd.DatetimeIndex) and COL_TRADE_DATE in df.columns:
             timing_ok = timing_ok[~timing_ok.index.duplicated(keep="last")]
-            timing_ok = pd.Series(df["trade_date"].map(timing_ok), index=df.index)
+            timing_ok = pd.Series(df[COL_TRADE_DATE].map(timing_ok), index=df.index)
         elif len(timing_ok) == len(df):
             timing_ok = timing_ok.reset_index(drop=True)
             timing_ok.index = df.index

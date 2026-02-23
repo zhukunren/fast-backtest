@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from config import get_config
-from core.execution_policy import ExecutionPolicy
+from core.execution_policy import get_execution_policy
 from core import get_store, MemoryStore, get_strategy_spec, ensure_trade_date_normalized, assert_sorted_unique
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
@@ -22,9 +22,11 @@ from core.constants import (
     FLOAT_TOLERANCE,
     DEFAULT_LOT_SIZE,
     COL_TRADE_DATE,
+    POSITION_UTILIZATION_THRESHOLD,
 )
 from core.normalizers import dedup_by_trade_date
 from core.validators import normalize_direction_series, normalize_direction
+from core.returns_calculator import compute_positions_and_returns
 from core.strategy_spec import get_strategy_risk_config
 from .risk_control import apply_risk_control
 from .costs import apply_slippage, cost_from_config, is_cost_enabled, get_tc
@@ -38,15 +40,6 @@ except Exception:
     _NUMBA_AVAILABLE = False
 
 _NET_VALUE_JIT_WARNED = False
-
-
-def _default_execution_policy() -> ExecutionPolicy:
-    return ExecutionPolicy(
-        buy_timing="next_open",
-        sell_timing="signal_close",
-        shift_t1_sell=False,
-        allow_intraday=False,
-    )
 
 
 def _get_risk_cfg():
@@ -127,7 +120,7 @@ def _build_risk_events(name: str, df: pd.DataFrame) -> list[dict]:
     if util_col is None:
         return []
     ratios = pd.to_numeric(df[util_col], errors="coerce").fillna(1.0).to_numpy(dtype="float64")
-    active = ratios < 0.999999
+    active = ratios < POSITION_UTILIZATION_THRESHOLD
     if not active.any():
         return []
 
@@ -389,7 +382,7 @@ def add_position_and_returns_cash(
     else:
         df = df.reset_index(drop=True)
 
-    execution_policy = execution_policy or _default_execution_policy()
+    execution_policy = execution_policy or get_execution_policy()
     policy = execution_policy
     if allow_intraday is None:
         allow_intraday = bool(policy.allow_intraday)
@@ -591,26 +584,26 @@ def add_position_and_returns_cash(
             if qty_to_sell <= 0:
                 pending_sell = True
                 sell_exec = False
-            if sell_exec:
+            if sell_exec and qty_to_sell > 0:
                 notional = qty_to_sell * exec_price
-            slippage_cost = max(exit_price_raw - exec_price, 0.0) * qty_to_sell
-            commission = 0.0
-            stamp_tax = 0.0
-            total_cost = slippage_cost
-            if is_cost_enabled(cfg):
-                breakdown = cost_from_config(cfg, side="sell", notional=notional, slippage_cost=slippage_cost)
-                commission = breakdown.commission
-                stamp_tax = breakdown.stamp_tax
-                slippage_cost = breakdown.slippage_cost
-                total_cost = breakdown.total
-            cash += notional - total_cost
-            sell_price[i] = exec_price
-            commission_arr[i] = commission
-            stamp_arr[i] = stamp_tax
-            slippage_arr[i] = slippage_cost
-            total_cost_arr[i] = total_cost
-            shares -= qty_to_sell
-            pending_sell = shares > 0
+                slippage_cost = max(exit_price_raw - exec_price, 0.0) * qty_to_sell
+                commission = 0.0
+                stamp_tax = 0.0
+                total_cost = slippage_cost
+                if is_cost_enabled(cfg):
+                    breakdown = cost_from_config(cfg, side="sell", notional=notional, slippage_cost=slippage_cost)
+                    commission = breakdown.commission
+                    stamp_tax = breakdown.stamp_tax
+                    slippage_cost = breakdown.slippage_cost
+                    total_cost = breakdown.total
+                cash += notional - total_cost
+                sell_price[i] = exec_price
+                commission_arr[i] = commission
+                stamp_arr[i] = stamp_tax
+                slippage_arr[i] = slippage_cost
+                total_cost_arr[i] = total_cost
+                shares -= qty_to_sell
+                pending_sell = shares > 0
 
         position_value = shares * float(close_s.iloc[i])
         equity = cash + position_value
@@ -731,21 +724,15 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
         raise RuntimeError("numba not available")
 
     df = df.copy()
-    if "trade_date" in df.columns:
-        df = ensure_trade_date_normalized(df, col="trade_date")
-        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+    if COL_TRADE_DATE in df.columns:
+        df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+        df = df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
 
-    n = len(df)
-    direction = df["direction"].to_numpy()
-    entry = np.zeros(n, dtype=np.bool_)
-    exit_ = np.zeros(n, dtype=np.bool_)
-
-    for i in range(n):
-        exit_[i] = direction[i] == DIRECTION_SELL
-        if i > 0:
-            entry[i] = direction[i - 1] == DIRECTION_BUY
+    direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
+    entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=np.bool_)
+    exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=np.bool_)
 
     open_arr = pd.to_numeric(df["open"], errors="raise").to_numpy(dtype="float64", copy=False)
     close_arr = pd.to_numeric(df["close"], errors="raise").to_numpy(dtype="float64", copy=False)
@@ -778,7 +765,7 @@ def add_position_and_returns_close_auto(
     global _NET_VALUE_JIT_WARNED
     cfg = get_config()
     use_jit = bool(cfg.performance.net_value_jit)
-    policy = execution_policy or _default_execution_policy()
+    policy = execution_policy or get_execution_policy()
 
     allow_intraday = bool(getattr(policy, "allow_intraday", False))
     if policy.sell_timing == "next_open":
@@ -852,66 +839,33 @@ def add_position_and_returns_close(
         df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
-    execution_policy = execution_policy or _default_execution_policy()
+    execution_policy = execution_policy or get_execution_policy()
     if allow_intraday is None:
         allow_intraday = bool(execution_policy.allow_intraday)
     n = len(df)
 
+    df[SIGNAL_COL_DIRECTION] = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     df["entry"] = (df[SIGNAL_COL_DIRECTION].shift(1) == DIRECTION_BUY)
     df["exit"] = (df[SIGNAL_COL_DIRECTION] == DIRECTION_SELL)
 
-    entry = df["entry"].fillna(False).astype(bool)
-    exit_ = df["exit"].fillna(False).astype(bool)
+    entry = df["entry"].fillna(False).to_numpy(dtype=bool)
+    exit_ = df["exit"].fillna(False).to_numpy(dtype=bool)
 
-    positions = []
-    prev = 0
-    for e, x in zip(entry.to_numpy(dtype=bool), exit_.to_numpy(dtype=bool)):
-        if prev == 0 and e:
-            if x and (not allow_intraday):
-                curr = 1
-            else:
-                curr = 0 if x else 1
-        elif prev == 1 and x:
-            curr = 0
-        else:
-            curr = prev
-        positions.append(curr)
-        prev = curr
+    open_arr = pd.to_numeric(df["open"], errors="raise").to_numpy(dtype="float64", copy=False)
+    close_arr = pd.to_numeric(df["close"], errors="raise").to_numpy(dtype="float64", copy=False)
+    positions, buy_exec, sell_exec, daily_return = compute_positions_and_returns(
+        open_arr,
+        close_arr,
+        entry,
+        exit_,
+        allow_intraday=bool(allow_intraday),
+        sell_timing=str(getattr(execution_policy, "sell_timing", "")),
+    )
+
     df["position"] = pd.Series(positions, index=df.index, dtype=int)
-    prev_pos = df["position"].shift(1).fillna(0).astype(int)
-
-    buy_exec = (prev_pos == 0) & (df["entry"])
-    if allow_intraday:
-        sell_exec = ((prev_pos == 1) & (df["exit"])) | ((prev_pos == 0) & df["entry"] & df["exit"])
-    else:
-        sell_exec = (prev_pos == 1) & (df["exit"])
-
     df["buy_price"] = df["open"].where(buy_exec, np.nan)
     df["sell_price"] = df["close"].where(sell_exec, np.nan)
-
-    daily_return = pd.Series(0.0, index=df.index)
-    open_price = df["open"]
-    close_price = df["close"]
-    prev_close = df["close"].shift(1)
-
-    if allow_intraday:
-        mask_intraday = (prev_pos == 0) & df["entry"] & df["exit"]
-        mask_open_only = (prev_pos == 0) & df["entry"] & (~df["exit"])
-    else:
-        mask_intraday = pd.Series(False, index=df.index)
-        mask_open_only = (prev_pos == 0) & df["entry"]
-    mask_hold = (prev_pos == 1) & (~df["exit"])
-    mask_close = (prev_pos == 1) & df["exit"]
-
-    oc_return = (close_price / open_price - 1).where(open_price.abs() > FLOAT_TOLERANCE, 0.0)
-    daily_return.loc[mask_open_only] = oc_return.loc[mask_open_only]
-    daily_return.loc[mask_intraday] = oc_return.loc[mask_intraday]
-
-    cc_return = (close_price / prev_close - 1).where(prev_close.abs() > FLOAT_TOLERANCE, 0.0)
-    hold_or_close = mask_hold | mask_close
-    daily_return.loc[hold_or_close] = cc_return.loc[hold_or_close]
-
-    df["daily_return"] = daily_return
+    df["daily_return"] = pd.Series(daily_return, index=df.index, dtype="float64")
     df["net_value"] = (1 + df["daily_return"]).cumprod()
 
     entry_price = df["open"].where(buy_exec, np.nan)
@@ -943,7 +897,7 @@ def merge_net_value_from_trading_dfs(
     store: MemoryStore | None = None,
     execution_policy=None,
 ) -> pd.DataFrame:
-    execution_policy = execution_policy or _default_execution_policy()
+    execution_policy = execution_policy or get_execution_policy()
     if not trading_dfs:
         raise ValueError("trading_dfs 为空，无法合并净值。")
 

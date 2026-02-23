@@ -251,7 +251,7 @@ def main() -> int:
     cfg = get_config()
     start_time = args.start_time or cfg.backtest.start_time
     end_time = args.end_time or cfg.backtest.end_time
-    run_fast_pipeline = bool(getattr(cfg.run, "fast_pipeline", False))
+    run_fast_pipeline = bool(cfg.run.fast_pipeline)
 
     if args.model_spec:
         model_specs = [_parse_model_spec(x) for x in args.model_spec]

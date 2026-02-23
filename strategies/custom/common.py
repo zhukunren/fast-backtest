@@ -11,11 +11,10 @@ from core.constants import (
     SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
     DIRECTION_BUY, DIRECTION_SELL, DIRECTION_NONE,
     RISK_COL_NEXT_UP_LIMIT_OK,
-    LIMIT_UP_PERCENT_MAIN,
-    LIMIT_UP_PERCENT_CYTECH,
-    LIMIT_UP_PERCENT_BEIJING,
-    LIMIT_UP_PERCENT_ST,
+    COL_STOCK_CODE,
+    COL_TRADE_DATE,
 )
+from core.market_rules import infer_limit_percent_series, resolve_main_limit_percent
 
 
 def prepare_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
@@ -29,7 +28,7 @@ def prepare_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
         df = df.rename(columns={"vol": "volume"})
 
     date_col = None
-    for c in ("trade_date", "date", "datetime"):
+    for c in (COL_TRADE_DATE, "date", "datetime"):
         if c in df.columns:
             date_col = c
             break
@@ -37,20 +36,20 @@ def prepare_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     if date_col is not None:
         df[date_col] = pd.to_datetime(df[date_col], errors="raise").dt.normalize()
         df = df.sort_values(by=date_col, kind="mergesort").reset_index(drop=True)
-        df["trade_date"] = df[date_col]
+        df[COL_TRADE_DATE] = df[date_col]
     else:
         df = df.sort_index(kind="mergesort").reset_index(drop=False)
         idx_col = df.columns[0]
-        df["trade_date"] = pd.to_datetime(df[idx_col], errors="raise").dt.normalize()
+        df[COL_TRADE_DATE] = pd.to_datetime(df[idx_col], errors="raise").dt.normalize()
         df = df.drop(columns=[idx_col])
 
-    df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
+    df = df.sort_values(by=COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
 
-    if df["trade_date"].duplicated(keep=False).any():
-        sample = df.loc[df["trade_date"].duplicated(keep=False), "trade_date"].head(5).astype(str).tolist()
-        raise ValueError(f"trade_date has duplicates: {sample}")
+    if df[COL_TRADE_DATE].duplicated(keep=False).any():
+        sample = df.loc[df[COL_TRADE_DATE].duplicated(keep=False), COL_TRADE_DATE].head(5).astype(str).tolist()
+        raise ValueError(f"{COL_TRADE_DATE} has duplicates: {sample}")
 
-    required = ["open", "high", "low", "close", "volume", "stock_code"]
+    required = ["open", "high", "low", "close", "volume", COL_STOCK_CODE]
     missing = [c for c in required if c not in df.columns]
     if missing:
         raise ValueError(f"missing required columns: {missing}")
@@ -58,7 +57,7 @@ def prepare_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     for c in ("open", "high", "low", "close", "volume"):
         df[c] = pd.to_numeric(df[c], errors="raise")
         if df[c].isna().any():
-            bad = df.loc[df[c].isna(), ["trade_date", "stock_code"]].head(5).to_dict(orient="records")
+            bad = df.loc[df[c].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
             raise ValueError(f"{c} contains NaN: {bad}")
 
     return df
@@ -118,35 +117,9 @@ def finalize_signals(
     prev_close = df["close"].replace(0, np.nan)
     next_open_chg_pct = (next_open / prev_close - 1.0) * 100.0
 
-    code_series = df["stock_code"].astype(str)
-    if len(code_series) > 0 and code_series.nunique(dropna=False) == 1:
-        code_val = code_series.iloc[0].strip().upper()
-        code_no_suffix = code_val.split(".")[0]
-        is_bj = code_val.endswith(".BJ") or code_no_suffix.startswith("BJ")
-        is_kc = code_no_suffix.startswith("688") or code_no_suffix.startswith("689")
-        is_cy = code_no_suffix.startswith("300") or code_no_suffix.startswith("301")
-        is_st = code_no_suffix.startswith("ST") or code_no_suffix.startswith("*ST")
-
-        limit_pct_val = LIMIT_UP_PERCENT_MAIN
-        if is_kc or is_cy:
-            limit_pct_val = LIMIT_UP_PERCENT_CYTECH
-        if is_bj:
-            limit_pct_val = LIMIT_UP_PERCENT_BEIJING
-        if is_st and not (is_kc or is_cy or is_bj):
-            limit_pct_val = LIMIT_UP_PERCENT_ST
-        limit_pct = pd.Series(limit_pct_val, index=df.index, dtype="float64")
-    else:
-        code = code_series.str.upper().str.strip()
-        code_no_suffix = code.str.split(".").str[0]
-        is_bj = code.str.endswith(".BJ") | code_no_suffix.str.startswith("BJ")
-        is_kc = code_no_suffix.str.startswith("688") | code_no_suffix.str.startswith("689")
-        is_cy = code_no_suffix.str.startswith("300") | code_no_suffix.str.startswith("301")
-        is_st = code_no_suffix.str.match(r"^\*?ST")
-
-        limit_pct = pd.Series(LIMIT_UP_PERCENT_MAIN, index=df.index)
-        limit_pct = limit_pct.mask(is_kc | is_cy, LIMIT_UP_PERCENT_CYTECH)
-        limit_pct = limit_pct.mask(is_bj, LIMIT_UP_PERCENT_BEIJING)
-        limit_pct = limit_pct.mask(is_st & ~(is_kc | is_cy | is_bj), LIMIT_UP_PERCENT_ST)
+    code_series = df[COL_STOCK_CODE].astype(str)
+    base_main_pct = resolve_main_limit_percent()
+    limit_pct = infer_limit_percent_series(code_series, base_main_pct=base_main_pct)
 
     df[RISK_COL_NEXT_UP_LIMIT_OK] = next_open_chg_pct < limit_pct
     buy_cond = buy_cond & df[RISK_COL_NEXT_UP_LIMIT_OK].fillna(False)

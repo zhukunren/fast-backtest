@@ -66,6 +66,7 @@ from .metrics_analyzer import MetricsAnalyzer
 from .strategy_generator import StrategyGenerator
 from .path_utils import sanitize_strategy_name
 from .strategy_security import validate_strategy_code_security
+from .strategy_validator import validate_strategy_structure
 
 
 @dataclass
@@ -141,7 +142,7 @@ class IterationEngine:
         run_id = run_dir.name
 
         cfg = get_config()
-        run_fast_pipeline = bool(getattr(cfg.run, "fast_pipeline", False))
+        run_fast_pipeline = bool(cfg.run.fast_pipeline)
         cfg_candidate_count = max(1, int(getattr(cfg.ai, "candidates_per_iter", 1)))
         candidate_count = max(1, int(candidate_count or cfg_candidate_count))
 
@@ -280,6 +281,10 @@ class IterationEngine:
                 try:
                     validate_strategy_code_security(code, source=f"{run_id}:iter_{i:03d}:cand_{cand_idx:03d}")
                     compile(code, "<strategy>", "exec")
+                    if bool(getattr(cfg.ai, "static_validate", True)):
+                        struct_errors = validate_strategy_structure(code)
+                        if struct_errors:
+                            raise ValueError("; ".join(struct_errors))
                     self.iter_logger.log_syntax_validated(i)
                 except (SyntaxError, ValueError) as e:
                     err = str(e)
@@ -327,6 +332,26 @@ class IterationEngine:
                     json.dumps(metrics, ensure_ascii=False, indent=2),
                     encoding="utf-8",
                 )
+
+                qc_ok, qc_failures = self._check_quality_gates(
+                    metrics,
+                    self.executor.get_summary_df(),
+                    cfg,
+                )
+                if not qc_ok:
+                    msg = "; ".join(qc_failures) if qc_failures else "质量门槛未通过"
+                    print(f"  [候选{cand_idx}] 质量门槛未通过: {msg}")
+                    (cand_dir / "quality_gate_error.txt").write_text(msg, encoding="utf-8")
+                    candidate_records.append(
+                        {
+                            "candidate": cand_idx,
+                            "status": "quality_gate_failed",
+                            "temperature": temperature,
+                            "metrics": metrics,
+                            "error": msg,
+                        }
+                    )
+                    continue
 
                 ok, failures_list = self._check_constraints(metrics, constraints)
                 self.iter_logger.log_constraints_check(i, ok, failures_list)
@@ -525,6 +550,35 @@ class IterationEngine:
                 )
 
         return (len(failures) == 0), failures
+
+    def _check_quality_gates(
+        self,
+        metrics: Dict[str, float],
+        summary_df,
+        cfg,
+    ) -> Tuple[bool, List[str]]:
+        failures: list[str] = []
+        min_trades = int(getattr(cfg.ai, "min_trades", 0) or 0)
+        min_num_days = int(getattr(cfg.ai, "min_num_days", 0) or 0)
+
+        if min_num_days > 0:
+            num_days = metrics.get("num_days")
+            if num_days is None or float(num_days) < float(min_num_days):
+                failures.append(f"num_days<{min_num_days}")
+
+        if min_trades > 0:
+            trade_cnt = None
+            if summary_df is not None:
+                for key in ["交易笔数", "trade_count", "trade_cnt"]:
+                    if key in summary_df.columns:
+                        trade_cnt = float(summary_df[key].fillna(0).sum())
+                        break
+            if trade_cnt is None:
+                failures.append("trade_count_unavailable")
+            elif trade_cnt < min_trades:
+                failures.append(f"trade_count<{min_trades}")
+
+        return len(failures) == 0, failures
 
     def _is_better(self, m1: Dict, m2: Dict) -> bool:
         """比较两组指标（简单实现：优先累计收益）"""

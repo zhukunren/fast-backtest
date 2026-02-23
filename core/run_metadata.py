@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
+import subprocess
 import sys
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
@@ -37,6 +39,194 @@ def _safe_env_snapshot(keys: list[str]) -> dict[str, Any]:
     return out
 
 
+def _truthy(val: str | None, *, default: bool = True) -> bool:
+    if val is None:
+        return default
+    return str(val).strip().lower() not in {"0", "false", "no", "off", ""}
+
+
+def _run_git(repo_root: Path, args: list[str]) -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except Exception:
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip()
+
+
+def _git_snapshot(repo_root: Path) -> dict[str, Any] | None:
+    if not repo_root or not Path(repo_root).exists():
+        return None
+    head = _run_git(repo_root, ["rev-parse", "HEAD"])
+    if not head:
+        return None
+    branch = _run_git(repo_root, ["rev-parse", "--abbrev-ref", "HEAD"])
+    describe = _run_git(repo_root, ["describe", "--tags", "--always", "--dirty"])
+    status = _run_git(repo_root, ["status", "--porcelain"])
+    dirty = bool(status)
+    staged = 0
+    unstaged = 0
+    untracked = 0
+    if status:
+        for line in status.splitlines():
+            if line.startswith("??"):
+                untracked += 1
+            else:
+                if len(line) >= 1 and line[0] != " ":
+                    staged += 1
+                if len(line) >= 2 and line[1] != " ":
+                    unstaged += 1
+    return {
+        "commit": head,
+        "branch": branch or None,
+        "describe": describe or None,
+        "dirty": dirty,
+        "status": {
+            "staged": staged,
+            "unstaged": unstaged,
+            "untracked": untracked,
+        },
+    }
+
+
+def _hash_file(path: Path, *, max_bytes: int) -> str | None:
+    try:
+        size = path.stat().st_size
+    except Exception:
+        return None
+    if size > max_bytes:
+        return None
+    sha = hashlib.sha256()
+    try:
+        with path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                sha.update(chunk)
+        return sha.hexdigest()
+    except Exception:
+        return None
+
+
+def _count_rows(path: Path, *, max_bytes: int) -> int | None:
+    try:
+        size = path.stat().st_size
+    except Exception:
+        return None
+    if size > max_bytes:
+        return None
+    try:
+        with path.open("r", encoding="utf-8", errors="ignore") as f:
+            # 统计行数，减去表头
+            count = sum(1 for _ in f)
+        if count <= 0:
+            return 0
+        return max(count - 1, 0)
+    except Exception:
+        return None
+
+
+def _file_stats(path: Path, *, hash_max_bytes: int, rows_max_bytes: int) -> dict[str, Any]:
+    stats: dict[str, Any] = {"path": str(path)}
+    try:
+        st = path.stat()
+    except Exception:
+        stats["exists"] = False
+        return stats
+    stats["exists"] = True
+    stats["size_bytes"] = st.st_size
+    stats["mtime"] = datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")
+    stats["sha256"] = _hash_file(path, max_bytes=hash_max_bytes)
+    stats["rows"] = _count_rows(path, max_bytes=rows_max_bytes)
+    return stats
+
+
+def _dir_stats(path: Path, *, max_files: int = 200000) -> dict[str, Any]:
+    stats: dict[str, Any] = {"path": str(path)}
+    if not path.exists() or not path.is_dir():
+        stats["exists"] = False
+        return stats
+    stats["exists"] = True
+    try:
+        names = sorted(os.listdir(path), key=str.casefold)
+    except Exception as e:
+        stats["error"] = str(e)
+        return stats
+    if len(names) > max_files:
+        stats["file_count"] = len(names)
+        stats["skipped"] = f"too_many_files>{max_files}"
+        return stats
+    total_bytes = 0
+    latest_mtime = None
+    earliest_mtime = None
+    file_count = 0
+    for name in names:
+        p = path / name
+        if not p.is_file():
+            continue
+        file_count += 1
+        try:
+            st = p.stat()
+        except Exception:
+            continue
+        total_bytes += st.st_size
+        mtime = st.st_mtime
+        latest_mtime = mtime if latest_mtime is None else max(latest_mtime, mtime)
+        earliest_mtime = mtime if earliest_mtime is None else min(earliest_mtime, mtime)
+    stats["file_count"] = file_count
+    stats["total_bytes"] = total_bytes
+    if latest_mtime is not None:
+        stats["latest_mtime"] = datetime.fromtimestamp(latest_mtime).isoformat(timespec="seconds")
+    if earliest_mtime is not None:
+        stats["earliest_mtime"] = datetime.fromtimestamp(earliest_mtime).isoformat(timespec="seconds")
+    return stats
+
+
+def _build_data_manifest() -> dict[str, Any] | None:
+    local_dir_env = os.environ.get("LOCAL_DATA_DIR") or os.environ.get("SAMPLE_DATA_DIR")
+    if not local_dir_env:
+        return None
+    local_dir = Path(local_dir_env).expanduser().resolve()
+    manifest: dict[str, Any] = {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "source": "local",
+        "local_dir": str(local_dir),
+    }
+    hash_max_mb = int(os.environ.get("DATA_MANIFEST_HASH_MAX_MB", "50") or "50")
+    rows_max_mb = int(os.environ.get("DATA_MANIFEST_ROWS_MAX_MB", "50") or "50")
+    hash_max_bytes = max(hash_max_mb, 1) * 1024 * 1024
+    rows_max_bytes = max(rows_max_mb, 1) * 1024 * 1024
+    max_files = int(os.environ.get("DATA_MANIFEST_MAX_FILES", "200000") or "200000")
+
+    manifest["trade_calendar"] = _file_stats(
+        local_dir / "trade_calendar.csv",
+        hash_max_bytes=hash_max_bytes,
+        rows_max_bytes=rows_max_bytes,
+    )
+    manifest["stock_basic"] = _file_stats(
+        local_dir / "stock_basic.csv",
+        hash_max_bytes=hash_max_bytes,
+        rows_max_bytes=rows_max_bytes,
+    )
+    manifest["prices_dir"] = _dir_stats(local_dir / "prices", max_files=max_files)
+
+    write_manifest = _truthy(os.environ.get("DATA_MANIFEST_WRITE"), default=True)
+    if write_manifest:
+        manifest_path = local_dir / "manifest.json"
+        try:
+            payload = json.dumps(manifest, ensure_ascii=True, indent=2)
+            manifest_path.write_text(payload, encoding="utf-8")
+            manifest["manifest_path"] = str(manifest_path)
+        except Exception as e:
+            manifest["manifest_error"] = str(e)
+    return manifest
+
+
 def _config_snapshot(cfg) -> dict[str, Any]:
     paths = {
         "repo_root": str(cfg.paths.repo_root),
@@ -52,7 +242,7 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "default_stock_code": cfg.backtest.default_stock_code,
         "start_time": cfg.backtest.start_time,
         "end_time": cfg.backtest.end_time,
-        "offset_days": getattr(cfg.backtest, "offset_days", 0),
+        "offset_days": cfg.backtest.offset_days,
         "universe_prefixes": list(cfg.backtest.universe_prefixes),
         "exclude_bj": cfg.backtest.exclude_bj,
         "exclude_st": cfg.backtest.exclude_st,
@@ -64,19 +254,19 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "compute_metrics": cfg.run.compute_metrics,
         "fast_pipeline": cfg.run.fast_pipeline,
         "build_trade_segments": cfg.run.build_trade_segments,
-        "profile_timing": getattr(cfg.run, "profile_timing", False),
-        "quiet": getattr(cfg.run, "quiet", False),
-        "apply_timing_in_trade_function": getattr(cfg.run, "apply_timing_in_trade_function", None),
-        "precheck_tradable_topn": getattr(cfg.run, "precheck_tradable_topn", None),
-        "topn_candidate_factor": getattr(cfg.run, "topn_candidate_factor", None),
-        "exec_buy_timing": getattr(cfg.run, "exec_buy_timing", None),
-        "exec_sell_timing": getattr(cfg.run, "exec_sell_timing", None),
-        "exec_shift_t1": getattr(cfg.run, "exec_shift_t1", None),
-        "exec_allow_intraday": getattr(cfg.run, "exec_allow_intraday", None),
-        "check_trade_calendar": getattr(cfg.run, "check_trade_calendar", None),
-        "trade_calendar_missing_warn_ratio": getattr(cfg.run, "trade_calendar_missing_warn_ratio", None),
-        "pydantic_validate": getattr(cfg.run, "pydantic_validate", None),
-        "pydantic_validate_sample": getattr(cfg.run, "pydantic_validate_sample", None),
+        "profile_timing": cfg.run.profile_timing,
+        "quiet": cfg.run.quiet,
+        "apply_timing_in_trade_function": cfg.run.apply_timing_in_trade_function,
+        "precheck_tradable_topn": cfg.run.precheck_tradable_topn,
+        "topn_candidate_factor": cfg.run.topn_candidate_factor,
+        "exec_buy_timing": cfg.run.exec_buy_timing,
+        "exec_sell_timing": cfg.run.exec_sell_timing,
+        "exec_shift_t1": cfg.run.exec_shift_t1,
+        "exec_allow_intraday": cfg.run.exec_allow_intraday,
+        "check_trade_calendar": cfg.run.check_trade_calendar,
+        "trade_calendar_missing_warn_ratio": cfg.run.trade_calendar_missing_warn_ratio,
+        "pydantic_validate": cfg.run.pydantic_validate,
+        "pydantic_validate_sample": cfg.run.pydantic_validate_sample,
     }
     joblib_cfg = {
         "n_jobs": cfg.joblib.n_jobs,
@@ -84,8 +274,8 @@ def _config_snapshot(cfg) -> dict[str, Any]:
     }
     performance = {
         "debug_stock_list": cfg.performance.debug_stock_list,
-        "state_machine_jit": getattr(cfg.performance, "state_machine_jit", None),
-        "net_value_jit": getattr(cfg.performance, "net_value_jit", None),
+        "state_machine_jit": cfg.performance.state_machine_jit,
+        "net_value_jit": cfg.performance.net_value_jit,
     }
     strategy = {"module": cfg.strategy.module}
     mysql = {
@@ -94,7 +284,7 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "charset": cfg.mysql.charset,
         "stock_db": cfg.mysql.stock_db,
         "index_db": cfg.mysql.index_db,
-        "driver": getattr(cfg.mysql, "driver", None),
+        "driver": cfg.mysql.driver,
     }
     ai = {
         "provider": cfg.ai.provider,
@@ -104,37 +294,42 @@ def _config_snapshot(cfg) -> dict[str, Any]:
         "max_tokens": cfg.ai.max_tokens,
         "timeout_sec": cfg.ai.timeout_sec,
         "max_iters": cfg.ai.max_iters,
+        "candidates_per_iter": cfg.ai.candidates_per_iter,
+        "candidate_gen_workers": cfg.ai.candidate_gen_workers,
         "output_dir": cfg.ai.output_dir,
         "promote_on_success": cfg.ai.promote_on_success,
+        "static_validate": getattr(cfg.ai, "static_validate", None),
+        "min_trades": getattr(cfg.ai, "min_trades", None),
+        "min_num_days": getattr(cfg.ai, "min_num_days", None),
     }
     transaction_cost = {
-        "enable": getattr(cfg.transaction_cost, "enable", False),
-        "commission_rate": getattr(cfg.transaction_cost, "commission_rate", None),
-        "min_commission": getattr(cfg.transaction_cost, "min_commission", None),
-        "stamp_duty_rate": getattr(cfg.transaction_cost, "stamp_duty_rate", None),
-        "slippage_bps": getattr(cfg.transaction_cost, "slippage_bps", None),
-        "include_buy_commission": getattr(cfg.transaction_cost, "include_buy_commission", None),
-        "include_sell_commission": getattr(cfg.transaction_cost, "include_sell_commission", None),
+        "enable": cfg.transaction_cost.enable,
+        "commission_rate": cfg.transaction_cost.commission_rate,
+        "min_commission": cfg.transaction_cost.min_commission,
+        "stamp_duty_rate": cfg.transaction_cost.stamp_duty_rate,
+        "slippage_bps": cfg.transaction_cost.slippage_bps,
+        "include_buy_commission": cfg.transaction_cost.include_buy_commission,
+        "include_sell_commission": cfg.transaction_cost.include_sell_commission,
     }
     portfolio = {
-        "engine": getattr(cfg.portfolio, "engine", None),
-        "initial_capital": getattr(cfg.portfolio, "initial_capital", None),
-        "position_size_method": getattr(cfg.portfolio, "position_size_method", None),
-        "max_positions": getattr(cfg.portfolio, "max_positions", None),
-        "max_single_position_pct": getattr(cfg.portfolio, "max_single_position_pct", None),
-        "max_gross_exposure": getattr(cfg.portfolio, "max_gross_exposure", None),
-        "cash_buffer_pct": getattr(cfg.portfolio, "cash_buffer_pct", None),
-        "allow_partial_fill": getattr(cfg.portfolio, "allow_partial_fill", None),
-        "lot_size": getattr(cfg.portfolio, "lot_size", None),
+        "engine": cfg.portfolio.engine,
+        "initial_capital": cfg.portfolio.initial_capital,
+        "position_size_method": cfg.portfolio.position_size_method,
+        "max_positions": cfg.portfolio.max_positions,
+        "max_single_position_pct": cfg.portfolio.max_single_position_pct,
+        "max_gross_exposure": cfg.portfolio.max_gross_exposure,
+        "cash_buffer_pct": cfg.portfolio.cash_buffer_pct,
+        "allow_partial_fill": cfg.portfolio.allow_partial_fill,
+        "lot_size": cfg.portfolio.lot_size,
     }
     trade_constraints = {
-        "enable_no_trade_day": getattr(cfg.trade_constraints, "enable_no_trade_day", None),
-        "enable_limit": getattr(cfg.trade_constraints, "enable_limit", None),
-        "limit_up_pct": getattr(cfg.trade_constraints, "limit_up_pct", None),
-        "limit_down_pct": getattr(cfg.trade_constraints, "limit_down_pct", None),
-        "enable_volume_limit": getattr(cfg.trade_constraints, "enable_volume_limit", None),
-        "max_participation_rate": getattr(cfg.trade_constraints, "max_participation_rate", None),
-        "require_next_bar": getattr(cfg.trade_constraints, "require_next_bar", None),
+        "enable_no_trade_day": cfg.trade_constraints.enable_no_trade_day,
+        "enable_limit": cfg.trade_constraints.enable_limit,
+        "limit_up_pct": cfg.trade_constraints.limit_up_pct,
+        "limit_down_pct": cfg.trade_constraints.limit_down_pct,
+        "enable_volume_limit": cfg.trade_constraints.enable_volume_limit,
+        "max_participation_rate": cfg.trade_constraints.max_participation_rate,
+        "require_next_bar": cfg.trade_constraints.require_next_bar,
     }
     return {
         "paths": paths,
@@ -216,6 +411,17 @@ def build_run_metadata(
         "AI_MAX_TOKENS",
         "AI_MAX_ITERS",
         "AI_TIMEOUT_SEC",
+        "AI_CANDIDATES_PER_ITER",
+        "AI_CANDIDATE_GEN_WORKERS",
+        "AI_STATIC_VALIDATE",
+        "AI_MIN_TRADES",
+        "AI_MIN_NUM_DAYS",
+        "LOCAL_DATA_DIR",
+        "SAMPLE_DATA_DIR",
+        "DATA_MANIFEST_WRITE",
+        "DATA_MANIFEST_HASH_MAX_MB",
+        "DATA_MANIFEST_ROWS_MAX_MB",
+        "DATA_MANIFEST_MAX_FILES",
         "TUSHARE_TOKEN",
         "TS_TOKEN",
         "QWEN_API_KEY",
@@ -251,12 +457,16 @@ def build_run_metadata(
             "start_time": start_time,
             "end_time": end_time,
             "fast_pipeline": fast_pipeline,
-            "offset_days": getattr(cfg.backtest, "offset_days", 0),
+            "offset_days": cfg.backtest.offset_days,
         },
         "config": _config_snapshot(cfg),
         "env_overrides": _safe_env_snapshot(env_keys),
         "versions": _version_snapshot(),
     }
+    meta["git"] = _git_snapshot(Path(cfg.paths.repo_root))
+    data_manifest = _build_data_manifest()
+    if data_manifest is not None:
+        meta["data_manifest"] = data_manifest
     try:
         from core.execution_context import get_execution_context
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pandas as pd
 import numpy as np
 
-from core.constants import FLOAT_TOLERANCE, VALID_DIRECTIONS
+from core.constants import FLOAT_TOLERANCE, VALID_DIRECTIONS, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 
 
 def assert_sorted_unique(
@@ -31,7 +31,7 @@ def assert_sorted_unique(
 
 def ensure_trade_date_normalized(
     df: pd.DataFrame,
-    col: str = "trade_date",
+    col: str = COL_TRADE_DATE,
     *,
     require_unique: bool = False,
 ) -> pd.DataFrame:
@@ -63,7 +63,7 @@ def assert_positive_float(val, *, name: str, allow_zero: bool = False) -> float:
     return f
 
 
-def assert_direction_values(df: pd.DataFrame, col: str = "direction") -> None:
+def assert_direction_values(df: pd.DataFrame, col: str = SIGNAL_COL_DIRECTION) -> None:
     """断言 direction 列仅包含允许取值。"""
     if col not in df.columns:
         raise KeyError(f"{col} 列缺失，无法校验方向。")

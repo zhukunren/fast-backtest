@@ -20,7 +20,7 @@ from core import (
     get_execution_context,
 )
 from core.pipeline_io import is_fast_pipeline
-from core.logging_utils import log_info, log_warn
+from core.logging_utils import log_info, log_warn, log_metric
 from core.timing import StageTimer
 
 from .engine import backtest_all_stocks
@@ -112,7 +112,7 @@ def run_portfolio_backtest(
         if df_summary.empty:
             return
 
-        log_info(f"出现买入信号的股票数量 {len(df_summary)}", logger)
+        log_metric("signal_stock_count", logger=logger, count=len(df_summary))
 
         def _sum_col(name: str) -> float:
             if name not in df_summary.columns:
@@ -127,22 +127,22 @@ def run_portfolio_backtest(
 
         if trade_cnt:
             avg_rate = trade_mul / trade_cnt
-            log_info(f"交易笔数 {int(trade_cnt)}", logger)
-            log_info(f"平均每笔交易收益率: {avg_rate:.2%}", logger)
+            log_metric("trade_count", logger=logger, count=int(trade_cnt))
+            log_metric("avg_trade_return", logger=logger, value=f"{avg_rate:.2%}")
         else:
-            log_info("交易笔数 0", logger)
-            log_info("平均每笔交易收益率: N/A", logger)
+            log_metric("trade_count", logger=logger, count=0)
+            log_metric("avg_trade_return", logger=logger, value="N/A")
 
         if pos_cnt or neg_cnt or zero_cnt:
-            log_info(f"收益为正的交易笔数：{int(pos_cnt)}", logger)
-            log_info(f"收益为负的交易笔数：{int(neg_cnt)}", logger)
-            log_info(f"收益率为0的交易笔数: {int(zero_cnt)}", logger)
+            log_metric("trade_positive", logger=logger, count=int(pos_cnt))
+            log_metric("trade_negative", logger=logger, count=int(neg_cnt))
+            log_metric("trade_zero", logger=logger, count=int(zero_cnt))
             denom = pos_cnt + neg_cnt
             if denom:
                 win_rate = pos_cnt / denom
-                log_info(f"胜率：{win_rate * 100:.2f}%", logger)
+                log_metric("win_rate", logger=logger, value=f"{win_rate * 100:.2f}%")
             else:
-                log_info("胜率：N/A", logger)
+                log_metric("win_rate", logger=logger, value="N/A")
 
     if bool(cfg.run.compute_metrics):
         _print_backtest_summary_stats(results)

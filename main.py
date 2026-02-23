@@ -15,11 +15,12 @@ import numpy as np
 import pandas as pd
 
 from config import get_config
-from core import get_strategy_spec, write_strategy_spec, clear_memory_outputs, set_strategy_module, create_store
+from core import get_strategy_spec, write_strategy_spec, set_strategy_module, create_store
 from core.config_validator import validate_config
 from core.run_logger import get_run_logger, log_kv
 from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
 from core.execution_policy import get_execution_policy
+from core.output_utils import clear_output_files
 from strategies import load_strategy
 from backtest import run_portfolio_backtest
 from backtest.metrics import compute_max_drawdown
@@ -34,8 +35,16 @@ class WarningCollector:
         level = "warning" if tag in ("[WARN]", "[CALENDAR_GAP]") else "info"
         try:
             getattr(logger, level)("print_tag %s", msg)
-        except Exception:
-            pass
+        except AttributeError:
+            try:
+                sys.stderr.write(f"[WARN] logger missing level={level}: {msg}\n")
+            except Exception:
+                pass
+        except Exception as e:
+            try:
+                sys.stderr.write(f"[WARN] logger failed level={level} err={e}: {msg}\n")
+            except Exception:
+                pass
 
     def add(self, msg: str, *, tag: str = "") -> None:
         self.warn_messages.append((tag, msg))
@@ -52,8 +61,11 @@ class WarningCollector:
             for handler in getattr(self.logger, "handlers", []):
                 try:
                     handler.flush()
-                except Exception:
-                    pass
+                except Exception as e:
+                    try:
+                        sys.stderr.write(f"[WARN] logger handler flush failed: {e}\n")
+                    except Exception:
+                        pass
         total = len(self.warn_messages)
         log_path = os.environ.get("TAG_LOG_PATH", "").strip()
         if log_path:
@@ -63,8 +75,11 @@ class WarningCollector:
                     for line in f:
                         if " print_tag " in line:
                             total += 1
-            except Exception:
-                pass
+            except Exception as e:
+                try:
+                    sys.stderr.write(f"[WARN] read tag log failed: {e}\n")
+                except Exception:
+                    pass
         if total <= 0:
             return
         printer(f"TAG汇总：共 {total} 条（详情见日志）")
@@ -104,42 +119,12 @@ def _install_print_hooks(*, suppress_info: bool, warn_collector: WarningCollecto
     return orig_print
 
 
-def clear_output_files(cfg, *, store=None) -> None:
-    """清理输出文件"""
-    for p in [
-        cfg.paths.signal_data,
-        cfg.paths.stock_data,
-        cfg.paths.trade_data,
-        cfg.paths.return_date,
-        cfg.paths.return_date_with_returns,
-        cfg.paths.net_value_unique_date,
-    ]:
-        p = Path(p)
-        if not p.is_dir():
-            continue
-        for child in sorted(p.iterdir(), key=lambda x: str(x.name).casefold()):
-            if not child.is_file():
-                continue
-            if child.suffix.lower() not in {".csv", ".xlsx", ".xls"}:
-                continue
-            try:
-                child.unlink()
-            except FileNotFoundError:
-                continue
-            except PermissionError as e:
-                print(f"[WARN] 无法删除文件（权限不足）: {child} error={e}")
-            except Exception as e:
-                print(f"[WARN] 删除文件失败: {child} error={e}")
-    print("输出目录清理完成")
-    clear_memory_outputs(store=store)
-
-
 def main():
     t0 = time.time()
     cfg = get_config()
     warn_collector = WarningCollector()
     raw_print = _install_print_hooks(
-        suppress_info=bool(getattr(cfg.run, "quiet", False)),
+        suppress_info=bool(cfg.run.quiet),
         warn_collector=warn_collector,
     )
     run_id = create_run_id()

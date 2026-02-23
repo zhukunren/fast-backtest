@@ -42,8 +42,10 @@ ConstraintParser → Extract metrics & targets
 IterationEngine (Loop):
     ├─ StrategyGenerator → Generate Python code via Qwen
     ├─ Validate syntax
+    ├─ Static structure check (BaseStrategy / STRATEGY_META / trade_function)
     ├─ BacktestExecutor → Run backtest on existing system
     ├─ MetricsAnalyzer → Calculate 13+ metrics
+    ├─ Quality gates (min trades / min days)
     └─ Check constraints:
         ✓ Success → Save & optionally promote to builtin
         ✗ Failure → Provide feedback, iterate
@@ -244,6 +246,9 @@ timeout_sec = 120           # API timeout
 max_iters = 5               # Max iteration rounds
 output_dir = ai/output/ai_runs # Output directory
 promote_on_success = 0      # Auto-promote to builtin
+static_validate = 1         # Static structure validation
+min_trades = 1              # Min trade count gate (<=0 disables)
+min_num_days = 2            # Min backtest days gate (<=0 disables)
 ```
 
 **Environment Variable Override**:
@@ -257,6 +262,12 @@ python -m ai.cli --request "..."
 export AI_MAX_ITERS="10"
 python -m ai.cli --request "..."
 ```
+
+## Quality Gates
+
+AI 候选策略会先通过静态结构检查（BaseStrategy/STRATEGY_META/trade_function），
+然后在回测结束后执行最小门槛过滤（最少交易笔数、最少回测天数）。
+未通过的候选会记录 `quality_gate_error.txt`，并不会进入候选池参与约束对比。
 
 ## Output Structure
 
@@ -272,7 +283,8 @@ ai/output/ai_runs/
 │   │   ├── iter_001/
 │   │   │   ├── my_strategy_iter_001.py # Generated code
 │   │   │   ├── metrics.json            # Backtest results
-│   │   │   └── compile_error.txt       # (if failed)
+│   │   │   ├── compile_error.txt       # (if failed)
+│   │   │   └── quality_gate_error.txt  # (if failed)
 │   │   ├── iter_002/
 │   │   └── ...
 │   └── success/                        # (if successful)

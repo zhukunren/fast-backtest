@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, List, Tuple
 
+from core.constants import COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION
+
 
 @dataclass(frozen=True)
 class SignalSchema:
@@ -14,13 +16,13 @@ class SignalSchema:
     """
 
     required_cols: Tuple[str, ...] = (
-        "trade_date",
-        "stock_code",
+        COL_TRADE_DATE,
+        COL_STOCK_CODE,
         "open",
         "high",
         "low",
         "close",
-        "direction",
+        SIGNAL_COL_DIRECTION,
     )
     sort_spec: Tuple[Tuple[str, bool], ...] = ()
 
@@ -39,11 +41,11 @@ def normalize_sort_spec(spec: Iterable, allow_empty: bool = False) -> List[Tuple
         if isinstance(item, (list, tuple)) and len(item) == 2:
             col, asc = item
             col = str(col).strip()
-            if col and col.lower() != "trade_date":
+            if col and col.lower() != COL_TRADE_DATE:
                 out.append((col, bool(asc)))
         else:
             s = str(item).strip()
-            if not s or s.lower() == "trade_date":
+            if not s or s.lower() == COL_TRADE_DATE:
                 continue
             if s.startswith("-"):
                 out.append((s[1:].strip(), False))
