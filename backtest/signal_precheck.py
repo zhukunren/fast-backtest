@@ -1,0 +1,150 @@
+"""
+Pre-check tradability for merged buy signals.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from config import get_config
+from core import (
+    COL_STOCK_CODE,
+    COL_TRADE_DATE,
+    DIRECTION_BUY,
+    MemoryStore,
+    SIGNAL_COL_DIRECTION,
+)
+from core.global_store import require_store
+from core.logging_utils import log_info
+from core.normalizers import dedup_by_trade_date
+from core.pipeline_io import is_fast_pipeline
+from core.price_cache import PriceDataCache
+from core.validators import normalize_direction_series
+
+from .constraints import is_tradable
+
+
+def precheck_tradable(df: pd.DataFrame, *, store: MemoryStore) -> pd.DataFrame:
+    """
+    对买入信号做可成交预检：
+    - 次日开盘涨停则过滤（板块化限幅，与撮合层一致）
+    - 无量/停牌（enable_no_trade_day）过滤
+    - 缺少行情/next_bar：默认过滤，可通过 config.trade_constraints.require_next_bar=0 放行
+    仅过滤 buy，卖出留给状态机处理。
+    """
+    cfg = get_config()
+    fast_pipeline = is_fast_pipeline(cfg)
+    cons = cfg.trade_constraints
+    if not (cfg.run.precheck_tradable_topn and cons):
+        return df
+
+    store = require_store(store, name="precheck_tradable")
+    df = df.copy()
+    df = df.reset_index(drop=True)
+
+    price_cache = PriceDataCache(
+        cfg=cfg,
+        store=store,
+        use_store=fast_pipeline,
+        allow_missing=True,
+    )
+
+    filtered = []
+    warn_missing_price = 0
+    drop_missing_price = 0
+    drop_no_trade = 0
+    drop_limit = 0
+    for code, g in df.groupby(COL_STOCK_CODE, sort=False):
+        code = str(code).strip()
+        price_df = price_cache.get(code, allow_missing=True)
+        if price_df is None or price_df.empty:
+            if cons.require_next_bar:
+                drop_missing_price += len(g)
+                continue
+            warn_missing_price += len(g)
+            filtered.append(g)
+            continue
+        price_df = dedup_by_trade_date(
+            price_df,
+            date_col=COL_TRADE_DATE,
+            keep="last",
+            presorted=True,
+            assume_normalized=True,
+        )
+        price_dates = pd.Index(price_df[COL_TRADE_DATE])
+        # 仅对 buy 行做逐行判断，减少 Python 开销
+        if "buy_signal" in g.columns or "buy_signal_raw" in g.columns:
+            buy_mask = pd.Series(False, index=g.index)
+            if "buy_signal" in g.columns:
+                buy_mask = buy_mask | g["buy_signal"].fillna(False).astype(bool)
+            if "buy_signal_raw" in g.columns:
+                buy_mask = buy_mask | g["buy_signal_raw"].fillna(False).astype(bool)
+            is_buy = buy_mask.to_numpy(dtype=bool)
+        elif SIGNAL_COL_DIRECTION in g.columns:
+            dirs = normalize_direction_series(g[SIGNAL_COL_DIRECTION])
+            is_buy = dirs.eq(DIRECTION_BUY).to_numpy(dtype=bool)
+        else:
+            is_buy = np.ones(len(g), dtype=bool)
+
+        trade_dates = g[COL_TRADE_DATE].to_numpy()
+        idx_pos = price_dates.get_indexer(trade_dates)
+        keep_mask = np.ones(len(g), dtype=bool)
+        last_idx = len(price_df) - 1
+        for i in range(len(g)):
+            if not is_buy[i]:
+                continue
+            idx = int(idx_pos[i])
+            if idx < 0:
+                if cons.require_next_bar:
+                    drop_missing_price += 1
+                    keep_mask[i] = False
+                else:
+                    warn_missing_price += 1
+                continue
+            if idx >= last_idx:
+                if cons.require_next_bar:
+                    drop_missing_price += 1
+                    keep_mask[i] = False
+                else:
+                    warn_missing_price += 1
+                continue
+
+            bar_today = price_df.iloc[idx]
+            bar_next = price_df.iloc[idx + 1]
+            ok, reason = is_tradable(
+                bar_today=bar_today,
+                bar_next=bar_next,
+                cons=cons,
+                side="buy",
+                stock_code=code,
+            )
+            if not ok:
+                if reason == "no_trade_day":
+                    drop_no_trade += 1
+                elif reason == "limit_locked":
+                    drop_limit += 1
+                else:
+                    drop_missing_price += 1
+                keep_mask[i] = False
+                continue
+            if reason == "missing_price":
+                warn_missing_price += 1
+        g = g.loc[keep_mask].reset_index(drop=True)
+        filtered.append(g)
+
+    out = pd.concat(filtered, ignore_index=True) if filtered else pd.DataFrame(columns=df.columns)
+    if any(x > 0 for x in [warn_missing_price, drop_missing_price, drop_no_trade, drop_limit]):
+        parts = []
+        if warn_missing_price:
+            parts.append(f"缺行情/缺next_bar 放行 {warn_missing_price}")
+        if drop_missing_price:
+            parts.append(f"缺行情/缺next_bar 过滤 {drop_missing_price}")
+        if drop_no_trade:
+            parts.append(f"停牌/无量过滤 {drop_no_trade}")
+        if drop_limit:
+            parts.append(f"涨停过滤 {drop_limit}")
+        log_info("预检结果：" + "，".join(parts) + "。")
+    return out
+
+
+__all__ = ["precheck_tradable"]

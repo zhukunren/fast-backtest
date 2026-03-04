@@ -1,0 +1,165 @@
+"""
+MySQL support helpers for data layer.
+"""
+from __future__ import annotations
+
+import configparser
+import re
+from pathlib import Path
+
+from config import MysqlConfig, get_config
+
+
+class TableNotFoundError(Exception):
+    """MySQL table missing error."""
+
+
+_MYSQL_ENGINE_CACHE: dict[str, object] = {}
+_SQL_TABLE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.]+$")
+_SQL_COLUMN_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
+
+
+def _quote_sql_identifier(identifier: str, *, kind: str, allow_dot: bool = False) -> str:
+    """
+    Validate dynamic SQL identifiers with allow-list and quote safely.
+    """
+    raw = str(identifier or "").strip()
+    if raw == "":
+        raise ValueError(f"SQL {kind} 不能为空")
+    pattern = _SQL_TABLE_IDENT_RE if allow_dot else _SQL_COLUMN_IDENT_RE
+    if not pattern.fullmatch(raw):
+        raise ValueError(f"非法 SQL {kind}: {identifier!r}")
+    return f"`{raw}`"
+
+
+def _format_sa_error(exc) -> str:
+    return str(getattr(exc, "__dict__", {}).get("orig")) or str(exc)
+
+
+def _is_access_denied(err_msg: str) -> bool:
+    return "access denied" in err_msg.lower()
+
+
+def _load_mysql_cfg_from_files() -> MysqlConfig | None:
+    """
+    Load MySQL config directly from config.ini/config.local.ini.
+    Used as fallback when env-overridden credentials are denied.
+    """
+    config_dir = Path(__file__).resolve().parent.parent / "config"
+    repo_root = config_dir.parent
+    parser = configparser.ConfigParser(
+        interpolation=None,
+        inline_comment_prefixes=("#", ";"),
+    )
+    parser.read(
+        [
+            str(config_dir / "config.ini"),
+            str(config_dir / "config.local.ini"),
+            str(repo_root / "config.ini"),
+            str(repo_root / "config.local.ini"),
+        ],
+        encoding="utf-8",
+    )
+    if not parser.has_section("mysql"):
+        return None
+
+    def _get(name: str, default: str) -> str:
+        return parser.get("mysql", name, fallback=default).strip() or default
+
+    host = _get("host", "localhost")
+    port = int(_get("port", "3306") or "3306")
+    user = _get("user", "root")
+    password = parser.get("mysql", "password", fallback="")
+    charset = _get("charset", "utf8mb4")
+    stock_db = _get("stock_db", "stock_data")
+    index_db = _get("index_db", "index_data")
+    ths_index_db = _get("ths_index_db", "ths_index_daily")
+    ths_index_member_db = _get("ths_index_member_db", "ths_index_member")
+    driver = _get("driver", "pymysql")
+
+    return MysqlConfig(
+        host=host,
+        port=port,
+        user=user,
+        password=password,
+        charset=charset,
+        stock_db=stock_db,
+        index_db=index_db,
+        ths_index_db=ths_index_db,
+        ths_index_member_db=ths_index_member_db,
+        driver=driver,
+    )
+
+
+def _get_mysql_engine(db_name: str):
+    cfg = get_config()
+    url = cfg.mysql.sqlalchemy_url(db_name)
+
+    engine = _MYSQL_ENGINE_CACHE.get(url)
+    if engine is not None:
+        return engine
+
+    try:
+        from sqlalchemy import create_engine, text
+        from sqlalchemy.exc import SQLAlchemyError
+    except Exception as exc:
+        raise RuntimeError(f"SQLAlchemy 未安装，无法连接 MySQL: {exc}") from exc
+
+    def _build_engine(mysql_cfg: MysqlConfig):
+        return create_engine(
+            mysql_cfg.sqlalchemy_url(db_name),
+            pool_pre_ping=True,
+            pool_size=1,
+            max_overflow=0,
+        )
+
+    def _probe_engine(engine_obj):
+        with engine_obj.connect() as conn:
+            conn.execute(text("SELECT 1"))
+
+    try:
+        engine = _build_engine(cfg.mysql)
+        _probe_engine(engine)
+        _MYSQL_ENGINE_CACHE[url] = engine
+        return engine
+    except SQLAlchemyError as exc:
+        err_msg = _format_sa_error(exc)
+        if not _is_access_denied(err_msg):
+            raise ConnectionError(
+                f"创建/验证 SQLAlchemy engine 失败: db={db_name!r} url={url!r} err={err_msg}"
+            ) from exc
+
+        fallback_cfg = _load_mysql_cfg_from_files()
+        if fallback_cfg is None:
+            raise ConnectionError(
+                f"SQL 登录被拒绝，且无法加载本地配置进行回退: db={db_name!r} user={cfg.mysql.user!r}"
+            ) from exc
+        if fallback_cfg.user == cfg.mysql.user and fallback_cfg.password == cfg.mysql.password:
+            raise ConnectionError(
+                f"SQL 登录被拒绝: db={db_name!r} user={cfg.mysql.user!r} err={err_msg}"
+            ) from exc
+
+        try:
+            fallback_engine = _build_engine(fallback_cfg)
+            _probe_engine(fallback_engine)
+            print(
+                f"[WARN] MySQL 登录失败(user={cfg.mysql.user}), 已回退到 config.ini 凭据 user={fallback_cfg.user}"
+            )
+            _MYSQL_ENGINE_CACHE[url] = fallback_engine
+            return fallback_engine
+        except SQLAlchemyError as exc2:
+            err_msg2 = _format_sa_error(exc2)
+            raise ConnectionError(
+                "主凭据与回退凭据均认证失败: "
+                f"primary_user={cfg.mysql.user!r} fallback_user={fallback_cfg.user!r} "
+                f"db={db_name!r} err_primary={err_msg} err_fallback={err_msg2}"
+            ) from exc2
+
+
+__all__ = [
+    "TableNotFoundError",
+    "_get_mysql_engine",
+    "_is_access_denied",
+    "_load_mysql_cfg_from_files",
+    "_quote_sql_identifier",
+]

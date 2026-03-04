@@ -1,0 +1,126 @@
+"""
+Universe and generic time-slice helpers.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+
+import pandas as pd
+
+from config import get_config
+
+from .local_source import _get_local_data_dir
+
+
+def get_all_stocks() -> pd.DataFrame:
+    """
+    Get all A-share stocks from local source or Tushare.
+    """
+    local_dir = _get_local_data_dir()
+    if local_dir is not None:
+        path = local_dir / "stock_basic.csv"
+        if not path.exists():
+            raise FileNotFoundError(f"本地 stock_basic.csv 不存在: {path}")
+        data = pd.read_csv(path)
+        data.columns = data.columns.astype(str)
+        if "ts_code" in data.columns and "stock_code" not in data.columns:
+            data.rename(columns={"ts_code": "stock_code"}, inplace=True)
+        if "name" in data.columns and "stock_name" not in data.columns:
+            data.rename(columns={"name": "stock_name"}, inplace=True)
+        missing = [c for c in ["stock_code", "stock_name"] if c not in data.columns]
+        if missing:
+            raise KeyError(f"本地 stock_basic.csv 缺少列: {missing}")
+        return data
+
+    cfg = get_config()
+    token = cfg.tushare.token
+    try:
+        import tushare as ts
+    except Exception as exc:
+        raise RuntimeError(f"Tushare 未安装，无法获取股票列表: {exc}") from exc
+    pro = ts.pro_api(token) if token else ts.pro_api()
+
+    try:
+        data = pro.stock_basic(
+            exchange="",
+            list_status="L",
+            fields="ts_code,symbol,name,area,industry,list_date",
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"Tushare stock_basic 获取失败: token={'set' if bool(token) else 'missing'} err={exc}"
+        ) from exc
+
+    if cfg.performance.debug_stock_list:
+        print(data)
+
+    data.rename(columns={"ts_code": "stock_code", "name": "stock_name"}, inplace=True)
+    return data
+
+
+def select_time(
+    df: pd.DataFrame,
+    start_time: str = "20230101",
+    end_time: str = "20240910",
+) -> pd.DataFrame:
+    """
+    Filter dataframe rows by [start_time, end_time].
+    """
+
+    def _parse_boundary(value):
+        if isinstance(value, (pd.Timestamp, dt.datetime, dt.date)):
+            return pd.Timestamp(value)
+        s = str(value).strip()
+        if re.fullmatch(r"\d{8}", s):
+            return pd.to_datetime(s, format="%Y%m%d")
+        try:
+            ts_val = pd.to_datetime(s, errors="raise")
+        except Exception:
+            raise ValueError(f"无法解析日期: {value!r}") from None
+        if pd.isna(ts_val):
+            raise ValueError(f"无法解析日期: {value!r}")
+        return ts_val
+
+    start = _parse_boundary(start_time)
+    end = _parse_boundary(end_time)
+    if start > end:
+        raise ValueError(f"start_time 不能晚于 end_time: start_time={start_time!r} end_time={end_time!r}")
+
+    if "trade_date" in df.columns:
+        df2 = df.copy()
+        td = df2["trade_date"]
+
+        if pd.api.types.is_datetime64_any_dtype(td):
+            td_dt = pd.to_datetime(td, errors="raise")
+        else:
+            td_str = td.astype(str).str.strip()
+            if td_str.str.fullmatch(r"\d{8}").all():
+                td_dt = pd.to_datetime(td_str, format="%Y%m%d", errors="raise")
+            elif td_str.str.fullmatch(r"\d{2}/\d{2}/\d{2}").all():
+                td_dt = pd.to_datetime(td_str, format="%y/%m/%d", errors="raise")
+            else:
+                td_dt = pd.to_datetime(td_str, errors="raise")
+
+        if pd.isna(td_dt).any():
+            bad = df2.loc[pd.isna(td_dt)].head(5)
+            sample = bad.to_dict(orient="records")
+            raise ValueError(f"trade_date 存在无法解析的日期: {sample}")
+
+        df2["trade_date"] = td_dt
+        mask = (df2["trade_date"] >= start) & (df2["trade_date"] <= end)
+        return df2.loc[mask]
+
+    idx = df.index
+    if pd.api.types.is_datetime64_any_dtype(idx):
+        if pd.isna(idx).any():
+            raise ValueError("索引包含 NaT，无法按时间筛选。")
+        return df.loc[(idx >= start) & (idx <= end)]
+
+    raise KeyError("既不存在 'trade_date' 列，且索引不是 DatetimeIndex，无法按时间筛选。")
+
+
+__all__ = [
+    "get_all_stocks",
+    "select_time",
+]

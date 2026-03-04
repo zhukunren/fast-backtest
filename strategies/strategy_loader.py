@@ -3,12 +3,11 @@
 """
 from __future__ import annotations
 
-import importlib
-import importlib.util
-from pathlib import Path
 from typing import Any
 
+from .adapters import FunctionStrategyAdapter
 from .base import BaseStrategy
+from .module_resolver import import_strategy_module
 
 
 def load_strategy(module_path: str) -> BaseStrategy:
@@ -22,30 +21,7 @@ def load_strategy(module_path: str) -> BaseStrategy:
     返回:
         BaseStrategy 实例
     """
-    module: Any = None
-
-    # 尝试作为模块导入
-    try:
-        module = importlib.import_module(module_path)
-    except ImportError:
-        # 尝试作为文件路径导入
-        path = Path(module_path)
-        if path.suffix == '':
-            path = path.with_suffix('.py')
-
-        if not path.exists():
-            # 尝试在当前工作目录查找
-            cwd_path = Path.cwd() / path.name
-            if cwd_path.exists():
-                path = cwd_path
-            else:
-                raise FileNotFoundError(f"策略模块不存在: {module_path}")
-
-        spec = importlib.util.spec_from_file_location("strategy_module", path)
-        if spec is None or spec.loader is None:
-            raise ImportError(f"无法加载策略模块: {path}")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+    module: Any = import_strategy_module(module_path)
 
     if hasattr(module, "Strategy") and isinstance(module.Strategy, type):
         if issubclass(module.Strategy, BaseStrategy):
@@ -54,21 +30,12 @@ def load_strategy(module_path: str) -> BaseStrategy:
     trade_func = getattr(module, "trade_function", None)
     meta = getattr(module, "STRATEGY_META", None)
     if callable(trade_func) and isinstance(meta, dict):
-        meta_copy = dict(meta)
-
-        class GeneratedStrategy(BaseStrategy):
-            STRATEGY_META = meta_copy
-
-            def trade_function(self, df):
-                return trade_func(df)
-
-            # 透传可选的择时构建函数，便于汇总阶段调用
-            if hasattr(module, "build_time_ok"):
-                build_time_ok = staticmethod(module.build_time_ok)  # type: ignore[attr-defined]
-            if hasattr(module, "build_board_time_ok"):
-                build_board_time_ok = staticmethod(module.build_board_time_ok)  # type: ignore[attr-defined]
-
-        return GeneratedStrategy()
+        return FunctionStrategyAdapter(
+            trade_func=trade_func,
+            strategy_meta=meta,
+            build_time_ok=getattr(module, "build_time_ok", None),
+            build_board_time_ok=getattr(module, "build_board_time_ok", None),
+        )
 
     raise ValueError(
         f"策略模块格式不正确: {module_path}\n"

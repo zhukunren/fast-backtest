@@ -1,168 +1,56 @@
 """
-信号处理模块 - TopN信号提取
+Signal processing façade and TopN merge pipeline.
 """
 from __future__ import annotations
 
-import os
 import math
-from pathlib import Path
-from typing import Optional, Tuple
+import os
+from typing import Optional
 
-import numpy as np
 import pandas as pd
 
 from config import get_config
 from core import (
-    get_strategy_spec,
-    resolve_trade_function,
-    get_strategy_module,
-    MemoryStore,
-    normalize_signal_frame,
-    DIRECTION_BUY,
-    SIGNAL_COL_DIRECTION,
-    COL_TRADE_DATE,
     COL_STOCK_CODE,
+    COL_TRADE_DATE,
+    DIRECTION_BUY,
     ExecutionContext,
-    get_run_logger,
+    MemoryStore,
+    SIGNAL_COL_DIRECTION,
+    get_strategy_module,
+    get_strategy_spec,
 )
 from core.global_store import require_store
-from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.logging_utils import log_info, log_warn
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 from core.signal_schema import normalize_sort_spec
-from core.validators import normalize_direction_series
-from core.normalizers import dedup_by_trade_date, dedup_by_date_code
-from core.price_cache import PriceDataCache
-from strategies.strategy_utils import apply_timing_filter, get_board_members, get_all_board_codes
-from data import get_trade_days_cached
-from .trading_processor import extract_trade_segment
-from .net_value_processor import add_position_and_returns_close_auto
-from .constraints import is_tradable
+from core.normalizers import dedup_by_date_code
+from core.pipeline_io import is_fast_pipeline, should_write_outputs
+from strategies.strategy_utils import apply_timing_filter, get_all_board_codes, get_board_members
 
-_BOARD_TIME_CACHE: dict[tuple[int, str], pd.Series] = {}
-
-
-def _get_board_time_series_cached(build_board_time_ok, board_code: str) -> pd.Series:
-    key = (id(build_board_time_ok), str(board_code))
-    cached = _BOARD_TIME_CACHE.get(key)
-    if cached is not None:
-        return cached
-    board_df = build_board_time_ok(board_code)
-    if board_df is None or board_df.empty:
-        raise ValueError(f"板块指数数据为空: {board_code}")
-    if COL_TRADE_DATE not in board_df.columns:
-        raise KeyError(f"板块指数缺少列 {COL_TRADE_DATE}: {board_code}")
-    value_col = "board_time_ok" if "board_time_ok" in board_df.columns else "time_ok"
-    if value_col not in board_df.columns:
-        raise KeyError(f"板块指数缺少列 board_time_ok/time_ok: {board_code}")
-    out = pd.Series(
-        board_df[value_col].astype(bool).to_numpy(),
-        index=pd.to_datetime(board_df[COL_TRADE_DATE], errors="raise").dt.normalize(),
-    )
-    out = out[~out.index.duplicated(keep="last")]
-    _BOARD_TIME_CACHE[key] = out
-    return out
+from .signal_helpers import get_board_time_series_cached
+from .signal_inputs import (
+    get_trade_days as _get_trade_days_impl,
+    read_and_concat_signal_dict as _read_and_concat_signal_dict_impl,
+    read_and_concat_signal_files as _read_and_concat_signal_files_impl,
+)
+from .signal_precheck import precheck_tradable as _precheck_tradable_impl
+from .signal_segments import build_all_trade_segments as _build_all_trade_segments_impl
 
 
 def get_trade_days(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
-    """
-    获取交易日历（仅保留开市日，优先使用本地缓存/数据源）。
-    """
-    cfg = get_config()
-    exchange = exchange or cfg.tushare.exchange
-    days = get_trade_days_cached(start_date, end_date, exchange=exchange)
-    if not days:
-        raise RuntimeError(
-            f"trade_cal 为空：exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
-        )
-    return list(days)
+    return _get_trade_days_impl(start_date, end_date, exchange=exchange)
 
 
 def read_and_concat_signal_files(
-    folder_path: str | Path,
+    folder_path: str | os.PathLike,
     *,
     allowed_stock_codes: set[str] | None = None,
-) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    读取信号文件夹下所有信号文件，纵向合并。
-    返回合并数据与读取报告。
-    """
-
-    def _read_csv_strict(path: str):
-        return pd.read_csv(path, encoding="utf-8-sig"), "utf-8-sig"
-
-    def _read_excel_strict(path: str):
-        return pd.read_excel(path), "auto"
-
-    all_dfs = []
-    records = []
-
-    folder_path = Path(folder_path)
-    for filename in sorted(os.listdir(folder_path), key=str.casefold):
-        lower = filename.lower()
-        ext = os.path.splitext(lower)[1]
-
-        if lower.startswith("~$"):
-            records.append({"filename": filename, "status": "skipped", "reason": "excel_temp_file"})
-            continue
-
-        if lower in {"merged_signals.csv", "all_trade_dates.csv"}:
-            records.append({"filename": filename, "status": "skipped", "reason": "generated_output"})
-            continue
-        if lower.endswith(".csv") and not lower.endswith("_signal.csv"):
-            records.append({"filename": filename, "status": "skipped", "reason": "not_signal_csv"})
-            continue
-        if ext not in {".csv", ".xls", ".xlsx", ".xlsm"}:
-            records.append({"filename": filename, "status": "skipped", "reason": "unsupported_ext"})
-            continue
-
-        filepath = os.path.join(str(folder_path), filename)
-        if allowed_stock_codes is not None:
-            base = os.path.splitext(filename)[0]
-            if base.endswith("_signal"):
-                base = base[: -len("_signal")]
-            if base not in allowed_stock_codes:
-                records.append({"filename": filename, "status": "skipped", "reason": "not_in_allowlist"})
-                continue
-        try:
-            if ext == ".csv":
-                df, used_engine = _read_csv_strict(filepath)
-            else:
-                df, used_engine = _read_excel_strict(filepath)
-        except Exception as e:
-            records.append({"filename": filename, "status": "failed", "reason": f"read_error: {e}"})
-            continue
-
-        if df is None or df.empty:
-            records.append({"filename": filename, "status": "empty", "reason": "empty_dataframe", "engine": used_engine})
-            continue
-
-        try:
-            df_norm = normalize_signal_frame(df)
-        except Exception as e:
-            records.append({
-                "filename": filename,
-                "status": "failed",
-                "reason": f"invalid_signal_df: {e}",
-                "engine": used_engine,
-                "rows": int(df.shape[0]),
-                "cols": int(df.shape[1]),
-            })
-            continue
-
-        all_dfs.append(df_norm)
-        records.append({
-            "filename": filename,
-            "status": "ok",
-            "reason": "",
-            "engine": used_engine,
-            "rows": int(df_norm.shape[0]),
-            "cols": int(df_norm.shape[1]),
-        })
-
-    combined_df = pd.concat(all_dfs, ignore_index=True) if all_dfs else pd.DataFrame()
-    report_df = pd.DataFrame(records)
-    return combined_df, report_df
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    return _read_and_concat_signal_files_impl(
+        folder_path,
+        allowed_stock_codes=allowed_stock_codes,
+    )
 
 
 def read_and_concat_signal_dict(
@@ -170,187 +58,16 @@ def read_and_concat_signal_dict(
     *,
     allowed_stock_codes: set[str] | None = None,
     build_report: bool = True,
-) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    从内存字典读取信号数据并合并。
-    """
-    all_dfs = []
-    records = [] if build_report else None
-
-    keys = sorted(stock_df_dict.keys(), key=str)
-    if allowed_stock_codes is not None:
-        keys = [k for k in keys if k in allowed_stock_codes]
-
-    for stock in keys:
-        df = stock_df_dict.get(stock)
-
-        if df is None:
-            if build_report:
-                records.append({"stock": stock, "status": "failed", "reason": "df_is_none"})
-            continue
-        if not isinstance(df, pd.DataFrame):
-            if build_report:
-                records.append({"stock": stock, "status": "failed", "reason": f"not_a_dataframe: {type(df)}"})
-            continue
-        if df.empty:
-            if build_report:
-                records.append({"stock": stock, "status": "empty", "reason": "empty_dataframe"})
-            continue
-
-        if bool(df.attrs.get(SIGNAL_NORMALIZED_ATTR, False)):
-            df_norm = df
-        else:
-            try:
-                df_norm = normalize_signal_frame(df)
-            except Exception as e:
-                if build_report:
-                    records.append({
-                        "stock": stock,
-                        "status": "failed",
-                        "reason": f"invalid_signal_df: {e}",
-                        "rows": int(df.shape[0]),
-                        "cols": int(df.shape[1]),
-                    })
-                continue
-
-        all_dfs.append(df_norm)
-        if build_report:
-            records.append({
-                "stock": stock,
-                "status": "ok",
-                "reason": "",
-                "rows": int(df_norm.shape[0]),
-                "cols": int(df_norm.shape[1]),
-            })
-
-    combined_df = pd.concat(all_dfs, ignore_index=True) if all_dfs else pd.DataFrame()
-    report_df = pd.DataFrame(records) if build_report else pd.DataFrame()
-    return combined_df, report_df
-
-
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    return _read_and_concat_signal_dict_impl(
+        stock_df_dict,
+        allowed_stock_codes=allowed_stock_codes,
+        build_report=build_report,
+    )
 
 
 def _precheck_tradable(df: pd.DataFrame, store: MemoryStore) -> pd.DataFrame:
-    """
-    对买入信号做可成交预检：
-    - 次日开盘涨停则过滤（板块化限幅，与撮合层一致）
-    - 无量/停牌（enable_no_trade_day）过滤
-    - 缺少行情/next_bar：默认过滤，可通过 config.trade_constraints.require_next_bar=0 放行
-    仅过滤 buy，卖出留给状态机处理。
-    """
-    cfg = get_config()
-    fast_pipeline = is_fast_pipeline(cfg)
-    cons = cfg.trade_constraints
-    if not (cfg.run.precheck_tradable_topn and cons):
-        return df
-
-    store = require_store(store, name="_precheck_tradable")
-    df = df.copy()
-    df = df.reset_index(drop=True)
-
-    price_cache = PriceDataCache(
-        cfg=cfg,
-        store=store,
-        use_store=fast_pipeline,
-        allow_missing=True,
-    )
-
-    filtered = []
-    warn_missing_price = 0
-    drop_missing_price = 0
-    drop_no_trade = 0
-    drop_limit = 0
-    for code, g in df.groupby("stock_code", sort=False):
-        code = str(code).strip()
-        price_df = price_cache.get(code, allow_missing=True)
-        if price_df is None or price_df.empty:
-            if cons.require_next_bar:
-                drop_missing_price += len(g)
-                continue
-            warn_missing_price += len(g)
-            filtered.append(g)
-            continue
-        price_df = dedup_by_trade_date(
-            price_df,
-            date_col=COL_TRADE_DATE,
-            keep="last",
-            presorted=True,
-            assume_normalized=True,
-        )
-        price_dates = pd.Index(price_df[COL_TRADE_DATE])
-        # 仅对 buy 行做逐行判断，减少 Python 开销
-        if "buy_signal" in g.columns or "buy_signal_raw" in g.columns:
-            buy_mask = pd.Series(False, index=g.index)
-            if "buy_signal" in g.columns:
-                buy_mask = buy_mask | g["buy_signal"].fillna(False).astype(bool)
-            if "buy_signal_raw" in g.columns:
-                buy_mask = buy_mask | g["buy_signal_raw"].fillna(False).astype(bool)
-            is_buy = buy_mask.to_numpy(dtype=bool)
-        elif "direction" in g.columns:
-            dirs = normalize_direction_series(g["direction"])
-            is_buy = dirs.eq(DIRECTION_BUY).to_numpy(dtype=bool)
-        else:
-            is_buy = np.ones(len(g), dtype=bool)
-
-        trade_dates = g[COL_TRADE_DATE].to_numpy()
-        idx_pos = price_dates.get_indexer(trade_dates)
-        keep_mask = np.ones(len(g), dtype=bool)
-        last_idx = len(price_df) - 1
-        for i in range(len(g)):
-            if not is_buy[i]:
-                continue
-            idx = int(idx_pos[i])
-            if idx < 0:
-                if cons.require_next_bar:
-                    drop_missing_price += 1
-                    keep_mask[i] = False
-                else:
-                    warn_missing_price += 1
-                continue
-            if idx >= last_idx:
-                if cons.require_next_bar:
-                    drop_missing_price += 1
-                    keep_mask[i] = False
-                else:
-                    warn_missing_price += 1
-                continue
-
-            bar_today = price_df.iloc[idx]
-            bar_next = price_df.iloc[idx + 1]
-            ok, reason = is_tradable(
-                bar_today=bar_today,
-                bar_next=bar_next,
-                cons=cons,
-                side="buy",
-                stock_code=code,
-            )
-            if not ok:
-                if reason == "no_trade_day":
-                    drop_no_trade += 1
-                elif reason == "limit_locked":
-                    drop_limit += 1
-                else:
-                    drop_missing_price += 1
-                keep_mask[i] = False
-                continue
-            if reason == "missing_price":
-                warn_missing_price += 1
-        g = g.loc[keep_mask].reset_index(drop=True)
-        filtered.append(g)
-
-    out = pd.concat(filtered, ignore_index=True) if filtered else pd.DataFrame(columns=df.columns)
-    if any(x > 0 for x in [warn_missing_price, drop_missing_price, drop_no_trade, drop_limit]):
-        parts = []
-        if warn_missing_price:
-            parts.append(f"缺行情/缺next_bar 放行 {warn_missing_price}")
-        if drop_missing_price:
-            parts.append(f"缺行情/缺next_bar 过滤 {drop_missing_price}")
-        if drop_no_trade:
-            parts.append(f"停牌/无量过滤 {drop_no_trade}")
-        if drop_limit:
-            parts.append(f"涨停过滤 {drop_limit}")
-        log_info("预检结果：" + "，".join(parts) + "。")
-    return out
+    return _precheck_tradable_impl(df, store=store)
 
 
 def build_all_trade_segments(
@@ -361,115 +78,13 @@ def build_all_trade_segments(
     execution_policy=None,
     ctx: ExecutionContext | None = None,
 ) -> None:
-    """
-    提取并保存所有交易段落（严格版）。
-    """
-    cfg = get_config()
-    fast_pipeline = is_fast_pipeline(cfg)
-    write_outputs = should_write_outputs(cfg)
-    allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
-    store = require_store(store, name="build_all_trade_segments")
-    output_dir = str(cfg.paths.signal_data)
-    if write_outputs:
-        os.makedirs(output_dir, exist_ok=True)
-
-    if df is None or df.empty:
-        raise ValueError("build_all_trade_segments: 输入 df 为空。")
-    if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(df.columns):
-        raise KeyError("build_all_trade_segments: 输入 df 缺少 trade_date/stock_code 列。")
-
-    trade_func = resolve_trade_function(trade_func)
-    execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
-
-    temp = df.copy()
-    temp[COL_TRADE_DATE] = pd.to_datetime(temp[COL_TRADE_DATE], errors="raise").dt.normalize()
-    if temp[COL_TRADE_DATE].isna().any():
-        bad = temp.loc[temp[COL_TRADE_DATE].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
-        raise ValueError(f"输入 df.trade_date 存在 NaT（示例：{bad}）")
-
-    temp[COL_STOCK_CODE] = temp[COL_STOCK_CODE].astype(str).str.strip()
-    if (temp[COL_STOCK_CODE] == "").any():
-        bad = temp.loc[temp[COL_STOCK_CODE] == "", [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
-        raise ValueError(f"输入 df.stock_code 存在空值（示例：{bad}）")
-
-    temp = temp.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
-
-    price_cache = PriceDataCache(
-        cfg=cfg,
+    return _build_all_trade_segments_impl(
+        df,
         store=store,
-        use_store=fast_pipeline,
-        allow_missing=allow_missing_stock_data,
+        trade_func=trade_func,
+        execution_policy=execution_policy,
+        ctx=ctx,
     )
-
-    def _load_price_df(code: str) -> pd.DataFrame | None:
-        return price_cache.get(code, allow_missing=allow_missing_stock_data)
-
-    segments = []
-    report_rows = []
-    for row in temp.itertuples():
-        code = str(row.stock_code).strip()
-        date = pd.Timestamp(row.trade_date).normalize()
-
-        try:
-            price_df = _load_price_df(code)
-            if price_df is None or price_df.empty:
-                report_rows.append({
-                    COL_TRADE_DATE: date,
-                    COL_STOCK_CODE: code,
-                    "status": "skipped",
-                    "reason": "missing_stock_data",
-                })
-                continue
-            df_seg = extract_trade_segment(price_df, date, preprocessed=True)
-            df_seg = add_position_and_returns_close_auto(df_seg, execution_policy=execution_policy)
-        except Exception as e:
-            report_rows.append({COL_TRADE_DATE: date, COL_STOCK_CODE: code, "status": "failed", "reason": str(e)})
-            continue
-
-        segments.append(df_seg)
-        report_rows.append({COL_TRADE_DATE: date, COL_STOCK_CODE: code, "status": "ok", "reason": "", "segment_rows": int(len(df_seg))})
-
-    base_cols = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", SIGNAL_COL_DIRECTION, "buy_price", "sell_price", "trade_return_pct"]
-    all_trade_dates = pd.concat(segments, ignore_index=True) if segments else pd.DataFrame(columns=base_cols)
-    if not all_trade_dates.empty:
-        missing = [c for c in base_cols if c not in all_trade_dates.columns]
-        if missing:
-            raise KeyError(f"all_trade_dates 缺少列 {missing}（请检查 add_position_and_returns_close 输出）。")
-        all_trade_dates = all_trade_dates[base_cols]
-
-    report_df = pd.DataFrame(report_rows)
-
-    if fast_pipeline:
-        store.all_trade_dates_df = all_trade_dates.copy()
-        store.all_trade_dates_report_df = report_df.copy()
-    elif write_outputs:
-        all_trade_path = os.path.join(output_dir, "all_trade_dates.csv")
-        all_trade_dates.to_csv(all_trade_path, index=False, encoding="utf-8-sig")
-
-        report_path = os.path.join(output_dir, "all_trade_dates_report.csv")
-        report_df.to_csv(report_path, index=False, encoding="utf-8-sig")
-
-
-
-    total = len(report_df)
-    ok = int((report_df["status"] == "ok").sum()) if total else 0
-    failed = int((report_df["status"] == "failed").sum()) if total else 0
-    skipped = int((report_df["status"] == "skipped").sum()) if total else 0
-    report_loc = "内存(all_trade_dates_report_df)" if fast_pipeline else report_path
-    log_info(f"交易段落提取：总数 {total}，成功 {ok}，失败 {failed}，跳过 {skipped}（详情：{report_loc}）")
-    if fast_pipeline:
-        log_info("交易信号已写入内存 all_trade_dates_df")
-    else:
-        log_info("交易信号已保存为 all_trade_dates.csv")
-
-    if skipped > 0:
-        log_warn(
-            f"交易段落提取：跳过 {skipped} 条缺行情（allow_missing_stock_data=1）。"
-        )
-
-    if failed:
-        bad = report_df[report_df["status"] == "failed"].head(5).to_dict(orient="records")
-        raise RuntimeError(f"交易段落提取失败：failed={failed}/{total}（详情：{report_loc}）。示例：{bad}")
 
 
 def save_signal_data(
@@ -484,9 +99,9 @@ def save_signal_data(
     execution_policy=None,
     ctx: ExecutionContext | None = None,
     logger=None,
-) -> Tuple[Optional[pd.DataFrame], Optional[list[pd.Timestamp]]]:
+) -> tuple[Optional[pd.DataFrame], Optional[list[pd.Timestamp]]]:
     """
-    合并信号并进行TopN排序
+    合并信号并进行TopN排序。
     """
     cfg = get_config()
     spec = get_strategy_spec()
@@ -531,7 +146,7 @@ def save_signal_data(
                 f"信号文件读取失败/空表：{len(bad)} 个文件（详情：{report_loc}）。"
                 f"示例：{bad.head(5).to_dict(orient='records')}"
             )
-    
+
     if df is None or df.empty:
         raise RuntimeError("合并后的信号为空：请检查 signal_data/*_signal.csv 是否生成成功。")
     if not {COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION}.issubset(df.columns):
@@ -595,7 +210,6 @@ def save_signal_data(
     if not board_codes and (spec.use_board_timing or spec.require_board_member):
         board_codes = list(get_all_board_codes())
     if board_codes:
-        # 预先读取策略模块的构建函数（若需要）
         module = get_strategy_module()
         build_board_time_ok = getattr(module, "build_board_time_ok", None)
         date_series = df_temp[COL_TRADE_DATE]
@@ -616,7 +230,7 @@ def save_signal_data(
                 unique_days = pd.DatetimeIndex(date_series.drop_duplicates().sort_values())
                 day_keep = pd.Series(False, index=unique_days)
                 for code in board_codes:
-                    board_series = _get_board_time_series_cached(build_board_time_ok, code)
+                    board_series = get_board_time_series_cached(build_board_time_ok, code)
                     day_keep |= board_series.reindex(unique_days, fill_value=False)
                     if bool(day_keep.all()):
                         break
@@ -630,17 +244,14 @@ def save_signal_data(
             true_mask = pd.Series(True, index=df_temp.index)
 
             for code in board_codes:
-                # 成分过滤（可选）
                 if spec.require_board_member:
                     members = get_board_members(code)
                     member_mask = stock_codes_upper.isin(members)
                 else:
                     member_mask = true_mask
 
-                # 择时过滤（可选）
                 if spec.use_board_timing:
                     if "board_time_ok" in df_temp.columns:
-                        # 若上游已生成聚合列，则直接使用
                         time_mask = (
                             df_temp["board_time_ok"]
                             .fillna(False)
@@ -650,9 +261,8 @@ def save_signal_data(
                     else:
                         if build_board_time_ok is None:
                             raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
-                        board_series = _get_board_time_series_cached(build_board_time_ok, code)
+                        board_series = get_board_time_series_cached(build_board_time_ok, code)
                         time_mask = board_series.reindex(date_series, fill_value=False).astype(bool)
-                        # 对齐到 df_temp 索引，避免与 RangeIndex 对齐导致混合类型排序
                         time_mask.index = df_temp.index
                 else:
                     time_mask = true_mask
@@ -662,15 +272,13 @@ def save_signal_data(
                 if bool(board_keep_mask.all()):
                     break
 
-        df_temp["board_time_ok"] = board_keep_mask  # 记录最终通过的标记
+        df_temp["board_time_ok"] = board_keep_mask
         if not board_keep_mask.all():
             removed = len(board_keep_mask) - int(board_keep_mask.sum())
             df_temp = df_temp.loc[board_keep_mask].copy()
             log_info(f"板块过滤：移除 {removed} 条不满足板块条件的买入信号，剩余 {len(df_temp)} 条。", logger)
 
     sort_spec_list = normalize_sort_spec(spec.sort_spec, allow_empty=False)
-    sort_spec_cols = [col for col, _asc in sort_spec_list]
-
     sort_cols = [COL_TRADE_DATE]
     sort_asc = [True]
     for col, asc in sort_spec_list:
@@ -690,11 +298,10 @@ def save_signal_data(
         sort_cols.append(col)
         sort_asc.append(bool(asc))
 
-    if "stock_code" in df_temp.columns and "stock_code" not in sort_cols:
-        # Use stock_code as the last stable tie-breaker.
-        sort_cols.append("stock_code")
+    if COL_STOCK_CODE in df_temp.columns and COL_STOCK_CODE not in sort_cols:
+        sort_cols.append(COL_STOCK_CODE)
         sort_asc.append(True)
-    elif "stock_code" not in df_temp.columns:
+    elif COL_STOCK_CODE not in df_temp.columns:
         raise KeyError("信号缺少 stock_code 列，无法做稳定排序。")
 
     df_sorted = df_temp.sort_values(sort_cols, ascending=sort_asc, kind="mergesort")
@@ -761,7 +368,6 @@ def save_signal_data(
                 f"{len(shortage)} 天 TopN 不足：示例 {shortage.head(3).to_dict(orient='records')}",
                 logger,
             )
-            # 若不足，候补仅在当日候选数超过 TopN 时才有意义
             if candidate_n > int(spec.top_n):
                 filled = []
                 for d, g in df_candidates.groupby(COL_TRADE_DATE, sort=False):
@@ -772,12 +378,10 @@ def save_signal_data(
                         .astype(str)
                         .tolist()
                     )
-                    extra = g.loc[~g["stock_code"].astype(str).isin(existing)]
+                    extra = g.loc[~g[COL_STOCK_CODE].astype(str).isin(existing)]
                     if extra.empty:
                         continue
-                    need = int(spec.top_n) - int(
-                        df_top10_per_day.loc[df_top10_per_day[COL_TRADE_DATE] == d].shape[0]
-                    )
+                    need = int(spec.top_n) - int(df_top10_per_day.loc[df_top10_per_day[COL_TRADE_DATE] == d].shape[0])
                     if need > 0:
                         filled.append(extra.head(need))
                 if filled:
@@ -826,3 +430,13 @@ def save_signal_data(
     if return_data:
         return df_top10_per_day, trade_days
     return None, None
+
+
+__all__ = [
+    "_precheck_tradable",
+    "build_all_trade_segments",
+    "get_trade_days",
+    "read_and_concat_signal_dict",
+    "read_and_concat_signal_files",
+    "save_signal_data",
+]

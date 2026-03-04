@@ -1,0 +1,286 @@
+from __future__ import annotations
+
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from backtest import run_portfolio_backtest
+from backtest.metrics import compute_max_drawdown
+from config import AppConfig, get_config
+from core import create_store, get_strategy_spec, set_strategy_module
+from core.config_validator import validate_config
+from core.execution_policy import get_execution_policy
+from core.output_utils import clear_output_files
+from core.run_logger import get_run_logger, log_kv
+from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
+from strategies import load_strategy
+
+from .console import PrintHook, WarningCollector
+from .runtime import RuntimeContext
+
+
+class BacktestApplication:
+    """
+    Thin application layer for startup lifecycle:
+    config -> validation -> strategy load -> backtest -> summary/metadata.
+    """
+
+    def run(self) -> None:
+        os.environ.setdefault("PLOTLY_RENDERER", "browser")
+
+        cfg = get_config()
+        warn_collector = WarningCollector()
+        print_hook = PrintHook(
+            suppress_info=bool(cfg.run.quiet),
+            warn_collector=warn_collector,
+        )
+        raw_print = print_hook.install()
+        ctx = self._build_runtime(cfg, raw_print=raw_print, warn_collector=warn_collector)
+
+        try:
+            self._log_execution_policy(ctx)
+            if not self._validate_and_log_config(ctx):
+                return
+
+            self._log_run_start(ctx)
+            self._clear_outputs_if_needed(ctx)
+
+            strategy = self._load_strategy_or_fail(ctx)
+            if strategy is None:
+                return
+
+            spec = self._log_strategy_contract(ctx)
+            ctx.meta = self._write_running_metadata(ctx, strategy_meta=spec)
+
+            merged_df = self._run_backtest(ctx, strategy)
+            self._print_final_summary(ctx, merged_df)
+            self._write_completed_metadata(ctx)
+        finally:
+            print_hook.restore()
+            os.environ.pop("TAG_LOG_PATH", None)
+
+    def _build_runtime(
+        self,
+        cfg: AppConfig,
+        *,
+        raw_print,
+        warn_collector: WarningCollector,
+    ) -> RuntimeContext:
+        run_id = create_run_id()
+        store = create_store()
+        output_root = Path(cfg.paths.signal_data).parent
+        run_meta_dir = output_root / "run_meta"
+        logger = get_run_logger(run_id, output_root / "logs")
+
+        log_path = output_root / "logs" / f"backtest_{run_id}.log"
+        os.environ["TAG_LOG_PATH"] = str(log_path)
+        warn_collector.set_logger(logger)
+
+        return RuntimeContext(
+            cfg=cfg,
+            start_ts=time.time(),
+            run_id=run_id,
+            store=store,
+            output_root=output_root,
+            run_meta_dir=run_meta_dir,
+            logger=logger,
+            raw_print=raw_print,
+            warn_collector=warn_collector,
+            meta=None,
+        )
+
+    def _log_execution_policy(self, ctx: RuntimeContext) -> None:
+        try:
+            policy = get_execution_policy(ctx.cfg)
+            log_kv(
+                ctx.logger,
+                "execution_policy",
+                buy_timing=policy.buy_timing,
+                sell_timing=policy.sell_timing,
+                shift_t1_sell=policy.shift_t1_sell,
+                allow_intraday=policy.allow_intraday,
+            )
+        except Exception as e:
+            ctx.logger.warning("execution_policy_invalid error=%s", e)
+
+    def _validate_and_log_config(self, ctx: RuntimeContext) -> bool:
+        errors, warnings = validate_config(ctx.cfg)
+        for msg in warnings:
+            print(f"[WARN] {msg}")
+            ctx.logger.warning("config_warning: %s", msg)
+        if not errors:
+            return True
+
+        for msg in errors:
+            print(f"[ERROR] {msg}")
+            ctx.logger.error("config_error: %s", msg)
+
+        meta = build_run_metadata(
+            ctx.cfg,
+            run_id=ctx.run_id,
+            start_time=ctx.cfg.backtest.start_time,
+            end_time=ctx.cfg.backtest.end_time,
+            fast_pipeline=ctx.cfg.run.fast_pipeline,
+            strategy_module=ctx.cfg.strategy.module,
+            strategy_meta=None,
+            extra={"status": "failed", "reason": "config_validation"},
+        )
+        write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
+        ctx.warn_collector.emit_summary(ctx.raw_print)
+        return False
+
+    def _log_run_start(self, ctx: RuntimeContext) -> None:
+        print(
+            "[RUN] fast_pipeline=%s compute_metrics=%s build_trade_segments=%s"
+            % (
+                bool(ctx.cfg.run.fast_pipeline),
+                bool(ctx.cfg.run.compute_metrics),
+                bool(ctx.cfg.run.build_trade_segments),
+            )
+        )
+        prefixes = ",".join(ctx.cfg.backtest.universe_prefixes) or "ALL"
+        ctx.logger.info(
+            "run_start run_id=%s module=%s universe_prefixes=%s exclude_bj=%s exclude_st=%s",
+            ctx.run_id,
+            ctx.cfg.strategy.module,
+            prefixes,
+            ctx.cfg.backtest.exclude_bj,
+            ctx.cfg.backtest.exclude_st,
+        )
+
+    def _clear_outputs_if_needed(self, ctx: RuntimeContext) -> None:
+        if ctx.cfg.run.clear_all_tables:
+            print("开始清理输出目录（已限定为 config.paths.* 输出路径，避免误删源码）...")
+            clear_output_files(ctx.cfg, store=ctx.store)
+            print("清理完成")
+            return
+        if ctx.cfg.run.clear_outputs:
+            print("开始清理输出目录...")
+            clear_output_files(ctx.cfg, store=ctx.store)
+
+    def _load_strategy_or_fail(self, ctx: RuntimeContext):
+        try:
+            strategy = load_strategy(ctx.cfg.strategy.module)
+            set_strategy_module(strategy)
+            print(f"[STRATEGY] 已加载策略: {strategy}")
+            return strategy
+        except Exception as e:
+            ctx.logger.exception("strategy_load_failed module=%s", ctx.cfg.strategy.module)
+            print(f"[ERROR] 无法加载策略: {e}")
+            print("请检查 config.ini 的 [strategy] module 配置或 STRATEGY_MODULE 环境变量")
+
+            meta = build_run_metadata(
+                ctx.cfg,
+                run_id=ctx.run_id,
+                start_time=ctx.cfg.backtest.start_time,
+                end_time=ctx.cfg.backtest.end_time,
+                fast_pipeline=ctx.cfg.run.fast_pipeline,
+                strategy_module=ctx.cfg.strategy.module,
+                strategy_meta=None,
+                extra={"status": "failed", "reason": f"load_strategy: {e}"},
+            )
+            write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
+            ctx.warn_collector.emit_summary(ctx.raw_print)
+            return None
+
+    def _log_strategy_contract(self, ctx: RuntimeContext):
+        spec = get_strategy_spec()
+        try:
+            from core.strategy_spec import get_strategy_risk_config
+
+            risk_cfg = get_strategy_risk_config()
+            if risk_cfg.enabled:
+                warn_dd = float(risk_cfg.warn_dd)
+                danger_dd = float(risk_cfg.danger_dd)
+                lock_dd = float(risk_cfg.lock_dd)
+                if not (lock_dd <= danger_dd <= warn_dd <= 0):
+                    msg = (
+                        "risk_control thresholds not ordered: "
+                        f"lock={lock_dd}, danger={danger_dd}, warn={warn_dd} "
+                        "(expected lock<=danger<=warn<=0)"
+                    )
+                    print(f"[WARN] {msg}")
+                    ctx.logger.warning("risk_control_config %s", msg)
+        except Exception as e:
+            ctx.logger.warning("risk_control_config_invalid error=%s", e)
+
+        print(
+            f"[STRATEGY] TopN={int(spec.top_n)} "
+            f"sort_spec={list(spec.sort_spec)} "
+            f"portfolio={int(spec.portfolio_num_j)}x{int(spec.portfolio_num_i)}"
+        )
+        ctx.logger.info("strategy_loaded run_id=%s module=%s", ctx.run_id, ctx.cfg.strategy.module)
+        return spec
+
+    def _write_running_metadata(self, ctx: RuntimeContext, *, strategy_meta) -> dict[str, Any]:
+        meta = build_run_metadata(
+            ctx.cfg,
+            run_id=ctx.run_id,
+            start_time=ctx.cfg.backtest.start_time,
+            end_time=ctx.cfg.backtest.end_time,
+            fast_pipeline=ctx.cfg.run.fast_pipeline,
+            strategy_module=ctx.cfg.strategy.module,
+            strategy_meta=strategy_meta,
+            extra={"status": "running"},
+        )
+        write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
+        return meta
+
+    def _run_backtest(self, ctx: RuntimeContext, strategy):
+        try:
+            return run_portfolio_backtest(
+                ctx.cfg.backtest.start_time,
+                ctx.cfg.backtest.end_time,
+                trade_func=strategy.trade_function,
+                logger=ctx.logger,
+                run_id=ctx.run_id,
+                store=ctx.store,
+            )
+        except Exception as e:
+            ctx.logger.exception("run_portfolio_backtest_failed run_id=%s", ctx.run_id)
+            meta = ctx.meta or self._write_running_metadata(ctx, strategy_meta=None)
+            meta["extra"]["status"] = "failed"
+            meta["extra"]["reason"] = f"run_portfolio_backtest: {e}"
+            meta["duration_sec"] = float(time.time() - ctx.start_ts)
+            write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
+            ctx.warn_collector.emit_summary(ctx.raw_print)
+            raise
+
+    def _print_final_summary(self, ctx: RuntimeContext, merged_df: pd.DataFrame | None) -> None:
+        ctx.warn_collector.emit_summary(ctx.raw_print)
+        ctx.raw_print("\n" + "=" * 50)
+        ctx.raw_print("全部任务完成")
+        ctx.raw_print(f"回测周期: {ctx.cfg.backtest.start_time} ~ {ctx.cfg.backtest.end_time}")
+        ctx.raw_print("回测范围: 创业板、科创板")
+        ctx.raw_print(f"总耗时: {time.time() - ctx.start_ts:.2f} 秒")
+
+        if merged_df is None or merged_df.empty or "sum_net_value" not in merged_df.columns:
+            return
+
+        final_net_value = merged_df["sum_net_value"].iloc[-1]
+        max_drawdown = compute_max_drawdown(merged_df["sum_net_value"])
+        ctx.raw_print(f"累计收益率: {(final_net_value - 1) * 100:.2f}%")
+        ctx.raw_print(f"最大回撤: {max_drawdown * 100:.2f}%")
+
+        meta = ctx.meta or self._write_running_metadata(ctx, strategy_meta=None)
+        meta["result"] = {
+            "final_net_value": float(final_net_value),
+            "cum_return": float(final_net_value - 1),
+            "max_drawdown": float(max_drawdown),
+        }
+        ctx.meta = meta
+
+    def _write_completed_metadata(self, ctx: RuntimeContext) -> None:
+        meta = ctx.meta or self._write_running_metadata(ctx, strategy_meta=None)
+        meta["duration_sec"] = float(time.time() - ctx.start_ts)
+        meta["extra"]["status"] = "completed"
+        write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
+        ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
+
+
+def run_application() -> None:
+    BacktestApplication().run()
+

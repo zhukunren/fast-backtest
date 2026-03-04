@@ -1,0 +1,48 @@
+"""
+Signal processing shared helpers.
+"""
+from __future__ import annotations
+
+import pandas as pd
+
+from core.constants import COL_TRADE_DATE
+
+_BOARD_TIME_CACHE: dict[tuple[int, str], pd.Series] = {}
+
+
+def get_board_time_series_cached(build_board_time_ok, board_code: str) -> pd.Series:
+    """
+    Cache board timing series by (callable identity, board code).
+    """
+    key = (id(build_board_time_ok), str(board_code))
+    cached = _BOARD_TIME_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    board_df = build_board_time_ok(board_code)
+    if board_df is None or board_df.empty:
+        raise ValueError(f"板块指数数据为空: {board_code}")
+    if COL_TRADE_DATE not in board_df.columns:
+        raise KeyError(f"板块指数缺少列 {COL_TRADE_DATE}: {board_code}")
+
+    value_col = "board_time_ok" if "board_time_ok" in board_df.columns else "time_ok"
+    if value_col not in board_df.columns:
+        raise KeyError(f"板块指数缺少列 board_time_ok/time_ok: {board_code}")
+
+    out = pd.Series(
+        board_df[value_col].astype(bool).to_numpy(),
+        index=pd.to_datetime(board_df[COL_TRADE_DATE], errors="raise").dt.normalize(),
+    )
+    out = out[~out.index.duplicated(keep="last")]
+    _BOARD_TIME_CACHE[key] = out
+    return out
+
+
+def clear_board_time_cache() -> None:
+    _BOARD_TIME_CACHE.clear()
+
+
+__all__ = [
+    "clear_board_time_cache",
+    "get_board_time_series_cached",
+]

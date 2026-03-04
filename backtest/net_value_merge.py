@@ -1,0 +1,378 @@
+"""
+Net value merge and risk summary helpers.
+"""
+from __future__ import annotations
+
+import os
+from typing import Dict, Optional
+
+import numpy as np
+import pandas as pd
+
+from config import get_config
+from core import MemoryStore, assert_sorted_unique, ensure_trade_date_normalized, get_strategy_spec
+from core.constants import COL_TRADE_DATE, POSITION_UTILIZATION_THRESHOLD
+from core.execution_policy import get_execution_policy
+from core.global_store import require_store
+from core.logging_utils import log_info, log_warn
+from core.normalizers import dedup_by_trade_date
+from core.pipeline_io import is_fast_pipeline, should_write_outputs
+from core.strategy_spec import get_strategy_risk_config
+
+from .net_value_positions import add_position_and_returns_cash, add_position_and_returns_close_auto
+from .risk_control import apply_risk_control
+
+
+def _get_risk_cfg():
+    return get_strategy_risk_config()
+
+
+def _slot_initial_capital(cfg) -> float:
+    try:
+        spec = get_strategy_spec()
+        slots = int(spec.portfolio_num_j) * int(spec.portfolio_num_i)
+    except Exception:
+        slots = 1
+    total = float(getattr(cfg.portfolio, "initial_capital", 1.0) or 1.0)
+    if slots <= 0:
+        slots = 1
+    return total / slots
+
+
+def _summarize_risk_control(name: str, df: pd.DataFrame) -> dict:
+    out = {"portfolio": name}
+    if "risk_state" in df.columns:
+        state_counts = df["risk_state"].value_counts(dropna=False).to_dict()
+        for key, val in state_counts.items():
+            out[f"risk_state_{key}"] = int(val)
+    if "dd_state" in df.columns:
+        dd_counts = df["dd_state"].value_counts(dropna=False).to_dict()
+        for key, val in dd_counts.items():
+            out[f"dd_state_{key}"] = int(val)
+    if "drawdown" in df.columns:
+        out["max_drawdown"] = float(pd.to_numeric(df["drawdown"], errors="coerce").min())
+    if "utilization_rate" in df.columns:
+        out["avg_utilization"] = float(pd.to_numeric(df["utilization_rate"], errors="coerce").mean())
+    return out
+
+
+def _write_risk_summary(
+    processed: dict[str, pd.DataFrame],
+    *,
+    store: MemoryStore,
+    output_folder: str | None = None,
+) -> None:
+    if not processed:
+        return
+    rows = []
+    for name, df in processed.items():
+        if df is None or df.empty:
+            continue
+        rows.append(_summarize_risk_control(name, df))
+    if not rows:
+        return
+    summary_df = pd.DataFrame(rows)
+    cfg = get_config()
+    fast_pipeline = is_fast_pipeline(cfg)
+    if fast_pipeline:
+        store = require_store(store, name="_write_risk_summary")
+        store.risk_control_summary_df = summary_df.copy()
+        log_info(f"[RISK_SUMMARY] stored=memory rows={len(summary_df)}")
+        return
+    out_dir = output_folder or str(cfg.paths.net_value_unique_date)
+    os.makedirs(out_dir, exist_ok=True)
+    output_path = os.path.join(out_dir, "risk_control_summary.csv")
+    summary_df.to_csv(output_path, index=False)
+    log_info(f"[RISK_SUMMARY] stored={output_path} rows={len(summary_df)}")
+
+
+def _build_risk_events(name: str, df: pd.DataFrame) -> list[dict]:
+    if df is None or df.empty:
+        return []
+    if "trade_date" in df.columns:
+        dates = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+    else:
+        dates = pd.Series(pd.to_datetime(df.index, errors="raise").normalize())
+    util_col = None
+    for col in ("final_position_ratio", "utilization_rate", "position"):
+        if col in df.columns:
+            util_col = col
+            break
+    if util_col is None:
+        return []
+    ratios = pd.to_numeric(df[util_col], errors="coerce").fillna(1.0).to_numpy(dtype="float64")
+    active = ratios < POSITION_UTILIZATION_THRESHOLD
+    if not active.any():
+        return []
+
+    risk_state = df["risk_state"].astype(str).to_numpy() if "risk_state" in df.columns else None
+    dd_state = df["dd_state"].astype(str).to_numpy() if "dd_state" in df.columns else None
+    drawdown = pd.to_numeric(df["drawdown"], errors="coerce").to_numpy() if "drawdown" in df.columns else None
+
+    rows: list[dict] = []
+    start_idx = None
+    for i in range(len(active)):
+        if active[i] and start_idx is None:
+            start_idx = i
+            continue
+        if (not active[i]) and (start_idx is not None):
+            end_idx = i - 1
+            row = {
+                "portfolio": name,
+                "trigger_date": dates.iloc[start_idx],
+                "end_date": dates.iloc[end_idx],
+                "duration_days": int(end_idx - start_idx + 1),
+                "recovery_date": dates.iloc[i],
+            }
+            if risk_state is not None:
+                row["trigger_risk_state"] = risk_state[start_idx]
+            if dd_state is not None:
+                row["trigger_dd_state"] = dd_state[start_idx]
+            if drawdown is not None:
+                row["min_drawdown"] = float(np.nanmin(drawdown[start_idx : end_idx + 1]))
+            rows.append(row)
+            start_idx = None
+
+    if start_idx is not None:
+        end_idx = len(active) - 1
+        row = {
+            "portfolio": name,
+            "trigger_date": dates.iloc[start_idx],
+            "end_date": dates.iloc[end_idx],
+            "duration_days": int(end_idx - start_idx + 1),
+            "recovery_date": None,
+        }
+        if risk_state is not None:
+            row["trigger_risk_state"] = risk_state[start_idx]
+        if dd_state is not None:
+            row["trigger_dd_state"] = dd_state[start_idx]
+        if drawdown is not None:
+            row["min_drawdown"] = float(np.nanmin(drawdown[start_idx : end_idx + 1]))
+        rows.append(row)
+
+    return rows
+
+
+def _write_risk_events(
+    processed: dict[str, pd.DataFrame],
+    *,
+    store: MemoryStore,
+    output_folder: str | None = None,
+) -> None:
+    if not processed:
+        return
+    rows: list[dict] = []
+    for name, df in processed.items():
+        rows.extend(_build_risk_events(name, df))
+    if not rows:
+        return
+    events_df = pd.DataFrame(rows)
+    cfg = get_config()
+    fast_pipeline = is_fast_pipeline(cfg)
+    if fast_pipeline:
+        store = require_store(store, name="_write_risk_events")
+        store.risk_control_events_df = events_df.copy()
+        log_info(f"[RISK_EVENTS] stored=memory rows={len(events_df)}")
+        return
+    out_dir = output_folder or str(cfg.paths.net_value_unique_date)
+    os.makedirs(out_dir, exist_ok=True)
+    output_path = os.path.join(out_dir, "risk_control_events.csv")
+    events_df.to_csv(output_path, index=False)
+    log_info(f"[RISK_EVENTS] stored={output_path} rows={len(events_df)}")
+
+
+def merge_net_value_from_trading_dfs(
+    trading_dfs: Dict[str, pd.DataFrame],
+    *,
+    store: MemoryStore,
+    output_folder: Optional[str] = None,
+    detail_output_folder: Optional[str] = None,
+    execution_policy=None,
+) -> pd.DataFrame:
+    execution_policy = execution_policy or get_execution_policy()
+    if not trading_dfs:
+        raise ValueError("trading_dfs 为空，无法合并净值。")
+
+    cfg = get_config()
+    fast_pipeline = is_fast_pipeline(cfg)
+    write_outputs = should_write_outputs(cfg)
+    store = require_store(store, name="merge_net_value_from_trading_dfs")
+    risk_cfg = _get_risk_cfg()
+    write_file = write_outputs
+    write_detail = write_outputs
+    if detail_output_folder is None:
+        detail_output_folder = str(cfg.paths.return_date_with_returns)
+    if write_detail:
+        os.makedirs(detail_output_folder, exist_ok=True)
+
+    processed = {}
+    for name, df in trading_dfs.items():
+        if df is None or df.empty:
+            raise ValueError(f"{name}: trading_df 为空，无法计算净值。")
+        if str(getattr(cfg.portfolio, "engine", "legacy")).lower() == "slot":
+            processed_df = add_position_and_returns_cash(
+                df,
+                initial_capital=_slot_initial_capital(cfg),
+                execution_policy=execution_policy,
+            )
+        else:
+            processed_df = add_position_and_returns_close_auto(df, execution_policy=execution_policy)
+        cost_summary = processed_df.attrs.get("cost_summary")
+        if risk_cfg.enabled:
+            processed_df = apply_risk_control(
+                processed_df,
+                allow_intraday=bool(execution_policy.allow_intraday),
+                enable_nv=risk_cfg.enable_nv,
+                enable_dd=risk_cfg.enable_dd,
+                warn_dd=risk_cfg.warn_dd,
+                danger_dd=risk_cfg.danger_dd,
+                lock_dd=risk_cfg.lock_dd,
+                nv_warn=risk_cfg.nv_warn,
+                nv_danger=risk_cfg.nv_danger,
+                nv_clear=risk_cfg.nv_clear,
+                nv_ratios=risk_cfg.nv_ratios,
+                dd_ratios=risk_cfg.dd_ratios,
+            )
+            if cost_summary is not None:
+                processed_df.attrs["cost_summary"] = cost_summary
+        if write_detail:
+            output_name = f"{name}_with_returns.csv"
+            output_path = os.path.join(detail_output_folder, output_name)
+            processed_df.to_csv(output_path, index=False)
+        processed[name] = processed_df
+
+    if risk_cfg.enabled:
+        _write_risk_summary(processed, store=store, output_folder=output_folder)
+        _write_risk_events(processed, store=store, output_folder=output_folder)
+
+    if not processed:
+        raise ValueError("processed 为空，无法合并净值。")
+
+    cost_rows = []
+    for name, df in processed.items():
+        summary = df.attrs.get("cost_summary")
+        if not summary:
+            continue
+        row = {"portfolio": name}
+        row.update(summary)
+        cost_rows.append(row)
+    if cost_rows:
+        cost_rows = sorted(cost_rows, key=lambda r: str(r["portfolio"]).casefold())
+        cost_df = pd.DataFrame(cost_rows)
+        cost_df["cost_drag_pct"] = pd.to_numeric(cost_df["cost_drag"], errors="coerce") * 100.0
+        cols = [
+            "portfolio",
+            "buy_cnt",
+            "sell_cnt",
+            "net_value_pre_cost",
+            "net_value_post_cost",
+            "cost_drag_pct",
+            "cost_rate_sum",
+        ]
+        cost_df = cost_df.loc[:, [c for c in cols if c in cost_df.columns]]
+        store.cost_summary_df = cost_df.copy()
+        if not bool(cfg.run.quiet):
+            log_info("[COST_SUMMARY] per-portfolio trade counts and cost impact:")
+            log_info(cost_df.to_string(index=False))
+        total_buy = int(pd.to_numeric(cost_df["buy_cnt"], errors="coerce").fillna(0).sum())
+        total_sell = int(pd.to_numeric(cost_df["sell_cnt"], errors="coerce").fillna(0).sum())
+        avg_pre = float(pd.to_numeric(cost_df["net_value_pre_cost"], errors="coerce").mean())
+        avg_post = float(pd.to_numeric(cost_df["net_value_post_cost"], errors="coerce").mean())
+        total_drag = np.nan
+        if np.isfinite(avg_pre) and avg_pre:
+            if np.isfinite(avg_post):
+                total_drag = 1.0 - (avg_post / avg_pre)
+        if not bool(cfg.run.quiet):
+            drag_pct = f"{total_drag * 100:.2f}%" if np.isfinite(total_drag) else "nan"
+            log_info(
+                "[COST_SUMMARY] total_buy="
+                f"{total_buy} total_sell={total_sell} avg_pre_nv={avg_pre:.6f} avg_post_nv={avg_post:.6f} cost_drag={drag_pct}"
+            )
+
+    if fast_pipeline:
+        store.return_date_with_returns_dict.clear()
+        store.return_date_with_returns_dict.update({k: v.copy() for k, v in processed.items()})
+
+    dfs = []
+    pos_frames = []
+    for name, df in processed.items():
+        if df is None or df.empty:
+            raise ValueError(f"{name}: processed df 为空。")
+        if "trade_date" not in df.columns or "net_value" not in df.columns:
+            raise KeyError(f"{name}: 缺少 trade_date/net_value 列，无法合并净值。")
+
+        util_col = None
+        for col in ("final_position_ratio", "utilization_rate", "position"):
+            if col in df.columns:
+                util_col = col
+                break
+
+        use_cols = ["trade_date", "net_value"]
+        if util_col is not None and util_col not in use_cols:
+            use_cols.append(util_col)
+
+        temp = df.loc[:, use_cols].copy()
+        temp = ensure_trade_date_normalized(temp, col=COL_TRADE_DATE)
+        temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        dup_mask = temp.duplicated(subset=[COL_TRADE_DATE])
+        if dup_mask.any():
+            dup_cnt = int(dup_mask.sum())
+            sample = temp.loc[dup_mask, [COL_TRADE_DATE]].head(5).to_dict(orient="records")
+            log_warn(f"{name}: trade_date duplicates {dup_cnt}, sample={sample}; keeping last per date.")
+        temp = dedup_by_trade_date(
+            temp,
+            date_col=COL_TRADE_DATE,
+            keep="last",
+            sort_cols=[COL_TRADE_DATE],
+            sort_asc=[True],
+        )
+        assert_sorted_unique(temp, [COL_TRADE_DATE], name=f"{name} trade_date")
+        temp["net_value"] = pd.to_numeric(temp["net_value"], errors="raise")
+        temp = temp.set_index(COL_TRADE_DATE)
+        if util_col is None:
+            temp["utilization_rate"] = 0.0
+        else:
+            temp["utilization_rate"] = pd.to_numeric(temp[util_col], errors="coerce").fillna(0.0)
+        temp["position_value"] = temp["net_value"] * temp["utilization_rate"]
+
+        net_df = temp.loc[:, ["net_value"]].rename(columns={"net_value": f"{name}_with_returns_net_value"})
+        pos_df = temp.loc[:, ["position_value"]].rename(columns={"position_value": f"{name}_position_value"})
+        dfs.append(net_df)
+        pos_frames.append(pos_df)
+
+    if not dfs:
+        raise ValueError("dfs 为空，无法合并净值。")
+
+    merged = pd.concat(dfs, axis=1, sort=True).sort_index()
+    value_cols = list(merged.columns)
+    merged[value_cols] = merged[value_cols].apply(pd.to_numeric, errors="raise").ffill()
+    merged["sum_net_value"] = merged[value_cols].mean(axis=1, skipna=True)
+
+    if pos_frames:
+        pos_df = pd.concat(pos_frames, axis=1, sort=True).sort_index()
+        pos_cols = list(pos_df.columns)
+        pos_df[pos_cols] = pos_df[pos_cols].apply(pd.to_numeric, errors="coerce")
+        pos_df = pos_df.reindex(merged.index).ffill()
+        sum_nv = merged[value_cols].sum(axis=1, skipna=True)
+        sum_pos = pos_df[pos_cols].sum(axis=1, skipna=True)
+        ratio = sum_pos / sum_nv.replace(0, np.nan)
+        merged["utilization_rate"] = ratio.fillna(0.0).to_numpy()
+        merged["position_value"] = (sum_pos / len(pos_cols)).to_numpy()
+
+    out = merged.reset_index().rename(columns={"index": "trade_date"})
+
+    store.merged_net_value_df = out.copy()
+
+    if write_file:
+        out_dir = output_folder or str(cfg.paths.net_value_unique_date)
+        os.makedirs(out_dir, exist_ok=True)
+        output_path = os.path.join(out_dir, "merged_net_value_with_sum.csv")
+        out.to_csv(output_path, index=False)
+        log_info(f"已成功保存合并文件到: {output_path}")
+    elif fast_pipeline:
+        log_info("已完成净值合并（fast_pipeline=1：输出写入内存 merged_net_value_df）")
+
+    return out
+
+
+__all__ = ["merge_net_value_from_trading_dfs"]
