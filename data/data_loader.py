@@ -8,6 +8,7 @@ import re
 import hashlib
 import configparser
 import datetime as dt
+import time
 from pathlib import Path
 from typing import Optional, List
 from bisect import bisect_left, bisect_right
@@ -26,6 +27,31 @@ _MYSQL_ENGINE_CACHE = {}
 _OFFSET_CLAMP_WARNED = False
 _SQL_TABLE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.]+$")
 _SQL_COLUMN_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
+_DEFAULT_STOCK_BASIC_CACHE_TTL_SEC = 24 * 60 * 60
+_DEFAULT_THS_INDEX_DAILY_CACHE_TTL_SEC = 6 * 60 * 60
+_DEFAULT_TRADE_CAL_CACHE_TTL_SEC = 24 * 60 * 60
+
+
+def _read_cache_ttl_seconds(env_key: str, default_ttl: int) -> int:
+    raw = os.environ.get(env_key)
+    if raw is None or str(raw).strip() == "":
+        return max(int(default_ttl), 0)
+    try:
+        return max(int(str(raw).strip()), 0)
+    except Exception:
+        return max(int(default_ttl), 0)
+
+
+def _is_cache_fresh(path: Path, *, ttl_seconds: int) -> bool:
+    if not path.exists():
+        return False
+    if int(ttl_seconds) <= 0:
+        return False
+    try:
+        age = time.time() - float(path.stat().st_mtime)
+    except Exception:
+        return False
+    return age <= float(ttl_seconds)
 
 
 def _quote_sql_identifier(identifier: str, *, kind: str, allow_dot: bool = False) -> str:
@@ -517,6 +543,10 @@ def read_thsindex_daily_from_mysql(
     cache_enabled = str(os.environ.get("THS_INDEX_DAILY_CACHE", "1")).strip().lower() not in {
         "0", "false", "no", "off"
     }
+    cache_ttl_sec = _read_cache_ttl_seconds(
+        "THS_INDEX_DAILY_CACHE_TTL_SEC",
+        _DEFAULT_THS_INDEX_DAILY_CACHE_TTL_SEC,
+    )
     cache_root = Path(cfg.paths.signal_data).parent / "cache"
     start_key = start_ts.strftime("%Y%m%d") if start_ts is not None else "NONE"
     end_key = end_ts.strftime("%Y%m%d") if end_ts is not None else "NONE"
@@ -537,7 +567,7 @@ def read_thsindex_daily_from_mysql(
     cols_hash = hashlib.md5(cols_sig.encode("utf-8")).hexdigest()[:10]
     code_key = str(ths_index_code).replace("/", "_").replace("\\", "_").replace(":", "_")
     cache_path = cache_root / f"thsindex_daily_{code_key}_{start_key}_{end_key}_{cols_hash}.csv"
-    if cache_enabled and cache_path.exists():
+    if cache_enabled and _is_cache_fresh(cache_path, ttl_seconds=cache_ttl_sec):
         try:
             df_cache = pd.read_csv(cache_path)
             df_cache.columns = df_cache.columns.astype(str)
@@ -794,6 +824,10 @@ def get_all_stocks() -> pd.DataFrame:
     cfg = get_config()
     cache_root = Path(cfg.paths.signal_data).parent / "cache"
     cache_path = cache_root / "stock_basic_L.csv"
+    cache_ttl_sec = _read_cache_ttl_seconds(
+        "STOCK_BASIC_CACHE_TTL_SEC",
+        _DEFAULT_STOCK_BASIC_CACHE_TTL_SEC,
+    )
     force_refresh = str(os.environ.get("STOCK_BASIC_FORCE_REFRESH", "")).strip().lower() in {
         "1",
         "true",
@@ -802,7 +836,7 @@ def get_all_stocks() -> pd.DataFrame:
         "on",
     }
 
-    if (not force_refresh) and cache_path.exists():
+    if (not force_refresh) and _is_cache_fresh(cache_path, ttl_seconds=cache_ttl_sec):
         try:
             data = pd.read_csv(cache_path, dtype=str, encoding="utf-8-sig")
             data.columns = data.columns.astype(str)
@@ -922,7 +956,8 @@ def get_trade_calendar(start_date: str, end_date: str, exchange: str = '') -> pd
     cache_root = Path(cfg.paths.signal_data).parent / "cache"
     cache_key = f"trade_cal_{exchange_val}_{start_date}_{end_date}".replace("/", "_").replace("\\", "_")
     cache_path = cache_root / f"{cache_key}.csv"
-    if cache_path.exists():
+    cache_ttl_sec = _read_cache_ttl_seconds("TRADE_CAL_CACHE_TTL_SEC", _DEFAULT_TRADE_CAL_CACHE_TTL_SEC)
+    if _is_cache_fresh(cache_path, ttl_seconds=cache_ttl_sec):
         try:
             df = pd.read_csv(cache_path)
             df.columns = df.columns.astype(str)

@@ -1254,16 +1254,6 @@ def backtest_all_stocks(
     joblib_backend = str(os.environ.get("JOBLIB_BACKEND", "loky") or "loky").strip().lower()
     if joblib_backend not in {"loky", "threading"}:
         joblib_backend = "loky"
-    # Fast pipeline 下主要瓶颈在进程通信与数据库并发，过高并发会放大调度和IO争用。
-    # 默认配置未显式覆盖 N_JOBS 时，优先采用经验上更稳的上限。
-    if (
-        joblib_backend == "loky"
-        and fast_pipeline
-        and (not compute_metrics)
-        and os.environ.get("N_JOBS") is None
-        and int(n_jobs) > 16
-    ):
-        n_jobs = 16
     log_info(
         f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs} backend={joblib_backend}"
     )
