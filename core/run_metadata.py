@@ -463,7 +463,9 @@ def build_run_metadata(
         "env_overrides": _safe_env_snapshot(env_keys),
         "versions": _version_snapshot(),
     }
-    meta["git"] = _git_snapshot(Path(cfg.paths.repo_root))
+    run_quiet = _truthy(os.environ.get("RUN_QUIET"), default=False)
+    include_git = _truthy(os.environ.get("RUN_META_GIT"), default=(not run_quiet))
+    meta["git"] = _git_snapshot(Path(cfg.paths.repo_root)) if include_git else None
     data_manifest = _build_data_manifest()
     if data_manifest is not None:
         meta["data_manifest"] = data_manifest

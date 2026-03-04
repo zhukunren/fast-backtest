@@ -326,7 +326,9 @@ def build_trade_segments(
         meta = price_meta_cache.get(code)
         if meta is not None:
             return meta
-        dates = price_df[COL_TRADE_DATE].to_numpy()
+        dates = price_df[COL_TRADE_DATE].to_numpy(copy=False)
+        if not np.issubdtype(dates.dtype, np.datetime64):
+            dates = pd.to_datetime(dates, errors="raise").to_numpy()
         dirs = price_df[SIGNAL_COL_DIRECTION].to_numpy(copy=False)
         meta = {
             "dates": dates,
@@ -337,7 +339,6 @@ def build_trade_segments(
             "low": price_df["low"].to_numpy(copy=False),
             "dir": dirs,
             "volume": (price_df["volume"].to_numpy(copy=False) if "volume" in price_df.columns else None),
-            "date_index": pd.Index(dates),
             "sell_pos": np.flatnonzero(dirs == DIRECTION_SELL),
             "last_idx": int(len(price_df) - 1),
         }
@@ -444,6 +445,7 @@ def build_trade_segments(
     with tqdm(total=total, desc="处理中", disable=bool(cfg.run.quiet)) as pbar:
         for date in trade_days:
             date = pd.Timestamp(date).normalize()
+            date_np = np.datetime64(date, "ns")
             base_signals = signals_by_date.get(date, [])
             extra_signals = candidate_by_date.get(date, [])
             signals: List[str] = []
@@ -455,8 +457,12 @@ def build_trade_segments(
 
             for key in keys:
                 rows = dfs_rows[key]
-                last_date = pd.Timestamp(rows[-1][COL_TRADE_DATE]).normalize()
-                if last_date != date:
+                last_date = rows[-1][COL_TRADE_DATE]
+                if isinstance(last_date, pd.Timestamp):
+                    last_match = (last_date == date)
+                else:
+                    last_match = (np.datetime64(last_date, "ns") == date_np)
+                if not last_match:
                     pbar.update(1)
                     continue
 
@@ -491,9 +497,9 @@ def build_trade_segments(
                             continue
 
                         meta = _get_price_meta(code, price_df)
-                        idx_arr = meta["date_index"].get_indexer([date])
-                        idx = int(idx_arr[0])
-                        if idx < 0:
+                        dates_arr = meta["dates"]
+                        idx = int(np.searchsorted(dates_arr, date_np, side="left"))
+                        if idx >= len(dates_arr) or dates_arr[idx] != date_np:
                             skip_missing_price += 1
                             continue
                         if idx >= meta["last_idx"]:

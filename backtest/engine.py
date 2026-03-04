@@ -53,28 +53,25 @@ def _is_expected_missing_data_error(exc: Exception) -> bool:
     return any(hint.lower() in msg for hint in _EXPECTED_MISSING_DATA_HINTS)
 
 
-def _strategy_token_from(trade_func=None) -> tuple[str, str]:
+def _strategy_token_from(
+    trade_func=None,
+    strategy_module_name: str | None = None,
+) -> tuple[str, str]:
     if trade_func is not None and hasattr(trade_func, "__self__") and trade_func.__self__ is not None:
         return ("bound", str(id(trade_func.__self__)))
     if trade_func is not None:
         return ("func", str(id(trade_func)))
+    if strategy_module_name:
+        return ("module", str(strategy_module_name))
     cfg = get_config()
     return ("module", str(cfg.strategy.module))
 
 
-def _ensure_strategy_ready(trade_func=None) -> None:
+def _ensure_strategy_ready(trade_func=None, strategy_module_name: str | None = None) -> None:
     global _STRATEGY_READY, _STRATEGY_TOKEN
-    token = _strategy_token_from(trade_func)
+    token = _strategy_token_from(trade_func, strategy_module_name=strategy_module_name)
     if _STRATEGY_READY and _STRATEGY_TOKEN == token:
         return
-
-    try:
-        get_strategy_module()
-        _STRATEGY_READY = True
-        _STRATEGY_TOKEN = token
-        return
-    except Exception:
-        pass
 
     if trade_func is not None and hasattr(trade_func, "__self__") and trade_func.__self__ is not None:
         set_strategy_module(trade_func.__self__)
@@ -82,8 +79,20 @@ def _ensure_strategy_ready(trade_func=None) -> None:
         _STRATEGY_TOKEN = token
         return
 
-    cfg = get_config()
-    strategy = load_strategy(cfg.strategy.module)
+    if trade_func is not None:
+        try:
+            get_strategy_module()
+            _STRATEGY_READY = True
+            _STRATEGY_TOKEN = token
+            return
+        except Exception:
+            pass
+
+    module_name = str(strategy_module_name or "").strip()
+    if not module_name:
+        cfg = get_config()
+        module_name = str(cfg.strategy.module)
+    strategy = load_strategy(module_name)
     set_strategy_module(strategy)
     _STRATEGY_READY = True
     _STRATEGY_TOKEN = token
@@ -302,18 +311,16 @@ def _read_price_df(
     stock_code: str,
     start_time_read: str,
     end_time_read: str,
-) -> tuple[pd.DataFrame, float, pd.Timestamp, pd.Timestamp]:
-    start_ts = pd.to_datetime(start_time_read, format="%Y%m%d")
-    end_ts = pd.to_datetime(end_time_read, format="%Y%m%d")
+) -> tuple[pd.DataFrame, float]:
     t_read_start = time.perf_counter()
     df = read_ohlcv_from_mysql(
         stock_code,
         "stock",
-        start_date=start_ts.strftime("%Y%m%d"),
-        end_date=end_ts.strftime("%Y%m%d"),
+        start_date=start_time_read,
+        end_date=end_time_read,
     )
     t_read_sec = time.perf_counter() - t_read_start
-    return df, t_read_sec, start_ts, end_ts
+    return df, t_read_sec
 
 
 def _apply_trade_func_and_state_machine(
@@ -953,12 +960,14 @@ def backtest_one_stock(
     stock_code: str,
     start_time: str,
     end_time: str,
-    trade_func: callable,
+    trade_func: callable | None,
     verbose: bool = False,
     compute_metrics: bool = True,
     return_payload: bool = False,
     return_status: bool = False,
     execution_policy=None,
+    resolved_window: tuple[str, str, pd.Timestamp | None, pd.Timestamp | None] | None = None,
+    strategy_module_name: str | None = None,
 ) -> Optional[Dict[str, Any]]:
     """
     单票回测
@@ -976,7 +985,13 @@ def backtest_one_stock(
         回测结果字典或None（return_status=True 时，失败返回含 _skip_reason 的字典）
     """
     cfg = get_config()
-    _ensure_strategy_ready(trade_func)
+    _ensure_strategy_ready(trade_func, strategy_module_name=strategy_module_name)
+    if trade_func is None:
+        strategy_module = get_strategy_module()
+        resolved_trade_func = getattr(strategy_module, "trade_function", None)
+        if not callable(resolved_trade_func):
+            raise StrategyError(f"{stock_code}: strategy_module.trade_function 不可调用。")
+        trade_func = resolved_trade_func
     spec = get_strategy_spec()
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
@@ -1008,19 +1023,22 @@ def backtest_one_stock(
             payload["_skip_error"] = str(err)
         return payload
 
-    try:
-        start_time_read, end_time_read, start_eval, end_eval = _resolve_trade_window(
-            cfg=cfg,
-            stock_code=stock_code,
-            start_time=start_time,
-            end_time=end_time,
-            offset_days=offset_days,
-        )
-    except Exception as e:
-        raise ConfigurationError(f"{stock_code}: 计算预热交易日失败: {e}") from e
+    if resolved_window is not None:
+        start_time_read, end_time_read, start_eval, end_eval = resolved_window
+    else:
+        try:
+            start_time_read, end_time_read, start_eval, end_eval = _resolve_trade_window(
+                cfg=cfg,
+                stock_code=stock_code,
+                start_time=start_time,
+                end_time=end_time,
+                offset_days=offset_days,
+            )
+        except Exception as e:
+            raise ConfigurationError(f"{stock_code}: 计算预热交易日失败: {e}") from e
 
     try:
-        df, t_read_sec, start_ts, end_ts = _read_price_df(
+        df, t_read_sec = _read_price_df(
             stock_code=stock_code,
             start_time_read=start_time_read,
             end_time_read=end_time_read,
@@ -1035,15 +1053,18 @@ def backtest_one_stock(
     if df is None or df.empty:
         return _skip("empty_price_df")
 
-    _check_trade_calendar(
-        df,
-        stock_code=stock_code,
-        start_eval=start_eval,
-        end_eval=end_eval,
-        start_ts=start_ts,
-        end_ts=end_ts,
-        cfg=cfg,
-    )
+    if bool(cfg.run.check_trade_calendar) and (not bool(cfg.run.quiet)):
+        start_ts = pd.to_datetime(start_time_read, format="%Y%m%d", errors="raise").normalize()
+        end_ts = pd.to_datetime(end_time_read, format="%Y%m%d", errors="raise").normalize()
+        _check_trade_calendar(
+            df,
+            stock_code=stock_code,
+            start_eval=start_eval,
+            end_eval=end_eval,
+            start_ts=start_ts,
+            end_ts=end_ts,
+            cfg=cfg,
+        )
     if collect_warmup_shortfall:
         warmup_shortfall_info = _collect_warmup_shortfall(
             df,
@@ -1071,7 +1092,14 @@ def backtest_one_stock(
         return _skip("no_signal")
 
     price_cols = [c for c in ["trade_date", "stock_code", "open", "close", "high", "low", "direction", "volume"] if c in df.columns]
-    df_price = df.loc[:, price_cols]
+    price_src = df
+    if fast_pipeline and (not compute_metrics) and (SIGNAL_COL_DIRECTION in df.columns):
+        buy_mask = (df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).to_numpy(dtype=bool, copy=False)
+        if buy_mask.any():
+            first_buy_pos = int(np.argmax(buy_mask))
+            if first_buy_pos > 0:
+                price_src = df.iloc[first_buy_pos:]
+    df_price = price_src.loc[:, price_cols]
     # _normalized_price_frame 仅在索引也满足标准化约定时再打标，
     # 否则 PriceDataCache 会跳过 reset_index，导致后续 idx/iloc 混用错误。
     if not isinstance(df_price.index, pd.RangeIndex):
@@ -1185,9 +1213,10 @@ def backtest_all_stocks(
     store = require_store(store, name="backtest_all_stocks")
 
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
+    resolved_window: tuple[str, str, pd.Timestamp | None, pd.Timestamp | None] | None = None
     if offset_days > 0:
         try:
-            compute_trade_date_offset(
+            start_time_read, end_time_read = compute_trade_date_offset(
                 start_time,
                 end_time,
                 offset_days,
@@ -1197,6 +1226,9 @@ def backtest_all_stocks(
                 allow_clamp=True,
                 stock_code="ALL",
             )
+            start_eval = pd.to_datetime(start_time, format="%Y%m%d", errors="raise").normalize()
+            end_eval = pd.to_datetime(end_time, format="%Y%m%d", errors="raise").normalize()
+            resolved_window = (start_time_read, end_time_read, start_eval, end_eval)
         except Exception as e:
             raise ConfigurationError(f"offset_days 总览计算失败: {e}") from e
 
@@ -1235,6 +1267,29 @@ def backtest_all_stocks(
     log_info(
         f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs} backend={joblib_backend}"
     )
+    worker_trade_func = trade_func if joblib_backend != "loky" else None
+    strategy_module_name = str(cfg.strategy.module)
+
+    skip_items = []
+    all_results = []
+    t1_total_shift = 0
+    t1_total_fail = 0
+    t1_stock_cnt = 0
+
+    def _collect_t1(summary: object) -> None:
+        nonlocal t1_total_shift, t1_total_fail, t1_stock_cnt
+        if not isinstance(summary, dict):
+            return
+        shift = int(summary.pop("_t1_shift_cnt", 0) or 0)
+        fail = int(summary.pop("_t1_shift_fail_cnt", 0) or 0)
+        if shift or fail:
+            t1_total_shift += shift
+            t1_total_fail += fail
+            t1_stock_cnt += 1
+
+    if fast_pipeline:
+        store.signal_data_dict.clear()
+        store.stock_data_dict.clear()
 
     t1_prev = os.environ.get("T1_LOG_AGG")
     offset_warn_prev = os.environ.get("OFFSET_CLAMP_LOG")
@@ -1245,25 +1300,49 @@ def backtest_all_stocks(
             n_jobs=n_jobs,
             backend=joblib_backend,
             batch_size=batch_size,
-            pre_dispatch=n_jobs,
+            pre_dispatch="2*n_jobs",
+            return_as="generator",
         )
         if joblib_backend == "loky":
             parallel_kwargs["inner_max_num_threads"] = 1
 
         iterable = stock_code_list if bool(cfg.run.quiet) else tqdm(stock_code_list)
-        results = Parallel(**parallel_kwargs)(
+        results_iter = Parallel(**parallel_kwargs)(
             delayed(backtest_one_stock)(
                 code,
                 start_time,
                 end_time,
-                trade_func,
+                worker_trade_func,
                 compute_metrics=compute_metrics,
                 return_payload=fast_pipeline,
                 return_status=True,
                 execution_policy=execution_policy,
+                resolved_window=resolved_window,
+                strategy_module_name=strategy_module_name,
             )
             for code in iterable
         )
+
+        for item in results_iter:
+            if isinstance(item, dict) and item.get("_skip_reason"):
+                skip_items.append(item)
+                continue
+            if item is None:
+                continue
+
+            if fast_pipeline and isinstance(item, dict) and "summary" in item:
+                summary = item["summary"]
+                _collect_t1(summary)
+                all_results.append(summary)
+                sig = item.get("signal_df")
+                if isinstance(sig, pd.DataFrame) and (not sig.empty):
+                    store.signal_data_dict[item.get("stock_code") or sig["stock_code"].iloc[0]] = sig
+                price_df = item.get("price_df")
+                if isinstance(price_df, pd.DataFrame) and (not price_df.empty):
+                    store.stock_data_dict[item.get("stock_code")] = price_df
+            else:
+                _collect_t1(item)
+                all_results.append(item)
     finally:
         if t1_prev is None:
             os.environ.pop("T1_LOG_AGG", None)
@@ -1274,15 +1353,6 @@ def backtest_all_stocks(
         else:
             os.environ["OFFSET_CLAMP_LOG"] = offset_warn_prev
 
-    skip_items = []
-    kept = []
-    for item in results:
-        if isinstance(item, dict) and item.get("_skip_reason"):
-            skip_items.append(item)
-            continue
-        if item is not None:
-            kept.append(item)
-    results = kept
     log_info("[OK] 批量回测完成")
 
     if skip_items:
@@ -1300,43 +1370,6 @@ def backtest_all_stocks(
                 code = row.get("stock_code")
                 err = row.get("_skip_error")
                 log_info(f"[DIAG] - {code}: {err}")
-
-    t1_total_shift = 0
-    t1_total_fail = 0
-    t1_stock_cnt = 0
-
-    def _collect_t1(summary: object) -> None:
-        nonlocal t1_total_shift, t1_total_fail, t1_stock_cnt
-        if not isinstance(summary, dict):
-            return
-        shift = int(summary.pop("_t1_shift_cnt", 0) or 0)
-        fail = int(summary.pop("_t1_shift_fail_cnt", 0) or 0)
-        if shift or fail:
-            t1_total_shift += shift
-            t1_total_fail += fail
-            t1_stock_cnt += 1
-
-    all_results = []
-    if fast_pipeline:
-        store.signal_data_dict.clear()
-        store.stock_data_dict.clear()
-        for item in results:
-            if isinstance(item, dict) and "summary" in item:
-                _collect_t1(item["summary"])
-                all_results.append(item["summary"])
-                sig = item.get("signal_df")
-                if isinstance(sig, pd.DataFrame) and (not sig.empty):
-                    store.signal_data_dict[item.get("stock_code") or sig["stock_code"].iloc[0]] = sig
-                price_df = item.get("price_df")
-                if isinstance(price_df, pd.DataFrame) and (not price_df.empty):
-                    store.stock_data_dict[item.get("stock_code")] = price_df
-            else:
-                _collect_t1(item)
-                all_results.append(item)
-    else:
-        for item in results:
-            _collect_t1(item)
-        all_results.extend(results)
 
     if t1_total_shift or t1_total_fail:
         log_info(

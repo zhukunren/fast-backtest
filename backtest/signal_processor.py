@@ -169,12 +169,13 @@ def read_and_concat_signal_dict(
     stock_df_dict: dict[str, pd.DataFrame],
     *,
     allowed_stock_codes: set[str] | None = None,
+    build_report: bool = True,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
     从内存字典读取信号数据并合并。
     """
     all_dfs = []
-    records = []
+    records = [] if build_report else None
 
     keys = sorted(stock_df_dict.keys(), key=str)
     if allowed_stock_codes is not None:
@@ -184,13 +185,16 @@ def read_and_concat_signal_dict(
         df = stock_df_dict.get(stock)
 
         if df is None:
-            records.append({"stock": stock, "status": "failed", "reason": "df_is_none"})
+            if build_report:
+                records.append({"stock": stock, "status": "failed", "reason": "df_is_none"})
             continue
         if not isinstance(df, pd.DataFrame):
-            records.append({"stock": stock, "status": "failed", "reason": f"not_a_dataframe: {type(df)}"})
+            if build_report:
+                records.append({"stock": stock, "status": "failed", "reason": f"not_a_dataframe: {type(df)}"})
             continue
         if df.empty:
-            records.append({"stock": stock, "status": "empty", "reason": "empty_dataframe"})
+            if build_report:
+                records.append({"stock": stock, "status": "empty", "reason": "empty_dataframe"})
             continue
 
         if bool(df.attrs.get(SIGNAL_NORMALIZED_ATTR, False)):
@@ -199,26 +203,28 @@ def read_and_concat_signal_dict(
             try:
                 df_norm = normalize_signal_frame(df)
             except Exception as e:
-                records.append({
-                    "stock": stock,
-                    "status": "failed",
-                    "reason": f"invalid_signal_df: {e}",
-                    "rows": int(df.shape[0]),
-                    "cols": int(df.shape[1]),
-                })
+                if build_report:
+                    records.append({
+                        "stock": stock,
+                        "status": "failed",
+                        "reason": f"invalid_signal_df: {e}",
+                        "rows": int(df.shape[0]),
+                        "cols": int(df.shape[1]),
+                    })
                 continue
 
         all_dfs.append(df_norm)
-        records.append({
-            "stock": stock,
-            "status": "ok",
-            "reason": "",
-            "rows": int(df_norm.shape[0]),
-            "cols": int(df_norm.shape[1]),
-        })
+        if build_report:
+            records.append({
+                "stock": stock,
+                "status": "ok",
+                "reason": "",
+                "rows": int(df_norm.shape[0]),
+                "cols": int(df_norm.shape[1]),
+            })
 
     combined_df = pd.concat(all_dfs, ignore_index=True) if all_dfs else pd.DataFrame()
-    report_df = pd.DataFrame(records)
+    report_df = pd.DataFrame(records) if build_report else pd.DataFrame()
     return combined_df, report_df
 
 
@@ -498,7 +504,11 @@ def save_signal_data(
     if fast_pipeline:
         if not store.signal_data_dict:
             raise RuntimeError("fast_pipeline=1 但 signal_data_dict 为空：请先运行批量回测生成信号。")
-        df, read_report = read_and_concat_signal_dict(store.signal_data_dict, allowed_stock_codes=allowed_stock_codes)
+        df, read_report = read_and_concat_signal_dict(
+            store.signal_data_dict,
+            allowed_stock_codes=allowed_stock_codes,
+            build_report=(not bool(cfg.run.quiet)),
+        )
     else:
         df, read_report = read_and_concat_signal_files(signal_dir, allowed_stock_codes=allowed_stock_codes)
 
