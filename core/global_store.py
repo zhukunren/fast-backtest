@@ -4,10 +4,6 @@
 """
 from __future__ import annotations
 
-import threading
-import contextvars
-from typing import Dict, Optional
-
 import pandas as pd
 
 _STORE_DEFAULTS = {
@@ -34,7 +30,7 @@ _STORE_FIELDS = set(_STORE_DEFAULTS.keys())
 
 
 class MemoryStore:
-    """内存上下文；线程/协程隔离。"""
+    """内存上下文；通过依赖注入显式传递。"""
 
     def __init__(self) -> None:
         for name, factory in _STORE_DEFAULTS.items():
@@ -60,13 +56,9 @@ class MemoryStore:
         self.portfolio_fills_df = None
 
 
-_STORE_LOCAL = threading.local()  # 线程隔离
-_STORE_CTX: contextvars.ContextVar[MemoryStore | None] = contextvars.ContextVar("codex_store", default=None)
-
-
-def clear_memory_outputs(store: MemoryStore | None = None) -> None:
+def clear_memory_outputs(*, store: MemoryStore) -> None:
     """清理所有内存数据"""
-    (store or get_store()).clear()
+    require_store(store, name="clear_memory_outputs").clear()
     try:
         from strategies.strategy_utils import clear_timing_cache
     except Exception:
@@ -75,35 +67,8 @@ def clear_memory_outputs(store: MemoryStore | None = None) -> None:
         clear_timing_cache()
 
 
-def _get_thread_store() -> MemoryStore | None:
-    return getattr(_STORE_LOCAL, "store", None)
-
-
-def _set_thread_store(store: MemoryStore) -> None:
-    _STORE_LOCAL.store = store
-
-
-def get_store() -> MemoryStore:
-    """
-    懒初始化的 store：
-    - 优先使用 asyncio ContextVar，保障协程隔离
-    - 否则回退线程本地存储
-    """
-    store = _STORE_CTX.get()
-    if store is None:
-        store = _get_thread_store()
-    if store is None:
-        store = MemoryStore()
-        _set_thread_store(store)
-        _STORE_CTX.set(store)
-    return store
-
-
 def create_store() -> MemoryStore:
-    store = MemoryStore()
-    _STORE_CTX.set(store)
-    _set_thread_store(store)
-    return store
+    return MemoryStore()
 
 
 def require_store(store: MemoryStore | None, *, name: str) -> MemoryStore:

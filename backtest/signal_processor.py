@@ -15,7 +15,6 @@ from config import get_config
 from core import (
     get_strategy_spec,
     resolve_trade_function,
-    get_store,
     get_strategy_module,
     MemoryStore,
     normalize_signal_frame,
@@ -199,7 +198,7 @@ def read_and_concat_signal_dict(
 
 
 
-def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd.DataFrame:
+def _precheck_tradable(df: pd.DataFrame, store: MemoryStore) -> pd.DataFrame:
     """
     对买入信号做可成交预检：
     - 次日开盘涨停则过滤（板块化限幅，与撮合层一致）
@@ -213,8 +212,7 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
     if not (cfg.run.precheck_tradable_topn and cons):
         return df
 
-    if fast_pipeline:
-        store = require_store(store, name="_precheck_tradable")
+    store = require_store(store, name="_precheck_tradable")
     df = df.copy()
     df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
     df = df.reset_index(drop=True)
@@ -327,8 +325,8 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore | None = None) -> pd
 def build_all_trade_segments(
     df: pd.DataFrame,
     *,
+    store: MemoryStore,
     trade_func=None,
-    store: MemoryStore | None = None,
     execution_policy=None,
     ctx: ExecutionContext | None = None,
 ) -> None:
@@ -339,10 +337,7 @@ def build_all_trade_segments(
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
     allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
-    if fast_pipeline:
-        store = require_store(store, name="build_all_trade_segments")
-    else:
-        store = store or get_store()
+    store = require_store(store, name="build_all_trade_segments")
     output_dir = str(cfg.paths.signal_data)
     if write_outputs:
         os.makedirs(output_dir, exist_ok=True)
@@ -448,13 +443,13 @@ def build_all_trade_segments(
 
 def save_signal_data(
     *,
+    store: MemoryStore,
     build_trade_segments: bool = False,
     return_data: bool = False,
     start_time: str | None = None,
     end_time: str | None = None,
     trade_func=None,
     allowed_stock_codes: set[str] | None = None,
-    store: MemoryStore | None = None,
     execution_policy=None,
     ctx: ExecutionContext | None = None,
     logger=None,
@@ -466,10 +461,7 @@ def save_signal_data(
     spec = get_strategy_spec()
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
-    if fast_pipeline:
-        store = require_store(store, name="save_signal_data")
-    else:
-        store = store or get_store()
+    store = require_store(store, name="save_signal_data")
     execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
 
     cal_start = str(start_time or cfg.tushare.trade_cal_start or cfg.backtest.start_time)

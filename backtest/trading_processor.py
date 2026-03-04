@@ -14,7 +14,6 @@ from config import get_config
 from core import (
     get_strategy_spec,
     resolve_trade_function,
-    get_store,
     MemoryStore,
     ExecutionContext,
     ensure_trade_date_normalized,
@@ -164,11 +163,12 @@ def extract_trade_segment(price_df: pd.DataFrame, start_date: pd.Timestamp, *, p
 
 
 def build_trade_segments(
+    *,
+    store: MemoryStore,
     clear_outputs: bool = True,
     signal_df: Optional[pd.DataFrame] = None,
     trade_days: Optional[List[pd.Timestamp] | pd.DataFrame] = None,
     trade_func=None,
-    store: MemoryStore | None = None,
     execution_policy=None,
     ctx: ExecutionContext | None = None,
 ) -> Dict[str, pd.DataFrame]:
@@ -177,10 +177,7 @@ def build_trade_segments(
     write_outputs = should_write_outputs(cfg)
     allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
     trade_func = resolve_trade_function(trade_func)
-    if fast_pipeline:
-        store = require_store(store, name="build_trade_segments")
-    else:
-        store = store or get_store()
+    store = require_store(store, name="build_trade_segments")
 
     folders = [str(cfg.paths.return_date), str(cfg.paths.return_date_with_returns)]
     if clear_outputs:
@@ -411,9 +408,13 @@ def build_trade_segments(
 
                         try:
                             seg = extract_trade_segment(price_df, date, preprocessed=True)
-                        except Exception:
+                        except (KeyError, ValueError, RuntimeError):
                             skip_missing_price += 1
                             continue
+                        except Exception as e:
+                            raise RuntimeError(
+                                f"extract_trade_segment 出现系统级异常: code={code} date={date.date()} err={e}"
+                            ) from e
 
                         seg_for_concat = seg
                         if len(seg_for_concat) >= 2:

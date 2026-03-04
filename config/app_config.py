@@ -419,7 +419,7 @@ def load_config() -> AppConfig:
     # --- strategy ---
     strategy_module = _pick_env("STRATEGY_MODULE", parser.get("strategy", "module", fallback="")).strip()
     if not strategy_module:
-        strategy_module = "strategies.builtin.rsi30_rsi75d"
+        strategy_module = "strategies.builtin.breakout_20"
     strategy = StrategyConfig(module=strategy_module)
 
     # --- mysql ---

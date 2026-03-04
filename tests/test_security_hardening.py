@@ -46,6 +46,19 @@ def test_plaintext_password_is_migrated_on_startup(tmp_path):
     assert auth.authenticate("legacy", "legacy123") is not None
 
 
+def test_inactive_user_cannot_authenticate(tmp_path):
+    users_file = tmp_path / "users.json"
+    auth = SimpleAuthSystem(users_file)
+    assert auth.create_user("bob", "pwd123", "Bob", "bob@example.com")
+
+    users = json.loads(users_file.read_text(encoding="utf-8"))
+    users["bob"]["is_active"] = False
+    users_file.write_text(json.dumps(users, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    assert auth.authenticate("bob", "pwd123") is None
+    assert auth.is_user_active("bob") is False
+
+
 @pytest.mark.parametrize(
     ("identifier", "allow_dot", "expected"),
     [
@@ -86,3 +99,16 @@ def trade_function(df):
 """
     with pytest.raises(ValueError, match="strategy_unsafe_import"):
         validate_strategy_code_security(code, source="unit_test_unsafe")
+
+
+def test_strategy_security_rejects_builtins_getattr_bypass():
+    code = """
+b = __builtins__
+imp = b["__import__"] if isinstance(b, dict) else getattr(b, "__import__")
+os_mod = imp("os")
+
+def trade_function(df):
+    return df
+"""
+    with pytest.raises(ValueError):
+        validate_strategy_code_security(code, source="unit_test_bypass")

@@ -11,7 +11,7 @@ import pandas as pd
 
 from config import get_config
 from core.execution_policy import get_execution_policy
-from core import get_store, MemoryStore, get_strategy_spec, ensure_trade_date_normalized, assert_sorted_unique
+from core import MemoryStore, get_strategy_spec, ensure_trade_date_normalized, assert_sorted_unique
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.logging_utils import log_info, log_warn
@@ -46,6 +46,11 @@ def _get_risk_cfg():
     return get_strategy_risk_config()
 
 
+def _stable_net_value(daily_returns: pd.Series | np.ndarray) -> np.ndarray:
+    growth = np.asarray(1.0 + np.asarray(daily_returns, dtype="float64"), dtype=np.longdouble)
+    return np.cumprod(growth, dtype=np.longdouble).astype("float64")
+
+
 def _slot_initial_capital(cfg) -> float:
     try:
         spec = get_strategy_spec()
@@ -78,7 +83,7 @@ def _summarize_risk_control(name: str, df: pd.DataFrame) -> dict:
 def _write_risk_summary(
     processed: dict[str, pd.DataFrame],
     *,
-    store: MemoryStore | None = None,
+    store: MemoryStore,
     output_folder: str | None = None,
 ) -> None:
     if not processed:
@@ -175,7 +180,7 @@ def _build_risk_events(name: str, df: pd.DataFrame) -> list[dict]:
 def _write_risk_events(
     processed: dict[str, pd.DataFrame],
     *,
-    store: MemoryStore | None = None,
+    store: MemoryStore,
     output_folder: str | None = None,
 ) -> None:
     if not processed:
@@ -249,7 +254,7 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
 
     df["position"] = positions
     df["daily_return"] = daily_returns
-    df["net_value"] = (1 + pd.Series(daily_returns)).cumprod()
+    df["net_value"] = _stable_net_value(pd.Series(daily_returns))
 
     if apply_costs:
         buy_exec = pd.Series(False, index=df.index)
@@ -295,7 +300,7 @@ def _apply_costs_rate(
     if sell_rate:
         df.loc[sell_exec, "cost_rate"] = df.loc[sell_exec, "cost_rate"] + sell_rate
     df["daily_return"] = df["daily_return"] - df["cost_rate"]
-    df["net_value"] = (1 + df["daily_return"]).cumprod()
+    df["net_value"] = _stable_net_value(df["daily_return"])
     return df
 
 
@@ -866,7 +871,7 @@ def add_position_and_returns_close(
     df["buy_price"] = df["open"].where(buy_exec, np.nan)
     df["sell_price"] = df["close"].where(sell_exec, np.nan)
     df["daily_return"] = pd.Series(daily_return, index=df.index, dtype="float64")
-    df["net_value"] = (1 + df["daily_return"]).cumprod()
+    df["net_value"] = _stable_net_value(df["daily_return"])
 
     entry_price = df["open"].where(buy_exec, np.nan)
     entry_price_ffill = entry_price.ffill()
@@ -892,9 +897,9 @@ def add_position_and_returns_close(
 def merge_net_value_from_trading_dfs(
     trading_dfs: Dict[str, pd.DataFrame],
     *,
+    store: MemoryStore,
     output_folder: Optional[str] = None,
     detail_output_folder: Optional[str] = None,
-    store: MemoryStore | None = None,
     execution_policy=None,
 ) -> pd.DataFrame:
     execution_policy = execution_policy or get_execution_policy()
@@ -904,10 +909,7 @@ def merge_net_value_from_trading_dfs(
     cfg = get_config()
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
-    if fast_pipeline:
-        store = require_store(store, name="merge_net_value_from_trading_dfs")
-    else:
-        store = store or get_store()
+    store = require_store(store, name="merge_net_value_from_trading_dfs")
     risk_cfg = _get_risk_cfg()
     # 仅由 fast_pipeline 控制是否落盘
     write_file = write_outputs

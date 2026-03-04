@@ -14,11 +14,11 @@ from config import get_config
 from core import (
     get_strategy_spec,
     write_strategy_spec,
-    get_store,
     MemoryStore,
     ExecutionContext,
     get_execution_context,
 )
+from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline
 from core.logging_utils import log_info, log_warn, log_metric
 from core.timing import StageTimer
@@ -36,9 +36,9 @@ def run_portfolio_backtest(
     end_time: str,
     trade_func: callable,
     *,
+    store: MemoryStore,
     logger=None,
     run_id: str | None = None,
-    store: MemoryStore | None = None,
 ) -> Optional[pd.DataFrame]:
     """
     执行完整的组合回测流程
@@ -59,11 +59,7 @@ def run_portfolio_backtest(
     t0 = time.time()
     cfg = get_config()
     fast_pipeline = is_fast_pipeline(cfg)
-    if fast_pipeline:
-        from core.global_store import require_store
-        store = require_store(store, name="run_portfolio_backtest")
-    else:
-        store = store or get_store()
+    store = require_store(store, name="run_portfolio_backtest")
     spec = get_strategy_spec()
     execution_policy = get_execution_context(cfg).execution_policy
     ctx = get_execution_context(cfg)

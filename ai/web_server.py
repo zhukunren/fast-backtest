@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-import ast
+import ipaddress
 import json
 import os
 import re
@@ -56,6 +56,10 @@ from .strategy_generator import StrategyGenerator
 from .client_factory import build_llm_client
 from .auth_system import get_auth_system
 from .path_utils import sanitize_strategy_name
+from .strategy_security import (
+    validate_strategy_code_security as _core_validate_strategy_code_security,
+    validate_strategy_path_security as _core_validate_strategy_path_security,
+)
 from .user_management import (
     UserRole,
     FeatureManager,
@@ -68,7 +72,6 @@ app.config["JSON_AS_ASCII"] = False
 
 # Session配置
 app.secret_key = secrets.token_hex(32)
-app.config["SESSION_TYPE"] = "filesystem"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=24)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -89,22 +92,49 @@ def _access_log_start() -> None:
     g._req_start = perf_counter()
 
 
+def _forbidden_request(error_code: str):
+    if request.path.startswith("/api/"):
+        return jsonify({"ok": False, "error": error_code}), 403
+    return "forbidden", 403
+
+
+def _csrf_token_from_request() -> str:
+    token = request.headers.get("X-CSRF-Token", "").strip()
+    if token:
+        return token
+    if request.form:
+        return str(request.form.get("csrf_token", "")).strip()
+    return ""
+
+
+def _is_csrf_exempt_path(path: str) -> bool:
+    return path == "/login"
+
+
 @app.before_request
 def _same_origin_guard():
     """
-    对状态变更 API 做同源校验，降低 CSRF 风险。
+    对状态变更请求做同源校验，降低 CSRF 风险。
     """
     if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
         return None
-    if not request.path.startswith("/api/"):
+    if _is_csrf_exempt_path(request.path):
         return None
 
     origin = request.headers.get("Origin", "").strip()
     referer = request.headers.get("Referer", "").strip()
     if origin and not _same_origin(origin):
-        return jsonify({"ok": False, "error": "forbidden_origin"}), 403
+        return _forbidden_request("forbidden_origin")
     if (not origin) and referer and not _same_origin(referer):
-        return jsonify({"ok": False, "error": "forbidden_origin"}), 403
+        return _forbidden_request("forbidden_origin")
+    if (not origin) and (not referer):
+        return _forbidden_request("forbidden_origin")
+
+    if request.path == "/logout":
+        expected = str(session.get("csrf_token", "")).strip()
+        provided = _csrf_token_from_request()
+        if not expected or not provided or not secrets.compare_digest(expected, provided):
+            return _forbidden_request("invalid_csrf_token")
     return None
 
 
@@ -113,7 +143,7 @@ def _access_log_finish(response):
     try:
         start = getattr(g, "_req_start", None)
         ms = (perf_counter() - start) * 1000.0 if start is not None else -1.0
-        remote = request.headers.get("X-Forwarded-For", request.remote_addr or "")
+        remote = _client_ip()
         user_id = session.get("user_id") if "user_id" in session else ""
         role = session.get("role") if "role" in session else ""
         query_keys = ",".join(sorted(request.args.keys()))
@@ -183,37 +213,22 @@ LOGIN_LOCK = threading.Lock()
 JOB_RETENTION_HOURS = max(1, int(os.environ.get("WEB_JOB_RETENTION_HOURS", "24")))
 JOB_MAX_RECORDS = max(100, int(os.environ.get("WEB_JOB_MAX_RECORDS", "500")))
 
-# 策略代码安全校验（用于 Web 生成/回测入口）
-_BANNED_IMPORT_ROOTS = {
-    "os",
-    "sys",
-    "subprocess",
-    "socket",
-    "shutil",
-    "pathlib",
-    "importlib",
-    "ctypes",
-    "multiprocessing",
-    "threading",
-    "requests",
-    "urllib",
-    "http",
-    "builtins",
+# 反向代理/来源IP
+WEB_TRUST_PROXY = str(os.environ.get("WEB_TRUST_PROXY", "")).strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
 }
-_BANNED_CALL_NAMES = {"eval", "exec", "compile", "open", "__import__", "input", "breakpoint"}
-_BANNED_ATTR_CALLS = {
-    "os.system",
-    "os.popen",
-    "os.remove",
-    "os.unlink",
-    "os.rmdir",
-    "shutil.rmtree",
-    "subprocess.Popen",
-    "subprocess.run",
-    "subprocess.call",
-    "subprocess.check_call",
-    "subprocess.check_output",
-}
+_TRUSTED_PROXIES_RAW = str(
+    os.environ.get("WEB_TRUSTED_PROXIES", "127.0.0.1/32,::1/128"),
+).strip()
+
+# VIP任务资源上限（防止单任务占用过多资源）
+WEB_VIP_MAX_ITERS_LIMIT = max(1, int(os.environ.get("WEB_VIP_MAX_ITERS_LIMIT", "20")))
+WEB_VIP_CANDIDATE_COUNT_LIMIT = max(1, int(os.environ.get("WEB_VIP_CANDIDATE_COUNT_LIMIT", "8")))
+WEB_VIP_GEN_WORKERS_LIMIT = max(1, int(os.environ.get("WEB_VIP_GEN_WORKERS_LIMIT", "4")))
+
 _SYMBOL_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.]{0,31}$")
 
 
@@ -242,11 +257,58 @@ def _session_effective_role() -> UserRole:
     return role if datetime.now() < vip_until else UserRole.USER
 
 
+def _parse_trusted_proxy_networks(raw: str) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for item in str(raw or "").split(","):
+        token = item.strip()
+        if not token:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(token, strict=False))
+        except Exception:
+            WEB_LOGGER.warning("invalid trusted proxy network ignored: %s", token)
+    return tuple(networks)
+
+
+TRUSTED_PROXY_NETWORKS = _parse_trusted_proxy_networks(_TRUSTED_PROXIES_RAW)
+
+
+def _ip_in_trusted_proxy_networks(ip_raw: str) -> bool:
+    if not TRUSTED_PROXY_NETWORKS:
+        return False
+    try:
+        ip_obj = ipaddress.ip_address(str(ip_raw or "").strip())
+    except Exception:
+        return False
+    return any(ip_obj in net for net in TRUSTED_PROXY_NETWORKS)
+
+
+def _normalize_forwarded_ip(raw: str) -> str:
+    token = str(raw or "").strip()
+    if not token:
+        return ""
+    try:
+        ip_obj = ipaddress.ip_address(token)
+    except Exception:
+        return ""
+    return str(ip_obj)
+
+
 def _client_ip() -> str:
+    remote = _normalize_forwarded_ip(request.remote_addr or "")
+    if not remote:
+        remote = "unknown"
+    if not WEB_TRUST_PROXY:
+        return remote
+    if not _ip_in_trusted_proxy_networks(remote):
+        return remote
+
     forwarded = request.headers.get("X-Forwarded-For", "").strip()
-    if forwarded:
-        return forwarded.split(",")[0].strip() or "unknown"
-    return request.remote_addr or "unknown"
+    if not forwarded:
+        return remote
+    first_ip = forwarded.split(",")[0].strip()
+    forwarded_ip = _normalize_forwarded_ip(first_ip)
+    return forwarded_ip or remote
 
 
 def _login_rate_limited(ip: str) -> bool:
@@ -295,42 +357,8 @@ def _is_builtin_strategy_path(path: Path) -> bool:
     return _is_under(path, builtin_root)
 
 
-def _get_attr_chain(node: ast.AST) -> str:
-    parts: list[str] = []
-    cur = node
-    while isinstance(cur, ast.Attribute):
-        parts.append(cur.attr)
-        cur = cur.value
-    if isinstance(cur, ast.Name):
-        parts.append(cur.id)
-    return ".".join(reversed(parts))
-
-
 def _validate_strategy_code_security(code: str, *, source: str) -> None:
-    try:
-        tree = ast.parse(code)
-    except SyntaxError as e:
-        raise ValueError(f"strategy_syntax_invalid: {source}: {e}") from None
-
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.split(".")[0]
-                if root in _BANNED_IMPORT_ROOTS:
-                    raise ValueError(f"strategy_unsafe_import: {alias.name}")
-        elif isinstance(node, ast.ImportFrom):
-            mod = str(node.module or "")
-            root = mod.split(".")[0] if mod else ""
-            if root in _BANNED_IMPORT_ROOTS:
-                raise ValueError(f"strategy_unsafe_import: {mod}")
-        elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name):
-                if node.func.id in _BANNED_CALL_NAMES:
-                    raise ValueError(f"strategy_unsafe_call: {node.func.id}")
-            elif isinstance(node.func, ast.Attribute):
-                chain = _get_attr_chain(node.func)
-                if chain in _BANNED_ATTR_CALLS:
-                    raise ValueError(f"strategy_unsafe_call: {chain}")
+    _core_validate_strategy_code_security(code, source=source)
 
 
 def _validate_strategy_path_security(path: Path) -> None:
@@ -338,8 +366,7 @@ def _validate_strategy_path_security(path: Path) -> None:
     # builtin 策略视为受信任发布内容；用户侧策略执行前必须过静态安全校验
     if _is_builtin_strategy_path(p):
         return
-    code = p.read_text(encoding="utf-8")
-    _validate_strategy_code_security(code, source=str(p))
+    _core_validate_strategy_path_security(p)
 
 
 def _prune_jobs_locked() -> None:
@@ -433,11 +460,24 @@ def _build_legacy_status_payload(job: JobRecord) -> dict:
     }
 
 
+def _is_session_user_active() -> bool:
+    user_id = str(session.get("user_id", "")).strip()
+    if not user_id:
+        return False
+    try:
+        return get_auth_system().is_user_active(user_id)
+    except Exception:
+        return False
+
+
 def require_login(f):
     """登录装饰器 - 检查用户是否已登录"""
     @wraps(f)
     def wrapper(*args, **kwargs):
         if "user_id" not in session:
+            return redirect(url_for("login"))
+        if not _is_session_user_active():
+            session.clear()
             return redirect(url_for("login"))
         return f(*args, **kwargs)
     return wrapper
@@ -448,6 +488,9 @@ def require_vip(f):
     @wraps(f)
     def wrapper(*args, **kwargs):
         if "user_id" not in session:
+            return redirect(url_for("login"))
+        if not _is_session_user_active():
+            session.clear()
             return redirect(url_for("login"))
 
         user_role = _session_effective_role()
@@ -580,6 +623,17 @@ def _normalize_date(value: str) -> str:
         return f"{m.group(1)}{m.group(2)}{m.group(3)}"
     digits = re.sub(r"\D", "", s)
     return digits[:8] if len(digits) >= 8 else s
+
+
+def _parse_int_with_default(value: object, *, default: int) -> int:
+    try:
+        return int(value)
+    except Exception:
+        return int(default)
+
+
+def _clamp_int(value: int, *, min_value: int, max_value: int) -> int:
+    return max(min_value, min(max_value, value))
 
 
 def _normalize_percent_target(value: object, *, allow_percent: bool) -> float:
@@ -1175,6 +1229,7 @@ DASHBOARD_TEMPLATE = """
                 <span class="badge badge-user">用户</span>
                 {% endif %}
                 <form method="POST" action="/logout" style="display: inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="logout-btn">退出登录</button>
                 </form>
             </div>
@@ -1705,7 +1760,10 @@ HTML_TEMPLATE = """
         <a href="/dashboard" class="navbar-brand">AI Strategy Agent</a>
         <div class="navbar-menu">
             <span id="user-display"></span>
-            <a href="/logout" class="logout-link">退出</a>
+            <form method="POST" action="/logout" style="display: inline;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="logout-link">退出</button>
+            </form>
         </div>
     </div>
 
@@ -2083,6 +2141,7 @@ def login():
     _clear_login_failures(client_ip)
     effective_role = user_profile.get_effective_role()
 
+    session.clear()
     # 存储到session
     session["user_id"] = user_profile.user_id
     session["username"] = user_profile.username
@@ -2094,7 +2153,7 @@ def login():
     return redirect(url_for("dashboard"))
 
 
-@app.route("/logout", methods=["GET", "POST"])
+@app.route("/logout", methods=["POST"])
 def logout():
     """登出"""
     session.clear()
@@ -2178,6 +2237,7 @@ def api_user_info():
         "username": session.get("username"),
         "role": user_role.value,
         "vip_until": session.get("vip_until"),
+        "csrf_token": session.get("csrf_token"),
         "remaining_calls": remaining_calls,
         "features": [f.type.value for f in FeatureManager.get_user_features(user_role)],
     })
@@ -2839,15 +2899,22 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
     cfg = get_config()
     start_time = _normalize_date(payload.get("start_time") or cfg.backtest.start_time)
     end_time = _normalize_date(payload.get("end_time") or cfg.backtest.end_time)
-    max_iters = int(payload.get("max_iters") or cfg.ai.max_iters or 5)
-    try:
-        candidate_count = int(payload.get("candidate_count") or payload.get("candidates_per_iter") or 0)
-    except Exception:
-        candidate_count = 0
-    try:
-        candidate_gen_workers = int(payload.get("candidate_gen_workers") or 0)
-    except Exception:
+    cfg_max_iters = _parse_int_with_default(getattr(cfg.ai, "max_iters", 5), default=5)
+    max_iters_raw = payload.get("max_iters", cfg_max_iters)
+    max_iters = _parse_int_with_default(max_iters_raw, default=cfg_max_iters)
+    max_iters = _clamp_int(max_iters, min_value=1, max_value=WEB_VIP_MAX_ITERS_LIMIT)
+
+    cfg_candidate_default = _parse_int_with_default(getattr(cfg.ai, "candidates_per_iter", 1), default=1)
+    candidate_raw = payload.get("candidate_count") or payload.get("candidates_per_iter") or cfg_candidate_default
+    candidate_count = _parse_int_with_default(candidate_raw, default=cfg_candidate_default)
+    candidate_count = _clamp_int(candidate_count, min_value=1, max_value=WEB_VIP_CANDIDATE_COUNT_LIMIT)
+
+    cfg_workers_default = _parse_int_with_default(getattr(cfg.ai, "candidate_gen_workers", 0), default=0)
+    workers_raw = payload.get("candidate_gen_workers", cfg_workers_default)
+    candidate_gen_workers = _parse_int_with_default(workers_raw, default=cfg_workers_default)
+    if candidate_gen_workers < 0:
         candidate_gen_workers = 0
+    candidate_gen_workers = min(candidate_gen_workers, WEB_VIP_GEN_WORKERS_LIMIT, candidate_count)
     goal = payload.get("goal")
     target_value = payload.get("target_value")
     constraints = _goal_to_constraints(goal, target_value)
@@ -2865,7 +2932,7 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
         with CONFIG_LOCK:
             with _with_user_output_env(user_id):
                 engine = IterationEngine(
-            _build_llm_client(),
+                    _build_llm_client(),
                     Path("strategies/templates/template.py"),
                     _get_user_output_root(user_id) / "ai_runs",
                     temperature=cfg.ai.temperature,
@@ -2878,7 +2945,7 @@ def _run_vip_job(job_id: str, user_id: str, payload: dict) -> None:
                     start_time=start_time,
                     end_time=end_time,
                     name_hint="vip_strategy",
-                    candidate_count=(candidate_count if candidate_count > 0 else None),
+                    candidate_count=candidate_count,
                     candidate_gen_workers=(candidate_gen_workers if candidate_gen_workers > 0 else None),
                 )
 

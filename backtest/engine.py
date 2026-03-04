@@ -13,10 +13,11 @@ import pandas as pd
 
 from config import get_config
 from core import (
-    get_strategy_spec, get_strategy_module, set_strategy_module, get_store, MemoryStore, normalize_trade_output,
+    get_strategy_spec, get_strategy_module, set_strategy_module, MemoryStore, normalize_trade_output,
     SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
     DIRECTION_BUY, DIRECTION_SELL, ExecutionPolicy,
-    COL_TRADE_DATE, COL_STOCK_CODE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO, STOP_LOSS_THRESHOLD,
+    COL_TRADE_DATE, COL_STOCK_CODE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO, STOP_LOSS_THRESHOLD, FLOAT_TOLERANCE,
+    PriceDataError,
 )
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
@@ -27,12 +28,28 @@ from core.validators import normalize_direction_series, is_empty_value
 from core.execution_policy import get_execution_policy
 from core.returns_calculator import compute_positions_and_returns
 from core.strategy_spec import StrategySpec
+from core.exceptions import DataValidationError, StrategyError, ConfigurationError
 from data import read_ohlcv_from_mysql, compute_trade_date_offset, get_trade_days_cached
 from strategies import load_strategy
 from .state_machine import apply_trade_state_machine
 
 _STRATEGY_READY = False
 _STRATEGY_TOKEN = None
+
+_EXPECTED_MISSING_DATA_HINTS = (
+    "查询结果为空",
+    "stock_data 文件不存在",
+    "本地行情文件不存在",
+    "表不存在",
+    "no such table",
+)
+
+
+def _is_expected_missing_data_error(exc: Exception) -> bool:
+    if isinstance(exc, (FileNotFoundError, PriceDataError)):
+        return True
+    msg = str(exc).lower()
+    return any(hint.lower() in msg for hint in _EXPECTED_MISSING_DATA_HINTS)
 
 
 def _strategy_token_from(trade_func=None) -> tuple[str, str]:
@@ -154,6 +171,28 @@ def _collect_warmup_shortfall(
     }
 
 
+def _validate_trade_frame_contract(df: pd.DataFrame, *, stock_code: str) -> pd.DataFrame:
+    if df is None or df.empty:
+        raise DataValidationError(f"{stock_code}: trade_function 返回空 DataFrame。")
+
+    required_cols = {COL_TRADE_DATE, COL_STOCK_CODE, "open", "high", "low", "close"}
+    missing = required_cols - set(df.columns)
+    if missing:
+        raise DataValidationError(f"{stock_code}: trade_function 输出缺少价格列 {sorted(missing)}。")
+
+    out = df.copy()
+    out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
+    if out[COL_TRADE_DATE].isna().any():
+        bad = out.loc[out[COL_TRADE_DATE].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
+        raise DataValidationError(f"{stock_code}: trade_date 存在 NaT（示例：{bad}）。")
+    if not out[COL_TRADE_DATE].is_monotonic_increasing:
+        raise DataValidationError(f"{stock_code}: trade_function 输出必须按 trade_date 升序。")
+    if out[COL_TRADE_DATE].duplicated().any():
+        dup = out.loc[out[COL_TRADE_DATE].duplicated(), [COL_TRADE_DATE]].head(5).to_dict(orient="records")
+        raise DataValidationError(f"{stock_code}: trade_date 存在重复（示例：{dup}）。")
+    return out
+
+
 def _build_signal_payload(df: pd.DataFrame, spec: StrategySpec) -> tuple[pd.DataFrame, pd.DataFrame]:
     dir_series = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     signal_df = df[dir_series.isin([DIRECTION_BUY, DIRECTION_SELL])]
@@ -273,21 +312,23 @@ def _apply_trade_func_and_state_machine(
     if reset_t1_stats is not None:
         reset_t1_stats()
     t_trade_start = time.perf_counter()
-    df = trade_func(df)
+    try:
+        df = trade_func(df)
+    except Exception as e:
+        raise StrategyError(f"{stock_code}: trade_function 执行失败: {e}") from e
     t_trade_func_sec = time.perf_counter() - t_trade_start
     if df is None or df.empty:
         return None, t_trade_func_sec, 0.0, t1_stats, "trade_func_empty"
 
     df = _canonicalize_raw_signal_cols(df)
+    df = _validate_trade_frame_contract(df, stock_code=stock_code)
 
     eval_mask = None
-    if "trade_date" in df.columns:
-        df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
     if offset_days > 0 and "trade_date" in df.columns and start_eval is not None:
         eval_mask = (df["trade_date"] >= start_eval) & (df["trade_date"] <= end_eval)
 
     if not {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW}.issubset(df.columns):
-        raise KeyError(f"{stock_code}: 策略必须输出 {SIGNAL_COL_BUY_RAW}/{SIGNAL_COL_SELL_RAW}（小写）")
+        raise DataValidationError(f"{stock_code}: 策略必须输出 {SIGNAL_COL_BUY_RAW}/{SIGNAL_COL_SELL_RAW}（小写）")
 
     buy_raw = df[SIGNAL_COL_BUY_RAW].fillna(False).to_numpy(dtype=bool)
     sell_raw = df[SIGNAL_COL_SELL_RAW].fillna(False).to_numpy(dtype=bool)
@@ -296,7 +337,7 @@ def _apply_trade_func_and_state_machine(
     if spec.use_index_timing and "time_ok" in df.columns:
         time_ok_mask = df["time_ok"].fillna(False).to_numpy(dtype=bool)
         if len(time_ok_mask) != len(buy_raw):
-            raise ValueError(f"{stock_code}: time_ok 长度与信号不一致（{len(time_ok_mask)} vs {len(buy_raw)}）。")
+            raise DataValidationError(f"{stock_code}: time_ok 长度与信号不一致（{len(time_ok_mask)} vs {len(buy_raw)}）。")
         buy_raw = np.logical_and(buy_raw, time_ok_mask)
 
     if reset_t1_stats is not None:
@@ -351,7 +392,7 @@ def _apply_trade_func_and_state_machine(
     sort_cols = [c for c, _asc in spec.sort_spec if c and str(c).lower() not in {"trade_date"}]
     missing_cols = [c for c in sort_cols if c not in df.columns]
     if missing_cols:
-        raise KeyError(f"{stock_code}: 缺少 TopN 排序列 {missing_cols}")
+        raise DataValidationError(f"{stock_code}: 缺少 TopN 排序列 {missing_cols}")
 
     return df, t_trade_func_sec, t_state_machine_sec, t1_stats, None
 
@@ -447,8 +488,14 @@ def build_trades_from_signals(
     dates = df.index.to_list()
     n = len(df)
 
-    opens = df['open'].values
-    closes = df['close'].values
+    opens = df['open'].to_numpy(dtype="float64", copy=False)
+    closes = df['close'].to_numpy(dtype="float64", copy=False)
+
+    def _calc_return(entry_val: float, exit_val: float) -> float:
+        entry_f = float(entry_val)
+        if abs(entry_f) <= FLOAT_TOLERANCE:
+            return 0.0
+        return float(float(exit_val) / entry_f - 1.0)
 
     # 若已有执行信号列，复用，避免重复应用状态机
     buy_exec = None
@@ -509,7 +556,7 @@ def build_trades_from_signals(
                         'exit_date': dates[exit_idx],
                         'exit_price': exit_price,
                         'hold_days': exit_idx - entry_idx,
-                        'return': exit_price / entry_price - 1,
+                        'return': _calc_return(entry_price, exit_price),
                         'buy_reason': 'signal',
                         'sell_reason': 'stop_loss'
                     })
@@ -530,7 +577,7 @@ def build_trades_from_signals(
                     'exit_date': dates[exit_idx],
                     'exit_price': exit_price,
                     'hold_days': exit_idx - entry_idx,
-                    'return': exit_price / entry_price - 1,
+                    'return': _calc_return(entry_price, exit_price),
                     'buy_reason': 'signal',
                     'sell_reason': 'signal'
                 })
@@ -546,7 +593,7 @@ def build_trades_from_signals(
             'exit_date': dates[exit_idx],
             'exit_price': exit_price,
             'hold_days': exit_idx - entry_idx,
-            'return': exit_price / entry_price - 1,
+            'return': _calc_return(entry_price, exit_price),
             'buy_reason': 'signal',
             'sell_reason': 'final_exit'
         })
@@ -692,7 +739,10 @@ def build_daily_equity_curve(
         sell_timing=str(getattr(policy, "sell_timing", "")),
     )
 
-    equity_curve = np.cumprod(1 + daily_returns) * initial_capital
+    growth = np.asarray(1.0 + daily_returns, dtype=np.longdouble)
+    equity_curve = (
+        np.cumprod(growth, dtype=np.longdouble) * np.longdouble(float(initial_capital))
+    ).astype("float64")
     return pd.DataFrame(
         {'equity': equity_curve, 'position': positions, 'daily_return': daily_returns},
         index=df.index
@@ -946,9 +996,7 @@ def backtest_one_stock(
             offset_days=offset_days,
         )
     except Exception as e:
-        if verbose:
-            log_warn(f"{stock_code}: 计算预热交易日失败 - {e}")
-        return _skip("offset_calc_fail", e)
+        raise ConfigurationError(f"{stock_code}: 计算预热交易日失败: {e}") from e
 
     try:
         df, t_read_sec, start_ts, end_ts = _read_price_df(
@@ -957,9 +1005,11 @@ def backtest_one_stock(
             end_time_read=end_time_read,
         )
     except Exception as e:
-        if verbose:
-            log_warn(f"{stock_code}: 读取数据失败 - {e}")
-        return _skip("read_fail", e)
+        if _is_expected_missing_data_error(e):
+            if verbose:
+                log_warn(f"{stock_code}: 读取数据失败（可跳过） - {e}")
+            return _skip("read_fail", e)
+        raise
 
     if df is None or df.empty:
         return _skip("empty_price_df")
@@ -1088,7 +1138,7 @@ def backtest_all_stocks(
     end_time: str,
     trade_func: callable,
     *,
-    store: MemoryStore | None = None,
+    store: MemoryStore,
     execution_policy=None,
 ) -> list:
     """
@@ -1100,10 +1150,7 @@ def backtest_all_stocks(
     cfg = get_config()
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
-    if fast_pipeline:
-        store = require_store(store, name="backtest_all_stocks")
-    else:
-        store = store or get_store()
+    store = require_store(store, name="backtest_all_stocks")
 
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
     if offset_days > 0:
@@ -1119,7 +1166,7 @@ def backtest_all_stocks(
                 stock_code="ALL",
             )
         except Exception as e:
-            log_warn(f"[WARN] offset_days 总览计算失败：{e}")
+            raise ConfigurationError(f"offset_days 总览计算失败: {e}") from e
 
     from data import get_all_stocks
     all_stocks = get_all_stocks()

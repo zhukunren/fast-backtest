@@ -2,7 +2,7 @@
 核心模块
 """
 from .global_store import (
-    clear_memory_outputs, get_store, create_store, MemoryStore
+    clear_memory_outputs, create_store, MemoryStore
 )
 # 兼容旧代码直接引用 core.global_store
 from . import global_store  # noqa: F401
@@ -37,7 +37,7 @@ from .constants import (
     LIMIT_UP_PCT_MAIN, LIMIT_UP_PCT_CYTECH, LIMIT_UP_PCT_BEIJING, LIMIT_UP_PCT_ST,
     LIMIT_UP_PERCENT_MAIN, LIMIT_UP_PERCENT_CYTECH, LIMIT_UP_PERCENT_BEIJING, LIMIT_UP_PERCENT_ST,
     DEFAULT_LOT_SIZE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO, POSITION_UTILIZATION_THRESHOLD,
-    STOP_LOSS_THRESHOLD, DEFAULT_WARN_DD, DEFAULT_DANGER_DD, DEFAULT_LOCK_DD
+    STOP_LOSS_THRESHOLD, DEFAULT_WARN_DD, DEFAULT_DANGER_DD, DEFAULT_LOCK_DD, FLOAT_TOLERANCE
 )
 from .exceptions import (
     BacktestError,
@@ -62,7 +62,7 @@ from .validation import (
 
 __all__ = [
     # global_store
-    'clear_memory_outputs', 'get_store', 'create_store', 'MemoryStore',
+    'clear_memory_outputs', 'create_store', 'MemoryStore',
     # strategy_spec
     'get_strategy_spec', 'StrategySpec', 'RiskControlSpec', 'parse_sort_spec', 'write_strategy_spec',
     'set_strategy_module', 'get_strategy_module', 'resolve_trade_function', 'get_strategy_risk_config',
@@ -84,7 +84,7 @@ __all__ = [
     'LIMIT_UP_PERCENT_MAIN', 'LIMIT_UP_PERCENT_CYTECH', 'LIMIT_UP_PERCENT_BEIJING', 'LIMIT_UP_PERCENT_ST',
     'DEFAULT_LOT_SIZE', 'DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO',
     'POSITION_UTILIZATION_THRESHOLD',
-    'STOP_LOSS_THRESHOLD', 'DEFAULT_WARN_DD', 'DEFAULT_DANGER_DD', 'DEFAULT_LOCK_DD',
+    'STOP_LOSS_THRESHOLD', 'DEFAULT_WARN_DD', 'DEFAULT_DANGER_DD', 'DEFAULT_LOCK_DD', 'FLOAT_TOLERANCE',
     # exceptions
     'BacktestError', 'StrategyError', 'DataValidationError', 'PriceDataError',
     'SignalExtractionError', 'TradeSegmentError', 'ConfigurationError', 'ValidationError',

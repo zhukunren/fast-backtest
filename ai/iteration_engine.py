@@ -50,6 +50,7 @@
 from __future__ import annotations
 
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -67,6 +68,9 @@ from .strategy_generator import StrategyGenerator
 from .path_utils import sanitize_strategy_name
 from .strategy_security import validate_strategy_code_security
 from .strategy_validator import validate_strategy_structure
+
+MAX_ALLOWED_ITERS = max(1, int(os.environ.get("AI_MAX_ALLOWED_ITERS", "50")))
+MAX_ALLOWED_CANDIDATES = max(1, int(os.environ.get("AI_MAX_ALLOWED_CANDIDATES", "16")))
 
 
 @dataclass
@@ -135,6 +139,14 @@ class IterationEngine:
         if safe_name != str(name_hint or "").strip():
             self.logger.info("策略名已规范化: raw=%s safe=%s", name_hint, safe_name)
         name_hint = safe_name
+        try:
+            max_iters = int(max_iters)
+        except Exception:
+            max_iters = 1
+        max_iters = max(1, max_iters)
+        if max_iters > MAX_ALLOWED_ITERS:
+            self.logger.warning("max_iters capped: requested=%s capped=%s", max_iters, MAX_ALLOWED_ITERS)
+            max_iters = MAX_ALLOWED_ITERS
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         run_dir = self.output_base_dir / f"{timestamp}_{name_hint}"
@@ -145,6 +157,13 @@ class IterationEngine:
         run_fast_pipeline = bool(cfg.run.fast_pipeline)
         cfg_candidate_count = max(1, int(getattr(cfg.ai, "candidates_per_iter", 1)))
         candidate_count = max(1, int(candidate_count or cfg_candidate_count))
+        if candidate_count > MAX_ALLOWED_CANDIDATES:
+            self.logger.warning(
+                "candidate_count capped: requested=%s capped=%s",
+                candidate_count,
+                MAX_ALLOWED_CANDIDATES,
+            )
+            candidate_count = MAX_ALLOWED_CANDIDATES
 
         cfg_workers = max(0, int(getattr(cfg.ai, "candidate_gen_workers", 0)))
         if candidate_gen_workers is None:

@@ -12,7 +12,6 @@ import pandas as pd
 from config import get_config
 from core import (
     get_strategy_spec,
-    get_store,
     MemoryStore,
     normalize_price_frame,
     get_execution_context,
@@ -47,13 +46,10 @@ class TradePlan:
     exit_price_type: str
 
 
-def _load_price_df(code: str, *, store: MemoryStore | None = None) -> pd.DataFrame:
+def _load_price_df(code: str, *, store: MemoryStore) -> pd.DataFrame:
     cfg = get_config()
     fast_pipeline = is_fast_pipeline(cfg)
-    if fast_pipeline:
-        store = require_store(store, name="_load_price_df")
-    else:
-        store = store or get_store()
+    store = require_store(store, name="_load_price_df")
     df_mem = store.stock_data_dict.get(code) if fast_pipeline else None
     if df_mem is not None:
         return normalize_price_frame(df_mem, stock_code=code, source="memory")
@@ -73,17 +69,14 @@ def _build_trade_plan(
     signal_df: pd.DataFrame,
     *,
     trade_days: list[pd.Timestamp],
-    store: MemoryStore | None = None,
+    store: MemoryStore,
     rank_map: dict[tuple[str, pd.Timestamp], int] | None = None,
 ) -> list[TradePlan]:
     cfg = get_config()
     ctx = get_execution_context(cfg)
     policy = ctx.execution_policy
     fast_pipeline = is_fast_pipeline(cfg)
-    if fast_pipeline:
-        store = require_store(store, name="_build_trade_plan")
-    else:
-        store = store or get_store()
+    store = require_store(store, name="_build_trade_plan")
 
     if signal_df is None or signal_df.empty:
         return []
@@ -126,7 +119,9 @@ def _build_trade_plan(
                     str(signal_date.date()),
                     e,
                 )
-                continue
+                raise RuntimeError(
+                    f"extract_trade_segment 出现系统级异常: code={code} date={signal_date.date()} err={e}"
+                ) from e
 
             if seg is None or seg.empty:
                 continue
@@ -214,17 +209,14 @@ def run_broker_portfolio(
     signal_df: pd.DataFrame,
     trade_days: list[pd.Timestamp],
     *,
-    store: MemoryStore | None = None,
+    store: MemoryStore,
     logger=None,
     run_id: str | None = None,
     log_dir=None,
 ) -> pd.DataFrame:
     cfg = get_config()
     fast_pipeline = is_fast_pipeline(cfg)
-    if fast_pipeline:
-        store = require_store(store, name="run_broker_portfolio")
-    else:
-        store = store or get_store()
+    store = require_store(store, name="run_broker_portfolio")
     spec = get_strategy_spec()
     if logger is None and run_id and log_dir:
         logger = get_run_logger(run_id, log_dir)

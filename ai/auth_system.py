@@ -43,6 +43,18 @@ class SimpleAuthSystem:
         # 兼容旧明文格式（迁移期）
         return hmac.compare_digest(raw, password)
 
+    def _parse_is_active(self, value: object) -> bool:
+        if isinstance(value, bool):
+            return value
+        if value is None:
+            return True
+        token = str(value).strip().lower()
+        if token in {"", "1", "true", "yes", "on"}:
+            return True
+        if token in {"0", "false", "no", "off"}:
+            return False
+        return bool(value)
+
     def _save_users(self, users: Dict) -> None:
         self.users_file.write_text(
             json.dumps(users, ensure_ascii=False, indent=2),
@@ -122,6 +134,9 @@ class SimpleAuthSystem:
         stored_pwd = str(user_data.get("password") or "")
         if not self._verify_password(password, stored_pwd):
             return None
+        is_active = self._parse_is_active(user_data.get("is_active", True))
+        if not is_active:
+            return None
         # 登录成功后，如果仍为旧明文，自动迁移为哈希
         if stored_pwd and not stored_pwd.startswith("pbkdf2_sha256$"):
             users[user_id]["password"] = self._hash_password(password)
@@ -147,8 +162,15 @@ class SimpleAuthSystem:
             email=user_data.get('email', ''),
             created_at=datetime.fromisoformat(user_data.get('created_at', datetime.now().isoformat())),
             vip_until=vip_until,
-            is_active=user_data.get('is_active', True),
+            is_active=is_active,
         )
+
+    def is_user_active(self, user_id: str) -> bool:
+        users = self.load_users()
+        user_data = users.get(user_id)
+        if not isinstance(user_data, dict):
+            return False
+        return self._parse_is_active(user_data.get("is_active", True))
 
     def create_user(
         self,

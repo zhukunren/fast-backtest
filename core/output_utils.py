@@ -3,10 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from core.global_store import clear_memory_outputs
+from core.global_store import clear_memory_outputs, MemoryStore
 
 
-def clear_output_files(cfg, *, store=None, printer: Callable[[str], None] = print) -> None:
+def clear_output_files(cfg, *, store: MemoryStore, printer: Callable[[str], None] = print) -> None:
     """清理输出文件（限定在 config.paths.* 输出目录）。"""
     for p in [
         cfg.paths.signal_data,

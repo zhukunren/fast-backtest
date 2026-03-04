@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import logging
+import math
 from typing import Dict, Iterable, Optional
 
 from .order import Order, Fill, Position, Side
@@ -51,7 +52,7 @@ class SimpleBroker:
         *,
         log_missing: bool = False,
     ) -> float:
-        equity = float(self.cash)
+        position_values: list[float] = []
         date_key = str(trade_date) if trade_date is not None else ""
         for code, pos in self.positions.items():
             price = price_map.get(code)
@@ -72,8 +73,8 @@ class SimpleBroker:
             pos.last_price = float(price)
             if trade_date is not None:
                 pos.last_date = str(trade_date)
-            equity += pos.qty * pos.last_price
-        return equity
+            position_values.append(float(pos.qty) * float(pos.last_price))
+        return float(math.fsum([float(self.cash)] + position_values))
 
     def buy(
         self,
@@ -118,7 +119,7 @@ class SimpleBroker:
         tc = get_tc(self.cost_cfg)
         slippage_bps = tc.slippage_bps if is_cost_enabled(self.cost_cfg) else 0.0
         exec_price = apply_slippage(price, "buy", slippage_bps)
-        notional = qty * exec_price
+        notional = float(qty) * float(exec_price)
         slippage_cost = max(exec_price - float(price), 0.0) * qty
 
         if notional <= 0:
@@ -152,7 +153,7 @@ class SimpleBroker:
         else:
             total_cost = slippage_cost
 
-        needed = notional + total_cost
+        needed = float(math.fsum([notional, float(total_cost)]))
         if needed > self.cash:
             if not self.cfg.allow_partial_fill:
                 self._record_order(
@@ -186,7 +187,7 @@ class SimpleBroker:
                     )
                 )
                 return None
-            notional = qty * exec_price
+            notional = float(qty) * float(exec_price)
             if is_cost_enabled(self.cost_cfg):
                 breakdown = cost_from_config(
                     self.cost_cfg,
@@ -199,7 +200,7 @@ class SimpleBroker:
                 total_cost = breakdown.total
             else:
                 total_cost = slippage_cost
-            needed = notional + total_cost
+            needed = float(math.fsum([notional, float(total_cost)]))
 
         order_id = self._next_order_id()
         self._record_order(
@@ -213,7 +214,7 @@ class SimpleBroker:
                 status="filled",
             )
         )
-        self.cash -= needed
+        self.cash = float(math.fsum([float(self.cash), -float(needed)]))
 
         pos = self.positions.get(stock_code)
         if pos is None:
@@ -221,7 +222,8 @@ class SimpleBroker:
             self.positions[stock_code] = pos
         new_qty = pos.qty + qty
         if new_qty > 0:
-            pos.avg_cost = (pos.avg_cost * pos.qty + exec_price * qty) / new_qty
+            weighted_cost = math.fsum([float(pos.avg_cost) * float(pos.qty), float(exec_price) * float(qty)])
+            pos.avg_cost = float(weighted_cost / float(new_qty))
         pos.qty = new_qty
         pos.last_price = float(exec_price)
         pos.last_date = trade_date
@@ -273,7 +275,7 @@ class SimpleBroker:
         tc = get_tc(self.cost_cfg)
         slippage_bps = tc.slippage_bps if is_cost_enabled(self.cost_cfg) else 0.0
         exec_price = apply_slippage(price, "sell", slippage_bps)
-        notional = qty_to_sell * exec_price
+        notional = float(qty_to_sell) * float(exec_price)
         slippage_cost = max(float(price) - exec_price, 0.0) * qty_to_sell
 
         total_cost = 0.0
@@ -292,7 +294,7 @@ class SimpleBroker:
         else:
             total_cost = slippage_cost
 
-        proceeds = notional - total_cost
+        proceeds = float(math.fsum([float(notional), -float(total_cost)]))
         order_id = self._next_order_id()
         self._record_order(
             Order(
@@ -305,7 +307,7 @@ class SimpleBroker:
                 status="filled",
             )
         )
-        self.cash += proceeds
+        self.cash = float(math.fsum([float(self.cash), float(proceeds)]))
         pos.qty -= qty_to_sell
         pos.last_price = float(exec_price)
         pos.last_date = trade_date

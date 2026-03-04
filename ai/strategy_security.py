@@ -21,7 +21,22 @@ _BANNED_IMPORT_ROOTS = {
     "http",
     "builtins",
 }
-_BANNED_CALL_NAMES = {"eval", "exec", "compile", "open", "__import__", "input", "breakpoint"}
+_BANNED_CALL_NAMES = {
+    "eval",
+    "exec",
+    "compile",
+    "open",
+    "__import__",
+    "input",
+    "breakpoint",
+    "getattr",
+    "setattr",
+    "delattr",
+    "globals",
+    "locals",
+    "vars",
+    "dir",
+}
 _BANNED_ATTR_CALLS = {
     "os.system",
     "os.popen",
@@ -34,6 +49,22 @@ _BANNED_ATTR_CALLS = {
     "subprocess.call",
     "subprocess.check_call",
     "subprocess.check_output",
+}
+_BANNED_NAME_IDS = {
+    "__builtins__",
+}
+_BANNED_ATTR_NAMES = {
+    "__builtins__",
+    "__class__",
+    "__bases__",
+    "__base__",
+    "__mro__",
+    "__subclasses__",
+    "__getattribute__",
+    "__globals__",
+    "__dict__",
+    "__code__",
+    "__closure__",
 }
 
 
@@ -55,7 +86,13 @@ def validate_strategy_code_security(code: str, *, source: str = "<strategy>") ->
         raise ValueError(f"strategy_syntax_invalid: {source}: {exc}") from None
 
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
+        if isinstance(node, ast.Name):
+            if node.id in _BANNED_NAME_IDS or node.id.startswith("__"):
+                raise ValueError(f"strategy_unsafe_name: {node.id}")
+        elif isinstance(node, ast.Attribute):
+            if node.attr in _BANNED_ATTR_NAMES or node.attr.startswith("__"):
+                raise ValueError(f"strategy_unsafe_attr: {node.attr}")
+        elif isinstance(node, ast.Import):
             for alias in node.names:
                 root = alias.name.split(".")[0]
                 if root in _BANNED_IMPORT_ROOTS:
