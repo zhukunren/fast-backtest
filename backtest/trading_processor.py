@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import os
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Any
 
 import numpy as np
 import pandas as pd
@@ -30,7 +30,8 @@ from core.validators import is_empty_value, normalize_direction, normalize_direc
 from core.price_cache import PriceDataCache
 from core.exceptions import PriceDataError
 from .signal_candidates import load_candidate_signals
-from .constraints import is_tradable
+from core.market_rules import infer_limit_pct
+from core.constants import FLOAT_TOLERANCE
 
 
 def clear_folder(folder_path: str) -> None:
@@ -204,9 +205,7 @@ def build_trade_segments(
     assert_direction_values(signal_df, col=SIGNAL_COL_DIRECTION)
     if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(signal_df.columns):
         raise KeyError("传入的 signal_df 缺少必要列（trade_date/stock_code），无法生成滚动交易列表。")
-    stock_df = signal_df.copy()
-
-    stock_df[COL_TRADE_DATE] = pd.to_datetime(stock_df[COL_TRADE_DATE], errors="raise").dt.normalize()
+    stock_df = signal_df
     if stock_df[COL_TRADE_DATE].isna().any():
         raise ValueError("TopN 信号存在无法解析的 trade_date（请检查 merged_signals.csv / signal_df）。")
 
@@ -321,6 +320,120 @@ def build_trade_segments(
     def _load_price_df(code: str) -> pd.DataFrame | None:
         return price_cache.get(code, allow_missing=allow_missing_stock_data)
 
+    price_meta_cache: Dict[str, Dict[str, Any]] = {}
+
+    def _get_price_meta(code: str, price_df: pd.DataFrame) -> Dict[str, Any]:
+        meta = price_meta_cache.get(code)
+        if meta is not None:
+            return meta
+        dates = price_df[COL_TRADE_DATE].to_numpy()
+        dirs = price_df[SIGNAL_COL_DIRECTION].to_numpy(copy=False)
+        meta = {
+            "dates": dates,
+            "stock_codes": price_df[COL_STOCK_CODE].to_numpy(copy=False),
+            "open": price_df["open"].to_numpy(copy=False),
+            "close": price_df["close"].to_numpy(copy=False),
+            "high": price_df["high"].to_numpy(copy=False),
+            "low": price_df["low"].to_numpy(copy=False),
+            "dir": dirs,
+            "volume": (price_df["volume"].to_numpy(copy=False) if "volume" in price_df.columns else None),
+            "date_index": pd.Index(dates),
+            "sell_pos": np.flatnonzero(dirs == DIRECTION_SELL),
+            "last_idx": int(len(price_df) - 1),
+        }
+        up_pct, down_pct = infer_limit_pct(
+            code,
+            base_up_pct=float(cons.limit_up_pct),
+            base_down_pct=float(cons.limit_down_pct),
+        )
+        meta["limit_up_pct"] = float(up_pct)
+        meta["limit_down_pct"] = float(down_pct)
+        price_meta_cache[code] = meta
+        return meta
+
+    def _check_tradable_fast(meta: Dict[str, Any], idx: int) -> tuple[bool, str]:
+        # idx 已保证不是最后一天
+        i1 = idx + 1
+        prev_close = meta["close"][idx]
+        open_price = meta["open"][i1]
+        high_price = meta["high"][i1]
+        low_price = meta["low"][i1]
+        close_price = meta["close"][i1]
+        volume_arr = meta["volume"]
+        volume = volume_arr[i1] if volume_arr is not None else None
+
+        # 与 constraints.is_tradable 对齐：价格不可解析/非有限视为 missing_price（可放行）
+        try:
+            prices_f = [
+                float(prev_close),
+                float(open_price),
+                float(high_price),
+                float(low_price),
+                float(close_price),
+            ]
+        except Exception:
+            if cons.require_next_bar:
+                return False, "missing_price"
+            return True, "missing_price"
+        if any((not np.isfinite(p)) for p in prices_f):
+            if cons.require_next_bar:
+                return False, "missing_price"
+            return True, "missing_price"
+
+        if cons.enable_no_trade_day:
+            no_trade = (
+                abs(prices_f[1]) <= FLOAT_TOLERANCE
+                or abs(prices_f[2]) <= FLOAT_TOLERANCE
+                or abs(prices_f[3]) <= FLOAT_TOLERANCE
+                or abs(prices_f[4]) <= FLOAT_TOLERANCE
+            )
+            if not no_trade:
+                try:
+                    vol_f = float(volume) if volume is not None else float("nan")
+                except Exception:
+                    vol_f = float("nan")
+                if (not np.isfinite(vol_f)) or vol_f <= FLOAT_TOLERANCE:
+                    no_trade = True
+            if no_trade:
+                return False, "no_trade_day"
+
+        if cons.enable_limit:
+            is_flat = (
+                abs(prices_f[1] - prices_f[2]) <= FLOAT_TOLERANCE
+                and abs(prices_f[2] - prices_f[3]) <= FLOAT_TOLERANCE
+                and abs(prices_f[3] - prices_f[4]) <= FLOAT_TOLERANCE
+            )
+            if is_flat and prices_f[0] > FLOAT_TOLERANCE:
+                limit_up = prices_f[0] * (1.0 + float(meta["limit_up_pct"]))
+                if prices_f[4] >= limit_up - FLOAT_TOLERANCE:
+                    return False, "limit_locked"
+
+        return True, "ok"
+
+    def _append_row_from_pos(
+        rows: List[dict],
+        meta: Dict[str, Any],
+        pos: int,
+        *,
+        force_sell: bool = False,
+    ) -> None:
+        dir_val = meta["dir"][pos]
+        if force_sell:
+            dir_val = DIRECTION_SELL
+        volume_arr = meta["volume"]
+        rows.append(
+            {
+                COL_TRADE_DATE: meta["dates"][pos],
+                COL_STOCK_CODE: meta["stock_codes"][pos],
+                "open": meta["open"][pos],
+                "close": meta["close"][pos],
+                "high": meta["high"][pos],
+                "low": meta["low"][pos],
+                SIGNAL_COL_DIRECTION: dir_val,
+                "volume": (volume_arr[pos] if volume_arr is not None else np.nan),
+            }
+        )
+
     cons = cfg.trade_constraints
     total = len(trade_days) * len(keys)
     warn_missing_price = 0
@@ -361,7 +474,7 @@ def build_trade_segments(
                 assigned = False
                 if row_is_empty or allow_reentry:
                     while sig_idx < len(signals):
-                        code = str(signals[sig_idx]).strip()
+                        code = signals[sig_idx]
                         sig_idx += 1
 
                         try:
@@ -377,24 +490,17 @@ def build_trade_segments(
                             skip_missing_price += 1
                             continue
 
-                        idx_list = price_df.index[price_df[COL_TRADE_DATE] == date].tolist()
-                        if not idx_list:
+                        meta = _get_price_meta(code, price_df)
+                        idx_arr = meta["date_index"].get_indexer([date])
+                        idx = int(idx_arr[0])
+                        if idx < 0:
                             skip_missing_price += 1
                             continue
-                        idx = idx_list[0]
-                        if idx >= len(price_df) - 1:
+                        if idx >= meta["last_idx"]:
                             skip_no_next_bar += 1
                             continue
 
-                        bar_today = price_df.iloc[idx]
-                        bar_next = price_df.iloc[idx + 1]
-                        ok, reason = is_tradable(
-                            bar_today=bar_today,
-                            bar_next=bar_next,
-                            cons=cons,
-                            side="buy",
-                            stock_code=code,
-                        )
+                        ok, reason = _check_tradable_fast(meta, idx)
                         if not ok:
                             if reason == "no_trade_day":
                                 skip_no_trade += 1
@@ -406,44 +512,43 @@ def build_trade_segments(
                         if reason == "missing_price":
                             warn_missing_price += 1
 
-                        try:
-                            seg = extract_trade_segment(price_df, date, preprocessed=True)
-                        except (KeyError, ValueError, RuntimeError):
+                        sell_pos_arr = meta["sell_pos"]
+                        next_sell_ptr = int(np.searchsorted(sell_pos_arr, idx + 1, side="left"))
+                        force_sell_end = False
+                        if next_sell_ptr >= len(sell_pos_arr):
+                            seg_end = meta["last_idx"]
+                            force_sell_end = True
+                        else:
+                            seg_end = int(sell_pos_arr[next_sell_ptr])
+                        if seg_end < idx:
                             skip_missing_price += 1
                             continue
-                        except Exception as e:
-                            raise RuntimeError(
-                                f"extract_trade_segment 出现系统级异常: code={code} date={date.date()} err={e}"
-                            ) from e
-
-                        seg_for_concat = seg
-                        if len(seg_for_concat) >= 2:
-                            last_seg_dir = seg_for_concat.iloc[-1][SIGNAL_COL_DIRECTION]
-                            prev_seg_dir = seg_for_concat.iloc[-2][SIGNAL_COL_DIRECTION]
-                            if is_empty_value(last_seg_dir) and is_sell_signal(prev_seg_dir):
-                                seg_for_concat = seg_for_concat.iloc[:-1]
-
-                        first_date = pd.Timestamp(seg_for_concat.iloc[0][COL_TRADE_DATE]).normalize()
-                        if first_date != date:
-                            raise RuntimeError(
-                                f"交易段落起点不匹配：signal_date={date} segment_first_date={first_date} stock_code={code}"
-                            )
 
                         if row_is_empty:
-                            row0 = seg_for_concat.iloc[0]
-                            last_row[COL_STOCK_CODE] = row0[COL_STOCK_CODE]
-                            last_row["open"] = row0["open"]
-                            last_row["close"] = row0["close"]
-                            last_row["high"] = row0["high"]
-                            last_row["low"] = row0["low"]
-                            last_row[SIGNAL_COL_DIRECTION] = row0[SIGNAL_COL_DIRECTION]
-                            if "volume" in row0:
-                                last_row["volume"] = row0["volume"]
-
-                            if len(seg_for_concat) > 1:
-                                rows.extend(seg_for_concat.iloc[1:][out_cols].to_dict("records"))
+                            last_row[COL_STOCK_CODE] = meta["stock_codes"][idx]
+                            last_row["open"] = meta["open"][idx]
+                            last_row["close"] = meta["close"][idx]
+                            last_row["high"] = meta["high"][idx]
+                            last_row["low"] = meta["low"][idx]
+                            last_row[SIGNAL_COL_DIRECTION] = meta["dir"][idx]
+                            volume_arr = meta["volume"]
+                            last_row["volume"] = volume_arr[idx] if volume_arr is not None else np.nan
+                            if seg_end > idx:
+                                for pos in range(idx + 1, seg_end + 1):
+                                    _append_row_from_pos(
+                                        rows,
+                                        meta,
+                                        pos,
+                                        force_sell=(force_sell_end and pos == seg_end),
+                                    )
                         else:
-                            rows.extend(seg_for_concat[out_cols].to_dict("records"))
+                            for pos in range(idx, seg_end + 1):
+                                _append_row_from_pos(
+                                    rows,
+                                    meta,
+                                    pos,
+                                    force_sell=(force_sell_end and pos == seg_end),
+                                )
 
                         assigned = True
                         break

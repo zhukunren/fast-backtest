@@ -29,6 +29,7 @@ from core.execution_policy import get_execution_policy
 from core.returns_calculator import compute_positions_and_returns
 from core.strategy_spec import StrategySpec
 from core.exceptions import DataValidationError, StrategyError, ConfigurationError
+from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 from data import read_ohlcv_from_mysql, compute_trade_date_offset, get_trade_days_cached
 from strategies import load_strategy
 from .state_machine import apply_trade_state_machine
@@ -113,12 +114,17 @@ def _check_trade_calendar(
 ) -> None:
     if not bool(cfg.run.check_trade_calendar):
         return
+    # quiet 模式优先吞吐，跳过逐票交易日历缺失诊断。
+    if bool(cfg.run.quiet):
+        return
     try:
-        if "trade_date" not in df.columns:
-            raise ValueError("缺少 trade_date 列")
-        df_days = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+        if COL_TRADE_DATE not in df.columns:
+            raise ValueError(f"缺少 {COL_TRADE_DATE} 列")
+        df_days = df[COL_TRADE_DATE]
+        if not pd.api.types.is_datetime64_any_dtype(df_days):
+            df_days = pd.to_datetime(df_days, errors="raise").dt.normalize()
         if df_days.isna().any():
-            raise ValueError("trade_date 存在 NaT")
+            raise ValueError(f"{COL_TRADE_DATE} 存在 NaT")
 
         check_start = start_eval if start_eval is not None else start_ts
         check_end = end_eval if end_eval is not None else end_ts
@@ -149,12 +155,14 @@ def _collect_warmup_shortfall(
     start_eval: pd.Timestamp | None,
     offset_days: int,
 ) -> dict | None:
-    if offset_days <= 0 or "trade_date" not in df.columns or start_eval is None:
+    if offset_days <= 0 or COL_TRADE_DATE not in df.columns or start_eval is None:
         return None
-    td_series = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+    td_series = df[COL_TRADE_DATE]
+    if not pd.api.types.is_datetime64_any_dtype(td_series):
+        td_series = pd.to_datetime(td_series, errors="raise").dt.normalize()
     if td_series.isna().any():
         bad = df.loc[td_series.isna()].head(5).to_dict(orient="records")
-        raise ValueError(f"{stock_code}: trade_date 存在 NaT（示例：{bad}）")
+        raise ValueError(f"{stock_code}: {COL_TRADE_DATE} 存在 NaT（示例：{bad}）")
     pre_count = int((td_series < start_eval).sum())
     if pre_count >= offset_days:
         return None
@@ -180,35 +188,57 @@ def _validate_trade_frame_contract(df: pd.DataFrame, *, stock_code: str) -> pd.D
     if missing:
         raise DataValidationError(f"{stock_code}: trade_function 输出缺少价格列 {sorted(missing)}。")
 
-    out = df.copy()
-    out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
-    if out[COL_TRADE_DATE].isna().any():
-        bad = out.loc[out[COL_TRADE_DATE].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
+    out = df
+    td = out[COL_TRADE_DATE]
+    # 快路径：已是 datetime64 时避免每票 copy+normalize。
+    if not pd.api.types.is_datetime64_any_dtype(td):
+        out = df.copy()
+        out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
+        td = out[COL_TRADE_DATE]
+
+    if td.isna().any():
+        bad = out.loc[td.isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
         raise DataValidationError(f"{stock_code}: trade_date 存在 NaT（示例：{bad}）。")
-    if not out[COL_TRADE_DATE].is_monotonic_increasing:
+    if not td.is_monotonic_increasing:
         raise DataValidationError(f"{stock_code}: trade_function 输出必须按 trade_date 升序。")
-    if out[COL_TRADE_DATE].duplicated().any():
-        dup = out.loc[out[COL_TRADE_DATE].duplicated(), [COL_TRADE_DATE]].head(5).to_dict(orient="records")
+    if td.duplicated().any():
+        dup = out.loc[td.duplicated(), [COL_TRADE_DATE]].head(5).to_dict(orient="records")
         raise DataValidationError(f"{stock_code}: trade_date 存在重复（示例：{dup}）。")
     return out
 
 
 def _build_signal_payload(df: pd.DataFrame, spec: StrategySpec) -> tuple[pd.DataFrame, pd.DataFrame]:
-    dir_series = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
-    signal_df = df[dir_series.isin([DIRECTION_BUY, DIRECTION_SELL])]
+    buy_payload_df: pd.DataFrame | None = None
+    if {SIGNAL_COL_BUY, SIGNAL_COL_SELL}.issubset(df.columns):
+        buy_mask = df[SIGNAL_COL_BUY].fillna(False).to_numpy(dtype=bool)
+        sell_mask = df[SIGNAL_COL_SELL].fillna(False).to_numpy(dtype=bool)
+        signal_mask = buy_mask | sell_mask
+        signal_df = df.loc[signal_mask]
+        buy_payload_df = df.loc[buy_mask]
+    else:
+        dir_series = df[SIGNAL_COL_DIRECTION]
+        signal_df = df[dir_series.isin([DIRECTION_BUY, DIRECTION_SELL])]
+        buy_payload_df = df[dir_series == DIRECTION_BUY]
     if signal_df.empty:
         return signal_df, signal_df
 
+    if buy_payload_df is None:
+        buy_payload_df = signal_df
+    if buy_payload_df.empty:
+        buy_payload_df = signal_df.iloc[0:0]
+
     sig_cols: list[str] = []
     for c in [COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION]:
-        if c in signal_df.columns and c not in sig_cols:
+        if c in buy_payload_df.columns and c not in sig_cols:
             sig_cols.append(c)
-    if "time_ok" in signal_df.columns and "time_ok" not in sig_cols:
+    if "time_ok" in buy_payload_df.columns and "time_ok" not in sig_cols:
         sig_cols.append("time_ok")
     for c, _asc in spec.sort_spec:
-        if c in signal_df.columns and c not in sig_cols:
+        if c in buy_payload_df.columns and c not in sig_cols:
             sig_cols.append(c)
-    signal_payload = signal_df.loc[:, sig_cols]
+    signal_payload = buy_payload_df.loc[:, sig_cols]
+    signal_payload.attrs[SIGNAL_NORMALIZED_ATTR] = True
+    signal_payload.attrs[SIGNAL_SORTED_DATE_CODE_ATTR] = True
     return signal_df, signal_payload
 
 
@@ -227,12 +257,6 @@ def _write_signal_and_price_outputs(
             str(Path(cfg.paths.signal_data) / f"{stock_code}_signal.csv"),
             index=False,
         )
-
-    if fast_pipeline:
-        if COL_STOCK_CODE in df_price.columns:
-            df_price[COL_STOCK_CODE] = df_price[COL_STOCK_CODE].astype("category")
-        if "direction" in df_price.columns:
-            df_price["direction"] = df_price["direction"].astype("category")
 
     if write_outputs:
         os.makedirs(cfg.paths.stock_data, exist_ok=True)
@@ -353,31 +377,25 @@ def _apply_trade_func_and_state_machine(
 
     from backtest.state_machine import apply_trade_state_machine
 
-    trade_dates = (
-        df["trade_date"].dt.strftime("%Y-%m-%d").to_numpy()
-        if "trade_date" in df.columns
-        else np.array([""] * len(df))
-    )
     code_val = str(df["stock_code"].iloc[0]) if "stock_code" in df.columns and len(df) > 0 else ""
     t_state_start = time.perf_counter()
     buy_trade, sell_trade = apply_trade_state_machine(
         buy_raw,
         sell_raw,
-        trade_dates=trade_dates,
+        trade_dates=None,
         stock_code=code_val,
         print_on_shift=False,
     )
     t_state_machine_sec = time.perf_counter() - t_state_start
 
-    df[SIGNAL_COL_BUY_RAW] = pd.Series(buy_raw, index=df.index)
-    df[SIGNAL_COL_SELL_RAW] = pd.Series(sell_raw, index=df.index)
+    df[SIGNAL_COL_BUY_RAW] = buy_raw
+    df[SIGNAL_COL_SELL_RAW] = sell_raw
     df[SIGNAL_COL_BUY] = buy_trade
     df[SIGNAL_COL_SELL] = sell_trade
-    df[SIGNAL_COL_DIRECTION] = np.select(
-        [df[SIGNAL_COL_SELL], df[SIGNAL_COL_BUY]],
-        [DIRECTION_SELL, DIRECTION_BUY],
-        default="",
-    )
+    direction_arr = np.full(len(df), "", dtype=object)
+    direction_arr[np.asarray(buy_trade, dtype=bool)] = DIRECTION_BUY
+    direction_arr[np.asarray(sell_trade, dtype=bool)] = DIRECTION_SELL
+    df[SIGNAL_COL_DIRECTION] = direction_arr
 
     if eval_mask is not None:
         df = df.loc[eval_mask].copy()
@@ -387,12 +405,14 @@ def _apply_trade_func_and_state_machine(
     if get_t1_stats is not None:
         t1_stats = get_t1_stats()
 
-    df = normalize_trade_output(df, sort_spec=spec.sort_spec)
+    df = normalize_trade_output(df, sort_spec=spec.sort_spec, assume_signal_normalized=True)
 
     sort_cols = [c for c, _asc in spec.sort_spec if c and str(c).lower() not in {"trade_date"}]
     missing_cols = [c for c in sort_cols if c not in df.columns]
     if missing_cols:
         raise DataValidationError(f"{stock_code}: 缺少 TopN 排序列 {missing_cols}")
+    df.attrs[SIGNAL_NORMALIZED_ATTR] = True
+    df.attrs[SIGNAL_SORTED_DATE_CODE_ATTR] = True
 
     return df, t_trade_func_sec, t_state_machine_sec, t1_stats, None
 
@@ -961,6 +981,7 @@ def backtest_one_stock(
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
+    collect_warmup_shortfall = bool(offset_days > 0 and (not bool(cfg.run.quiet)))
     t_read_sec = 0.0
     t_trade_func_sec = 0.0
     t_state_machine_sec = 0.0
@@ -1023,12 +1044,13 @@ def backtest_one_stock(
         end_ts=end_ts,
         cfg=cfg,
     )
-    warmup_shortfall_info = _collect_warmup_shortfall(
-        df,
-        stock_code=stock_code,
-        start_eval=start_eval,
-        offset_days=offset_days,
-    )
+    if collect_warmup_shortfall:
+        warmup_shortfall_info = _collect_warmup_shortfall(
+            df,
+            stock_code=stock_code,
+            start_eval=start_eval,
+            offset_days=offset_days,
+        )
 
     df, t_trade_func_sec, t_state_machine_sec, t1_stats, skip_reason = _apply_trade_func_and_state_machine(
         df,
@@ -1049,7 +1071,17 @@ def backtest_one_stock(
         return _skip("no_signal")
 
     price_cols = [c for c in ["trade_date", "stock_code", "open", "close", "high", "low", "direction", "volume"] if c in df.columns]
-    df_price = df.loc[:, price_cols].copy()
+    df_price = df.loc[:, price_cols]
+    # _normalized_price_frame 仅在索引也满足标准化约定时再打标，
+    # 否则 PriceDataCache 会跳过 reset_index，导致后续 idx/iloc 混用错误。
+    if not isinstance(df_price.index, pd.RangeIndex):
+        df_price = df_price.reset_index(drop=True)
+    if fast_pipeline:
+        if COL_STOCK_CODE in df_price.columns and not isinstance(df_price[COL_STOCK_CODE].dtype, pd.CategoricalDtype):
+            df_price[COL_STOCK_CODE] = df_price[COL_STOCK_CODE].astype("category")
+        if SIGNAL_COL_DIRECTION in df_price.columns and not isinstance(df_price[SIGNAL_COL_DIRECTION].dtype, pd.CategoricalDtype):
+            df_price[SIGNAL_COL_DIRECTION] = df_price[SIGNAL_COL_DIRECTION].astype("category")
+    df_price.attrs["_normalized_price_frame"] = True
 
     _write_signal_and_price_outputs(
         cfg=cfg,
@@ -1187,19 +1219,39 @@ def backtest_all_stocks(
     n_jobs = cfg.joblib.n_jobs
     batch_size = cfg.joblib.batch_size
 
-    log_info(f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs}")
+    joblib_backend = str(os.environ.get("JOBLIB_BACKEND", "loky") or "loky").strip().lower()
+    if joblib_backend not in {"loky", "threading"}:
+        joblib_backend = "loky"
+    # Fast pipeline 下主要瓶颈在进程通信与数据库并发，过高并发会放大调度和IO争用。
+    # 默认配置未显式覆盖 N_JOBS 时，优先采用经验上更稳的上限。
+    if (
+        joblib_backend == "loky"
+        and fast_pipeline
+        and (not compute_metrics)
+        and os.environ.get("N_JOBS") is None
+        and int(n_jobs) > 16
+    ):
+        n_jobs = 16
+    log_info(
+        f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs} backend={joblib_backend}"
+    )
 
     t1_prev = os.environ.get("T1_LOG_AGG")
     offset_warn_prev = os.environ.get("OFFSET_CLAMP_LOG")
     os.environ["T1_LOG_AGG"] = "1"
     os.environ["OFFSET_CLAMP_LOG"] = "0"
     try:
-        results = Parallel(
+        parallel_kwargs = dict(
             n_jobs=n_jobs,
-            backend='loky',
+            backend=joblib_backend,
             batch_size=batch_size,
-            inner_max_num_threads=1,
-        )(
+            pre_dispatch=n_jobs,
+        )
+        if joblib_backend == "loky":
+            parallel_kwargs["inner_max_num_threads"] = 1
+
+        iterable = stock_code_list if bool(cfg.run.quiet) else tqdm(stock_code_list)
+        results = Parallel(**parallel_kwargs)(
             delayed(backtest_one_stock)(
                 code,
                 start_time,
@@ -1210,7 +1262,7 @@ def backtest_all_stocks(
                 return_status=True,
                 execution_policy=execution_policy,
             )
-            for code in tqdm(stock_code_list, disable=bool(cfg.run.quiet))
+            for code in iterable
         )
     finally:
         if t1_prev is None:
@@ -1291,7 +1343,7 @@ def backtest_all_stocks(
             f"[T+1] 全回测汇总：顺延{t1_total_shift}次，无法顺延{t1_total_fail}次，涉及{t1_stock_cnt}只股票"
         )
 
-    if offset_days > 0:
+    if offset_days > 0 and (not bool(cfg.run.quiet)):
         warmup_shortfalls = []
         for item in all_results:
             if isinstance(item, dict) and item.get("_warmup_shortfall"):

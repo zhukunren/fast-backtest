@@ -113,4 +113,3 @@ class PriceDataCache:
             "hit_rate": hit_rate,
             "mem_cache": len(self._mem_cache),
         }
-

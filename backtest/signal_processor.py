@@ -28,6 +28,7 @@ from core import (
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.logging_utils import log_info, log_warn
+from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 from core.signal_schema import normalize_sort_spec
 from core.validators import normalize_direction_series
 from core.normalizers import dedup_by_trade_date, dedup_by_date_code
@@ -37,6 +38,30 @@ from data import get_trade_days_cached
 from .trading_processor import extract_trade_segment
 from .net_value_processor import add_position_and_returns_close_auto
 from .constraints import is_tradable
+
+_BOARD_TIME_CACHE: dict[tuple[int, str], pd.Series] = {}
+
+
+def _get_board_time_series_cached(build_board_time_ok, board_code: str) -> pd.Series:
+    key = (id(build_board_time_ok), str(board_code))
+    cached = _BOARD_TIME_CACHE.get(key)
+    if cached is not None:
+        return cached
+    board_df = build_board_time_ok(board_code)
+    if board_df is None or board_df.empty:
+        raise ValueError(f"板块指数数据为空: {board_code}")
+    if COL_TRADE_DATE not in board_df.columns:
+        raise KeyError(f"板块指数缺少列 {COL_TRADE_DATE}: {board_code}")
+    value_col = "board_time_ok" if "board_time_ok" in board_df.columns else "time_ok"
+    if value_col not in board_df.columns:
+        raise KeyError(f"板块指数缺少列 board_time_ok/time_ok: {board_code}")
+    out = pd.Series(
+        board_df[value_col].astype(bool).to_numpy(),
+        index=pd.to_datetime(board_df[COL_TRADE_DATE], errors="raise").dt.normalize(),
+    )
+    out = out[~out.index.duplicated(keep="last")]
+    _BOARD_TIME_CACHE[key] = out
+    return out
 
 
 def get_trade_days(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
@@ -168,17 +193,20 @@ def read_and_concat_signal_dict(
             records.append({"stock": stock, "status": "empty", "reason": "empty_dataframe"})
             continue
 
-        try:
-            df_norm = normalize_signal_frame(df)
-        except Exception as e:
-            records.append({
-                "stock": stock,
-                "status": "failed",
-                "reason": f"invalid_signal_df: {e}",
-                "rows": int(df.shape[0]),
-                "cols": int(df.shape[1]),
-            })
-            continue
+        if bool(df.attrs.get(SIGNAL_NORMALIZED_ATTR, False)):
+            df_norm = df
+        else:
+            try:
+                df_norm = normalize_signal_frame(df)
+            except Exception as e:
+                records.append({
+                    "stock": stock,
+                    "status": "failed",
+                    "reason": f"invalid_signal_df: {e}",
+                    "rows": int(df.shape[0]),
+                    "cols": int(df.shape[1]),
+                })
+                continue
 
         all_dfs.append(df_norm)
         records.append({
@@ -560,42 +588,69 @@ def save_signal_data(
         # 预先读取策略模块的构建函数（若需要）
         module = get_strategy_module()
         build_board_time_ok = getattr(module, "build_board_time_ok", None)
+        date_series = df_temp[COL_TRADE_DATE]
 
-        for code in board_codes:
-            # 成分过滤（可选）
+        # require_board_member=False 时，最终过滤只与“日期是否至少一个板块 time_ok=True”有关。
+        # 先在日维度聚合可显著降低 395*行数 的布尔运算。
+        if (not spec.require_board_member) and spec.use_board_timing:
+            if "board_time_ok" in df_temp.columns:
+                board_keep_mask = (
+                    df_temp["board_time_ok"]
+                    .fillna(False)
+                    .infer_objects(copy=False)
+                    .astype(bool)
+                )
+            else:
+                if build_board_time_ok is None:
+                    raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
+                unique_days = pd.DatetimeIndex(date_series.drop_duplicates().sort_values())
+                day_keep = pd.Series(False, index=unique_days)
+                for code in board_codes:
+                    board_series = _get_board_time_series_cached(build_board_time_ok, code)
+                    day_keep |= board_series.reindex(unique_days, fill_value=False)
+                    if bool(day_keep.all()):
+                        break
+                board_keep_mask = pd.Series(
+                    day_keep.reindex(date_series, fill_value=False).to_numpy(dtype=bool),
+                    index=df_temp.index,
+                )
+        else:
             if spec.require_board_member:
-                members = get_board_members(code)
-                member_mask = df_temp["stock_code"].astype(str).str.upper().isin(members)
-            else:
-                member_mask = pd.Series(True, index=df_temp.index)
+                stock_codes_upper = df_temp[COL_STOCK_CODE].astype(str).str.upper()
+            true_mask = pd.Series(True, index=df_temp.index)
 
-            # 择时过滤（可选）
-            if spec.use_board_timing:
-                if "board_time_ok" in df_temp.columns:
-                    # 若上游已生成聚合列，则直接使用
-                    time_mask = (
-                        df_temp["board_time_ok"]
-                        .fillna(False)
-                        .infer_objects(copy=False)
-                        .astype(bool)
-                    )
+            for code in board_codes:
+                # 成分过滤（可选）
+                if spec.require_board_member:
+                    members = get_board_members(code)
+                    member_mask = stock_codes_upper.isin(members)
                 else:
-                    if build_board_time_ok is None:
-                        raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
-                    board_df = build_board_time_ok(code)
-                    board_series = pd.Series(
-                        board_df.get("board_time_ok", board_df.get("time_ok")).astype(bool).to_numpy(),
-                        index=board_df[COL_TRADE_DATE],
-                    )
-                    board_series = board_series[~board_series.index.duplicated(keep="last")]
-                    time_mask = board_series.reindex(df_temp[COL_TRADE_DATE], fill_value=False).astype(bool)
-                    # 对齐到 df_temp 索引，避免与 RangeIndex 对齐导致混合类型排序
-                    time_mask.index = df_temp.index
-            else:
-                time_mask = pd.Series(True, index=df_temp.index)
+                    member_mask = true_mask
 
-            per_board_keep = member_mask & time_mask
-            board_keep_mask = board_keep_mask | per_board_keep
+                # 择时过滤（可选）
+                if spec.use_board_timing:
+                    if "board_time_ok" in df_temp.columns:
+                        # 若上游已生成聚合列，则直接使用
+                        time_mask = (
+                            df_temp["board_time_ok"]
+                            .fillna(False)
+                            .infer_objects(copy=False)
+                            .astype(bool)
+                        )
+                    else:
+                        if build_board_time_ok is None:
+                            raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
+                        board_series = _get_board_time_series_cached(build_board_time_ok, code)
+                        time_mask = board_series.reindex(date_series, fill_value=False).astype(bool)
+                        # 对齐到 df_temp 索引，避免与 RangeIndex 对齐导致混合类型排序
+                        time_mask.index = df_temp.index
+                else:
+                    time_mask = true_mask
+
+                per_board_keep = member_mask & time_mask
+                board_keep_mask = board_keep_mask | per_board_keep
+                if bool(board_keep_mask.all()):
+                    break
 
         df_temp["board_time_ok"] = board_keep_mask  # 记录最终通过的标记
         if not board_keep_mask.all():
@@ -735,6 +790,8 @@ def save_signal_data(
             presorted=True,
             assume_normalized=True,
         )
+        df_top10_per_day.attrs[SIGNAL_NORMALIZED_ATTR] = True
+        df_top10_per_day.attrs[SIGNAL_SORTED_DATE_CODE_ATTR] = True
 
     output_path = os.path.join(signal_dir, "merged_signals.csv")
     candidate_output_path = os.path.join(signal_dir, "merged_signals_candidates.csv")

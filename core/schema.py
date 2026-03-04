@@ -17,6 +17,9 @@ from core.constants import (
 from core.validators import normalize_direction_series
 from core.logging_utils import log_warn
 
+SIGNAL_NORMALIZED_ATTR = "_normalized_signal_frame"
+SIGNAL_SORTED_DATE_CODE_ATTR = "_sorted_date_code"
+
 
 def _extract_sort_columns(sort_spec: object) -> list[str]:
     if sort_spec is None:
@@ -51,6 +54,8 @@ def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Normalize a signal frame (trade_date/stock_code/direction)."""
     if df is None or df.empty:
         raise ValueError("signal_df is empty")
+    if bool(df.attrs.get(SIGNAL_NORMALIZED_ATTR, False)):
+        return df
 
     required = {COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION}
     missing = required - set(df.columns)
@@ -69,6 +74,7 @@ def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     if invalid:
         raise ValueError(f"signal_df direction invalid values: {sorted(invalid)}")
 
+    out.attrs[SIGNAL_NORMALIZED_ATTR] = True
     maybe_validate_signal_frame(out, source="normalize_signal_frame")
     return out
 
@@ -132,9 +138,14 @@ def normalize_price_frame(
     return out
 
 
-def normalize_trade_output(df: pd.DataFrame, *, sort_spec: object) -> pd.DataFrame:
+def normalize_trade_output(
+    df: pd.DataFrame,
+    *,
+    sort_spec: object,
+    assume_signal_normalized: bool = False,
+) -> pd.DataFrame:
     """Normalize trade_function output and validate required columns."""
-    out = normalize_signal_frame(df)
+    out = df if assume_signal_normalized else normalize_signal_frame(df)
 
     signal_cols = {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL}
     for col in list(out.columns):
@@ -175,4 +186,5 @@ def normalize_trade_output(df: pd.DataFrame, *, sort_spec: object) -> pd.DataFra
         # 配置或元信息不可用时忽略
         pass
 
+    out.attrs[SIGNAL_NORMALIZED_ATTR] = True
     return out
