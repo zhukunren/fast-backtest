@@ -58,10 +58,6 @@ def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
         raise KeyError(f"signal_df missing columns: {sorted(missing)}")
 
     out = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
-    if COL_STOCK_CODE in out.columns:
-        out = out.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
-    else:
-        out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
 
     out[COL_STOCK_CODE] = out[COL_STOCK_CODE].astype(str).str.strip()
     if (out[COL_STOCK_CODE] == "").any():

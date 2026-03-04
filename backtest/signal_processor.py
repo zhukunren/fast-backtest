@@ -18,13 +18,11 @@ from core import (
     get_strategy_module,
     MemoryStore,
     normalize_signal_frame,
-    normalize_signal_frame_strict,
     DIRECTION_BUY,
     SIGNAL_COL_DIRECTION,
     COL_TRADE_DATE,
     COL_STOCK_CODE,
     ExecutionContext,
-    ensure_trade_date_normalized,
     get_run_logger,
 )
 from core.global_store import require_store
@@ -214,7 +212,6 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore) -> pd.DataFrame:
 
     store = require_store(store, name="_precheck_tradable")
     df = df.copy()
-    df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
     df = df.reset_index(drop=True)
 
     price_cache = PriceDataCache(
@@ -502,7 +499,7 @@ def save_signal_data(
     if not {COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION}.issubset(df.columns):
         raise KeyError(f"合并后的信号缺少必要列（trade_date/stock_code/{SIGNAL_COL_DIRECTION}）。")
 
-    df = normalize_signal_frame_strict(df)
+    # read_and_concat_signal_* 已逐文件做规范化，这里避免重复全量规范化。
     df = df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
     merged_cnt = len(df)
     buy_cnt = len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY])
@@ -735,6 +732,8 @@ def save_signal_data(
             keep="first",
             sort_cols=sort_cols,
             sort_asc=sort_asc,
+            presorted=True,
+            assume_normalized=True,
         )
 
     output_path = os.path.join(signal_dir, "merged_signals.csv")
