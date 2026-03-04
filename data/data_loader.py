@@ -5,10 +5,8 @@ from __future__ import annotations
 
 import os
 import re
-import hashlib
 import configparser
 import datetime as dt
-import time
 from pathlib import Path
 from typing import Optional, List
 from bisect import bisect_left, bisect_right
@@ -27,31 +25,6 @@ _MYSQL_ENGINE_CACHE = {}
 _OFFSET_CLAMP_WARNED = False
 _SQL_TABLE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.]+$")
 _SQL_COLUMN_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
-_DEFAULT_STOCK_BASIC_CACHE_TTL_SEC = 24 * 60 * 60
-_DEFAULT_THS_INDEX_DAILY_CACHE_TTL_SEC = 6 * 60 * 60
-_DEFAULT_TRADE_CAL_CACHE_TTL_SEC = 24 * 60 * 60
-
-
-def _read_cache_ttl_seconds(env_key: str, default_ttl: int) -> int:
-    raw = os.environ.get(env_key)
-    if raw is None or str(raw).strip() == "":
-        return max(int(default_ttl), 0)
-    try:
-        return max(int(str(raw).strip()), 0)
-    except Exception:
-        return max(int(default_ttl), 0)
-
-
-def _is_cache_fresh(path: Path, *, ttl_seconds: int) -> bool:
-    if not path.exists():
-        return False
-    if int(ttl_seconds) <= 0:
-        return False
-    try:
-        age = time.time() - float(path.stat().st_mtime)
-    except Exception:
-        return False
-    return age <= float(ttl_seconds)
 
 
 def _quote_sql_identifier(identifier: str, *, kind: str, allow_dot: bool = False) -> str:
@@ -540,53 +513,6 @@ def read_thsindex_daily_from_mysql(
 
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
-    cache_enabled = str(os.environ.get("THS_INDEX_DAILY_CACHE", "1")).strip().lower() not in {
-        "0", "false", "no", "off"
-    }
-    cache_ttl_sec = _read_cache_ttl_seconds(
-        "THS_INDEX_DAILY_CACHE_TTL_SEC",
-        _DEFAULT_THS_INDEX_DAILY_CACHE_TTL_SEC,
-    )
-    cache_root = Path(cfg.paths.signal_data).parent / "cache"
-    start_key = start_ts.strftime("%Y%m%d") if start_ts is not None else "NONE"
-    end_key = end_ts.strftime("%Y%m%d") if end_ts is not None else "NONE"
-    if columns is None:
-        cols_sig = "__all__"
-    else:
-        norm_cols = []
-        for c in columns:
-            if c is None:
-                continue
-            cs = str(c).strip().lower()
-            if not cs:
-                continue
-            if cs in {"index_code", "ths_index_code", "stock_code", "ts_code"}:
-                cs = "ths_index_code"
-            norm_cols.append(cs)
-        cols_sig = ",".join(norm_cols)
-    cols_hash = hashlib.md5(cols_sig.encode("utf-8")).hexdigest()[:10]
-    code_key = str(ths_index_code).replace("/", "_").replace("\\", "_").replace(":", "_")
-    cache_path = cache_root / f"thsindex_daily_{code_key}_{start_key}_{end_key}_{cols_hash}.csv"
-    if cache_enabled and _is_cache_fresh(cache_path, ttl_seconds=cache_ttl_sec):
-        try:
-            df_cache = pd.read_csv(cache_path)
-            df_cache.columns = df_cache.columns.astype(str)
-            if "trade_date" not in df_cache.columns:
-                raise KeyError("cached thsindex data missing trade_date")
-            td_cache = _coerce_trade_date_series(df_cache["trade_date"])
-            df_cache["trade_date"] = td_cache
-            if td_cache.isna().any():
-                raise ValueError("cached thsindex trade_date contains NaT")
-            if not td_cache.is_monotonic_increasing:
-                df_cache = df_cache.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
-            elif not isinstance(df_cache.index, pd.RangeIndex):
-                df_cache = df_cache.reset_index(drop=True)
-            df_cache = _normalize_ths_index_code_column(df_cache)
-            if "vol" in df_cache.columns and "volume" not in df_cache.columns:
-                df_cache["volume"] = df_cache["vol"]
-            return _select_ths_index_columns(df_cache, columns)
-        except Exception:
-            pass
 
     def _dedupe_cols(raw_cols: list[str]) -> tuple[list[str], str]:
         seen = set()
@@ -717,15 +643,6 @@ def read_thsindex_daily_from_mysql(
     if 'vol' in df.columns and 'volume' not in df.columns:
         df['volume'] = df['vol']
 
-    if cache_enabled:
-        try:
-            cache_root.mkdir(parents=True, exist_ok=True)
-            out = df.copy()
-            out["trade_date"] = out["trade_date"].dt.strftime("%Y%m%d")
-            out.to_csv(cache_path, index=False, encoding="utf-8-sig")
-        except Exception:
-            pass
-
     return _select_ths_index_columns(df, columns)
 
 def read_thsindex_member_from_mysql(ths_index_code: str) -> pd.DataFrame:
@@ -822,34 +739,6 @@ def get_all_stocks() -> pd.DataFrame:
         return data
 
     cfg = get_config()
-    cache_root = Path(cfg.paths.signal_data).parent / "cache"
-    cache_path = cache_root / "stock_basic_L.csv"
-    cache_ttl_sec = _read_cache_ttl_seconds(
-        "STOCK_BASIC_CACHE_TTL_SEC",
-        _DEFAULT_STOCK_BASIC_CACHE_TTL_SEC,
-    )
-    force_refresh = str(os.environ.get("STOCK_BASIC_FORCE_REFRESH", "")).strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "y",
-        "on",
-    }
-
-    if (not force_refresh) and _is_cache_fresh(cache_path, ttl_seconds=cache_ttl_sec):
-        try:
-            data = pd.read_csv(cache_path, dtype=str, encoding="utf-8-sig")
-            data.columns = data.columns.astype(str)
-            if "ts_code" in data.columns and "stock_code" not in data.columns:
-                data.rename(columns={"ts_code": "stock_code"}, inplace=True)
-            if "name" in data.columns and "stock_name" not in data.columns:
-                data.rename(columns={"name": "stock_name"}, inplace=True)
-            if {"stock_code", "stock_name"}.issubset(data.columns):
-                return data
-        except Exception:
-            # 缓存损坏时回退在线查询
-            pass
-
     token = cfg.tushare.token
     try:
         import tushare as ts
@@ -865,12 +754,6 @@ def get_all_stocks() -> pd.DataFrame:
         print(data)
 
     data.rename(columns={'ts_code': 'stock_code', 'name': 'stock_name'}, inplace=True)
-    try:
-        cache_root.mkdir(parents=True, exist_ok=True)
-        data.to_csv(cache_path, index=False, encoding="utf-8-sig")
-    except Exception:
-        pass
-
     return data
 
 
@@ -953,21 +836,6 @@ def get_trade_calendar(start_date: str, end_date: str, exchange: str = '') -> pd
 
     cfg = get_config()
     exchange_val = exchange or cfg.tushare.exchange
-    cache_root = Path(cfg.paths.signal_data).parent / "cache"
-    cache_key = f"trade_cal_{exchange_val}_{start_date}_{end_date}".replace("/", "_").replace("\\", "_")
-    cache_path = cache_root / f"{cache_key}.csv"
-    cache_ttl_sec = _read_cache_ttl_seconds("TRADE_CAL_CACHE_TTL_SEC", _DEFAULT_TRADE_CAL_CACHE_TTL_SEC)
-    if _is_cache_fresh(cache_path, ttl_seconds=cache_ttl_sec):
-        try:
-            df = pd.read_csv(cache_path)
-            df.columns = df.columns.astype(str)
-            if "cal_date" in df.columns:
-                df["cal_date"] = pd.to_datetime(df["cal_date"], format="%Y%m%d", errors="raise")
-                return df.sort_values("cal_date", kind="mergesort").reset_index(drop=True)
-        except Exception:
-            # 缓存损坏时回退在线查询
-            pass
-
     token = cfg.tushare.token
     try:
         import tushare as ts
@@ -987,13 +855,6 @@ def get_trade_calendar(start_date: str, end_date: str, exchange: str = '') -> pd
 
     df['cal_date'] = pd.to_datetime(df['cal_date'], format='%Y%m%d')
     df = df.sort_values('cal_date', kind="mergesort").reset_index(drop=True)
-    try:
-        cache_root.mkdir(parents=True, exist_ok=True)
-        out = df.copy()
-        out["cal_date"] = out["cal_date"].dt.strftime("%Y%m%d")
-        out.to_csv(cache_path, index=False, encoding="utf-8-sig")
-    except Exception:
-        pass
     return df
 
 

@@ -12,3 +12,4 @@ Notable files:
 
 - `docs/graphs/call_graph.dot` - Call graph for core modules (update after refactors).
 - `docs/ai/README.md` - AI Strategy Agent usage guide, workflows, and quality gates.
+- `docs/PERFORMANCE_ISSUES.md` - Performance issue tracker; includes 2026-03-04 optional persistent-cache plan (~1.5s) and future framework/database upgrade options.
