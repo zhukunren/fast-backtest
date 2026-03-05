@@ -41,6 +41,7 @@ class BacktestApplication:
         ctx = self._build_runtime(cfg, raw_print=raw_print, warn_collector=warn_collector)
 
         try:
+            self._reset_global_state()
             self._log_execution_policy(ctx)
             if not self._validate_and_log_config(ctx):
                 return
@@ -91,6 +92,49 @@ class BacktestApplication:
             warn_collector=warn_collector,
             meta=None,
         )
+
+    def _reset_global_state(self) -> None:
+        """Reset global caches to avoid cross-run contamination."""
+        try:
+            from backtest.engine_single_stock import reset_strategy_ready
+        except Exception:
+            reset_strategy_ready = None
+        try:
+            from backtest.net_value_positions import reset_net_value_jit_warning
+        except Exception:
+            reset_net_value_jit_warning = None
+        try:
+            from backtest.signal_helpers import clear_board_time_cache
+        except Exception:
+            clear_board_time_cache = None
+        try:
+            from backtest.state_machine import reset_state_machine_cache, reset_t1_stats
+        except Exception:
+            reset_state_machine_cache = None
+            reset_t1_stats = None
+        try:
+            from core.strategy_spec import clear_strategy_module_cache
+        except Exception:
+            clear_strategy_module_cache = None
+        try:
+            from strategies.strategy_utils import clear_timing_cache
+        except Exception:
+            clear_timing_cache = None
+
+        if reset_strategy_ready is not None:
+            reset_strategy_ready()
+        if reset_net_value_jit_warning is not None:
+            reset_net_value_jit_warning()
+        if clear_board_time_cache is not None:
+            clear_board_time_cache()
+        if reset_state_machine_cache is not None:
+            reset_state_machine_cache()
+        if reset_t1_stats is not None:
+            reset_t1_stats()
+        if clear_strategy_module_cache is not None:
+            clear_strategy_module_cache()
+        if clear_timing_cache is not None:
+            clear_timing_cache()
 
     def _log_execution_policy(self, ctx: RuntimeContext) -> None:
         try:

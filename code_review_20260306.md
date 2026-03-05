@@ -1,0 +1,954 @@
+# 急速回测框架 -- 代码审查报告（合并版）
+
+> **审查日期**: 2026-03-06
+> **审查范围**: 全部核心模块（引擎层、信号处理、交易分配、净值计算、策略加载、配置管理、测试体系）
+> **审查基准**: commit `4731312` (HEAD)
+> **合并来源**: `docs/code_review_20260306.md` + `code_review_20260306.md`
+
+---
+
+## 目录
+
+- [概述](#概述)
+- [调用路径总览](#调用路径总览)
+- [一、高严重性 Bug (P0)](#一高严重性-bug-p0)
+- [二、中等严重性问题 (P1)](#二中等严重性问题-p1)
+- [三、性能问题 (P2)](#三性能问题-p2)
+- [四、设计改进建议 (P3)](#四设计改进建议-p3)
+- [五、测试覆盖率缺口](#五测试覆盖率缺口)
+- [六、修复优先级总览](#六修复优先级总览)
+- [附录A：逐函数审查摘要（主路径视角）](#附录a逐函数审查摘要主路径视角)
+- [附录B：审查文件清单](#附录b审查文件清单)
+
+---
+
+## 概述
+
+本次审查覆盖回测框架核心模块，共计 20+ 个源文件。合并两份审查结论后，标记为：
+
+- **P0**: 7 项
+- **P1**: 17 项
+- **P2**: 9 项
+- **P3**: 7 项
+
+问题主要集中在以下方面：
+
+1. **净值/收益计算层** -- 多套并存的计算逻辑存在语义不一致
+2. **状态机** -- T+1 卖出移位的边界条件处理不完善
+3. **信号预检/合并** -- 过度严格或缺少异常处理，易形成单点故障
+4. **全局状态** -- 影响并行性、可测试性和多策略切换
+5. **测试体系** -- 滚动分配、净值合并、TopN 等核心模块覆盖不足
+
+---
+
+## 修复状态（更新至 2026-03-06）
+
+| 编号 | 状态 | 说明 |
+|------|------|------|
+| P0-1 | 已修复 | 回测结果返回值不再内嵌百分比字符串，保留数值 |
+| P0-2 | 已修复 | 同日买卖且 `allow_intraday=False` 时，卖出延迟到下一交易日 |
+| P0-3 | 已修复 | `next_open` 末尾卖出标记为 `forced_final_exit` |
+| P0-4 | 不适用 | 当前实现已在风控后回填 `cost_summary`（仍属脆弱点） |
+| P0-5 | 已修复 | 合并后新增 `avg_position_value` 并明确语义 |
+| P0-6 | 已修复 | T+1 shift 失败改为同日卖出兜底，不再丢失交易 |
+| P0-7 | 已修复 | 预检单股异常不再中断全流程，改为告警放行 |
+| P1-1 | 已修复 | 基准收益改为 close-to-close |
+| P1-2 | 已修复 | ST 判断改为按行读取 `stock_name` |
+| P1-3 | 已澄清 | 增加注释说明 next_open 的 shift 对齐语义 |
+| P1-4 | 不适用 | 未复现 exec_flags 不一致问题 |
+| P1-5 | 已修复 | Sharpe 等使用 `equity_curve.daily_return` |
+| P1-6 | 已修复 | 运行前重置全局缓存，避免跨运行污染 |
+| P1-7 | 已修复 | `backtest_results` 复用一次状态机结果 |
+| P1-8 | 已澄清 | 明确未激活槽位仅前导 NaN 填充为 1.0 |
+| P1-9 | 已修复 | SQL 查询使用参数化 |
+| P1-10 | 已修复 | 策略路径增加安全校验（可显式放行） |
+| P1-11 | 已修复 | JIT 统计逻辑与 Python 路径一致化 |
+| P1-12 | 不适用 | 未复现失败被 completed 覆盖问题 |
+| P1-13 | 已修复 | 非 quiet 模式输出 `[TAG]` 日志 |
+| P1-14 | 已修复 | 允许配置失败/空表容忍比例 |
+| P1-15 | 已修复 | 将环境变量显式传入 worker |
+| P1-16 | 已修复 | fast_pipeline 裁剪仅在不写输出时启用 |
+| P1-17 | 已修复 | 新增 `avg_net_value`，保留 `sum_net_value` 兼容 |
+| P2-1 | 待处理 | 预检向量化需重构可成交判断 |
+| P2-2 | 已优化 | `backtest_results` 跳过重复排序（仍保留 copy） |
+| P2-3 | 已修复 | 日期索引改为 `to_numpy()` |
+| P2-4 | 待处理 | 分配器循环重构工作量大 |
+| P2-5 | 已修复 | 状态机统计不再二次扫描 |
+| P2-6 | 已修复 | 去除中间 Series 生成 |
+| P2-7 | 已修复 | TopN 候补填充改用预聚合映射 |
+| P2-8 | 待处理 | loky 进程间序列化需架构级优化 |
+| P2-9 | 待处理 | 预检去重是否冗余需配合上游保证 |
+| P3-1 | 待处理 | 净值计算逻辑统一属大规模重构 |
+| P3-2 | 待处理 | MemoryStore 拆分属架构调整 |
+| P3-3 | 待处理 | 统一异常体系需跨模块改造 |
+| P3-4 | 已修复 | 策略接口文档与代码一致化 |
+| P3-5 | 不适用 | 缓存 key 已包含日期范围 |
+| P3-6 | 已修复 | MySQL 回退日志改为 logger 输出 |
+| P3-7 | 待处理 | 多板块择时逻辑拆分需重构 |
+
+---
+
+## 调用路径总览
+
+```
+main.py -> run_application()
+  └─ BacktestApplication.run()
+       ├─ get_config()                          # 配置加载
+       ├─ validate_config()                     # 配置校验
+       ├─ load_strategy()                       # 策略加载
+       ├─ run_portfolio_backtest()              # 核心流程
+       │    ├─ backtest_all_stocks()            # 阶段1: 批量单票回测
+       │    │    └─ backtest_one_stock() x N    #   Joblib 并行
+       │    │         ├─ _read_price_df()       #     MySQL 读取
+       │    │         ├─ trade_func(df)         #     策略函数
+       │    │         ├─ apply_trade_state_machine()  #  状态机
+       │    │         └─ backtest_results()     #     指标计算
+       │    ├─ save_signal_data()               # 阶段2: TopN 信号合并
+       │    │    ├─ read_and_concat_signal_dict()
+       │    │    ├─ precheck_tradable()         #     可成交预检
+       │    │    └─ TopN 排序/去重/候补填充
+       │    └─ _run_portfolio_stage()           # 阶段3: 组合净值
+       │         ├─ build_trade_segments()      #     滚动持仓分配
+       │         └─ merge_net_value_from_trading_dfs()  # 净值合并
+       │              ├─ add_position_and_returns_close_auto()
+       │              ├─ apply_risk_control()
+       │              └─ 净值合并 + 利用率计算
+       └─ _print_final_summary()               # 结果输出
+```
+
+---
+
+## 一、高严重性 Bug (P0)
+
+### P0-1: `backtest_results` 百分比格式化嵌入返回值
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/engine_metrics.py` |
+| **行号** | 440-443 |
+| **类型** | 设计 Bug |
+| **影响** | 下游代码无法对返回值做数学运算 |
+
+**问题描述**:
+
+```python
+result = {
+    k: f"{v * 100:.2f}%" if k in percent_keys and isinstance(v, float) else v
+    for k, v in result.items()
+}
+```
+
+将 "累计收益率"、"胜率"、"最大回撤" 等数值字段格式化为字符串（如 "15.23%"）后返回。后续 `portfolio_runner.py:176` 需要对这些值做加权平均等数学运算，只能通过额外的 "单笔平均收益率*交易笔数" 乘积字段绕过。
+
+**展示逻辑不应侵入计算层。**
+
+**修复建议**: 返回原始数值，由展示层负责格式化。在返回字典中添加 `"_formatted"` 子字典，或提供单独的 `format_results()` 函数。
+
+---
+
+### P0-2: `add_position_and_returns_cash` 买卖同天 `allow_intraday=False` 逻辑缺陷
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/net_value_positions.py` |
+| **行号** | 301-308 |
+| **类型** | 逻辑 Bug |
+| **影响** | 持仓可能永远无法关闭 |
+
+**问题描述**:
+
+```python
+if prev_pos == 0 and e:
+    if x and (not allow_intraday):
+        buy_exec = True   # 只买，卖被忽略
+    else:
+        buy_exec = True
+        sell_exec = bool(x)
+```
+
+当 `allow_intraday=False` 且同一天有买入和卖出信号时，代码只执行买入，**卖出信号被静默丢弃**。但持仓已建立，后续如果没有新的卖出信号，该持仓可能永远无法关闭。
+
+**修复建议**: 在 `allow_intraday=False` 分支中，应将卖出信号延迟到下一个交易日，而非直接丢弃。可设置 `pending_sell = True` 标记。
+
+---
+
+### P0-3: `final_exit` 不区分 `sell_timing`
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/engine_metrics.py` |
+| **行号** | 174-188 |
+| **类型** | 逻辑 Bug |
+| **影响** | 回测末尾持仓收益计算与执行策略语义不一致 |
+
+**问题描述**:
+
+```python
+if holding:
+    exit_idx = n - 1
+    exit_price = closes[exit_idx]  # 永远用收盘价
+    trades.append({
+        ...
+        "sell_reason": "final_exit",
+    })
+```
+
+回测末尾未平仓的交易强制以收盘价退出，但当 `sell_timing="next_open"` 时，应该无法平仓（没有下一根 K 线），或至少应标注为特殊退出类型。
+
+同理，`build_trades_from_signals` 中的正常卖出（行 152-158）在最后一根 K 线且 `sell_timing="next_open"` 时，也会退化为收盘价卖出。
+
+**修复建议**:
+1. 在 `final_exit` 中区分 `sell_timing`，对 `next_open` 模式标注 `"sell_reason": "forced_final_exit"`
+2. 考虑对 `next_open` 模式的 `final_exit` 不计入正常交易统计
+
+---
+
+### P0-4: 成本汇总在 `apply_risk_control` 后可能丢失
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/net_value_merge.py` |
+| **行号** | 220-238 |
+| **类型** | Bug |
+| **影响** | 成本报告数据不准确 |
+
+**问题描述**:
+
+```python
+cost_summary = processed_df.attrs.get("cost_summary")
+if risk_cfg.enabled:
+    processed_df = apply_risk_control(processed_df, ...)
+    # apply_risk_control 内部 df.copy() 不复制 attrs
+    if cost_summary is not None:
+        processed_df.attrs["cost_summary"] = cost_summary  # 手动恢复
+```
+
+`apply_risk_control` 内部的 `df.copy()` 会丢失 DataFrame 的 `attrs` 字典。虽然第 237 行尝试恢复，但这种修复依赖于事先保存到临时变量。
+
+**风险**: 如果 `apply_risk_control` 的实现改变（如多次 copy、内部修改 attrs），恢复逻辑将失效。
+
+**修复建议**: 在 `apply_risk_control` 内部保证 attrs 传递，或改用显式的返回值携带 cost_summary，不依赖 attrs 机制。
+
+---
+
+### P0-5: `position_value` 合并计算语义不明
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/net_value_merge.py` |
+| **行号** | 415 |
+| **类型** | Bug |
+| **影响** | 合并后的持仓价值数值可能误导 |
+
+**问题描述**:
+
+```python
+merged["position_value"] = (sum_pos / len(pos_cols)).to_numpy()
+```
+
+`sum_pos` 是所有组合持仓价值的总和，除以列数（组合数量）得到平均值。但：
+- 与 `utilization_rate`（第 414 行：`sum_pos / sum_nv`）的维度不同
+- 与 `net_value_positions.py:495` 中 `position_value = 持仓价值 / 初始资本` 的定义也不同
+- 下游代码可能误用这个值
+
+**修复建议**: 统一 `position_value` 的语义定义，并在代码和文档中明确记录。
+
+---
+
+### P0-6: 状态机 T+1 shift 失败时交易被默默丢弃
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/state_machine.py` |
+| **行号** | 147-158 |
+| **类型** | 逻辑 Bug |
+| **影响** | 持仓泄漏（建仓但永不平仓） |
+
+**问题描述**:
+
+```python
+if shift_t1_sell and i == buy_pos + 1:
+    shift_pos = i + 1
+    if shift_pos < n:
+        sell_trade[shift_pos] = True
+        blocked_buy_pos = shift_pos
+    else:
+        shift_fail += 1
+        # 交易被丢弃，in_trade = False
+```
+
+当 T+1 卖出移位失败（数据末尾无法再延后一天）时，该笔交易的卖出信号被完全丢弃，`in_trade` 被设为 `False`。但对应的买入已经执行（`buy_trade[buy_pos] = True`），持仓已建立却永不平仓。
+
+JIT 版本（行 201-211）同样存在此问题且无任何统计记录（`# else drop sell`）。
+
+**修复建议**:
+1. 当 shift 失败时，在当前位置 `i` 直接执行卖出（不移位），而非丢弃
+2. 或在 `build_trades_from_signals` 中用 `final_exit` 机制兜底
+
+---
+
+### P0-7: `signal_precheck.py` 大循环无异常处理
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/signal_precheck.py` |
+| **行号** | 57-155 |
+| **类型** | 健壮性 |
+| **影响** | 单只股票异常导致整个预检崩溃 |
+
+**问题描述**:
+
+```python
+for code, g in df.groupby(COL_STOCK_CODE, sort=False):
+    # ~100 行无 try-except 的处理逻辑
+    price_df = price_cache.get(code, allow_missing=True)
+    # ... 逐行判断 is_tradable ...
+```
+
+如果某只股票的行情数据异常（如列缺失、类型错误），会导致整个 `precheck_tradable` 函数抛出异常，所有股票的预检结果丢失。
+
+**修复建议**: 在 `for code, g in ...` 循环内添加 try-except，对单只股票的异常记录日志后 continue。
+
+---
+
+## 二、中等严重性问题 (P1)
+
+### P1-1: 基准收益率混用开盘/收盘价
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/engine_metrics.py` |
+| **行号** | 356-358 |
+| **类型** | 计算错误 |
+
+```python
+start_price = df.loc[first_day, "open"]   # 开盘价
+end_price = df.loc[last_day, "close"]     # 收盘价
+benchmark_return = end_price / start_price - 1
+```
+
+标准做法应统一使用 close-to-close 或 open-to-open。混用会引入开盘跳空噪声，使基准收益率偏高或偏低。
+
+---
+
+### P1-2: ST 股票名称取第一行，不跟踪摘帽/戴帽变化
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/signal_precheck.py` |
+| **行号** | 77-78 |
+| **类型** | 数据错误 |
+
+```python
+p_stock_name = str(price_df["stock_name"].iloc[0]).strip() or None
+```
+
+ST 标识（影响涨跌幅阈值：4.9% vs 9.8%/19.8%）可能在回测期间变化。但代码始终按首行的 `stock_name` 判断。如果某股票在回测期间摘帽 ST，后续的涨跌幅判断将使用错误的阈值。
+
+**修复建议**: 按行取 `stock_name`，或在 `_get_price_meta` 中缓存日期到名称的映射。
+
+---
+
+### P1-3: `next_open` 模式下两个模块的索引约定不一致
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/engine_metrics.py:153` vs `backtest/net_value_positions.py:439` |
+| **类型** | 一致性问题 |
+
+- `build_trades_from_signals`: 卖出信号在 `i`，执行在 `i+1`（`exit_idx = i + 1`）
+- `add_position_and_returns_cash`: 卖出信号通过 `shift(1)` 延迟，执行在当前行（`open_arr[i]`）
+
+两种方式在数学上等价，但**索引约定不同**，维护时容易引入偏差。
+
+---
+
+### P1-4: `_infer_exec_flags_next_open` 与 `add_position_and_returns` 的买卖标记逻辑不同
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/net_value_positions.py` |
+| **行号** | 200-205 vs 44-110 |
+| **类型** | 一致性问题 |
+
+`_infer_exec_flags_next_open` 在成本计算时用于推断买卖执行标记，但其逻辑与 `add_position_and_returns` 中的循环逻辑可能产生不同的结果（尤其在边界条件下），导致成本计算与实际持仓不匹配。
+
+---
+
+### P1-5: 日收益率重复计算与口径差异
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/engine_metrics.py` |
+| **行号** | 392 |
+| **类型** | 冗余/精度 |
+
+```python
+daily_returns = equity_curve["equity"].pct_change().fillna(0)
+```
+
+`equity_curve` 已包含 `daily_return` 列（由 `build_daily_equity_curve` 计算）。这里从累计净值重新反推日收益率，因浮点精度差异，两种计算方式结果可能有 1e-15 级别的偏差，在计算 Sharpe 等指标时可能放大。
+
+补充：Sharpe 使用 `pct_change` 而非对数收益率，属于口径选择，但需在文档中说明。
+
+---
+
+### P1-6: 全局可变状态影响并行和测试
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | 多处 |
+| **类型** | 设计缺陷 |
+
+以下全局变量在多进程 Joblib 并行时需要子进程重新初始化，且测试间可能相互污染：
+
+| 文件 | 变量 | 用途 |
+|------|------|------|
+| `core/strategy_spec.py:317` | `_strategy_module_cache` | 策略模块缓存 |
+| `backtest/state_machine.py:226` | `_USE_JIT_CACHED` | JIT 开关缓存 |
+| `backtest/engine_single_stock.py:37-38` | `_STRATEGY_READY`, `_STRATEGY_TOKEN` | 策略就绪标记 |
+| `backtest/net_value_positions.py:36` | `_NET_VALUE_JIT_WARNED` | JIT 警告标记 |
+| `strategies/strategy_utils.py:18` | `_INDEX_TIMING_CACHE` | 择时缓存 |
+
+---
+
+### P1-7: `build_trades_from_signals` 和 `build_daily_equity_curve` 各自独立运行状态机
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/engine_metrics.py` |
+| **行号** | 100-107 和 265-272 |
+| **类型** | 冗余/一致性 |
+
+`backtest_results` 调用这两个函数，它们各自独立运行 `apply_trade_state_machine`。理论上结果应一致，但：
+1. 两次状态机运行产生重复的 T+1 统计副作用
+2. 如果输入数据在两次调用间被修改（虽然当前代码没有），结果会不一致
+
+**修复建议**: 运行一次状态机，将结果传递给两个函数。
+
+---
+
+### P1-8: `net_value_merge.py` ffill + fillna(1.0) 的矛盾逻辑
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/net_value_merge.py` |
+| **行号** | 402-405 |
+| **类型** | 逻辑/语义 |
+
+```python
+merged[value_cols] = merged[value_cols].ffill()
+merged[value_cols] = merged[value_cols].fillna(1.0)
+merged["sum_net_value"] = merged[value_cols].mean(axis=1, skipna=False)
+```
+
+注释说"避免 skipna 均值导致分母变化"。但 ffill 后只有序列开头（尚未激活的组合）才有 NaN，这些 NaN 被填为 1.0。如果某组合**中途暂停交易**，ffill 会向前填充最后一个有效净值（正确行为），但序列开头的 fillna(1.0) 假设"未激活 = 净值 1.0"在某些场景下不准确。
+
+---
+
+### P1-9: SQL 查询中日期参数使用 f-string 拼接
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `data/market_data.py` |
+| **行号** | 124-127, 248-251 |
+| **类型** | 安全隐患 |
+
+```python
+where.append(f"`trade_date` >= '{start_ts.strftime('%Y%m%d')}'")
+```
+
+虽然日期经过 pandas 解析，但直接拼接到 SQL 字符串中仍有注入风险。应使用 SQLAlchemy 的 `text()` 配合绑定参数。
+
+---
+
+### P1-10: 策略动态加载无沙箱
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `strategies/module_resolver.py` |
+| **行号** | 40-44 |
+| **类型** | 安全隐患 |
+
+```python
+spec = importlib.util.spec_from_file_location(module_name, path)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+```
+
+无路径验证、代码签名或沙箱。如果策略路径来自不受信任的来源（如用户输入、Web 接口），存在任意代码执行风险。
+
+**当前风险可控**（路径由 config.ini 和环境变量控制），但应在安全文档中记录。
+
+---
+
+### P1-11: JIT 版本与 Python 版本统计不同步
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/state_machine.py` |
+| **行号** | 250-263 |
+| **类型** | 一致性 |
+
+JIT 路径使用 `_count_t1_shifts()` 事后统计 T+1 移位次数。但 `_count_t1_shifts`（行 51-95）没有实现 `blocked_buy_pos` 机制，与实际 JIT 状态机（行 183-185）的逻辑不完全一致，可能导致统计偏差。JIT 路径也缺少 `orphan_sell` 统计。
+
+---
+
+### P1-12: 元数据写入竞态条件
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `app/application.py` |
+| **行号** | 56, 244, 278 |
+| **类型** | 健壮性 |
+
+元数据在运行过程中被多处修改：
+
+```
+_write_running_metadata()   -> meta["status"] = "running"
+_run_backtest() 异常        -> meta["extra"]["status"] = "failed"
+_write_completed_metadata() -> meta["extra"]["status"] = "completed"  (可能覆盖 "failed")
+```
+
+如果异常发生在中间状态，最终元数据可能覆盖真实的失败原因。
+
+---
+
+### P1-13: PrintHook 吞掉带 `[TAG]` 的日志
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `app/console.py` |
+| **行号** | 108-109 |
+| **类型** | 可观测性 |
+
+带 `[TAG]` 的 print（除 `[ERROR]`/`[FAIL]`）被收集但不直接输出，非 quiet 模式下用户看不到过程日志，调试体验下降。
+
+---
+
+### P1-14: 信号读取失败/空表导致全流程中断
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/signal_processor.py` |
+| **行号** | 143-148 |
+| **类型** | 健壮性 |
+
+`read_report` 中存在 `failed/empty` 即直接抛错，单个股票失败即可中断全流程。建议增加容错阈值或降级为 warning。
+
+---
+
+### P1-15: loky 子进程环境变量传播不确定
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/engine_batch.py` |
+| **行号** | 120-123 |
+| **类型** | 一致性 |
+
+`T1_LOG_AGG` 与 `OFFSET_CLAMP_LOG` 在创建 joblib 任务前设置。若 loky 复用已有 worker，环境变量可能不生效，导致统计与日志行为不一致。
+
+---
+
+### P1-16: fast_pipeline + 不算指标时裁剪价格序列
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/engine_one_stock.py` |
+| **行号** | 174-179 |
+| **类型** | 一致性 |
+
+当 `fast_pipeline=True` 且 `compute_metrics=False` 时，`price_src` 裁剪到首次买入之后。若同时 `write_outputs=True`，用于生成交易记录的 `df_price` 可能不完整。
+
+---
+
+### P1-17: `sum_net_value` 命名误导（实际为均值）
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/net_value_merge.py` |
+| **行号** | 405 |
+| **类型** | 语义 |
+
+`sum_net_value` 实际是对多个组合净值取均值，命名易误导下游使用。
+
+---
+
+## 三、性能问题 (P2)
+
+### P2-1: `signal_precheck.py` 逐行 Python 循环
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/signal_precheck.py` |
+| **行号** | 105-151 |
+| **影响** | 信号量大时（数万条买入信号）成为显著瓶颈 |
+
+对每只股票的每个买入信号，逐行构建 dict 并调用 `is_tradable()` 函数。
+
+**建议**: 向量化 `is_tradable` 检查。预计算所有 next bar 数据为 numpy 数组，用布尔掩码批量判断涨停、停牌、缺数据等条件。
+
+---
+
+### P2-2: `backtest_results` 内 DataFrame 被复制排序 3 次
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/engine_metrics.py` |
+| **行号** | 44, 233, 318 |
+| **影响** | 内存和 CPU 浪费 |
+
+`backtest_results` 调用 `build_trades_from_signals` 和 `build_daily_equity_curve`，三个函数各自在开头执行 `df.copy()` + `sort_index()`。实际上输入 DataFrame 只需要在最外层预处理一次。
+
+**建议**: 在 `backtest_results` 中预处理 df，将排序后的副本传入子函数，子函数跳过重复的 copy/sort。
+
+---
+
+### P2-3: `dates = df.index.to_list()` 比 `to_numpy()` 慢
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/engine_metrics.py` |
+| **行号** | 71 |
+| **影响** | 小幅性能损失 |
+
+`to_list()` 创建 Python list 对象，比 numpy 数组慢。在后续循环中通过索引访问 `dates[entry_idx]`，numpy 数组访问更快。
+
+---
+
+### P2-4: `trading_allocator.py` 嵌套循环复杂度
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/trading_allocator.py` |
+| **行号** | 326-449 |
+| **影响** | O(交易日 x 槽位 x 候选)，Python 循环是瓶颈 |
+
+主循环为三层嵌套：外层遍历交易日，中层遍历持仓槽位，内层搜索候选信号。虽然已做了 numpy searchsorted 优化，但 Python 层面的循环仍是瓶颈。
+
+**建议**: 考虑将内层循环 Cython 化，或重构为按候选批量分配。
+
+---
+
+### P2-5: 状态机统计重复扫描
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/state_machine.py` |
+| **行号** | 51-95, 257-263 |
+| **影响** | 状态机执行后再扫描一遍信号，浪费 CPU |
+
+JIT 路径执行完状态机后，又调用 `_count_t1_shifts()` 重新扫描 buy_raw/sell_raw 做统计。
+
+**建议**: 在状态机执行时直接收集统计，而非事后扫描。
+
+---
+
+### P2-6: `net_value_positions.py` 中间 Series 对象冗余
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/net_value_positions.py` |
+| **行号** | 242-262 |
+| **影响** | 小幅内存和 CPU 浪费 |
+
+```python
+open_s = pd.to_numeric(df["open"], errors="coerce").fillna(0.0)  # Series
+open_arr = open_s.to_numpy(dtype="float64", copy=False)           # ndarray
+```
+
+先转为 Series 再转为 ndarray，中间 Series 对象是多余的。可以直接链式调用。
+
+---
+
+### P2-7: TopN 候补填充逐日过滤
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/signal_processor.py` |
+| **行号** | 379-402 |
+| **影响** | O(N x D) 复杂度 |
+
+`df_top10_per_day.loc[... == d]` 在每个交易日重复过滤，建议预先 groupby 或构建日期索引。
+
+---
+
+### P2-8: loky 进程间 DataFrame 序列化开销
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/engine_batch.py` |
+| **行号** | 152-171 |
+| **影响** | 并行时序列化/反序列化成本 |
+
+loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的性能代价。
+
+---
+
+### P2-9: `dedup_by_trade_date` 在每股预检中可能冗余
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/signal_precheck.py` |
+| **行号** | 67-73 |
+| **影响** | 小幅性能损失 |
+
+若上游 `PriceDataCache` 已保证去重，此处重复去重可省略。
+
+---
+
+## 四、设计改进建议 (P3)
+
+### P3-1: 四套净值计算逻辑应统一
+
+以下四个函数各自独立实现持仓/收益计算，逻辑存在微妙差异：
+
+| 函数 | 文件 | 卖出语义 | 成本处理 | 持仓模式 |
+|------|------|----------|----------|----------|
+| `add_position_and_returns` | net_value_positions.py:44 | next_open | 外部 | 比例 |
+| `add_position_and_returns_close` | net_value_positions.py:690 | signal_close | 外部 | 比例 |
+| `add_position_and_returns_close_jit` | net_value_positions.py:585 | signal_close | 无 | 比例 |
+| `add_position_and_returns_cash` | net_value_positions.py:208 | 可配置 | 内置 | 现金+股数 |
+
+维护成本高，修改时容易遗漏某一版本。
+
+**建议**: 抽取共享的核心逻辑（持仓状态转换、日收益计算）到 `core/returns_calculator.py`（已部分存在），各版本基于核心逻辑扩展。
+
+---
+
+### P3-2: `MemoryStore` "上帝对象"
+
+`MemoryStore` 被传递给几乎所有函数，承载所有中间数据（信号、行情、净值、报告等）。导致：
+
+1. 函数签名复杂，难以理解某个函数需要/修改了 store 的哪些属性
+2. 难以对单个模块进行独立测试
+3. 存在隐式依赖（函数 A 写入 store.x，函数 B 读取 store.x，但无编译期检查）
+
+**建议**: 拆分为功能明确的子存储（如 `SignalStore`, `PriceStore`, `NetValueStore`），通过类型系统约束访问。
+
+---
+
+### P3-3: 错误处理不一致
+
+| 来源 | 异常类型 | 场景 |
+|------|----------|------|
+| `engine_metrics.py` | `KeyError` | 缺少必要列 |
+| `trading_allocator.py` | `ValueError` | 输入为空 |
+| `signal_processor.py` | `RuntimeError` | 信号合并失败 |
+| `engine_single_stock.py` | `DataValidationError` | 数据验证失败 |
+| `engine_one_stock.py` | `StrategyError` | 策略执行失败 |
+| `engine_one_stock.py` | `ConfigurationError` | 配置错误 |
+
+自定义异常与内置异常混用，调用者难以确定哪些异常可恢复、哪些是致命的。
+
+**建议**: 建立统一的异常层次结构：
+
+```
+BacktestError (base)
+  +-- ConfigurationError
+  +-- DataError
+  |     +-- PriceDataError
+  |     +-- DataValidationError
+  +-- StrategyError
+  +-- ExecutionError
+```
+
+---
+
+### P3-4: 策略接口文档与代码不一致
+
+| 位置 | 描述 |
+|------|------|
+| `strategies/base.py:25-36` | 注释说输出 `buy_signal_raw` / `sell_signal_raw` |
+| `CLAUDE.md:Strategy Interface` | 说输出 `direction` 列（buy/sell/"") |
+| `engine_single_stock.py:361` | 实际要求 `buy_signal_raw` / `sell_signal_raw` |
+
+**建议**: 统一文档和代码的接口描述，明确策略的输入/输出契约。
+
+---
+
+### P3-5: 择时缓存未在参数变化时自动失效
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `strategies/strategy_utils.py` |
+| **行号** | 18-23 |
+| **类型** | 缓存失效问题 |
+
+`_INDEX_TIMING_CACHE` 是模块级字典，仅通过 `clear_timing_cache()` 手动清除。如果在同一进程中用不同日期范围运行多次回测，可能使用到过期的择时数据。
+
+---
+
+### P3-6: MySQL 登录失败时凭据信息打印到 stdout
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `data/mysql_support.py` |
+| **行号** | 145-146 |
+| **类型** | 安全 |
+
+```python
+print(f"[WARN] MySQL 登录失败(user={cfg.mysql.user}), 已回退到 config.ini 凭据 user={fallback_cfg.user}")
+```
+
+用户名信息泄露到 stdout。应使用 logging 模块，并在生产环境中控制日志级别。
+
+---
+
+### P3-7: 多板块择时逻辑嵌套过深
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/signal_processor.py` |
+| **行号** | 208-287 |
+| **类型** | 可维护性 |
+
+多板块择时在 `use_board_timing`/`require_board_member`/`reuse_precomputed_board_time` 三重条件下嵌套过深，建议拆分为独立函数提升可读性和可测试性。
+
+---
+
+## 五、测试覆盖率缺口
+
+### 完全无测试的核心模块
+
+| 模块 | 文件 | 重要性 | 说明 |
+|------|------|--------|------|
+| 滚动持仓分配 | `backtest/trading_allocator.py` | **极高** | 最复杂的模块（~480行），核心业务逻辑 |
+| 净值合并 | `backtest/net_value_merge.py` | **极高** | 多组合聚合、风控事件追踪 |
+| TopN 信号提取 | `backtest/signal_processor.py` | **高** | 排序、去重、候补填充 |
+| 交易计划构建 | `backtest/broker_plan.py` | **高** | 交易执行计划 |
+| 信号预检 | `backtest/signal_precheck.py` | **高** | 可交易性判断 |
+| 主入口 | `main.py`, `app/application.py` | **高** | 异常处理、配置验证 |
+
+### 现有测试的不足
+
+| 问题 | 说明 |
+|------|------|
+| 不使用 pytest | 所有测试用 `if __name__ == "__main__"` 手写 runner，无法自动发现、无覆盖率报告 |
+| 无集成测试 | `test_end_to_end_consistency.py` 需要数据库连接，无法在 CI 中运行 |
+| 无边界条件测试 | 缺少：无信号、空 TopN、配置冲突、日期异常等场景 |
+| 无并发安全测试 | 全局状态在多进程 Joblib 中的行为未验证 |
+| 部分模块仅间接测试 | `add_position_and_returns_close` 仅在 `test_execution_semantics.py` 中被间接覆盖 |
+
+### 建议新增的测试文件
+
+```
+tests/
+  test_trading_allocator.py      # 滚动分配：正常/边界/异常
+  test_net_value_merge.py        # 净值合并：多组合/单组合/空数据
+  test_signal_processor_topn.py  # TopN 提取：排序/去重/候补
+  test_config_validation.py      # 配置验证：非法值/冲突/范围
+  test_no_signals.py             # 无信号/空 TopN 的完整流程
+  test_main_entry.py             # main() 异常处理和退出码
+```
+
+---
+
+## 六、修复优先级总览
+
+### P0 -- 立即修复（影响计算正确性或系统稳定性）
+
+| 编号 | 问题 | 文件 | 行号 |
+|------|------|------|------|
+| P0-1 | 百分比格式化嵌入返回值 | engine_metrics.py | 440-443 |
+| P0-2 | 买卖同天 allow_intraday=False 丢卖出 | net_value_positions.py | 301-308 |
+| P0-3 | final_exit 不区分 sell_timing | engine_metrics.py | 174-188 |
+| P0-4 | 成本汇总 attrs 丢失 | net_value_merge.py | 220-238 |
+| P0-5 | position_value 合并计算语义不明 | net_value_merge.py | 415 |
+| P0-6 | T+1 shift 失败交易丢弃 | state_machine.py | 147-158 |
+| P0-7 | 预检循环无异常处理 | signal_precheck.py | 57-155 |
+
+### P1 -- 近期修复（影响计算精度、一致性或安全性）
+
+| 编号 | 问题 | 文件 | 行号 |
+|------|------|------|------|
+| P1-1 | 基准收益率混用开盘/收盘价 | engine_metrics.py | 356-358 |
+| P1-2 | ST 名称不跟踪变化 | signal_precheck.py | 77-78 |
+| P1-3 | next_open 索引约定不一致 | engine_metrics.py / net_value_positions.py | 153 / 439 |
+| P1-4 | exec_flags 推断逻辑不一致 | net_value_positions.py | 200-205 |
+| P1-5 | 日收益率重复计算 | engine_metrics.py | 392 |
+| P1-6 | 全局可变状态影响并行 | 多处 | -- |
+| P1-7 | 状态机重复运行 | engine_metrics.py | 100/265 |
+| P1-8 | ffill+fillna(1.0) 语义争议 | net_value_merge.py | 402-405 |
+| P1-9 | SQL f-string 拼接 | market_data.py | 124-127 |
+| P1-10 | 策略加载无沙箱 | module_resolver.py | 40-44 |
+| P1-11 | JIT/Python 统计不同步 | state_machine.py | 250-263 |
+| P1-12 | 元数据写入竞态 | application.py | 56/244/278 |
+| P1-13 | PrintHook 吞掉带 TAG 日志 | console.py | 108-109 |
+| P1-14 | 信号读取失败/空表导致中断 | signal_processor.py | 143-148 |
+| P1-15 | loky 子进程环境变量传播不确定 | engine_batch.py | 120-123 |
+| P1-16 | fast_pipeline 裁剪价格序列 | engine_one_stock.py | 174-179 |
+| P1-17 | sum_net_value 命名误导 | net_value_merge.py | 405 |
+
+### P2 -- 性能优化
+
+| 编号 | 问题 | 文件 | 行号 |
+|------|------|------|------|
+| P2-1 | 预检逐行循环 | signal_precheck.py | 105-151 |
+| P2-2 | DataFrame 重复 copy+sort | engine_metrics.py | 44/233/318 |
+| P2-3 | to_list() 替代 to_numpy() | engine_metrics.py | 71 |
+| P2-4 | 分配器嵌套循环 | trading_allocator.py | 326-449 |
+| P2-5 | 统计重复扫描 | state_machine.py | 51-95 |
+| P2-6 | 中间 Series 冗余 | net_value_positions.py | 242-262 |
+| P2-7 | TopN 候补逐日过滤 | signal_processor.py | 379-402 |
+| P2-8 | loky 进程间序列化开销 | engine_batch.py | 152-171 |
+| P2-9 | 预检去重可能冗余 | signal_precheck.py | 67-73 |
+
+### P3 -- 设计改进
+
+| 编号 | 问题 |
+|------|------|
+| P3-1 | 四套净值计算逻辑统一 |
+| P3-2 | MemoryStore 拆分 |
+| P3-3 | 异常层次结构统一 |
+| P3-4 | 策略接口文档统一 |
+| P3-5 | 择时缓存自动失效 |
+| P3-6 | 凭据信息不打印到 stdout |
+| P3-7 | 多板块择时逻辑拆分 |
+
+---
+
+## 附录A：逐函数审查摘要（主路径视角）
+
+> 说明：本附录以调用路径为视角的逐函数摘要。若与 P0/P1 的结论存在语义冲突，以 P0/P1 章节为准。
+
+1. `main.py -> app/application.py`：入口简洁，异常处理放在 try/finally（无问题）。
+2. `app/console.py`：`[TAG]` 日志被收集不直接输出（对应 P1-13）。
+3. `backtest/engine_batch.py`：loky 环境变量传播不确定（P1-15），进程间序列化开销（P2-8）。
+4. `backtest/engine_one_stock.py`：fast_pipeline 且不算指标时裁剪 `price_src`，在 write_outputs 下可能导致交易记录不完整（P1-16）。
+5. `backtest/engine_single_stock.py`：策略输出契约与文档不一致（P3-4）。
+6. `backtest/state_machine.py`：统计口径与 JIT 行为不同步（P1-11），shift 失败丢卖出为 P0（P0-6）。
+7. `backtest/engine_metrics.py`：final_exit 语义在 `next_open` 下存在一致性争议（P0-3）；日收益率重算与 Sharpe 口径差异（P1-5）。
+8. `backtest/signal_processor.py`：读取失败即中断（P1-14）；TopN 候补逐日过滤（P2-7）；多板块择时逻辑复杂（P3-7）。
+9. `backtest/signal_precheck.py`：逐股循环无 try/except（P0-7）；ST 名称不跟踪变化（P1-2）；去重可能冗余（P2-9）。
+10. `backtest/trading_allocator.py`：`seg_end == idx` 边界建议补测（测试缺口）。
+11. `backtest/net_value_positions.py`：allow_intraday=False 丢卖出（P0-2）；中间 Series 冗余（P2-6）。
+12. `backtest/net_value_merge.py`：position_value 语义不清（P0-5）；sum_net_value 命名误导（P1-17）；ffill+fillna 语义争议（P1-8）。
+13. `backtest/broker_plan.py`：可用集合字面量简化（微小风格项）。
+
+---
+
+## 附录B：审查文件清单
+
+| 文件 | 行数 | 审查深度 |
+|------|------|----------|
+| `backtest/engine.py` | 42 | 完整 |
+| `backtest/engine_one_stock.py` | 270 | 完整 |
+| `backtest/engine_single_stock.py` | 424 | 完整 |
+| `backtest/engine_metrics.py` | 446 | 完整 |
+| `backtest/signal_processor.py` | 451 | 完整 |
+| `backtest/signal_precheck.py` | 173 | 完整 |
+| `backtest/broker_plan.py` | 172 | 完整 |
+| `backtest/trading_allocator.py` | 484 | 完整 |
+| `backtest/trading_processor.py` | 14 | 完整 |
+| `backtest/state_machine.py` | 277 | 完整 |
+| `backtest/net_value_processor.py` | 25 | 完整 |
+| `backtest/net_value_merge.py` | 434 | 完整 |
+| `backtest/net_value_positions.py` | 765 | 完整 |
+| `backtest/portfolio.py` | 9 | 完整 |
+| `backtest/portfolio_runner.py` | 280 | 完整 |
+| `core/strategy_spec.py` | 437 | 完整 |
+| `core/returns_calculator.py` | 127 | 完整 |
+| `strategies/base.py` | 40 | 完整 |
+| `main.py` | 16 | 完整 |
+| `tests/*.py` (14 files) | ~1500 | 覆盖率评估 |

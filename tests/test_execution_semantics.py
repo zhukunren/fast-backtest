@@ -12,6 +12,8 @@ if str(ROOT) not in sys.path:
 
 from backtest.state_machine import apply_trade_state_machine
 from backtest.net_value_processor import add_position_and_returns_close
+from backtest.engine_metrics import build_daily_equity_curve, build_trades_from_signals
+from core import ExecutionPolicy
 
 
 def _build_prices() -> pd.DataFrame:
@@ -78,10 +80,58 @@ def test_t1_shift_avoids_same_day_conflict() -> None:
     assert not buy_trade[2], "day2 buy must be suppressed to avoid buy/sell conflict"
 
 
+def test_signal_close_exit_same_day() -> None:
+    dates = pd.date_range("2024-01-01", periods=6, freq="D")
+    df = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "open": [10.0, 11.0, 12.0, 13.0, 14.0, 15.0],
+            "close": [11.0, 12.0, 13.0, 14.0, 15.0, 16.0],
+            "direction": ["buy", "", "", "sell", "", ""],
+            "buy_signal": [True, False, False, False, False, False],
+            "sell_signal": [False, False, False, True, False, False],
+        }
+    )
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+    equity = build_daily_equity_curve(df, trades_df=pd.DataFrame(), execution_policy=policy)
+    assert equity["position"].iloc[3] == 0, "signal_close should exit on sell day"
+    assert equity["position"].iloc[2] == 1, "position should be held before sell day"
+
+
+def test_shift_t1_ignored_for_next_open() -> None:
+    dates = pd.date_range("2024-01-01", periods=5, freq="D")
+    df = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "open": [10.0, 11.0, 12.0, 13.0, 14.0],
+            "close": [11.0, 12.0, 13.0, 14.0, 15.0],
+            "direction": ["buy", "sell", "", "", ""],
+        }
+    )
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="next_open",
+        shift_t1_sell=True,
+        allow_intraday=False,
+    )
+    trades = build_trades_from_signals(df, stock_code="TEST", execution_policy=policy)
+    assert not trades.empty, "expected a trade to be generated"
+    expected_exit = dates[2]
+    got_exit = trades["卖出日"].iloc[0]
+    assert pd.Timestamp(got_exit) == pd.Timestamp(expected_exit), "next_open should not double-shift sell"
+
+
 def main() -> int:
     try:
         test_t1_shift_and_close_sell()
         test_t1_shift_avoids_same_day_conflict()
+        test_signal_close_exit_same_day()
+        test_shift_t1_ignored_for_next_open()
         print("[OK] execution semantics")
         return 0
     except AssertionError as e:

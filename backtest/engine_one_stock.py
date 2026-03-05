@@ -3,6 +3,7 @@ Single-stock backtest runner extracted from backtest.engine.
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, Optional
 
 import numpy as np
@@ -14,6 +15,7 @@ from core import (
     DIRECTION_BUY,
     DIRECTION_SELL,
     SIGNAL_COL_DIRECTION,
+    get_execution_policy,
     get_strategy_module,
     get_strategy_spec,
 )
@@ -48,11 +50,18 @@ def backtest_one_stock(
     execution_policy=None,
     resolved_window: tuple[str, str, pd.Timestamp | None, pd.Timestamp | None] | None = None,
     strategy_module_name: str | None = None,
+    t1_log_agg: str | None = None,
+    offset_clamp_log: str | None = None,
 ) -> Optional[Dict[str, Any]]:
     """
     单票回测。
     """
     cfg = get_config()
+    if t1_log_agg is not None:
+        os.environ["T1_LOG_AGG"] = str(t1_log_agg)
+    if offset_clamp_log is not None:
+        os.environ["OFFSET_CLAMP_LOG"] = str(offset_clamp_log)
+    execution_policy = execution_policy or get_execution_policy()
     _ensure_strategy_ready(trade_func, strategy_module_name=strategy_module_name)
     if trade_func is None:
         strategy_module = get_strategy_module()
@@ -141,6 +150,9 @@ def backtest_one_stock(
             offset_days=offset_days,
         )
 
+    shift_t1_sell = bool(getattr(execution_policy, "shift_t1_sell", False))
+    if str(getattr(execution_policy, "sell_timing", "")).lower() == "next_open":
+        shift_t1_sell = False
     df, t_trade_func_sec, t_state_machine_sec, t1_stats, skip_reason = _apply_trade_func_and_state_machine(
         df,
         trade_func=trade_func,
@@ -149,7 +161,7 @@ def backtest_one_stock(
         offset_days=offset_days,
         start_eval=start_eval,
         end_eval=end_eval,
-        shift_t1_sell=bool(getattr(execution_policy, "shift_t1_sell", False)),
+        shift_t1_sell=shift_t1_sell,
     )
     if skip_reason:
         return _skip(skip_reason)
@@ -166,7 +178,7 @@ def backtest_one_stock(
         if c in df.columns
     ]
     price_src = df
-    if fast_pipeline and (not compute_metrics) and (SIGNAL_COL_DIRECTION in df.columns):
+    if fast_pipeline and (not compute_metrics) and (not write_outputs) and (SIGNAL_COL_DIRECTION in df.columns):
         buy_mask = (df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).to_numpy(dtype=bool, copy=False)
         if buy_mask.any():
             first_buy_pos = int(np.argmax(buy_mask))
@@ -203,6 +215,7 @@ def backtest_one_stock(
             df_price,
             initial_capital=1,
             stock_code=None if fast_pipeline else stock_code,
+            execution_policy=execution_policy,
         )
         results[0]["stock_code"] = stock_code
         results[0]["_t1_shift_cnt"] = int(t1_stats.get("shift", 0))

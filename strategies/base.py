@@ -31,6 +31,7 @@ class BaseStrategy(ABC):
 
         输出:
             df: DataFrame，必须包含 buy_signal_raw/sell_signal_raw（仅原始信号）
+                同时包含 direction（"buy"/"sell"/""）
                 sort_spec 对应排序指标列必需
         """
         pass

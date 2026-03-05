@@ -106,7 +106,9 @@ class PrintHook:
                 return orig_print(*args, **kwargs)
             if tag:
                 self.warn_collector.add(msg, tag=tag)
-                return None
+                if self.suppress_info:
+                    return None
+                return orig_print(*args, **kwargs)
             if self.suppress_info:
                 return None
             return orig_print(*args, **kwargs)

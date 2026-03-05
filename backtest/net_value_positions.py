@@ -36,6 +36,12 @@ except Exception:
 _NET_VALUE_JIT_WARNED = False
 
 
+def reset_net_value_jit_warning() -> None:
+    """重置 JIT 告警标记（用于多次运行的全局状态隔离）。"""
+    global _NET_VALUE_JIT_WARNED
+    _NET_VALUE_JIT_WARNED = False
+
+
 def _stable_net_value(daily_returns: pd.Series | np.ndarray) -> np.ndarray:
     growth = np.asarray(1.0 + np.asarray(daily_returns, dtype="float64"), dtype=np.longdouble)
     return np.cumprod(growth, dtype=np.longdouble).astype("float64")
@@ -101,9 +107,9 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
         for i in range(n):
             if i > 0:
                 sig = dirs[i - 1]
-                if sig == DIRECTION_BUY:
+                if sig == DIRECTION_BUY and positions[i - 1] == 0:
                     buy_exec.iloc[i] = True
-                elif sig == DIRECTION_SELL:
+                elif sig == DIRECTION_SELL and positions[i - 1] == 1:
                     sell_exec.iloc[i] = True
         df = _apply_costs_rate(df, buy_exec=buy_exec, sell_exec=sell_exec)
 
@@ -199,8 +205,9 @@ def _infer_exec_flags_close(
 
 def _infer_exec_flags_next_open(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
-    buy_exec = direction.shift(1).eq(DIRECTION_BUY)
-    sell_exec = direction.shift(1).eq(DIRECTION_SELL)
+    prev_pos = df["position"].shift(1).fillna(0).astype(int)
+    buy_exec = direction.shift(1).eq(DIRECTION_BUY) & (prev_pos == 0)
+    sell_exec = direction.shift(1).eq(DIRECTION_SELL) & (prev_pos == 1)
     return buy_exec, sell_exec
 
 
@@ -238,27 +245,21 @@ def add_position_and_returns_cash(
     if allow_intraday is None:
         allow_intraday = bool(policy.allow_intraday)
 
-    open_s = pd.to_numeric(df["open"], errors="coerce").fillna(0.0)
-    close_s = pd.to_numeric(df["close"], errors="coerce").fillna(0.0)
-    high_s = pd.to_numeric(df["high"], errors="coerce").fillna(0.0)
-    low_s = pd.to_numeric(df["low"], errors="coerce").fillna(0.0)
-    vol_s = None
+    open_arr = pd.to_numeric(df["open"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
+    close_arr = pd.to_numeric(df["close"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
+    high_arr = pd.to_numeric(df["high"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
+    low_arr = pd.to_numeric(df["low"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
+    vol_arr = None
     if "volume" in df.columns:
-        vol_s = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0)
+        vol_arr = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
     if policy is not None and policy.sell_timing == "next_open":
+        # next_open：卖出信号发生在 t，执行在 t+1，对应当前行需对信号 shift(1)
         exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
         allow_intraday = False
     else:
         exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
-
-    # Pre-extract numpy arrays for fast per-row access in the loop
-    open_arr = open_s.to_numpy(dtype="float64", copy=False)
-    close_arr = close_s.to_numpy(dtype="float64", copy=False)
-    high_arr = high_s.to_numpy(dtype="float64", copy=False)
-    low_arr = low_s.to_numpy(dtype="float64", copy=False)
-    vol_arr = vol_s.to_numpy(dtype="float64", copy=False) if vol_s is not None else None
 
     lot_size = max(int(cfg.portfolio.lot_size or DEFAULT_LOT_SIZE), 1)
     cash_buffer_pct = float(getattr(cfg.portfolio, "cash_buffer_pct", 0.0) or 0.0)
@@ -299,15 +300,18 @@ def add_position_and_returns_cash(
 
         buy_exec = False
         sell_exec = False
+        pending_sell_on_buy = False
         if prev_pos == 0 and e:
             if x and (not allow_intraday):
                 buy_exec = True
+                pending_sell_on_buy = True
             else:
                 buy_exec = True
                 sell_exec = bool(x)
         elif prev_pos == 1 and x:
             sell_exec = True
 
+        buy_filled = False
         if buy_exec:
             open_price = open_arr[i]
             high_price = high_arr[i]
@@ -402,6 +406,10 @@ def add_position_and_returns_cash(
                     stamp_arr[i] = stamp_tax
                     slippage_arr[i] = slippage_cost
                     total_cost_arr[i] = total_cost
+                    buy_filled = True
+
+        if buy_filled and pending_sell_on_buy:
+            pending_sell = True
 
         if sell_exec and shares > 0:
             open_price = open_arr[i]

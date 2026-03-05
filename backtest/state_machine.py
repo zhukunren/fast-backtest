@@ -52,45 +52,36 @@ def _count_t1_shifts(buy_raw: np.ndarray, sell_raw: np.ndarray) -> tuple[int, in
     n = len(buy_raw)
     in_trade = False
     buy_pos = -1
-    pending_sell_pos = -1
+    blocked_buy_pos = -1
     shift_cnt = 0
     shift_fail_cnt = 0
 
     for i in range(n):
+        if i == blocked_buy_pos:
+            blocked_buy_pos = -1
+            if buy_raw[i]:
+                continue
+
         if not in_trade:
             if buy_raw[i] and i < n - 1:
                 in_trade = True
                 buy_pos = i
-                pending_sell_pos = -1
             continue
 
         if buy_pos < 0:
             in_trade = False
-            pending_sell_pos = -1
-            continue
-
-        if pending_sell_pos >= 0:
-            if i >= pending_sell_pos:
-                in_trade = False
-                buy_pos = -1
-                pending_sell_pos = -1
             continue
 
         if sell_raw[i] and (i > buy_pos):
             if i == buy_pos + 1:
-                pending_sell_pos = i + 1
-                if pending_sell_pos < n:
+                shift_pos = i + 1
+                if shift_pos < n:
                     shift_cnt += 1
-                    continue
-                shift_fail_cnt += 1
-                in_trade = False
-                buy_pos = -1
-                pending_sell_pos = -1
-                continue
-
+                    blocked_buy_pos = shift_pos
+                else:
+                    shift_fail_cnt += 1
             in_trade = False
             buy_pos = -1
-            continue
 
     return shift_cnt, shift_fail_cnt
 
@@ -102,6 +93,7 @@ def _apply_trade_state_machine_py(
     *,
     print_on_shift: bool = True,
     shift_t1_sell: bool = False,
+    return_stats: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     n = len(buy_raw)
     buy_trade = np.zeros(n, dtype=np.bool_)
@@ -109,6 +101,7 @@ def _apply_trade_state_machine_py(
 
     orphan_sell = 0
     shift_fail = 0
+    shift_cnt = 0
 
     in_trade = False
     buy_pos = -1
@@ -138,6 +131,7 @@ def _apply_trade_state_machine_py(
                 if shift_pos < n:
                     sell_trade[shift_pos] = True
                     blocked_buy_pos = shift_pos
+                    shift_cnt += 1
                     if print_on_shift and trade_dates is not None and len(trade_dates) == n:
                         try:
                             log_info(
@@ -147,21 +141,21 @@ def _apply_trade_state_machine_py(
                             pass
                 else:
                     shift_fail += 1
+                    sell_trade[i] = True
                     if print_on_shift and trade_dates is not None and len(trade_dates) == n:
                         try:
                             log_info(
-                                f"[T+1 SHIFT FAIL] {trade_dates[i]} buy@{trade_dates[buy_pos]} cannot shift sell beyond series"
+                                f"[T+1 SHIFT FAIL] {trade_dates[i]} buy@{trade_dates[buy_pos]} cannot shift sell beyond series; fallback to same-day sell"
                             )
                         except Exception:
                             pass
-                in_trade = False
-                buy_pos = -1
             else:
                 sell_trade[i] = True
-                in_trade = False
-                buy_pos = -1
+            in_trade = False
+            buy_pos = -1
             continue
-
+    if return_stats:
+        return buy_trade, sell_trade, shift_cnt, shift_fail
     return buy_trade, sell_trade
 
 
@@ -172,7 +166,7 @@ if njit is not None:  # pragma: no cover
         buy_raw: np.ndarray,
         sell_raw: np.ndarray,
         shift_t1_sell: bool,
-    ) -> tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray, int, int]:
         n = len(buy_raw)
         buy_trade = np.zeros(n, dtype=np.bool_)
         sell_trade = np.zeros(n, dtype=np.bool_)
@@ -180,6 +174,8 @@ if njit is not None:  # pragma: no cover
         in_trade = False
         buy_pos = -1
         blocked_buy_pos = -1
+        shift_cnt = 0
+        shift_fail = 0
         for i in range(n):
             if i == blocked_buy_pos:
                 blocked_buy_pos = -1
@@ -203,14 +199,17 @@ if njit is not None:  # pragma: no cover
                     if shift_pos < n:
                         sell_trade[shift_pos] = True
                         blocked_buy_pos = shift_pos
-                    # else drop sell
+                        shift_cnt += 1
+                    else:
+                        sell_trade[i] = True
+                        shift_fail += 1
                 else:
                     sell_trade[i] = True
                 in_trade = False
                 buy_pos = -1
                 continue
 
-        return buy_trade, sell_trade
+        return buy_trade, sell_trade, shift_cnt, shift_fail
 else:  # pragma: no cover
     _apply_trade_state_machine_jit = None
 
@@ -224,6 +223,12 @@ def _should_use_state_machine_jit() -> bool:
 
 
 _USE_JIT_CACHED: bool | None = None
+
+
+def reset_state_machine_cache() -> None:
+    """重置状态机缓存开关（用于多次运行的全局状态隔离）。"""
+    global _USE_JIT_CACHED
+    _USE_JIT_CACHED = None
 
 
 def apply_trade_state_machine(
@@ -247,18 +252,19 @@ def apply_trade_state_machine(
         _USE_JIT_CACHED = _should_use_state_machine_jit()
     use_jit = _USE_JIT_CACHED
 
+    collect_stats = bool(shift_t1_sell and _t1_log_aggregate_enabled())
+
     if shift_t1_sell and use_jit and _apply_trade_state_machine_jit is not None:
         try:
-            out = _apply_trade_state_machine_jit(
+            buy_trade, sell_trade, shift_cnt, shift_fail_cnt = _apply_trade_state_machine_jit(
                 buy_raw,
                 sell_raw,
                 bool(shift_t1_sell),
             )
-            if _t1_log_aggregate_enabled():
-                shift_cnt, shift_fail_cnt = _count_t1_shifts(buy_raw, sell_raw)
+            if collect_stats:
                 stats.shift_total += int(shift_cnt)
                 stats.shift_fail_total += int(shift_fail_cnt)
-            return out
+            return buy_trade, sell_trade
         except Exception:
             pass
 
@@ -268,9 +274,11 @@ def apply_trade_state_machine(
         trade_dates=trade_dates,
         print_on_shift=print_on_shift,
         shift_t1_sell=bool(shift_t1_sell),
+        return_stats=collect_stats,
     )
-    if shift_t1_sell and _t1_log_aggregate_enabled():
-        shift_cnt, shift_fail_cnt = _count_t1_shifts(buy_raw, sell_raw)
+    if collect_stats:
+        buy_trade, sell_trade, shift_cnt, shift_fail_cnt = out
         stats.shift_total += int(shift_cnt)
         stats.shift_fail_total += int(shift_fail_cnt)
+        return buy_trade, sell_trade
     return out

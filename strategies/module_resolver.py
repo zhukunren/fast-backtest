@@ -5,8 +5,12 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import logging
+import os
 from pathlib import Path
 from types import ModuleType
+
+logger = logging.getLogger(__name__)
 
 
 def _looks_like_file_path(module_path: str) -> bool:
@@ -35,6 +39,24 @@ def import_strategy_module(module_path: str) -> ModuleType:
                 path = cwd_path
             else:
                 raise FileNotFoundError(f"策略模块不存在: {module_path}")
+
+        resolved = path.resolve()
+        root = Path.cwd().resolve()
+        strategies_dir = root / "strategies"
+        allow_unsafe = os.environ.get("ALLOW_UNSAFE_STRATEGY_PATH", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "y",
+            "on",
+        }
+        if not (str(resolved).startswith(str(root)) or str(resolved).startswith(str(strategies_dir))):
+            if not allow_unsafe:
+                raise PermissionError(
+                    f"策略模块路径不在项目目录内：{resolved}。"
+                    "如需加载外部路径，请设置 ALLOW_UNSAFE_STRATEGY_PATH=1。"
+                )
+            logger.warning("loading_strategy_outside_repo path=%s", resolved)
 
         module_name = f"strategy_module_{path.stem}"
         spec = importlib.util.spec_from_file_location(module_name, path)

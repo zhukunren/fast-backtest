@@ -18,6 +18,7 @@ from core.logging_utils import log_info, log_warn
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.strategy_spec import get_strategy_risk_config
 
+from data import get_trade_days_cached
 from .net_value_positions import add_position_and_returns_cash, add_position_and_returns_close_auto
 from .risk_control import apply_risk_control
 
@@ -245,8 +246,63 @@ def merge_net_value_from_trading_dfs(
         _write_risk_summary(processed, store=store, output_folder=output_folder)
         _write_risk_events(processed, store=store, output_folder=output_folder)
 
+    # Reindex processed curves to full trade calendar for smooth net-value curves.
+    trade_days: list[pd.Timestamp] | None = None
+    try:
+        min_ts = None
+        max_ts = None
+        for df in processed.values():
+            if df is None or df.empty or COL_TRADE_DATE not in df.columns:
+                continue
+            series = pd.to_datetime(df[COL_TRADE_DATE], errors="raise").dt.normalize()
+            if series.isna().any():
+                continue
+            s_min = series.min()
+            s_max = series.max()
+            if min_ts is None or s_min < min_ts:
+                min_ts = s_min
+            if max_ts is None or s_max > max_ts:
+                max_ts = s_max
+        if min_ts is not None and max_ts is not None:
+            exchange = str(getattr(cfg.tushare, "exchange", "") or "")
+            trade_days = get_trade_days_cached(
+                min_ts.strftime("%Y%m%d"),
+                max_ts.strftime("%Y%m%d"),
+                exchange=exchange,
+            )
+    except Exception as exc:
+        log_warn(f"交易日历获取失败，跳过 reindex/ffill：{exc}")
+        trade_days = None
+
+    def _align_to_trade_calendar(df: pd.DataFrame, days: list[pd.Timestamp]) -> pd.DataFrame:
+        if df is None or df.empty or COL_TRADE_DATE not in df.columns:
+            return df
+        temp = df.copy()
+        temp[COL_TRADE_DATE] = pd.to_datetime(temp[COL_TRADE_DATE], errors="raise").dt.normalize()
+        if not temp[COL_TRADE_DATE].is_monotonic_increasing:
+            temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        elif not isinstance(temp.index, pd.RangeIndex):
+            temp = temp.reset_index(drop=True)
+        if temp[COL_TRADE_DATE].duplicated().any():
+            dup_cnt = int(temp[COL_TRADE_DATE].duplicated().sum())
+            sample = temp.loc[temp[COL_TRADE_DATE].duplicated(), [COL_TRADE_DATE]].head(5).to_dict(orient="records")
+            log_warn(f"交易日历对齐：发现 trade_date 重复 {dup_cnt}，已保留最后一条，sample={sample}")
+            temp = temp.drop_duplicates(subset=[COL_TRADE_DATE], keep="last").reset_index(drop=True)
+        temp = temp.set_index(COL_TRADE_DATE)
+        temp = temp.reindex(days)
+        temp = temp.ffill()
+        temp.index.name = COL_TRADE_DATE
+        return temp.reset_index()
+
     if not processed:
         raise ValueError("processed 为空，无法合并净值。")
+
+    merge_sources = processed
+    if trade_days:
+        aligned: dict[str, pd.DataFrame] = {}
+        for name, df in processed.items():
+            aligned[name] = _align_to_trade_calendar(df, trade_days)
+        merge_sources = aligned
 
     cost_rows = []
     for name, df in processed.items():
@@ -295,7 +351,7 @@ def merge_net_value_from_trading_dfs(
 
     dfs = []
     pos_frames = []
-    for name, df in processed.items():
+    for name, df in merge_sources.items():
         if df is None or df.empty:
             raise ValueError(f"{name}: processed df 为空。")
         if "trade_date" not in df.columns or "net_value" not in df.columns:
@@ -344,9 +400,11 @@ def merge_net_value_from_trading_dfs(
     merged = pd.concat(dfs, axis=1, sort=True).sort_index()
     value_cols = list(merged.columns)
     merged[value_cols] = merged[value_cols].ffill()
-    # 槽位未激活期按净值=1.0 处理，避免 skipna 均值导致分母变化。
+    # 槽位未激活期（仅前导 NaN）按净值=1.0 处理，避免 skipna 均值导致分母变化。
     merged[value_cols] = merged[value_cols].fillna(1.0)
-    merged["sum_net_value"] = merged[value_cols].mean(axis=1, skipna=False)
+    avg_net_value = merged[value_cols].mean(axis=1, skipna=False)
+    merged["avg_net_value"] = avg_net_value
+    merged["sum_net_value"] = avg_net_value
 
     if pos_frames:
         pos_df = pd.concat(pos_frames, axis=1, sort=True).sort_index()
@@ -356,7 +414,9 @@ def merge_net_value_from_trading_dfs(
         sum_pos = pos_df[pos_cols].sum(axis=1, skipna=False)
         ratio = sum_pos / sum_nv.replace(0, np.nan)
         merged["utilization_rate"] = ratio.fillna(0.0).to_numpy()
-        merged["position_value"] = (sum_pos / len(pos_cols)).to_numpy()
+        avg_position_value = (sum_pos / len(pos_cols)).to_numpy()
+        merged["avg_position_value"] = avg_position_value
+        merged["position_value"] = avg_position_value
 
     out = merged.reset_index().rename(columns={"index": "trade_date"})
 

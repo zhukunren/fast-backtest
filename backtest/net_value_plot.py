@@ -25,8 +25,14 @@ def plot_net_value(df, win_rates=None):
         subplot_titles=("净值走势图", "仓位/市值"),
     )
 
+    position_col = None
+    if "avg_position_value" in df.columns:
+        position_col = "avg_position_value"
+    elif "position_value" in df.columns:
+        position_col = "position_value"
+
     for col in df.columns:
-        if col not in ("trade_date", "trade_date_str", "utilization_rate", "position_value"):
+        if col not in ("trade_date", "trade_date_str", "utilization_rate", "position_value", "avg_position_value"):
             if isinstance(win_rates, dict) and "日胜率" in win_rates:
                 legend_name = col
             else:
@@ -48,12 +54,12 @@ def plot_net_value(df, win_rates=None):
                 col=1,
             )
 
-    if "position_value" in df.columns:
+    if position_col is not None:
         fig.add_trace(
             go.Bar(
                 x=df["trade_date_str"],
-                y=df["position_value"],
-                name="真实市值",
+                y=df[position_col],
+                name="持仓市值",
                 opacity=0.6,
             ),
             row=2,

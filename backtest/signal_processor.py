@@ -142,9 +142,20 @@ def save_signal_data(
     if read_report is not None and not read_report.empty and "status" in read_report.columns:
         bad = read_report[read_report["status"].isin(["failed", "empty"])].copy()
         if not bad.empty:
-            raise RuntimeError(
+            total = len(read_report)
+            fail_ratio = len(bad) / total if total else 1.0
+            allow_ratio = float(getattr(cfg.run, "signal_read_fail_ratio", 0.0) or 0.0)
+            if fail_ratio > allow_ratio:
+                raise RuntimeError(
+                    f"信号文件读取失败/空表：{len(bad)} 个文件（详情：{report_loc}）。"
+                    f"失败占比 {fail_ratio:.2%} 超过阈值 {allow_ratio:.2%}。"
+                    f"示例：{bad.head(5).to_dict(orient='records')}"
+                )
+            log_warn(
                 f"信号文件读取失败/空表：{len(bad)} 个文件（详情：{report_loc}）。"
-                f"示例：{bad.head(5).to_dict(orient='records')}"
+                f"失败占比 {fail_ratio:.2%} 未超过阈值 {allow_ratio:.2%}，已放行。"
+                f"示例：{bad.head(5).to_dict(orient='records')}",
+                logger,
             )
 
     if df is None or df.empty:
@@ -378,18 +389,21 @@ def save_signal_data(
             )
             if candidate_n > int(spec.top_n):
                 filled = []
+                existing_map: dict[pd.Timestamp, set[str]] = {}
+                count_map: dict[pd.Timestamp, int] = {}
+                if not df_top10_per_day.empty:
+                    for d, g_top in df_top10_per_day.groupby(COL_TRADE_DATE, sort=False):
+                        codes = g_top[COL_STOCK_CODE].astype(str).tolist()
+                        existing_map[d] = set(codes)
+                        count_map[d] = len(codes)
                 for d, g in df_candidates.groupby(COL_TRADE_DATE, sort=False):
                     if len(g) <= int(spec.top_n):
                         continue
-                    existing = set(
-                        df_top10_per_day.loc[df_top10_per_day[COL_TRADE_DATE] == d, COL_STOCK_CODE]
-                        .astype(str)
-                        .tolist()
-                    )
+                    existing = existing_map.get(d, set())
                     extra = g.loc[~g[COL_STOCK_CODE].astype(str).isin(existing)]
                     if extra.empty:
                         continue
-                    need = int(spec.top_n) - int(df_top10_per_day.loc[df_top10_per_day[COL_TRADE_DATE] == d].shape[0])
+                    need = int(spec.top_n) - int(count_map.get(d, 0))
                     if need > 0:
                         filled.append(extra.head(need))
                 if filled:

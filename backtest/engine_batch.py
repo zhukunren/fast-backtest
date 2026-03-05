@@ -119,8 +119,10 @@ def run_backtest_all_stocks(
 
     t1_prev = os.environ.get("T1_LOG_AGG")
     offset_warn_prev = os.environ.get("OFFSET_CLAMP_LOG")
-    os.environ["T1_LOG_AGG"] = "1"
-    os.environ["OFFSET_CLAMP_LOG"] = "0"
+    t1_log_agg = "1"
+    offset_clamp_log = "0"
+    os.environ["T1_LOG_AGG"] = t1_log_agg
+    os.environ["OFFSET_CLAMP_LOG"] = offset_clamp_log
     try:
         parallel_kwargs = dict(
             n_jobs=n_jobs,
@@ -145,6 +147,8 @@ def run_backtest_all_stocks(
                 execution_policy=execution_policy,
                 resolved_window=resolved_window,
                 strategy_module_name=strategy_module_name,
+                t1_log_agg=t1_log_agg,
+                offset_clamp_log=offset_clamp_log,
             )
             for code in iterable
         )

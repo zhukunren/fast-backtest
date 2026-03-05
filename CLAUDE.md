@@ -172,6 +172,7 @@ class Strategy(BaseStrategy):
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
         # df has: open, high, low, close, volume, stock_code, trade_date
         # Must return df with:
+        #   - "buy_signal_raw" and "sell_signal_raw" (bool, lowercase)
         #   - "direction" column: "buy" / "sell" / ""
         #   - Ranking columns (e.g., "score") used by sort_spec (required)
         # Signals generated on close (t), executed at next open (t+1)

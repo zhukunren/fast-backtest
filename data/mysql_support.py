@@ -4,6 +4,7 @@ MySQL support helpers for data layer.
 from __future__ import annotations
 
 import configparser
+import logging
 import re
 from pathlib import Path
 
@@ -14,6 +15,7 @@ class TableNotFoundError(Exception):
     """MySQL table missing error."""
 
 
+logger = logging.getLogger(__name__)
 _MYSQL_ENGINE_CACHE: dict[str, object] = {}
 _SQL_TABLE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.]+$")
 _SQL_COLUMN_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
@@ -142,9 +144,7 @@ def _get_mysql_engine(db_name: str):
         try:
             fallback_engine = _build_engine(fallback_cfg)
             _probe_engine(fallback_engine)
-            print(
-                f"[WARN] MySQL 登录失败(user={cfg.mysql.user}), 已回退到 config.ini 凭据 user={fallback_cfg.user}"
-            )
+            logger.warning("mysql_login_failed_fallback_used db=%s", db_name)
             _MYSQL_ENGINE_CACHE[url] = fallback_engine
             return fallback_engine
         except SQLAlchemyError as exc2:

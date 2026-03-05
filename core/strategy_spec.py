@@ -324,6 +324,13 @@ def set_strategy_module(module: Any) -> None:
     _get_strategy_spec_cached.cache_clear()
 
 
+def clear_strategy_module_cache() -> None:
+    """清理策略模块缓存（用于多次运行的全局状态隔离）。"""
+    global _strategy_module_cache
+    _strategy_module_cache = None
+    _get_strategy_spec_cached.cache_clear()
+
+
 @lru_cache(maxsize=1)
 def _get_strategy_spec_cached() -> StrategySpec:
     global _strategy_module_cache

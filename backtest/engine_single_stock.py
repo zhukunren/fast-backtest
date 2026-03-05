@@ -37,6 +37,13 @@ from strategies import load_strategy
 _STRATEGY_READY = False
 _STRATEGY_TOKEN = None
 
+
+def reset_strategy_ready() -> None:
+    """重置策略加载标记（用于多次运行的全局状态隔离）。"""
+    global _STRATEGY_READY, _STRATEGY_TOKEN
+    _STRATEGY_READY = False
+    _STRATEGY_TOKEN = None
+
 _EXPECTED_MISSING_DATA_HINTS = (
     "查询结果为空",
     "stock_data 文件不存在",

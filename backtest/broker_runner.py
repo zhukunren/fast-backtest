@@ -351,10 +351,24 @@ def run_broker_portfolio(
         # process entries
         entries = entries_by_date.get(date, [])
         if entries:
-            signal_date = entries[0].signal_date
-            signals_today = signals_by_date.get(signal_date)
-            if signals_today is None or signals_today.empty:
-                signals_today = pd.DataFrame([{COL_STOCK_CODE: p.stock_code} for p in entries])
+            signal_rows = []
+            for plan in entries:
+                row = {COL_STOCK_CODE: plan.stock_code}
+                sig_df = signals_by_date.get(plan.signal_date)
+                if sig_df is not None and (not sig_df.empty):
+                    match = sig_df.loc[
+                        sig_df[COL_STOCK_CODE].astype(str) == str(plan.stock_code),
+                        :
+                    ]
+                    if not match.empty:
+                        if score_col and score_col in match.columns:
+                            row[score_col] = match.iloc[0][score_col]
+                signal_rows.append(row)
+
+            signals_today = pd.DataFrame(signal_rows)
+            if score_col and score_col in signals_today.columns:
+                if pd.to_numeric(signals_today[score_col], errors="coerce").isna().any():
+                    signals_today = signals_today.drop(columns=[score_col])
 
             max_positions = int(max_positions_cfg or 0)
             positions_left = max_positions - len(broker.positions) if max_positions > 0 else None

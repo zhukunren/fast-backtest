@@ -142,7 +142,7 @@ def build_trade_plan(
                     exit_idx = exit_pos + 1
                     if exit_idx < len(dates):
                         exit_exec_date = dates[exit_idx]
-                    exit_price_type = "open"
+                        exit_price_type = "open"
 
             plans.append(
                 TradePlan(

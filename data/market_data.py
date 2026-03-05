@@ -120,18 +120,22 @@ def read_daily_from_mysql(
 
     query = f"SELECT {cols_sql} FROM {table_ident}"
     where: list[str] = []
+    params: dict[str, str] = {}
     if start_ts is not None:
-        where.append(f"`trade_date` >= '{start_ts.strftime('%Y%m%d')}'")
+        where.append("`trade_date` >= :start_date")
+        params["start_date"] = start_ts.strftime("%Y%m%d")
     if end_ts is not None:
         end_excl = (end_ts + pd.Timedelta(days=1)).strftime("%Y%m%d")
-        where.append(f"`trade_date` < '{end_excl}'")
+        where.append("`trade_date` < :end_excl")
+        params["end_excl"] = end_excl
     if where:
         query += " WHERE " + " AND ".join(where)
 
     try:
+        from sqlalchemy import text
         from sqlalchemy.exc import SQLAlchemyError
 
-        df = pd.read_sql(query, con=engine)
+        df = pd.read_sql(text(query), con=engine, params=params or None)
     except SQLAlchemyError as exc:
         err_msg = str(exc.__dict__.get("orig")) or str(exc)
         if "doesn't exist" in err_msg or "Unknown table" in err_msg:
@@ -244,11 +248,14 @@ def read_thsindex_daily_from_mysql(
             col_candidates.append(raw_cols_alt)
 
     where: list[str] = []
+    params: dict[str, str] = {}
     if start_ts is not None:
-        where.append(f"`trade_date` >= '{start_ts.strftime('%Y%m%d')}'")
+        where.append("`trade_date` >= :start_date")
+        params["start_date"] = start_ts.strftime("%Y%m%d")
     if end_ts is not None:
         end_excl = (end_ts + pd.Timedelta(days=1)).strftime("%Y%m%d")
-        where.append(f"`trade_date` < '{end_excl}'")
+        where.append("`trade_date` < :end_excl")
+        params["end_excl"] = end_excl
 
     def _build_query(tname: str, cols_sql: str) -> str:
         table_ident = _quote_sql_identifier(tname, kind="table", allow_dot=True)
@@ -260,9 +267,10 @@ def read_thsindex_daily_from_mysql(
     def _read_table(tname: str, cols_sql: str, wanted_cols: list[str] | None) -> pd.DataFrame:
         query = _build_query(tname, cols_sql)
         try:
+            from sqlalchemy import text
             from sqlalchemy.exc import SQLAlchemyError
 
-            return pd.read_sql(query, con=engine)
+            return pd.read_sql(text(query), con=engine, params=params or None)
         except SQLAlchemyError as exc:
             err_msg = str(exc.__dict__.get("orig")) or str(exc)
             if "doesn't exist" in err_msg or "Unknown table" in err_msg:

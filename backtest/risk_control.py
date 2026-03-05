@@ -107,25 +107,51 @@ def _compute_daily_return(
     position: np.ndarray,
     *,
     allow_intraday: bool = True,
+    sell_timing: str | None = None,
 ) -> np.ndarray:
+    open_arr = pd.to_numeric(open_s, errors="coerce").to_numpy(dtype="float64", copy=False)
+    close_arr = pd.to_numeric(close_s, errors="coerce").to_numpy(dtype="float64", copy=False)
+    n = len(open_arr)
+    prev_close = np.roll(close_arr, 1)
+    if n > 0:
+        prev_close[0] = 0.0
+
+    oc_return = np.zeros(n, dtype="float64")
+    oc_mask = open_arr != 0
+    if oc_mask.any():
+        oc_return[oc_mask] = close_arr[oc_mask] / open_arr[oc_mask] - 1.0
+
+    cc_return = np.zeros(n, dtype="float64")
+    cc_mask = prev_close != 0
+    if cc_mask.any():
+        cc_return[cc_mask] = close_arr[cc_mask] / prev_close[cc_mask] - 1.0
+    if n > 0:
+        cc_return[0] = 0.0
+
     prev_pos = np.roll(position, 1)
-    prev_pos[0] = 0
+    if n > 0:
+        prev_pos[0] = 0
 
     if allow_intraday:
-        intraday = (prev_pos == 0) & entry & exit_
-        open_only = (prev_pos == 0) & entry & (~exit_)
+        mask_intraday = (prev_pos == 0) & entry & exit_
+        mask_open_only = (prev_pos == 0) & entry & (~exit_)
     else:
-        intraday = np.zeros(len(entry), dtype=bool)
-        open_only = (prev_pos == 0) & entry
-    hold_or_close = prev_pos == 1
+        mask_intraday = np.zeros(n, dtype=bool)
+        mask_open_only = (prev_pos == 0) & entry
+    mask_hold = (prev_pos == 1) & (~exit_)
+    mask_close = (prev_pos == 1) & exit_
 
-    oc = (close_s / open_s - 1.0).where(open_s != 0, 0.0)
-    cc = (close_s / close_s.shift(1) - 1.0).where(close_s.shift(1) != 0, 0.0)
-    cc.iloc[0] = 0.0
-
-    daily = np.zeros(len(open_s), dtype="float64")
-    daily[intraday | open_only] = oc.to_numpy()[intraday | open_only]
-    daily[hold_or_close] = cc.to_numpy()[hold_or_close]
+    daily = np.zeros(n, dtype="float64")
+    if str(sell_timing or "").lower() == "next_open":
+        daily[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
+        daily[mask_hold] = cc_return[mask_hold]
+        oc_prev = np.zeros(n, dtype="float64")
+        if cc_mask.any():
+            oc_prev[cc_mask] = open_arr[cc_mask] / prev_close[cc_mask] - 1.0
+        daily[mask_close] = oc_prev[mask_close]
+    else:
+        daily[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
+        daily[mask_hold | mask_close] = cc_return[mask_hold | mask_close]
     return daily
 
 
@@ -326,7 +352,15 @@ def apply_risk_control(
     else:
         open_s = pd.to_numeric(out["open"], errors="raise")
         close_s = pd.to_numeric(out["close"], errors="raise")
-        daily_returns = _compute_daily_return(open_s, close_s, entry, exit_, position, allow_intraday=allow_intraday)
+        daily_returns = _compute_daily_return(
+            open_s,
+            close_s,
+            entry,
+            exit_,
+            position,
+            allow_intraday=allow_intraday,
+            sell_timing=sell_timing,
+        )
         out["daily_return"] = daily_returns
 
     risk_cols = apply_risk_fsm(
