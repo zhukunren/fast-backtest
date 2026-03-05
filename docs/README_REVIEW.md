@@ -10,7 +10,7 @@
 ## 📚 文档导航
 
 ### 1. 主审查报告（从这里开始）
-📄 **COMPREHENSIVE_REVIEW_2026-02-23.md**
+📄 **CODE_REVIEW_2026-02-23.md**
 
 这是完整审查的总体概览，包含：
 - 执行摘要和核心指标
@@ -26,7 +26,7 @@
 ### 2. 详细问题报告
 
 #### 🏗️ 代码结构问题
-📄 **ARCHITECTURE_ISSUES.md**
+📄 **DATA_FLOW_ISSUES.md**
 
 包含6个问题：
 1. **P1：函数重复定义** - metrics.py代理engine.py
@@ -124,7 +124,7 @@
 ### 如果我想了解...
 
 **"这个项目有什么问题？"**
-→ 阅读 **COMPREHENSIVE_REVIEW_2026-02-23.md** 的执行摘要（10分钟）
+→ 阅读 **CODE_REVIEW_2026-02-23.md** 的执行摘要（10分钟）
 
 **"哪些问题最紧迫？"**
 → 跳到 **PERFORMANCE_ISSUES.md** 查看高优先级问题（P1-P3）
@@ -133,7 +133,7 @@
 → 阅读 **PERFORMANCE_ISSUES.md** 的改进方案和 **IMPLEMENTATION_ROADMAP.md** 的第1阶段
 
 **"代码结构有什么问题？"**
-→ 阅读 **ARCHITECTURE_ISSUES.md** 的所有6个问题
+→ 阅读 **DATA_FLOW_ISSUES.md** 的问题清单
 
 **"数据流程中有哪些重复？"**
 → 阅读 **DATA_FLOW_ISSUES.md** 的I4-I7问题
@@ -238,8 +238,7 @@
 ## 🔗 相关资源
 
 ### 本审查生成的文档
-- COMPREHENSIVE_REVIEW_2026-02-23.md ✓
-- ARCHITECTURE_ISSUES.md ✓
+- CODE_REVIEW_2026-02-23.md ✓
 - DATA_FLOW_ISSUES.md ✓
 - PERFORMANCE_ISSUES.md ✓
 - IMPLEMENTATION_ROADMAP.md ✓
@@ -286,7 +285,7 @@
 ## 🚀 下一步
 
 ### 立即行动（本周）
-1. 阅读 **COMPREHENSIVE_REVIEW_2026-02-23.md** 理解全景
+1. 阅读 **CODE_REVIEW_2026-02-23.md** 理解全景
 2. 阅读 **PERFORMANCE_ISSUES.md** 了解性能问题
 3. 阅读 **IMPLEMENTATION_ROADMAP.md** 第1阶段了解实施细节
 
