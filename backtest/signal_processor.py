@@ -26,6 +26,7 @@ from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 from core.signal_schema import normalize_sort_spec
 from core.normalizers import dedup_by_date_code
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
+from core.exceptions import DataValidationError, SignalExtractionError
 from strategies.strategy_utils import apply_timing_filter, get_all_board_codes, get_board_members
 
 from .signal_helpers import get_board_time_series_cached
@@ -118,7 +119,7 @@ def save_signal_data(
     signal_dir = str(cfg.paths.signal_data)
     if fast_pipeline:
         if not store.signal_data_dict:
-            raise RuntimeError("fast_pipeline=1 但 signal_data_dict 为空：请先运行批量回测生成信号。")
+            raise SignalExtractionError("fast_pipeline=1 但 signal_data_dict 为空：请先运行批量回测生成信号。")
         df, read_report = read_and_concat_signal_dict(
             store.signal_data_dict,
             allowed_stock_codes=allowed_stock_codes,
@@ -146,7 +147,7 @@ def save_signal_data(
             fail_ratio = len(bad) / total if total else 1.0
             allow_ratio = float(getattr(cfg.run, "signal_read_fail_ratio", 0.0) or 0.0)
             if fail_ratio > allow_ratio:
-                raise RuntimeError(
+                raise SignalExtractionError(
                     f"信号文件读取失败/空表：{len(bad)} 个文件（详情：{report_loc}）。"
                     f"失败占比 {fail_ratio:.2%} 超过阈值 {allow_ratio:.2%}。"
                     f"示例：{bad.head(5).to_dict(orient='records')}"
@@ -159,9 +160,9 @@ def save_signal_data(
             )
 
     if df is None or df.empty:
-        raise RuntimeError("合并后的信号为空：请检查 signal_data/*_signal.csv 是否生成成功。")
+        raise SignalExtractionError("合并后的信号为空：请检查 signal_data/*_signal.csv 是否生成成功。")
     if not {COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION}.issubset(df.columns):
-        raise KeyError(f"合并后的信号缺少必要列（trade_date/stock_code/{SIGNAL_COL_DIRECTION}）。")
+        raise DataValidationError(f"合并后的信号缺少必要列（trade_date/stock_code/{SIGNAL_COL_DIRECTION}）。")
 
     # read_and_concat_signal_* 已逐文件做规范化，这里避免重复全量规范化。
     df = df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
@@ -171,7 +172,7 @@ def save_signal_data(
     msg = f"merged_signals rows={merged_cnt} buy_rows={buy_cnt} trade_days={trade_day_cnt}"
     log_info(msg, logger)
     if not trade_days:
-        raise RuntimeError("交易日历为空，无法生成 TopN。")
+        raise DataValidationError("交易日历为空，无法生成 TopN。")
     log_info(
         "平均每个交易日买入信号数量："
         f"{buy_cnt / trade_day_cnt:.4f}",
@@ -306,13 +307,13 @@ def save_signal_data(
         if str(col).lower() == COL_TRADE_DATE:
             continue
         if col not in df_temp.columns:
-            raise KeyError(f"TopN 排序列缺失：{col!r}（请在策略中计算并写入信号文件）。")
+            raise DataValidationError(f"TopN 排序列缺失：{col!r}（请在策略中计算并写入信号文件）。")
 
         if col not in {"stock_code", "direction"}:
             df_temp[col] = pd.to_numeric(df_temp[col], errors="raise")
             if df_temp[col].isna().any():
                 bad_rows = df_temp.loc[df_temp[col].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5)
-                raise ValueError(f"TopN 排序列 {col!r} 存在 NaN（示例：{bad_rows.to_dict(orient='records')}）。")
+                raise DataValidationError(f"TopN 排序列 {col!r} 存在 NaN（示例：{bad_rows.to_dict(orient='records')}）。")
 
         sort_cols.append(col)
         sort_asc.append(bool(asc))
@@ -321,7 +322,7 @@ def save_signal_data(
         sort_cols.append(COL_STOCK_CODE)
         sort_asc.append(True)
     elif COL_STOCK_CODE not in df_temp.columns:
-        raise KeyError("信号缺少 stock_code 列，无法做稳定排序。")
+        raise DataValidationError("信号缺少 stock_code 列，无法做稳定排序。")
 
     df_sorted = df_temp.sort_values(sort_cols, ascending=sort_asc, kind="mergesort")
     if {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(df_sorted.columns):

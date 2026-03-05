@@ -22,6 +22,7 @@ from core import (
     resolve_trade_function,
 )
 from core.constants import DIRECTION_SELL, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION
+from core.exceptions import DataValidationError
 from core.exceptions import PriceDataError
 from core.global_store import require_store
 from core.logging_utils import log_info
@@ -70,7 +71,7 @@ def build_trade_segments(
     log_info("生成滚动交易列表中...")
 
     if signal_df is None or signal_df.empty:
-        raise ValueError("未提供 signal_df：请使用 save_signal_data(return_data=True) 传入本次回测的 TopN。")
+        raise DataValidationError("未提供 signal_df：请使用 save_signal_data(return_data=True) 传入本次回测的 TopN。")
     signal_df = signal_df.copy()
     if not pd.api.types.is_datetime64_any_dtype(signal_df[COL_TRADE_DATE]):
         signal_df[COL_TRADE_DATE] = pd.to_datetime(signal_df[COL_TRADE_DATE], errors="raise").dt.normalize()
@@ -82,14 +83,14 @@ def build_trade_segments(
     assert_sorted_unique(signal_df, [COL_TRADE_DATE, COL_STOCK_CODE], name="signal_df trade_date+stock_code")
     assert_direction_values(signal_df, col=SIGNAL_COL_DIRECTION)
     if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(signal_df.columns):
-        raise KeyError("传入的 signal_df 缺少必要列（trade_date/stock_code），无法生成滚动交易列表。")
+        raise DataValidationError("传入的 signal_df 缺少必要列（trade_date/stock_code），无法生成滚动交易列表。")
     stock_df = signal_df
     if stock_df[COL_TRADE_DATE].isna().any():
-        raise ValueError("TopN 信号存在无法解析的 trade_date（请检查 merged_signals.csv / signal_df）。")
+        raise DataValidationError("TopN 信号存在无法解析的 trade_date（请检查 merged_signals.csv / signal_df）。")
 
     stock_df[COL_STOCK_CODE] = stock_df[COL_STOCK_CODE].astype(str).str.strip()
     if (stock_df[COL_STOCK_CODE] == "").any():
-        raise ValueError("TopN 信号存在空 stock_code（请检查 merged_signals.csv / signal_df）。")
+        raise DataValidationError("TopN 信号存在空 stock_code（请检查 merged_signals.csv / signal_df）。")
 
     if stock_df.empty:
         raise RuntimeError("TopN 信号为空，无法生成滚动交易列表。")
@@ -97,7 +98,7 @@ def build_trade_segments(
     spec = get_strategy_spec()
     sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != COL_TRADE_DATE]
     if not sort_spec_cols:
-        raise KeyError("TopN 排序列为空：请在策略中提供 rank/score 等排序字段。")
+        raise DataValidationError("TopN 排序列为空：请在策略中提供 rank/score 等排序字段。")
 
     sort_cols = []
     sort_asc = []
@@ -111,7 +112,7 @@ def build_trade_segments(
 
     missing = [c for c in sort_cols if c not in stock_df.columns]
     if missing:
-        raise KeyError(
+        raise DataValidationError(
             f"TopN 信号缺少排序列 {missing}，无法稳定分配滚动持仓。"
             "请在 merged_signals.csv / signal_df 保留排序字段。"
         )
@@ -148,14 +149,14 @@ def build_trade_segments(
     cal_end_ts = stock_df[COL_TRADE_DATE].max()
 
     if trade_days is None:
-        raise ValueError("trade_days 不能为空：请从 save_signal_data(return_data=True) 传入交易日历。")
+        raise DataValidationError("trade_days 不能为空：请从 save_signal_data(return_data=True) 传入交易日历。")
     if isinstance(trade_days, pd.DataFrame):
         if COL_TRADE_DATE in trade_days.columns:
             trade_days = trade_days[COL_TRADE_DATE].to_list()
         elif "cal_date" in trade_days.columns:
             trade_days = trade_days["cal_date"].to_list()
         else:
-            raise KeyError("trade_days DataFrame 缺少 trade_date/cal_date 列。")
+            raise DataValidationError("trade_days DataFrame 缺少 trade_date/cal_date 列。")
 
     trade_days = pd.to_datetime(
         [d for d in trade_days if pd.notna(d)], errors="raise"

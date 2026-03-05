@@ -22,6 +22,7 @@ from core import (
     STOP_LOSS_THRESHOLD,
 )
 from core.data_utils import assert_sorted_unique_index
+from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
 from core.logging_utils import log_warn
 from core.returns_calculator import compute_positions_and_returns
@@ -66,10 +67,10 @@ def build_trades_from_signals(
         sig.sort_index(inplace=True)
         assert_sorted_unique_index(sig, name="trade_date")
         if SIGNAL_COL_DIRECTION not in sig.columns:
-            raise KeyError("signal_df 必须包含 'direction' 列。")
+            raise DataValidationError("signal_df 必须包含 'direction' 列。")
         df[SIGNAL_COL_DIRECTION] = sig[SIGNAL_COL_DIRECTION].reindex(df.index)
     elif SIGNAL_COL_DIRECTION not in df.columns:
-        raise KeyError("df 必须包含 'direction' 列，或提供 signal_df（含 direction）。")
+        raise DataValidationError("df 必须包含 'direction' 列，或提供 signal_df（含 direction）。")
 
     directions = normalize_direction_series(df[SIGNAL_COL_DIRECTION]).to_numpy()
     dates = df.index.to_numpy()
@@ -88,11 +89,11 @@ def build_trades_from_signals(
     sell_exec = None
     if buy_trade is not None or sell_trade is not None:
         if buy_trade is None or sell_trade is None:
-            raise ValueError("buy_trade/sell_trade 必须同时提供。")
+            raise DataValidationError("buy_trade/sell_trade 必须同时提供。")
         buy_exec = np.asarray(buy_trade, dtype=bool)
         sell_exec = np.asarray(sell_trade, dtype=bool)
         if len(buy_exec) != n or len(sell_exec) != n:
-            raise ValueError("buy_trade/sell_trade 长度与 df 不一致。")
+            raise DataValidationError("buy_trade/sell_trade 长度与 df 不一致。")
     else:
         if signal_df is not None:
             if SIGNAL_COL_BUY in sig.columns and SIGNAL_COL_SELL in sig.columns:
@@ -289,17 +290,17 @@ def build_daily_equity_curve(
     directions = None
     if buy_trade is None or sell_trade is None:
         if SIGNAL_COL_DIRECTION not in df.columns:
-            raise KeyError("df 缺少 'direction' 列，无法构建净值曲线。")
+            raise DataValidationError("df 缺少 'direction' 列，无法构建净值曲线。")
         directions = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     n = len(df)
 
     if buy_trade is not None or sell_trade is not None:
         if buy_trade is None or sell_trade is None:
-            raise ValueError("buy_trade/sell_trade 必须同时提供。")
+            raise DataValidationError("buy_trade/sell_trade 必须同时提供。")
         buy_trade = np.asarray(buy_trade, dtype=bool)
         sell_trade = np.asarray(sell_trade, dtype=bool)
         if len(buy_trade) != n or len(sell_trade) != n:
-            raise ValueError("buy_trade/sell_trade 长度与 df 不一致。")
+            raise DataValidationError("buy_trade/sell_trade 长度与 df 不一致。")
     else:
         if SIGNAL_COL_BUY in df.columns and SIGNAL_COL_SELL in df.columns:
             buy_trade = df[SIGNAL_COL_BUY].fillna(False).to_numpy(dtype=bool)
@@ -372,7 +373,7 @@ def backtest_results(
         df[COL_TRADE_DATE] = pd.to_datetime(df[COL_TRADE_DATE], errors="raise")
         if df[COL_TRADE_DATE].isna().any():
             bad = df.loc[df[COL_TRADE_DATE].isna()].head(5).to_dict(orient="records")
-            raise ValueError(f"df.trade_date 存在 NaT: {bad}")
+            raise DataValidationError(f"df.trade_date 存在 NaT: {bad}")
         df = df.set_index(COL_TRADE_DATE)
 
     if not isinstance(df.index, pd.DatetimeIndex):
@@ -393,7 +394,7 @@ def backtest_results(
             sig.index = pd.to_datetime(sig.index)
         sig.sort_index(inplace=True)
         if SIGNAL_COL_DIRECTION not in sig.columns:
-            raise KeyError("signal_df 必须包含 'direction' 列。")
+            raise DataValidationError("signal_df 必须包含 'direction' 列。")
         df[SIGNAL_COL_DIRECTION] = sig[SIGNAL_COL_DIRECTION].reindex(df.index)
 
     buy_trade = None
@@ -408,7 +409,7 @@ def backtest_results(
 
     if buy_trade is None or sell_trade is None:
         if SIGNAL_COL_DIRECTION not in df.columns:
-            raise KeyError("df 缺少 'direction' 列，无法推断交易信号。")
+            raise DataValidationError("df 缺少 'direction' 列，无法推断交易信号。")
         directions = normalize_direction_series(df[SIGNAL_COL_DIRECTION]).to_numpy()
         buy_raw = directions == DIRECTION_BUY
         sell_raw = directions == DIRECTION_SELL

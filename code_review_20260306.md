@@ -80,7 +80,7 @@
 | P2-9 | 已澄清 | 上游未保证去重，保留预检去重 |
 | P3-1 | 已部分优化 | next_open 与 close 共享 returns_calculator |
 | P3-2 | 已部分优化 | MemoryStore 增加子存储分组 |
-| P3-3 | 待处理 | 统一异常体系需跨模块改造 |
+| P3-3 | 已部分优化 | 关键路径统一为 BacktestError 子类 |
 | P3-4 | 已修复 | 策略接口文档与代码一致化 |
 | P3-5 | 不适用 | 缓存 key 已包含日期范围 |
 | P3-6 | 已修复 | MySQL 回退日志改为 logger 输出 |
@@ -761,6 +761,8 @@ BacktestError (base)
   +-- ExecutionError
 ```
 
+**进展**: `signal_processor`、`trading_allocator`、`engine_metrics` 的输入校验统一为 `DataValidationError`/`SignalExtractionError`，保留现有异常层次并提升一致性。
+
 ---
 
 ### P3-4: 策略接口文档与代码不一致
@@ -908,7 +910,7 @@ tests/
 |------|------|
 | P3-1 | 四套净值计算逻辑统一（已部分优化） |
 | P3-2 | MemoryStore 拆分（已部分优化） |
-| P3-3 | 异常层次结构统一 |
+| P3-3 | 异常层次结构统一（已部分优化） |
 | P3-4 | 策略接口文档统一 |
 | P3-5 | 择时缓存自动失效 |
 | P3-6 | 凭据信息不打印到 stdout |
