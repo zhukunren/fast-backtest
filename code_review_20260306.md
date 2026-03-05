@@ -76,8 +76,8 @@
 | P2-5 | 已修复 | 状态机统计不再二次扫描 |
 | P2-6 | 已修复 | 去除中间 Series 生成 |
 | P2-7 | 已修复 | TopN 候补填充改用预聚合映射 |
-| P2-8 | 待处理 | loky 进程间序列化需架构级优化 |
-| P2-9 | 待处理 | 预检去重是否冗余需配合上游保证 |
+| P2-8 | 已优化 | fast_pipeline 默认使用 threading 以减少序列化 |
+| P2-9 | 已澄清 | 上游未保证去重，保留预检去重 |
 | P3-1 | 待处理 | 净值计算逻辑统一属大规模重构 |
 | P3-2 | 待处理 | MemoryStore 拆分属架构调整 |
 | P3-3 | 待处理 | 统一异常体系需跨模块改造 |
@@ -683,6 +683,8 @@ open_arr = open_s.to_numpy(dtype="float64", copy=False)           # ndarray
 
 loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的性能代价。
 
+**修复**: fast_pipeline 且未显式设置 `JOBLIB_BACKEND` 时，默认切换为 `threading`，避免进程间序列化成本；如需进程隔离仍可通过 `JOBLIB_BACKEND=loky` 复原。
+
 ---
 
 ### P2-9: `dedup_by_trade_date` 在每股预检中可能冗余
@@ -694,6 +696,8 @@ loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的�
 | **影响** | 小幅性能损失 |
 
 若上游 `PriceDataCache` 已保证去重，此处重复去重可省略。
+
+**澄清**: `normalize_price_frame` 仅排序不去重，当前仍需保留 `dedup_by_trade_date` 以防重复行情导致的索引偏移。
 
 ---
 
@@ -891,8 +895,8 @@ tests/
 | P2-5 | 统计重复扫描 | state_machine.py | 51-95 |
 | P2-6 | 中间 Series 冗余 | net_value_positions.py | 242-262 |
 | P2-7 | TopN 候补逐日过滤 | signal_processor.py | 379-402 |
-| P2-8 | loky 进程间序列化开销 | engine_batch.py | 152-171 |
-| P2-9 | 预检去重可能冗余 | signal_precheck.py | 67-73 |
+| P2-8 | loky 进程间序列化开销（已优化） | engine_batch.py | 152-171 |
+| P2-9 | 预检去重可能冗余（已澄清） | signal_precheck.py | 67-73 |
 
 ### P3 -- 设计改进
 

@@ -85,7 +85,7 @@ def run_backtest_all_stocks(
 
     backend_env_raw = os.environ.get("JOBLIB_BACKEND")
     if backend_env_raw is None or str(backend_env_raw).strip() == "":
-        joblib_backend = "loky"
+        joblib_backend = "threading" if fast_pipeline else "loky"
     else:
         joblib_backend = str(backend_env_raw).strip().lower()
     if joblib_backend not in {"loky", "threading"}:
