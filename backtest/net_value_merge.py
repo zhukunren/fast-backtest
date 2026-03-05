@@ -10,12 +10,11 @@ import numpy as np
 import pandas as pd
 
 from config import get_config
-from core import MemoryStore, assert_sorted_unique, ensure_trade_date_normalized, get_strategy_spec
+from core import MemoryStore, get_strategy_spec
 from core.constants import COL_TRADE_DATE, POSITION_UTILIZATION_THRESHOLD
 from core.execution_policy import get_execution_policy
 from core.global_store import require_store
 from core.logging_utils import log_info, log_warn
-from core.normalizers import dedup_by_trade_date
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.strategy_spec import get_strategy_risk_config
 
@@ -222,6 +221,7 @@ def merge_net_value_from_trading_dfs(
             processed_df = apply_risk_control(
                 processed_df,
                 allow_intraday=bool(execution_policy.allow_intraday),
+                execution_policy=execution_policy,
                 enable_nv=risk_cfg.enable_nv,
                 enable_dd=risk_cfg.enable_dd,
                 warn_dd=risk_cfg.warn_dd,
@@ -291,7 +291,7 @@ def merge_net_value_from_trading_dfs(
 
     if fast_pipeline:
         store.return_date_with_returns_dict.clear()
-        store.return_date_with_returns_dict.update({k: v.copy() for k, v in processed.items()})
+        store.return_date_with_returns_dict.update(processed)
 
     dfs = []
     pos_frames = []
@@ -312,21 +312,19 @@ def merge_net_value_from_trading_dfs(
             use_cols.append(util_col)
 
         temp = df.loc[:, use_cols].copy()
-        temp = ensure_trade_date_normalized(temp, col=COL_TRADE_DATE)
-        temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        # trade_date already normalized by add_position_and_returns_close_auto
+        if not pd.api.types.is_datetime64_any_dtype(temp[COL_TRADE_DATE]):
+            temp[COL_TRADE_DATE] = pd.to_datetime(temp[COL_TRADE_DATE], errors="raise").dt.normalize()
+        if not temp[COL_TRADE_DATE].is_monotonic_increasing:
+            temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        elif not isinstance(temp.index, pd.RangeIndex):
+            temp = temp.reset_index(drop=True)
         dup_mask = temp.duplicated(subset=[COL_TRADE_DATE])
         if dup_mask.any():
             dup_cnt = int(dup_mask.sum())
             sample = temp.loc[dup_mask, [COL_TRADE_DATE]].head(5).to_dict(orient="records")
             log_warn(f"{name}: trade_date duplicates {dup_cnt}, sample={sample}; keeping last per date.")
-        temp = dedup_by_trade_date(
-            temp,
-            date_col=COL_TRADE_DATE,
-            keep="last",
-            sort_cols=[COL_TRADE_DATE],
-            sort_asc=[True],
-        )
-        assert_sorted_unique(temp, [COL_TRADE_DATE], name=f"{name} trade_date")
+            temp = temp.drop_duplicates(subset=[COL_TRADE_DATE], keep="last").reset_index(drop=True)
         temp["net_value"] = pd.to_numeric(temp["net_value"], errors="raise")
         temp = temp.set_index(COL_TRADE_DATE)
         if util_col is None:
@@ -345,23 +343,24 @@ def merge_net_value_from_trading_dfs(
 
     merged = pd.concat(dfs, axis=1, sort=True).sort_index()
     value_cols = list(merged.columns)
-    merged[value_cols] = merged[value_cols].apply(pd.to_numeric, errors="raise").ffill()
-    merged["sum_net_value"] = merged[value_cols].mean(axis=1, skipna=True)
+    merged[value_cols] = merged[value_cols].ffill()
+    # 槽位未激活期按净值=1.0 处理，避免 skipna 均值导致分母变化。
+    merged[value_cols] = merged[value_cols].fillna(1.0)
+    merged["sum_net_value"] = merged[value_cols].mean(axis=1, skipna=False)
 
     if pos_frames:
         pos_df = pd.concat(pos_frames, axis=1, sort=True).sort_index()
         pos_cols = list(pos_df.columns)
-        pos_df[pos_cols] = pos_df[pos_cols].apply(pd.to_numeric, errors="coerce")
-        pos_df = pos_df.reindex(merged.index).ffill()
-        sum_nv = merged[value_cols].sum(axis=1, skipna=True)
-        sum_pos = pos_df[pos_cols].sum(axis=1, skipna=True)
+        pos_df = pos_df.reindex(merged.index).ffill().fillna(0.0)
+        sum_nv = merged[value_cols].sum(axis=1, skipna=False)
+        sum_pos = pos_df[pos_cols].sum(axis=1, skipna=False)
         ratio = sum_pos / sum_nv.replace(0, np.nan)
         merged["utilization_rate"] = ratio.fillna(0.0).to_numpy()
         merged["position_value"] = (sum_pos / len(pos_cols)).to_numpy()
 
     out = merged.reset_index().rename(columns={"index": "trade_date"})
 
-    store.merged_net_value_df = out.copy()
+    store.merged_net_value_df = out
 
     if write_file:
         out_dir = output_folder or str(cfg.paths.net_value_unique_date)

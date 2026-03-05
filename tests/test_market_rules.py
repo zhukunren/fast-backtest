@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.constants import LIMIT_UP_PCT_ST, LIMIT_UP_PERCENT_ST
+from core.market_rules import infer_limit_pct, infer_limit_percent_series, register_st_codes
+
+
+def test_infer_limit_pct_with_stock_name() -> None:
+    up, down = infer_limit_pct(
+        "000725.SZ",
+        base_up_pct=0.098,
+        base_down_pct=0.098,
+        stock_name="ST京东方A",
+    )
+    assert np.isclose(up, LIMIT_UP_PCT_ST)
+    assert np.isclose(down, LIMIT_UP_PCT_ST)
+
+
+def test_infer_limit_series_with_name_fallback() -> None:
+    register_st_codes(set())
+    code_series = pd.Series(["000001.SZ", "000002.SZ"])
+    name_series = pd.Series(["平安银行", "*ST测试"])
+    out = infer_limit_percent_series(
+        code_series,
+        base_main_pct=9.8,
+        name_series=name_series,
+    )
+    assert np.isclose(float(out.iloc[0]), 9.8)
+    assert np.isclose(float(out.iloc[1]), LIMIT_UP_PERCENT_ST)
+
+
+def test_infer_limit_series_with_registered_codes() -> None:
+    register_st_codes({"000001.SZ"})
+    code_series = pd.Series(["000001.SZ", "000002.SZ"])
+    out = infer_limit_percent_series(code_series, base_main_pct=9.8)
+    assert np.isclose(float(out.iloc[0]), LIMIT_UP_PERCENT_ST)
+    assert np.isclose(float(out.iloc[1]), 9.8)
+
+
+def main() -> int:
+    try:
+        test_infer_limit_pct_with_stock_name()
+        test_infer_limit_series_with_name_fallback()
+        test_infer_limit_series_with_registered_codes()
+        print("[OK] market rules")
+        return 0
+    except AssertionError as e:
+        print(f"[FAIL] market rules: {e}")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

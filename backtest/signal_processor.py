@@ -155,7 +155,7 @@ def save_signal_data(
     # read_and_concat_signal_* 已逐文件做规范化，这里避免重复全量规范化。
     df = df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
     merged_cnt = len(df)
-    buy_cnt = len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY])
+    buy_cnt = merged_cnt
     trade_day_cnt = len(trade_days)
     msg = f"merged_signals rows={merged_cnt} buy_rows={buy_cnt} trade_days={trade_day_cnt}"
     log_info(msg, logger)
@@ -163,14 +163,14 @@ def save_signal_data(
         raise RuntimeError("交易日历为空，无法生成 TopN。")
     log_info(
         "平均每个交易日买入信号数量："
-        f"{len(df[df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]) / len(trade_days):.4f}",
+        f"{buy_cnt / trade_day_cnt:.4f}",
         logger,
     )
 
     df = df.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
 
-    df_temp = df[df[COL_TRADE_DATE].dt.normalize().isin(trade_days)]
-    df_temp = df_temp[df_temp[SIGNAL_COL_DIRECTION] == DIRECTION_BUY]
+    trade_days_set = set(trade_days)
+    df_temp = df[df[COL_TRADE_DATE].isin(trade_days_set)]
 
     # 预检：过滤次日涨停/无量停牌，减少 TopN 与撮合结果的偏差
     before_precheck = len(df_temp)
@@ -213,11 +213,19 @@ def save_signal_data(
         module = get_strategy_module()
         build_board_time_ok = getattr(module, "build_board_time_ok", None)
         date_series = df_temp[COL_TRADE_DATE]
+        # 单列 board_time_ok 仅能表达单板块时序；多板块场景优先逐板块重算并做 OR 聚合。
+        # 若策略未提供 build_board_time_ok，为兼容历史策略仍复用单列并给出告警。
+        has_precomputed_board_time = "board_time_ok" in df_temp.columns
+        if has_precomputed_board_time and len(board_codes) > 1 and build_board_time_ok is None:
+            log_warn("检测到多板块且仅有单列 board_time_ok，将按单列回退处理，建议策略提供 build_board_time_ok。", logger)
+        reuse_precomputed_board_time = has_precomputed_board_time and (
+            len(board_codes) <= 1 or build_board_time_ok is None
+        )
 
         # require_board_member=False 时，最终过滤只与“日期是否至少一个板块 time_ok=True”有关。
         # 先在日维度聚合可显著降低 395*行数 的布尔运算。
         if (not spec.require_board_member) and spec.use_board_timing:
-            if "board_time_ok" in df_temp.columns:
+            if reuse_precomputed_board_time:
                 board_keep_mask = (
                     df_temp["board_time_ok"]
                     .fillna(False)
@@ -251,7 +259,7 @@ def save_signal_data(
                     member_mask = true_mask
 
                 if spec.use_board_timing:
-                    if "board_time_ok" in df_temp.columns:
+                    if reuse_precomputed_board_time:
                         time_mask = (
                             df_temp["board_time_ok"]
                             .fillna(False)

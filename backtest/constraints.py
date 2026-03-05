@@ -57,6 +57,7 @@ def is_limit_locked(
     limit_down_pct: float,
     side: str,
     stock_code: str | None = None,
+    stock_name: str | None = None,
 ) -> bool:
     if prev_close is None or prev_close <= 0:
         return False
@@ -72,6 +73,7 @@ def is_limit_locked(
         stock_code,
         base_up_pct=limit_up_pct,
         base_down_pct=limit_down_pct,
+        stock_name=stock_name,
     )
 
     # only treat as locked when bar is flat (no intraday range)
@@ -150,6 +152,11 @@ def is_tradable(
     ):
         return False, "no_trade_day"
 
+    try:
+        stock_name = _get(bar_next, "stock_name")
+    except Exception:
+        stock_name = None
+
     if cons.enable_limit and is_limit_locked(
         open_price=open_price,
         high_price=high_price,
@@ -160,6 +167,7 @@ def is_tradable(
         limit_down_pct=cons.limit_down_pct,
         side=side,
         stock_code=stock_code,
+        stock_name=stock_name,
     ):
         return False, "limit_locked"
 

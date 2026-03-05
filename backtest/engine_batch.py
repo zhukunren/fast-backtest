@@ -14,6 +14,7 @@ from core.exceptions import ConfigurationError
 from core.execution_policy import get_execution_policy
 from core.global_store import require_store
 from core.logging_utils import log_info, log_warn
+from core.market_rules import register_st_codes
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from data import compute_trade_date_offset, get_all_stocks
 
@@ -60,11 +61,17 @@ def run_backtest_all_stocks(
 
     all_stocks = get_all_stocks()
 
+    # Register ST stock codes for limit-price inference
+    if "stock_name" in all_stocks.columns:
+        st_mask = all_stocks["stock_name"].astype(str).str.strip().str.upper().str.match(r"^[*＊]?\s*ST", na=False)
+        st_codes = set(all_stocks.loc[st_mask, "stock_code"].astype(str).str.upper().str.strip())
+        register_st_codes(st_codes)
+
     cond = pd.Series(True, index=all_stocks.index)
     if cfg.backtest.exclude_bj:
         cond &= ~(all_stocks["stock_code"].astype(str).str.contains("BJ", na=False))
     if cfg.backtest.exclude_st:
-        cond &= ~(all_stocks["stock_name"].astype(str).str.contains("ST", na=False))
+        cond &= ~(all_stocks["stock_name"].astype(str).str.strip().str.upper().str.match(r"^[*＊]?\s*ST", na=False))
     if cfg.backtest.universe_prefixes:
         cond &= all_stocks["stock_code"].astype(str).str.startswith(cfg.backtest.universe_prefixes)
     all_stocks = all_stocks[cond]

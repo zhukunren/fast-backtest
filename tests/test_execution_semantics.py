@@ -64,9 +64,24 @@ def test_t1_shift_and_close_sell() -> None:
     ), "day2 daily_return mismatch"
 
 
+def test_t1_shift_avoids_same_day_conflict() -> None:
+    buy_raw = np.array([True, False, True, False], dtype=bool)
+    sell_raw = np.array([False, True, False, False], dtype=bool)
+    buy_trade, sell_trade = apply_trade_state_machine(
+        buy_raw,
+        sell_raw,
+        print_on_shift=False,
+        shift_t1_sell=True,
+    )
+    # day2 被前一笔 T+1 卖出占用，不应再出现买入执行
+    assert sell_trade[2], "shifted sell should execute on day2"
+    assert not buy_trade[2], "day2 buy must be suppressed to avoid buy/sell conflict"
+
+
 def main() -> int:
     try:
         test_t1_shift_and_close_sell()
+        test_t1_shift_avoids_same_day_conflict()
         print("[OK] execution semantics")
         return 0
     except AssertionError as e:

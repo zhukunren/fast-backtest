@@ -160,7 +160,11 @@ def backtest_one_stock(
             log_info(f"{stock_code}: 没有交易信号,跳过回测")
         return _skip("no_signal")
 
-    price_cols = [c for c in ["trade_date", "stock_code", "open", "close", "high", "low", "direction", "volume"] if c in df.columns]
+    price_cols = [
+        c
+        for c in ("trade_date", "stock_code", "stock_name", "open", "close", "high", "low", "direction", "volume")
+        if c in df.columns
+    ]
     price_src = df
     if fast_pipeline and (not compute_metrics) and (SIGNAL_COL_DIRECTION in df.columns):
         buy_mask = (df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).to_numpy(dtype=bool, copy=False)

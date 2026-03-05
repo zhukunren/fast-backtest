@@ -224,7 +224,7 @@ def _build_signal_payload(df: pd.DataFrame, spec: StrategySpec) -> tuple[pd.Data
         buy_payload_df = df.loc[buy_mask]
     else:
         dir_series = df[SIGNAL_COL_DIRECTION]
-        signal_df = df[dir_series.isin([DIRECTION_BUY, DIRECTION_SELL])]
+        signal_df = df[dir_series.isin((DIRECTION_BUY, DIRECTION_SELL))]
         buy_payload_df = df[dir_series == DIRECTION_BUY]
     if signal_df.empty:
         return signal_df, signal_df
@@ -399,8 +399,8 @@ def _apply_trade_func_and_state_machine(
     df[SIGNAL_COL_BUY] = buy_trade
     df[SIGNAL_COL_SELL] = sell_trade
     direction_arr = np.full(len(df), "", dtype=object)
-    direction_arr[np.asarray(buy_trade, dtype=bool)] = DIRECTION_BUY
-    direction_arr[np.asarray(sell_trade, dtype=bool)] = DIRECTION_SELL
+    direction_arr[buy_trade] = DIRECTION_BUY
+    direction_arr[sell_trade] = DIRECTION_SELL
     df[SIGNAL_COL_DIRECTION] = direction_arr
 
     if eval_mask is not None:

@@ -66,8 +66,9 @@ def finalize_signals(
     next_open_chg_pct = (next_open / prev_close - 1.0) * 100.0
 
     code_series = df[COL_STOCK_CODE].astype(str)
+    name_series = df["stock_name"] if "stock_name" in df.columns else None
     base_main_pct = resolve_main_limit_percent()
-    limit_pct = infer_limit_percent_series(code_series, base_main_pct=base_main_pct)
+    limit_pct = infer_limit_percent_series(code_series, base_main_pct=base_main_pct, name_series=name_series)
 
     # 涨停过滤：次日开盘涨幅小于涨停幅度才能成交
     df[RISK_COL_NEXT_UP_LIMIT_OK] = next_open_chg_pct < limit_pct

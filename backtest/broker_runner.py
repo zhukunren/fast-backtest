@@ -42,9 +42,12 @@ def _build_price_meta(df_price: pd.DataFrame) -> dict[str, Any]:
         "low": pd.to_numeric(df_price["low"], errors="coerce").to_numpy(dtype="float64", copy=False),
         "close": pd.to_numeric(df_price["close"], errors="coerce").to_numpy(dtype="float64", copy=False),
         "volume": None,
+        "stock_name": None,
     }
     if "volume" in df_price.columns:
         meta["volume"] = pd.to_numeric(df_price["volume"], errors="coerce").to_numpy(dtype="float64", copy=False)
+    if "stock_name" in df_price.columns:
+        meta["stock_name"] = df_price["stock_name"].astype(str).to_numpy(copy=False)
     return meta
 
 
@@ -80,7 +83,7 @@ def _get_prev_close(meta: dict[str, Any], idx: int) -> float | None:
     return _safe_value(meta.get("close"), idx - 1)
 
 
-def _get_price_row(meta: dict[str, Any], idx: int) -> dict[str, float | None] | None:
+def _get_price_row(meta: dict[str, Any], idx: int) -> dict[str, Any] | None:
     if idx < 0:
         return None
     return {
@@ -89,6 +92,7 @@ def _get_price_row(meta: dict[str, Any], idx: int) -> dict[str, float | None] | 
         "low": _safe_value(meta.get("low"), idx),
         "close": _safe_value(meta.get("close"), idx),
         "volume": _safe_value(meta.get("volume"), idx),
+        "stock_name": (str(meta["stock_name"][idx]).strip() if meta.get("stock_name") is not None and 0 <= idx < len(meta["stock_name"]) else None),
     }
 
 
@@ -208,6 +212,8 @@ def run_broker_portfolio(
     trade_days = [pd.Timestamp(d).normalize() for d in trade_days if pd.notna(d)]
     trade_days = sorted(trade_days)
     last_trade_date = trade_days[-1]
+    # Pre-convert to numpy datetime64 for fast comparisons in the loop
+    trade_days_np = np.array(trade_days, dtype="datetime64[ns]")
 
     plans = build_trade_plan(signal_df, trade_days=trade_days, store=store, rank_map=rank_map)
     if not plans:
@@ -250,9 +256,8 @@ def run_broker_portfolio(
     if max_positions_cfg <= 0:
         max_positions_cfg = 0
 
-    for date in trade_days:
-        date = pd.Timestamp(date).normalize()
-        date_np = np.datetime64(date, "ns")
+    for day_idx, date in enumerate(trade_days):
+        date_np = trade_days_np[day_idx]
 
         held_codes_before = tuple(broker.positions.keys())
         close_map_before = _build_close_map_for_codes(price_meta, codes=held_codes_before, date_np=date_np)
@@ -316,6 +321,7 @@ def run_broker_portfolio(
                     limit_down_pct=constraints.limit_down_pct,
                     side="sell",
                     stock_code=code,
+                    stock_name=row.get("stock_name"),
                 ):
                     pending_exits[code] = "open"
                     continue
@@ -403,6 +409,7 @@ def run_broker_portfolio(
                     limit_down_pct=constraints.limit_down_pct,
                     side="buy",
                     stock_code=plan.stock_code,
+                    stock_name=row.get("stock_name"),
                 ):
                     continue
 

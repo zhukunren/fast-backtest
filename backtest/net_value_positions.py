@@ -9,7 +9,6 @@ import numpy as np
 import pandas as pd
 
 from config import get_config
-from core import ensure_trade_date_normalized
 from core.constants import (
     COL_TRADE_DATE,
     DEFAULT_LOT_SIZE,
@@ -21,7 +20,7 @@ from core.constants import (
 from core.execution_policy import get_execution_policy
 from core.logging_utils import log_warn
 from core.returns_calculator import compute_positions_and_returns
-from core.validators import normalize_direction, normalize_direction_series
+from core.validators import normalize_direction_series
 
 from .constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from .costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
@@ -48,11 +47,18 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
     """
     df = df.copy()
     if COL_TRADE_DATE in df.columns:
-        df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
-        df = df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        if not pd.api.types.is_datetime64_any_dtype(df[COL_TRADE_DATE]):
+            df[COL_TRADE_DATE] = pd.to_datetime(df[COL_TRADE_DATE], errors="raise").dt.normalize()
+        if not df[COL_TRADE_DATE].is_monotonic_increasing:
+            df = df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        elif not isinstance(df.index, pd.RangeIndex):
+            df = df.reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
     n = len(df)
+
+    # Pre-compute normalized directions as array to avoid per-row normalize_direction()
+    dirs = normalize_direction_series(df[SIGNAL_COL_DIRECTION]).to_numpy()
 
     positions = [0] * n
     is_exit_day = [False] * n
@@ -60,7 +66,7 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
 
     for i in range(n):
         if i > 0:
-            sig = normalize_direction(df.loc[i - 1, SIGNAL_COL_DIRECTION])
+            sig = dirs[i - 1]
             if sig == DIRECTION_BUY:
                 holding = True
             elif sig == DIRECTION_SELL:
@@ -69,23 +75,19 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
                 holding = False
         positions[i] = int(holding)
 
+    open_arr = df["open"].to_numpy(dtype="float64", copy=False)
+    close_arr = df["close"].to_numpy(dtype="float64", copy=False)
     daily_returns = [0.0] * n
     for i in range(n):
         prev_h = positions[i - 1] if i > 0 else 0
         curr_h = positions[i]
 
         if curr_h == 1 and prev_h == 0:
-            open_i = df.loc[i, "open"]
-            close_i = df.loc[i, "close"]
-            daily_returns[i] = close_i / open_i - 1 if open_i else 0.0
+            daily_returns[i] = close_arr[i] / open_arr[i] - 1 if open_arr[i] else 0.0
         elif curr_h == 1 and prev_h == 1:
-            close_i = df.loc[i, "close"]
-            close_prev = df.loc[i - 1, "close"]
-            daily_returns[i] = close_i / close_prev - 1 if close_prev else 0.0
+            daily_returns[i] = close_arr[i] / close_arr[i - 1] - 1 if close_arr[i - 1] else 0.0
         elif is_exit_day[i]:
-            open_i = df.loc[i, "open"]
-            close_prev = df.loc[i - 1, "close"]
-            daily_returns[i] = open_i / close_prev - 1 if close_prev else 0.0
+            daily_returns[i] = open_arr[i] / close_arr[i - 1] - 1 if close_arr[i - 1] else 0.0
         else:
             daily_returns[i] = 0.0
 
@@ -98,7 +100,7 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
         sell_exec = pd.Series(False, index=df.index)
         for i in range(n):
             if i > 0:
-                sig = normalize_direction(df.loc[i - 1, SIGNAL_COL_DIRECTION])
+                sig = dirs[i - 1]
                 if sig == DIRECTION_BUY:
                     buy_exec.iloc[i] = True
                 elif sig == DIRECTION_SELL:
@@ -216,11 +218,18 @@ def add_position_and_returns_cash(
     tc = get_tc(cfg)
     df = df.copy()
     stock_code_val = None
+    stock_name_val = None
     if "stock_code" in df.columns and not df["stock_code"].empty:
         stock_code_val = str(df["stock_code"].iloc[0]).strip()
+    if "stock_name" in df.columns and not df["stock_name"].empty:
+        stock_name_val = str(df["stock_name"].iloc[0]).strip()
     if "trade_date" in df.columns:
-        df = ensure_trade_date_normalized(df, col="trade_date")
-        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        if not pd.api.types.is_datetime64_any_dtype(df["trade_date"]):
+            df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+        if not df["trade_date"].is_monotonic_increasing:
+            df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        elif not isinstance(df.index, pd.RangeIndex):
+            df = df.reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
 
@@ -243,6 +252,13 @@ def add_position_and_returns_cash(
         allow_intraday = False
     else:
         exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
+
+    # Pre-extract numpy arrays for fast per-row access in the loop
+    open_arr = open_s.to_numpy(dtype="float64", copy=False)
+    close_arr = close_s.to_numpy(dtype="float64", copy=False)
+    high_arr = high_s.to_numpy(dtype="float64", copy=False)
+    low_arr = low_s.to_numpy(dtype="float64", copy=False)
+    vol_arr = vol_s.to_numpy(dtype="float64", copy=False) if vol_s is not None else None
 
     lot_size = max(int(cfg.portfolio.lot_size or DEFAULT_LOT_SIZE), 1)
     cash_buffer_pct = float(getattr(cfg.portfolio, "cash_buffer_pct", 0.0) or 0.0)
@@ -268,9 +284,15 @@ def add_position_and_returns_cash(
     prev_equity = float(initial_capital)
 
     pending_sell = False
-    prev_close_arr = close_s.shift(1).fillna(0.0).to_numpy()
+    prev_close_np = np.empty(n, dtype="float64")
+    prev_close_np[0] = 0.0
+    if n > 1:
+        prev_close_np[1:] = close_arr[:-1]
 
     for i in range(n):
+        if shares <= 0 and pending_sell:
+            pending_sell = False
+
         prev_pos = 1 if shares > 0 else 0
         e = entry[i]
         x = exit_[i] or pending_sell
@@ -287,12 +309,12 @@ def add_position_and_returns_cash(
             sell_exec = True
 
         if buy_exec:
-            open_price = float(open_s.iloc[i]) if open_s.iloc[i] else 0.0
-            high_price = float(high_s.iloc[i]) if high_s.iloc[i] else 0.0
-            low_price = float(low_s.iloc[i]) if low_s.iloc[i] else 0.0
-            close_price = float(close_s.iloc[i]) if close_s.iloc[i] else 0.0
-            volume = float(vol_s.iloc[i]) if vol_s is not None else None
-            prev_close = float(prev_close_arr[i]) if prev_close_arr[i] else None
+            open_price = open_arr[i]
+            high_price = high_arr[i]
+            low_price = low_arr[i]
+            close_price = close_arr[i]
+            volume = vol_arr[i] if vol_arr is not None else None
+            prev_close = prev_close_np[i] if prev_close_np[i] else None
             if cons.enable_no_trade_day and is_no_trade_day(
                 open_price=open_price,
                 high_price=high_price,
@@ -311,16 +333,18 @@ def add_position_and_returns_cash(
                 limit_down_pct=cons.limit_down_pct,
                 side="buy",
                 stock_code=stock_code_val,
+                stock_name=stock_name_val,
             ):
                 buy_exec = False
 
         if buy_exec:
-            open_price = float(open_s.iloc[i]) if open_s.iloc[i] else 0.0
+            open_price = open_arr[i]
             exec_price = apply_slippage(open_price, "buy", tc.slippage_bps if is_cost_enabled(cfg) else 0.0)
-            equity_est = cash + shares * float(close_s.iloc[i])
+            close_i = close_arr[i]
+            equity_est = cash + shares * close_i
             max_gross = float(getattr(cfg.portfolio, "max_gross_exposure", 1.0) or 1.0)
             target_total = equity_est * max_gross
-            invested = shares * float(close_s.iloc[i])
+            invested = shares * close_i
             remaining_target = max(target_total - invested, 0.0)
             budget = min(cash * (1 - cash_buffer_pct), remaining_target)
             if budget > 0 and exec_price > 0:
@@ -328,9 +352,9 @@ def add_position_and_returns_cash(
                 qty = (qty // lot_size) * lot_size
             else:
                 qty = 0
-            if cons.enable_volume_limit and vol_s is not None:
+            if cons.enable_volume_limit and vol_arr is not None:
                 max_qty = max_trade_qty(
-                    volume=float(vol_s.iloc[i]),
+                    volume=vol_arr[i],
                     participation_rate=float(cons.max_participation_rate),
                     lot_size=lot_size,
                 )
@@ -380,12 +404,12 @@ def add_position_and_returns_cash(
                     total_cost_arr[i] = total_cost
 
         if sell_exec and shares > 0:
-            open_price = float(open_s.iloc[i]) if open_s.iloc[i] else 0.0
-            high_price = float(high_s.iloc[i]) if high_s.iloc[i] else 0.0
-            low_price = float(low_s.iloc[i]) if low_s.iloc[i] else 0.0
-            close_price = float(close_s.iloc[i]) if close_s.iloc[i] else 0.0
-            volume = float(vol_s.iloc[i]) if vol_s is not None else None
-            prev_close = float(prev_close_arr[i]) if prev_close_arr[i] else None
+            open_price = open_arr[i]
+            high_price = high_arr[i]
+            low_price = low_arr[i]
+            close_price = close_arr[i]
+            volume = vol_arr[i] if vol_arr is not None else None
+            prev_close = prev_close_np[i] if prev_close_np[i] else None
             if cons.enable_no_trade_day and is_no_trade_day(
                 open_price=open_price,
                 high_price=high_price,
@@ -405,17 +429,18 @@ def add_position_and_returns_cash(
                 limit_down_pct=cons.limit_down_pct,
                 side="sell",
                 stock_code=stock_code_val,
+                stock_name=stock_name_val,
             ):
                 sell_exec = False
                 pending_sell = True
 
         if sell_exec and shares > 0:
-            exit_price_raw = float(close_s.iloc[i]) if close_s.iloc[i] else 0.0
+            exit_price_raw = open_arr[i] if (policy is not None and policy.sell_timing == "next_open") else close_arr[i]
             exec_price = apply_slippage(exit_price_raw, "sell", tc.slippage_bps if is_cost_enabled(cfg) else 0.0)
             qty_to_sell = shares
-            if cons.enable_volume_limit and vol_s is not None:
+            if cons.enable_volume_limit and vol_arr is not None:
                 max_qty = max_trade_qty(
-                    volume=float(vol_s.iloc[i]),
+                    volume=vol_arr[i],
                     participation_rate=float(cons.max_participation_rate),
                     lot_size=lot_size,
                 )
@@ -447,7 +472,7 @@ def add_position_and_returns_cash(
                 shares -= qty_to_sell
                 pending_sell = shares > 0
 
-        position_value = shares * float(close_s.iloc[i])
+        position_value = shares * close_arr[i]
         equity = cash + position_value
         equity_arr[i] = equity
         cash_arr[i] = cash
@@ -565,8 +590,12 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
 
     df = df.copy()
     if COL_TRADE_DATE in df.columns:
-        df = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
-        df = df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        if not pd.api.types.is_datetime64_any_dtype(df[COL_TRADE_DATE]):
+            df[COL_TRADE_DATE] = pd.to_datetime(df[COL_TRADE_DATE], errors="raise").dt.normalize()
+        if not df[COL_TRADE_DATE].is_monotonic_increasing:
+            df = df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        elif not isinstance(df.index, pd.RangeIndex):
+            df = df.reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
 
@@ -671,17 +700,22 @@ def add_position_and_returns_close(
     """
     df = df.copy()
     if "trade_date" in df.columns:
-        df = ensure_trade_date_normalized(df, col="trade_date")
-        df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        if not pd.api.types.is_datetime64_any_dtype(df["trade_date"]):
+            df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
+        if not df["trade_date"].is_monotonic_increasing:
+            df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        elif not isinstance(df.index, pd.RangeIndex):
+            df = df.reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
     execution_policy = execution_policy or get_execution_policy()
     if allow_intraday is None:
         allow_intraday = bool(execution_policy.allow_intraday)
 
-    df[SIGNAL_COL_DIRECTION] = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
-    df["entry"] = df[SIGNAL_COL_DIRECTION].shift(1) == DIRECTION_BUY
-    df["exit"] = df[SIGNAL_COL_DIRECTION] == DIRECTION_SELL
+    direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
+    df[SIGNAL_COL_DIRECTION] = direction
+    df["entry"] = direction.shift(1) == DIRECTION_BUY
+    df["exit"] = direction == DIRECTION_SELL
 
     entry = df["entry"].fillna(False).to_numpy(dtype=bool)
     exit_ = df["exit"].fillna(False).to_numpy(dtype=bool)

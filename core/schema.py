@@ -63,6 +63,10 @@ def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
         raise KeyError(f"signal_df missing columns: {sorted(missing)}")
 
     out = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
+    # ensure_trade_date_normalized returns df unchanged if already datetime64,
+    # so only copy if we need to modify other columns on the original
+    if out is df:
+        out = df.copy()
 
     out[COL_STOCK_CODE] = out[COL_STOCK_CODE].astype(str).str.strip()
     if (out[COL_STOCK_CODE] == "").any():
@@ -104,6 +108,9 @@ def normalize_price_frame(
         prefix = f"{stock_code}: " if stock_code else ""
         raise ValueError(f"{prefix}stock_data 为空（source={source}）。")
 
+    if bool(df.attrs.get("_normalized_price_frame", False)):
+        return df
+
     out = df.copy()
     out.columns = out.columns.astype(str).str.lower()
 
@@ -129,7 +136,8 @@ def normalize_price_frame(
     base_cols = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION]
     if "volume" in out.columns:
         base_cols.append("volume")
-    out = out[base_cols]
+    extra_cols = [c for c in out.columns if c not in base_cols]
+    out = out[base_cols + extra_cols]
     if out.empty:
         prefix = f"{stock_code}: " if stock_code else ""
         raise ValueError(f"{prefix}stock_data 为空（标准化后为空，source={source}）。")

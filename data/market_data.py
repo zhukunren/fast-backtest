@@ -386,29 +386,37 @@ def read_ohlcv_from_mysql(
     Read minimum OHLCV columns required by strategies.
     """
     base_cols = ["trade_date", "stock_code", "open", "high", "low", "close"]
-
-    # Prefer "volume" to avoid a failed query when "vol" is absent.
+    # 优先读取 stock_name，缺失时自动回退，不影响主流程。
+    name_candidates = ["stock_name", None]
+    vol_candidates = ("volume", "vol")
     last_key_error = None
-    for vol_col in ("volume", "vol"):
-        try:
-            df = read_daily_from_mysql(
-                symbol_code,
-                symbol_type=symbol_type,
-                start_date=start_date,
-                end_date=end_date,
-                columns=base_cols + [vol_col],
-            )
-            if "volume" not in df.columns and "vol" in df.columns:
-                df["volume"] = df["vol"]
-            keep_cols = [c for c in base_cols if c in df.columns]
-            if "volume" in df.columns:
-                keep_cols.append("volume")
-            if "vol" in df.columns and "vol" not in keep_cols:
-                keep_cols.append("vol")
-            return df.loc[:, keep_cols]
-        except KeyError as exc:
-            last_key_error = exc
-            continue
+    for name_col in name_candidates:
+        for vol_col in vol_candidates:
+            req_cols = list(base_cols)
+            if name_col:
+                req_cols.append(name_col)
+            req_cols.append(vol_col)
+            try:
+                df = read_daily_from_mysql(
+                    symbol_code,
+                    symbol_type=symbol_type,
+                    start_date=start_date,
+                    end_date=end_date,
+                    columns=req_cols,
+                )
+                if "volume" not in df.columns and "vol" in df.columns:
+                    df["volume"] = df["vol"]
+                keep_cols = [c for c in base_cols if c in df.columns]
+                if "stock_name" in df.columns:
+                    keep_cols.append("stock_name")
+                if "volume" in df.columns:
+                    keep_cols.append("volume")
+                if "vol" in df.columns and "vol" not in keep_cols:
+                    keep_cols.append("vol")
+                return df.loc[:, keep_cols]
+            except KeyError as exc:
+                last_key_error = exc
+                continue
 
     if last_key_error is not None:
         raise last_key_error

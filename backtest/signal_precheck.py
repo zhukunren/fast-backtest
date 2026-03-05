@@ -90,6 +90,14 @@ def precheck_tradable(df: pd.DataFrame, *, store: MemoryStore) -> pd.DataFrame:
         idx_pos = price_dates.get_indexer(trade_dates)
         keep_mask = np.ones(len(g), dtype=bool)
         last_idx = len(price_df) - 1
+
+        # Extract numpy arrays once to avoid per-row iloc (Series creation)
+        p_close = price_df["close"].to_numpy(dtype="float64", copy=False)
+        p_open = price_df["open"].to_numpy(dtype="float64", copy=False)
+        p_high = price_df["high"].to_numpy(dtype="float64", copy=False)
+        p_low = price_df["low"].to_numpy(dtype="float64", copy=False)
+        p_vol = price_df["volume"].to_numpy(dtype="float64", copy=False) if "volume" in price_df.columns else None
+
         for i in range(len(g)):
             if not is_buy[i]:
                 continue
@@ -109,8 +117,16 @@ def precheck_tradable(df: pd.DataFrame, *, store: MemoryStore) -> pd.DataFrame:
                     warn_missing_price += 1
                 continue
 
-            bar_today = price_df.iloc[idx]
-            bar_next = price_df.iloc[idx + 1]
+            i1 = idx + 1
+            bar_today = {"close": p_close[idx]}
+            bar_next = {
+                "open": p_open[i1],
+                "high": p_high[i1],
+                "low": p_low[i1],
+                "close": p_close[i1],
+            }
+            if p_vol is not None:
+                bar_next["volume"] = p_vol[i1]
             ok, reason = is_tradable(
                 bar_today=bar_today,
                 bar_next=bar_next,

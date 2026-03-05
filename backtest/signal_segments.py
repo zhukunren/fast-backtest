@@ -87,9 +87,11 @@ def build_all_trade_segments(
 
     segments = []
     report_rows = []
-    for row in temp.itertuples():
-        code = str(row.stock_code).strip()
-        date = pd.Timestamp(row.trade_date).normalize()
+    seg_codes = temp[COL_STOCK_CODE].to_numpy()
+    seg_dates = temp[COL_TRADE_DATE].to_numpy()
+    for row_idx in range(len(temp)):
+        code = str(seg_codes[row_idx]).strip()
+        date = pd.Timestamp(seg_dates[row_idx]).normalize()
 
         try:
             price_df = _load_price_df(code)

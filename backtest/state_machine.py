@@ -112,7 +112,13 @@ def _apply_trade_state_machine_py(
 
     in_trade = False
     buy_pos = -1
+    blocked_buy_pos = -1
     for i in range(n):
+        if i == blocked_buy_pos:
+            blocked_buy_pos = -1
+            if buy_raw[i]:
+                continue
+
         if not in_trade:
             if buy_raw[i] and i < n - 1:
                 buy_trade[i] = True
@@ -131,6 +137,7 @@ def _apply_trade_state_machine_py(
                 shift_pos = i + 1
                 if shift_pos < n:
                     sell_trade[shift_pos] = True
+                    blocked_buy_pos = shift_pos
                     if print_on_shift and trade_dates is not None and len(trade_dates) == n:
                         try:
                             log_info(
@@ -172,7 +179,13 @@ if njit is not None:  # pragma: no cover
 
         in_trade = False
         buy_pos = -1
+        blocked_buy_pos = -1
         for i in range(n):
+            if i == blocked_buy_pos:
+                blocked_buy_pos = -1
+                if buy_raw[i]:
+                    continue
+
             if not in_trade:
                 if buy_raw[i] and i < n - 1:
                     buy_trade[i] = True
@@ -189,6 +202,7 @@ if njit is not None:  # pragma: no cover
                     shift_pos = i + 1
                     if shift_pos < n:
                         sell_trade[shift_pos] = True
+                        blocked_buy_pos = shift_pos
                     # else drop sell
                 else:
                     sell_trade[i] = True
@@ -209,6 +223,9 @@ def _should_use_state_machine_jit() -> bool:
         return False
 
 
+_USE_JIT_CACHED: bool | None = None
+
+
 def apply_trade_state_machine(
     buy_raw: np.ndarray,
     sell_raw: np.ndarray,
@@ -224,7 +241,13 @@ def apply_trade_state_machine(
     if trade_dates is not None and len(trade_dates) != n:
         raise ValueError(f"trade_dates length mismatch: {len(trade_dates)} vs signals {n}")
     stats = _get_stats_obj()
-    if shift_t1_sell and _should_use_state_machine_jit() and _apply_trade_state_machine_jit is not None:
+
+    global _USE_JIT_CACHED
+    if _USE_JIT_CACHED is None:
+        _USE_JIT_CACHED = _should_use_state_machine_jit()
+    use_jit = _USE_JIT_CACHED
+
+    if shift_t1_sell and use_jit and _apply_trade_state_machine_jit is not None:
         try:
             out = _apply_trade_state_machine_jit(
                 buy_raw,

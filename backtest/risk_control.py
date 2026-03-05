@@ -275,6 +275,7 @@ def apply_risk_control(
     dd_ratios: tuple[float, float, float, float] | None = None,
     keep_raw_net_value: bool = True,
     allow_intraday: bool | None = None,
+    execution_policy=None,
 ) -> pd.DataFrame:
     """
     对净值序列应用风控，输出 risk_* 相关字段，并用风控后净值覆盖 net_value。
@@ -282,11 +283,13 @@ def apply_risk_control(
     out = df.copy()
 
     if COL_TRADE_DATE in out.columns:
-        out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
+        if not pd.api.types.is_datetime64_any_dtype(out[COL_TRADE_DATE]):
+            out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
         if out[COL_TRADE_DATE].isna().any():
             bad = out.loc[out[COL_TRADE_DATE].isna()].head(5).to_dict(orient="records")
             raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
-        out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+        if not out[COL_TRADE_DATE].is_monotonic_increasing:
+            out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
 
     for col in ("open", "close", SIGNAL_COL_DIRECTION):
         if col not in out.columns:
@@ -294,7 +297,11 @@ def apply_risk_control(
 
     direction = normalize_direction_series(out[SIGNAL_COL_DIRECTION])
     entry = direction.shift(1).eq(DIRECTION_BUY).to_numpy(dtype=bool)
-    exit_ = direction.eq(DIRECTION_SELL).to_numpy(dtype=bool)
+    sell_timing = getattr(execution_policy, "sell_timing", None) if execution_policy else None
+    if sell_timing == "next_open":
+        exit_ = direction.shift(1).eq(DIRECTION_SELL).to_numpy(dtype=bool)
+    else:
+        exit_ = direction.eq(DIRECTION_SELL).to_numpy(dtype=bool)
     if allow_intraday is None:
         allow_intraday = False
 

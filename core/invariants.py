@@ -38,6 +38,29 @@ def ensure_trade_date_normalized(
     """规范化 trade_date 列为日期且无 NaT。可选校验唯一性。"""
     if col not in df.columns:
         return df
+    series = df[col]
+    if pd.api.types.is_datetime64_any_dtype(series):
+        # Fast path: already datetime64 — skip copy and conversion.
+        # Trade dates in this pipeline are always day-level (no time component)
+        # after the initial parse from MySQL/CSV. Verify with a sample check.
+        if series.isna().any():
+            bad = df.loc[series.isna(), [col]].head(5).to_dict(orient="records")
+            raise ValueError(f"{col} 存在 NaT：{bad}")
+        if len(series) > 0:
+            first = series.iloc[0]
+            if first != first.normalize():
+                # Has time component — need to normalize (rare path)
+                out = df.copy()
+                out[col] = series.dt.normalize()
+                if require_unique and out[col].duplicated().any():
+                    dup = out.loc[out[col].duplicated(), col].unique()[:5]
+                    raise ValueError(f"{col} 存在重复：{dup}")
+                return out
+        if require_unique and series.duplicated().any():
+            dup = df.loc[series.duplicated(), col].unique()[:5]
+            raise ValueError(f"{col} 存在重复：{dup}")
+        return df
+    # Slow path: non-datetime dtype — full conversion needed
     out = df.copy()
     out[col] = pd.to_datetime(out[col], errors="raise").dt.normalize()
     if out[col].isna().any():
