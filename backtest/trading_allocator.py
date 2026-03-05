@@ -168,6 +168,7 @@ def build_trade_segments(
 
     # Pre-convert trade_days to numpy datetime64 for fast comparison in main loop
     trade_days_np = np.array(trade_days, dtype="datetime64[ns]")
+    trade_day_index = {trade_days_np[i]: i for i in range(len(trade_days_np))}
 
     num_j = int(spec.portfolio_num_j)
     num_i = int(spec.portfolio_num_i)
@@ -192,6 +193,8 @@ def build_trade_segments(
                 }
                 for d in init_dates
             ]
+
+    rows_list = [dfs_rows[key] for key in keys]
 
     price_cache = PriceDataCache(
         cfg=cfg,
@@ -316,6 +319,17 @@ def build_trade_segments(
                 }
             )
 
+    avail_by_date: Dict[np.datetime64, list[int]] = {}
+
+    def _schedule_slot(slot_idx: int) -> None:
+        last_date_val = rows_list[slot_idx][-1][COL_TRADE_DATE]
+        last_date_np = np.datetime64(last_date_val, "ns")
+        if last_date_np in trade_day_index:
+            avail_by_date.setdefault(last_date_np, []).append(slot_idx)
+
+    for slot_idx in range(len(rows_list)):
+        _schedule_slot(slot_idx)
+
     total = len(trade_days) * len(keys)
     warn_missing_price = 0
     skip_missing_price = 0
@@ -323,6 +337,7 @@ def build_trade_segments(
     skip_no_trade = 0
     skip_limit = 0
     with tqdm(total=total, desc="处理中", disable=bool(cfg.run.quiet)) as pbar:
+        slot_count = len(keys)
         for day_idx in range(len(trade_days)):
             date = trade_days[day_idx]
             date_np = trade_days_np[day_idx]
@@ -337,18 +352,19 @@ def build_trade_segments(
                     signals.append(c)
             sig_idx = 0
 
-            for key in keys:
-                rows = dfs_rows[key]
-                last_date = rows[-1][COL_TRADE_DATE]
-                last_date_np = last_date if isinstance(last_date, np.datetime64) else np.datetime64(last_date, "ns")
-                if last_date_np != date_np:
-                    pbar.update(1)
-                    continue
+            slots_to_process = avail_by_date.pop(date_np, [])
+            if not slots_to_process:
+                pbar.update(slot_count)
+                continue
 
-                next_date = next_date_map.get(date)
-                if next_date is None:
-                    pbar.update(1)
-                    continue
+            next_date = next_date_map.get(date)
+            if next_date is None:
+                pbar.update(slot_count)
+                continue
+
+            slots_to_process.sort()
+            for slot_idx in slots_to_process:
+                rows = rows_list[slot_idx]
 
                 last_row = rows[-1]
                 stock_code_val = last_row.get(COL_STOCK_CODE)
@@ -446,7 +462,9 @@ def build_trade_segments(
                         }
                     )
 
-                pbar.update(1)
+                _schedule_slot(slot_idx)
+
+            pbar.update(slot_count)
 
     out = {name: pd.DataFrame(rows, columns=out_cols) for name, rows in dfs_rows.items()}
 

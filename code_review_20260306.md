@@ -72,7 +72,7 @@
 | P2-1 | 已优化 | 预检向量化，批量判断可成交 |
 | P2-2 | 已优化 | `backtest_results` 跳过重复排序（仍保留 copy） |
 | P2-3 | 已修复 | 日期索引改为 `to_numpy()` |
-| P2-4 | 待处理 | 分配器循环重构工作量大 |
+| P2-4 | 已优化 | 分配器按可用槽位调度，减少无效循环 |
 | P2-5 | 已修复 | 状态机统计不再二次扫描 |
 | P2-6 | 已修复 | 去除中间 Series 生成 |
 | P2-7 | 已修复 | TopN 候补填充改用预聚合映射 |
@@ -626,7 +626,7 @@ _write_completed_metadata() -> meta["extra"]["status"] = "completed"  (可能覆
 
 主循环为三层嵌套：外层遍历交易日，中层遍历持仓槽位，内层搜索候选信号。虽然已做了 numpy searchsorted 优化，但 Python 层面的循环仍是瓶颈。
 
-**建议**: 考虑将内层循环 Cython 化，或重构为按候选批量分配。
+**修复**: 采用“可用槽位调度”，仅对 `last_date == 当前交易日` 的槽位执行分配逻辑，避免按日遍历全部槽位。
 
 ---
 
@@ -887,7 +887,7 @@ tests/
 | P2-1 | 预检逐行循环（已优化） | signal_precheck.py | 105-151 |
 | P2-2 | DataFrame 重复 copy+sort | engine_metrics.py | 44/233/318 |
 | P2-3 | to_list() 替代 to_numpy() | engine_metrics.py | 71 |
-| P2-4 | 分配器嵌套循环 | trading_allocator.py | 326-449 |
+| P2-4 | 分配器嵌套循环（已优化） | trading_allocator.py | 326-449 |
 | P2-5 | 统计重复扫描 | state_machine.py | 51-95 |
 | P2-6 | 中间 Series 冗余 | net_value_positions.py | 242-262 |
 | P2-7 | TopN 候补逐日过滤 | signal_processor.py | 379-402 |
