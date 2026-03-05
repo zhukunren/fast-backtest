@@ -71,6 +71,98 @@ def _precheck_tradable(df: pd.DataFrame, store: MemoryStore) -> pd.DataFrame:
     return _precheck_tradable_impl(df, store=store)
 
 
+def _apply_board_filters(
+    df_temp: pd.DataFrame,
+    *,
+    spec,
+    logger=None,
+) -> pd.DataFrame:
+    # 多板块择时 & 成分过滤（按日 OR：当日通过的板块，其成分股保留；未通过的板块成分剔除）
+    board_keep_mask = pd.Series(False, index=df_temp.index)
+    board_codes = list(spec.board_index_codes)
+    if not board_codes and (spec.use_board_timing or spec.require_board_member):
+        board_codes = list(get_all_board_codes())
+    if not board_codes:
+        return df_temp
+
+    module = get_strategy_module()
+    build_board_time_ok = getattr(module, "build_board_time_ok", None)
+    date_series = df_temp[COL_TRADE_DATE]
+    # 单列 board_time_ok 仅能表达单板块时序；多板块场景优先逐板块重算并做 OR 聚合。
+    # 若策略未提供 build_board_time_ok，为兼容历史策略仍复用单列并给出告警。
+    has_precomputed_board_time = "board_time_ok" in df_temp.columns
+    if has_precomputed_board_time and len(board_codes) > 1 and build_board_time_ok is None:
+        log_warn("检测到多板块且仅有单列 board_time_ok，将按单列回退处理，建议策略提供 build_board_time_ok。", logger)
+    reuse_precomputed_board_time = has_precomputed_board_time and (
+        len(board_codes) <= 1 or build_board_time_ok is None
+    )
+
+    # require_board_member=False 时，最终过滤只与“日期是否至少一个板块 time_ok=True”有关。
+    # 先在日维度聚合可显著降低 395*行数 的布尔运算。
+    if (not spec.require_board_member) and spec.use_board_timing:
+        if reuse_precomputed_board_time:
+            board_keep_mask = (
+                df_temp["board_time_ok"]
+                .fillna(False)
+                .infer_objects(copy=False)
+                .astype(bool)
+            )
+        else:
+            if build_board_time_ok is None:
+                raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
+            unique_days = pd.DatetimeIndex(date_series.drop_duplicates().sort_values())
+            day_keep = pd.Series(False, index=unique_days)
+            for code in board_codes:
+                board_series = get_board_time_series_cached(build_board_time_ok, code)
+                day_keep |= board_series.reindex(unique_days, fill_value=False)
+                if bool(day_keep.all()):
+                    break
+            board_keep_mask = pd.Series(
+                day_keep.reindex(date_series, fill_value=False).to_numpy(dtype=bool),
+                index=df_temp.index,
+            )
+    else:
+        if spec.require_board_member:
+            stock_codes_upper = df_temp[COL_STOCK_CODE].astype(str).str.upper()
+        true_mask = pd.Series(True, index=df_temp.index)
+
+        for code in board_codes:
+            if spec.require_board_member:
+                members = get_board_members(code)
+                member_mask = stock_codes_upper.isin(members)
+            else:
+                member_mask = true_mask
+
+            if spec.use_board_timing:
+                if reuse_precomputed_board_time:
+                    time_mask = (
+                        df_temp["board_time_ok"]
+                        .fillna(False)
+                        .infer_objects(copy=False)
+                        .astype(bool)
+                    )
+                else:
+                    if build_board_time_ok is None:
+                        raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
+                    board_series = get_board_time_series_cached(build_board_time_ok, code)
+                    time_mask = board_series.reindex(date_series, fill_value=False).astype(bool)
+                    time_mask.index = df_temp.index
+            else:
+                time_mask = true_mask
+
+            per_board_keep = member_mask & time_mask
+            board_keep_mask = board_keep_mask | per_board_keep
+            if bool(board_keep_mask.all()):
+                break
+
+    df_temp["board_time_ok"] = board_keep_mask
+    if not board_keep_mask.all():
+        removed = len(board_keep_mask) - int(board_keep_mask.sum())
+        df_temp = df_temp.loc[board_keep_mask].copy()
+        log_info(f"板块过滤：移除 {removed} 条不满足板块条件的买入信号，剩余 {len(df_temp)} 条。", logger)
+    return df_temp
+
+
 def build_all_trade_segments(
     df: pd.DataFrame,
     *,
@@ -216,87 +308,7 @@ def save_signal_data(
         df_temp = df_temp.loc[timing_ok].copy()
         log_info(f"指数择时过滤：移除 {removed} 条 time_ok=False 的买入信号，剩余 {len(df_temp)} 条。", logger)
 
-    # 多板块择时 & 成分过滤（按日 OR：当日通过的板块，其成分股保留；未通过的板块成分剔除）
-    board_keep_mask = pd.Series(False, index=df_temp.index)
-    board_codes = list(spec.board_index_codes)
-    if not board_codes and (spec.use_board_timing or spec.require_board_member):
-        board_codes = list(get_all_board_codes())
-    if board_codes:
-        module = get_strategy_module()
-        build_board_time_ok = getattr(module, "build_board_time_ok", None)
-        date_series = df_temp[COL_TRADE_DATE]
-        # 单列 board_time_ok 仅能表达单板块时序；多板块场景优先逐板块重算并做 OR 聚合。
-        # 若策略未提供 build_board_time_ok，为兼容历史策略仍复用单列并给出告警。
-        has_precomputed_board_time = "board_time_ok" in df_temp.columns
-        if has_precomputed_board_time and len(board_codes) > 1 and build_board_time_ok is None:
-            log_warn("检测到多板块且仅有单列 board_time_ok，将按单列回退处理，建议策略提供 build_board_time_ok。", logger)
-        reuse_precomputed_board_time = has_precomputed_board_time and (
-            len(board_codes) <= 1 or build_board_time_ok is None
-        )
-
-        # require_board_member=False 时，最终过滤只与“日期是否至少一个板块 time_ok=True”有关。
-        # 先在日维度聚合可显著降低 395*行数 的布尔运算。
-        if (not spec.require_board_member) and spec.use_board_timing:
-            if reuse_precomputed_board_time:
-                board_keep_mask = (
-                    df_temp["board_time_ok"]
-                    .fillna(False)
-                    .infer_objects(copy=False)
-                    .astype(bool)
-                )
-            else:
-                if build_board_time_ok is None:
-                    raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
-                unique_days = pd.DatetimeIndex(date_series.drop_duplicates().sort_values())
-                day_keep = pd.Series(False, index=unique_days)
-                for code in board_codes:
-                    board_series = get_board_time_series_cached(build_board_time_ok, code)
-                    day_keep |= board_series.reindex(unique_days, fill_value=False)
-                    if bool(day_keep.all()):
-                        break
-                board_keep_mask = pd.Series(
-                    day_keep.reindex(date_series, fill_value=False).to_numpy(dtype=bool),
-                    index=df_temp.index,
-                )
-        else:
-            if spec.require_board_member:
-                stock_codes_upper = df_temp[COL_STOCK_CODE].astype(str).str.upper()
-            true_mask = pd.Series(True, index=df_temp.index)
-
-            for code in board_codes:
-                if spec.require_board_member:
-                    members = get_board_members(code)
-                    member_mask = stock_codes_upper.isin(members)
-                else:
-                    member_mask = true_mask
-
-                if spec.use_board_timing:
-                    if reuse_precomputed_board_time:
-                        time_mask = (
-                            df_temp["board_time_ok"]
-                            .fillna(False)
-                            .infer_objects(copy=False)
-                            .astype(bool)
-                        )
-                    else:
-                        if build_board_time_ok is None:
-                            raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
-                        board_series = get_board_time_series_cached(build_board_time_ok, code)
-                        time_mask = board_series.reindex(date_series, fill_value=False).astype(bool)
-                        time_mask.index = df_temp.index
-                else:
-                    time_mask = true_mask
-
-                per_board_keep = member_mask & time_mask
-                board_keep_mask = board_keep_mask | per_board_keep
-                if bool(board_keep_mask.all()):
-                    break
-
-        df_temp["board_time_ok"] = board_keep_mask
-        if not board_keep_mask.all():
-            removed = len(board_keep_mask) - int(board_keep_mask.sum())
-            df_temp = df_temp.loc[board_keep_mask].copy()
-            log_info(f"板块过滤：移除 {removed} 条不满足板块条件的买入信号，剩余 {len(df_temp)} 条。", logger)
+    df_temp = _apply_board_filters(df_temp, spec=spec, logger=logger)
 
     sort_spec_list = normalize_sort_spec(spec.sort_spec, allow_empty=False)
     sort_cols = [COL_TRADE_DATE]
