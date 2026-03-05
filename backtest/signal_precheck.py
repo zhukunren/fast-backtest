@@ -14,14 +14,15 @@ from core import (
     MemoryStore,
     SIGNAL_COL_DIRECTION,
 )
+from core.constants import FLOAT_TOLERANCE, LIMIT_UP_PCT_BEIJING, LIMIT_UP_PCT_CYTECH, LIMIT_UP_PCT_ST
 from core.global_store import require_store
 from core.logging_utils import log_info, log_warn
+from core.market_rules import _ST_NAME_RE, is_st_stock
 from core.normalizers import dedup_by_trade_date
 from core.pipeline_io import is_fast_pipeline
 from core.price_cache import PriceDataCache
 from core.validators import normalize_direction_series
 
-from .constraints import is_tradable
 
 
 def precheck_tradable(df: pd.DataFrame, *, store: MemoryStore) -> pd.DataFrame:
@@ -91,6 +92,10 @@ def precheck_tradable(df: pd.DataFrame, *, store: MemoryStore) -> pd.DataFrame:
             else:
                 is_buy = np.ones(len(g), dtype=bool)
 
+            if not is_buy.any():
+                filtered.append(g)
+                continue
+
             trade_dates = g[COL_TRADE_DATE].to_numpy()
             idx_pos = price_dates.get_indexer(trade_dates)
             keep_mask = np.ones(len(g), dtype=bool)
@@ -103,61 +108,101 @@ def precheck_tradable(df: pd.DataFrame, *, store: MemoryStore) -> pd.DataFrame:
             p_low = price_df["low"].to_numpy(dtype="float64", copy=False)
             p_vol = price_df["volume"].to_numpy(dtype="float64", copy=False) if "volume" in price_df.columns else None
 
-            for i in range(len(g)):
-                if not is_buy[i]:
-                    continue
-                idx = int(idx_pos[i])
-                if idx < 0:
-                    if cons.require_next_bar:
-                        drop_missing_price += 1
-                        keep_mask[i] = False
-                    else:
-                        warn_missing_price += 1
-                    continue
-                if idx >= last_idx:
-                    if cons.require_next_bar:
-                        drop_missing_price += 1
-                        keep_mask[i] = False
-                    else:
-                        warn_missing_price += 1
-                    continue
+            buy_mask = is_buy
+            valid_idx = (idx_pos >= 0) & (idx_pos < last_idx)
+            miss_mask = buy_mask & ~valid_idx
+            if miss_mask.any():
+                miss_cnt = int(miss_mask.sum())
+                if cons.require_next_bar:
+                    drop_missing_price += miss_cnt
+                    keep_mask[miss_mask] = False
+                else:
+                    warn_missing_price += miss_cnt
 
-                i1 = idx + 1
-                bar_today = {"close": p_close[idx]}
-                bar_next = {
-                    "open": p_open[i1],
-                    "high": p_high[i1],
-                    "low": p_low[i1],
-                    "close": p_close[i1],
-                }
-                if p_vol is not None:
-                    bar_next["volume"] = p_vol[i1]
-                if p_stock_name_arr is not None:
-                    name_val = p_stock_name_arr[i1]
-                    if isinstance(name_val, float) and np.isnan(name_val):
-                        name_val = None
-                    if name_val is not None:
-                        name_str = str(name_val).strip()
-                        if name_str:
-                            bar_next["stock_name"] = name_str
-                ok, reason = is_tradable(
-                    bar_today=bar_today,
-                    bar_next=bar_next,
-                    cons=cons,
-                    side="buy",
-                    stock_code=code,
+            vmask = buy_mask & valid_idx & keep_mask
+            if vmask.any():
+                vpos = np.flatnonzero(vmask)
+                i0 = idx_pos[vpos]
+                i1 = i0 + 1
+
+                prev_close = p_close[i0]
+                open1 = p_open[i1]
+                high1 = p_high[i1]
+                low1 = p_low[i1]
+                close1 = p_close[i1]
+
+                finite_mask = (
+                    np.isfinite(prev_close)
+                    & np.isfinite(open1)
+                    & np.isfinite(high1)
+                    & np.isfinite(low1)
+                    & np.isfinite(close1)
                 )
-                if not ok:
-                    if reason == "no_trade_day":
-                        drop_no_trade += 1
-                    elif reason == "limit_locked":
-                        drop_limit += 1
+                if not finite_mask.all():
+                    miss_cnt = int((~finite_mask).sum())
+                    if cons.require_next_bar:
+                        drop_missing_price += miss_cnt
+                        keep_mask[vpos[~finite_mask]] = False
                     else:
-                        drop_missing_price += 1
-                    keep_mask[i] = False
-                    continue
-                if reason == "missing_price":
-                    warn_missing_price += 1
+                        warn_missing_price += miss_cnt
+                active_mask = finite_mask.copy()
+
+                if cons.enable_no_trade_day and active_mask.any():
+                    if p_vol is None:
+                        no_trade = active_mask.copy()
+                    else:
+                        vol1 = p_vol[i1]
+                        price_zero = (
+                            (np.abs(open1) <= FLOAT_TOLERANCE)
+                            | (np.abs(high1) <= FLOAT_TOLERANCE)
+                            | (np.abs(low1) <= FLOAT_TOLERANCE)
+                            | (np.abs(close1) <= FLOAT_TOLERANCE)
+                        )
+                        vol_bad = (~np.isfinite(vol1)) | (vol1 <= FLOAT_TOLERANCE)
+                        no_trade = active_mask & (price_zero | vol_bad)
+                    if no_trade.any():
+                        drop_no_trade += int(no_trade.sum())
+                        keep_mask[vpos[no_trade]] = False
+                    active_mask = active_mask & ~no_trade
+
+                if cons.enable_limit and active_mask.any():
+                    code_upper = code.upper().strip()
+                    code_no_suffix = code_upper.split(".")[0]
+                    is_bj = code_upper.endswith(".BJ") or code_no_suffix.startswith("BJ")
+                    is_kc = code_no_suffix.startswith("688") or code_no_suffix.startswith("689")
+                    is_cy = code_no_suffix.startswith("300") or code_no_suffix.startswith("301")
+                    is_st_code = is_st_stock(code_upper)
+
+                    if is_kc or is_cy:
+                        up_pct = np.full(len(vpos), LIMIT_UP_PCT_CYTECH, dtype="float64")
+                    elif is_bj:
+                        up_pct = np.full(len(vpos), LIMIT_UP_PCT_BEIJING, dtype="float64")
+                    elif is_st_code:
+                        up_pct = np.full(len(vpos), LIMIT_UP_PCT_ST, dtype="float64")
+                    else:
+                        up_pct = np.full(len(vpos), cons.limit_up_pct, dtype="float64")
+                        if p_stock_name_arr is not None:
+                            name_vals = p_stock_name_arr[i1]
+                            name_series = pd.Series(name_vals, dtype=object)
+                            st_name_mask = (
+                                name_series.astype(str)
+                                .str.strip()
+                                .str.match(_ST_NAME_RE, na=False)
+                                .to_numpy(dtype=bool)
+                            )
+                            if st_name_mask.any():
+                                up_pct[st_name_mask] = LIMIT_UP_PCT_ST
+
+                    flat = (
+                        (np.abs(open1 - high1) <= FLOAT_TOLERANCE)
+                        & (np.abs(high1 - low1) <= FLOAT_TOLERANCE)
+                        & (np.abs(low1 - close1) <= FLOAT_TOLERANCE)
+                    )
+                    limit_up = prev_close * (1.0 + up_pct)
+                    lock = active_mask & flat & (prev_close > 0) & (close1 >= (limit_up - FLOAT_TOLERANCE))
+                    if lock.any():
+                        drop_limit += int(lock.sum())
+                        keep_mask[vpos[lock]] = False
             g = g.loc[keep_mask].reset_index(drop=True)
             filtered.append(g)
         except Exception as exc:

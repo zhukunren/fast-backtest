@@ -69,7 +69,7 @@
 | P1-15 | 已修复 | 将环境变量显式传入 worker |
 | P1-16 | 已修复 | fast_pipeline 裁剪仅在不写输出时启用 |
 | P1-17 | 已修复 | 新增 `avg_net_value`，保留 `sum_net_value` 兼容 |
-| P2-1 | 待处理 | 预检向量化需重构可成交判断 |
+| P2-1 | 已优化 | 预检向量化，批量判断可成交 |
 | P2-2 | 已优化 | `backtest_results` 跳过重复排序（仍保留 copy） |
 | P2-3 | 已修复 | 日期索引改为 `to_numpy()` |
 | P2-4 | 待处理 | 分配器循环重构工作量大 |
@@ -586,7 +586,7 @@ _write_completed_metadata() -> meta["extra"]["status"] = "completed"  (可能覆
 
 对每只股票的每个买入信号，逐行构建 dict 并调用 `is_tradable()` 函数。
 
-**建议**: 向量化 `is_tradable` 检查。预计算所有 next bar 数据为 numpy 数组，用布尔掩码批量判断涨停、停牌、缺数据等条件。
+**修复**: 已向量化 `is_tradable` 检查。预计算 next bar 的 numpy 数组，用布尔掩码批量判断涨停、停牌、缺数据等条件，避免逐行 dict 构建与函数调用。
 
 ---
 
@@ -884,7 +884,7 @@ tests/
 
 | 编号 | 问题 | 文件 | 行号 |
 |------|------|------|------|
-| P2-1 | 预检逐行循环 | signal_precheck.py | 105-151 |
+| P2-1 | 预检逐行循环（已优化） | signal_precheck.py | 105-151 |
 | P2-2 | DataFrame 重复 copy+sort | engine_metrics.py | 44/233/318 |
 | P2-3 | to_list() 替代 to_numpy() | engine_metrics.py | 71 |
 | P2-4 | 分配器嵌套循环 | trading_allocator.py | 326-449 |
