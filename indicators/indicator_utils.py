@@ -64,8 +64,8 @@ def compute_MACD(series: pd.Series, fast_period: int = 12, slow_period: int = 26
 
 def compute_Bollinger_Bands(series: pd.Series, period: int = 20, num_std: float = 2):
     """布林带"""
-    rolling_mean = series.rolling(window=period).mean()
-    rolling_std = series.rolling(window=period).std()
+    rolling_mean = series.rolling(window=period, min_periods=period).mean()
+    rolling_std = series.rolling(window=period, min_periods=period).std()
     upper_band = rolling_mean + (rolling_std * num_std)
     lower_band = rolling_mean - (rolling_std * num_std)
     return upper_band, rolling_mean, lower_band
@@ -86,17 +86,38 @@ def compute_KDJ(high: pd.Series, low: pd.Series, close: pd.Series,
     """KDJ指标"""
     low_min = low.rolling(window=period, min_periods=1).min()
     high_max = high.rolling(window=period, min_periods=1).max()
-    rsv = (close - low_min) / (high_max - low_min) * 100
+    denom = high_max - low_min
+    rsv = (close - low_min) / denom * 100
+    rsv = rsv.where(denom != 0, 50.0)
 
-    K = pd.Series(index=close.index, dtype='float64')
-    D = pd.Series(index=close.index, dtype='float64')
-    K.iloc[0] = 50
-    D.iloc[0] = 50
+    rsv_arr = rsv.to_numpy(dtype="float64", copy=False)
+    if len(rsv_arr) == 0:
+        empty = pd.Series(index=close.index, dtype="float64")
+        return empty, empty, empty
+    if not np.isfinite(rsv_arr[0]):
+        rsv_arr = rsv_arr.copy()
+        rsv_arr[0] = 50.0
 
-    for i in range(1, len(close)):
-        K.iloc[i] = (1 - 1/k_smooth) * K.iloc[i - 1] + (1/k_smooth) * rsv.iloc[i]
-        D.iloc[i] = (1 - 1/d_smooth) * D.iloc[i - 1] + (1/d_smooth) * K.iloc[i]
+    def _ewm_with_initial(arr: np.ndarray, alpha: float, init: float) -> np.ndarray:
+        base = pd.Series(arr).ewm(alpha=alpha, adjust=False).mean().to_numpy()
+        weights = np.power(1 - alpha, np.arange(len(arr), dtype="float64"))
+        return base + weights * (init - arr[0])
 
+    alpha_k = 1 / k_smooth
+    alpha_d = 1 / d_smooth
+    K_arr = _ewm_with_initial(rsv_arr, alpha_k, 50.0)
+    D_arr = _ewm_with_initial(K_arr, alpha_d, 50.0)
+
+    nan_mask = np.isnan(rsv_arr)
+    if nan_mask.any():
+        nan_mask[0] = False
+        first_nan = int(np.argmax(nan_mask))
+        if nan_mask[first_nan]:
+            K_arr[first_nan:] = np.nan
+            D_arr[first_nan:] = np.nan
+
+    K = pd.Series(K_arr, index=close.index)
+    D = pd.Series(D_arr, index=close.index)
     J = 3 * K - 2 * D
     return K, D, J
 
@@ -140,7 +161,7 @@ def compute_OBV(close: pd.Series, volume: pd.Series) -> pd.Series:
 
 def compute_SMA(series: pd.Series, window: int) -> pd.Series:
     """简单移动平均"""
-    return series.rolling(window=window, min_periods=1).mean()
+    return series.rolling(window=window, min_periods=window).mean()
 
 
 def compute_EMA(series: pd.Series, span: int) -> pd.Series:
@@ -183,8 +204,24 @@ def compute_MFI(high: pd.Series, low: pd.Series, close: pd.Series, volume: pd.Se
     return mfi
 
 
-def compute_VWAP(high: pd.Series, low: pd.Series, close: pd.Series, volume: pd.Series) -> pd.Series:
-    """成交量加权平均价"""
+def compute_VWAP(
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    volume: pd.Series,
+    window: int | None = 20,
+) -> pd.Series:
+    """成交量加权平均价
+
+    window: 滚动窗口；None/<=0 表示全局累计 VWAP
+    """
     typical_price = (high + low + close) / 3
-    vwap = (typical_price * volume).cumsum() / volume.cumsum()
-    return vwap
+    pv = typical_price * volume
+    if window is None or window <= 0:
+        vol_sum = volume.cumsum()
+        vol_sum = vol_sum.where(vol_sum != 0, np.nan)
+        return pv.cumsum() / vol_sum
+    vol_sum = volume.rolling(window=window, min_periods=1).sum()
+    vol_sum = vol_sum.where(vol_sum != 0, np.nan)
+    pv_sum = pv.rolling(window=window, min_periods=1).sum()
+    return pv_sum / vol_sum

@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
-
-Side = Literal["buy", "sell"]
+from .order import Side
 
 
 @dataclass(frozen=True)

@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import MISSING, dataclass, field, fields
 
 import pandas as pd
 
@@ -36,25 +36,18 @@ class MemoryStore:
     portfolio_fills_df: pd.DataFrame | None = None
 
     def clear(self) -> None:
-        self.signal_data_dict.clear()
-        self.stock_data_dict.clear()
-        self.trade_data_dict.clear()
-        self.return_date_dict.clear()
-        self.return_date_with_returns_dict.clear()
-
-        self.backtest_summary_df = None
-        self.merged_signals_df = None
-        self.merged_signals_candidates_df = None
-        self.signal_input_report_df = None
-        self.signal_daily_summary_df = None
-        self.all_trade_dates_df = None
-        self.all_trade_dates_report_df = None
-        self.merged_net_value_df = None
-        self.risk_control_summary_df = None
-        self.risk_control_events_df = None
-        self.cost_summary_df = None
-        self.portfolio_orders_df = None
-        self.portfolio_fills_df = None
+        for f in fields(self):
+            current = getattr(self, f.name)
+            if isinstance(current, dict):
+                current.clear()
+                continue
+            if f.default_factory is not MISSING:
+                setattr(self, f.name, f.default_factory())
+                continue
+            if f.default is not MISSING:
+                setattr(self, f.name, f.default)
+                continue
+            setattr(self, f.name, None)
 
 
 def clear_memory_outputs(*, store: MemoryStore) -> None:

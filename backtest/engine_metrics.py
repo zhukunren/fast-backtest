@@ -37,11 +37,16 @@ def build_trades_from_signals(
     stock_code: str | None = None,
     use_stop_loss: bool = False,
     execution_policy: ExecutionPolicy | None = None,
+    *,
+    buy_exec: np.ndarray | None = None,
+    sell_exec: np.ndarray | None = None,
+    copy_df: bool = True,
 ) -> pd.DataFrame:
     """
     从买卖信号构建交易详细记录。
     """
-    df = df.copy()
+    if copy_df:
+        df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
     if execution_policy is None:
         execution_policy = get_execution_policy()
@@ -53,6 +58,7 @@ def build_trades_from_signals(
     df.sort_index(inplace=True)
     assert_sorted_unique_index(df, name="trade_date")
 
+    sig = None
     if signal_df is not None:
         sig = signal_df.copy()
         sig.columns = sig.columns.astype(str).str.lower()
@@ -67,7 +73,36 @@ def build_trades_from_signals(
     elif SIGNAL_COL_DIRECTION not in df.columns:
         raise KeyError("df 必须包含 'direction' 列，或提供 signal_df（含 direction）。")
 
-    directions = normalize_direction_series(df[SIGNAL_COL_DIRECTION]).to_numpy()
+    if buy_exec is not None or sell_exec is not None:
+        if buy_exec is None or sell_exec is None:
+            raise ValueError("buy_exec/sell_exec 必须同时提供。")
+        buy_exec = np.asarray(buy_exec, dtype=bool)
+        sell_exec = np.asarray(sell_exec, dtype=bool)
+        if len(buy_exec) != len(df) or len(sell_exec) != len(df):
+            raise ValueError("buy_exec/sell_exec 长度需与 df 对齐。")
+
+    if buy_exec is None or sell_exec is None:
+        if sig is not None and SIGNAL_COL_BUY in sig.columns and SIGNAL_COL_SELL in sig.columns:
+            buy_exec = sig[SIGNAL_COL_BUY].reindex(df.index).fillna(False).to_numpy(dtype=bool)
+            sell_exec = sig[SIGNAL_COL_SELL].reindex(df.index).fillna(False).to_numpy(dtype=bool)
+        elif SIGNAL_COL_BUY in df.columns and SIGNAL_COL_SELL in df.columns:
+            buy_exec = df[SIGNAL_COL_BUY].fillna(False).to_numpy(dtype=bool)
+            sell_exec = df[SIGNAL_COL_SELL].fillna(False).to_numpy(dtype=bool)
+
+    if buy_exec is None or sell_exec is None:
+        directions = normalize_direction_series(df[SIGNAL_COL_DIRECTION]).to_numpy()
+        buy_raw = directions == DIRECTION_BUY
+        sell_raw = directions == DIRECTION_SELL
+        trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
+        buy_exec, sell_exec = apply_trade_state_machine(
+            buy_raw,
+            sell_raw,
+            trade_dates=trade_dates,
+            stock_code=stock_code,
+            print_on_shift=False,
+            shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
+        )
+
     dates = df.index.to_list()
     n = len(df)
 
@@ -80,28 +115,8 @@ def build_trades_from_signals(
             return 0.0
         return float(float(exit_val) / entry_f - 1.0)
 
-    buy_exec = None
-    sell_exec = None
-    if signal_df is not None:
-        if SIGNAL_COL_BUY in sig.columns and SIGNAL_COL_SELL in sig.columns:
-            buy_exec = sig[SIGNAL_COL_BUY].reindex(df.index).fillna(False).to_numpy(dtype=bool)
-            sell_exec = sig[SIGNAL_COL_SELL].reindex(df.index).fillna(False).to_numpy(dtype=bool)
-    elif SIGNAL_COL_BUY in df.columns and SIGNAL_COL_SELL in df.columns:
-        buy_exec = df[SIGNAL_COL_BUY].fillna(False).to_numpy(dtype=bool)
-        sell_exec = df[SIGNAL_COL_SELL].fillna(False).to_numpy(dtype=bool)
-
-    if buy_exec is None or sell_exec is None:
-        buy_raw = directions == DIRECTION_BUY
-        sell_raw = directions == DIRECTION_SELL
-        trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
-        buy_exec, sell_exec = apply_trade_state_machine(
-            buy_raw,
-            sell_raw,
-            trade_dates=trade_dates,
-            stock_code=stock_code,
-            print_on_shift=False,
-            shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
-        )
+    buy_exec = np.asarray(buy_exec, dtype=bool)
+    sell_exec = np.asarray(sell_exec, dtype=bool)
 
     trades = []
     holding = False
@@ -223,11 +238,16 @@ def build_daily_equity_curve(
     trades_df: pd.DataFrame,
     initial_capital: float = 1,
     execution_policy: ExecutionPolicy | None = None,
+    *,
+    buy_exec: np.ndarray | None = None,
+    sell_exec: np.ndarray | None = None,
+    copy_df: bool = True,
 ) -> pd.DataFrame:
     """
     从信号数据构建日度净值曲线。
     """
-    df = df.copy()
+    if copy_df:
+        df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
     if execution_policy is None:
         execution_policy = get_execution_policy()
@@ -240,32 +260,41 @@ def build_daily_equity_curve(
         df.index = pd.to_datetime(df.index)
     df.sort_index(inplace=True)
     assert_sorted_unique_index(df, name="trade_date")
+    assert_sorted_unique_index(df, name="trade_date")
 
     if SIGNAL_COL_DIRECTION not in df.columns:
         raise KeyError("df 缺少 'direction' 列，无法构建净值曲线。")
 
-    directions = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     n = len(df)
 
-    buy_trade = None
-    sell_trade = None
-    if SIGNAL_COL_BUY in df.columns and SIGNAL_COL_SELL in df.columns:
-        buy_trade = df[SIGNAL_COL_BUY].fillna(False).to_numpy(dtype=bool)
-        sell_trade = df[SIGNAL_COL_SELL].fillna(False).to_numpy(dtype=bool)
-    if buy_trade is None or sell_trade is None:
-        buy_raw = directions.eq(DIRECTION_BUY).to_numpy(dtype=bool)
-        sell_raw = directions.eq(DIRECTION_SELL).to_numpy(dtype=bool)
-        trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
-        buy_trade, sell_trade = apply_trade_state_machine(
-            buy_raw,
-            sell_raw,
-            trade_dates=trade_dates,
-            stock_code=None,
-            print_on_shift=False,
-            shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
-        )
-        buy_trade = np.asarray(buy_trade, dtype=bool)
-        sell_trade = np.asarray(sell_trade, dtype=bool)
+    if buy_exec is not None or sell_exec is not None:
+        if buy_exec is None or sell_exec is None:
+            raise ValueError("buy_exec/sell_exec 必须同时提供。")
+        buy_trade = np.asarray(buy_exec, dtype=bool)
+        sell_trade = np.asarray(sell_exec, dtype=bool)
+        if len(buy_trade) != n or len(sell_trade) != n:
+            raise ValueError("buy_exec/sell_exec 长度需与 df 对齐。")
+    else:
+        buy_trade = None
+        sell_trade = None
+        if SIGNAL_COL_BUY in df.columns and SIGNAL_COL_SELL in df.columns:
+            buy_trade = df[SIGNAL_COL_BUY].fillna(False).to_numpy(dtype=bool)
+            sell_trade = df[SIGNAL_COL_SELL].fillna(False).to_numpy(dtype=bool)
+        if buy_trade is None or sell_trade is None:
+            directions = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
+            buy_raw = directions.eq(DIRECTION_BUY).to_numpy(dtype=bool)
+            sell_raw = directions.eq(DIRECTION_SELL).to_numpy(dtype=bool)
+            trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
+            buy_trade, sell_trade = apply_trade_state_machine(
+                buy_raw,
+                sell_raw,
+                trade_dates=trade_dates,
+                stock_code=None,
+                print_on_shift=False,
+                shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
+            )
+            buy_trade = np.asarray(buy_trade, dtype=bool)
+            sell_trade = np.asarray(sell_trade, dtype=bool)
     entry = np.zeros(n, dtype=bool)
     exit_ = np.zeros(n, dtype=bool)
     if n > 1:
@@ -305,6 +334,10 @@ def backtest_results(
     """
     计算回测综合指标。
     """
+    if execution_policy is None:
+        execution_policy = get_execution_policy()
+    policy = execution_policy
+
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
 
@@ -319,6 +352,7 @@ def backtest_results(
         df.index = pd.to_datetime(df.index)
     df.sort_index(inplace=True)
 
+    sig = None
     if signal_df is not None:
         sig = signal_df.copy()
         sig.columns = sig.columns.astype(str).str.lower()
@@ -331,13 +365,51 @@ def backtest_results(
         if SIGNAL_COL_DIRECTION not in sig.columns:
             raise KeyError("signal_df 必须包含 'direction' 列。")
         df[SIGNAL_COL_DIRECTION] = sig[SIGNAL_COL_DIRECTION].reindex(df.index)
+    elif SIGNAL_COL_DIRECTION not in df.columns:
+        raise KeyError("df 必须包含 'direction' 列，或提供 signal_df（含 direction）。")
 
-    trades_df = build_trades_from_signals(df, stock_code=stock_code, execution_policy=execution_policy)
+    buy_exec = None
+    sell_exec = None
+    if sig is not None and SIGNAL_COL_BUY in sig.columns and SIGNAL_COL_SELL in sig.columns:
+        buy_exec = sig[SIGNAL_COL_BUY].reindex(df.index).fillna(False).to_numpy(dtype=bool)
+        sell_exec = sig[SIGNAL_COL_SELL].reindex(df.index).fillna(False).to_numpy(dtype=bool)
+    elif SIGNAL_COL_BUY in df.columns and SIGNAL_COL_SELL in df.columns:
+        buy_exec = df[SIGNAL_COL_BUY].fillna(False).to_numpy(dtype=bool)
+        sell_exec = df[SIGNAL_COL_SELL].fillna(False).to_numpy(dtype=bool)
+
+    if buy_exec is None or sell_exec is None:
+        directions = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
+        buy_raw = directions.eq(DIRECTION_BUY).to_numpy(dtype=bool)
+        sell_raw = directions.eq(DIRECTION_SELL).to_numpy(dtype=bool)
+        trade_dates = df.index.strftime("%Y-%m-%d").to_numpy()
+        buy_exec, sell_exec = apply_trade_state_machine(
+            buy_raw,
+            sell_raw,
+            trade_dates=trade_dates,
+            stock_code=stock_code,
+            print_on_shift=False,
+            shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
+        )
+
+    buy_exec = np.asarray(buy_exec, dtype=bool)
+    sell_exec = np.asarray(sell_exec, dtype=bool)
+
+    trades_df = build_trades_from_signals(
+        df,
+        stock_code=stock_code,
+        execution_policy=policy,
+        buy_exec=buy_exec,
+        sell_exec=sell_exec,
+        copy_df=False,
+    )
     equity_curve = build_daily_equity_curve(
         df,
         trades_df,
         initial_capital=initial_capital,
-        execution_policy=execution_policy,
+        execution_policy=policy,
+        buy_exec=buy_exec,
+        sell_exec=sell_exec,
+        copy_df=False,
     )
 
     first_day = df.index[0]

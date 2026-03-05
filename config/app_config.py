@@ -46,7 +46,7 @@ _CONFIG_CACHE: Optional[AppConfig] = None
 def _build_parser(config_dir: Path, repo_root: Path) -> configparser.ConfigParser:
     parser = configparser.ConfigParser(
         interpolation=None,
-        inline_comment_prefixes=("#", ";"),
+        inline_comment_prefixes=(";",),
     )
     parser.read(
         [

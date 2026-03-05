@@ -194,25 +194,25 @@ def backtest_one_stock(
         )
 
     if compute_metrics:
-        results = backtest_results(
+        summary, trades_df, equity_curve = backtest_results(
             df_price,
             initial_capital=1,
             stock_code=None if fast_pipeline else stock_code,
         )
-        results[0]["stock_code"] = stock_code
-        results[0]["_t1_shift_cnt"] = int(t1_stats.get("shift", 0))
-        results[0]["_t1_shift_fail_cnt"] = int(t1_stats.get("shift_fail", 0))
+        summary["stock_code"] = stock_code
+        summary["_t1_shift_cnt"] = int(t1_stats.get("shift", 0))
+        summary["_t1_shift_fail_cnt"] = int(t1_stats.get("shift_fail", 0))
         if t_read_sec > 0:
-            results[0]["_t_read_sec"] = float(t_read_sec)
+            summary["_t_read_sec"] = float(t_read_sec)
         if t_trade_func_sec > 0:
-            results[0]["_t_trade_func_sec"] = float(t_trade_func_sec)
+            summary["_t_trade_func_sec"] = float(t_trade_func_sec)
         if t_state_machine_sec > 0:
-            results[0]["_t_state_machine_sec"] = float(t_state_machine_sec)
+            summary["_t_state_machine_sec"] = float(t_state_machine_sec)
         if warmup_shortfall_info is not None:
-            results[0]["_warmup_shortfall"] = warmup_shortfall_info
-        code_val = results[0].get("代码")
+            summary["_warmup_shortfall"] = warmup_shortfall_info
+        code_val = summary.get("代码")
         if is_empty_value(code_val):
-            results[0]["代码"] = stock_code
+            summary["代码"] = stock_code
 
         if fast_pipeline and return_payload:
             has_buy = False
@@ -221,12 +221,14 @@ def backtest_one_stock(
             else:
                 has_buy = bool(not signal_payload.empty)
             return {
-                "summary": results[0],
+                "summary": summary,
                 "stock_code": stock_code,
                 "signal_df": signal_payload,
                 "price_df": df_price if has_buy else None,
+                "trades_df": trades_df if has_buy else None,
+                "equity_curve": equity_curve if has_buy else None,
             }
-        return results[0]
+        return summary
 
     buy_cnt = int((signal_df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).sum()) if SIGNAL_COL_DIRECTION in signal_df.columns else int(len(signal_df))
     sell_cnt = int((signal_df[SIGNAL_COL_DIRECTION] == DIRECTION_SELL).sum()) if SIGNAL_COL_DIRECTION in signal_df.columns else 0

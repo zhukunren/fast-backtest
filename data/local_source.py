@@ -3,24 +3,12 @@ Local CSV data source helpers.
 """
 from __future__ import annotations
 
-import os
-import re
 from pathlib import Path
 from typing import Optional
 
 import pandas as pd
 
-from .trade_calendar import _parse_date_yyyymmdd_or_iso
-
-
-def _get_local_data_dir() -> Path | None:
-    """
-    Resolve local sample/data directory from environment.
-    """
-    env_val = os.environ.get("LOCAL_DATA_DIR") or os.environ.get("SAMPLE_DATA_DIR")
-    if env_val:
-        return Path(env_val).resolve()
-    return None
+from .trade_calendar import _get_local_data_dir, _parse_date_yyyymmdd_or_iso
 
 
 def _resolve_local_price_path(local_dir: Path, symbol_code: str) -> Path | None:
