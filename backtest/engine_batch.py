@@ -76,7 +76,11 @@ def run_backtest_all_stocks(
     n_jobs = cfg.joblib.n_jobs
     batch_size = cfg.joblib.batch_size
 
-    joblib_backend = str(os.environ.get("JOBLIB_BACKEND", "loky") or "loky").strip().lower()
+    backend_env_raw = os.environ.get("JOBLIB_BACKEND")
+    if backend_env_raw is None or str(backend_env_raw).strip() == "":
+        joblib_backend = "loky"
+    else:
+        joblib_backend = str(backend_env_raw).strip().lower()
     if joblib_backend not in {"loky", "threading"}:
         joblib_backend = "loky"
     log_info(

@@ -128,7 +128,7 @@ def build_all_trade_segments(
         SIGNAL_COL_DIRECTION,
         "buy_price",
         "sell_price",
-        "trade_return_pct",
+        "trade_return",
     ]
     all_trade_dates = pd.concat(segments, ignore_index=True) if segments else pd.DataFrame(columns=base_cols)
     if not all_trade_dates.empty:

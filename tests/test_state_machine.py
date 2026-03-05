@@ -43,6 +43,7 @@ def main() -> int:
             trade_dates=dates,
             stock_code="TEST",
             print_on_shift=False,
+            shift_t1_sell=True,
         )
 
         os.environ["STATE_MACHINE_JIT"] = "1"
@@ -54,6 +55,7 @@ def main() -> int:
                 trade_dates=dates,
                 stock_code="TEST",
                 print_on_shift=False,
+                shift_t1_sell=True,
             )
         except Exception as exc:
             print(f"[SKIP] JIT not available: {exc}")

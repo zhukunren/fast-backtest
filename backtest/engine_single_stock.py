@@ -330,6 +330,7 @@ def _apply_trade_func_and_state_machine(
     offset_days: int,
     start_eval: pd.Timestamp | None,
     end_eval: pd.Timestamp | None,
+    shift_t1_sell: bool = False,
 ) -> tuple[pd.DataFrame | None, float, float, dict, str | None]:
     t1_stats = {"shift": 0, "shift_fail": 0}
     try:
@@ -389,6 +390,7 @@ def _apply_trade_func_and_state_machine(
         trade_dates=None,
         stock_code=code_val,
         print_on_shift=False,
+        shift_t1_sell=bool(shift_t1_sell),
     )
     t_state_machine_sec = time.perf_counter() - t_state_start
 

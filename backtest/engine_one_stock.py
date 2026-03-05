@@ -149,6 +149,7 @@ def backtest_one_stock(
         offset_days=offset_days,
         start_eval=start_eval,
         end_eval=end_eval,
+        shift_t1_sell=bool(getattr(execution_policy, "shift_t1_sell", False)),
     )
     if skip_reason:
         return _skip(skip_reason)

@@ -475,8 +475,6 @@ def add_position_and_returns_cash(
     df["stamp_tax"] = stamp_arr
     df["slippage_cost"] = slippage_arr
     df["total_cost"] = total_cost_arr
-    fmt_pct = lambda x: f"{x * 100:.2f}%" if pd.notna(x) else np.nan
-    df["daily_return_pct"] = df["daily_return"].apply(fmt_pct)
     return df
 
 
@@ -589,10 +587,6 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
     df["daily_return"] = daily_return
     df["net_value"] = net_value
     df["trade_return"] = trade_return
-
-    fmt_pct = lambda x: f"{x * 100:.2f}%" if pd.notna(x) else np.nan
-    df["daily_return_pct"] = df["daily_return"].apply(fmt_pct)
-    df["trade_return_pct"] = df["trade_return"].apply(fmt_pct)
     return df
 
 
@@ -718,10 +712,6 @@ def add_position_and_returns_close(
     trade_return.loc[mask_sell_valid] = df.loc[mask_sell_valid, "sell_price"] / entry_price_ffill.loc[mask_sell_valid] - 1
     trade_return.loc[sell_exec & (~valid_entry)] = 0.0
     df["trade_return"] = trade_return
-
-    fmt_pct = lambda x: f"{x * 100:.2f}%" if pd.notna(x) else np.nan
-    df["daily_return_pct"] = df["daily_return"].apply(fmt_pct)
-    df["trade_return_pct"] = df["trade_return"].apply(fmt_pct)
 
     if apply_costs:
         df = _apply_costs_rate(df, buy_exec=buy_exec, sell_exec=sell_exec)

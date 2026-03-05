@@ -101,6 +101,7 @@ def _apply_trade_state_machine_py(
     trade_dates: np.ndarray | None = None,
     *,
     print_on_shift: bool = True,
+    shift_t1_sell: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     n = len(buy_raw)
     buy_trade = np.zeros(n, dtype=np.bool_)
@@ -126,7 +127,7 @@ def _apply_trade_state_machine_py(
             continue
 
         if sell_raw[i] and (i > buy_pos):
-            if i == buy_pos + 1:
+            if shift_t1_sell and i == buy_pos + 1:
                 shift_pos = i + 1
                 if shift_pos < n:
                     sell_trade[shift_pos] = True
@@ -160,7 +161,11 @@ def _apply_trade_state_machine_py(
 if njit is not None:  # pragma: no cover
 
     @njit(cache=True)
-    def _apply_trade_state_machine_jit(buy_raw: np.ndarray, sell_raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def _apply_trade_state_machine_jit(
+        buy_raw: np.ndarray,
+        sell_raw: np.ndarray,
+        shift_t1_sell: bool,
+    ) -> tuple[np.ndarray, np.ndarray]:
         n = len(buy_raw)
         buy_trade = np.zeros(n, dtype=np.bool_)
         sell_trade = np.zeros(n, dtype=np.bool_)
@@ -180,7 +185,7 @@ if njit is not None:  # pragma: no cover
                 continue
 
             if sell_raw[i] and (i > buy_pos):
-                if i == buy_pos + 1:
+                if shift_t1_sell and i == buy_pos + 1:
                     shift_pos = i + 1
                     if shift_pos < n:
                         sell_trade[shift_pos] = True
@@ -221,7 +226,11 @@ def apply_trade_state_machine(
     stats = _get_stats_obj()
     if shift_t1_sell and _should_use_state_machine_jit() and _apply_trade_state_machine_jit is not None:
         try:
-            out = _apply_trade_state_machine_jit(buy_raw, sell_raw)
+            out = _apply_trade_state_machine_jit(
+                buy_raw,
+                sell_raw,
+                bool(shift_t1_sell),
+            )
             if _t1_log_aggregate_enabled():
                 shift_cnt, shift_fail_cnt = _count_t1_shifts(buy_raw, sell_raw)
                 stats.shift_total += int(shift_cnt)
@@ -235,6 +244,7 @@ def apply_trade_state_machine(
         sell_raw,
         trade_dates=trade_dates,
         print_on_shift=print_on_shift,
+        shift_t1_sell=bool(shift_t1_sell),
     )
     if shift_t1_sell and _t1_log_aggregate_enabled():
         shift_cnt, shift_fail_cnt = _count_t1_shifts(buy_raw, sell_raw)

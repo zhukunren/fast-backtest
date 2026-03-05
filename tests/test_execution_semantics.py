@@ -37,6 +37,7 @@ def test_t1_shift_and_close_sell() -> None:
         trade_dates=trade_dates,
         stock_code="TEST",
         print_on_shift=False,
+        shift_t1_sell=True,
     )
 
     assert not sell_trade[1], "sell should be shifted from day1 to day2"

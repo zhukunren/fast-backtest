@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 import logging
-from typing import Dict
+from typing import Any, Dict
 
 import numpy as np
 import pandas as pd
@@ -17,7 +17,6 @@ from core import (
     DEFAULT_LOT_SIZE,
     MemoryStore,
     ensure_trade_date_normalized,
-    assert_sorted_unique,
     get_run_logger,
     get_strategy_spec,
 )
@@ -26,13 +25,108 @@ from core.normalizers import dedup_by_date_code
 from core.pipeline_io import is_fast_pipeline
 
 from .broker import BrokerConfig, SimpleBroker
-from .broker_market import get_prev_close, get_price, get_row
 from .broker_plan import TradePlan, build_trade_plan, load_price_df
 from .constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from .portfolio_allocator import allocate_weights
 from .signal_candidates import load_candidate_signals
 
 logger = logging.getLogger(__name__)
+
+
+def _build_price_meta(df_price: pd.DataFrame) -> dict[str, Any]:
+    dates = pd.to_datetime(df_price[COL_TRADE_DATE], errors="raise").dt.normalize().to_numpy(dtype="datetime64[ns]")
+    meta: dict[str, Any] = {
+        "dates": dates,
+        "open": pd.to_numeric(df_price["open"], errors="coerce").to_numpy(dtype="float64", copy=False),
+        "high": pd.to_numeric(df_price["high"], errors="coerce").to_numpy(dtype="float64", copy=False),
+        "low": pd.to_numeric(df_price["low"], errors="coerce").to_numpy(dtype="float64", copy=False),
+        "close": pd.to_numeric(df_price["close"], errors="coerce").to_numpy(dtype="float64", copy=False),
+        "volume": None,
+    }
+    if "volume" in df_price.columns:
+        meta["volume"] = pd.to_numeric(df_price["volume"], errors="coerce").to_numpy(dtype="float64", copy=False)
+    return meta
+
+
+def _find_date_idx(meta: dict[str, Any], date_np: np.datetime64) -> int:
+    dates = meta["dates"]
+    idx = int(np.searchsorted(dates, date_np, side="left"))
+    if idx >= len(dates) or dates[idx] != date_np:
+        return -1
+    return idx
+
+
+def _safe_value(arr: np.ndarray | None, idx: int) -> float | None:
+    if arr is None or idx < 0 or idx >= len(arr):
+        return None
+    val = arr[idx]
+    try:
+        f = float(val)
+    except Exception:
+        return None
+    if not np.isfinite(f):
+        return None
+    return f
+
+
+def _get_exec_price(meta: dict[str, Any], idx: int, price_type: str) -> float | None:
+    field = "open" if str(price_type).strip().lower() == "open" else "close"
+    return _safe_value(meta.get(field), idx)
+
+
+def _get_prev_close(meta: dict[str, Any], idx: int) -> float | None:
+    if idx <= 0:
+        return None
+    return _safe_value(meta.get("close"), idx - 1)
+
+
+def _get_price_row(meta: dict[str, Any], idx: int) -> dict[str, float | None] | None:
+    if idx < 0:
+        return None
+    return {
+        "open": _safe_value(meta.get("open"), idx),
+        "high": _safe_value(meta.get("high"), idx),
+        "low": _safe_value(meta.get("low"), idx),
+        "close": _safe_value(meta.get("close"), idx),
+        "volume": _safe_value(meta.get("volume"), idx),
+    }
+
+
+def _build_close_map_for_codes(
+    price_meta: dict[str, dict[str, Any]],
+    *,
+    codes: list[str] | tuple[str, ...],
+    date_np: np.datetime64,
+) -> dict[str, float]:
+    close_map: dict[str, float] = {}
+    for code in codes:
+        meta = price_meta.get(code)
+        if meta is None:
+            continue
+        idx = _find_date_idx(meta, date_np)
+        if idx < 0:
+            continue
+        close_val = _safe_value(meta.get("close"), idx)
+        if close_val is not None:
+            close_map[code] = close_val
+    return close_map
+
+
+def _assert_sorted_with_direction(
+    df: pd.DataFrame,
+    *,
+    sort_cols: list[str],
+    sort_asc: list[bool],
+    name: str,
+) -> None:
+    if len(sort_cols) != len(sort_asc):
+        raise ValueError(f"{name} sort_cols/sort_asc 长度不一致: {len(sort_cols)} vs {len(sort_asc)}")
+    if df.empty:
+        return
+    expected_index = df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").index.to_numpy()
+    if not np.array_equal(expected_index, df.index.to_numpy()):
+        sample = df.loc[:, sort_cols].head(5).to_dict(orient="records")
+        raise AssertionError(f"{name} 未按 {list(zip(sort_cols, sort_asc))} 排序，sample={sample}")
 
 
 def run_broker_portfolio(
@@ -68,7 +162,6 @@ def run_broker_portfolio(
         sort_cols.append(COL_STOCK_CODE)
         sort_asc.append(True)
     signal_df = signal_df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").reset_index(drop=True)
-    assert_sorted_unique(signal_df, [COL_TRADE_DATE, COL_STOCK_CODE], name="broker signal_df")
     if logger:
         logger.info(
             "broker signals loaded rows=%d trade_days=%d",
@@ -95,9 +188,21 @@ def run_broker_portfolio(
             sort_asc=sort_asc,
         )
 
-    rank_map = {
-        (str(row.stock_code).strip(), pd.Timestamp(row.trade_date).normalize()): idx
-        for idx, row in signal_df.iterrows()
+    signal_df = signal_df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").reset_index(drop=True)
+    dup_mask = signal_df.duplicated(subset=[COL_TRADE_DATE, COL_STOCK_CODE], keep=False)
+    if dup_mask.any():
+        dup_sample = signal_df.loc[dup_mask, [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
+        raise AssertionError(f"broker signal_df 存在重复 trade_date+stock_code，sample={dup_sample}")
+    _assert_sorted_with_direction(signal_df, sort_cols=sort_cols, sort_asc=sort_asc, name="broker signal_df")
+
+    rank_map: dict[tuple[str, pd.Timestamp], int] = {}
+    for idx, row in enumerate(signal_df.itertuples(index=False), start=0):
+        code = str(getattr(row, "stock_code")).strip()
+        trade_date = pd.Timestamp(getattr(row, "trade_date")).normalize()
+        rank_map[(code, trade_date)] = idx
+    signals_by_date: dict[pd.Timestamp, pd.DataFrame] = {
+        pd.Timestamp(date).normalize(): group.reset_index(drop=True)
+        for date, group in signal_df.groupby(COL_TRADE_DATE, sort=False)
     }
 
     trade_days = [pd.Timestamp(d).normalize() for d in trade_days if pd.notna(d)]
@@ -129,10 +234,11 @@ def run_broker_portfolio(
     if spec.sort_spec:
         score_col = spec.sort_spec[0][0]
 
-    price_cache: Dict[str, pd.DataFrame] = {}
+    price_meta: dict[str, dict[str, Any]] = {}
     codes = sorted(set(signal_df[COL_STOCK_CODE].astype(str).tolist()))
     for code in codes:
-        price_cache[code] = load_price_df(code, store=store)
+        df_price = load_price_df(code, store=store)
+        price_meta[code] = _build_price_meta(df_price)
 
     constraints = cfg.trade_constraints
     pending_exits: dict[str, str] = {}
@@ -146,13 +252,11 @@ def run_broker_portfolio(
 
     for date in trade_days:
         date = pd.Timestamp(date).normalize()
+        date_np = np.datetime64(date, "ns")
 
-        close_map = {}
-        for code, df_price in price_cache.items():
-            close_val = get_price(df_price, date, "close")
-            if close_val is not None:
-                close_map[code] = close_val
-        equity_before = broker.mark_to_market(close_map, trade_date=str(date.date()), log_missing=True)
+        held_codes_before = tuple(broker.positions.keys())
+        close_map_before = _build_close_map_for_codes(price_meta, codes=held_codes_before, date_np=date_np)
+        equity_before = broker.mark_to_market(close_map_before, trade_date=str(date.date()), log_missing=True)
         invested_value = equity_before - broker.cash
 
         # process exits first
@@ -179,19 +283,20 @@ def run_broker_portfolio(
             for code, price_type in exit_map.items():
                 if broker.position_qty(code) <= 0:
                     continue
-                df_price = price_cache.get(code)
-                if df_price is None:
+                meta = price_meta.get(code)
+                if meta is None:
                     pending_exits[code] = "open"
                     continue
-                row = get_row(df_price, date)
+                idx = _find_date_idx(meta, date_np)
+                row = _get_price_row(meta, idx)
                 if row is None:
                     pending_exits[code] = "open"
                     continue
-                price = get_price(df_price, date, price_type)
+                price = _get_exec_price(meta, idx, price_type)
                 if price is None:
                     pending_exits[code] = "open"
                     continue
-                prev_close = get_prev_close(df_price, date)
+                prev_close = _get_prev_close(meta, idx)
                 if constraints.enable_no_trade_day and is_no_trade_day(
                     open_price=row.get("open"),
                     high_price=row.get("high"),
@@ -241,8 +346,8 @@ def run_broker_portfolio(
         entries = entries_by_date.get(date, [])
         if entries:
             signal_date = entries[0].signal_date
-            signals_today = signal_df[signal_df[COL_TRADE_DATE] == signal_date].copy()
-            if signals_today.empty:
+            signals_today = signals_by_date.get(signal_date)
+            if signals_today is None or signals_today.empty:
                 signals_today = pd.DataFrame([{COL_STOCK_CODE: p.stock_code} for p in entries])
 
             max_positions = int(max_positions_cfg or 0)
@@ -269,16 +374,17 @@ def run_broker_portfolio(
             available_cash = min(available_cash, remaining_target)
 
             for plan in entries:
-                df_price = price_cache.get(plan.stock_code)
-                if df_price is None:
+                meta = price_meta.get(plan.stock_code)
+                if meta is None:
                     continue
-                row = get_row(df_price, date)
+                idx = _find_date_idx(meta, date_np)
+                row = _get_price_row(meta, idx)
                 if row is None:
                     continue
-                price = get_price(df_price, date, plan.entry_price_type)
+                price = _get_exec_price(meta, idx, plan.entry_price_type)
                 if price is None:
                     continue
-                prev_close = get_prev_close(df_price, date)
+                prev_close = _get_prev_close(meta, idx)
                 if constraints.enable_no_trade_day and is_no_trade_day(
                     open_price=row.get("open"),
                     high_price=row.get("high"),
@@ -308,7 +414,7 @@ def run_broker_portfolio(
                 existing_value = 0.0
                 pos = broker.positions.get(plan.stock_code)
                 if pos is not None:
-                    ref_price = close_map.get(plan.stock_code, price)
+                    ref_price = close_map_before.get(plan.stock_code, price)
                     existing_value = float(pos.qty) * float(ref_price)
                 max_allowed = equity_before * max_single
                 remaining_allow = max(max_allowed - existing_value, 0.0)
@@ -335,25 +441,33 @@ def run_broker_portfolio(
                 )
 
         if date == last_trade_date and broker.positions:
-            final_close_map = dict(close_map)
+            final_close_map = _build_close_map_for_codes(
+                price_meta,
+                codes=tuple(broker.positions.keys()),
+                date_np=date_np,
+            )
             for code, pos in list(broker.positions.items()):
                 if code not in final_close_map and pos.last_price is not None:
                     final_close_map[code] = pos.last_price
-                    logger.warning(
-                        "force_close_missing_price code=%s date=%s fallback=last_price",
-                        code,
-                        str(date.date()),
-                    )
+                    if logger:
+                        logger.warning(
+                            "force_close_missing_price code=%s date=%s fallback=last_price",
+                            code,
+                            str(date.date()),
+                        )
                 elif code not in final_close_map:
-                    logger.warning(
-                        "force_close_missing_price code=%s date=%s fallback=none",
-                        code,
-                        str(date.date()),
-                    )
+                    if logger:
+                        logger.warning(
+                            "force_close_missing_price code=%s date=%s fallback=none",
+                            code,
+                            str(date.date()),
+                        )
             broker.close_all(trade_date=str(date.date()), price_map=final_close_map)
 
         # recompute equity after trades using close
-        equity = broker.mark_to_market(close_map, trade_date=str(date.date()), log_missing=True)
+        held_codes_after = tuple(broker.positions.keys())
+        close_map_after = _build_close_map_for_codes(price_meta, codes=held_codes_after, date_np=date_np)
+        equity = broker.mark_to_market(close_map_after, trade_date=str(date.date()), log_missing=True)
         position_value = equity - broker.cash
         utilization = position_value / equity if equity else 0.0
 
