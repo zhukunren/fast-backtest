@@ -78,7 +78,7 @@
 | P2-7 | 已修复 | TopN 候补填充改用预聚合映射 |
 | P2-8 | 已优化 | fast_pipeline 默认使用 threading 以减少序列化 |
 | P2-9 | 已澄清 | 上游未保证去重，保留预检去重 |
-| P3-1 | 待处理 | 净值计算逻辑统一属大规模重构 |
+| P3-1 | 已部分优化 | next_open 与 close 共享 returns_calculator |
 | P3-2 | 待处理 | MemoryStore 拆分属架构调整 |
 | P3-3 | 待处理 | 统一异常体系需跨模块改造 |
 | P3-4 | 已修复 | 策略接口文档与代码一致化 |
@@ -718,6 +718,8 @@ loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的�
 
 **建议**: 抽取共享的核心逻辑（持仓状态转换、日收益计算）到 `core/returns_calculator.py`（已部分存在），各版本基于核心逻辑扩展。
 
+**进展**: `add_position_and_returns` 已复用 `core.returns_calculator.compute_positions_and_returns`，与 `add_position_and_returns_close` 的 Python 版本共享核心逻辑；现金版与 JIT 版仍保留独立实现。
+
 ---
 
 ### P3-2: `MemoryStore` "上帝对象"
@@ -902,7 +904,7 @@ tests/
 
 | 编号 | 问题 |
 |------|------|
-| P3-1 | 四套净值计算逻辑统一 |
+| P3-1 | 四套净值计算逻辑统一（已部分优化） |
 | P3-2 | MemoryStore 拆分 |
 | P3-3 | 异常层次结构统一 |
 | P3-4 | 策略接口文档统一 |

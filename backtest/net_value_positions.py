@@ -61,57 +61,32 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
             df = df.reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
-    n = len(df)
-
     # Pre-compute normalized directions as array to avoid per-row normalize_direction()
-    dirs = normalize_direction_series(df[SIGNAL_COL_DIRECTION]).to_numpy()
-
-    positions = [0] * n
-    is_exit_day = [False] * n
-    holding = False
-
-    for i in range(n):
-        if i > 0:
-            sig = dirs[i - 1]
-            if sig == DIRECTION_BUY:
-                holding = True
-            elif sig == DIRECTION_SELL:
-                if holding:
-                    is_exit_day[i] = True
-                holding = False
-        positions[i] = int(holding)
+    direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
+    entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
+    exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
 
     open_arr = df["open"].to_numpy(dtype="float64", copy=False)
     close_arr = df["close"].to_numpy(dtype="float64", copy=False)
-    daily_returns = [0.0] * n
-    for i in range(n):
-        prev_h = positions[i - 1] if i > 0 else 0
-        curr_h = positions[i]
+    positions, buy_exec, sell_exec, daily_returns = compute_positions_and_returns(
+        open_arr,
+        close_arr,
+        entry,
+        exit_,
+        allow_intraday=False,
+        sell_timing="next_open",
+    )
 
-        if curr_h == 1 and prev_h == 0:
-            daily_returns[i] = close_arr[i] / open_arr[i] - 1 if open_arr[i] else 0.0
-        elif curr_h == 1 and prev_h == 1:
-            daily_returns[i] = close_arr[i] / close_arr[i - 1] - 1 if close_arr[i - 1] else 0.0
-        elif is_exit_day[i]:
-            daily_returns[i] = open_arr[i] / close_arr[i - 1] - 1 if close_arr[i - 1] else 0.0
-        else:
-            daily_returns[i] = 0.0
-
-    df["position"] = positions
-    df["daily_return"] = daily_returns
-    df["net_value"] = _stable_net_value(pd.Series(daily_returns))
+    df["position"] = pd.Series(positions, index=df.index, dtype=int)
+    df["daily_return"] = pd.Series(daily_returns, index=df.index, dtype="float64")
+    df["net_value"] = _stable_net_value(df["daily_return"])
 
     if apply_costs:
-        buy_exec = pd.Series(False, index=df.index)
-        sell_exec = pd.Series(False, index=df.index)
-        for i in range(n):
-            if i > 0:
-                sig = dirs[i - 1]
-                if sig == DIRECTION_BUY and positions[i - 1] == 0:
-                    buy_exec.iloc[i] = True
-                elif sig == DIRECTION_SELL and positions[i - 1] == 1:
-                    sell_exec.iloc[i] = True
-        df = _apply_costs_rate(df, buy_exec=buy_exec, sell_exec=sell_exec)
+        df = _apply_costs_rate(
+            df,
+            buy_exec=pd.Series(buy_exec, index=df.index),
+            sell_exec=pd.Series(sell_exec, index=df.index),
+        )
 
     return df
 

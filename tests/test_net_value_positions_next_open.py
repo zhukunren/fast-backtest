@@ -1,0 +1,45 @@
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+# Ensure repo root is on sys.path when running from tests/.
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from backtest.net_value_positions import add_position_and_returns
+
+
+def main():
+    df = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06"],
+            "stock_code": ["AAA.SZ"] * 5,
+            "open": [10.0, 11.0, 12.0, 11.0, 10.0],
+            "close": [10.0, 12.0, 11.0, 12.0, 10.0],
+            "high": [10.5, 12.5, 12.2, 12.1, 10.2],
+            "low": [9.8, 10.8, 10.9, 10.7, 9.9],
+            "direction": ["buy", "", "sell", "", ""],
+        }
+    )
+
+    out = add_position_and_returns(df, apply_costs=False)
+
+    expected_positions = np.array([0, 1, 1, 0, 0], dtype=int)
+    expected_daily = np.array([0.0, 12.0 / 11.0 - 1.0, 11.0 / 12.0 - 1.0, 0.0, 0.0], dtype="float64")
+    expected_nv = np.array([1.0, 12.0 / 11.0, 1.0, 1.0, 1.0], dtype="float64")
+
+    if not np.array_equal(out["position"].to_numpy(dtype=int), expected_positions):
+        raise AssertionError(f"position mismatch: {out['position'].tolist()} vs {expected_positions.tolist()}")
+    if not np.allclose(out["daily_return"].to_numpy(dtype="float64"), expected_daily, rtol=1e-12, atol=1e-12):
+        raise AssertionError("daily_return mismatch")
+    if not np.allclose(out["net_value"].to_numpy(dtype="float64"), expected_nv, rtol=1e-12, atol=1e-12):
+        raise AssertionError("net_value mismatch")
+
+    print("[OK] net_value next_open semantics")
+
+
+if __name__ == "__main__":
+    main()
