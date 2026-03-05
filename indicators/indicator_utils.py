@@ -125,9 +125,9 @@ def compute_KDJ(high: pd.Series, low: pd.Series, close: pd.Series,
 def compute_ADX(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14):
     """ADX平均趋向指数"""
     up_move = high.diff()
-    down_move = low.diff()
+    down_move = -low.diff()
     plus_dm = ((up_move > down_move) & (up_move > 0)) * up_move
-    minus_dm = ((down_move > up_move) & (down_move > 0)) * (-down_move)
+    minus_dm = ((down_move > up_move) & (down_move > 0)) * down_move
 
     hl = high - low
     hc = (high - close.shift()).abs()
@@ -135,9 +135,11 @@ def compute_ADX(high: pd.Series, low: pd.Series, close: pd.Series, period: int =
     tr = hl.combine(hc, max).combine(lc, max)
     tr_sum = tr.rolling(window=period).sum()
 
-    plus_di = 100 * (plus_dm.rolling(window=period).sum() / tr_sum)
-    minus_di = 100 * (minus_dm.rolling(window=period).sum() / tr_sum)
-    dx = 100 * ((plus_di - minus_di).abs() / (plus_di + minus_di))
+    tr_sum_safe = tr_sum.replace(0, np.nan)
+    plus_di = 100 * (plus_dm.rolling(window=period).sum() / tr_sum_safe)
+    minus_di = 100 * (minus_dm.rolling(window=period).sum() / tr_sum_safe)
+    di_sum = (plus_di + minus_di).replace(0, np.nan)
+    dx = 100 * ((plus_di - minus_di).abs() / di_sum)
     adx = dx.rolling(window=period).mean()
     return plus_di, minus_di, adx
 

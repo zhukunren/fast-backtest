@@ -95,28 +95,6 @@ class PriceRecord(BaseModel):
             raise ValueError("stock_code 不能为空")
         return v.strip()
 
-    @field_validator("high")
-    @classmethod
-    def validate_high_low(cls, v: float, info) -> float:
-        """最高价必须 >= 最低价"""
-        if "low" in info.data and v < info.data["low"]:
-            raise ValueError(f"high({v}) 必须 >= low({info.data['low']})")
-        return v
-
-    @field_validator("close")
-    @classmethod
-    def validate_close(cls, v: float, info) -> float:
-        """收盘价必须在 (low, high] 区间"""
-        if "low" in info.data and v < info.data["low"]:
-            raise ValueError(
-                f"close({v}) 必须 >= low({info.data['low']})"
-            )
-        if "high" in info.data and v > info.data["high"]:
-            raise ValueError(
-                f"close({v}) 必须 <= high({info.data['high']})"
-            )
-        return v
-
     model_config = {
         "title": "价格记录",
         "json_schema_extra": {
