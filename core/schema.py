@@ -16,6 +16,7 @@ from core.constants import (
 )
 from core.validators import normalize_direction_series
 from core.logging_utils import log_warn
+from core.exceptions import DataValidationError
 
 SIGNAL_NORMALIZED_ATTR = "_normalized_signal_frame"
 SIGNAL_SORTED_DATE_CODE_ATTR = "_sorted_date_code"
@@ -23,13 +24,13 @@ SIGNAL_SORTED_DATE_CODE_ATTR = "_sorted_date_code"
 
 def _extract_sort_columns(sort_spec: object) -> list[str]:
     if sort_spec is None:
-        raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
+        raise DataValidationError("sort_spec 不能为空（需要至少一个排序字段）")
     if isinstance(sort_spec, str):
         tokens = [x.strip() for x in sort_spec.split(",")]
     elif isinstance(sort_spec, (list, tuple)):
         tokens = list(sort_spec)
     else:
-        raise ValueError(f"sort_spec type not supported: {type(sort_spec).__name__}")
+        raise DataValidationError(f"sort_spec type not supported: {type(sort_spec).__name__}")
 
     cols: list[str] = []
     for tok in tokens:
@@ -46,21 +47,21 @@ def _extract_sort_columns(sort_spec: object) -> list[str]:
             continue
         cols.append(col)
     if not cols:
-        raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
+        raise DataValidationError("sort_spec 不能为空（需要至少一个排序字段）")
     return cols
 
 
 def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Normalize a signal frame (trade_date/stock_code/direction)."""
     if df is None or df.empty:
-        raise ValueError("signal_df is empty")
+        raise DataValidationError("signal_df is empty")
     if bool(df.attrs.get(SIGNAL_NORMALIZED_ATTR, False)):
         return df
 
     required = {COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION}
     missing = required - set(df.columns)
     if missing:
-        raise KeyError(f"signal_df missing columns: {sorted(missing)}")
+        raise DataValidationError(f"signal_df missing columns: {sorted(missing)}")
 
     out = ensure_trade_date_normalized(df, col=COL_TRADE_DATE)
     # ensure_trade_date_normalized returns df unchanged if already datetime64,
@@ -71,12 +72,12 @@ def normalize_signal_frame(df: pd.DataFrame) -> pd.DataFrame:
     out[COL_STOCK_CODE] = out[COL_STOCK_CODE].astype(str).str.strip()
     if (out[COL_STOCK_CODE] == "").any():
         bad = out.loc[out[COL_STOCK_CODE] == "", [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
-        raise ValueError(f"signal_df stock_code empty (sample): {bad}")
+        raise DataValidationError(f"signal_df stock_code empty (sample): {bad}")
 
     out[SIGNAL_COL_DIRECTION] = normalize_direction_series(out[SIGNAL_COL_DIRECTION])
     invalid = set(out[SIGNAL_COL_DIRECTION].unique()) - VALID_DIRECTIONS
     if invalid:
-        raise ValueError(f"signal_df direction invalid values: {sorted(invalid)}")
+        raise DataValidationError(f"signal_df direction invalid values: {sorted(invalid)}")
 
     out.attrs[SIGNAL_NORMALIZED_ATTR] = True
     maybe_validate_signal_frame(out, source="normalize_signal_frame")
@@ -106,7 +107,7 @@ def normalize_price_frame(
     """Normalize a price frame (trade_date/stock_code/open/high/low/close/direction)."""
     if df is None or df.empty:
         prefix = f"{stock_code}: " if stock_code else ""
-        raise ValueError(f"{prefix}stock_data 为空（source={source}）。")
+        raise DataValidationError(f"{prefix}stock_data 为空（source={source}）。")
 
     if bool(df.attrs.get("_normalized_price_frame", False)):
         return df
@@ -118,7 +119,7 @@ def normalize_price_frame(
     missing = required_cols - set(out.columns)
     if missing:
         prefix = f"{stock_code}: " if stock_code else ""
-        raise KeyError(f"{prefix}stock_data 缺少列 {sorted(missing)}（source={source}）。")
+        raise DataValidationError(f"{prefix}stock_data 缺少列 {sorted(missing)}（source={source}）。")
 
     out = ensure_trade_date_normalized(out, col=COL_TRADE_DATE)
 
@@ -127,7 +128,7 @@ def normalize_price_frame(
         if out[c].isna().any():
             prefix = f"{stock_code}: " if stock_code else ""
             bad = out.loc[out[c].isna(), [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
-            raise ValueError(f"{prefix}stock_data 列 {c} 存在 NaN（示例：{bad}）：{source}")
+            raise DataValidationError(f"{prefix}stock_data 列 {c} 存在 NaN（示例：{bad}）：{source}")
 
     out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
     if isinstance(out[SIGNAL_COL_DIRECTION].dtype, pd.CategoricalDtype):
@@ -140,7 +141,7 @@ def normalize_price_frame(
     out = out[base_cols + extra_cols]
     if out.empty:
         prefix = f"{stock_code}: " if stock_code else ""
-        raise ValueError(f"{prefix}stock_data 为空（标准化后为空，source={source}）。")
+        raise DataValidationError(f"{prefix}stock_data 为空（标准化后为空，source={source}）。")
     out.attrs["_normalized_price_frame"] = True
     maybe_validate_price_frame(out, source=f"normalize_price_frame:{source or 'unknown'}")
     return out
@@ -166,12 +167,12 @@ def normalize_trade_output(
 
     raw_missing = {SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW} - set(out.columns)
     if raw_missing:
-        raise KeyError("trade_function output missing buy_signal_raw/sell_signal_raw")
+        raise DataValidationError("trade_function output missing buy_signal_raw/sell_signal_raw")
 
     cols = _extract_sort_columns(sort_spec)
     missing = [c for c in cols if c not in out.columns]
     if missing:
-        raise KeyError(f"trade_function output missing sort_spec columns: {missing}")
+        raise DataValidationError(f"trade_function output missing sort_spec columns: {missing}")
 
     # 择时缺失警告（仅在策略内应当应用择时时提示）
     try:

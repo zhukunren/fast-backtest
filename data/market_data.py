@@ -8,6 +8,7 @@ from typing import Optional
 import pandas as pd
 from config import get_config
 
+from core.exceptions import DataSourceError, DataValidationError, PriceDataError
 from .local_source import _coerce_trade_date_series, _get_local_data_dir, _read_local_daily
 from .mysql_support import TableNotFoundError, _get_mysql_engine, _quote_sql_identifier
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
@@ -53,7 +54,7 @@ def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[list[str]]) ->
 
     missing = [c for c in wanted if c not in df.columns]
     if missing:
-        raise KeyError(f"行情缺少列: {missing}")
+        raise DataValidationError(f"行情缺少列: {missing}")
 
     return df.loc[:, wanted].copy()
 
@@ -85,7 +86,7 @@ def read_daily_from_mysql(
 
     engine = _get_mysql_engine(db_name)
     if engine is None:
-        raise ConnectionError(f"MySQL engine 为空: db={db_name!r} symbol_code={symbol_code!r}")
+        raise DataSourceError(f"MySQL engine 为空: db={db_name!r} symbol_code={symbol_code!r}")
 
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
@@ -143,15 +144,15 @@ def read_daily_from_mysql(
                 f"MySQL 表不存在: db={db_name!r} table={table_name!r} symbol_code={symbol_code!r}"
             ) from exc
         if wanted_cols is not None and ("Unknown column" in err_msg or "unknown column" in err_msg):
-            raise KeyError(
+            raise DataValidationError(
                 f"MySQL 查询列不存在: db={db_name!r} table={table_name!r} wanted_cols={wanted_cols}"
             ) from exc
-        raise RuntimeError(
+        raise DataSourceError(
             f"MySQL 查询失败: db={db_name!r} table={table_name!r} symbol_code={symbol_code!r} err={err_msg}"
         ) from exc
 
     if df.empty:
-        raise RuntimeError(
+        raise PriceDataError(
             f"MySQL 查询结果为空: db={db_name!r} table={table_name!r} symbol_code={symbol_code!r} "
             f"start_date={start_date!r} end_date={end_date!r}"
         )
@@ -160,7 +161,7 @@ def read_daily_from_mysql(
     df["trade_date"] = trade_date
     if trade_date.isna().any():
         bad = df.loc[trade_date.isna()].head(5).to_dict(orient="records")
-        raise ValueError(f"MySQL 返回的 trade_date 存在 NaT: 示例={bad}")
+        raise DataValidationError(f"MySQL 返回的 trade_date 存在 NaT: 示例={bad}")
 
     if not trade_date.is_monotonic_increasing:
         df.sort_values(by="trade_date", kind="mergesort", inplace=True)
@@ -205,7 +206,7 @@ def read_thsindex_daily_from_mysql(
 
     engine = _get_mysql_engine(db_name)
     if engine is None:
-        raise ConnectionError(f"MySQL engine 为空: db={db_name!r} ths_index_code={ths_index_code!r}")
+        raise DataSourceError(f"MySQL engine 为空: db={db_name!r} ths_index_code={ths_index_code!r}")
 
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
@@ -278,10 +279,10 @@ def read_thsindex_daily_from_mysql(
                     f"MySQL 表不存在: db={db_name!r} table={tname!r} ths_index_code={ths_index_code!r}"
                 ) from exc
             if wanted_cols is not None and ("Unknown column" in err_msg or "unknown column" in err_msg):
-                raise KeyError(
+                raise DataValidationError(
                     f"MySQL 查询列不存在: db={db_name!r} table={tname!r} wanted_cols={wanted_cols}"
                 ) from exc
-            raise RuntimeError(
+            raise DataSourceError(
                 f"MySQL 查询失败: db={db_name!r} table={tname!r} ths_index_code={ths_index_code!r} err={err_msg}"
             ) from exc
 
@@ -323,10 +324,10 @@ def read_thsindex_daily_from_mysql(
                     f"ths_index_code={ths_index_code!r}"
                 ) from last_table_not_found
             raise last_table_not_found
-        raise RuntimeError(f"MySQL 查询失败: db={db_name!r} ths_index_code={ths_index_code!r} 未知原因")
+        raise DataSourceError(f"MySQL 查询失败: db={db_name!r} ths_index_code={ths_index_code!r} 未知原因")
 
     if df.empty:
-        raise RuntimeError(
+        raise PriceDataError(
             f"MySQL 查询结果为空: db={db_name!r} table={used_table_name!r} ths_index_code={ths_index_code!r} "
             f"start_date={start_date!r} end_date={end_date!r}"
         )
@@ -335,7 +336,7 @@ def read_thsindex_daily_from_mysql(
     df["trade_date"] = trade_date
     if trade_date.isna().any():
         bad = df.loc[trade_date.isna()].head(5).to_dict(orient="records")
-        raise ValueError(f"MySQL 返回的 trade_date 存在 NaT: 示例={bad}")
+        raise DataValidationError(f"MySQL 返回的 trade_date 存在 NaT: 示例={bad}")
 
     if not trade_date.is_monotonic_increasing:
         df.sort_values(by="trade_date", kind="mergesort", inplace=True)
@@ -357,7 +358,7 @@ def read_thsindex_member_from_mysql(ths_index_code: str) -> pd.DataFrame:
     db_name = cfg.mysql.ths_index_member_db
     engine = _get_mysql_engine(db_name)
     if engine is None:
-        raise ConnectionError(
+        raise DataSourceError(
             f"MySQL engine 为空: db={db_name!r} ths_index_code={ths_index_code!r}"
         )
 
@@ -428,7 +429,7 @@ def read_ohlcv_from_mysql(
 
     if last_key_error is not None:
         raise last_key_error
-    raise RuntimeError(f"读取行情失败: symbol_code={symbol_code!r}")
+    raise PriceDataError(f"读取行情失败: symbol_code={symbol_code!r}")
 
 
 __all__ = [

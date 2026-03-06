@@ -39,6 +39,7 @@ def _prepare_sample_data(sample_dir: Path) -> None:
         {
             "trade_date": trade_days.strftime("%Y%m%d"),
             "stock_code": stock_code,
+            "stock_name": "BASIC_TEST",
             "open": open_.round(4),
             "high": high.round(4),
             "low": low.round(4),

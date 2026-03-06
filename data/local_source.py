@@ -10,6 +10,8 @@ from typing import Optional
 
 import pandas as pd
 
+from core.exceptions import DataSourceError, DataValidationError, PriceDataError
+
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 
@@ -50,11 +52,11 @@ def _read_local_daily(
 
     df = pd.read_csv(path)
     if df.empty:
-        raise RuntimeError(f"本地行情文件为空: {path}")
+        raise DataSourceError(f"本地行情文件为空: {path}")
 
     df.columns = df.columns.astype(str)
     if "trade_date" not in df.columns:
-        raise KeyError(f"本地行情文件缺少 trade_date 列: {path}")
+        raise DataValidationError(f"本地行情文件缺少 trade_date 列: {path}")
 
     td_raw = df["trade_date"].astype(str).str.strip()
     if td_raw.str.fullmatch(r"\d{8}").all():
@@ -63,7 +65,7 @@ def _read_local_daily(
         trade_dates = pd.to_datetime(td_raw, errors="raise")
     if trade_dates.isna().any():
         bad = df.loc[trade_dates.isna()].head(5).to_dict(orient="records")
-        raise ValueError(f"本地行情 trade_date 存在 NaT: {bad}")
+        raise DataValidationError(f"本地行情 trade_date 存在 NaT: {bad}")
     df["trade_date"] = trade_dates
 
     if "stock_code" not in df.columns:
@@ -105,7 +107,7 @@ def _read_local_daily(
 
         missing = [c for c in wanted if c not in df.columns]
         if missing:
-            raise KeyError(f"本地行情缺少列: {missing} file={path}")
+            raise DataValidationError(f"本地行情缺少列: {missing} file={path}")
         df = df.loc[:, wanted].copy()
 
     df.sort_values(by="trade_date", kind="mergesort", inplace=True)

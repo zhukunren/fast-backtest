@@ -4,6 +4,7 @@ import pandas as pd
 import numpy as np
 
 from core.constants import FLOAT_TOLERANCE, VALID_DIRECTIONS, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
+from core.exceptions import DataValidationError
 
 
 def assert_sorted_unique(
@@ -16,17 +17,17 @@ def assert_sorted_unique(
     if isinstance(by, str):
         series = df[by]
         if not series.is_monotonic_increasing:
-            raise AssertionError(f"{name} 未升序排序")
+            raise DataValidationError(f"{name} 未升序排序")
         if series.duplicated().any():
             dup = series[series.duplicated()].unique()[:5]
-            raise AssertionError(f"{name} 存在重复: {dup}")
+            raise DataValidationError(f"{name} 存在重复: {dup}")
     else:
         df_sorted = df.sort_values(by=by, kind="mergesort")
         if not df_sorted.index.equals(df.index):
-            raise AssertionError(f"{name} 未按 {by} 升序排序")
+            raise DataValidationError(f"{name} 未按 {by} 升序排序")
         if df.duplicated(subset=by).any():
             dup = df.loc[df.duplicated(subset=by), by].head(5)
-            raise AssertionError(f"{name} 在 {by} 上存在重复: {dup.to_dict(orient='records')}")
+            raise DataValidationError(f"{name} 在 {by} 上存在重复: {dup.to_dict(orient='records')}")
 
 
 def ensure_trade_date_normalized(
@@ -45,7 +46,7 @@ def ensure_trade_date_normalized(
         # after the initial parse from MySQL/CSV. Verify with a sample check.
         if series.isna().any():
             bad = df.loc[series.isna(), [col]].head(5).to_dict(orient="records")
-            raise ValueError(f"{col} 存在 NaT：{bad}")
+            raise DataValidationError(f"{col} 存在 NaT：{bad}")
         if len(series) > 0:
             first = series.iloc[0]
             if first != first.normalize():
@@ -54,21 +55,21 @@ def ensure_trade_date_normalized(
                 out[col] = series.dt.normalize()
                 if require_unique and out[col].duplicated().any():
                     dup = out.loc[out[col].duplicated(), col].unique()[:5]
-                    raise ValueError(f"{col} 存在重复：{dup}")
+                    raise DataValidationError(f"{col} 存在重复：{dup}")
                 return out
         if require_unique and series.duplicated().any():
             dup = df.loc[series.duplicated(), col].unique()[:5]
-            raise ValueError(f"{col} 存在重复：{dup}")
+            raise DataValidationError(f"{col} 存在重复：{dup}")
         return df
     # Slow path: non-datetime dtype — full conversion needed
     out = df.copy()
     out[col] = pd.to_datetime(out[col], errors="raise").dt.normalize()
     if out[col].isna().any():
         bad = out.loc[out[col].isna(), [col]].head(5).to_dict(orient="records")
-        raise ValueError(f"{col} 存在 NaT：{bad}")
+        raise DataValidationError(f"{col} 存在 NaT：{bad}")
     if require_unique and out[col].duplicated().any():
         dup = out.loc[out[col].duplicated(), col].unique()[:5]
-        raise ValueError(f"{col} 存在重复：{dup}")
+        raise DataValidationError(f"{col} 存在重复：{dup}")
     return out
 
 
@@ -76,21 +77,21 @@ def assert_positive_float(val, *, name: str, allow_zero: bool = False) -> float:
     """检查浮点为有限正数，允许容差。"""
     f = float(val)
     if not np.isfinite(f):
-        raise ValueError(f"{name} 非有限数")
+        raise DataValidationError(f"{name} 非有限数")
     if allow_zero:
         if f < -FLOAT_TOLERANCE:
-            raise ValueError(f"{name} 不能为负")
+            raise DataValidationError(f"{name} 不能为负")
     else:
         if f <= FLOAT_TOLERANCE:
-            raise ValueError(f"{name} 必须为正")
+            raise DataValidationError(f"{name} 必须为正")
     return f
 
 
 def assert_direction_values(df: pd.DataFrame, col: str = SIGNAL_COL_DIRECTION) -> None:
     """断言 direction 列仅包含允许取值。"""
     if col not in df.columns:
-        raise KeyError(f"{col} 列缺失，无法校验方向。")
+        raise DataValidationError(f"{col} 列缺失，无法校验方向。")
     values = set(df[col].dropna().astype(str).str.lower().unique().tolist())
     invalid = values - VALID_DIRECTIONS
     if invalid:
-        raise ValueError(f"{col} 存在非法取值: {sorted(invalid)}，允许 {sorted(VALID_DIRECTIONS)}")
+        raise DataValidationError(f"{col} 存在非法取值: {sorted(invalid)}，允许 {sorted(VALID_DIRECTIONS)}")

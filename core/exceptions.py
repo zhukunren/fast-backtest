@@ -13,6 +13,10 @@ class PriceDataError(BacktestError, FileNotFoundError):
     """价格数据相关错误。"""
 
 
+class DataSourceError(BacktestError, RuntimeError):
+    """数据源/连接/查询异常。"""
+
+
 class SignalExtractionError(BacktestError):
     """信号提取失败。"""
 
