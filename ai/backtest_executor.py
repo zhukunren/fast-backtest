@@ -51,9 +51,9 @@ class BacktestExecutor:
 
     def get_summary_df(self) -> Optional[pd.DataFrame]:
         store = self._store
-        if store is None or store.backtest_summary_df is None:
+        if store is None or store.signals.backtest_summary_df is None:
             return None
-        return store.backtest_summary_df.copy()
+        return store.signals.backtest_summary_df.copy()
 
     def run(
         self,

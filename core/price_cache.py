@@ -16,7 +16,7 @@ class PriceDataCache:
     """
     统一的价格数据缓存层。
 
-    - fast_pipeline=True 时复用 store.stock_data_dict
+    - fast_pipeline=True 时复用 store.prices.stock_data_dict
     - 非 fast_pipeline 时使用内存缓存
     - 自动做 normalize_price_frame 并标记，避免重复规范化
     """
@@ -53,11 +53,11 @@ class PriceDataCache:
     def _get_from_store(self, code: str) -> Optional[pd.DataFrame]:
         if not (self.use_store and self.store is not None):
             return None
-        return self.store.stock_data_dict.get(code)
+        return self.store.prices.stock_data_dict.get(code)
 
     def _put_to_store(self, code: str, df: pd.DataFrame) -> None:
         if self.use_store and self.store is not None:
-            self.store.stock_data_dict[code] = df
+            self.store.prices.stock_data_dict[code] = df
 
     def _get_from_mem(self, code: str) -> Optional[pd.DataFrame]:
         return self._mem_cache.get(code)

@@ -61,8 +61,8 @@ def build_trade_segments(
     folders = [str(cfg.paths.return_date), str(cfg.paths.return_date_with_returns)]
     if clear_outputs:
         if fast_pipeline:
-            store.return_date_dict.clear()
-            store.return_date_with_returns_dict.clear()
+            store.portfolio.return_date_dict.clear()
+            store.portfolio.return_date_with_returns_dict.clear()
         else:
             for folder in folders:
                 if os.path.isdir(folder):
@@ -470,8 +470,8 @@ def build_trade_segments(
     out = {name: pd.DataFrame(rows, columns=out_cols) for name, rows in dfs_rows.items()}
 
     if fast_pipeline:
-        store.return_date_dict.clear()
-        store.return_date_dict.update(out)
+        store.portfolio.return_date_dict.clear()
+        store.portfolio.return_date_dict.update(out)
     elif write_outputs:
         os.makedirs(cfg.paths.return_date, exist_ok=True)
         for name, df_out in out.items():

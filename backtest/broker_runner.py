@@ -510,11 +510,11 @@ def run_broker_portfolio(
     df_out["sum_net_value"] = df_out["net_value"]
 
     if fast_pipeline:
-        store.merged_net_value_df = df_out.copy()
+        store.portfolio.merged_net_value_df = df_out.copy()
         if broker.orders:
-            store.portfolio_orders_df = pd.DataFrame([o.__dict__ for o in broker.orders])
+            store.portfolio.portfolio_orders_df = pd.DataFrame([o.__dict__ for o in broker.orders])
         if broker.fills:
-            store.portfolio_fills_df = pd.DataFrame([f.__dict__ for f in broker.fills])
+            store.portfolio.portfolio_fills_df = pd.DataFrame([f.__dict__ for f in broker.fills])
     else:
         out_dir = cfg.paths.net_value_unique_date
         out_dir.mkdir(parents=True, exist_ok=True)

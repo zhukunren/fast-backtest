@@ -43,7 +43,7 @@ def load_price_df(code: str, *, store: MemoryStore) -> pd.DataFrame:
     cfg = get_config()
     fast_pipeline = is_fast_pipeline(cfg)
     store = require_store(store, name="load_price_df")
-    df_mem = store.stock_data_dict.get(code) if fast_pipeline else None
+    df_mem = store.prices.stock_data_dict.get(code) if fast_pipeline else None
     if df_mem is not None:
         return normalize_price_frame(df_mem, stock_code=code, source="memory")
 
@@ -54,7 +54,7 @@ def load_price_df(code: str, *, store: MemoryStore) -> pd.DataFrame:
     df_disk = pd.read_csv(path)
     df = normalize_price_frame(df_disk, stock_code=code, source="disk")
     if fast_pipeline:
-        store.stock_data_dict[code] = df.copy()
+        store.prices.stock_data_dict[code] = df.copy()
     return df
 
 

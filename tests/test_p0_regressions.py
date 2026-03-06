@@ -110,7 +110,7 @@ def test_precheck_exception_keeps_signals() -> None:
         )
         store = MemoryStore()
         # Missing required columns to trigger precheck exception
-        store.stock_data_dict["000001"] = pd.DataFrame(
+        store.prices.stock_data_dict["000001"] = pd.DataFrame(
             {
                 "trade_date": dates,
                 "stock_code": ["000001", "000001"],

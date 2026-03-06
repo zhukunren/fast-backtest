@@ -123,7 +123,7 @@ def _run_once(engine: str) -> pd.DataFrame:
         set_strategy_module(strategy)
 
         signal_df, trade_days, price_df = _build_inputs()
-        store.stock_data_dict["000001.SZ"] = price_df
+        store.prices.stock_data_dict["000001.SZ"] = price_df
 
         if engine == "broker":
             merged = run_broker_portfolio(

@@ -143,8 +143,8 @@ def build_all_trade_segments(
 
     report_path = os.path.join(output_dir, "all_trade_dates_report.csv")
     if fast_pipeline:
-        store.all_trade_dates_df = all_trade_dates.copy()
-        store.all_trade_dates_report_df = report_df.copy()
+        store.signals.all_trade_dates_df = all_trade_dates.copy()
+        store.signals.all_trade_dates_report_df = report_df.copy()
     elif write_outputs:
         all_trade_path = os.path.join(output_dir, "all_trade_dates.csv")
         all_trade_dates.to_csv(all_trade_path, index=False, encoding="utf-8-sig")

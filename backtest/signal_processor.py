@@ -210,10 +210,10 @@ def save_signal_data(
 
     signal_dir = str(cfg.paths.signal_data)
     if fast_pipeline:
-        if not store.signal_data_dict:
+        if not store.signals.signal_data_dict:
             raise SignalExtractionError("fast_pipeline=1 但 signal_data_dict 为空：请先运行批量回测生成信号。")
         df, read_report = read_and_concat_signal_dict(
-            store.signal_data_dict,
+            store.signals.signal_data_dict,
             allowed_stock_codes=allowed_stock_codes,
             build_report=(not bool(cfg.run.quiet)),
         )
@@ -222,7 +222,7 @@ def save_signal_data(
 
     report_path = os.path.join(signal_dir, "signal_input_report.csv")
     if fast_pipeline:
-        store.signal_input_report_df = read_report.copy() if read_report is not None else None
+        store.signals.signal_input_report_df = read_report.copy() if read_report is not None else None
     elif write_outputs:
         read_report.to_csv(report_path, index=False, encoding="utf-8-sig")
     report_loc = "内存(signal_input_report_df)" if fast_pipeline else report_path
@@ -381,7 +381,7 @@ def save_signal_data(
     )
     summary_path = os.path.join(signal_dir, "signal_daily_summary.csv")
     if fast_pipeline:
-        store.signal_daily_summary_df = daily_summary.copy()
+        store.signals.signal_daily_summary_df = daily_summary.copy()
     elif write_outputs:
         daily_summary.to_csv(summary_path, index=False, encoding="utf-8-sig")
     if not daily_summary.empty:
@@ -445,8 +445,8 @@ def save_signal_data(
     output_path = os.path.join(signal_dir, "merged_signals.csv")
     candidate_output_path = os.path.join(signal_dir, "merged_signals_candidates.csv")
     if fast_pipeline:
-        store.merged_signals_df = df_top10_per_day.copy()
-        store.merged_signals_candidates_df = df_candidates.copy()
+        store.signals.merged_signals_df = df_top10_per_day.copy()
+        store.signals.merged_signals_candidates_df = df_candidates.copy()
     elif write_outputs:
         df_top10_per_day.to_csv(output_path, index=False, encoding="utf-8-sig")
         if candidate_n > int(spec.top_n):

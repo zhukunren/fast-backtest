@@ -76,7 +76,7 @@ def _write_risk_summary(
     fast_pipeline = is_fast_pipeline(cfg)
     if fast_pipeline:
         store = require_store(store, name="_write_risk_summary")
-        store.risk_control_summary_df = summary_df.copy()
+        store.portfolio.risk_control_summary_df = summary_df.copy()
         log_info(f"[RISK_SUMMARY] stored=memory rows={len(summary_df)}")
         return
     out_dir = output_folder or str(cfg.paths.net_value_unique_date)
@@ -171,7 +171,7 @@ def _write_risk_events(
     fast_pipeline = is_fast_pipeline(cfg)
     if fast_pipeline:
         store = require_store(store, name="_write_risk_events")
-        store.risk_control_events_df = events_df.copy()
+        store.portfolio.risk_control_events_df = events_df.copy()
         log_info(f"[RISK_EVENTS] stored=memory rows={len(events_df)}")
         return
     out_dir = output_folder or str(cfg.paths.net_value_unique_date)
@@ -326,7 +326,7 @@ def merge_net_value_from_trading_dfs(
             "cost_rate_sum",
         ]
         cost_df = cost_df.loc[:, [c for c in cols if c in cost_df.columns]]
-        store.cost_summary_df = cost_df.copy()
+        store.portfolio.cost_summary_df = cost_df.copy()
         if not bool(cfg.run.quiet):
             log_info("[COST_SUMMARY] per-portfolio trade counts and cost impact:")
             log_info(cost_df.to_string(index=False))
@@ -346,8 +346,8 @@ def merge_net_value_from_trading_dfs(
             )
 
     if fast_pipeline:
-        store.return_date_with_returns_dict.clear()
-        store.return_date_with_returns_dict.update(processed)
+        store.portfolio.return_date_with_returns_dict.clear()
+        store.portfolio.return_date_with_returns_dict.update(processed)
 
     dfs = []
     pos_frames = []
@@ -420,7 +420,7 @@ def merge_net_value_from_trading_dfs(
 
     out = merged.reset_index().rename(columns={"index": "trade_date"})
 
-    store.merged_net_value_df = out
+    store.portfolio.merged_net_value_df = out
 
     if write_file:
         out_dir = output_folder or str(cfg.paths.net_value_unique_date)

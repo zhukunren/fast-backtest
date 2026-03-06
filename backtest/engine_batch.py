@@ -114,8 +114,8 @@ def run_backtest_all_stocks(
             t1_stock_cnt += 1
 
     if fast_pipeline:
-        store.signal_data_dict.clear()
-        store.stock_data_dict.clear()
+        store.signals.signal_data_dict.clear()
+        store.prices.stock_data_dict.clear()
 
     t1_prev = os.environ.get("T1_LOG_AGG")
     offset_warn_prev = os.environ.get("OFFSET_CLAMP_LOG")
@@ -166,10 +166,10 @@ def run_backtest_all_stocks(
                 all_results.append(summary)
                 sig = item.get("signal_df")
                 if isinstance(sig, pd.DataFrame) and (not sig.empty):
-                    store.signal_data_dict[item.get("stock_code") or sig["stock_code"].iloc[0]] = sig
+                    store.signals.signal_data_dict[item.get("stock_code") or sig["stock_code"].iloc[0]] = sig
                 price_df = item.get("price_df")
                 if isinstance(price_df, pd.DataFrame) and (not price_df.empty):
-                    store.stock_data_dict[item.get("stock_code")] = price_df
+                    store.prices.stock_data_dict[item.get("stock_code")] = price_df
             else:
                 _collect_t1(item)
                 all_results.append(item)
@@ -285,7 +285,7 @@ def run_backtest_all_stocks(
     if all_results:
         df_summary = pd.DataFrame(all_results)
         if fast_pipeline:
-            store.backtest_summary_df = df_summary.copy()
+            store.signals.backtest_summary_df = df_summary.copy()
         elif write_outputs:
             output_root = Path(cfg.paths.signal_data).parent
             output_root.mkdir(parents=True, exist_ok=True)

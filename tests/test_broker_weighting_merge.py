@@ -136,8 +136,8 @@ def test_broker_weighting_merges_signal_dates() -> None:
             }
         )
 
-        store.stock_data_dict["000001.SZ"] = price_a
-        store.stock_data_dict["000002.SZ"] = price_b
+        store.prices.stock_data_dict["000001.SZ"] = price_a
+        store.prices.stock_data_dict["000002.SZ"] = price_b
 
         run_broker_portfolio(
             signal_df,
@@ -146,7 +146,7 @@ def test_broker_weighting_merges_signal_dates() -> None:
             logger=None,
         )
 
-        fills = store.portfolio_fills_df
+        fills = store.portfolio.portfolio_fills_df
         assert fills is not None and not fills.empty, "expected broker fills"
         buys = fills.loc[fills["side"] == "buy", "stock_code"].astype(str).unique().tolist()
         assert set(buys) == {"000001.SZ", "000002.SZ"}, "expected buys for both signal_dates"
