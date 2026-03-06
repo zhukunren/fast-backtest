@@ -78,8 +78,8 @@
 | P2-7 | 已修复 | TopN 候补填充改用预聚合映射 |
 | P2-8 | 已优化 | fast_pipeline 默认使用 threading 以减少序列化 |
 | P2-9 | 已澄清 | 上游未保证去重，保留预检去重 |
-| P3-1 | 已部分优化 | next_open 与 close 共享 returns_calculator |
-| P3-2 | 已部分优化 | MemoryStore 增加子存储分组 |
+| P3-1 | 已部分优化 | entry/exit 构建统一，next_open 与 close 共享 returns_calculator |
+| P3-2 | 已部分优化 | MemoryStore 增加子存储分组并迁移调用点 |
 | P3-3 | 已部分优化 | 关键路径统一为 BacktestError 子类 |
 | P3-4 | 已修复 | 策略接口文档与代码一致化 |
 | P3-5 | 不适用 | 缓存 key 已包含日期范围 |
@@ -718,7 +718,7 @@ loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的�
 
 **建议**: 抽取共享的核心逻辑（持仓状态转换、日收益计算）到 `core/returns_calculator.py`（已部分存在），各版本基于核心逻辑扩展。
 
-**进展**: `add_position_and_returns` 已复用 `core.returns_calculator.compute_positions_and_returns`，与 `add_position_and_returns_close` 的 Python 版本共享核心逻辑；现金版与 JIT 版仍保留独立实现。
+**进展**: `add_position_and_returns` 已复用 `core.returns_calculator.compute_positions_and_returns`，与 `add_position_and_returns_close` 的 Python 版本共享核心逻辑；四个版本的 `entry/exit` 构建逻辑已统一，现金版与 JIT 版仍保留独立执行路径。
 
 ---
 
@@ -732,7 +732,7 @@ loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的�
 
 **建议**: 拆分为功能明确的子存储（如 `SignalStore`, `PriceStore`, `NetValueStore`），通过类型系统约束访问。
 
-**进展**: 新增 `SignalStore`/`PriceStore`/`PortfolioStore` 分组，并在 `MemoryStore` 中提供兼容属性，现有调用不受影响。
+**进展**: 新增 `SignalStore`/`PriceStore`/`PortfolioStore` 分组，并在 `MemoryStore` 中提供兼容属性；关键模块已迁移到 `store.signals/prices/portfolio` 访问，现有调用不受影响。
 
 ---
 
