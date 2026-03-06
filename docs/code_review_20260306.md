@@ -718,7 +718,7 @@ loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的�
 
 **建议**: 抽取共享的核心逻辑（持仓状态转换、日收益计算）到 `core/returns_calculator.py`（已部分存在），各版本基于核心逻辑扩展。
 
-**进展**: `add_position_and_returns` 已复用 `core.returns_calculator.compute_positions_and_returns`，与 `add_position_and_returns_close` 的 Python 版本共享核心逻辑；四个版本的 `entry/exit` 构建逻辑已统一，现金版与 JIT 版仍保留独立执行路径。
+**进展**: `add_position_and_returns` 已复用 `core.returns_calculator.compute_positions_and_returns`，与 `add_position_and_returns_close` 的 Python 版本共享核心逻辑；四个版本的 `entry/exit` 构建逻辑已统一；现金版拆分为“执行层+会计层”，并可在启用成本时基于无成本执行得到 pre/post 净值。
 
 ---
 
@@ -732,7 +732,7 @@ loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的�
 
 **建议**: 拆分为功能明确的子存储（如 `SignalStore`, `PriceStore`, `NetValueStore`），通过类型系统约束访问。
 
-**进展**: 新增 `SignalStore`/`PriceStore`/`PortfolioStore` 分组，并在 `MemoryStore` 中提供兼容属性；关键模块已迁移到 `store.signals/prices/portfolio` 访问，现有调用不受影响。
+**进展**: 新增 `SignalStore`/`PriceStore`/`PortfolioStore` 分组，并在 `MemoryStore` 中提供兼容属性；核心读写路径已迁移到 `store.signals/prices/portfolio` 访问，现有调用不受影响。
 
 ---
 

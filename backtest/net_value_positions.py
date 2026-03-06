@@ -62,6 +62,290 @@ def _build_entry_exit_from_direction(
     return entry, exit_, allow_intraday
 
 
+def _simulate_cash_execution(
+    *,
+    open_arr: np.ndarray,
+    high_arr: np.ndarray,
+    low_arr: np.ndarray,
+    close_arr: np.ndarray,
+    vol_arr: np.ndarray | None,
+    entry: np.ndarray,
+    exit_: np.ndarray,
+    initial_capital: float,
+    allow_intraday: bool,
+    sell_timing: str,
+    lot_size: int,
+    cash_buffer_pct: float,
+    allow_partial_fill: bool,
+    cons,
+    cfg,
+    tc,
+    stock_code_val: str | None,
+    stock_name_val: str | None,
+    cost_enabled: bool,
+    collect_arrays: bool = True,
+) -> dict:
+    n = len(open_arr)
+    cash = float(initial_capital)
+    shares = 0
+    pending_sell = False
+
+    shares_arr = np.zeros(n, dtype=int) if collect_arrays else None
+    cash_arr = np.zeros(n, dtype="float64") if collect_arrays else None
+    buy_price = np.full(n, np.nan) if collect_arrays else None
+    sell_price = np.full(n, np.nan) if collect_arrays else None
+    commission_arr = np.zeros(n, dtype="float64") if collect_arrays else None
+    stamp_arr = np.zeros(n, dtype="float64") if collect_arrays else None
+    slippage_arr = np.zeros(n, dtype="float64") if collect_arrays else None
+    total_cost_arr = np.zeros(n, dtype="float64") if collect_arrays else None
+
+    prev_close_np = np.empty(n, dtype="float64")
+    if n > 0:
+        prev_close_np[0] = 0.0
+    if n > 1:
+        prev_close_np[1:] = close_arr[:-1]
+
+    for i in range(n):
+        if shares <= 0 and pending_sell:
+            pending_sell = False
+
+        prev_pos = 1 if shares > 0 else 0
+        e = entry[i]
+        x = exit_[i] or pending_sell
+
+        buy_exec = False
+        sell_exec = False
+        pending_sell_on_buy = False
+        if prev_pos == 0 and e:
+            if x and (not allow_intraday):
+                buy_exec = True
+                pending_sell_on_buy = True
+            else:
+                buy_exec = True
+                sell_exec = bool(x)
+        elif prev_pos == 1 and x:
+            sell_exec = True
+
+        buy_filled = False
+        if buy_exec:
+            open_price = open_arr[i]
+            high_price = high_arr[i]
+            low_price = low_arr[i]
+            close_price = close_arr[i]
+            volume = vol_arr[i] if vol_arr is not None else None
+            prev_close = prev_close_np[i] if prev_close_np[i] else None
+            if cons.enable_no_trade_day and is_no_trade_day(
+                open_price=open_price,
+                high_price=high_price,
+                low_price=low_price,
+                close_price=close_price,
+                volume=volume,
+            ):
+                buy_exec = False
+            elif cons.enable_limit and is_limit_locked(
+                open_price=open_price,
+                high_price=high_price,
+                low_price=low_price,
+                close_price=close_price,
+                prev_close=prev_close,
+                limit_up_pct=cons.limit_up_pct,
+                limit_down_pct=cons.limit_down_pct,
+                side="buy",
+                stock_code=stock_code_val,
+                stock_name=stock_name_val,
+            ):
+                buy_exec = False
+
+        if buy_exec:
+            open_price = open_arr[i]
+            exec_price = apply_slippage(open_price, "buy", tc.slippage_bps if cost_enabled else 0.0)
+            close_i = close_arr[i]
+            equity_est = cash + shares * close_i
+            max_gross = float(getattr(cfg.portfolio, "max_gross_exposure", 1.0) or 1.0)
+            target_total = equity_est * max_gross
+            invested = shares * close_i
+            remaining_target = max(target_total - invested, 0.0)
+            budget = min(cash * (1 - cash_buffer_pct), remaining_target)
+            if budget > 0 and exec_price > 0:
+                qty = int(budget // exec_price)
+                qty = (qty // lot_size) * lot_size
+            else:
+                qty = 0
+            if cons.enable_volume_limit and vol_arr is not None:
+                max_qty = max_trade_qty(
+                    volume=vol_arr[i],
+                    participation_rate=float(cons.max_participation_rate),
+                    lot_size=lot_size,
+                )
+                if max_qty > 0:
+                    qty = min(qty, max_qty)
+
+            if qty > 0:
+                notional = qty * exec_price
+                slippage_cost = max(exec_price - open_price, 0.0) * qty
+                commission = 0.0
+                stamp_tax = 0.0
+                total_cost = slippage_cost
+                if cost_enabled:
+                    breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=slippage_cost)
+                    commission = breakdown.commission
+                    stamp_tax = breakdown.stamp_tax
+                    slippage_cost = breakdown.slippage_cost
+                    total_cost = breakdown.total
+                needed = notional + total_cost
+
+                if needed > cash and allow_partial_fill:
+                    affordable = max(cash - total_cost, 0.0)
+                    qty = int(affordable // exec_price)
+                    qty = (qty // lot_size) * lot_size
+                    if qty > 0:
+                        notional = qty * exec_price
+                        slippage_cost = max(exec_price - open_price, 0.0) * qty
+                        commission = 0.0
+                        stamp_tax = 0.0
+                        total_cost = slippage_cost
+                        if cost_enabled:
+                            breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=slippage_cost)
+                            commission = breakdown.commission
+                            stamp_tax = breakdown.stamp_tax
+                            slippage_cost = breakdown.slippage_cost
+                            total_cost = breakdown.total
+                        needed = notional + total_cost
+                    else:
+                        needed = 0.0
+                if needed > 0 and needed <= cash and qty > 0:
+                    cash -= needed
+                    shares += qty
+                    if collect_arrays:
+                        buy_price[i] = exec_price
+                        commission_arr[i] = commission
+                        stamp_arr[i] = stamp_tax
+                        slippage_arr[i] = slippage_cost
+                        total_cost_arr[i] = total_cost
+                    buy_filled = True
+
+        if buy_filled and pending_sell_on_buy:
+            pending_sell = True
+
+        if sell_exec and shares > 0:
+            open_price = open_arr[i]
+            high_price = high_arr[i]
+            low_price = low_arr[i]
+            close_price = close_arr[i]
+            volume = vol_arr[i] if vol_arr is not None else None
+            prev_close = prev_close_np[i] if prev_close_np[i] else None
+            if cons.enable_no_trade_day and is_no_trade_day(
+                open_price=open_price,
+                high_price=high_price,
+                low_price=low_price,
+                close_price=close_price,
+                volume=volume,
+            ):
+                sell_exec = False
+                pending_sell = True
+            elif cons.enable_limit and is_limit_locked(
+                open_price=open_price,
+                high_price=high_price,
+                low_price=low_price,
+                close_price=close_price,
+                prev_close=prev_close,
+                limit_up_pct=cons.limit_up_pct,
+                limit_down_pct=cons.limit_down_pct,
+                side="sell",
+                stock_code=stock_code_val,
+                stock_name=stock_name_val,
+            ):
+                sell_exec = False
+                pending_sell = True
+
+        if sell_exec and shares > 0:
+            exit_price_raw = open_arr[i] if str(sell_timing).lower() == "next_open" else close_arr[i]
+            exec_price = apply_slippage(exit_price_raw, "sell", tc.slippage_bps if cost_enabled else 0.0)
+            qty_to_sell = shares
+            if cons.enable_volume_limit and vol_arr is not None:
+                max_qty = max_trade_qty(
+                    volume=vol_arr[i],
+                    participation_rate=float(cons.max_participation_rate),
+                    lot_size=lot_size,
+                )
+                if max_qty > 0:
+                    qty_to_sell = min(qty_to_sell, max_qty)
+                else:
+                    qty_to_sell = 0
+            if qty_to_sell <= 0:
+                pending_sell = True
+                sell_exec = False
+            if sell_exec and qty_to_sell > 0:
+                notional = qty_to_sell * exec_price
+                slippage_cost = max(exit_price_raw - exec_price, 0.0) * qty_to_sell
+                commission = 0.0
+                stamp_tax = 0.0
+                total_cost = slippage_cost
+                if cost_enabled:
+                    breakdown = cost_from_config(cfg, side="sell", notional=notional, slippage_cost=slippage_cost)
+                    commission = breakdown.commission
+                    stamp_tax = breakdown.stamp_tax
+                    slippage_cost = breakdown.slippage_cost
+                    total_cost = breakdown.total
+                cash += notional - total_cost
+                if collect_arrays:
+                    sell_price[i] = exec_price
+                    commission_arr[i] = commission
+                    stamp_arr[i] = stamp_tax
+                    slippage_arr[i] = slippage_cost
+                    total_cost_arr[i] = total_cost
+                shares -= qty_to_sell
+                pending_sell = shares > 0
+
+        if collect_arrays:
+            shares_arr[i] = shares
+            cash_arr[i] = cash
+
+    if collect_arrays:
+        return {
+            "shares": shares_arr,
+            "cash": cash_arr,
+            "buy_price": buy_price,
+            "sell_price": sell_price,
+            "commission": commission_arr,
+            "stamp_tax": stamp_arr,
+            "slippage_cost": slippage_arr,
+            "total_cost": total_cost_arr,
+        }
+
+    final_equity = cash + (shares * close_arr[-1] if n > 0 else 0.0)
+    return {"final_equity": final_equity}
+
+
+def _apply_cash_accounting(
+    *,
+    shares_arr: np.ndarray,
+    cash_arr: np.ndarray,
+    close_arr: np.ndarray,
+    initial_capital: float,
+) -> dict:
+    position_value_arr = shares_arr * close_arr
+    equity_arr = cash_arr + position_value_arr
+    daily_return = np.zeros(len(equity_arr), dtype="float64")
+    if len(equity_arr) > 1:
+        prev = equity_arr[:-1]
+        curr = equity_arr[1:]
+        valid = prev != 0
+        daily_return[1:][valid] = curr[valid] / prev[valid] - 1.0
+    init_cap = float(initial_capital) if float(initial_capital) > 0 else np.nan
+    net_value = equity_arr / init_cap
+    utilization_rate = np.where(equity_arr != 0, position_value_arr / equity_arr, 0.0)
+    position = (shares_arr > 0).astype(int)
+    return {
+        "position_value_abs": position_value_arr,
+        "equity": equity_arr,
+        "daily_return": daily_return,
+        "net_value": net_value,
+        "utilization_rate": utilization_rate,
+        "position": position,
+    }
+
+
 def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> pd.DataFrame:
     """
     计算日收益率，买入信号第二天开盘买，卖出信号第二天开盘卖。
@@ -258,247 +542,108 @@ def add_position_and_returns_cash(
     cons = cfg.trade_constraints
 
     n = len(df)
-    cash = float(initial_capital)
-    shares = 0
-    position = np.zeros(n, dtype=int)
-    shares_arr = np.zeros(n, dtype=int)
-    buy_price = np.full(n, np.nan)
-    sell_price = np.full(n, np.nan)
-    daily_return = np.zeros(n, dtype="float64")
-    equity_arr = np.zeros(n, dtype="float64")
-    cash_arr = np.zeros(n, dtype="float64")
-    position_value_arr = np.zeros(n, dtype="float64")
-    commission_arr = np.zeros(n, dtype="float64")
-    stamp_arr = np.zeros(n, dtype="float64")
-    slippage_arr = np.zeros(n, dtype="float64")
-    total_cost_arr = np.zeros(n, dtype="float64")
+    if n == 0:
+        df["position"] = np.zeros(0, dtype=int)
+        df["shares"] = np.zeros(0, dtype=int)
+        df["buy_price"] = np.array([], dtype="float64")
+        df["sell_price"] = np.array([], dtype="float64")
+        df["cash"] = np.array([], dtype="float64")
+        df["position_value_abs"] = np.array([], dtype="float64")
+        df["position_value"] = np.array([], dtype="float64")
+        df["equity"] = np.array([], dtype="float64")
+        df["daily_return"] = np.array([], dtype="float64")
+        df["net_value"] = np.array([], dtype="float64")
+        df["utilization_rate"] = np.array([], dtype="float64")
+        df["commission"] = np.array([], dtype="float64")
+        df["stamp_tax"] = np.array([], dtype="float64")
+        df["slippage_cost"] = np.array([], dtype="float64")
+        df["total_cost"] = np.array([], dtype="float64")
+        return df
 
-    prev_equity = float(initial_capital)
+    cost_enabled = is_cost_enabled(cfg)
+    sim = _simulate_cash_execution(
+        open_arr=open_arr,
+        high_arr=high_arr,
+        low_arr=low_arr,
+        close_arr=close_arr,
+        vol_arr=vol_arr,
+        entry=entry,
+        exit_=exit_,
+        initial_capital=initial_capital,
+        allow_intraday=allow_intraday,
+        sell_timing=str(getattr(policy, "sell_timing", "")),
+        lot_size=lot_size,
+        cash_buffer_pct=cash_buffer_pct,
+        allow_partial_fill=allow_partial_fill,
+        cons=cons,
+        cfg=cfg,
+        tc=tc,
+        stock_code_val=stock_code_val,
+        stock_name_val=stock_name_val,
+        cost_enabled=cost_enabled,
+        collect_arrays=True,
+    )
 
-    pending_sell = False
-    prev_close_np = np.empty(n, dtype="float64")
-    prev_close_np[0] = 0.0
-    if n > 1:
-        prev_close_np[1:] = close_arr[:-1]
+    accounting = _apply_cash_accounting(
+        shares_arr=sim["shares"],
+        cash_arr=sim["cash"],
+        close_arr=close_arr,
+        initial_capital=initial_capital,
+    )
 
-    for i in range(n):
-        if shares <= 0 and pending_sell:
-            pending_sell = False
+    init_cap = float(initial_capital) if float(initial_capital) > 0 else np.nan
+    df["position"] = accounting["position"]
+    df["shares"] = sim["shares"]
+    df["buy_price"] = sim["buy_price"]
+    df["sell_price"] = sim["sell_price"]
+    df["cash"] = sim["cash"]
+    df["position_value_abs"] = accounting["position_value_abs"]
+    df["position_value"] = accounting["position_value_abs"] / init_cap
+    df["equity"] = accounting["equity"]
+    df["daily_return"] = accounting["daily_return"]
+    df["net_value"] = accounting["net_value"]
+    df["utilization_rate"] = accounting["utilization_rate"]
+    df["commission"] = sim["commission"]
+    df["stamp_tax"] = sim["stamp_tax"]
+    df["slippage_cost"] = sim["slippage_cost"]
+    df["total_cost"] = sim["total_cost"]
 
-        prev_pos = 1 if shares > 0 else 0
-        e = entry[i]
-        x = exit_[i] or pending_sell
-
-        buy_exec = False
-        sell_exec = False
-        pending_sell_on_buy = False
-        if prev_pos == 0 and e:
-            if x and (not allow_intraday):
-                buy_exec = True
-                pending_sell_on_buy = True
-            else:
-                buy_exec = True
-                sell_exec = bool(x)
-        elif prev_pos == 1 and x:
-            sell_exec = True
-
-        buy_filled = False
-        if buy_exec:
-            open_price = open_arr[i]
-            high_price = high_arr[i]
-            low_price = low_arr[i]
-            close_price = close_arr[i]
-            volume = vol_arr[i] if vol_arr is not None else None
-            prev_close = prev_close_np[i] if prev_close_np[i] else None
-            if cons.enable_no_trade_day and is_no_trade_day(
-                open_price=open_price,
-                high_price=high_price,
-                low_price=low_price,
-                close_price=close_price,
-                volume=volume,
-            ):
-                buy_exec = False
-            elif cons.enable_limit and is_limit_locked(
-                open_price=open_price,
-                high_price=high_price,
-                low_price=low_price,
-                close_price=close_price,
-                prev_close=prev_close,
-                limit_up_pct=cons.limit_up_pct,
-                limit_down_pct=cons.limit_down_pct,
-                side="buy",
-                stock_code=stock_code_val,
-                stock_name=stock_name_val,
-            ):
-                buy_exec = False
-
-        if buy_exec:
-            open_price = open_arr[i]
-            exec_price = apply_slippage(open_price, "buy", tc.slippage_bps if is_cost_enabled(cfg) else 0.0)
-            close_i = close_arr[i]
-            equity_est = cash + shares * close_i
-            max_gross = float(getattr(cfg.portfolio, "max_gross_exposure", 1.0) or 1.0)
-            target_total = equity_est * max_gross
-            invested = shares * close_i
-            remaining_target = max(target_total - invested, 0.0)
-            budget = min(cash * (1 - cash_buffer_pct), remaining_target)
-            if budget > 0 and exec_price > 0:
-                qty = int(budget // exec_price)
-                qty = (qty // lot_size) * lot_size
-            else:
-                qty = 0
-            if cons.enable_volume_limit and vol_arr is not None:
-                max_qty = max_trade_qty(
-                    volume=vol_arr[i],
-                    participation_rate=float(cons.max_participation_rate),
-                    lot_size=lot_size,
-                )
-                if max_qty > 0:
-                    qty = min(qty, max_qty)
-
-            if qty > 0:
-                notional = qty * exec_price
-                slippage_cost = max(exec_price - open_price, 0.0) * qty
-                commission = 0.0
-                stamp_tax = 0.0
-                total_cost = slippage_cost
-                if is_cost_enabled(cfg):
-                    breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=slippage_cost)
-                    commission = breakdown.commission
-                    stamp_tax = breakdown.stamp_tax
-                    slippage_cost = breakdown.slippage_cost
-                    total_cost = breakdown.total
-                needed = notional + total_cost
-
-                if needed > cash and allow_partial_fill:
-                    affordable = max(cash - total_cost, 0.0)
-                    qty = int(affordable // exec_price)
-                    qty = (qty // lot_size) * lot_size
-                    if qty > 0:
-                        notional = qty * exec_price
-                        slippage_cost = max(exec_price - open_price, 0.0) * qty
-                        commission = 0.0
-                        stamp_tax = 0.0
-                        total_cost = slippage_cost
-                        if is_cost_enabled(cfg):
-                            breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=slippage_cost)
-                            commission = breakdown.commission
-                            stamp_tax = breakdown.stamp_tax
-                            slippage_cost = breakdown.slippage_cost
-                            total_cost = breakdown.total
-                        needed = notional + total_cost
-                    else:
-                        needed = 0.0
-                if needed > 0 and needed <= cash and qty > 0:
-                    cash -= needed
-                    shares += qty
-                    buy_price[i] = exec_price
-                    commission_arr[i] = commission
-                    stamp_arr[i] = stamp_tax
-                    slippage_arr[i] = slippage_cost
-                    total_cost_arr[i] = total_cost
-                    buy_filled = True
-
-        if buy_filled and pending_sell_on_buy:
-            pending_sell = True
-
-        if sell_exec and shares > 0:
-            open_price = open_arr[i]
-            high_price = high_arr[i]
-            low_price = low_arr[i]
-            close_price = close_arr[i]
-            volume = vol_arr[i] if vol_arr is not None else None
-            prev_close = prev_close_np[i] if prev_close_np[i] else None
-            if cons.enable_no_trade_day and is_no_trade_day(
-                open_price=open_price,
-                high_price=high_price,
-                low_price=low_price,
-                close_price=close_price,
-                volume=volume,
-            ):
-                sell_exec = False
-                pending_sell = True
-            elif cons.enable_limit and is_limit_locked(
-                open_price=open_price,
-                high_price=high_price,
-                low_price=low_price,
-                close_price=close_price,
-                prev_close=prev_close,
-                limit_up_pct=cons.limit_up_pct,
-                limit_down_pct=cons.limit_down_pct,
-                side="sell",
-                stock_code=stock_code_val,
-                stock_name=stock_name_val,
-            ):
-                sell_exec = False
-                pending_sell = True
-
-        if sell_exec and shares > 0:
-            exit_price_raw = open_arr[i] if (policy is not None and policy.sell_timing == "next_open") else close_arr[i]
-            exec_price = apply_slippage(exit_price_raw, "sell", tc.slippage_bps if is_cost_enabled(cfg) else 0.0)
-            qty_to_sell = shares
-            if cons.enable_volume_limit and vol_arr is not None:
-                max_qty = max_trade_qty(
-                    volume=vol_arr[i],
-                    participation_rate=float(cons.max_participation_rate),
-                    lot_size=lot_size,
-                )
-                if max_qty > 0:
-                    qty_to_sell = min(qty_to_sell, max_qty)
-                else:
-                    qty_to_sell = 0
-            if qty_to_sell <= 0:
-                pending_sell = True
-                sell_exec = False
-            if sell_exec and qty_to_sell > 0:
-                notional = qty_to_sell * exec_price
-                slippage_cost = max(exit_price_raw - exec_price, 0.0) * qty_to_sell
-                commission = 0.0
-                stamp_tax = 0.0
-                total_cost = slippage_cost
-                if is_cost_enabled(cfg):
-                    breakdown = cost_from_config(cfg, side="sell", notional=notional, slippage_cost=slippage_cost)
-                    commission = breakdown.commission
-                    stamp_tax = breakdown.stamp_tax
-                    slippage_cost = breakdown.slippage_cost
-                    total_cost = breakdown.total
-                cash += notional - total_cost
-                sell_price[i] = exec_price
-                commission_arr[i] = commission
-                stamp_arr[i] = stamp_tax
-                slippage_arr[i] = slippage_cost
-                total_cost_arr[i] = total_cost
-                shares -= qty_to_sell
-                pending_sell = shares > 0
-
-        position_value = shares * close_arr[i]
-        equity = cash + position_value
-        equity_arr[i] = equity
-        cash_arr[i] = cash
-        position_value_arr[i] = position_value
-        position[i] = 1 if shares > 0 else 0
-        shares_arr[i] = shares
-        if i == 0:
-            daily_return[i] = 0.0
-        else:
-            daily_return[i] = equity / prev_equity - 1 if prev_equity else 0.0
-        prev_equity = equity
-
-    df["position"] = position
-    df["shares"] = shares_arr
-    df["buy_price"] = buy_price
-    df["sell_price"] = sell_price
-    df["cash"] = cash_arr
-    df["position_value_abs"] = position_value_arr
-    df["position_value"] = position_value_arr / float(initial_capital)
-    df["equity"] = equity_arr
-    df["daily_return"] = daily_return
-    df["net_value"] = equity_arr / float(initial_capital)
-    df["utilization_rate"] = np.where(equity_arr != 0, position_value_arr / equity_arr, 0.0)
-    df["commission"] = commission_arr
-    df["stamp_tax"] = stamp_arr
-    df["slippage_cost"] = slippage_arr
-    df["total_cost"] = total_cost_arr
+    if cost_enabled:
+        pre_run = _simulate_cash_execution(
+            open_arr=open_arr,
+            high_arr=high_arr,
+            low_arr=low_arr,
+            close_arr=close_arr,
+            vol_arr=vol_arr,
+            entry=entry,
+            exit_=exit_,
+            initial_capital=initial_capital,
+            allow_intraday=allow_intraday,
+            sell_timing=str(getattr(policy, "sell_timing", "")),
+            lot_size=lot_size,
+            cash_buffer_pct=cash_buffer_pct,
+            allow_partial_fill=allow_partial_fill,
+            cons=cons,
+            cfg=cfg,
+            tc=tc,
+            stock_code_val=stock_code_val,
+            stock_name_val=stock_name_val,
+            cost_enabled=False,
+            collect_arrays=False,
+        )
+        pre_nv = float(pre_run.get("final_equity", 0.0)) / init_cap if init_cap else np.nan
+        post_nv = _safe_last_value(df["net_value"])
+        buy_exec = pd.Series(False, index=df.index)
+        sell_exec = pd.Series(False, index=df.index)
+        buy_exec.loc[~np.isnan(sim["buy_price"])] = True
+        sell_exec.loc[~np.isnan(sim["sell_price"])] = True
+        df.attrs["cost_summary"] = _build_cost_summary(
+            df,
+            buy_exec=buy_exec,
+            sell_exec=sell_exec,
+            pre_net_value=pre_nv,
+            post_net_value=post_nv,
+        )
     return df
 
 
