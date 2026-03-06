@@ -825,12 +825,17 @@ print(f"[WARN] MySQL 登录失败(user={cfg.mysql.user}), 已回退到 config.in
 
 | 模块 | 文件 | 重要性 | 说明 |
 |------|------|--------|------|
-| 滚动持仓分配 | `backtest/trading_allocator.py` | **极高** | 最复杂的模块（~480行），核心业务逻辑 |
-| 净值合并 | `backtest/net_value_merge.py` | **极高** | 多组合聚合、风控事件追踪 |
-| TopN 信号提取 | `backtest/signal_processor.py` | **高** | 排序、去重、候补填充 |
-| 交易计划构建 | `backtest/broker_plan.py` | **高** | 交易执行计划 |
-| 信号预检 | `backtest/signal_precheck.py` | **高** | 可交易性判断 |
 | 主入口 | `main.py`, `app/application.py` | **高** | 异常处理、配置验证 |
+
+### 已补基础测试（仍缺边界）
+
+| 模块 | 新增测试 | 说明 |
+|------|----------|------|
+| 滚动持仓分配 | `tests/test_trading_allocator_basic.py` | 基础路径与空槽位分配 |
+| 净值合并 | `tests/test_net_value_merge.py` | 重复日期对齐与合并输出 |
+| TopN 信号提取 | `tests/test_signal_processor_topn.py` | 排序/去重/候补 |
+| 交易计划构建 | `tests/test_broker_plan.py` | entry/exit 日期与价格类型 |
+| 信号预检 | `tests/test_signal_precheck.py` | 停牌/无量过滤 |
 
 ### 现有测试的不足
 
@@ -846,9 +851,6 @@ print(f"[WARN] MySQL 登录失败(user={cfg.mysql.user}), 已回退到 config.in
 
 ```
 tests/
-  test_trading_allocator.py      # 滚动分配：正常/边界/异常
-  test_net_value_merge.py        # 净值合并：多组合/单组合/空数据
-  test_signal_processor_topn.py  # TopN 提取：排序/去重/候补
   test_config_validation.py      # 配置验证：非法值/冲突/范围
   test_no_signals.py             # 无信号/空 TopN 的完整流程
   test_main_entry.py             # main() 异常处理和退出码
