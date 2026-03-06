@@ -76,7 +76,7 @@
 | P2-5 | 已修复 | 状态机统计不再二次扫描 |
 | P2-6 | 已修复 | 去除中间 Series 生成 |
 | P2-7 | 已修复 | TopN 候补填充改用预聚合映射 |
-| P2-8 | 已优化 | fast_pipeline 默认使用 threading 以减少序列化 |
+| P2-8 | 已优化 | fast_pipeline 可通过 `JOBLIB_BACKEND=threading` 避免序列化 |
 | P2-9 | 已澄清 | 上游未保证去重，保留预检去重 |
 | P3-1 | 已部分优化 | entry/exit 构建统一，next_open 与 close 共享 returns_calculator |
 | P3-2 | 已部分优化 | MemoryStore 增加子存储分组并迁移调用点 |
@@ -683,7 +683,7 @@ open_arr = open_s.to_numpy(dtype="float64", copy=False)           # ndarray
 
 loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的性能代价。
 
-**修复**: fast_pipeline 且未显式设置 `JOBLIB_BACKEND` 时，默认切换为 `threading`，避免进程间序列化成本；如需进程隔离仍可通过 `JOBLIB_BACKEND=loky` 复原。
+**修复**: 默认仍使用 `loky` 以保持 CPU 并行；如需避免进程间序列化成本，可显式设置 `JOBLIB_BACKEND=threading`。
 
 ---
 
@@ -718,7 +718,7 @@ loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的�
 
 **建议**: 抽取共享的核心逻辑（持仓状态转换、日收益计算）到 `core/returns_calculator.py`（已部分存在），各版本基于核心逻辑扩展。
 
-**进展**: `add_position_and_returns` 已复用 `core.returns_calculator.compute_positions_and_returns`，与 `add_position_and_returns_close` 的 Python 版本共享核心逻辑；四个版本的 `entry/exit` 构建逻辑已统一；现金版拆分为“执行层+会计层”，并可在启用成本时基于无成本执行得到 pre/post 净值。
+**进展**: `add_position_and_returns` 已复用 `core.returns_calculator.compute_positions_and_returns`，与 `add_position_and_returns_close` 的 Python 版本共享核心逻辑；四个版本的 `entry/exit` 构建逻辑已统一；next_open 版本补齐 `buy_price/sell_price/trade_return` 输出以对齐字段；现金版拆分为“执行层+会计层”，并可在启用成本时基于无成本执行得到 pre/post 净值。
 
 ---
 
@@ -761,7 +761,7 @@ BacktestError (base)
   +-- ExecutionError
 ```
 
-**进展**: `signal_processor`、`trading_allocator`、`engine_metrics` 的输入校验统一为 `DataValidationError`/`SignalExtractionError`，保留现有异常层次并提升一致性。
+**进展**: `signal_processor`、`trading_allocator`、`engine_metrics`、`net_value_merge`、`broker_runner` 的输入校验统一为 `DataValidationError`/`SignalExtractionError`，保留现有异常层次并提升一致性。
 
 ---
 

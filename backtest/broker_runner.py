@@ -20,6 +20,7 @@ from core import (
     get_run_logger,
     get_strategy_spec,
 )
+from core.exceptions import DataValidationError
 from core.global_store import require_store
 from core.normalizers import dedup_by_date_code
 from core.pipeline_io import is_fast_pipeline
@@ -124,7 +125,7 @@ def _assert_sorted_with_direction(
     name: str,
 ) -> None:
     if len(sort_cols) != len(sort_asc):
-        raise ValueError(f"{name} sort_cols/sort_asc 长度不一致: {len(sort_cols)} vs {len(sort_asc)}")
+        raise DataValidationError(f"{name} sort_cols/sort_asc 长度不一致: {len(sort_cols)} vs {len(sort_asc)}")
     if df.empty:
         return
     expected_index = df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").index.to_numpy()
@@ -149,9 +150,9 @@ def run_broker_portfolio(
     if logger is None and run_id and log_dir:
         logger = get_run_logger(run_id, log_dir)
     if signal_df is None or signal_df.empty:
-        raise ValueError("signal_df 为空，无法执行 broker 回测。")
+        raise DataValidationError("signal_df 为空，无法执行 broker 回测。")
     if not trade_days:
-        raise ValueError("trade_days 为空，无法执行 broker 回测。")
+        raise DataValidationError("trade_days 为空，无法执行 broker 回测。")
 
     signal_df = ensure_trade_date_normalized(signal_df.copy(), col=COL_TRADE_DATE)
 
@@ -217,7 +218,7 @@ def run_broker_portfolio(
 
     plans = build_trade_plan(signal_df, trade_days=trade_days, store=store, rank_map=rank_map)
     if not plans:
-        raise RuntimeError("broker 模式下未生成任何交易计划。")
+        raise DataValidationError("broker 模式下未生成任何交易计划。")
 
     entries_by_date: dict[pd.Timestamp, list[TradePlan]] = defaultdict(list)
     exits_by_date: dict[pd.Timestamp, list[TradePlan]] = defaultdict(list)

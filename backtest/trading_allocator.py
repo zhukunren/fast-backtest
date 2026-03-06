@@ -93,7 +93,7 @@ def build_trade_segments(
         raise DataValidationError("TopN 信号存在空 stock_code（请检查 merged_signals.csv / signal_df）。")
 
     if stock_df.empty:
-        raise RuntimeError("TopN 信号为空，无法生成滚动交易列表。")
+        raise DataValidationError("TopN 信号为空，无法生成滚动交易列表。")
 
     spec = get_strategy_spec()
     sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != COL_TRADE_DATE]
@@ -163,7 +163,7 @@ def build_trade_segments(
     ).normalize()
     trade_days = sorted(d for d in trade_days if cal_start_ts <= d <= cal_end_ts)
     if not trade_days:
-        raise RuntimeError("trade_days 过滤后为空：请检查传入的 trade_days 是否覆盖信号日期范围。")
+        raise DataValidationError("trade_days 过滤后为空：请检查传入的 trade_days 是否覆盖信号日期范围。")
 
     next_date_map = {trade_days[i]: trade_days[i + 1] for i in range(len(trade_days) - 1)}
 

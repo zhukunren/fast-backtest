@@ -380,8 +380,19 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
     )
 
     df["position"] = pd.Series(positions, index=df.index, dtype=int)
+    df["buy_price"] = df["open"].where(buy_exec, np.nan)
+    df["sell_price"] = df["open"].where(sell_exec, np.nan)
     df["daily_return"] = pd.Series(daily_returns, index=df.index, dtype="float64")
     df["net_value"] = _stable_net_value(df["daily_return"])
+
+    entry_price = df["buy_price"]
+    entry_price_ffill = entry_price.ffill()
+    trade_return = pd.Series(np.nan, index=df.index, dtype="float64")
+    valid_entry = entry_price_ffill.notna() & (entry_price_ffill.abs() > FLOAT_TOLERANCE)
+    mask_sell_valid = sell_exec & valid_entry
+    trade_return.loc[mask_sell_valid] = df.loc[mask_sell_valid, "sell_price"] / entry_price_ffill.loc[mask_sell_valid] - 1
+    trade_return.loc[sell_exec & (~valid_entry)] = 0.0
+    df["trade_return"] = trade_return
 
     if apply_costs:
         df = _apply_costs_rate(

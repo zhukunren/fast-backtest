@@ -13,6 +13,7 @@ from config import get_config
 from core import MemoryStore, get_strategy_spec
 from core.constants import COL_TRADE_DATE, POSITION_UTILIZATION_THRESHOLD
 from core.execution_policy import get_execution_policy
+from core.exceptions import DataValidationError
 from core.global_store import require_store
 from core.logging_utils import log_info, log_warn
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
@@ -191,7 +192,7 @@ def merge_net_value_from_trading_dfs(
 ) -> pd.DataFrame:
     execution_policy = execution_policy or get_execution_policy()
     if not trading_dfs:
-        raise ValueError("trading_dfs 为空，无法合并净值。")
+        raise DataValidationError("trading_dfs 为空，无法合并净值。")
 
     cfg = get_config()
     fast_pipeline = is_fast_pipeline(cfg)
@@ -208,7 +209,7 @@ def merge_net_value_from_trading_dfs(
     processed = {}
     for name, df in trading_dfs.items():
         if df is None or df.empty:
-            raise ValueError(f"{name}: trading_df 为空，无法计算净值。")
+            raise DataValidationError(f"{name}: trading_df 为空，无法计算净值。")
         if str(getattr(cfg.portfolio, "engine", "legacy")).lower() == "slot":
             processed_df = add_position_and_returns_cash(
                 df,
@@ -295,7 +296,7 @@ def merge_net_value_from_trading_dfs(
         return temp.reset_index()
 
     if not processed:
-        raise ValueError("processed 为空，无法合并净值。")
+        raise DataValidationError("processed 为空，无法合并净值。")
 
     merge_sources = processed
     if trade_days:
@@ -353,9 +354,9 @@ def merge_net_value_from_trading_dfs(
     pos_frames = []
     for name, df in merge_sources.items():
         if df is None or df.empty:
-            raise ValueError(f"{name}: processed df 为空。")
+            raise DataValidationError(f"{name}: processed df 为空。")
         if "trade_date" not in df.columns or "net_value" not in df.columns:
-            raise KeyError(f"{name}: 缺少 trade_date/net_value 列，无法合并净值。")
+            raise DataValidationError(f"{name}: 缺少 trade_date/net_value 列，无法合并净值。")
 
         util_col = None
         for col in ("final_position_ratio", "utilization_rate", "position"):
@@ -395,7 +396,7 @@ def merge_net_value_from_trading_dfs(
         pos_frames.append(pos_df)
 
     if not dfs:
-        raise ValueError("dfs 为空，无法合并净值。")
+        raise DataValidationError("dfs 为空，无法合并净值。")
 
     merged = pd.concat(dfs, axis=1, sort=True).sort_index()
     value_cols = list(merged.columns)
