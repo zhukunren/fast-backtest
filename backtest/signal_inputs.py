@@ -10,6 +10,7 @@ import pandas as pd
 
 from config import get_config
 from core import normalize_signal_frame
+from core.exceptions import DataValidationError
 from core.schema import SIGNAL_NORMALIZED_ATTR
 from data import get_trade_days_cached
 
@@ -22,7 +23,7 @@ def get_trade_days(start_date: str, end_date: str, exchange: str = "") -> list[p
     exchange = exchange or cfg.tushare.exchange
     days = get_trade_days_cached(start_date, end_date, exchange=exchange)
     if not days:
-        raise RuntimeError(
+        raise DataValidationError(
             f"trade_cal 为空：exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"
         )
     return list(days)

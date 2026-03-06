@@ -14,6 +14,7 @@ from core import (
     ensure_trade_date_normalized,
 )
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
+from core.exceptions import TradeSegmentError
 
 
 def extract_trade_segment(
@@ -29,15 +30,15 @@ def extract_trade_segment(
     optional_cols = ["volume"]
 
     if price_df is None or len(price_df) == 0:
-        raise ValueError("price_df 为空，无法提取交易段落。")
+        raise TradeSegmentError("price_df 为空，无法提取交易段落。")
 
     if COL_TRADE_DATE not in price_df.columns:
-        raise KeyError("price_df 缺少 trade_date 列，无法提取交易段落。")
+        raise TradeSegmentError("price_df 缺少 trade_date 列，无法提取交易段落。")
 
     df = price_df
     if preprocessed:
         if not pd.api.types.is_datetime64_any_dtype(df[COL_TRADE_DATE]):
-            raise TypeError("preprocessed=True 但 price_df['trade_date'] 不是 datetime64 类型。")
+            raise TradeSegmentError("preprocessed=True 但 price_df['trade_date'] 不是 datetime64 类型。")
 
     if not preprocessed:
         df = price_df.copy()
@@ -50,7 +51,7 @@ def extract_trade_segment(
 
     missing_cols = [c for c in base_cols if c not in df.columns]
     if missing_cols:
-        raise KeyError(f"price_df 缺少列 {missing_cols}，无法提取交易段落。")
+        raise TradeSegmentError(f"price_df 缺少列 {missing_cols}，无法提取交易段落。")
     cols_in = base_cols + [c for c in optional_cols if c in df.columns]
 
     start_date = pd.Timestamp(start_date).normalize()
@@ -58,11 +59,11 @@ def extract_trade_segment(
     buy_idxs = df.index[buy_mask]
 
     if buy_idxs.empty:
-        raise RuntimeError(f"提取交易段落失败：没有找到买入信号 trade_date={start_date}（price_df 内无对应 buy）。")
+        raise TradeSegmentError(f"提取交易段落失败：没有找到买入信号 trade_date={start_date}（price_df 内无对应 buy）。")
 
     start_pos = int(buy_idxs[0])
     if start_pos >= len(df) - 1:
-        raise RuntimeError(f"提取交易段落失败：买入信号位于样本最后一天 trade_date={start_date}，无法 next-bar-open 成交。")
+        raise TradeSegmentError(f"提取交易段落失败：买入信号位于样本最后一天 trade_date={start_date}，无法 next-bar-open 成交。")
 
     tail = df.iloc[start_pos + 1:]
     sell_idxs = tail.index[tail[SIGNAL_COL_DIRECTION] == DIRECTION_SELL]

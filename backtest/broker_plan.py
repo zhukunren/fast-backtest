@@ -20,6 +20,7 @@ from core import (
     get_execution_context,
     normalize_price_frame,
 )
+from core.exceptions import TradeSegmentError
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline
 from core.validators import normalize_direction_series
@@ -96,7 +97,7 @@ def build_trade_plan(
                 continue
             try:
                 seg = extract_trade_segment(price_df, signal_date, preprocessed=True)
-            except (KeyError, ValueError, RuntimeError) as exc:
+            except (TradeSegmentError, KeyError, ValueError, RuntimeError) as exc:
                 logger.warning(
                     "extract_trade_segment_failed code=%s date=%s error=%s",
                     code,
