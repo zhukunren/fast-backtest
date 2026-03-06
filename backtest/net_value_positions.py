@@ -553,6 +553,7 @@ def add_position_and_returns_cash(
     if "volume" in df.columns:
         vol_arr = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
+    df[SIGNAL_COL_DIRECTION] = direction
     entry, exit_, allow_intraday = _build_entry_exit_from_direction(
         direction,
         sell_timing=str(getattr(policy, "sell_timing", "")),
