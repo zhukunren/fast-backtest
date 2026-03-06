@@ -384,15 +384,11 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
     df["sell_price"] = df["open"].where(sell_exec, np.nan)
     df["daily_return"] = pd.Series(daily_returns, index=df.index, dtype="float64")
     df["net_value"] = _stable_net_value(df["daily_return"])
-
-    entry_price = df["buy_price"]
-    entry_price_ffill = entry_price.ffill()
-    trade_return = pd.Series(np.nan, index=df.index, dtype="float64")
-    valid_entry = entry_price_ffill.notna() & (entry_price_ffill.abs() > FLOAT_TOLERANCE)
-    mask_sell_valid = sell_exec & valid_entry
-    trade_return.loc[mask_sell_valid] = df.loc[mask_sell_valid, "sell_price"] / entry_price_ffill.loc[mask_sell_valid] - 1
-    trade_return.loc[sell_exec & (~valid_entry)] = 0.0
-    df["trade_return"] = trade_return
+    df["trade_return"] = _build_trade_return(
+        df["buy_price"],
+        df["sell_price"],
+        sell_exec=pd.Series(sell_exec, index=df.index),
+    )
 
     if apply_costs:
         df = _apply_costs_rate(
@@ -472,6 +468,21 @@ def _build_cost_summary(
         "cost_drag": cost_drag,
         "cost_rate_sum": cost_rate_sum,
     }
+
+
+def _build_trade_return(
+    buy_price: pd.Series,
+    sell_price: pd.Series,
+    *,
+    sell_exec: pd.Series,
+) -> pd.Series:
+    entry_price_ffill = buy_price.ffill()
+    trade_return = pd.Series(np.nan, index=buy_price.index, dtype="float64")
+    valid_entry = entry_price_ffill.notna() & (entry_price_ffill.abs() > FLOAT_TOLERANCE)
+    mask_sell_valid = sell_exec & valid_entry
+    trade_return.loc[mask_sell_valid] = sell_price.loc[mask_sell_valid] / entry_price_ffill.loc[mask_sell_valid] - 1
+    trade_return.loc[sell_exec & (~valid_entry)] = 0.0
+    return trade_return
 
 
 def _infer_exec_flags_close(
@@ -618,6 +629,14 @@ def add_position_and_returns_cash(
     df["stamp_tax"] = sim["stamp_tax"]
     df["slippage_cost"] = sim["slippage_cost"]
     df["total_cost"] = sim["total_cost"]
+    sell_exec = pd.Series(~np.isnan(sim["sell_price"]), index=df.index)
+    prev_pos = pd.Series(accounting["position"], index=df.index).shift(1).fillna(0).astype(int)
+    full_exit = sell_exec & (prev_pos == 1) & (df["position"] == 0)
+    df["trade_return"] = _build_trade_return(
+        df["buy_price"],
+        df["sell_price"],
+        sell_exec=full_exit,
+    )
 
     if cost_enabled:
         pre_run = _simulate_cash_execution(
@@ -898,16 +917,11 @@ def add_position_and_returns_close(
     df["sell_price"] = df["close"].where(sell_exec, np.nan)
     df["daily_return"] = pd.Series(daily_return, index=df.index, dtype="float64")
     df["net_value"] = _stable_net_value(df["daily_return"])
-
-    entry_price = df["open"].where(buy_exec, np.nan)
-    entry_price_ffill = entry_price.ffill()
-
-    trade_return = pd.Series(np.nan, index=df.index, dtype="float64")
-    valid_entry = entry_price_ffill.notna() & (entry_price_ffill.abs() > FLOAT_TOLERANCE)
-    mask_sell_valid = sell_exec & valid_entry
-    trade_return.loc[mask_sell_valid] = df.loc[mask_sell_valid, "sell_price"] / entry_price_ffill.loc[mask_sell_valid] - 1
-    trade_return.loc[sell_exec & (~valid_entry)] = 0.0
-    df["trade_return"] = trade_return
+    df["trade_return"] = _build_trade_return(
+        df["buy_price"],
+        df["sell_price"],
+        sell_exec=pd.Series(sell_exec, index=df.index),
+    )
 
     if apply_costs:
         df = _apply_costs_rate(df, buy_exec=buy_exec, sell_exec=sell_exec)

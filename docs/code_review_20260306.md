@@ -718,7 +718,7 @@ loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的�
 
 **建议**: 抽取共享的核心逻辑（持仓状态转换、日收益计算）到 `core/returns_calculator.py`（已部分存在），各版本基于核心逻辑扩展。
 
-**进展**: `add_position_and_returns` 已复用 `core.returns_calculator.compute_positions_and_returns`，与 `add_position_and_returns_close` 的 Python 版本共享核心逻辑；四个版本的 `entry/exit` 构建逻辑已统一；next_open 版本补齐 `buy_price/sell_price/trade_return` 输出以对齐字段；现金版拆分为“执行层+会计层”，并可在启用成本时基于无成本执行得到 pre/post 净值。
+**进展**: `add_position_and_returns` 已复用 `core.returns_calculator.compute_positions_and_returns`，与 `add_position_and_returns_close` 的 Python 版本共享核心逻辑；四个版本的 `entry/exit` 构建逻辑已统一；next_open 版本补齐 `buy_price/sell_price/trade_return` 输出以对齐字段；`trade_return` 计算抽取为公共逻辑，现金版在完全平仓日记录；现金版拆分为“执行层+会计层”，并可在启用成本时基于无成本执行得到 pre/post 净值。
 
 ---
 
@@ -761,7 +761,7 @@ BacktestError (base)
   +-- ExecutionError
 ```
 
-**进展**: `signal_processor`、`trading_allocator`、`engine_metrics`、`net_value_merge`、`broker_runner`、`signal_helpers`、`signal_inputs` 的输入校验统一为 `DataValidationError`/`SignalExtractionError`，`trading_segment` 失败路径统一为 `TradeSegmentError`，保留现有异常层次并提升一致性。
+**进展**: `signal_processor`、`trading_allocator`、`engine_metrics`、`net_value_merge`、`broker_runner`、`signal_helpers`、`signal_inputs`、`signal_segments`、`risk_control`、`portfolio_allocator` 的输入校验统一为 `DataValidationError`/`SignalExtractionError`，`trading_segment` 失败路径统一为 `TradeSegmentError`，保留现有异常层次并提升一致性。
 
 ---
 

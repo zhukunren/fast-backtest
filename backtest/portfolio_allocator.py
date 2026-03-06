@@ -5,6 +5,8 @@ from typing import Iterable, Tuple
 import numpy as np
 import pandas as pd
 
+from core.exceptions import DataValidationError
+
 
 def _safe_series(values: Iterable[float]) -> np.ndarray:
     arr = np.asarray(list(values), dtype="float64")
@@ -25,7 +27,7 @@ def allocate_weights(
         return []
     temp = df.copy()
     if "stock_code" not in temp.columns:
-        raise KeyError("signals missing stock_code")
+        raise DataValidationError("signals missing stock_code")
 
     if max_positions and max_positions > 0:
         temp = temp.head(int(max_positions))

@@ -5,6 +5,7 @@ from enum import Enum, auto
 import numpy as np
 import pandas as pd
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
+from core.exceptions import DataValidationError
 from core.validators import normalize_direction_series
 
 
@@ -313,13 +314,13 @@ def apply_risk_control(
             out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
         if out[COL_TRADE_DATE].isna().any():
             bad = out.loc[out[COL_TRADE_DATE].isna()].head(5).to_dict(orient="records")
-            raise ValueError(f"trade_date 存在 NaT（示例：{bad}）")
+            raise DataValidationError(f"trade_date 存在 NaT（示例：{bad}）")
         if not out[COL_TRADE_DATE].is_monotonic_increasing:
             out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
 
     for col in ("open", "close", SIGNAL_COL_DIRECTION):
         if col not in out.columns:
-            raise KeyError(f"risk_control 缺少列: {col}")
+            raise DataValidationError(f"risk_control 缺少列: {col}")
 
     direction = normalize_direction_series(out[SIGNAL_COL_DIRECTION])
     entry = direction.shift(1).eq(DIRECTION_BUY).to_numpy(dtype=bool)
@@ -348,7 +349,7 @@ def apply_risk_control(
     if "daily_return" in out.columns:
         daily_returns = pd.to_numeric(out["daily_return"], errors="raise").to_numpy(dtype="float64")
         if np.isnan(daily_returns).any():
-            raise ValueError("daily_return 存在 NaN，无法进行风控计算。")
+            raise DataValidationError("daily_return 存在 NaN，无法进行风控计算。")
     else:
         open_s = pd.to_numeric(out["open"], errors="raise")
         close_s = pd.to_numeric(out["close"], errors="raise")

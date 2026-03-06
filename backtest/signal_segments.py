@@ -17,6 +17,7 @@ from core import (
     SIGNAL_COL_DIRECTION,
     resolve_trade_function,
 )
+from core.exceptions import DataValidationError, TradeSegmentError
 from core.global_store import require_store
 from core.logging_utils import log_info, log_warn
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
@@ -47,9 +48,9 @@ def build_all_trade_segments(
         os.makedirs(output_dir, exist_ok=True)
 
     if df is None or df.empty:
-        raise ValueError("build_all_trade_segments: 输入 df 为空。")
+        raise DataValidationError("build_all_trade_segments: 输入 df 为空。")
     if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(df.columns):
-        raise KeyError("build_all_trade_segments: 输入 df 缺少 trade_date/stock_code 列。")
+        raise DataValidationError("build_all_trade_segments: 输入 df 缺少 trade_date/stock_code 列。")
 
     trade_func = resolve_trade_function(trade_func)
     execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
@@ -62,7 +63,7 @@ def build_all_trade_segments(
             .head(5)
             .to_dict(orient="records")
         )
-        raise ValueError(f"输入 df.trade_date 存在 NaT（示例：{bad}）")
+        raise DataValidationError(f"输入 df.trade_date 存在 NaT（示例：{bad}）")
 
     temp[COL_STOCK_CODE] = temp[COL_STOCK_CODE].astype(str).str.strip()
     if (temp[COL_STOCK_CODE] == "").any():
@@ -71,7 +72,7 @@ def build_all_trade_segments(
             .head(5)
             .to_dict(orient="records")
         )
-        raise ValueError(f"输入 df.stock_code 存在空值（示例：{bad}）")
+        raise DataValidationError(f"输入 df.stock_code 存在空值（示例：{bad}）")
 
     temp = temp.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
 
@@ -136,7 +137,7 @@ def build_all_trade_segments(
     if not all_trade_dates.empty:
         missing = [c for c in base_cols if c not in all_trade_dates.columns]
         if missing:
-            raise KeyError(f"all_trade_dates 缺少列 {missing}（请检查 add_position_and_returns_close 输出）。")
+            raise DataValidationError(f"all_trade_dates 缺少列 {missing}（请检查 add_position_and_returns_close 输出）。")
         all_trade_dates = all_trade_dates[base_cols]
 
     report_df = pd.DataFrame(report_rows)
@@ -166,7 +167,7 @@ def build_all_trade_segments(
 
     if failed:
         bad = report_df[report_df["status"] == "failed"].head(5).to_dict(orient="records")
-        raise RuntimeError(f"交易段落提取失败：failed={failed}/{total}（详情：{report_loc}）。示例：{bad}")
+        raise TradeSegmentError(f"交易段落提取失败：failed={failed}/{total}（详情：{report_loc}）。示例：{bad}")
 
 
 __all__ = ["build_all_trade_segments"]
