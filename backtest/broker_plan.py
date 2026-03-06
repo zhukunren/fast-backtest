@@ -20,7 +20,7 @@ from core import (
     get_execution_context,
     normalize_price_frame,
 )
-from core.exceptions import TradeSegmentError
+from core.exceptions import PriceDataError, TradeSegmentError
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline
 from core.validators import normalize_direction_series
@@ -50,7 +50,7 @@ def load_price_df(code: str, *, store: MemoryStore) -> pd.DataFrame:
 
     path = str(cfg.paths.stock_data / f"{code}_data.csv")
     if not os.path.exists(path):
-        raise FileNotFoundError(f"{code}: stock_data 文件不存在：{path}")
+        raise PriceDataError(f"{code}: stock_data 文件不存在：{path}")
 
     df_disk = pd.read_csv(path)
     df = normalize_price_frame(df_disk, stock_code=code, source="disk")
@@ -112,7 +112,7 @@ def build_trade_plan(
                     str(signal_date.date()),
                     exc,
                 )
-                raise RuntimeError(
+                raise TradeSegmentError(
                     f"extract_trade_segment 出现系统级异常: code={code} date={signal_date.date()} err={exc}"
                 ) from exc
 

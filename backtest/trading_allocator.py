@@ -25,7 +25,7 @@ from core.constants import DIRECTION_SELL, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.exceptions import PriceDataError
 from core.global_store import require_store
-from core.logging_utils import log_info
+from core.logging_utils import log_info, log_warn
 from core.market_rules import infer_limit_pct
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.price_cache import PriceDataCache
@@ -124,27 +124,6 @@ def build_trade_segments(
         sort_asc_full.append(True)
     stock_df = stock_df.sort_values(sort_cols_full, ascending=sort_asc_full, kind="mergesort").reset_index(drop=True)
 
-    signals_by_date: Dict[pd.Timestamp, list[str]] = {
-        d: g[COL_STOCK_CODE].astype(str).tolist()
-        for d, g in stock_df.groupby(COL_TRADE_DATE, sort=False)
-    }
-
-    # 候补信号（TopN 候选）用于递补：topn_candidate_factor>1 时尝试加载
-    candidate_by_date: Dict[pd.Timestamp, list[str]] = {}
-    cand_df = load_candidate_signals(
-        sort_cols=sort_cols_full,
-        sort_asc=sort_asc_full,
-        store=store,
-        cfg=cfg,
-        fast_pipeline=fast_pipeline,
-        signal_dir=cfg.paths.signal_data,
-    )
-    if cand_df is not None:
-        candidate_by_date = {
-            d: g[COL_STOCK_CODE].astype(str).tolist()
-            for d, g in cand_df.groupby(COL_TRADE_DATE, sort=False)
-        }
-
     cal_start_ts = stock_df[COL_TRADE_DATE].min()
     cal_end_ts = stock_df[COL_TRADE_DATE].max()
 
@@ -164,6 +143,57 @@ def build_trade_segments(
     trade_days = sorted(d for d in trade_days if cal_start_ts <= d <= cal_end_ts)
     if not trade_days:
         raise DataValidationError("trade_days 过滤后为空：请检查传入的 trade_days 是否覆盖信号日期范围。")
+
+    execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
+    if execution_policy is None:
+        raise DataValidationError(
+            "execution_policy 不能为空：请显式传入 execution_policy（或提供包含 execution_policy 的 ctx）。"
+        )
+    buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower()
+    end_day_filtered_topn = 0
+    end_day_filtered_candidate = 0
+    if buy_timing == "next_open":
+        last_trade_day = trade_days[-1]
+        last_mask = stock_df[COL_TRADE_DATE].eq(last_trade_day)
+        end_day_filtered_topn = int(last_mask.sum())
+        if end_day_filtered_topn:
+            stock_df = stock_df.loc[~last_mask].reset_index(drop=True)
+            log_warn(
+                "窗口末日信号无法 next_open 执行："
+                f"已过滤 {end_day_filtered_topn} 条 trade_date={last_trade_day.strftime('%Y-%m-%d')}。"
+            )
+
+    signals_by_date: Dict[pd.Timestamp, list[str]] = {
+        d: g[COL_STOCK_CODE].astype(str).tolist()
+        for d, g in stock_df.groupby(COL_TRADE_DATE, sort=False)
+    }
+
+    # 候补信号（TopN 候选）用于递补：topn_candidate_factor>1 时尝试加载
+    candidate_by_date: Dict[pd.Timestamp, list[str]] = {}
+    cand_df = load_candidate_signals(
+        sort_cols=sort_cols_full,
+        sort_asc=sort_asc_full,
+        store=store,
+        cfg=cfg,
+        fast_pipeline=fast_pipeline,
+        signal_dir=cfg.paths.signal_data,
+    )
+    if cand_df is not None:
+        if buy_timing == "next_open":
+            last_trade_day = trade_days[-1]
+            last_mask = cand_df[COL_TRADE_DATE].eq(last_trade_day)
+            end_day_filtered_candidate = int(last_mask.sum())
+            if end_day_filtered_candidate:
+                cand_df = cand_df.loc[~last_mask].reset_index(drop=True)
+        candidate_by_date = {
+            d: g[COL_STOCK_CODE].astype(str).tolist()
+            for d, g in cand_df.groupby(COL_TRADE_DATE, sort=False)
+        }
+    if end_day_filtered_candidate:
+        log_warn(
+            "窗口末日候补信号无法 next_open 执行："
+            f"已过滤 {end_day_filtered_candidate} 条 trade_date={trade_days[-1].strftime('%Y-%m-%d')}。"
+        )
 
     next_date_map = {trade_days[i]: trade_days[i + 1] for i in range(len(trade_days) - 1)}
 

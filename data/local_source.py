@@ -48,7 +48,7 @@ def _read_local_daily(
 ) -> pd.DataFrame:
     path = _resolve_local_price_path(local_dir, symbol_code)
     if path is None:
-        raise FileNotFoundError(f"本地行情文件不存在: {symbol_code} dir={local_dir}")
+        raise PriceDataError(f"本地行情文件不存在: {symbol_code} dir={local_dir}")
 
     df = pd.read_csv(path)
     if df.empty:

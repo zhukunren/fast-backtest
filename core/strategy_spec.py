@@ -10,6 +10,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from core.exceptions import ConfigurationError, StrategyError
+
 
 @dataclass(frozen=True)
 class StrategySpec:
@@ -69,7 +71,7 @@ class RiskControlSpec:
 
 def _require_bool(value: Any, *, field: str) -> bool:
     if value is None:
-        raise ValueError(f"{field} 不能为空（需要 bool 或可解析的字符串）")
+        raise ConfigurationError(f"{field} 不能为空（需要 bool 或可解析的字符串）")
     if isinstance(value, bool):
         return value
     s = str(value).strip().lower()
@@ -77,18 +79,18 @@ def _require_bool(value: Any, *, field: str) -> bool:
         return True
     if s in {"0", "false", "no", "n", "off"}:
         return False
-    raise ValueError(f"{field} 无法解析为 bool: {value!r} (支持 1/0, true/false, yes/no, on/off)")
+    raise ConfigurationError(f"{field} 无法解析为 bool: {value!r} (支持 1/0, true/false, yes/no, on/off)")
 
 
 def _require_int(value: Any, *, field: str, min_value: int = 1) -> int:
     if value is None:
-        raise ValueError(f"{field} 不能为空（需要 int 或可解析的字符串）")
+        raise ConfigurationError(f"{field} 不能为空（需要 int 或可解析的字符串）")
     try:
         v = int(str(value).strip())
     except Exception:
-        raise ValueError(f"{field} 无法解析为 int: {value!r}") from None
+        raise ConfigurationError(f"{field} 无法解析为 int: {value!r}") from None
     if v < min_value:
-        raise ValueError(f"{field} 必须 >= {min_value}，实际为 {v}")
+        raise ConfigurationError(f"{field} 必须 >= {min_value}，实际为 {v}")
     return v
 
 
@@ -104,7 +106,7 @@ def _optional_float(value: Any, *, field: str, default: float) -> float:
     try:
         return float(str(value).strip())
     except Exception:
-        raise ValueError(f"{field} 无法解析为 float: {value!r}") from None
+        raise ConfigurationError(f"{field} 无法解析为 float: {value!r}") from None
 
 
 def _parse_ratio_tuple(value: Any, *, field: str, default: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
@@ -115,12 +117,12 @@ def _parse_ratio_tuple(value: Any, *, field: str, default: tuple[float, float, f
         value = parts
     if isinstance(value, (list, tuple)):
         if len(value) != 4:
-            raise ValueError(f"{field} 需要 4 个数值，实际为 {len(value)}: {value!r}")
+            raise ConfigurationError(f"{field} 需要 4 个数值，实际为 {len(value)}: {value!r}")
         try:
             return tuple(float(x) for x in value)  # type: ignore[return-value]
         except Exception:
-            raise ValueError(f"{field} 无法解析为 float 列表: {value!r}") from None
-    raise ValueError(f"{field} 类型不支持: {type(value).__name__} (支持 list/tuple/逗号分隔字符串)")
+            raise ConfigurationError(f"{field} 无法解析为 float 列表: {value!r}") from None
+    raise ConfigurationError(f"{field} 类型不支持: {type(value).__name__} (支持 list/tuple/逗号分隔字符串)")
 
 
 def parse_sort_spec(raw: Any) -> tuple[tuple[str, bool], ...]:
@@ -131,7 +133,7 @@ def parse_sort_spec(raw: Any) -> tuple[tuple[str, bool], ...]:
     - [("a", False), ("b", True)]
     """
     if raw is None:
-        raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
+        raise ConfigurationError("sort_spec 不能为空（需要至少一个排序字段）")
 
     tokens: list[Any]
     if isinstance(raw, str):
@@ -139,7 +141,7 @@ def parse_sort_spec(raw: Any) -> tuple[tuple[str, bool], ...]:
     elif isinstance(raw, (list, tuple)):
         tokens = list(raw)
     else:
-        raise ValueError(f"sort_spec 类型不支持: {type(raw).__name__} (支持 str/list/tuple)")
+        raise ConfigurationError(f"sort_spec 类型不支持: {type(raw).__name__} (支持 str/list/tuple)")
 
     out: list[tuple[str, bool]] = []
     seen: set[str] = set()
@@ -181,7 +183,7 @@ def parse_sort_spec(raw: Any) -> tuple[tuple[str, bool], ...]:
         _add(s, ascending)
 
     if not out:
-        raise ValueError("sort_spec 不能为空（需要至少一个排序字段）")
+        raise ConfigurationError("sort_spec 不能为空（需要至少一个排序字段）")
     return tuple(out)
 
 
@@ -336,13 +338,13 @@ def _get_strategy_spec_cached() -> StrategySpec:
     global _strategy_module_cache
 
     if _strategy_module_cache is None:
-        raise RuntimeError("策略未初始化：请先加载策略并调用 set_strategy_module(...)。")
+        raise StrategyError("策略未初始化：请先加载策略并调用 set_strategy_module(...)。")
 
     tf = _strategy_module_cache
 
     meta = _collect_strategy_meta(tf)
     if not meta:
-        raise KeyError(
+        raise StrategyError(
             "策略必须定义 `STRATEGY_META`（或 STRATEGY_SPEC/STRATEGY_CONFIG）字典，"
             "包含: sort_spec, portfolio_num_j, portfolio_num_i。"
         )
@@ -353,7 +355,7 @@ def _get_strategy_spec_cached() -> StrategySpec:
         if k not in meta
     ]
     if missing:
-        raise KeyError(f"STRATEGY_META 缺少字段: {missing}")
+        raise StrategyError(f"STRATEGY_META 缺少字段: {missing}")
 
     num_j = _require_int(meta.get("portfolio_num_j"), field="portfolio_num_j", min_value=1)
     num_i = _require_int(meta.get("portfolio_num_i"), field="portfolio_num_i", min_value=1)
@@ -362,7 +364,7 @@ def _get_strategy_spec_cached() -> StrategySpec:
     if raw_top_n is not None:
         top_n_val = _require_int(raw_top_n, field="top_n", min_value=1)
         if top_n_val != top_n:
-            raise ValueError(
+            raise ConfigurationError(
                 f"top_n 已由 portfolio_num_j*portfolio_num_i 推导，"
                 f"无需显式配置（当前推导为 {top_n}，收到 {top_n_val}）"
             )
@@ -423,7 +425,7 @@ def get_strategy_module() -> Any:
     global _strategy_module_cache
 
     if _strategy_module_cache is None:
-        raise RuntimeError("策略未初始化：请先加载策略并调用 set_strategy_module(...)。")
+        raise StrategyError("策略未初始化：请先加载策略并调用 set_strategy_module(...)。")
     return _strategy_module_cache
 
 
@@ -433,11 +435,11 @@ def resolve_trade_function(trade_func: Optional[Callable] = None) -> Callable:
     """
     if trade_func is not None:
         if not callable(trade_func):
-            raise TypeError(f"trade_func 必须可调用，实际为: {type(trade_func).__name__}")
+            raise StrategyError(f"trade_func 必须可调用，实际为: {type(trade_func).__name__}")
         return trade_func
 
     module = get_strategy_module()
     fn = getattr(module, "trade_function", None)
     if not callable(fn):
-        raise AttributeError("策略模块缺少可调用的 trade_function。")
+        raise StrategyError("策略模块缺少可调用的 trade_function。")
     return fn

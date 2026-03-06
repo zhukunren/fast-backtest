@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import get_config
-from core import create_store, set_strategy_module
+from core import create_store, get_execution_context, set_strategy_module
 from strategies.base import BaseStrategy
 from backtest.trading_processor import build_trade_segments
 from backtest.net_value_processor import merge_net_value_from_trading_dfs
@@ -121,6 +121,7 @@ def _run_once(engine: str) -> pd.DataFrame:
         store = create_store()
         strategy = DummyStrategy()
         set_strategy_module(strategy)
+        policy = get_execution_context(get_config()).execution_policy
 
         signal_df, trade_days, price_df = _build_inputs()
         store.prices.stock_data_dict["000001.SZ"] = price_df
@@ -139,8 +140,13 @@ def _run_once(engine: str) -> pd.DataFrame:
             trade_days=list(trade_days),
             trade_func=strategy.trade_function,
             store=store,
+            execution_policy=policy,
         )
-        merged = merge_net_value_from_trading_dfs(trading_dfs, store=store)
+        merged = merge_net_value_from_trading_dfs(
+            trading_dfs,
+            store=store,
+            execution_policy=policy,
+        )
         return merged
 
 

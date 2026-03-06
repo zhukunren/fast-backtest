@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Iterable, List, Tuple
 
 from core.constants import COL_TRADE_DATE, COL_STOCK_CODE, SIGNAL_COL_DIRECTION
+from core.exceptions import DataValidationError
 
 
 @dataclass(frozen=True)
@@ -30,7 +31,7 @@ class SignalSchema:
 def ensure_required_columns(df, schema: SignalSchema) -> None:
     missing = [c for c in schema.required_cols if c not in df.columns]
     if missing:
-        raise KeyError(f"信号缺少必需列: {missing}")
+        raise DataValidationError(f"信号缺少必需列: {missing}")
 
 
 def normalize_sort_spec(spec: Iterable, allow_empty: bool = False) -> List[Tuple[str, bool]]:
@@ -54,5 +55,5 @@ def normalize_sort_spec(spec: Iterable, allow_empty: bool = False) -> List[Tuple
             else:
                 out.append((s, True))
     if not out and not allow_empty:
-        raise ValueError("sort_spec 不能为空（需要至少一个排序字段，且不含 trade_date）")
+        raise DataValidationError("sort_spec 不能为空（需要至少一个排序字段，且不含 trade_date）")
     return out

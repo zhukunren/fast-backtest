@@ -22,6 +22,7 @@ from core import (
 )
 from core.exceptions import DataValidationError
 from core.global_store import require_store
+from core.logging_utils import log_warn
 from core.normalizers import dedup_by_date_code
 from core.pipeline_io import is_fast_pipeline
 
@@ -213,12 +214,55 @@ def run_broker_portfolio(
     trade_days = [pd.Timestamp(d).normalize() for d in trade_days if pd.notna(d)]
     trade_days = sorted(trade_days)
     last_trade_date = trade_days[-1]
+
+    buy_timing = str(getattr(cfg.run, "exec_buy_timing", "")).strip().lower()
+    end_day_filtered = 0
+    if buy_timing == "next_open":
+        last_mask = signal_df[COL_TRADE_DATE].eq(last_trade_date)
+        end_day_filtered = int(last_mask.sum())
+        if end_day_filtered:
+            signal_df = signal_df.loc[~last_mask].reset_index(drop=True)
+            log_warn(
+                "broker 窗口末日信号无法 next_open 执行："
+                f"已过滤 {end_day_filtered} 条 trade_date={last_trade_date.strftime('%Y-%m-%d')}。",
+                logger,
+            )
+            if logger:
+                logger.info(
+                    "broker_end_day_filtered trade_date=%s dropped=%d",
+                    last_trade_date.strftime("%Y-%m-%d"),
+                    end_day_filtered,
+                )
+
     # Pre-convert to numpy datetime64 for fast comparisons in the loop
     trade_days_np = np.array(trade_days, dtype="datetime64[ns]")
 
     plans = build_trade_plan(signal_df, trade_days=trade_days, store=store, rank_map=rank_map)
     if not plans:
-        raise DataValidationError("broker 模式下未生成任何交易计划。")
+        log_warn("broker 模式下无可执行交易计划，返回空仓净值曲线。", logger)
+        df_out = pd.DataFrame(
+            {
+                COL_TRADE_DATE: trade_days,
+                "equity": [float(cfg.portfolio.initial_capital)] * len(trade_days),
+                "cash": [float(cfg.portfolio.initial_capital)] * len(trade_days),
+                "position_value": [0.0] * len(trade_days),
+                "utilization_rate": [0.0] * len(trade_days),
+                "net_value": [1.0] * len(trade_days),
+                "daily_return": [0.0] * len(trade_days),
+                "sum_net_value": [1.0] * len(trade_days),
+            }
+        )
+        if fast_pipeline:
+            store.portfolio.merged_net_value_df = df_out.copy()
+            store.portfolio.portfolio_orders_df = pd.DataFrame()
+            store.portfolio.portfolio_fills_df = pd.DataFrame()
+        else:
+            out_dir = cfg.paths.net_value_unique_date
+            out_dir.mkdir(parents=True, exist_ok=True)
+            df_out.to_csv(out_dir / "merged_net_value_with_sum.csv", index=False)
+            pd.DataFrame().to_csv(out_dir / "portfolio_orders.csv", index=False)
+            pd.DataFrame().to_csv(out_dir / "portfolio_fills.csv", index=False)
+        return df_out
 
     entries_by_date: dict[pd.Timestamp, list[TradePlan]] = defaultdict(list)
     exits_by_date: dict[pd.Timestamp, list[TradePlan]] = defaultdict(list)
@@ -349,6 +393,12 @@ def run_broker_portfolio(
                 if broker.position_qty(code) > 0:
                     pending_exits[code] = "open"
 
+        # recompute equity after exits for same-day re-entry budget (next_open)
+        held_codes_after = tuple(broker.positions.keys())
+        close_map_for_budget = _build_close_map_for_codes(price_meta, codes=held_codes_after, date_np=date_np)
+        equity_for_budget = broker.mark_to_market(close_map_for_budget, trade_date=str(date.date()), log_missing=True)
+        invested_value = equity_for_budget - broker.cash
+
         # process entries
         entries = entries_by_date.get(date, [])
         if entries:
@@ -387,7 +437,7 @@ def run_broker_portfolio(
             weight_map = {code: w for code, w in weights}
 
             max_gross = float(cfg.portfolio.max_gross_exposure or 1.0)
-            target_total = equity_before * max_gross
+            target_total = equity_for_budget * max_gross
             remaining_target = max(target_total - invested_value, 0.0)
             available_cash = broker.cash * (1 - float(cfg.portfolio.cash_buffer_pct))
             if available_cash < 0:
@@ -436,9 +486,9 @@ def run_broker_portfolio(
                 existing_value = 0.0
                 pos = broker.positions.get(plan.stock_code)
                 if pos is not None:
-                    ref_price = close_map_before.get(plan.stock_code, price)
+                    ref_price = close_map_for_budget.get(plan.stock_code, price)
                     existing_value = float(pos.qty) * float(ref_price)
-                max_allowed = equity_before * max_single
+                max_allowed = equity_for_budget * max_single
                 remaining_allow = max(max_allowed - existing_value, 0.0)
                 budget = min(budget, remaining_allow)
                 if budget <= 0:

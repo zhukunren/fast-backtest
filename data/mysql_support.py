@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 from config import MysqlConfig, get_config
+from core.exceptions import DataSourceError, DataValidationError
 
 
 class TableNotFoundError(Exception):
@@ -27,10 +28,10 @@ def _quote_sql_identifier(identifier: str, *, kind: str, allow_dot: bool = False
     """
     raw = str(identifier or "").strip()
     if raw == "":
-        raise ValueError(f"SQL {kind} 不能为空")
+        raise DataValidationError(f"SQL {kind} 不能为空")
     pattern = _SQL_TABLE_IDENT_RE if allow_dot else _SQL_COLUMN_IDENT_RE
     if not pattern.fullmatch(raw):
-        raise ValueError(f"非法 SQL {kind}: {identifier!r}")
+        raise DataValidationError(f"非法 SQL {kind}: {identifier!r}")
     return f"`{raw}`"
 
 
@@ -105,7 +106,7 @@ def _get_mysql_engine(db_name: str):
         from sqlalchemy import create_engine, text
         from sqlalchemy.exc import SQLAlchemyError
     except Exception as exc:
-        raise RuntimeError(f"SQLAlchemy 未安装，无法连接 MySQL: {exc}") from exc
+        raise DataSourceError(f"SQLAlchemy 未安装，无法连接 MySQL: {exc}") from exc
 
     def _build_engine(mysql_cfg: MysqlConfig):
         return create_engine(
@@ -127,17 +128,17 @@ def _get_mysql_engine(db_name: str):
     except SQLAlchemyError as exc:
         err_msg = _format_sa_error(exc)
         if not _is_access_denied(err_msg):
-            raise ConnectionError(
+            raise DataSourceError(
                 f"创建/验证 SQLAlchemy engine 失败: db={db_name!r} url={url!r} err={err_msg}"
             ) from exc
 
         fallback_cfg = _load_mysql_cfg_from_files()
         if fallback_cfg is None:
-            raise ConnectionError(
+            raise DataSourceError(
                 f"SQL 登录被拒绝，且无法加载本地配置进行回退: db={db_name!r} user={cfg.mysql.user!r}"
             ) from exc
         if fallback_cfg.user == cfg.mysql.user and fallback_cfg.password == cfg.mysql.password:
-            raise ConnectionError(
+            raise DataSourceError(
                 f"SQL 登录被拒绝: db={db_name!r} user={cfg.mysql.user!r} err={err_msg}"
             ) from exc
 
@@ -149,7 +150,7 @@ def _get_mysql_engine(db_name: str):
             return fallback_engine
         except SQLAlchemyError as exc2:
             err_msg2 = _format_sa_error(exc2)
-            raise ConnectionError(
+            raise DataSourceError(
                 "主凭据与回退凭据均认证失败: "
                 f"primary_user={cfg.mysql.user!r} fallback_user={fallback_cfg.user!r} "
                 f"db={db_name!r} err_primary={err_msg} err_fallback={err_msg2}"

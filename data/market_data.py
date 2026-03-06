@@ -241,12 +241,26 @@ def read_thsindex_daily_from_mysql(
         if not any(str(c).lower() == "trade_date" for c in raw_cols):
             raw_cols.insert(0, "trade_date")
 
-        col_candidates.append(raw_cols)
-        if any(str(c).lower() == "volume" for c in raw_cols) and not any(
-            str(c).lower() == "vol" for c in raw_cols
-        ):
+        candidates: list[list[str]] = [raw_cols]
+        has_volume = any(str(c).lower() == "volume" for c in raw_cols)
+        has_vol = any(str(c).lower() == "vol" for c in raw_cols)
+        if has_volume and not has_vol:
             raw_cols_alt = ["vol" if str(c).lower() == "volume" else c for c in raw_cols]
-            col_candidates.append(raw_cols_alt)
+            candidates.append(raw_cols_alt)
+        if has_volume:
+            raw_cols_no_volume = [c for c in raw_cols if str(c).lower() != "volume"]
+            candidates.append(raw_cols_no_volume)
+        if has_vol:
+            raw_cols_no_vol = [c for c in raw_cols if str(c).lower() != "vol"]
+            candidates.append(raw_cols_no_vol)
+
+        seen_candidates: set[tuple[str, ...]] = set()
+        for cols in candidates:
+            key = tuple(str(c).lower() for c in cols)
+            if key in seen_candidates:
+                continue
+            seen_candidates.add(key)
+            col_candidates.append(cols)
 
     where: list[str] = []
     params: dict[str, str] = {}
@@ -292,7 +306,9 @@ def read_thsindex_daily_from_mysql(
 
     df = None
     used_table_name: str | None = None
+    used_columns: list[str] | None = None
     last_key_error: KeyError | None = None
+    last_col_error: DataValidationError | None = None
     last_table_not_found: FileNotFoundError | None = None
     for tname in table_candidates:
         for raw_cols in col_candidates:
@@ -304,9 +320,16 @@ def read_thsindex_daily_from_mysql(
             try:
                 df = _read_table(tname, cols_sql, wanted_cols)
                 used_table_name = tname
+                used_columns = raw_cols
                 break
             except KeyError as exc:
                 last_key_error = exc
+                continue
+            except DataValidationError as exc:
+                msg = str(exc)
+                if ("查询列不存在" not in msg) and ("缺少列" not in msg):
+                    raise
+                last_col_error = exc
                 continue
             except FileNotFoundError as exc:
                 last_table_not_found = exc
@@ -317,6 +340,8 @@ def read_thsindex_daily_from_mysql(
     if df is None:
         if last_key_error is not None:
             raise last_key_error
+        if last_col_error is not None:
+            raise last_col_error
         if last_table_not_found is not None:
             if alt_table_name and alt_table_name != table_name:
                 raise FileNotFoundError(
@@ -347,7 +372,7 @@ def read_thsindex_daily_from_mysql(
     df = _normalize_ths_index_code_column(df)
     if "vol" in df.columns and "volume" not in df.columns:
         df["volume"] = df["vol"]
-    return _select_ths_index_columns(df, columns)
+    return _select_ths_index_columns(df, used_columns)
 
 
 def read_thsindex_member_from_mysql(ths_index_code: str) -> pd.DataFrame:
@@ -399,6 +424,7 @@ def read_ohlcv_from_mysql(
     name_candidates = ["stock_name", None]
     vol_candidates = ("volume", "vol")
     last_key_error = None
+    last_col_error: DataValidationError | None = None
     for name_col in name_candidates:
         for vol_col in vol_candidates:
             req_cols = list(base_cols)
@@ -426,9 +452,23 @@ def read_ohlcv_from_mysql(
             except KeyError as exc:
                 last_key_error = exc
                 continue
+            except DataValidationError as exc:
+                msg = str(exc)
+                if ("查询列不存在" not in msg) and ("缺少列" not in msg):
+                    raise
+                last_col_error = exc
+                continue
+            except DataValidationError as exc:
+                msg = str(exc)
+                if ("查询列不存在" not in msg) and ("缺少列" not in msg):
+                    raise
+                last_col_error = exc
+                continue
 
     if last_key_error is not None:
         raise last_key_error
+    if last_col_error is not None:
+        raise last_col_error
     raise PriceDataError(f"读取行情失败: symbol_code={symbol_code!r}")
 
 

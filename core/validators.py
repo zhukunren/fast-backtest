@@ -5,6 +5,8 @@ import math
 
 import pandas as pd
 
+from core.exceptions import DataValidationError
+
 from core.constants import (
     DIRECTION_BUY,
     DIRECTION_SELL,
@@ -38,7 +40,7 @@ def normalize_direction(value: Any, *, strict: bool = False) -> str:
     if s in VALID_DIRECTIONS:
         return s
     if strict:
-        raise ValueError(f"direction invalid: {value!r}")
+        raise DataValidationError(f"direction invalid: {value!r}")
     return DIRECTION_NONE
 
 

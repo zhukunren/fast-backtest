@@ -145,13 +145,13 @@ class SimpleBroker:
                 self.cost_cfg,
                 side="buy",
                 notional=notional,
-                slippage_cost=slippage_cost,
+                slippage_cost=0.0,
             )
             commission = breakdown.commission
             stamp_tax = breakdown.stamp_tax
             total_cost = breakdown.total
         else:
-            total_cost = slippage_cost
+            total_cost = 0.0
 
         needed = float(math.fsum([notional, float(total_cost)]))
         if needed > self.cash:
@@ -193,13 +193,13 @@ class SimpleBroker:
                     self.cost_cfg,
                     side="buy",
                     notional=notional,
-                    slippage_cost=slippage_cost,
+                    slippage_cost=0.0,
                 )
                 commission = breakdown.commission
                 stamp_tax = breakdown.stamp_tax
                 total_cost = breakdown.total
             else:
-                total_cost = slippage_cost
+                total_cost = 0.0
             needed = float(math.fsum([notional, float(total_cost)]))
 
         order_id = self._next_order_id()
@@ -286,13 +286,13 @@ class SimpleBroker:
                 self.cost_cfg,
                 side="sell",
                 notional=notional,
-                slippage_cost=slippage_cost,
+                slippage_cost=0.0,
             )
             commission = breakdown.commission
             stamp_tax = breakdown.stamp_tax
             total_cost = breakdown.total
         else:
-            total_cost = slippage_cost
+            total_cost = 0.0
 
         proceeds = float(math.fsum([float(notional), -float(total_cost)]))
         order_id = self._next_order_id()

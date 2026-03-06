@@ -52,6 +52,8 @@
 | P0-5 | 已修复 | 合并后新增 `avg_position_value` 并明确语义 |
 | P0-6 | 已修复 | T+1 shift 失败改为同日卖出兜底，不再丢失交易 |
 | P0-7 | 已修复 | 预检单股异常不再中断全流程，改为告警放行 |
+| P0-8 | 已修复 | 止损触发后的净值曲线使用覆盖后的信号 |
+| P0-9 | 已修复 | broker next_open 卖出后同日买入预算使用更新后的持仓 |
 | P1-1 | 已修复 | 基准收益改为 close-to-close |
 | P1-2 | 已修复 | ST 判断改为按行读取 `stock_name` |
 | P1-3 | 已澄清 | 增加注释说明 next_open 的 shift 对齐语义 |
@@ -69,6 +71,7 @@
 | P1-15 | 已修复 | 将环境变量显式传入 worker |
 | P1-16 | 已修复 | fast_pipeline 裁剪仅在不写输出时启用 |
 | P1-17 | 已修复 | 新增 `avg_net_value`，保留 `sum_net_value` 兼容 |
+| P1-18 | 已修复 | 滑点不再被重复扣减（broker/现金路径） |
 | P2-1 | 已优化 | 预检向量化，批量判断可成交 |
 | P2-2 | 已优化 | `backtest_results` 跳过重复排序（仍保留 copy） |
 | P2-3 | 已修复 | 日期索引改为 `to_numpy()` |
@@ -78,9 +81,9 @@
 | P2-7 | 已修复 | TopN 候补填充改用预聚合映射 |
 | P2-8 | 已优化 | fast_pipeline 可通过 `JOBLIB_BACKEND=threading` 避免序列化 |
 | P2-9 | 已澄清 | 上游未保证去重，保留预检去重 |
-| P3-1 | 已部分优化 | entry/exit 构建统一，next_open 与 close 共享 returns_calculator |
+| P3-1 | 已部分优化 | entry/exit 构建统一，next_open 与 close 共享 returns_calculator，补齐 close_jit 对齐测试 |
 | P3-2 | 已部分优化 | MemoryStore 增加子存储分组并迁移调用点 |
-| P3-3 | 已部分优化 | 关键路径统一为 BacktestError 子类 |
+| P3-3 | 已部分优化 | 关键路径统一为 BacktestError 子类（覆盖 strategy_spec/validators/signal_schema/mysql_support 等） |
 | P3-4 | 已修复 | 策略接口文档与代码一致化 |
 | P3-5 | 不适用 | 缓存 key 已包含日期范围 |
 | P3-6 | 已修复 | MySQL 回退日志改为 logger 输出 |
@@ -308,6 +311,36 @@ for code, g in df.groupby(COL_STOCK_CODE, sort=False):
 如果某只股票的行情数据异常（如列缺失、类型错误），会导致整个 `precheck_tradable` 函数抛出异常，所有股票的预检结果丢失。
 
 **修复建议**: 在 `for code, g in ...` 循环内添加 try-except，对单只股票的异常记录日志后 continue。
+
+---
+
+### P0-8: 止损触发未反映到净值曲线
+
+| 属性 | 值 |
+|------|------|
+| **文件** | `backtest/engine_metrics.py` |
+| **类型** | 逻辑 Bug |
+| **影响** | 净值曲线与止损成交不一致 |
+
+**问题描述**:
+`backtest_results` 在启用止损时会写入 `direction_override`，但仍把旧的 `buy_trade/sell_trade` 传给 `build_daily_equity_curve`。当传入 buy/sell 数组时，函数不会再读取 `direction`，导致止损卖出未进入净值曲线。
+
+**修复**: 在止损覆盖后重新用覆盖后的 `direction` 运行一次状态机，生成新的 buy/sell 供净值曲线使用。
+
+---
+
+### P0-9: broker next_open 卖出后同日无法再买入
+
+| 属性 | 值 |
+|------|------|
+| **文件** | `backtest/broker_runner.py` |
+| **类型** | 资金约束错误 |
+| **影响** | 同日卖出后的资金未计入买入预算，系统性欠配仓 |
+
+**问题描述**:
+`broker_runner` 在处理卖出前计算 `equity_before/invested_value`，卖出后现金增加，但买入预算仍用卖出前的 `invested_value`，导致 next_open 同日卖后买被错误限制。
+
+**修复**: 卖出后重新 mark-to-market，并用更新后的 `equity/holding` 计算预算。
 
 ---
 
@@ -574,6 +607,19 @@ _write_completed_metadata() -> meta["extra"]["status"] = "completed"  (可能覆
 
 ---
 
+### P1-18: 滑点重复扣减导致成本高估
+
+| 属性 | 值 |
+|------|-----|
+| **文件** | `backtest/broker.py`, `backtest/net_value_positions.py` |
+| **类型** | 计算偏差 |
+
+执行价已应用滑点后，现金扣减仍叠加 `slippage_cost`，导致滑点被重复扣减。
+
+**修复**: 成本只保留佣金/印花税；滑点通过执行价体现，并单独记录 `slippage_cost` 供统计使用。
+
+---
+
 ## 三、性能问题 (P2)
 
 ### P2-1: `signal_precheck.py` 逐行 Python 循环
@@ -718,7 +764,7 @@ loky 进程返回的 DataFrame 需要跨进程序列化，是当前架构下的�
 
 **建议**: 抽取共享的核心逻辑（持仓状态转换、日收益计算）到 `core/returns_calculator.py`（已部分存在），各版本基于核心逻辑扩展。
 
-**进展**: `add_position_and_returns` 已复用 `core.returns_calculator.compute_positions_and_returns`，与 `add_position_and_returns_close` 的 Python 版本共享核心逻辑；四个版本的 `entry/exit` 构建逻辑已统一；next_open 版本补齐 `buy_price/sell_price/trade_return` 输出以对齐字段；`trade_return` 计算抽取为公共逻辑，现金版在完全平仓日记录；JIT 路径补齐 direction 规范化，字段一致性对齐；现金版拆分为“执行层+会计层”，并可在启用成本时基于无成本执行得到 pre/post 净值。
+**进展**: `add_position_and_returns` 已复用 `core.returns_calculator.compute_positions_and_returns`，与 `add_position_and_returns_close` 的 Python 版本共享核心逻辑；四个版本的 `entry/exit` 构建逻辑已统一；next_open 版本补齐 `buy_price/sell_price/trade_return` 输出以对齐字段；`trade_return` 计算抽取为公共逻辑，现金版在完全平仓日记录；JIT 路径补齐 direction 规范化，字段一致性对齐；现金版拆分为“执行层+会计层”，并可在启用成本时基于无成本执行得到 pre/post 净值；新增 close_jit 与 Python 输出一致性测试（numba 可用时执行）。
 
 ---
 
@@ -761,7 +807,7 @@ BacktestError (base)
   +-- ExecutionError
 ```
 
-**进展**: `signal_processor`、`trading_allocator`、`engine_metrics`、`net_value_merge`、`broker_runner`、`signal_helpers`、`signal_inputs`、`signal_segments`、`risk_control`、`portfolio_allocator`、`engine_single_stock`、`state_machine`、`core.invariants`、`core.schema`、`data.trade_calendar`、`data.universe_utils`、`core.models` 的输入校验统一为 `DataValidationError`/`SignalExtractionError`；数据源异常统一为 `DataSourceError`；`trading_segment` 失败路径统一为 `TradeSegmentError`，保留现有异常层次并提升一致性。
+**进展**: `signal_processor`、`trading_allocator`、`engine_metrics`、`net_value_merge`、`broker_runner`、`signal_helpers`、`signal_inputs`、`signal_segments`、`risk_control`、`portfolio_allocator`、`engine_single_stock`、`state_machine`、`core.invariants`、`core.schema`、`core.signal_schema`、`core.validators`、`core.strategy_spec`、`core.global_store`、`data.trade_calendar`、`data.universe_utils`、`data.mysql_support`、`data.local_source`、`core.models` 的输入校验统一为 `DataValidationError`/`SignalExtractionError`；数据源异常统一为 `DataSourceError`；`trading_segment` 失败路径统一为 `TradeSegmentError`，补齐 `broker_plan` 与 `net_value_positions` 相关异常类型一致性。
 
 ---
 
@@ -833,8 +879,13 @@ print(f"[WARN] MySQL 登录失败(user={cfg.mysql.user}), 已回退到 config.in
 |------|----------|------|
 | 滚动持仓分配 | `tests/test_trading_allocator_basic.py` | 基础路径与空槽位分配 |
 | 净值合并 | `tests/test_net_value_merge.py` | 重复日期对齐与合并输出 |
+| 净值计算（close_jit） | `tests/test_net_value_positions_close_jit.py` | close_jit 与 Python 输出一致性 |
+| 行情读取回退 | `tests/test_read_ohlcv_fallback.py` | stock_name/volume 缺失时自动回退 |
+| 指数行情回退 | `tests/test_read_thsindex_fallback.py` | ths index 缺失 volume 时自动回退 |
 | TopN 信号提取 | `tests/test_signal_processor_topn.py` | 排序/去重/候补 |
 | 交易计划构建 | `tests/test_broker_plan.py` | entry/exit 日期与价格类型 |
+| broker 同日卖后买 | `tests/test_broker_same_day_rebuy.py` | next_open 同日卖后买预算 |
+| broker 滑点扣减 | `tests/test_broker_slippage_cost.py` | 滑点不重复扣减 |
 | 信号预检 | `tests/test_signal_precheck.py` | 停牌/无量过滤 |
 | 无信号场景 | `tests/test_no_signals.py` | fast_pipeline 空信号报错 |
 | 配置验证 | `tests/test_config_validation.py` | 日期范围/成本/引擎等校验 |
@@ -847,7 +898,7 @@ print(f"[WARN] MySQL 登录失败(user={cfg.mysql.user}), 已回退到 config.in
 | 无集成测试 | `test_end_to_end_consistency.py` 需要数据库连接，无法在 CI 中运行 |
 | 无边界条件测试 | 缺少：无信号、空 TopN、配置冲突、日期异常等场景 |
 | 无并发安全测试 | 全局状态在多进程 Joblib 中的行为未验证 |
-| 部分模块仅间接测试 | `add_position_and_returns_close` 仅在 `test_execution_semantics.py` 中被间接覆盖 |
+| JIT 边界测试不足 | `add_position_and_returns_close_jit` 仅补基础一致性，缺少异常/性能边界 |
 
 ### 建议新增的测试文件
 
@@ -871,6 +922,8 @@ tests/
 | P0-5 | position_value 合并计算语义不明 | net_value_merge.py | 415 |
 | P0-6 | T+1 shift 失败交易丢弃 | state_machine.py | 147-158 |
 | P0-7 | 预检循环无异常处理 | signal_precheck.py | 57-155 |
+| P0-8 | 止损交易未反映到净值曲线 | engine_metrics.py | 440-451 |
+| P0-9 | broker 同日卖后买预算偏保守 | broker_runner.py | 265-405 |
 
 ### P1 -- 近期修复（影响计算精度、一致性或安全性）
 
@@ -893,6 +946,7 @@ tests/
 | P1-15 | loky 子进程环境变量传播不确定 | engine_batch.py | 120-123 |
 | P1-16 | fast_pipeline 裁剪价格序列 | engine_one_stock.py | 174-179 |
 | P1-17 | sum_net_value 命名误导 | net_value_merge.py | 405 |
+| P1-18 | 滑点重复扣减 | broker.py / net_value_positions.py | 121/186 |
 
 ### P2 -- 性能优化
 
@@ -965,4 +1019,4 @@ tests/
 | `core/returns_calculator.py` | 127 | 完整 |
 | `strategies/base.py` | 40 | 完整 |
 | `main.py` | 16 | 完整 |
-| `tests/*.py` (14 files) | ~1500 | 覆盖率评估 |
+| `tests/*.py` (33 files) | ~1500 | 覆盖率评估 |

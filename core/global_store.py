@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from core.exceptions import ConfigurationError
+
 
 @dataclass(slots=True)
 class SignalStore:
@@ -245,5 +247,5 @@ def create_store() -> MemoryStore:
 
 def require_store(store: MemoryStore | None, *, name: str) -> MemoryStore:
     if store is None:
-        raise ValueError(f"{name}: store 不能为空，请显式传入 MemoryStore。")
+        raise ConfigurationError(f"{name}: store 不能为空，请显式传入 MemoryStore。")
     return store

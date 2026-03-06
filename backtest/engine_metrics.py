@@ -441,6 +441,21 @@ def backtest_results(
         if override is not None and len(override) == len(df):
             df_equity = df.copy()
             df_equity[SIGNAL_COL_DIRECTION] = override
+            directions = normalize_direction_series(df_equity[SIGNAL_COL_DIRECTION]).to_numpy()
+            buy_raw = directions == DIRECTION_BUY
+            sell_raw = directions == DIRECTION_SELL
+            trade_dates = df_equity.index.strftime("%Y-%m-%d").to_numpy()
+            shift_t1_sell = bool(getattr(policy, "shift_t1_sell", False))
+            if str(getattr(policy, "sell_timing", "")).lower() == "next_open":
+                shift_t1_sell = False
+            buy_trade, sell_trade = apply_trade_state_machine(
+                buy_raw,
+                sell_raw,
+                trade_dates=trade_dates,
+                stock_code=stock_code,
+                print_on_shift=False,
+                shift_t1_sell=shift_t1_sell,
+            )
     equity_curve = build_daily_equity_curve(
         df_equity,
         trades_df,

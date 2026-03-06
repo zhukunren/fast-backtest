@@ -18,6 +18,7 @@ from core.constants import (
     SIGNAL_COL_DIRECTION,
 )
 from core.execution_policy import get_execution_policy
+from core.exceptions import ConfigurationError
 from core.logging_utils import log_warn
 from core.returns_calculator import compute_positions_and_returns
 from core.validators import normalize_direction_series
@@ -185,12 +186,11 @@ def _simulate_cash_execution(
                 slippage_cost = max(exec_price - open_price, 0.0) * qty
                 commission = 0.0
                 stamp_tax = 0.0
-                total_cost = slippage_cost
+                total_cost = 0.0
                 if cost_enabled:
-                    breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=slippage_cost)
+                    breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=0.0)
                     commission = breakdown.commission
                     stamp_tax = breakdown.stamp_tax
-                    slippage_cost = breakdown.slippage_cost
                     total_cost = breakdown.total
                 needed = notional + total_cost
 
@@ -203,12 +203,11 @@ def _simulate_cash_execution(
                         slippage_cost = max(exec_price - open_price, 0.0) * qty
                         commission = 0.0
                         stamp_tax = 0.0
-                        total_cost = slippage_cost
+                        total_cost = 0.0
                         if cost_enabled:
-                            breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=slippage_cost)
+                            breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=0.0)
                             commission = breakdown.commission
                             stamp_tax = breakdown.stamp_tax
-                            slippage_cost = breakdown.slippage_cost
                             total_cost = breakdown.total
                         needed = notional + total_cost
                     else:
@@ -280,12 +279,11 @@ def _simulate_cash_execution(
                 slippage_cost = max(exit_price_raw - exec_price, 0.0) * qty_to_sell
                 commission = 0.0
                 stamp_tax = 0.0
-                total_cost = slippage_cost
+                total_cost = 0.0
                 if cost_enabled:
-                    breakdown = cost_from_config(cfg, side="sell", notional=notional, slippage_cost=slippage_cost)
+                    breakdown = cost_from_config(cfg, side="sell", notional=notional, slippage_cost=0.0)
                     commission = breakdown.commission
                     stamp_tax = breakdown.stamp_tax
-                    slippage_cost = breakdown.slippage_cost
                     total_cost = breakdown.total
                 cash += notional - total_cost
                 if collect_arrays:
@@ -540,8 +538,9 @@ def add_position_and_returns_cash(
     else:
         df = df.reset_index(drop=True)
 
-    execution_policy = execution_policy or get_execution_policy()
     policy = execution_policy
+    if policy is None:
+        raise ConfigurationError("execution_policy 不能为空：请显式传入 execution_policy。")
     if allow_intraday is None:
         allow_intraday = bool(policy.allow_intraday)
 
@@ -754,7 +753,7 @@ if _NUMBA_AVAILABLE:
 else:
 
     def _calc_position_returns_close_jit(open_arr, close_arr, entry_arr, exit_arr):
-        raise RuntimeError("numba not available")
+        raise ConfigurationError("numba not available")
 
 
 def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool = False) -> pd.DataFrame:
@@ -762,7 +761,7 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
     add_position_and_returns_close 的 numba 版本（需要 numba）。
     """
     if not _NUMBA_AVAILABLE:
-        raise RuntimeError("numba not available")
+        raise ConfigurationError("numba not available")
 
     df = df.copy()
     if COL_TRADE_DATE in df.columns:
