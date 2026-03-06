@@ -837,6 +837,7 @@ print(f"[WARN] MySQL 登录失败(user={cfg.mysql.user}), 已回退到 config.in
 | 交易计划构建 | `tests/test_broker_plan.py` | entry/exit 日期与价格类型 |
 | 信号预检 | `tests/test_signal_precheck.py` | 停牌/无量过滤 |
 | 无信号场景 | `tests/test_no_signals.py` | fast_pipeline 空信号报错 |
+| 配置验证 | `tests/test_config_validation.py` | 日期范围/成本/引擎等校验 |
 
 ### 现有测试的不足
 
@@ -852,7 +853,6 @@ print(f"[WARN] MySQL 登录失败(user={cfg.mysql.user}), 已回退到 config.in
 
 ```
 tests/
-  test_config_validation.py      # 配置验证：非法值/冲突/范围
   test_main_entry.py             # main() 异常处理和退出码
 ```
 
