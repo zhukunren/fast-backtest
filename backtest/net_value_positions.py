@@ -362,6 +362,7 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
         df = df.reset_index(drop=True)
     # Pre-compute normalized directions as array to avoid per-row normalize_direction()
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
+    df[SIGNAL_COL_DIRECTION] = direction
     entry, exit_, allow_intraday = _build_entry_exit_from_direction(
         direction,
         sell_timing="next_open",
@@ -774,6 +775,7 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
         df = df.reset_index(drop=True)
 
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
+    df[SIGNAL_COL_DIRECTION] = direction
     entry, exit_, allow_intraday = _build_entry_exit_from_direction(
         direction,
         sell_timing="signal_close",

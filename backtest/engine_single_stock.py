@@ -134,12 +134,12 @@ def _check_trade_calendar(
         return
     try:
         if COL_TRADE_DATE not in df.columns:
-            raise ValueError(f"缺少 {COL_TRADE_DATE} 列")
+            raise DataValidationError(f"缺少 {COL_TRADE_DATE} 列")
         df_days = df[COL_TRADE_DATE]
         if not pd.api.types.is_datetime64_any_dtype(df_days):
             df_days = pd.to_datetime(df_days, errors="raise").dt.normalize()
         if df_days.isna().any():
-            raise ValueError(f"{COL_TRADE_DATE} 存在 NaT")
+            raise DataValidationError(f"{COL_TRADE_DATE} 存在 NaT")
 
         check_start = start_eval if start_eval is not None else start_ts
         check_end = end_eval if end_eval is not None else end_ts
@@ -177,7 +177,7 @@ def _collect_warmup_shortfall(
         td_series = pd.to_datetime(td_series, errors="raise").dt.normalize()
     if td_series.isna().any():
         bad = df.loc[td_series.isna()].head(5).to_dict(orient="records")
-        raise ValueError(f"{stock_code}: {COL_TRADE_DATE} 存在 NaT（示例：{bad}）")
+        raise DataValidationError(f"{stock_code}: {COL_TRADE_DATE} 存在 NaT（示例：{bad}）")
     pre_count = int((td_series < start_eval).sum())
     if pre_count >= offset_days:
         return None

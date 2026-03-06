@@ -15,6 +15,7 @@ except Exception:  # pragma: no cover
     njit = None
 
 from config import get_config
+from core.exceptions import DataValidationError
 from core.logging_utils import log_info
 
 # 线程隔离的 T+1 统计，避免多线程/多任务污染
@@ -241,10 +242,10 @@ def apply_trade_state_machine(
     shift_t1_sell: bool = False,
 ) -> Tuple[np.ndarray, np.ndarray]:
     if buy_raw.shape != sell_raw.shape:
-        raise ValueError(f"buy/sell shape mismatch: {buy_raw.shape} vs {sell_raw.shape}")
+        raise DataValidationError(f"buy/sell shape mismatch: {buy_raw.shape} vs {sell_raw.shape}")
     n = len(buy_raw)
     if trade_dates is not None and len(trade_dates) != n:
-        raise ValueError(f"trade_dates length mismatch: {len(trade_dates)} vs signals {n}")
+        raise DataValidationError(f"trade_dates length mismatch: {len(trade_dates)} vs signals {n}")
     stats = _get_stats_obj()
 
     global _USE_JIT_CACHED
