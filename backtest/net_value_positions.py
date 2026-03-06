@@ -47,6 +47,21 @@ def _stable_net_value(daily_returns: pd.Series | np.ndarray) -> np.ndarray:
     return np.cumprod(growth, dtype=np.longdouble).astype("float64")
 
 
+def _build_entry_exit_from_direction(
+    direction: pd.Series,
+    *,
+    sell_timing: str,
+    allow_intraday: bool,
+) -> tuple[np.ndarray, np.ndarray, bool]:
+    entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
+    if str(sell_timing).lower() == "next_open":
+        exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
+        allow_intraday = False
+    else:
+        exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
+    return entry, exit_, allow_intraday
+
+
 def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> pd.DataFrame:
     """
     计算日收益率，买入信号第二天开盘买，卖出信号第二天开盘卖。
@@ -63,8 +78,11 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
         df = df.reset_index(drop=True)
     # Pre-compute normalized directions as array to avoid per-row normalize_direction()
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
-    entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
-    exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
+    entry, exit_, allow_intraday = _build_entry_exit_from_direction(
+        direction,
+        sell_timing="next_open",
+        allow_intraday=False,
+    )
 
     open_arr = df["open"].to_numpy(dtype="float64", copy=False)
     close_arr = df["close"].to_numpy(dtype="float64", copy=False)
@@ -73,7 +91,7 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
         close_arr,
         entry,
         exit_,
-        allow_intraday=False,
+        allow_intraday=allow_intraday,
         sell_timing="next_open",
     )
 
@@ -228,13 +246,11 @@ def add_position_and_returns_cash(
     if "volume" in df.columns:
         vol_arr = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
-    entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
-    if policy is not None and policy.sell_timing == "next_open":
-        # next_open：卖出信号发生在 t，执行在 t+1，对应当前行需对信号 shift(1)
-        exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
-        allow_intraday = False
-    else:
-        exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
+    entry, exit_, allow_intraday = _build_entry_exit_from_direction(
+        direction,
+        sell_timing=str(getattr(policy, "sell_timing", "")),
+        allow_intraday=allow_intraday,
+    )
 
     lot_size = max(int(cfg.portfolio.lot_size or DEFAULT_LOT_SIZE), 1)
     cash_buffer_pct = float(getattr(cfg.portfolio, "cash_buffer_pct", 0.0) or 0.0)
@@ -583,8 +599,13 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
         df = df.reset_index(drop=True)
 
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
-    entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=np.bool_)
-    exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=np.bool_)
+    entry, exit_, allow_intraday = _build_entry_exit_from_direction(
+        direction,
+        sell_timing="signal_close",
+        allow_intraday=allow_intraday,
+    )
+    entry = entry.astype(np.bool_, copy=False)
+    exit_ = exit_.astype(np.bool_, copy=False)
 
     open_arr = pd.to_numeric(df["open"], errors="raise").to_numpy(dtype="float64", copy=False)
     close_arr = pd.to_numeric(df["close"], errors="raise").to_numpy(dtype="float64", copy=False)
@@ -697,11 +718,13 @@ def add_position_and_returns_close(
 
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     df[SIGNAL_COL_DIRECTION] = direction
-    df["entry"] = direction.shift(1) == DIRECTION_BUY
-    df["exit"] = direction == DIRECTION_SELL
-
-    entry = df["entry"].fillna(False).to_numpy(dtype=bool)
-    exit_ = df["exit"].fillna(False).to_numpy(dtype=bool)
+    entry, exit_, allow_intraday = _build_entry_exit_from_direction(
+        direction,
+        sell_timing=str(getattr(execution_policy, "sell_timing", "")),
+        allow_intraday=allow_intraday,
+    )
+    df["entry"] = pd.Series(entry, index=df.index, dtype=bool)
+    df["exit"] = pd.Series(exit_, index=df.index, dtype=bool)
 
     open_arr = pd.to_numeric(df["open"], errors="raise").to_numpy(dtype="float64", copy=False)
     close_arr = pd.to_numeric(df["close"], errors="raise").to_numpy(dtype="float64", copy=False)
