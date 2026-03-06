@@ -1,0 +1,66 @@
+import os
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+
+# Ensure repo root is on sys.path when running from tests/.
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from backtest.signal_processor import save_signal_data
+from core import create_store, set_strategy_module
+from core.exceptions import SignalExtractionError
+
+
+class DummyStrategy:
+    STRATEGY_META = {
+        "sort_spec": [("score", False)],
+        "portfolio_num_j": 1,
+        "portfolio_num_i": 2,
+        "use_index_timing": False,
+        "use_board_timing": False,
+        "require_board_member": False,
+    }
+
+
+@contextmanager
+def _with_test_env():
+    keys = ["FAST_PIPELINE"]
+    old = {k: os.environ.get(k) for k in keys}
+    os.environ["FAST_PIPELINE"] = "1"
+    from config import get_config
+
+    get_config(reload=True)
+    try:
+        yield
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        get_config(reload=True)
+
+
+def main():
+    set_strategy_module(DummyStrategy())
+    store = create_store()
+    trade_days = [pd.Timestamp("2024-01-02")]
+
+    with _with_test_env():
+        with patch("backtest.signal_processor.get_trade_days", return_value=trade_days):
+            try:
+                save_signal_data(store=store, return_data=True)
+            except SignalExtractionError:
+                print("[OK] no_signals fast_pipeline")
+                return
+
+    raise AssertionError("expected SignalExtractionError for empty signal_data_dict")
+
+
+if __name__ == "__main__":
+    main()
