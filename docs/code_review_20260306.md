@@ -761,7 +761,7 @@ BacktestError (base)
   +-- ExecutionError
 ```
 
-**进展**: `signal_processor`、`trading_allocator`、`engine_metrics`、`net_value_merge`、`broker_runner`、`signal_helpers`、`signal_inputs`、`signal_segments`、`risk_control`、`portfolio_allocator`、`engine_single_stock`、`state_machine` 的输入校验统一为 `DataValidationError`/`SignalExtractionError`，`trading_segment` 失败路径统一为 `TradeSegmentError`，保留现有异常层次并提升一致性。
+**进展**: `signal_processor`、`trading_allocator`、`engine_metrics`、`net_value_merge`、`broker_runner`、`signal_helpers`、`signal_inputs`、`signal_segments`、`risk_control`、`portfolio_allocator`、`engine_single_stock`、`state_machine`、`core.invariants`、`core.schema`、`data.trade_calendar`、`data.universe_utils`、`core.models` 的输入校验统一为 `DataValidationError`/`SignalExtractionError`；数据源异常统一为 `DataSourceError`；`trading_segment` 失败路径统一为 `TradeSegmentError`，保留现有异常层次并提升一致性。
 
 ---
 

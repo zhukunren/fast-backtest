@@ -27,6 +27,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from core.exceptions import DataValidationError
+
 
 # ============= 交易相关模型 =============
 
@@ -47,7 +49,7 @@ class SignalRecord(BaseModel):
     def validate_stock_code(cls, v: str) -> str:
         """股票代码不能为空"""
         if not v or not v.strip():
-            raise ValueError("stock_code 不能为空")
+            raise DataValidationError("stock_code 不能为空")
         return v.strip()
 
     @field_validator("direction")
@@ -56,7 +58,7 @@ class SignalRecord(BaseModel):
         """方向值必须是 buy/sell/空字符串"""
         v_lower = v.lower().strip() if v else ""
         if v_lower not in ("", "buy", "sell"):
-            raise ValueError(f"direction 只能是 'buy', 'sell' 或空字符串，got '{v}'")
+            raise DataValidationError(f"direction 只能是 'buy', 'sell' 或空字符串，got '{v}'")
         return v_lower
 
     model_config = {
@@ -92,7 +94,7 @@ class PriceRecord(BaseModel):
     def validate_stock_code(cls, v: str) -> str:
         """股票代码不能为空"""
         if not v or not v.strip():
-            raise ValueError("stock_code 不能为空")
+            raise DataValidationError("stock_code 不能为空")
         return v.strip()
 
     @field_validator("high")
@@ -100,7 +102,7 @@ class PriceRecord(BaseModel):
     def validate_high_low(cls, v: float, info) -> float:
         """最高价必须 >= 最低价"""
         if "low" in info.data and v < info.data["low"]:
-            raise ValueError(f"high({v}) 必须 >= low({info.data['low']})")
+            raise DataValidationError(f"high({v}) 必须 >= low({info.data['low']})")
         return v
 
     @field_validator("close")
@@ -108,11 +110,11 @@ class PriceRecord(BaseModel):
     def validate_close(cls, v: float, info) -> float:
         """收盘价必须在 (low, high] 区间"""
         if "low" in info.data and v < info.data["low"]:
-            raise ValueError(
+            raise DataValidationError(
                 f"close({v}) 必须 >= low({info.data['low']})"
             )
         if "high" in info.data and v > info.data["high"]:
-            raise ValueError(
+            raise DataValidationError(
                 f"close({v}) 必须 <= high({info.data['high']})"
             )
         return v
@@ -161,7 +163,7 @@ class TradeRecord(BaseModel):
         """卖出日期必须 >= 买入日期"""
         if v and "entry_date" in info.data:
             if v < info.data["entry_date"]:
-                raise ValueError(
+                raise DataValidationError(
                     f"exit_date({v}) 必须 >= entry_date({info.data['entry_date']})"
                 )
         return v
@@ -171,11 +173,11 @@ class TradeRecord(BaseModel):
     def validate_return_pct(cls, v: float) -> float:
         """收益率通常在 [-0.5, 3.0] 范围（允许极端情况）"""
         if v < -0.99:
-            raise ValueError(
+            raise DataValidationError(
                 f"return_pct({v}) 不能低于 -99%（意味着完全亏损）"
             )
         if v > 10:
-            raise ValueError(
+            raise DataValidationError(
                 f"return_pct({v}) 超过 1000%（可能数据错误）"
             )
         return v
@@ -217,7 +219,7 @@ class StrategySignalOutput(BaseModel):
     def validate_stock_code(cls, v: str) -> str:
         """股票代码不能为空"""
         if not v or not v.strip():
-            raise ValueError("stock_code 不能为空")
+            raise DataValidationError("stock_code 不能为空")
         return v.strip()
 
     @field_validator("buy_signal_raw", "sell_signal_raw")
@@ -225,7 +227,7 @@ class StrategySignalOutput(BaseModel):
     def validate_signal_raw(cls, v: float) -> float:
         """原始信号必须在 [0, 1] 范围"""
         if not 0 <= v <= 1:
-            raise ValueError(f"信号强度必须在 [0, 1] 范围，got {v}")
+            raise DataValidationError(f"信号强度必须在 [0, 1] 范围，got {v}")
         return v
 
     @field_validator("buy_signal", "sell_signal")
@@ -233,7 +235,7 @@ class StrategySignalOutput(BaseModel):
     def validate_signal(cls, v: int) -> int:
         """信号标志必须是 0 或 1"""
         if v not in (0, 1):
-            raise ValueError(f"信号标志只能是 0 或 1，got {v}")
+            raise DataValidationError(f"信号标志只能是 0 或 1，got {v}")
         return v
 
     model_config = {
@@ -277,7 +279,7 @@ class BacktestMetrics(BaseModel):
     def validate_win_rate(cls, v: Optional[float]) -> Optional[float]:
         """胜率必须在 [0, 1] 范围"""
         if v is not None and not 0 <= v <= 1:
-            raise ValueError(f"win_rate 必须在 [0, 1] 范围，got {v}")
+            raise DataValidationError(f"win_rate 必须在 [0, 1] 范围，got {v}")
         return v
 
     model_config = {
@@ -321,7 +323,7 @@ class RiskControlConfig(BaseModel):
         """危险回撤必须 > 预警回撤"""
         if "warn_drawdown" in info.data:
             if v <= info.data["warn_drawdown"]:
-                raise ValueError(
+                raise DataValidationError(
                     f"danger_drawdown({v}) 必须 > warn_drawdown({info.data['warn_drawdown']})"
                 )
         return v
@@ -332,7 +334,7 @@ class RiskControlConfig(BaseModel):
         """锁定回撤必须 > 危险回撤"""
         if "danger_drawdown" in info.data:
             if v <= info.data["danger_drawdown"]:
-                raise ValueError(
+                raise DataValidationError(
                     f"lock_drawdown({v}) 必须 > danger_drawdown({info.data['danger_drawdown']})"
                 )
         return v
