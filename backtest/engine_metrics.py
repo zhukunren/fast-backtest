@@ -27,7 +27,7 @@ from core.execution_policy import get_execution_policy
 from core.logging_utils import log_warn
 from core.returns_calculator import compute_positions_and_returns
 from core.validation import maybe_validate_trade_records
-from core.validators import normalize_direction_series
+from core.normalizers import normalize_direction_series
 
 from .state_machine import apply_trade_state_machine
 

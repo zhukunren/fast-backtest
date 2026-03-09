@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
-from core.validators import normalize_direction_series
+from core.normalizers import normalize_direction_series
 
 
 class RiskState(Enum):

@@ -33,6 +33,7 @@ class BacktestConfig:
 
 @dataclass(frozen=True)
 class RunConfig:
+    run_mode: str
     clear_outputs: bool
     clear_all_tables: bool
     plot_net_value: bool

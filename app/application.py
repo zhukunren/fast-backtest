@@ -96,7 +96,7 @@ class BacktestApplication:
     def _reset_global_state(self) -> None:
         """Reset global caches to avoid cross-run contamination."""
         try:
-            from backtest.engine_single_stock import reset_strategy_ready
+            from backtest.engine_helpers import reset_strategy_ready
         except Exception:
             reset_strategy_ready = None
         try:
@@ -104,7 +104,7 @@ class BacktestApplication:
         except Exception:
             reset_net_value_jit_warning = None
         try:
-            from backtest.signal_helpers import clear_board_time_cache
+            from backtest.board_cache import clear_board_time_cache
         except Exception:
             clear_board_time_cache = None
         try:
@@ -294,12 +294,18 @@ class BacktestApplication:
             raise
 
     def _print_final_summary(self, ctx: RuntimeContext, merged_df: pd.DataFrame | None) -> None:
+        run_mode = getattr(ctx.cfg.run, "run_mode", "curve")
+
         ctx.warn_collector.emit_summary(ctx.raw_print)
         ctx.raw_print("\n" + "=" * 50)
         ctx.raw_print("全部任务完成")
         ctx.raw_print(f"回测周期: {ctx.cfg.backtest.start_time} ~ {ctx.cfg.backtest.end_time}")
         ctx.raw_print("回测范围: 创业板、科创板")
         ctx.raw_print(f"总耗时: {time.time() - ctx.start_ts:.2f} 秒")
+
+        if run_mode == "assess":
+            self._print_assess_summary(ctx, merged_df)
+            return
 
         if merged_df is None or merged_df.empty or "sum_net_value" not in merged_df.columns:
             return
@@ -316,6 +322,43 @@ class BacktestApplication:
             "max_drawdown": float(max_drawdown),
         }
         ctx.meta = meta
+
+    def _print_assess_summary(self, ctx: RuntimeContext, summary_df: pd.DataFrame | None) -> None:
+        if summary_df is None or summary_df.empty:
+            return
+
+        def _sum_col(name: str) -> float:
+            if name not in summary_df.columns:
+                return 0.0
+            return float(pd.to_numeric(summary_df[name], errors="coerce").fillna(0).sum())
+
+        def _avg_by_count(avg_col: str, cnt_col: str) -> float | None:
+            if avg_col not in summary_df.columns or cnt_col not in summary_df.columns:
+                return None
+            avg_ser = pd.to_numeric(summary_df[avg_col], errors="coerce").fillna(0.0)
+            cnt_ser = pd.to_numeric(summary_df[cnt_col], errors="coerce").fillna(0.0)
+            denom = float(cnt_ser.sum())
+            if denom <= 0:
+                return 0.0
+            return float((avg_ser * cnt_ser).sum() / denom)
+
+        stock_count = int(_sum_col("评估股票数")) if "评估股票数" in summary_df.columns else len(summary_df)
+        trade_cnt = _sum_col("交易笔数")
+        pos_cnt = _sum_col("收益率为正的交易笔数")
+        neg_cnt = _sum_col("收益率为负的交易笔数")
+        trade_mul = _sum_col("单笔平均收益率*交易笔数")
+        unweighted_avg = _avg_by_count("未加权平均每笔收益率", "未加权交易笔数")
+
+        avg_rate = trade_mul / trade_cnt if trade_cnt else 0.0
+        denom = pos_cnt + neg_cnt
+        win_rate = pos_cnt / denom if denom else 0.0
+
+        ctx.raw_print(f"评估股票数: {stock_count}")
+        ctx.raw_print(f"总交易笔数: {int(trade_cnt)}")
+        ctx.raw_print(f"平均单笔收益率: {avg_rate * 100:.2f}%")
+        if unweighted_avg is not None:
+            ctx.raw_print(f"未加权平均单笔收益率: {unweighted_avg * 100:.2f}%")
+        ctx.raw_print(f"胜率: {win_rate * 100:.2f}%")
 
     def _write_completed_metadata(self, ctx: RuntimeContext) -> None:
         meta = ctx.meta or self._write_running_metadata(ctx, strategy_meta=None)

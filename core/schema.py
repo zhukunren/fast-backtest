@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Iterable, List, Tuple
+
 import pandas as pd
 
 from core.invariants import ensure_trade_date_normalized, assert_sorted_unique
@@ -14,7 +17,7 @@ from core.constants import (
     SIGNAL_COL_SELL,
     VALID_DIRECTIONS,
 )
-from core.validators import normalize_direction_series
+from core.normalizers import normalize_direction_series
 from core.logging_utils import log_warn
 from core.exceptions import DataValidationError
 
@@ -196,4 +199,60 @@ def normalize_trade_output(
         pass
 
     out.attrs[SIGNAL_NORMALIZED_ATTR] = True
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Signal schema contract  (originally core/signal_schema.py)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class SignalSchema:
+    """
+    统一的信号列契约。
+
+    required_cols: 必须存在的列
+    sort_spec: [(col, asc)] 形式，不含 trade_date
+    """
+
+    required_cols: Tuple[str, ...] = (
+        COL_TRADE_DATE,
+        COL_STOCK_CODE,
+        "open",
+        "high",
+        "low",
+        "close",
+        SIGNAL_COL_DIRECTION,
+    )
+    sort_spec: Tuple[Tuple[str, bool], ...] = ()
+
+
+def ensure_required_columns(df, schema: SignalSchema) -> None:
+    missing = [c for c in schema.required_cols if c not in df.columns]
+    if missing:
+        raise DataValidationError(f"信号缺少必需列: {missing}")
+
+
+def normalize_sort_spec(spec: Iterable, allow_empty: bool = False) -> List[Tuple[str, bool]]:
+    out: List[Tuple[str, bool]] = []
+    for item in spec:
+        if not item:
+            continue
+        if isinstance(item, (list, tuple)) and len(item) == 2:
+            col, asc = item
+            col = str(col).strip()
+            if col and col.lower() != COL_TRADE_DATE:
+                out.append((col, bool(asc)))
+        else:
+            s = str(item).strip()
+            if not s or s.lower() == COL_TRADE_DATE:
+                continue
+            if s.startswith("-"):
+                out.append((s[1:].strip(), False))
+            elif s.startswith("+"):
+                out.append((s[1:].strip(), True))
+            else:
+                out.append((s, True))
+    if not out and not allow_empty:
+        raise DataValidationError("sort_spec 不能为空（需要至少一个排序字段，且不含 trade_date）")
     return out

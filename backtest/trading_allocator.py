@@ -29,9 +29,9 @@ from core.logging_utils import log_info, log_warn
 from core.market_rules import infer_limit_pct
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.price_cache import PriceDataCache
-from core.validators import is_empty_value, is_sell_signal, normalize_direction, normalize_direction_series
+from core.normalizers import is_empty_value, is_sell_signal, normalize_direction, normalize_direction_series
 
-from .signal_candidates import load_candidate_signals
+from .topn_candidates import load_candidate_signals
 
 
 def clear_folder(folder_path: str) -> None:

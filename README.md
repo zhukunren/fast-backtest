@@ -60,6 +60,7 @@ python tools/benchmark_ai_models.py `
 
 ## 配置速查（常用开关）
 - 回测窗口：`[backtest] start_time/end_time/offset_days`
+- 运行模式：`[run] run_mode=curve|assess|single`（`signal` 作为 `single` 别名）
 - 股票池过滤：`universe_prefixes`，`exclude_bj`，`exclude_st`
 - 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`
 - 管道：`FAST_PIPELINE`，`allow_missing_stock_data`（缺行情是否允许跳过），`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_trade_segments`，`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）

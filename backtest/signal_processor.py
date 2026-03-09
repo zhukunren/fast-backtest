@@ -22,21 +22,20 @@ from core import (
 )
 from core.global_store import require_store
 from core.logging_utils import log_info, log_warn
-from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
-from core.signal_schema import normalize_sort_spec
+from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR, normalize_sort_spec
 from core.normalizers import dedup_by_date_code
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.exceptions import DataValidationError, SignalExtractionError
 from strategies.strategy_utils import apply_timing_filter, get_all_board_codes, get_board_members
 
-from .signal_helpers import get_board_time_series_cached
+from .board_cache import get_board_time_series_cached
 from .signal_inputs import (
     get_trade_days as _get_trade_days_impl,
     read_and_concat_signal_dict as _read_and_concat_signal_dict_impl,
     read_and_concat_signal_files as _read_and_concat_signal_files_impl,
 )
 from .signal_precheck import precheck_tradable as _precheck_tradable_impl
-from .signal_segments import build_all_trade_segments as _build_all_trade_segments_impl
+from .trade_extraction import build_all_trade_segments as _build_all_trade_segments_impl
 
 
 def get_trade_days(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:

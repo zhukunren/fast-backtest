@@ -1,0 +1,283 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from backtest.portfolio_runner import PortfolioBacktestRunner
+
+
+def _make_cfg():
+    out_dir = ROOT / "output" / "_tmp_assess_broker"
+    return SimpleNamespace(
+        run=SimpleNamespace(
+            run_mode="assess",
+            profile_timing=False,
+            fast_pipeline=True,
+            build_trade_segments=False,
+            clear_outputs=False,
+            plot_net_value=False,
+            quiet=True,
+            compute_metrics=False,
+        ),
+        backtest=SimpleNamespace(default_stock_code="000001.SZ"),
+        portfolio=SimpleNamespace(engine="broker", initial_capital=1000000.0),
+        strategy=SimpleNamespace(module="strategies.builtin.breakout_20"),
+        paths=SimpleNamespace(
+            signal_data=str(out_dir / "signal_data"),
+            net_value_unique_date=out_dir / "net_value_unique_date",
+        ),
+    )
+
+
+def _make_spec():
+    return SimpleNamespace(top_n=1, sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=1)
+
+
+def _make_ctx():
+    policy = SimpleNamespace(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+    return SimpleNamespace(execution_policy=policy)
+
+
+def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
+    cfg = _make_cfg()
+    spec = _make_spec()
+    ctx = _make_ctx()
+
+    fills_df = pd.DataFrame(
+        {
+            "order_id": ["order_1", "order_2", "order_3", "order_4"],
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+            "stock_code": ["000001.SZ", "000001.SZ", "000002.SZ", "000002.SZ"],
+            "side": ["buy", "sell", "buy", "sell"],
+            "qty": [100, 100, 100, 100],
+            "price": [10.0, 11.0, 20.0, 18.0],
+        }
+    )
+    store = SimpleNamespace(
+        signals=SimpleNamespace(backtest_summary_df=None),
+        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
+    )
+    top10_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-04"]),
+            "stock_code": ["000001.SZ", "000002.SZ"],
+            "direction": ["buy", "buy"],
+        }
+    )
+    trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]).tolist()
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-04"]),
+            "utilization_rate": [1.0, 0.0],
+        }
+    )
+
+    patches = [
+        patch("backtest.portfolio_runner.get_config", return_value=cfg),
+        patch("backtest.portfolio_runner.get_strategy_spec", return_value=spec),
+        patch("backtest.portfolio_runner.get_execution_context", return_value=ctx),
+        patch("backtest.portfolio_runner.require_store", side_effect=lambda s, name=None: s),
+        patch("backtest.portfolio_runner.backtest_all_stocks", return_value=[{"stock_code": "000001.SZ"}, {"stock_code": "000002.SZ"}]),
+        patch("backtest.portfolio_runner.save_signal_data", return_value=(top10_df, trade_days)),
+        patch.object(PortfolioBacktestRunner, "_run_portfolio_stage", return_value=(None, merged_df)),
+    ]
+    for p in patches:
+        p.start()
+    try:
+        runner = PortfolioBacktestRunner(
+            start_time="20240101",
+            end_time="20240131",
+            trade_func=lambda df: df,
+            store=store,
+        )
+        out = runner._run_assess_mode()
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+    assert isinstance(out, pd.DataFrame)
+    assert int(out.loc[0, "评估股票数"]) == 2
+    assert int(out.loc[0, "交易笔数"]) == 1
+    assert int(out.loc[0, "未加权交易笔数"]) == 2
+    assert int(out.loc[0, "收益率为正的交易笔数"]) == 1
+    assert int(out.loc[0, "收益率为负的交易笔数"]) == 0
+    assert int(out.loc[0, "收益率为0的交易笔数"]) == 0
+    assert abs(float(out.loc[0, "未加权平均每笔收益率"]) - 0.0) < 1e-12
+    assert abs(float(out.loc[0, "单笔平均收益率"]) - 0.1) < 1e-12
+    assert abs(float(out.loc[0, "控仓加权交易权重"]) - 1.0) < 1e-12
+
+
+def test_assess_broker_loads_empty_fills_csv_without_error(tmp_path: Path):
+    cfg = _make_cfg()
+    cfg.paths.net_value_unique_date = tmp_path
+    (tmp_path / "portfolio_fills.csv").write_text("", encoding="utf-8")
+
+    spec = _make_spec()
+    ctx = _make_ctx()
+    store = SimpleNamespace(
+        signals=SimpleNamespace(backtest_summary_df=None),
+        portfolio=SimpleNamespace(portfolio_fills_df=None),
+    )
+
+    patches = [
+        patch("backtest.portfolio_runner.get_config", return_value=cfg),
+        patch("backtest.portfolio_runner.get_strategy_spec", return_value=spec),
+        patch("backtest.portfolio_runner.get_execution_context", return_value=ctx),
+        patch("backtest.portfolio_runner.require_store", side_effect=lambda s, name=None: s),
+    ]
+    for p in patches:
+        p.start()
+    try:
+        runner = PortfolioBacktestRunner(
+            start_time="20240101",
+            end_time="20240131",
+            trade_func=lambda df: df,
+            store=store,
+        )
+        fills = runner._load_assess_broker_fills()
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+    assert isinstance(fills, pd.DataFrame)
+    assert fills.empty
+
+
+def test_assess_broker_applies_risk_cfg_weighting_to_trade_weights():
+    cfg = _make_cfg()
+    spec = _make_spec()
+    ctx = _make_ctx()
+    fills_df = pd.DataFrame(
+        {
+            "order_id": ["order_1", "order_2", "order_3", "order_4"],
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-03", "2024-01-04"]),
+            "stock_code": ["000001.SZ", "000001.SZ", "000002.SZ", "000002.SZ"],
+            "side": ["buy", "sell", "buy", "sell"],
+            "qty": [100, 100, 100, 100],
+            "price": [10.0, 11.0, 20.0, 18.0],
+        }
+    )
+    store = SimpleNamespace(
+        signals=SimpleNamespace(backtest_summary_df=None),
+        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
+    )
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+            "net_value": [1.0, 0.79, 0.79],
+            "utilization_rate": [1.0, 1.0, 1.0],
+        }
+    )
+    risk_cfg = SimpleNamespace(
+        enabled=True,
+        nv_warn=0.9,
+        nv_danger=0.8,
+        nv_clear=0.5,
+        warn_dd=-1.0,
+        danger_dd=-2.0,
+        lock_dd=-3.0,
+        nv_ratios=(1.0, 0.8, 0.5, 0.0),
+        dd_ratios=(1.0, 1.0, 1.0, 1.0),
+    )
+
+    patches = [
+        patch("backtest.portfolio_runner.get_config", return_value=cfg),
+        patch("backtest.portfolio_runner.get_strategy_spec", return_value=spec),
+        patch("backtest.portfolio_runner.get_execution_context", return_value=ctx),
+        patch("backtest.portfolio_runner.require_store", side_effect=lambda s, name=None: s),
+        patch("backtest.portfolio_runner.get_strategy_risk_config", return_value=risk_cfg),
+    ]
+    for p in patches:
+        p.start()
+    try:
+        runner = PortfolioBacktestRunner(
+            start_time="20240101",
+            end_time="20240131",
+            trade_func=lambda df: df,
+            store=store,
+        )
+        out = runner._build_assess_summary_from_broker(
+            merged_df=merged_df,
+            assess_stock_count=2,
+        )
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+    assert isinstance(out, pd.DataFrame)
+    assert int(out.loc[0, "交易笔数"]) == 2
+    assert int(out.loc[0, "未加权交易笔数"]) == 2
+    assert abs(float(out.loc[0, "未加权平均每笔收益率"]) - 0.0) < 1e-12
+    assert abs(float(out.loc[0, "单笔平均收益率"]) - (0.05 / 1.5)) < 1e-12
+    assert abs(float(out.loc[0, "控仓加权交易权重"]) - 1.5) < 1e-12
+
+
+def test_assess_broker_keeps_unclosed_trade_as_neutral_return():
+    cfg = _make_cfg()
+    spec = _make_spec()
+    ctx = _make_ctx()
+    fills_df = pd.DataFrame(
+        {
+            "order_id": ["order_1"],
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "stock_code": ["000001.SZ"],
+            "side": ["buy"],
+            "qty": [100],
+            "price": [10.0],
+        }
+    )
+    store = SimpleNamespace(
+        signals=SimpleNamespace(backtest_summary_df=None),
+        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
+    )
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "utilization_rate": [1.0],
+        }
+    )
+    risk_cfg = SimpleNamespace(enabled=False)
+
+    patches = [
+        patch("backtest.portfolio_runner.get_config", return_value=cfg),
+        patch("backtest.portfolio_runner.get_strategy_spec", return_value=spec),
+        patch("backtest.portfolio_runner.get_execution_context", return_value=ctx),
+        patch("backtest.portfolio_runner.require_store", side_effect=lambda s, name=None: s),
+        patch("backtest.portfolio_runner.get_strategy_risk_config", return_value=risk_cfg),
+    ]
+    for p in patches:
+        p.start()
+    try:
+        runner = PortfolioBacktestRunner(
+            start_time="20240101",
+            end_time="20240131",
+            trade_func=lambda df: df,
+            store=store,
+        )
+        out = runner._build_assess_summary_from_broker(
+            merged_df=merged_df,
+            assess_stock_count=1,
+        )
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+    assert isinstance(out, pd.DataFrame)
+    assert int(out.loc[0, "交易笔数"]) == 1
+    assert int(out.loc[0, "未加权交易笔数"]) == 1
+    assert int(out.loc[0, "收益率为0的交易笔数"]) == 1
+    assert abs(float(out.loc[0, "单笔平均收益率"])) < 1e-12
+    assert abs(float(out.loc[0, "未加权平均每笔收益率"])) < 1e-12

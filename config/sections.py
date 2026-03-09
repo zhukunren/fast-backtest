@@ -96,7 +96,13 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
 
 
 def build_run(parser: configparser.ConfigParser) -> RunConfig:
+    run_mode = pick_env("RUN_MODE", parser.get("run", "run_mode", fallback="curve")).strip().lower()
+    if run_mode in {"signal", "single_stock"}:
+        run_mode = "single"
+    if run_mode not in {"curve", "assess", "single"}:
+        run_mode = "curve"
     return RunConfig(
+        run_mode=run_mode,
         clear_outputs=parse_bool(pick_env("CLEAR_OUTPUTS", parser.get("run", "clear_outputs", fallback="0")), False),
         clear_all_tables=parse_bool(
             pick_env("CLEAR_ALL_TABLES", parser.get("run", "clear_all_tables", fallback="0")),

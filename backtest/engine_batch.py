@@ -27,6 +27,7 @@ def run_backtest_all_stocks(
     single_stock_runner: callable,
     store: MemoryStore,
     execution_policy=None,
+    compute_metrics_override: bool | None = None,
 ) -> list:
     """
     批量回测所有股票。
@@ -78,6 +79,8 @@ def run_backtest_all_stocks(
     stock_code_list = all_stocks["stock_code"].tolist()
 
     compute_metrics = cfg.run.compute_metrics
+    if compute_metrics_override is not None:
+        compute_metrics = compute_metrics_override
     if execution_policy is None:
         execution_policy = get_execution_policy()
     n_jobs = cfg.joblib.n_jobs

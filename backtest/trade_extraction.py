@@ -24,7 +24,7 @@ from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.price_cache import PriceDataCache
 
 from .net_value_processor import add_position_and_returns_close_auto
-from .trading_processor import extract_trade_segment
+from .trading_segment import extract_trade_segment
 
 
 def build_all_trade_segments(

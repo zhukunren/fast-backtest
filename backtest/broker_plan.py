@@ -23,7 +23,7 @@ from core import (
 from core.exceptions import PriceDataError, TradeSegmentError
 from core.global_store import require_store
 from core.pipeline_io import is_fast_pipeline
-from core.validators import normalize_direction_series
+from core.normalizers import normalize_direction_series
 
 from .trading_segment import extract_trade_segment
 

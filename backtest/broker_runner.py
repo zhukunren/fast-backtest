@@ -30,7 +30,7 @@ from .broker import BrokerConfig, SimpleBroker
 from .broker_plan import TradePlan, build_trade_plan, load_price_df
 from .constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from .portfolio_allocator import allocate_weights
-from .signal_candidates import load_candidate_signals
+from .topn_candidates import load_candidate_signals
 
 logger = logging.getLogger(__name__)
 

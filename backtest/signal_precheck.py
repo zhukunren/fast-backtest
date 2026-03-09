@@ -21,7 +21,7 @@ from core.market_rules import _ST_NAME_RE, is_st_stock
 from core.normalizers import dedup_by_trade_date
 from core.pipeline_io import is_fast_pipeline
 from core.price_cache import PriceDataCache
-from core.validators import normalize_direction_series
+from core.normalizers import normalize_direction_series
 
 
 

@@ -21,7 +21,7 @@ from core.execution_policy import get_execution_policy
 from core.exceptions import ConfigurationError
 from core.logging_utils import log_warn
 from core.returns_calculator import compute_positions_and_returns
-from core.validators import normalize_direction_series
+from core.normalizers import normalize_direction_series
 
 from .constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from .costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled

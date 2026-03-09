@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 from config import get_config
 from core import create_store, get_execution_context, set_strategy_module
 from strategies.base import BaseStrategy
-from backtest.trading_processor import build_trade_segments
+from backtest.trading_allocator import build_trade_segments
 from backtest.net_value_processor import merge_net_value_from_trading_dfs
 from backtest.broker_engine import run_broker_portfolio
 
