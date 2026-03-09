@@ -26,13 +26,14 @@ from core.pipeline_io import is_fast_pipeline
 from core.timing import StageTimer
 
 from .broker_engine import run_broker_portfolio
-from .engine import backtest_all_stocks, backtest_one_stock
+from .engine import backtest_all_stocks
 from .engine_metrics import build_trades_from_signals
 from .metrics import compute_max_drawdown
 from .net_value_positions import add_position_and_returns_cash, add_position_and_returns_close_auto
 from .net_value_processor import merge_net_value_from_trading_dfs, plot_net_value
 from .risk_control import apply_risk_control
 from .signal_processor import save_signal_data
+from .single_runner import run_single_stock
 from .trading_allocator import build_trade_segments
 
 
@@ -84,7 +85,14 @@ class PortfolioBacktestRunner:
         self._write_strategy_spec()
         mode = getattr(self.cfg.run, "run_mode", "curve")
         if mode == "single":
-            result = self._run_single_mode()
+            result = run_single_stock(
+                cfg=self.cfg,
+                start_time=self.start_time,
+                end_time=self.end_time,
+                trade_func=self.trade_func,
+                execution_policy=self.execution_policy,
+                logger=self.logger,
+            )
         elif mode == "assess":
             result = self._run_assess_mode()
         else:
@@ -92,9 +100,15 @@ class PortfolioBacktestRunner:
         self._print_timing_summary()
         return result
 
-    def _run_curve_mode(self) -> Optional[pd.DataFrame]:
-        t0 = time.time()
-
+    def _run_signal_pipeline(
+        self,
+        *,
+        compute_metrics_override: bool,
+        build_trade_segments: bool,
+        no_signal_warn: str,
+        topn_empty_warn: str,
+        log_empty_info: bool,
+    ):
         with self.timer.measure("backtest_all_stocks"):
             results = backtest_all_stocks(
                 self.start_time,
@@ -102,22 +116,19 @@ class PortfolioBacktestRunner:
                 self.trade_func,
                 store=self.store,
                 execution_policy=self.execution_policy,
-                compute_metrics_override=bool(self.cfg.run.compute_metrics),
+                compute_metrics_override=compute_metrics_override,
             )
-
-        if bool(self.cfg.run.compute_metrics):
-            self._print_backtest_summary_stats(results)
 
         signal_codes = _extract_signal_codes(results)
         if not signal_codes:
-            log_warn("本次回测未产生任何信号，跳过后续流程", self.logger)
-            if self.logger is not None:
+            log_warn(no_signal_warn, self.logger)
+            if log_empty_info and self.logger is not None:
                 self.logger.info("no_signal run_id=%s", self.run_id)
-            return None
+            return results, signal_codes, None, None
 
         with self.timer.measure("save_signal_data"):
             top10_df, trade_days = save_signal_data(
-                build_trade_segments=self.cfg.run.build_trade_segments,
+                build_trade_segments=build_trade_segments,
                 return_data=True,
                 start_time=self.start_time,
                 end_time=self.end_time,
@@ -128,11 +139,26 @@ class PortfolioBacktestRunner:
                 ctx=self.ctx,
                 logger=self.logger,
             )
-
         if top10_df is None or top10_df.empty:
-            log_warn("Top10 信号为空，跳过组合净值计算", self.logger)
-            if self.logger is not None:
+            log_warn(topn_empty_warn, self.logger)
+            if log_empty_info and self.logger is not None:
                 self.logger.info("top10_empty run_id=%s", self.run_id)
+            return results, signal_codes, None, None
+        return results, signal_codes, top10_df, trade_days
+
+    def _run_curve_mode(self) -> Optional[pd.DataFrame]:
+        t0 = time.time()
+        results, _signal_codes, top10_df, trade_days = self._run_signal_pipeline(
+            compute_metrics_override=bool(self.cfg.run.compute_metrics),
+            build_trade_segments=bool(self.cfg.run.build_trade_segments),
+            no_signal_warn="本次回测未产生任何信号，跳过后续流程",
+            topn_empty_warn="Top10 信号为空，跳过组合净值计算",
+            log_empty_info=True,
+        )
+
+        if bool(self.cfg.run.compute_metrics):
+            self._print_backtest_summary_stats(results)
+        if top10_df is None:
             return None
 
         merged_df = self._run_portfolio_stage(top10_df=top10_df, trade_days=trade_days)
@@ -140,36 +166,14 @@ class PortfolioBacktestRunner:
         return merged_df
 
     def _run_assess_mode(self) -> Optional[pd.DataFrame]:
-        with self.timer.measure("backtest_all_stocks"):
-            results = backtest_all_stocks(
-                self.start_time,
-                self.end_time,
-                self.trade_func,
-                store=self.store,
-                execution_policy=self.execution_policy,
-                compute_metrics_override=False,
-            )
-
-        signal_codes = _extract_signal_codes(results)
-        if not signal_codes:
-            log_warn("assess: 未产生任何信号，无法评估平均每笔收益率", self.logger)
-            return None
-
-        with self.timer.measure("save_signal_data"):
-            top10_df, trade_days = save_signal_data(
-                build_trade_segments=False,
-                return_data=True,
-                start_time=self.start_time,
-                end_time=self.end_time,
-                trade_func=self.trade_func,
-                allowed_stock_codes=set(signal_codes),
-                store=self.store,
-                execution_policy=self.execution_policy,
-                ctx=self.ctx,
-                logger=self.logger,
-            )
-        if top10_df is None or top10_df.empty:
-            log_warn("assess: TopN 信号为空，无法评估平均每笔收益率", self.logger)
+        _results, signal_codes, top10_df, trade_days = self._run_signal_pipeline(
+            compute_metrics_override=False,
+            build_trade_segments=False,
+            no_signal_warn="assess: 未产生任何信号，无法评估平均每笔收益率",
+            topn_empty_warn="assess: TopN 信号为空，无法评估平均每笔收益率",
+            log_empty_info=False,
+        )
+        if top10_df is None:
             return None
 
         trading_dfs, merged_df = self._run_portfolio_stage(
@@ -598,131 +602,6 @@ class PortfolioBacktestRunner:
             "控仓加权交易权重": float(weight_sum),
         }
         return pd.DataFrame([row])
-
-    def _run_single_mode(self) -> Optional[pd.DataFrame]:
-        stock_code = self.cfg.backtest.default_stock_code
-        payload = backtest_one_stock(
-            stock_code,
-            self.start_time,
-            self.end_time,
-            self.trade_func,
-            compute_metrics=True,
-            return_payload=True,
-            execution_policy=self.execution_policy,
-        )
-        if payload is None or not isinstance(payload, dict):
-            return None
-        equity_curve = payload.get("equity_curve")
-        if not isinstance(equity_curve, pd.DataFrame) or equity_curve.empty:
-            return None
-        if "equity" not in equity_curve.columns:
-            raise DataValidationError("single 模式缺少 equity_curve.equity，无法生成净值曲线。")
-
-        if "trade_date" in equity_curve.columns:
-            trade_date = pd.to_datetime(equity_curve["trade_date"], errors="raise").dt.normalize()
-        elif isinstance(equity_curve.index, pd.DatetimeIndex):
-            trade_date = pd.to_datetime(equity_curve.index, errors="raise").normalize()
-        else:
-            raise DataValidationError("single 模式 equity_curve 缺少 trade_date（列或 DatetimeIndex）。")
-
-        out = pd.DataFrame(
-            {
-                "trade_date": trade_date,
-                "sum_net_value": pd.to_numeric(equity_curve["equity"], errors="raise").to_numpy(dtype="float64"),
-            }
-        )
-        if bool(self.cfg.run.plot_net_value):
-            self._plot_single_stock_outputs(
-                stock_code=str(stock_code),
-                equity_curve=equity_curve,
-                price_df=payload.get("price_df"),
-            )
-        return out
-
-    def _plot_single_stock_outputs(
-        self,
-        *,
-        stock_code: str,
-        equity_curve: pd.DataFrame,
-        price_df: object,
-    ) -> None:
-        # 1) Net-value curve
-        if "equity" in equity_curve.columns:
-            if "trade_date" in equity_curve.columns:
-                trade_dates = pd.to_datetime(equity_curve["trade_date"], errors="raise").dt.normalize()
-            elif isinstance(equity_curve.index, pd.DatetimeIndex):
-                trade_dates = pd.to_datetime(equity_curve.index, errors="raise").normalize()
-            else:
-                trade_dates = None
-            if trade_dates is not None:
-                nv_df = pd.DataFrame(
-                    {
-                        "trade_date": trade_dates,
-                        "sum_net_value": pd.to_numeric(equity_curve["equity"], errors="raise").to_numpy(dtype="float64"),
-                    }
-                )
-                if not nv_df.empty:
-                    plot_net_value(nv_df)
-
-        # 2) Buy/Sell signal chart
-        if not isinstance(price_df, pd.DataFrame) or price_df.empty:
-            return
-        if not {"trade_date", "close", "direction"}.issubset(price_df.columns):
-            return
-        try:
-            import plotly.graph_objects as go
-        except Exception as e:
-            log_warn(f"single 信号图绘制失败：plotly 不可用 ({e})", self.logger)
-            return
-
-        sig_df = price_df.copy()
-        sig_df["trade_date"] = pd.to_datetime(sig_df["trade_date"], errors="raise").dt.normalize()
-        sig_df = sig_df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        sig_df["close"] = pd.to_numeric(sig_df["close"], errors="coerce")
-        sig_df["direction"] = sig_df["direction"].astype(str).str.strip().str.lower()
-
-        fig = go.Figure()
-        fig.add_trace(
-            go.Scatter(
-                x=sig_df["trade_date"],
-                y=sig_df["close"],
-                mode="lines",
-                name="close",
-                line={"width": 1.5},
-            )
-        )
-
-        buy_mask = sig_df["direction"] == "buy"
-        if bool(buy_mask.any()):
-            fig.add_trace(
-                go.Scatter(
-                    x=sig_df.loc[buy_mask, "trade_date"],
-                    y=sig_df.loc[buy_mask, "close"],
-                    mode="markers",
-                    name="buy",
-                    marker={"symbol": "triangle-up", "size": 9, "color": "green"},
-                )
-            )
-        sell_mask = sig_df["direction"] == "sell"
-        if bool(sell_mask.any()):
-            fig.add_trace(
-                go.Scatter(
-                    x=sig_df.loc[sell_mask, "trade_date"],
-                    y=sig_df.loc[sell_mask, "close"],
-                    mode="markers",
-                    name="sell",
-                    marker={"symbol": "triangle-down", "size": 9, "color": "red"},
-                )
-            )
-
-        fig.update_layout(
-            title=f"{stock_code} 买卖点信号",
-            xaxis_title="trade_date",
-            yaxis_title="close",
-            template="plotly",
-            hovermode="x unified",
-        )
-        fig.show()
 
     def _log_run_header(self) -> None:
         log_info(

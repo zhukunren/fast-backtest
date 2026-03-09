@@ -185,7 +185,7 @@ def test_single_mode_runs_backtest_one_stock_only():
         return single_payload
 
     patches = _common_patches(cfg, spec, ctx) + [
-        patch("backtest.portfolio_runner.backtest_one_stock", side_effect=_fake_backtest_one_stock),
+        patch("backtest.single_runner.backtest_one_stock", side_effect=_fake_backtest_one_stock),
         patch("backtest.portfolio_runner.backtest_all_stocks", side_effect=AssertionError("single mode should not call backtest_all_stocks")),
     ]
     for p in patches:
@@ -236,8 +236,8 @@ def test_single_mode_plots_single_stock_outputs_when_enabled():
         seen["plot_called"] = True
 
     patches = _common_patches(cfg, spec, ctx) + [
-        patch("backtest.portfolio_runner.backtest_one_stock", return_value=single_payload),
-        patch("backtest.portfolio_runner.PortfolioBacktestRunner._plot_single_stock_outputs", side_effect=_fake_plot),
+        patch("backtest.single_runner.backtest_one_stock", return_value=single_payload),
+        patch("backtest.single_runner._plot_single_stock_outputs", side_effect=_fake_plot),
     ]
     for p in patches:
         p.start()
