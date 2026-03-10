@@ -6,7 +6,7 @@ import math
 from typing import Dict, Iterable, Optional
 
 from .order import Order, Fill, Position, Side
-from .costs import apply_slippage, cost_from_config, is_cost_enabled, get_tc
+from ..costs import apply_slippage, cost_from_config, is_cost_enabled, get_tc
 
 logger = logging.getLogger(__name__)
 

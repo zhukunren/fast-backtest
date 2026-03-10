@@ -6,7 +6,6 @@ from typing import Optional
 
 import pandas as pd
 
-from config import get_config
 from core.normalizers import dedup_by_date_code
 
 
@@ -24,7 +23,8 @@ def load_candidate_signals(
 
     返回已规范化、排序、去重后的候补 DataFrame（若无候补返回 None）。
     """
-    cfg = cfg or get_config()
+    if cfg is None:
+        raise ValueError("load_candidate_signals 需要显式传入 cfg")
     candidate_factor = float(cfg.run.topn_candidate_factor or 1.0)
     if candidate_factor <= 1.0:
         return None

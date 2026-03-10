@@ -212,11 +212,11 @@ def _collect_risk_meta(meta: dict[str, Any]) -> dict[str, Any]:
     return risk
 
 
-def get_strategy_risk_config() -> RiskControlSpec:
+def get_strategy_risk_config(*, module: Any | None = None) -> RiskControlSpec:
     """
     从策略模块读取风控配置（净值/回撤独立开关）。
     """
-    module = get_strategy_module()
+    module = get_strategy_module() if module is None else module
     meta = _collect_strategy_meta(module)
     risk = _collect_risk_meta(meta)
 
@@ -340,9 +340,11 @@ def _get_strategy_spec_cached() -> StrategySpec:
     if _strategy_module_cache is None:
         raise StrategyError("策略未初始化：请先加载策略并调用 set_strategy_module(...)。")
 
-    tf = _strategy_module_cache
+    return _build_strategy_spec_from_module(_strategy_module_cache)
 
-    meta = _collect_strategy_meta(tf)
+
+def _build_strategy_spec_from_module(module: Any) -> StrategySpec:
+    meta = _collect_strategy_meta(module)
     if not meta:
         raise StrategyError(
             "策略必须定义 `STRATEGY_META`（或 STRATEGY_SPEC/STRATEGY_CONFIG）字典，"
@@ -393,7 +395,9 @@ def _get_strategy_spec_cached() -> StrategySpec:
     )
 
 
-def get_strategy_spec(*, reload: bool = False) -> StrategySpec:
+def get_strategy_spec(*, reload: bool = False, module: Any | None = None) -> StrategySpec:
+    if module is not None:
+        return _build_strategy_spec_from_module(module)
     if reload:
         _get_strategy_spec_cached.cache_clear()
     return _get_strategy_spec_cached()

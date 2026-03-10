@@ -7,7 +7,6 @@ from typing import Iterable, Optional
 import pandas as pd
 from pydantic import ValidationError as PydanticValidationError
 
-from config import get_config
 from core.exceptions import ValidationError
 from core.models import (
     SignalRecord,
@@ -46,23 +45,18 @@ def _parse_int(value: Optional[str], default: int) -> int:
         return default
 
 
-def _get_settings() -> ValidationSettings:
+def _get_settings(cfg=None) -> ValidationSettings:
     env_enable = os.environ.get("PYDANTIC_VALIDATE")
     env_sample = os.environ.get("PYDANTIC_VALIDATE_SAMPLE")
 
     enabled = _parse_bool(env_enable, False) if env_enable is not None else None
     sample_size = _parse_int(env_sample, 0) if env_sample is not None else None
 
-    if enabled is None or sample_size is None:
-        try:
-            cfg = get_config()
-            if enabled is None:
-                enabled = bool(cfg.run.pydantic_validate)
-            if sample_size is None:
-                sample_size = int(cfg.run.pydantic_validate_sample or 0)
-        except Exception:
-            enabled = enabled if enabled is not None else False
-            sample_size = sample_size if sample_size is not None else 0
+    if cfg is not None:
+        if enabled is None:
+            enabled = bool(getattr(cfg.run, "pydantic_validate", False))
+        if sample_size is None:
+            sample_size = int(getattr(cfg.run, "pydantic_validate_sample", 0) or 0)
 
     if enabled is None:
         enabled = False
@@ -97,24 +91,24 @@ def _validate_records(
             ) from exc
 
 
-def maybe_validate_signal_frame(df: pd.DataFrame, *, source: str = "signal_frame") -> None:
-    settings = _get_settings()
+def maybe_validate_signal_frame(df: pd.DataFrame, *, source: str = "signal_frame", cfg=None) -> None:
+    settings = _get_settings(cfg=cfg)
     if not settings.enabled:
         return
     sample_df = _sample_frame(df, settings.sample_size)
     _validate_records(sample_df.to_dict("records"), SignalRecord, source=source)
 
 
-def maybe_validate_price_frame(df: pd.DataFrame, *, source: str = "price_frame") -> None:
-    settings = _get_settings()
+def maybe_validate_price_frame(df: pd.DataFrame, *, source: str = "price_frame", cfg=None) -> None:
+    settings = _get_settings(cfg=cfg)
     if not settings.enabled:
         return
     sample_df = _sample_frame(df, settings.sample_size)
     _validate_records(sample_df.to_dict("records"), PriceRecord, source=source)
 
 
-def maybe_validate_trade_records(df: pd.DataFrame, *, source: str = "trade_records") -> None:
-    settings = _get_settings()
+def maybe_validate_trade_records(df: pd.DataFrame, *, source: str = "trade_records", cfg=None) -> None:
+    settings = _get_settings(cfg=cfg)
     if not settings.enabled:
         return
     if df is None or df.empty:
@@ -138,8 +132,8 @@ def maybe_validate_trade_records(df: pd.DataFrame, *, source: str = "trade_recor
     _validate_records(records, TradeRecord, source=source)
 
 
-def maybe_validate_metrics(metrics: dict, *, source: str = "backtest_metrics") -> None:
-    settings = _get_settings()
+def maybe_validate_metrics(metrics: dict, *, source: str = "backtest_metrics", cfg=None) -> None:
+    settings = _get_settings(cfg=cfg)
     if not settings.enabled:
         return
     _validate_records([metrics], BacktestMetrics, source=source)

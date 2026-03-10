@@ -17,10 +17,11 @@
 - 单票批量回测 → TopN 合并 → 滚动组合（`legacy` / `slot` / `broker`）
 - A 股执行语义：买入 T+1 open，卖出 `signal_close` 或 `next_open`；支持 T+1 顺延与同日进出开关
 - FAST_PIPELINE 内存模式 / 磁盘输出双模式
-- 交易成本、涨跌停/停牌/成交量约束（`slot`/`broker`）
+- 交易成本、涨跌停/停牌/成交量约束（`legacy` / `slot` / `broker`）
 - 策略元信息驱动：`sort_spec`、指数/板块择时、组合维度、净值/回撤风控
 - TopN 前置信号预检（涨停/停牌，板块化涨跌停幅）与候补截取（`topn_candidate_factor`）
-- legacy/slot 路线同样执行停牌/涨跌停约束，并按候补顺序递补，无法成交则留空；broker 路线也会读取候补信号并按优先级下单
+- 引擎语义：`legacy`=无现金账户（收益率法，成本按费率近似扣减），`slot`=槽位现金管理，`broker`=组合现金池+订单撮合
+- `legacy`/`slot` 路线同样执行停牌/涨跌停约束，并按候补顺序递补，无法成交则留空；`broker` 路线也会读取候补信号并按优先级下单
 - 离线 smoke 测试（运行时自动生成本地样例数据）；AI（Qwen/OpenAI/Codex 兼容）生成策略可直接回测
 
 ---

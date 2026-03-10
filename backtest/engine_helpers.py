@@ -10,27 +10,22 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from config import get_config
-from core import (
+from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
     DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO,
     DIRECTION_BUY,
     DIRECTION_SELL,
-    PriceDataError,
     SIGNAL_COL_BUY,
     SIGNAL_COL_BUY_RAW,
     SIGNAL_COL_DIRECTION,
     SIGNAL_COL_SELL,
     SIGNAL_COL_SELL_RAW,
-    get_strategy_module,
-    normalize_trade_output,
-    set_strategy_module,
 )
-from core.exceptions import DataValidationError, StrategyError
+from core.exceptions import DataValidationError, PriceDataError, StrategyError
+from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR, normalize_trade_output
 from core.logging_utils import log_info
-from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
-from core.strategy_spec import StrategySpec
+from core.strategy_spec import StrategySpec, get_strategy_module, set_strategy_module
 from data import compute_trade_date_offset, get_trade_days_cached, read_ohlcv_from_mysql
 from strategies import load_strategy
 
@@ -63,6 +58,7 @@ def _is_expected_missing_data_error(exc: Exception) -> bool:
 def _strategy_token_from(
     trade_func=None,
     strategy_module_name: str | None = None,
+    cfg=None,
 ) -> tuple[str, str]:
     if trade_func is not None and hasattr(trade_func, "__self__") and trade_func.__self__ is not None:
         return ("bound", str(id(trade_func.__self__)))
@@ -70,13 +66,14 @@ def _strategy_token_from(
         return ("func", str(id(trade_func)))
     if strategy_module_name:
         return ("module", str(strategy_module_name))
-    cfg = get_config()
+    if cfg is None:
+        raise StrategyError("_strategy_token_from 需要显式传入 cfg 或 strategy_module_name。")
     return ("module", str(cfg.strategy.module))
 
 
-def _ensure_strategy_ready(trade_func=None, strategy_module_name: str | None = None) -> None:
+def _ensure_strategy_ready(trade_func=None, strategy_module_name: str | None = None, cfg=None) -> None:
     global _STRATEGY_READY, _STRATEGY_TOKEN
-    token = _strategy_token_from(trade_func, strategy_module_name=strategy_module_name)
+    token = _strategy_token_from(trade_func, strategy_module_name=strategy_module_name, cfg=cfg)
     if _STRATEGY_READY and _STRATEGY_TOKEN == token:
         return
 
@@ -97,7 +94,8 @@ def _ensure_strategy_ready(trade_func=None, strategy_module_name: str | None = N
 
     module_name = str(strategy_module_name or "").strip()
     if not module_name:
-        cfg = get_config()
+        if cfg is None:
+            raise StrategyError("_ensure_strategy_ready 需要显式传入 cfg 或 strategy_module_name。")
         module_name = str(cfg.strategy.module)
     strategy = load_strategy(module_name)
     set_strategy_module(strategy)
@@ -333,6 +331,7 @@ def _apply_trade_func_and_state_machine(
     *,
     trade_func: callable,
     spec,
+    cfg=None,
     stock_code: str,
     offset_days: int,
     start_eval: pd.Timestamp | None,
@@ -398,6 +397,7 @@ def _apply_trade_func_and_state_machine(
         stock_code=code_val,
         print_on_shift=False,
         shift_t1_sell=bool(shift_t1_sell),
+        cfg=cfg,
     )
     t_state_machine_sec = time.perf_counter() - t_state_start
 
@@ -418,7 +418,13 @@ def _apply_trade_func_and_state_machine(
     if get_t1_stats is not None:
         t1_stats = get_t1_stats()
 
-    df = normalize_trade_output(df, sort_spec=spec.sort_spec, assume_signal_normalized=True)
+    df = normalize_trade_output(
+        df,
+        sort_spec=spec.sort_spec,
+        assume_signal_normalized=True,
+        apply_timing_in_trade_function=bool(getattr(cfg.run, "apply_timing_in_trade_function", False)),
+        use_index_timing=bool(getattr(spec, "use_index_timing", False)),
+    )
 
     sort_cols = [c for c, _asc in spec.sort_spec if c and str(c).lower() not in {"trade_date"}]
     missing_cols = [c for c in sort_cols if c not in df.columns]

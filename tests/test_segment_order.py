@@ -7,7 +7,9 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from backtest.net_value_processor import add_position_and_returns_close, add_position_and_returns
+from backtest.netvalue.positions import add_position_and_returns_close, add_position_and_returns
+from config import get_config
+from core.execution_policy import get_execution_policy
 
 
 def _assert_same_order(df_in, df_out, label):
@@ -28,10 +30,12 @@ def main():
         "direction": ["buy", "sell", ""],
     })
 
-    out_close = add_position_and_returns_close(df)
+    cfg = get_config()
+    policy = get_execution_policy(cfg)
+    out_close = add_position_and_returns_close(df, execution_policy=policy, cfg=cfg)
     _assert_same_order(df, out_close, "add_position_and_returns_close")
 
-    out_open = add_position_and_returns(df)
+    out_open = add_position_and_returns(df, apply_costs=False)
     _assert_same_order(df, out_open, "add_position_and_returns")
 
     print("[OK] segment order preserved")
@@ -39,3 +43,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

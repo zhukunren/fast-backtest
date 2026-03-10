@@ -8,11 +8,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from config import get_config
-from core import MemoryStore
 from core.exceptions import ConfigurationError
-from core.execution_policy import get_execution_policy
-from core.global_store import require_store
+from core.global_store import MemoryStore, require_store
 from core.logging_utils import log_info, log_warn
 from core.market_rules import register_st_codes
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
@@ -28,6 +25,7 @@ def run_backtest_all_stocks(
     store: MemoryStore,
     execution_policy=None,
     compute_metrics_override: bool | None = None,
+    ctx,
 ) -> list:
     """
     批量回测所有股票。
@@ -35,7 +33,9 @@ def run_backtest_all_stocks(
     from joblib import Parallel, delayed
     from tqdm import tqdm
 
-    cfg = get_config()
+    if ctx is None:
+        raise ConfigurationError("run_backtest_all_stocks 需要显式传入 ctx。")
+    cfg = ctx.cfg
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
     store = require_store(store, name="backtest_all_stocks")
@@ -82,7 +82,7 @@ def run_backtest_all_stocks(
     if compute_metrics_override is not None:
         compute_metrics = compute_metrics_override
     if execution_policy is None:
-        execution_policy = get_execution_policy()
+        execution_policy = ctx.execution_policy
     n_jobs = cfg.joblib.n_jobs
     batch_size = cfg.joblib.batch_size
 
@@ -99,6 +99,7 @@ def run_backtest_all_stocks(
     )
     worker_trade_func = trade_func if joblib_backend != "loky" else None
     strategy_module_name = str(cfg.strategy.module)
+    worker_spec = ctx.spec
 
     skip_items = []
     all_results = []
@@ -153,6 +154,8 @@ def run_backtest_all_stocks(
                 strategy_module_name=strategy_module_name,
                 t1_log_agg=t1_log_agg,
                 offset_clamp_log=offset_clamp_log,
+                cfg=cfg,
+                spec=worker_spec,
             )
             for code in iterable
         )

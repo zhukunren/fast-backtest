@@ -9,23 +9,20 @@ import logging
 import os
 import pandas as pd
 
-from config import get_config
-from core import (
+from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
     DIRECTION_SELL,
-    MemoryStore,
     SIGNAL_COL_DIRECTION,
-    ensure_trade_date_normalized,
-    get_execution_context,
-    normalize_price_frame,
 )
-from core.exceptions import PriceDataError, TradeSegmentError
-from core.global_store import require_store
+from core.exceptions import ConfigurationError, PriceDataError, TradeSegmentError
+from core.global_store import MemoryStore, require_store
+from core.invariants import ensure_trade_date_normalized
 from core.pipeline_io import is_fast_pipeline
 from core.normalizers import normalize_direction_series
+from core.schema import normalize_price_frame
 
-from .trading_segment import extract_trade_segment
+from ..allocation.segment import extract_trade_segment
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +37,9 @@ class TradePlan:
     exit_price_type: str
 
 
-def load_price_df(code: str, *, store: MemoryStore) -> pd.DataFrame:
-    cfg = get_config()
+def load_price_df(code: str, *, store: MemoryStore, cfg=None) -> pd.DataFrame:
+    if cfg is None:
+        raise ConfigurationError("load_price_df 需要显式传入 cfg。")
     fast_pipeline = is_fast_pipeline(cfg)
     store = require_store(store, name="load_price_df")
     df_mem = store.prices.stock_data_dict.get(code) if fast_pipeline else None
@@ -65,10 +63,14 @@ def build_trade_plan(
     trade_days: list[pd.Timestamp],
     store: MemoryStore,
     rank_map: dict[tuple[str, pd.Timestamp], int] | None = None,
+    execution_policy=None,
+    cfg=None,
 ) -> list[TradePlan]:
-    cfg = get_config()
-    ctx = get_execution_context(cfg)
-    policy = ctx.execution_policy
+    if cfg is None:
+        raise ConfigurationError("build_trade_plan 需要显式传入 cfg。")
+    if execution_policy is None:
+        raise ConfigurationError("build_trade_plan 需要显式传入 execution_policy。")
+    policy = execution_policy
     store = require_store(store, name="build_trade_plan")
 
     if signal_df is None or signal_df.empty:
@@ -79,12 +81,19 @@ def build_trade_plan(
 
     plans: list[TradePlan] = []
     grouped = signal_df.groupby(COL_STOCK_CODE, sort=False)
+    allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
     seen = set()
     for code, df_code in grouped:
         code = str(code).strip()
         if not code:
             continue
-        price_df = load_price_df(code, store=store)
+        try:
+            price_df = load_price_df(code, store=store, cfg=cfg)
+        except PriceDataError as exc:
+            if allow_missing_stock_data:
+                logger.warning("broker_missing_stock_data_skip code=%s error=%s", code, exc)
+                continue
+            raise
         dates = pd.to_datetime(price_df[COL_TRADE_DATE], errors="raise").dt.normalize().tolist()
         date_index = {d: idx for idx, d in enumerate(dates)}
         for row in df_code.itertuples():
@@ -137,13 +146,23 @@ def build_trade_plan(
 
             exit_exec_date = exit_date
             exit_price_type = "close"
-            if policy.sell_timing == "next_open":
+            sell_timing = str(getattr(policy, "sell_timing", "")).strip().lower()
+            shift_t1_sell = bool(getattr(policy, "shift_t1_sell", False))
+            allow_intraday = bool(getattr(policy, "allow_intraday", False))
+            if sell_timing == "next_open":
+                shift_t1_sell = False
+                allow_intraday = False
                 exit_pos = date_index.get(exit_date)
                 if exit_pos is not None:
                     exit_idx = exit_pos + 1
                     if exit_idx < len(dates):
                         exit_exec_date = dates[exit_idx]
                         exit_price_type = "open"
+            if sell_timing == "signal_close" and exit_exec_date == entry_date:
+                if shift_t1_sell or (not allow_intraday):
+                    next_idx = entry_idx + 1
+                    if next_idx < len(dates):
+                        exit_exec_date = dates[next_idx]
 
             plans.append(
                 TradePlan(

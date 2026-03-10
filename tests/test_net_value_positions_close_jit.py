@@ -9,8 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest import net_value_positions as nvp
-from backtest.net_value_positions import add_position_and_returns_close, add_position_and_returns_close_jit
+from backtest.netvalue import positions as nvp
+from backtest.netvalue.positions import add_position_and_returns_close, add_position_and_returns_close_jit
+from config import get_config
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
 
 
@@ -53,9 +54,10 @@ def main() -> None:
         return
 
     df = _make_df()
+    cfg = get_config()
     policy = type("Policy", (), {"sell_timing": "signal_close", "allow_intraday": False})()
 
-    out_py = add_position_and_returns_close(df, execution_policy=policy, apply_costs=False)
+    out_py = add_position_and_returns_close(df, execution_policy=policy, apply_costs=False, cfg=cfg)
     out_jit = add_position_and_returns_close_jit(df, allow_intraday=False)
 
     if len(out_py) != len(out_jit):

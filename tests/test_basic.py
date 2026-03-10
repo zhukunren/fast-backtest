@@ -101,8 +101,9 @@ def test_imports() -> None:
     """测试模块导入"""
     print("1. Testing imports...")
     from config import get_config  # noqa: F401
-    from core import get_strategy_spec, set_strategy_module, clear_memory_outputs  # noqa: F401
-    from core import global_store as GS  # noqa: F401
+    from core.strategy_spec import get_strategy_spec, set_strategy_module  # noqa: F401
+    from core.global_store import clear_memory_outputs  # noqa: F401
+    import core.global_store as GS  # noqa: F401
     from data import read_ohlcv_from_mysql, get_all_stocks, select_time  # noqa: F401
     from strategies import load_strategy, BaseStrategy  # noqa: F401
     from backtest import backtest_all_stocks, run_portfolio_backtest  # noqa: F401
@@ -126,7 +127,7 @@ def test_strategy_loading() -> None:
     print("3. Testing strategy loading...")
     from config import get_config
     from strategies import load_strategy
-    from core import set_strategy_module, get_strategy_spec
+    from core.strategy_spec import set_strategy_module, get_strategy_spec
 
     with _with_local_test_env():
         cfg = get_config(reload=True)
@@ -158,7 +159,7 @@ def test_trade_function() -> None:
     from config import get_config
     from data import read_ohlcv_from_mysql
     from strategies import load_strategy
-    from core import set_strategy_module
+    from core.strategy_spec import set_strategy_module
 
     with _with_local_test_env():
         cfg = get_config(reload=True)

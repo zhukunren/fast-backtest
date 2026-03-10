@@ -9,7 +9,7 @@ from .engine import (
     backtest_results,
 )
 from .metrics import compute_max_drawdown
-from .portfolio import run_portfolio_backtest
+from .portfolio_runner import run_portfolio_backtest
 
 __all__ = [
     'backtest_one_stock',
@@ -20,3 +20,4 @@ __all__ = [
     'compute_max_drawdown',
     'run_portfolio_backtest',
 ]
+

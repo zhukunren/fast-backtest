@@ -21,19 +21,13 @@ os.environ.setdefault("CLEAR_ALL_TABLES", "0")
 os.environ.setdefault("PLOT_NET_VALUE", os.environ.get("PLOT_NET_VALUE", "0"))
 
 from config import get_config
-from core import (
-    clear_memory_outputs,
-    create_store,
-    get_strategy_spec,
-    set_strategy_module,
-    build_run_metadata,
-    create_run_id,
-    write_run_metadata,
-    get_run_logger,
-)
 from core.output_utils import clear_output_files
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
+from core.global_store import clear_memory_outputs, create_store
+from core.run_logger import get_run_logger
+from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
+from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
 from backtest import run_portfolio_backtest
 from backtest.metrics import compute_max_drawdown
 from strategies import load_strategy
@@ -168,11 +162,13 @@ def run_one(module: str) -> StrategyResult:
     clear_timing_cache()
 
     cfg = get_config(reload=True)
+    os.environ["TC_LIMIT_UP_PCT"] = str(cfg.trade_constraints.limit_up_pct)
     run_id = create_run_id()
     store = create_store()
     output_root = Path(cfg.paths.signal_data).parent
     run_meta_dir = output_root / "run_meta"
     logger = get_run_logger(run_id, output_root / "logs")
+    policy = None
 
     try:
         policy = get_execution_policy(cfg)
@@ -223,6 +219,7 @@ def run_one(module: str) -> StrategyResult:
         )
 
     spec = get_strategy_spec(reload=True)
+    risk_cfg = get_strategy_risk_config()
     meta = build_run_metadata(
         cfg,
         run_id=run_id,
@@ -231,6 +228,8 @@ def run_one(module: str) -> StrategyResult:
         fast_pipeline=cfg.run.fast_pipeline,
         strategy_module=module,
         strategy_meta=spec,
+        execution_policy=policy,
+        risk_cfg=risk_cfg,
         extra={"status": "running"},
     )
     write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
@@ -243,6 +242,10 @@ def run_one(module: str) -> StrategyResult:
             logger=logger,
             run_id=run_id,
             store=store,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
+            risk_cfg=risk_cfg,
         )
     except Exception as e:
         meta["extra"]["status"] = "failed"

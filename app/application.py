@@ -10,15 +10,16 @@ import pandas as pd
 from backtest import run_portfolio_backtest
 from backtest.metrics import compute_max_drawdown
 from config import AppConfig, get_config
-from core import create_store, get_strategy_spec, set_strategy_module
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
+from core.global_store import create_store
 from core.output_utils import clear_output_files
 from core.run_logger import get_run_logger, log_kv
 from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
+from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
 from strategies import load_strategy
 
-from .console import PrintHook, WarningCollector
+from .console import WarningCollector
 from .runtime import RuntimeContext
 
 
@@ -29,20 +30,17 @@ class BacktestApplication:
     """
 
     def run(self) -> None:
-        os.environ.setdefault("PLOTLY_RENDERER", "browser")
-
         cfg = get_config()
+        os.environ["TC_LIMIT_UP_PCT"] = str(cfg.trade_constraints.limit_up_pct)
+        prev_run_quiet = os.environ.get("RUN_QUIET")
+        os.environ["RUN_QUIET"] = "1" if bool(cfg.run.quiet) else "0"
         warn_collector = WarningCollector()
-        print_hook = PrintHook(
-            suppress_info=bool(cfg.run.quiet),
-            warn_collector=warn_collector,
-        )
-        raw_print = print_hook.install()
-        ctx = self._build_runtime(cfg, raw_print=raw_print, warn_collector=warn_collector)
+        ctx = self._build_runtime(cfg, raw_print=print, warn_collector=warn_collector)
 
         try:
             self._reset_global_state()
-            self._log_execution_policy(ctx)
+            execution_policy = self._log_execution_policy(ctx)
+            ctx.execution_policy = execution_policy
             if not self._validate_and_log_config(ctx):
                 return
 
@@ -53,15 +51,32 @@ class BacktestApplication:
             if strategy is None:
                 return
 
-            spec = self._log_strategy_contract(ctx)
+            spec, risk_cfg = self._log_strategy_contract(ctx, strategy)
+            ctx.strategy_spec = spec
+            ctx.risk_cfg = risk_cfg
             ctx.meta = self._write_running_metadata(ctx, strategy_meta=spec)
 
-            merged_df = self._run_backtest(ctx, strategy)
+            merged_df = self._run_backtest(
+                ctx,
+                strategy,
+                spec=spec,
+                execution_policy=execution_policy,
+                risk_cfg=risk_cfg,
+            )
             self._print_final_summary(ctx, merged_df)
             self._write_completed_metadata(ctx)
         finally:
-            print_hook.restore()
+            if prev_run_quiet is None:
+                os.environ.pop("RUN_QUIET", None)
+            else:
+                os.environ["RUN_QUIET"] = prev_run_quiet
             os.environ.pop("TAG_LOG_PATH", None)
+
+    @staticmethod
+    def _print_info(ctx: RuntimeContext, msg: str) -> None:
+        if bool(ctx.cfg.run.quiet):
+            return
+        print(msg)
 
     def _build_runtime(
         self,
@@ -90,6 +105,9 @@ class BacktestApplication:
             logger=logger,
             raw_print=raw_print,
             warn_collector=warn_collector,
+            execution_policy=None,
+            strategy_spec=None,
+            risk_cfg=None,
             meta=None,
         )
 
@@ -100,11 +118,11 @@ class BacktestApplication:
         except Exception:
             reset_strategy_ready = None
         try:
-            from backtest.net_value_positions import reset_net_value_jit_warning
+            from backtest.netvalue.positions import reset_net_value_jit_warning
         except Exception:
             reset_net_value_jit_warning = None
         try:
-            from backtest.board_cache import clear_board_time_cache
+            from backtest.signal.board_cache import clear_board_time_cache
         except Exception:
             clear_board_time_cache = None
         try:
@@ -136,7 +154,7 @@ class BacktestApplication:
         if clear_timing_cache is not None:
             clear_timing_cache()
 
-    def _log_execution_policy(self, ctx: RuntimeContext) -> None:
+    def _log_execution_policy(self, ctx: RuntimeContext):
         try:
             policy = get_execution_policy(ctx.cfg)
             log_kv(
@@ -147,8 +165,10 @@ class BacktestApplication:
                 shift_t1_sell=policy.shift_t1_sell,
                 allow_intraday=policy.allow_intraday,
             )
+            return policy
         except Exception as e:
             ctx.logger.warning("execution_policy_invalid error=%s", e)
+            return None
 
     def _validate_and_log_config(self, ctx: RuntimeContext) -> bool:
         errors, warnings = validate_config(ctx.cfg)
@@ -170,6 +190,7 @@ class BacktestApplication:
             fast_pipeline=ctx.cfg.run.fast_pipeline,
             strategy_module=ctx.cfg.strategy.module,
             strategy_meta=None,
+            execution_policy=ctx.execution_policy,
             extra={"status": "failed", "reason": "config_validation"},
         )
         write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
@@ -177,7 +198,8 @@ class BacktestApplication:
         return False
 
     def _log_run_start(self, ctx: RuntimeContext) -> None:
-        print(
+        self._print_info(
+            ctx,
             "[RUN] fast_pipeline=%s compute_metrics=%s build_trade_segments=%s"
             % (
                 bool(ctx.cfg.run.fast_pipeline),
@@ -197,19 +219,19 @@ class BacktestApplication:
 
     def _clear_outputs_if_needed(self, ctx: RuntimeContext) -> None:
         if ctx.cfg.run.clear_all_tables:
-            print("开始清理输出目录（已限定为 config.paths.* 输出路径，避免误删源码）...")
+            self._print_info(ctx, "开始清理输出目录（已限定为 config.paths.* 输出路径，避免误删源码）...")
             clear_output_files(ctx.cfg, store=ctx.store)
-            print("清理完成")
+            self._print_info(ctx, "清理完成")
             return
         if ctx.cfg.run.clear_outputs:
-            print("开始清理输出目录...")
+            self._print_info(ctx, "开始清理输出目录...")
             clear_output_files(ctx.cfg, store=ctx.store)
 
     def _load_strategy_or_fail(self, ctx: RuntimeContext):
         try:
             strategy = load_strategy(ctx.cfg.strategy.module)
             set_strategy_module(strategy)
-            print(f"[STRATEGY] 已加载策略: {strategy}")
+            self._print_info(ctx, f"[STRATEGY] 已加载策略: {strategy}")
             return strategy
         except Exception as e:
             ctx.logger.exception("strategy_load_failed module=%s", ctx.cfg.strategy.module)
@@ -224,18 +246,18 @@ class BacktestApplication:
                 fast_pipeline=ctx.cfg.run.fast_pipeline,
                 strategy_module=ctx.cfg.strategy.module,
                 strategy_meta=None,
+                execution_policy=ctx.execution_policy,
                 extra={"status": "failed", "reason": f"load_strategy: {e}"},
             )
             write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
             ctx.warn_collector.emit_summary(ctx.raw_print)
             return None
 
-    def _log_strategy_contract(self, ctx: RuntimeContext):
-        spec = get_strategy_spec()
+    def _log_strategy_contract(self, ctx: RuntimeContext, strategy):
+        spec = get_strategy_spec(module=strategy)
+        risk_cfg = None
         try:
-            from core.strategy_spec import get_strategy_risk_config
-
-            risk_cfg = get_strategy_risk_config()
+            risk_cfg = get_strategy_risk_config(module=strategy)
             if risk_cfg.enabled:
                 warn_dd = float(risk_cfg.warn_dd)
                 danger_dd = float(risk_cfg.danger_dd)
@@ -249,15 +271,17 @@ class BacktestApplication:
                     print(f"[WARN] {msg}")
                     ctx.logger.warning("risk_control_config %s", msg)
         except Exception as e:
-            ctx.logger.warning("risk_control_config_invalid error=%s", e)
+            ctx.logger.exception("risk_control_config_invalid error=%s", e)
+            raise
 
-        print(
+        self._print_info(
+            ctx,
             f"[STRATEGY] TopN={int(spec.top_n)} "
             f"sort_spec={list(spec.sort_spec)} "
             f"portfolio={int(spec.portfolio_num_j)}x{int(spec.portfolio_num_i)}"
         )
         ctx.logger.info("strategy_loaded run_id=%s module=%s", ctx.run_id, ctx.cfg.strategy.module)
-        return spec
+        return spec, risk_cfg
 
     def _write_running_metadata(self, ctx: RuntimeContext, *, strategy_meta) -> dict[str, Any]:
         meta = build_run_metadata(
@@ -268,12 +292,14 @@ class BacktestApplication:
             fast_pipeline=ctx.cfg.run.fast_pipeline,
             strategy_module=ctx.cfg.strategy.module,
             strategy_meta=strategy_meta,
+            execution_policy=ctx.execution_policy,
+            risk_cfg=ctx.risk_cfg,
             extra={"status": "running"},
         )
         write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
         return meta
 
-    def _run_backtest(self, ctx: RuntimeContext, strategy):
+    def _run_backtest(self, ctx: RuntimeContext, strategy, *, spec, execution_policy, risk_cfg):
         try:
             return run_portfolio_backtest(
                 ctx.cfg.backtest.start_time,
@@ -282,6 +308,10 @@ class BacktestApplication:
                 logger=ctx.logger,
                 run_id=ctx.run_id,
                 store=ctx.store,
+                cfg=ctx.cfg,
+                spec=spec,
+                execution_policy=execution_policy,
+                risk_cfg=risk_cfg,
             )
         except Exception as e:
             ctx.logger.exception("run_portfolio_backtest_failed run_id=%s", ctx.run_id)

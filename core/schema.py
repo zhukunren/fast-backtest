@@ -155,6 +155,8 @@ def normalize_trade_output(
     *,
     sort_spec: object,
     assume_signal_normalized: bool = False,
+    apply_timing_in_trade_function: bool = False,
+    use_index_timing: bool = False,
 ) -> pd.DataFrame:
     """Normalize trade_function output and validate required columns."""
     out = df if assume_signal_normalized else normalize_signal_frame(df)
@@ -178,25 +180,16 @@ def normalize_trade_output(
         raise DataValidationError(f"trade_function output missing sort_spec columns: {missing}")
 
     # 择时缺失警告（仅在策略内应当应用择时时提示）
-    try:
-        from config import get_config
-        from core import get_strategy_spec
+    if bool(apply_timing_in_trade_function) and bool(use_index_timing):
+        if "time_ok" not in out.columns:
+            msg = (
+                "trade_function 未输出 time_ok，但配置 apply_timing_in_trade_function=1 且策略启用 use_index_timing；"
+                "择时将被跳过，请在策略内调用 apply_timing_filter 或写入 time_ok。"
+            )
+            import warnings
 
-        cfg = get_config()
-        spec = get_strategy_spec()
-        if bool(getattr(cfg.run, "apply_timing_in_trade_function", False)) and bool(spec.use_index_timing):
-            if "time_ok" not in out.columns:
-                msg = (
-                    "trade_function 未输出 time_ok，但配置 apply_timing_in_trade_function=1 且策略启用 use_index_timing；"
-                    "择时将被跳过，请在策略内调用 apply_timing_filter 或写入 time_ok。"
-                )
-                import warnings
-
-                warnings.warn(msg)
-                log_warn(msg)
-    except Exception:
-        # 配置或元信息不可用时忽略
-        pass
+            warnings.warn(msg)
+            log_warn(msg)
 
     out.attrs[SIGNAL_NORMALIZED_ATTR] = True
     return out

@@ -88,3 +88,31 @@ def test_print_final_summary_for_assess_mode_prefers_explicit_stock_count_column
     text = "\n".join(outputs)
     assert "评估股票数: 128" in text
     assert "总交易笔数: 10" in text
+
+
+def test_log_strategy_contract_raises_on_invalid_risk_config():
+    app = BacktestApplication()
+    ctx = SimpleNamespace(
+        run_id="test_run",
+        cfg=SimpleNamespace(strategy=SimpleNamespace(module="strategies.builtin.offline_smoke"), run=SimpleNamespace(quiet=True)),
+        logger=logging.getLogger("test_invalid_risk_cfg"),
+    )
+    strategy = SimpleNamespace(
+        STRATEGY_META={
+            "sort_spec": ["-score"],
+            "portfolio_num_j": 1,
+            "portfolio_num_i": 1,
+            "risk_control": {
+                "enable_nv": "invalid_bool",
+            },
+        },
+        trade_function=lambda df: df,
+    )
+
+    try:
+        app._log_strategy_contract(ctx, strategy)
+    except Exception as exc:
+        msg = str(exc)
+        assert ("risk.enable_nv" in msg) or ("bool" in msg.lower())
+    else:
+        raise AssertionError("invalid risk config should fail fast")

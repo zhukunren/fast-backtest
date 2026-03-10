@@ -21,6 +21,7 @@ net_value_unique_date/
 # 缓存
 .cache/
 **/.claude/
+_pytest_tmp*/
 
 # IDE
 .idea/

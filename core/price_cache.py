@@ -5,7 +5,6 @@ from typing import Dict, Optional
 
 import pandas as pd
 
-from config import get_config
 from core.exceptions import PriceDataError
 from core.schema import normalize_price_frame
 
@@ -29,7 +28,9 @@ class PriceDataCache:
         use_store: bool = False,
         allow_missing: bool = False,
     ) -> None:
-        self.cfg = cfg or get_config()
+        if cfg is None:
+            raise ValueError("PriceDataCache 需要显式传入 cfg。")
+        self.cfg = cfg
         self.store = store
         self.use_store = bool(use_store)
         self.allow_missing = bool(allow_missing)

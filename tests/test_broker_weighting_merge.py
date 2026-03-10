@@ -12,9 +12,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import get_config
-from core import create_store, set_strategy_module
+from core.global_store import create_store
+from core.execution_policy import get_execution_policy
+from core.strategy_spec import get_strategy_spec, set_strategy_module
 from strategies.base import BaseStrategy
-from backtest.broker_engine import run_broker_portfolio
+from backtest.broker.runner import run_broker_portfolio
 
 
 class DummyStrategy(BaseStrategy):
@@ -138,12 +140,18 @@ def test_broker_weighting_merges_signal_dates() -> None:
 
         store.prices.stock_data_dict["000001.SZ"] = price_a
         store.prices.stock_data_dict["000002.SZ"] = price_b
+        cfg = get_config()
+        spec = get_strategy_spec()
+        policy = get_execution_policy(cfg)
 
         run_broker_portfolio(
             signal_df,
             trade_days,
             store=store,
             logger=None,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
         )
 
         fills = store.portfolio.portfolio_fills_df
@@ -164,3 +172,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

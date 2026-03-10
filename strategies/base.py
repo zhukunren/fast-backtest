@@ -9,17 +9,7 @@ import pandas as pd
 class BaseStrategy(ABC):
     """策略基类 - 所有策略必须实现此接口"""
 
-    @property
-    @abstractmethod
-    def STRATEGY_META(self) -> Dict[str, Any]:
-        """
-        策略元信息，必须包含以下字段:
-        - top_n: 不再显式配置，等于 portfolio_num_j * portfolio_num_i
-        - sort_spec: 必填，排序规则，如 ["-score"]
-        - portfolio_num_j: int, 仓位数
-        - portfolio_num_i: int, 每仓位子仓数
-        """
-        pass
+    STRATEGY_META: Dict[str, Any] = {}
 
     @abstractmethod
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:

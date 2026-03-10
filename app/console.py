@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import builtins
+import contextvars
 import os
 import sys
 from dataclasses import dataclass, field
@@ -68,13 +68,16 @@ class WarningCollector:
 
 class PrintHook:
     """
-    Hook builtins.print to aggregate tagged lines into WarningCollector.
+    Hook stdout to aggregate tagged lines into WarningCollector.
     """
 
     def __init__(self, *, suppress_info: bool, warn_collector: WarningCollector) -> None:
         self.suppress_info = suppress_info
         self.warn_collector = warn_collector
-        self._orig_print = None
+        self._orig_stdout = None
+        self._stdout_wrapper = None
+        self._token = None
+        self._raw_print = None
 
     @staticmethod
     def _extract_tag(text: str) -> str:
@@ -87,37 +90,104 @@ class PrintHook:
         return s[: end + 1]
 
     def install(self):
-        if self._orig_print is not None:
-            return self._orig_print
+        if self._orig_stdout is not None:
+            return self._raw_print
 
-        self._orig_print = builtins.print
-        orig_print = self._orig_print
+        self._orig_stdout = sys.stdout
+        self._stdout_wrapper = _TaggedStdout(
+            stream=self._orig_stdout,
+            hook=self,
+        )
+        sys.stdout = self._stdout_wrapper
+        self._token = _PRINT_HOOK_ACTIVE.set(True)
 
-        def hooked_print(*args, **kwargs):
-            file = kwargs.get("file", None)
-            if file is not None and file is not sys.stdout:
-                return orig_print(*args, **kwargs)
-            if not args:
-                return orig_print(*args, **kwargs)
+        def _raw_print(*args, **kwargs):
+            if "file" not in kwargs and self._orig_stdout is not None:
+                kwargs["file"] = self._orig_stdout
+            return print(*args, **kwargs)
 
-            msg = " ".join(str(a) for a in args)
-            tag = self._extract_tag(msg)
-            if tag in ("[ERROR]", "[FAIL]"):
-                return orig_print(*args, **kwargs)
-            if tag:
-                self.warn_collector.add(msg, tag=tag)
-                if self.suppress_info:
-                    return None
-                return orig_print(*args, **kwargs)
-            if self.suppress_info:
-                return None
-            return orig_print(*args, **kwargs)
-
-        builtins.print = hooked_print
-        return orig_print
+        self._raw_print = _raw_print
+        return self._raw_print
 
     def restore(self) -> None:
-        if self._orig_print is None:
+        if self._orig_stdout is None:
             return
-        builtins.print = self._orig_print
-        self._orig_print = None
+        if self._stdout_wrapper is not None:
+            try:
+                self._stdout_wrapper.flush()
+            except Exception:
+                pass
+        if self._token is not None:
+            _PRINT_HOOK_ACTIVE.reset(self._token)
+            self._token = None
+        if sys.stdout is self._stdout_wrapper:
+            sys.stdout = self._orig_stdout
+        self._orig_stdout = None
+        self._stdout_wrapper = None
+        self._raw_print = None
+
+
+_PRINT_HOOK_ACTIVE: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "print_hook_active",
+    default=False,
+)
+
+
+class _TaggedStdout:
+    def __init__(self, *, stream, hook: PrintHook) -> None:
+        self._stream = stream
+        self._hook = hook
+        self._buffer = ""
+
+    def _handle_line(self, line: str) -> None:
+        msg = line.rstrip("\n")
+        if not _PRINT_HOOK_ACTIVE.get():
+            self._stream.write(line)
+            return
+
+        if msg == "":
+            if not self._hook.suppress_info:
+                self._stream.write(line)
+            return
+
+        tag = self._hook._extract_tag(msg)
+        if tag in ("[ERROR]", "[FAIL]"):
+            self._stream.write(line)
+            return
+        if tag:
+            self._hook.warn_collector.add(msg, tag=tag)
+            if self._hook.suppress_info:
+                return
+            self._stream.write(line)
+            return
+        if self._hook.suppress_info:
+            return
+        self._stream.write(line)
+
+    def write(self, text: str) -> int:
+        if not text:
+            return 0
+        self._buffer += text
+        lines = self._buffer.splitlines(keepends=True)
+        if not lines:
+            return len(text)
+        if not lines[-1].endswith("\n"):
+            self._buffer = lines[-1]
+            lines = lines[:-1]
+        else:
+            self._buffer = ""
+        for line in lines:
+            self._handle_line(line)
+        return len(text)
+
+    def flush(self) -> None:
+        if self._buffer:
+            self._handle_line(self._buffer)
+            self._buffer = ""
+        try:
+            self._stream.flush()
+        except Exception:
+            pass
+
+    def __getattr__(self, name: str):
+        return getattr(self._stream, name)

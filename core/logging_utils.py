@@ -13,7 +13,13 @@ def _maybe_tag(msg: str, tag: str) -> str:
     return f"{tag} {msg}"
 
 
+def _is_quiet_mode() -> bool:
+    val = str(os.environ.get("RUN_QUIET", "")).strip().lower()
+    return val in {"1", "true", "yes", "y", "on"}
+
+
 def log_info(msg: str, logger: Any = None) -> None:
+    quiet = _is_quiet_mode()
     tagged = msg.lstrip().startswith("[")
     tag_log_path = os.environ.get("TAG_LOG_PATH", "").strip()
     if logger is not None and (not tagged or not tag_log_path):
@@ -22,8 +28,12 @@ def log_info(msg: str, logger: Any = None) -> None:
         except Exception:
             pass
     if tagged:
+        if quiet and not tag_log_path:
+            return
         tag_print(msg)
     else:
+        if quiet:
+            return
         print(msg)
 
 

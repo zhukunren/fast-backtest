@@ -5,6 +5,19 @@ import numpy as np
 import pandas as pd
 
 
+def _compute_true_range(high: pd.Series, low: pd.Series, close: pd.Series) -> pd.Series:
+    prev_close = close.shift(1)
+    tr_df = pd.concat(
+        [
+            high - low,
+            (high - prev_close).abs(),
+            (low - prev_close).abs(),
+        ],
+        axis=1,
+    )
+    return tr_df.max(axis=1)
+
+
 def compute_RSI(series: pd.Series, period: int = 14) -> pd.Series:
     """
     RSI 相对强弱指数（Relative Strength Index）
@@ -73,30 +86,29 @@ def compute_Bollinger_Bands(series: pd.Series, period: int = 20, num_std: float 
 
 def compute_ATR(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14) -> pd.Series:
     """ATR平均真实波幅"""
-    hl = high - low
-    hc = (high - close.shift()).abs()
-    lc = (low - close.shift()).abs()
-    tr = hl.combine(hc, max).combine(lc, max)
-    atr = tr.rolling(window=period).mean()
+    tr = _compute_true_range(high, low, close)
+    atr = tr.rolling(window=period, min_periods=period).mean()
     return atr
 
 
 def compute_KDJ(high: pd.Series, low: pd.Series, close: pd.Series,
                 period: int = 9, k_smooth: int = 3, d_smooth: int = 3):
     """KDJ指标"""
-    low_min = low.rolling(window=period, min_periods=1).min()
-    high_max = high.rolling(window=period, min_periods=1).max()
-    rsv = (close - low_min) / (high_max - low_min) * 100
+    low_min = low.rolling(window=period, min_periods=period).min()
+    high_max = high.rolling(window=period, min_periods=period).max()
+    span = (high_max - low_min).replace(0, np.nan)
+    rsv = ((close - low_min) / span * 100).fillna(50.0)
+    if len(rsv) == 0:
+        empty = pd.Series(dtype="float64", index=close.index)
+        return empty, empty, empty
 
-    K = pd.Series(index=close.index, dtype='float64')
-    D = pd.Series(index=close.index, dtype='float64')
-    K.iloc[0] = 50
-    D.iloc[0] = 50
+    k_in = rsv.copy()
+    k_in.iloc[0] = 50.0
+    K = k_in.ewm(alpha=1.0 / float(k_smooth), adjust=False).mean()
 
-    for i in range(1, len(close)):
-        K.iloc[i] = (1 - 1/k_smooth) * K.iloc[i - 1] + (1/k_smooth) * rsv.iloc[i]
-        D.iloc[i] = (1 - 1/d_smooth) * D.iloc[i - 1] + (1/d_smooth) * K.iloc[i]
-
+    d_in = K.copy()
+    d_in.iloc[0] = 50.0
+    D = d_in.ewm(alpha=1.0 / float(d_smooth), adjust=False).mean()
     J = 3 * K - 2 * D
     return K, D, J
 
@@ -108,16 +120,13 @@ def compute_ADX(high: pd.Series, low: pd.Series, close: pd.Series, period: int =
     plus_dm = ((up_move > down_move) & (up_move > 0)) * up_move
     minus_dm = ((down_move > up_move) & (down_move > 0)) * (-down_move)
 
-    hl = high - low
-    hc = (high - close.shift()).abs()
-    lc = (low - close.shift()).abs()
-    tr = hl.combine(hc, max).combine(lc, max)
-    tr_sum = tr.rolling(window=period).sum()
+    tr = _compute_true_range(high, low, close)
+    tr_sum = tr.rolling(window=period, min_periods=period).sum()
 
-    plus_di = 100 * (plus_dm.rolling(window=period).sum() / tr_sum)
-    minus_di = 100 * (minus_dm.rolling(window=period).sum() / tr_sum)
+    plus_di = 100 * (plus_dm.rolling(window=period, min_periods=period).sum() / tr_sum)
+    minus_di = 100 * (minus_dm.rolling(window=period, min_periods=period).sum() / tr_sum)
     dx = 100 * ((plus_di - minus_di).abs() / (plus_di + minus_di))
-    adx = dx.rolling(window=period).mean()
+    adx = dx.rolling(window=period, min_periods=period).mean()
     return plus_di, minus_di, adx
 
 
@@ -140,7 +149,7 @@ def compute_OBV(close: pd.Series, volume: pd.Series) -> pd.Series:
 
 def compute_SMA(series: pd.Series, window: int) -> pd.Series:
     """简单移动平均"""
-    return series.rolling(window=window, min_periods=1).mean()
+    return series.rolling(window=window, min_periods=window).mean()
 
 
 def compute_EMA(series: pd.Series, span: int) -> pd.Series:
@@ -186,5 +195,14 @@ def compute_MFI(high: pd.Series, low: pd.Series, close: pd.Series, volume: pd.Se
 def compute_VWAP(high: pd.Series, low: pd.Series, close: pd.Series, volume: pd.Series) -> pd.Series:
     """成交量加权平均价"""
     typical_price = (high + low + close) / 3
-    vwap = (typical_price * volume).cumsum() / volume.cumsum()
+    vol = pd.to_numeric(volume, errors="coerce").fillna(0.0)
+    amt = (typical_price * vol).fillna(0.0)
+    if isinstance(typical_price.index, pd.DatetimeIndex):
+        grp = typical_price.index.normalize()
+        c_amt = amt.groupby(grp, sort=False).cumsum()
+        c_vol = vol.groupby(grp, sort=False).cumsum()
+    else:
+        c_amt = amt.cumsum()
+        c_vol = vol.cumsum()
+    vwap = c_amt / c_vol.replace(0, np.nan)
     return vwap

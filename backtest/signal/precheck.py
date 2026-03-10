@@ -6,16 +6,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from config import get_config
-from core import (
+from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
     DIRECTION_BUY,
-    MemoryStore,
     SIGNAL_COL_DIRECTION,
 )
 from core.constants import FLOAT_TOLERANCE, LIMIT_UP_PCT_BEIJING, LIMIT_UP_PCT_CYTECH, LIMIT_UP_PCT_ST
-from core.global_store import require_store
+from core.global_store import MemoryStore, require_store
 from core.logging_utils import log_info, log_warn
 from core.market_rules import _ST_NAME_RE, is_st_stock
 from core.normalizers import dedup_by_trade_date
@@ -25,7 +23,7 @@ from core.normalizers import normalize_direction_series
 
 
 
-def precheck_tradable(df: pd.DataFrame, *, store: MemoryStore) -> pd.DataFrame:
+def precheck_tradable(df: pd.DataFrame, *, store: MemoryStore, cfg=None) -> pd.DataFrame:
     """
     对买入信号做可成交预检：
     - 次日开盘涨停则过滤（板块化限幅，与撮合层一致）
@@ -33,7 +31,8 @@ def precheck_tradable(df: pd.DataFrame, *, store: MemoryStore) -> pd.DataFrame:
     - 缺少行情/next_bar：默认过滤，可通过 config.trade_constraints.require_next_bar=0 放行
     仅过滤 buy，卖出留给状态机处理。
     """
-    cfg = get_config()
+    if cfg is None:
+        raise ValueError("precheck_tradable 需要显式传入 cfg。")
     fast_pipeline = is_fast_pipeline(cfg)
     cons = cfg.trade_constraints
     if not (cfg.run.precheck_tradable_topn and cons):

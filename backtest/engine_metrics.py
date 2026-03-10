@@ -9,12 +9,10 @@ from typing import Any, Dict, Tuple
 import numpy as np
 import pandas as pd
 
-from config import get_config
-from core import (
+from core.constants import (
     COL_TRADE_DATE,
     DIRECTION_BUY,
     DIRECTION_SELL,
-    ExecutionPolicy,
     FLOAT_TOLERANCE,
     SIGNAL_COL_BUY,
     SIGNAL_COL_DIRECTION,
@@ -23,7 +21,7 @@ from core import (
 )
 from core.data_utils import assert_sorted_unique_index
 from core.exceptions import DataValidationError
-from core.execution_policy import get_execution_policy
+from core.execution_policy import ExecutionPolicy
 from core.logging_utils import log_warn
 from core.returns_calculator import compute_positions_and_returns
 from core.validation import maybe_validate_trade_records
@@ -41,6 +39,7 @@ def build_trades_from_signals(
     buy_trade: np.ndarray | None = None,
     sell_trade: np.ndarray | None = None,
     assume_sorted: bool = False,
+    cfg=None,
 ) -> pd.DataFrame:
     """
     从买卖信号构建交易详细记录。
@@ -48,7 +47,7 @@ def build_trades_from_signals(
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
     if execution_policy is None:
-        execution_policy = get_execution_policy()
+        raise DataValidationError("build_trades_from_signals 需要显式传入 execution_policy。")
     policy = execution_policy
 
     if COL_TRADE_DATE in df.columns:
@@ -117,6 +116,7 @@ def build_trades_from_signals(
                 stock_code=stock_code,
                 print_on_shift=False,
                 shift_t1_sell=shift_t1_sell,
+                cfg=cfg,
             )
 
     trades = []
@@ -244,8 +244,7 @@ def build_trades_from_signals(
         source=f"engine.build_trades_from_signals:{stock_code or ''}".strip(":"),
     )
 
-    if stock_code is not None:
-        cfg = get_config()
+    if stock_code is not None and cfg is not None:
         os.makedirs(cfg.paths.trade_data, exist_ok=True)
         path = os.path.join(str(cfg.paths.trade_data), f"{stock_code}_trades.csv")
         trades_df.to_csv(path, index=False)
@@ -268,6 +267,7 @@ def build_daily_equity_curve(
     buy_trade: np.ndarray | None = None,
     sell_trade: np.ndarray | None = None,
     assume_sorted: bool = False,
+    cfg=None,
 ) -> pd.DataFrame:
     """
     从信号数据构建日度净值曲线。
@@ -275,7 +275,7 @@ def build_daily_equity_curve(
     df = df.copy()
     df.columns = df.columns.astype(str).str.lower()
     if execution_policy is None:
-        execution_policy = get_execution_policy()
+        raise DataValidationError("build_daily_equity_curve 需要显式传入 execution_policy。")
     policy = execution_policy
 
     if COL_TRADE_DATE in df.columns:
@@ -319,6 +319,7 @@ def build_daily_equity_curve(
                 stock_code=None,
                 print_on_shift=False,
                 shift_t1_sell=shift_t1_sell,
+                cfg=cfg,
             )
             buy_trade = np.asarray(buy_trade, dtype=bool)
             sell_trade = np.asarray(sell_trade, dtype=bool)
@@ -362,6 +363,7 @@ def backtest_results(
     signal_df: pd.DataFrame | None = None,
     execution_policy: ExecutionPolicy | None = None,
     use_stop_loss: bool = False,
+    cfg=None,
 ) -> Tuple[Dict[str, Any], pd.DataFrame, pd.DataFrame]:
     """
     计算回测综合指标。
@@ -381,7 +383,7 @@ def backtest_results(
     df.sort_index(inplace=True)
 
     if execution_policy is None:
-        execution_policy = get_execution_policy()
+        raise DataValidationError("backtest_results 需要显式传入 execution_policy。")
     policy = execution_policy
 
     if signal_df is not None:
@@ -424,6 +426,7 @@ def backtest_results(
             stock_code=stock_code,
             print_on_shift=False,
             shift_t1_sell=shift_t1_sell,
+            cfg=cfg,
         )
 
     trades_df = build_trades_from_signals(
@@ -434,6 +437,7 @@ def backtest_results(
         buy_trade=buy_trade,
         sell_trade=sell_trade,
         assume_sorted=True,
+        cfg=cfg,
     )
     df_equity = df
     if use_stop_loss:
@@ -455,6 +459,7 @@ def backtest_results(
                 stock_code=stock_code,
                 print_on_shift=False,
                 shift_t1_sell=shift_t1_sell,
+                cfg=cfg,
             )
     equity_curve = build_daily_equity_curve(
         df_equity,
@@ -464,6 +469,7 @@ def backtest_results(
         buy_trade=buy_trade,
         sell_trade=sell_trade,
         assume_sorted=True,
+        cfg=cfg,
     )
 
     first_day = df.index[0]

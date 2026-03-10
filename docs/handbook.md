@@ -36,7 +36,7 @@
 -> `save_signal_data()`  
 -> `_run_portfolio_stage()`  
 -> `build_trade_segments()` + `merge_net_value_from_trading_dfs()`（legacy/slot）  
-或 `run_broker_portfolio()`（broker）
+或 `broker/runner.py:run_broker_portfolio()`（broker）
 
 ### 3.2 `assess`
 
@@ -63,12 +63,14 @@
 ## 5. backtest 关键模块
 
 - `portfolio_runner.py`：组合模式主编排
+- `context.py`：回测上下文对象（显式依赖）
+- `evaluation/assess.py`：assess 模式收益评估计算
 - `single_runner.py`：single 模式执行与绘图
 - `engine.py` + `engine_one_stock.py` + `engine_batch.py` + `engine_metrics.py`
-- `signal_processor.py` + `signal_inputs.py` + `signal_precheck.py` + `trade_extraction.py`
-- `trading_allocator.py` + `trading_segment.py` + `topn_candidates.py`
-- `broker_engine.py` + `broker_plan.py` + `broker_market.py` + `broker_runner.py`
-- `net_value_processor.py` + `net_value_positions.py` + `net_value_merge.py` + `net_value_plot.py`
+- `signal/processor.py` + `signal/inputs.py` + `signal/precheck.py`
+- `allocation/allocator.py` + `allocation/segment.py` + `allocation/candidates.py` + `allocation/trade_extraction.py`
+- `broker/plan.py` + `broker/market.py` + `broker/runner.py`
+- `netvalue/positions.py` + `netvalue/merge.py` + `netvalue/plot.py`
 - `risk_control.py`
 
 更完整架构图见 `docs/architecture/CURRENT_ARCHITECTURE.md`。

@@ -113,22 +113,30 @@ def test_e2e_smoke_single_mode_runs_full_pipeline():
         with _with_env(sample_dir):
             from backtest import run_portfolio_backtest
             from config import get_config
-            from core import create_store, set_strategy_module
+            from core.execution_policy import get_execution_policy
+            from core.global_store import create_store
+            from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
             from strategies import load_strategy
 
             cfg = get_config(reload=True)
             strategy = load_strategy(cfg.strategy.module)
             set_strategy_module(strategy)
+            spec = get_strategy_spec(reload=True)
+            execution_policy = get_execution_policy(cfg)
+            risk_cfg = get_strategy_risk_config()
 
             merged_df = run_portfolio_backtest(
                 "20250102",
                 "20250131",
                 trade_func=strategy.trade_function,
                 store=create_store(),
+                cfg=cfg,
+                spec=spec,
+                execution_policy=execution_policy,
+                risk_cfg=risk_cfg,
             )
 
             assert isinstance(merged_df, pd.DataFrame)
             assert not merged_df.empty
             assert "sum_net_value" in merged_df.columns
             assert "trade_date" in merged_df.columns
-

@@ -9,12 +9,13 @@ from core.exceptions import DataValidationError
 from core.logging_utils import log_warn
 
 from .engine import backtest_one_stock
-from .net_value_processor import plot_net_value
+from .netvalue.plot import plot_net_value
 
 
 def run_single_stock(
     *,
     cfg,
+    spec,
     start_time: str,
     end_time: str,
     trade_func: callable,
@@ -30,6 +31,9 @@ def run_single_stock(
         compute_metrics=True,
         return_payload=True,
         execution_policy=execution_policy,
+        strategy_module_name=str(cfg.strategy.module),
+        cfg=cfg,
+        spec=spec,
     )
     if payload is None or not isinstance(payload, dict):
         return None

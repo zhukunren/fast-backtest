@@ -69,21 +69,23 @@ PortfolioBacktestRunner.run()
 ## 4. backtest 目录职责
 
 - `portfolio_runner.py`: 组合模式编排入口（curve/assess/single 分发）。
+- `context.py`: 回测显式上下文（cfg/spec/execution_policy/store/logger/run_id）。
+- `evaluation/assess.py`: assess 模式计算（segments / broker fills）。
 - `single_runner.py`: single 模式执行与绘图。
 - `engine.py`: 引擎门面（导出 `backtest_one_stock`、`backtest_all_stocks` 等）。
 - `engine_one_stock.py`: 单票回测主流程。
 - `engine_batch.py`: 批量回测调度。
 - `engine_metrics.py`: 交易/净值指标构建。
-- `signal_processor.py`: 信号汇总、TopN 排序、板块过滤、可成交预检。
-- `signal_inputs.py`: 信号输入读取与交易日辅助。
-- `signal_precheck.py`: TopN 买入可成交预检。
-- `trade_extraction.py`: 从信号提取交易段（供 signal 侧产物）。
-- `trading_allocator.py`: TopN 滚动持仓分配（legacy/slot）。
-- `trading_segment.py`: 单交易段提取细节。
-- `broker_engine.py`: broker 门面。
-- `broker_plan.py` / `broker_market.py` / `broker_runner.py`: broker 计划、行情取价、执行循环。
-- `net_value_processor.py`: 净值门面。
-- `net_value_positions.py` / `net_value_merge.py` / `net_value_plot.py`: 持仓收益、净值合并、绘图。
+- `signal/processor.py`: 信号汇总、TopN 排序、板块过滤、可成交预检。
+- `signal/inputs.py`: 信号输入读取与交易日辅助。
+- `signal/precheck.py`: TopN 买入可成交预检。
+- `signal/board_cache.py`: 板块择时缓存。
+- `allocation/trade_extraction.py`: 从信号提取交易段（供 signal 侧产物）。
+- `allocation/allocator.py`: TopN 滚动持仓分配（legacy/slot）。
+- `allocation/segment.py`: 单交易段提取细节。
+- `allocation/candidates.py`: TopN 候补信号加载。
+- `broker/plan.py` / `broker/market.py` / `broker/runner.py`: broker 计划、行情取价、执行循环。
+- `netvalue/positions.py` / `netvalue/merge.py` / `netvalue/plot.py`: 持仓收益、净值合并、绘图。
 - `risk_control.py`: 净值/回撤控仓风控。
 
 ## 5. 对外稳定接口

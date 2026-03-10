@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.broker_plan import build_trade_plan
-from core import create_store
+from backtest.broker.plan import build_trade_plan
+from core.global_store import create_store
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
 
 
@@ -40,12 +40,20 @@ def _run_case(*, sell_timing: str, expected_exit_date: str, expected_exit_type: 
         }
     )
     trade_days = price_df["trade_date"].tolist()
-    ctx = SimpleNamespace(execution_policy=SimpleNamespace(sell_timing=sell_timing))
+    cfg = SimpleNamespace(
+        run=SimpleNamespace(fast_pipeline=True),
+        paths=SimpleNamespace(stock_data=Path(".")),
+    )
+    policy = SimpleNamespace(sell_timing=sell_timing)
 
-    with patch("backtest.broker_plan.get_execution_context", return_value=ctx), patch(
-        "backtest.broker_plan.load_price_df", return_value=price_df
-    ):
-        plans = build_trade_plan(signal_df, trade_days=trade_days, store=store)
+    with patch("backtest.broker.plan.load_price_df", return_value=price_df):
+        plans = build_trade_plan(
+            signal_df,
+            trade_days=trade_days,
+            store=store,
+            execution_policy=policy,
+            cfg=cfg,
+        )
 
     if len(plans) != 1:
         raise AssertionError(f"expected 1 plan, got {len(plans)}")

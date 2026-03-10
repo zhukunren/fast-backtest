@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 from typing import Tuple
 
@@ -81,16 +82,19 @@ def infer_limit_pct(
     return up, down
 
 
-def resolve_main_limit_percent() -> float:
+def resolve_main_limit_percent(*, limit_up_pct: float | None = None) -> float:
     """
     读取配置中的主板涨停幅度（百分比）。
-    - 若配置不可用或非法，回退到默认常量。
+    - 优先使用显式传入的 limit_up_pct（小数）
+    - 否则尝试读取环境变量 TC_LIMIT_UP_PCT（小数）
+    - 若不可用或非法，回退到默认常量。
     """
+    if limit_up_pct is not None:
+        raw = float(limit_up_pct) * 100.0
+        if math.isfinite(raw) and raw > 0:
+            return raw
     try:
-        from config import get_config
-
-        cfg = get_config()
-        raw = float(cfg.trade_constraints.limit_up_pct) * 100.0
+        raw = float(os.environ.get("TC_LIMIT_UP_PCT", "").strip()) * 100.0
         if math.isfinite(raw) and raw > 0:
             return raw
     except Exception:

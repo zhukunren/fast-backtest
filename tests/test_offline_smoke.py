@@ -122,18 +122,27 @@ def main() -> int:
         with _with_test_env(sample_dir):
             from config import get_config
             from strategies import load_strategy
-            from core import set_strategy_module, create_store
+            from core.global_store import create_store
+            from core.execution_policy import get_execution_policy
+            from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
             from backtest import run_portfolio_backtest
 
             cfg = get_config(reload=True)
             strategy = load_strategy(cfg.strategy.module)
             set_strategy_module(strategy)
+            spec = get_strategy_spec(reload=True)
+            execution_policy = get_execution_policy(cfg)
+            risk_cfg = get_strategy_risk_config()
 
             merged = run_portfolio_backtest(
                 "20250102",
                 "20250331",
                 trade_func=strategy.trade_function,
                 store=create_store(),
+                cfg=cfg,
+                spec=spec,
+                execution_policy=execution_policy,
+                risk_cfg=risk_cfg,
             )
 
             if merged is None or merged.empty:

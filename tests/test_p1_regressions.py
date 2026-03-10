@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.engine_metrics import backtest_results
 from backtest.state_machine import get_t1_stats, reset_t1_stats
-from core import ExecutionPolicy
+from core.execution_policy import ExecutionPolicy
 
 
 def _price_df() -> pd.DataFrame:

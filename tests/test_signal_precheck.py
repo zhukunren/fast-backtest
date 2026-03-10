@@ -1,7 +1,6 @@
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pandas as pd
 
@@ -10,8 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.signal_precheck import precheck_tradable
-from core import create_store
+from backtest.signal.precheck import precheck_tradable
+from core.global_store import create_store
 from core.constants import DIRECTION_BUY
 
 
@@ -55,8 +54,7 @@ def main():
     )
 
     cfg = _fake_cfg()
-    with patch("backtest.signal_precheck.get_config", return_value=cfg):
-        out = precheck_tradable(signals, store=store)
+    out = precheck_tradable(signals, store=store, cfg=cfg)
 
     if not out.empty:
         raise AssertionError(f"expected signal to be filtered, got rows={len(out)}")

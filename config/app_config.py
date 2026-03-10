@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import configparser
 from pathlib import Path
+import threading
 from typing import Optional
+
+from core.exceptions import ConfigurationError
 
 from .models import (
     AIConfig,
@@ -41,6 +44,7 @@ from .sections import (
 )
 
 _CONFIG_CACHE: Optional[AppConfig] = None
+_CONFIG_LOCK = threading.RLock()
 
 
 def _build_parser(config_dir: Path, repo_root: Path) -> configparser.ConfigParser:
@@ -61,41 +65,53 @@ def _build_parser(config_dir: Path, repo_root: Path) -> configparser.ConfigParse
 
 
 def load_config() -> AppConfig:
-    config_dir = Path(__file__).resolve().parent
-    repo_root = config_dir.parent
-    parser = _build_parser(config_dir, repo_root)
+    try:
+        config_dir = Path(__file__).resolve().parent
+        repo_root = config_dir.parent
+        parser = _build_parser(config_dir, repo_root)
 
-    paths = build_paths(parser, repo_root=repo_root)
-    backtest = build_backtest(parser)
-    run = build_run(parser)
-    joblib_cfg = build_joblib(parser)
-    perf = build_performance(parser)
-    strategy = build_strategy(parser)
-    mysql = build_mysql(parser)
-    tushare = build_tushare(parser, backtest=backtest)
-    ai = build_ai(parser)
-    transaction_cost = build_transaction_cost(parser)
-    portfolio = build_portfolio(parser)
-    trade_constraints = build_trade_constraints(parser)
+        def _sec(name: str, fn, *args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except Exception as exc:
+                raise ConfigurationError(f"load_config.{name} 解析失败: {exc}") from exc
 
-    return AppConfig(
-        paths=paths,
-        backtest=backtest,
-        run=run,
-        joblib=joblib_cfg,
-        performance=perf,
-        strategy=strategy,
-        mysql=mysql,
-        tushare=tushare,
-        ai=ai,
-        transaction_cost=transaction_cost,
-        portfolio=portfolio,
-        trade_constraints=trade_constraints,
-    )
+        paths = _sec("paths", build_paths, parser, repo_root=repo_root)
+        backtest = _sec("backtest", build_backtest, parser)
+        run = _sec("run", build_run, parser)
+        joblib_cfg = _sec("joblib", build_joblib, parser)
+        perf = _sec("performance", build_performance, parser)
+        strategy = _sec("strategy", build_strategy, parser)
+        mysql = _sec("mysql", build_mysql, parser)
+        tushare = _sec("tushare", build_tushare, parser, backtest=backtest)
+        ai = _sec("ai", build_ai, parser)
+        transaction_cost = _sec("transaction_cost", build_transaction_cost, parser)
+        portfolio = _sec("portfolio", build_portfolio, parser)
+        trade_constraints = _sec("trade_constraints", build_trade_constraints, parser)
+
+        return AppConfig(
+            paths=paths,
+            backtest=backtest,
+            run=run,
+            joblib=joblib_cfg,
+            performance=perf,
+            strategy=strategy,
+            mysql=mysql,
+            tushare=tushare,
+            ai=ai,
+            transaction_cost=transaction_cost,
+            portfolio=portfolio,
+            trade_constraints=trade_constraints,
+        )
+    except ConfigurationError:
+        raise
+    except Exception as exc:
+        raise ConfigurationError(f"load_config 失败: {exc}") from exc
 
 
 def get_config(*, reload: bool = False) -> AppConfig:
     global _CONFIG_CACHE
-    if reload or _CONFIG_CACHE is None:
-        _CONFIG_CACHE = load_config()
-    return _CONFIG_CACHE
+    with _CONFIG_LOCK:
+        if reload or _CONFIG_CACHE is None:
+            _CONFIG_CACHE = load_config()
+        return _CONFIG_CACHE

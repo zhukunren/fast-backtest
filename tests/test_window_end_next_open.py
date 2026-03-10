@@ -12,10 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.broker_engine import run_broker_portfolio
-from backtest.trading_allocator import build_trade_segments
+from backtest.broker.runner import run_broker_portfolio
+from backtest.allocation.allocator import build_trade_segments
 from config import get_config
-from core import create_store, set_strategy_module
+from core.global_store import create_store
+from core.strategy_spec import get_strategy_spec, set_strategy_module
 from core.execution_policy import get_execution_policy
 from strategies.base import BaseStrategy
 
@@ -158,14 +159,18 @@ def test_allocator_filters_window_end_signals_for_next_open():
             }
         )
 
-        with patch("backtest.trading_allocator.log_warn") as warn_mock:
-            policy = get_execution_policy()
+        with patch("backtest.allocation.allocator.log_warn") as warn_mock:
+            cfg = get_config()
+            spec = get_strategy_spec()
+            policy = get_execution_policy(cfg)
             out = build_trade_segments(
                 store=store,
                 signal_df=signal_df,
                 trade_days=trade_days,
                 trade_func=lambda df: df,
                 execution_policy=policy,
+                cfg=cfg,
+                spec=spec,
             )
 
         warn_msgs = [str(args[0]) for args, _kwargs in warn_mock.call_args_list if args]
@@ -204,8 +209,19 @@ def test_broker_filters_window_end_signals_and_returns_flat_curve():
             }
         )
 
-        with patch("backtest.broker_runner.log_warn") as warn_mock:
-            out = run_broker_portfolio(signal_df, trade_days, store=store, logger=None)
+        with patch("backtest.broker.runner.log_warn") as warn_mock:
+            cfg = get_config()
+            spec = get_strategy_spec()
+            policy = get_execution_policy(cfg)
+            out = run_broker_portfolio(
+                signal_df,
+                trade_days,
+                store=store,
+                logger=None,
+                cfg=cfg,
+                spec=spec,
+                execution_policy=policy,
+            )
 
         warn_msgs = [str(args[0]) for args, _kwargs in warn_mock.call_args_list if args]
         assert any("broker 窗口末日信号无法 next_open 执行" in msg and "已过滤 1 条" in msg for msg in warn_msgs)
@@ -219,3 +235,4 @@ def test_broker_filters_window_end_signals_and_returns_flat_curve():
         assert store.portfolio.portfolio_orders_df.empty
         assert store.portfolio.portfolio_fills_df is not None
         assert store.portfolio.portfolio_fills_df.empty
+

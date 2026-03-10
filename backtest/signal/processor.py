@@ -9,37 +9,35 @@ from typing import Optional
 
 import pandas as pd
 
-from config import get_config
-from core import (
+from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
     DIRECTION_BUY,
-    ExecutionContext,
-    MemoryStore,
     SIGNAL_COL_DIRECTION,
-    get_strategy_module,
-    get_strategy_spec,
 )
 from core.global_store import require_store
 from core.logging_utils import log_info, log_warn
+from core.global_store import MemoryStore
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR, normalize_sort_spec
 from core.normalizers import dedup_by_date_code
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.exceptions import DataValidationError, SignalExtractionError
+from core.strategy_spec import get_strategy_module
 from strategies.strategy_utils import apply_timing_filter, get_all_board_codes, get_board_members
 
 from .board_cache import get_board_time_series_cached
-from .signal_inputs import (
+from ..context import BacktestContext
+from ..allocation.trade_extraction import build_all_trade_segments as _build_all_trade_segments_impl
+from .inputs import (
     get_trade_days as _get_trade_days_impl,
     read_and_concat_signal_dict as _read_and_concat_signal_dict_impl,
     read_and_concat_signal_files as _read_and_concat_signal_files_impl,
 )
-from .signal_precheck import precheck_tradable as _precheck_tradable_impl
-from .trade_extraction import build_all_trade_segments as _build_all_trade_segments_impl
+from .precheck import precheck_tradable as _precheck_tradable_impl
 
 
-def get_trade_days(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
-    return _get_trade_days_impl(start_date, end_date, exchange=exchange)
+def get_trade_days(start_date: str, end_date: str, exchange: str = "", *, cfg=None) -> list[pd.Timestamp]:
+    return _get_trade_days_impl(start_date, end_date, exchange=exchange, cfg=cfg)
 
 
 def read_and_concat_signal_files(
@@ -66,8 +64,8 @@ def read_and_concat_signal_dict(
     )
 
 
-def _precheck_tradable(df: pd.DataFrame, store: MemoryStore) -> pd.DataFrame:
-    return _precheck_tradable_impl(df, store=store)
+def _precheck_tradable(df: pd.DataFrame, store: MemoryStore, *, cfg=None) -> pd.DataFrame:
+    return _precheck_tradable_impl(df, store=store, cfg=cfg)
 
 
 def _apply_board_filters(
@@ -168,7 +166,8 @@ def build_all_trade_segments(
     store: MemoryStore,
     trade_func=None,
     execution_policy=None,
-    ctx: ExecutionContext | None = None,
+    ctx: BacktestContext | None = None,
+    cfg=None,
 ) -> None:
     return _build_all_trade_segments_impl(
         df,
@@ -176,6 +175,7 @@ def build_all_trade_segments(
         trade_func=trade_func,
         execution_policy=execution_policy,
         ctx=ctx,
+        cfg=cfg,
     )
 
 
@@ -189,22 +189,26 @@ def save_signal_data(
     trade_func=None,
     allowed_stock_codes: set[str] | None = None,
     execution_policy=None,
-    ctx: ExecutionContext | None = None,
+    ctx: BacktestContext | None = None,
+    cfg=None,
+    spec=None,
     logger=None,
 ) -> tuple[Optional[pd.DataFrame], Optional[list[pd.Timestamp]]]:
     """
     合并信号并进行TopN排序。
     """
-    cfg = get_config()
-    spec = get_strategy_spec()
+    cfg = cfg or getattr(ctx, "cfg", None)
+    spec = spec or getattr(ctx, "spec", None)
+    if cfg is None or spec is None:
+        raise DataValidationError("save_signal_data 需要显式传入 cfg/spec（或提供包含 cfg/spec 的 ctx）。")
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
     store = require_store(store, name="save_signal_data")
-    execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
+    execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
 
     cal_start = str(start_time or cfg.tushare.trade_cal_start or cfg.backtest.start_time)
     cal_end = str(end_time or cfg.tushare.trade_cal_end or cfg.backtest.end_time)
-    trade_days = get_trade_days(cal_start, cal_end, exchange=cfg.tushare.exchange or "")
+    trade_days = get_trade_days(cal_start, cal_end, exchange=cfg.tushare.exchange or "", cfg=cfg)
     log_info(f"Tushare 返回 {len(trade_days)} 个交易日", logger)
 
     signal_dir = str(cfg.paths.signal_data)
@@ -277,7 +281,7 @@ def save_signal_data(
 
     # 预检：过滤次日涨停/无量停牌，减少 TopN 与撮合结果的偏差
     before_precheck = len(df_temp)
-    df_temp = _precheck_tradable(df_temp, store=store)
+    df_temp = _precheck_tradable(df_temp, store=store, cfg=cfg)
     after_precheck = len(df_temp)
     if before_precheck != after_precheck:
         precheck_removed = before_precheck - after_precheck
@@ -459,6 +463,7 @@ def save_signal_data(
             store=store,
             execution_policy=execution_policy,
             ctx=ctx,
+            cfg=cfg,
         )
 
     if return_data:

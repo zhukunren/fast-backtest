@@ -12,10 +12,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.engine_metrics import backtest_results, build_trades_from_signals
-from backtest.net_value_positions import add_position_and_returns_cash
-from backtest.signal_precheck import precheck_tradable
+from backtest.netvalue.positions import add_position_and_returns_cash
+from backtest.signal.precheck import precheck_tradable
 from backtest.state_machine import apply_trade_state_machine
-from core import ExecutionPolicy
+from core.execution_policy import ExecutionPolicy
 from core.global_store import MemoryStore
 from config import get_config
 
@@ -62,6 +62,7 @@ def test_same_day_buy_sell_defers_when_intraday_disabled() -> None:
         initial_capital=100000.0,
         allow_intraday=False,
         execution_policy=policy,
+        cfg=get_config(),
     )
     assert out["shares"].iloc[1] > 0, "buy should execute on day1"
     assert out["shares"].iloc[2] == 0, "sell should be deferred to next day when intraday disabled"
@@ -118,7 +119,7 @@ def test_precheck_exception_keeps_signals() -> None:
                 "direction": ["", ""],
             }
         )
-        out = precheck_tradable(df, store=store)
+        out = precheck_tradable(df, store=store, cfg=get_config())
         assert len(out) == len(df), "precheck should keep signals on exception"
     finally:
         if orig_precheck is None:

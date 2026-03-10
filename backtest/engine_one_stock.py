@@ -9,20 +9,17 @@ from typing import Any, Dict, Optional
 import numpy as np
 import pandas as pd
 
-from config import get_config
-from core import (
+from core.constants import (
     COL_STOCK_CODE,
     DIRECTION_BUY,
     DIRECTION_SELL,
     SIGNAL_COL_DIRECTION,
-    get_execution_policy,
-    get_strategy_module,
-    get_strategy_spec,
 )
 from core.exceptions import ConfigurationError, StrategyError
 from core.logging_utils import log_info, log_warn
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.normalizers import is_empty_value
+from core.strategy_spec import get_strategy_module
 
 from .engine_metrics import backtest_results, build_trades_from_signals
 from .engine_helpers import (
@@ -52,24 +49,29 @@ def backtest_one_stock(
     strategy_module_name: str | None = None,
     t1_log_agg: str | None = None,
     offset_clamp_log: str | None = None,
+    cfg=None,
+    spec=None,
 ) -> Optional[Dict[str, Any]]:
     """
     单票回测。
     """
-    cfg = get_config()
+    if cfg is None:
+        raise ConfigurationError("backtest_one_stock 需要显式传入 cfg。")
     if t1_log_agg is not None:
         os.environ["T1_LOG_AGG"] = str(t1_log_agg)
     if offset_clamp_log is not None:
         os.environ["OFFSET_CLAMP_LOG"] = str(offset_clamp_log)
-    execution_policy = execution_policy or get_execution_policy()
-    _ensure_strategy_ready(trade_func, strategy_module_name=strategy_module_name)
+    if execution_policy is None:
+        raise ConfigurationError("backtest_one_stock 需要显式传入 execution_policy。")
+    _ensure_strategy_ready(trade_func, strategy_module_name=strategy_module_name, cfg=cfg)
     if trade_func is None:
         strategy_module = get_strategy_module()
         resolved_trade_func = getattr(strategy_module, "trade_function", None)
         if not callable(resolved_trade_func):
             raise StrategyError(f"{stock_code}: strategy_module.trade_function 不可调用。")
         trade_func = resolved_trade_func
-    spec = get_strategy_spec()
+    if spec is None:
+        raise ConfigurationError("backtest_one_stock 需要显式传入 spec。")
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
     offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
@@ -157,6 +159,7 @@ def backtest_one_stock(
         df,
         trade_func=trade_func,
         spec=spec,
+        cfg=cfg,
         stock_code=stock_code,
         offset_days=offset_days,
         start_eval=start_eval,
@@ -208,6 +211,7 @@ def backtest_one_stock(
             df_price,
             stock_code=stock_code,
             execution_policy=execution_policy,
+            cfg=cfg,
         )
 
     if compute_metrics:
@@ -216,6 +220,7 @@ def backtest_one_stock(
             initial_capital=1,
             stock_code=None if fast_pipeline else stock_code,
             execution_policy=execution_policy,
+            cfg=cfg,
         )
         summary["stock_code"] = stock_code
         summary["_t1_shift_cnt"] = int(t1_stats.get("shift", 0))

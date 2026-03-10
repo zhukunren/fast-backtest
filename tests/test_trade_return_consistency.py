@@ -1,7 +1,6 @@
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -11,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.net_value_positions import add_position_and_returns, add_position_and_returns_cash
+from backtest.netvalue.positions import add_position_and_returns, add_position_and_returns_cash
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
 
 
@@ -78,12 +77,12 @@ def main():
 
     cfg = _fake_cfg()
     policy = SimpleNamespace(sell_timing="next_open", allow_intraday=False)
-    with patch("backtest.net_value_positions.get_config", return_value=cfg):
-        out_cash = add_position_and_returns_cash(
-            df,
-            initial_capital=1000.0,
-            execution_policy=policy,
-        )
+    out_cash = add_position_and_returns_cash(
+        df,
+        initial_capital=1000.0,
+        execution_policy=policy,
+        cfg=cfg,
+    )
     if "trade_return" not in out_cash.columns:
         raise AssertionError("trade_return missing for cash")
     if not np.isclose(out_cash["trade_return"].iloc[2], 12.0 / 11.0 - 1.0):

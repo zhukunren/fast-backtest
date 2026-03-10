@@ -381,6 +381,8 @@ def build_run_metadata(
     fast_pipeline: bool | None = None,
     strategy_module: str | None = None,
     strategy_meta: Any | None = None,
+    execution_policy: Any | None = None,
+    risk_cfg: Any | None = None,
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     env_keys = [
@@ -469,17 +471,21 @@ def build_run_metadata(
     data_manifest = _build_data_manifest()
     if data_manifest is not None:
         meta["data_manifest"] = data_manifest
-    try:
-        from core.execution_context import get_execution_context
-
-        meta["execution_policy"] = get_execution_context(cfg).execution_policy.to_dict()
-    except Exception:
+    if execution_policy is None:
         meta["execution_policy"] = None
-    try:
-        from core.strategy_spec import get_strategy_risk_config
-
-        meta["risk_control"] = get_strategy_risk_config().to_dict()
-    except Exception:
+    elif hasattr(execution_policy, "to_dict"):
+        meta["execution_policy"] = execution_policy.to_dict()
+    elif isinstance(execution_policy, dict):
+        meta["execution_policy"] = execution_policy
+    else:
+        meta["execution_policy"] = None
+    if risk_cfg is None:
+        meta["risk_control"] = None
+    elif hasattr(risk_cfg, "to_dict"):
+        meta["risk_control"] = risk_cfg.to_dict()
+    elif isinstance(risk_cfg, dict):
+        meta["risk_control"] = risk_cfg
+    else:
         meta["risk_control"] = None
     if extra:
         meta["extra"] = extra

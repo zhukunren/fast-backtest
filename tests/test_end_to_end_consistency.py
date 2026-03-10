@@ -11,11 +11,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import get_config
-from core import create_store, get_execution_context, set_strategy_module
+from core.global_store import create_store
+from core.execution_policy import get_execution_policy
+from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
 from strategies.base import BaseStrategy
-from backtest.trading_allocator import build_trade_segments
-from backtest.net_value_processor import merge_net_value_from_trading_dfs
-from backtest.broker_engine import run_broker_portfolio
+from backtest.allocation.allocator import build_trade_segments
+from backtest.netvalue.merge import merge_net_value_from_trading_dfs
+from backtest.broker.runner import run_broker_portfolio
 
 
 class DummyStrategy(BaseStrategy):
@@ -121,7 +123,10 @@ def _run_once(engine: str) -> pd.DataFrame:
         store = create_store()
         strategy = DummyStrategy()
         set_strategy_module(strategy)
-        policy = get_execution_context(get_config()).execution_policy
+        cfg = get_config()
+        spec = get_strategy_spec()
+        policy = get_execution_policy(cfg)
+        risk_cfg = get_strategy_risk_config()
 
         signal_df, trade_days, price_df = _build_inputs()
         store.prices.stock_data_dict["000001.SZ"] = price_df
@@ -131,6 +136,9 @@ def _run_once(engine: str) -> pd.DataFrame:
                 signal_df=signal_df,
                 trade_days=list(trade_days),
                 store=store,
+                cfg=cfg,
+                spec=spec,
+                execution_policy=policy,
             )
             return merged
 
@@ -141,13 +149,30 @@ def _run_once(engine: str) -> pd.DataFrame:
             trade_func=strategy.trade_function,
             store=store,
             execution_policy=policy,
+            cfg=cfg,
+            spec=spec,
         )
         merged = merge_net_value_from_trading_dfs(
             trading_dfs,
             store=store,
             execution_policy=policy,
+            cfg=cfg,
+            spec=spec,
+            risk_cfg=risk_cfg,
         )
         return merged
+
+
+def test_cross_engine_final_net_value_consistency():
+    legacy = _run_once("legacy")
+    slot = _run_once("slot")
+    broker = _run_once("broker")
+
+    lv = float(legacy["sum_net_value"].iloc[-1])
+    sv = float(slot["sum_net_value"].iloc[-1])
+    bv = float(broker["sum_net_value"].iloc[-1])
+    assert abs(lv - sv) <= 1e-12
+    assert bv >= lv
 
 
 def main() -> int:
@@ -169,3 +194,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

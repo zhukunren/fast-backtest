@@ -25,17 +25,21 @@ def load_strategy(module_path: str) -> BaseStrategy:
 
     if hasattr(module, "Strategy") and isinstance(module.Strategy, type):
         if issubclass(module.Strategy, BaseStrategy):
-            return module.Strategy()
+            strategy = module.Strategy()
+            validate_strategy(strategy)
+            return strategy
 
     trade_func = getattr(module, "trade_function", None)
     meta = getattr(module, "STRATEGY_META", None)
     if callable(trade_func) and isinstance(meta, dict):
-        return FunctionStrategyAdapter(
+        strategy = FunctionStrategyAdapter(
             trade_func=trade_func,
             strategy_meta=meta,
             build_time_ok=getattr(module, "build_time_ok", None),
             build_board_time_ok=getattr(module, "build_board_time_ok", None),
         )
+        validate_strategy(strategy)
+        return strategy
 
     raise ValueError(
         f"策略模块格式不正确: {module_path}\n"

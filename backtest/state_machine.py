@@ -14,7 +14,6 @@ try:
 except Exception:  # pragma: no cover
     njit = None
 
-from config import get_config
 from core.exceptions import DataValidationError
 from core.logging_utils import log_info
 
@@ -215,9 +214,10 @@ else:  # pragma: no cover
     _apply_trade_state_machine_jit = None
 
 
-def _should_use_state_machine_jit() -> bool:
+def _should_use_state_machine_jit(cfg=None) -> bool:
     try:
-        cfg = get_config()
+        if cfg is None:
+            return False
         return bool(getattr(cfg.performance, "state_machine_jit", False))
     except Exception:
         return False
@@ -240,6 +240,7 @@ def apply_trade_state_machine(
     print_on_shift: bool = True,
     stock_code: str | None = None,  # 兼容旧调用，忽略
     shift_t1_sell: bool = False,
+    cfg=None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     if buy_raw.shape != sell_raw.shape:
         raise DataValidationError(f"buy/sell shape mismatch: {buy_raw.shape} vs {sell_raw.shape}")
@@ -250,7 +251,7 @@ def apply_trade_state_machine(
 
     global _USE_JIT_CACHED
     if _USE_JIT_CACHED is None:
-        _USE_JIT_CACHED = _should_use_state_machine_jit()
+        _USE_JIT_CACHED = _should_use_state_machine_jit(cfg=cfg)
     use_jit = _USE_JIT_CACHED
 
     collect_stats = bool(shift_t1_sell and _t1_log_aggregate_enabled())

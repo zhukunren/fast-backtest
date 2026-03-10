@@ -8,7 +8,6 @@ import os
 import numpy as np
 import pandas as pd
 
-from config import get_config
 from core.constants import (
     COL_TRADE_DATE,
     DEFAULT_LOT_SIZE,
@@ -17,14 +16,13 @@ from core.constants import (
     FLOAT_TOLERANCE,
     SIGNAL_COL_DIRECTION,
 )
-from core.execution_policy import get_execution_policy
 from core.exceptions import ConfigurationError
 from core.logging_utils import log_warn
 from core.returns_calculator import compute_positions_and_returns
 from core.normalizers import normalize_direction_series
 
-from .constraints import is_limit_locked, is_no_trade_day, max_trade_qty
-from .costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
+from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
+from ..costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
 
 try:
     from numba import njit
@@ -344,7 +342,12 @@ def _apply_cash_accounting(
     }
 
 
-def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> pd.DataFrame:
+def add_position_and_returns(
+    df: pd.DataFrame,
+    *,
+    apply_costs: bool = True,
+    cfg=None,
+) -> pd.DataFrame:
     """
     计算日收益率，买入信号第二天开盘买，卖出信号第二天开盘卖。
     """
@@ -390,10 +393,13 @@ def add_position_and_returns(df: pd.DataFrame, *, apply_costs: bool = True) -> p
     )
 
     if apply_costs:
+        if cfg is None:
+            raise ConfigurationError("add_position_and_returns 需要显式传入 cfg（当 apply_costs=True）。")
         df = _apply_costs_rate(
             df,
             buy_exec=pd.Series(buy_exec, index=df.index),
             sell_exec=pd.Series(sell_exec, index=df.index),
+            cfg=cfg,
         )
 
     return df
@@ -404,8 +410,10 @@ def _apply_costs_rate(
     *,
     buy_exec: pd.Series,
     sell_exec: pd.Series,
+    cfg=None,
 ) -> pd.DataFrame:
-    cfg = get_config()
+    if cfg is None:
+        raise ConfigurationError("_apply_costs_rate 需要显式传入 cfg。")
     tc = get_tc(cfg)
     if not is_cost_enabled(cfg):
         return df
@@ -515,11 +523,13 @@ def add_position_and_returns_cash(
     initial_capital: float,
     allow_intraday: bool | None = None,
     execution_policy=None,
+    cfg=None,
 ) -> pd.DataFrame:
     """
     基于现金/持仓的净值计算（含交易成本与股数）。
     """
-    cfg = get_config()
+    if cfg is None:
+        raise ConfigurationError("add_position_and_returns_cash 需要显式传入 cfg。")
     tc = get_tc(cfg)
     df = df.copy()
     stock_code_val = None
@@ -804,22 +814,26 @@ def add_position_and_returns_close_auto(
     df: pd.DataFrame,
     *,
     execution_policy=None,
+    cfg=None,
 ) -> pd.DataFrame:
     """
     根据配置选择 numba / 纯 Python 版本。
     """
     global _NET_VALUE_JIT_WARNED
-    cfg = get_config()
+    if cfg is None:
+        raise ConfigurationError("add_position_and_returns_close_auto 需要显式传入 cfg。")
     use_jit = bool(cfg.performance.net_value_jit)
-    policy = execution_policy or get_execution_policy()
+    if execution_policy is None:
+        raise ConfigurationError("add_position_and_returns_close_auto 需要显式传入 execution_policy。")
+    policy = execution_policy
 
     allow_intraday = bool(getattr(policy, "allow_intraday", False))
     if policy.sell_timing == "next_open":
-        out = add_position_and_returns(df, apply_costs=False)
+        out = add_position_and_returns(df, apply_costs=False, cfg=cfg)
         buy_exec, sell_exec = _infer_exec_flags_next_open(out)
         pre_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
         if is_cost_enabled(cfg):
-            out = _apply_costs_rate(out, buy_exec=buy_exec, sell_exec=sell_exec)
+            out = _apply_costs_rate(out, buy_exec=buy_exec, sell_exec=sell_exec, cfg=cfg)
         post_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
         out.attrs["cost_summary"] = _build_cost_summary(
             out,
@@ -849,12 +863,13 @@ def add_position_and_returns_close_auto(
             allow_intraday=allow_intraday,
             execution_policy=policy,
             apply_costs=False,
+            cfg=cfg,
         )
 
     buy_exec, sell_exec = _infer_exec_flags_close(out, allow_intraday=allow_intraday)
     pre_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
     if is_cost_enabled(cfg):
-        out = _apply_costs_rate(out, buy_exec=buy_exec, sell_exec=sell_exec)
+        out = _apply_costs_rate(out, buy_exec=buy_exec, sell_exec=sell_exec, cfg=cfg)
     post_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
     out.attrs["cost_summary"] = _build_cost_summary(
         out,
@@ -873,6 +888,7 @@ def add_position_and_returns_close(
     allow_intraday: bool | None = None,
     execution_policy=None,
     apply_costs: bool = True,
+    cfg=None,
 ) -> pd.DataFrame:
     """
     计算日收益率：
@@ -889,7 +905,10 @@ def add_position_and_returns_close(
             df = df.reset_index(drop=True)
     else:
         df = df.reset_index(drop=True)
-    execution_policy = execution_policy or get_execution_policy()
+    if cfg is None:
+        raise ConfigurationError("add_position_and_returns_close 需要显式传入 cfg。")
+    if execution_policy is None:
+        raise ConfigurationError("add_position_and_returns_close 需要显式传入 execution_policy。")
     if allow_intraday is None:
         allow_intraday = bool(execution_policy.allow_intraday)
 
@@ -926,7 +945,7 @@ def add_position_and_returns_close(
     )
 
     if apply_costs:
-        df = _apply_costs_rate(df, buy_exec=buy_exec, sell_exec=sell_exec)
+        df = _apply_costs_rate(df, buy_exec=buy_exec, sell_exec=sell_exec, cfg=cfg)
 
     df.drop(columns=["entry", "exit"], inplace=True)
     return df

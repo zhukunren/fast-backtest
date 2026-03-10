@@ -9,31 +9,21 @@ from typing import Dict, Optional
 import numpy as np
 import pandas as pd
 
-from config import get_config
-from core import MemoryStore, get_strategy_spec
 from core.constants import COL_TRADE_DATE, POSITION_UTILIZATION_THRESHOLD
-from core.execution_policy import get_execution_policy
 from core.exceptions import DataValidationError
-from core.global_store import require_store
+from core.global_store import MemoryStore, require_store
 from core.logging_utils import log_info, log_warn
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
-from core.strategy_spec import get_strategy_risk_config
 
 from data import get_trade_days_cached
-from .net_value_positions import add_position_and_returns_cash, add_position_and_returns_close_auto
-from .risk_control import apply_risk_control
+from ..risk_control import apply_risk_control
+from .positions import add_position_and_returns_cash, add_position_and_returns_close_auto
 
 
-def _get_risk_cfg():
-    return get_strategy_risk_config()
-
-
-def _slot_initial_capital(cfg) -> float:
-    try:
-        spec = get_strategy_spec()
-        slots = int(spec.portfolio_num_j) * int(spec.portfolio_num_i)
-    except Exception:
-        slots = 1
+def _slot_initial_capital(cfg, *, spec=None) -> float:
+    if spec is None:
+        raise DataValidationError("_slot_initial_capital 需要显式传入 spec。")
+    slots = int(spec.portfolio_num_j) * int(spec.portfolio_num_i)
     total = float(getattr(cfg.portfolio, "initial_capital", 1.0) or 1.0)
     if slots <= 0:
         slots = 1
@@ -62,6 +52,7 @@ def _write_risk_summary(
     *,
     store: MemoryStore,
     output_folder: str | None = None,
+    cfg=None,
 ) -> None:
     if not processed:
         return
@@ -73,7 +64,8 @@ def _write_risk_summary(
     if not rows:
         return
     summary_df = pd.DataFrame(rows)
-    cfg = get_config()
+    if cfg is None:
+        raise DataValidationError("_write_risk_summary 需要显式传入 cfg。")
     fast_pipeline = is_fast_pipeline(cfg)
     if fast_pipeline:
         store = require_store(store, name="_write_risk_summary")
@@ -159,6 +151,7 @@ def _write_risk_events(
     *,
     store: MemoryStore,
     output_folder: str | None = None,
+    cfg=None,
 ) -> None:
     if not processed:
         return
@@ -168,7 +161,8 @@ def _write_risk_events(
     if not rows:
         return
     events_df = pd.DataFrame(rows)
-    cfg = get_config()
+    if cfg is None:
+        raise DataValidationError("_write_risk_events 需要显式传入 cfg。")
     fast_pipeline = is_fast_pipeline(cfg)
     if fast_pipeline:
         store = require_store(store, name="_write_risk_events")
@@ -189,16 +183,29 @@ def merge_net_value_from_trading_dfs(
     output_folder: Optional[str] = None,
     detail_output_folder: Optional[str] = None,
     execution_policy=None,
+    ctx=None,
+    cfg=None,
+    spec=None,
+    risk_cfg=None,
 ) -> pd.DataFrame:
-    execution_policy = execution_policy or get_execution_policy()
+    cfg = cfg or getattr(ctx, "cfg", None)
+    spec = spec or getattr(ctx, "spec", None)
+    execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
+    if cfg is None or spec is None or execution_policy is None:
+        raise DataValidationError(
+            "merge_net_value_from_trading_dfs 需要显式传入 cfg/spec/execution_policy（或提供包含这些字段的 ctx）。"
+        )
     if not trading_dfs:
         raise DataValidationError("trading_dfs 为空，无法合并净值。")
 
-    cfg = get_config()
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
     store = require_store(store, name="merge_net_value_from_trading_dfs")
-    risk_cfg = _get_risk_cfg()
+    risk_cfg = risk_cfg or getattr(ctx, "risk_cfg", None)
+    if risk_cfg is None:
+        raise DataValidationError(
+            "merge_net_value_from_trading_dfs 需要显式 risk_cfg（参数或 ctx.risk_cfg）。"
+        )
     write_file = write_outputs
     write_detail = write_outputs
     if detail_output_folder is None:
@@ -213,11 +220,16 @@ def merge_net_value_from_trading_dfs(
         if str(getattr(cfg.portfolio, "engine", "legacy")).lower() == "slot":
             processed_df = add_position_and_returns_cash(
                 df,
-                initial_capital=_slot_initial_capital(cfg),
+                initial_capital=_slot_initial_capital(cfg, spec=spec),
                 execution_policy=execution_policy,
+                cfg=cfg,
             )
         else:
-            processed_df = add_position_and_returns_close_auto(df, execution_policy=execution_policy)
+            processed_df = add_position_and_returns_close_auto(
+                df,
+                execution_policy=execution_policy,
+                cfg=cfg,
+            )
         cost_summary = processed_df.attrs.get("cost_summary")
         if risk_cfg.enabled:
             processed_df = apply_risk_control(
@@ -244,8 +256,8 @@ def merge_net_value_from_trading_dfs(
         processed[name] = processed_df
 
     if risk_cfg.enabled:
-        _write_risk_summary(processed, store=store, output_folder=output_folder)
-        _write_risk_events(processed, store=store, output_folder=output_folder)
+        _write_risk_summary(processed, store=store, output_folder=output_folder, cfg=cfg)
+        _write_risk_events(processed, store=store, output_folder=output_folder, cfg=cfg)
 
     # Reindex processed curves to full trade calendar for smooth net-value curves.
     trade_days: list[pd.Timestamp] | None = None

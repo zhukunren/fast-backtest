@@ -6,15 +6,15 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from core import (
+from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
+    DIRECTION_BUY,
+    DIRECTION_SELL,
     SIGNAL_COL_DIRECTION,
-    assert_sorted_unique,
-    ensure_trade_date_normalized,
 )
-from core.constants import DIRECTION_BUY, DIRECTION_SELL
 from core.exceptions import TradeSegmentError
+from core.invariants import assert_sorted_unique, ensure_trade_date_normalized
 
 
 def extract_trade_segment(

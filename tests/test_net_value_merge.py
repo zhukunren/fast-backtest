@@ -9,9 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.net_value_merge import merge_net_value_from_trading_dfs
-from core import create_store, set_strategy_module
+from backtest.netvalue.merge import merge_net_value_from_trading_dfs
+from core.global_store import create_store
+from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
 from core.execution_policy import get_execution_policy
+from config import get_config
 
 
 def _make_trading_df(dates, with_dup=False):
@@ -36,17 +38,23 @@ def main():
 
     set_strategy_module(DummyStrategy())
     store = create_store()
+    cfg = get_config()
+    spec = get_strategy_spec()
+    risk_cfg = get_strategy_risk_config()
     trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")]
     trading = {
         "df_1_1": _make_trading_df(trade_days, with_dup=True),
         "df_1_2": _make_trading_df(trade_days, with_dup=False),
     }
 
-    with patch("backtest.net_value_merge.get_trade_days_cached", return_value=trade_days):
+    with patch("backtest.netvalue.merge.get_trade_days_cached", return_value=trade_days):
         out = merge_net_value_from_trading_dfs(
             trading,
             store=store,
-            execution_policy=get_execution_policy(),
+            execution_policy=get_execution_policy(cfg),
+            cfg=cfg,
+            spec=spec,
+            risk_cfg=risk_cfg,
         )
 
     if out is None or out.empty:

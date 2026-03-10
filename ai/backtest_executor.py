@@ -36,7 +36,9 @@ import pandas as pd
 
 from backtest import run_portfolio_backtest
 from config import get_config
-from core import clear_memory_outputs, set_strategy_module, create_store, MemoryStore
+from core.execution_policy import get_execution_policy
+from core.global_store import MemoryStore, clear_memory_outputs, create_store
+from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
 from strategies import load_strategy
 from .logger import get_logger
 from .strategy_security import validate_strategy_path_security
@@ -98,11 +100,19 @@ class BacktestExecutor:
 
         # 执行回测
         try:
+            cfg = get_config()
+            spec = get_strategy_spec()
+            execution_policy = get_execution_policy(cfg)
+            risk_cfg = get_strategy_risk_config()
             merged_df = run_portfolio_backtest(
                 start_time=start_time,
                 end_time=end_time,
                 trade_func=strategy.trade_function,
                 store=store,
+                cfg=cfg,
+                spec=spec,
+                execution_policy=execution_policy,
+                risk_cfg=risk_cfg,
             )
         except Exception as e:
             self.logger.exception("回测执行失败: %s", e)

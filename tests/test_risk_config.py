@@ -8,7 +8,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.strategy_spec import get_strategy_risk_config
-from core import set_strategy_module
+from core.strategy_spec import set_strategy_module
 
 
 def _make_module(meta):

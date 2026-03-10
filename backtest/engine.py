@@ -3,7 +3,7 @@ Backtest engine public API.
 """
 from __future__ import annotations
 
-from core import MemoryStore
+from core.global_store import MemoryStore
 
 from .engine_batch import run_backtest_all_stocks
 from .engine_metrics import (
@@ -22,6 +22,7 @@ def backtest_all_stocks(
     store: MemoryStore,
     execution_policy=None,
     compute_metrics_override: bool | None = None,
+    ctx,
 ) -> list:
     return run_backtest_all_stocks(
         start_time,
@@ -31,6 +32,7 @@ def backtest_all_stocks(
         store=store,
         execution_policy=execution_policy,
         compute_metrics_override=compute_metrics_override,
+        ctx=ctx,
     )
 
 

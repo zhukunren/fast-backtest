@@ -10,9 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.trading_allocator import build_trade_segments
-from core import create_store, set_strategy_module
+from backtest.allocation.allocator import build_trade_segments
+from core.global_store import create_store
+from core.strategy_spec import set_strategy_module
 from core.execution_policy import get_execution_policy
+from core.strategy_spec import get_strategy_spec
 
 
 class DummyStrategy:
@@ -81,13 +83,19 @@ def main():
     store.prices.stock_data_dict["AAA.SZ"] = price_df
 
     with _with_test_env():
-        policy = get_execution_policy()
+        from config import get_config
+
+        cfg = get_config()
+        spec = get_strategy_spec()
+        policy = get_execution_policy(cfg)
         out = build_trade_segments(
             store=store,
             signal_df=signal_df,
             trade_days=trade_days,
             trade_func=lambda df: df,
             execution_policy=policy,
+            cfg=cfg,
+            spec=spec,
         )
 
     df_out = out.get("df_1_1")

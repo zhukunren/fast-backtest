@@ -11,9 +11,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.state_machine import apply_trade_state_machine
-from backtest.net_value_processor import add_position_and_returns_close
+from backtest.netvalue.positions import add_position_and_returns_close
 from backtest.engine_metrics import build_daily_equity_curve, build_trades_from_signals
-from core import ExecutionPolicy
+from config import get_config
+from core.execution_policy import ExecutionPolicy
 
 
 def _build_prices() -> pd.DataFrame:
@@ -47,7 +48,13 @@ def test_t1_shift_and_close_sell() -> None:
 
     df = df.copy()
     df["direction"] = np.select([sell_trade, buy_trade], ["sell", "buy"], default="")
-    nv = add_position_and_returns_close(df)
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+    nv = add_position_and_returns_close(df, execution_policy=policy, cfg=get_config())
 
     expected_day1 = df["close"].iloc[1] / df["open"].iloc[1] - 1.0
     expected_day2 = df["close"].iloc[2] / df["close"].iloc[1] - 1.0
@@ -141,3 +148,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

@@ -8,18 +8,24 @@ from pathlib import Path
 
 import pandas as pd
 
-from config import get_config
-from core import normalize_signal_frame
 from core.exceptions import DataValidationError
+from core.schema import normalize_signal_frame
 from core.schema import SIGNAL_NORMALIZED_ATTR
 from data import get_trade_days_cached
 
 
-def get_trade_days(start_date: str, end_date: str, exchange: str = "") -> list[pd.Timestamp]:
+def get_trade_days(
+    start_date: str,
+    end_date: str,
+    exchange: str = "",
+    *,
+    cfg=None,
+) -> list[pd.Timestamp]:
     """
     获取交易日历（仅保留开市日，优先使用本地缓存/数据源）。
     """
-    cfg = get_config()
+    if cfg is None:
+        raise DataValidationError("get_trade_days 需要显式传入 cfg。")
     exchange = exchange or cfg.tushare.exchange
     days = get_trade_days_cached(start_date, end_date, exchange=exchange)
     if not days:

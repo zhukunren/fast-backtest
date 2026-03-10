@@ -5,7 +5,6 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -14,10 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.net_value_positions import add_position_and_returns_cash
-from backtest.trading_allocator import build_trade_segments
+from backtest.netvalue.positions import add_position_and_returns_cash
+from backtest.allocation.allocator import build_trade_segments
 from config import get_config
-from core import create_store, set_strategy_module
+from core.global_store import create_store
+from core.strategy_spec import set_strategy_module
 from core.exceptions import ConfigurationError, DataValidationError
 
 
@@ -137,6 +137,5 @@ def test_add_position_and_returns_cash_requires_execution_policy():
         }
     )
     cfg = _fake_cfg()
-    with patch("backtest.net_value_positions.get_config", return_value=cfg):
-        with pytest.raises(ConfigurationError, match="execution_policy 不能为空"):
-            add_position_and_returns_cash(df, initial_capital=1000.0)
+    with pytest.raises(ConfigurationError, match="execution_policy 不能为空"):
+        add_position_and_returns_cash(df, initial_capital=1000.0, cfg=cfg)

@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.net_value_positions import add_position_and_returns
+from backtest.netvalue.positions import add_position_and_returns
 
 
 def main():

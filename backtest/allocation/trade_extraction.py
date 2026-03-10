@@ -8,23 +8,21 @@ import os
 import numpy as np
 import pandas as pd
 
-from config import get_config
-from core import (
+from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
-    ExecutionContext,
-    MemoryStore,
     SIGNAL_COL_DIRECTION,
-    resolve_trade_function,
 )
 from core.exceptions import DataValidationError, TradeSegmentError
-from core.global_store import require_store
+from core.global_store import MemoryStore, require_store
 from core.logging_utils import log_info, log_warn
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.price_cache import PriceDataCache
+from core.strategy_spec import resolve_trade_function
 
-from .net_value_processor import add_position_and_returns_close_auto
-from .trading_segment import extract_trade_segment
+from ..context import BacktestContext
+from ..netvalue.positions import add_position_and_returns_close_auto
+from .segment import extract_trade_segment
 
 
 def build_all_trade_segments(
@@ -33,12 +31,15 @@ def build_all_trade_segments(
     store: MemoryStore,
     trade_func=None,
     execution_policy=None,
-    ctx: ExecutionContext | None = None,
+    ctx: BacktestContext | None = None,
+    cfg=None,
 ) -> None:
     """
     提取并保存所有交易段落（严格版）。
     """
-    cfg = get_config()
+    cfg = cfg or getattr(ctx, "cfg", None)
+    if cfg is None:
+        raise DataValidationError("build_all_trade_segments 需要显式传入 cfg（或提供包含 cfg 的 ctx）。")
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
     allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
@@ -53,7 +54,7 @@ def build_all_trade_segments(
         raise DataValidationError("build_all_trade_segments: 输入 df 缺少 trade_date/stock_code 列。")
 
     trade_func = resolve_trade_function(trade_func)
-    execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
+    execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
 
     temp = df.copy()
     temp[COL_TRADE_DATE] = pd.to_datetime(temp[COL_TRADE_DATE], errors="raise").dt.normalize()
@@ -107,7 +108,11 @@ def build_all_trade_segments(
                 )
                 continue
             df_seg = extract_trade_segment(price_df, date, preprocessed=True)
-            df_seg = add_position_and_returns_close_auto(df_seg, execution_policy=execution_policy)
+            df_seg = add_position_and_returns_close_auto(
+                df_seg,
+                execution_policy=execution_policy,
+                cfg=cfg,
+            )
         except Exception as exc:
             report_rows.append({COL_TRADE_DATE: date, COL_STOCK_CODE: code, "status": "failed", "reason": str(exc)})
             continue
@@ -171,3 +176,4 @@ def build_all_trade_segments(
 
 
 __all__ = ["build_all_trade_segments"]
+

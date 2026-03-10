@@ -10,28 +10,24 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from config import get_config
-from core import (
+from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
-    ExecutionContext,
-    MemoryStore,
-    assert_direction_values,
-    assert_sorted_unique,
-    get_strategy_spec,
-    resolve_trade_function,
 )
+from core.global_store import MemoryStore, require_store
+from core.invariants import assert_direction_values, assert_sorted_unique
 from core.constants import DIRECTION_SELL, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.exceptions import PriceDataError
-from core.global_store import require_store
 from core.logging_utils import log_info, log_warn
 from core.market_rules import infer_limit_pct
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.price_cache import PriceDataCache
 from core.normalizers import is_empty_value, is_sell_signal, normalize_direction, normalize_direction_series
+from core.strategy_spec import resolve_trade_function
 
-from .topn_candidates import load_candidate_signals
+from ..context import BacktestContext
+from .candidates import load_candidate_signals
 
 
 def clear_folder(folder_path: str) -> None:
@@ -49,9 +45,18 @@ def build_trade_segments(
     trade_days: Optional[list[pd.Timestamp] | pd.DataFrame] = None,
     trade_func=None,
     execution_policy=None,
-    ctx: ExecutionContext | None = None,
+    ctx: BacktestContext | None = None,
+    cfg=None,
+    spec=None,
 ) -> Dict[str, pd.DataFrame]:
-    cfg = get_config()
+    execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
+    if execution_policy is None:
+        raise DataValidationError(
+            "execution_policy 不能为空：请显式传入 execution_policy（或提供包含 execution_policy 的 ctx）。"
+        )
+    cfg = cfg or getattr(ctx, "cfg", None)
+    if cfg is None:
+        raise DataValidationError("build_trade_segments 需要显式传入 cfg（或提供包含 cfg 的 ctx）。")
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
     allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
@@ -95,7 +100,9 @@ def build_trade_segments(
     if stock_df.empty:
         raise DataValidationError("TopN 信号为空，无法生成滚动交易列表。")
 
-    spec = get_strategy_spec()
+    spec = spec or getattr(ctx, "spec", None)
+    if spec is None:
+        raise DataValidationError("build_trade_segments 需要显式传入 spec（或提供包含 spec 的 ctx）。")
     sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != COL_TRADE_DATE]
     if not sort_spec_cols:
         raise DataValidationError("TopN 排序列为空：请在策略中提供 rank/score 等排序字段。")
@@ -144,11 +151,6 @@ def build_trade_segments(
     if not trade_days:
         raise DataValidationError("trade_days 过滤后为空：请检查传入的 trade_days 是否覆盖信号日期范围。")
 
-    execution_policy = execution_policy or (ctx.execution_policy if ctx else None)
-    if execution_policy is None:
-        raise DataValidationError(
-            "execution_policy 不能为空：请显式传入 execution_policy（或提供包含 execution_policy 的 ctx）。"
-        )
     buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower()
     end_day_filtered_topn = 0
     end_day_filtered_candidate = 0

@@ -21,16 +21,17 @@ class ExecutionPolicy:
         }
 
 
-def _normalize_timing(value: str, *, field: str) -> str:
+def _normalize_timing(value: str, *, field: str, allowed: set[str]) -> str:
     raw = str(value or "").strip().lower()
-    if raw in {"next_open", "signal_close", "next_close", "signal_open"}:
+    if raw in allowed:
         return raw
     if raw == "":
         raise ConfigurationError(f"{field} 不能为空")
-    raise ConfigurationError(f"{field} 无法识别: {value!r}")
+    opts = "/".join(sorted(allowed))
+    raise ConfigurationError(f"{field} 无法识别: {value!r}（仅支持 {opts}）")
 
 
-def get_execution_policy(cfg=None) -> ExecutionPolicy:
+def get_execution_policy(cfg) -> ExecutionPolicy:
     """
     构建执行策略。
 
@@ -40,19 +41,21 @@ def get_execution_policy(cfg=None) -> ExecutionPolicy:
     3) 代码默认值
     """
     if cfg is None:
-        from config import get_config
+        raise ConfigurationError("get_execution_policy 需要显式传入 cfg。")
 
-        cfg = get_config()
-
-    buy_timing = _normalize_timing(cfg.run.exec_buy_timing, field="exec_buy_timing")
-    sell_timing = _normalize_timing(cfg.run.exec_sell_timing, field="exec_sell_timing")
+    buy_timing = _normalize_timing(
+        cfg.run.exec_buy_timing,
+        field="exec_buy_timing",
+        allowed={"next_open"},
+    )
+    sell_timing = _normalize_timing(
+        cfg.run.exec_sell_timing,
+        field="exec_sell_timing",
+        allowed={"signal_close", "next_open"},
+    )
     shift_t1_sell = bool(cfg.run.exec_shift_t1)
     allow_intraday = bool(cfg.run.exec_allow_intraday)
 
-    if buy_timing != "next_open":
-        raise ConfigurationError(f"exec_buy_timing 目前仅支持 next_open，收到: {buy_timing!r}")
-    if sell_timing not in {"signal_close", "next_open"}:
-        raise ConfigurationError(f"exec_sell_timing 目前仅支持 signal_close/next_open，收到: {sell_timing!r}")
     if allow_intraday and sell_timing != "signal_close":
         raise ConfigurationError("exec_allow_intraday=1 仅在 sell_timing=signal_close 时生效")
 
