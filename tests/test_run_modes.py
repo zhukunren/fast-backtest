@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.portfolio_runner import run_portfolio_backtest
+from backtest.context import create_backtest_context
+from backtest.portfolio_runner import PortfolioBacktestRunner, run_portfolio_backtest
 
 
 def _make_cfg(mode: str):
@@ -29,6 +30,7 @@ def _make_cfg(mode: str):
         ),
         backtest=SimpleNamespace(default_stock_code="000001.SZ"),
         portfolio=SimpleNamespace(engine="legacy"),
+        performance=SimpleNamespace(net_value_jit=False),
         strategy=SimpleNamespace(module="strategies.builtin.breakout_20"),
         paths=SimpleNamespace(signal_data=str(out_dir / "signal_data")),
     )
@@ -109,7 +111,69 @@ def test_curve_mode_runs_portfolio_net_value_pipeline():
     assert "sum_net_value" in out.columns
 
 
-def test_assess_mode_only_runs_stock_assessment():
+def test_curve_mode_preserves_full_trade_days_into_portfolio_stage():
+    cfg = _make_cfg(mode="curve")
+    spec = _make_spec()
+    policy = _make_policy()
+    risk_cfg = _make_risk_cfg()
+    store = _make_store()
+    seen = {"trade_days_build": None, "trade_days_merge": None}
+
+    top10_df = pd.DataFrame(
+        {
+            "trade_date": [pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-05")],
+            "stock_code": ["000001.SZ", "000001.SZ"],
+            "direction": ["buy", "buy"],
+        }
+    )
+    trade_days = pd.to_datetime(
+        ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]
+    ).tolist()
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-03", "2024-01-04", "2024-01-05"]),
+            "sum_net_value": [1.0, 1.05, 1.1],
+        }
+    )
+
+    def _fake_build_trade_segments(*args, **kwargs):
+        seen["trade_days_build"] = list(kwargs.get("trade_days") or [])
+        return {"df_1_1": pd.DataFrame()}
+
+    def _fake_merge(*args, **kwargs):
+        seen["trade_days_merge"] = list(kwargs.get("trade_days") or [])
+        return merged_df
+
+    patches = _common_patches() + [
+        patch("backtest.portfolio_runner.backtest_all_stocks", return_value=[{"stock_code": "000001.SZ"}]),
+        patch("backtest.portfolio_runner.save_signal_data", return_value=(top10_df, trade_days)),
+        patch("backtest.portfolio_runner.build_trade_segments", side_effect=_fake_build_trade_segments),
+        patch("backtest.portfolio_runner.merge_net_value_from_trading_dfs", side_effect=_fake_merge),
+    ]
+    for p in patches:
+        p.start()
+    try:
+        out = run_portfolio_backtest(
+            "20240101",
+            "20240131",
+            trade_func=lambda df: df,
+            store=store,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
+            risk_cfg=risk_cfg,
+        )
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+    expected_trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]).tolist()
+    assert seen["trade_days_build"] == expected_trade_days
+    assert seen["trade_days_merge"] == expected_trade_days
+    assert isinstance(out, pd.DataFrame)
+
+
+def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results():
     cfg = _make_cfg(mode="assess")
     spec = _make_spec()
     policy = _make_policy()
@@ -118,42 +182,63 @@ def test_assess_mode_only_runs_stock_assessment():
     seen = {
         "compute_override": None,
         "save_signal_data_called": False,
+        "signal_build_trade_segments": None,
         "build_trade_segments_called": False,
+        "topn_eval_called": False,
+        "topn_eval_trade_days": None,
+        "stock_results_passed": "unset",
+        "trading_dfs_passed": None,
     }
 
     def _fake_backtest_all_stocks(*args, **kwargs):
         seen["compute_override"] = kwargs.get("compute_metrics_override")
-        return [{"stock_code": "000001.SZ"}]
+        return [{"stock_code": "000001.SZ", "交易笔数": 2, "单笔平均收益率": 0.15}]
 
     top10_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["000001.SZ"], "direction": ["buy"]})
     trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
 
     def _fake_save_signal_data(*args, **kwargs):
         seen["save_signal_data_called"] = True
+        seen["signal_build_trade_segments"] = kwargs.get("build_trade_segments")
         return top10_df, trade_days
 
     def _fake_build_trade_segments(*args, **kwargs):
         seen["build_trade_segments_called"] = True
-        return {"df_1_1": pd.DataFrame()}
+        return {
+            "df_1_1": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                    "stock_code": ["000001.SZ", "000001.SZ"],
+                    "open": [10.0, 10.0],
+                    "close": [10.0, 11.0],
+                    "high": [10.0, 11.0],
+                    "low": [10.0, 10.0],
+                    "direction": ["buy", "sell"],
+                    "volume": [1000.0, 1000.0],
+                }
+            )
+        }
+
+    def _capture_build_assess_summary(*args, **kwargs):
+        seen["stock_results_passed"] = kwargs.get("stock_results")
+        seen["trading_dfs_passed"] = kwargs.get("trading_dfs")
+        from backtest.evaluation.assess import build_assess_summary as _build_assess_summary
+
+        return _build_assess_summary(*args, **kwargs)
 
     patches = _common_patches() + [
         patch("backtest.portfolio_runner.backtest_all_stocks", side_effect=_fake_backtest_all_stocks),
         patch("backtest.portfolio_runner.save_signal_data", side_effect=_fake_save_signal_data),
         patch("backtest.portfolio_runner.build_trade_segments", side_effect=_fake_build_trade_segments),
         patch(
-            "backtest.portfolio_runner.build_assess_summary",
-            return_value=pd.DataFrame(
-                [
-                    {
-                        "评估股票数": 1,
-                        "交易笔数": 0,
-                        "收益率为正的交易笔数": 0,
-                        "收益率为负的交易笔数": 0,
-                        "单笔平均收益率*交易笔数": 0.0,
-                    }
-                ]
-            ),
+            "backtest.portfolio_runner.evaluate_topn_signal_trade_segments",
+            side_effect=lambda *args, **kwargs: (
+                seen.__setitem__("topn_eval_called", True),
+                seen.__setitem__("topn_eval_trade_days", kwargs.get("trade_days")),
+                (pd.DataFrame(), pd.DataFrame()),
+            )[-1],
         ),
+        patch("backtest.portfolio_runner.build_assess_summary", side_effect=_capture_build_assess_summary),
     ]
     for p in patches:
         p.start()
@@ -174,9 +259,103 @@ def test_assess_mode_only_runs_stock_assessment():
 
     assert seen["compute_override"] is False
     assert seen["save_signal_data_called"] is True
+    assert seen["signal_build_trade_segments"] is False
+    assert seen["topn_eval_called"] is True
+    assert seen["topn_eval_trade_days"] == trade_days
     assert seen["build_trade_segments_called"] is True
+    assert seen["stock_results_passed"] is None
+    assert isinstance(seen["trading_dfs_passed"], dict)
+    assert isinstance(out, pd.DataFrame)
+    assert int(out.loc[0, "交易笔数"]) == 1
+    assert abs(float(out.loc[0, "单笔平均收益率"]) - 0.1) < 1e-12
+
+
+def test_assess_mode_ignores_topn_trade_segment_failures():
+    cfg = _make_cfg(mode="assess")
+    spec = _make_spec()
+    policy = _make_policy()
+    risk_cfg = _make_risk_cfg()
+    store = _make_store()
+    store.signals.topn_trade_segments_df = pd.DataFrame([{"trade_date": pd.Timestamp("2024-01-02")}])
+    store.signals.topn_trade_segments_summary_df = pd.DataFrame([{"TopN后交易段交易笔数": 9}])
+
+    top10_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["000001.SZ"], "direction": ["buy"]})
+    trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
+
+    patches = _common_patches() + [
+        patch(
+            "backtest.portfolio_runner.backtest_all_stocks",
+            return_value=[{"stock_code": "000001.SZ", "交易笔数": 1, "单笔平均收益率": 0.1}],
+        ),
+        patch("backtest.portfolio_runner.save_signal_data", return_value=(top10_df, trade_days)),
+        patch("backtest.portfolio_runner.build_trade_segments", return_value={"df_1_1": pd.DataFrame()}),
+        patch("backtest.portfolio_runner.evaluate_topn_signal_trade_segments", side_effect=RuntimeError("boom")),
+    ]
+    for p in patches:
+        p.start()
+    try:
+        out = run_portfolio_backtest(
+            "20240101",
+            "20240131",
+            trade_func=lambda df: df,
+            store=store,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
+            risk_cfg=risk_cfg,
+        )
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
     assert isinstance(out, pd.DataFrame)
     assert "交易笔数" in out.columns
+    assert "TopN后交易段交易笔数" not in out.columns
+    assert isinstance(store.signals.topn_trade_segments_summary_df, pd.DataFrame)
+    assert store.signals.topn_trade_segments_summary_df.empty
+
+
+def test_backtest_summary_stats_does_not_log_stale_actual_segment_metrics():
+    cfg = _make_cfg(mode="curve")
+    cfg.run.compute_metrics = True
+    spec = _make_spec()
+    policy = _make_policy()
+    risk_cfg = _make_risk_cfg()
+    store = _make_store()
+    store.portfolio.trade_segments_summary_df = pd.DataFrame(
+        [{"实际交易段交易笔数": 20, "实际交易段平均每笔收益率": 0.03, "实际交易段胜率": 0.55}]
+    )
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+        risk_cfg=risk_cfg,
+        store=store,
+    )
+    runner = PortfolioBacktestRunner(
+        ctx=ctx,
+        start_time="20240101",
+        end_time="20240131",
+        trade_func=lambda df: df,
+    )
+    metrics: list[str] = []
+    items = [
+        {
+            "stock_code": "000001.SZ",
+            "交易笔数": 2,
+            "收益率为正的交易笔数": 1,
+            "收益率为负的交易笔数": 1,
+            "收益率为0的交易笔数": 0,
+            "单笔平均收益率*交易笔数": 0.05,
+        }
+    ]
+
+    with patch("backtest.portfolio_runner.log_metric", side_effect=lambda name, logger=None, **kwargs: metrics.append(name)):
+        runner._print_backtest_summary_stats(items)
+
+    assert "actual_segment_trade_count" not in metrics
+    assert "actual_segment_avg_trade_return" not in metrics
+    assert "actual_segment_win_rate" not in metrics
 
 
 def test_single_mode_runs_backtest_one_stock_only():

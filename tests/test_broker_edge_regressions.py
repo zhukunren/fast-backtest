@@ -246,6 +246,56 @@ def test_broker_next_open_budget_uses_open_not_close(tmp_path: Path):
     assert not bbb_buy.empty
 
 
+def test_broker_continuous_topn_same_stock_does_not_rebuy_while_holding(tmp_path: Path):
+    cfg = _make_cfg(tmp_path, max_gross_exposure=0.6)
+    spec = _make_spec()
+    policy = _make_policy()
+    store = create_store()
+
+    d0 = pd.Timestamp("2024-01-02")
+    d1 = pd.Timestamp("2024-01-03")
+    d2 = pd.Timestamp("2024-01-04")
+    d3 = pd.Timestamp("2024-01-05")
+    trade_days = [d0, d1, d2, d3]
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [d0, d1],
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "direction": ["buy", "buy"],
+            "score": [2.0, 2.0],
+        }
+    )
+    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        {
+            "trade_date": trade_days,
+            "stock_code": ["AAA.SZ"] * 4,
+            "open": [10.0, 10.0, 8.0, 9.0],
+            "high": [10.0, 10.0, 8.0, 9.0],
+            "low": [10.0, 10.0, 8.0, 9.0],
+            "close": [10.1, 10.0, 8.0, 9.0],
+            "volume": [1000.0, 1000.0, 1000.0, 1000.0],
+            "direction": ["buy", "buy", "", "sell"],
+        }
+    )
+
+    run_broker_portfolio(
+        signal_df,
+        trade_days,
+        store=store,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+    )
+
+    fills = store.portfolio.portfolio_fills_df
+    buy_fills = fills.loc[
+        (fills["stock_code"].astype(str) == "AAA.SZ") & (fills["side"].astype(str) == "buy"),
+        :,
+    ]
+    assert len(buy_fills) == 1
+    assert int(buy_fills.iloc[0]["qty"]) == 60
+
+
 def test_assess_broker_fallback_file_not_polluted_after_zero_fill_run(tmp_path: Path):
     cfg = _make_cfg(tmp_path, enable_no_trade_day=True, fast_pipeline=False)
     spec = _make_spec()
@@ -371,6 +421,73 @@ def test_broker_applies_risk_control_when_enabled(tmp_path: Path):
     assert "final_position_ratio" in out.columns
     assert float(out["final_position_ratio"].min()) <= 0.6
     assert float(out["sum_net_value"].iloc[-1]) >= float(out["net_value_raw"].iloc[-1])
+
+
+def test_broker_risk_control_keeps_effective_utilization_when_position_not_full(tmp_path: Path):
+    cfg = _make_cfg(tmp_path, max_gross_exposure=1.0)
+    spec = SimpleNamespace(
+        sort_spec=[("score", False)],
+        portfolio_num_j=1,
+        portfolio_num_i=1,
+    )
+    policy = _make_policy()
+    store = create_store()
+
+    d0 = pd.Timestamp("2024-01-02")
+    d1 = pd.Timestamp("2024-01-03")
+    d2 = pd.Timestamp("2024-01-04")
+    trade_days = [d0, d1, d2]
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [d0],
+            "stock_code": ["AAA.SZ"],
+            "direction": ["buy"],
+            "score": [1.0],
+        }
+    )
+    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        {
+            "trade_date": trade_days,
+            "stock_code": ["AAA.SZ"] * len(trade_days),
+            "open": [500.0, 600.0, 600.0],
+            "high": [500.0, 600.0, 600.0],
+            "low": [500.0, 600.0, 600.0],
+            "close": [500.0, 600.0, 600.0],
+            "volume": [1000.0] * len(trade_days),
+            "direction": ["buy", "", "sell"],
+        }
+    )
+
+    risk_cfg = SimpleNamespace(
+        enabled=True,
+        enable_nv=True,
+        enable_dd=False,
+        warn_dd=-0.10,
+        danger_dd=-0.20,
+        lock_dd=-0.30,
+        nv_warn=0.10,
+        nv_danger=0.05,
+        nv_clear=0.01,
+        nv_ratios=(1.0, 1.0, 1.0, 1.0),
+        dd_ratios=(1.0, 1.0, 1.0, 1.0),
+    )
+
+    out = run_broker_portfolio(
+        signal_df,
+        trade_days,
+        store=store,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+        risk_cfg=risk_cfg,
+    )
+
+    day1 = out.loc[out["trade_date"] == d1].iloc[0]
+    assert abs(float(day1["final_position_ratio"]) - 1.0) < 1e-12
+    assert abs(float(day1["utilization_rate"]) - 0.6) < 1e-12
+    assert abs(float(day1["effective_position_ratio"]) - 0.6) < 1e-12
+    assert abs(float(day1["position_value"]) - 600.0) < 1e-12
+    assert abs(float(day1["cash"]) - 400.0) < 1e-12
 
 
 def test_broker_intraday_sell_respects_allow_intraday_false(tmp_path: Path):

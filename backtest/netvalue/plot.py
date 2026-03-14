@@ -4,11 +4,14 @@ Net value plotting helpers.
 from __future__ import annotations
 
 import pandas as pd
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
+
+from core.plotly_renderer import show_plotly_figure
 
 
 def plot_net_value(df, win_rates=None):
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
     df = df.copy()
     df["trade_date_str"] = pd.to_datetime(df["trade_date"]).dt.strftime("%y-%m-%d")
 
@@ -131,7 +134,7 @@ def plot_net_value(df, win_rates=None):
     fig.update_yaxes(title_text="市值", row=2, col=1, secondary_y=False)
     fig.update_yaxes(title_text="资金利用率", tickformat=".0%", row=2, col=1, secondary_y=True)
 
-    fig.show()
+    show_plotly_figure(fig)
 
 
 __all__ = ["plot_net_value"]

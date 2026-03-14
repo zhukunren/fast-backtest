@@ -365,6 +365,10 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
     engine = pick_env("PORTFOLIO_ENGINE", parser.get("portfolio", "engine", fallback="legacy")).strip().lower()
     if not engine:
         engine = "legacy"
+    empty_reentry_mode = pick_env(
+        "PORTFOLIO_EMPTY_REENTRY_MODE",
+        parser.get("portfolio", "empty_reentry_mode", fallback="fill_all"),
+    ).strip().lower() or "fill_all"
     initial_capital = parse_float(
         pick_env("PORTFOLIO_INITIAL_CAPITAL", parser.get("portfolio", "initial_capital", fallback="1000000")),
         1000000.0,
@@ -403,6 +407,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
 
     return PortfolioConfig(
         engine=engine,
+        empty_reentry_mode=empty_reentry_mode,
         initial_capital=initial_capital,
         position_size_method=position_size_method,
         max_positions=max_positions,

@@ -458,12 +458,6 @@ def read_ohlcv_from_mysql(
                     raise
                 last_col_error = exc
                 continue
-            except DataValidationError as exc:
-                msg = str(exc)
-                if ("查询列不存在" not in msg) and ("缺少列" not in msg):
-                    raise
-                last_col_error = exc
-                continue
 
     if last_key_error is not None:
         raise last_key_error

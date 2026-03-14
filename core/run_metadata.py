@@ -313,6 +313,7 @@ def _config_snapshot(cfg) -> dict[str, Any]:
     }
     portfolio = {
         "engine": cfg.portfolio.engine,
+        "empty_reentry_mode": getattr(cfg.portfolio, "empty_reentry_mode", "fill_all"),
         "initial_capital": cfg.portfolio.initial_capital,
         "position_size_method": cfg.portfolio.position_size_method,
         "max_positions": cfg.portfolio.max_positions,
@@ -433,6 +434,7 @@ def build_run_metadata(
         "TC_STAMP_DUTY_RATE",
         "TC_SLIPPAGE_BPS",
         "PORTFOLIO_ENGINE",
+        "PORTFOLIO_EMPTY_REENTRY_MODE",
         "PORTFOLIO_INITIAL_CAPITAL",
         "PORTFOLIO_POSITION_SIZE_METHOD",
         "PORTFOLIO_MAX_POSITIONS",

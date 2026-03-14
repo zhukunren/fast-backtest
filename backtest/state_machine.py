@@ -93,6 +93,7 @@ def _apply_trade_state_machine_py(
     *,
     print_on_shift: bool = True,
     shift_t1_sell: bool = False,
+    allow_terminal_buy: bool = False,
     return_stats: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     n = len(buy_raw)
@@ -113,7 +114,7 @@ def _apply_trade_state_machine_py(
                 continue
 
         if not in_trade:
-            if buy_raw[i] and i < n - 1:
+            if buy_raw[i] and ((i < n - 1) or allow_terminal_buy):
                 buy_trade[i] = True
                 in_trade = True
                 buy_pos = i
@@ -166,6 +167,7 @@ if njit is not None:  # pragma: no cover
         buy_raw: np.ndarray,
         sell_raw: np.ndarray,
         shift_t1_sell: bool,
+        allow_terminal_buy: bool,
     ) -> tuple[np.ndarray, np.ndarray, int, int]:
         n = len(buy_raw)
         buy_trade = np.zeros(n, dtype=np.bool_)
@@ -183,7 +185,7 @@ if njit is not None:  # pragma: no cover
                     continue
 
             if not in_trade:
-                if buy_raw[i] and i < n - 1:
+                if buy_raw[i] and ((i < n - 1) or allow_terminal_buy):
                     buy_trade[i] = True
                     in_trade = True
                     buy_pos = i
@@ -224,12 +226,14 @@ def _should_use_state_machine_jit(cfg=None) -> bool:
 
 
 _USE_JIT_CACHED: bool | None = None
+_USE_JIT_LOCK = threading.Lock()
 
 
 def reset_state_machine_cache() -> None:
     """重置状态机缓存开关（用于多次运行的全局状态隔离）。"""
     global _USE_JIT_CACHED
-    _USE_JIT_CACHED = None
+    with _USE_JIT_LOCK:
+        _USE_JIT_CACHED = None
 
 
 def apply_trade_state_machine(
@@ -240,6 +244,7 @@ def apply_trade_state_machine(
     print_on_shift: bool = True,
     stock_code: str | None = None,  # 兼容旧调用，忽略
     shift_t1_sell: bool = False,
+    allow_terminal_buy: bool = False,
     cfg=None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     if buy_raw.shape != sell_raw.shape:
@@ -251,7 +256,9 @@ def apply_trade_state_machine(
 
     global _USE_JIT_CACHED
     if _USE_JIT_CACHED is None:
-        _USE_JIT_CACHED = _should_use_state_machine_jit(cfg=cfg)
+        with _USE_JIT_LOCK:
+            if _USE_JIT_CACHED is None:
+                _USE_JIT_CACHED = _should_use_state_machine_jit(cfg=cfg)
     use_jit = _USE_JIT_CACHED
 
     collect_stats = bool(shift_t1_sell and _t1_log_aggregate_enabled())
@@ -262,6 +269,7 @@ def apply_trade_state_machine(
                 buy_raw,
                 sell_raw,
                 bool(shift_t1_sell),
+                bool(allow_terminal_buy),
             )
             if collect_stats:
                 stats.shift_total += int(shift_cnt)
@@ -276,6 +284,7 @@ def apply_trade_state_machine(
         trade_dates=trade_dates,
         print_on_shift=print_on_shift,
         shift_t1_sell=bool(shift_t1_sell),
+        allow_terminal_buy=bool(allow_terminal_buy),
         return_stats=collect_stats,
     )
     if collect_stats:

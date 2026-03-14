@@ -1,0 +1,105 @@
+# 全市场回测系统（重构版）
+
+高效的股票批量回测与组合引擎，覆盖 TopN 择股、T+1 执行、滚动组合、交易成本/约束以及 AI 策略生成。
+
+---
+
+## 文档入口
+- `docs/README.md`（索引）
+- `docs/handbook.md`（综合使用手册）
+- `docs/architecture/CURRENT_ARCHITECTURE.md`（当前架构总览）
+- `docs/validation/pydantic.md`（数据校验）
+- `docs/ai/README.md`（AI 工作流）
+
+---
+
+## 核心特性
+- 单票批量回测 → TopN 合并 → 滚动组合（`legacy` / `slot` / `broker`）
+- A 股执行语义：买入 T+1 open，卖出 `signal_close` 或 `next_open`；支持 T+1 顺延与同日进出开关
+- FAST_PIPELINE 内存模式 / 磁盘输出双模式
+- 交易成本、涨跌停/停牌/成交量约束（`legacy` / `slot` / `broker`）
+- 策略元信息驱动：`sort_spec`、指数/板块择时、组合维度、净值/回撤风控
+- TopN 前置信号预检（涨停/停牌，板块化涨跌停幅）与候补截取（`topn_candidate_factor`）
+- 引擎语义：`legacy`=无现金账户（收益率法，成本按费率近似扣减），`slot`=槽位现金管理，`broker`=组合现金池+订单撮合
+- `legacy`/`slot` 路线同样执行停牌/涨跌停约束，并按候补顺序递补，无法成交则留空；`broker` 路线也会读取候补信号并按优先级下单
+- 离线 smoke 测试（运行时自动生成本地样例数据）；AI（Qwen/OpenAI/Codex 兼容）生成策略可直接回测
+
+---
+
+## 快速开始
+### 安装依赖
+```powershell
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+### 数据库模式（默认）
+1) 配置 `config/config.ini` 或 `config/config.local.ini` 的 MySQL / Tushare  
+2) 选择策略：`$env:STRATEGY_MODULE="strategies.builtin.breakout_20"`  
+3) 运行：`python main.py`
+
+### 离线样例（无需 DB/Tushare）
+```powershell
+python tests/test_offline_smoke.py
+```
+
+### 一键冒烟 / CI
+```powershell
+python tools/ci_smoke.py
+```
+
+### AI 模型基准评测
+```powershell
+python tools/benchmark_ai_models.py `
+  --model-spec qwen,qwen3-max,https://dashscope.aliyuncs.com/compatible-mode/v1,AI_API_KEY `
+  --model-spec openai,gpt-4o-mini,https://api.openai.com/v1,OPENAI_API_KEY `
+  --cases-file tools/benchmark_cases.sample.jsonl `
+  --max-iters 2 --candidate-count 3
+```
+
+---
+
+## 配置速查（常用开关）
+- 回测窗口：`[backtest] start_time/end_time/offset_days`
+- 运行模式：`[run] run_mode=curve|assess|single`（`signal` 作为 `single` 别名）
+- 股票池过滤：`universe_prefixes`，`exclude_bj`，`exclude_st`
+- 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`
+- 管道：`FAST_PIPELINE`，`allow_missing_stock_data`（缺行情是否允许跳过），`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_trade_segments`，`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）
+- 信号预检：`precheck_tradable_topn`（默认 0），`topn_candidate_factor`（候补倍数，默认 1.0），`require_next_bar`（默认 1，缺 next_bar/行情视为不可成交并过滤）
+- 组合：`[portfolio] engine=legacy|slot|broker`，`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
+- 成本/约束：`[transaction_cost] enable`，`[trade_constraints] enable_no_trade_day/enable_limit/enable_volume_limit`；涨跌停幅可不填，默认主板 ±10%，科/创 ±19.8%，北交所 ±29.8%，ST ±4.9%，可用环境变量 `TC_LIMIT_UP_PCT/TC_LIMIT_DOWN_PCT` 覆写
+- 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`n_jobs` / `batch_size`
+- AI：`[ai] provider=qwen|openai|codex`，`model`，`api_key/base_url/output_dir`，`candidates_per_iter`，`candidate_gen_workers`
+
+详解见 `docs/handbook.md`。
+
+---
+
+## 输出与日志
+- FAST_PIPELINE=1：中间结果保存在内存 `core/global_store`
+- FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / return_date_with_returns / net_value_unique_date）
+- 运行元信息：`output/run_meta/<run_id>.json`
+- 运行元信息包含 Git 信息与数据清单；若设置 `LOCAL_DATA_DIR`，默认会写入 `<LOCAL_DATA_DIR>/manifest.json`（可用 `DATA_MANIFEST_WRITE=0` 关闭）
+- 日志：`output/logs/backtest_<run_id>.log`
+- 控制台：以 `[TAG]` 开头的行不再逐条打印，统一汇总；详细内容写入日志（`[ERROR]`/`[FAIL]` 仍直接输出）
+- 可选净值图：`run.plot_net_value=1`
+
+---
+
+## 测试
+- 基础：`python tests/test_basic.py`
+- 校验：`python tests/test_schema.py`
+- 执行语义：`python tests/test_execution_semantics.py`
+- 风控/约束：`python tests/test_risk_control.py`，`python tests/test_risk_config.py`，`python tests/test_segment_order.py`
+- 离线：`python tests/test_offline_smoke.py`
+- 端到端一致性：`python tests/test_end_to_end_consistency.py`
+- 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线）
+
+---
+
+## 文档导航
+`docs/README.md` → 索引  
+`docs/handbook.md` → 详细手册  
+`docs/ai/README.md` → AI 工作流  
+`docs/validation/pydantic.md` → Pydantic 校验

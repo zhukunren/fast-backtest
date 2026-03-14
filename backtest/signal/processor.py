@@ -168,6 +168,7 @@ def build_all_trade_segments(
     execution_policy=None,
     ctx: BacktestContext | None = None,
     cfg=None,
+    trade_days: list[pd.Timestamp] | pd.DataFrame | None = None,
 ) -> None:
     return _build_all_trade_segments_impl(
         df,
@@ -176,6 +177,7 @@ def build_all_trade_segments(
         execution_policy=execution_policy,
         ctx=ctx,
         cfg=cfg,
+        trade_days=trade_days,
     )
 
 
@@ -464,6 +466,7 @@ def save_signal_data(
             execution_policy=execution_policy,
             ctx=ctx,
             cfg=cfg,
+            trade_days=trade_days,
         )
 
     if return_data:

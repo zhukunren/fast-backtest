@@ -38,6 +38,7 @@ def _make_cfg():
         ),
         portfolio=SimpleNamespace(
             engine="bad",
+            empty_reentry_mode="bad",
             initial_capital=0,
             cash_buffer_pct=1.5,
             max_gross_exposure=2.0,
@@ -59,6 +60,7 @@ def main():
     _assert_contains(errors, "transaction_cost rates must be non-negative")
     _assert_contains(errors, "transaction_cost min_commission")
     _assert_contains(errors, "portfolio.engine invalid")
+    _assert_contains(errors, "portfolio.empty_reentry_mode invalid")
     _assert_contains(errors, "portfolio.initial_capital must be positive")
     _assert_contains(errors, "portfolio.cash_buffer_pct must be in [0,1).")
     _assert_contains(errors, "trade_constraints limit pct must be non-negative")

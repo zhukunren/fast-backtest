@@ -67,7 +67,7 @@ python tools/benchmark_ai_models.py `
 - 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`
 - 管道：`FAST_PIPELINE`，`allow_missing_stock_data`（缺行情是否允许跳过），`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_trade_segments`，`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）
 - 信号预检：`precheck_tradable_topn`（默认 0），`topn_candidate_factor`（候补倍数，默认 1.0），`require_next_bar`（默认 1，缺 next_bar/行情视为不可成交并过滤）
-- 组合：`[portfolio] engine=legacy|slot|broker`，`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
+- 组合：`[portfolio] engine=legacy|slot|broker`，`empty_reentry_mode=fill_all|staggered`（仅 `legacy/slot`，控制全空仓后 TopN 恢复时是一次性补满还是按滚动层级逐日重启），`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
 - 成本/约束：`[transaction_cost] enable`，`[trade_constraints] enable_no_trade_day/enable_limit/enable_volume_limit`；涨跌停幅可不填，默认主板 ±10%，科/创 ±19.8%，北交所 ±29.8%，ST ±4.9%，可用环境变量 `TC_LIMIT_UP_PCT/TC_LIMIT_DOWN_PCT` 覆写
 - 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`n_jobs` / `batch_size`
 - AI：`[ai] provider=qwen|openai|codex`，`model`，`api_key/base_url/output_dir`，`candidates_per_iter`，`candidate_gen_workers`

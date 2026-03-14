@@ -343,6 +343,7 @@ def build_daily_equity_curve(
         entry,
         exit_,
         allow_intraday=allow_intraday,
+        buy_timing=str(getattr(policy, "buy_timing", "")),
         sell_timing=str(getattr(policy, "sell_timing", "")),
     )
 
@@ -509,7 +510,7 @@ def backtest_results(
 
     rolling_max = equity_curve["equity"].cummax()
     drawdown = equity_curve["equity"] / rolling_max - 1
-    max_drawdown = drawdown.min()
+    max_drawdown = abs(drawdown.min())
 
     if "daily_return" in equity_curve.columns:
         daily_returns = equity_curve["daily_return"].fillna(0)

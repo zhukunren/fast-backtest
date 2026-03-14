@@ -146,7 +146,8 @@ def _get_mysql_engine(db_name: str):
             fallback_engine = _build_engine(fallback_cfg)
             _probe_engine(fallback_engine)
             logger.warning("mysql_login_failed_fallback_used db=%s", db_name)
-            _MYSQL_ENGINE_CACHE[url] = fallback_engine
+            fallback_url = fallback_cfg.sqlalchemy_url(db_name)
+            _MYSQL_ENGINE_CACHE[fallback_url] = fallback_engine
             return fallback_engine
         except SQLAlchemyError as exc2:
             err_msg2 = _format_sa_error(exc2)

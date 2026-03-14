@@ -119,9 +119,9 @@ class AIConfig:
     candidate_gen_workers: int
     output_dir: str
     promote_on_success: bool
-    static_validate: bool
-    min_trades: int
-    min_num_days: int
+    static_validate: bool = True
+    min_trades: int = 1
+    min_num_days: int = 2
 
 
 @dataclass(frozen=True)
@@ -138,6 +138,7 @@ class TransactionCostConfig:
 @dataclass(frozen=True)
 class PortfolioConfig:
     engine: str
+    empty_reentry_mode: str
     initial_capital: float
     position_size_method: str
     max_positions: int

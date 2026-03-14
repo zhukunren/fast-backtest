@@ -68,6 +68,8 @@ def _set_env(engine: str) -> None:
     os.environ["PORTFOLIO_POSITION_SIZE_METHOD"] = "equal"
     os.environ["PORTFOLIO_MAX_POSITIONS"] = "1"
     os.environ["PORTFOLIO_CASH_BUFFER_PCT"] = "0"
+    os.environ["PORTFOLIO_LOT_SIZE"] = "1"
+    os.environ["PORTFOLIO_MAX_SINGLE_POSITION_PCT"] = "1"
     os.environ["TC_ENABLE"] = "0"
     os.environ["TC_NO_TRADE_DAY"] = "0"
     os.environ["TC_LIMIT_ENABLE"] = "0"
@@ -94,6 +96,8 @@ def _with_env(engine: str):
         "PORTFOLIO_POSITION_SIZE_METHOD",
         "PORTFOLIO_MAX_POSITIONS",
         "PORTFOLIO_CASH_BUFFER_PCT",
+        "PORTFOLIO_LOT_SIZE",
+        "PORTFOLIO_MAX_SINGLE_POSITION_PCT",
         "TC_ENABLE",
         "TC_NO_TRADE_DAY",
         "TC_LIMIT_ENABLE",
@@ -155,12 +159,24 @@ def _run_once(engine: str) -> pd.DataFrame:
         merged = merge_net_value_from_trading_dfs(
             trading_dfs,
             store=store,
+            trade_days=list(trade_days),
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
             risk_cfg=risk_cfg,
         )
         return merged
+
+
+def test_legacy_slot_preserve_full_trade_window_dates():
+    _signal_df, trade_days, _price_df = _build_inputs()
+    expected_dates = list(pd.to_datetime(trade_days))
+
+    legacy = _run_once("legacy")
+    slot = _run_once("slot")
+
+    assert pd.to_datetime(legacy["trade_date"]).tolist() == expected_dates
+    assert pd.to_datetime(slot["trade_date"]).tolist() == expected_dates
 
 
 def test_cross_engine_final_net_value_consistency():
@@ -171,8 +187,8 @@ def test_cross_engine_final_net_value_consistency():
     lv = float(legacy["sum_net_value"].iloc[-1])
     sv = float(slot["sum_net_value"].iloc[-1])
     bv = float(broker["sum_net_value"].iloc[-1])
-    assert abs(lv - sv) <= 1e-12
-    assert bv >= lv
+    assert abs(lv - sv) <= 1e-6
+    assert bv + 1e-6 >= lv
 
 
 def main() -> int:

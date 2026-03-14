@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import sys
-import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -102,41 +101,37 @@ def _with_env(sample_dir: Path):
         get_config(reload=True)
 
 
-def test_e2e_smoke_single_mode_runs_full_pipeline():
-    tmp_root = ROOT / "output" / "_tmp_tests"
-    tmp_root.mkdir(parents=True, exist_ok=True)
+def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path):
+    sample_dir = tmp_path / "e2e_single"
+    _prepare_sample_data(sample_dir)
 
-    with tempfile.TemporaryDirectory(prefix="e2e_single_", dir=str(tmp_root)) as tmp_dir:
-        sample_dir = Path(tmp_dir)
-        _prepare_sample_data(sample_dir)
+    with _with_env(sample_dir):
+        from backtest import run_portfolio_backtest
+        from config import get_config
+        from core.execution_policy import get_execution_policy
+        from core.global_store import create_store
+        from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
+        from strategies import load_strategy
 
-        with _with_env(sample_dir):
-            from backtest import run_portfolio_backtest
-            from config import get_config
-            from core.execution_policy import get_execution_policy
-            from core.global_store import create_store
-            from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
-            from strategies import load_strategy
+        cfg = get_config(reload=True)
+        strategy = load_strategy(cfg.strategy.module)
+        set_strategy_module(strategy)
+        spec = get_strategy_spec(reload=True)
+        execution_policy = get_execution_policy(cfg)
+        risk_cfg = get_strategy_risk_config()
 
-            cfg = get_config(reload=True)
-            strategy = load_strategy(cfg.strategy.module)
-            set_strategy_module(strategy)
-            spec = get_strategy_spec(reload=True)
-            execution_policy = get_execution_policy(cfg)
-            risk_cfg = get_strategy_risk_config()
+        merged_df = run_portfolio_backtest(
+            "20250102",
+            "20250131",
+            trade_func=strategy.trade_function,
+            store=create_store(),
+            cfg=cfg,
+            spec=spec,
+            execution_policy=execution_policy,
+            risk_cfg=risk_cfg,
+        )
 
-            merged_df = run_portfolio_backtest(
-                "20250102",
-                "20250131",
-                trade_func=strategy.trade_function,
-                store=create_store(),
-                cfg=cfg,
-                spec=spec,
-                execution_policy=execution_policy,
-                risk_cfg=risk_cfg,
-            )
-
-            assert isinstance(merged_df, pd.DataFrame)
-            assert not merged_df.empty
-            assert "sum_net_value" in merged_df.columns
-            assert "trade_date" in merged_df.columns
+        assert isinstance(merged_df, pd.DataFrame)
+        assert not merged_df.empty
+        assert "sum_net_value" in merged_df.columns
+        assert "trade_date" in merged_df.columns

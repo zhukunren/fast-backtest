@@ -1,0 +1,604 @@
+"""[核心AI组件] 迭代优化引擎 - AI驱动的策略优化循环
+
+这是AI模块的核心编排器，自动化实现以下流程:
+  1. 生成初始策略 (StrategyGenerator)
+  2. 执行回测 (BacktestExecutor)
+  3. 计算指标 (MetricsAnalyzer)
+  4. 对比约束条件 (ConstraintParser)
+  5. 根据结果反馈给AI
+  6. 循环迭代直至达到目标
+
+使用示例:
+    from ai import IterationEngine, ConstraintParser, QwenClient
+    from pathlib import Path
+    from config import get_config
+
+    cfg = get_config()
+    client = QwenClient(
+        api_key=cfg.ai_api_key,
+        model=cfg.ai_model,
+        base_url=cfg.ai_base_url
+    )
+
+    engine = IterationEngine(
+        client=client,
+        template_path=Path("strategies/templates/basic.py"),
+        output_base_dir=Path("ai/output/ai_runs")
+    )
+
+    parser = ConstraintParser()
+    constraints = parser.parse("累计收益率 > 50%, 夏普比率 > 1.5")
+
+    result = engine.optimize(
+        prompt="优化一个基于RSI和布林带的策略，适合ChiNext",
+        constraints=constraints,
+        max_iterations=5
+    )
+
+    if result.success:
+        print(f"✓ 优化成功！")
+        print(f"  最终策略: {result.final_strategy_path}")
+        print(f"  最好的迭代: 第{result.best_iteration}次")
+        for metric, value in result.best_metrics.items():
+            print(f"    {metric}: {value:.4f}")
+    else:
+        print(f"✗ 未达成目标，最接近的结果在第{result.best_iteration}次迭代")
+
+详见: docs/ai/AI_ARCHITECTURE.md -> IterationEngine
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from config import get_config
+from core.run_metadata import build_run_metadata, write_run_metadata
+from .backtest_executor import BacktestExecutor
+from .constraint_parser import Constraint
+from .llm_client import LLMClient
+from .logger import get_logger, IterationLogger
+from .metrics_analyzer import MetricsAnalyzer
+from .strategy_generator import StrategyGenerator
+from .path_utils import sanitize_strategy_name
+from .strategy_security import validate_strategy_code_security
+from .strategy_validator import validate_strategy_structure
+
+MAX_ALLOWED_ITERS = max(1, int(os.environ.get("AI_MAX_ALLOWED_ITERS", "50")))
+MAX_ALLOWED_CANDIDATES = max(1, int(os.environ.get("AI_MAX_ALLOWED_CANDIDATES", "16")))
+
+
+@dataclass
+class IterationResult:
+    """迭代结果"""
+
+    success: bool
+    iterations: List[Dict]
+    best_metrics: Dict[str, float]
+    best_iteration: int
+    final_strategy_path: Optional[Path]
+    run_dir: Optional[Path]
+
+
+class IterationEngine:
+    """迭代优化引擎"""
+
+    def __init__(
+        self,
+        client: LLMClient,
+        template_path: Path,
+        output_base_dir: Path,
+        *,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+    ):
+        gen_kwargs = {}
+        if temperature is not None:
+            gen_kwargs["temperature"] = temperature
+        if max_tokens is not None:
+            gen_kwargs["max_tokens"] = max_tokens
+        self.generator = StrategyGenerator(client, template_path, **gen_kwargs)
+        self.executor = BacktestExecutor()
+        self.analyzer = MetricsAnalyzer()
+        self.output_base_dir = output_base_dir
+        self.logger = get_logger("ai_iteration")
+        self.iter_logger = IterationLogger(self.logger)
+
+    def run(
+        self,
+        request: str,
+        constraints: List[Constraint],
+        max_iters: int,
+        start_time: str,
+        end_time: str,
+        *,
+        name_hint: str = "ai_strategy",
+        candidate_count: Optional[int] = None,
+        candidate_gen_workers: Optional[int] = None,
+    ) -> IterationResult:
+        """
+        执行迭代优化
+
+        Args:
+            request: 用户需求
+            constraints: 约束列表
+            max_iters: 最大迭代次数
+            start_time: 回测开始日期
+            end_time: 回测结束日期
+            name_hint: 策略名称
+
+        Returns:
+            迭代结果
+        """
+        safe_name = sanitize_strategy_name(name_hint)
+        if safe_name != str(name_hint or "").strip():
+            self.logger.info("策略名已规范化: raw=%s safe=%s", name_hint, safe_name)
+        name_hint = safe_name
+        try:
+            max_iters = int(max_iters)
+        except Exception:
+            max_iters = 1
+        max_iters = max(1, max_iters)
+        if max_iters > MAX_ALLOWED_ITERS:
+            self.logger.warning("max_iters capped: requested=%s capped=%s", max_iters, MAX_ALLOWED_ITERS)
+            max_iters = MAX_ALLOWED_ITERS
+
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        run_dir = self.output_base_dir / f"{timestamp}_{name_hint}"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        run_id = run_dir.name
+
+        cfg = get_config()
+        run_fast_pipeline = bool(cfg.run.fast_pipeline)
+        cfg_candidate_count = max(1, int(getattr(cfg.ai, "candidates_per_iter", 1)))
+        candidate_count = max(1, int(candidate_count or cfg_candidate_count))
+        if candidate_count > MAX_ALLOWED_CANDIDATES:
+            self.logger.warning(
+                "candidate_count capped: requested=%s capped=%s",
+                candidate_count,
+                MAX_ALLOWED_CANDIDATES,
+            )
+            candidate_count = MAX_ALLOWED_CANDIDATES
+
+        cfg_workers = max(0, int(getattr(cfg.ai, "candidate_gen_workers", 0)))
+        if candidate_gen_workers is None:
+            candidate_gen_workers = cfg_workers
+        candidate_gen_workers = max(0, int(candidate_gen_workers))
+        if candidate_gen_workers <= 0:
+            candidate_gen_workers = min(candidate_count, 4)
+        else:
+            candidate_gen_workers = min(candidate_gen_workers, candidate_count)
+
+        meta = build_run_metadata(
+            cfg,
+            run_id=run_id,
+            start_time=start_time,
+            end_time=end_time,
+            fast_pipeline=run_fast_pipeline,
+            strategy_module=str(self.generator.template_path),
+            strategy_meta=None,
+            extra={
+                "status": "running",
+                "ai": {
+                    "name_hint": name_hint,
+                    "max_iters": max_iters,
+                    "template_path": str(self.generator.template_path),
+                    "candidate_count": candidate_count,
+                    "candidate_gen_workers": candidate_gen_workers,
+                },
+            },
+        )
+        write_run_metadata(run_dir, meta, filename="run_meta.json")
+
+        (run_dir / "request.txt").write_text(request, encoding="utf-8")
+        (run_dir / "constraints.json").write_text(
+            json.dumps([asdict(c) for c in constraints], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+        iterations: list[dict[str, Any]] = []
+        best_metrics: Optional[dict] = None
+        best_iteration = -1
+        prev_code: Optional[str] = None
+        prev_metrics: Optional[dict] = None
+        failures: Optional[list[str]] = None
+
+        self.logger.info(
+            "迭代开始: run_id=%s name=%s max_iters=%s candidates=%s gen_workers=%s start=%s end=%s fast=%s",
+            run_id,
+            name_hint,
+            max_iters,
+            candidate_count,
+            candidate_gen_workers,
+            start_time,
+            end_time,
+            run_fast_pipeline,
+        )
+        if constraints:
+            for c in constraints:
+                self.logger.info("约束: %s %s %s", c.metric, c.op, c.value)
+
+        print(f"[AI] 运行目录: {run_dir}")
+        print("[AI] 约束条件:")
+        for c in constraints:
+            print(f"  - {c.metric} {c.op} {c.value}")
+
+        for i in range(1, max_iters + 1):
+            print(f"\n[AI] 迭代 {i}/{max_iters}...")
+            self.iter_logger.log_iteration_start(i, max_iters)
+            iter_dir = run_dir / "iterations" / f"iter_{i:03d}"
+            iter_dir.mkdir(parents=True, exist_ok=True)
+            cand_root = iter_dir / "candidates"
+            cand_root.mkdir(parents=True, exist_ok=True)
+
+            base_temp = float(getattr(self.generator, "temperature", 0.2))
+            generated: dict[int, dict[str, Any]] = {}
+
+            def _generate_one(candidate_idx: int) -> dict[str, Any]:
+                temp = self._candidate_temperature(base_temp, candidate_idx, candidate_count)
+                code = self.generator.generate(
+                    request,
+                    constraints,
+                    prev_code=prev_code,
+                    prev_metrics=prev_metrics,
+                    failures=failures,
+                    iteration=i,
+                    temperature=temp,
+                )
+                return {"code": code, "temperature": temp}
+
+            if candidate_count <= 1 or candidate_gen_workers <= 1:
+                for cand_idx in range(1, candidate_count + 1):
+                    try:
+                        generated[cand_idx] = _generate_one(cand_idx)
+                    except Exception as e:
+                        generated[cand_idx] = {"error": str(e)}
+            else:
+                with ThreadPoolExecutor(max_workers=candidate_gen_workers) as pool:
+                    future_map = {
+                        pool.submit(_generate_one, cand_idx): cand_idx
+                        for cand_idx in range(1, candidate_count + 1)
+                    }
+                    for fut in as_completed(future_map):
+                        cand_idx = future_map[fut]
+                        try:
+                            generated[cand_idx] = fut.result()
+                        except Exception as e:
+                            generated[cand_idx] = {"error": str(e)}
+
+            candidate_records: list[dict[str, Any]] = []
+            successful_candidates: list[dict[str, Any]] = []
+
+            for cand_idx in range(1, candidate_count + 1):
+                cand_dir = cand_root / f"cand_{cand_idx:03d}"
+                cand_dir.mkdir(parents=True, exist_ok=True)
+
+                gen_data = generated.get(cand_idx, {})
+                if "error" in gen_data:
+                    err = str(gen_data.get("error") or "生成失败")
+                    print(f"  [候选{cand_idx}] 代码生成失败: {err}")
+                    (cand_dir / "generation_error.txt").write_text(err, encoding="utf-8")
+                    self.logger.error("迭代 %s 候选 %s 代码生成失败: %s", i, cand_idx, err)
+                    candidate_records.append(
+                        {
+                            "candidate": cand_idx,
+                            "status": "generation_error",
+                            "error": err,
+                        }
+                    )
+                    continue
+
+                code = str(gen_data.get("code") or "")
+                temperature = float(gen_data.get("temperature") or base_temp)
+                self.iter_logger.log_code_generated(i, len(code.splitlines()))
+
+                try:
+                    validate_strategy_code_security(code, source=f"{run_id}:iter_{i:03d}:cand_{cand_idx:03d}")
+                    compile(code, "<strategy>", "exec")
+                    if bool(getattr(cfg.ai, "static_validate", True)):
+                        struct_errors = validate_strategy_structure(code)
+                        if struct_errors:
+                            raise ValueError("; ".join(struct_errors))
+                    self.iter_logger.log_syntax_validated(i)
+                except (SyntaxError, ValueError) as e:
+                    err = str(e)
+                    print(f"  [候选{cand_idx}] 校验失败: {err}")
+                    (cand_dir / "compile_error.txt").write_text(err, encoding="utf-8")
+                    self.logger.exception("迭代 %s 候选 %s 代码校验失败: %s", i, cand_idx, err)
+                    candidate_records.append(
+                        {
+                            "candidate": cand_idx,
+                            "status": "validation_error",
+                            "temperature": temperature,
+                            "error": err,
+                        }
+                    )
+                    continue
+
+                strategy_path = cand_dir / f"{name_hint}_iter_{i:03d}_cand_{cand_idx:03d}.py"
+                strategy_path.write_text(code, encoding="utf-8")
+
+                try:
+                    self.iter_logger.log_backtest_start(i)
+                    merged_df = self.executor.run(
+                        strategy_path,
+                        start_time,
+                        end_time,
+                    )
+                    metrics = self.analyzer.compute(merged_df)
+                    self.iter_logger.log_backtest_complete(i, metrics)
+                except Exception as e:
+                    err = str(e)
+                    print(f"  [候选{cand_idx}] 回测失败: {err}")
+                    (cand_dir / "backtest_error.txt").write_text(err, encoding="utf-8")
+                    self.logger.exception("迭代 %s 候选 %s 回测失败: %s", i, cand_idx, err)
+                    candidate_records.append(
+                        {
+                            "candidate": cand_idx,
+                            "status": "backtest_error",
+                            "temperature": temperature,
+                            "error": err,
+                        }
+                    )
+                    continue
+
+                (cand_dir / "metrics.json").write_text(
+                    json.dumps(metrics, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+
+                qc_ok, qc_failures = self._check_quality_gates(
+                    metrics,
+                    self.executor.get_summary_df(),
+                    cfg,
+                )
+                if not qc_ok:
+                    msg = "; ".join(qc_failures) if qc_failures else "质量门槛未通过"
+                    print(f"  [候选{cand_idx}] 质量门槛未通过: {msg}")
+                    (cand_dir / "quality_gate_error.txt").write_text(msg, encoding="utf-8")
+                    candidate_records.append(
+                        {
+                            "candidate": cand_idx,
+                            "status": "quality_gate_failed",
+                            "temperature": temperature,
+                            "metrics": metrics,
+                            "error": msg,
+                        }
+                    )
+                    continue
+
+                ok, failures_list = self._check_constraints(metrics, constraints)
+                self.iter_logger.log_constraints_check(i, ok, failures_list)
+
+                print(f"  [候选{cand_idx}] 指标:")
+                for key in ["cum_return", "max_drawdown", "sharpe_ratio", "win_rate"]:
+                    if key in metrics:
+                        val = metrics[key]
+                        if key in {"cum_return", "max_drawdown", "win_rate"}:
+                            print(f"    {key}: {val:.2%}")
+                        else:
+                            print(f"    {key}: {val:.2f}")
+
+                record = {
+                    "candidate": cand_idx,
+                    "status": "ok",
+                    "temperature": temperature,
+                    "metrics": metrics,
+                    "constraints_met": ok,
+                    "failures": failures_list,
+                    "strategy_path": str(strategy_path),
+                    "code": code,
+                }
+                candidate_records.append(record)
+                successful_candidates.append(record)
+
+            if not successful_candidates:
+                reasons = [str(x.get("error") or "") for x in candidate_records if x.get("error")]
+                fallback_failures = [r for r in reasons if r][:5] or ["本轮候选全部失败"]
+                print("  [未满足] 本轮候选全部失败")
+                for reason in fallback_failures:
+                    print(f"    - {reason}")
+
+                last_generated_code = None
+                for cand_idx in range(1, candidate_count + 1):
+                    entry = generated.get(cand_idx) or {}
+                    code_val = entry.get("code")
+                    if isinstance(code_val, str) and code_val.strip():
+                        last_generated_code = code_val
+                        break
+
+                if last_generated_code:
+                    prev_code = last_generated_code
+                prev_metrics = None
+                failures = fallback_failures
+                iterations.append(
+                    {
+                        "iteration": i,
+                        "candidate_count": candidate_count,
+                        "selected_candidate": None,
+                        "metrics": {},
+                        "constraints_met": False,
+                        "failures": fallback_failures,
+                        "candidates": [
+                            {k: v for k, v in rec.items() if k not in {"code"}}
+                            for rec in candidate_records
+                        ],
+                    }
+                )
+                continue
+
+            selected = successful_candidates[0]
+            for rec in successful_candidates[1:]:
+                if self._is_better(rec["metrics"], selected["metrics"]):
+                    selected = rec
+
+            if best_metrics is None or self._is_better(selected["metrics"], best_metrics):
+                best_metrics = selected["metrics"]
+                best_iteration = i
+
+            met_records = [rec for rec in successful_candidates if rec["constraints_met"]]
+            winner = None
+            if met_records:
+                winner = met_records[0]
+                for rec in met_records[1:]:
+                    if self._is_better(rec["metrics"], winner["metrics"]):
+                        winner = rec
+
+            history_rec = winner or selected
+            iterations.append(
+                {
+                    "iteration": i,
+                    "candidate_count": candidate_count,
+                    "selected_candidate": history_rec["candidate"],
+                    "metrics": history_rec["metrics"],
+                    "constraints_met": history_rec["constraints_met"],
+                    "failures": history_rec["failures"],
+                    "candidates": [
+                        {k: v for k, v in rec.items() if k not in {"code"}}
+                        for rec in candidate_records
+                    ],
+                }
+            )
+
+            if winner is not None:
+                print(f"  [成功] 约束条件全部满足（候选 {winner['candidate']}）")
+                self.logger.info(
+                    "迭代成功: run_id=%s best_iter=%s candidate=%s",
+                    run_id,
+                    i,
+                    winner["candidate"],
+                )
+                success_dir = run_dir / "success"
+                success_dir.mkdir(exist_ok=True)
+                final_path = success_dir / f"{name_hint}.py"
+                final_path.write_text(winner["code"], encoding="utf-8")
+                (success_dir / "metrics.json").write_text(
+                    json.dumps(winner["metrics"], ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+
+                meta["extra"]["status"] = "success"
+                meta["extra"]["best_iteration"] = i
+                meta["extra"]["best_metrics"] = winner["metrics"]
+                meta["extra"]["best_candidate"] = winner["candidate"]
+                write_run_metadata(run_dir, meta, filename="run_meta.json")
+
+                return IterationResult(
+                    success=True,
+                    iterations=iterations,
+                    best_metrics=winner["metrics"],
+                    best_iteration=i,
+                    final_strategy_path=final_path,
+                    run_dir=run_dir,
+                )
+
+            print(f"  [未满足] 选择候选 {selected['candidate']} 进入下一轮")
+            for fail_msg in selected["failures"]:
+                print(f"    - {fail_msg}")
+            prev_code = selected["code"]
+            prev_metrics = selected["metrics"]
+            failures = selected["failures"]
+
+        print(f"\n[失败] 达到最大迭代次数 {max_iters}，未满足约束")
+        if best_iteration >= 0:
+            print(f"[最佳] 迭代 {best_iteration}:")
+            if best_metrics:
+                for key, val in best_metrics.items():
+                    if key in {"cum_return", "max_drawdown", "win_rate"}:
+                        print(f"  {key}: {val:.2%}")
+                    elif isinstance(val, float):
+                        print(f"  {key}: {val:.2f}")
+
+        meta["extra"]["status"] = "failed"
+        meta["extra"]["best_iteration"] = best_iteration
+        meta["extra"]["best_metrics"] = best_metrics or {}
+        write_run_metadata(run_dir, meta, filename="run_meta.json")
+
+        self.logger.warning("迭代失败: run_id=%s best_iter=%s", run_id, best_iteration)
+
+        return IterationResult(
+            success=False,
+            iterations=iterations,
+            best_metrics=best_metrics or {},
+            best_iteration=best_iteration,
+            final_strategy_path=None,
+            run_dir=run_dir,
+        )
+
+    def _candidate_temperature(
+        self,
+        base_temperature: float,
+        candidate_idx: int,
+        candidate_count: int,
+    ) -> float:
+        if candidate_count <= 1:
+            return max(0.0, min(0.95, base_temperature))
+        center = (candidate_count + 1) / 2.0
+        delta = (candidate_idx - center) * 0.08
+        return max(0.0, min(0.95, base_temperature + delta))
+
+    def _check_constraints(
+        self, metrics: Dict[str, float], constraints: List[Constraint]
+    ) -> Tuple[bool, List[str]]:
+        """检查约束"""
+        failures = []
+        for c in constraints:
+            if c.metric not in metrics:
+                failures.append(f"{c.metric} 未计算")
+                continue
+
+            value = metrics[c.metric]
+            ok = False
+            if c.op == ">=":
+                ok = value >= c.value
+            elif c.op == ">":
+                ok = value > c.value
+            elif c.op == "<=":
+                ok = value <= c.value
+            elif c.op == "<":
+                ok = value < c.value
+
+            if not ok:
+                failures.append(
+                    f"{c.metric}={value:.4f} 不满足 {c.op} {c.value:.4f}"
+                )
+
+        return (len(failures) == 0), failures
+
+    def _check_quality_gates(
+        self,
+        metrics: Dict[str, float],
+        summary_df,
+        cfg,
+    ) -> Tuple[bool, List[str]]:
+        failures: list[str] = []
+        min_trades = int(getattr(cfg.ai, "min_trades", 0) or 0)
+        min_num_days = int(getattr(cfg.ai, "min_num_days", 0) or 0)
+
+        if min_num_days > 0:
+            num_days = metrics.get("num_days")
+            if num_days is None or float(num_days) < float(min_num_days):
+                failures.append(f"num_days<{min_num_days}")
+
+        if min_trades > 0:
+            trade_cnt = None
+            if summary_df is not None:
+                for key in ["交易笔数", "trade_count", "trade_cnt"]:
+                    if key in summary_df.columns:
+                        trade_cnt = float(summary_df[key].fillna(0).sum())
+                        break
+            if trade_cnt is None:
+                failures.append("trade_count_unavailable")
+            elif trade_cnt < min_trades:
+                failures.append(f"trade_count<{min_trades}")
+
+        return len(failures) == 0, failures
+
+    def _is_better(self, m1: Dict, m2: Dict) -> bool:
+        """比较两组指标（简单实现：优先累计收益）"""
+        return m1.get("cum_return", 0) > m2.get("cum_return", 0)

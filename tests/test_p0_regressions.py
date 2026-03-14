@@ -48,7 +48,7 @@ def test_metrics_return_numeric() -> None:
     assert not isinstance(metrics["最大回撤"], str), "metrics should keep numeric values"
 
 
-def test_same_day_buy_sell_defers_when_intraday_disabled() -> None:
+def test_same_day_buy_sell_roundtrips_on_signal_close() -> None:
     df = _price_df().iloc[:3].copy()
     df["direction"] = ["buy", "sell", ""]
     policy = ExecutionPolicy(
@@ -64,8 +64,11 @@ def test_same_day_buy_sell_defers_when_intraday_disabled() -> None:
         execution_policy=policy,
         cfg=get_config(),
     )
-    assert out["shares"].iloc[1] > 0, "buy should execute on day1"
-    assert out["shares"].iloc[2] == 0, "sell should be deferred to next day when intraday disabled"
+    assert out["shares"].iloc[1] == 0, "signal_close should complete the same-day roundtrip on the sell day"
+    assert out["shares"].iloc[2] == 0, "position should remain flat after the roundtrip closes"
+    assert pd.notna(out["buy_price"].iloc[1]), "buy should still execute on the next-open row"
+    assert pd.notna(out["sell_price"].iloc[1]), "signal_close should exit on the sell row close"
+    assert float(out["trade_return"].iloc[1]) > 0.0, "same-day roundtrip should emit realized trade_return"
 
 
 def test_forced_final_exit_reason_for_next_open() -> None:
@@ -136,7 +139,7 @@ def test_precheck_exception_keeps_signals() -> None:
 def main() -> int:
     try:
         test_metrics_return_numeric()
-        test_same_day_buy_sell_defers_when_intraday_disabled()
+        test_same_day_buy_sell_roundtrips_on_signal_close()
         test_forced_final_exit_reason_for_next_open()
         test_shift_fail_fallback_to_same_day_sell()
         test_precheck_exception_keeps_signals()

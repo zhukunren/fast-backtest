@@ -74,8 +74,14 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
     # Portfolio config validation
     try:
         engine = str(cfg.portfolio.engine or "").strip().lower()
+        empty_reentry_mode = str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all") or "").strip().lower() or "fill_all"
         if engine not in {"legacy", "slot", "broker"}:
             errors.append(f"portfolio.engine invalid: {engine!r} (expected legacy/slot/broker)")
+        if empty_reentry_mode not in {"fill_all", "staggered"}:
+            errors.append(
+                "portfolio.empty_reentry_mode invalid: "
+                f"{empty_reentry_mode!r} (expected fill_all/staggered)"
+            )
         if cfg.portfolio.initial_capital <= 0:
             errors.append("portfolio.initial_capital must be positive.")
         if not (0 <= cfg.portfolio.cash_buffer_pct < 1):

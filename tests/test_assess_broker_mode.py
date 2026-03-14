@@ -11,7 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.evaluation.assess import build_assess_summary_from_broker, load_assess_broker_fills
+from backtest.evaluation.assess import (
+    build_assess_summary_from_broker,
+    build_assess_trades_from_broker_fills,
+    load_assess_broker_fills,
+)
 from backtest.context import create_backtest_context
 from backtest.portfolio_runner import PortfolioBacktestRunner
 
@@ -100,6 +104,10 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
     patches = [
         patch("backtest.portfolio_runner.backtest_all_stocks", return_value=[{"stock_code": "000001.SZ"}, {"stock_code": "000002.SZ"}]),
         patch("backtest.portfolio_runner.save_signal_data", return_value=(top10_df, trade_days)),
+        patch(
+            "backtest.portfolio_runner.evaluate_topn_signal_trade_segments",
+            return_value=(pd.DataFrame(), pd.DataFrame()),
+        ),
         patch.object(PortfolioBacktestRunner, "_run_portfolio_stage", return_value=(None, merged_df)),
     ]
     for p in patches:
@@ -123,7 +131,9 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
     assert int(out.loc[0, "收益率为正的交易笔数"]) == 1
     assert int(out.loc[0, "收益率为负的交易笔数"]) == 0
     assert int(out.loc[0, "收益率为0的交易笔数"]) == 0
+    assert float(out.loc[0, "胜率"]) == 1.0
     assert abs(float(out.loc[0, "未加权平均每笔收益率"]) - 0.0) < 1e-12
+    assert abs(float(out.loc[0, "按股票等权平均单笔收益率"]) - 0.0) < 1e-12
     assert abs(float(out.loc[0, "单笔平均收益率"]) - 0.1) < 1e-12
     assert abs(float(out.loc[0, "控仓加权交易权重"]) - 1.0) < 1e-12
 
@@ -193,7 +203,9 @@ def test_assess_broker_applies_risk_cfg_weighting_to_trade_weights():
     assert isinstance(out, pd.DataFrame)
     assert int(out.loc[0, "交易笔数"]) == 2
     assert int(out.loc[0, "未加权交易笔数"]) == 2
+    assert float(out.loc[0, "胜率"]) == 0.5
     assert abs(float(out.loc[0, "未加权平均每笔收益率"]) - 0.0) < 1e-12
+    assert abs(float(out.loc[0, "按股票等权平均单笔收益率"]) - 0.0) < 1e-12
     assert abs(float(out.loc[0, "单笔平均收益率"]) - (0.05 / 1.5)) < 1e-12
     assert abs(float(out.loc[0, "控仓加权交易权重"]) - 1.5) < 1e-12
 
@@ -234,8 +246,10 @@ def test_assess_broker_keeps_unclosed_trade_as_neutral_return():
     assert int(out.loc[0, "交易笔数"]) == 1
     assert int(out.loc[0, "未加权交易笔数"]) == 1
     assert int(out.loc[0, "收益率为0的交易笔数"]) == 1
+    assert float(out.loc[0, "胜率"]) == 0.0
     assert abs(float(out.loc[0, "单笔平均收益率"])) < 1e-12
     assert abs(float(out.loc[0, "未加权平均每笔收益率"])) < 1e-12
+    assert abs(float(out.loc[0, "按股票等权平均单笔收益率"])) < 1e-12
 
 
 def test_assess_broker_prefers_existing_final_position_ratio():
@@ -287,6 +301,57 @@ def test_assess_broker_prefers_existing_final_position_ratio():
     assert abs(float(out.loc[0, "控仓加权交易权重"]) - 2.0) < 1e-12
 
 
+def test_assess_broker_prefers_effective_position_ratio_over_final_position_ratio():
+    cfg = _make_cfg()
+    spec = _make_spec()
+    policy = _make_policy()
+    fills_df = pd.DataFrame(
+        {
+            "order_id": ["order_1", "order_2"],
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "stock_code": ["000001.SZ", "000001.SZ"],
+            "side": ["buy", "sell"],
+            "qty": [100, 100],
+            "price": [10.0, 11.0],
+        }
+    )
+    risk_cfg = SimpleNamespace(
+        enabled=True,
+        enable_nv=True,
+        enable_dd=True,
+        nv_warn=0.95,
+        nv_danger=0.9,
+        nv_clear=0.8,
+        warn_dd=-0.05,
+        danger_dd=-0.1,
+        lock_dd=-0.2,
+        nv_ratios=(1.0, 0.8, 0.5, 0.3),
+        dd_ratios=(1.0, 0.8, 0.5, 0.3),
+    )
+    store = SimpleNamespace(
+        signals=SimpleNamespace(backtest_summary_df=None),
+        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
+    )
+    ctx = _make_ctx(cfg, spec, policy, store, risk_cfg)
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "final_position_ratio": [1.0, 1.0],
+            "effective_position_ratio": [0.6, 0.0],
+        }
+    )
+
+    out = build_assess_summary_from_broker(
+        ctx,
+        merged_df=merged_df,
+        assess_stock_count=1,
+    )
+
+    assert isinstance(out, pd.DataFrame)
+    assert abs(float(out.loc[0, "控仓加权交易权重"]) - 0.6) < 1e-12
+    assert abs(float(out.loc[0, "单笔平均收益率"]) - 0.1) < 1e-12
+
+
 def test_assess_broker_rebuild_respects_enable_flags():
     cfg = _make_cfg()
     spec = _make_spec()
@@ -333,3 +398,61 @@ def test_assess_broker_rebuild_respects_enable_flags():
 
     assert isinstance(out, pd.DataFrame)
     assert abs(float(out.loc[0, "控仓加权交易权重"]) - 2.0) < 1e-12
+
+
+def test_assess_broker_outputs_stock_equal_average_trade_return():
+    cfg = _make_cfg()
+    spec = _make_spec()
+    policy = _make_policy()
+    fills_df = pd.DataFrame(
+        {
+            "order_id": ["order_1", "order_2", "order_3", "order_4", "order_5", "order_6"],
+            "trade_date": pd.to_datetime(
+                ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06", "2024-01-07"]
+            ),
+            "stock_code": ["000001.SZ", "000001.SZ", "000001.SZ", "000001.SZ", "000002.SZ", "000002.SZ"],
+            "side": ["buy", "sell", "buy", "sell", "buy", "sell"],
+            "qty": [100, 100, 100, 100, 100, 100],
+            "price": [10.0, 11.0, 10.0, 12.0, 20.0, 20.0],
+        }
+    )
+    risk_cfg = SimpleNamespace(enabled=False)
+    store = SimpleNamespace(
+        signals=SimpleNamespace(backtest_summary_df=None),
+        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
+    )
+    ctx = _make_ctx(cfg, spec, policy, store, risk_cfg)
+
+    out = build_assess_summary_from_broker(
+        ctx,
+        merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "utilization_rate": [1.0]}),
+        assess_stock_count=2,
+    )
+
+    assert isinstance(out, pd.DataFrame)
+    assert int(out.loc[0, "未加权交易笔数"]) == 3
+    assert abs(float(out.loc[0, "未加权平均每笔收益率"]) - 0.10) < 1e-12
+    assert abs(float(out.loc[0, "按股票等权平均单笔收益率"]) - 0.075) < 1e-12
+
+
+def test_assess_broker_trade_returns_include_fill_costs():
+    fills_df = pd.DataFrame(
+        {
+            "order_id": ["order_1", "order_2"],
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "stock_code": ["000001.SZ", "000001.SZ"],
+            "side": ["buy", "sell"],
+            "qty": [100, 100],
+            "price": [10.0, 11.0],
+            "commission": [10.0, 11.0],
+            "stamp_tax": [0.0, 0.0],
+            "total_cost": [10.0, 11.0],
+            "cash_delta": [-1010.0, 1089.0],
+        }
+    )
+
+    out = build_assess_trades_from_broker_fills(fills_df)
+
+    assert isinstance(out, pd.DataFrame)
+    assert len(out) == 1
+    assert abs(float(out.loc[0, "盈亏"]) - ((1089.0 / 1010.0) - 1.0)) < 1e-12

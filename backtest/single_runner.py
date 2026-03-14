@@ -7,9 +7,9 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 from core.logging_utils import log_warn
+from core.plotly_renderer import show_plotly_figure
 
 from .engine import backtest_one_stock
-from .netvalue.plot import plot_net_value
 
 
 def run_single_stock(
@@ -89,6 +89,8 @@ def _plot_single_stock_outputs(
                 }
             )
             if not nv_df.empty:
+                from .netvalue.plot import plot_net_value
+
                 plot_net_value(nv_df)
 
     if not isinstance(price_df, pd.DataFrame) or price_df.empty:
@@ -147,5 +149,5 @@ def _plot_single_stock_outputs(
         template="plotly",
         hovermode="x unified",
     )
-    fig.show()
+    show_plotly_figure(fig)
 

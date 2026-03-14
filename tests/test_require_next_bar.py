@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import sys
-import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -93,7 +92,7 @@ def test_is_tradable_nan_prices():
     assert reason == "missing_price"
 
 
-def test_precheck_allows_missing_price_file_when_require_next_bar_false():
+def test_precheck_allows_missing_price_file_when_require_next_bar_false(tmp_path):
     df = pd.DataFrame(
         {
             "trade_date": ["2024-01-02"],
@@ -102,11 +101,13 @@ def test_precheck_allows_missing_price_file_when_require_next_bar_false():
         }
     )
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        cfg_allow = _fake_cfg(tmpdir, require_next_bar=False)
-        out = _precheck_tradable(df, store=create_store(), cfg=cfg_allow)
-        assert len(out) == 1
+    stock_data_dir = tmp_path / "stock_data"
+    stock_data_dir.mkdir(parents=True, exist_ok=True)
 
-        cfg_block = _fake_cfg(tmpdir, require_next_bar=True)
-        out = _precheck_tradable(df, store=create_store(), cfg=cfg_block)
-        assert len(out) == 0
+    cfg_allow = _fake_cfg(stock_data_dir, require_next_bar=False)
+    out = _precheck_tradable(df, store=create_store(), cfg=cfg_allow)
+    assert len(out) == 1
+
+    cfg_block = _fake_cfg(stock_data_dir, require_next_bar=True)
+    out = _precheck_tradable(df, store=create_store(), cfg=cfg_block)
+    assert len(out) == 0

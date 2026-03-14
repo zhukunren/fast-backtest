@@ -287,6 +287,20 @@ def apply_risk_fsm(
     }
 
 
+def _resolve_effective_position_ratio(
+    *,
+    raw_ratio: pd.Series | np.ndarray | None,
+    final_ratio: pd.Series | np.ndarray,
+) -> np.ndarray:
+    final_ser = pd.Series(final_ratio, dtype="float64")
+    final_arr = pd.to_numeric(final_ser, errors="coerce").fillna(0.0).clip(lower=0.0).to_numpy(dtype="float64")
+    if raw_ratio is None:
+        return final_arr
+    raw_ser = pd.Series(raw_ratio, dtype="float64")
+    raw_arr = pd.to_numeric(raw_ser, errors="coerce").fillna(0.0).clip(lower=0.0).to_numpy(dtype="float64")
+    return np.minimum(raw_arr, final_arr)
+
+
 def apply_risk_control(
     df: pd.DataFrame,
     *,
@@ -383,8 +397,20 @@ def apply_risk_control(
     for key, val in risk_cols.items():
         out[key] = val
 
+    raw_ratio = None
+    if "utilization_rate" in out.columns:
+        raw_ratio = pd.to_numeric(out["utilization_rate"], errors="coerce").fillna(0.0)
+        if "utilization_rate_raw" not in out.columns:
+            out["utilization_rate_raw"] = raw_ratio
+    elif "position" in out.columns:
+        raw_ratio = pd.to_numeric(out["position"], errors="coerce").fillna(0.0)
+
+    out["effective_position_ratio"] = _resolve_effective_position_ratio(
+        raw_ratio=raw_ratio,
+        final_ratio=out["final_position_ratio"],
+    )
     if keep_raw_net_value and "net_value" in out.columns and "net_value_raw" not in out.columns:
         out["net_value_raw"] = out["net_value"]
     out["net_value"] = out["equity_final"]
-    out["utilization_rate"] = out["final_position_ratio"]
+    out["utilization_rate"] = out["effective_position_ratio"]
     return out

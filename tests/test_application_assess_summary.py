@@ -37,8 +37,34 @@ def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
     )
     summary_df = pd.DataFrame(
         [
-            {"交易笔数": 4, "收益率为正的交易笔数": 3, "收益率为负的交易笔数": 1, "单笔平均收益率*交易笔数": 0.20},
-            {"交易笔数": 6, "收益率为正的交易笔数": 2, "收益率为负的交易笔数": 3, "单笔平均收益率*交易笔数": 0.30},
+            {
+                "评估股票数": 1,
+                "交易笔数": 4,
+                "收益率为正的交易笔数": 3,
+                "收益率为负的交易笔数": 1,
+                "收益率为0的交易笔数": 0,
+                "单笔平均收益率*交易笔数": 0.20,
+                "未加权交易笔数": 4,
+                "未加权平均每笔收益率": 0.05,
+                "按股票等权平均单笔收益率": 0.05,
+                "TopN后交易段交易笔数": 10,
+                "TopN后交易段平均每笔收益率": 0.04,
+                "TopN后交易段胜率": 0.6,
+            },
+            {
+                "评估股票数": 1,
+                "交易笔数": 6,
+                "收益率为正的交易笔数": 2,
+                "收益率为负的交易笔数": 3,
+                "收益率为0的交易笔数": 1,
+                "单笔平均收益率*交易笔数": 0.30,
+                "未加权交易笔数": 6,
+                "未加权平均每笔收益率": 0.05,
+                "按股票等权平均单笔收益率": 0.03,
+                "TopN后交易段交易笔数": 0,
+                "TopN后交易段平均每笔收益率": 0.0,
+                "TopN后交易段胜率": 0.0,
+            },
         ]
     )
 
@@ -49,7 +75,12 @@ def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
     assert "评估股票数: 2" in text
     assert "总交易笔数: 10" in text
     assert "平均单笔收益率: 5.00%" in text
-    assert "胜率: 55.56%" in text
+    assert "未加权平均单笔收益率: 5.00%" in text
+    assert "按股票等权平均单笔收益率: 4.00%" in text
+    assert "胜率: 50.00%" in text
+    assert "TopN后交易段交易笔数: 10" in text
+    assert "TopN后交易段平均每笔收益率: 4.00%" in text
+    assert "TopN后交易段胜率: 60.00%" in text
 
 
 def test_print_final_summary_for_assess_mode_prefers_explicit_stock_count_column():

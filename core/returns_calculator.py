@@ -55,6 +55,7 @@ def compute_daily_returns(
     positions: np.ndarray,
     *,
     allow_intraday: bool,
+    buy_timing: str,
     sell_timing: str,
 ) -> np.ndarray:
     n = len(open_arr)
@@ -78,6 +79,7 @@ def compute_daily_returns(
     if n > 0:
         prev_pos[0] = 0
 
+    buy_timing = str(buy_timing).strip().lower() or "next_open"
     if allow_intraday:
         mask_intraday = (prev_pos == 0) & entry & exit_
         mask_open_only = (prev_pos == 0) & entry & (~exit_)
@@ -88,15 +90,17 @@ def compute_daily_returns(
     mask_close = (prev_pos == 1) & exit_
 
     daily_returns = np.zeros(n, dtype="float64")
-    if str(sell_timing).lower() == "next_open":
+    if buy_timing == "signal_close":
+        daily_returns[mask_open_only | mask_intraday] = 0.0
+    else:
         daily_returns[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
+    if str(sell_timing).lower() == "next_open":
         daily_returns[mask_hold] = cc_return[mask_hold]
         oc_prev = np.zeros(n, dtype="float64")
         if cc_mask.any():
             oc_prev[cc_mask] = open_arr[cc_mask] / prev_close[cc_mask] - 1.0
         daily_returns[mask_close] = oc_prev[mask_close]
     else:
-        daily_returns[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
         daily_returns[mask_hold | mask_close] = cc_return[mask_hold | mask_close]
 
     return daily_returns
@@ -109,6 +113,7 @@ def compute_positions_and_returns(
     exit_: np.ndarray,
     *,
     allow_intraday: bool,
+    buy_timing: str,
     sell_timing: str,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     positions = compute_positions(entry, exit_, allow_intraday=allow_intraday)
@@ -120,6 +125,7 @@ def compute_positions_and_returns(
         exit_,
         positions,
         allow_intraday=allow_intraday,
+        buy_timing=buy_timing,
         sell_timing=sell_timing,
     )
     return positions, buy_exec, sell_exec, daily_returns

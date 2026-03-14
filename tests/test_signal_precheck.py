@@ -29,6 +29,35 @@ def _fake_cfg():
     return SimpleNamespace(run=run, trade_constraints=trade_constraints, paths=paths)
 
 
+def test_precheck_filters_signal_when_volume_column_missing():
+    store = create_store()
+    price_df = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02", "2024-01-03"],
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "open": [10.0, 10.0],
+            "high": [10.2, 10.0],
+            "low": [9.8, 10.0],
+            "close": [10.0, 10.0],
+            "direction": ["", ""],
+        }
+    )
+    store.prices.stock_data_dict["AAA.SZ"] = price_df
+
+    signals = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02"],
+            "stock_code": ["AAA.SZ"],
+            "direction": [DIRECTION_BUY],
+        }
+    )
+
+    cfg = _fake_cfg()
+    out = precheck_tradable(signals, store=store, cfg=cfg)
+
+    assert out.empty
+
+
 def main():
     store = create_store()
     price_df = pd.DataFrame(
@@ -58,6 +87,8 @@ def main():
 
     if not out.empty:
         raise AssertionError(f"expected signal to be filtered, got rows={len(out)}")
+
+    test_precheck_filters_signal_when_volume_column_missing()
 
     print("[OK] signal_precheck no_trade_day")
 

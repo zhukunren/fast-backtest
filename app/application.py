@@ -23,6 +23,18 @@ from .console import WarningCollector
 from .runtime import RuntimeContext
 
 
+def _get_actual_trade_segments_summary_df(store) -> pd.DataFrame | None:
+    portfolio = getattr(store, "portfolio", None)
+    df = getattr(portfolio, "trade_segments_summary_df", None)
+    return df if isinstance(df, pd.DataFrame) else None
+
+
+def _sum_col_from_df(df: pd.DataFrame, name: str) -> float:
+    if df is None or df.empty or name not in df.columns:
+        return 0.0
+    return float(pd.to_numeric(df[name], errors="coerce").fillna(0).sum())
+
+
 class BacktestApplication:
     """
     Thin application layer for startup lifecycle:
@@ -344,12 +356,26 @@ class BacktestApplication:
         max_drawdown = compute_max_drawdown(merged_df["sum_net_value"])
         ctx.raw_print(f"累计收益率: {(final_net_value - 1) * 100:.2f}%")
         ctx.raw_print(f"最大回撤: {max_drawdown * 100:.2f}%")
+        actual_summary_df = _get_actual_trade_segments_summary_df(getattr(ctx, "store", None))
+        actual_trade_cnt = 0
+        actual_avg = 0.0
+        actual_win_rate = 0.0
+        if actual_summary_df is not None and not actual_summary_df.empty:
+            actual_trade_cnt = int(_sum_col_from_df(actual_summary_df, "实际交易段交易笔数"))
+            actual_avg = _sum_col_from_df(actual_summary_df, "实际交易段平均每笔收益率")
+            actual_win_rate = _sum_col_from_df(actual_summary_df, "实际交易段胜率")
+            ctx.raw_print(f"实际交易段交易笔数: {actual_trade_cnt}")
+            ctx.raw_print(f"实际交易段平均每笔收益率: {actual_avg * 100:.2f}%")
+            ctx.raw_print(f"实际交易段胜率: {actual_win_rate * 100:.2f}%")
 
         meta = ctx.meta or self._write_running_metadata(ctx, strategy_meta=None)
         meta["result"] = {
             "final_net_value": float(final_net_value),
             "cum_return": float(final_net_value - 1),
             "max_drawdown": float(max_drawdown),
+            "actual_segment_trade_count": int(actual_trade_cnt),
+            "actual_segment_avg_trade_return": float(actual_avg),
+            "actual_segment_win_rate": float(actual_win_rate),
         }
         ctx.meta = meta
 
@@ -375,20 +401,28 @@ class BacktestApplication:
         stock_count = int(_sum_col("评估股票数")) if "评估股票数" in summary_df.columns else len(summary_df)
         trade_cnt = _sum_col("交易笔数")
         pos_cnt = _sum_col("收益率为正的交易笔数")
-        neg_cnt = _sum_col("收益率为负的交易笔数")
         trade_mul = _sum_col("单笔平均收益率*交易笔数")
         unweighted_avg = _avg_by_count("未加权平均每笔收益率", "未加权交易笔数")
+        stock_equal_avg = _avg_by_count("按股票等权平均单笔收益率", "评估股票数")
 
         avg_rate = trade_mul / trade_cnt if trade_cnt else 0.0
-        denom = pos_cnt + neg_cnt
-        win_rate = pos_cnt / denom if denom else 0.0
+        win_rate = pos_cnt / trade_cnt if trade_cnt else 0.0
 
         ctx.raw_print(f"评估股票数: {stock_count}")
         ctx.raw_print(f"总交易笔数: {int(trade_cnt)}")
         ctx.raw_print(f"平均单笔收益率: {avg_rate * 100:.2f}%")
         if unweighted_avg is not None:
             ctx.raw_print(f"未加权平均单笔收益率: {unweighted_avg * 100:.2f}%")
+        if stock_equal_avg is not None:
+            ctx.raw_print(f"按股票等权平均单笔收益率: {stock_equal_avg * 100:.2f}%")
         ctx.raw_print(f"胜率: {win_rate * 100:.2f}%")
+        topn_trade_cnt = _sum_col("TopN后交易段交易笔数")
+        if topn_trade_cnt > 0:
+            topn_avg = _sum_col("TopN后交易段平均每笔收益率")
+            topn_win_rate = _sum_col("TopN后交易段胜率")
+            ctx.raw_print(f"TopN后交易段交易笔数: {int(topn_trade_cnt)}")
+            ctx.raw_print(f"TopN后交易段平均每笔收益率: {topn_avg * 100:.2f}%")
+            ctx.raw_print(f"TopN后交易段胜率: {topn_win_rate * 100:.2f}%")
 
     def _write_completed_metadata(self, ctx: RuntimeContext) -> None:
         meta = ctx.meta or self._write_running_metadata(ctx, strategy_meta=None)
@@ -396,6 +430,16 @@ class BacktestApplication:
         meta["extra"]["status"] = "completed"
         write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
         ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
+        self._export_web_data(ctx)
+
+    @staticmethod
+    def _export_web_data(ctx: RuntimeContext) -> None:
+        """Export run data to web dashboard (best-effort, never fails the run)."""
+        try:
+            from web.exporter import export_run
+            export_run(ctx.store, ctx.run_id)
+        except Exception:
+            pass
 
 
 def run_application() -> None:

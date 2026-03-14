@@ -22,6 +22,8 @@ class SignalStore:
     signal_daily_summary_df: pd.DataFrame | None = None
     all_trade_dates_df: pd.DataFrame | None = None
     all_trade_dates_report_df: pd.DataFrame | None = None
+    topn_trade_segments_df: pd.DataFrame | None = None
+    topn_trade_segments_summary_df: pd.DataFrame | None = None
     backtest_summary_df: pd.DataFrame | None = None
 
     def clear(self) -> None:
@@ -32,6 +34,8 @@ class SignalStore:
         self.signal_daily_summary_df = None
         self.all_trade_dates_df = None
         self.all_trade_dates_report_df = None
+        self.topn_trade_segments_df = None
+        self.topn_trade_segments_summary_df = None
         self.backtest_summary_df = None
 
 
@@ -54,6 +58,8 @@ class PortfolioStore:
     return_date_dict: dict[str, pd.DataFrame] = field(default_factory=dict)
     return_date_with_returns_dict: dict[str, pd.DataFrame] = field(default_factory=dict)
     merged_net_value_df: pd.DataFrame | None = None
+    trade_segments_df: pd.DataFrame | None = None
+    trade_segments_summary_df: pd.DataFrame | None = None
     risk_control_summary_df: pd.DataFrame | None = None
     risk_control_events_df: pd.DataFrame | None = None
     cost_summary_df: pd.DataFrame | None = None
@@ -64,6 +70,8 @@ class PortfolioStore:
         self.return_date_dict.clear()
         self.return_date_with_returns_dict.clear()
         self.merged_net_value_df = None
+        self.trade_segments_df = None
+        self.trade_segments_summary_df = None
         self.risk_control_summary_df = None
         self.risk_control_events_df = None
         self.cost_summary_df = None
@@ -166,6 +174,22 @@ class MemoryStore:
         self.signals.all_trade_dates_report_df = value
 
     @property
+    def topn_trade_segments_df(self) -> pd.DataFrame | None:
+        return self.signals.topn_trade_segments_df
+
+    @topn_trade_segments_df.setter
+    def topn_trade_segments_df(self, value: pd.DataFrame | None) -> None:
+        self.signals.topn_trade_segments_df = value
+
+    @property
+    def topn_trade_segments_summary_df(self) -> pd.DataFrame | None:
+        return self.signals.topn_trade_segments_summary_df
+
+    @topn_trade_segments_summary_df.setter
+    def topn_trade_segments_summary_df(self, value: pd.DataFrame | None) -> None:
+        self.signals.topn_trade_segments_summary_df = value
+
+    @property
     def return_date_dict(self) -> dict[str, pd.DataFrame]:
         return self.portfolio.return_date_dict
 
@@ -188,6 +212,22 @@ class MemoryStore:
     @merged_net_value_df.setter
     def merged_net_value_df(self, value: pd.DataFrame | None) -> None:
         self.portfolio.merged_net_value_df = value
+
+    @property
+    def trade_segments_df(self) -> pd.DataFrame | None:
+        return self.portfolio.trade_segments_df
+
+    @trade_segments_df.setter
+    def trade_segments_df(self, value: pd.DataFrame | None) -> None:
+        self.portfolio.trade_segments_df = value
+
+    @property
+    def trade_segments_summary_df(self) -> pd.DataFrame | None:
+        return self.portfolio.trade_segments_summary_df
+
+    @trade_segments_summary_df.setter
+    def trade_segments_summary_df(self, value: pd.DataFrame | None) -> None:
+        self.portfolio.trade_segments_summary_df = value
 
     @property
     def risk_control_summary_df(self) -> pd.DataFrame | None:

@@ -46,7 +46,7 @@ def get_execution_policy(cfg) -> ExecutionPolicy:
     buy_timing = _normalize_timing(
         cfg.run.exec_buy_timing,
         field="exec_buy_timing",
-        allowed={"next_open"},
+        allowed={"next_open", "signal_close"},
     )
     sell_timing = _normalize_timing(
         cfg.run.exec_sell_timing,

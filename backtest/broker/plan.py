@@ -12,17 +12,15 @@ import pandas as pd
 from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
-    DIRECTION_SELL,
-    SIGNAL_COL_DIRECTION,
 )
-from core.exceptions import ConfigurationError, PriceDataError, TradeSegmentError
+from core.exceptions import ConfigurationError, DataValidationError, PriceDataError
 from core.global_store import MemoryStore, require_store
 from core.invariants import ensure_trade_date_normalized
 from core.pipeline_io import is_fast_pipeline
-from core.normalizers import normalize_direction_series
 from core.schema import normalize_price_frame
 
-from ..allocation.segment import extract_trade_segment
+from ..allocation.segment import build_trade_windows_from_signals
+from ..trade_calendar import normalize_trade_days
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +58,7 @@ def load_price_df(code: str, *, store: MemoryStore, cfg=None) -> pd.DataFrame:
 def build_trade_plan(
     signal_df: pd.DataFrame,
     *,
-    trade_days: list[pd.Timestamp],
+    trade_days: list[pd.Timestamp] | pd.DataFrame,
     store: MemoryStore,
     rank_map: dict[tuple[str, pd.Timestamp], int] | None = None,
     execution_policy=None,
@@ -77,12 +75,19 @@ def build_trade_plan(
         return []
 
     signal_df = ensure_trade_date_normalized(signal_df.copy(), col=COL_TRADE_DATE)
-    trade_day_set = set([pd.Timestamp(d).normalize() for d in trade_days])
+    trade_days = normalize_trade_days(trade_days, name="trade_days")
+    trade_day_set = set(trade_days)
+    signal_days_idx = pd.DatetimeIndex(signal_df[COL_TRADE_DATE]).normalize()
+    trade_days_idx = pd.DatetimeIndex(trade_days)
+    missing_signal_days = signal_days_idx.difference(trade_days_idx)
+    if len(missing_signal_days) > 0:
+        sample = [pd.Timestamp(d).strftime("%Y-%m-%d") for d in missing_signal_days[:5]]
+        raise DataValidationError(f"signal_df 存在不在 trade_days 中的日期：{sample}")
+    window_end = pd.Timestamp(trade_days[-1]).normalize()
 
     plans: list[TradePlan] = []
     grouped = signal_df.groupby(COL_STOCK_CODE, sort=False)
     allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
-    seen = set()
     for code, df_code in grouped:
         code = str(code).strip()
         if not code:
@@ -94,84 +99,43 @@ def build_trade_plan(
                 logger.warning("broker_missing_stock_data_skip code=%s error=%s", code, exc)
                 continue
             raise
-        dates = pd.to_datetime(price_df[COL_TRADE_DATE], errors="raise").dt.normalize().tolist()
-        date_index = {d: idx for idx, d in enumerate(dates)}
-        for row in df_code.itertuples():
-            signal_date = pd.Timestamp(row.trade_date).normalize()
-            key = (code, signal_date)
-            if key in seen:
-                continue
-            seen.add(key)
-            if signal_date not in trade_day_set:
-                continue
-            try:
-                seg = extract_trade_segment(price_df, signal_date, preprocessed=True)
-            except (TradeSegmentError, KeyError, ValueError, RuntimeError) as exc:
-                logger.warning(
-                    "extract_trade_segment_failed code=%s date=%s error=%s",
-                    code,
-                    str(signal_date.date()),
-                    exc,
-                )
-                continue
-            except Exception as exc:
-                logger.exception(
-                    "extract_trade_segment_unexpected code=%s date=%s error=%s",
-                    code,
-                    str(signal_date.date()),
-                    exc,
-                )
-                raise TradeSegmentError(
-                    f"extract_trade_segment 出现系统级异常: code={code} date={signal_date.date()} err={exc}"
-                ) from exc
+        signal_dates = [
+            pd.Timestamp(d).normalize()
+            for d in pd.to_datetime(df_code[COL_TRADE_DATE], errors="raise").tolist()
+            if pd.Timestamp(d).normalize() in trade_day_set
+        ]
+        windows_df, missing_dates, no_next_bar_dates, _suppressed_dates = build_trade_windows_from_signals(
+            price_df,
+            signal_dates,
+            execution_policy=policy,
+            stock_code=code,
+            preprocessed=True,
+            window_end=window_end,
+            cfg=cfg,
+        )
 
-            if seg is None or seg.empty:
-                continue
-            if SIGNAL_COL_DIRECTION not in seg.columns:
-                continue
-            dir_series = normalize_direction_series(seg[SIGNAL_COL_DIRECTION])
-            sell_rows = seg[dir_series == DIRECTION_SELL]
-            if sell_rows.empty:
-                exit_date = pd.Timestamp(seg.iloc[-1][COL_TRADE_DATE]).normalize()
-            else:
-                exit_date = pd.Timestamp(sell_rows.iloc[0][COL_TRADE_DATE]).normalize()
+        for signal_date in missing_dates:
+            logger.warning(
+                "build_trade_windows_missing_signal code=%s date=%s",
+                code,
+                str(pd.Timestamp(signal_date).date()),
+            )
+        for signal_date in no_next_bar_dates:
+            logger.warning(
+                "build_trade_windows_no_next_bar code=%s date=%s",
+                code,
+                str(pd.Timestamp(signal_date).date()),
+            )
 
-            entry_pos = date_index.get(signal_date)
-            if entry_pos is None:
-                continue
-            entry_idx = entry_pos + 1
-            if entry_idx >= len(dates):
-                continue
-            entry_date = dates[entry_idx]
-
-            exit_exec_date = exit_date
-            exit_price_type = "close"
-            sell_timing = str(getattr(policy, "sell_timing", "")).strip().lower()
-            shift_t1_sell = bool(getattr(policy, "shift_t1_sell", False))
-            allow_intraday = bool(getattr(policy, "allow_intraday", False))
-            if sell_timing == "next_open":
-                shift_t1_sell = False
-                allow_intraday = False
-                exit_pos = date_index.get(exit_date)
-                if exit_pos is not None:
-                    exit_idx = exit_pos + 1
-                    if exit_idx < len(dates):
-                        exit_exec_date = dates[exit_idx]
-                        exit_price_type = "open"
-            if sell_timing == "signal_close" and exit_exec_date == entry_date:
-                if shift_t1_sell or (not allow_intraday):
-                    next_idx = entry_idx + 1
-                    if next_idx < len(dates):
-                        exit_exec_date = dates[next_idx]
-
+        for row in windows_df.itertuples(index=False):
             plans.append(
                 TradePlan(
                     stock_code=code,
-                    signal_date=signal_date,
-                    entry_date=pd.Timestamp(entry_date).normalize(),
-                    exit_date=pd.Timestamp(exit_exec_date).normalize(),
-                    entry_price_type="open",
-                    exit_price_type=exit_price_type,
+                    signal_date=pd.Timestamp(getattr(row, "signal_date")).normalize(),
+                    entry_date=pd.Timestamp(getattr(row, "entry_date")).normalize(),
+                    exit_date=pd.Timestamp(getattr(row, "exit_date")).normalize(),
+                    entry_price_type=str(getattr(row, "entry_price_type")),
+                    exit_price_type=str(getattr(row, "exit_price_type")),
                 )
             )
 

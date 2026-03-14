@@ -14,16 +14,11 @@ from core.logging_utils import log_info, log_metric, log_warn
 from core.strategy_spec import write_strategy_spec
 from core.timing import StageTimer
 
-from .broker.runner import run_broker_portfolio
 from .context import BacktestContext, create_backtest_context
 from .engine import backtest_all_stocks
-from .evaluation.assess import build_assess_summary
 from .metrics import compute_max_drawdown
 from .netvalue.merge import merge_net_value_from_trading_dfs
-from .netvalue.plot import plot_net_value
 from .signal.processor import save_signal_data
-from .single_runner import run_single_stock
-from .allocation.allocator import build_trade_segments
 
 
 def _extract_signal_codes(items: list[object]) -> list[str]:
@@ -41,6 +36,88 @@ def _extract_signal_codes(items: list[object]) -> list[str]:
         seen.add(code)
         codes.append(code)
     return codes
+
+
+def _get_topn_trade_segments_summary_df(store) -> pd.DataFrame | None:
+    signals = getattr(store, "signals", None)
+    df = getattr(signals, "topn_trade_segments_summary_df", None)
+    return df if isinstance(df, pd.DataFrame) else None
+
+
+def _get_actual_trade_segments_summary_df(store) -> pd.DataFrame | None:
+    portfolio = getattr(store, "portfolio", None)
+    df = getattr(portfolio, "trade_segments_summary_df", None)
+    return df if isinstance(df, pd.DataFrame) else None
+
+
+def _clear_topn_trade_segments_summary(store) -> None:
+    signals = getattr(store, "signals", None)
+    if signals is None:
+        return
+    signals.topn_trade_segments_df = pd.DataFrame()
+    signals.topn_trade_segments_summary_df = pd.DataFrame()
+
+
+def _sum_col_from_df(df: pd.DataFrame, name: str) -> float:
+    if df is None or df.empty or name not in df.columns:
+        return 0.0
+    return float(pd.to_numeric(df[name], errors="coerce").fillna(0).sum())
+
+
+def run_single_stock(*args, **kwargs):
+    from .single_runner import run_single_stock as _run_single_stock
+
+    return _run_single_stock(*args, **kwargs)
+
+
+def build_trade_segments(*args, **kwargs):
+    from .allocation.allocator import build_trade_segments as _build_trade_segments
+
+    return _build_trade_segments(*args, **kwargs)
+
+
+def run_broker_portfolio(*args, **kwargs):
+    from .broker.runner import run_broker_portfolio as _run_broker_portfolio
+
+    return _run_broker_portfolio(*args, **kwargs)
+
+
+def build_assess_summary(*args, **kwargs):
+    from .evaluation.assess import build_assess_summary as _build_assess_summary
+
+    return _build_assess_summary(*args, **kwargs)
+
+
+def attach_topn_trade_segments_summary(*args, **kwargs):
+    from .evaluation.assess import attach_topn_trade_segments_summary as _attach_topn_trade_segments_summary
+
+    return _attach_topn_trade_segments_summary(*args, **kwargs)
+
+
+def build_actual_trade_segments_summary_from_broker(*args, **kwargs):
+    from .evaluation.assess import (
+        build_actual_trade_segments_summary_from_broker as _build_actual_trade_segments_summary_from_broker,
+    )
+
+    return _build_actual_trade_segments_summary_from_broker(*args, **kwargs)
+
+
+def build_actual_trade_segments_from_broker(*args, **kwargs):
+    from .evaluation.assess import build_actual_trade_segments_from_broker as _build_actual_trade_segments_from_broker
+
+    return _build_actual_trade_segments_from_broker(*args, **kwargs)
+
+
+def evaluate_topn_signal_trade_segments(*args, **kwargs):
+    from .evaluation.topn_signal_segments import evaluate_topn_signal_trade_segments as _evaluate_topn_signal_trade_segments
+
+    return _evaluate_topn_signal_trade_segments(*args, **kwargs)
+
+
+def plot_net_value(*args, **kwargs):
+    from .netvalue.plot import plot_net_value as _plot_net_value
+
+    return _plot_net_value(*args, **kwargs)
 
 
 class PortfolioBacktestRunner:
@@ -155,7 +232,7 @@ class PortfolioBacktestRunner:
         return merged_df
 
     def _run_assess_mode(self) -> Optional[pd.DataFrame]:
-        _results, signal_codes, top10_df, trade_days = self._run_signal_pipeline(
+        stock_results, signal_codes, top10_df, trade_days = self._run_signal_pipeline(
             compute_metrics_override=False,
             build_trade_segments=False,
             no_signal_warn="assess: 未产生任何信号，无法评估平均每笔收益率",
@@ -165,17 +242,44 @@ class PortfolioBacktestRunner:
         if top10_df is None:
             return None
 
+        try:
+            evaluate_topn_signal_trade_segments(
+                top10_df,
+                store=self.store,
+                execution_policy=self.execution_policy,
+                cfg=self.cfg,
+                logger=self.logger,
+                trade_days=trade_days,
+            )
+        except Exception as exc:
+            _clear_topn_trade_segments_summary(self.store)
+            log_warn(f"assess: TopN后交易段评估失败，已跳过附加统计: {exc}", self.logger)
+
+        assess_stock_codes = None
+        if "stock_code" in top10_df.columns:
+            assess_stock_codes = {
+                str(code).strip()
+                for code in top10_df["stock_code"].astype(str).tolist()
+                if str(code).strip()
+            }
+        assess_stock_count = len(assess_stock_codes) if assess_stock_codes is not None else len(signal_codes)
+
         trading_dfs, merged_df = self._run_portfolio_stage(
             top10_df=top10_df,
             trade_days=trade_days,
             return_trading_dfs=True,
         )
-        assess_stock_count = int(top10_df["stock_code"].nunique()) if "stock_code" in top10_df.columns else len(signal_codes)
         summary_df = build_assess_summary(
             self.ctx,
+            stock_results=None,
             trading_dfs=trading_dfs,
             merged_df=merged_df,
             assess_stock_count=assess_stock_count,
+            assess_stock_codes=assess_stock_codes,
+        )
+        summary_df = attach_topn_trade_segments_summary(
+            summary_df,
+            _get_topn_trade_segments_summary_df(self.store),
         )
 
         if summary_df is None or summary_df.empty:
@@ -243,17 +347,15 @@ class PortfolioBacktestRunner:
             log_metric("trade_count", logger=self.logger, count=0)
             log_metric("avg_trade_return", logger=self.logger, value="N/A")
 
-        if not (pos_cnt or neg_cnt or zero_cnt):
-            return
-        log_metric("trade_positive", logger=self.logger, count=int(pos_cnt))
-        log_metric("trade_negative", logger=self.logger, count=int(neg_cnt))
-        log_metric("trade_zero", logger=self.logger, count=int(zero_cnt))
-        denom = pos_cnt + neg_cnt
-        if denom:
-            win_rate = pos_cnt / denom
-            log_metric("win_rate", logger=self.logger, value=f"{win_rate * 100:.2f}%")
-        else:
-            log_metric("win_rate", logger=self.logger, value="N/A")
+        if pos_cnt or neg_cnt or zero_cnt:
+            log_metric("trade_positive", logger=self.logger, count=int(pos_cnt))
+            log_metric("trade_negative", logger=self.logger, count=int(neg_cnt))
+            log_metric("trade_zero", logger=self.logger, count=int(zero_cnt))
+            if trade_cnt:
+                win_rate = pos_cnt / trade_cnt
+                log_metric("win_rate", logger=self.logger, value=f"{win_rate * 100:.2f}%")
+            else:
+                log_metric("win_rate", logger=self.logger, value="N/A")
 
     def _run_portfolio_stage(
         self,
@@ -274,6 +376,11 @@ class PortfolioBacktestRunner:
                     log_dir=self.output_root / "logs",
                     ctx=self.ctx,
                 )
+            self.store.portfolio.trade_segments_df = build_actual_trade_segments_from_broker(self.ctx)
+            self.store.portfolio.trade_segments_summary_df = build_actual_trade_segments_summary_from_broker(
+                self.ctx,
+                prefix="实际交易段",
+            )
             if return_trading_dfs:
                 return None, merged_df
             return merged_df
@@ -294,6 +401,7 @@ class PortfolioBacktestRunner:
             merged_df = merge_net_value_from_trading_dfs(
                 trading_dfs,
                 store=self.store,
+                trade_days=trade_days,
                 execution_policy=self.execution_policy,
                 ctx=self.ctx,
             )
@@ -310,6 +418,14 @@ class PortfolioBacktestRunner:
         log_info(f"出现买入信号的股票数量: {signal_stock_count}", self.logger)
         log_info(f"累计收益率: {(final_net_value - 1) * 100:.2f}%", self.logger)
         log_info(f"最大回撤: {max_drawdown * 100:.2f}%", self.logger)
+        actual_summary_df = _get_actual_trade_segments_summary_df(self.store)
+        if actual_summary_df is not None and not actual_summary_df.empty:
+            actual_trade_cnt = int(_sum_col_from_df(actual_summary_df, "实际交易段交易笔数"))
+            actual_avg = _sum_col_from_df(actual_summary_df, "实际交易段平均每笔收益率")
+            actual_win_rate = _sum_col_from_df(actual_summary_df, "实际交易段胜率")
+            log_info(f"实际交易段交易笔数: {actual_trade_cnt}", self.logger)
+            log_info(f"实际交易段平均每笔收益率: {actual_avg * 100:.2f}%", self.logger)
+            log_info(f"实际交易段胜率: {actual_win_rate * 100:.2f}%", self.logger)
         log_info(f"总耗时: {time.time() - start_ts:.2f}秒", self.logger)
 
         if self.logger is not None:

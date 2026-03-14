@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import sys
 from pathlib import Path
 
@@ -25,6 +26,21 @@ def _build_prices() -> pd.DataFrame:
             "open": [10.0, 11.0, 12.0, 13.0, 14.0],
             "close": [11.0, 12.0, 13.0, 14.0, 15.0],
         }
+    )
+
+
+def _cfg_without_costs():
+    cfg = get_config()
+    return replace(
+        cfg,
+        transaction_cost=replace(
+            cfg.transaction_cost,
+            enable=False,
+            commission_rate=0.0,
+            min_commission=0.0,
+            stamp_duty_rate=0.0,
+            slippage_bps=0.0,
+        ),
     )
 
 
@@ -54,7 +70,7 @@ def test_t1_shift_and_close_sell() -> None:
         shift_t1_sell=False,
         allow_intraday=False,
     )
-    nv = add_position_and_returns_close(df, execution_policy=policy, cfg=get_config())
+    nv = add_position_and_returns_close(df, execution_policy=policy, cfg=_cfg_without_costs())
 
     expected_day1 = df["close"].iloc[1] / df["open"].iloc[1] - 1.0
     expected_day2 = df["close"].iloc[2] / df["close"].iloc[1] - 1.0

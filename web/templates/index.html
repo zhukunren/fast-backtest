@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Strategy Library</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<style>
+:root { --bg: #0f1117; --card: #1a1d28; --border: #2a2d3a; --text: #e0e0e0; --text2: #888; --accent: #4fc3f7; --red: #ef5350; --green: #66bb6a; --orange: #ffa726; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+
+/* ---- Top bar ---- */
+.topbar { padding: 16px 32px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+.topbar h1 { font-size: 20px; font-weight: 700; letter-spacing: 1px; }
+.topbar .sub { font-size: 12px; color: var(--text2); }
+.topbar .actions { display: flex; gap: 10px; }
+.btn { padding: 6px 16px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font-size: 13px; transition: all .15s; }
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.active { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+
+/* ---- Views ---- */
+.view { display: none; padding: 24px 32px; }
+.view.active { display: block; }
+
+/* ---- Gallery (strategy cards) ---- */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px; }
+.strategy-card { background: var(--card); border-radius: 10px; border: 1px solid var(--border); padding: 20px; cursor: pointer; transition: all .2s; position: relative; }
+.strategy-card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 4px 20px rgba(79,195,247,0.08); }
+.strategy-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(79,195,247,0.3); }
+.strategy-card.pending { opacity: 0.5; cursor: default; }
+.strategy-card.pending:hover { border-color: var(--border); transform: none; box-shadow: none; }
+.strategy-card .name { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+.strategy-card .badge { display: inline-block; font-size: 10px; padding: 2px 8px; border-radius: 4px; margin-left: 8px; vertical-align: middle; font-weight: 500; }
+.strategy-card .badge.done { background: rgba(102,187,106,0.15); color: var(--green); }
+.strategy-card .badge.waiting { background: rgba(136,136,136,0.15); color: var(--text2); }
+.strategy-card .module { font-size: 11px; color: var(--text2); margin-bottom: 12px; word-break: break-all; }
+.strategy-card .metrics { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.metric { text-align: center; }
+.metric .label { font-size: 10px; color: var(--text2); text-transform: uppercase; letter-spacing: .5px; }
+.metric .val { font-size: 18px; font-weight: 700; margin-top: 2px; }
+.metric .val.pos { color: var(--red); }
+.metric .val.neg { color: var(--green); }
+.strategy-card .bottom-row { display: flex; justify-content: space-between; margin-top: 12px; font-size: 11px; color: var(--text2); }
+.strategy-card .check { position: absolute; top: 12px; right: 14px; width: 20px; height: 20px; border: 2px solid var(--border); border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 14px; transition: all .15s; }
+.strategy-card.selected .check { background: var(--accent); border-color: var(--accent); color: #000; }
+.strategy-card.pending .check { display: none; }
+
+/* ---- Detail view ---- */
+.detail-header { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+.detail-header .back { cursor: pointer; font-size: 24px; color: var(--text2); }
+.detail-header .back:hover { color: var(--accent); }
+.detail-header .info { flex: 1; }
+.detail-header .info h2 { font-size: 22px; font-weight: 700; }
+.detail-header .info .mod { font-size: 12px; color: var(--text2); }
+
+.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.stat-box { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px; text-align: center; }
+.stat-box .label { font-size: 11px; color: var(--text2); text-transform: uppercase; }
+.stat-box .val { font-size: 20px; font-weight: 700; margin-top: 4px; }
+
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 20px; overflow: hidden; }
+.card-head { padding: 14px 20px; border-bottom: 1px solid var(--border); font-weight: 600; font-size: 14px; display: flex; gap: 16px; }
+.card-head .tab { cursor: pointer; color: var(--text2); padding-bottom: 2px; border-bottom: 2px solid transparent; }
+.card-head .tab:hover { color: var(--text); }
+.card-head .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.card-body { padding: 16px 20px; }
+.chart-box { height: 420px; }
+.chart-box-sm { height: 260px; }
+.pane { display: none; }
+.pane.active { display: block; }
+
+/* Table */
+.table-wrap { overflow-x: auto; max-height: 500px; overflow-y: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { background: #1e2130; position: sticky; top: 0; z-index: 1; text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--text2); text-transform: uppercase; font-size: 10px; letter-spacing: .5px; }
+td { padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+tr:hover td { background: rgba(79,195,247,0.04); }
+
+/* Config */
+.cfg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; font-size: 13px; }
+.cfg-item { display: flex; gap: 8px; padding: 4px 0; }
+.cfg-k { color: var(--text2); min-width: 160px; }
+.cfg-v { font-weight: 500; word-break: break-all; }
+
+/* Compare */
+.compare-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.compare-bar .sel-count { font-size: 13px; color: var(--text2); }
+
+/* Empty */
+.empty { text-align: center; padding: 60px 20px; color: var(--text2); font-size: 15px; }
+
+@media (max-width: 700px) {
+  .gallery { grid-template-columns: 1fr; }
+  .view { padding: 16px; }
+  .topbar { padding: 12px 16px; }
+}
+</style>
+</head>
+<body>
+
+<!-- Top Bar -->
+<div class="topbar">
+  <div>
+    <h1>Strategy Library</h1>
+    <div class="sub" id="summary-text">loading...</div>
+  </div>
+  <div class="actions">
+    <button class="btn active" id="btn-gallery" onclick="showView('gallery')">Gallery</button>
+    <button class="btn" id="btn-compare" onclick="showView('compare')">Compare (<span id="sel-count">0</span>)</button>
+  </div>
+</div>
+
+<!-- Gallery View -->
+<div class="view active" id="view-gallery">
+  <div class="gallery" id="gallery"></div>
+</div>
+
+<!-- Detail View -->
+<div class="view" id="view-detail">
+  <div class="detail-header">
+    <span class="back" onclick="showView('gallery')">&larr;</span>
+    <div class="info">
+      <h2 id="detail-name"></h2>
+      <div class="mod" id="detail-module"></div>
+    </div>
+  </div>
+  <div class="stats-row" id="detail-stats"></div>
+  <div class="card">
+    <div class="card-head" id="detail-tabs">
+      <span class="tab active" data-pane="pane-nv">Net Value</span>
+      <span class="tab" data-pane="pane-dd">Drawdown</span>
+      <span class="tab" data-pane="pane-trades">Trades</span>
+      <span class="tab" data-pane="pane-config">Config</span>
+    </div>
+    <div id="pane-nv" class="pane active"><div class="card-body"><div id="chart-nv" class="chart-box"></div></div></div>
+    <div id="pane-dd" class="pane"><div class="card-body"><div id="chart-dd" class="chart-box"></div></div></div>
+    <div id="pane-trades" class="pane"><div class="card-body"><div class="table-wrap" id="trades-wrap"><div class="empty">No trade data</div></div></div></div>
+    <div id="pane-config" class="pane"><div class="card-body"><div class="cfg-grid" id="cfg-grid"></div></div></div>
+  </div>
+</div>
+
+<!-- Compare View -->
+<div class="view" id="view-compare">
+  <div class="compare-bar">
+    <span class="sel-count" id="compare-info">Select 2+ strategies in Gallery (click checkboxes), then come here.</span>
+  </div>
+  <div class="card">
+    <div class="card-body"><div id="chart-compare" class="chart-box"></div></div>
+  </div>
+  <div class="card" id="compare-table-card" style="display:none;">
+    <div class="card-head">Metrics Comparison</div>
+    <div class="card-body"><div class="table-wrap" id="compare-table"></div></div>
+  </div>
+</div>
+
+<script>
+const API = '';
+let strategies = [];
+let selected = new Set();
+let nvChart = null, ddChart = null, cmpChart = null;
+
+// ---- Init ----
+document.addEventListener('DOMContentLoaded', async () => {
+  initDetailTabs();
+  await loadStrategies();
+  window.addEventListener('resize', () => {
+    [nvChart, ddChart, cmpChart].forEach(c => c && c.resize());
+  });
+});
+
+// ---- View switching ----
+function showView(name) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.querySelectorAll('.topbar .btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('view-' + name).classList.add('active');
+  const btnMap = { gallery: 'btn-gallery', compare: 'btn-compare', detail: null };
+  if (btnMap[name]) document.getElementById(btnMap[name]).classList.add('active');
+  if (name === 'compare') renderCompare();
+}
+
+// ---- Load strategies ----
+async function loadStrategies() {
+  try {
+    const resp = await fetch(API + '/api/strategies');
+    strategies = await resp.json();
+  } catch(e) { strategies = []; }
+  const done = strategies.filter(s => s.has_result).length;
+  document.getElementById('summary-text').textContent = `${strategies.length} strategies | ${done} backtested`;
+  renderGallery();
+}
+
+// ---- Gallery ----
+function renderGallery() {
+  const el = document.getElementById('gallery');
+  if (!strategies.length) { el.innerHTML = '<div class="empty">No strategies found. Run a backtest first.</div>'; return; }
+
+  el.innerHTML = strategies.map(s => {
+    const hasResult = s.has_result;
+    const ret = hasResult && s.cum_return != null ? (s.cum_return * 100).toFixed(2) : '-';
+    const retCls = hasResult && (s.cum_return||0) >= 0 ? 'pos' : 'neg';
+    const dd = hasResult && s.max_drawdown != null ? (s.max_drawdown * 100).toFixed(2) : '-';
+    const wr = hasResult && s.win_rate != null ? (s.win_rate * 100).toFixed(1) : '-';
+    const selCls = selected.has(s.strategy_module) ? 'selected' : '';
+    const pendingCls = hasResult ? '' : 'pending';
+    const period = hasResult ? fmtPeriod(s.start_time, s.end_time) : '';
+    const trades = hasResult && s.trade_count != null ? s.trade_count : '-';
+    const avgRet = hasResult && s.avg_trade_return != null ? (s.avg_trade_return * 100).toFixed(2) + '%' : '-';
+    const badge = hasResult
+      ? '<span class="badge done">Done</span>'
+      : '<span class="badge waiting">Pending</span>';
+    const portfolioInfo = s.portfolio ? ` | ${s.portfolio}` : '';
+
+    return `<div class="strategy-card ${selCls} ${pendingCls}" data-module="${esc(s.strategy_module)}" data-has-result="${hasResult}">
+      <div class="check" onclick="event.stopPropagation(); toggleSelect('${esc(s.strategy_module)}')">${selected.has(s.strategy_module) ? '&#10003;' : ''}</div>
+      <div class="name">${esc(s.short_name)}${badge}</div>
+      <div class="module">${esc(s.strategy_module)}${portfolioInfo}</div>
+      <div class="metrics">
+        <div class="metric"><div class="label">Return</div><div class="val ${retCls}">${ret}%</div></div>
+        <div class="metric"><div class="label">Max DD</div><div class="val" style="color:var(--orange)">${dd}%</div></div>
+        <div class="metric"><div class="label">Win Rate</div><div class="val">${wr}%</div></div>
+      </div>
+      <div class="bottom-row">
+        <span>${hasResult ? period : 'Not yet backtested'}</span>
+        <span>${hasResult ? 'Trades: '+trades+' | Avg: '+avgRet : 'TopN: '+(s.top_n||'?')}</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  el.querySelectorAll('.strategy-card').forEach(card => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.check')) return;
+      if (card.dataset.hasResult === 'false') return;
+      openDetail(card.dataset.module);
+    });
+  });
+}
+
+function toggleSelect(module) {
+  const s = strategies.find(x => x.strategy_module === module);
+  if (s && !s.has_result) return;
+  if (selected.has(module)) selected.delete(module); else selected.add(module);
+  document.getElementById('sel-count').textContent = selected.size;
+  renderGallery();
+}
+
+// ---- Detail ----
+async function openDetail(module) {
+  showView('detail');
+  document.getElementById('detail-name').textContent = module.split('.').pop();
+  document.getElementById('detail-module').textContent = module;
+
+  // Reset tabs
+  document.querySelectorAll('#detail-tabs .tab').forEach((t,i) => t.classList.toggle('active', i===0));
+  document.querySelectorAll('#view-detail .pane').forEach((p,i) => p.classList.toggle('active', i===0));
+
+  const [detail, nvData, tradeData] = await Promise.all([
+    fetchJson(`/api/strategies/${module}/detail`),
+    fetchJson(`/api/strategies/${module}/net_value`),
+    fetchJson(`/api/strategies/${module}/trades`),
+  ]);
+
+  renderDetailStats(detail);
+  renderNvChart(nvData);
+  renderDdChart(nvData);
+  renderTrades(tradeData);
+  renderConfig(detail);
+}
+
+function renderDetailStats(d) {
+  const el = document.getElementById('detail-stats');
+  if (!d) { el.innerHTML = ''; return; }
+  const r = d.result || {};
+  const bt = d.backtest || {};
+  const sm = d.strategy_meta || {};
+  const items = [
+    ['Period', fmtPeriod(bt.start_time, bt.end_time)],
+    ['Return', r.cum_return != null ? pct(r.cum_return) : '-', r.cum_return >= 0 ? 'var(--red)' : 'var(--green)'],
+    ['Max DD', r.max_drawdown != null ? pct(-Math.abs(r.max_drawdown)) : '-', 'var(--orange)'],
+    ['Trades', r.actual_segment_trade_count ?? '-'],
+    ['Avg Trade', r.actual_segment_avg_trade_return != null ? pct(r.actual_segment_avg_trade_return) : '-'],
+    ['Win Rate', r.actual_segment_win_rate != null ? pct(r.actual_segment_win_rate) : '-'],
+    ['TopN', sm.top_n ?? '-'],
+    ['Portfolio', `${sm.portfolio_num_j||'?'}x${sm.portfolio_num_i||'?'}`],
+    ['Duration', d.duration_sec ? d.duration_sec.toFixed(1)+'s' : '-'],
+  ];
+  el.innerHTML = items.map(([l,v,c]) => `<div class="stat-box"><div class="label">${l}</div><div class="val"${c ? ` style="color:${c}"` : ''}>${v}</div></div>`).join('');
+}
+
+// ---- Detail tabs ----
+function initDetailTabs() {
+  document.getElementById('detail-tabs').addEventListener('click', e => {
+    const tab = e.target.closest('.tab');
+    if (!tab) return;
+    document.querySelectorAll('#detail-tabs .tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('#view-detail .pane').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById(tab.dataset.pane).classList.add('active');
+    setTimeout(() => { [nvChart, ddChart].forEach(c => c && c.resize()); }, 60);
+  });
+}
+
+// ---- Net Value chart ----
+function renderNvChart(data) {
+  const dom = document.getElementById('chart-nv');
+  if (!data || !data.net_value) {
+    dom.innerHTML = '<div class="empty">No net value data. Export data after running backtest.</div>';
+    if (nvChart) { nvChart.dispose(); nvChart = null; } return;
+  }
+  if (nvChart) nvChart.dispose();
+  nvChart = echarts.init(dom);
+  const series = [{ name: 'Net Value', type: 'line', data: data.net_value, showSymbol: false, lineStyle:{width:2}, itemStyle:{color:'#4fc3f7'} }];
+  const colors = ['#ff9800','#ab47bc','#66bb6a','#ef5350','#26c6da','#8d6e63'];
+  if (data.portfolios) {
+    let i = 0;
+    for (const [n,v] of Object.entries(data.portfolios)) {
+      series.push({ name:n, type:'line', data:v, showSymbol:false, lineStyle:{width:1,opacity:.5}, itemStyle:{color:colors[i%colors.length]} });
+      i++;
+    }
+  }
+  nvChart.setOption(chartOpt(data.dates, series, 'Net Value'));
+}
+
+// ---- Drawdown chart ----
+function renderDdChart(data) {
+  const dom = document.getElementById('chart-dd');
+  if (!data || !data.drawdown) {
+    dom.innerHTML = '<div class="empty">No drawdown data</div>';
+    if (ddChart) { ddChart.dispose(); ddChart = null; } return;
+  }
+  if (ddChart) ddChart.dispose();
+  ddChart = echarts.init(dom);
+  ddChart.setOption(chartOpt(data.dates, [{
+    name: 'Drawdown', type: 'line', data: data.drawdown, showSymbol: false,
+    lineStyle:{color:'#ef5350',width:1.5}, areaStyle:{color:'rgba(239,83,80,0.12)'}, itemStyle:{color:'#ef5350'}
+  }], 'Drawdown', v => (v*100).toFixed(1)+'%'));
+}
+
+// ---- Trades table ----
+function renderTrades(data) {
+  const wrap = document.getElementById('trades-wrap');
+  if (!data || !data.records || !data.records.length) {
+    wrap.innerHTML = '<div class="empty">No trade data</div>'; return;
+  }
+  const cols = data.columns || Object.keys(data.records[0]);
+  let h = '<table><thead><tr>' + cols.map(c => '<th>'+esc(c)+'</th>').join('') + '</tr></thead><tbody>';
+  data.records.forEach(row => {
+    h += '<tr>' + cols.map(c => {
+      let v = row[c]; if (v==null) v=''; else if (typeof v==='number') v=fmtNum(v);
+      return '<td>'+esc(String(v))+'</td>';
+    }).join('') + '</tr>';
+  });
+  wrap.innerHTML = h + '</tbody></table>';
+}
+
+// ---- Config ----
+function renderConfig(d) {
+  const el = document.getElementById('cfg-grid');
+  if (!d) { el.innerHTML = ''; return; }
+  const cfg = d.config||{}, bt=cfg.backtest||{}, run=cfg.run||{}, ep=d.execution_policy||{}, pf=cfg.portfolio||{}, tc=cfg.transaction_cost||{}, sm=d.strategy_meta||{};
+  const items = [
+    ['Strategy Module', d.strategy_module],
+    ['Period', `${bt.start_time||''} ~ ${bt.end_time||''}`],
+    ['Offset Days', bt.offset_days],
+    ['Universe', (bt.universe_prefixes||[]).join(', ')],
+    ['TopN', sm.top_n],
+    ['Sort Spec', JSON.stringify(sm.sort_spec)],
+    ['Portfolio', `${sm.portfolio_num_j}x${sm.portfolio_num_i}`],
+    ['Buy Timing', ep.buy_timing],
+    ['Sell Timing', ep.sell_timing],
+    ['T+1 Shift', ep.shift_t1_sell],
+    ['Engine', pf.engine],
+    ['Initial Capital', pf.initial_capital ? Number(pf.initial_capital).toLocaleString() : ''],
+    ['Transaction Cost', tc.enable ? 'ON' : 'OFF'],
+    ['Commission', tc.commission_rate],
+    ['Slippage BPS', tc.slippage_bps],
+    ['Fast Pipeline', run.fast_pipeline],
+    ['N_JOBS', (cfg.joblib||{}).n_jobs],
+    ['Git Branch', (d.git||{}).branch],
+    ['Git Commit', ((d.git||{}).commit||'').slice(0,10)],
+  ];
+  el.innerHTML = items.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>`<div class="cfg-item"><span class="cfg-k">${esc(k)}</span><span class="cfg-v">${esc(String(v))}</span></div>`).join('');
+}
+
+// ---- Compare ----
+async function renderCompare() {
+  const dom = document.getElementById('chart-compare');
+  const tableCard = document.getElementById('compare-table-card');
+  const info = document.getElementById('compare-info');
+
+  if (selected.size < 2) {
+    info.textContent = 'Select 2+ strategies in Gallery (click checkboxes), then come here.';
+    dom.innerHTML = '<div class="empty">Select at least 2 strategies to compare</div>';
+    if (cmpChart) { cmpChart.dispose(); cmpChart = null; }
+    tableCard.style.display = 'none';
+    return;
+  }
+
+  info.textContent = `Comparing ${selected.size} strategies`;
+  const modules = [...selected].join(',');
+  const data = await fetchJson('/api/compare?modules=' + encodeURIComponent(modules));
+
+  if (!data || !data.curves) {
+    dom.innerHTML = '<div class="empty">No comparable data</div>';
+    tableCard.style.display = 'none';
+    return;
+  }
+
+  if (cmpChart) cmpChart.dispose();
+  cmpChart = echarts.init(dom);
+  const colors = ['#4fc3f7','#ff9800','#ab47bc','#66bb6a','#ef5350','#26c6da','#ffa726','#8d6e63','#e91e63','#3f51b5'];
+  const series = [];
+  let ci = 0;
+  for (const [name, vals] of Object.entries(data.curves)) {
+    series.push({ name, type:'line', data:vals, showSymbol:false, lineStyle:{width:2}, itemStyle:{color:colors[ci%colors.length]} });
+    ci++;
+  }
+  cmpChart.setOption(chartOpt(data.dates, series, 'Net Value'));
+
+  // Comparison table
+  tableCard.style.display = 'block';
+  const selStrats = strategies.filter(s => selected.has(s.strategy_module));
+  const tCols = ['Strategy','Return','Max DD','Win Rate','Trades','Avg Trade'];
+  let th = '<table><thead><tr>' + tCols.map(c=>'<th>'+c+'</th>').join('') + '</tr></thead><tbody>';
+  selStrats.sort((a,b) => (b.cum_return||0)-(a.cum_return||0));
+  selStrats.forEach(s => {
+    th += `<tr>
+      <td>${esc(s.short_name)}</td>
+      <td style="color:${(s.cum_return||0)>=0?'var(--red)':'var(--green)'}">${s.cum_return!=null?pct(s.cum_return):'-'}</td>
+      <td style="color:var(--orange)">${s.max_drawdown!=null?pct(-Math.abs(s.max_drawdown)):'-'}</td>
+      <td>${s.win_rate!=null?pct(s.win_rate):'-'}</td>
+      <td>${s.trade_count??'-'}</td>
+      <td>${s.avg_trade_return!=null?pct(s.avg_trade_return):'-'}</td>
+    </tr>`;
+  });
+  document.getElementById('compare-table').innerHTML = th + '</tbody></table>';
+}
+
+// ---- Shared chart option builder ----
+function chartOpt(dates, series, yName, yFmt) {
+  return {
+    tooltip: { trigger:'axis', axisPointer:{type:'cross'},
+      formatter: params => {
+        let h = '<b>'+params[0].axisValue+'</b><br/>';
+        params.forEach(p => { h += p.marker+' '+p.seriesName+': <b>'+(yFmt?yFmt(p.value):p.value.toFixed(4))+'</b><br/>'; });
+        return h;
+      }
+    },
+    legend: { type:'scroll', bottom:0, textStyle:{color:'#888',fontSize:11} },
+    grid: { left:60, right:20, top:20, bottom:50 },
+    xAxis: { type:'category', data:dates, axisLabel:{rotate:30,fontSize:10,color:'#666'}, boundaryGap:false },
+    yAxis: { type:'value', name:yName, nameTextStyle:{color:'#666'}, axisLabel:{formatter:yFmt||(v=>v.toFixed(2)),color:'#666'}, splitLine:{lineStyle:{color:'#222'}} },
+    dataZoom: [{ type:'inside' }, { type:'slider', height:18, bottom:28, borderColor:'#333', fillerColor:'rgba(79,195,247,0.15)' }],
+    series,
+  };
+}
+
+// ---- Helpers ----
+async function fetchJson(url) { try { const r = await fetch(API+url); return r.ok ? await r.json() : null; } catch(e) { return null; } }
+function pct(v) { return (v*100).toFixed(2)+'%'; }
+function fmtPeriod(s,e) { if(!s||!e) return ''; const f=t=>t.length===8?t.slice(0,4)+'-'+t.slice(4,6)+'-'+t.slice(6):t; return f(s)+' ~ '+f(e); }
+function fmtNum(v) { if(Number.isInteger(v)) return v.toString(); if(Math.abs(v)<.01&&v!==0) return v.toFixed(6); return Math.abs(v)<1?v.toFixed(4):v.toFixed(2); }
+function esc(s) { const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+</script>
+</body>
+</html>

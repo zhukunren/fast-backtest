@@ -49,16 +49,147 @@ def _stable_net_value(daily_returns: pd.Series | np.ndarray) -> np.ndarray:
 def _build_entry_exit_from_direction(
     direction: pd.Series,
     *,
+    buy_timing: str,
     sell_timing: str,
     allow_intraday: bool,
 ) -> tuple[np.ndarray, np.ndarray, bool]:
-    entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
+    buy_timing = str(buy_timing).strip().lower() or "next_open"
+    if buy_timing == "signal_close":
+        entry = direction.eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
+    else:
+        entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
     if str(sell_timing).lower() == "next_open":
         exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
         allow_intraday = False
     else:
         exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
     return entry, exit_, allow_intraday
+
+
+def _normalize_buy_timing(execution_policy) -> str:
+    buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() if execution_policy is not None else ""
+    return buy_timing or "next_open"
+
+
+def _buy_exec_price_series(
+    df: pd.DataFrame,
+    *,
+    buy_exec: pd.Series | np.ndarray,
+    buy_timing: str,
+) -> pd.Series:
+    price_col = "close" if str(buy_timing).strip().lower() == "signal_close" else "open"
+    buy_exec_ser = pd.Series(buy_exec, index=df.index, dtype=bool)
+    return df[price_col].where(buy_exec_ser, np.nan)
+
+
+def _trade_cost_rates_from_config(cfg) -> tuple[float, float]:
+    tc = get_tc(cfg)
+    if not is_cost_enabled(cfg):
+        return 0.0, 0.0
+
+    buy_rate = 0.0
+    sell_rate = 0.0
+    if bool(getattr(tc, "include_buy_commission", True)):
+        buy_rate += float(getattr(tc, "commission_rate", 0.0))
+    if bool(getattr(tc, "include_sell_commission", True)):
+        sell_rate += float(getattr(tc, "commission_rate", 0.0))
+    sell_rate += float(getattr(tc, "stamp_duty_rate", 0.0))
+    slippage_rate = float(getattr(tc, "slippage_bps", 0.0)) / 10000.0
+    if slippage_rate > 0:
+        buy_rate += slippage_rate
+        sell_rate += slippage_rate
+    return buy_rate, sell_rate
+
+
+def _apply_trade_return_cost_approx(
+    trade_return: pd.Series,
+    *,
+    buy_exec: pd.Series,
+    sell_exec: pd.Series,
+    cfg,
+) -> pd.Series:
+    buy_rate, sell_rate = _trade_cost_rates_from_config(cfg)
+    if buy_rate <= FLOAT_TOLERANCE and sell_rate <= FLOAT_TOLERANCE:
+        return trade_return
+
+    gross = pd.to_numeric(trade_return, errors="coerce")
+    out = pd.Series(np.nan, index=gross.index, dtype="float64")
+    entry_factor = pd.Series(np.nan, index=gross.index, dtype="float64")
+    entry_factor.loc[buy_exec.astype(bool)] = 1.0 - buy_rate
+    entry_factor = entry_factor.ffill().fillna(1.0)
+
+    mask = sell_exec.astype(bool)
+    out.loc[mask] = (1.0 + gross.loc[mask].fillna(0.0)) * entry_factor.loc[mask] * (1.0 - sell_rate) - 1.0
+    return out
+
+
+def _calc_order_costs(
+    *,
+    qty: int,
+    exec_price: float,
+    raw_price: float,
+    side: str,
+    cfg,
+    cost_enabled: bool,
+) -> tuple[float, float, float, float, float]:
+    if qty <= 0:
+        return 0.0, 0.0, 0.0, 0.0, 0.0
+
+    notional = qty * exec_price
+    if side == "buy":
+        slippage_cost = max(exec_price - raw_price, 0.0) * qty
+    else:
+        slippage_cost = max(raw_price - exec_price, 0.0) * qty
+
+    commission = 0.0
+    stamp_tax = 0.0
+    total_cost = 0.0
+    if cost_enabled:
+        breakdown = cost_from_config(cfg, side=side, notional=notional, slippage_cost=0.0)
+        commission = breakdown.commission
+        stamp_tax = breakdown.stamp_tax
+        total_cost = breakdown.total
+    return notional, slippage_cost, commission, stamp_tax, total_cost
+
+
+def _max_affordable_buy_qty(
+    *,
+    cash: float,
+    qty_limit: int,
+    lot_size: int,
+    exec_price: float,
+    open_price: float,
+    cfg,
+    cost_enabled: bool,
+) -> tuple[int, float, float, float, float, float]:
+    qty_limit = (int(qty_limit) // lot_size) * lot_size
+    if cash <= FLOAT_TOLERANCE or qty_limit <= 0 or exec_price <= FLOAT_TOLERANCE:
+        return 0, 0.0, 0.0, 0.0, 0.0, 0.0
+
+    best_qty = 0
+    best_tuple = (0.0, 0.0, 0.0, 0.0, 0.0)
+    left = 1
+    right = qty_limit // lot_size
+    while left <= right:
+        mid = (left + right) // 2
+        qty = mid * lot_size
+        order_tuple = _calc_order_costs(
+            qty=qty,
+            exec_price=exec_price,
+            raw_price=open_price,
+            side="buy",
+            cfg=cfg,
+            cost_enabled=cost_enabled,
+        )
+        needed = order_tuple[0] + order_tuple[4]
+        if needed <= cash + FLOAT_TOLERANCE:
+            best_qty = qty
+            best_tuple = order_tuple
+            left = mid + 1
+        else:
+            right = mid - 1
+
+    return (best_qty, *best_tuple)
 
 
 def _simulate_cash_execution(
@@ -72,6 +203,7 @@ def _simulate_cash_execution(
     exit_: np.ndarray,
     initial_capital: float,
     allow_intraday: bool,
+    buy_timing: str,
     sell_timing: str,
     lot_size: int,
     cash_buffer_pct: float,
@@ -97,12 +229,17 @@ def _simulate_cash_execution(
     stamp_arr = np.zeros(n, dtype="float64") if collect_arrays else None
     slippage_arr = np.zeros(n, dtype="float64") if collect_arrays else None
     total_cost_arr = np.zeros(n, dtype="float64") if collect_arrays else None
+    trade_return_arr = np.full(n, np.nan, dtype="float64") if collect_arrays else None
 
     prev_close_np = np.empty(n, dtype="float64")
     if n > 0:
         prev_close_np[0] = 0.0
     if n > 1:
         prev_close_np[1:] = close_arr[:-1]
+
+    buy_timing = str(buy_timing).strip().lower() or "next_open"
+    cycle_buy_cash = 0.0
+    cycle_sell_cash = 0.0
 
     for i in range(n):
         if shares <= 0 and pending_sell:
@@ -118,7 +255,10 @@ def _simulate_cash_execution(
         if prev_pos == 0 and e:
             if x and (not allow_intraday):
                 buy_exec = True
-                pending_sell_on_buy = True
+                if str(sell_timing).lower() == "signal_close":
+                    sell_exec = True
+                else:
+                    pending_sell_on_buy = True
             else:
                 buy_exec = True
                 sell_exec = bool(x)
@@ -132,7 +272,8 @@ def _simulate_cash_execution(
             low_price = low_arr[i]
             close_price = close_arr[i]
             volume = vol_arr[i] if vol_arr is not None else None
-            prev_close = prev_close_np[i] if prev_close_np[i] else None
+            _pc = prev_close_np[i]
+            prev_close = None if (np.isnan(_pc) if isinstance(_pc, float) else False) else _pc
             if cons.enable_no_trade_day and is_no_trade_day(
                 open_price=open_price,
                 high_price=high_price,
@@ -158,6 +299,9 @@ def _simulate_cash_execution(
         if buy_exec:
             open_price = open_arr[i]
             exec_price = apply_slippage(open_price, "buy", tc.slippage_bps if cost_enabled else 0.0)
+            if buy_timing == "signal_close":
+                open_price = close_arr[i]
+                exec_price = apply_slippage(open_price, "buy", tc.slippage_bps if cost_enabled else 0.0)
             close_i = close_arr[i]
             equity_est = cash + shares * close_i
             max_gross = float(getattr(cfg.portfolio, "max_gross_exposure", 1.0) or 1.0)
@@ -180,39 +324,34 @@ def _simulate_cash_execution(
                     qty = min(qty, max_qty)
 
             if qty > 0:
-                notional = qty * exec_price
-                slippage_cost = max(exec_price - open_price, 0.0) * qty
-                commission = 0.0
-                stamp_tax = 0.0
-                total_cost = 0.0
-                if cost_enabled:
-                    breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=0.0)
-                    commission = breakdown.commission
-                    stamp_tax = breakdown.stamp_tax
-                    total_cost = breakdown.total
+                notional, slippage_cost, commission, stamp_tax, total_cost = _calc_order_costs(
+                    qty=qty,
+                    exec_price=exec_price,
+                    raw_price=open_price,
+                    side="buy",
+                    cfg=cfg,
+                    cost_enabled=cost_enabled,
+                )
                 needed = notional + total_cost
 
                 if needed > cash and allow_partial_fill:
-                    affordable = max(cash - total_cost, 0.0)
-                    qty = int(affordable // exec_price)
-                    qty = (qty // lot_size) * lot_size
-                    if qty > 0:
-                        notional = qty * exec_price
-                        slippage_cost = max(exec_price - open_price, 0.0) * qty
-                        commission = 0.0
-                        stamp_tax = 0.0
-                        total_cost = 0.0
-                        if cost_enabled:
-                            breakdown = cost_from_config(cfg, side="buy", notional=notional, slippage_cost=0.0)
-                            commission = breakdown.commission
-                            stamp_tax = breakdown.stamp_tax
-                            total_cost = breakdown.total
-                        needed = notional + total_cost
-                    else:
-                        needed = 0.0
+                    qty, notional, slippage_cost, commission, stamp_tax, total_cost = _max_affordable_buy_qty(
+                        cash=cash,
+                        qty_limit=qty,
+                        lot_size=lot_size,
+                        exec_price=exec_price,
+                        open_price=open_price,
+                        cfg=cfg,
+                        cost_enabled=cost_enabled,
+                    )
+                    needed = notional + total_cost if qty > 0 else 0.0
                 if needed > 0 and needed <= cash and qty > 0:
+                    if shares <= 0:
+                        cycle_buy_cash = 0.0
+                        cycle_sell_cash = 0.0
                     cash -= needed
                     shares += qty
+                    cycle_buy_cash += needed
                     if collect_arrays:
                         buy_price[i] = exec_price
                         commission_arr[i] = commission
@@ -230,7 +369,8 @@ def _simulate_cash_execution(
             low_price = low_arr[i]
             close_price = close_arr[i]
             volume = vol_arr[i] if vol_arr is not None else None
-            prev_close = prev_close_np[i] if prev_close_np[i] else None
+            _pc = prev_close_np[i]
+            prev_close = None if (np.isnan(_pc) if isinstance(_pc, float) else False) else _pc
             if cons.enable_no_trade_day and is_no_trade_day(
                 open_price=open_price,
                 high_price=high_price,
@@ -273,29 +413,62 @@ def _simulate_cash_execution(
                 pending_sell = True
                 sell_exec = False
             if sell_exec and qty_to_sell > 0:
-                notional = qty_to_sell * exec_price
-                slippage_cost = max(exit_price_raw - exec_price, 0.0) * qty_to_sell
-                commission = 0.0
-                stamp_tax = 0.0
-                total_cost = 0.0
-                if cost_enabled:
-                    breakdown = cost_from_config(cfg, side="sell", notional=notional, slippage_cost=0.0)
-                    commission = breakdown.commission
-                    stamp_tax = breakdown.stamp_tax
-                    total_cost = breakdown.total
+                notional, slippage_cost, commission, stamp_tax, total_cost = _calc_order_costs(
+                    qty=qty_to_sell,
+                    exec_price=exec_price,
+                    raw_price=exit_price_raw,
+                    side="sell",
+                    cfg=cfg,
+                    cost_enabled=cost_enabled,
+                )
                 cash += notional - total_cost
+                cycle_sell_cash += notional - total_cost
                 if collect_arrays:
                     sell_price[i] = exec_price
-                    commission_arr[i] = commission
-                    stamp_arr[i] = stamp_tax
-                    slippage_arr[i] = slippage_cost
-                    total_cost_arr[i] = total_cost
+                    commission_arr[i] = commission_arr[i] + commission
+                    stamp_arr[i] = stamp_arr[i] + stamp_tax
+                    slippage_arr[i] = slippage_arr[i] + slippage_cost
+                    total_cost_arr[i] = total_cost_arr[i] + total_cost
                 shares -= qty_to_sell
                 pending_sell = shares > 0
+                if shares <= 0 and cycle_buy_cash > FLOAT_TOLERANCE:
+                    if collect_arrays:
+                        trade_return_arr[i] = cycle_sell_cash / cycle_buy_cash - 1.0
+                    cycle_buy_cash = 0.0
+                    cycle_sell_cash = 0.0
 
         if collect_arrays:
             shares_arr[i] = shares
             cash_arr[i] = cash
+
+    if n > 0 and str(sell_timing).lower() == "next_open" and shares > 0:
+        exit_price_raw = close_arr[-1]
+        exec_price = apply_slippage(exit_price_raw, "sell", tc.slippage_bps if cost_enabled else 0.0)
+        qty_to_sell = shares
+        notional, slippage_cost, commission, stamp_tax, total_cost = _calc_order_costs(
+            qty=qty_to_sell,
+            exec_price=exec_price,
+            raw_price=exit_price_raw,
+            side="sell",
+            cfg=cfg,
+            cost_enabled=cost_enabled,
+        )
+        cash += notional - total_cost
+        cycle_sell_cash += notional - total_cost
+        shares = 0
+        if collect_arrays:
+            sell_price[-1] = exec_price
+            commission_arr[-1] = commission_arr[-1] + commission
+            stamp_arr[-1] = stamp_arr[-1] + stamp_tax
+            slippage_arr[-1] = slippage_arr[-1] + slippage_cost
+            total_cost_arr[-1] = total_cost_arr[-1] + total_cost
+            if cycle_buy_cash > FLOAT_TOLERANCE:
+                trade_return_arr[-1] = cycle_sell_cash / cycle_buy_cash - 1.0
+            shares_arr[-1] = 0
+            cash_arr[-1] = cash
+    elif collect_arrays and n > 0 and shares > 0 and cycle_buy_cash > FLOAT_TOLERANCE:
+        marked_value = cycle_sell_cash + shares * close_arr[-1]
+        trade_return_arr[-1] = marked_value / cycle_buy_cash - 1.0
 
     if collect_arrays:
         return {
@@ -307,6 +480,7 @@ def _simulate_cash_execution(
             "stamp_tax": stamp_arr,
             "slippage_cost": slippage_arr,
             "total_cost": total_cost_arr,
+            "trade_return": trade_return_arr,
         }
 
     final_equity = cash + (shares * close_arr[-1] if n > 0 else 0.0)
@@ -345,6 +519,7 @@ def _apply_cash_accounting(
 def add_position_and_returns(
     df: pd.DataFrame,
     *,
+    execution_policy=None,
     apply_costs: bool = True,
     cfg=None,
 ) -> pd.DataFrame:
@@ -364,8 +539,10 @@ def add_position_and_returns(
     # Pre-compute normalized directions as array to avoid per-row normalize_direction()
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     df[SIGNAL_COL_DIRECTION] = direction
+    buy_timing = _normalize_buy_timing(execution_policy)
     entry, exit_, allow_intraday = _build_entry_exit_from_direction(
         direction,
+        buy_timing=buy_timing,
         sell_timing="next_open",
         allow_intraday=False,
     )
@@ -378,18 +555,21 @@ def add_position_and_returns(
         entry,
         exit_,
         allow_intraday=allow_intraday,
+        buy_timing=buy_timing,
         sell_timing="next_open",
     )
 
     df["position"] = pd.Series(positions, index=df.index, dtype=int)
-    df["buy_price"] = df["open"].where(buy_exec, np.nan)
+    df["buy_price"] = _buy_exec_price_series(df, buy_exec=buy_exec, buy_timing=buy_timing)
     df["sell_price"] = df["open"].where(sell_exec, np.nan)
     df["daily_return"] = pd.Series(daily_returns, index=df.index, dtype="float64")
     df["net_value"] = _stable_net_value(df["daily_return"])
+    df = _force_final_exit_next_open(df)
+    buy_exec_ser, sell_exec_ser = _infer_exec_flags_next_open(df)
     df["trade_return"] = _build_trade_return(
         df["buy_price"],
         df["sell_price"],
-        sell_exec=pd.Series(sell_exec, index=df.index),
+        sell_exec=sell_exec_ser,
     )
 
     if apply_costs:
@@ -397,8 +577,14 @@ def add_position_and_returns(
             raise ConfigurationError("add_position_and_returns 需要显式传入 cfg（当 apply_costs=True）。")
         df = _apply_costs_rate(
             df,
-            buy_exec=pd.Series(buy_exec, index=df.index),
-            sell_exec=pd.Series(sell_exec, index=df.index),
+            buy_exec=buy_exec_ser,
+            sell_exec=sell_exec_ser,
+            cfg=cfg,
+        )
+        df["trade_return"] = _apply_trade_return_cost_approx(
+            df["trade_return"],
+            buy_exec=buy_exec_ser,
+            sell_exec=sell_exec_ser,
             cfg=cfg,
         )
 
@@ -435,7 +621,7 @@ def _apply_costs_rate(
         df.loc[buy_exec, "cost_rate"] = df.loc[buy_exec, "cost_rate"] + buy_rate
     if sell_rate:
         df.loc[sell_exec, "cost_rate"] = df.loc[sell_exec, "cost_rate"] + sell_rate
-    df["daily_return"] = df["daily_return"] - df["cost_rate"]
+    df["daily_return"] = (1 + df["daily_return"]) * (1 - df["cost_rate"]) - 1
     df["net_value"] = _stable_net_value(df["daily_return"])
     return df
 
@@ -447,6 +633,21 @@ def _safe_last_value(series: pd.Series) -> float:
         return float(series.iloc[-1])
     except Exception:
         return np.nan
+
+
+def _force_final_exit_next_open(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty or "position" not in df.columns or "sell_price" not in df.columns:
+        return df
+    if int(pd.to_numeric(df["position"], errors="coerce").fillna(0).iloc[-1]) != 1:
+        return df
+    sell_price = pd.to_numeric(df["sell_price"], errors="coerce")
+    if pd.notna(sell_price.iloc[-1]):
+        return df
+    close_price = pd.to_numeric(df["close"], errors="coerce").iloc[-1]
+    last_idx = df.index[-1]
+    df.loc[last_idx, "position"] = 0
+    df.loc[last_idx, "sell_price"] = close_price
+    return df
 
 
 def _build_cost_summary(
@@ -497,6 +698,10 @@ def _infer_exec_flags_close(
     *,
     allow_intraday: bool,
 ) -> tuple[pd.Series, pd.Series]:
+    if "buy_price" in df.columns and "sell_price" in df.columns:
+        buy_exec = pd.to_numeric(df["buy_price"], errors="coerce").notna()
+        sell_exec = pd.to_numeric(df["sell_price"], errors="coerce").notna()
+        return buy_exec, sell_exec
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     entry = direction.shift(1).eq(DIRECTION_BUY)
     exit_ = direction.eq(DIRECTION_SELL)
@@ -510,6 +715,10 @@ def _infer_exec_flags_close(
 
 
 def _infer_exec_flags_next_open(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    if "buy_price" in df.columns and "sell_price" in df.columns:
+        buy_exec = pd.to_numeric(df["buy_price"], errors="coerce").notna()
+        sell_exec = pd.to_numeric(df["sell_price"], errors="coerce").notna()
+        return buy_exec, sell_exec
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     prev_pos = df["position"].shift(1).fillna(0).astype(int)
     buy_exec = direction.shift(1).eq(DIRECTION_BUY) & (prev_pos == 0)
@@ -553,6 +762,7 @@ def add_position_and_returns_cash(
         raise ConfigurationError("execution_policy 不能为空：请显式传入 execution_policy。")
     if allow_intraday is None:
         allow_intraday = bool(policy.allow_intraday)
+    buy_timing = _normalize_buy_timing(policy)
 
     open_arr = pd.to_numeric(df["open"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
     close_arr = pd.to_numeric(df["close"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
@@ -565,6 +775,7 @@ def add_position_and_returns_cash(
     df[SIGNAL_COL_DIRECTION] = direction
     entry, exit_, allow_intraday = _build_entry_exit_from_direction(
         direction,
+        buy_timing=buy_timing,
         sell_timing=str(getattr(policy, "sell_timing", "")),
         allow_intraday=allow_intraday,
     )
@@ -604,6 +815,7 @@ def add_position_and_returns_cash(
         exit_=exit_,
         initial_capital=initial_capital,
         allow_intraday=allow_intraday,
+        buy_timing=buy_timing,
         sell_timing=str(getattr(policy, "sell_timing", "")),
         lot_size=lot_size,
         cash_buffer_pct=cash_buffer_pct,
@@ -640,14 +852,9 @@ def add_position_and_returns_cash(
     df["stamp_tax"] = sim["stamp_tax"]
     df["slippage_cost"] = sim["slippage_cost"]
     df["total_cost"] = sim["total_cost"]
+    buy_exec = pd.Series(~np.isnan(sim["buy_price"]), index=df.index)
     sell_exec = pd.Series(~np.isnan(sim["sell_price"]), index=df.index)
-    prev_pos = pd.Series(accounting["position"], index=df.index).shift(1).fillna(0).astype(int)
-    full_exit = sell_exec & (prev_pos == 1) & (df["position"] == 0)
-    df["trade_return"] = _build_trade_return(
-        df["buy_price"],
-        df["sell_price"],
-        sell_exec=full_exit,
-    )
+    df["trade_return"] = sim["trade_return"]
 
     if cost_enabled:
         pre_run = _simulate_cash_execution(
@@ -660,6 +867,7 @@ def add_position_and_returns_cash(
             exit_=exit_,
             initial_capital=initial_capital,
             allow_intraday=allow_intraday,
+            buy_timing=buy_timing,
             sell_timing=str(getattr(policy, "sell_timing", "")),
             lot_size=lot_size,
             cash_buffer_pct=cash_buffer_pct,
@@ -674,10 +882,6 @@ def add_position_and_returns_cash(
         )
         pre_nv = float(pre_run.get("final_equity", 0.0)) / init_cap if init_cap else np.nan
         post_nv = _safe_last_value(df["net_value"])
-        buy_exec = pd.Series(False, index=df.index)
-        sell_exec = pd.Series(False, index=df.index)
-        buy_exec.loc[~np.isnan(sim["buy_price"])] = True
-        sell_exec.loc[~np.isnan(sim["sell_price"])] = True
         df.attrs["cost_summary"] = _build_cost_summary(
             df,
             buy_exec=buy_exec,
@@ -762,7 +966,7 @@ if _NUMBA_AVAILABLE:
 
 else:
 
-    def _calc_position_returns_close_jit(open_arr, close_arr, entry_arr, exit_arr):
+    def _calc_position_returns_close_jit(open_arr, close_arr, entry_arr, exit_arr, allow_intraday):
         raise ConfigurationError("numba not available")
 
 
@@ -788,6 +992,7 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
     df[SIGNAL_COL_DIRECTION] = direction
     entry, exit_, allow_intraday = _build_entry_exit_from_direction(
         direction,
+        buy_timing="next_open",
         sell_timing="signal_close",
         allow_intraday=allow_intraday,
     )
@@ -826,14 +1031,21 @@ def add_position_and_returns_close_auto(
     if execution_policy is None:
         raise ConfigurationError("add_position_and_returns_close_auto 需要显式传入 execution_policy。")
     policy = execution_policy
+    buy_timing = _normalize_buy_timing(policy)
 
     allow_intraday = bool(getattr(policy, "allow_intraday", False))
     if policy.sell_timing == "next_open":
-        out = add_position_and_returns(df, apply_costs=False, cfg=cfg)
+        out = add_position_and_returns(df, execution_policy=policy, apply_costs=False, cfg=cfg)
         buy_exec, sell_exec = _infer_exec_flags_next_open(out)
         pre_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
         if is_cost_enabled(cfg):
             out = _apply_costs_rate(out, buy_exec=buy_exec, sell_exec=sell_exec, cfg=cfg)
+            out["trade_return"] = _apply_trade_return_cost_approx(
+                out["trade_return"],
+                buy_exec=buy_exec,
+                sell_exec=sell_exec,
+                cfg=cfg,
+            )
         post_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
         out.attrs["cost_summary"] = _build_cost_summary(
             out,
@@ -845,13 +1057,17 @@ def add_position_and_returns_close_auto(
         return out
 
     out: pd.DataFrame | None = None
-    if use_jit and _NUMBA_AVAILABLE:
+    if use_jit and _NUMBA_AVAILABLE and buy_timing == "next_open":
         try:
             out = add_position_and_returns_close_jit(df, allow_intraday=allow_intraday)
         except Exception as e:
             if not _NET_VALUE_JIT_WARNED:
                 log_warn(f"add_position_and_returns_close_jit 失败，已回退到纯 Python：{e}")
                 _NET_VALUE_JIT_WARNED = True
+    elif use_jit and buy_timing != "next_open":
+        if not _NET_VALUE_JIT_WARNED:
+            log_warn("NET_VALUE_JIT=1 但 buy_timing=signal_close 尚未提供 JIT 版本，已回退到纯 Python。")
+            _NET_VALUE_JIT_WARNED = True
     elif use_jit and (not _NUMBA_AVAILABLE):
         if not _NET_VALUE_JIT_WARNED:
             log_warn("NET_VALUE_JIT=1 但未安装 numba，已回退到纯 Python。")
@@ -870,6 +1086,12 @@ def add_position_and_returns_close_auto(
     pre_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
     if is_cost_enabled(cfg):
         out = _apply_costs_rate(out, buy_exec=buy_exec, sell_exec=sell_exec, cfg=cfg)
+        out["trade_return"] = _apply_trade_return_cost_approx(
+            out["trade_return"],
+            buy_exec=buy_exec,
+            sell_exec=sell_exec,
+            cfg=cfg,
+        )
     post_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
     out.attrs["cost_summary"] = _build_cost_summary(
         out,
@@ -911,11 +1133,13 @@ def add_position_and_returns_close(
         raise ConfigurationError("add_position_and_returns_close 需要显式传入 execution_policy。")
     if allow_intraday is None:
         allow_intraday = bool(execution_policy.allow_intraday)
+    buy_timing = _normalize_buy_timing(execution_policy)
 
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     df[SIGNAL_COL_DIRECTION] = direction
     entry, exit_, allow_intraday = _build_entry_exit_from_direction(
         direction,
+        buy_timing=buy_timing,
         sell_timing=str(getattr(execution_policy, "sell_timing", "")),
         allow_intraday=allow_intraday,
     )
@@ -930,22 +1154,31 @@ def add_position_and_returns_close(
         entry,
         exit_,
         allow_intraday=bool(allow_intraday),
+        buy_timing=buy_timing,
         sell_timing=str(getattr(execution_policy, "sell_timing", "")),
     )
 
     df["position"] = pd.Series(positions, index=df.index, dtype=int)
-    df["buy_price"] = df["open"].where(buy_exec, np.nan)
-    df["sell_price"] = df["close"].where(sell_exec, np.nan)
+    buy_exec_ser = pd.Series(buy_exec, index=df.index, dtype=bool)
+    sell_exec_ser = pd.Series(sell_exec, index=df.index, dtype=bool)
+    df["buy_price"] = _buy_exec_price_series(df, buy_exec=buy_exec_ser, buy_timing=buy_timing)
+    df["sell_price"] = df["close"].where(sell_exec_ser, np.nan)
     df["daily_return"] = pd.Series(daily_return, index=df.index, dtype="float64")
     df["net_value"] = _stable_net_value(df["daily_return"])
     df["trade_return"] = _build_trade_return(
         df["buy_price"],
         df["sell_price"],
-        sell_exec=pd.Series(sell_exec, index=df.index),
+        sell_exec=sell_exec_ser,
     )
 
     if apply_costs:
-        df = _apply_costs_rate(df, buy_exec=buy_exec, sell_exec=sell_exec, cfg=cfg)
+        df = _apply_costs_rate(df, buy_exec=buy_exec_ser, sell_exec=sell_exec_ser, cfg=cfg)
+        df["trade_return"] = _apply_trade_return_cost_approx(
+            df["trade_return"],
+            buy_exec=buy_exec_ser,
+            sell_exec=sell_exec_ser,
+            cfg=cfg,
+        )
 
     df.drop(columns=["entry", "exit"], inplace=True)
     return df

@@ -34,7 +34,7 @@ def allocate_weights(
 
     method = str(method or "equal").strip().lower()
     if method == "score_weighted" and score_col and score_col in temp.columns:
-        scores = _safe_series(temp[score_col].to_list())
+        scores = np.clip(_safe_series(temp[score_col].to_list()), a_min=0.0, a_max=None)
         if scores.sum() <= 0:
             weights = np.ones(len(temp))
         else:

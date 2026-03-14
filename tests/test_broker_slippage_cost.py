@@ -34,9 +34,30 @@ def test_broker_slippage_not_double_counted() -> None:
     assert np.isclose(broker.cash, 998.0, atol=1e-9)
 
 
+def test_broker_partial_fill_uses_max_affordable_quantity_with_costs() -> None:
+    cfg = BrokerConfig(initial_cash=1000.0, lot_size=1, allow_partial_fill=True, cash_buffer_pct=0.0)
+    cost_cfg = SimpleNamespace(
+        enable=True,
+        commission_rate=0.1,  # 10%
+        stamp_duty_rate=0.0,
+        slippage_bps=0.0,
+        min_commission=0.0,
+        include_buy_commission=True,
+        include_sell_commission=True,
+    )
+
+    broker = SimpleBroker(cfg=cfg, cost_cfg=cost_cfg, cash=1000.0)
+    fill = broker.buy(trade_date="2024-01-02", stock_code="AAA.SZ", price=1.0, qty=1000)
+
+    assert fill is not None
+    assert fill.qty == 909
+    assert np.isclose(broker.cash, 0.1, atol=1e-9)
+
+
 def main() -> int:
     try:
         test_broker_slippage_not_double_counted()
+        test_broker_partial_fill_uses_max_affordable_quantity_with_costs()
         print("[OK] broker slippage cost")
         return 0
     except AssertionError as exc:

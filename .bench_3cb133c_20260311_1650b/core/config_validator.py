@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+import datetime as dt
+import os
+import re
+from typing import Tuple, List
+
+
+def _parse_date(value: str) -> dt.date:
+    s = str(value).strip()
+    if re.fullmatch(r"\d{8}", s):
+        return dt.datetime.strptime(s, "%Y%m%d").date()
+    return dt.datetime.fromisoformat(s).date()
+
+
+def validate_config(cfg) -> Tuple[List[str], List[str]]:
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    # Date range sanity
+    try:
+        start = _parse_date(cfg.backtest.start_time)
+        end = _parse_date(cfg.backtest.end_time)
+        if start > end:
+            errors.append(f"start_time > end_time ({cfg.backtest.start_time} > {cfg.backtest.end_time})")
+    except Exception as e:
+        errors.append(f"invalid backtest date range: {e}")
+
+    # Tushare availability
+    if not cfg.tushare.token:
+        warnings.append("tushare.token is empty; stock list/trade calendar fetch may fail.")
+
+    # Plotly dependency
+    if cfg.run.plot_net_value:
+        try:
+            import plotly  # noqa: F401
+        except Exception:
+            warnings.append("plot_net_value=1 but plotly is not installed; plotting will fail.")
+
+    # Driver sanity
+    driver = str(cfg.mysql.driver or "").strip()
+    if any(ch in driver for ch in ("#", ";")) or (" " in driver):
+        warnings.append(
+            f"mysql.driver contains whitespace or comment markers: {driver!r}; "
+            "ensure it is a clean value like 'pymysql' or 'mysqldb'."
+        )
+
+    # Joblib sanity
+    cpu_cnt = os.cpu_count() or 1
+    if cfg.joblib.n_jobs <= 0:
+        warnings.append(f"n_jobs={cfg.joblib.n_jobs} is non-positive; joblib may fail to start.")
+    elif cfg.joblib.n_jobs > cpu_cnt * 2:
+        warnings.append(
+            f"n_jobs={cfg.joblib.n_jobs} exceeds 2x CPU count ({cpu_cnt}); may slow down due to contention."
+        )
+
+    # Extra-cost switches
+    if cfg.run.build_trade_segments:
+        warnings.append("build_trade_segments=1 adds per-signal segment extraction and slows down runs.")
+
+    # Transaction cost validation
+    try:
+        tc = cfg.transaction_cost
+        if tc.commission_rate < 0 or tc.stamp_duty_rate < 0 or tc.slippage_bps < 0:
+            errors.append("transaction_cost rates must be non-negative.")
+        if tc.min_commission < 0:
+            errors.append("transaction_cost min_commission must be non-negative.")
+        engine = str(getattr(cfg.portfolio, "engine", "legacy")).strip().lower()
+        if tc.enable and engine == "legacy" and tc.min_commission > 0:
+            warnings.append("transaction_cost enabled with engine=legacy; min_commission will be approximated.")
+    except Exception as e:
+        warnings.append(f"transaction_cost config invalid: {e}")
+
+    # Portfolio config validation
+    try:
+        engine = str(cfg.portfolio.engine or "").strip().lower()
+        if engine not in {"legacy", "slot", "broker"}:
+            errors.append(f"portfolio.engine invalid: {engine!r} (expected legacy/slot/broker)")
+        if cfg.portfolio.initial_capital <= 0:
+            errors.append("portfolio.initial_capital must be positive.")
+        if not (0 <= cfg.portfolio.cash_buffer_pct < 1):
+            errors.append("portfolio.cash_buffer_pct must be in [0,1).")
+        if not (0 < cfg.portfolio.max_gross_exposure <= 1.0):
+            warnings.append("portfolio.max_gross_exposure should be in (0,1].")
+        if not (0 < cfg.portfolio.max_single_position_pct <= 1.0):
+            warnings.append("portfolio.max_single_position_pct should be in (0,1].")
+    except Exception as e:
+        warnings.append(f"portfolio config invalid: {e}")
+
+    # Trade constraints validation
+    try:
+        tc = cfg.trade_constraints
+        if tc.limit_up_pct < 0 or tc.limit_down_pct < 0:
+            errors.append("trade_constraints limit pct must be non-negative.")
+        if tc.max_participation_rate < 0 or tc.max_participation_rate > 1:
+            warnings.append("trade_constraints max_participation_rate should be in [0,1].")
+    except Exception as e:
+        warnings.append(f"trade_constraints config invalid: {e}")
+
+    # Execution policy validation
+    try:
+        from core.execution_policy import get_execution_policy
+
+        get_execution_policy(cfg)
+    except Exception as e:
+        errors.append(f"invalid execution policy: {e}")
+
+    return errors, warnings

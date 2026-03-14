@@ -15,8 +15,12 @@ from core.global_store import MemoryStore, require_store
 from core.logging_utils import log_info, log_warn
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 
-from data import get_trade_days_cached
+from ..evaluation.trade_segment_summary import (
+    build_trade_segments_from_processed_dfs,
+    build_trade_segments_summary_df,
+)
 from ..risk_control import apply_risk_control
+from ..trade_calendar import normalize_trade_days
 from .positions import add_position_and_returns_cash, add_position_and_returns_close_auto
 
 
@@ -87,7 +91,7 @@ def _build_risk_events(name: str, df: pd.DataFrame) -> list[dict]:
     else:
         dates = pd.Series(pd.to_datetime(df.index, errors="raise").normalize())
     util_col = None
-    for col in ("final_position_ratio", "utilization_rate", "position"):
+    for col in ("effective_position_ratio", "utilization_rate", "final_position_ratio", "position"):
         if col in df.columns:
             util_col = col
             break
@@ -182,6 +186,7 @@ def merge_net_value_from_trading_dfs(
     store: MemoryStore,
     output_folder: Optional[str] = None,
     detail_output_folder: Optional[str] = None,
+    trade_days: list[pd.Timestamp] | pd.DataFrame | None = None,
     execution_policy=None,
     ctx=None,
     cfg=None,
@@ -214,6 +219,7 @@ def merge_net_value_from_trading_dfs(
         os.makedirs(detail_output_folder, exist_ok=True)
 
     processed = {}
+    processed_for_trade_segments = {}
     for name, df in trading_dfs.items():
         if df is None or df.empty:
             raise DataValidationError(f"{name}: trading_df 为空，无法计算净值。")
@@ -230,6 +236,7 @@ def merge_net_value_from_trading_dfs(
                 execution_policy=execution_policy,
                 cfg=cfg,
             )
+        processed_for_trade_segments[name] = processed_df.copy()
         cost_summary = processed_df.attrs.get("cost_summary")
         if risk_cfg.enabled:
             processed_df = apply_risk_control(
@@ -259,33 +266,29 @@ def merge_net_value_from_trading_dfs(
         _write_risk_summary(processed, store=store, output_folder=output_folder, cfg=cfg)
         _write_risk_events(processed, store=store, output_folder=output_folder, cfg=cfg)
 
+    trade_segments_df = build_trade_segments_from_processed_dfs(processed_for_trade_segments)
+    trade_segments_summary_df = build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段")
+    store.portfolio.trade_segments_df = trade_segments_df.copy()
+    store.portfolio.trade_segments_summary_df = trade_segments_summary_df.copy()
+    if write_outputs:
+        summary_dir = output_folder or str(cfg.paths.net_value_unique_date)
+        os.makedirs(summary_dir, exist_ok=True)
+        trade_segments_summary_df.to_csv(
+            os.path.join(summary_dir, "trade_segments_summary.csv"),
+            index=False,
+            encoding="utf-8-sig",
+        )
+
+    def _normalize_trade_days(
+        days: list[pd.Timestamp] | pd.DataFrame | None,
+    ) -> list[pd.Timestamp]:
+        if days is None:
+            raise DataValidationError("merge_net_value_from_trading_dfs 需要显式传入 trade_days。")
+        return normalize_trade_days(days, name="trade_days")
+
     # Reindex processed curves to full trade calendar for smooth net-value curves.
-    trade_days: list[pd.Timestamp] | None = None
-    try:
-        min_ts = None
-        max_ts = None
-        for df in processed.values():
-            if df is None or df.empty or COL_TRADE_DATE not in df.columns:
-                continue
-            series = pd.to_datetime(df[COL_TRADE_DATE], errors="raise").dt.normalize()
-            if series.isna().any():
-                continue
-            s_min = series.min()
-            s_max = series.max()
-            if min_ts is None or s_min < min_ts:
-                min_ts = s_min
-            if max_ts is None or s_max > max_ts:
-                max_ts = s_max
-        if min_ts is not None and max_ts is not None:
-            exchange = str(getattr(cfg.tushare, "exchange", "") or "")
-            trade_days = get_trade_days_cached(
-                min_ts.strftime("%Y%m%d"),
-                max_ts.strftime("%Y%m%d"),
-                exchange=exchange,
-            )
-    except Exception as exc:
-        log_warn(f"交易日历获取失败，跳过 reindex/ffill：{exc}")
-        trade_days = None
+    trade_days = _normalize_trade_days(trade_days)
+    trade_days_idx = pd.DatetimeIndex(trade_days)
 
     def _align_to_trade_calendar(df: pd.DataFrame, days: list[pd.Timestamp]) -> pd.DataFrame:
         if df is None or df.empty or COL_TRADE_DATE not in df.columns:
@@ -310,12 +313,22 @@ def merge_net_value_from_trading_dfs(
     if not processed:
         raise DataValidationError("processed 为空，无法合并净值。")
 
-    merge_sources = processed
-    if trade_days:
-        aligned: dict[str, pd.DataFrame] = {}
-        for name, df in processed.items():
-            aligned[name] = _align_to_trade_calendar(df, trade_days)
-        merge_sources = aligned
+    for name, df in processed.items():
+        if df is None or df.empty or COL_TRADE_DATE not in df.columns:
+            continue
+        series = pd.to_datetime(df[COL_TRADE_DATE], errors="raise").dt.normalize()
+        if series.isna().any():
+            raise DataValidationError(f"{name}: processed.trade_date 存在 NaT，无法对齐净值窗口。")
+        processed_days_idx = pd.DatetimeIndex(sorted(series.unique()))
+        missing_days = processed_days_idx.difference(trade_days_idx)
+        if len(missing_days) > 0:
+            sample = [pd.Timestamp(d).strftime("%Y-%m-%d") for d in missing_days[:5]]
+            raise DataValidationError(f"{name}: processed.trade_date 存在不在 trade_days 中的日期：{sample}")
+
+    aligned: dict[str, pd.DataFrame] = {}
+    for name, df in processed.items():
+        aligned[name] = _align_to_trade_calendar(df, trade_days)
+    merge_sources = aligned
 
     cost_rows = []
     for name, df in processed.items():
@@ -371,7 +384,7 @@ def merge_net_value_from_trading_dfs(
             raise DataValidationError(f"{name}: 缺少 trade_date/net_value 列，无法合并净值。")
 
         util_col = None
-        for col in ("final_position_ratio", "utilization_rate", "position"):
+        for col in ("effective_position_ratio", "utilization_rate", "final_position_ratio", "position"):
             if col in df.columns:
                 util_col = col
                 break

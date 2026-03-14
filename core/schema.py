@@ -134,6 +134,7 @@ def normalize_price_frame(
             raise DataValidationError(f"{prefix}stock_data 列 {c} 存在 NaN（示例：{bad}）：{source}")
 
     out = out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
+    assert_sorted_unique(out, [COL_TRADE_DATE], name=f"{stock_code or 'price_df'} trade_date")
     if isinstance(out[SIGNAL_COL_DIRECTION].dtype, pd.CategoricalDtype):
         out[SIGNAL_COL_DIRECTION] = out[SIGNAL_COL_DIRECTION].astype(object)
     out[SIGNAL_COL_DIRECTION] = normalize_direction_series(out[SIGNAL_COL_DIRECTION])

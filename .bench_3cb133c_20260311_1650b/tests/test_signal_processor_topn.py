@@ -1,0 +1,113 @@
+import os
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+
+# Ensure repo root is on sys.path when running from tests/.
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from backtest.signal.processor import save_signal_data
+from core.global_store import create_store
+from core.strategy_spec import set_strategy_module
+
+
+class DummyStrategy:
+    STRATEGY_META = {
+        "sort_spec": [("score", False)],
+        "portfolio_num_j": 1,
+        "portfolio_num_i": 2,
+        "use_index_timing": False,
+        "use_board_timing": False,
+        "require_board_member": False,
+    }
+
+
+@contextmanager
+def _with_test_env():
+    keys = ["FAST_PIPELINE"]
+    old = {k: os.environ.get(k) for k in keys}
+    os.environ["FAST_PIPELINE"] = "1"
+    from config import get_config
+
+    get_config(reload=True)
+    try:
+        yield
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        get_config(reload=True)
+
+
+def main():
+    set_strategy_module(DummyStrategy())
+    store = create_store()
+
+    df_a = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02", "2024-01-03"],
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "direction": ["buy", "buy"],
+            "score": [10.0, 1.0],
+        }
+    )
+    df_b = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02", "2024-01-03"],
+            "stock_code": ["BBB.SZ", "BBB.SZ"],
+            "direction": ["buy", "buy"],
+            "score": [5.0, 2.0],
+        }
+    )
+    df_c = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02"],
+            "stock_code": ["CCC.SZ"],
+            "direction": ["buy"],
+            "score": [7.0],
+        }
+    )
+
+    store.signals.signal_data_dict["AAA.SZ"] = df_a
+    store.signals.signal_data_dict["BBB.SZ"] = df_b
+    store.signals.signal_data_dict["CCC.SZ"] = df_c
+
+    trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
+
+    with _with_test_env():
+        with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
+            from config import get_config
+            from core.strategy_spec import get_strategy_spec
+
+            cfg = get_config()
+            spec = get_strategy_spec()
+            df_topn, out_days = save_signal_data(store=store, return_data=True, cfg=cfg, spec=spec)
+
+    if out_days != trade_days:
+        raise AssertionError(f"trade_days mismatch: {out_days} vs {trade_days}")
+    if df_topn is None or df_topn.empty:
+        raise AssertionError("df_topn should not be empty")
+
+    day1 = df_topn.loc[df_topn["trade_date"] == pd.Timestamp("2024-01-02"), "stock_code"].tolist()
+    day2 = df_topn.loc[df_topn["trade_date"] == pd.Timestamp("2024-01-03"), "stock_code"].tolist()
+    if set(day1) != {"AAA.SZ", "CCC.SZ"}:
+        raise AssertionError(f"day1 topn mismatch: {day1}")
+    if set(day2) != {"AAA.SZ", "BBB.SZ"}:
+        raise AssertionError(f"day2 topn mismatch: {day2}")
+
+    stored = store.signals.merged_signals_df
+    if stored is None or len(stored) != len(df_topn):
+        raise AssertionError("merged_signals_df not stored or length mismatch")
+
+    print("[OK] signal_processor TopN")
+
+
+if __name__ == "__main__":
+    main()

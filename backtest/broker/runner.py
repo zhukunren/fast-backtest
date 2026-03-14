@@ -25,7 +25,8 @@ from core.run_logger import get_run_logger
 
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from ..allocation.candidates import load_candidate_signals
-from ..risk_control import apply_risk_fsm
+from ..risk_control import _resolve_effective_position_ratio, apply_risk_fsm
+from ..trade_calendar import normalize_trade_days
 from .engine import BrokerConfig, SimpleBroker
 from .plan import TradePlan, build_trade_plan, load_price_df
 from .portfolio_allocator import allocate_weights
@@ -221,8 +222,7 @@ def run_broker_portfolio(
         for date, group in signal_df.groupby(COL_TRADE_DATE, sort=False)
     }
 
-    trade_days = [pd.Timestamp(d).normalize() for d in trade_days if pd.notna(d)]
-    trade_days = sorted(trade_days)
+    trade_days = normalize_trade_days(trade_days, name="trade_days")
     last_trade_date = trade_days[-1]
 
     buy_timing = str(
@@ -660,6 +660,24 @@ def run_broker_portfolio(
             df_out[key] = val
         if "net_value_raw" not in df_out.columns:
             df_out["net_value_raw"] = df_out["net_value"]
+        if "equity_raw" not in df_out.columns:
+            df_out["equity_raw"] = df_out["equity"]
+        if "cash_raw" not in df_out.columns:
+            df_out["cash_raw"] = df_out["cash"]
+        if "position_value_raw" not in df_out.columns:
+            df_out["position_value_raw"] = df_out["position_value"]
+        if "utilization_rate_raw" not in df_out.columns:
+            df_out["utilization_rate_raw"] = pd.to_numeric(df_out["utilization_rate"], errors="coerce").fillna(0.0)
+        effective_ratio = _resolve_effective_position_ratio(
+            raw_ratio=df_out["utilization_rate_raw"],
+            final_ratio=df_out["final_position_ratio"],
+        )
+        risk_equity = (
+            pd.to_numeric(df_out["equity_final"], errors="coerce").fillna(0.0)
+            * float(cfg.portfolio.initial_capital)
+        )
+        df_out["effective_position_ratio"] = effective_ratio
+        df_out["equity"] = risk_equity
         df_out["net_value"] = df_out["equity_final"]
         df_out["sum_net_value"] = df_out["net_value"]
         df_out["daily_return"] = (
@@ -668,7 +686,9 @@ def run_broker_portfolio(
             .replace([np.inf, -np.inf], np.nan)
             .fillna(0.0)
         )
-        df_out["utilization_rate"] = df_out["final_position_ratio"]
+        df_out["position_value"] = risk_equity * effective_ratio
+        df_out["cash"] = risk_equity - df_out["position_value"]
+        df_out["utilization_rate"] = effective_ratio
 
     if fast_pipeline:
         store.portfolio.merged_net_value_df = df_out.copy()

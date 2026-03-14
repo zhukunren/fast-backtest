@@ -18,6 +18,66 @@ class BrokerConfig:
     cash_buffer_pct: float = 0.0
 
 
+def _buy_cost_breakdown(
+    cost_cfg: object,
+    *,
+    qty: int,
+    exec_price: float,
+) -> tuple[float, float, float, float]:
+    notional = float(qty) * float(exec_price)
+    if notional <= 0:
+        return 0.0, 0.0, 0.0, 0.0
+    if not is_cost_enabled(cost_cfg):
+        return notional, 0.0, 0.0, 0.0
+    breakdown = cost_from_config(
+        cost_cfg,
+        side="buy",
+        notional=notional,
+        slippage_cost=0.0,
+    )
+    return (
+        notional,
+        float(breakdown.commission),
+        float(breakdown.stamp_tax),
+        float(breakdown.total),
+    )
+
+
+def _max_affordable_buy_qty(
+    *,
+    cash: float,
+    qty_limit: int,
+    lot_size: int,
+    exec_price: float,
+    cost_cfg: object,
+) -> tuple[int, float, float, float, float]:
+    qty_limit = (int(qty_limit) // lot_size) * lot_size
+    if cash <= 0 or qty_limit <= 0 or exec_price <= 0:
+        return 0, 0.0, 0.0, 0.0, 0.0
+
+    best_qty = 0
+    best_tuple = (0.0, 0.0, 0.0, 0.0)
+    left = 1
+    right = qty_limit // lot_size
+    while left <= right:
+        mid = (left + right) // 2
+        qty = mid * lot_size
+        notional, commission, stamp_tax, total_cost = _buy_cost_breakdown(
+            cost_cfg,
+            qty=qty,
+            exec_price=exec_price,
+        )
+        needed = float(math.fsum([notional, total_cost]))
+        if needed <= cash:
+            best_qty = qty
+            best_tuple = (notional, commission, stamp_tax, total_cost)
+            left = mid + 1
+        else:
+            right = mid - 1
+
+    return (best_qty, *best_tuple)
+
+
 @dataclass
 class SimpleBroker:
     cfg: BrokerConfig
@@ -137,21 +197,11 @@ class SimpleBroker:
             )
             return None
 
-        total_cost = 0.0
-        commission = 0.0
-        stamp_tax = 0.0
-        if is_cost_enabled(self.cost_cfg):
-            breakdown = cost_from_config(
-                self.cost_cfg,
-                side="buy",
-                notional=notional,
-                slippage_cost=0.0,
-            )
-            commission = breakdown.commission
-            stamp_tax = breakdown.stamp_tax
-            total_cost = breakdown.total
-        else:
-            total_cost = 0.0
+        notional, commission, stamp_tax, total_cost = _buy_cost_breakdown(
+            self.cost_cfg,
+            qty=qty,
+            exec_price=exec_price,
+        )
 
         needed = float(math.fsum([notional, float(total_cost)]))
         if needed > self.cash:
@@ -169,10 +219,13 @@ class SimpleBroker:
                     )
                 )
                 return None
-            # reduce qty to affordable
-            affordable = max(self.cash - total_cost, 0.0)
-            qty = int(affordable // exec_price)
-            qty = (qty // lot) * lot
+            qty, notional, commission, stamp_tax, total_cost = _max_affordable_buy_qty(
+                cash=float(self.cash),
+                qty_limit=qty,
+                lot_size=lot,
+                exec_price=float(exec_price),
+                cost_cfg=self.cost_cfg,
+            )
             if qty <= 0:
                 self._record_order(
                     Order(
@@ -187,19 +240,7 @@ class SimpleBroker:
                     )
                 )
                 return None
-            notional = float(qty) * float(exec_price)
-            if is_cost_enabled(self.cost_cfg):
-                breakdown = cost_from_config(
-                    self.cost_cfg,
-                    side="buy",
-                    notional=notional,
-                    slippage_cost=0.0,
-                )
-                commission = breakdown.commission
-                stamp_tax = breakdown.stamp_tax
-                total_cost = breakdown.total
-            else:
-                total_cost = 0.0
+            slippage_cost = max(exec_price - float(price), 0.0) * qty
             needed = float(math.fsum([notional, float(total_cost)]))
 
         order_id = self._next_order_id()
