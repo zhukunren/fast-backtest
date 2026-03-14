@@ -1,5 +1,13 @@
 # 分层重构分析（2026-03-04）
 
+说明：本文是历史分析文档，不再描述当前真实模块边界；当前架构请以 `docs/architecture/CURRENT_ARCHITECTURE.md` 为准。
+
+为避免误读，先列出最容易混淆的命名变化：
+- `backtest.signal_processor.save_signal_data()` 的当前入口为 `backtest.signal.processor.run_signal_pipeline()`
+- TopN 交易段提取当前位于 `backtest/allocation/trade_extraction.py:build_all_trade_segments()`
+- 组合执行当前位于 `backtest/allocation/allocator.py`、`backtest/broker/runner.py`、`backtest/netvalue/merge.py`
+- 文中出现的 `backtest.trading_processor`、`backtest.net_value_processor`、`backtest.broker_engine` 都属于已删除历史路径
+
 ## 1. 项目核心功能（当前理解）
 
 本项目是一个以 A 股日线数据为输入的策略回测系统，主目标是：
@@ -14,14 +22,14 @@
 
 `main.py`  
 -> `app.application.BacktestApplication.run()`  
--> `backtest.portfolio.run_portfolio_backtest()`  
+-> `backtest.run_portfolio_backtest()`  
 -> `backtest.portfolio_runner.PortfolioBacktestRunner.run()`  
 -> `backtest.engine.backtest_all_stocks()`  
 -> `backtest.engine.backtest_one_stock()`  
 -> `strategies.*.trade_function()`  
--> `backtest.signal_processor.save_signal_data()`  
--> `backtest.trading_processor.build_trade_segments()` / `backtest.broker_engine.run_broker_portfolio()`  
--> `backtest.net_value_processor.merge_net_value_from_trading_dfs()`
+-> `backtest.signal.processor.run_signal_pipeline()`  
+-> `backtest.allocation.allocator.build_trade_segments()` / `backtest.broker.runner.run_broker_portfolio()`  
+-> `backtest.netvalue.merge.merge_net_value_from_trading_dfs()`
 
 ---
 
@@ -65,23 +73,23 @@
   - `backtest/engine_one_stock.py`
   - `backtest/engine_batch.py`
   - `backtest/engine_metrics.py`
-  - `backtest/engine_single_stock.py`
-- `backtest/net_value_processor.py` 已收敛为 facade，净值逻辑拆分为：
-  - `backtest/net_value_positions.py`
-  - `backtest/net_value_merge.py`
-  - `backtest/net_value_plot.py`
-- `backtest/signal_processor.py` 已拆分为“门面 + 主流程”，辅助逻辑下沉到：
-  - `backtest/signal_inputs.py`（信号输入与交易日历）
-  - `backtest/signal_precheck.py`（可成交预检）
-  - `backtest/signal_segments.py`（交易段提取与落地）
-  - `backtest/signal_helpers.py`（板块择时缓存）
-- `backtest/trading_processor.py` 已收敛为 facade，滚动分配拆分为：
-  - `backtest/trading_segment.py`（单笔交易段提取）
-  - `backtest/trading_allocator.py`（滚动分配状态机与输出）
-- `backtest/broker_engine.py` 已收敛为 facade，Broker 组合执行拆分为：
-  - `backtest/broker_plan.py`（交易计划与数据加载）
-  - `backtest/broker_market.py`（行情取价工具）
-  - `backtest/broker_runner.py`（主执行循环）
+- 净值逻辑当前位于：
+  - `backtest/netvalue/positions.py`
+  - `backtest/netvalue/merge.py`
+  - `backtest/netvalue/plot.py`
+- 信号处理当前位于：
+  - `backtest/signal/inputs.py`（信号输入与交易日历）
+  - `backtest/signal/precheck.py`（可成交预检）
+  - `backtest/signal/processor.py`（TopN pipeline 编排）
+  - `backtest/signal/board_cache.py`（板块择时缓存）
+- TopN 交易段提取与 legacy 分配当前位于：
+  - `backtest/allocation/trade_extraction.py`（TopN 交易段提取与落地）
+  - `backtest/allocation/segment.py`（单笔交易段提取）
+  - `backtest/allocation/allocator.py`（滚动分配状态机与输出）
+- Broker 组合执行当前位于：
+  - `backtest/broker/plan.py`（交易计划与数据加载）
+  - `backtest/broker/market.py`（行情取价工具）
+  - `backtest/broker/runner.py`（主执行循环）
 - `ai/web_server.py` 已开始“服务化拆分”，公共能力下沉到：
   - `ai/web_models.py`（Web Job 数据模型）
   - `ai/web_utils.py`（路径/日期/约束/环境上下文工具）
@@ -117,7 +125,7 @@
 5. `interfaces/`  
    CLI/Web/API 等输入输出适配
 
-当前重构属于第 1 阶段（先把入口与配置、组合编排抽离），后续可逐步把 `engine.py` 拆入 `services + domain`。
+这份分析对应的是当时的第 1 阶段思路；当前代码已经继续向“显式上下文 + 子包归组 + 旧 facade 删除”推进。
 
 ---
 

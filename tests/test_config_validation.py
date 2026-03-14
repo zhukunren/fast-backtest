@@ -21,7 +21,7 @@ def _make_cfg():
         tushare=SimpleNamespace(token=""),
         run=SimpleNamespace(
             plot_net_value=False,
-            build_trade_segments=False,
+            build_topn_trade_segments_report=False,
             exec_buy_timing="next_open",
             exec_sell_timing="signal_close",
             exec_shift_t1=False,

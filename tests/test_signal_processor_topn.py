@@ -11,9 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.signal.processor import save_signal_data
+from backtest.signal.processor import run_signal_pipeline
 from core.global_store import create_store
-from core.strategy_spec import set_strategy_module
 
 
 class DummyStrategy:
@@ -47,7 +46,7 @@ def _with_test_env():
 
 
 def main():
-    set_strategy_module(DummyStrategy())
+    strategy = DummyStrategy()
     store = create_store()
 
     df_a = pd.DataFrame(
@@ -87,8 +86,8 @@ def main():
             from core.strategy_spec import get_strategy_spec
 
             cfg = get_config()
-            spec = get_strategy_spec()
-            df_topn, out_days = save_signal_data(store=store, return_data=True, cfg=cfg, spec=spec)
+            spec = get_strategy_spec(module=strategy)
+            df_topn, out_days = run_signal_pipeline(store=store, return_data=True, cfg=cfg, spec=spec)
 
     if out_days != trade_days:
         raise AssertionError(f"trade_days mismatch: {out_days} vs {trade_days}")

@@ -110,15 +110,14 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path):
         from config import get_config
         from core.execution_policy import get_execution_policy
         from core.global_store import create_store
-        from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
+        from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
         from strategies import load_strategy
 
         cfg = get_config(reload=True)
         strategy = load_strategy(cfg.strategy.module)
-        set_strategy_module(strategy)
-        spec = get_strategy_spec(reload=True)
+        spec = get_strategy_spec(module=strategy)
         execution_policy = get_execution_policy(cfg)
-        risk_cfg = get_strategy_risk_config()
+        risk_cfg = get_strategy_risk_config(module=strategy)
 
         merged_df = run_portfolio_backtest(
             "20250102",
@@ -129,6 +128,7 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path):
             spec=spec,
             execution_policy=execution_policy,
             risk_cfg=risk_cfg,
+            strategy=strategy,
         )
 
         assert isinstance(merged_df, pd.DataFrame)

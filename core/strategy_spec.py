@@ -6,9 +6,8 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
 
 from core.exceptions import ConfigurationError, StrategyError
 
@@ -212,11 +211,10 @@ def _collect_risk_meta(meta: dict[str, Any]) -> dict[str, Any]:
     return risk
 
 
-def get_strategy_risk_config(*, module: Any | None = None) -> RiskControlSpec:
+def get_strategy_risk_config(*, module: Any) -> RiskControlSpec:
     """
     从策略模块读取风控配置（净值/回撤独立开关）。
     """
-    module = get_strategy_module() if module is None else module
     meta = _collect_strategy_meta(module)
     risk = _collect_risk_meta(meta)
 
@@ -315,34 +313,6 @@ def get_strategy_risk_config(*, module: Any | None = None) -> RiskControlSpec:
         dd_ratios=dd_ratios,
     )
 
-# 缓存的策略模块引用
-_strategy_module_cache: Optional[Any] = None
-
-
-def set_strategy_module(module: Any) -> None:
-    """设置当前使用的策略模块"""
-    global _strategy_module_cache
-    _strategy_module_cache = module
-    _get_strategy_spec_cached.cache_clear()
-
-
-def clear_strategy_module_cache() -> None:
-    """清理策略模块缓存（用于多次运行的全局状态隔离）。"""
-    global _strategy_module_cache
-    _strategy_module_cache = None
-    _get_strategy_spec_cached.cache_clear()
-
-
-@lru_cache(maxsize=1)
-def _get_strategy_spec_cached() -> StrategySpec:
-    global _strategy_module_cache
-
-    if _strategy_module_cache is None:
-        raise StrategyError("策略未初始化：请先加载策略并调用 set_strategy_module(...)。")
-
-    return _build_strategy_spec_from_module(_strategy_module_cache)
-
-
 def _build_strategy_spec_from_module(module: Any) -> StrategySpec:
     meta = _collect_strategy_meta(module)
     if not meta:
@@ -395,15 +365,11 @@ def _build_strategy_spec_from_module(module: Any) -> StrategySpec:
     )
 
 
-def get_strategy_spec(*, reload: bool = False, module: Any | None = None) -> StrategySpec:
-    if module is not None:
-        return _build_strategy_spec_from_module(module)
-    if reload:
-        _get_strategy_spec_cached.cache_clear()
-    return _get_strategy_spec_cached()
+def get_strategy_spec(*, module: Any) -> StrategySpec:
+    return _build_strategy_spec_from_module(module)
 
 
-def write_strategy_spec(path: str | Path, spec: StrategySpec) -> None:
+def write_strategy_spec(path: str | Path, spec: StrategySpec, *, risk_cfg: RiskControlSpec) -> None:
     """
     将策略运行参数落盘到 JSON，便于复现。
     """
@@ -411,39 +377,10 @@ def write_strategy_spec(path: str | Path, spec: StrategySpec) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
 
     payload_dict = spec.to_dict()
-    try:
-        payload_dict["risk_control"] = get_strategy_risk_config().to_dict()
-    except Exception:
-        payload_dict["risk_control"] = None
+    payload_dict["risk_control"] = risk_cfg.to_dict()
 
     payload = json.dumps(payload_dict, ensure_ascii=False, indent=2)
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(payload, encoding="utf-8")
     os.replace(str(tmp), str(p))
 
-
-def get_strategy_module() -> Any:
-    """
-    返回当前策略模块（必须先调用 set_strategy_module）。
-    """
-    global _strategy_module_cache
-
-    if _strategy_module_cache is None:
-        raise StrategyError("策略未初始化：请先加载策略并调用 set_strategy_module(...)。")
-    return _strategy_module_cache
-
-
-def resolve_trade_function(trade_func: Optional[Callable] = None) -> Callable:
-    """
-    返回可调用的 trade_function，优先使用传入的 trade_func。
-    """
-    if trade_func is not None:
-        if not callable(trade_func):
-            raise StrategyError(f"trade_func 必须可调用，实际为: {type(trade_func).__name__}")
-        return trade_func
-
-    module = get_strategy_module()
-    fn = getattr(module, "trade_function", None)
-    if not callable(fn):
-        raise StrategyError("策略模块缺少可调用的 trade_function。")
-    return fn

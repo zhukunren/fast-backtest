@@ -1,13 +1,14 @@
 """
-Flask web server — Strategy Library.
+Flask Web 服务 — 策略库回测展示系统。
 
 Usage:
-    python -m web.server
+    python -m web
     python web/server.py
 """
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -18,12 +19,18 @@ _project_root = Path(__file__).resolve().parent.parent
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
-from web.data_reader import (
-    get_compare_net_values,
-    get_strategy_detail,
-    get_strategy_net_value,
-    get_strategy_trades,
-    list_strategies,
+from web.library import (
+    LIBRARY_ROOT,
+    clear_library_cache,
+    compute_derived_metrics,
+    get_library_daily_holdings,
+    get_library_catalog,
+    get_library_detail,
+    get_library_net_value,
+    get_library_trades,
+    get_progress,
+    is_running,
+    start_library_backtest,
 )
 
 app = Flask(
@@ -32,60 +39,154 @@ app = Flask(
 )
 CORS(app)
 
-_output_root = _project_root / "output"
+_SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")
 
+
+def _valid_name(name: str) -> bool:
+    return bool(_SAFE_NAME.match(name))
+
+
+# ---- 首页 ----
 
 @app.route("/")
 def index():
     return render_template("index.html")
 
 
-# ---- Strategy list ----
+# ---- 策略库列表 ----
 
-@app.route("/api/strategies")
-def api_strategies():
-    return jsonify(list_strategies(_output_root))
+@app.route("/api/library")
+def api_library():
+    return jsonify(get_library_catalog())
 
 
-# ---- Single strategy endpoints (keyed by module path) ----
+# ---- 单策略数据 ----
 
-@app.route("/api/strategies/<path:module>/detail")
-def api_strategy_detail(module: str):
-    data = get_strategy_detail(module, _output_root)
+@app.route("/api/library/<name>/detail")
+def api_library_detail(name: str):
+    if not _valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    data = get_library_detail(name)
     if data is None:
-        return jsonify({"error": "strategy not found"}), 404
+        return jsonify({"error": "not found"}), 404
     return jsonify(data)
 
 
-@app.route("/api/strategies/<path:module>/net_value")
-def api_strategy_net_value(module: str):
-    data = get_strategy_net_value(module, _output_root)
+@app.route("/api/library/<name>/net_value")
+def api_library_net_value(name: str):
+    if not _valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    data = get_library_net_value(name)
     if data is None:
-        return jsonify({"error": "no net value data"}), 404
+        return jsonify({"error": "no data"}), 404
     return jsonify(data)
 
 
-@app.route("/api/strategies/<path:module>/trades")
-def api_strategy_trades(module: str):
-    data = get_strategy_trades(module, _output_root)
+@app.route("/api/library/<name>/trades")
+def api_library_trades(name: str):
+    if not _valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    data = get_library_trades(name)
     if data is None:
-        return jsonify({"error": "no trade data"}), 404
+        return jsonify({"error": "no data"}), 404
     return jsonify(data)
+
+
+@app.route("/api/library/<name>/holdings")
+def api_library_holdings(name: str):
+    if not _valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    data = get_library_daily_holdings(name)
+    if data is None:
+        return jsonify({"error": "no data"}), 404
+    return jsonify(data)
+
+
+@app.route("/api/library/<name>/metrics")
+def api_library_metrics(name: str):
+    if not _valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    data = compute_derived_metrics(name)
+    if data is None:
+        return jsonify({"error": "no data"}), 404
+    return jsonify(data)
+
+
+@app.route("/api/library/<name>/cache", methods=["DELETE"])
+def api_library_clear_cache(name: str):
+    if not _valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    ok = clear_library_cache(name)
+    return jsonify({"cleared": ok})
+
+
+@app.route("/api/library/<name>/config")
+def api_library_config_ini(name: str):
+    """返回策略目录下的 config.ini 原文。"""
+    if not _valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    cfg_path = LIBRARY_ROOT / name / "config.ini"
+    if not cfg_path.is_file():
+        return jsonify({"error": "not found"}), 404
+    try:
+        text = cfg_path.read_text(encoding="utf-8")
+        return jsonify({"content": text})
+    except Exception:
+        return jsonify({"error": "read error"}), 500
+
+
+# ---- 回测执行 ----
+
+@app.route("/api/backtest/run", methods=["POST"])
+def api_backtest_run():
+    if is_running():
+        return jsonify({"error": "backtest_running", "progress": get_progress()}), 409
+
+    data = request.get_json(silent=True) or {}
+    names = data.get("names")
+    if names is not None:
+        if not isinstance(names, list):
+            return jsonify({"error": "names must be a list"}), 400
+        for n in names:
+            if not _valid_name(n):
+                return jsonify({"error": f"invalid name: {n}"}), 400
+
+    ok = start_library_backtest(names)
+    if not ok:
+        return jsonify({"error": "no strategies or already running"}), 400
+    return jsonify({"status": "started", "progress": get_progress()})
+
+
+@app.route("/api/backtest/status")
+def api_backtest_status():
+    return jsonify(get_progress())
 
 
 # ---- Multi-strategy comparison ----
 
 @app.route("/api/compare")
 def api_compare():
-    """GET /api/compare?modules=a.b,c.d"""
-    raw = request.args.get("modules", "")
-    modules = [m.strip() for m in raw.split(",") if m.strip()]
-    if len(modules) < 2:
-        return jsonify({"error": "need at least 2 modules"}), 400
-    data = get_compare_net_values(modules, _output_root)
-    if data is None:
+    raw = request.args.get("names", "")
+    names = [n.strip() for n in raw.split(",") if n.strip()]
+    if len(names) < 2:
+        return jsonify({"error": "need >=2 names"}), 400
+    for n in names:
+        if not _valid_name(n):
+            return jsonify({"error": f"invalid name: {n}"}), 400
+
+    curves: dict[str, list] = {}
+    dates_ref = None
+    for name in names:
+        nv = get_library_net_value(name)
+        if nv is None or "net_value" not in nv:
+            continue
+        curves[name] = nv["net_value"]
+        if dates_ref is None:
+            dates_ref = nv.get("dates")
+
+    if not curves:
         return jsonify({"error": "no data"}), 404
-    return jsonify(data)
+    return jsonify({"dates": dates_ref, "curves": curves})
 
 
 def main():

@@ -7,32 +7,21 @@ from typing import Any
 
 import pandas as pd
 
-from backtest import run_portfolio_backtest
-from backtest.metrics import compute_max_drawdown
+from backtest.portfolio_runner import run_portfolio_backtest_result
+from backtest.run_result import PortfolioRunResult, build_portfolio_run_result
 from config import AppConfig, get_config
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
 from core.global_store import create_store
 from core.output_utils import clear_output_files
+from core.reset_registry import reset_all
 from core.run_logger import get_run_logger, log_kv
 from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
+from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies import load_strategy
 
 from .console import WarningCollector
 from .runtime import RuntimeContext
-
-
-def _get_actual_trade_segments_summary_df(store) -> pd.DataFrame | None:
-    portfolio = getattr(store, "portfolio", None)
-    df = getattr(portfolio, "trade_segments_summary_df", None)
-    return df if isinstance(df, pd.DataFrame) else None
-
-
-def _sum_col_from_df(df: pd.DataFrame, name: str) -> float:
-    if df is None or df.empty or name not in df.columns:
-        return 0.0
-    return float(pd.to_numeric(df[name], errors="coerce").fillna(0).sum())
 
 
 class BacktestApplication:
@@ -43,7 +32,6 @@ class BacktestApplication:
 
     def run(self) -> None:
         cfg = get_config()
-        os.environ["TC_LIMIT_UP_PCT"] = str(cfg.trade_constraints.limit_up_pct)
         prev_run_quiet = os.environ.get("RUN_QUIET")
         os.environ["RUN_QUIET"] = "1" if bool(cfg.run.quiet) else "0"
         warn_collector = WarningCollector()
@@ -68,14 +56,14 @@ class BacktestApplication:
             ctx.risk_cfg = risk_cfg
             ctx.meta = self._write_running_metadata(ctx, strategy_meta=spec)
 
-            merged_df = self._run_backtest(
+            result = self._run_backtest(
                 ctx,
                 strategy,
                 spec=spec,
                 execution_policy=execution_policy,
                 risk_cfg=risk_cfg,
             )
-            self._print_final_summary(ctx, merged_df)
+            self._print_final_summary(ctx, result)
             self._write_completed_metadata(ctx)
         finally:
             if prev_run_quiet is None:
@@ -125,46 +113,7 @@ class BacktestApplication:
 
     def _reset_global_state(self) -> None:
         """Reset global caches to avoid cross-run contamination."""
-        try:
-            from backtest.engine_helpers import reset_strategy_ready
-        except Exception:
-            reset_strategy_ready = None
-        try:
-            from backtest.netvalue.positions import reset_net_value_jit_warning
-        except Exception:
-            reset_net_value_jit_warning = None
-        try:
-            from backtest.signal.board_cache import clear_board_time_cache
-        except Exception:
-            clear_board_time_cache = None
-        try:
-            from backtest.state_machine import reset_state_machine_cache, reset_t1_stats
-        except Exception:
-            reset_state_machine_cache = None
-            reset_t1_stats = None
-        try:
-            from core.strategy_spec import clear_strategy_module_cache
-        except Exception:
-            clear_strategy_module_cache = None
-        try:
-            from strategies.strategy_utils import clear_timing_cache
-        except Exception:
-            clear_timing_cache = None
-
-        if reset_strategy_ready is not None:
-            reset_strategy_ready()
-        if reset_net_value_jit_warning is not None:
-            reset_net_value_jit_warning()
-        if clear_board_time_cache is not None:
-            clear_board_time_cache()
-        if reset_state_machine_cache is not None:
-            reset_state_machine_cache()
-        if reset_t1_stats is not None:
-            reset_t1_stats()
-        if clear_strategy_module_cache is not None:
-            clear_strategy_module_cache()
-        if clear_timing_cache is not None:
-            clear_timing_cache()
+        reset_all()
 
     def _log_execution_policy(self, ctx: RuntimeContext):
         try:
@@ -212,11 +161,11 @@ class BacktestApplication:
     def _log_run_start(self, ctx: RuntimeContext) -> None:
         self._print_info(
             ctx,
-            "[RUN] fast_pipeline=%s compute_metrics=%s build_trade_segments=%s"
+            "[RUN] fast_pipeline=%s compute_metrics=%s topn_trade_segments_report=%s"
             % (
                 bool(ctx.cfg.run.fast_pipeline),
                 bool(ctx.cfg.run.compute_metrics),
-                bool(ctx.cfg.run.build_trade_segments),
+                bool(ctx.cfg.run.build_topn_trade_segments_report),
             )
         )
         prefixes = ",".join(ctx.cfg.backtest.universe_prefixes) or "ALL"
@@ -242,7 +191,6 @@ class BacktestApplication:
     def _load_strategy_or_fail(self, ctx: RuntimeContext):
         try:
             strategy = load_strategy(ctx.cfg.strategy.module)
-            set_strategy_module(strategy)
             self._print_info(ctx, f"[STRATEGY] 已加载策略: {strategy}")
             return strategy
         except Exception as e:
@@ -313,7 +261,7 @@ class BacktestApplication:
 
     def _run_backtest(self, ctx: RuntimeContext, strategy, *, spec, execution_policy, risk_cfg):
         try:
-            return run_portfolio_backtest(
+            return run_portfolio_backtest_result(
                 ctx.cfg.backtest.start_time,
                 ctx.cfg.backtest.end_time,
                 trade_func=strategy.trade_function,
@@ -324,6 +272,7 @@ class BacktestApplication:
                 spec=spec,
                 execution_policy=execution_policy,
                 risk_cfg=risk_cfg,
+                strategy=strategy,
             )
         except Exception as e:
             ctx.logger.exception("run_portfolio_backtest_failed run_id=%s", ctx.run_id)
@@ -335,8 +284,16 @@ class BacktestApplication:
             ctx.warn_collector.emit_summary(ctx.raw_print)
             raise
 
-    def _print_final_summary(self, ctx: RuntimeContext, merged_df: pd.DataFrame | None) -> None:
+    def _print_final_summary(self, ctx: RuntimeContext, result_or_data: PortfolioRunResult | pd.DataFrame | None) -> None:
         run_mode = getattr(ctx.cfg.run, "run_mode", "curve")
+        if isinstance(result_or_data, PortfolioRunResult):
+            result = result_or_data
+        else:
+            result = build_portfolio_run_result(
+                mode=run_mode,
+                data=result_or_data,
+                store=getattr(ctx, "store", None),
+            )
 
         ctx.warn_collector.emit_summary(ctx.raw_print)
         ctx.raw_print("\n" + "=" * 50)
@@ -346,36 +303,31 @@ class BacktestApplication:
         ctx.raw_print(f"总耗时: {time.time() - ctx.start_ts:.2f} 秒")
 
         if run_mode == "assess":
-            self._print_assess_summary(ctx, merged_df)
+            self._print_assess_summary(ctx, result.data)
             return
 
-        if merged_df is None or merged_df.empty or "sum_net_value" not in merged_df.columns:
+        merged_df = result.data
+        if merged_df is None or merged_df.empty or result.final_net_value is None or result.max_drawdown is None:
             return
 
-        final_net_value = merged_df["sum_net_value"].iloc[-1]
-        max_drawdown = compute_max_drawdown(merged_df["sum_net_value"])
-        ctx.raw_print(f"累计收益率: {(final_net_value - 1) * 100:.2f}%")
-        ctx.raw_print(f"最大回撤: {max_drawdown * 100:.2f}%")
-        actual_summary_df = _get_actual_trade_segments_summary_df(getattr(ctx, "store", None))
-        actual_trade_cnt = 0
-        actual_avg = 0.0
-        actual_win_rate = 0.0
-        if actual_summary_df is not None and not actual_summary_df.empty:
-            actual_trade_cnt = int(_sum_col_from_df(actual_summary_df, "实际交易段交易笔数"))
-            actual_avg = _sum_col_from_df(actual_summary_df, "实际交易段平均每笔收益率")
-            actual_win_rate = _sum_col_from_df(actual_summary_df, "实际交易段胜率")
-            ctx.raw_print(f"实际交易段交易笔数: {actual_trade_cnt}")
-            ctx.raw_print(f"实际交易段平均每笔收益率: {actual_avg * 100:.2f}%")
-            ctx.raw_print(f"实际交易段胜率: {actual_win_rate * 100:.2f}%")
+        if result.signal_stock_count > 0:
+            ctx.raw_print(f"出现买入信号的股票数量: {result.signal_stock_count}")
+        ctx.raw_print(f"累计收益率: {(result.final_net_value - 1) * 100:.2f}%")
+        ctx.raw_print(f"最大回撤: {result.max_drawdown * 100:.2f}%")
+        if result.actual_segment_trade_count > 0:
+            ctx.raw_print(f"实际交易段交易笔数: {result.actual_segment_trade_count}")
+            ctx.raw_print(f"实际交易段平均每笔收益率: {result.actual_segment_avg_trade_return * 100:.2f}%")
+            ctx.raw_print(f"实际交易段胜率: {result.actual_segment_win_rate * 100:.2f}%")
 
         meta = ctx.meta or self._write_running_metadata(ctx, strategy_meta=None)
         meta["result"] = {
-            "final_net_value": float(final_net_value),
-            "cum_return": float(final_net_value - 1),
-            "max_drawdown": float(max_drawdown),
-            "actual_segment_trade_count": int(actual_trade_cnt),
-            "actual_segment_avg_trade_return": float(actual_avg),
-            "actual_segment_win_rate": float(actual_win_rate),
+            "final_net_value": float(result.final_net_value),
+            "cum_return": float(result.final_net_value - 1),
+            "max_drawdown": float(result.max_drawdown),
+            "signal_stock_count": int(result.signal_stock_count),
+            "actual_segment_trade_count": int(result.actual_segment_trade_count),
+            "actual_segment_avg_trade_return": float(result.actual_segment_avg_trade_return),
+            "actual_segment_win_rate": float(result.actual_segment_win_rate),
         }
         ctx.meta = meta
 
@@ -444,4 +396,3 @@ class BacktestApplication:
 
 def run_application() -> None:
     BacktestApplication().run()
-

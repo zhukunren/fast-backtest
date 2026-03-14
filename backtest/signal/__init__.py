@@ -7,8 +7,7 @@ from .inputs import get_trade_days, read_and_concat_signal_dict, read_and_concat
 from .precheck import precheck_tradable
 from .processor import (
     _precheck_tradable,
-    build_all_trade_segments,
-    save_signal_data,
+    run_signal_pipeline,
 )
 
 __all__ = [
@@ -19,7 +18,5 @@ __all__ = [
     "read_and_concat_signal_files",
     "precheck_tradable",
     "_precheck_tradable",
-    "build_all_trade_segments",
-    "save_signal_data",
+    "run_signal_pipeline",
 ]
-

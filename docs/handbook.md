@@ -33,15 +33,18 @@
 
 `_run_signal_pipeline()`  
 -> `backtest_all_stocks()`  
--> `save_signal_data()`  
+-> `run_signal_pipeline()`  
+-> `build_all_trade_segments()`（可选；由 `run.build_topn_trade_segments_report` 控制，用于生成 TopN 交易段报告）  
 -> `_run_portfolio_stage()`  
 -> `build_trade_segments()` + `merge_net_value_from_trading_dfs()`（legacy/slot）  
 或 `broker/runner.py:run_broker_portfolio()`（broker）
 
+说明：`_run_signal_pipeline()` 会在 runner 层统一把 `trade_days` 规范化为 `pd.DatetimeIndex`，后续组合分配、broker 和评估阶段直接复用该契约，不再各自重复归一化。
+
 ### 3.2 `assess`
 
-`_run_signal_pipeline(compute_metrics_override=False, build_trade_segments=False)`  
--> `_run_portfolio_stage(return_trading_dfs=True)`  
+`_run_signal_pipeline(compute_metrics_override=False)`  
+-> `_run_portfolio_stage()`  
 -> `_build_assess_summary_from_segments()`（legacy/slot）  
 或 `_build_assess_summary_from_broker()`（broker）
 
@@ -59,11 +62,14 @@
 - `single`：返回单票净值 DataFrame（`trade_date`, `sum_net_value`）
 
 说明：`app/application.py` 依据 `run_mode` 走对应摘要打印分支。
+`PortfolioBacktestRunner` 内部返回结构化结果；最终控制台摘要、元数据写入与 web 导出由 `app/application.py` 统一负责。
 
 ## 5. backtest 关键模块
 
 - `portfolio_runner.py`：组合模式主编排
-- `context.py`：回测上下文对象（显式依赖）
+- `context.py`：回测上下文对象（显式依赖；`strategy` 字段使用 `StrategyLike` 协议）
+- `portfolio_stage.py`：组合阶段统一返回对象（`PortfolioStageResult`）
+- `run_result.py`：结构化回测结果与汇总字段提取
 - `evaluation/assess.py`：assess 模式收益评估计算
 - `single_runner.py`：single 模式执行与绘图
 - `engine.py` + `engine_one_stock.py` + `engine_batch.py` + `engine_metrics.py`
@@ -74,6 +80,8 @@
 - `risk_control.py`
 
 更完整架构图见 `docs/architecture/CURRENT_ARCHITECTURE.md`。
+
+补充：`PortfolioStageResult` 统一承载 `merged_df`、`trading_dfs`、`trade_segments_df` 和 `trade_segments_summary_df`。调用方不再依赖 legacy/broker 的分支返回形态。
 
 ## 6. 配置系统
 

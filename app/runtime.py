@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from config import AppConfig
+from core.execution_policy import ExecutionPolicy
 from core.global_store import MemoryStore
+from core.strategy_spec import RiskControlSpec, StrategySpec
 
 from .console import WarningCollector
 
@@ -22,8 +24,8 @@ class RuntimeContext:
     logger: logging.Logger
     raw_print: Callable[..., None]
     warn_collector: WarningCollector
-    execution_policy: Any | None = None
-    strategy_spec: Any | None = None
-    risk_cfg: Any | None = None
+    execution_policy: ExecutionPolicy | None = None
+    strategy_spec: StrategySpec | None = None
+    risk_cfg: RiskControlSpec | None = None
     meta: dict[str, Any] | None = None
 

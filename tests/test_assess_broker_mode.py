@@ -17,6 +17,7 @@ from backtest.evaluation.assess import (
     load_assess_broker_fills,
 )
 from backtest.context import create_backtest_context
+from backtest.portfolio_stage import PortfolioStageResult
 from backtest.portfolio_runner import PortfolioBacktestRunner
 
 
@@ -27,7 +28,7 @@ def _make_cfg():
             run_mode="assess",
             profile_timing=False,
             fast_pipeline=True,
-            build_trade_segments=False,
+            build_topn_trade_segments_report=False,
             clear_outputs=False,
             plot_net_value=False,
             quiet=True,
@@ -103,12 +104,12 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
     )
     patches = [
         patch("backtest.portfolio_runner.backtest_all_stocks", return_value=[{"stock_code": "000001.SZ"}, {"stock_code": "000002.SZ"}]),
-        patch("backtest.portfolio_runner.save_signal_data", return_value=(top10_df, trade_days)),
+        patch("backtest.portfolio_runner.run_signal_pipeline", return_value=(top10_df, trade_days)),
         patch(
             "backtest.portfolio_runner.evaluate_topn_signal_trade_segments",
             return_value=(pd.DataFrame(), pd.DataFrame()),
         ),
-        patch.object(PortfolioBacktestRunner, "_run_portfolio_stage", return_value=(None, merged_df)),
+        patch.object(PortfolioBacktestRunner, "_run_portfolio_stage", return_value=PortfolioStageResult(merged_df=merged_df)),
     ]
     for p in patches:
         p.start()
@@ -119,7 +120,7 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
             end_time="20240131",
             trade_func=lambda df: df,
         )
-        out = runner._run_assess_mode()
+        out = runner._run_assess_mode_result().data
     finally:
         for p in reversed(patches):
             p.stop()

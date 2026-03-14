@@ -12,7 +12,6 @@ if str(ROOT) not in sys.path:
 
 from backtest.allocation.allocator import build_trade_segments
 from core.global_store import create_store
-from core.strategy_spec import set_strategy_module
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_spec
 
@@ -48,7 +47,7 @@ def _with_test_env():
 
 
 def main():
-    set_strategy_module(DummyStrategy())
+    strategy = DummyStrategy()
     store = create_store()
 
     trade_days = [
@@ -86,7 +85,7 @@ def main():
         from config import get_config
 
         cfg = get_config()
-        spec = get_strategy_spec()
+        spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
         out = build_trade_segments(
             store=store,

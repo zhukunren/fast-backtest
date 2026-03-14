@@ -4,19 +4,24 @@ Backtest shared context.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+import logging
 
+from config import AppConfig
+from core.execution_policy import ExecutionPolicy
 from core.global_store import MemoryStore
+from core.strategy_protocol import StrategyLike
+from core.strategy_spec import RiskControlSpec, StrategySpec
 
 
 @dataclass(frozen=True)
 class BacktestContext:
-    cfg: Any
-    spec: Any
-    execution_policy: Any
-    risk_cfg: Any | None
+    cfg: AppConfig
+    spec: StrategySpec
+    execution_policy: ExecutionPolicy
+    risk_cfg: RiskControlSpec | None
     store: MemoryStore
-    logger: Any = None
+    strategy: StrategyLike | None = None
+    logger: logging.Logger | None = None
     run_id: str | None = None
 
     @property
@@ -26,12 +31,13 @@ class BacktestContext:
 
 def create_backtest_context(
     *,
-    cfg: Any,
-    spec: Any,
-    execution_policy: Any,
-    risk_cfg: Any | None = None,
+    cfg: AppConfig,
+    spec: StrategySpec,
+    execution_policy: ExecutionPolicy,
+    risk_cfg: RiskControlSpec | None = None,
     store: MemoryStore,
-    logger: Any = None,
+    strategy: StrategyLike | None = None,
+    logger: logging.Logger | None = None,
     run_id: str | None = None,
 ) -> BacktestContext:
     return BacktestContext(
@@ -40,6 +46,7 @@ def create_backtest_context(
         execution_policy=execution_policy,
         risk_cfg=risk_cfg,
         store=store,
+        strategy=strategy,
         logger=logger,
         run_id=run_id,
     )

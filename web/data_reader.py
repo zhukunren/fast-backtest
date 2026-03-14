@@ -1,7 +1,7 @@
 """
-Read backtest output data for strategies in strategies/generated/.
+Read backtest output data for all strategy directories.
 
-Strategy list is anchored to .py files in the generated folder.
+Strategy list is anchored to .py files in builtin/generated/custom/qualified_functions.
 For each strategy, the latest completed run (if any) is looked up from run_meta.
 """
 from __future__ import annotations
@@ -20,8 +20,15 @@ def _get_output_root() -> Path:
     return _project_root() / "output"
 
 
-def _generated_dir() -> Path:
-    return _project_root() / "strategies" / "generated"
+def _strategy_dirs() -> list[tuple[str, Path]]:
+    """Return (module_prefix, directory) for all strategy directories."""
+    root = _project_root()
+    return [
+        ("strategies.builtin", root / "strategies" / "builtin"),
+        ("strategies.generated", root / "strategies" / "generated"),
+        ("strategies.custom", root / "strategies" / "custom"),
+        ("qualified_functions", root / "qualified_functions"),
+    ]
 
 
 def _web_data_root() -> Path:
@@ -117,85 +124,86 @@ def _build_run_index(output_root: Path) -> dict[str, dict[str, Any]]:
 # Strategy list
 # ---------------------------------------------------------------------------
 
+_SKIP_STEMS = {"__init__", "common", "offline_smoke", "guardrails"}
+
+
 def list_strategies(output_root: Path | None = None) -> list[dict[str, Any]]:
     """
-    Fixed list from strategies/generated/*.py.
+    Scan all strategy directories (builtin/generated/custom/qualified_functions).
     Each entry enriched with latest completed run results (if any).
     Strategies with results sorted first (by return desc), then unrun ones.
     """
-    gen_dir = _generated_dir()
-    if not gen_dir.is_dir():
-        return []
-
     root = output_root or _get_output_root()
     run_index = _build_run_index(root)
 
     strategies: list[dict[str, Any]] = []
 
-    for py_file in sorted(gen_dir.glob("*.py")):
-        stem = py_file.stem
-        if stem.startswith("_"):
+    for prefix, directory in _strategy_dirs():
+        if not directory.is_dir():
             continue
+        group = prefix.split(".")[-1] if "." in prefix else prefix
 
-        module = f"strategies.generated.{stem}"
-        meta = _extract_meta_from_file(py_file)
+        for py_file in sorted(directory.glob("*.py"), key=lambda p: p.name.casefold()):
+            stem = py_file.stem
+            if stem.startswith("_") or stem in _SKIP_STEMS:
+                continue
 
-        top_n = meta.get("top_n", meta.get("portfolio_num_j", "?"))
-        pj = meta.get("portfolio_num_j", "?")
-        pi = meta.get("portfolio_num_i", "?")
+            module = f"{prefix}.{stem}"
+            meta = _extract_meta_from_file(py_file)
 
-        entry: dict[str, Any] = {
-            "strategy_module": module,
-            "strategy_key": _strategy_key(module),
-            "short_name": stem,
-            "file": py_file.name,
-            "top_n": top_n,
-            "portfolio": f"{pj}x{pi}",
-            # Result fields — None means "not yet backtested"
-            "has_result": False,
-            "run_id": None,
-            "timestamp": None,
-            "start_time": None,
-            "end_time": None,
-            "duration_sec": None,
-            "cum_return": None,
-            "max_drawdown": None,
-            "final_net_value": None,
-            "trade_count": None,
-            "avg_trade_return": None,
-            "win_rate": None,
-        }
+            top_n = meta.get("top_n", meta.get("portfolio_num_j", "?"))
+            pj = meta.get("portfolio_num_j", "?")
+            pi = meta.get("portfolio_num_i", "?")
 
-        # Try exact match first, then match by short name
-        run_data = run_index.get(_strategy_key(module))
-        if run_data is None:
-            # Fuzzy: match any module ending with this stem
-            for rkey, rdata in run_index.items():
-                if rkey.endswith("." + stem.lower()):
-                    run_data = rdata
-                    break
+            entry: dict[str, Any] = {
+                "strategy_module": module,
+                "strategy_key": _strategy_key(module),
+                "short_name": stem,
+                "file": py_file.name,
+                "group": group,
+                "top_n": top_n,
+                "portfolio": f"{pj}x{pi}",
+                "has_result": False,
+                "run_id": None,
+                "timestamp": None,
+                "start_time": None,
+                "end_time": None,
+                "duration_sec": None,
+                "cum_return": None,
+                "max_drawdown": None,
+                "final_net_value": None,
+                "trade_count": None,
+                "avg_trade_return": None,
+                "win_rate": None,
+            }
 
-        if run_data is not None:
-            result = run_data.get("result", {})
-            backtest = run_data.get("backtest", {})
-            entry.update({
-                "has_result": True,
-                "run_id": run_data.get("run_id"),
-                "timestamp": run_data.get("timestamp"),
-                "start_time": backtest.get("start_time", ""),
-                "end_time": backtest.get("end_time", ""),
-                "duration_sec": run_data.get("duration_sec", 0),
-                "cum_return": result.get("cum_return"),
-                "max_drawdown": result.get("max_drawdown"),
-                "final_net_value": result.get("final_net_value"),
-                "trade_count": result.get("actual_segment_trade_count"),
-                "avg_trade_return": result.get("actual_segment_avg_trade_return"),
-                "win_rate": result.get("actual_segment_win_rate"),
-            })
+            run_data = run_index.get(_strategy_key(module))
+            if run_data is None:
+                for rkey, rdata in run_index.items():
+                    if rkey.endswith("." + stem.lower()):
+                        run_data = rdata
+                        break
 
-        strategies.append(entry)
+            if run_data is not None:
+                result = run_data.get("result", {})
+                backtest = run_data.get("backtest", {})
+                entry.update({
+                    "has_result": True,
+                    "run_id": run_data.get("run_id"),
+                    "timestamp": run_data.get("timestamp"),
+                    "start_time": backtest.get("start_time", ""),
+                    "end_time": backtest.get("end_time", ""),
+                    "duration_sec": run_data.get("duration_sec", 0),
+                    "cum_return": result.get("cum_return"),
+                    "max_drawdown": result.get("max_drawdown"),
+                    "final_net_value": result.get("final_net_value"),
+                    "trade_count": result.get("actual_segment_trade_count"),
+                    "avg_trade_return": result.get("actual_segment_avg_trade_return"),
+                    "win_rate": result.get("actual_segment_win_rate"),
+                })
 
-    # Sort: has_result first (by return desc), then unrun (alphabetical)
+            strategies.append(entry)
+
     strategies.sort(key=lambda s: (
         0 if s["has_result"] else 1,
         -(s["cum_return"] or 0) if s["has_result"] else 0,

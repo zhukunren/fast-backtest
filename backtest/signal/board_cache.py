@@ -6,6 +6,7 @@ from __future__ import annotations
 import pandas as pd
 
 from core.exceptions import DataValidationError
+from core.reset_registry import register_reset_callback
 
 from core.constants import COL_TRADE_DATE
 
@@ -42,6 +43,12 @@ def get_board_time_series_cached(build_board_time_ok, board_code: str) -> pd.Ser
 
 def clear_board_time_cache() -> None:
     _BOARD_TIME_CACHE.clear()
+
+
+register_reset_callback(
+    "backtest.signal.board_cache.clear_board_time_cache",
+    clear_board_time_cache,
+)
 
 
 __all__ = [

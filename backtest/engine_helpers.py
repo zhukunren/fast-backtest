@@ -25,19 +25,9 @@ from core.constants import (
 from core.exceptions import DataValidationError, PriceDataError, StrategyError
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR, normalize_trade_output
 from core.logging_utils import log_info
-from core.strategy_spec import StrategySpec, get_strategy_module, set_strategy_module
+from core.strategy_runtime import resolve_strategy
+from core.strategy_spec import StrategySpec
 from data import compute_trade_date_offset, get_trade_days_cached, read_ohlcv_from_mysql
-from strategies import load_strategy
-
-_STRATEGY_READY = False
-_STRATEGY_TOKEN = None
-
-
-def reset_strategy_ready() -> None:
-    """重置策略加载标记（用于多次运行的全局状态隔离）。"""
-    global _STRATEGY_READY, _STRATEGY_TOKEN
-    _STRATEGY_READY = False
-    _STRATEGY_TOKEN = None
 
 _EXPECTED_MISSING_DATA_HINTS = (
     "查询结果为空",
@@ -55,52 +45,19 @@ def _is_expected_missing_data_error(exc: Exception) -> bool:
     return any(hint.lower() in msg for hint in _EXPECTED_MISSING_DATA_HINTS)
 
 
-def _strategy_token_from(
+def _ensure_strategy_ready(
+    *,
+    strategy=None,
     trade_func=None,
     strategy_module_name: str | None = None,
     cfg=None,
-) -> tuple[str, str]:
-    if trade_func is not None and hasattr(trade_func, "__self__") and trade_func.__self__ is not None:
-        return ("bound", str(id(trade_func.__self__)))
-    if trade_func is not None:
-        return ("func", str(id(trade_func)))
-    if strategy_module_name:
-        return ("module", str(strategy_module_name))
-    if cfg is None:
-        raise StrategyError("_strategy_token_from 需要显式传入 cfg 或 strategy_module_name。")
-    return ("module", str(cfg.strategy.module))
-
-
-def _ensure_strategy_ready(trade_func=None, strategy_module_name: str | None = None, cfg=None) -> None:
-    global _STRATEGY_READY, _STRATEGY_TOKEN
-    token = _strategy_token_from(trade_func, strategy_module_name=strategy_module_name, cfg=cfg)
-    if _STRATEGY_READY and _STRATEGY_TOKEN == token:
-        return
-
-    if trade_func is not None and hasattr(trade_func, "__self__") and trade_func.__self__ is not None:
-        set_strategy_module(trade_func.__self__)
-        _STRATEGY_READY = True
-        _STRATEGY_TOKEN = token
-        return
-
-    if trade_func is not None:
-        try:
-            get_strategy_module()
-            _STRATEGY_READY = True
-            _STRATEGY_TOKEN = token
-            return
-        except Exception:
-            pass
-
-    module_name = str(strategy_module_name or "").strip()
-    if not module_name:
-        if cfg is None:
-            raise StrategyError("_ensure_strategy_ready 需要显式传入 cfg 或 strategy_module_name。")
-        module_name = str(cfg.strategy.module)
-    strategy = load_strategy(module_name)
-    set_strategy_module(strategy)
-    _STRATEGY_READY = True
-    _STRATEGY_TOKEN = token
+):
+    return resolve_strategy(
+        strategy=strategy,
+        trade_func=trade_func,
+        strategy_module_name=strategy_module_name,
+        cfg=cfg,
+    )
 
 
 def _canonicalize_raw_signal_cols(df_in: pd.DataFrame) -> pd.DataFrame:
@@ -145,6 +102,7 @@ def _check_trade_calendar(
             check_start.strftime("%Y%m%d"),
             check_end.strftime("%Y%m%d"),
             exchange=cfg.tushare.exchange or "",
+            cfg=cfg,
         )
         if trade_days:
             actual_days = set(df_days.tolist())
@@ -285,6 +243,7 @@ def _resolve_trade_window(
     start_time: str,
     end_time: str,
     offset_days: int,
+    offset_clamp_log: bool | None = None,
 ) -> tuple[str, str, pd.Timestamp | None, pd.Timestamp | None]:
     start_eval = None
     end_eval = None
@@ -299,11 +258,13 @@ def _resolve_trade_window(
             start_time,
             end_time,
             offset_days,
+            cfg=cfg,
             exchange=cfg.tushare.exchange,
             cal_start=cfg.tushare.trade_cal_start,
             cal_end=cfg.tushare.trade_cal_end,
             allow_clamp=True,
             stock_code=stock_code,
+            offset_clamp_log=offset_clamp_log,
         )
 
     return start_time_read, end_time_read, start_eval, end_eval
@@ -314,6 +275,7 @@ def _read_price_df(
     stock_code: str,
     start_time_read: str,
     end_time_read: str,
+    cfg=None,
 ) -> tuple[pd.DataFrame, float]:
     t_read_start = time.perf_counter()
     df = read_ohlcv_from_mysql(
@@ -321,6 +283,7 @@ def _read_price_df(
         "stock",
         start_date=start_time_read,
         end_date=end_time_read,
+        cfg=cfg,
     )
     t_read_sec = time.perf_counter() - t_read_start
     return df, t_read_sec
@@ -337,10 +300,11 @@ def _apply_trade_func_and_state_machine(
     start_eval: pd.Timestamp | None,
     end_eval: pd.Timestamp | None,
     shift_t1_sell: bool = False,
+    aggregate_t1_stats: bool = True,
 ) -> tuple[pd.DataFrame | None, float, float, dict, str | None]:
     t1_stats = {"shift": 0, "shift_fail": 0}
     try:
-        from backtest.state_machine import get_t1_stats, reset_t1_stats
+        from core.trade_state_machine import get_t1_stats, reset_t1_stats
     except Exception:
         reset_t1_stats = None
         get_t1_stats = None
@@ -386,7 +350,7 @@ def _apply_trade_func_and_state_machine(
         if end_mask.any():
             buy_raw[end_mask] = False
 
-    from backtest.state_machine import apply_trade_state_machine
+    from core.trade_state_machine import apply_trade_state_machine
 
     code_val = str(df["stock_code"].iloc[0]) if "stock_code" in df.columns and len(df) > 0 else ""
     t_state_start = time.perf_counter()
@@ -397,6 +361,7 @@ def _apply_trade_func_and_state_machine(
         stock_code=code_val,
         print_on_shift=False,
         shift_t1_sell=bool(shift_t1_sell),
+        aggregate_t1_stats=bool(aggregate_t1_stats),
         cfg=cfg,
     )
     t_state_machine_sec = time.perf_counter() - t_state_start

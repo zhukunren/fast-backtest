@@ -15,65 +15,15 @@ from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.price_cache import PriceDataCache
 
 from ..allocation.segment import build_trade_windows_from_signals
-from ..trade_calendar import normalize_trade_days
-from .trade_segment_summary import build_trade_segments_summary_df
-
-
-_DETAIL_COLS = [
-    COL_TRADE_DATE,
-    COL_STOCK_CODE,
-    "buy_date",
-    "sell_date",
-    "trade_return",
-    "segment_rows",
-]
-_SUMMARY_COLS = [
-    "TopN后交易段交易笔数",
-    "TopN后交易段收益率为正的交易笔数",
-    "TopN后交易段收益率为负的交易笔数",
-    "TopN后交易段收益率为0的交易笔数",
-    "TopN后交易段平均每笔收益率",
-    "TopN后交易段胜率",
-]
-
-
-def _empty_topn_trade_segments_df() -> pd.DataFrame:
-    return pd.DataFrame(columns=_DETAIL_COLS)
-
-
-def _empty_topn_trade_segments_summary_df() -> pd.DataFrame:
-    return pd.DataFrame(columns=_SUMMARY_COLS)
-
-
-def _normalize_topn_df(df: pd.DataFrame) -> pd.DataFrame:
-    if df is None or df.empty:
-        return _empty_topn_trade_segments_df()
-    if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(df.columns):
-        raise DataValidationError("TopN 信号缺少 trade_date/stock_code 列。")
-
-    out = df.copy()
-    out[COL_TRADE_DATE] = pd.to_datetime(out[COL_TRADE_DATE], errors="raise").dt.normalize()
-    out[COL_STOCK_CODE] = out[COL_STOCK_CODE].astype(str).str.strip()
-    out = out.loc[out[COL_STOCK_CODE].ne("")].copy()
-    if out.empty:
-        return _empty_topn_trade_segments_df()
-
-    out = out.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
-    out = out.drop_duplicates(subset=[COL_TRADE_DATE, COL_STOCK_CODE], keep="first").reset_index(drop=True)
-    return out
-
-
-def _build_summary_df(details_df: pd.DataFrame) -> pd.DataFrame:
-    if details_df is None or details_df.empty:
-        return _empty_topn_trade_segments_summary_df()
-    trades_df = details_df.rename(
-        columns={
-            "buy_date": "买入日",
-            "sell_date": "卖出日",
-            "trade_return": "盈亏",
-        }
-    )
-    return build_trade_segments_summary_df(trades_df, prefix="TopN后交易段")
+from ..topn_trade_segments import (
+    build_topn_trade_segments_summary_df,
+    empty_topn_trade_segments_df,
+    empty_topn_trade_segments_summary_df,
+    finalize_topn_trade_segments_df,
+    normalize_topn_signal_df,
+)
+from ..trade_calendar import normalize_trade_days_index
+_DETAIL_COLS = empty_topn_trade_segments_df().columns.tolist()
 
 
 def _store_outputs(
@@ -85,8 +35,8 @@ def _store_outputs(
 ) -> None:
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
-    store.signals.topn_trade_segments_df = details_df.copy()
-    store.signals.topn_trade_segments_summary_df = summary_df.copy()
+    store.signals.topn_trade_segments_df = details_df
+    store.signals.topn_trade_segments_summary_df = summary_df
 
     if not write_outputs:
         return
@@ -105,7 +55,7 @@ def evaluate_topn_signal_trade_segments(
     execution_policy=None,
     cfg=None,
     logger=None,
-    trade_days: list[pd.Timestamp] | pd.DataFrame | None = None,
+    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     if cfg is None:
         raise DataValidationError("evaluate_topn_signal_trade_segments 需要显式传入 cfg。")
@@ -113,10 +63,10 @@ def evaluate_topn_signal_trade_segments(
         raise DataValidationError("evaluate_topn_signal_trade_segments 需要显式传入 execution_policy。")
     store = require_store(store, name="evaluate_topn_signal_trade_segments")
 
-    topn_df = _normalize_topn_df(signal_df)
+    topn_df = normalize_topn_signal_df(signal_df, drop_empty_codes=True)
     if topn_df.empty:
-        details_df = _empty_topn_trade_segments_df()
-        summary_df = _empty_topn_trade_segments_summary_df()
+        details_df = empty_topn_trade_segments_df()
+        summary_df = empty_topn_trade_segments_summary_df()
         _store_outputs(details_df=details_df, summary_df=summary_df, store=store, cfg=cfg)
         return details_df, summary_df
 
@@ -125,7 +75,7 @@ def evaluate_topn_signal_trade_segments(
     window_end: pd.Timestamp | None = None
     skipped = 0
     if trade_days is not None:
-        trade_days_idx = pd.DatetimeIndex(normalize_trade_days(trade_days, name="trade_days"))
+        trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
         signal_days_idx = pd.DatetimeIndex(eval_df[COL_TRADE_DATE]).normalize()
         missing_signal_days = signal_days_idx.difference(trade_days_idx)
         if len(missing_signal_days) > 0:
@@ -211,15 +161,8 @@ def evaluate_topn_signal_trade_segments(
                 }
             )
 
-    details_df = pd.DataFrame(rows, columns=_DETAIL_COLS) if rows else _empty_topn_trade_segments_df()
-    if not details_df.empty:
-        details_df[COL_TRADE_DATE] = pd.to_datetime(details_df[COL_TRADE_DATE], errors="raise").dt.normalize()
-        details_df["buy_date"] = pd.to_datetime(details_df["buy_date"], errors="raise").dt.normalize()
-        details_df["sell_date"] = pd.to_datetime(details_df["sell_date"], errors="raise").dt.normalize()
-        details_df["trade_return"] = pd.to_numeric(details_df["trade_return"], errors="coerce").fillna(0.0)
-        details_df["segment_rows"] = pd.to_numeric(details_df["segment_rows"], errors="coerce").fillna(0).astype(int)
-        details_df = details_df.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
-    summary_df = _build_summary_df(details_df)
+    details_df = finalize_topn_trade_segments_df(pd.DataFrame(rows, columns=_DETAIL_COLS))
+    summary_df = build_topn_trade_segments_summary_df(details_df)
     _store_outputs(details_df=details_df, summary_df=summary_df, store=store, cfg=cfg)
 
     ok = int(len(details_df))

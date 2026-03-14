@@ -17,7 +17,7 @@ from backtest.allocation.allocator import build_trade_segments
 from backtest.netvalue.positions import add_position_and_returns_cash, add_position_and_returns_close_auto
 from config import get_config
 from core.global_store import create_store
-from core.strategy_spec import get_strategy_spec, set_strategy_module
+from core.strategy_spec import get_strategy_spec
 from core.execution_policy import get_execution_policy
 from strategies.base import BaseStrategy
 
@@ -119,7 +119,7 @@ def _with_env(*, engine: str, sell_timing: str = "signal_close", tc_enable: str 
 def test_allocator_filters_window_end_signals_for_next_open():
     with _with_env(engine="legacy"):
         store = create_store()
-        set_strategy_module(AllocatorStrategy())
+        strategy = AllocatorStrategy()
 
         d0 = pd.Timestamp("2025-02-26")
         d1 = pd.Timestamp("2025-02-27")
@@ -162,7 +162,7 @@ def test_allocator_filters_window_end_signals_for_next_open():
 
         with patch("backtest.allocation.allocator.log_warn") as warn_mock:
             cfg = get_config()
-            spec = get_strategy_spec()
+            spec = get_strategy_spec(module=strategy)
             policy = get_execution_policy(cfg)
             out = build_trade_segments(
                 store=store,
@@ -185,7 +185,7 @@ def test_allocator_filters_window_end_signals_for_next_open():
 def test_allocator_preserves_full_trade_window_for_next_open():
     with _with_env(engine="legacy"):
         store = create_store()
-        set_strategy_module(AllocatorStrategy())
+        strategy = AllocatorStrategy()
 
         d0 = pd.Timestamp("2025-02-25")
         d1 = pd.Timestamp("2025-02-26")
@@ -216,7 +216,7 @@ def test_allocator_preserves_full_trade_window_for_next_open():
 
         with patch("backtest.allocation.allocator.log_warn") as warn_mock:
             cfg = get_config()
-            spec = get_strategy_spec()
+            spec = get_strategy_spec(module=strategy)
             policy = get_execution_policy(cfg)
             out = build_trade_segments(
                 store=store,
@@ -240,7 +240,7 @@ def test_allocator_preserves_full_trade_window_for_next_open():
 def test_allocator_filters_missing_volume_as_no_trade_day():
     with _with_env(engine="legacy", no_trade_day="1"):
         store = create_store()
-        set_strategy_module(AllocatorStrategy())
+        strategy = AllocatorStrategy()
 
         d0 = pd.Timestamp("2025-02-25")
         d1 = pd.Timestamp("2025-02-26")
@@ -280,7 +280,7 @@ def test_allocator_filters_missing_volume_as_no_trade_day():
         )
 
         cfg = get_config()
-        spec = get_strategy_spec()
+        spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
         out = build_trade_segments(
             store=store,
@@ -355,7 +355,7 @@ def test_slot_next_open_forces_final_exit():
 def test_broker_filters_window_end_signals_and_returns_flat_curve():
     with _with_env(engine="broker"):
         store = create_store()
-        set_strategy_module(BrokerStrategy())
+        strategy = BrokerStrategy()
 
         d0 = pd.Timestamp("2025-02-27")
         d1 = pd.Timestamp("2025-02-28")
@@ -382,7 +382,7 @@ def test_broker_filters_window_end_signals_and_returns_flat_curve():
 
         with patch("backtest.broker.runner.log_warn") as warn_mock:
             cfg = get_config()
-            spec = get_strategy_spec()
+            spec = get_strategy_spec(module=strategy)
             policy = get_execution_policy(cfg)
             out = run_broker_portfolio(
                 signal_df,

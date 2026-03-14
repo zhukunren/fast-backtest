@@ -27,7 +27,7 @@ from core.execution_policy import get_execution_policy
 from core.global_store import clear_memory_outputs, create_store
 from core.run_logger import get_run_logger
 from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
+from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from backtest import run_portfolio_backtest
 from backtest.metrics import compute_max_drawdown
 from strategies import load_strategy
@@ -162,7 +162,6 @@ def run_one(module: str) -> StrategyResult:
     clear_timing_cache()
 
     cfg = get_config(reload=True)
-    os.environ["TC_LIMIT_UP_PCT"] = str(cfg.trade_constraints.limit_up_pct)
     run_id = create_run_id()
     store = create_store()
     output_root = Path(cfg.paths.signal_data).parent
@@ -206,7 +205,6 @@ def run_one(module: str) -> StrategyResult:
 
     try:
         strategy = load_strategy(cfg.strategy.module)
-        set_strategy_module(strategy)
         print(f"[STRATEGY] 已加载策略: {strategy}")
     except Exception as e:
         logger.exception("strategy_load_failed module=%s", cfg.strategy.module)
@@ -218,8 +216,8 @@ def run_one(module: str) -> StrategyResult:
             error=str(e),
         )
 
-    spec = get_strategy_spec(reload=True)
-    risk_cfg = get_strategy_risk_config()
+    spec = get_strategy_spec(module=strategy)
+    risk_cfg = get_strategy_risk_config(module=strategy)
     meta = build_run_metadata(
         cfg,
         run_id=run_id,
@@ -246,6 +244,7 @@ def run_one(module: str) -> StrategyResult:
             spec=spec,
             execution_policy=policy,
             risk_cfg=risk_cfg,
+            strategy=strategy,
         )
     except Exception as e:
         meta["extra"]["status"] = "failed"

@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 from backtest.engine_metrics import backtest_results, build_trades_from_signals
 from backtest.netvalue.positions import add_position_and_returns_cash
 from backtest.signal.precheck import precheck_tradable
-from backtest.state_machine import apply_trade_state_machine
+from core.trade_state_machine import apply_trade_state_machine
 from core.execution_policy import ExecutionPolicy
 from core.global_store import MemoryStore
 from config import get_config

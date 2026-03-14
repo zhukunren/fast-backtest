@@ -65,6 +65,8 @@ def read_daily_from_mysql(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     columns: Optional[list[str]] = None,
+    *,
+    cfg=None,
 ) -> pd.DataFrame:
     """
     Read daily bars from MySQL/local source for stock/index symbol.
@@ -81,10 +83,10 @@ def read_daily_from_mysql(
 
     table_name = symbol_code.replace(".", "_")
     table_ident = _quote_sql_identifier(table_name, kind="table")
-    cfg = get_config()
+    cfg = cfg or get_config()
     db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
 
-    engine = _get_mysql_engine(db_name)
+    engine = _get_mysql_engine(db_name, cfg=cfg)
     if engine is None:
         raise DataSourceError(f"MySQL engine 为空: db={db_name!r} symbol_code={symbol_code!r}")
 
@@ -181,6 +183,8 @@ def read_thsindex_daily_from_mysql(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     columns: Optional[list[str]] = None,
+    *,
+    cfg=None,
 ) -> pd.DataFrame:
     """
     Read THS index daily bars from MySQL/local source.
@@ -201,10 +205,10 @@ def read_thsindex_daily_from_mysql(
     alt_table_name = None
     if "." in ths_index_code:
         alt_table_name = ths_index_code.replace(".", "_")
-    cfg = get_config()
+    cfg = cfg or get_config()
     db_name = cfg.mysql.ths_index_db
 
-    engine = _get_mysql_engine(db_name)
+    engine = _get_mysql_engine(db_name, cfg=cfg)
     if engine is None:
         raise DataSourceError(f"MySQL engine 为空: db={db_name!r} ths_index_code={ths_index_code!r}")
 
@@ -375,13 +379,13 @@ def read_thsindex_daily_from_mysql(
     return _select_ths_index_columns(df, used_columns)
 
 
-def read_thsindex_member_from_mysql(ths_index_code: str) -> pd.DataFrame:
+def read_thsindex_member_from_mysql(ths_index_code: str, *, cfg=None) -> pd.DataFrame:
     table_name = ths_index_code.lower().replace(".", "_")
     table_ident = _quote_sql_identifier(table_name, kind="table")
 
-    cfg = get_config()
+    cfg = cfg or get_config()
     db_name = cfg.mysql.ths_index_member_db
-    engine = _get_mysql_engine(db_name)
+    engine = _get_mysql_engine(db_name, cfg=cfg)
     if engine is None:
         raise DataSourceError(
             f"MySQL engine 为空: db={db_name!r} ths_index_code={ths_index_code!r}"
@@ -415,6 +419,8 @@ def read_ohlcv_from_mysql(
     symbol_type: str = "stock",
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
+    *,
+    cfg=None,
 ) -> pd.DataFrame:
     """
     Read minimum OHLCV columns required by strategies.
@@ -438,6 +444,7 @@ def read_ohlcv_from_mysql(
                     start_date=start_date,
                     end_date=end_date,
                     columns=req_cols,
+                    cfg=cfg,
                 )
                 if "volume" not in df.columns and "vol" in df.columns:
                     df["volume"] = df["vol"]

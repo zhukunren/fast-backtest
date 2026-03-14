@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -11,7 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.engine_metrics import backtest_results
-from backtest.state_machine import get_t1_stats, reset_t1_stats
+from core.trade_state_machine import get_t1_stats, reset_t1_stats
 from core.execution_policy import ExecutionPolicy
 
 
@@ -45,8 +44,6 @@ def test_benchmark_close_to_close() -> None:
 
 
 def test_t1_stats_not_doubled_in_backtest_results() -> None:
-    orig = os.environ.get("T1_LOG_AGG")
-    os.environ["T1_LOG_AGG"] = "1"
     reset_t1_stats()
     try:
         df = _price_df()
@@ -61,10 +58,6 @@ def test_t1_stats_not_doubled_in_backtest_results() -> None:
         stats = get_t1_stats(clear=True)
         assert stats.get("shift", 0) == 1, "T+1 shift stats should be counted once"
     finally:
-        if orig is None:
-            os.environ.pop("T1_LOG_AGG", None)
-        else:
-            os.environ["T1_LOG_AGG"] = orig
         reset_t1_stats()
 
 

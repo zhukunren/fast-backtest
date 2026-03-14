@@ -18,6 +18,7 @@ from core.constants import (
 )
 from core.exceptions import ConfigurationError
 from core.logging_utils import log_warn
+from core.reset_registry import register_reset_callback
 from core.returns_calculator import compute_positions_and_returns
 from core.normalizers import normalize_direction_series
 
@@ -41,9 +42,36 @@ def reset_net_value_jit_warning() -> None:
     _NET_VALUE_JIT_WARNED = False
 
 
+register_reset_callback(
+    "backtest.netvalue.positions.reset_net_value_jit_warning",
+    reset_net_value_jit_warning,
+)
+
+
 def _stable_net_value(daily_returns: pd.Series | np.ndarray) -> np.ndarray:
     growth = np.asarray(1.0 + np.asarray(daily_returns, dtype="float64"), dtype=np.longdouble)
     return np.cumprod(growth, dtype=np.longdouble).astype("float64")
+
+
+def _prepare_trade_frame(df: pd.DataFrame, *, date_col: str = COL_TRADE_DATE) -> pd.DataFrame:
+    out = df
+    if date_col in out.columns:
+        date_series = out[date_col]
+        if not pd.api.types.is_datetime64_any_dtype(date_series):
+            out = df.copy()
+            out[date_col] = pd.to_datetime(out[date_col], errors="raise").dt.normalize()
+            date_series = out[date_col]
+        if not date_series.is_monotonic_increasing:
+            out = out.sort_values(date_col, kind="mergesort")
+            if not isinstance(out.index, pd.RangeIndex):
+                out = out.reset_index(drop=True)
+            return out
+        if not isinstance(out.index, pd.RangeIndex):
+            return out.reset_index(drop=True)
+        return out
+    if not isinstance(out.index, pd.RangeIndex):
+        return out.reset_index(drop=True)
+    return out
 
 
 def _build_entry_exit_from_direction(
@@ -526,16 +554,7 @@ def add_position_and_returns(
     """
     计算日收益率，买入信号第二天开盘买，卖出信号第二天开盘卖。
     """
-    df = df.copy()
-    if COL_TRADE_DATE in df.columns:
-        if not pd.api.types.is_datetime64_any_dtype(df[COL_TRADE_DATE]):
-            df[COL_TRADE_DATE] = pd.to_datetime(df[COL_TRADE_DATE], errors="raise").dt.normalize()
-        if not df[COL_TRADE_DATE].is_monotonic_increasing:
-            df = df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
-        elif not isinstance(df.index, pd.RangeIndex):
-            df = df.reset_index(drop=True)
-    else:
-        df = df.reset_index(drop=True)
+    df = _prepare_trade_frame(df, date_col=COL_TRADE_DATE)
     # Pre-compute normalized directions as array to avoid per-row normalize_direction()
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     df[SIGNAL_COL_DIRECTION] = direction
@@ -559,11 +578,11 @@ def add_position_and_returns(
         sell_timing="next_open",
     )
 
-    df["position"] = pd.Series(positions, index=df.index, dtype=int)
+    df["position"] = positions
     df["buy_price"] = _buy_exec_price_series(df, buy_exec=buy_exec, buy_timing=buy_timing)
     df["sell_price"] = df["open"].where(sell_exec, np.nan)
-    df["daily_return"] = pd.Series(daily_returns, index=df.index, dtype="float64")
-    df["net_value"] = _stable_net_value(df["daily_return"])
+    df["daily_return"] = daily_returns
+    df["net_value"] = _stable_net_value(daily_returns)
     df = _force_final_exit_next_open(df)
     buy_exec_ser, sell_exec_ser = _infer_exec_flags_next_open(df)
     df["trade_return"] = _build_trade_return(
@@ -740,23 +759,13 @@ def add_position_and_returns_cash(
     if cfg is None:
         raise ConfigurationError("add_position_and_returns_cash 需要显式传入 cfg。")
     tc = get_tc(cfg)
-    df = df.copy()
+    df = _prepare_trade_frame(df, date_col="trade_date")
     stock_code_val = None
     stock_name_val = None
     if "stock_code" in df.columns and not df["stock_code"].empty:
         stock_code_val = str(df["stock_code"].iloc[0]).strip()
     if "stock_name" in df.columns and not df["stock_name"].empty:
         stock_name_val = str(df["stock_name"].iloc[0]).strip()
-    if "trade_date" in df.columns:
-        if not pd.api.types.is_datetime64_any_dtype(df["trade_date"]):
-            df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
-        if not df["trade_date"].is_monotonic_increasing:
-            df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        elif not isinstance(df.index, pd.RangeIndex):
-            df = df.reset_index(drop=True)
-    else:
-        df = df.reset_index(drop=True)
-
     policy = execution_policy
     if policy is None:
         raise ConfigurationError("execution_policy 不能为空：请显式传入 execution_policy。")
@@ -977,16 +986,7 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
     if not _NUMBA_AVAILABLE:
         raise ConfigurationError("numba not available")
 
-    df = df.copy()
-    if COL_TRADE_DATE in df.columns:
-        if not pd.api.types.is_datetime64_any_dtype(df[COL_TRADE_DATE]):
-            df[COL_TRADE_DATE] = pd.to_datetime(df[COL_TRADE_DATE], errors="raise").dt.normalize()
-        if not df[COL_TRADE_DATE].is_monotonic_increasing:
-            df = df.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
-        elif not isinstance(df.index, pd.RangeIndex):
-            df = df.reset_index(drop=True)
-    else:
-        df = df.reset_index(drop=True)
+    df = _prepare_trade_frame(df, date_col=COL_TRADE_DATE)
 
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     df[SIGNAL_COL_DIRECTION] = direction
@@ -1117,16 +1117,7 @@ def add_position_and_returns_close(
     - 买入信号第二天开盘买
     - 卖出信号当日收盘卖
     """
-    df = df.copy()
-    if "trade_date" in df.columns:
-        if not pd.api.types.is_datetime64_any_dtype(df["trade_date"]):
-            df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize()
-        if not df["trade_date"].is_monotonic_increasing:
-            df = df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        elif not isinstance(df.index, pd.RangeIndex):
-            df = df.reset_index(drop=True)
-    else:
-        df = df.reset_index(drop=True)
+    df = _prepare_trade_frame(df, date_col="trade_date")
     if cfg is None:
         raise ConfigurationError("add_position_and_returns_close 需要显式传入 cfg。")
     if execution_policy is None:
@@ -1143,8 +1134,6 @@ def add_position_and_returns_close(
         sell_timing=str(getattr(execution_policy, "sell_timing", "")),
         allow_intraday=allow_intraday,
     )
-    df["entry"] = pd.Series(entry, index=df.index, dtype=bool)
-    df["exit"] = pd.Series(exit_, index=df.index, dtype=bool)
 
     open_arr = pd.to_numeric(df["open"], errors="raise").to_numpy(dtype="float64", copy=False)
     close_arr = pd.to_numeric(df["close"], errors="raise").to_numpy(dtype="float64", copy=False)
@@ -1158,13 +1147,13 @@ def add_position_and_returns_close(
         sell_timing=str(getattr(execution_policy, "sell_timing", "")),
     )
 
-    df["position"] = pd.Series(positions, index=df.index, dtype=int)
-    buy_exec_ser = pd.Series(buy_exec, index=df.index, dtype=bool)
+    df["position"] = positions
     sell_exec_ser = pd.Series(sell_exec, index=df.index, dtype=bool)
-    df["buy_price"] = _buy_exec_price_series(df, buy_exec=buy_exec_ser, buy_timing=buy_timing)
+    buy_exec_ser = pd.Series(buy_exec, index=df.index, dtype=bool)
+    df["buy_price"] = _buy_exec_price_series(df, buy_exec=buy_exec, buy_timing=buy_timing)
     df["sell_price"] = df["close"].where(sell_exec_ser, np.nan)
-    df["daily_return"] = pd.Series(daily_return, index=df.index, dtype="float64")
-    df["net_value"] = _stable_net_value(df["daily_return"])
+    df["daily_return"] = daily_return
+    df["net_value"] = _stable_net_value(daily_return)
     df["trade_return"] = _build_trade_return(
         df["buy_price"],
         df["sell_price"],
@@ -1179,8 +1168,6 @@ def add_position_and_returns_close(
             sell_exec=sell_exec_ser,
             cfg=cfg,
         )
-
-    df.drop(columns=["entry", "exit"], inplace=True)
     return df
 
 

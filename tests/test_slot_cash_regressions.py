@@ -18,7 +18,7 @@ from backtest.netvalue.positions import add_position_and_returns_cash
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core.global_store import create_store
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
+from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies.base import BaseStrategy
 
 
@@ -186,11 +186,11 @@ def test_slot_trade_summary_marks_open_remainder_to_market_at_window_end():
 
 def test_allocator_caps_segments_within_explicit_trade_window():
     with _with_env(PORTFOLIO_ENGINE="legacy", TC_REQUIRE_NEXT_BAR="1"):
-        set_strategy_module(RegressionStrategy())
+        strategy = RegressionStrategy()
         store = create_store()
         cfg = get_config()
-        spec = get_strategy_spec()
-        risk_cfg = get_strategy_risk_config()
+        spec = get_strategy_spec(module=strategy)
+        risk_cfg = get_strategy_risk_config(module=strategy)
         policy = get_execution_policy(cfg)
 
         trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]).tolist()

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from core.constants import DIRECTION_BUY, SIGNAL_COL_DIRECTION
 from core.exceptions import ConfigurationError
 from core.global_store import MemoryStore, require_store
 from core.logging_utils import log_info, log_warn
@@ -15,13 +16,74 @@ from core.market_rules import register_st_codes
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from data import compute_trade_date_offset, get_all_stocks
 
+from .engine_one_stock import backtest_one_stock
+
+
+def _compact_batch_price_payload(price_df: pd.DataFrame | None) -> pd.DataFrame | None:
+    if not isinstance(price_df, pd.DataFrame) or price_df.empty:
+        return None
+    payload = price_df
+    if SIGNAL_COL_DIRECTION in payload.columns:
+        buy_mask = (payload[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).to_numpy(dtype=bool, copy=False)
+        if buy_mask.any():
+            first_buy_pos = int(buy_mask.argmax())
+            if first_buy_pos > 0:
+                payload = payload.iloc[first_buy_pos:]
+    if not isinstance(payload.index, pd.RangeIndex):
+        payload = payload.reset_index(drop=True)
+    payload.attrs["_normalized_price_frame"] = True
+    return payload
+
+
+def _run_batch_single_stock(
+    stock_code: str,
+    start_time: str,
+    end_time: str,
+    trade_func: callable | None,
+    *,
+    compute_metrics: bool,
+    return_payload: bool,
+    return_status: bool,
+    execution_policy=None,
+    resolved_window=None,
+    strategy_module_name: str | None = None,
+    aggregate_t1_stats: bool = True,
+    offset_clamp_log: bool = False,
+    cfg=None,
+    spec=None,
+):
+    item = backtest_one_stock(
+        stock_code,
+        start_time,
+        end_time,
+        trade_func,
+        compute_metrics=compute_metrics,
+        return_payload=return_payload,
+        return_status=return_status,
+        execution_policy=execution_policy,
+        resolved_window=resolved_window,
+        strategy_module_name=strategy_module_name,
+        aggregate_t1_stats=aggregate_t1_stats,
+        offset_clamp_log=offset_clamp_log,
+        include_detail_outputs=False,
+        cfg=cfg,
+        spec=spec,
+    )
+    if not return_payload or not isinstance(item, dict) or "summary" not in item:
+        return item
+    return {
+        "summary": item["summary"],
+        "stock_code": item.get("stock_code"),
+        "signal_df": item.get("signal_df"),
+        "price_df": _compact_batch_price_payload(item.get("price_df")),
+    }
+
 
 def run_backtest_all_stocks(
     start_time: str,
     end_time: str,
     trade_func: callable,
     *,
-    single_stock_runner: callable,
     store: MemoryStore,
     execution_policy=None,
     compute_metrics_override: bool | None = None,
@@ -48,11 +110,13 @@ def run_backtest_all_stocks(
                 start_time,
                 end_time,
                 offset_days,
+                cfg=cfg,
                 exchange=cfg.tushare.exchange,
                 cal_start=cfg.tushare.trade_cal_start,
                 cal_end=cfg.tushare.trade_cal_end,
                 allow_clamp=True,
                 stock_code="ALL",
+                offset_clamp_log=False,
             )
             start_eval = pd.to_datetime(start_time, format="%Y%m%d", errors="raise").normalize()
             end_eval = pd.to_datetime(end_time, format="%Y%m%d", errors="raise").normalize()
@@ -60,7 +124,7 @@ def run_backtest_all_stocks(
         except Exception as e:
             raise ConfigurationError(f"offset_days 总览计算失败: {e}") from e
 
-    all_stocks = get_all_stocks()
+    all_stocks = get_all_stocks(cfg=cfg)
 
     # Register ST stock codes for limit-price inference
     if "stock_name" in all_stocks.columns:
@@ -122,73 +186,57 @@ def run_backtest_all_stocks(
         store.signals.signal_data_dict.clear()
         store.prices.stock_data_dict.clear()
 
-    t1_prev = os.environ.get("T1_LOG_AGG")
-    offset_warn_prev = os.environ.get("OFFSET_CLAMP_LOG")
-    t1_log_agg = "1"
-    offset_clamp_log = "0"
-    os.environ["T1_LOG_AGG"] = t1_log_agg
-    os.environ["OFFSET_CLAMP_LOG"] = offset_clamp_log
-    try:
-        parallel_kwargs = dict(
-            n_jobs=n_jobs,
-            backend=joblib_backend,
-            batch_size=batch_size,
-            pre_dispatch="2*n_jobs",
-            return_as="generator",
+    parallel_kwargs = dict(
+        n_jobs=n_jobs,
+        backend=joblib_backend,
+        batch_size=batch_size,
+        pre_dispatch="2*n_jobs",
+        return_as="generator",
+    )
+    if joblib_backend == "loky":
+        parallel_kwargs["inner_max_num_threads"] = 1
+
+    iterable = stock_code_list if bool(cfg.run.quiet) else tqdm(stock_code_list)
+    results_iter = Parallel(**parallel_kwargs)(
+        delayed(_run_batch_single_stock)(
+            code,
+            start_time,
+            end_time,
+            worker_trade_func,
+            compute_metrics=compute_metrics,
+            return_payload=fast_pipeline,
+            return_status=True,
+            execution_policy=execution_policy,
+            resolved_window=resolved_window,
+            strategy_module_name=strategy_module_name,
+            aggregate_t1_stats=True,
+            offset_clamp_log=False,
+            cfg=cfg,
+            spec=worker_spec,
         )
-        if joblib_backend == "loky":
-            parallel_kwargs["inner_max_num_threads"] = 1
+        for code in iterable
+    )
 
-        iterable = stock_code_list if bool(cfg.run.quiet) else tqdm(stock_code_list)
-        results_iter = Parallel(**parallel_kwargs)(
-            delayed(single_stock_runner)(
-                code,
-                start_time,
-                end_time,
-                worker_trade_func,
-                compute_metrics=compute_metrics,
-                return_payload=fast_pipeline,
-                return_status=True,
-                execution_policy=execution_policy,
-                resolved_window=resolved_window,
-                strategy_module_name=strategy_module_name,
-                t1_log_agg=t1_log_agg,
-                offset_clamp_log=offset_clamp_log,
-                cfg=cfg,
-                spec=worker_spec,
-            )
-            for code in iterable
-        )
+    for item in results_iter:
+        if isinstance(item, dict) and item.get("_skip_reason"):
+            skip_items.append(item)
+            continue
+        if item is None:
+            continue
 
-        for item in results_iter:
-            if isinstance(item, dict) and item.get("_skip_reason"):
-                skip_items.append(item)
-                continue
-            if item is None:
-                continue
-
-            if fast_pipeline and isinstance(item, dict) and "summary" in item:
-                summary = item["summary"]
-                _collect_t1(summary)
-                all_results.append(summary)
-                sig = item.get("signal_df")
-                if isinstance(sig, pd.DataFrame) and (not sig.empty):
-                    store.signals.signal_data_dict[item.get("stock_code") or sig["stock_code"].iloc[0]] = sig
-                price_df = item.get("price_df")
-                if isinstance(price_df, pd.DataFrame) and (not price_df.empty):
-                    store.prices.stock_data_dict[item.get("stock_code")] = price_df
-            else:
-                _collect_t1(item)
-                all_results.append(item)
-    finally:
-        if t1_prev is None:
-            os.environ.pop("T1_LOG_AGG", None)
+        if fast_pipeline and isinstance(item, dict) and "summary" in item:
+            summary = item["summary"]
+            _collect_t1(summary)
+            all_results.append(summary)
+            sig = item.get("signal_df")
+            if isinstance(sig, pd.DataFrame) and (not sig.empty):
+                store.signals.signal_data_dict[item.get("stock_code") or sig["stock_code"].iloc[0]] = sig
+            price_df = item.get("price_df")
+            if isinstance(price_df, pd.DataFrame) and (not price_df.empty):
+                store.prices.stock_data_dict[item.get("stock_code")] = price_df
         else:
-            os.environ["T1_LOG_AGG"] = t1_prev
-        if offset_warn_prev is None:
-            os.environ.pop("OFFSET_CLAMP_LOG", None)
-        else:
-            os.environ["OFFSET_CLAMP_LOG"] = offset_warn_prev
+            _collect_t1(item)
+            all_results.append(item)
 
     log_info("[OK] 批量回测完成")
 
@@ -292,7 +340,7 @@ def run_backtest_all_stocks(
     if all_results:
         df_summary = pd.DataFrame(all_results)
         if fast_pipeline:
-            store.signals.backtest_summary_df = df_summary.copy()
+            store.signals.backtest_summary_df = df_summary
         elif write_outputs:
             output_root = Path(cfg.paths.signal_data).parent
             output_root.mkdir(parents=True, exist_ok=True)

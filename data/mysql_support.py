@@ -94,8 +94,8 @@ def _load_mysql_cfg_from_files() -> MysqlConfig | None:
     )
 
 
-def _get_mysql_engine(db_name: str):
-    cfg = get_config()
+def _get_mysql_engine(db_name: str, *, cfg=None):
+    cfg = cfg or get_config()
     url = cfg.mysql.sqlalchemy_url(db_name)
 
     engine = _MYSQL_ENGINE_CACHE.get(url)

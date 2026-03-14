@@ -15,7 +15,7 @@ from config import get_config
 from .local_source import _get_local_data_dir
 
 
-def get_all_stocks() -> pd.DataFrame:
+def get_all_stocks(*, cfg=None) -> pd.DataFrame:
     """
     Get all A-share stocks from local source or Tushare.
     """
@@ -35,7 +35,7 @@ def get_all_stocks() -> pd.DataFrame:
             raise DataValidationError(f"本地 stock_basic.csv 缺少列: {missing}")
         return data
 
-    cfg = get_config()
+    cfg = cfg or get_config()
     token = cfg.tushare.token
     try:
         import tushare as ts

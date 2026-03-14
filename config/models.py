@@ -39,7 +39,7 @@ class RunConfig:
     plot_net_value: bool
     compute_metrics: bool
     fast_pipeline: bool
-    build_trade_segments: bool
+    build_topn_trade_segments_report: bool
     profile_timing: bool
     quiet: bool
     apply_timing_in_trade_function: bool

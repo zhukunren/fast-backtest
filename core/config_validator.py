@@ -55,8 +55,10 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
         )
 
     # Extra-cost switches
-    if cfg.run.build_trade_segments:
-        warnings.append("build_trade_segments=1 adds per-signal segment extraction and slows down runs.")
+    if cfg.run.build_topn_trade_segments_report:
+        warnings.append(
+            "build_topn_trade_segments_report=1 adds per-signal TopN segment extraction and slows down runs."
+        )
 
     # Transaction cost validation
     try:

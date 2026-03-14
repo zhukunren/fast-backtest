@@ -8,6 +8,7 @@ from typing import Callable, Optional, Set, Tuple
 import numpy as np
 import pandas as pd
 from core.constants import COL_TRADE_DATE, COL_STOCK_CODE
+from core.reset_registry import register_reset_callback
 
 try:
     from numba import njit
@@ -23,15 +24,21 @@ def clear_timing_cache() -> None:
     _INDEX_TIMING_CACHE.clear()
 
 
+register_reset_callback(
+    "strategies.strategy_utils.clear_timing_cache",
+    clear_timing_cache,
+)
+
+
 def reset_t1_stats() -> None:
-    """兼容旧接口，直接复用 backtest.state_machine 实现。"""
-    from backtest.state_machine import reset_t1_stats as _reset
+    """兼容旧接口，直接复用通用状态机实现。"""
+    from core.trade_state_machine import reset_t1_stats as _reset
     return _reset()
 
 
 def get_t1_stats(*, clear: bool = True) -> dict:
-    """兼容旧接口，直接复用 backtest.state_machine 实现。"""
-    from backtest.state_machine import get_t1_stats as _get
+    """兼容旧接口，直接复用通用状态机实现。"""
+    from core.trade_state_machine import get_t1_stats as _get
     return _get(clear=clear)
 
 
@@ -362,7 +369,7 @@ def read_index_cached(
 
 
 """
-状态机逻辑已迁移至 backtest.state_machine。
+状态机逻辑已迁移至 core.trade_state_machine。
 此处仅保持兼容性的导出，避免双实现漂移。
 """
-from backtest.state_machine import apply_trade_state_machine  # noqa: E402,F401
+from core.trade_state_machine import apply_trade_state_machine  # noqa: E402,F401

@@ -111,8 +111,11 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
         plot_net_value=parse_bool(pick_env("PLOT_NET_VALUE", parser.get("run", "plot_net_value", fallback="1")), True),
         compute_metrics=parse_bool(pick_env("COMPUTE_METRICS", parser.get("run", "compute_metrics", fallback="1")), True),
         fast_pipeline=parse_bool(pick_env("FAST_PIPELINE", parser.get("run", "fast_pipeline", fallback="1")), True),
-        build_trade_segments=parse_bool(
-            pick_env("BUILD_TRADE_SEGMENTS", parser.get("run", "build_trade_segments", fallback="0")),
+        build_topn_trade_segments_report=parse_bool(
+            pick_env(
+                "BUILD_TOPN_TRADE_SEGMENTS_REPORT",
+                parser.get("run", "build_topn_trade_segments_report", fallback="0"),
+            ),
             False,
         ),
         profile_timing=parse_bool(pick_env("PROFILE_TIMING", parser.get("run", "profile_timing", fallback="0")), False),

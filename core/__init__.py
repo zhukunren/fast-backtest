@@ -20,11 +20,8 @@ from .global_store import MemoryStore, clear_memory_outputs, create_store
 from .strategy_spec import (
     RiskControlSpec,
     StrategySpec,
-    get_strategy_module,
     get_strategy_risk_config,
     get_strategy_spec,
-    resolve_trade_function,
-    set_strategy_module,
 )
 
 __all__ = [
@@ -43,9 +40,6 @@ __all__ = [
     "clear_memory_outputs",
     "create_store",
     "get_execution_policy",
-    "get_strategy_module",
     "get_strategy_risk_config",
     "get_strategy_spec",
-    "resolve_trade_function",
-    "set_strategy_module",
 ]

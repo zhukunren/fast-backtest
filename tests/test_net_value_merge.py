@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.netvalue.merge import merge_net_value_from_trading_dfs
 from core.global_store import create_store
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
+from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from core.execution_policy import get_execution_policy
 from config import get_config
 from core.exceptions import DataValidationError
@@ -43,11 +43,11 @@ def test_merge_respects_explicit_trade_days_window():
             "portfolio_num_i": 1,
         }
 
-    set_strategy_module(DummyStrategy())
+    strategy = DummyStrategy()
     store = create_store()
     cfg = get_config()
-    spec = get_strategy_spec()
-    risk_cfg = get_strategy_risk_config()
+    spec = get_strategy_spec(module=strategy)
+    risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
     explicit_trade_days = [
         pd.Timestamp("2024-01-02"),
@@ -79,11 +79,11 @@ def test_merge_requires_explicit_trade_days():
             "portfolio_num_i": 1,
         }
 
-    set_strategy_module(DummyStrategy())
+    strategy = DummyStrategy()
     store = create_store()
     cfg = get_config()
-    spec = get_strategy_spec()
-    risk_cfg = get_strategy_risk_config()
+    spec = get_strategy_spec(module=strategy)
+    risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
     trading = {
         "df_1_1": _make_trading_df([pd.Timestamp("2024-01-03")], with_dup=False),
@@ -108,11 +108,11 @@ def test_merge_rejects_processed_dates_outside_trade_days():
             "portfolio_num_i": 1,
         }
 
-    set_strategy_module(DummyStrategy())
+    strategy = DummyStrategy()
     store = create_store()
     cfg = get_config()
-    spec = get_strategy_spec()
-    risk_cfg = get_strategy_risk_config()
+    spec = get_strategy_spec(module=strategy)
+    risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
     trading = {
         "df_1_1": _make_trading_df(
@@ -141,11 +141,11 @@ def test_merge_builds_actual_trade_segment_summary_from_processed_returns():
             "portfolio_num_i": 1,
         }
 
-    set_strategy_module(DummyStrategy())
+    strategy = DummyStrategy()
     store = create_store()
     cfg = get_config()
-    spec = get_strategy_spec()
-    risk_cfg = get_strategy_risk_config()
+    spec = get_strategy_spec(module=strategy)
+    risk_cfg = get_strategy_risk_config(module=strategy)
     policy = get_execution_policy(cfg)
     trade_days = [
         pd.Timestamp("2024-01-02"),
@@ -216,12 +216,12 @@ def test_merge_actual_trade_segment_summary_uses_pre_risk_trade_details():
             "portfolio_num_i": 1,
         }
 
-    set_strategy_module(DummyStrategy())
+    strategy = DummyStrategy()
     store = create_store()
     cfg = get_config()
-    spec = get_strategy_spec()
+    spec = get_strategy_spec(module=strategy)
     policy = get_execution_policy(cfg)
-    risk_cfg_base = get_strategy_risk_config()
+    risk_cfg_base = get_strategy_risk_config(module=strategy)
     risk_cfg = SimpleNamespace(
         enabled=True,
         enable_nv=getattr(risk_cfg_base, "enable_nv", False),
@@ -299,11 +299,11 @@ def main():
             "portfolio_num_i": 1,
         }
 
-    set_strategy_module(DummyStrategy())
+    strategy = DummyStrategy()
     store = create_store()
     cfg = get_config()
-    spec = get_strategy_spec()
-    risk_cfg = get_strategy_risk_config()
+    spec = get_strategy_spec(module=strategy)
+    risk_cfg = get_strategy_risk_config(module=strategy)
     trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")]
     trading = {
         "df_1_1": _make_trading_df(trade_days, with_dup=True),

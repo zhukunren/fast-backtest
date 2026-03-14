@@ -116,17 +116,53 @@ def compute_positions_and_returns(
     buy_timing: str,
     sell_timing: str,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    positions = compute_positions(entry, exit_, allow_intraday=allow_intraday)
-    buy_exec, sell_exec = compute_exec_flags(entry, exit_, positions, allow_intraday=allow_intraday)
-    daily_returns = compute_daily_returns(
-        open_arr,
-        close_arr,
-        entry,
-        exit_,
-        positions,
-        allow_intraday=allow_intraday,
-        buy_timing=buy_timing,
-        sell_timing=sell_timing,
-    )
+    n = len(open_arr)
+    positions = np.zeros(n, dtype=int)
+    buy_exec = np.zeros(n, dtype=bool)
+    sell_exec = np.zeros(n, dtype=bool)
+    daily_returns = np.zeros(n, dtype="float64")
+
+    buy_timing = str(buy_timing).strip().lower() or "next_open"
+    sell_timing = str(sell_timing).strip().lower()
+
+    prev_pos = 0
+    for i in range(n):
+        e = bool(entry[i])
+        x = bool(exit_[i])
+
+        buy_now = prev_pos == 0 and e
+        if allow_intraday:
+            sell_now = ((prev_pos == 1) and x) or (buy_now and x)
+        else:
+            sell_now = (prev_pos == 1) and x
+        buy_exec[i] = buy_now
+        sell_exec[i] = sell_now
+
+        if prev_pos == 0 and e:
+            if x and (not allow_intraday):
+                curr_pos = 1
+            else:
+                curr_pos = 0 if x else 1
+        elif prev_pos == 1 and x:
+            curr_pos = 0
+        else:
+            curr_pos = prev_pos
+        positions[i] = curr_pos
+
+        if prev_pos == 0:
+            if e and buy_timing != "signal_close":
+                open_price = open_arr[i]
+                if open_price != 0:
+                    daily_returns[i] = close_arr[i] / open_price - 1.0
+        else:
+            prev_close = close_arr[i - 1] if i > 0 else 0.0
+            if prev_close != 0:
+                if x and sell_timing == "next_open":
+                    daily_returns[i] = open_arr[i] / prev_close - 1.0
+                else:
+                    daily_returns[i] = close_arr[i] / prev_close - 1.0
+
+        prev_pos = curr_pos
+
     return positions, buy_exec, sell_exec, daily_returns
 

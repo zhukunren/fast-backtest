@@ -15,7 +15,7 @@ from backtest.allocation.allocator import build_trade_segments
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core.global_store import create_store
-from core.strategy_spec import get_strategy_spec, set_strategy_module
+from core.strategy_spec import get_strategy_spec
 from strategies.base import BaseStrategy
 
 
@@ -126,12 +126,12 @@ def _build_inputs():
 def _run_allocator(empty_reentry_mode: str) -> dict[str, pd.DataFrame]:
     with _with_env(empty_reentry_mode):
         store = create_store()
-        set_strategy_module(ReentryStrategy())
+        strategy = ReentryStrategy()
         signal_df, trade_days, price_data = _build_inputs()
         for code, price_df in price_data.items():
             store.prices.stock_data_dict[code] = price_df
         cfg = get_config()
-        spec = get_strategy_spec()
+        spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
         return build_trade_segments(
             store=store,
@@ -169,9 +169,9 @@ def test_empty_reentry_mode_staggered_restarts_slot_layers_day_by_day():
 def test_allocator_keeps_full_trade_calendar_for_next_open_signal_on_penultimate_day():
     with _with_env("fill_all"):
         store = create_store()
-        set_strategy_module(ReentryStrategy())
+        strategy = ReentryStrategy()
         cfg = get_config()
-        spec = get_strategy_spec()
+        spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
 
         trade_days = pd.to_datetime(
@@ -215,9 +215,9 @@ def test_allocator_keeps_full_trade_calendar_for_next_open_signal_on_penultimate
 def test_allocator_supports_signal_close_entry_on_final_trade_day():
     with _with_env("fill_all", buy_timing="signal_close"):
         store = create_store()
-        set_strategy_module(ReentryStrategy())
+        strategy = ReentryStrategy()
         cfg = get_config()
-        spec = get_strategy_spec()
+        spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
 
         trade_days = pd.to_datetime(["2024-01-02", "2024-01-03"]).tolist()
@@ -263,9 +263,9 @@ def test_allocator_supports_signal_close_entry_on_final_trade_day():
 def test_allocator_signal_close_uses_current_bar_tradability_check():
     with _with_env("fill_all", buy_timing="signal_close", no_trade_day="1"):
         store = create_store()
-        set_strategy_module(ReentryStrategy())
+        strategy = ReentryStrategy()
         cfg = get_config()
-        spec = get_strategy_spec()
+        spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
 
         trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]).tolist()

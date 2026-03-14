@@ -28,7 +28,6 @@ def backtest_all_stocks(
         start_time,
         end_time,
         trade_func,
-        single_stock_runner=backtest_one_stock,
         store=store,
         execution_policy=execution_policy,
         compute_metrics_override=compute_metrics_override,

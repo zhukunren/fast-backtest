@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import math
-import os
 import re
 from typing import Tuple
 
 import pandas as pd
+
+from config import get_config
 
 from core.constants import (
     LIMIT_UP_PCT_CYTECH,
@@ -82,11 +83,11 @@ def infer_limit_pct(
     return up, down
 
 
-def resolve_main_limit_percent(*, limit_up_pct: float | None = None) -> float:
+def resolve_main_limit_percent(*, limit_up_pct: float | None = None, cfg=None) -> float:
     """
     读取配置中的主板涨停幅度（百分比）。
     - 优先使用显式传入的 limit_up_pct（小数）
-    - 否则尝试读取环境变量 TC_LIMIT_UP_PCT（小数）
+    - 否则读取 cfg.trade_constraints.limit_up_pct（未传 cfg 时使用 get_config()）
     - 若不可用或非法，回退到默认常量。
     """
     if limit_up_pct is not None:
@@ -94,7 +95,8 @@ def resolve_main_limit_percent(*, limit_up_pct: float | None = None) -> float:
         if math.isfinite(raw) and raw > 0:
             return raw
     try:
-        raw = float(os.environ.get("TC_LIMIT_UP_PCT", "").strip()) * 100.0
+        cfg_obj = cfg or get_config()
+        raw = float(getattr(cfg_obj.trade_constraints, "limit_up_pct", 0.0)) * 100.0
         if math.isfinite(raw) and raw > 0:
             return raw
     except Exception:

@@ -17,19 +17,7 @@ from backtest.netvalue.positions import add_position_and_returns_cash
 from backtest.allocation.allocator import build_trade_segments
 from config import get_config
 from core.global_store import create_store
-from core.strategy_spec import set_strategy_module
 from core.exceptions import ConfigurationError, DataValidationError
-
-
-class DummyStrategy:
-    STRATEGY_META = {
-        "sort_spec": [("score", False)],
-        "portfolio_num_j": 1,
-        "portfolio_num_i": 1,
-        "use_index_timing": False,
-        "use_board_timing": False,
-        "require_board_member": False,
-    }
 
 
 @contextmanager
@@ -90,7 +78,6 @@ def _fake_cfg():
 
 def test_build_trade_segments_requires_execution_policy():
     with _with_test_env():
-        set_strategy_module(DummyStrategy())
         store = create_store()
         trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")]
         signal_df = pd.DataFrame(

@@ -27,7 +27,7 @@ def get_trade_days(
     if cfg is None:
         raise DataValidationError("get_trade_days 需要显式传入 cfg。")
     exchange = exchange or cfg.tushare.exchange
-    days = get_trade_days_cached(start_date, end_date, exchange=exchange)
+    days = get_trade_days_cached(start_date, end_date, exchange=exchange, cfg=cfg)
     if not days:
         raise DataValidationError(
             f"trade_cal 为空：exchange={exchange!r} start_date={start_date!r} end_date={end_date!r}"

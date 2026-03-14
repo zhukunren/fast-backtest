@@ -124,15 +124,14 @@ def main() -> int:
             from strategies import load_strategy
             from core.global_store import create_store
             from core.execution_policy import get_execution_policy
-            from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
+            from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
             from backtest import run_portfolio_backtest
 
             cfg = get_config(reload=True)
             strategy = load_strategy(cfg.strategy.module)
-            set_strategy_module(strategy)
-            spec = get_strategy_spec(reload=True)
+            spec = get_strategy_spec(module=strategy)
             execution_policy = get_execution_policy(cfg)
-            risk_cfg = get_strategy_risk_config()
+            risk_cfg = get_strategy_risk_config(module=strategy)
 
             merged = run_portfolio_backtest(
                 "20250102",

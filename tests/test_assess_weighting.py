@@ -22,7 +22,7 @@ def _make_cfg():
             run_mode="assess",
             profile_timing=False,
             fast_pipeline=True,
-            build_trade_segments=False,
+            build_topn_trade_segments_report=False,
             clear_outputs=False,
             plot_net_value=False,
             quiet=True,

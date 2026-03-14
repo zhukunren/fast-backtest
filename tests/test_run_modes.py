@@ -22,7 +22,7 @@ def _make_cfg(mode: str):
             run_mode=mode,
             profile_timing=False,
             fast_pipeline=True,
-            build_trade_segments=False,
+            build_topn_trade_segments_report=False,
             clear_outputs=False,
             plot_net_value=False,
             quiet=True,
@@ -85,7 +85,7 @@ def test_curve_mode_runs_portfolio_net_value_pipeline():
 
     patches = _common_patches() + [
         patch("backtest.portfolio_runner.backtest_all_stocks", side_effect=_fake_backtest_all_stocks),
-        patch("backtest.portfolio_runner.save_signal_data", return_value=(top10_df, trade_days)),
+        patch("backtest.portfolio_runner.run_signal_pipeline", return_value=(top10_df, trade_days)),
         patch("backtest.portfolio_runner.build_trade_segments", return_value={"df_1_1": pd.DataFrame()}),
         patch("backtest.portfolio_runner.merge_net_value_from_trading_dfs", return_value=merged_df),
     ]
@@ -137,16 +137,18 @@ def test_curve_mode_preserves_full_trade_days_into_portfolio_stage():
     )
 
     def _fake_build_trade_segments(*args, **kwargs):
-        seen["trade_days_build"] = list(kwargs.get("trade_days") or [])
+        trade_days_val = kwargs.get("trade_days")
+        seen["trade_days_build"] = list(trade_days_val) if trade_days_val is not None else []
         return {"df_1_1": pd.DataFrame()}
 
     def _fake_merge(*args, **kwargs):
-        seen["trade_days_merge"] = list(kwargs.get("trade_days") or [])
+        trade_days_val = kwargs.get("trade_days")
+        seen["trade_days_merge"] = list(trade_days_val) if trade_days_val is not None else []
         return merged_df
 
     patches = _common_patches() + [
         patch("backtest.portfolio_runner.backtest_all_stocks", return_value=[{"stock_code": "000001.SZ"}]),
-        patch("backtest.portfolio_runner.save_signal_data", return_value=(top10_df, trade_days)),
+        patch("backtest.portfolio_runner.run_signal_pipeline", return_value=(top10_df, trade_days)),
         patch("backtest.portfolio_runner.build_trade_segments", side_effect=_fake_build_trade_segments),
         patch("backtest.portfolio_runner.merge_net_value_from_trading_dfs", side_effect=_fake_merge),
     ]
@@ -181,8 +183,8 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
     store = _make_store()
     seen = {
         "compute_override": None,
-        "save_signal_data_called": False,
-        "signal_build_trade_segments": None,
+        "run_signal_pipeline_called": False,
+        "build_topn_trade_segments_called": False,
         "build_trade_segments_called": False,
         "topn_eval_called": False,
         "topn_eval_trade_days": None,
@@ -197,9 +199,8 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
     top10_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["000001.SZ"], "direction": ["buy"]})
     trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
 
-    def _fake_save_signal_data(*args, **kwargs):
-        seen["save_signal_data_called"] = True
-        seen["signal_build_trade_segments"] = kwargs.get("build_trade_segments")
+    def _fake_run_signal_pipeline(*args, **kwargs):
+        seen["run_signal_pipeline_called"] = True
         return top10_df, trade_days
 
     def _fake_build_trade_segments(*args, **kwargs):
@@ -228,7 +229,11 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
 
     patches = _common_patches() + [
         patch("backtest.portfolio_runner.backtest_all_stocks", side_effect=_fake_backtest_all_stocks),
-        patch("backtest.portfolio_runner.save_signal_data", side_effect=_fake_save_signal_data),
+        patch("backtest.portfolio_runner.run_signal_pipeline", side_effect=_fake_run_signal_pipeline),
+        patch(
+            "backtest.portfolio_runner.build_all_trade_segments",
+            side_effect=lambda *args, **kwargs: seen.__setitem__("build_topn_trade_segments_called", True),
+        ),
         patch("backtest.portfolio_runner.build_trade_segments", side_effect=_fake_build_trade_segments),
         patch(
             "backtest.portfolio_runner.evaluate_topn_signal_trade_segments",
@@ -258,10 +263,10 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
             p.stop()
 
     assert seen["compute_override"] is False
-    assert seen["save_signal_data_called"] is True
-    assert seen["signal_build_trade_segments"] is False
+    assert seen["run_signal_pipeline_called"] is True
+    assert seen["build_topn_trade_segments_called"] is False
     assert seen["topn_eval_called"] is True
-    assert seen["topn_eval_trade_days"] == trade_days
+    assert list(seen["topn_eval_trade_days"]) == trade_days
     assert seen["build_trade_segments_called"] is True
     assert seen["stock_results_passed"] is None
     assert isinstance(seen["trading_dfs_passed"], dict)
@@ -287,7 +292,7 @@ def test_assess_mode_ignores_topn_trade_segment_failures():
             "backtest.portfolio_runner.backtest_all_stocks",
             return_value=[{"stock_code": "000001.SZ", "交易笔数": 1, "单笔平均收益率": 0.1}],
         ),
-        patch("backtest.portfolio_runner.save_signal_data", return_value=(top10_df, trade_days)),
+        patch("backtest.portfolio_runner.run_signal_pipeline", return_value=(top10_df, trade_days)),
         patch("backtest.portfolio_runner.build_trade_segments", return_value={"df_1_1": pd.DataFrame()}),
         patch("backtest.portfolio_runner.evaluate_topn_signal_trade_segments", side_effect=RuntimeError("boom")),
     ]

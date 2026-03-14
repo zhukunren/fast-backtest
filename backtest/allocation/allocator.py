@@ -23,11 +23,11 @@ from core.logging_utils import log_info, log_warn
 from core.market_rules import infer_limit_pct
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.price_cache import PriceDataCache
-from core.normalizers import is_empty_value, is_sell_signal, normalize_direction, normalize_direction_series
-from core.strategy_spec import resolve_trade_function
+from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
+from core.normalizers import normalize_direction_series
 
 from ..context import BacktestContext
-from ..trade_calendar import normalize_trade_days
+from ..trade_calendar import normalize_trade_days_index
 from .candidates import load_candidate_signals
 from .reentry_policy import EmptyReentryController
 
@@ -44,7 +44,7 @@ def build_trade_segments(
     store: MemoryStore,
     clear_outputs: bool = True,
     signal_df: Optional[pd.DataFrame] = None,
-    trade_days: Optional[list[pd.Timestamp] | pd.DataFrame] = None,
+    trade_days: Optional[pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame] = None,
     trade_func=None,
     execution_policy=None,
     ctx: BacktestContext | None = None,
@@ -62,7 +62,6 @@ def build_trade_segments(
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
     allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
-    trade_func = resolve_trade_function(trade_func)
     store = require_store(store, name="build_trade_segments")
 
     folders = [str(cfg.paths.return_date), str(cfg.paths.return_date_with_returns)]
@@ -78,26 +77,34 @@ def build_trade_segments(
     log_info("生成滚动交易列表中...")
 
     if signal_df is None or signal_df.empty:
-        raise DataValidationError("未提供 signal_df：请使用 save_signal_data(return_data=True) 传入本次回测的 TopN。")
-    signal_df = signal_df.copy()
-    if not pd.api.types.is_datetime64_any_dtype(signal_df[COL_TRADE_DATE]):
-        signal_df[COL_TRADE_DATE] = pd.to_datetime(signal_df[COL_TRADE_DATE], errors="raise").dt.normalize()
-    signal_df = signal_df.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
-    if not signal_df[COL_TRADE_DATE].is_monotonic_increasing:
-        raise AssertionError("signal_df trade_date 未按升序排列")
-    if SIGNAL_COL_DIRECTION in signal_df.columns:
-        signal_df[SIGNAL_COL_DIRECTION] = normalize_direction_series(signal_df[SIGNAL_COL_DIRECTION])
-    assert_sorted_unique(signal_df, [COL_TRADE_DATE, COL_STOCK_CODE], name="signal_df trade_date+stock_code")
-    assert_direction_values(signal_df, col=SIGNAL_COL_DIRECTION)
+        raise DataValidationError("未提供 signal_df：请使用 run_signal_pipeline(return_data=True) 传入本次回测的 TopN。")
     if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(signal_df.columns):
         raise DataValidationError("传入的 signal_df 缺少必要列（trade_date/stock_code），无法生成滚动交易列表。")
+    signal_attrs = signal_df.attrs
+    assume_normalized = bool(signal_attrs.get(SIGNAL_NORMALIZED_ATTR, False))
+    assume_sorted_date_code = bool(signal_attrs.get(SIGNAL_SORTED_DATE_CODE_ATTR, False))
     stock_df = signal_df
+    if not pd.api.types.is_datetime64_any_dtype(stock_df[COL_TRADE_DATE]):
+        stock_df = stock_df.copy()
+        stock_df[COL_TRADE_DATE] = pd.to_datetime(stock_df[COL_TRADE_DATE], errors="raise").dt.normalize()
+        assume_normalized = False
+        assume_sorted_date_code = False
+    if SIGNAL_COL_DIRECTION in stock_df.columns and not assume_normalized:
+        if stock_df is signal_df:
+            stock_df = stock_df.copy()
+        stock_df[SIGNAL_COL_DIRECTION] = normalize_direction_series(stock_df[SIGNAL_COL_DIRECTION])
+        assert_direction_values(stock_df, col=SIGNAL_COL_DIRECTION)
     if stock_df[COL_TRADE_DATE].isna().any():
         raise DataValidationError("TopN 信号存在无法解析的 trade_date（请检查 merged_signals.csv / signal_df）。")
 
-    stock_df[COL_STOCK_CODE] = stock_df[COL_STOCK_CODE].astype(str).str.strip()
-    if (stock_df[COL_STOCK_CODE] == "").any():
-        raise DataValidationError("TopN 信号存在空 stock_code（请检查 merged_signals.csv / signal_df）。")
+    if not assume_normalized:
+        if stock_df is signal_df:
+            stock_df = stock_df.copy()
+        stock_df[COL_STOCK_CODE] = stock_df[COL_STOCK_CODE].astype(str).str.strip()
+        if (stock_df[COL_STOCK_CODE] == "").any():
+            raise DataValidationError("TopN 信号存在空 stock_code（请检查 merged_signals.csv / signal_df）。")
+    elif not isinstance(stock_df.index, pd.RangeIndex):
+        stock_df = stock_df.reset_index(drop=True)
 
     if stock_df.empty:
         raise DataValidationError("TopN 信号为空，无法生成滚动交易列表。")
@@ -131,9 +138,13 @@ def build_trade_segments(
     if COL_STOCK_CODE not in sort_cols_full:
         sort_cols_full.append(COL_STOCK_CODE)
         sort_asc_full.append(True)
-    stock_df = stock_df.sort_values(sort_cols_full, ascending=sort_asc_full, kind="mergesort").reset_index(drop=True)
+    if not (assume_normalized and assume_sorted_date_code):
+        stock_df = stock_df.sort_values(sort_cols_full, ascending=sort_asc_full, kind="mergesort").reset_index(drop=True)
+        if not stock_df[COL_TRADE_DATE].is_monotonic_increasing:
+            raise AssertionError("signal_df trade_date 未按升序排列")
+        assert_sorted_unique(stock_df, [COL_TRADE_DATE, COL_STOCK_CODE], name="signal_df trade_date+stock_code")
 
-    trade_days_idx = pd.DatetimeIndex(normalize_trade_days(trade_days, name="trade_days"))
+    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
     if trade_days_idx.empty:
         raise DataValidationError("trade_days 过滤后为空：请检查传入的 trade_days 是否覆盖信号日期范围。")
     signal_days_idx = pd.DatetimeIndex(stock_df[COL_TRADE_DATE]).normalize()
@@ -158,13 +169,13 @@ def build_trade_segments(
                 f"已过滤 {end_day_filtered_topn} 条 trade_date={last_trade_day.strftime('%Y-%m-%d')}。"
             )
 
-    signals_by_date: Dict[pd.Timestamp, list[str]] = {
-        d: g[COL_STOCK_CODE].astype(str).tolist()
+    signals_by_date: Dict[pd.Timestamp, tuple[str, ...]] = {
+        d: tuple(g[COL_STOCK_CODE].astype(str).str.strip().tolist())
         for d, g in stock_df.groupby(COL_TRADE_DATE, sort=False)
     }
 
     # 候补信号（TopN 候选）用于递补：topn_candidate_factor>1 时尝试加载
-    candidate_by_date: Dict[pd.Timestamp, list[str]] = {}
+    candidate_by_date: Dict[pd.Timestamp, tuple[str, ...]] = {}
     cand_df = load_candidate_signals(
         sort_cols=sort_cols_full,
         sort_asc=sort_asc_full,
@@ -181,7 +192,7 @@ def build_trade_segments(
             if end_day_filtered_candidate:
                 cand_df = cand_df.loc[~last_mask].reset_index(drop=True)
         candidate_by_date = {
-            d: g[COL_STOCK_CODE].astype(str).tolist()
+            d: tuple(g[COL_STOCK_CODE].astype(str).str.strip().tolist())
             for d, g in cand_df.groupby(COL_TRADE_DATE, sort=False)
         }
     if end_day_filtered_candidate:
@@ -189,6 +200,27 @@ def build_trade_segments(
             "窗口末日候补信号无法 next_open 执行："
             f"已过滤 {end_day_filtered_candidate} 条 trade_date={trade_days[-1].strftime('%Y-%m-%d')}。"
         )
+
+    if candidate_by_date:
+        merged_signals_by_date: Dict[pd.Timestamp, tuple[str, ...]] = {}
+        for date, base_codes in signals_by_date.items():
+            extra_codes = candidate_by_date.get(date)
+            if not extra_codes:
+                merged_signals_by_date[date] = base_codes
+                continue
+            seen_codes = set(base_codes)
+            merged_codes = list(base_codes)
+            for code in extra_codes:
+                if code and code not in seen_codes:
+                    seen_codes.add(code)
+                    merged_codes.append(code)
+            merged_signals_by_date[date] = tuple(merged_codes)
+        for date, extra_codes in candidate_by_date.items():
+            if date in merged_signals_by_date:
+                continue
+            merged_signals_by_date[date] = tuple(code for code in extra_codes if code)
+    else:
+        merged_signals_by_date = signals_by_date
 
     next_date_map = {trade_days[i]: trade_days[i + 1] for i in range(len(trade_days) - 1)}
 
@@ -240,6 +272,10 @@ def build_trade_segments(
         return price_cache.get(code, allow_missing=allow_missing_stock_data)
 
     cons = cfg.trade_constraints
+    cons_enable_no_trade = bool(cons.enable_no_trade_day)
+    cons_enable_limit = bool(cons.enable_limit)
+    cons_require_next_bar = bool(cons.require_next_bar)
+    buy_is_signal_close = buy_timing == "signal_close"
     price_meta_cache: Dict[str, Dict[str, Any]] = {}
 
     def _get_price_meta(code: str, price_df: pd.DataFrame) -> Dict[str, Any]:
@@ -261,6 +297,7 @@ def build_trade_segments(
             "volume": (price_df["volume"].to_numpy(copy=False) if "volume" in price_df.columns else None),
             "sell_pos": np.flatnonzero(dirs == DIRECTION_SELL),
             "last_idx": int(len(price_df) - 1),
+            "window_last_idx": int(np.searchsorted(dates, full_window_end_np, side="right")) - 1,
             "stock_name": (str(price_df["stock_name"].iloc[0]).strip() if "stock_name" in price_df.columns and len(price_df) > 0 else None),
         }
         up_pct, down_pct = infer_limit_pct(
@@ -275,17 +312,11 @@ def build_trade_segments(
         return meta
 
     def _check_tradable_fast(meta: Dict[str, Any], idx: int) -> tuple[bool, str]:
-        def _is_finite_number(value: Any) -> bool:
-            try:
-                return bool(np.isfinite(float(value)))
-            except Exception:
-                return False
-
-        exec_idx = idx if buy_timing == "signal_close" else idx + 1
-        prev_idx = idx - 1 if buy_timing == "signal_close" else idx
+        exec_idx = idx if buy_is_signal_close else idx + 1
+        prev_idx = idx - 1 if buy_is_signal_close else idx
         if exec_idx > meta["last_idx"]:
             return False, "missing_price"
-        prev_close = meta["close"][prev_idx] if 0 <= prev_idx <= meta["last_idx"] else None
+        prev_close = meta["close"][prev_idx] if 0 <= prev_idx <= meta["last_idx"] else np.nan
         open_price = meta["open"][exec_idx]
         high_price = meta["high"][exec_idx]
         low_price = meta["low"][exec_idx]
@@ -293,19 +324,19 @@ def build_trade_segments(
         volume_arr = meta["volume"]
         volume = volume_arr[exec_idx] if volume_arr is not None else None
 
-        prev_close_ok = True if (buy_timing == "signal_close" and prev_close is None) else _is_finite_number(prev_close)
+        prev_close_ok = buy_is_signal_close or np.isfinite(prev_close)
         if not (
             prev_close_ok
-            and _is_finite_number(open_price)
-            and _is_finite_number(high_price)
-            and _is_finite_number(low_price)
-            and _is_finite_number(close_price)
+            and np.isfinite(open_price)
+            and np.isfinite(high_price)
+            and np.isfinite(low_price)
+            and np.isfinite(close_price)
         ):
-            if cons.require_next_bar:
+            if cons_require_next_bar:
                 return False, "missing_price"
             return True, "missing_price"
 
-        if cons.enable_no_trade_day:
+        if cons_enable_no_trade:
             no_trade = (
                 abs(open_price) <= FLOAT_TOLERANCE
                 or abs(high_price) <= FLOAT_TOLERANCE
@@ -322,14 +353,14 @@ def build_trade_segments(
             if no_trade:
                 return False, "no_trade_day"
 
-        if cons.enable_limit:
+        if cons_enable_limit:
             is_flat = (
                 abs(open_price - high_price) <= FLOAT_TOLERANCE
                 and abs(high_price - low_price) <= FLOAT_TOLERANCE
                 and abs(low_price - close_price) <= FLOAT_TOLERANCE
             )
-            if is_flat and _is_finite_number(prev_close) and float(prev_close) > FLOAT_TOLERANCE:
-                limit_up = prev_close * (1.0 + float(meta["limit_up_pct"]))
+            if is_flat and np.isfinite(prev_close) and prev_close > FLOAT_TOLERANCE:
+                limit_up = prev_close * (1.0 + meta["limit_up_pct"])
                 if close_price >= limit_up - FLOAT_TOLERANCE:
                     return False, "limit_locked"
 
@@ -352,9 +383,26 @@ def build_trade_segments(
         lows = meta["low"]
         dirs = meta["dir"]
         volume_arr = meta["volume"]
+        append_row = rows.append
+        if volume_arr is None:
+            for pos in range(start, end + 1):
+                dir_val = DIRECTION_SELL if (force_sell_at_end and pos == end) else dirs[pos]
+                append_row(
+                    {
+                        COL_TRADE_DATE: dates[pos],
+                        COL_STOCK_CODE: codes[pos],
+                        "open": opens[pos],
+                        "close": closes[pos],
+                        "high": highs[pos],
+                        "low": lows[pos],
+                        SIGNAL_COL_DIRECTION: dir_val,
+                        "volume": np.nan,
+                    }
+                )
+            return
         for pos in range(start, end + 1):
             dir_val = DIRECTION_SELL if (force_sell_at_end and pos == end) else dirs[pos]
-            rows.append(
+            append_row(
                 {
                     COL_TRADE_DATE: dates[pos],
                     COL_STOCK_CODE: codes[pos],
@@ -363,17 +411,17 @@ def build_trade_segments(
                     "high": highs[pos],
                     "low": lows[pos],
                     SIGNAL_COL_DIRECTION: dir_val,
-                    "volume": (volume_arr[pos] if volume_arr is not None else np.nan),
+                    "volume": volume_arr[pos],
                 }
             )
 
-    avail_by_date: Dict[np.datetime64, list[int]] = {}
+    avail_by_day_idx: list[list[int]] = [[] for _ in range(len(trade_days_np))]
 
     def _schedule_slot(slot_idx: int) -> None:
         last_date_val = rows_list[slot_idx][-1][COL_TRADE_DATE]
-        last_date_np = np.datetime64(last_date_val, "ns")
-        if last_date_np in trade_day_index:
-            avail_by_date.setdefault(last_date_np, []).append(slot_idx)
+        day_idx = trade_day_index.get(np.datetime64(last_date_val, "ns"))
+        if day_idx is not None:
+            avail_by_day_idx[day_idx].append(slot_idx)
 
     for slot_idx in range(len(rows_list)):
         _schedule_slot(slot_idx)
@@ -384,26 +432,25 @@ def build_trade_segments(
     skip_no_next_bar = 0
     skip_no_trade = 0
     skip_limit = 0
+    use_fill_all_reentry = empty_reentry_mode == "fill_all"
+    load_price_df = _load_price_df
+    get_price_meta = _get_price_meta
+    check_tradable_fast = _check_tradable_fast
+    append_segment_rows = _append_segment_rows
+    schedule_slot = _schedule_slot
     with tqdm(total=total, desc="处理中", disable=bool(cfg.run.quiet)) as pbar:
         slot_count = len(keys)
         for day_idx in range(len(trade_days)):
             date = trade_days[day_idx]
             date_np = trade_days_np[day_idx]
-            base_signals = signals_by_date.get(date, [])
-            extra_signals = candidate_by_date.get(date, [])
-            signals: list[str] = []
-            seen_signals: set[str] = set()
-            for code in base_signals + extra_signals:
-                c = str(code).strip()
-                if c and c not in seen_signals:
-                    seen_signals.add(c)
-                    signals.append(c)
+            signals = merged_signals_by_date.get(date, ())
             sig_idx = 0
 
-            slots_to_process = avail_by_date.pop(date_np, [])
+            slots_to_process = avail_by_day_idx[day_idx]
             if not slots_to_process:
                 pbar.update(slot_count)
                 continue
+            avail_by_day_idx[day_idx] = []
 
             next_date = next_date_map.get(date)
             if next_date is None and buy_timing != "signal_close":
@@ -411,21 +458,22 @@ def build_trade_segments(
                 continue
 
             slots_to_process.sort()
-            eligible_open_slots = reentry_controller.eligible_open_slots(
-                day_idx=day_idx,
-                signals_present=bool(signals),
-                slots_to_process=slots_to_process,
-                rows_list=rows_list,
-            )
+            eligible_open_slots = None
+            if not use_fill_all_reentry:
+                eligible_open_slots = reentry_controller.eligible_open_slots(
+                    day_idx=day_idx,
+                    signals_present=bool(signals),
+                    slots_to_process=slots_to_process,
+                    rows_list=rows_list,
+                )
             for slot_idx in slots_to_process:
                 rows = rows_list[slot_idx]
 
                 last_row = rows[-1]
-                stock_code_val = last_row.get(COL_STOCK_CODE)
-                row_is_empty = is_empty_value(stock_code_val)
-                last_dir = normalize_direction(last_row.get(SIGNAL_COL_DIRECTION))
-                allow_reentry = (not row_is_empty) and is_sell_signal(last_dir)
-                can_open_today = slot_idx in eligible_open_slots
+                stock_code_val = last_row[COL_STOCK_CODE]
+                row_is_empty = stock_code_val is None or stock_code_val == ""
+                allow_reentry = (not row_is_empty) and last_row[SIGNAL_COL_DIRECTION] == DIRECTION_SELL
+                can_open_today = use_fill_all_reentry or (slot_idx in eligible_open_slots)
 
                 assigned = False
                 if can_open_today and (row_is_empty or allow_reentry):
@@ -434,7 +482,7 @@ def build_trade_segments(
                         sig_idx += 1
 
                         try:
-                            price_df = _load_price_df(code)
+                            price_df = load_price_df(code)
                         except PriceDataError:
                             if not allow_missing_stock_data:
                                 raise
@@ -446,9 +494,9 @@ def build_trade_segments(
                             skip_missing_price += 1
                             continue
 
-                        meta = _get_price_meta(code, price_df)
+                        meta = get_price_meta(code, price_df)
                         dates_arr = meta["dates"]
-                        last_allowed_idx = int(np.searchsorted(dates_arr, full_window_end_np, side="right")) - 1
+                        last_allowed_idx = meta["window_last_idx"]
                         if last_allowed_idx < 0:
                             skip_missing_price += 1
                             continue
@@ -465,7 +513,7 @@ def build_trade_segments(
                             skip_missing_price += 1
                             continue
 
-                        ok, reason = _check_tradable_fast(meta, idx)
+                        ok, reason = check_tradable_fast(meta, idx)
                         if not ok:
                             if reason == "no_trade_day":
                                 skip_no_trade += 1
@@ -500,12 +548,12 @@ def build_trade_segments(
                             volume_arr = meta["volume"]
                             last_row["volume"] = volume_arr[idx] if volume_arr is not None else np.nan
                             if seg_end > idx:
-                                _append_segment_rows(
+                                append_segment_rows(
                                     rows, meta, idx + 1, seg_end,
                                     force_sell_at_end=force_sell_end,
                                 )
                         else:
-                            _append_segment_rows(
+                            append_segment_rows(
                                 rows, meta, idx, seg_end,
                                 force_sell_at_end=force_sell_end,
                             )
@@ -528,7 +576,7 @@ def build_trade_segments(
                     )
 
                 if next_date is not None:
-                    _schedule_slot(slot_idx)
+                    schedule_slot(slot_idx)
 
             pbar.update(slot_count)
 

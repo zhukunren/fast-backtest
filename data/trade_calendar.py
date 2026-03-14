@@ -25,11 +25,10 @@ def _get_local_data_dir() -> Path | None:
     return None
 
 
-def _offset_clamp_log_enabled() -> bool:
-    val = os.environ.get("OFFSET_CLAMP_LOG", "")
-    if val is None or str(val).strip() == "":
+def _should_log_offset_clamp(enabled: bool | None) -> bool:
+    if enabled is None:
         return True
-    return str(val).strip().lower() not in {"0", "false", "no", "off"}
+    return bool(enabled)
 
 
 def _parse_date_yyyymmdd_or_iso(value):
@@ -50,7 +49,19 @@ def _parse_date_yyyymmdd_or_iso(value):
     return pd.Timestamp(ts_val).normalize()
 
 
-def get_trade_calendar(start_date: str, end_date: str, exchange: str = "") -> pd.DataFrame:
+def _resolve_tushare_runtime(*, cfg=None, exchange: str = "") -> tuple[str, str]:
+    cfg = cfg or get_config()
+    return (exchange or cfg.tushare.exchange, cfg.tushare.token)
+
+
+def get_trade_calendar(
+    start_date: str,
+    end_date: str,
+    exchange: str = "",
+    *,
+    cfg=None,
+    token: str | None = None,
+) -> pd.DataFrame:
     """
     获取交易日历。
     """
@@ -71,9 +82,8 @@ def get_trade_calendar(start_date: str, end_date: str, exchange: str = "") -> pd
             df = df.sort_values("cal_date", kind="mergesort").reset_index(drop=True)
             return df
 
-    cfg = get_config()
-    exchange_val = exchange or cfg.tushare.exchange
-    token = cfg.tushare.token
+    exchange_val, cfg_token = _resolve_tushare_runtime(cfg=cfg, exchange=exchange)
+    token = cfg_token if token is None else token
     try:
         import tushare as ts
     except Exception as e:
@@ -96,8 +106,8 @@ def get_trade_calendar(start_date: str, end_date: str, exchange: str = "") -> pd
 
 
 @lru_cache(maxsize=32)
-def _cached_trade_days(cal_start: str, cal_end: str, exchange: str) -> tuple[pd.Timestamp, ...]:
-    cal = get_trade_calendar(cal_start, cal_end, exchange=exchange or "")
+def _cached_trade_days(cal_start: str, cal_end: str, exchange: str, token: str) -> tuple[pd.Timestamp, ...]:
+    cal = get_trade_calendar(cal_start, cal_end, exchange=exchange or "", token=token or "")
     if cal is None or cal.empty:
         raise DataSourceError(
             f"trade_cal 为空: exchange={exchange!r} start_date={cal_start!r} end_date={cal_end!r}"
@@ -124,6 +134,8 @@ def compute_trade_date_offset(
     cal_end: str | None = None,
     allow_clamp: bool = False,
     stock_code: str | None = None,
+    offset_clamp_log: bool | None = None,
+    cfg=None,
 ) -> tuple[str, str]:
     """
     按交易日计算回测区间偏移（预热/缓冲）。
@@ -142,6 +154,10 @@ def compute_trade_date_offset(
     buffer_days = max(30, offset_days * 2 + 30)
     auto_start = start_ts - pd.Timedelta(days=buffer_days)
     auto_end = end_ts + pd.Timedelta(days=buffer_days)
+
+    if cfg is not None:
+        cal_start = cal_start or getattr(cfg.tushare, "trade_cal_start", None)
+        cal_end = cal_end or getattr(cfg.tushare, "trade_cal_end", None)
 
     if cal_start:
         cal_start_ts = _parse_date_yyyymmdd_or_iso(cal_start)
@@ -163,7 +179,8 @@ def compute_trade_date_offset(
 
     cal_start_str = cal_start_ts.strftime("%Y%m%d")
     cal_end_str = cal_end_ts.strftime("%Y%m%d")
-    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange or "")
+    exchange_val, token = _resolve_tushare_runtime(cfg=cfg, exchange=exchange)
+    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange_val or "", token or "")
 
     start_idx = bisect_left(trade_days, start_ts)
     if start_idx >= len(trade_days):
@@ -185,7 +202,7 @@ def compute_trade_date_offset(
             )
         start_offset_idx = max(0, start_offset_idx)
         end_offset_idx = min(len(trade_days) - 1, end_offset_idx)
-        if _offset_clamp_log_enabled():
+        if _should_log_offset_clamp(offset_clamp_log):
             global _OFFSET_CLAMP_WARNED
             if not _OFFSET_CLAMP_WARNED:
                 _OFFSET_CLAMP_WARNED = True
@@ -208,6 +225,7 @@ def get_trade_days_cached(
     end_date: str,
     *,
     exchange: str = "",
+    cfg=None,
 ) -> list[pd.Timestamp]:
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
@@ -218,7 +236,8 @@ def get_trade_days_cached(
 
     cal_start_str = start_ts.strftime("%Y%m%d")
     cal_end_str = end_ts.strftime("%Y%m%d")
-    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange or "")
+    exchange_val, token = _resolve_tushare_runtime(cfg=cfg, exchange=exchange)
+    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange_val or "", token or "")
     return [d for d in trade_days if start_ts <= d <= end_ts]
 
 

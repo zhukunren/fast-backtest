@@ -19,7 +19,7 @@ from core.exceptions import TradeSegmentError
 from core.invariants import assert_sorted_unique, ensure_trade_date_normalized
 from core.normalizers import normalize_direction_series
 
-from ..state_machine import apply_trade_state_machine
+from core.trade_state_machine import apply_trade_state_machine
 
 
 _WINDOW_COLS = [

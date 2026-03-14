@@ -38,6 +38,11 @@ pydantic_validate_sample = 200
 - 交易记录（`build_trades_from_signals` / `maybe_validate_trade_records`）→ `TradeRecord`
 - 回测指标（`backtest_results`）→ `BacktestMetrics`
 
+补充：Pydantic 负责行记录级数据校验；运行期的轻量类型契约由普通 Python 类型承担，例如：
+- `core/strategy_protocol.py:StrategyLike`：约束策略对象至少提供 `trade_function(df) -> DataFrame`
+- `backtest/context.py:BacktestContext`：显式收拢 `cfg/spec/execution_policy/risk_cfg/store/strategy`
+- `backtest/trade_calendar.py:normalize_trade_days_index()`：runner 层统一把 `trade_days` 规范化为 `pd.DatetimeIndex`
+
 ---
 
 ## 模型列表
@@ -523,6 +528,6 @@ records = [SignalRecord(**d) for d in df.to_dict('records')]
 
 ---
 
-**文档版本**: 1.2
-**最后更新**: 2026-02-05
+**文档版本**: 1.3
+**最后更新**: 2026-03-14
 **维护者**: Claude Code

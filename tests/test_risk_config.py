@@ -8,7 +8,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.strategy_spec import get_strategy_risk_config
-from core.strategy_spec import set_strategy_module
 
 
 def _make_module(meta):
@@ -28,8 +27,7 @@ def main():
             "lock_dd": -0.12,
         },
     })
-    set_strategy_module(mod)
-    cfg = get_strategy_risk_config()
+    cfg = get_strategy_risk_config(module=mod)
     assert cfg.enable_nv is True
     assert cfg.enable_dd is False
     assert abs(cfg.warn_dd + 0.05) < 1e-9
@@ -39,8 +37,7 @@ def main():
         "portfolio_num_j": 1,
         "portfolio_num_i": 1,
     })
-    set_strategy_module(mod2)
-    cfg2 = get_strategy_risk_config()
+    cfg2 = get_strategy_risk_config(module=mod2)
     assert cfg2.enable_nv is False
     assert cfg2.enable_dd is False
 

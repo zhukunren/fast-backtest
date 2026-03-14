@@ -1,0 +1,101 @@
+"""
+Runtime helpers for explicit strategy resolution.
+"""
+from __future__ import annotations
+
+from threading import RLock
+from typing import Any, cast
+
+from core.exceptions import StrategyError
+from core.strategy_protocol import StrategyLike, TradeFunction
+from core.reset_registry import register_reset_callback
+from strategies import load_strategy
+
+_LOADED_STRATEGY_CACHE: dict[str, StrategyLike] = {}
+_LOADED_STRATEGY_LOCK = RLock()
+
+
+def clear_loaded_strategy_cache(*, module_name: str | None = None) -> None:
+    """Clear cached loaded strategy instances used by worker processes."""
+    with _LOADED_STRATEGY_LOCK:
+        if module_name is None:
+            _LOADED_STRATEGY_CACHE.clear()
+            return
+        key = str(module_name or "").strip()
+        if key:
+            _LOADED_STRATEGY_CACHE.pop(key, None)
+
+
+register_reset_callback(
+    "core.strategy_runtime.clear_loaded_strategy_cache",
+    clear_loaded_strategy_cache,
+)
+
+
+def strategy_from_trade_func(trade_func: TradeFunction | None) -> StrategyLike | None:
+    owner = getattr(trade_func, "__self__", None)
+    return cast(StrategyLike | None, owner if owner is not None else None)
+
+
+def load_strategy_cached(module_name: str) -> StrategyLike:
+    key = str(module_name or "").strip()
+    if not key:
+        raise StrategyError("strategy module 不能为空。")
+    with _LOADED_STRATEGY_LOCK:
+        strategy = _LOADED_STRATEGY_CACHE.get(key)
+        if strategy is None:
+            strategy = load_strategy(key)
+            _LOADED_STRATEGY_CACHE[key] = strategy
+        return strategy
+
+
+def resolve_strategy(
+    *,
+    strategy: StrategyLike | None = None,
+    trade_func: TradeFunction | None = None,
+    strategy_module_name: str | None = None,
+    cfg=None,
+) -> StrategyLike | None:
+    if strategy is not None:
+        return strategy
+
+    inferred = strategy_from_trade_func(trade_func)
+    if inferred is not None:
+        return inferred
+
+    module_name = str(strategy_module_name or getattr(getattr(cfg, "strategy", None), "module", "")).strip()
+    if module_name:
+        return load_strategy_cached(module_name)
+
+    return None
+
+
+def resolve_trade_callable(
+    *,
+    trade_func: TradeFunction | None = None,
+    strategy: StrategyLike | None = None,
+    strategy_module_name: str | None = None,
+    cfg=None,
+) -> TradeFunction:
+    if callable(trade_func):
+        return trade_func
+
+    strategy_obj = resolve_strategy(
+        strategy=strategy,
+        trade_func=trade_func,
+        strategy_module_name=strategy_module_name,
+        cfg=cfg,
+    )
+    fn = getattr(strategy_obj, "trade_function", None)
+    if not callable(fn):
+        raise StrategyError("无法解析可调用的 strategy.trade_function。")
+    return fn
+
+
+__all__ = [
+    "clear_loaded_strategy_cache",
+    "load_strategy_cached",
+    "resolve_strategy",
+    "resolve_trade_callable",
+    "strategy_from_trade_func",
+]

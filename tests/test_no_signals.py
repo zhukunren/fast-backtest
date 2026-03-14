@@ -11,9 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.signal.processor import save_signal_data
+from backtest.signal.processor import run_signal_pipeline
 from core.global_store import create_store
-from core.strategy_spec import set_strategy_module
 from core.exceptions import SignalExtractionError
 
 
@@ -48,7 +47,7 @@ def _with_test_env():
 
 
 def main():
-    set_strategy_module(DummyStrategy())
+    strategy = DummyStrategy()
     store = create_store()
     trade_days = [pd.Timestamp("2024-01-02")]
 
@@ -59,8 +58,8 @@ def main():
                 from core.strategy_spec import get_strategy_spec
 
                 cfg = get_config()
-                spec = get_strategy_spec()
-                save_signal_data(store=store, return_data=True, cfg=cfg, spec=spec)
+                spec = get_strategy_spec(module=strategy)
+                run_signal_pipeline(store=store, return_data=True, cfg=cfg, spec=spec)
             except SignalExtractionError:
                 print("[OK] no_signals fast_pipeline")
                 return

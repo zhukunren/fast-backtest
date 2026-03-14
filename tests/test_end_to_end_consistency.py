@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 from config import get_config
 from core.global_store import create_store
 from core.execution_policy import get_execution_policy
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
+from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies.base import BaseStrategy
 from backtest.allocation.allocator import build_trade_segments
 from backtest.netvalue.merge import merge_net_value_from_trading_dfs
@@ -126,11 +126,10 @@ def _run_once(engine: str) -> pd.DataFrame:
     with _with_env(engine):
         store = create_store()
         strategy = DummyStrategy()
-        set_strategy_module(strategy)
         cfg = get_config()
-        spec = get_strategy_spec()
+        spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
-        risk_cfg = get_strategy_risk_config()
+        risk_cfg = get_strategy_risk_config(module=strategy)
 
         signal_df, trade_days, price_df = _build_inputs()
         store.prices.stock_data_dict["000001.SZ"] = price_df

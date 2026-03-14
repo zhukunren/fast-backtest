@@ -38,8 +38,9 @@ from backtest import run_portfolio_backtest
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core.global_store import MemoryStore, clear_memory_outputs, create_store
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec, set_strategy_module
+from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies import load_strategy
+from strategies.strategy_utils import clear_timing_cache
 from .logger import get_logger
 from .strategy_security import validate_strategy_path_security
 
@@ -79,6 +80,7 @@ class BacktestExecutor:
         # 清理内存缓存
         store = create_store()
         self._store = store
+        clear_timing_cache()
         clear_memory_outputs(store=store)
 
         # 动态加载策略
@@ -91,7 +93,6 @@ class BacktestExecutor:
                 end_time,
             )
             strategy = load_strategy(str(strategy_path))
-            set_strategy_module(strategy)
         except Exception as e:
             self.logger.exception("策略加载失败: %s", e)
             if isinstance(e, ValueError):
@@ -101,9 +102,9 @@ class BacktestExecutor:
         # 执行回测
         try:
             cfg = get_config()
-            spec = get_strategy_spec()
+            spec = get_strategy_spec(module=strategy)
             execution_policy = get_execution_policy(cfg)
-            risk_cfg = get_strategy_risk_config()
+            risk_cfg = get_strategy_risk_config(module=strategy)
             merged_df = run_portfolio_backtest(
                 start_time=start_time,
                 end_time=end_time,
@@ -113,6 +114,7 @@ class BacktestExecutor:
                 spec=spec,
                 execution_policy=execution_policy,
                 risk_cfg=risk_cfg,
+                strategy=strategy,
             )
         except Exception as e:
             self.logger.exception("回测执行失败: %s", e)

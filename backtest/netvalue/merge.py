@@ -20,7 +20,7 @@ from ..evaluation.trade_segment_summary import (
     build_trade_segments_summary_df,
 )
 from ..risk_control import apply_risk_control
-from ..trade_calendar import normalize_trade_days
+from ..trade_calendar import normalize_trade_days_index
 from .positions import add_position_and_returns_cash, add_position_and_returns_close_auto
 
 
@@ -73,7 +73,7 @@ def _write_risk_summary(
     fast_pipeline = is_fast_pipeline(cfg)
     if fast_pipeline:
         store = require_store(store, name="_write_risk_summary")
-        store.portfolio.risk_control_summary_df = summary_df.copy()
+        store.portfolio.risk_control_summary_df = summary_df
         log_info(f"[RISK_SUMMARY] stored=memory rows={len(summary_df)}")
         return
     out_dir = output_folder or str(cfg.paths.net_value_unique_date)
@@ -170,7 +170,7 @@ def _write_risk_events(
     fast_pipeline = is_fast_pipeline(cfg)
     if fast_pipeline:
         store = require_store(store, name="_write_risk_events")
-        store.portfolio.risk_control_events_df = events_df.copy()
+        store.portfolio.risk_control_events_df = events_df
         log_info(f"[RISK_EVENTS] stored=memory rows={len(events_df)}")
         return
     out_dir = output_folder or str(cfg.paths.net_value_unique_date)
@@ -186,7 +186,7 @@ def merge_net_value_from_trading_dfs(
     store: MemoryStore,
     output_folder: Optional[str] = None,
     detail_output_folder: Optional[str] = None,
-    trade_days: list[pd.Timestamp] | pd.DataFrame | None = None,
+    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
     execution_policy=None,
     ctx=None,
     cfg=None,
@@ -236,7 +236,7 @@ def merge_net_value_from_trading_dfs(
                 execution_policy=execution_policy,
                 cfg=cfg,
             )
-        processed_for_trade_segments[name] = processed_df.copy()
+        processed_for_trade_segments[name] = processed_df
         cost_summary = processed_df.attrs.get("cost_summary")
         if risk_cfg.enabled:
             processed_df = apply_risk_control(
@@ -268,8 +268,8 @@ def merge_net_value_from_trading_dfs(
 
     trade_segments_df = build_trade_segments_from_processed_dfs(processed_for_trade_segments)
     trade_segments_summary_df = build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段")
-    store.portfolio.trade_segments_df = trade_segments_df.copy()
-    store.portfolio.trade_segments_summary_df = trade_segments_summary_df.copy()
+    store.portfolio.trade_segments_df = trade_segments_df
+    store.portfolio.trade_segments_summary_df = trade_segments_summary_df
     if write_outputs:
         summary_dir = output_folder or str(cfg.paths.net_value_unique_date)
         os.makedirs(summary_dir, exist_ok=True)
@@ -279,22 +279,18 @@ def merge_net_value_from_trading_dfs(
             encoding="utf-8-sig",
         )
 
-    def _normalize_trade_days(
-        days: list[pd.Timestamp] | pd.DataFrame | None,
-    ) -> list[pd.Timestamp]:
-        if days is None:
-            raise DataValidationError("merge_net_value_from_trading_dfs 需要显式传入 trade_days。")
-        return normalize_trade_days(days, name="trade_days")
-
     # Reindex processed curves to full trade calendar for smooth net-value curves.
-    trade_days = _normalize_trade_days(trade_days)
-    trade_days_idx = pd.DatetimeIndex(trade_days)
+    if trade_days is None:
+        raise DataValidationError("merge_net_value_from_trading_dfs 需要显式传入 trade_days。")
+    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
 
-    def _align_to_trade_calendar(df: pd.DataFrame, days: list[pd.Timestamp]) -> pd.DataFrame:
+    def _align_to_trade_calendar(df: pd.DataFrame, days_idx: pd.DatetimeIndex) -> pd.DataFrame:
         if df is None or df.empty or COL_TRADE_DATE not in df.columns:
             return df
-        temp = df.copy()
-        temp[COL_TRADE_DATE] = pd.to_datetime(temp[COL_TRADE_DATE], errors="raise").dt.normalize()
+        temp = df
+        if not pd.api.types.is_datetime64_any_dtype(temp[COL_TRADE_DATE]):
+            temp = df.copy()
+            temp[COL_TRADE_DATE] = pd.to_datetime(temp[COL_TRADE_DATE], errors="raise").dt.normalize()
         if not temp[COL_TRADE_DATE].is_monotonic_increasing:
             temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
         elif not isinstance(temp.index, pd.RangeIndex):
@@ -305,7 +301,7 @@ def merge_net_value_from_trading_dfs(
             log_warn(f"交易日历对齐：发现 trade_date 重复 {dup_cnt}，已保留最后一条，sample={sample}")
             temp = temp.drop_duplicates(subset=[COL_TRADE_DATE], keep="last").reset_index(drop=True)
         temp = temp.set_index(COL_TRADE_DATE)
-        temp = temp.reindex(days)
+        temp = temp.reindex(days_idx)
         temp = temp.ffill()
         temp.index.name = COL_TRADE_DATE
         return temp.reset_index()
@@ -316,7 +312,9 @@ def merge_net_value_from_trading_dfs(
     for name, df in processed.items():
         if df is None or df.empty or COL_TRADE_DATE not in df.columns:
             continue
-        series = pd.to_datetime(df[COL_TRADE_DATE], errors="raise").dt.normalize()
+        series = df[COL_TRADE_DATE]
+        if not pd.api.types.is_datetime64_any_dtype(series):
+            series = pd.to_datetime(series, errors="raise").dt.normalize()
         if series.isna().any():
             raise DataValidationError(f"{name}: processed.trade_date 存在 NaT，无法对齐净值窗口。")
         processed_days_idx = pd.DatetimeIndex(sorted(series.unique()))
@@ -327,7 +325,7 @@ def merge_net_value_from_trading_dfs(
 
     aligned: dict[str, pd.DataFrame] = {}
     for name, df in processed.items():
-        aligned[name] = _align_to_trade_calendar(df, trade_days)
+        aligned[name] = _align_to_trade_calendar(df, trade_days_idx)
     merge_sources = aligned
 
     cost_rows = []
@@ -352,7 +350,7 @@ def merge_net_value_from_trading_dfs(
             "cost_rate_sum",
         ]
         cost_df = cost_df.loc[:, [c for c in cols if c in cost_df.columns]]
-        store.portfolio.cost_summary_df = cost_df.copy()
+        store.portfolio.cost_summary_df = cost_df
         if not bool(cfg.run.quiet):
             log_info("[COST_SUMMARY] per-portfolio trade counts and cost impact:")
             log_info(cost_df.to_string(index=False))
@@ -394,19 +392,6 @@ def merge_net_value_from_trading_dfs(
             use_cols.append(util_col)
 
         temp = df.loc[:, use_cols].copy()
-        # trade_date already normalized by add_position_and_returns_close_auto
-        if not pd.api.types.is_datetime64_any_dtype(temp[COL_TRADE_DATE]):
-            temp[COL_TRADE_DATE] = pd.to_datetime(temp[COL_TRADE_DATE], errors="raise").dt.normalize()
-        if not temp[COL_TRADE_DATE].is_monotonic_increasing:
-            temp = temp.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
-        elif not isinstance(temp.index, pd.RangeIndex):
-            temp = temp.reset_index(drop=True)
-        dup_mask = temp.duplicated(subset=[COL_TRADE_DATE])
-        if dup_mask.any():
-            dup_cnt = int(dup_mask.sum())
-            sample = temp.loc[dup_mask, [COL_TRADE_DATE]].head(5).to_dict(orient="records")
-            log_warn(f"{name}: trade_date duplicates {dup_cnt}, sample={sample}; keeping last per date.")
-            temp = temp.drop_duplicates(subset=[COL_TRADE_DATE], keep="last").reset_index(drop=True)
         temp["net_value"] = pd.to_numeric(temp["net_value"], errors="raise")
         temp = temp.set_index(COL_TRADE_DATE)
         if util_col is None:

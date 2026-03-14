@@ -3,10 +3,8 @@ Single-stock backtest runner extracted from backtest.engine.
 """
 from __future__ import annotations
 
-import os
 from typing import Any, Dict, Optional
 
-import numpy as np
 import pandas as pd
 
 from core.constants import (
@@ -19,7 +17,7 @@ from core.exceptions import ConfigurationError, StrategyError
 from core.logging_utils import log_info, log_warn
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.normalizers import is_empty_value
-from core.strategy_spec import get_strategy_module
+from core.strategy_runtime import resolve_trade_callable
 
 from .engine_metrics import backtest_results, build_trades_from_signals
 from .engine_helpers import (
@@ -40,6 +38,7 @@ def backtest_one_stock(
     start_time: str,
     end_time: str,
     trade_func: callable | None,
+    strategy=None,
     verbose: bool = False,
     compute_metrics: bool = True,
     return_payload: bool = False,
@@ -47,8 +46,9 @@ def backtest_one_stock(
     execution_policy=None,
     resolved_window: tuple[str, str, pd.Timestamp | None, pd.Timestamp | None] | None = None,
     strategy_module_name: str | None = None,
-    t1_log_agg: str | None = None,
-    offset_clamp_log: str | None = None,
+    aggregate_t1_stats: bool = True,
+    offset_clamp_log: bool = True,
+    include_detail_outputs: bool = True,
     cfg=None,
     spec=None,
 ) -> Optional[Dict[str, Any]]:
@@ -57,19 +57,20 @@ def backtest_one_stock(
     """
     if cfg is None:
         raise ConfigurationError("backtest_one_stock 需要显式传入 cfg。")
-    if t1_log_agg is not None:
-        os.environ["T1_LOG_AGG"] = str(t1_log_agg)
-    if offset_clamp_log is not None:
-        os.environ["OFFSET_CLAMP_LOG"] = str(offset_clamp_log)
     if execution_policy is None:
         raise ConfigurationError("backtest_one_stock 需要显式传入 execution_policy。")
-    _ensure_strategy_ready(trade_func, strategy_module_name=strategy_module_name, cfg=cfg)
-    if trade_func is None:
-        strategy_module = get_strategy_module()
-        resolved_trade_func = getattr(strategy_module, "trade_function", None)
-        if not callable(resolved_trade_func):
-            raise StrategyError(f"{stock_code}: strategy_module.trade_function 不可调用。")
-        trade_func = resolved_trade_func
+    strategy = _ensure_strategy_ready(
+        strategy=strategy,
+        trade_func=trade_func,
+        strategy_module_name=strategy_module_name,
+        cfg=cfg,
+    )
+    trade_func = resolve_trade_callable(
+        trade_func=trade_func,
+        strategy=strategy,
+        strategy_module_name=strategy_module_name,
+        cfg=cfg,
+    )
     if spec is None:
         raise ConfigurationError("backtest_one_stock 需要显式传入 spec。")
     fast_pipeline = is_fast_pipeline(cfg)
@@ -112,6 +113,7 @@ def backtest_one_stock(
                 start_time=start_time,
                 end_time=end_time,
                 offset_days=offset_days,
+                offset_clamp_log=offset_clamp_log,
             )
         except Exception as e:
             raise ConfigurationError(f"{stock_code}: 计算预热交易日失败: {e}") from e
@@ -121,6 +123,7 @@ def backtest_one_stock(
             stock_code=stock_code,
             start_time_read=start_time_read,
             end_time_read=end_time_read,
+            cfg=cfg,
         )
     except Exception as e:
         if _is_expected_missing_data_error(e):
@@ -165,6 +168,7 @@ def backtest_one_stock(
         start_eval=start_eval,
         end_eval=end_eval,
         shift_t1_sell=shift_t1_sell,
+        aggregate_t1_stats=aggregate_t1_stats,
     )
     if skip_reason:
         return _skip(skip_reason)
@@ -180,14 +184,7 @@ def backtest_one_stock(
         for c in ("trade_date", "stock_code", "stock_name", "open", "close", "high", "low", "direction", "volume")
         if c in df.columns
     ]
-    price_src = df
-    if fast_pipeline and (not compute_metrics) and (not write_outputs) and (SIGNAL_COL_DIRECTION in df.columns):
-        buy_mask = (df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).to_numpy(dtype=bool, copy=False)
-        if buy_mask.any():
-            first_buy_pos = int(np.argmax(buy_mask))
-            if first_buy_pos > 0:
-                price_src = df.iloc[first_buy_pos:]
-    df_price = price_src.loc[:, price_cols]
+    df_price = df.loc[:, price_cols]
     if not isinstance(df_price.index, pd.RangeIndex):
         df_price = df_price.reset_index(drop=True)
     if fast_pipeline:
@@ -215,11 +212,13 @@ def backtest_one_stock(
         )
 
     if compute_metrics:
+        return_details = bool(return_payload and include_detail_outputs)
         summary, trades_df, equity_curve = backtest_results(
             df_price,
             initial_capital=1,
             stock_code=None if fast_pipeline else stock_code,
             execution_policy=execution_policy,
+            return_details=return_details,
             cfg=cfg,
         )
         summary["stock_code"] = stock_code
@@ -243,14 +242,19 @@ def backtest_one_stock(
                 has_buy = bool((signal_payload[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).any())
             else:
                 has_buy = bool(not signal_payload.empty)
-            return {
+            payload = {
                 "summary": summary,
                 "stock_code": stock_code,
                 "signal_df": signal_payload,
-                "price_df": df_price if has_buy else None,
-                "trades_df": trades_df,
-                "equity_curve": equity_curve,
             }
+            if has_buy:
+                payload["price_df"] = df_price
+            else:
+                payload["price_df"] = None
+            if return_details:
+                payload["trades_df"] = trades_df
+                payload["equity_curve"] = equity_curve
+            return payload
         return summary
 
     buy_cnt = int((signal_df[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).sum()) if SIGNAL_COL_DIRECTION in signal_df.columns else int(len(signal_df))

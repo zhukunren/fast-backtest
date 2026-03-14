@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import get_config
-from backtest.state_machine import apply_trade_state_machine
+from core.trade_state_machine import apply_trade_state_machine
 
 
 def _build_dates(n: int) -> np.ndarray:

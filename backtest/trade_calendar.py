@@ -14,8 +14,22 @@ def normalize_trade_days(
     *,
     name: str = "trade_days",
 ) -> list[pd.Timestamp]:
+    return normalize_trade_days_index(days, name=name).to_list()
+
+
+def normalize_trade_days_index(
+    days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None,
+    *,
+    name: str = "trade_days",
+) -> pd.DatetimeIndex:
     if days is None:
         raise DataValidationError(f"{name} 不能为空。")
+    if isinstance(days, pd.DatetimeIndex):
+        idx = days.normalize()
+        idx = pd.DatetimeIndex(sorted(idx.unique()))
+        if idx.empty:
+            raise DataValidationError(f"{name} 为空。")
+        return idx
     if isinstance(days, pd.DataFrame):
         if COL_TRADE_DATE in days.columns:
             days = days[COL_TRADE_DATE].to_list()
@@ -27,7 +41,7 @@ def normalize_trade_days(
     idx = pd.DatetimeIndex(sorted(idx.unique()))
     if idx.empty:
         raise DataValidationError(f"{name} 为空。")
-    return idx.to_list()
+    return idx
 
 
 def extract_frame_date_range(
@@ -68,4 +82,5 @@ __all__ = [
     "clip_trade_days_to_range",
     "extract_frame_date_range",
     "normalize_trade_days",
+    "normalize_trade_days_index",
 ]

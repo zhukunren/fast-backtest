@@ -6,7 +6,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import logging
 
-import os
 import pandas as pd
 
 from core.constants import (
@@ -16,11 +15,10 @@ from core.constants import (
 from core.exceptions import ConfigurationError, DataValidationError, PriceDataError
 from core.global_store import MemoryStore, require_store
 from core.invariants import ensure_trade_date_normalized
-from core.pipeline_io import is_fast_pipeline
-from core.schema import normalize_price_frame
+from core.price_cache import PriceDataCache
 
 from ..allocation.segment import build_trade_windows_from_signals
-from ..trade_calendar import normalize_trade_days
+from ..trade_calendar import normalize_trade_days_index
 
 logger = logging.getLogger(__name__)
 
@@ -35,30 +33,32 @@ class TradePlan:
     exit_price_type: str
 
 
-def load_price_df(code: str, *, store: MemoryStore, cfg=None) -> pd.DataFrame:
+def load_price_df(
+    code: str,
+    *,
+    store: MemoryStore,
+    cfg=None,
+    price_cache: PriceDataCache | None = None,
+) -> pd.DataFrame:
     if cfg is None:
         raise ConfigurationError("load_price_df 需要显式传入 cfg。")
-    fast_pipeline = is_fast_pipeline(cfg)
     store = require_store(store, name="load_price_df")
-    df_mem = store.prices.stock_data_dict.get(code) if fast_pipeline else None
-    if df_mem is not None:
-        return normalize_price_frame(df_mem, stock_code=code, source="memory")
-
-    path = str(cfg.paths.stock_data / f"{code}_data.csv")
-    if not os.path.exists(path):
-        raise PriceDataError(f"{code}: stock_data 文件不存在：{path}")
-
-    df_disk = pd.read_csv(path)
-    df = normalize_price_frame(df_disk, stock_code=code, source="disk")
-    if fast_pipeline:
-        store.prices.stock_data_dict[code] = df.copy()
+    cache = price_cache or PriceDataCache(
+        cfg=cfg,
+        store=store,
+        use_store=True,
+        allow_missing=False,
+    )
+    df = cache.get(str(code).strip(), allow_missing=False)
+    if df is None:
+        raise PriceDataError(f"{code}: stock_data 缺失")
     return df
 
 
 def build_trade_plan(
     signal_df: pd.DataFrame,
     *,
-    trade_days: list[pd.Timestamp] | pd.DataFrame,
+    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame,
     store: MemoryStore,
     rank_map: dict[tuple[str, pd.Timestamp], int] | None = None,
     execution_policy=None,
@@ -75,10 +75,10 @@ def build_trade_plan(
         return []
 
     signal_df = ensure_trade_date_normalized(signal_df.copy(), col=COL_TRADE_DATE)
-    trade_days = normalize_trade_days(trade_days, name="trade_days")
+    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
+    trade_days = trade_days_idx.to_list()
     trade_day_set = set(trade_days)
     signal_days_idx = pd.DatetimeIndex(signal_df[COL_TRADE_DATE]).normalize()
-    trade_days_idx = pd.DatetimeIndex(trade_days)
     missing_signal_days = signal_days_idx.difference(trade_days_idx)
     if len(missing_signal_days) > 0:
         sample = [pd.Timestamp(d).strftime("%Y-%m-%d") for d in missing_signal_days[:5]]
@@ -88,12 +88,18 @@ def build_trade_plan(
     plans: list[TradePlan] = []
     grouped = signal_df.groupby(COL_STOCK_CODE, sort=False)
     allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
+    price_cache = PriceDataCache(
+        cfg=cfg,
+        store=store,
+        use_store=True,
+        allow_missing=allow_missing_stock_data,
+    )
     for code, df_code in grouped:
         code = str(code).strip()
         if not code:
             continue
         try:
-            price_df = load_price_df(code, store=store, cfg=cfg)
+            price_df = load_price_df(code, store=store, cfg=cfg, price_cache=price_cache)
         except PriceDataError as exc:
             if allow_missing_stock_data:
                 logger.warning("broker_missing_stock_data_skip code=%s error=%s", code, exc)

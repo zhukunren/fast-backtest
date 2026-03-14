@@ -8,6 +8,7 @@ import pandas as pd
 from core.exceptions import DataValidationError
 from core.logging_utils import log_warn
 from core.plotly_renderer import show_plotly_figure
+from core.strategy_protocol import StrategyLike, TradeFunction
 
 from .engine import backtest_one_stock
 
@@ -18,7 +19,8 @@ def run_single_stock(
     spec,
     start_time: str,
     end_time: str,
-    trade_func: callable,
+    trade_func: TradeFunction,
+    strategy: StrategyLike | None = None,
     execution_policy,
     logger=None,
 ) -> pd.DataFrame | None:
@@ -28,6 +30,7 @@ def run_single_stock(
         start_time,
         end_time,
         trade_func,
+        strategy=strategy,
         compute_metrics=True,
         return_payload=True,
         execution_policy=execution_policy,

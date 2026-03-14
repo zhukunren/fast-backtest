@@ -26,7 +26,7 @@ from core.run_logger import get_run_logger
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from ..allocation.candidates import load_candidate_signals
 from ..risk_control import _resolve_effective_position_ratio, apply_risk_fsm
-from ..trade_calendar import normalize_trade_days
+from ..trade_calendar import normalize_trade_days_index
 from .engine import BrokerConfig, SimpleBroker
 from .plan import TradePlan, build_trade_plan, load_price_df
 from .portfolio_allocator import allocate_weights
@@ -137,7 +137,7 @@ def _assert_sorted_with_direction(
 
 def run_broker_portfolio(
     signal_df: pd.DataFrame,
-    trade_days: list[pd.Timestamp],
+    trade_days: pd.DatetimeIndex | list[pd.Timestamp],
     *,
     store: MemoryStore,
     logger=None,
@@ -163,7 +163,7 @@ def run_broker_portfolio(
         logger = get_run_logger(run_id, log_dir)
     if signal_df is None or signal_df.empty:
         raise DataValidationError("signal_df 为空，无法执行 broker 回测。")
-    if not trade_days:
+    if trade_days is None or len(trade_days) == 0:
         raise DataValidationError("trade_days 为空，无法执行 broker 回测。")
 
     signal_df = ensure_trade_date_normalized(signal_df.copy(), col=COL_TRADE_DATE)
@@ -222,7 +222,8 @@ def run_broker_portfolio(
         for date, group in signal_df.groupby(COL_TRADE_DATE, sort=False)
     }
 
-    trade_days = normalize_trade_days(trade_days, name="trade_days")
+    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
+    trade_days = trade_days_idx.to_list()
     last_trade_date = trade_days[-1]
 
     buy_timing = str(

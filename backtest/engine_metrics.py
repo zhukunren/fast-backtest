@@ -27,7 +27,7 @@ from core.returns_calculator import compute_positions_and_returns
 from core.validation import maybe_validate_trade_records
 from core.normalizers import normalize_direction_series
 
-from .state_machine import apply_trade_state_machine
+from core.trade_state_machine import apply_trade_state_machine
 
 
 def build_trades_from_signals(
@@ -116,6 +116,7 @@ def build_trades_from_signals(
                 stock_code=stock_code,
                 print_on_shift=False,
                 shift_t1_sell=shift_t1_sell,
+                aggregate_t1_stats=False,
                 cfg=cfg,
             )
 
@@ -319,6 +320,7 @@ def build_daily_equity_curve(
                 stock_code=None,
                 print_on_shift=False,
                 shift_t1_sell=shift_t1_sell,
+                aggregate_t1_stats=False,
                 cfg=cfg,
             )
             buy_trade = np.asarray(buy_trade, dtype=bool)
@@ -357,6 +359,125 @@ def build_daily_equity_curve(
     )
 
 
+def _summarize_trades_from_exec_flags(
+    *,
+    open_arr: np.ndarray,
+    close_arr: np.ndarray,
+    buy_trade: np.ndarray,
+    sell_trade: np.ndarray,
+    execution_policy: ExecutionPolicy,
+) -> dict[str, Any]:
+    n = len(open_arr)
+    holding = False
+    entry_price = 0.0
+    returns: list[float] = []
+    sell_timing = str(getattr(execution_policy, "sell_timing", ""))
+
+    for i in range(n):
+        if not holding and buy_trade[i]:
+            if i < n - 1:
+                entry_price = float(open_arr[i + 1])
+                holding = True
+            continue
+
+        if (not holding) or (not sell_trade[i]):
+            continue
+
+        if sell_timing == "next_open" and i < n - 1:
+            exit_price = float(open_arr[i + 1])
+        else:
+            exit_price = float(close_arr[i])
+        if abs(entry_price) <= FLOAT_TOLERANCE:
+            returns.append(0.0)
+        else:
+            returns.append(exit_price / entry_price - 1.0)
+        holding = False
+
+    if holding:
+        exit_price = float(close_arr[-1])
+        if abs(entry_price) <= FLOAT_TOLERANCE:
+            returns.append(0.0)
+        else:
+            returns.append(exit_price / entry_price - 1.0)
+
+    if not returns:
+        return {
+            "max_trade": None,
+            "min_trade": None,
+            "avg_trade": None,
+            "num_trades": 0,
+            "pos_trades": 0,
+            "neg_trades": 0,
+            "zero_trades": 0,
+            "win_rate": None,
+            "trade_mul": None,
+        }
+
+    returns_arr = np.asarray(returns, dtype="float64")
+    eps = 1e-8
+    num_trades = int(len(returns_arr))
+    pos_trades = int((returns_arr > 0).sum())
+    neg_trades = int((returns_arr < 0).sum())
+    zero_trades = int((np.abs(returns_arr) <= eps).sum())
+    avg_trade = float(returns_arr.mean())
+    return {
+        "max_trade": float(returns_arr.max()),
+        "min_trade": float(returns_arr.min()),
+        "avg_trade": avg_trade,
+        "num_trades": num_trades,
+        "pos_trades": pos_trades,
+        "neg_trades": neg_trades,
+        "zero_trades": zero_trades,
+        "win_rate": (pos_trades / num_trades) if num_trades else None,
+        "trade_mul": avg_trade * num_trades,
+    }
+
+
+def _summarize_equity_from_exec_flags(
+    *,
+    open_arr: np.ndarray,
+    close_arr: np.ndarray,
+    buy_trade: np.ndarray,
+    sell_trade: np.ndarray,
+    initial_capital: float,
+    execution_policy: ExecutionPolicy,
+) -> dict[str, Any]:
+    n = len(open_arr)
+    entry = np.zeros(n, dtype=bool)
+    exit_ = np.zeros(n, dtype=bool)
+    if n > 1:
+        entry[1:] = buy_trade[:-1]
+        sell_timing = str(getattr(execution_policy, "sell_timing", ""))
+        if sell_timing == "next_open":
+            exit_[1:] = sell_trade[:-1]
+        else:
+            exit_[:] = sell_trade[:]
+
+    positions, _buy_exec, _sell_exec, daily_returns = compute_positions_and_returns(
+        open_arr,
+        close_arr,
+        entry,
+        exit_,
+        allow_intraday=bool(getattr(execution_policy, "allow_intraday", False)),
+        buy_timing=str(getattr(execution_policy, "buy_timing", "")),
+        sell_timing=str(getattr(execution_policy, "sell_timing", "")),
+    )
+    growth = np.asarray(1.0 + daily_returns, dtype=np.longdouble)
+    equity_curve = (
+        np.cumprod(growth, dtype=np.longdouble) * np.longdouble(float(initial_capital))
+    ).astype("float64")
+    rolling_max = np.maximum.accumulate(equity_curve)
+    drawdown = equity_curve / rolling_max - 1.0
+    return {
+        "equity_curve": equity_curve,
+        "positions": positions,
+        "daily_returns": daily_returns,
+        "holding_days": int((positions == 1).sum()),
+        "noholding_days": int((positions == 0).sum()),
+        "max_drawdown": abs(float(drawdown.min())) if len(drawdown) else 0.0,
+    }
+
+
 def backtest_results(
     df: pd.DataFrame,
     initial_capital: float = 1,
@@ -364,6 +485,7 @@ def backtest_results(
     signal_df: pd.DataFrame | None = None,
     execution_policy: ExecutionPolicy | None = None,
     use_stop_loss: bool = False,
+    return_details: bool = True,
     cfg=None,
 ) -> Tuple[Dict[str, Any], pd.DataFrame, pd.DataFrame]:
     """
@@ -427,51 +549,76 @@ def backtest_results(
             stock_code=stock_code,
             print_on_shift=False,
             shift_t1_sell=shift_t1_sell,
+            aggregate_t1_stats=True,
             cfg=cfg,
         )
 
-    trades_df = build_trades_from_signals(
-        df,
-        stock_code=stock_code,
-        execution_policy=execution_policy,
-        use_stop_loss=bool(use_stop_loss),
-        buy_trade=buy_trade,
-        sell_trade=sell_trade,
-        assume_sorted=True,
-        cfg=cfg,
-    )
-    df_equity = df
-    if use_stop_loss:
-        override = trades_df.attrs.get("direction_override")
-        if override is not None and len(override) == len(df):
-            df_equity = df.copy()
-            df_equity[SIGNAL_COL_DIRECTION] = override
-            directions = normalize_direction_series(df_equity[SIGNAL_COL_DIRECTION]).to_numpy()
-            buy_raw = directions == DIRECTION_BUY
-            sell_raw = directions == DIRECTION_SELL
-            trade_dates = df_equity.index.strftime("%Y-%m-%d").to_numpy()
-            shift_t1_sell = bool(getattr(policy, "shift_t1_sell", False))
-            if str(getattr(policy, "sell_timing", "")).lower() == "next_open":
-                shift_t1_sell = False
-            buy_trade, sell_trade = apply_trade_state_machine(
-                buy_raw,
-                sell_raw,
-                trade_dates=trade_dates,
-                stock_code=stock_code,
-                print_on_shift=False,
-                shift_t1_sell=shift_t1_sell,
-                cfg=cfg,
-            )
-    equity_curve = build_daily_equity_curve(
-        df_equity,
-        trades_df,
-        initial_capital=initial_capital,
-        execution_policy=execution_policy,
-        buy_trade=buy_trade,
-        sell_trade=sell_trade,
-        assume_sorted=True,
-        cfg=cfg,
-    )
+    trades_df = pd.DataFrame()
+    equity_curve = pd.DataFrame()
+    if return_details or use_stop_loss:
+        trades_df = build_trades_from_signals(
+            df,
+            stock_code=stock_code,
+            execution_policy=execution_policy,
+            use_stop_loss=bool(use_stop_loss),
+            buy_trade=buy_trade,
+            sell_trade=sell_trade,
+            assume_sorted=True,
+            cfg=cfg,
+        )
+        df_equity = df
+        if use_stop_loss:
+            override = trades_df.attrs.get("direction_override")
+            if override is not None and len(override) == len(df):
+                df_equity = df.copy()
+                df_equity[SIGNAL_COL_DIRECTION] = override
+                directions = normalize_direction_series(df_equity[SIGNAL_COL_DIRECTION]).to_numpy()
+                buy_raw = directions == DIRECTION_BUY
+                sell_raw = directions == DIRECTION_SELL
+                trade_dates = df_equity.index.strftime("%Y-%m-%d").to_numpy()
+                shift_t1_sell = bool(getattr(policy, "shift_t1_sell", False))
+                if str(getattr(policy, "sell_timing", "")).lower() == "next_open":
+                    shift_t1_sell = False
+                buy_trade, sell_trade = apply_trade_state_machine(
+                    buy_raw,
+                    sell_raw,
+                    trade_dates=trade_dates,
+                    stock_code=stock_code,
+                    print_on_shift=False,
+                    shift_t1_sell=shift_t1_sell,
+                    aggregate_t1_stats=False,
+                    cfg=cfg,
+                )
+        equity_curve = build_daily_equity_curve(
+            df_equity,
+            trades_df,
+            initial_capital=initial_capital,
+            execution_policy=execution_policy,
+            buy_trade=buy_trade,
+            sell_trade=sell_trade,
+            assume_sorted=True,
+            cfg=cfg,
+        )
+        trade_stats = None
+        equity_stats = None
+    else:
+        open_arr = df["open"].to_numpy(dtype="float64", copy=False)
+        close_arr = df["close"].to_numpy(dtype="float64", copy=False)
+        trade_stats = _summarize_trades_from_exec_flags(
+            open_arr=open_arr,
+            close_arr=close_arr,
+            buy_trade=np.asarray(buy_trade, dtype=bool),
+            sell_trade=np.asarray(sell_trade, dtype=bool),
+            execution_policy=policy,
+        )
+        equity_stats = _summarize_equity_from_exec_flags(
+            open_arr=open_arr,
+            close_arr=close_arr,
+            buy_trade=np.asarray(buy_trade, dtype=bool),
+            sell_trade=np.asarray(sell_trade, dtype=bool),
+            initial_capital=initial_capital,
+            execution_policy=policy,
+        )
 
     first_day = df.index[0]
     last_day = df.index[-1]
@@ -482,15 +629,41 @@ def backtest_results(
     else:
         benchmark_return = np.nan
 
-    start_equity = equity_curve["equity"].iloc[0]
-    end_equity = equity_curve["equity"].iloc[-1]
+    if equity_stats is None:
+        equity_values = equity_curve["equity"].to_numpy(dtype="float64", copy=False)
+        positions = equity_curve["position"].to_numpy(dtype=int, copy=False) if "position" in equity_curve.columns else None
+        daily_returns_arr = (
+            equity_curve["daily_return"].fillna(0.0).to_numpy(dtype="float64", copy=False)
+            if "daily_return" in equity_curve.columns
+            else None
+        )
+        max_drawdown = abs(float((equity_values / np.maximum.accumulate(equity_values) - 1.0).min())) if len(equity_values) else 0.0
+    else:
+        equity_values = equity_stats["equity_curve"]
+        positions = equity_stats["positions"]
+        daily_returns_arr = equity_stats["daily_returns"]
+        max_drawdown = equity_stats["max_drawdown"]
+
+    start_equity = float(equity_values[0])
+    end_equity = float(equity_values[-1])
     strategy_return = end_equity / start_equity - 1
     excess_return = strategy_return - benchmark_return if not np.isnan(benchmark_return) else np.nan
 
-    if trades_df.empty:
+    if trade_stats is not None:
+        max_trade = trade_stats["max_trade"]
+        min_trade = trade_stats["min_trade"]
+        avg_trade = trade_stats["avg_trade"]
+        num_trades = trade_stats["num_trades"]
+        pos_trades = trade_stats["pos_trades"]
+        neg_trades = trade_stats["neg_trades"]
+        zero_trades = trade_stats["zero_trades"]
+        win_rate = trade_stats["win_rate"]
+        trade_mul = trade_stats["trade_mul"]
+    elif trades_df.empty:
         max_trade = min_trade = avg_trade = None
         num_trades = pos_trades = neg_trades = zero_trades = 0
         win_rate = None
+        trade_mul = None
     else:
         eps = 1e-8
         max_trade = trades_df["盈亏"].max()
@@ -501,32 +674,26 @@ def backtest_results(
         neg_trades = (trades_df["盈亏"] < 0).sum()
         zero_trades = (trades_df["盈亏"].abs() <= eps).sum()
         win_rate = pos_trades / num_trades if num_trades else None
+        trade_mul = avg_trade * num_trades if avg_trade is not None else None
 
-    if "position" in equity_curve.columns:
-        holding_days = int((equity_curve["position"] == 1).sum())
-        noholding_days = int((equity_curve["position"] == 0).sum())
+    if positions is not None:
+        holding_days = int((positions == 1).sum())
+        noholding_days = int((positions == 0).sum())
     else:
         holding_days = noholding_days = 0
 
-    rolling_max = equity_curve["equity"].cummax()
-    drawdown = equity_curve["equity"] / rolling_max - 1
-    max_drawdown = abs(drawdown.min())
+    daily_returns = pd.Series(daily_returns_arr, dtype="float64")
+    daily_std = float(daily_returns.std())
+    daily_mean = float(daily_returns.mean())
+    sharpe_ratio = (daily_mean / daily_std) * np.sqrt(252) if daily_std != 0 else np.nan
 
-    if "daily_return" in equity_curve.columns:
-        daily_returns = equity_curve["daily_return"].fillna(0)
-    else:
-        daily_returns = equity_curve["equity"].pct_change().fillna(0)
-    sharpe_ratio = (daily_returns.mean() / daily_returns.std()) * np.sqrt(252) if daily_returns.std() != 0 else np.nan
-
-    annual_volatility = daily_returns.std() * np.sqrt(252)
+    annual_volatility = daily_std * np.sqrt(252)
     benchmark_daily = df["close"].pct_change().fillna(0)
     daily_excess = daily_returns - benchmark_daily
     info_ratio = (daily_excess.mean() / daily_excess.std()) * np.sqrt(252) if daily_excess.std() != 0 else np.nan
     cov_val = np.cov(daily_returns.to_numpy(), benchmark_daily.to_numpy())[0, 1]
     var_bench = benchmark_daily.var()
     beta = cov_val / var_bench if var_bench != 0 else np.nan
-
-    trade_mul = avg_trade * num_trades if avg_trade is not None else None
 
     result = {
         "代码": stock_code,
