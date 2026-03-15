@@ -23,7 +23,7 @@ _SENSITIVE_ENV_KEYS = {
 
 
 def create_run_id() -> str:
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     return f"{ts}_{os.getpid()}"
 
 

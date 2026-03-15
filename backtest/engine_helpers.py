@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
+from typing import Any, Mapping
 
 import numpy as np
 import pandas as pd
@@ -276,15 +277,45 @@ def _read_price_df(
     start_time_read: str,
     end_time_read: str,
     cfg=None,
+    price_cache: Any | None = None,
 ) -> tuple[pd.DataFrame, float]:
     t_read_start = time.perf_counter()
-    df = read_ohlcv_from_mysql(
-        stock_code,
-        "stock",
-        start_date=start_time_read,
-        end_date=end_time_read,
-        cfg=cfg,
-    )
+    cached_df = None
+    if price_cache is not None:
+        if hasattr(price_cache, "slice_df"):
+            cached_df = price_cache.slice_df(
+                str(stock_code).strip(),
+                start_time_read,
+                end_time_read,
+            )
+        elif isinstance(price_cache, Mapping):
+            cached_df = price_cache.get(str(stock_code).strip())
+    if cached_df is not None:
+        if "trade_date" not in cached_df.columns:
+            raise DataValidationError(f"{stock_code}: price_cache 缺少 trade_date 列。")
+        if hasattr(price_cache, "slice_df"):
+            df = cached_df.reset_index(drop=True)
+        else:
+            start_ts = pd.to_datetime(start_time_read, format="%Y%m%d", errors="raise").normalize()
+            end_ts = pd.to_datetime(end_time_read, format="%Y%m%d", errors="raise").normalize()
+            trade_dates = cached_df["trade_date"]
+            if not pd.api.types.is_datetime64_any_dtype(trade_dates):
+                trade_dates = pd.to_datetime(trade_dates, errors="raise").dt.normalize()
+            mask = (trade_dates >= start_ts) & (trade_dates <= end_ts)
+            df = cached_df.loc[mask].reset_index(drop=True)
+        if df.empty:
+            raise PriceDataError(
+                f"price_cache 查询结果为空: symbol_code={stock_code!r} "
+                f"start_date={start_time_read!r} end_date={end_time_read!r}"
+            )
+    else:
+        df = read_ohlcv_from_mysql(
+            stock_code,
+            "stock",
+            start_date=start_time_read,
+            end_date=end_time_read,
+            cfg=cfg,
+        )
     t_read_sec = time.perf_counter() - t_read_start
     return df, t_read_sec
 

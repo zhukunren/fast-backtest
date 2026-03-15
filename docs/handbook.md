@@ -1,4 +1,4 @@
-# 项目手册（Handbook）
+# 项目手册 (Handbook)
 
 ## 1. 项目定位
 
@@ -10,49 +10,104 @@
 
 ## 2. 目录分层
 
-- `main.py`：程序入口（薄封装）
-- `app/`：应用生命周期编排（校验、策略加载、执行、汇总、元数据）
-- `config/`：配置模型与解析（INI + 环境变量）
-- `core/`：通用能力（异常、日志、执行策略、存储、运行上下文）
-- `strategies/`：策略函数与策略元信息
-- `data/`：行情与交易日历读取
-- `backtest/`：回测域逻辑（单票、TopN、组合分配、broker、净值、风控）
-- `tests/`：单测与 smoke
-- `tools/`：核验/性能/辅助脚本
+```
+main.py                  # 程序入口（薄封装）
+app/                     # 应用生命周期编排（校验、策略加载、执行、汇总、元数据）
+  application.py         #   主应用类 BacktestApplication
+  console.py             #   打印拦截与 TAG 聚合
+  runtime.py             #   运行时上下文对象
+config/                  # 配置模型与解析（INI + 环境变量）
+  app_config.py          #   Facade + 缓存
+  models.py              #   配置 dataclass
+  parsing.py             #   基础解析器
+  sections.py            #   按 section 组装
+core/                    # 通用能力（异常、日志、执行策略、存储、运行上下文）
+  strategy_spec.py       #   解析 STRATEGY_META 与风控配置
+  strategy_runtime.py    #   运行时策略解析与缓存
+  strategy_protocol.py   #   StrategyLike 协议
+  trade_state_machine.py #   交易状态机（唯一实现）
+  global_store.py        #   MemoryStore 内存产物容器
+  execution_policy.py    #   买卖执行时机策略
+  reset_registry.py      #   全局 reset 回调注册
+  run_metadata.py        #   运行元数据构建与写入
+  schema.py / models.py  #   Pydantic 数据模型与校验
+strategies/              # 策略函数与策略元信息
+  base.py                #   BaseStrategy 抽象类
+  strategy_loader.py     #   动态加载与校验
+  builtin/               #   生产策略
+  custom/                #   用户自定义策略 (gitignored)
+  templates/             #   策略模板
+  generated/             #   AI 生成策略 (gitignored)
+data/                    # 行情与交易日历读取
+  data_loader.py         #   数据 Facade
+  local_source.py        #   本地 CSV 数据源
+  mysql_support.py       #   MySQL 数据源
+  market_data.py         #   行情读取
+  trade_calendar.py      #   交易日历
+  universe_utils.py      #   股票池辅助
+indicators/              # 技术指标函数 (RSI, MACD, Bollinger, ATR, KDJ, ADX)
+backtest/                # 回测域逻辑
+  portfolio_runner.py    #   组合模式主编排（curve/assess/single 分发）
+  context.py             #   回测显式上下文
+  portfolio_stage.py     #   组合阶段统一结果
+  run_result.py          #   结构化回测结果
+  single_runner.py       #   single 模式
+  engine.py              #   引擎 Facade
+  engine_one_stock.py    #   单票回测
+  engine_batch.py        #   批量调度
+  engine_metrics.py      #   指标构建
+  engine_helpers.py      #   热路径辅助
+  signal/                #   信号: TopN、预检、板块择时
+  allocation/            #   分配: 滚动持仓、交易段提取
+  broker/                #   Broker: 计划、行情取价、执行循环
+  netvalue/              #   净值: 持仓收益、合并、绘图
+  evaluation/            #   评估: assess 模式、交易段汇总
+  risk_control.py        #   风控
+ai/                      # AI 策略生成框架（Qwen 集成）
+web/                     # 策略库浏览器与回测 Web 服务
+  server.py              #   Flask 服务入口
+  library.py             #   策略库管理
+  data_reader.py         #   数据读取
+  backtest_runner.py     #   Web 回测执行
+qualified_functions/     # 经验证的 AI 生成策略存档
+tools/                   # 辅助脚本（切片核验、性能、多策略批测）
+tests/                   # 单测与 smoke
+docs/                    # 项目文档
+```
 
 ## 3. 主调用链路
 
-`main.py`  
--> `app.run_application()`  
--> `BacktestApplication.run()`  
--> `backtest.run_portfolio_backtest()`  
--> `PortfolioBacktestRunner.run()`  
+`main.py`
+-> `app.run_application()`
+-> `BacktestApplication.run()`
+-> `backtest.run_portfolio_backtest()`
+-> `PortfolioBacktestRunner.run()`
 -> `run_mode` 分支执行
 
 ### 3.1 `curve`
 
-`_run_signal_pipeline()`  
--> `backtest_all_stocks()`  
--> `run_signal_pipeline()`  
--> `build_all_trade_segments()`（可选；由 `run.build_topn_trade_segments_report` 控制，用于生成 TopN 交易段报告）  
--> `_run_portfolio_stage()`  
--> `build_trade_segments()` + `merge_net_value_from_trading_dfs()`（legacy/slot）  
+`_run_signal_pipeline()`
+-> `backtest_all_stocks()`
+-> `run_signal_pipeline()`
+-> `build_all_trade_segments()`（可选；由 `run.build_topn_trade_segments_report` 控制）
+-> `_run_portfolio_stage()`
+-> `build_trade_segments()` + `merge_net_value_from_trading_dfs()`（legacy/slot）
 或 `broker/runner.py:run_broker_portfolio()`（broker）
 
-说明：`_run_signal_pipeline()` 会在 runner 层统一把 `trade_days` 规范化为 `pd.DatetimeIndex`，后续组合分配、broker 和评估阶段直接复用该契约，不再各自重复归一化。
+说明：`_run_signal_pipeline()` 会在 runner 层统一把 `trade_days` 规范化为 `pd.DatetimeIndex`，后续组合分配、broker 和评估阶段直接复用该契约。
 
 ### 3.2 `assess`
 
-`_run_signal_pipeline(compute_metrics_override=False)`  
--> `_run_portfolio_stage()`  
--> `_build_assess_summary_from_segments()`（legacy/slot）  
+`_run_signal_pipeline(compute_metrics_override=False)`
+-> `_run_portfolio_stage()`
+-> `_build_assess_summary_from_segments()`（legacy/slot）
 或 `_build_assess_summary_from_broker()`（broker）
 
 ### 3.3 `single`
 
-`backtest.single_runner.run_single_stock()`  
--> `backtest_one_stock(return_payload=True)`  
--> 输出净值 DataFrame  
+`backtest.single_runner.run_single_stock()`
+-> `backtest_one_stock(return_payload=True)`
+-> 输出净值 DataFrame
 -> 可选绘图：净值曲线 + 买卖点信号图
 
 ## 4. 返回契约（run_portfolio_backtest）
@@ -71,17 +126,19 @@
 - `portfolio_stage.py`：组合阶段统一返回对象（`PortfolioStageResult`）
 - `run_result.py`：结构化回测结果与汇总字段提取
 - `evaluation/assess.py`：assess 模式收益评估计算
+- `evaluation/topn_signal_segments.py`：TopN 信号交易段分析
+- `evaluation/trade_segment_summary.py`：交易段汇总报表
 - `single_runner.py`：single 模式执行与绘图
-- `engine.py` + `engine_one_stock.py` + `engine_batch.py` + `engine_metrics.py`
-- `signal/processor.py` + `signal/inputs.py` + `signal/precheck.py`
-- `allocation/allocator.py` + `allocation/segment.py` + `allocation/candidates.py` + `allocation/trade_extraction.py`
-- `broker/plan.py` + `broker/market.py` + `broker/runner.py`
+- `engine.py` + `engine_one_stock.py` + `engine_batch.py` + `engine_metrics.py` + `engine_helpers.py`
+- `signal/processor.py` + `signal/inputs.py` + `signal/precheck.py` + `signal/board_cache.py`
+- `allocation/allocator.py` + `allocation/segment.py` + `allocation/candidates.py` + `allocation/trade_extraction.py` + `allocation/reentry_policy.py`
+- `broker/plan.py` + `broker/market.py` + `broker/runner.py` + `broker/engine.py` + `broker/order.py` + `broker/portfolio_allocator.py`
 - `netvalue/positions.py` + `netvalue/merge.py` + `netvalue/plot.py`
 - `risk_control.py`
+- `topn_trade_segments.py`：TopN 交易段报告编排
+- `trade_calendar.py`：交易日归一化
 
 更完整架构图见 `docs/architecture/CURRENT_ARCHITECTURE.md`。
-
-补充：`PortfolioStageResult` 统一承载 `merged_df`、`trading_dfs`、`trade_segments_df` 和 `trade_segments_summary_df`。调用方不再依赖 legacy/broker 的分支返回形态。
 
 ## 6. 配置系统
 
@@ -99,7 +156,26 @@ from config import get_config
 cfg = get_config()
 ```
 
-## 7. 常用命令
+## 7. 输出目录结构
+
+```
+output/
+  signal_data/              # 信号数据（merged_signals.csv 等）
+  stock_data/               # 股票行情缓存
+  trade_data/               # 交易记录
+  return_date/              # 交易日收益
+  return_date_with_returns/ # 带收益的交易日数据
+  net_value_unique_date/    # 净值曲线
+  run_meta/                 # 运行元数据 JSON
+  logs/                     # 回测日志
+  multi_strategy/           # 多策略批量回测结果
+```
+
+所有输出目录在 `.gitignore` 中已排除。清理方式：
+- `CLEAR_OUTPUTS=1`：清理已知输出文件夹
+- `CLEAR_ALL_TABLES=1`：递归删除所有 `.csv/.xlsx`
+
+## 8. 常用命令
 
 离线 smoke：
 
@@ -113,15 +189,29 @@ python tests/test_offline_smoke.py
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
 
+多策略批量回测：
+
+```bash
+python tools/multi_strategy_backtest.py
+```
+
 主程序回测：
 
 ```bash
 python main.py
 ```
 
-## 8. 维护约定
+Web 策略库浏览器：
+
+```bash
+python -m web
+```
+
+## 9. 维护约定
 
 1. 文件列表必须使用 `sorted(..., key=str.casefold)`。
 2. 任何 `shift()` / rolling 前必须先按 `trade_date` 排序。
 3. 修改交易与合并逻辑后，必须提供可复现验证。
 4. `FAST_PIPELINE=1` 为默认内存模式；`CLEAR_ALL_TABLES=1` 仅清理配置输出目录。
+5. 测试临时目录统一放在 `_pytest_tmp/`（已 gitignored），conftest.py 自动清理旧运行。
+6. 避免在 print 日志中使用 emoji（Windows GBK 编码兼容）。

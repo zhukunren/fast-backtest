@@ -16,7 +16,7 @@ from backtest.context import create_backtest_context
 
 
 def _make_cfg():
-    out_dir = ROOT / "output" / "_tmp_assess_weighting"
+    out_dir = ROOT / "_pytest_tmp" / "_tmp_assess_weighting"
     return SimpleNamespace(
         run=SimpleNamespace(
             run_mode="assess",

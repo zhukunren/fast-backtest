@@ -3,2027 +3,930 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>策略库</title>
+<title>策略绩效</title>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
 <style>
-/* ========== Variables ========== */
+/* ───── Tokens ───── */
 :root {
-  --bg: #f5efe6;
-  --surface: rgba(255, 252, 247, 0.94);
-  --surface-raised: #fffcf8;
-  --border: #ddd0bc;
-  --border-light: rgba(220, 202, 179, 0.6);
-  --text: #1a2421;
-  --text-secondary: #6b7b70;
-  --text-muted: #94a39a;
-  --accent: #0f766e;
-  --accent-light: rgba(15, 118, 110, 0.08);
-  --accent-border: rgba(15, 118, 110, 0.22);
-  --warm: #b45309;
-  --warm-light: rgba(180, 83, 9, 0.08);
-  --green: #18794e;
-  --green-light: rgba(24, 121, 78, 0.08);
-  --red: #b42318;
-  --red-light: rgba(180, 35, 24, 0.08);
-  --radius-sm: 12px;
-  --radius-md: 20px;
-  --radius-lg: 24px;
-  --radius-pill: 999px;
-  --shadow-sm: 0 2px 8px rgba(70, 48, 28, 0.06);
-  --shadow-md: 0 8px 24px rgba(70, 48, 28, 0.08);
-  --shadow-lg: 0 16px 40px rgba(70, 48, 28, 0.12);
-  --transition: 0.2s ease;
-}
-
-/* ========== Reset & Base ========== */
-*, *::before, *::after { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; }
-
-body {
-  min-height: 100vh;
-  color: var(--text);
-  font-family: "Inter", "Aptos", "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
-  font-size: 14px;
-  line-height: 1.6;
-  background:
-    radial-gradient(ellipse at 10% 0%, rgba(15, 118, 110, 0.12), transparent 40%),
-    radial-gradient(ellipse at 90% 0%, rgba(180, 83, 9, 0.10), transparent 35%),
-    linear-gradient(180deg, #faf5ed 0%, var(--bg) 50%, #f0e9df 100%);
-}
-
-button, input, select { font: inherit; }
-
-/* ========== Layout ========== */
-.shell {
-  max-width: 1460px;
-  margin: 0 auto;
-  padding: 20px 24px 48px;
-}
-
-.panel {
-  background: var(--surface);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  backdrop-filter: blur(12px);
-}
-
-/* ========== Hero / Header ========== */
-.hero {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  padding: 20px 24px;
-  margin-bottom: 20px;
-  background: rgba(255, 252, 247, 0.96);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(16px);
-}
-
-.hero-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-}
-
-.hero-brand {
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.hero h1 {
-  margin: 8px 0 6px;
-  font-size: 32px;
-  font-weight: 800;
-  line-height: 1.1;
-}
-
-.hero-sub {
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.7;
-}
-
-.hero-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-/* ========== Progress Bar ========== */
-.progress-wrap {
-  max-height: 0;
-  overflow: hidden;
-  transition: max-height 0.3s ease, padding 0.3s ease;
-  padding: 0;
-}
-
-.progress-wrap.visible {
-  max-height: 100px;
-  padding-top: 16px;
-}
-
-.progress-card {
-  padding: 14px 18px;
-  background: var(--warm-light);
-  border: 1px solid rgba(180, 83, 9, 0.15);
-  border-radius: var(--radius-md);
-}
-
-.progress-bar {
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: rgba(180, 83, 9, 0.12);
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  width: 0;
-  background: linear-gradient(90deg, var(--accent), var(--warm));
-  border-radius: var(--radius-pill);
-  transition: width 0.4s ease;
-}
-
-.progress-info {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-/* ========== Buttons ========== */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: #fff;
-  color: var(--text);
-  font-size: 13px;
-  cursor: pointer;
-  transition: var(--transition);
-  white-space: nowrap;
-}
-
-.btn:hover { transform: translateY(-1px); border-color: var(--accent); }
-.btn:active { transform: translateY(0); }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
-.btn.active { background: var(--accent-light); border-color: var(--accent-border); color: var(--accent); font-weight: 600; }
-.btn.primary { background: linear-gradient(135deg, var(--accent), #115e59); border-color: transparent; color: #fff; font-weight: 700; }
-.btn.primary:hover { box-shadow: 0 4px 16px rgba(15, 118, 110, 0.3); }
-.btn.danger { background: var(--red-light); border-color: rgba(180, 35, 24, 0.2); color: var(--red); }
-.btn.sm { padding: 6px 12px; font-size: 12px; }
-
-/* ========== Views ========== */
-.view { display: none; }
-.view.active { display: block; }
-
-/* ========== Metrics Grid ========== */
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 14px;
-  margin-bottom: 18px;
-}
-
-.metric {
-  background: var(--surface);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
-  padding: 18px 20px;
-}
-
-.metric-label {
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  font-weight: 600;
-}
-
-.metric-value {
-  margin-top: 10px;
-  font-size: 28px;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.metric-value.small { font-size: 20px; }
-
-.metric-sub {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
-
-/* ========== Tone Colors ========== */
-.tone-good { color: var(--green); }
-.tone-bad { color: var(--red); }
-.tone-accent { color: var(--accent); }
-.tone-warm { color: var(--warm); }
-
-/* ========== Toolbar ========== */
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  padding: 16px 18px;
-  margin-bottom: 16px;
-}
-
-.search {
-  flex: 1;
-  min-width: 220px;
-}
-
-.search input,
-.toolbar select {
-  width: 100%;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: #fff;
-  color: var(--text);
-  font-size: 13px;
-  outline: none;
-  transition: var(--transition);
-}
-
-.search input:focus,
-.toolbar select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-light);
-}
-
-.toolbar select { min-width: 130px; }
-
-.selection-note {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-/* ========== Section Headers ========== */
-.section-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 12px;
-  padding: 20px 22px 0;
-}
-
-.section-head h2,
-.section-head h3 { margin: 0; font-size: 18px; font-weight: 700; }
-
-.section-desc { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
-.section-body { padding: 16px 22px 22px; }
-
-/* ========== Featured Cards ========== */
-.featured-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-}
-
-.feature-card {
-  padding: 18px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  background: linear-gradient(180deg, var(--surface-raised), #f9f2e8);
-  cursor: pointer;
-  transition: var(--transition);
-}
-
-.feature-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--accent-border);
-  box-shadow: var(--shadow-md);
-}
-
-.feature-rank {
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--warm);
-  font-weight: 700;
-}
-
-.feature-title {
-  margin-top: 10px;
-  font-size: 18px;
-  font-weight: 800;
-  line-height: 1.2;
-}
-
-.feature-summary {
-  margin-top: 8px;
-  min-height: 40px;
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--text-secondary);
-}
-
-.feature-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 14px;
-}
-
-/* ========== Gallery Cards ========== */
-.gallery-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 14px;
-}
-
-.card {
-  position: relative;
-  padding: 18px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  background: linear-gradient(180deg, var(--surface-raised), #faf4eb);
-  cursor: pointer;
-  transition: var(--transition);
-}
-
-.card:hover {
-  transform: translateY(-2px);
-  border-color: var(--accent-border);
-  box-shadow: var(--shadow-md);
-}
-
-.card.selected { outline: 2px solid var(--accent-border); }
-
-.card-pick {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: #fff;
-  font-size: 11px;
-  cursor: pointer;
-  transition: var(--transition);
-}
-
-.card-pick:hover { border-color: var(--accent); }
-.card-pick.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-
-.card-top { padding-right: 72px; }
-
-.card-title {
-  margin-top: 10px;
-  font-size: 17px;
-  font-weight: 800;
-  line-height: 1.2;
-}
-
-.card-summary {
-  margin-top: 8px;
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--text-secondary);
-  min-height: 36px;
-}
-
-.card-module {
-  margin-top: 8px;
-  font-size: 11px;
-  color: var(--text-muted);
-  word-break: break-all;
-}
-
-.spark { height: 52px; margin: 12px 0 10px; }
-
-.mini-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.mini {
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.7);
-  border: 1px solid var(--border-light);
-}
-
-.mini-label { font-size: 10px; color: var(--text-muted); }
-.mini-value { margin-top: 4px; font-size: 16px; font-weight: 800; }
-
-.tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-
-.tag {
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  background: #f2e8db;
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.card-footer {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-light);
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-/* ========== Pills ========== */
-.kickers { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-
-.pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-}
-
-.pill.family { background: var(--accent-light); color: var(--accent); }
-.pill.status-completed { background: var(--green-light); color: var(--green); }
-.pill.status-no_signal { background: var(--warm-light); color: var(--warm); }
-.pill.status-failed,
-.pill.status-config_failed { background: var(--red-light); color: var(--red); }
-.pill.status-idle { background: #efe6da; color: var(--text-muted); }
-
-/* ========== Detail View ========== */
-.detail-stack { display: flex; flex-direction: column; gap: 16px; }
-
-.detail-header { padding: 22px; }
-
-.detail-top {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: flex-start;
-}
-
-.detail-left {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-  flex: 1;
-}
-
-.back-btn {
-  border: none;
-  background: var(--accent-light);
-  color: var(--accent);
-  border-radius: var(--radius-pill);
-  padding: 10px 14px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: var(--transition);
-}
-
-.back-btn:hover { background: rgba(15, 118, 110, 0.15); }
-
-.detail-kicker {
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.detail-title {
-  margin: 8px 0 4px;
-  font-size: 30px;
-  font-weight: 800;
-  line-height: 1.1;
-}
-
-.detail-module {
-  font-size: 12px;
-  color: var(--text-secondary);
-  word-break: break-all;
-}
-
-.detail-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-
-.detail-summary {
-  margin-top: 14px;
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.7;
-}
-
-.detail-grid {
-  display: grid;
-  grid-template-columns: 1.5fr 0.95fr;
-  gap: 16px;
-}
-
-.chart-lg { height: 400px; }
-.chart-sm { height: 260px; }
-
-/* ========== Profile ========== */
-.profile { padding: 16px 22px 22px; }
-
-.summary-box {
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  background: linear-gradient(135deg, var(--accent-light), var(--warm-light));
-  font-size: 13px;
-  line-height: 1.8;
-  margin-bottom: 14px;
-}
-
-.profile-item {
-  display: grid;
-  grid-template-columns: 110px 1fr;
-  gap: 10px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.profile-item:last-child { border-bottom: none; }
-.profile-k { font-size: 11px; color: var(--text-muted); font-weight: 500; }
-.profile-v { font-size: 12px; line-height: 1.7; word-break: break-word; }
-
-/* ========== Tables ========== */
-.table-wrap { overflow: auto; max-height: 520px; }
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 10px 12px;
-  background: #f2e7d9;
-  color: var(--text-secondary);
-  text-align: left;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-th:hover { color: var(--accent); }
-
-td {
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--border-light);
-  white-space: nowrap;
-}
-
-tbody tr:hover td { background: var(--accent-light); }
-
-/* ========== Monthly Heatmap ========== */
-.heatmap {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-  text-align: center;
-}
-
-.heatmap th,
-.heatmap td {
-  padding: 8px 10px;
-  border: 1px solid var(--border-light);
-}
-
-.heatmap th { background: #f2e7d9; color: var(--text-muted); font-weight: 600; }
-
-/* ========== Config ========== */
-.cfg-section { padding: 16px 22px 22px; }
-
-.cfg-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px;
-}
-
-.cfg-item {
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  background: #fff;
-  border: 1px solid var(--border-light);
-}
-
-.cfg-k { font-size: 11px; color: var(--text-muted); }
-.cfg-v { margin-top: 6px; font-size: 12px; line-height: 1.7; word-break: break-word; }
-
-.code-block {
-  margin-bottom: 14px;
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-light);
-  background: #faf5ee;
-}
-
-.code-block .code-title {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  font-weight: 600;
-}
-
-.code-block pre {
-  margin: 10px 0 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 12px;
-  line-height: 1.7;
-  font-family: "Cascadia Code", "Fira Code", "Consolas", monospace;
-}
-
-/* ========== Compare View ========== */
-#compare-table-card { display: none; }
-
-/* ========== States ========== */
-.empty {
-  padding: 40px 20px;
-  text-align: center;
-  color: var(--text-muted);
-  line-height: 1.8;
-  font-size: 13px;
-}
-
-.loading {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 48px 0;
-}
-
-.loading::after {
-  content: "";
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 3px solid var(--accent-light);
-  border-top-color: var(--accent);
-  animation: spin 0.7s linear infinite;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* ========== Responsive ========== */
-@media (max-width: 1200px) {
-  .metrics { grid-template-columns: repeat(2, 1fr); }
-  .featured-grid { grid-template-columns: 1fr; }
-  .detail-grid { grid-template-columns: 1fr; }
-}
-
-@media (max-width: 768px) {
-  .shell { padding: 14px 12px 32px; }
-  .hero-row { flex-direction: column; }
-  .hero h1 { font-size: 26px; }
-  .metrics { grid-template-columns: 1fr; }
-  .gallery-grid { grid-template-columns: 1fr; }
-  .mini-grid { grid-template-columns: repeat(2, 1fr); }
-  .profile-item { grid-template-columns: 1fr; }
-  .detail-top { flex-direction: column; }
-  .detail-title { font-size: 24px; }
-  .selection-note { width: 100%; margin-left: 0; }
+  --bg: #0b0f19;
+  --bg2: #111827;
+  --surface: rgba(17,24,39,.85);
+  --surface2: rgba(30,41,59,.7);
+  --glass: rgba(255,255,255,.04);
+  --border: rgba(148,163,184,.12);
+  --border-h: rgba(148,163,184,.22);
+  --tx: #f1f5f9;
+  --tx2: #94a3b8;
+  --tx3: #64748b;
+  --up: #34d399;
+  --up-bg: rgba(52,211,153,.12);
+  --dn: #f87171;
+  --dn-bg: rgba(248,113,113,.12);
+  --blue: #60a5fa;
+  --blue-bg: rgba(96,165,250,.12);
+  --amber: #fbbf24;
+  --R: 16px;
+  --R2: 24px;
+}
+
+/* ───── Reset ───── */
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth}
+html,body{margin:0;padding:0;min-height:100vh}
+body{
+  font-family:"Inter","SF Pro Display","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+  color:var(--tx);font-size:14px;line-height:1.5;
+  background:var(--bg);
+  background-image:
+    radial-gradient(ellipse 80% 60% at 50% -20%, rgba(96,165,250,.08), transparent),
+    radial-gradient(ellipse 60% 40% at 80% 110%, rgba(52,211,153,.05), transparent);
+}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--blue);text-decoration:none}
+
+/* ───── Layout ───── */
+.shell{max-width:1400px;margin:0 auto;padding:32px 28px 64px}
+
+/* ───── Top Bar ───── */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:40px;padding-bottom:24px;
+  border-bottom:1px solid var(--border);
+}
+.brand{display:flex;align-items:baseline;gap:12px}
+.brand h1{margin:0;font-size:24px;font-weight:700;letter-spacing:-.02em}
+.brand .sub{font-size:13px;color:var(--tx3)}
+.topbar-actions{display:flex;gap:8px;align-items:center}
+
+/* ───── Buttons ───── */
+.btn{
+  padding:8px 18px;border-radius:var(--R);border:1px solid var(--border);
+  background:var(--glass);color:var(--tx2);font-size:13px;font-weight:500;
+  cursor:pointer;transition:.15s ease;white-space:nowrap;
+}
+.btn:hover{border-color:var(--border-h);color:var(--tx);background:var(--surface2)}
+.btn.primary{background:rgba(96,165,250,.15);border-color:rgba(96,165,250,.3);color:var(--blue)}
+.btn.primary:hover{background:rgba(96,165,250,.25)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+
+/* ───── Stats Row ───── */
+.stats{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:16px;
+  margin-bottom:40px;
+}
+.stat{
+  padding:24px;border-radius:var(--R2);
+  background:var(--surface);border:1px solid var(--border);
+  backdrop-filter:blur(12px);
+  position:relative;overflow:hidden;
+}
+.stat::before{
+  content:"";position:absolute;top:0;left:0;right:0;height:3px;
+  background:linear-gradient(90deg,var(--stat-accent,var(--blue)),transparent 70%);
+  opacity:.6;
+}
+.stat:nth-child(1){--stat-accent:var(--blue)}
+.stat:nth-child(2){--stat-accent:var(--up)}
+.stat:nth-child(3){--stat-accent:var(--amber)}
+.stat:nth-child(4){--stat-accent:var(--up)}
+.stat-label{font-size:12px;color:var(--tx3);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+.stat-value{margin-top:12px;font-size:36px;font-weight:800;line-height:1;letter-spacing:-.03em;text-shadow:0 0 40px currentColor}
+.stat-value.c-up{text-shadow:0 0 40px rgba(52,211,153,.4)}
+.stat-value.c-dn{text-shadow:0 0 40px rgba(248,113,113,.35)}
+.stat-note{margin-top:10px;font-size:12px;color:var(--tx3);line-height:1.5}
+
+/* ───── Section headers ───── */
+.sec{margin-bottom:12px}
+.sec h2{margin:0 0 4px;font-size:18px;font-weight:700}
+.sec p{margin:0;font-size:13px;color:var(--tx3)}
+
+/* ───── Strategy Grid ───── */
+.grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(380px,1fr));
+  gap:16px;margin-bottom:48px;
+}
+
+.card{
+  position:relative;
+  border-radius:var(--R2);
+  background:var(--surface);border:1px solid var(--border);
+  backdrop-filter:blur(12px);
+  cursor:pointer;transition:.2s ease;
+  overflow:hidden;
+}
+.card:hover{border-color:rgba(96,165,250,.25);transform:translateY(-3px);box-shadow:0 20px 50px rgba(0,0,0,.3),0 0 0 1px rgba(96,165,250,.1),0 0 40px rgba(96,165,250,.06)}
+
+.card-chart{height:180px;padding:0 16px;position:relative;border-bottom:1px solid var(--border)}
+.card-chart-empty{
+  display:flex;align-items:center;justify-content:center;
+  height:100%;color:var(--tx3);font-size:12px;
+  background:linear-gradient(180deg,rgba(96,165,250,.03) 0%,transparent 60%);
+  border-bottom:1px solid var(--border);
+}
+.card-chart-empty::before{
+  content:"";position:absolute;inset:0;
+  background:repeating-linear-gradient(90deg,transparent,transparent 39px,rgba(148,163,184,.04) 39px,rgba(148,163,184,.04) 40px),
+             repeating-linear-gradient(0deg,transparent,transparent 29px,rgba(148,163,184,.04) 29px,rgba(148,163,184,.04) 30px);
+}
+.card-body{padding:20px 24px 24px}
+/* Fade idle card numbers */
+.card[data-has-data="0"] .card-nums{opacity:.4}
+.card[data-has-data="0"] .card-foot{opacity:.5}
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.card-name{
+  font-size:18px;font-weight:700;line-height:1.25;letter-spacing:-.01em;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.card-badge{
+  flex-shrink:0;padding:5px 14px;border-radius:var(--R);
+  font-size:12px;font-weight:700;letter-spacing:.02em;
+}
+.badge-up{background:var(--up-bg);color:var(--up);box-shadow:0 0 20px rgba(52,211,153,.15)}
+.badge-dn{background:var(--dn-bg);color:var(--dn);box-shadow:0 0 20px rgba(248,113,113,.12)}
+.badge-idle{background:var(--glass);color:var(--tx3);border:1px solid var(--border)}
+
+.card-desc{margin-top:8px;font-size:12px;color:var(--tx3);line-height:1.6;min-height:20px}
+
+.card-nums{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:1px;
+  margin-top:16px;border-radius:var(--R);overflow:hidden;
+  background:var(--border);
+}
+.card-num{
+  padding:12px;background:var(--bg2);text-align:center;
+}
+.card-num-label{font-size:10px;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em}
+.card-num-value{margin-top:6px;font-size:16px;font-weight:700}
+.card-num-value.c-up{text-shadow:0 0 16px rgba(52,211,153,.3)}
+.card-num-value.c-dn{text-shadow:0 0 16px rgba(248,113,113,.25)}
+.card-num-value.c-amber{text-shadow:0 0 16px rgba(251,191,36,.2)}
+
+/* Card with data gets subtle top glow */
+.card[data-has-data="1"]{border-color:rgba(148,163,184,.16)}
+.card[data-has-data="1"]::after{
+  content:"";position:absolute;top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent 10%,rgba(96,165,250,.3) 50%,transparent 90%);
+}
+
+.card-foot{
+  display:flex;justify-content:space-between;
+  margin-top:14px;font-size:11px;color:var(--tx3);
+}
+
+/* ───── Detail Overlay ───── */
+.overlay{
+  position:fixed;inset:0;z-index:100;
+  background:rgba(6,10,20,.88);backdrop-filter:blur(20px);
+  opacity:0;pointer-events:none;transition:opacity .25s ease;
+  overflow-y:auto;
+}
+.overlay.open{opacity:1;pointer-events:auto}
+
+.detail{
+  max-width:1200px;margin:32px auto;padding:0 24px 64px;
+  opacity:0;transform:translateY(16px);
+  transition:opacity .3s ease .05s,transform .3s ease .05s;
+}
+.overlay.open .detail{opacity:1;transform:translateY(0)}
+
+.detail-header{
+  display:flex;justify-content:space-between;align-items:flex-start;
+  gap:16px;margin-bottom:32px;
+}
+.detail-back{
+  padding:8px 16px;border-radius:var(--R);border:1px solid var(--border);
+  background:var(--glass);color:var(--tx2);cursor:pointer;
+  font-size:13px;transition:.15s ease;
+}
+.detail-back:hover{border-color:var(--border-h);color:var(--tx)}
+.detail-meta{flex:1}
+.detail-kicker{font-size:11px;color:var(--tx3);text-transform:uppercase;letter-spacing:.12em;font-weight:600}
+.detail-title{margin:8px 0 4px;font-size:32px;font-weight:800;letter-spacing:-.03em}
+.detail-module{font-size:12px;color:var(--tx3);word-break:break-all}
+.detail-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.dpill{
+  padding:4px 12px;border-radius:var(--R);
+  font-size:11px;font-weight:500;
+  background:var(--glass);color:var(--tx3);border:1px solid var(--border);
+}
+
+.detail-stats{
+  display:grid;grid-template-columns:repeat(6,1fr);gap:12px;
+  margin-bottom:28px;
+}
+.ds{
+  padding:16px;border-radius:var(--R);
+  background:var(--surface);border:1px solid var(--border);
+  text-align:center;
+}
+.ds-label{font-size:10px;color:var(--tx3);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+.ds-value{margin-top:8px;font-size:22px;font-weight:800;letter-spacing:-.02em;text-shadow:0 0 30px currentColor}
+
+.detail-row{display:grid;grid-template-columns:1fr 340px;gap:16px;margin-bottom:16px}
+.detail-panel{
+  border-radius:var(--R2);
+  background:var(--surface);border:1px solid var(--border);
+  backdrop-filter:blur(12px);overflow:hidden;
+}
+.dp-head{padding:20px 24px 0}
+.dp-head h3{margin:0;font-size:15px;font-weight:700}
+.dp-head p{margin:4px 0 0;font-size:12px;color:var(--tx3)}
+.dp-body{padding:16px 24px 24px}
+.chart-main{height:380px}
+.chart-dist{height:240px}
+
+/* Profile */
+.pf-item{
+  display:flex;justify-content:space-between;gap:12px;
+  padding:10px 0;border-bottom:1px solid var(--border);
+  font-size:12px;
+}
+.pf-item:last-child{border-bottom:none}
+.pf-k{color:var(--tx3);flex-shrink:0}
+.pf-v{text-align:right;word-break:break-word;color:var(--tx)}
+
+/* Monthly Heatmap */
+.hm{width:100%;border-collapse:collapse;font-size:11px;text-align:center}
+.hm th,.hm td{padding:7px 8px;border:1px solid var(--border)}
+.hm th{color:var(--tx3);font-weight:600;background:var(--bg2)}
+
+/* Tables */
+.tw{overflow:auto;max-height:480px}
+table.dt{width:100%;border-collapse:collapse;font-size:12px}
+table.dt th{
+  position:sticky;top:0;z-index:1;
+  padding:10px 12px;background:var(--bg2);color:var(--tx3);
+  text-align:left;font-size:11px;font-weight:600;
+  letter-spacing:.04em;text-transform:uppercase;
+  cursor:pointer;white-space:nowrap;
+}
+table.dt th:hover{color:var(--blue)}
+table.dt td{padding:9px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.dt tbody tr:hover td{background:rgba(96,165,250,.06)}
+
+/* Config */
+.cfg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.cfg-item{padding:10px 14px;border-radius:var(--R);background:var(--bg2);border:1px solid var(--border)}
+.cfg-k{font-size:10px;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em}
+.cfg-v{margin-top:4px;font-size:12px;color:var(--tx)}
+.code-box{
+  margin-bottom:14px;padding:14px 16px;border-radius:var(--R);
+  background:var(--bg2);border:1px solid var(--border);
+}
+.code-box .ct{font-size:10px;color:var(--tx3);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+.code-box pre{margin:8px 0 0;white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.7;color:var(--tx2);font-family:"Cascadia Code","Fira Code",Consolas,monospace}
+
+/* Progress */
+.progress-wrap{
+  max-height:0;overflow:hidden;transition:max-height .3s ease,margin .3s ease;margin:0;
+}
+.progress-wrap.on{max-height:80px;margin-bottom:24px}
+.progress-card{padding:12px 16px;border-radius:var(--R);background:var(--surface);border:1px solid var(--border)}
+.pbar{height:6px;border-radius:99px;background:var(--glass);overflow:hidden}
+.pfill{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--up));border-radius:99px;transition:width .4s ease}
+.pinfo{display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--tx3)}
+
+/* States */
+.empty{padding:40px 20px;text-align:center;color:var(--tx3);font-size:13px}
+.loading{display:flex;justify-content:center;padding:40px}
+.loading::after{content:"";width:24px;height:24px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--blue);animation:spin .6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.c-up{color:var(--up)}.c-dn{color:var(--dn)}.c-blue{color:var(--blue)}.c-amber{color:var(--amber)}
+
+/* Responsive */
+@media(max-width:1100px){
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .detail-row{grid-template-columns:1fr}
+  .detail-stats{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:720px){
+  .shell{padding:20px 16px 48px}
+  .topbar{flex-direction:column;align-items:flex-start;gap:12px}
+  .stats{grid-template-columns:1fr}
+  .grid{grid-template-columns:1fr}
+  .card-nums{grid-template-columns:repeat(2,1fr)}
+  .detail-stats{grid-template-columns:repeat(2,1fr)}
+  .detail-header{flex-direction:column}
+  .detail-title{font-size:24px}
+  .stat-value{font-size:28px}
 }
 </style>
 </head>
-
 <body>
+
 <div class="shell">
-  <!-- ===== Hero Header ===== -->
-  <header class="hero">
-    <div class="hero-row">
-      <div>
-        <div class="hero-brand">Strategy Workspace</div>
-        <h1>策略库</h1>
-        <div class="hero-sub" id="summary-text">加载中...</div>
-      </div>
-      <div class="hero-actions">
-        <button class="btn active" id="btn-gallery" onclick="showView('gallery')">策略库</button>
-        <button class="btn" id="btn-compare" onclick="showView('compare')">
-          对比 (<span id="sel-count">0</span>)
-        </button>
-        <button class="btn primary" id="btn-run" onclick="runAll()">全部回测</button>
-      </div>
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <h1>策略绩效</h1>
+      <span class="sub" id="brand-sub">加载中</span>
     </div>
-    <div class="progress-wrap" id="progress-wrap">
-      <div class="progress-card">
-        <div class="progress-bar">
-          <div class="progress-fill" id="progress-fill"></div>
-        </div>
-        <div class="progress-info">
-          <span id="progress-text">就绪</span>
-          <span id="progress-elapsed"></span>
-        </div>
-      </div>
+    <div class="topbar-actions">
+      <button class="btn" id="btn-run" onclick="runAll()">回测全部</button>
     </div>
   </header>
 
-  <!-- ===== Gallery View ===== -->
-  <main class="view active" id="view-gallery">
-    <section class="metrics">
-      <div class="metric">
-        <div class="metric-label">全部策略</div>
-        <div class="metric-value" id="summary-total">0</div>
-        <div class="metric-sub" id="summary-total-sub">等待数据</div>
-      </div>
-      <div class="metric">
-        <div class="metric-label">已缓存</div>
-        <div class="metric-value tone-accent" id="summary-cached">0</div>
-        <div class="metric-sub" id="summary-cached-sub">等待数据</div>
-      </div>
-      <div class="metric">
-        <div class="metric-label">正收益</div>
-        <div class="metric-value tone-good" id="summary-positive">0</div>
-        <div class="metric-sub" id="summary-positive-sub">等待数据</div>
-      </div>
-      <div class="metric">
-        <div class="metric-label">最佳策略</div>
-        <div class="metric-value small tone-warm" id="summary-best">-</div>
-        <div class="metric-sub" id="summary-best-sub">等待数据</div>
-      </div>
-    </section>
-
-    <section class="panel toolbar">
-      <div class="search">
-        <input id="search-input" type="search" placeholder="搜索策略名、模块、描述、标签..."
-               oninput="renderGallery()">
-      </div>
-      <select id="family-filter" onchange="renderGallery()"></select>
-      <select id="status-filter" onchange="renderGallery()"></select>
-      <select id="sort-select" onchange="renderGallery()">
-        <option value="leader">收益优先</option>
-        <option value="defense">回撤优先</option>
-        <option value="winrate">胜率优先</option>
-        <option value="recent">最近更新</option>
-        <option value="name">名称</option>
-      </select>
-      <button class="btn sm" onclick="clearSelection()">清空选择</button>
-      <div class="selection-note" id="selection-note">勾选多个策略后进入对比视图。</div>
-    </section>
-
-    <!-- Featured Top 3 -->
-    <section class="panel" style="margin-bottom:16px">
-      <div class="section-head">
-        <div>
-          <h2>表现最佳</h2>
-          <div class="section-desc">从已完成回测的策略中挑出当前最值得先看的候选。</div>
-        </div>
-      </div>
-      <div class="section-body">
-        <div class="featured-grid" id="featured-grid"></div>
-      </div>
-    </section>
-
-    <!-- Full Gallery -->
-    <section class="panel">
-      <div class="section-head">
-        <div>
-          <h2>策略清单</h2>
-          <div class="section-desc">按收益、风险、来源和状态过滤当前策略库。</div>
-        </div>
-        <div class="section-desc" id="gallery-count"></div>
-      </div>
-      <div class="section-body">
-        <div class="gallery-grid" id="gallery"></div>
-      </div>
-    </section>
-  </main>
-
-  <!-- ===== Detail View ===== -->
-  <main class="view" id="view-detail">
-    <div class="detail-stack">
-      <!-- Header -->
-      <section class="panel detail-header">
-        <div class="detail-top">
-          <div class="detail-left">
-            <button class="back-btn" onclick="showView('gallery')">返回</button>
-            <div style="flex:1">
-              <div class="detail-kicker" id="detail-kicker">策略详情</div>
-              <div class="detail-title" id="detail-name">-</div>
-              <div class="detail-module" id="detail-module">-</div>
-              <div class="detail-pills" id="detail-pills"></div>
-            </div>
-          </div>
-          <div class="hero-actions">
-            <button class="btn primary" id="btn-run-one" onclick="runOne()">回测此策略</button>
-            <button class="btn danger" onclick="clearCache()">清除缓存</button>
-          </div>
-        </div>
-        <div class="detail-summary" id="detail-summary">-</div>
-      </section>
-
-      <!-- Stats -->
-      <section class="metrics" id="detail-stats"></section>
-
-      <!-- Charts + Profile -->
-      <div class="detail-grid">
-        <section class="panel">
-          <div class="section-head">
-            <div>
-              <h3>净值与风险</h3>
-              <div class="section-desc">组合净值、回撤、分布和月度收益。</div>
-            </div>
-          </div>
-          <div class="section-body">
-            <div id="chart-nv" class="chart-lg"></div>
-            <div id="chart-dist" class="chart-sm" style="margin-top:16px"></div>
-            <div id="monthly-wrap" style="margin-top:16px"></div>
-          </div>
-        </section>
-
-        <aside class="panel">
-          <div class="section-head">
-            <div>
-              <h3>策略画像</h3>
-              <div class="section-desc">配置、运行上下文和结果摘要。</div>
-            </div>
-          </div>
-          <div class="profile" id="detail-profile"></div>
-        </aside>
-      </div>
-
-      <!-- Trades Table -->
-      <section class="panel">
-        <div class="section-head">
-          <div>
-            <h3>交易记录</h3>
-            <div class="section-desc">按列排序查看交易明细。</div>
-          </div>
-        </div>
-        <div class="section-body">
-          <div class="table-wrap" id="trades-wrap">
-            <div class="empty">暂无交易记录</div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Config -->
-      <section class="panel">
-        <div class="section-head">
-          <div>
-            <h3>配置</h3>
-            <div class="section-desc">展示 config.ini 和回测关键参数。</div>
-          </div>
-        </div>
-        <div class="cfg-section" id="cfg-grid"></div>
-      </section>
+  <!-- Progress -->
+  <div class="progress-wrap" id="pw">
+    <div class="progress-card">
+      <div class="pbar"><div class="pfill" id="pfill"></div></div>
+      <div class="pinfo"><span id="ptxt">就绪</span><span id="pelapsed"></span></div>
     </div>
-  </main>
+  </div>
 
-  <!-- ===== Compare View ===== -->
-  <main class="view" id="view-compare">
-    <section class="panel" style="margin-bottom:16px">
-      <div class="section-head">
-        <div>
-          <h2>策略对比</h2>
-          <div class="section-desc" id="compare-info">在策略库中勾选 2 个以上策略后查看对比。</div>
-        </div>
-      </div>
-      <div class="section-body">
-        <div id="chart-compare" class="chart-lg"></div>
-      </div>
-    </section>
-    <section class="panel" id="compare-table-card">
-      <div class="section-head">
-        <div>
-          <h3>指标对比</h3>
-          <div class="section-desc">汇总收益、风险与交易质量的核心指标。</div>
-        </div>
-      </div>
-      <div class="section-body">
-        <div class="table-wrap" id="compare-table"></div>
-      </div>
-    </section>
-  </main>
+  <!-- Stats -->
+  <section class="stats" id="stats-row">
+    <div class="stat">
+      <div class="stat-label">策略数量</div>
+      <div class="stat-value" id="st-total">-</div>
+      <div class="stat-note" id="st-total-note"></div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">最佳累计收益</div>
+      <div class="stat-value c-up" id="st-best">-</div>
+      <div class="stat-note" id="st-best-note"></div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">平均收益</div>
+      <div class="stat-value" id="st-avg">-</div>
+      <div class="stat-note" id="st-avg-note"></div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">正收益策略</div>
+      <div class="stat-value c-up" id="st-pos">-</div>
+      <div class="stat-note" id="st-pos-note"></div>
+    </div>
+  </section>
+
+  <!-- Grid -->
+  <div class="sec"><h2>全部策略</h2><p id="grid-note">加载中</p></div>
+  <section class="grid" id="grid"></section>
+</div>
+
+<!-- Detail Overlay -->
+<div class="overlay" id="overlay" onclick="if(event.target===this)closeDetail()">
+  <div class="detail" id="detail"></div>
 </div>
 
 <script>
-/* ========================================================================
+/* ══════════════════════════════════════════════════════════════════
    State
-   ======================================================================== */
-const API = '';
-const TRADE_PAGE_SIZE = 50;
-
+   ══════════════════════════════════════════════════════════════════ */
 let strategies = [];
-let catalogOverview = {};
-let catalogFilters = { families: [], statuses: [] };
-let selected = new Set();
+let overview = {};
 let currentName = '';
-let currentEntry = null;
-
-let nvChart = null;
-let distChart = null;
-let cmpChart = null;
-let dailyHoldings = null;
-let metricsData = null;
+let nvChart = null, distChart = null;
+let sparkCharts = {};
+let dailyHoldings = null, metricsData = null;
+let tradeRecords = [], tradeCols = [], tradeSortCol = null, tradeSortAsc = true, tradePage = 0;
+const PAGE = 50;
 let pollTimer = null;
-let sparkInstances = {};
 
-let tradeRecords = [];
-let tradeCols = [];
-let tradeSortCol = null;
-let tradeSortAsc = true;
-let tradePage = 0;
-
-/* ========================================================================
-   Init
-   ======================================================================== */
+/* ══════════════════════════════════════════════════════════════════
+   Boot
+   ══════════════════════════════════════════════════════════════════ */
 document.addEventListener('DOMContentLoaded', async () => {
-  await loadStrategies();
+  await load();
   checkStatus();
-
   window.addEventListener('resize', () => {
-    [nvChart, distChart, cmpChart].forEach(c => c && c.resize());
-    Object.values(sparkInstances).forEach(c => c && c.resize());
+    if (nvChart) nvChart.resize();
+    if (distChart) distChart.resize();
+    Object.values(sparkCharts).forEach(c => c && c.resize());
   });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
 });
 
-/* ========================================================================
-   Utilities
-   ======================================================================== */
-function esc(v) {
-  const d = document.createElement('div');
-  d.textContent = v == null ? '' : String(v);
-  return d.innerHTML;
-}
-
-function pct(v) {
-  return (Number(v) * 100).toFixed(2) + '%';
-}
-
-function fmtNum(v) {
-  if (Number.isInteger(v)) return String(v);
-  if (Math.abs(v) >= 1000) return Number(v).toFixed(0);
-  if (Math.abs(v) >= 1) return Number(v).toFixed(2);
-  return Number(v).toFixed(4);
-}
-
-function toneCls(v) {
-  if (v == null) return '';
-  return v >= 0 ? 'tone-good' : 'tone-bad';
-}
-
-function formatTs(v) {
-  if (!v) return '-';
-  return String(v).replace('T', ' ').slice(0, 19);
-}
-
-function fmtPeriod(s, e) {
+/* ══════════════════════════════════════════════════════════════════
+   Helpers
+   ══════════════════════════════════════════════════════════════════ */
+function esc(v) { const d = document.createElement('div'); d.textContent = v ?? ''; return d.innerHTML; }
+function pct(v) { return (Number(v) * 100).toFixed(2) + '%'; }
+function cls(v) { return v == null ? '' : v >= 0 ? 'c-up' : 'c-dn'; }
+function fmtTs(v) { return v ? String(v).replace('T', ' ').slice(0, 19) : '-'; }
+function fmtP(s, e) {
   if (!s || !e) return '';
-  const fmt = t => {
-    const str = String(t);
-    return /^\d{8}$/.test(str)
-      ? `${str.slice(0, 4)}-${str.slice(4, 6)}-${str.slice(6, 8)}`
-      : str.slice(0, 10);
-  };
-  return `${fmt(s)} ~ ${fmt(e)}`;
+  const f = t => /^\d{8}$/.test(String(t)) ? `${String(t).slice(0,4)}-${String(t).slice(4,6)}-${String(t).slice(6,8)}` : String(t).slice(0,10);
+  return f(s) + ' ~ ' + f(e);
+}
+function fmtN(v) { if (Number.isInteger(v)) return String(v); return Math.abs(v) >= 1 ? Number(v).toFixed(2) : Number(v).toFixed(4); }
+function prettyName(v) { return String(v||'').replace(/[_-]+/g,' ').replace(/\b[a-z]/g,c=>c.toUpperCase()); }
+async function api(url) { try { const r = await fetch(url); return r.ok ? await r.json() : null; } catch(e) { return null; } }
+
+/* ══════════════════════════════════════════════════════════════════
+   Load Data
+   ══════════════════════════════════════════════════════════════════ */
+async function load() {
+  let data = { overview: {}, items: [] };
+  try { const r = await fetch('/api/library'); if (r.ok) data = await r.json(); } catch(e) {}
+  strategies = Array.isArray(data.items) ? data.items : [];
+  overview = data.overview || {};
+  renderStats();
+  renderGrid();
 }
 
-function prettifyName(v) {
-  return String(v || '').replace(/[_-]+/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase());
-}
+/* ══════════════════════════════════════════════════════════════════
+   Stats
+   ══════════════════════════════════════════════════════════════════ */
+function renderStats() {
+  const o = overview;
+  const total = o.total ?? strategies.length;
+  const cached = o.cached ?? 0;
+  const positive = o.positive ?? 0;
+  const best = o.best;
 
-function portName(v) {
-  return String(v || '').replace(/^df_/, '').replace(/_/g, '-');
-}
+  document.getElementById('st-total').textContent = total;
+  document.getElementById('st-total-note').textContent = `${cached} 已回测，${total - cached} 待运行`;
 
-/* ========================================================================
-   API
-   ======================================================================== */
-async function fetchJson(url) {
-  try {
-    const r = await fetch(API + url);
-    return r.ok ? await r.json() : null;
-  } catch (e) {
-    return null;
+  if (best && best.cum_return != null) {
+    document.getElementById('st-best').textContent = pct(best.cum_return);
+    document.getElementById('st-best').className = 'stat-value ' + cls(best.cum_return);
+    document.getElementById('st-best-note').textContent = best.title || best.name || '';
+  } else {
+    document.getElementById('st-best').textContent = '-';
+    document.getElementById('st-best-note').textContent = '暂无回测结果';
   }
+
+  if (o.avg_return != null) {
+    document.getElementById('st-avg').textContent = pct(o.avg_return);
+    document.getElementById('st-avg').className = 'stat-value ' + cls(o.avg_return);
+    document.getElementById('st-avg-note').textContent = `基于 ${o.completed || cached} 个已完成策略`;
+  } else {
+    document.getElementById('st-avg').textContent = '-';
+    document.getElementById('st-avg-note').textContent = '暂无数据';
+  }
+
+  document.getElementById('st-pos').textContent = positive;
+  document.getElementById('st-pos').className = 'stat-value ' + (positive > 0 ? 'c-up' : '');
+  document.getElementById('st-pos-note').textContent = total > 0 ? `占比 ${(positive / total * 100).toFixed(0)}%` : '';
+
+  document.getElementById('brand-sub').textContent =
+    total > 0 ? `${total} 个策略 · ${cached} 已回测` : '暂无策略';
 }
 
-/* ========================================================================
-   View Switching
-   ======================================================================== */
-function showView(view) {
-  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-  document.getElementById('view-' + view).classList.add('active');
-  document.getElementById('btn-gallery').classList.toggle('active', view === 'gallery');
-  document.getElementById('btn-compare').classList.toggle('active', view === 'compare');
-  if (view === 'compare') renderCompare();
-}
+/* ══════════════════════════════════════════════════════════════════
+   Strategy Grid
+   ══════════════════════════════════════════════════════════════════ */
+function renderGrid() {
+  Object.values(sparkCharts).forEach(c => { try { c.dispose(); } catch(e) {} });
+  sparkCharts = {};
 
-/* ========================================================================
-   Data Loading
-   ======================================================================== */
-async function loadStrategies() {
-  let payload = { overview: {}, filters: { families: [], statuses: [] }, items: [] };
-  try {
-    const r = await fetch(API + '/api/library');
-    if (r.ok) payload = await r.json();
-  } catch (e) {}
+  const el = document.getElementById('grid');
+  document.getElementById('grid-note').textContent = `共 ${strategies.length} 个策略`;
 
-  strategies = Array.isArray(payload.items) ? payload.items : [];
-  catalogOverview = payload.overview || {};
-  catalogFilters = payload.filters || { families: [], statuses: [] };
+  if (!strategies.length) {
+    el.innerHTML = '<div class="empty" style="grid-column:1/-1">策略库为空。在 web/strategy_library/ 下添加策略目录。</div>';
+    return;
+  }
 
-  // Remove invalid selections
-  const valid = new Set(strategies.map(s => s.name));
-  selected = new Set([...selected].filter(n => valid.has(n)));
-
-  renderOverview();
-  renderFilterOptions();
-  updateSelectionSummary();
-  renderGallery();
-}
-
-/* ========================================================================
-   Overview Summary
-   ======================================================================== */
-function renderOverview() {
-  const ov = catalogOverview;
-  const total = ov.total ?? strategies.length;
-  const cached = ov.cached ?? strategies.filter(s => s.has_cache).length;
-  const positive = ov.positive ?? strategies.filter(s => (s.cum_return || 0) > 0).length;
-  const best = ov.best || null;
-
-  document.getElementById('summary-total').textContent = total;
-  document.getElementById('summary-total-sub').textContent =
-    total ? `${ov.waiting ?? Math.max(total - cached, 0)} 个待回测` : '策略库为空';
-
-  document.getElementById('summary-cached').textContent = cached;
-  document.getElementById('summary-cached-sub').textContent =
-    total ? `覆盖率 ${(Number(ov.completion_rate || 0) * 100).toFixed(1)}%` : '等待数据';
-
-  document.getElementById('summary-positive').textContent = positive;
-  document.getElementById('summary-positive-sub').textContent =
-    ov.avg_return != null ? `已完成策略平均 ${pct(ov.avg_return)}` : '暂无可用回测结果';
-
-  document.getElementById('summary-best').textContent =
-    best && best.cum_return != null ? pct(best.cum_return) : '-';
-  document.getElementById('summary-best-sub').textContent =
-    best ? `${best.title} | 回撤 ${best.max_drawdown != null ? pct(-Math.abs(best.max_drawdown)) : '-'}` : '尚无最佳策略';
-
-  // Summary text
-  let summary = `共 ${total} 个策略，${cached} 个已有缓存`;
-  if (positive) summary += `，${positive} 个正收益`;
-  if (best && best.cum_return != null) summary += `。当前最佳：${best.title}（${pct(best.cum_return)}）`;
-  if (ov.latest_timestamp) summary += `。最近更新：${formatTs(ov.latest_timestamp)}`;
-  document.getElementById('summary-text').textContent = summary;
-}
-
-/* ========================================================================
-   Filter Dropdowns
-   ======================================================================== */
-function renderFilterOptions() {
-  const familyEl = document.getElementById('family-filter');
-  const statusEl = document.getElementById('status-filter');
-  const prevFamily = familyEl.value || 'all';
-  const prevStatus = statusEl.value || 'all';
-
-  const families = catalogFilters.families?.length
-    ? catalogFilters.families
-    : [{ value: 'all', label: '全部来源', count: strategies.length }];
-  const statuses = catalogFilters.statuses?.length
-    ? catalogFilters.statuses
-    : [{ value: 'all', label: '全部状态', count: strategies.length }];
-
-  familyEl.innerHTML = families
-    .map(o => `<option value="${esc(o.value)}">${esc(o.label)} (${o.count})</option>`)
-    .join('');
-  statusEl.innerHTML = statuses
-    .map(o => `<option value="${esc(o.value)}">${esc(o.label)} (${o.count})</option>`)
-    .join('');
-
-  familyEl.value = [...familyEl.options].some(o => o.value === prevFamily) ? prevFamily : 'all';
-  statusEl.value = [...statusEl.options].some(o => o.value === prevStatus) ? prevStatus : 'all';
-}
-
-/* ========================================================================
-   Gallery Filtering & Sorting
-   ======================================================================== */
-function getFilteredStrategies() {
-  const q = document.getElementById('search-input').value.trim().toLowerCase();
-  const family = document.getElementById('family-filter').value || 'all';
-  const status = document.getElementById('status-filter').value || 'all';
-  const sort = document.getElementById('sort-select').value;
-
-  let list = [...strategies].filter(s => {
-    if (family !== 'all' && s.family !== family) return false;
-    if (status !== 'all' && s.status !== status) return false;
-    if (!q) return true;
-    return [s.name, s.title, s.summary, s.module, ...(s.tags || [])].join(' ').toLowerCase().includes(q);
+  // Sort: completed first by cum_return desc, then idle
+  const sorted = [...strategies].sort((a, b) => {
+    if (a.has_cache !== b.has_cache) return a.has_cache ? -1 : 1;
+    return (b.cum_return ?? -9999) - (a.cum_return ?? -9999);
   });
 
-  switch (sort) {
-    case 'defense':
-      list.sort((a, b) => {
-        if (a.has_cache !== b.has_cache) return a.has_cache ? -1 : 1;
-        return Math.abs(a.max_drawdown ?? 999) - Math.abs(b.max_drawdown ?? 999);
-      });
-      break;
-    case 'winrate':
-      list.sort((a, b) => {
-        if (a.has_cache !== b.has_cache) return a.has_cache ? -1 : 1;
-        return (b.win_rate ?? -1) - (a.win_rate ?? -1);
-      });
-      break;
-    case 'recent':
-      list.sort((a, b) => (Date.parse(b.timestamp || '') || 0) - (Date.parse(a.timestamp || '') || 0));
-      break;
-    case 'name':
-      list.sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name, 'zh-CN'));
-      break;
-    default:
-      list.sort((a, b) => {
-        if (a.has_cache !== b.has_cache) return a.has_cache ? -1 : 1;
-        return (b.cum_return ?? -999) - (a.cum_return ?? -999);
-      });
-  }
-  return list;
-}
-
-/* ========================================================================
-   Featured Cards
-   ======================================================================== */
-function renderFeatured(list) {
-  const el = document.getElementById('featured-grid');
-
-  let top = list.filter(s => s.status === 'completed' && s.cum_return != null).slice(0, 3);
-  if (!top.length) {
-    top = [...strategies]
-      .filter(s => s.status === 'completed' && s.cum_return != null)
-      .sort((a, b) => (b.cum_return ?? -999) - (a.cum_return ?? -999))
-      .slice(0, 3);
-  }
-
-  if (!top.length) {
-    el.innerHTML = '<div class="empty" style="grid-column:1/-1">暂无已完成回测的策略。</div>';
-    return;
-  }
-
-  el.innerHTML = top.map((s, i) => `
-    <div class="feature-card" onclick="openDetail('${s.name}')">
-      <div class="feature-rank">Top ${i + 1}</div>
-      <div class="feature-title">${esc(s.title || prettifyName(s.name))}</div>
-      <div class="feature-summary">${esc(s.summary || '暂无摘要')}</div>
-      <div class="feature-metrics">
-        <div>
-          <div class="mini-label">累计收益</div>
-          <div class="mini-value ${toneCls(s.cum_return)}">${s.cum_return != null ? pct(s.cum_return) : '-'}</div>
+  el.innerHTML = sorted.map(s => {
+    const ret = s.cum_return;
+    const badgeCls = ret == null ? 'badge-idle' : (ret >= 0 ? 'badge-up' : 'badge-dn');
+    const badgeTxt = ret == null ? '待回测' : pct(ret);
+    return `
+    <div class="card" data-name="${esc(s.name)}" data-has-data="${s.has_cache?'1':'0'}" onclick="openDetail('${esc(s.name)}')">
+      <div class="card-chart" id="spark-${esc(s.name)}"></div>
+      <div class="card-body">
+        <div class="card-head">
+          <div class="card-name">${esc(s.title || prettyName(s.name))}</div>
+          <div class="card-badge ${badgeCls}">${badgeTxt}</div>
         </div>
-        <div>
-          <div class="mini-label">最大回撤</div>
-          <div class="mini-value tone-warm">${s.max_drawdown != null ? pct(-Math.abs(s.max_drawdown)) : '-'}</div>
+        <div class="card-desc">${esc(s.summary || '')}</div>
+        <div class="card-nums">
+          <div class="card-num">
+            <div class="card-num-label">累计收益</div>
+            <div class="card-num-value ${cls(ret)}">${ret != null ? pct(ret) : '-'}</div>
+          </div>
+          <div class="card-num">
+            <div class="card-num-label">最大回撤</div>
+            <div class="card-num-value c-amber">${s.max_drawdown != null ? pct(-Math.abs(s.max_drawdown)) : '-'}</div>
+          </div>
+          <div class="card-num">
+            <div class="card-num-label">胜率</div>
+            <div class="card-num-value">${s.win_rate != null ? pct(s.win_rate) : '-'}</div>
+          </div>
+          <div class="card-num">
+            <div class="card-num-label">交易数</div>
+            <div class="card-num-value">${s.trade_count ?? '-'}</div>
+          </div>
         </div>
-        <div>
-          <div class="mini-label">胜率</div>
-          <div class="mini-value">${s.win_rate != null ? pct(s.win_rate) : '-'}</div>
+        <div class="card-foot">
+          <span>${fmtP(s.start_time, s.end_time) || '未设置区间'}</span>
+          <span>${s.portfolio_label || ''}</span>
         </div>
       </div>
-    </div>
-  `).join('');
-}
-
-/* ========================================================================
-   Gallery Grid
-   ======================================================================== */
-function renderGallery() {
-  // Dispose old sparklines
-  Object.values(sparkInstances).forEach(c => { try { c.dispose(); } catch (e) {} });
-  sparkInstances = {};
-
-  const list = getFilteredStrategies();
-  renderFeatured(list);
-
-  document.getElementById('gallery-count').textContent =
-    `显示 ${list.length} / ${strategies.length} 个策略`;
-
-  const el = document.getElementById('gallery');
-  if (!list.length) {
-    el.innerHTML = '<div class="empty" style="grid-column:1/-1">当前筛选条件下没有匹配的策略。</div>';
-    return;
-  }
-
-  el.innerHTML = list.map(s => `
-    <div class="card ${selected.has(s.name) ? 'selected' : ''}" data-name="${esc(s.name)}">
-      <button class="card-pick ${selected.has(s.name) ? 'active' : ''}"
-              onclick="event.stopPropagation();toggleSel('${s.name}')">
-        ${selected.has(s.name) ? '已选' : '对比'}
-      </button>
-      <div class="card-top">
-        <div class="kickers">
-          <span class="pill family">${esc(s.family_label || '未知')}</span>
-          <span class="pill status-${esc(s.status || 'idle')}">${esc(s.status_label || '待回测')}</span>
-        </div>
-        <div class="card-title">${esc(s.title || prettifyName(s.name))}</div>
-        <div class="card-summary">${esc(s.summary || '暂无摘要')}</div>
-      </div>
-      <div class="card-module">${esc(s.module || '')}</div>
-      <div class="spark" id="spark-${s.name}"></div>
-      <div class="mini-grid">
-        <div class="mini">
-          <div class="mini-label">排名</div>
-          <div class="mini-value">${s.rank != null ? '#' + s.rank : '-'}</div>
-        </div>
-        <div class="mini">
-          <div class="mini-label">累计收益</div>
-          <div class="mini-value ${toneCls(s.cum_return)}">${s.cum_return != null ? pct(s.cum_return) : '-'}</div>
-        </div>
-        <div class="mini">
-          <div class="mini-label">最大回撤</div>
-          <div class="mini-value tone-warm">${s.max_drawdown != null ? pct(-Math.abs(s.max_drawdown)) : '-'}</div>
-        </div>
-        <div class="mini">
-          <div class="mini-label">交易笔数</div>
-          <div class="mini-value">${s.trade_count != null ? s.trade_count : '-'}</div>
-        </div>
-      </div>
-      <div class="tag-row">
-        ${(s.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}
-      </div>
-      <div class="card-footer">
-        <span>${fmtPeriod(s.start_time, s.end_time) || '未设置区间'}</span>
-        <span>${s.portfolio_label || '未配置组合'}</span>
-      </div>
-    </div>
-  `).join('');
+    </div>`;
+  }).join('');
 
   // Render sparklines
-  list.forEach(s => {
-    const dom = document.getElementById(`spark-${s.name}`);
-    if (!dom) return;
-    if (!s.sparkline || !s.sparkline.length) {
-      dom.innerHTML = '<div class="empty" style="padding:6px 0;font-size:11px">暂无净值曲线</div>';
+  sorted.forEach(s => {
+    const dom = document.getElementById('spark-' + s.name);
+    if (!dom || !s.sparkline?.length) {
+      if (dom) dom.innerHTML = '<div class="card-chart-empty">暂无净值数据</div>';
       return;
     }
-    const color = (s.cum_return || 0) >= 0 ? '#0f766e' : '#b42318';
-    const chart = echarts.init(dom);
-    sparkInstances[s.name] = chart;
-    chart.setOption({
+    const color = (s.cum_return || 0) >= 0 ? '#34d399' : '#f87171';
+    const ch = echarts.init(dom);
+    sparkCharts[s.name] = ch;
+    ch.setOption({
       animation: false,
-      grid: { left: 0, right: 0, top: 4, bottom: 4 },
+      grid: { left: 0, right: 0, top: 8, bottom: 0 },
       xAxis: { type: 'category', show: false, data: s.sparkline.map((_, i) => i) },
       yAxis: { type: 'value', show: false, min: 'dataMin', max: 'dataMax' },
       tooltip: { show: false },
       series: [{
-        type: 'line',
-        data: s.sparkline,
-        showSymbol: false,
+        type: 'line', data: s.sparkline, showSymbol: false,
         lineStyle: { width: 2, color },
         areaStyle: {
-          color: {
-            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [
-              { offset: 0, color: color + '3d' },
-              { offset: 1, color: color + '08' }
-            ]
-          }
+          color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [{ offset: 0, color: color + '30' }, { offset: 1, color: color + '05' }] }
         }
       }]
     });
   });
-
-  // Bind card clicks
-  el.querySelectorAll('.card').forEach(card => {
-    card.addEventListener('click', () => openDetail(card.dataset.name));
-  });
 }
 
-/* ========================================================================
-   Selection Management
-   ======================================================================== */
-function updateSelectionSummary() {
-  document.getElementById('sel-count').textContent = selected.size;
-  document.getElementById('selection-note').textContent =
-    selected.size >= 2
-      ? `已选择 ${selected.size} 个策略，可以进入对比视图。`
-      : '勾选多个策略后进入对比视图。';
-}
-
-function toggleSel(name) {
-  if (selected.has(name)) selected.delete(name);
-  else selected.add(name);
-  updateSelectionSummary();
-  if (document.getElementById('view-compare').classList.contains('active')) renderCompare();
-  renderGallery();
-}
-
-function clearSelection() {
-  selected.clear();
-  updateSelectionSummary();
-  if (document.getElementById('view-compare').classList.contains('active')) renderCompare();
-  renderGallery();
-}
-
-/* ========================================================================
-   Backtest Execution
-   ======================================================================== */
-async function runAll() {
-  const btn = document.getElementById('btn-run');
-  if (btn.disabled) return;
-  btn.disabled = true;
-  btn.textContent = '回测中...';
-  try {
-    const r = await fetch(API + '/api/backtest/run', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}'
-    });
-    const d = await r.json();
-    if (!r.ok && !String(d.error || '').includes('running')) {
-      alert(d.error || 'failed');
-      btn.disabled = false;
-      btn.textContent = '全部回测';
-      return;
-    }
-    startPoll();
-  } catch (e) {
-    alert(e.message);
-    btn.disabled = false;
-    btn.textContent = '全部回测';
-  }
-}
-
-async function runOne() {
-  if (!currentName) return;
-  const btn = document.getElementById('btn-run-one');
-  btn.disabled = true;
-  btn.textContent = '回测中...';
-  try {
-    const r = await fetch(API + '/api/backtest/run', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ names: [currentName] })
-    });
-    const d = await r.json();
-    if (!r.ok && !String(d.error || '').includes('running')) {
-      alert(d.error || 'failed');
-      btn.disabled = false;
-      btn.textContent = '回测此策略';
-      return;
-    }
-    startPoll();
-  } catch (e) {
-    alert(e.message);
-    btn.disabled = false;
-    btn.textContent = '回测此策略';
-  }
-}
-
-async function clearCache() {
-  if (!currentName || !confirm(`确认清除 ${currentName} 的回测缓存？`)) return;
-  await fetch(API + `/api/library/${currentName}/cache`, { method: 'DELETE' });
-  await loadStrategies();
-  openDetail(currentName);
-}
-
-/* ========================================================================
-   Progress Polling
-   ======================================================================== */
-function startPoll() {
-  if (pollTimer) return;
-  document.getElementById('progress-wrap').classList.add('visible');
-  pollTimer = setInterval(pollStatus, 1500);
-}
-
-async function pollStatus() {
-  try {
-    const r = await fetch(API + '/api/backtest/status');
-    const p = await r.json();
-
-    const pctDone = p.total > 0 ? (p.completed / p.total * 100) : 0;
-    document.getElementById('progress-fill').style.width = pctDone + '%';
-    document.getElementById('progress-text').textContent = p.running
-      ? `正在回测 ${p.completed}/${p.total}${p.current ? ' · ' + p.current : ''}`
-      : `完成 ${p.completed}/${p.total}`;
-    document.getElementById('progress-elapsed').textContent =
-      p.elapsed_sec > 0 ? `${p.elapsed_sec}s` : '';
-
-    if (!p.running) {
-      clearInterval(pollTimer);
-      pollTimer = null;
-      document.getElementById('btn-run').disabled = false;
-      document.getElementById('btn-run').textContent = '全部回测';
-      document.getElementById('btn-run-one').disabled = false;
-      document.getElementById('btn-run-one').textContent = '回测此策略';
-      await loadStrategies();
-      if (currentName && document.getElementById('view-detail').classList.contains('active')) {
-        openDetail(currentName);
-      }
-      setTimeout(() => document.getElementById('progress-wrap').classList.remove('visible'), 3000);
-    }
-  } catch (e) {}
-}
-
-async function checkStatus() {
-  try {
-    const r = await fetch(API + '/api/backtest/status');
-    const p = await r.json();
-    if (p.running) {
-      document.getElementById('btn-run').disabled = true;
-      document.getElementById('btn-run').textContent = '回测中...';
-      startPoll();
-    }
-  } catch (e) {}
-}
-
-/* ========================================================================
+/* ══════════════════════════════════════════════════════════════════
    Detail View
-   ======================================================================== */
+   ══════════════════════════════════════════════════════════════════ */
 async function openDetail(name) {
   const entry = strategies.find(s => s.name === name);
   if (!entry) return;
-
   currentName = name;
-  currentEntry = entry;
   dailyHoldings = null;
   metricsData = null;
-  showView('detail');
 
-  // Render immediately with catalog data
-  renderDetailHeader(entry);
-  document.getElementById('detail-stats').innerHTML =
-    '<div class="loading" style="grid-column:1/-1"></div>';
-  renderProfile(entry, null, null, null);
-  renderNvChart(null);
-  renderDistChart(null);
-  renderMonthly(null);
-  renderTrades(null);
-  renderConfig(null, null, entry);
+  const el = document.getElementById('detail');
+  el.innerHTML = buildDetailShell(entry);
+  document.getElementById('overlay').classList.add('open');
+  document.body.style.overflow = 'hidden';
 
-  // Fetch all detail data in parallel
   const [detail, nvData, tradeData, holdingsData, metrics, cfgIni] = await Promise.all([
-    fetchJson(`/api/library/${name}/detail`),
-    fetchJson(`/api/library/${name}/net_value`),
-    fetchJson(`/api/library/${name}/trades`),
-    fetchJson(`/api/library/${name}/holdings`),
-    fetchJson(`/api/library/${name}/metrics`),
-    fetchJson(`/api/library/${name}/config`),
+    api(`/api/library/${name}/detail`),
+    api(`/api/library/${name}/net_value`),
+    api(`/api/library/${name}/trades`),
+    api(`/api/library/${name}/holdings`),
+    api(`/api/library/${name}/metrics`),
+    api(`/api/library/${name}/config`),
   ]);
-
-  if (currentName !== name) return; // User navigated away
+  if (currentName !== name) return;
 
   const resolved = detail?.catalog_entry || entry;
-  currentEntry = resolved;
   dailyHoldings = holdingsData;
   metricsData = metrics;
 
-  renderDetailHeader(resolved);
-  renderStats(detail, resolved, metrics);
-  renderProfile(resolved, detail, metrics, cfgIni);
-  renderNvChart(nvData);
-  renderDistChart(metrics);
-  renderMonthly(metrics);
-  renderTrades(tradeData);
-  renderConfig(detail, cfgIni, resolved);
+  el.innerHTML = buildDetailFull(resolved, detail, metrics, cfgIni);
+  renderMainChart(nvData);
+  renderDistChart2(metrics);
+  renderMonthly2(metrics);
+  renderTrades2(tradeData);
 }
 
-function renderDetailHeader(entry) {
-  document.getElementById('detail-kicker').textContent =
-    `${entry.family_label || '未知'} · ${entry.status_label || '待回测'}`;
-  document.getElementById('detail-name').textContent =
-    entry.title || prettifyName(entry.name);
-  document.getElementById('detail-module').textContent = entry.module || '-';
-  document.getElementById('detail-summary').textContent = entry.summary || '暂无说明';
-  document.getElementById('detail-pills').innerHTML =
-    (entry.tags || []).map(t => `<span class="pill">${esc(t)}</span>`).join('') +
-    (entry.source_file ? `<span class="pill">${esc(entry.source_file)}</span>` : '');
+function closeDetail() {
+  document.getElementById('overlay').classList.remove('open');
+  document.body.style.overflow = '';
+  currentName = '';
+  if (nvChart) { nvChart.dispose(); nvChart = null; }
+  if (distChart) { distChart.dispose(); distChart = null; }
 }
 
-function renderStats(detail, entry, metrics) {
-  const rows = [
-    ['回测区间', fmtPeriod(entry.start_time, entry.end_time) || '-', ''],
-    ['状态', entry.status_label || '-',
-      entry.status === 'completed' ? 'tone-good' : (entry.status === 'failed' ? 'tone-bad' : 'tone-accent')],
-    ['累计收益', entry.cum_return != null ? pct(entry.cum_return) : '-', toneCls(entry.cum_return)],
-    ['年化收益', metrics?.ann_return != null ? pct(metrics.ann_return) : '-', toneCls(metrics?.ann_return)],
-    ['最大回撤', entry.max_drawdown != null ? pct(-Math.abs(entry.max_drawdown)) : '-', 'tone-warm'],
-    ['胜率', entry.win_rate != null ? pct(entry.win_rate) : '-', ''],
-    ['交易笔数', entry.trade_count != null ? String(entry.trade_count) : '-', ''],
-    ['平均每笔', entry.avg_trade_return != null ? pct(entry.avg_trade_return) : '-', toneCls(entry.avg_trade_return)],
-    ['TopN', entry.top_n != null ? String(entry.top_n) : '-', ''],
-    ['组合', entry.portfolio_label || '-', ''],
-    ['排名', entry.rank != null ? '#' + entry.rank : '-', ''],
-    ['最近耗时', detail?.duration_sec != null ? `${Number(detail.duration_sec).toFixed(1)}s` : '-', ''],
-  ];
-
-  document.getElementById('detail-stats').innerHTML = rows.map(([label, value, tone]) => `
-    <div class="metric">
-      <div class="metric-label">${esc(label)}</div>
-      <div class="metric-value small ${tone || ''}">${esc(value)}</div>
+function buildDetailShell(e) {
+  return `
+    <div class="detail-header">
+      <button class="detail-back" onclick="closeDetail()">关闭</button>
+      <div class="detail-meta">
+        <div class="detail-kicker">${esc(e.family_label || '')} · ${esc(e.status_label || '待回测')}</div>
+        <div class="detail-title">${esc(e.title || prettyName(e.name))}</div>
+        <div class="detail-module">${esc(e.module || '')}</div>
+      </div>
     </div>
-  `).join('');
+    <div class="loading"></div>`;
 }
 
-/* ========================================================================
-   Profile Panel
-   ======================================================================== */
-function renderProfile(entry, detail, metrics, cfgIni) {
+function buildDetailFull(e, detail, m, cfgIni) {
   const timing = [];
-  if (entry.use_index_timing) timing.push('指数择时');
-  if (entry.use_board_timing) timing.push('板块择时');
-  if (entry.require_board_member) timing.push('板块成分约束');
+  if (e.use_index_timing) timing.push('指数择时');
+  if (e.use_board_timing) timing.push('板块择时');
 
-  const rows = [
-    ['来源', entry.family_label || '-'],
-    ['状态', entry.status_label || '-'],
-    ['源文件', entry.source_file || '-'],
-    ['股票池', entry.universe_prefixes?.length ? entry.universe_prefixes.join(', ') : '-'],
-    ['择时', timing.length ? timing.join(' + ') : '无附加择时'],
-    ['排序字段', entry.sort_spec ? JSON.stringify(entry.sort_spec) : '-'],
-    ['预热天数', entry.offset_days != null ? String(entry.offset_days) : '-'],
-    ['最近回测', formatTs((detail?.timestamp) || entry.timestamp)],
-    ['夏普 / Calmar',
-      metrics?.sharpe != null
-        ? `${metrics.sharpe.toFixed(2)} / ${metrics.calmar != null ? metrics.calmar.toFixed(2) : '-'}`
-        : '-'],
-    ['最大连胜 / 连亏',
-      metrics ? `${metrics.max_win_streak ?? '-'} / ${metrics.max_loss_streak ?? '-'}` : '-'],
+  const statItems = [
+    ['累计收益', e.cum_return != null ? pct(e.cum_return) : '-', cls(e.cum_return)],
+    ['年化收益', m?.ann_return != null ? pct(m.ann_return) : '-', cls(m?.ann_return)],
+    ['最大回撤', e.max_drawdown != null ? pct(-Math.abs(e.max_drawdown)) : '-', 'c-amber'],
+    ['夏普比率', m?.sharpe != null ? m.sharpe.toFixed(2) : '-', ''],
+    ['胜率', e.win_rate != null ? pct(e.win_rate) : '-', ''],
+    ['交易笔数', e.trade_count != null ? String(e.trade_count) : '-', ''],
   ];
 
-  let html = `<div class="summary-box">${esc(entry.summary || '暂无摘要')}</div>`;
-  rows.forEach(([k, v]) => {
-    html += `<div class="profile-item">
-      <div class="profile-k">${esc(k)}</div>
-      <div class="profile-v">${esc(String(v))}</div>
-    </div>`;
-  });
+  const profileRows = [
+    ['来源', e.family_label || '-'],
+    ['源文件', e.source_file || '-'],
+    ['股票池', e.universe_prefixes?.length ? e.universe_prefixes.join(', ') : '-'],
+    ['择时', timing.length ? timing.join(' + ') : '无'],
+    ['TopN / 组合', `${e.top_n ?? '-'} / ${e.portfolio_label || '-'}`],
+    ['排序', e.sort_spec ? JSON.stringify(e.sort_spec) : '-'],
+    ['预热', e.offset_days != null ? e.offset_days + ' 天' : '-'],
+    ['最近回测', fmtTs(detail?.timestamp || e.timestamp)],
+    ['耗时', detail?.duration_sec != null ? Number(detail.duration_sec).toFixed(1) + 's' : '-'],
+    ['夏普 / Calmar', m ? `${m.sharpe?.toFixed(2) ?? '-'} / ${m.calmar?.toFixed(2) ?? '-'}` : '-'],
+    ['连胜 / 连亏', m ? `${m.max_win_streak ?? '-'} / ${m.max_loss_streak ?? '-'}` : '-'],
+  ];
 
-  if (cfgIni?.content) {
-    const preview = cfgIni.content.split('\n').slice(0, 6).join(' | ');
-    html += `<div class="profile-item">
-      <div class="profile-k">配置概览</div>
-      <div class="profile-v">${esc(preview)}</div>
-    </div>`;
-  }
+  const cfg = detail?.config || {};
+  const ep = detail?.execution_policy || {};
+  const tc = cfg.transaction_cost || {};
+  const cfgRows = [
+    ['策略模块', e.module],
+    ['回测区间', fmtP(e.start_time, e.end_time)],
+    ['买入时点', ep.buy_timing],
+    ['卖出时点', ep.sell_timing],
+    ['交易成本', tc.enable ? '开启' : '关闭'],
+    ['佣金', tc.commission_rate],
+    ['滑点BPS', tc.slippage_bps],
+  ].filter(([, v]) => v != null && v !== '' && v !== undefined);
 
-  document.getElementById('detail-profile').innerHTML = html;
+  return `
+    <div class="detail-header">
+      <button class="detail-back" onclick="closeDetail()">关闭</button>
+      <div class="detail-meta">
+        <div class="detail-kicker">${esc(e.family_label || '')} · ${esc(e.status_label || '待回测')}</div>
+        <div class="detail-title">${esc(e.title || prettyName(e.name))}</div>
+        <div class="detail-module">${esc(e.module || '')}</div>
+        <div class="detail-pills">
+          ${(e.tags || []).map(t => `<span class="dpill">${esc(t)}</span>`).join('')}
+        </div>
+      </div>
+      <div>
+        <button class="btn primary" onclick="runOne('${esc(e.name)}')">回测</button>
+        <button class="btn" onclick="clearCache('${esc(e.name)}')">清缓存</button>
+      </div>
+    </div>
+
+    <div class="detail-stats">
+      ${statItems.map(([l, v, c]) => `<div class="ds"><div class="ds-label">${esc(l)}</div><div class="ds-value ${c}">${esc(v)}</div></div>`).join('')}
+    </div>
+
+    <div class="detail-row">
+      <div class="detail-panel">
+        <div class="dp-head"><h3>净值曲线</h3><p>组合净值与回撤走势</p></div>
+        <div class="dp-body"><div id="chart-nv" class="chart-main"></div></div>
+      </div>
+      <div class="detail-panel">
+        <div class="dp-head"><h3>策略画像</h3></div>
+        <div class="dp-body">
+          ${profileRows.map(([k, v]) => `<div class="pf-item"><span class="pf-k">${esc(k)}</span><span class="pf-v">${esc(String(v))}</span></div>`).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="detail-row" style="grid-template-columns:1fr 1fr">
+      <div class="detail-panel">
+        <div class="dp-head"><h3>盈亏分布</h3></div>
+        <div class="dp-body"><div id="chart-dist" class="chart-dist"></div></div>
+      </div>
+      <div class="detail-panel">
+        <div class="dp-head"><h3>月度收益</h3></div>
+        <div class="dp-body"><div id="monthly-wrap"></div></div>
+      </div>
+    </div>
+
+    <div class="detail-panel" style="margin-bottom:16px">
+      <div class="dp-head"><h3>交易记录</h3></div>
+      <div class="dp-body"><div class="tw" id="trades-wrap"><div class="empty">暂无交易记录</div></div></div>
+    </div>
+
+    <div class="detail-panel">
+      <div class="dp-head"><h3>配置</h3></div>
+      <div class="dp-body">
+        ${cfgIni?.content ? `<div class="code-box"><div class="ct">config.ini</div><pre>${esc(cfgIni.content)}</pre></div>` : ''}
+        <div class="cfg-grid">${cfgRows.map(([k, v]) => `<div class="cfg-item"><div class="cfg-k">${esc(k)}</div><div class="cfg-v">${esc(String(v))}</div></div>`).join('')}</div>
+      </div>
+    </div>`;
 }
 
-/* ========================================================================
+/* ══════════════════════════════════════════════════════════════════
    Charts
-   ======================================================================== */
-const CHART_COLORS = ['#0f766e', '#b45309', '#7c3aed', '#2563eb', '#dc2626', '#0891b2', '#059669'];
+   ══════════════════════════════════════════════════════════════════ */
+const COLORS = ['#60a5fa','#34d399','#fbbf24','#f87171','#a78bfa','#38bdf8','#fb923c'];
 
-function renderNvChart(data) {
+function renderMainChart(data) {
   const dom = document.getElementById('chart-nv');
-  if (!data?.net_value?.length) {
-    dom.innerHTML = '<div class="empty">暂无净值数据</div>';
-    if (nvChart) { nvChart.dispose(); nvChart = null; }
-    return;
-  }
+  if (!dom) return;
+  if (!data?.net_value?.length) { dom.innerHTML = '<div class="empty">暂无净值数据</div>'; return; }
 
   if (nvChart) nvChart.dispose();
   nvChart = echarts.init(dom);
-
-  const dates = data.dates || [];
-  const nv = data.net_value || [];
-  const dd = data.drawdown || [];
-  const util = data.utilization || [];
+  const dates = data.dates || [], nv = data.net_value, dd = data.drawdown || [], util = data.utilization || [];
 
   const series = [
-    {
-      name: '组合净值', type: 'line', data: nv, showSymbol: false,
-      lineStyle: { width: 2.4, color: '#0f766e' },
-      itemStyle: { color: '#0f766e' },
-      yAxisIndex: 0,
-    },
-    {
-      name: '回撤', type: 'line', data: dd, showSymbol: false,
-      lineStyle: { width: 1.4, color: '#b45309' },
-      areaStyle: { color: 'rgba(180,83,9,.08)' },
-      itemStyle: { color: '#b45309' },
-      yAxisIndex: 1,
-    },
+    { name: '净值', type: 'line', data: nv, showSymbol: false, lineStyle: { width: 2.5, color: '#60a5fa' }, itemStyle: { color: '#60a5fa' }, yAxisIndex: 0 },
+    { name: '回撤', type: 'line', data: dd, showSymbol: false, lineStyle: { width: 1.2, color: '#fbbf24' }, areaStyle: { color: 'rgba(251,191,36,.08)' }, itemStyle: { color: '#fbbf24' }, yAxisIndex: 1 },
   ];
-
-  // Sub-portfolio curves
   if (data.portfolios) {
-    let ci = 0;
-    Object.entries(data.portfolios).forEach(([name, vals]) => {
-      series.push({
-        name: '组合 ' + portName(name), type: 'line', data: vals, showSymbol: false,
-        lineStyle: { width: 1.2, opacity: 0.32, color: CHART_COLORS[ci % CHART_COLORS.length] },
-        itemStyle: { color: CHART_COLORS[ci % CHART_COLORS.length] },
-        yAxisIndex: 0,
-      });
+    let ci = 1;
+    Object.entries(data.portfolios).forEach(([k, v]) => {
+      series.push({ name: k.replace(/^df_/, '').replace(/_/g, '-'), type: 'line', data: v, showSymbol: false, lineStyle: { width: 1, opacity: .3, color: COLORS[ci % COLORS.length] }, itemStyle: { color: COLORS[ci % COLORS.length] }, yAxisIndex: 0 });
       ci++;
     });
   }
 
   nvChart.setOption({
+    backgroundColor: 'transparent',
     tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'cross' },
-      backgroundColor: 'rgba(255,250,242,.98)',
-      borderColor: '#ddd0bc',
-      textStyle: { color: '#1a2421' },
-      extraCssText: 'max-width:420px;white-space:normal;box-shadow:0 12px 28px rgba(80,52,28,.15)',
+      trigger: 'axis', axisPointer: { type: 'cross', lineStyle: { color: 'rgba(148,163,184,.3)' } },
+      backgroundColor: 'rgba(15,23,42,.95)', borderColor: 'rgba(148,163,184,.2)',
+      textStyle: { color: '#f1f5f9', fontSize: 12 },
+      extraCssText: 'max-width:400px;white-space:normal;box-shadow:0 16px 40px rgba(0,0,0,.4)',
       formatter(params) {
-        const idx = params[0].dataIndex;
-        const date = dates[idx];
-        let h = `<div style="font-weight:700;margin-bottom:6px">${date || '-'}</div>`;
-        h += `<div>净值: <b>${nv[idx] != null ? Number(nv[idx]).toFixed(4) : '-'}</b></div>`;
-        h += `<div>回撤: <b style="color:#b45309">${dd[idx] != null ? pct(dd[idx]) : '-'}</b></div>`;
-        h += `<div>仓位利用: <b>${util[idx] != null ? pct(util[idx]) : '-'}</b></div>`;
-
+        const idx = params[0].dataIndex, date = dates[idx];
+        let h = `<div style="font-weight:700;margin-bottom:6px">${date||'-'}</div>`;
+        h += `<div>净值 <b style="color:#60a5fa">${nv[idx]!=null?Number(nv[idx]).toFixed(4):'-'}</b></div>`;
+        h += `<div>回撤 <b style="color:#fbbf24">${dd[idx]!=null?pct(dd[idx]):'-'}</b></div>`;
+        h += `<div>仓位 <b>${util[idx]!=null?pct(util[idx]):'-'}</b></div>`;
         if (dailyHoldings?.[date]?.length) {
-          h += '<div style="margin-top:8px;padding-top:6px;border-top:1px solid #ddd0bc"><b>当日持仓</b></div>';
-          h += '<table style="font-size:11px;border-collapse:collapse;margin-top:4px;width:100%">';
-          h += '<tr style="color:#6b7b70"><td style="padding:2px 6px 2px 0">槽位</td><td style="padding:2px 6px">股票</td><td style="padding:2px 6px">方向</td><td style="padding:2px 6px">收盘</td><td style="padding:2px 6px">净值</td></tr>';
-          dailyHoldings[date].forEach(item => {
-            const label = item.dir === 'buy' ? '买入' : (item.dir === 'sell' ? '卖出' : '持有');
-            const color = item.dir === 'buy' ? '#b42318' : (item.dir === 'sell' ? '#18794e' : '#6b7b70');
-            h += `<tr><td style="padding:2px 6px 2px 0">${item.slot}</td><td style="padding:2px 6px">${item.code}</td><td style="padding:2px 6px;color:${color}">${label}</td><td style="padding:2px 6px">${item.close ?? '-'}</td><td style="padding:2px 6px">${item.nv != null ? Number(item.nv).toFixed(4) : '-'}</td></tr>`;
+          h += '<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(148,163,184,.2)"><b>持仓</b></div>';
+          h += '<table style="font-size:11px;width:100%;margin-top:4px">';
+          dailyHoldings[date].forEach(i => {
+            const dir = i.dir === 'buy' ? '<span style="color:#f87171">买</span>' : i.dir === 'sell' ? '<span style="color:#34d399">卖</span>' : '持';
+            h += `<tr><td>${i.slot}</td><td>${i.code}</td><td>${dir}</td><td>${i.close??'-'}</td><td>${i.nv!=null?Number(i.nv).toFixed(4):'-'}</td></tr>`;
           });
           h += '</table>';
         }
         return h;
       }
     },
-    legend: { type: 'scroll', bottom: 0, textStyle: { color: '#6b7b70' } },
-    grid: { left: 58, right: 58, top: 20, bottom: 52 },
-    xAxis: {
-      type: 'category', data: dates, boundaryGap: false,
-      axisLabel: { rotate: 28, color: '#6b7b70', fontSize: 10 },
-    },
+    legend: { type: 'scroll', bottom: 0, textStyle: { color: '#64748b', fontSize: 11 } },
+    grid: { left: 52, right: 52, top: 16, bottom: 48 },
+    xAxis: { type: 'category', data: dates, boundaryGap: false, axisLabel: { rotate: 30, color: '#64748b', fontSize: 10 }, axisLine: { lineStyle: { color: 'rgba(148,163,184,.15)' } } },
     yAxis: [
-      {
-        type: 'value', name: '净值',
-        axisLabel: { formatter: v => Number(v).toFixed(2), color: '#6b7b70' },
-        splitLine: { lineStyle: { color: 'rgba(220,202,179,.6)' } },
-      },
-      {
-        type: 'value', name: '回撤', position: 'right',
-        axisLabel: { formatter: v => `${Number(v * 100).toFixed(0)}%`, color: '#b45309' },
-        splitLine: { show: false },
-      },
+      { type: 'value', name: '净值', nameTextStyle: { color: '#64748b' }, axisLabel: { formatter: v => Number(v).toFixed(2), color: '#64748b' }, splitLine: { lineStyle: { color: 'rgba(148,163,184,.08)' } } },
+      { type: 'value', name: '回撤', position: 'right', nameTextStyle: { color: '#64748b' }, axisLabel: { formatter: v => (v*100).toFixed(0)+'%', color: '#fbbf24' }, splitLine: { show: false } },
     ],
-    dataZoom: [
-      { type: 'inside' },
-      { type: 'slider', height: 16, bottom: 28, borderColor: '#ddd0bc', fillerColor: 'rgba(15,118,110,.14)' },
-    ],
+    dataZoom: [{ type: 'inside' }, { type: 'slider', height: 14, bottom: 26, borderColor: 'rgba(148,163,184,.15)', fillerColor: 'rgba(96,165,250,.15)', textStyle: { color: '#64748b' } }],
     series,
   });
 }
 
-function renderDistChart(m) {
+function renderDistChart2(m) {
   const dom = document.getElementById('chart-dist');
-  if (!m?.pnl_distribution) {
-    dom.innerHTML = '<div class="empty">暂无盈亏分布数据</div>';
-    if (distChart) { distChart.dispose(); distChart = null; }
-    return;
-  }
-
+  if (!dom) return;
+  if (!m?.pnl_distribution) { dom.innerHTML = '<div class="empty">暂无数据</div>'; return; }
   if (distChart) distChart.dispose();
   distChart = echarts.init(dom);
   const d = m.pnl_distribution;
-
   distChart.setOption({
-    tooltip: {
-      trigger: 'axis',
-      backgroundColor: 'rgba(255,250,242,.98)',
-      borderColor: '#ddd0bc',
-      textStyle: { color: '#1a2421' },
-    },
-    grid: { left: 48, right: 20, top: 18, bottom: 34 },
-    xAxis: {
-      type: 'category', data: d.labels,
-      axisLabel: { fontSize: 10, color: '#6b7b70' },
-    },
-    yAxis: {
-      type: 'value',
-      axisLabel: { color: '#6b7b70' },
-      splitLine: { lineStyle: { color: 'rgba(220,202,179,.6)' } },
-    },
-    series: [{
-      type: 'bar', barWidth: '58%',
-      data: d.counts.map((v, i) => ({
-        value: v,
-        itemStyle: { color: i < 4 ? '#b42318' : '#18794e' },
-      })),
-      label: { show: true, position: 'top', color: '#6b7b70' },
-    }],
+    backgroundColor: 'transparent',
+    tooltip: { trigger: 'axis', backgroundColor: 'rgba(15,23,42,.95)', borderColor: 'rgba(148,163,184,.2)', textStyle: { color: '#f1f5f9' } },
+    grid: { left: 40, right: 16, top: 12, bottom: 28 },
+    xAxis: { type: 'category', data: d.labels, axisLabel: { fontSize: 10, color: '#64748b' }, axisLine: { lineStyle: { color: 'rgba(148,163,184,.15)' } } },
+    yAxis: { type: 'value', axisLabel: { color: '#64748b' }, splitLine: { lineStyle: { color: 'rgba(148,163,184,.08)' } } },
+    series: [{ type: 'bar', barWidth: '56%', data: d.counts.map((v, i) => ({ value: v, itemStyle: { color: i < 4 ? '#f87171' : '#34d399', borderRadius: [4, 4, 0, 0] } })), label: { show: true, position: 'top', color: '#64748b', fontSize: 10 } }],
   });
 }
 
-function renderMonthly(m) {
-  const wrap = document.getElementById('monthly-wrap');
-  if (!m?.monthly_returns) {
-    wrap.innerHTML = '<div class="empty">暂无月度收益数据</div>';
-    return;
-  }
-
-  const mr = m.monthly_returns;
-  const years = Object.keys(mr).sort();
-  const months = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'];
-
-  let h = '<table class="heatmap"><thead><tr><th>年份</th>';
-  months.forEach(mm => { h += `<th>${parseInt(mm, 10)}月</th>`; });
+function renderMonthly2(m) {
+  const w = document.getElementById('monthly-wrap');
+  if (!w) return;
+  if (!m?.monthly_returns) { w.innerHTML = '<div class="empty">暂无数据</div>'; return; }
+  const mr = m.monthly_returns, years = Object.keys(mr).sort();
+  const months = ['01','02','03','04','05','06','07','08','09','10','11','12'];
+  let h = '<table class="hm"><thead><tr><th>年</th>';
+  months.forEach(mm => h += `<th>${+mm}月</th>`);
   h += '<th>全年</th></tr></thead><tbody>';
-
   years.forEach(y => {
     h += `<tr><th>${y}</th>`;
     let total = 1;
     months.forEach(mm => {
       const v = mr[y]?.[mm] ?? null;
-      if (v == null) { h += '<td style="color:#94a39a">-</td>'; return; }
+      if (v == null) { h += '<td style="color:var(--tx3)">-</td>'; return; }
       total *= 1 + v;
-      const opacity = Math.min(Math.abs(v) * 5, 0.42).toFixed(2);
-      const bg = v > 0 ? `rgba(24,121,78,${opacity})` : (v < 0 ? `rgba(180,35,24,${opacity})` : 'transparent');
-      const color = v > 0 ? '#18794e' : (v < 0 ? '#b42318' : '#1a2421');
-      h += `<td style="background:${bg};color:${color};font-weight:700">${pct(v)}</td>`;
+      const op = Math.min(Math.abs(v) * 6, .5).toFixed(2);
+      const bg = v > 0 ? `rgba(52,211,153,${op})` : v < 0 ? `rgba(248,113,113,${op})` : 'transparent';
+      const c = v > 0 ? '#34d399' : v < 0 ? '#f87171' : 'var(--tx)';
+      h += `<td style="background:${bg};color:${c};font-weight:700">${pct(v)}</td>`;
     });
-    const yearly = total - 1;
-    h += `<td style="font-weight:800;color:${yearly >= 0 ? '#18794e' : '#b42318'}">${pct(yearly)}</td></tr>`;
+    const yr = total - 1;
+    h += `<td style="font-weight:800;color:${yr >= 0 ? '#34d399' : '#f87171'}">${pct(yr)}</td></tr>`;
   });
-
-  wrap.innerHTML = h + '</tbody></table>';
+  w.innerHTML = h + '</tbody></table>';
 }
 
-/* ========================================================================
-   Trade Table
-   ======================================================================== */
-function renderTrades(data) {
-  const wrap = document.getElementById('trades-wrap');
-  if (!data?.records?.length) {
-    tradeRecords = [];
-    tradeCols = [];
-    wrap.innerHTML = '<div class="empty">暂无交易记录</div>';
-    return;
-  }
-
+/* ══════════════════════════════════════════════════════════════════
+   Trades
+   ══════════════════════════════════════════════════════════════════ */
+function renderTrades2(data) {
+  const w = document.getElementById('trades-wrap');
+  if (!w) return;
+  if (!data?.records?.length) { w.innerHTML = '<div class="empty">暂无交易记录</div>'; return; }
   tradeCols = data.columns || Object.keys(data.records[0]);
   tradeRecords = data.records.map(r => {
     const rec = { ...r };
-    const buyKey = tradeCols.find(c => c.includes('买入日'));
-    const sellKey = tradeCols.find(c => c.includes('卖出日'));
-    if (buyKey && sellKey && rec[buyKey] && rec[sellKey]) {
-      const d1 = new Date(rec[buyKey]);
-      const d2 = new Date(rec[sellKey]);
-      if (!Number.isNaN(d1.valueOf()) && !Number.isNaN(d2.valueOf())) {
-        rec['持有天数'] = Math.round((d2 - d1) / 86400000);
-      }
-    }
+    const bk = tradeCols.find(c => c.includes('买入日')), sk = tradeCols.find(c => c.includes('卖出日'));
+    if (bk && sk && rec[bk] && rec[sk]) { const d1 = new Date(rec[bk]), d2 = new Date(rec[sk]); if (!isNaN(d1) && !isNaN(d2)) rec['持有天数'] = Math.round((d2 - d1) / 864e5); }
     return rec;
   });
-
-  if (tradeRecords[0]['持有天数'] != null && !tradeCols.includes('持有天数')) {
-    tradeCols = [...tradeCols, '持有天数'];
-  }
-
-  tradeSortCol = null;
-  tradeSortAsc = true;
-  tradePage = 0;
-  drawTradeTable();
+  if (tradeRecords[0]['持有天数'] != null && !tradeCols.includes('持有天数')) tradeCols = [...tradeCols, '持有天数'];
+  tradeSortCol = null; tradeSortAsc = true; tradePage = 0;
+  drawTT();
 }
 
-function sortTrades(col) {
-  if (tradeSortCol === col) {
-    tradeSortAsc = !tradeSortAsc;
-  } else {
-    tradeSortCol = col;
-    tradeSortAsc = true;
-  }
-
+function sortTT(col) {
+  if (tradeSortCol === col) tradeSortAsc = !tradeSortAsc;
+  else { tradeSortCol = col; tradeSortAsc = true; }
   tradeRecords.sort((a, b) => {
     const va = a[col], vb = b[col];
-    if (va == null) return 1;
-    if (vb == null) return -1;
-    if (typeof va === 'number' && typeof vb === 'number') {
-      return tradeSortAsc ? va - vb : vb - va;
-    }
-    return tradeSortAsc
-      ? String(va).localeCompare(String(vb), 'zh-CN')
-      : String(vb).localeCompare(String(va), 'zh-CN');
+    if (va == null) return 1; if (vb == null) return -1;
+    if (typeof va === 'number' && typeof vb === 'number') return tradeSortAsc ? va - vb : vb - va;
+    return tradeSortAsc ? String(va).localeCompare(String(vb), 'zh-CN') : String(vb).localeCompare(String(va), 'zh-CN');
   });
-
-  tradePage = 0;
-  drawTradeTable();
+  tradePage = 0; drawTT();
 }
 
-function drawTradeTable() {
-  const wrap = document.getElementById('trades-wrap');
-  const total = tradeRecords.length;
-  const pages = Math.ceil(total / TRADE_PAGE_SIZE);
-  const start = tradePage * TRADE_PAGE_SIZE;
-  const pageData = tradeRecords.slice(start, start + TRADE_PAGE_SIZE);
-
-  let h = '<table><thead><tr>';
-  tradeCols.forEach(c => {
-    const arrow = tradeSortCol === c ? (tradeSortAsc ? ' &#9650;' : ' &#9660;') : '';
-    h += `<th onclick="sortTrades('${esc(c)}')">${esc(c)}${arrow}</th>`;
-  });
-  h += '</tr></thead><tbody>';
-
-  pageData.forEach(row => {
+function drawTT() {
+  const w = document.getElementById('trades-wrap'), total = tradeRecords.length, pages = Math.ceil(total / PAGE);
+  const start = tradePage * PAGE, rows = tradeRecords.slice(start, start + PAGE);
+  let h = '<table class="dt"><thead><tr>' + tradeCols.map(c => `<th onclick="sortTT('${esc(c)}')">${esc(c)}${tradeSortCol === c ? (tradeSortAsc ? ' &#9650;' : ' &#9660;') : ''}</th>`).join('') + '</tr></thead><tbody>';
+  rows.forEach(row => {
     h += '<tr>';
     tradeCols.forEach(c => {
-      let v = row[c];
-      let style = '';
+      let v = row[c], st = '';
       if (typeof v === 'number') {
-        if (c.includes('盈亏') || c.includes('return') || c.includes('pnl')) {
-          style = ` style="color:${v >= 0 ? '#18794e' : '#b42318'};font-weight:700"`;
-          v = pct(v);
-        } else {
-          v = fmtNum(v);
-        }
+        if (c.includes('盈亏') || c.includes('return') || c.includes('pnl')) { st = ` style="color:${v >= 0 ? '#34d399' : '#f87171'};font-weight:700"`; v = pct(v); }
+        else v = fmtN(v);
       }
-      if (v == null) v = '';
-      h += `<td${style}>${esc(String(v))}</td>`;
+      h += `<td${st}>${esc(String(v ?? ''))}</td>`;
     });
     h += '</tr>';
   });
-
   h += '</tbody></table>';
-
-  if (pages > 1) {
-    h += `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:12px;color:#6b7b70">
-      <span>共 ${total} 笔，第 ${tradePage + 1}/${pages} 页</span>
-      <div>
-        ${tradePage > 0 ? '<button class="btn sm" onclick="tradePage-=1;drawTradeTable()">上一页</button>' : ''}
-        ${tradePage < pages - 1 ? '<button class="btn sm" onclick="tradePage+=1;drawTradeTable()">下一页</button>' : ''}
-      </div>
-    </div>`;
-  }
-
-  wrap.innerHTML = h;
+  if (pages > 1) h += `<div style="display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--tx3)"><span>共 ${total} 笔 · 第 ${tradePage+1}/${pages} 页</span><div>${tradePage > 0 ? '<button class="btn" style="padding:4px 10px;font-size:11px" onclick="tradePage--;drawTT()">上页</button> ' : ''}${tradePage < pages - 1 ? '<button class="btn" style="padding:4px 10px;font-size:11px" onclick="tradePage++;drawTT()">下页</button>' : ''}</div></div>`;
+  w.innerHTML = h;
 }
 
-/* ========================================================================
-   Config Display
-   ======================================================================== */
-function renderConfig(detail, cfgIni, entry) {
-  const el = document.getElementById('cfg-grid');
-  const cfg = detail?.config || {};
-  const bt = cfg.backtest || {};
-  const run = cfg.run || {};
-  const ep = detail?.execution_policy || {};
-  const pf = cfg.portfolio || {};
-  const tc = cfg.transaction_cost || {};
-
-  const rows = [
-    ['策略模块', entry.module || '-'],
-    ['回测区间', fmtPeriod(bt.start_time || entry.start_time, bt.end_time || entry.end_time) || '-'],
-    ['预热天数', bt.offset_days ?? entry.offset_days ?? '-'],
-    ['股票池', (bt.universe_prefixes || entry.universe_prefixes || []).join(', ') || '-'],
-    ['TopN', entry.top_n ?? '-'],
-    ['组合', entry.portfolio_label || '-'],
-    ['排序规则', entry.sort_spec ? JSON.stringify(entry.sort_spec) : '-'],
-    ['买入时点', ep.buy_timing || '-'],
-    ['卖出时点', ep.sell_timing || '-'],
-    ['T+1 顺延', ep.shift_t1_sell ?? '-'],
-    ['组合引擎', pf.engine || '-'],
-    ['初始资金', pf.initial_capital != null ? Number(pf.initial_capital).toLocaleString() : '-'],
-    ['交易成本', tc.enable ? '开启' : '关闭'],
-    ['佣金费率', tc.commission_rate ?? '-'],
-    ['滑点 BPS', tc.slippage_bps ?? '-'],
-    ['急速模式', run.fast_pipeline ?? '-'],
-    ['并行进程', cfg.joblib?.n_jobs ?? '-'],
-  ];
-
-  let html = '';
-  if (cfgIni?.content) {
-    html += `<div class="code-block">
-      <div class="code-title">config.ini</div>
-      <pre>${esc(cfgIni.content)}</pre>
-    </div>`;
-  }
-
-  html += '<div class="cfg-grid">';
-  rows.forEach(([k, v]) => {
-    html += `<div class="cfg-item">
-      <div class="cfg-k">${esc(k)}</div>
-      <div class="cfg-v">${esc(String(v))}</div>
-    </div>`;
-  });
-  html += '</div>';
-
-  el.innerHTML = html;
+/* ══════════════════════════════════════════════════════════════════
+   Backtest
+   ══════════════════════════════════════════════════════════════════ */
+async function runAll() {
+  const btn = document.getElementById('btn-run');
+  if (btn.disabled) return;
+  btn.disabled = true; btn.textContent = '回测中...';
+  try {
+    const r = await fetch('/api/backtest/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const d = await r.json();
+    if (!r.ok && !String(d.error || '').includes('running')) { alert(d.error || 'failed'); btn.disabled = false; btn.textContent = '回测全部'; return; }
+    startPoll();
+  } catch (e) { alert(e.message); btn.disabled = false; btn.textContent = '回测全部'; }
 }
 
-/* ========================================================================
-   Compare View
-   ======================================================================== */
-async function renderCompare() {
-  const info = document.getElementById('compare-info');
-  const dom = document.getElementById('chart-compare');
-  const tableCard = document.getElementById('compare-table-card');
+async function runOne(name) {
+  try {
+    const r = await fetch('/api/backtest/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: [name] }) });
+    const d = await r.json();
+    if (!r.ok && !String(d.error || '').includes('running')) { alert(d.error); return; }
+    startPoll();
+  } catch (e) { alert(e.message); }
+}
 
-  if (selected.size < 2) {
-    info.textContent = '在策略库中勾选 2 个以上策略后查看对比。';
-    dom.innerHTML = '<div class="empty">请至少选择 2 个策略。</div>';
-    tableCard.style.display = 'none';
-    if (cmpChart) { cmpChart.dispose(); cmpChart = null; }
-    return;
-  }
+async function clearCache(name) {
+  if (!confirm(`清除 ${name} 的缓存？`)) return;
+  await fetch(`/api/library/${name}/cache`, { method: 'DELETE' });
+  await load();
+  closeDetail();
+}
 
-  info.textContent = `正在对比 ${selected.size} 个策略。`;
+function startPoll() {
+  if (pollTimer) return;
+  document.getElementById('pw').classList.add('on');
+  pollTimer = setInterval(pollStatus, 1500);
+}
 
-  const data = await fetchJson('/api/compare?names=' + encodeURIComponent([...selected].join(',')));
-  if (!data?.curves || !Object.keys(data.curves).length) {
-    dom.innerHTML = '<div class="empty">所选策略中暂无可对比净值曲线。</div>';
-    tableCard.style.display = 'none';
-    return;
-  }
+async function pollStatus() {
+  try {
+    const r = await fetch('/api/backtest/status'); const p = await r.json();
+    document.getElementById('pfill').style.width = (p.total > 0 ? p.completed / p.total * 100 : 0) + '%';
+    document.getElementById('ptxt').textContent = p.running ? `回测中 ${p.completed}/${p.total}${p.current ? ' · ' + p.current : ''}` : `完成 ${p.completed}/${p.total}`;
+    document.getElementById('pelapsed').textContent = p.elapsed_sec > 0 ? p.elapsed_sec + 's' : '';
+    if (!p.running) {
+      clearInterval(pollTimer); pollTimer = null;
+      document.getElementById('btn-run').disabled = false;
+      document.getElementById('btn-run').textContent = '回测全部';
+      await load();
+      setTimeout(() => document.getElementById('pw').classList.remove('on'), 2500);
+    }
+  } catch (e) {}
+}
 
-  if (cmpChart) cmpChart.dispose();
-  cmpChart = echarts.init(dom);
-
-  let ci = 0;
-  const series = Object.entries(data.curves).map(([name, vals]) => ({
-    name,
-    type: 'line',
-    data: vals,
-    showSymbol: false,
-    lineStyle: { width: 2, color: CHART_COLORS[ci % CHART_COLORS.length] },
-    itemStyle: { color: CHART_COLORS[ci++ % CHART_COLORS.length] },
-  }));
-
-  cmpChart.setOption({
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'cross' },
-      backgroundColor: 'rgba(255,250,242,.98)',
-      borderColor: '#ddd0bc',
-      textStyle: { color: '#1a2421' },
-      formatter(params) {
-        let h = `<div style="font-weight:700;margin-bottom:6px">${params[0].axisValue || '-'}</div>`;
-        params.forEach(item => {
-          h += `${item.marker}${esc(item.seriesName)}：<b>${item.value != null ? Number(item.value).toFixed(4) : '-'}</b><br/>`;
-        });
-        return h;
-      }
-    },
-    legend: { type: 'scroll', bottom: 0, textStyle: { color: '#6b7b70' } },
-    grid: { left: 58, right: 22, top: 20, bottom: 52 },
-    xAxis: {
-      type: 'category', data: data.dates || [], boundaryGap: false,
-      axisLabel: { rotate: 28, color: '#6b7b70', fontSize: 10 },
-    },
-    yAxis: {
-      type: 'value', name: '净值',
-      axisLabel: { formatter: v => Number(v).toFixed(2), color: '#6b7b70' },
-      splitLine: { lineStyle: { color: 'rgba(220,202,179,.6)' } },
-    },
-    dataZoom: [
-      { type: 'inside' },
-      { type: 'slider', height: 16, bottom: 28, borderColor: '#ddd0bc', fillerColor: 'rgba(15,118,110,.14)' },
-    ],
-    series,
-  });
-
-  // Build comparison table
-  tableCard.style.display = 'block';
-  const selectedStrategies = strategies.filter(s => selected.has(s.name));
-  const metricsMap = {};
-
-  await Promise.all(selectedStrategies.map(async s => {
-    const m = await fetchJson(`/api/library/${s.name}/metrics`);
-    if (m) metricsMap[s.name] = m;
-  }));
-
-  selectedStrategies.sort((a, b) => (b.cum_return ?? -999) - (a.cum_return ?? -999));
-
-  let h = '<table><thead><tr><th>策略</th><th>累计收益</th><th>年化收益</th><th>夏普</th><th>最大回撤</th><th>胜率</th><th>交易笔数</th><th>平均每笔</th></tr></thead><tbody>';
-  selectedStrategies.forEach(s => {
-    const m = metricsMap[s.name] || {};
-    h += `<tr>
-      <td>${esc(s.title || prettifyName(s.name))}</td>
-      <td style="color:${(s.cum_return || 0) >= 0 ? '#18794e' : '#b42318'};font-weight:700">${s.cum_return != null ? pct(s.cum_return) : '-'}</td>
-      <td style="color:${(m.ann_return || 0) >= 0 ? '#18794e' : '#b42318'};font-weight:700">${m.ann_return != null ? pct(m.ann_return) : '-'}</td>
-      <td>${m.sharpe != null ? m.sharpe.toFixed(2) : '-'}</td>
-      <td style="color:#b45309;font-weight:700">${s.max_drawdown != null ? pct(-Math.abs(s.max_drawdown)) : '-'}</td>
-      <td>${s.win_rate != null ? pct(s.win_rate) : '-'}</td>
-      <td>${s.trade_count ?? '-'}</td>
-      <td>${s.avg_trade_return != null ? pct(s.avg_trade_return) : '-'}</td>
-    </tr>`;
-  });
-
-  document.getElementById('compare-table').innerHTML = h + '</tbody></table>';
+async function checkStatus() {
+  try {
+    const r = await fetch('/api/backtest/status'); const p = await r.json();
+    if (p.running) { document.getElementById('btn-run').disabled = true; document.getElementById('btn-run').textContent = '回测中...'; startPoll(); }
+  } catch (e) {}
 }
 </script>
 </body>

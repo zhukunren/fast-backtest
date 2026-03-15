@@ -3,7 +3,7 @@ Market data readers (daily bars, THS index data, members).
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Iterable, Optional
 
 import pandas as pd
 from config import get_config
@@ -473,8 +473,55 @@ def read_ohlcv_from_mysql(
     raise PriceDataError(f"读取行情失败: symbol_code={symbol_code!r}")
 
 
+def preload_ohlcv_frames(
+    symbol_codes: Iterable[str],
+    symbol_type: str = "stock",
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    *,
+    cfg=None,
+    allow_missing: bool = True,
+    progress_desc: str | None = None,
+    show_progress: bool = False,
+) -> dict[str, pd.DataFrame]:
+    """
+    Preload OHLCV frames once for a batch session.
+
+    Missing symbols are skipped by default so bulk backtests retain the
+    historical per-stock skip behavior.
+    """
+    cache: dict[str, pd.DataFrame] = {}
+    iterator = symbol_codes
+    if show_progress:
+        from tqdm import tqdm
+
+        iterator = tqdm(
+            symbol_codes,
+            desc=progress_desc or "Preload",
+            unit="stock",
+            dynamic_ncols=True,
+        )
+    for raw_code in iterator:
+        code = str(raw_code or "").strip()
+        if not code or code in cache:
+            continue
+        try:
+            cache[code] = read_ohlcv_from_mysql(
+                code,
+                symbol_type=symbol_type,
+                start_date=start_date,
+                end_date=end_date,
+                cfg=cfg,
+            )
+        except (FileNotFoundError, PriceDataError):
+            if not allow_missing:
+                raise
+    return cache
+
+
 __all__ = [
     "TableNotFoundError",
+    "preload_ohlcv_frames",
     "read_daily_from_mysql",
     "read_ohlcv_from_mysql",
     "read_thsindex_daily_from_mysql",

@@ -51,6 +51,7 @@ def backtest_one_stock(
     include_detail_outputs: bool = True,
     cfg=None,
     spec=None,
+    price_cache: object | None = None,
 ) -> Optional[Dict[str, Any]]:
     """
     单票回测。
@@ -124,6 +125,7 @@ def backtest_one_stock(
             start_time_read=start_time_read,
             end_time_read=end_time_read,
             cfg=cfg,
+            price_cache=price_cache,
         )
     except Exception as e:
         if _is_expected_missing_data_error(e):

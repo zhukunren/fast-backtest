@@ -217,6 +217,8 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
       2) 条件计算区（定义 buy_cond / sell_cond；可选定义 score 用于同日 TopN 排序）
     - 3) 信号生成区（状态机/字段名）禁止修改，确保回测口径一致：
       信号在 t 日收盘产生，订单在 t+1 日开盘成交（next bar open）。
+      4) 严格禁止在指标/条件计算区修改 df 的 direction/buy_signal_raw/sell_signal_raw 列，必须在信号生成区统一处理。
+      5)尽量使用向量化计算保证效率。
     """
 
     # ==========================================================

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
-
 from config import AppConfig
 from core.execution_policy import ExecutionPolicy
 from core.global_store import MemoryStore
@@ -20,6 +19,8 @@ class BacktestContext:
     execution_policy: ExecutionPolicy
     risk_cfg: RiskControlSpec | None
     store: MemoryStore
+    price_cache: object | None = None
+    stock_code_list: tuple[str, ...] | None = None
     strategy: StrategyLike | None = None
     logger: logging.Logger | None = None
     run_id: str | None = None
@@ -36,6 +37,8 @@ def create_backtest_context(
     execution_policy: ExecutionPolicy,
     risk_cfg: RiskControlSpec | None = None,
     store: MemoryStore,
+    price_cache: object | None = None,
+    stock_code_list: tuple[str, ...] | None = None,
     strategy: StrategyLike | None = None,
     logger: logging.Logger | None = None,
     run_id: str | None = None,
@@ -46,6 +49,8 @@ def create_backtest_context(
         execution_policy=execution_policy,
         risk_cfg=risk_cfg,
         store=store,
+        price_cache=price_cache,
+        stock_code_list=stock_code_list,
         strategy=strategy,
         logger=logger,
         run_id=run_id,

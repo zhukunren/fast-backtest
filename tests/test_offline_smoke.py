@@ -113,7 +113,7 @@ def _with_test_env(sample_dir: Path):
 
 
 def main() -> int:
-    tmp_root = ROOT / "output" / "_tmp_tests"
+    tmp_root = ROOT / "_pytest_tmp"
     tmp_root.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="offline_smoke_", dir=str(tmp_root)) as tmp_dir:

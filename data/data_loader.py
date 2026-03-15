@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from .market_data import (
     TableNotFoundError,
+    preload_ohlcv_frames,
     read_daily_from_mysql,
     read_ohlcv_from_mysql,
     read_thsindex_daily_from_mysql,
@@ -33,6 +34,7 @@ __all__ = [
     "get_all_stocks",
     "get_trade_calendar",
     "get_trade_days_cached",
+    "preload_ohlcv_frames",
     "read_daily_from_mysql",
     "read_ohlcv_from_mysql",
     "read_thsindex_daily_from_mysql",

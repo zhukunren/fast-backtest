@@ -3,33 +3,41 @@
 """
 from __future__ import annotations
 
+import csv
 import os
+import shutil
 import sys
 import time
-import csv
-from dataclasses import dataclass
+from contextlib import redirect_stdout
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Iterable, List, Optional
+
+from tqdm import tqdm
 
 ROOT = Path(__file__).resolve().parents[1]
 # 将仓库根目录加入 sys.path，确保脚本直接运行时可以找到 config 等模块
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# 安全默认：避免误删全局 CSV / 弹出多窗口
-os.environ.setdefault("CLEAR_ALL_TABLES", "0")
-os.environ.setdefault("PLOT_NET_VALUE", os.environ.get("PLOT_NET_VALUE", "0"))
+# 批量脚本默认只保留最终汇总 CSV，关闭中间落盘和控制台噪音
+os.environ["CLEAR_ALL_TABLES"] = "0"
+os.environ["CLEAR_OUTPUTS"] = "0"
+os.environ["PLOT_NET_VALUE"] = "0"
+os.environ["RUN_QUIET"] = "1"
+os.environ["RUN_META_GIT"] = "0"
+os.environ["DATA_MANIFEST_WRITE"] = "0"
+os.environ["FAST_PIPELINE"] = "1"
 
 from config import get_config
-from core.output_utils import clear_output_files
+from data import compute_trade_date_offset
+from data.shared_price_cache import SharedPriceFrameCache
+from backtest.engine_batch import resolve_backtest_stock_codes
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
 from core.global_store import clear_memory_outputs, create_store
-from core.run_logger import get_run_logger
-from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
-from backtest import run_portfolio_backtest
-from backtest.metrics import compute_max_drawdown
+from core.strategy_spec import get_strategy_runtime_specs
+from backtest.portfolio_runner import run_portfolio_backtest_result
 from strategies import load_strategy
 from strategies.strategy_utils import clear_timing_cache
 
@@ -42,6 +50,7 @@ BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "generated"
 # ===== 配置区域结束 =====
 
 BASE_OUTPUT = ROOT / "output" / "multi_strategy"
+BATCH_WORKDIR = BASE_OUTPUT / "_work"
 
 
 @dataclass
@@ -52,7 +61,70 @@ class StrategyResult:
     output_dir: Path
     cum_return: Optional[float] = None
     max_drawdown: Optional[float] = None
+    win_rate: Optional[float] = None
     error: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class BatchSessionPlan:
+    stock_code_list: tuple[str, ...]
+    start_time_read: str
+    end_time_read: str
+    preload_prices: bool
+
+
+def _bool_env(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return str(raw).strip().lower() not in {"0", "false", "no", "off", ""}
+
+
+def _resolve_preload_window(cfg) -> tuple[str, str]:
+    start_time = str(cfg.backtest.start_time)
+    end_time = str(cfg.backtest.end_time)
+    offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
+    if offset_days <= 0:
+        return start_time, end_time
+    start_time_read, end_time_read = compute_trade_date_offset(
+        start_time,
+        end_time,
+        offset_days,
+        cfg=cfg,
+        exchange=cfg.tushare.exchange,
+        cal_start=cfg.tushare.trade_cal_start,
+        cal_end=cfg.tushare.trade_cal_end,
+        allow_clamp=True,
+        stock_code="ALL",
+        offset_clamp_log=False,
+    )
+    return start_time_read, end_time_read
+
+
+def _build_batch_session_plan(cfg, *, target_count: int) -> BatchSessionPlan:
+    stock_code_list = tuple(resolve_backtest_stock_codes(cfg=cfg))
+    start_time_read, end_time_read = _resolve_preload_window(cfg)
+    preload_prices = _bool_env("MULTI_STRATEGY_PRELOAD", True)
+    return BatchSessionPlan(
+        stock_code_list=stock_code_list,
+        start_time_read=start_time_read,
+        end_time_read=end_time_read,
+        preload_prices=preload_prices,
+    )
+
+
+def _load_price_cache(plan: BatchSessionPlan, *, cfg) -> SharedPriceFrameCache | None:
+    if not plan.preload_prices or not plan.stock_code_list:
+        return None
+    return SharedPriceFrameCache.from_mysql(
+        plan.stock_code_list,
+        start_date=plan.start_time_read,
+        end_date=plan.end_time_read,
+        cfg=cfg,
+        allow_missing=True,
+        progress_desc="Preload",
+        show_progress=True,
+    )
 
 
 def _discover_strategy_files(strategy_dir: Path) -> List[Path]:
@@ -82,6 +154,25 @@ def _module_slug(module: str) -> str:
     return module.split(".")[-1]
 
 
+def _remove_path(path: Path) -> None:
+    try:
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    except FileNotFoundError:
+        return
+
+
+def _cleanup_output_root(output_dir: Path, *, keep_names: Iterable[str] = ()) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    keep = {str(name).casefold() for name in keep_names}
+    for child_name in sorted(os.listdir(output_dir), key=str.casefold):
+        if child_name.casefold() in keep:
+            continue
+        _remove_path(output_dir / child_name)
+
+
 def prepare_env(module: str, base_output: Path) -> Path:
     slug = _module_slug(module)
     out_root = base_output / slug
@@ -94,13 +185,37 @@ def prepare_env(module: str, base_output: Path) -> Path:
         "RETURN_DATE_DIR": str(out_root / "return_date"),
         "RETURN_DATE_WITH_RETURNS_DIR": str(out_root / "return_date_with_returns"),
         "NET_VALUE_UNIQUE_DATE_DIR": str(out_root / "net_value_unique_date"),
-        "CLEAR_OUTPUTS": os.environ.get("CLEAR_OUTPUTS", "1"),
+        "CLEAR_OUTPUTS": "0",
         "CLEAR_ALL_TABLES": "0",
+        "PLOT_NET_VALUE": "0",
+        "RUN_QUIET": "1",
+        "RUN_META_GIT": "0",
+        "DATA_MANIFEST_WRITE": "0",
+        "FAST_PIPELINE": "1",
     }
     for k, v in env_map.items():
         os.environ[k] = str(v)
+    os.environ.pop("LOCAL_DATA_DIR", None)
+    os.environ.pop("SAMPLE_DATA_DIR", None)
     out_root.mkdir(parents=True, exist_ok=True)
     return out_root
+
+
+def _build_strategy_cfg(base_cfg, *, module: str, out_root: Path):
+    return replace(
+        base_cfg,
+        strategy=replace(base_cfg.strategy, module=module),
+        paths=replace(
+            base_cfg.paths,
+            data_root=out_root,
+            signal_data=out_root / "signal_data",
+            stock_data=out_root / "stock_data",
+            trade_data=out_root / "trade_data",
+            return_date=out_root / "return_date",
+            return_date_with_returns=out_root / "return_date_with_returns",
+            net_value_unique_date=out_root / "net_value_unique_date",
+        ),
+    )
 
 
 def _select_targets(argv: Iterable[str], discovered: List[str]) -> List[str]:
@@ -156,138 +271,98 @@ def _select_targets_in_dir(argv: Iterable[str], strategy_dir: Path, discovered: 
     return [m for m in wanted if m in available]
 
 
-def run_one(module: str) -> StrategyResult:
+def run_one(
+    module: str,
+    *,
+    base_cfg=None,
+    base_execution_policy=None,
+    price_cache: object | None = None,
+    stock_code_list: tuple[str, ...] | None = None,
+    quiet_console: bool = False,
+) -> StrategyResult:
+    _ = quiet_console
     t0 = time.time()
-    out_root = prepare_env(module, BASE_OUTPUT)
+    out_root = prepare_env(module, BATCH_WORKDIR)
     clear_timing_cache()
 
-    cfg = get_config(reload=True)
-    run_id = create_run_id()
     store = create_store()
-    output_root = Path(cfg.paths.signal_data).parent
-    run_meta_dir = output_root / "run_meta"
-    logger = get_run_logger(run_id, output_root / "logs")
-    policy = None
-
     try:
-        policy = get_execution_policy(cfg)
-        logger.info(
-            "execution_policy buy_timing=%s sell_timing=%s shift_t1_sell=%s allow_intraday=%s",
-            policy.buy_timing,
-            policy.sell_timing,
-            policy.shift_t1_sell,
-            policy.allow_intraday,
-        )
-    except Exception as e:
-        logger.warning("execution_policy_invalid error=%s", e)
+        with open(os.devnull, "w", encoding="utf-8") as devnull, redirect_stdout(devnull):
+            if base_cfg is None:
+                cfg = get_config(reload=True)
+                policy = None
+                try:
+                    policy = get_execution_policy(cfg)
+                except Exception:
+                    policy = None
 
-    errors, warnings = validate_config(cfg)
-    for msg in warnings:
-        print(f"[WARN] {msg}")
-        logger.warning("config_warning: %s", msg)
-    if errors:
-        for msg in errors:
-            print(f"[ERROR] {msg}")
-            logger.error("config_error: %s", msg)
-        return StrategyResult(
-            module=module,
-            status="config_failed",
-            duration=time.time() - t0,
-            output_dir=out_root,
-            error="; ".join(errors),
-        )
+                errors, _warnings = validate_config(cfg)
+                if errors:
+                    return StrategyResult(
+                        module=module,
+                        status="config_failed",
+                        duration=time.time() - t0,
+                        output_dir=out_root,
+                        error="; ".join(errors),
+                    )
+            else:
+                cfg = _build_strategy_cfg(base_cfg, module=module, out_root=out_root)
+                policy = base_execution_policy if base_execution_policy is not None else get_execution_policy(cfg)
 
-    if cfg.run.clear_all_tables:
-        print("[WARN] CLEAR_ALL_TABLES 已被禁用以保护数据目录")
-    elif cfg.run.clear_outputs:
-        print("开始清理输出目录...")
-        clear_output_files(cfg, store=store)
+            try:
+                strategy = load_strategy(module)
+            except Exception as e:
+                return StrategyResult(
+                    module=module,
+                    status="load_failed",
+                    duration=time.time() - t0,
+                    output_dir=out_root,
+                    error=str(e),
+                )
 
-    try:
-        strategy = load_strategy(cfg.strategy.module)
-        print(f"[STRATEGY] 已加载策略: {strategy}")
-    except Exception as e:
-        logger.exception("strategy_load_failed module=%s", cfg.strategy.module)
-        return StrategyResult(
-            module=module,
-            status="load_failed",
-            duration=time.time() - t0,
-            output_dir=out_root,
-            error=str(e),
-        )
+            spec, risk_cfg = get_strategy_runtime_specs(module=strategy)
 
-    spec = get_strategy_spec(module=strategy)
-    risk_cfg = get_strategy_risk_config(module=strategy)
-    meta = build_run_metadata(
-        cfg,
-        run_id=run_id,
-        start_time=cfg.backtest.start_time,
-        end_time=cfg.backtest.end_time,
-        fast_pipeline=cfg.run.fast_pipeline,
-        strategy_module=module,
-        strategy_meta=spec,
-        execution_policy=policy,
-        risk_cfg=risk_cfg,
-        extra={"status": "running"},
-    )
-    write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
+            try:
+                result = run_portfolio_backtest_result(
+                    cfg.backtest.start_time,
+                    cfg.backtest.end_time,
+                    trade_func=strategy.trade_function,
+                    store=store,
+                    cfg=cfg,
+                    spec=spec,
+                    execution_policy=policy,
+                    risk_cfg=risk_cfg,
+                    price_cache=price_cache,
+                    stock_code_list=stock_code_list,
+                    strategy=strategy,
+                )
+            except Exception as e:
+                return StrategyResult(
+                    module=module,
+                    status="failed",
+                    duration=time.time() - t0,
+                    output_dir=out_root,
+                    error=str(e),
+                )
 
-    try:
-        merged_df = run_portfolio_backtest(
-            cfg.backtest.start_time,
-            cfg.backtest.end_time,
-            trade_func=strategy.trade_function,
-            logger=logger,
-            run_id=run_id,
-            store=store,
-            cfg=cfg,
-            spec=spec,
-            execution_policy=policy,
-            risk_cfg=risk_cfg,
-            strategy=strategy,
-        )
-    except Exception as e:
-        meta["extra"]["status"] = "failed"
-        meta["extra"]["reason"] = f"run_portfolio_backtest: {e}"
-        meta["duration_sec"] = float(time.time() - t0)
-        write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
-        return StrategyResult(
-            module=module,
-            status="failed",
-            duration=time.time() - t0,
-            output_dir=out_root,
-            error=str(e),
-        )
+            cum_return = None if result.final_net_value is None else float(result.final_net_value - 1.0)
+            max_dd = None if result.max_drawdown is None else float(result.max_drawdown)
+            win_rate = None
+            if int(result.actual_segment_trade_count or 0) > 0:
+                win_rate = float(result.actual_segment_win_rate)
 
-    cum_return = None
-    max_dd = None
-    if merged_df is not None and not merged_df.empty and "sum_net_value" in merged_df.columns:
-        final_net_value = float(merged_df["sum_net_value"].iloc[-1])
-        cum_return = final_net_value - 1
-        max_dd = float(compute_max_drawdown(merged_df["sum_net_value"]))
-        print(f"累计收益率: {cum_return * 100:.2f}%")
-        print(f"最大回撤: {max_dd * 100:.2f}%")
-        meta["result"] = {
-            "final_net_value": final_net_value,
-            "cum_return": cum_return,
-            "max_drawdown": max_dd,
-        }
-    else:
-        print("本次回测未产生净值序列")
-
-    meta["duration_sec"] = float(time.time() - t0)
-    meta["extra"]["status"] = "completed" if cum_return is not None else "no_signal"
-    write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
-    clear_memory_outputs(store=store)
-
-    return StrategyResult(
-        module=module,
-        status="completed" if cum_return is not None else "no_signal",
-        duration=time.time() - t0,
-        output_dir=out_root,
-        cum_return=cum_return,
-        max_drawdown=max_dd,
-    )
+            return StrategyResult(
+                module=module,
+                status="completed" if cum_return is not None else "no_signal",
+                duration=time.time() - t0,
+                output_dir=out_root,
+                cum_return=cum_return,
+                max_drawdown=max_dd,
+                win_rate=win_rate,
+            )
+    finally:
+        clear_memory_outputs(store=store)
+        _remove_path(out_root)
 
 
 def _write_summary_csv(results: List[StrategyResult], output_dir: Path) -> Path:
@@ -297,9 +372,9 @@ def _write_summary_csv(results: List[StrategyResult], output_dir: Path) -> Path:
         "module",
         "status",
         "duration_sec",
-        "output_dir",
         "cum_return",
         "max_drawdown",
+        "win_rate",
         "error",
     ]
     with path.open("w", newline="", encoding="utf-8-sig") as f:
@@ -311,9 +386,9 @@ def _write_summary_csv(results: List[StrategyResult], output_dir: Path) -> Path:
                     "module": res.module,
                     "status": res.status,
                     "duration_sec": round(res.duration, 6),
-                    "output_dir": str(res.output_dir),
                     "cum_return": "" if res.cum_return is None else res.cum_return,
                     "max_drawdown": "" if res.max_drawdown is None else res.max_drawdown,
+                    "win_rate": "" if res.win_rate is None else res.win_rate,
                     "error": "" if not res.error else res.error,
                 }
             )
@@ -343,7 +418,6 @@ def _parse_strategy_dir(argv: List[str]) -> tuple[Optional[Path], List[str]]:
         strategy_dir = Path(env_dir)
     return strategy_dir, args
 
-
 def main() -> int:
     strategy_dir, rest_args = _parse_strategy_dir(sys.argv[1:])
     if strategy_dir is not None:
@@ -356,29 +430,58 @@ def main() -> int:
         print("未找到可回测的策略模块")
         return 1
 
-    print(f"待回测策略（按名称排序）: {', '.join(targets)}")
-
+    _cleanup_output_root(BASE_OUTPUT)
+    os.environ.pop("LOCAL_DATA_DIR", None)
+    os.environ.pop("SAMPLE_DATA_DIR", None)
+    base_cfg = get_config(reload=True)
+    base_errors, _warnings = validate_config(base_cfg)
+    base_execution_policy = None
+    if not base_errors:
+        try:
+            base_execution_policy = get_execution_policy(base_cfg)
+        except Exception as exc:
+            base_errors = [str(exc)]
+    plan = _build_batch_session_plan(base_cfg, target_count=len(targets))
     results: List[StrategyResult] = []
-    for module in targets:
-        print("\n" + "=" * 50)
-        print(f"[RUN] {module}")
-        res = run_one(module)
-        results.append(res)
+    price_cache: SharedPriceFrameCache | None = None
+    try:
+        if base_errors:
+            results = [
+                StrategyResult(
+                    module=module,
+                    status="config_failed",
+                    duration=0.0,
+                    output_dir=BATCH_WORKDIR / _module_slug(module),
+                    error="; ".join(base_errors),
+                )
+                for module in targets
+            ]
+            summary_path = _write_summary_csv(results, BASE_OUTPUT)
+            _cleanup_output_root(BASE_OUTPUT, keep_names={"summary.csv"})
+            print(summary_path)
+            return 1
 
-    print("\n" + "=" * 50)
-    print("汇总结果:")
-    for res in results:
-        line = f"{res.module}: {res.status}, time={res.duration:.1f}s, output={res.output_dir}"
-        if res.cum_return is not None:
-            line += f", return={res.cum_return * 100:.2f}%"
-        if res.max_drawdown is not None:
-            line += f", max_dd={res.max_drawdown * 100:.2f}%"
-        if res.error:
-            line += f", error={res.error}"
-        print(line)
-    summary_path = _write_summary_csv(results, BASE_OUTPUT)
-    print(f"汇总CSV已写入: {summary_path}")
-    return 0 if all(r.status in {"completed", "no_signal"} for r in results) else 1
+        price_cache = _load_price_cache(plan, cfg=base_cfg)
+        with tqdm(targets, desc="Strategies", unit="strategy", dynamic_ncols=True) as progress:
+            for module in progress:
+                res = run_one(
+                    module,
+                    base_cfg=base_cfg,
+                    base_execution_policy=base_execution_policy,
+                    price_cache=price_cache,
+                    stock_code_list=plan.stock_code_list,
+                    quiet_console=True,
+                )
+                results.append(res)
+                progress.set_postfix_str(f"{_module_slug(module)}:{res.status}")
+        summary_path = _write_summary_csv(results, BASE_OUTPUT)
+        _cleanup_output_root(BASE_OUTPUT, keep_names={"summary.csv"})
+        print(summary_path)
+        return 0 if all(r.status in {"completed", "no_signal"} for r in results) else 1
+    finally:
+        if price_cache is not None:
+            price_cache.cleanup()
+        _remove_path(BATCH_WORKDIR)
 
 
 if __name__ == "__main__":

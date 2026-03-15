@@ -1,0 +1,612 @@
+from __future__ import annotations
+
+import sys
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import backtest.engine_batch as engine_batch_module
+from backtest.context import create_backtest_context
+from backtest.engine_batch import (
+    _WorkerSharedPriceCacheProxy,
+    _build_parallel_worker_cfg,
+    _ensure_batch_worker_runtime,
+    _init_batch_worker,
+    _worker_df_cache_limit,
+    run_backtest_all_stocks,
+)
+from backtest.engine_helpers import _read_price_df
+from config import get_config
+from core.execution_policy import get_execution_policy
+from core.global_store import create_store
+from core.strategy_spec import get_strategy_risk_config, get_strategy_runtime_specs, get_strategy_spec
+from data.shared_price_cache import SharedPriceFrameCache
+from tools.multi_strategy_backtest import StrategyResult, _build_strategy_cfg, _cleanup_output_root, _write_summary_csv, run_one
+
+
+def _make_cfg():
+    return SimpleNamespace(
+        run=SimpleNamespace(fast_pipeline=True, quiet=True, compute_metrics=False),
+        backtest=SimpleNamespace(offset_days=0, exclude_bj=False, exclude_st=False, universe_prefixes=()),
+        tushare=SimpleNamespace(exchange="", trade_cal_start="", trade_cal_end=""),
+        joblib=SimpleNamespace(n_jobs=1, batch_size="auto"),
+        strategy=SimpleNamespace(module="strategies.builtin.breakout_20"),
+        paths=SimpleNamespace(signal_data=str(ROOT / "_pytest_tmp" / "_tmp_batch_cache" / "signal_data")),
+    )
+
+
+def _make_policy():
+    return SimpleNamespace(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+
+
+def _make_spec():
+    return SimpleNamespace(top_n=1, sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=1)
+
+
+def test_read_price_df_uses_price_cache_slice_without_mysql():
+    cached_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+            "stock_code": ["AAA.SZ"] * 5,
+            "open": [1, 2, 3, 4, 5],
+            "high": [1, 2, 3, 4, 5],
+            "low": [1, 2, 3, 4, 5],
+            "close": [1, 2, 3, 4, 5],
+            "volume": [10, 10, 10, 10, 10],
+        }
+    )
+
+    with patch("backtest.engine_helpers.read_ohlcv_from_mysql", side_effect=AssertionError("should not hit mysql")):
+        df, _elapsed = _read_price_df(
+            stock_code="AAA.SZ",
+            start_time_read="20240102",
+            end_time_read="20240104",
+            price_cache={"AAA.SZ": cached_df},
+        )
+
+    assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103", "20240104"]
+    assert df["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ", "AAA.SZ"]
+
+
+def test_run_backtest_all_stocks_uses_ctx_cache_and_stock_list():
+    cfg = _make_cfg()
+    store = create_store()
+    price_cache = {
+        "AAA.SZ": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "close": [1.0]}),
+        "BBB.SZ": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "close": [2.0]}),
+    }
+    seen: list[tuple[str, object]] = []
+
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        store=store,
+        price_cache=price_cache,
+        stock_code_list=("AAA.SZ", "BBB.SZ"),
+    )
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        seen.append((stock_code, kwargs.get("price_cache")))
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    with patch("backtest.engine_batch.resolve_backtest_stock_codes", side_effect=AssertionError("should use ctx stock list")):
+        with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+            results = run_backtest_all_stocks(
+                "20240101",
+                "20240131",
+                trade_func=lambda df: df,
+                store=store,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert [row["stock_code"] for row in results] == ["AAA.SZ", "BBB.SZ"]
+    assert seen == [("AAA.SZ", price_cache), ("BBB.SZ", price_cache)]
+
+
+def test_run_backtest_all_stocks_switches_to_threading_when_price_cache_present():
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 2
+    store = create_store()
+    price_cache = {
+        "AAA.SZ": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "close": [1.0]}),
+    }
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        store=store,
+        price_cache=price_cache,
+        stock_code_list=("AAA.SZ",),
+    )
+    captured: dict[str, object] = {}
+
+    class _FakeParallel:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        def __call__(self, tasks):
+            initializer = captured.get("initializer")
+            initargs = captured.get("initargs", ())
+            if callable(initializer):
+                initializer(*initargs)
+            list(tasks)
+            return []
+
+    with patch.dict("os.environ", {}, clear=False):
+        with patch("joblib.Parallel", _FakeParallel):
+            run_backtest_all_stocks(
+                "20240101",
+                "20240131",
+                trade_func=lambda df: df,
+                store=store,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert captured["backend"] == "threading"
+
+
+def test_read_price_df_uses_shared_price_cache_slice_without_mysql():
+    shared_cache = SharedPriceFrameCache.from_frames(
+        {
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]),
+                    "stock_code": ["AAA.SZ"] * 4,
+                    "stock_name": ["AAA"] * 4,
+                    "open": [1.0, 2.0, 3.0, 4.0],
+                    "high": [1.5, 2.5, 3.5, 4.5],
+                    "low": [0.5, 1.5, 2.5, 3.5],
+                    "close": [1.1, 2.1, 3.1, 4.1],
+                    "volume": [10.0, 20.0, 30.0, 40.0],
+                }
+            )
+        }
+    )
+    try:
+        with patch("backtest.engine_helpers.read_ohlcv_from_mysql", side_effect=AssertionError("should not hit mysql")):
+            df, _elapsed = _read_price_df(
+                stock_code="AAA.SZ",
+                start_time_read="20240102",
+                end_time_read="20240103",
+                price_cache=shared_cache,
+            )
+    finally:
+        shared_cache.cleanup()
+
+    assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
+    assert df["stock_name"].tolist() == ["AAA", "AAA"]
+    assert df["volume"].tolist() == [20.0, 30.0]
+
+
+def test_run_backtest_all_stocks_keeps_loky_when_shared_cache_present():
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 2
+    store = create_store()
+    shared_cache = SharedPriceFrameCache.from_frames(
+        {
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "stock_code": ["AAA.SZ"],
+                    "open": [1.0],
+                    "high": [1.0],
+                    "low": [1.0],
+                    "close": [1.0],
+                }
+            )
+        }
+    )
+    try:
+        ctx = create_backtest_context(
+            cfg=cfg,
+            spec=_make_spec(),
+            execution_policy=_make_policy(),
+            risk_cfg=None,
+            store=store,
+            price_cache=shared_cache,
+            stock_code_list=("AAA.SZ",),
+        )
+        captured: dict[str, object] = {}
+
+        class _FakeParallel:
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+
+            def __call__(self, tasks):
+                initializer = captured.get("initializer")
+                initargs = captured.get("initargs", ())
+                if callable(initializer):
+                    initializer(*initargs)
+                list(tasks)
+                return []
+
+        with patch.dict("os.environ", {}, clear=False):
+            with patch("joblib.Parallel", _FakeParallel):
+                run_backtest_all_stocks(
+                    "20240101",
+                    "20240131",
+                    trade_func=lambda df: df,
+                    store=store,
+                    execution_policy=ctx.execution_policy,
+                    compute_metrics_override=False,
+                    ctx=ctx,
+                )
+    finally:
+        shared_cache.cleanup()
+
+    assert captured["backend"] == "loky"
+    assert callable(captured["initializer"])
+
+
+def test_worker_shared_price_cache_proxy_reuses_slice_and_preserves_base_frame():
+    class _FakeSharedCache:
+        def __init__(self):
+            self.calls = 0
+
+        def slice_df(self, stock_code, start_date, end_date):
+            self.calls += 1
+            return pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                    "stock_code": [stock_code, stock_code],
+                    "open": [1.0, 2.0],
+                    "high": [1.0, 2.0],
+                    "low": [1.0, 2.0],
+                    "close": [1.0, 2.0],
+                }
+            )
+
+    cache = _FakeSharedCache()
+    proxy = _WorkerSharedPriceCacheProxy(cache, max_entries=4)
+    old_copy_on_write = bool(getattr(pd.options.mode, "copy_on_write", False))
+    if hasattr(pd.options.mode, "copy_on_write"):
+        pd.options.mode.copy_on_write = True
+    try:
+        df1 = proxy.slice_df("AAA.SZ", "20240101", "20240131")
+        df1.loc[0, "close"] = 99.0
+        df2 = proxy.slice_df("AAA.SZ", "20240101", "20240131")
+    finally:
+        if hasattr(pd.options.mode, "copy_on_write"):
+            pd.options.mode.copy_on_write = old_copy_on_write
+
+    assert cache.calls == 1
+    assert df2["close"].tolist() == [1.0, 2.0]
+
+
+def test_worker_df_cache_limit_scales_with_universe_size():
+    with patch.dict("os.environ", {"BATCH_PRICE_DF_CACHE_SIZE": ""}, clear=False):
+        limit = _worker_df_cache_limit(stock_count=1946, n_jobs=8)
+
+    assert limit >= 244
+    assert limit <= 1946
+
+
+def test_build_parallel_worker_cfg_normalizes_strategy_specific_paths():
+    base_cfg = get_config(reload=True)
+    cfg_a = _build_strategy_cfg(base_cfg, module="strategies.generated.alpha", out_root=ROOT / "_pytest_tmp" / "alpha")
+    cfg_b = _build_strategy_cfg(base_cfg, module="strategies.generated.beta", out_root=ROOT / "_pytest_tmp" / "beta")
+
+    worker_cfg_a = _build_parallel_worker_cfg(cfg_a, fast_pipeline=True, write_outputs=False)
+    worker_cfg_b = _build_parallel_worker_cfg(cfg_b, fast_pipeline=True, write_outputs=False)
+
+    assert worker_cfg_a == worker_cfg_b
+    assert worker_cfg_a.strategy.module == ""
+    assert worker_cfg_a.paths.signal_data == worker_cfg_b.paths.signal_data
+
+
+def test_init_batch_worker_sets_only_static_worker_state():
+    old_params = dict(engine_batch_module._BATCH_WORKER_PARAMS)
+    old_proxy = engine_batch_module._BATCH_WORKER_SHARED_PROXY
+    old_proxy_key = engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY
+    old_strategy_key = engine_batch_module._BATCH_WORKER_STRATEGY_KEY
+    try:
+        engine_batch_module._BATCH_WORKER_PARAMS = {}
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY = None
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = None
+        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = ("x", "y", "z", 1)
+        _init_batch_worker(
+            "20240101",
+            "20240131",
+            None,
+            False,
+            False,
+            True,
+            _make_policy(),
+            None,
+            True,
+            False,
+            _make_cfg(),
+            None,
+            None,
+        )
+        params = dict(engine_batch_module._BATCH_WORKER_PARAMS)
+    finally:
+        engine_batch_module._BATCH_WORKER_PARAMS = old_params
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY = old_proxy
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
+        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+
+    assert params["strategy"] is None
+    assert params["trade_func"] is None
+    assert params["spec"] is None
+    assert engine_batch_module._BATCH_WORKER_STRATEGY_KEY == old_strategy_key
+
+
+def test_ensure_batch_worker_runtime_preloads_strategy_once_for_worker():
+    fake_strategy = SimpleNamespace(trade_function=lambda df: df)
+    old_params = dict(engine_batch_module._BATCH_WORKER_PARAMS)
+    old_proxy = engine_batch_module._BATCH_WORKER_SHARED_PROXY
+    old_proxy_key = engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY
+    old_strategy_key = engine_batch_module._BATCH_WORKER_STRATEGY_KEY
+    observed_strategy = None
+    observed_trade_func = None
+    try:
+        engine_batch_module._BATCH_WORKER_PARAMS = {}
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY = None
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = None
+        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = None
+        _init_batch_worker(
+            "20240101",
+            "20240131",
+            None,
+            False,
+            False,
+            True,
+            _make_policy(),
+            None,
+            True,
+            False,
+            _make_cfg(),
+            None,
+            None,
+        )
+        with patch("backtest.engine_batch.load_strategy_cached", return_value=fake_strategy) as load_mock:
+            _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
+            observed_strategy = engine_batch_module._BATCH_WORKER_PARAMS["strategy"]
+            observed_trade_func = engine_batch_module._BATCH_WORKER_PARAMS["trade_func"]
+    finally:
+        engine_batch_module._BATCH_WORKER_PARAMS = old_params
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY = old_proxy
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
+        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+
+    assert load_mock.call_count == 1
+    assert observed_strategy is fake_strategy
+    assert observed_trade_func is fake_strategy.trade_function
+
+
+def test_ensure_batch_worker_runtime_resets_state_only_when_strategy_changes():
+    alpha_strategy = SimpleNamespace(trade_function=lambda df: df)
+    beta_strategy = SimpleNamespace(trade_function=lambda df: df)
+    old_params = dict(engine_batch_module._BATCH_WORKER_PARAMS)
+    old_proxy = engine_batch_module._BATCH_WORKER_SHARED_PROXY
+    old_proxy_key = engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY
+    old_strategy_key = engine_batch_module._BATCH_WORKER_STRATEGY_KEY
+    try:
+        engine_batch_module._BATCH_WORKER_PARAMS = {}
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY = None
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = None
+        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = None
+        _init_batch_worker(
+            "20240101",
+            "20240131",
+            None,
+            False,
+            False,
+            True,
+            _make_policy(),
+            None,
+            True,
+            False,
+            _make_cfg(),
+            None,
+            None,
+        )
+        with patch("backtest.engine_batch.reset_all") as reset_mock:
+            with patch("backtest.engine_batch.load_strategy_cached", side_effect=[alpha_strategy, alpha_strategy, beta_strategy]):
+                _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
+                _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
+                _ensure_batch_worker_runtime("strategies.generated.beta", _make_spec())
+    finally:
+        engine_batch_module._BATCH_WORKER_PARAMS = old_params
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY = old_proxy
+        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
+        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+
+    assert reset_mock.call_count == 1
+
+
+def test_run_backtest_all_stocks_uses_stable_loky_initargs_across_strategies():
+    base_cfg = get_config(reload=True)
+    base_cfg = replace(
+        base_cfg,
+        run=replace(base_cfg.run, fast_pipeline=True, quiet=True, compute_metrics=False),
+        joblib=replace(base_cfg.joblib, n_jobs=2, batch_size="auto"),
+    )
+    cfg_a = _build_strategy_cfg(base_cfg, module="strategies.generated.alpha", out_root=ROOT / "_pytest_tmp" / "alpha")
+    cfg_b = _build_strategy_cfg(base_cfg, module="strategies.generated.beta", out_root=ROOT / "_pytest_tmp" / "beta")
+    store = create_store()
+    captured: list[dict[str, object]] = []
+
+    class _FakeParallel:
+        def __init__(self, **kwargs):
+            captured.append(dict(kwargs))
+
+        def __call__(self, tasks):
+            return []
+
+    with patch.dict("os.environ", {}, clear=False):
+        with patch("joblib.Parallel", _FakeParallel):
+            run_backtest_all_stocks(
+                "20240101",
+                "20240131",
+                trade_func=lambda df: df,
+                store=store,
+                execution_policy=_make_policy(),
+                compute_metrics_override=False,
+                ctx=create_backtest_context(
+                    cfg=cfg_a,
+                    spec=_make_spec(),
+                    execution_policy=_make_policy(),
+                    risk_cfg=None,
+                    store=store,
+                    stock_code_list=("AAA.SZ",),
+                ),
+            )
+            run_backtest_all_stocks(
+                "20240101",
+                "20240131",
+                trade_func=lambda df: df,
+                store=store,
+                execution_policy=_make_policy(),
+                compute_metrics_override=False,
+                ctx=create_backtest_context(
+                    cfg=cfg_b,
+                    spec=_make_spec(),
+                    execution_policy=_make_policy(),
+                    risk_cfg=None,
+                    store=store,
+                    stock_code_list=("AAA.SZ",),
+                ),
+            )
+
+    assert len(captured) == 2
+    assert captured[0]["backend"] == "loky"
+    assert captured[0]["initargs"] == captured[1]["initargs"]
+
+
+def test_get_strategy_runtime_specs_matches_individual_helpers():
+    strategy = SimpleNamespace(
+        STRATEGY_META={
+            "sort_spec": ("-score",),
+            "portfolio_num_j": 2,
+            "portfolio_num_i": 3,
+            "use_index_timing": False,
+            "use_board_timing": False,
+            "risk_control": {
+                "enable_nv": True,
+                "nv_warn": 0.91,
+            },
+        }
+    )
+
+    spec, risk_cfg = get_strategy_runtime_specs(module=strategy)
+
+    assert spec == get_strategy_spec(module=strategy)
+    assert risk_cfg == get_strategy_risk_config(module=strategy)
+
+
+def test_build_strategy_cfg_updates_only_module_and_output_paths(tmp_path):
+    base_cfg = get_config(reload=True)
+    out_root = tmp_path / "alpha"
+
+    cfg = _build_strategy_cfg(base_cfg, module="strategies.generated.alpha", out_root=out_root)
+
+    assert cfg.strategy.module == "strategies.generated.alpha"
+    assert cfg.paths.data_root == out_root
+    assert cfg.paths.signal_data == out_root / "signal_data"
+    assert cfg.paths.stock_data == out_root / "stock_data"
+    assert cfg.paths.repo_root == base_cfg.paths.repo_root
+    assert base_cfg.strategy.module != cfg.strategy.module
+
+
+def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
+    base_cfg = get_config(reload=True)
+    base_policy = get_execution_policy(base_cfg)
+    fake_strategy = SimpleNamespace(trade_function=lambda df: df)
+    fake_result = SimpleNamespace(
+        final_net_value=1.12,
+        max_drawdown=0.08,
+        actual_segment_trade_count=5,
+        actual_segment_win_rate=0.6,
+    )
+    out_root = tmp_path / "alpha"
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    with patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root):
+        with patch("tools.multi_strategy_backtest.get_config", side_effect=AssertionError("should not reload config")):
+            with patch("tools.multi_strategy_backtest.validate_config", side_effect=AssertionError("should not revalidate config")):
+                with patch("tools.multi_strategy_backtest.load_strategy", return_value=fake_strategy) as load_mock:
+                    with patch(
+                        "tools.multi_strategy_backtest.get_strategy_runtime_specs",
+                        return_value=(SimpleNamespace(), SimpleNamespace()),
+                    ) as specs_mock:
+                        with patch(
+                            "tools.multi_strategy_backtest.run_portfolio_backtest_result",
+                            return_value=fake_result,
+                        ):
+                            result = run_one(
+                                "strategies.generated.alpha",
+                                base_cfg=base_cfg,
+                                base_execution_policy=base_policy,
+                                stock_code_list=("AAA.SZ",),
+                            )
+
+    assert result.status == "completed"
+    assert load_mock.call_count == 1
+    assert specs_mock.call_count == 1
+
+
+def test_write_summary_csv_includes_win_rate(tmp_path):
+    output_dir = tmp_path / "multi_strategy"
+    summary_path = _write_summary_csv(
+        [
+            StrategyResult(
+                module="strategies.generated.alpha",
+                status="completed",
+                duration=1.234567,
+                output_dir=output_dir / "_work" / "alpha",
+                cum_return=0.12,
+                max_drawdown=0.05,
+                win_rate=0.6,
+            )
+        ],
+        output_dir,
+    )
+
+    df = pd.read_csv(summary_path)
+
+    assert df.columns.tolist() == [
+        "module",
+        "status",
+        "duration_sec",
+        "cum_return",
+        "max_drawdown",
+        "win_rate",
+        "error",
+    ]
+    assert df.loc[0, "win_rate"] == 0.6
+
+
+def test_cleanup_output_root_keeps_only_summary_csv(tmp_path):
+    output_dir = tmp_path / "multi_strategy"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "summary.csv").write_text("module\nalpha\n", encoding="utf-8")
+    (output_dir / "_work").mkdir()
+    (output_dir / "_work" / "temp.txt").write_text("temp", encoding="utf-8")
+    (output_dir / "old_dir").mkdir()
+    (output_dir / "old_dir" / "artifact.txt").write_text("artifact", encoding="utf-8")
+    (output_dir / "notes.txt").write_text("notes", encoding="utf-8")
+
+    _cleanup_output_root(output_dir, keep_names={"summary.csv"})
+
+    assert sorted(path.name for path in output_dir.iterdir()) == ["summary.csv"]

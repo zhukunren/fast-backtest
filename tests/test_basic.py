@@ -67,7 +67,7 @@ def _prepare_sample_data(sample_dir: Path) -> None:
 
 @lru_cache(maxsize=1)
 def _get_sample_dir() -> Path:
-    sample_dir = ROOT / "output" / "_tmp_tests" / "test_basic_sample"
+    sample_dir = ROOT / "_pytest_tmp" / "test_basic_sample"
     sample_dir.mkdir(parents=True, exist_ok=True)
     _prepare_sample_data(sample_dir)
     return sample_dir

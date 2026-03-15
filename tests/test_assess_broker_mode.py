@@ -22,7 +22,7 @@ from backtest.portfolio_runner import PortfolioBacktestRunner
 
 
 def _make_cfg():
-    out_dir = ROOT / "output" / "_tmp_assess_broker"
+    out_dir = ROOT / "_pytest_tmp" / "_tmp_assess_broker"
     return SimpleNamespace(
         run=SimpleNamespace(
             run_mode="assess",

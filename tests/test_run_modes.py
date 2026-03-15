@@ -16,7 +16,7 @@ from backtest.portfolio_runner import PortfolioBacktestRunner, run_portfolio_bac
 
 
 def _make_cfg(mode: str):
-    out_dir = ROOT / "output" / "_tmp_run_modes"
+    out_dir = ROOT / "_pytest_tmp" / "_tmp_run_modes"
     return SimpleNamespace(
         run=SimpleNamespace(
             run_mode=mode,

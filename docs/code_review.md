@@ -47,7 +47,7 @@
 10. `BaseStrategy.STRATEGY_META` 抽象声明不一致（已修复为类属性契约）
 11. KDJ/ATR/ADX/VWAP/SMA 指标语义与性能问题（已修复）
 12. broker 边界回归（预算无未来函数、缺行情、stale fills）已补充
-13. pytest 临时目录策略（已改为 `cmd mkdir` + `_pytest_tmp_access`，规避 Windows ACL）
+13. pytest 临时目录策略（已统一到 `_pytest_tmp/`，conftest.py 自动清理旧运行，测试不再向 `output/` 写入临时文件）
 14. broker 风控覆盖 `net_value` 后 `daily_return` 未同步更新（已修复）
 
 ---
@@ -397,7 +397,7 @@ python -m pytest -q tests/test_broker_weighting_merge.py tests/test_assess_broke
 其中已有 6 个测试通过，但 `tests/test_assess_broker_mode.py` 中依赖 `tmp_path` 的用例因系统 `%TEMP%` 目录权限问题报错。  
 这说明测试体系除了业务断言本身，还需要一个 **repo 内可控的临时目录策略**。
 
-**修复**: 已在 2026-03-10 改为 `cmd mkdir` + `_pytest_tmp_access`，绕开 Windows ACL 拒绝问题。
+**修复**: 已在 2026-03-15 统一到 `_pytest_tmp/`，conftest.py 自动清理旧运行（保留最近 5 次），所有测试文件不再向 `output/` 写入临时目录。
 
 ---
 

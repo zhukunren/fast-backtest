@@ -211,11 +211,7 @@ def _collect_risk_meta(meta: dict[str, Any]) -> dict[str, Any]:
     return risk
 
 
-def get_strategy_risk_config(*, module: Any) -> RiskControlSpec:
-    """
-    从策略模块读取风控配置（净值/回撤独立开关）。
-    """
-    meta = _collect_strategy_meta(module)
+def _build_risk_config_from_meta(meta: dict[str, Any]) -> RiskControlSpec:
     risk = _collect_risk_meta(meta)
 
     enable_nv = _optional_bool(
@@ -313,8 +309,15 @@ def get_strategy_risk_config(*, module: Any) -> RiskControlSpec:
         dd_ratios=dd_ratios,
     )
 
-def _build_strategy_spec_from_module(module: Any) -> StrategySpec:
-    meta = _collect_strategy_meta(module)
+
+def get_strategy_risk_config(*, module: Any) -> RiskControlSpec:
+    """
+    从策略模块读取风控配置（净值/回撤独立开关）。
+    """
+    return _build_risk_config_from_meta(_collect_strategy_meta(module))
+
+
+def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
     if not meta:
         raise StrategyError(
             "策略必须定义 `STRATEGY_META`（或 STRATEGY_SPEC/STRATEGY_CONFIG）字典，"
@@ -365,8 +368,17 @@ def _build_strategy_spec_from_module(module: Any) -> StrategySpec:
     )
 
 
+def _build_strategy_spec_from_module(module: Any) -> StrategySpec:
+    return _build_strategy_spec_from_meta(_collect_strategy_meta(module))
+
+
 def get_strategy_spec(*, module: Any) -> StrategySpec:
     return _build_strategy_spec_from_module(module)
+
+
+def get_strategy_runtime_specs(*, module: Any) -> tuple[StrategySpec, RiskControlSpec]:
+    meta = _collect_strategy_meta(module)
+    return _build_strategy_spec_from_meta(meta), _build_risk_config_from_meta(meta)
 
 
 def write_strategy_spec(path: str | Path, spec: StrategySpec, *, risk_cfg: RiskControlSpec) -> None:

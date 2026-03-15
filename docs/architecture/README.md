@@ -22,6 +22,6 @@ strategies (signal)
 
 - `engine.py`、`signal/processor.py` 为聚合入口；组合编排已直接依赖 `broker/runner.py`、`netvalue/merge.py`。
 - 组合编排入口在 `backtest/portfolio_runner.py`，single 模式在 `backtest/single_runner.py`。
-- `docs/graphs/` 与 `LAYERED_REFACTOR_2026-03-04.md` 仅作为历史辅助材料；模块命名若与当前代码冲突，以 `CURRENT_ARCHITECTURE.md` 为准。
-- AI Web 层拆分说明见 `docs/ai/README.md` 与 `docs/ai/AI_ARCHITECTURE.md`。
-
+- `docs/graphs/` 仅作为历史辅助材料；模块命名若与当前代码冲突，以 `CURRENT_ARCHITECTURE.md` 为准。
+- AI Web 层说明见 `docs/ai/README.md` 与 `docs/ai/AI_ARCHITECTURE.md`。
+- Web 策略库浏览器说明见 `web/README.md`。
