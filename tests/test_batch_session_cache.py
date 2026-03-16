@@ -28,7 +28,15 @@ from core.execution_policy import get_execution_policy
 from core.global_store import create_store
 from core.strategy_spec import get_strategy_risk_config, get_strategy_runtime_specs, get_strategy_spec
 from data.shared_price_cache import SharedPriceFrameCache
-from tools.multi_strategy_backtest import StrategyResult, _build_strategy_cfg, _cleanup_output_root, _write_summary_csv, run_one
+from tools.multi_strategy_backtest import (
+    StrategyResult,
+    _append_summary_csv_row,
+    _build_strategy_cfg,
+    _cleanup_output_root,
+    _init_summary_csv,
+    _write_summary_csv,
+    run_one,
+)
 
 
 def _make_cfg():
@@ -564,6 +572,61 @@ def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
     assert result.status == "completed"
     assert load_mock.call_count == 1
     assert specs_mock.call_count == 1
+
+
+def test_init_summary_csv_writes_header_only(tmp_path):
+    output_dir = tmp_path / "multi_strategy"
+
+    summary_path = _init_summary_csv(output_dir)
+    df = pd.read_csv(summary_path)
+
+    assert summary_path.name == "summary.csv"
+    assert df.columns.tolist() == [
+        "module",
+        "status",
+        "duration_sec",
+        "cum_return",
+        "max_drawdown",
+        "win_rate",
+        "error",
+    ]
+    assert df.empty
+
+
+def test_append_summary_csv_row_updates_file_incrementally(tmp_path):
+    output_dir = tmp_path / "multi_strategy"
+    summary_path = _init_summary_csv(output_dir)
+
+    _append_summary_csv_row(
+        summary_path,
+        StrategyResult(
+            module="strategies.generated.alpha",
+            status="completed",
+            duration=1.25,
+            output_dir=output_dir / "_work" / "alpha",
+            cum_return=0.1,
+            max_drawdown=0.02,
+            win_rate=0.5,
+        ),
+    )
+    df1 = pd.read_csv(summary_path)
+
+    _append_summary_csv_row(
+        summary_path,
+        StrategyResult(
+            module="strategies.generated.beta",
+            status="failed",
+            duration=2.5,
+            output_dir=output_dir / "_work" / "beta",
+            error="boom",
+        ),
+    )
+    df2 = pd.read_csv(summary_path)
+
+    assert df1["module"].tolist() == ["strategies.generated.alpha"]
+    assert df2["module"].tolist() == ["strategies.generated.alpha", "strategies.generated.beta"]
+    assert df2.loc[1, "status"] == "failed"
+    assert df2.loc[1, "error"] == "boom"
 
 
 def test_write_summary_csv_includes_win_rate(tmp_path):

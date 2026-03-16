@@ -33,12 +33,15 @@ web/strategy_library/
 ```text
 strategy_name/
   config.ini
+  strategy.py
   cache/
     meta.json
     net_value.json
     trades.json
     daily_holdings.json
 ```
+
+其中 `strategy.py` 是当前策略模块源码的本地镜像，便于在策略库目录内直接查看与归档。
 
 `config.ini` 至少需要：
 

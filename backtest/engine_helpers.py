@@ -373,13 +373,11 @@ def _apply_trade_func_and_state_machine(
     if reset_t1_stats is not None:
         reset_t1_stats()
     if eval_mask is not None:
-        outside = ~eval_mask.to_numpy()
-        if outside.any():
-            buy_raw[outside] = False
-            sell_raw[outside] = False
-        end_mask = (df["trade_date"] == end_eval).to_numpy()
-        if end_mask.any():
-            buy_raw[end_mask] = False
+        inside = eval_mask.to_numpy(dtype=bool)
+        buy_raw = np.logical_and(buy_raw, inside)
+        sell_raw = np.logical_and(sell_raw, inside)
+        end_mask = (df["trade_date"] == end_eval).to_numpy(dtype=bool)
+        buy_raw = np.logical_and(buy_raw, ~end_mask)
 
     from core.trade_state_machine import apply_trade_state_machine
 

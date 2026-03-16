@@ -51,6 +51,15 @@ BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "generated"
 
 BASE_OUTPUT = ROOT / "output" / "multi_strategy"
 BATCH_WORKDIR = BASE_OUTPUT / "_work"
+SUMMARY_FIELDNAMES = [
+    "module",
+    "status",
+    "duration_sec",
+    "cum_return",
+    "max_drawdown",
+    "win_rate",
+    "error",
+]
 
 
 @dataclass
@@ -71,6 +80,33 @@ class BatchSessionPlan:
     start_time_read: str
     end_time_read: str
     preload_prices: bool
+
+
+def _result_to_summary_row(res: StrategyResult) -> dict[str, object]:
+    return {
+        "module": res.module,
+        "status": res.status,
+        "duration_sec": round(res.duration, 6),
+        "cum_return": "" if res.cum_return is None else res.cum_return,
+        "max_drawdown": "" if res.max_drawdown is None else res.max_drawdown,
+        "win_rate": "" if res.win_rate is None else res.win_rate,
+        "error": "" if not res.error else res.error,
+    }
+
+
+def _init_summary_csv(output_dir: Path) -> Path:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / "summary.csv"
+    with path.open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=SUMMARY_FIELDNAMES)
+        writer.writeheader()
+    return path
+
+
+def _append_summary_csv_row(path: Path, result: StrategyResult) -> None:
+    with path.open("a", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=SUMMARY_FIELDNAMES)
+        writer.writerow(_result_to_summary_row(result))
 
 
 def _bool_env(name: str, default: bool) -> bool:
@@ -366,32 +402,9 @@ def run_one(
 
 
 def _write_summary_csv(results: List[StrategyResult], output_dir: Path) -> Path:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    path = output_dir / "summary.csv"
-    fieldnames = [
-        "module",
-        "status",
-        "duration_sec",
-        "cum_return",
-        "max_drawdown",
-        "win_rate",
-        "error",
-    ]
-    with path.open("w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        for res in results:
-            writer.writerow(
-                {
-                    "module": res.module,
-                    "status": res.status,
-                    "duration_sec": round(res.duration, 6),
-                    "cum_return": "" if res.cum_return is None else res.cum_return,
-                    "max_drawdown": "" if res.max_drawdown is None else res.max_drawdown,
-                    "win_rate": "" if res.win_rate is None else res.win_rate,
-                    "error": "" if not res.error else res.error,
-                }
-            )
+    path = _init_summary_csv(output_dir)
+    for res in results:
+        _append_summary_csv_row(path, res)
     return path
 
 
@@ -444,6 +457,7 @@ def main() -> int:
     plan = _build_batch_session_plan(base_cfg, target_count=len(targets))
     results: List[StrategyResult] = []
     price_cache: SharedPriceFrameCache | None = None
+    summary_path = _init_summary_csv(BASE_OUTPUT)
     try:
         if base_errors:
             results = [
@@ -473,8 +487,8 @@ def main() -> int:
                     quiet_console=True,
                 )
                 results.append(res)
+                _append_summary_csv_row(summary_path, res)
                 progress.set_postfix_str(f"{_module_slug(module)}:{res.status}")
-        summary_path = _write_summary_csv(results, BASE_OUTPUT)
         _cleanup_output_root(BASE_OUTPUT, keep_names={"summary.csv"})
         print(summary_path)
         return 0 if all(r.status in {"completed", "no_signal"} for r in results) else 1

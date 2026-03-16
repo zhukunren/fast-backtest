@@ -21,6 +21,7 @@ import configparser
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -55,15 +56,21 @@ _STATUS_LABELS: dict[str, str] = {
 # ---------------------------------------------------------------------------
 
 _lock = threading.Lock()
-_progress: dict[str, Any] = {
-    "running": False,
-    "total": 0,
-    "completed": 0,
-    "current": "",
-    "results": [],
-    "elapsed_sec": 0.0,
-    "start_time": 0.0,
-}
+
+
+def _empty_progress() -> dict[str, Any]:
+    return {
+        "running": False,
+        "total": 0,
+        "completed": 0,
+        "current": "",
+        "results": [],
+        "elapsed_sec": 0.0,
+        "start_time": 0.0,
+    }
+
+
+_progress: dict[str, Any] = _empty_progress()
 
 
 def get_progress() -> dict[str, Any]:
@@ -134,6 +141,22 @@ def _parse_int_text(value: Any) -> int | None:
         return int(str(value).strip())
     except (TypeError, ValueError):
         return None
+
+
+def _save_env_override(saved: dict[str, str | None], key: str, value: str) -> None:
+    if key not in saved:
+        saved[key] = os.environ.get(key)
+    os.environ[key] = value
+
+
+def _apply_web_run_env_defaults(
+    saved: dict[str, str | None],
+    strat_cfg: dict[str, str],
+) -> None:
+    _save_env_override(saved, "RUN_QUIET", "1")
+    _save_env_override(saved, "FAST_PIPELINE", strat_cfg.get("run.fast_pipeline", "1"))
+    # Web panel already renders net value from exported JSON; do not pop a browser plot window.
+    _save_env_override(saved, "PLOT_NET_VALUE", "0")
 
 
 def _module_basename(module: str) -> str:
@@ -213,6 +236,32 @@ def _relative_source_path(source_path: Path | None) -> str | None:
         return str(source_path.relative_to(_project_root)).replace("\\", "/")
     except ValueError:
         return str(source_path)
+
+
+def _snapshot_source_path(directory: Path) -> Path:
+    return directory / "strategy.py"
+
+
+def _sync_strategy_source_snapshot(directory: Path, source_path: Path | None) -> str | None:
+    if source_path is None or not source_path.is_file():
+        return None
+    target = _snapshot_source_path(directory)
+    try:
+        if target.resolve() == source_path.resolve():
+            return target.name
+    except OSError:
+        pass
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            same_file = target.is_file() and target.read_text(encoding="utf-8") == source_path.read_text(encoding="utf-8")
+        except Exception:
+            same_file = False
+        if not same_file:
+            shutil.copyfile(source_path, target)
+        return target.name
+    except Exception:
+        return None
 
 
 def _pick_strategy_meta(
@@ -308,6 +357,7 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     family, family_label = _family_info(module)
 
     source_path = _resolve_module_file(module)
+    source_snapshot = _sync_strategy_source_snapshot(directory, source_path)
     source_meta = _extract_strategy_meta(source_path)
     cached_meta = _read_cached_meta(directory.name)
     strategy_meta = _pick_strategy_meta(cached_meta, source_meta)
@@ -356,6 +406,7 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         "family": family,
         "family_label": family_label,
         "source_file": _relative_source_path(source_path),
+        "local_source_file": source_snapshot,
         "status": status,
         "status_label": _STATUS_LABELS.get(status, status),
         "has_cache": cached_meta is not None,
@@ -388,6 +439,12 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
 
 
 def _sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _sort_metric(value: Any) -> float:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return float("-inf")
+
     status_order = {
         "completed": 0,
         "no_signal": 1,
@@ -398,9 +455,9 @@ def _sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]
     }
     entries.sort(key=lambda item: (
         status_order.get(str(item.get("status")), 9),
-        -(item.get("cum_return") or -9999),
-        item.get("family", ""),
-        item.get("name", ""),
+        -_sort_metric(item.get("cum_return")),
+        str(item.get("family", "")).casefold(),
+        str(item.get("name", "")).casefold(),
     ))
 
     rank = 0
@@ -556,7 +613,10 @@ def get_library_daily_holdings(name: str) -> dict[str, Any] | None:
 # 回测执行 + 缓存
 # ---------------------------------------------------------------------------
 
-def _set_env_from_config(cfg: dict[str, str]) -> dict[str, str | None]:
+def _set_env_from_config(
+    cfg: dict[str, str],
+    saved: dict[str, str | None] | None = None,
+) -> dict[str, str | None]:
     """根据 config.ini 设置环境变量覆盖，返回旧值用于恢复。"""
     env_map = {
         "strategy.module": "STRATEGY_MODULE",
@@ -576,12 +636,11 @@ def _set_env_from_config(cfg: dict[str, str]) -> dict[str, str | None]:
         "portfolio.engine": "PORTFOLIO_ENGINE",
         "portfolio.initial_capital": "PORTFOLIO_INITIAL_CAPITAL",
     }
-    saved: dict[str, str | None] = {}
+    saved = {} if saved is None else saved
     for ini_key, env_key in env_map.items():
         val = cfg.get(ini_key)
         if val is not None:
-            saved[env_key] = os.environ.get(env_key)
-            os.environ[env_key] = val
+            _save_env_override(saved, env_key, val)
     return saved
 
 
@@ -700,7 +759,20 @@ def _export_daily_holdings(store, cache_dir: Path) -> None:
         if not isinstance(df, pd.DataFrame) or df.empty:
             continue
         slot_label = slot_name.replace("df_", "").replace("_with_returns", "").replace("_", "-")
-        sub = df[["trade_date", "stock_code", "direction", "close", "net_value"]].copy()
+        if "trade_date" not in df.columns or "stock_code" not in df.columns:
+            continue
+        keep_cols = [
+            col for col in ("trade_date", "stock_code", "direction", "close", "net_value")
+            if col in df.columns
+        ]
+        sub = df[keep_cols].copy()
+        if "direction" not in sub.columns:
+            sub["direction"] = ""
+        if "close" not in sub.columns:
+            sub["close"] = None
+        if "net_value" not in sub.columns:
+            sub["net_value"] = None
+        sub = sub[["trade_date", "stock_code", "direction", "close", "net_value"]]
         sub["slot"] = slot_label
         frames.append(sub)
 
@@ -716,7 +788,12 @@ def _export_daily_holdings(store, cache_dir: Path) -> None:
     if all_df.empty:
         return
 
-    all_df["trade_date"] = pd.to_datetime(all_df["trade_date"]).dt.strftime("%Y-%m-%d")
+    all_df["trade_date"] = pd.to_datetime(all_df["trade_date"], errors="coerce")
+    all_df = all_df.dropna(subset=["trade_date"])
+    if all_df.empty:
+        return
+    all_df = all_df.sort_values(["trade_date", "slot"], kind="mergesort").reset_index(drop=True)
+    all_df["trade_date"] = all_df["trade_date"].dt.strftime("%Y-%m-%d")
     all_df["direction"] = all_df["direction"].fillna("")
     all_df["close"] = pd.to_numeric(all_df["close"], errors="coerce").round(2)
     all_df["net_value"] = pd.to_numeric(all_df["net_value"], errors="coerce").round(4)
@@ -772,9 +849,9 @@ def _run_single(name: str) -> dict[str, Any]:
         return result
 
     # 设置环境变量覆盖
-    os.environ["RUN_QUIET"] = "1"
-    os.environ["FAST_PIPELINE"] = strat_cfg.get("run.fast_pipeline", "1")
-    saved_env = _set_env_from_config(strat_cfg)
+    saved_env: dict[str, str | None] = {}
+    _apply_web_run_env_defaults(saved_env, strat_cfg)
+    _set_env_from_config(strat_cfg, saved=saved_env)
 
     # 每策略独立输出目录
     strat_out = _project_root / "output" / "library" / name
@@ -904,10 +981,6 @@ def _run_single(name: str) -> dict[str, Any]:
 def start_library_backtest(names: list[str] | None = None) -> bool:
     """在后台线程中顺序回测策略库中的策略。"""
     global _progress
-    with _lock:
-        if _progress["running"]:
-            return False
-
     if names is None:
         entries = list_library()
         names = [e["name"] for e in entries]
@@ -915,39 +988,52 @@ def start_library_backtest(names: list[str] | None = None) -> bool:
     if not names:
         return False
 
+    with _lock:
+        if _progress["running"]:
+            return False
+        _progress = {
+            "running": True,
+            "total": len(names),
+            "completed": 0,
+            "current": "",
+            "results": [],
+            "elapsed_sec": 0.0,
+            "start_time": time.time(),
+        }
+
     def _worker():
         global _progress
-        with _lock:
-            _progress = {
-                "running": True,
-                "total": len(names),
-                "completed": 0,
-                "current": "",
-                "results": [],
-                "elapsed_sec": 0.0,
-                "start_time": time.time(),
-            }
+        try:
+            for name in names:
+                with _lock:
+                    _progress["current"] = name
 
-        for name in names:
+                try:
+                    res = _run_single(name)
+                except Exception as e:
+                    res = {
+                        "name": name,
+                        "status": "failed",
+                        "error": str(e),
+                        "duration_sec": 0.0,
+                    }
+
+                with _lock:
+                    _progress["results"].append(res)
+                    _progress["completed"] += 1
+        finally:
             with _lock:
-                _progress["current"] = name
-
-            try:
-                res = _run_single(name)
-            except Exception as e:
-                res = {"name": name, "status": "failed", "error": str(e), "duration_sec": 0.0}
-
-            with _lock:
-                _progress["results"].append(res)
-                _progress["completed"] += 1
-
-        with _lock:
-            _progress["running"] = False
-            _progress["current"] = ""
-            _progress["elapsed_sec"] = round(time.time() - _progress["start_time"], 1)
+                _progress["running"] = False
+                _progress["current"] = ""
+                _progress["elapsed_sec"] = round(time.time() - _progress["start_time"], 1)
 
     thread = threading.Thread(target=_worker, daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except Exception:
+        with _lock:
+            _progress = _empty_progress()
+        raise
     return True
 
 

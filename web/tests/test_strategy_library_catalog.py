@@ -136,10 +136,15 @@ STRATEGY_META = {
     assert items[0]["family"] == "builtin"
     assert items[0]["status"] == "completed"
     assert items[0]["portfolio_label"] == "4x2"
+    assert items[0]["local_source_file"] == "strategy.py"
     assert items[0]["rank"] == 1
     assert items[1]["family"] == "qualified"
     assert items[1]["status"] == "idle"
     assert items[1]["title"] == "Demo Beta"
+    assert items[1]["local_source_file"] == "strategy.py"
+
+    assert (library_root / "demo_alpha" / "strategy.py").read_text(encoding="utf-8").strip().startswith("class Strategy:")
+    assert (library_root / "demo_beta" / "strategy.py").read_text(encoding="utf-8").strip().startswith("STRATEGY_META = {")
 
     families = {item["value"] for item in catalog["filters"]["families"]}
     statuses = {item["value"] for item in catalog["filters"]["statuses"]}

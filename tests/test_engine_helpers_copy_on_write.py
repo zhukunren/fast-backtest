@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from backtest.engine_helpers import _apply_trade_func_and_state_machine
+from core.constants import (
+    COL_STOCK_CODE,
+    COL_TRADE_DATE,
+    DIRECTION_BUY,
+    DIRECTION_SELL,
+    SIGNAL_COL_BUY_RAW,
+    SIGNAL_COL_DIRECTION,
+    SIGNAL_COL_SELL_RAW,
+)
+
+
+def _base_price_df() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            COL_TRADE_DATE: pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+            COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+            "open": [10.0, 11.0, 12.0],
+            "high": [10.5, 11.5, 12.5],
+            "low": [9.5, 10.5, 11.5],
+            "close": [10.2, 11.2, 12.2],
+            "volume": [1000.0, 1100.0, 1200.0],
+        }
+    )
+
+
+def _trade_func(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out[SIGNAL_COL_BUY_RAW] = pd.Series([True, True, False], index=out.index, dtype=bool)
+    out[SIGNAL_COL_SELL_RAW] = pd.Series([False, False, True], index=out.index, dtype=bool)
+    out["score"] = [1.0, 2.0, 3.0]
+    return out
+
+
+def test_apply_trade_func_and_state_machine_handles_copy_on_write_raw_signals():
+    if not hasattr(pd.options.mode, "copy_on_write"):
+        pytest.skip("pandas copy_on_write option is unavailable")
+
+    old_copy_on_write = bool(pd.options.mode.copy_on_write)
+    pd.options.mode.copy_on_write = True
+    try:
+        out_df, _trade_sec, _state_sec, _t1_stats, skip_reason = _apply_trade_func_and_state_machine(
+            _base_price_df(),
+            trade_func=_trade_func,
+            spec=SimpleNamespace(sort_spec=[("score", False)], use_index_timing=False),
+            cfg=SimpleNamespace(run=SimpleNamespace(apply_timing_in_trade_function=False)),
+            stock_code="AAA.SZ",
+            offset_days=1,
+            start_eval=pd.Timestamp("2024-01-02"),
+            end_eval=pd.Timestamp("2024-01-03"),
+            shift_t1_sell=False,
+            aggregate_t1_stats=False,
+        )
+    finally:
+        pd.options.mode.copy_on_write = old_copy_on_write
+
+    assert skip_reason is None
+    assert out_df is not None
+    assert out_df[COL_TRADE_DATE].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
+    assert out_df[SIGNAL_COL_BUY_RAW].tolist() == [True, False]
+    assert out_df[SIGNAL_COL_SELL_RAW].tolist() == [False, True]
+    assert out_df[SIGNAL_COL_DIRECTION].tolist() == [DIRECTION_BUY, DIRECTION_SELL]

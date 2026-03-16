@@ -47,6 +47,18 @@ _progress = RunProgress()
 _lock = threading.Lock()
 
 
+def _save_env_override(saved: dict[str, str | None], key: str, value: str) -> None:
+    if key not in saved:
+        saved[key] = os.environ.get(key)
+    os.environ[key] = value
+
+
+def _apply_web_run_env_defaults(saved: dict[str, str | None]) -> None:
+    _save_env_override(saved, "RUN_QUIET", "1")
+    _save_env_override(saved, "FAST_PIPELINE", os.environ.get("FAST_PIPELINE", "1"))
+    _save_env_override(saved, "PLOT_NET_VALUE", "0")
+
+
 def get_progress() -> dict[str, Any]:
     with _lock:
         return _progress.to_dict()
@@ -109,18 +121,25 @@ def _run_single_strategy(module: str, output_root: Path) -> dict[str, Any]:
     slug = module.split(".")[-1]
 
     # Set env for this strategy
-    prev_module = os.environ.get("STRATEGY_MODULE")
-    os.environ["STRATEGY_MODULE"] = module
-    os.environ["RUN_QUIET"] = "1"
-    os.environ.setdefault("FAST_PIPELINE", "1")
+    saved_env: dict[str, str | None] = {}
+    _save_env_override(saved_env, "STRATEGY_MODULE", module)
+    _apply_web_run_env_defaults(saved_env)
 
     # Use per-strategy output dirs to avoid collisions
     strat_out = output_root / "multi_strategy" / slug
     strat_out.mkdir(parents=True, exist_ok=True)
-    os.environ["SIGNAL_DATA_DIR"] = str(strat_out / "signal_data")
-    os.environ["RETURN_DATE_DIR"] = str(strat_out / "return_date")
-    os.environ["RETURN_DATE_WITH_RETURNS_DIR"] = str(strat_out / "return_date_with_returns")
-    os.environ["NET_VALUE_UNIQUE_DATE_DIR"] = str(strat_out / "net_value_unique_date")
+    _save_env_override(saved_env, "SIGNAL_DATA_DIR", str(strat_out / "signal_data"))
+    _save_env_override(saved_env, "RETURN_DATE_DIR", str(strat_out / "return_date"))
+    _save_env_override(
+        saved_env,
+        "RETURN_DATE_WITH_RETURNS_DIR",
+        str(strat_out / "return_date_with_returns"),
+    )
+    _save_env_override(
+        saved_env,
+        "NET_VALUE_UNIQUE_DATE_DIR",
+        str(strat_out / "net_value_unique_date"),
+    )
 
     result = {
         "module": module,
@@ -226,14 +245,11 @@ def _run_single_strategy(module: str, output_root: Path) -> dict[str, Any]:
         result["status"] = "failed"
     finally:
         result["duration_sec"] = round(time.time() - t0, 2)
-        # Restore env
-        if prev_module is not None:
-            os.environ["STRATEGY_MODULE"] = prev_module
-        else:
-            os.environ.pop("STRATEGY_MODULE", None)
-        for key in ("SIGNAL_DATA_DIR", "RETURN_DATE_DIR",
-                     "RETURN_DATE_WITH_RETURNS_DIR", "NET_VALUE_UNIQUE_DATE_DIR"):
-            os.environ.pop(key, None)
+        for key, old_val in saved_env.items():
+            if old_val is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = old_val
 
     return result
 
@@ -243,10 +259,7 @@ def start_backtest(modules: list[str] | None = None) -> bool:
     Start a batch backtest in a background thread.
     Returns False if already running.
     """
-    with _lock:
-        if _progress.running:
-            return False
-
+    global _progress
     if modules is None:
         all_strats = discover_strategies()
         modules = [s["module"] for s in all_strats]
@@ -254,45 +267,52 @@ def start_backtest(modules: list[str] | None = None) -> bool:
     if not modules:
         return False
 
+    with _lock:
+        if _progress.running:
+            return False
+        _progress.running = True
+        _progress.total = len(modules)
+        _progress.completed = 0
+        _progress.current_module = ""
+        _progress.results = []
+        _progress.error = ""
+        _progress.start_time = time.time()
+
     def _worker():
         global _progress
         output_root = _project_root / "output"
+        try:
+            for module in modules:
+                with _lock:
+                    _progress.current_module = module
 
-        with _lock:
-            _progress = RunProgress(
-                running=True,
-                total=len(modules),
-                completed=0,
-                results=[],
-                start_time=time.time(),
-            )
+                try:
+                    res = _run_single_strategy(module, output_root)
+                except Exception as e:
+                    res = {
+                        "module": module,
+                        "short_name": module.split(".")[-1],
+                        "status": "failed",
+                        "error": str(e),
+                        "duration_sec": 0.0,
+                        "cum_return": None,
+                        "max_drawdown": None,
+                        "final_net_value": None,
+                    }
 
-        for module in modules:
+                with _lock:
+                    _progress.results.append(res)
+                    _progress.completed += 1
+        finally:
             with _lock:
-                _progress.current_module = module
-
-            try:
-                res = _run_single_strategy(module, output_root)
-            except Exception as e:
-                res = {
-                    "module": module,
-                    "short_name": module.split(".")[-1],
-                    "status": "failed",
-                    "error": str(e),
-                    "duration_sec": 0.0,
-                    "cum_return": None,
-                    "max_drawdown": None,
-                    "final_net_value": None,
-                }
-
-            with _lock:
-                _progress.results.append(res)
-                _progress.completed += 1
-
-        with _lock:
-            _progress.running = False
-            _progress.current_module = ""
+                _progress.running = False
+                _progress.current_module = ""
 
     thread = threading.Thread(target=_worker, daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except Exception:
+        with _lock:
+            _progress = RunProgress()
+        raise
     return True
