@@ -58,6 +58,11 @@ python tools/benchmark_ai_models.py `
   --max-iters 2 --candidate-count 3
 ```
 
+### 投稿证据整理
+```powershell
+python tools/build_submission_evidence.py --run-checks
+```
+
 ---
 
 ## 配置速查（常用开关）

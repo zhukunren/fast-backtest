@@ -379,7 +379,6 @@ def run_backtest_all_stocks(
     log_info(
         f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs} backend={joblib_backend}"
     )
-    worker_trade_func = trade_func if (joblib_backend != "loky" or int(n_jobs) == 1) else None
     strategy_module_name = str(cfg.strategy.module)
     worker_spec = ctx.spec
 
@@ -404,14 +403,18 @@ def run_backtest_all_stocks(
         store.signals.signal_data_dict.clear()
         store.prices.stock_data_dict.clear()
 
-    iterable = stock_code_list if bool(cfg.run.quiet) else tqdm(stock_code_list)
-    if int(n_jobs) == 1:
-        results_iter = (
+    quiet_run = bool(cfg.run.quiet)
+
+    def _iter_stock_codes():
+        return stock_code_list if quiet_run else tqdm(stock_code_list)
+
+    def _run_serial_results():
+        return (
             _run_batch_single_stock(
                 code,
                 start_time,
                 end_time,
-                worker_trade_func,
+                trade_func,
                 strategy=None,
                 compute_metrics=compute_metrics,
                 return_payload=fast_pipeline,
@@ -425,23 +428,24 @@ def run_backtest_all_stocks(
                 spec=worker_spec,
                 price_cache=price_cache,
             )
-            for code in iterable
+            for code in _iter_stock_codes()
         )
-    else:
+
+    def _run_parallel_results(backend_name: str):
         parallel_kwargs = dict(
             n_jobs=n_jobs,
-            backend=joblib_backend,
+            backend=backend_name,
             batch_size=batch_size,
             pre_dispatch="2*n_jobs",
             return_as="generator",
         )
-        if joblib_backend == "loky":
+        if backend_name == "loky":
             parallel_kwargs["inner_max_num_threads"] = 1
             parallel_kwargs["initializer"] = _init_batch_worker
             parallel_kwargs["initargs"] = (
                 start_time,
                 end_time,
-                worker_trade_func,
+                None,
                 compute_metrics,
                 fast_pipeline,
                 True,
@@ -453,34 +457,53 @@ def run_backtest_all_stocks(
                 price_cache,
                 shared_worker_df_cache_limit,
             )
-            results_iter = Parallel(
+            return Parallel(
                 **parallel_kwargs,
             )(
                 delayed(_run_batch_single_stock_worker)(code, strategy_module_name, worker_spec)
-                for code in iterable
+                for code in _iter_stock_codes()
             )
+        return Parallel(**parallel_kwargs)(
+            delayed(_run_batch_single_stock)(
+                code,
+                start_time,
+                end_time,
+                trade_func,
+                strategy=None,
+                compute_metrics=compute_metrics,
+                return_payload=fast_pipeline,
+                return_status=True,
+                execution_policy=execution_policy,
+                resolved_window=resolved_window,
+                strategy_module_name=strategy_module_name,
+                aggregate_t1_stats=True,
+                offset_clamp_log=False,
+                cfg=cfg,
+                spec=worker_spec,
+                price_cache=price_cache,
+            )
+            for code in _iter_stock_codes()
+        )
+
+    if int(n_jobs) == 1:
+        results_iter = _run_serial_results()
+    else:
+        if joblib_backend == "loky":
+            try:
+                results_iter = _run_parallel_results("loky")
+            except PermissionError as exc:
+                log_warn(f"Joblib loky 初始化失败，尝试回退 threading backend: {exc}")
+                try:
+                    results_iter = _run_parallel_results("threading")
+                except PermissionError as thread_exc:
+                    log_warn(f"Joblib threading 初始化失败，已回退串行模式: {thread_exc}")
+                    results_iter = _run_serial_results()
         else:
-            results_iter = Parallel(**parallel_kwargs)(
-                delayed(_run_batch_single_stock)(
-                    code,
-                    start_time,
-                    end_time,
-                    worker_trade_func,
-                    strategy=None,
-                    compute_metrics=compute_metrics,
-                    return_payload=fast_pipeline,
-                    return_status=True,
-                    execution_policy=execution_policy,
-                    resolved_window=resolved_window,
-                    strategy_module_name=strategy_module_name,
-                    aggregate_t1_stats=True,
-                    offset_clamp_log=False,
-                    cfg=cfg,
-                    spec=worker_spec,
-                    price_cache=price_cache,
-                )
-                for code in iterable
-            )
+            try:
+                results_iter = _run_parallel_results(joblib_backend)
+            except PermissionError as exc:
+                log_warn(f"Joblib {joblib_backend} 初始化失败，已回退串行模式: {exc}")
+                results_iter = _run_serial_results()
 
     for item in results_iter:
         if isinstance(item, dict) and item.get("_skip_reason"):

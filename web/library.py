@@ -38,7 +38,7 @@ _FAMILY_SPECS: tuple[tuple[str, str, str], ...] = (
     ("strategies.builtin", "builtin", "内置"),
     ("strategies.generated", "generated", "生成"),
     ("strategies.custom", "custom", "自定义"),
-    ("qualified_functions", "qualified", "候选"),
+    ("strategies.qualified", "qualified", "候选"),
 )
 
 _STATUS_LABELS: dict[str, str] = {

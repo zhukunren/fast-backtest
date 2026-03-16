@@ -57,6 +57,9 @@ def main() -> int:
 
     env = os.environ.copy()
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+    perf_tmp_root = ROOT / "output" / "perf_smoke" / "_tmp"
+    perf_tmp_root.mkdir(parents=True, exist_ok=True)
+    env.setdefault("OFFLINE_SMOKE_TMP_ROOT", str(perf_tmp_root))
     rc, elapsed = _run(args.cmd, env=env)
     if rc != 0:
         print(f"[FAIL] command failed: {' '.join(args.cmd)}")

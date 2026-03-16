@@ -394,6 +394,7 @@ def build_run_metadata(
         "COMPUTE_METRICS",
         "PROFILE_TIMING",
         "RUN_QUIET",
+        "RUN_META_GIT",
         "STATE_MACHINE_JIT",
         "OFFSET_DAYS",
         "LOOKBACK_DAYS",
@@ -426,6 +427,9 @@ def build_run_metadata(
         "DATA_MANIFEST_HASH_MAX_MB",
         "DATA_MANIFEST_ROWS_MAX_MB",
         "DATA_MANIFEST_MAX_FILES",
+        "EXPERIMENT_NAME",
+        "EXPERIMENT_TAG",
+        "SUBMISSION_SUITE_CASE",
         "TUSHARE_TOKEN",
         "TS_TOKEN",
         "QWEN_API_KEY",
@@ -468,8 +472,7 @@ def build_run_metadata(
         "env_overrides": _safe_env_snapshot(env_keys),
         "versions": _version_snapshot(),
     }
-    run_quiet = _truthy(os.environ.get("RUN_QUIET"), default=False)
-    include_git = _truthy(os.environ.get("RUN_META_GIT"), default=(not run_quiet))
+    include_git = _truthy(os.environ.get("RUN_META_GIT"), default=True)
     meta["git"] = _git_snapshot(Path(cfg.paths.repo_root)) if include_git else None
     data_manifest = _build_data_manifest()
     if data_manifest is not None:

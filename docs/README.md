@@ -7,6 +7,7 @@ This folder contains project documentation. Key areas:
 - `docs/validation/` - Validation and schema notes.
 - `docs/ai/` - AI workflow and web-layer architecture.
 - `docs/archive/` - Historical documents and snapshots.
+- `docs/submission_prep.md` - Submission evidence packaging and gap checklist.
 
 Recommended reading order:
 
@@ -15,6 +16,7 @@ Recommended reading order:
 3. `docs/architecture/REFACTOR_SUMMARY_2026-03-09.md` - Refactor delivery summary.
 4. `docs/code_review.md` - Code review report (all items fixed, kept for traceability).
 5. `docs/ai/README.md` - AI strategy generation workflow.
+6. `docs/submission_prep.md` - How to build a submission-ready evidence package.
 
 Notes:
 - Signal pipeline public entry is `backtest/signal/processor.py:run_signal_pipeline()`.

@@ -223,9 +223,9 @@ engine_batch.backtest_all_stocks()
 - `benchmark_ai_models.py`: AI 模型基准测试。
 - `add_trade_date_indexes.py`: 数据库索引工具。
 
-### qualified_functions/（验证通过的 AI 策略）
+### strategies/qualified/（验证通过的 AI 策略）
 
-存放经过验证的 AI 生成策略文件，可被 `tools/multi_strategy_backtest.py` 批量执行。
+存放经过验证的 AI 生成策略文件（已从旧 `qualified_functions/` 迁移），可被 `tools/multi_strategy_backtest.py` 批量执行。
 
 ## 9. 关键轻量契约
 

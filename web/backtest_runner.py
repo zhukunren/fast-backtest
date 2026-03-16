@@ -70,13 +70,13 @@ def is_running() -> bool:
 
 
 def discover_strategies() -> list[dict[str, str]]:
-    """Discover all strategy files from builtin + generated + custom + qualified_functions."""
+    """Discover all strategy files from builtin + generated + custom + qualified."""
     strategies = []
     dirs = [
         ("strategies.builtin", _project_root / "strategies" / "builtin"),
         ("strategies.generated", _project_root / "strategies" / "generated"),
         ("strategies.custom", _project_root / "strategies" / "custom"),
-        ("qualified_functions", _project_root / "qualified_functions"),
+        ("strategies.qualified", _project_root / "strategies" / "qualified"),
     ]
     for prefix, directory in dirs:
         if not directory.is_dir():

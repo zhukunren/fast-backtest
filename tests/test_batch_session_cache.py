@@ -34,6 +34,8 @@ from tools.multi_strategy_backtest import (
     _build_strategy_cfg,
     _cleanup_output_root,
     _init_summary_csv,
+    _normalize_strategy_target,
+    _select_targets_in_dir,
     _write_summary_csv,
     run_one,
 )
@@ -170,6 +172,93 @@ def test_run_backtest_all_stocks_switches_to_threading_when_price_cache_present(
             )
 
     assert captured["backend"] == "threading"
+
+
+def test_run_backtest_all_stocks_falls_back_to_threading_when_loky_init_denied():
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 2
+    store = create_store()
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        store=store,
+        stock_code_list=("AAA.SZ",),
+    )
+    captured: list[dict[str, object]] = []
+
+    class _FakeParallel:
+        def __init__(self, **kwargs):
+            captured.append(dict(kwargs))
+            if kwargs.get("backend") == "loky":
+                raise PermissionError(13, "拒绝访问。")
+
+        def __call__(self, tasks):
+            list(tasks)
+            return []
+
+    with patch.dict("os.environ", {}, clear=False):
+        with patch("joblib.Parallel", _FakeParallel):
+            with patch("backtest.engine_batch.log_warn") as warn_mock:
+                run_backtest_all_stocks(
+                    "20240101",
+                    "20240131",
+                    trade_func=lambda df: df,
+                    store=store,
+                    execution_policy=ctx.execution_policy,
+                    compute_metrics_override=False,
+                    ctx=ctx,
+                )
+
+    assert [row["backend"] for row in captured] == ["loky", "threading"]
+    warn_mock.assert_called_once()
+    assert "threading backend" in str(warn_mock.call_args[0][0])
+
+
+def test_run_backtest_all_stocks_falls_back_to_serial_when_joblib_backends_denied():
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 2
+    store = create_store()
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        store=store,
+        stock_code_list=("AAA.SZ",),
+    )
+    captured: list[dict[str, object]] = []
+
+    class _FakeParallel:
+        def __init__(self, **kwargs):
+            captured.append(dict(kwargs))
+            raise PermissionError(13, "拒绝访问。")
+
+        def __call__(self, tasks):
+            raise AssertionError("should not run parallel tasks")
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    with patch.dict("os.environ", {}, clear=False):
+        with patch("joblib.Parallel", _FakeParallel):
+            with patch("backtest.engine_batch.log_warn") as warn_mock:
+                with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+                    results = run_backtest_all_stocks(
+                        "20240101",
+                        "20240131",
+                        trade_func=lambda df: df,
+                        store=store,
+                        execution_policy=ctx.execution_policy,
+                        compute_metrics_override=False,
+                        ctx=ctx,
+                    )
+
+    assert [row["backend"] for row in captured] == ["loky", "threading"]
+    assert [row["stock_code"] for row in results] == ["AAA.SZ"]
+    assert warn_mock.call_count == 2
+    assert "串行模式" in str(warn_mock.call_args_list[-1][0][0])
 
 
 def test_read_price_df_uses_shared_price_cache_slice_without_mysql():
@@ -537,6 +626,16 @@ def test_build_strategy_cfg_updates_only_module_and_output_paths(tmp_path):
     assert base_cfg.strategy.module != cfg.strategy.module
 
 
+def test_select_targets_in_dir_returns_module_names_for_repo_files():
+    strategy_dir = ROOT / "strategies" / "qualified"
+    discovered = [strategy_dir / "ai_iterative_momentum.py"]
+
+    targets = _select_targets_in_dir(["ai_iterative_momentum"], strategy_dir, discovered)
+
+    assert targets == ["strategies.qualified.ai_iterative_momentum"]
+    assert _normalize_strategy_target(discovered[0]) == "strategies.qualified.ai_iterative_momentum"
+
+
 def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
@@ -556,7 +655,7 @@ def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
                 with patch("tools.multi_strategy_backtest.load_strategy", return_value=fake_strategy) as load_mock:
                     with patch(
                         "tools.multi_strategy_backtest.get_strategy_runtime_specs",
-                        return_value=(SimpleNamespace(), SimpleNamespace()),
+                        return_value=({"top_n": 1}, {"enable_nv": False}),
                     ) as specs_mock:
                         with patch(
                             "tools.multi_strategy_backtest.run_portfolio_backtest_result",
@@ -572,6 +671,49 @@ def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
     assert result.status == "completed"
     assert load_mock.call_count == 1
     assert specs_mock.call_count == 1
+    assert result.run_meta_path is not None
+    assert result.run_meta_path.exists()
+    assert result.engine == base_cfg.portfolio.engine
+    assert result.transaction_cost_enabled == base_cfg.transaction_cost.enable
+
+
+def test_run_one_keeps_run_meta_when_cleanup_output_enabled(tmp_path):
+    base_cfg = get_config(reload=True)
+    base_policy = get_execution_policy(base_cfg)
+    fake_strategy = SimpleNamespace(trade_function=lambda df: df)
+    fake_result = SimpleNamespace(
+        final_net_value=1.05,
+        max_drawdown=0.03,
+        signal_stock_count=7,
+        actual_segment_trade_count=2,
+        actual_segment_avg_trade_return=0.01,
+        actual_segment_win_rate=0.5,
+    )
+    work_output = tmp_path / "_work"
+    out_root = work_output / "alpha"
+
+    with patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root):
+        with patch("tools.multi_strategy_backtest.load_strategy", return_value=fake_strategy):
+            with patch(
+                "tools.multi_strategy_backtest.get_strategy_runtime_specs",
+                return_value=({"top_n": 1}, {"enable_nv": False}),
+            ):
+                with patch(
+                    "tools.multi_strategy_backtest.run_portfolio_backtest_result",
+                    return_value=fake_result,
+                ):
+                    result = run_one(
+                        "strategies.generated.alpha",
+                        base_cfg=base_cfg,
+                        base_execution_policy=base_policy,
+                        base_output=work_output,
+                        cleanup_output=True,
+                    )
+
+    assert result.status == "completed"
+    assert result.run_meta_path is not None
+    assert result.run_meta_path.exists()
+    assert result.run_meta_path.parent == tmp_path / "run_meta"
 
 
 def test_init_summary_csv_writes_header_only(tmp_path):
@@ -585,9 +727,18 @@ def test_init_summary_csv_writes_header_only(tmp_path):
         "module",
         "status",
         "duration_sec",
+        "engine",
+        "transaction_cost_enabled",
         "cum_return",
         "max_drawdown",
+        "final_net_value",
+        "trade_count",
         "win_rate",
+        "git_commit",
+        "git_dirty",
+        "run_id",
+        "run_meta_path",
+        "output_dir",
         "error",
     ]
     assert df.empty
@@ -638,9 +789,17 @@ def test_write_summary_csv_includes_win_rate(tmp_path):
                 status="completed",
                 duration=1.234567,
                 output_dir=output_dir / "_work" / "alpha",
+                engine="slot",
+                transaction_cost_enabled=True,
                 cum_return=0.12,
                 max_drawdown=0.05,
+                final_net_value=1.12,
+                trade_count=3,
                 win_rate=0.6,
+                git_commit="abc123",
+                git_dirty=False,
+                run_id="run_alpha",
+                run_meta_path=output_dir / "run_meta" / "run_alpha.json",
             )
         ],
         output_dir,
@@ -652,11 +811,22 @@ def test_write_summary_csv_includes_win_rate(tmp_path):
         "module",
         "status",
         "duration_sec",
+        "engine",
+        "transaction_cost_enabled",
         "cum_return",
         "max_drawdown",
+        "final_net_value",
+        "trade_count",
         "win_rate",
+        "git_commit",
+        "git_dirty",
+        "run_id",
+        "run_meta_path",
+        "output_dir",
         "error",
     ]
+    assert df.loc[0, "engine"] == "slot"
+    assert df.loc[0, "transaction_cost_enabled"] == 1
     assert df.loc[0, "win_rate"] == 0.6
 
 

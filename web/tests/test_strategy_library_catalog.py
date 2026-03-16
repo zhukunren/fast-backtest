@@ -72,7 +72,7 @@ class Strategy:
 """.strip(),
     )
     _write_strategy_module(
-        project_root / "qualified_functions" / "demo_beta.py",
+        project_root / "strategies" / "qualified" / "demo_beta.py",
         """
 STRATEGY_META = {
     "top_n": 12,
@@ -115,7 +115,7 @@ STRATEGY_META = {
     _write_library_strategy(
         library_root,
         name="demo_beta",
-        module="qualified_functions.demo_beta",
+        module="strategies.qualified.demo_beta",
         title="Demo Beta",
         summary="候选函数，等待回测",
         cached_meta=None,

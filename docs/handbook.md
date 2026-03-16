@@ -69,7 +69,7 @@ web/                     # 策略库浏览器与回测 Web 服务
   library.py             #   策略库管理
   data_reader.py         #   数据读取
   backtest_runner.py     #   Web 回测执行
-qualified_functions/     # 经验证的 AI 生成策略存档
+  qualified/             #   经验证的 AI 生成策略存档（原 qualified_functions/）
 tools/                   # 辅助脚本（切片核验、性能、多策略批测）
 tests/                   # 单测与 smoke
 docs/                    # 项目文档

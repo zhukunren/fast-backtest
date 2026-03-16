@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
-import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import pandas as pd
@@ -76,6 +77,13 @@ def _set_env(sample_dir: Path) -> None:
     os.environ["PYDANTIC_VALIDATE_SAMPLE"] = "50"
 
 
+def _resolve_tmp_root() -> Path:
+    override = str(os.environ.get("OFFLINE_SMOKE_TMP_ROOT") or "").strip()
+    tmp_root = Path(override) if override else ROOT / "_pytest_tmp"
+    tmp_root.mkdir(parents=True, exist_ok=True)
+    return tmp_root
+
+
 @contextmanager
 def _with_test_env(sample_dir: Path):
     keys = [
@@ -113,11 +121,10 @@ def _with_test_env(sample_dir: Path):
 
 
 def main() -> int:
-    tmp_root = ROOT / "_pytest_tmp"
-    tmp_root.mkdir(parents=True, exist_ok=True)
-
-    with tempfile.TemporaryDirectory(prefix="offline_smoke_", dir=str(tmp_root)) as tmp_dir:
-        sample_dir = Path(tmp_dir)
+    tmp_root = _resolve_tmp_root()
+    sample_dir = tmp_root / f"offline_smoke_{uuid4().hex}"
+    sample_dir.mkdir(parents=True, exist_ok=False)
+    try:
         _prepare_sample_data(sample_dir)
         with _with_test_env(sample_dir):
             from config import get_config
@@ -153,6 +160,8 @@ def main() -> int:
 
             print("[OK] offline smoke passed")
             return 0
+    finally:
+        shutil.rmtree(sample_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

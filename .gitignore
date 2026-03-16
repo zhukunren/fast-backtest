@@ -24,6 +24,9 @@ net_value_unique_date/
 _pytest_tmp*/
 .pytest_cache/
 
+# Web 临时会话数据
+web/data/
+
 # IDE
 .idea/
 .vscode/

@@ -9,107 +9,220 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Architecture & Data Flow
 
 ```
+main.py                     # Entry point → delegates to app.run_application()
+
+app/
+  ├─ __init__.py             # Exposes run_application()
+  ├─ application.py          # BacktestApplication: startup lifecycle orchestration
+  ├─ runtime.py              # RuntimeContext dataclass (cfg, store, run_id, etc.)
+  └─ console.py              # WarningCollector for deferred warning output
+
 config/
-  ├─ app_config.py      # Configuration manager (INI + environment variable overrides)
-  └─ config.ini         # Default settings (MySQL, strategy path, backtest range, n_jobs)
+  ├─ app_config.py           # Configuration facade: INI parsing + env var overrides
+  ├─ models.py               # Dataclass models (AppConfig, MysqlConfig, StrategyConfig, etc.)
+  ├─ sections.py             # Section builders (build_mysql, build_backtest, etc.)
+  ├─ parsing.py              # Low-level INI parsing utilities
+  └─ config.ini              # Default settings
 
-core/
-  ├─ global_store.py    # In-memory store for FAST_PIPELINE mode
-  └─ strategy_spec.py   # Strategy metadata parser (TopN rules, portfolio config)
+core/                        # Shared infrastructure (models, logging, utilities)
+  ├─ constants.py            # Global constants
+  ├─ exceptions.py           # Custom exception types
+  ├─ models.py               # Core data models
+  ├─ schema.py               # Data schema definitions
+  ├─ validation.py           # Generic validation utilities
+  ├─ config_validator.py     # Config-specific validation
+  ├─ global_store.py         # In-memory MemoryStore for FAST_PIPELINE mode
+  ├─ strategy_spec.py        # StrategySpec / RiskControlSpec parser
+  ├─ strategy_protocol.py    # Strategy type protocol
+  ├─ strategy_runtime.py     # Strategy runtime helpers
+  ├─ execution_policy.py     # ExecutionPolicy (run modes: signal/curve/full)
+  ├─ market_rules.py         # A-share market rules (limit-up thresholds, boards)
+  ├─ trade_state_machine.py  # Buy/sell state machine for signal sequencing
+  ├─ normalizers.py          # Data normalization helpers
+  ├─ data_utils.py           # DataFrame utility functions
+  ├─ pipeline_io.py          # Pipeline I/O abstraction (memory vs file)
+  ├─ output_utils.py         # Output directory management
+  ├─ price_cache.py          # Price data cache
+  ├─ returns_calculator.py   # Return calculation logic
+  ├─ plotly_renderer.py      # Plotly chart rendering
+  ├─ run_logger.py           # Run-level structured logger
+  ├─ run_metadata.py         # Run metadata (run_id, timestamps)
+  ├─ tag_logger.py           # Tag-based log output
+  ├─ logging_utils.py        # Logging configuration helpers
+  ├─ timing.py               # Performance timing utilities
+  ├─ invariants.py           # Runtime invariant checks
+  └─ reset_registry.py       # Global state reset between runs
 
-data/
-  └─ data_loader.py     # MySQL/Tushare data providers
+data/                        # Data access layer
+  ├─ data_loader.py          # Main data loader (MySQL/local dispatch)
+  ├─ local_source.py         # Local CSV/Parquet file data source
+  ├─ market_data.py          # Market data abstraction
+  ├─ mysql_support.py        # MySQL connection and query helpers
+  ├─ shared_price_cache.py   # Cross-process shared price cache
+  ├─ trade_calendar.py       # Trading calendar (holiday-aware)
+  └─ universe_utils.py       # Stock universe filtering
 
 indicators/
-  └─ indicator_utils.py # Reusable technical indicator functions (RSI, MACD, Bollinger Bands, ATR, KDJ, ADX)
+  └─ indicator_utils.py      # Technical indicators (RSI, MACD, Bollinger, ATR, KDJ, ADX)
 
 strategies/
-  ├─ base.py               # BaseStrategy abstract class
-  ├─ strategy_loader.py    # Dynamic import (module path or file path)
-  ├─ strategy_utils.py     # Validation & normalization helpers
-  ├─ builtin/              # Production strategies
-  │  ├─ sma_cross.py       # SMA crossing strategy
-  │  ├─ rsi30_rsi75d.py    # RSI-based strategy (default)
-  │  ├─ breakout_20.py     # Breakout strategy
-  │  ├─ mean_reversion_rsi.py
-  │  ├─ ma2_ma10.py        # Moving average
-  │  ├─ trade_template_top8_4x2.py # Framework template (TopN=8, portfolio=4x2)
-  │  ├─ iter_121_trade_function_jf.py # AI-generated iteration example
-  │  └─ common.py          # Shared utilities (prepare_ohlcv, apply_trade_filter, etc.)
-  ├─ custom/               # User-defined strategies (gitignored *.py, tracked __init__.py)
-  ├─ templates/            # Strategy templates for development
-  └─ generated/            # Auto-generated/experimental strategies (gitignored)
+  ├─ base.py                 # BaseStrategy abstract class
+  ├─ strategy_loader.py      # Dynamic import (module path or file path)
+  ├─ strategy_utils.py       # Validation & normalization helpers
+  ├─ adapters.py             # Strategy adapter layer
+  ├─ module_resolver.py      # Module path resolution
+  ├─ builtin/                # Production strategies (version-controlled)
+  │  ├─ breakout_20.py       # 20-day breakout strategy
+  │  ├─ common.py            # Shared utilities (preprocess_ohlcv, finalize_signals)
+  │  └─ offline_smoke.py     # Offline smoke test strategy
+  ├─ custom/                 # User-defined strategies (gitignored *.py)
+  ├─ templates/              # Strategy templates
+  │  └─ guardrails.py        # apply_guardrails() for signal validation
+  ├─ qualified/              # Verified candidates (legacy function-style)
+  └─ generated/              # Auto-generated/AI strategies (gitignored *.py)
 
-backtest/
-  ├─ engine.py          # Single-stock backtest: signal generation → trade building
-  ├─ signal_processor.py     # TopN extraction from all stocks
-  ├─ trading_processor.py    # Rolling position allocation
-  ├─ net_value_processor.py  # Portfolio daily net value calculation
-  └─ portfolio.py        # Full pipeline orchestration
+backtest/                    # Backtest engine
+  ├─ engine.py               # Public API facade (delegates to submodules)
+  ├─ engine_batch.py         # Joblib parallel batch backtest (all stocks)
+  ├─ engine_one_stock.py     # Single-stock backtest logic
+  ├─ engine_metrics.py       # Trade building & equity curve from signals
+  ├─ engine_helpers.py       # Shared helpers for engine modules
+  ├─ portfolio_runner.py     # Full portfolio pipeline orchestration
+  ├─ portfolio_stage.py      # PortfolioStageResult dataclass
+  ├─ single_runner.py        # Single-strategy runner
+  ├─ risk_control.py         # Risk control (drawdown/NV-based position sizing)
+  ├─ constraints.py          # Trade constraint enforcement
+  ├─ costs.py                # Transaction cost model (commission, stamp tax, slippage)
+  ├─ context.py              # Backtest context container
+  ├─ metrics.py              # compute_max_drawdown()
+  ├─ run_result.py           # PortfolioRunResult dataclass
+  ├─ trade_calendar.py       # Backtest-specific calendar utilities
+  ├─ topn_trade_segments.py  # TopN trade segment extraction
+  ├─ signal/                 # Signal processing subpackage
+  │  ├─ processor.py         # TopN signal extraction from all stocks
+  │  ├─ precheck.py          # Pre-check signal validity
+  │  ├─ inputs.py            # Signal input preparation
+  │  └─ board_cache.py       # Board membership cache
+  ├─ allocation/             # Position allocation subpackage
+  │  ├─ allocator.py         # Rolling position allocator
+  │  ├─ segment.py           # Trade segment builder
+  │  ├─ candidates.py        # Allocation candidate selection
+  │  ├─ reentry_policy.py    # Re-entry policy rules
+  │  └─ trade_extraction.py  # Trade extraction from allocated positions
+  ├─ netvalue/               # Net value calculation subpackage
+  │  ├─ positions.py         # Portfolio position tracking & daily NV
+  │  ├─ merge.py             # Multi-position net value merging
+  │  └─ plot.py              # Net value chart rendering
+  ├─ evaluation/             # Backtest evaluation subpackage
+  │  ├─ assess.py            # Full assessment (20+ metrics)
+  │  ├─ topn_signal_segments.py  # TopN signal segment analysis
+  │  └─ trade_segment_summary.py # Trade segment summary statistics
+  └─ broker/                 # Simulated broker subpackage
+     ├─ engine.py            # Broker execution engine
+     ├─ runner.py            # Broker-mode runner
+     ├─ plan.py              # Order plan generation
+     ├─ portfolio_allocator.py # Broker portfolio allocation
+     ├─ market.py            # Market simulation (fills, slippage)
+     └─ order.py             # Order dataclass
 
-main.py                  # Entry point: loads strategy → runs backtest → outputs results
+web/                         # Flask web UI for strategy library
+  ├─ server.py               # Flask app & routes
+  ├─ library.py              # Strategy library catalog & data access
+  ├─ backtest_runner.py      # Web-triggered backtest execution
+  ├─ data_reader.py          # Strategy file discovery & reading
+  ├─ exporter.py             # Data export helpers
+  ├─ templates/              # Jinja2 HTML templates
+  ├─ strategy_library/       # Per-strategy config + cached results
+  └─ tests/                  # Web-specific tests
+
+ai/                          # AI strategy generation (Qwen integration)
+  ├─ cli.py                  # CLI entry point
+  ├─ client_factory.py       # LLM client factory
+  ├─ qwen_client.py          # Qwen API client
+  ├─ openai_client.py        # OpenAI-compatible client
+  ├─ llm_client.py           # Abstract LLM client
+  ├─ strategy_generator.py   # AI strategy code generation
+  ├─ strategy_validator.py   # Generated strategy validation
+  ├─ strategy_security.py    # Security sandbox for generated code
+  ├─ iteration_engine.py     # Iterative refinement engine
+  ├─ metrics_analyzer.py     # Backtest metrics analysis for AI feedback
+  ├─ constraint_parser.py    # User constraint parsing
+  ├─ dual_ai_engine.py       # Dual-AI generation engine
+  ├─ web_server.py           # AI web server
+  ├─ web_*.py                # AI web routes, jobs, templates, etc.
+  └─ auth_system.py          # User authentication
+
+tools/                       # Standalone utility scripts
+  ├─ multi_strategy_backtest.py  # Batch multi-strategy runner
+  ├─ ci_smoke.py                 # CI smoke test runner
+  ├─ perf_smoke.py               # Performance benchmark
+  ├─ check_topn_slice.py         # TopN output verification
+  ├─ add_trade_date_indexes.py   # MySQL index helper
+  └─ benchmark_ai_models.py      # AI model comparison
+
+tests/                       # pytest test suite (50+ test files)
+
+docs/                        # Project documentation
+  ├─ architecture/           # Architecture docs & refactor history
+  ├─ ai/                     # AI module documentation
+  ├─ validation/             # Data validation docs
+  └─ archive/                # Historical summaries
 ```
 
 ## Execution Pipeline
 
 ```
-[Config] → [Load Strategy] → [Joblib Parallel Backtest]
-                                 ↓
-                         [All Single-Stock Signals]
-                                 ↓
-                         [TopN Signal Extraction]
-                                 ↓
-                      [Rolling Position Allocation]
-                                 ↓
-                      [Portfolio Net Value Curve]
-                                 ↓
-                      [Output: signal_data/, trade_data/, net_value_unique_date/]
+main.py → app.BacktestApplication.run()
+  │
+  ├─ [Config]         config.get_config() → AppConfig
+  ├─ [Validate]       core.config_validator
+  ├─ [Load Strategy]  strategies.load_strategy() → BaseStrategy instance
+  │
+  ├─ [Parallel Backtest]   backtest.engine_batch (Joblib N_JOBS)
+  │     └─ Per stock: engine_one_stock → engine_metrics
+  │
+  ├─ [TopN Extraction]     backtest.signal.processor
+  ├─ [Position Allocation] backtest.allocation.allocator
+  ├─ [Net Value Curve]     backtest.netvalue.positions + merge
+  ├─ [Risk Control]        backtest.risk_control (optional)
+  ├─ [Evaluation]          backtest.evaluation.assess
+  │
+  └─ [Output]  output/{signal_data, trade_data, net_value_unique_date, run_meta}
 ```
 
 ## Common Development Commands
 
 ### Run Backtest
 ```bash
-# With environment variable (recommended for testing different strategies)
-$env:STRATEGY_MODULE="strategies.builtin.sma_cross"
+# With environment variable
+$env:STRATEGY_MODULE="strategies.builtin.breakout_20"
 python main.py
 
-# With config file
-# Edit config/config.ini [strategy] module
+# With config file — edit config/config.ini [strategy] module
 python main.py
+```
+
+### Run Tests
+```bash
+# Full test suite
+pytest
+
+# Specific test
+pytest tests/test_basic.py -v
+
+# CI smoke
+python tools/ci_smoke.py
 ```
 
 ### Clean Output Before Testing
 ```bash
-# Clear known output folders only
 $env:CLEAR_OUTPUTS="1"
 python main.py
-
-# Nuclear option: delete all .csv/.xlsx recursively (careful!)
-$env:CLEAR_ALL_TABLES="1"
-python main.py
 ```
 
-### Syntax Check
+### Web UI
 ```bash
-python -m py_compile *.py
-python -m py_compile strategies/*.py backtest/*.py
-```
-
-### Basic Smoke Tests
-```bash
-python tests/test_basic.py
-```
-
-### Verify TopN Output for a Fixed Date
-```powershell
-# After running backtest, check TopN allocation on a specific date (e.g., 2025-05-16)
-@'
-import pandas as pd
-df = pd.read_csv(r"output\signal_data\merged_signals.csv")
-df["trade_date"] = pd.to_datetime(df["trade_date"]).dt.strftime("%Y-%m-%d")
-print(df[df["trade_date"] == "2025-05-16"][["trade_date", "stock_code"]].head(10))
-'@ | python -
+python -m web
 ```
 
 ## Key Configuration Variables
@@ -118,161 +231,110 @@ Edit `config/config.ini` or set environment variables (env var overrides INI):
 
 | Key | Purpose | Default | Example |
 |-----|---------|---------|---------|
-| `STRATEGY_MODULE` | Strategy module path | From config.ini | `strategies.builtin.sma_cross` |
-| `FAST_PIPELINE` | 1=memory mode (fast, no intermediate CSV), 0=file mode | 1 | `$env:FAST_PIPELINE="0"` |
-| `OFFSET_DAYS` | Warmup trading days for indicators/timing | 0 | `$env:OFFSET_DAYS="250"` |
-| `COMPUTE_METRICS` | 1=compute backtest metrics, 0=signals only | 1 | |
-| `N_JOBS` | Joblib processes (auto=detect CPU cores) | auto | `$env:N_JOBS="4"` |
-| `CLEAR_OUTPUTS` | 1=clean known output folders before run | 0 | `$env:CLEAR_OUTPUTS="1"` |
-| `CLEAR_ALL_TABLES` | 1=recursively delete all .csv/.xlsx | 0 | `$env:CLEAR_ALL_TABLES="1"` |
-| `AI_PROVIDER` | AI service provider (reserved for future use) | qwen | |
-| `AI_MODEL` | AI model name (e.g., qwen-plus, qwen-max) | qwen-plus | `$env:AI_MODEL="qwen-max"` |
-| `AI_BASE_URL` | AI service endpoint URL | Qwen compatible endpoint | |
-| `AI_TEMPERATURE` | AI sampling temperature (0.0-1.0) | 0.2 | |
-| `AI_MAX_TOKENS` | Max tokens for AI generation | 2500 | |
-| `AI_TIMEOUT_SEC` | AI request timeout in seconds | 120 | |
-| `AI_MAX_ITERS` | Max iterations for strategy refinement | 5 | |
+| `STRATEGY_MODULE` | Strategy module path | From config.ini | `strategies.builtin.breakout_20` |
+| `FAST_PIPELINE` | 1=memory mode (fast), 0=file mode | 1 | `$env:FAST_PIPELINE="0"` |
+| `OFFSET_DAYS` | Warmup trading days for indicators | 0 | `$env:OFFSET_DAYS="250"` |
+| `COMPUTE_METRICS` | 1=compute metrics, 0=signals only | 1 | |
+| `N_JOBS` | Joblib processes (auto=CPU cores) | auto | `$env:N_JOBS="4"` |
+| `CLEAR_OUTPUTS` | 1=clean output folders before run | 0 | `$env:CLEAR_OUTPUTS="1"` |
 
 ## Strategy Development
 
 ### File Organization
-- **Builtin strategies** (`strategies/builtin/*.py`): Official, production-ready strategies only
-- **User strategies** (`strategies/custom/*.py`): Your experiments (gitignored)
-- **Templates** (`strategies/templates/`): Starting points for new strategies (version-controlled)
-- **Generated** (`strategies/generated/`): Auto-generated or AI strategies (gitignored)
+- **Builtin** (`strategies/builtin/*.py`): Production strategies (version-controlled)
+- **Custom** (`strategies/custom/*.py`): User experiments (gitignored)
+- **Generated** (`strategies/generated/`): AI/auto-generated (gitignored)
+- **Qualified** (`strategies/qualified/`): Verified candidates (legacy function-style)
 
 ### Creating a New Strategy
-1. **Using Framework Template** (recommended): Copy `strategies/builtin/trade_template_top8_4x2.py` to `strategies/custom/my_strategy.py`
-   - Pre-configured with TopN=8, portfolio=4x2 (adjustable via STRATEGY_META)
-   - Pre-built infrastructure: limit-up protection, trade filtering, preprocessing
-   - Minimal editable blocks: just add indicators and signal logic
-2. **Using Basic Template**: Copy `strategies/templates/basic.py` to `strategies/custom/my_strategy.py`
-   - Simpler template for custom TopN/portfolio configurations
-   - Requires more manual setup
-3. Modify **only the editable blocks** (marked with `<editable>` tags):
-   - Indicators: Calculate technical metrics
-   - TopN Features: Create ranking score
-   - Timing Filter: Optional market condition filter (e.g., index-based)
-   - Conditions: Buy/sell signal logic
-4. Update `STRATEGY_META` if changing TopN or portfolio size
-5. Run: `$env:STRATEGY_MODULE="strategies.custom.my_strategy"; python main.py`
+1. Copy `strategies/builtin/breakout_20.py` to `strategies/custom/my_strategy.py`
+2. Modify `STRATEGY_META` and `trade_function()`
+3. Run: `$env:STRATEGY_MODULE="strategies.custom.my_strategy"; python main.py`
 
 ### Strategy Interface Contract
-Every strategy must:
 ```python
 from strategies.base import BaseStrategy
 
 class Strategy(BaseStrategy):
     STRATEGY_META = {
-        "sort_spec": ["-score"],              # Ranking: "-col" (desc), "col" (asc)
-        "portfolio_num_j": 5,                 # Portfolio positions
-        "portfolio_num_i": 2,                 # Stocks per position
+        "sort_spec": ["-score"],        # Ranking: "-col" (desc), "col" (asc)
+        "portfolio_num_j": 5,           # Portfolio positions
+        "portfolio_num_i": 2,           # Stocks per position
     }
 
     def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
-        # df has: open, high, low, close, volume, stock_code, trade_date
-        # Must return df with:
-        #   - "buy_signal_raw" and "sell_signal_raw" (bool, lowercase)
-        #   - "direction" column: "buy" / "sell" / ""
-        #   - Ranking columns (e.g., "score") used by sort_spec (required)
-        # Signals generated on close (t), executed at next open (t+1)
+        # Input:  open, high, low, close, volume, stock_code, trade_date
+        # Output: buy_signal_raw, sell_signal_raw (bool), direction ("buy"/"sell"/""),
+        #         ranking columns (e.g., "score") matching sort_spec
+        # Signals on close(t), executed at next open(t+1)
         return df
 ```
 
-### Template Features
-- **Preprocessing**: Data normalization, date parsing, validation (read-only)
-- **Index loading**: Optional MySQL index for market timing (e.g., CSI 300)
-- **Limit-up protection**: Automatic gap-up filter by board (Main 9.8%, ChiNext 19.8%, ST 4.9%)
-- **Trade sequencing**: Ensures proper buy→sell ordering
+### Shared Utilities
+- `strategies.builtin.common`: `preprocess_ohlcv()`, `finalize_signals()`
+- `strategies.strategy_utils`: Column validation, timing filters, index loading
+- `strategies.templates.guardrails`: `apply_guardrails()` signal validation
 
 ## Critical Coding Rules
 
 ### Data Processing
-- **Always sort by `trade_date`** before using `shift()` or rolling windows to avoid alignment bugs
-- Use `df.sort_values('trade_date', kind='mergesort').reset_index(drop=True)` for stability
+- **Always sort by `trade_date`** before `shift()` or rolling windows
+- Use `df.sort_values('trade_date', kind='mergesort').reset_index(drop=True)`
 - Validate no duplicate dates: `df['trade_date'].duplicated(keep=False).any()`
 
 ### Output Files
-- Do **not** commit generated files: `.gitignore` excludes `*.csv`, `output/`, `signal_data/`, etc.
-- Deterministic output requires consistent sorting: use `sorted(..., key=str.casefold)` for file lists
-- For reproducibility in FAST_PIPELINE mode, save `strategy_spec.json` alongside results
+- Do **not** commit generated files: `.gitignore` excludes `*.csv`, `output/`, etc.
+- Deterministic output: use `sorted(..., key=str.casefold)` for file lists
 
 ### Logging
-- **Avoid emoji in print logs**: Windows consoles are often GBK-encoded → `UnicodeEncodeError`
+- **No emoji in print logs**: Windows consoles are GBK-encoded
 - Use ASCII-safe messages for production code
 
 ### Environment & Paths
-- Project root is detected via `Path(__file__).resolve().parent` in `main.py`
-- Config paths are relative to `repo_root` in `app_config.py`
-- Always use `Path()` for cross-platform compatibility (Windows backslash handling)
+- Project root: `Path(__file__).resolve().parent` in `main.py`
+- Config paths: relative to `repo_root` in `app_config.py`
+- Always use `Path()` for cross-platform compatibility
 
-## Testing & Validation
+## Testing
 
-### No Formal Test Framework
-Use small reproducible checks when modifying:
-- Signal generation logic
-- TopN merging
-- Trade sequencing
-- Net value calculations
+The project uses **pytest** with 50+ test files in `tests/`.
+
+```bash
+pytest                              # Full suite
+pytest tests/test_basic.py -v       # Single file
+python tools/ci_smoke.py            # CI smoke
+python tools/perf_smoke.py          # Performance benchmark
+```
 
 ### Validation Workflow
-1. Run with `CLEAR_OUTPUTS=1` to remove stale outputs
+1. Run with `CLEAR_OUTPUTS=1`
 2. Fix a test date (e.g., 2025-05-16)
-3. Compare TopN allocation and return_date files with known-good baseline
-4. Check for consistency (same signals, same positions, same returns)
-
-### Common Validation Queries
-```python
-# Check TopN consistency
-import pandas as pd
-signals = pd.read_csv("output/signal_data/merged_signals.csv")
-date_slice = signals[signals["trade_date"] == "2025-05-16"]
-print(date_slice[["stock_code", "score"]].sort_values("score", ascending=False).head(10))
-
-# Check portfolio net value
-net_value = pd.read_csv("output/net_value_unique_date/merged_net_value_with_sum.csv")
-print(net_value[["trade_date", "portfolio_return", "portfolio_net_value"]].tail(20))
-
-# Check trading details for a position
-trades = pd.read_csv("output/trade_data/000001.SZ_trades.csv")
-print(trades[["entry_date", "entry_price", "exit_date", "exit_price", "return_pct"]])
-```
+3. Compare TopN allocation with known-good baseline
 
 ## Commit Guidelines
 
-- Use **imperative, short messages** (one line), often in Chinese following project history
+- **Imperative, short messages** (one line), often in Chinese per project history
 - Example: "修复净值曲线计算" (Fix net value curve calculation)
-- Include **problem statement** and **validation notes** for non-trivial changes
-- If adding new environment variables, update this CLAUDE.md and README.md
-- If modifying `strategies/builtin/`, ensure original strategies still pass reproducibility tests
+- Update CLAUDE.md if adding env vars or changing architecture
 
 ## Known Pitfalls
 
-1. **Stale CSV files**: Delete `output/` and run with `CLEAR_OUTPUTS=1` before re-running
+1. **Stale CSV files**: Run with `CLEAR_OUTPUTS=1` before re-running
 2. **Non-deterministic sorting**: Always `sort_values()` + `reset_index()` before shifting
 3. **Index misalignment**: Market index date range must cover strategy date range
-5. **Signal filtering**: Ensure buy/sell signals don't overlap (use `apply_trade_filter()`)
-6. **Limit-up edge cases**: Review ST stock definitions; China uses `*ST` prefix for warning
+4. **Signal filtering**: Buy/sell signals must not overlap (use `apply_trade_filter()`)
+5. **Limit-up edge cases**: China `*ST` prefix = 4.9% limit; ChiNext/STAR = 19.8%
 
 ## Performance Tips
 
-- **FAST_PIPELINE=1**: ~2-3× speedup vs. file mode by skipping CSV I/O
+- **FAST_PIPELINE=1**: ~2-3x speedup by skipping CSV I/O
 - **N_JOBS=auto**: Joblib detects CPU cores; override for restricted environments
-- **Batch size tuning**: See `Joblib` config in `app_config.py` for `batch_size` parameter
+- **Batch size**: See `Joblib` config in `app_config.py`
 
 ## AI Strategy Framework (Qwen Integration)
 
-Configuration infrastructure for AI-driven strategy generation is in place:
-- **Provider**: Qwen (compatible OpenAI API) via DashScope
-- **Configuration**: All AI settings in `config/config.ini` under `[ai]` section and environment variables
-- **Key Settings**:
-  - `api_key` / `api_key_env`: API authentication (default env var: `QWEN_API_KEY`)
-  - `model`: Model selection (qwen-plus, qwen-max, etc.)
-  - `temperature`: Creativity level (0.0-1.0, default 0.2)
-  - `max_tokens`: Output length limit (default 2500)
-  - `max_iters`: Max refinement iterations (default 5)
-  - `output_dir`: Strategy output directory (default: `ai/output/ai_runs/`)
-
-**Status**: AI workflow modules (`ai/strategy_workflow.py`, `ai/qwen_client.py`) are currently disabled but can be restored from git history. Configuration framework remains active for future implementation.
-
-**When Enabled**: AI-generated strategies would be placed in `ai/output/ai_runs/{timestamp}_{name}/` with structured iteration tracking and can optionally be promoted to `strategies/builtin/` for production use.
+The `ai/` module provides AI-driven strategy generation via Qwen (OpenAI-compatible API):
+- **Config**: `config/config.ini` `[ai]` section + env vars (`AI_PROVIDER`, `AI_MODEL`, etc.)
+- **Pipeline**: `cli.py` -> `iteration_engine.py` -> `strategy_generator.py` -> validation -> backtest
+- **Web UI**: Standalone Flask server in `ai/web_server.py`
+- **Output**: Generated strategies in `ai/output/ai_runs/{timestamp}_{name}/`
