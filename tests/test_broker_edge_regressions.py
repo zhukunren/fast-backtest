@@ -5,14 +5,17 @@ from types import SimpleNamespace
 import sys
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backtest.allocation.candidates import load_candidate_signals
 from backtest.broker.runner import run_broker_portfolio
 from backtest.context import create_backtest_context
 from backtest.evaluation.assess import load_assess_broker_fills
+from core.exceptions import DataValidationError
 from core.global_store import create_store
 
 
@@ -21,6 +24,7 @@ def _make_cfg(
     *,
     allow_missing_stock_data: bool = False,
     max_gross_exposure: float = 1.0,
+    max_single_position_pct: float = 1.0,
     enable_no_trade_day: bool = False,
     fast_pipeline: bool = True,
 ):
@@ -47,7 +51,7 @@ def _make_cfg(
             cash_buffer_pct=0.0,
             position_size_method="equal",
             max_positions=2,
-            max_single_position_pct=1.0,
+            max_single_position_pct=max_single_position_pct,
             max_gross_exposure=max_gross_exposure,
         ),
         transaction_cost=SimpleNamespace(
@@ -135,6 +139,31 @@ def test_broker_allow_missing_stock_data_skips_missing_code(tmp_path: Path):
     buy_codes = set(fills.loc[fills["side"] == "buy", "stock_code"].astype(str).tolist())
     assert "AAA.SZ" in buy_codes
     assert "MISS.SZ" not in buy_codes
+
+
+def test_load_candidate_signals_reads_signal_store_in_fast_pipeline(tmp_path: Path):
+    cfg = _make_cfg(tmp_path)
+    cfg.run.topn_candidate_factor = 2.0
+    store = create_store()
+    store.signals.merged_signals_candidates_df = pd.DataFrame(
+        {
+            "trade_date": [pd.Timestamp("2024-01-02")],
+            "stock_code": ["AAA.SZ"],
+            "score": [1.0],
+        }
+    )
+
+    out = load_candidate_signals(
+        sort_cols=["trade_date", "score", "stock_code"],
+        sort_asc=[True, False, True],
+        store=store,
+        cfg=cfg,
+        fast_pipeline=True,
+        signal_dir=cfg.paths.signal_data,
+    )
+
+    assert out is not None
+    assert out["stock_code"].astype(str).tolist() == ["AAA.SZ"]
 
 
 def test_broker_plans_but_zero_fills_still_writes_empty_frames(tmp_path: Path):
@@ -580,3 +609,52 @@ def test_broker_intraday_sell_respects_allow_intraday_true(tmp_path: Path):
     sells = fills.loc[fills["side"] == "sell", "trade_date"].tolist()
     assert sells, "expected sell fill"
     assert pd.Timestamp(sells[0]).normalize() == d1
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("max_gross_exposure", 0.0),
+        ("max_single_position_pct", 0.0),
+    ],
+)
+def test_broker_rejects_invalid_portfolio_caps(tmp_path: Path, field: str, value: float):
+    kwargs = {field: value}
+    cfg = _make_cfg(tmp_path, **kwargs)
+    spec = _make_spec()
+    policy = _make_policy()
+    store = create_store()
+
+    d0 = pd.Timestamp("2024-01-02")
+    d1 = pd.Timestamp("2024-01-03")
+    trade_days = [d0, d1]
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [d0],
+            "stock_code": ["AAA.SZ"],
+            "direction": ["buy"],
+            "score": [1.0],
+        }
+    )
+    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        {
+            "trade_date": trade_days,
+            "stock_code": ["AAA.SZ"] * len(trade_days),
+            "open": [10.0, 10.0],
+            "high": [10.0, 10.0],
+            "low": [10.0, 10.0],
+            "close": [10.0, 10.0],
+            "volume": [1000.0, 1000.0],
+            "direction": ["buy", ""],
+        }
+    )
+
+    with pytest.raises(DataValidationError, match=field):
+        run_broker_portfolio(
+            signal_df,
+            trade_days,
+            store=store,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
+        )

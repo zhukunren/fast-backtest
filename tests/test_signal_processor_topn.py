@@ -2,9 +2,11 @@ import os
 import sys
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,6 +108,40 @@ def main():
         raise AssertionError("merged_signals_df not stored or length mismatch")
 
     print("[OK] signal_processor TopN")
+
+
+def test_run_signal_pipeline_rejects_candidate_factor_below_one():
+    strategy = DummyStrategy()
+    store = create_store()
+    store.signals.signal_data_dict["AAA.SZ"] = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02"],
+            "stock_code": ["AAA.SZ"],
+            "direction": ["buy"],
+            "score": [10.0],
+        }
+    )
+    trade_days = [pd.Timestamp("2024-01-02")]
+    cfg = SimpleNamespace(
+        run=SimpleNamespace(
+            topn_candidate_factor=0.0,
+            quiet=False,
+            precheck_tradable_topn=False,
+            fast_pipeline=True,
+            signal_read_fail_ratio=0.0,
+        ),
+        backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
+        tushare=SimpleNamespace(trade_cal_start="", trade_cal_end="", exchange=""),
+        paths=SimpleNamespace(signal_data=Path("output/signal_data")),
+        trade_constraints=SimpleNamespace(require_next_bar=True),
+    )
+
+    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
+        from core.strategy_spec import get_strategy_spec
+
+        spec = get_strategy_spec(module=strategy)
+        with pytest.raises(Exception, match=r"topn_candidate_factor=.*必须 >= 1.0"):
+            run_signal_pipeline(store=store, return_data=True, cfg=cfg, spec=spec)
 
 
 if __name__ == "__main__":

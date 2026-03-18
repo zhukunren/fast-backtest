@@ -35,6 +35,13 @@ from .inputs import (
 from .precheck import precheck_tradable as _precheck_tradable_impl
 
 
+def _get_candidate_factor(cfg) -> float:
+    candidate_factor = float(cfg.run.topn_candidate_factor)
+    if candidate_factor < 1.0:
+        raise DataValidationError(f"topn_candidate_factor={candidate_factor} 非法，必须 >= 1.0。")
+    return candidate_factor
+
+
 def get_trade_days(start_date: str, end_date: str, exchange: str = "", *, cfg=None) -> list[pd.Timestamp]:
     return _get_trade_days_impl(start_date, end_date, exchange=exchange, cfg=cfg)
 
@@ -112,7 +119,11 @@ def _apply_board_filters(
             unique_days = pd.DatetimeIndex(date_series.drop_duplicates().sort_values())
             day_keep = pd.Series(False, index=unique_days)
             for code in board_codes:
-                board_series = get_board_time_series_cached(build_board_time_ok, code)
+                try:
+                    board_series = get_board_time_series_cached(build_board_time_ok, code)
+                except Exception as _e:
+                    log_warn(f"board_timing_skip: {code}: {_e}", logger)
+                    continue
                 day_keep |= board_series.reindex(unique_days, fill_value=False)
                 if bool(day_keep.all()):
                     break
@@ -126,33 +137,43 @@ def _apply_board_filters(
         true_mask = pd.Series(True, index=df_temp.index)
 
         for code in board_codes:
-            if spec.require_board_member:
-                members = get_board_members(code)
-                member_mask = stock_codes_upper.isin(members)
-            else:
-                member_mask = true_mask
-
-            if spec.use_board_timing:
-                if reuse_precomputed_board_time:
-                    time_mask = (
-                        df_temp["board_time_ok"]
-                        .fillna(False)
-                        .infer_objects(copy=False)
-                        .astype(bool)
-                    )
+            try:
+                if spec.require_board_member:
+                    members = get_board_members(code)
+                    member_mask = stock_codes_upper.isin(members)
                 else:
-                    if build_board_time_ok is None:
-                        raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
-                    board_series = get_board_time_series_cached(build_board_time_ok, code)
-                    time_mask = board_series.reindex(date_series, fill_value=False).astype(bool)
-                    time_mask.index = df_temp.index
-            else:
-                time_mask = true_mask
+                    member_mask = true_mask
 
-            per_board_keep = member_mask & time_mask
-            board_keep_mask = board_keep_mask | per_board_keep
-            if bool(board_keep_mask.all()):
-                break
+                if spec.use_board_timing:
+                    if reuse_precomputed_board_time:
+                        time_mask = (
+                            df_temp["board_time_ok"]
+                            .fillna(False)
+                            .infer_objects(copy=False)
+                            .astype(bool)
+                        )
+                    else:
+                        if build_board_time_ok is None:
+                            raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
+                        board_series = get_board_time_series_cached(build_board_time_ok, code)
+                        time_mask = board_series.reindex(date_series, fill_value=False).astype(bool)
+                        time_mask.index = df_temp.index
+                else:
+                    time_mask = true_mask
+
+                per_board_keep = member_mask & time_mask
+                board_keep_mask = board_keep_mask | per_board_keep
+                if bool(board_keep_mask.all()):
+                    break
+            except Exception as _e:
+                log_warn(f"board_filter_skip: {code}: {_e}", logger)
+                continue
+
+    # If no board code succeeded at all (all failed with exceptions),
+    # skip board filtering entirely to avoid removing all signals.
+    if not board_keep_mask.any():
+        log_warn("所有板块代码均无法获取数据，跳过板块过滤。", logger)
+        return df_temp
 
     df_temp["board_time_ok"] = board_keep_mask
     if not board_keep_mask.all():
@@ -292,6 +313,7 @@ def _sort_and_select_topn(
     spec,
     cfg,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, list[str], list[bool], int]:
+    df_temp = df_temp.copy()
     sort_spec_list = normalize_sort_spec(spec.sort_spec, allow_empty=False)
     sort_cols = [COL_TRADE_DATE]
     sort_asc = [True]
@@ -329,7 +351,7 @@ def _sort_and_select_topn(
             assume_normalized=True,
         )
 
-    candidate_factor = float(cfg.run.topn_candidate_factor or 1.0)
+    candidate_factor = _get_candidate_factor(cfg)
     candidate_n = max(int(math.ceil(float(spec.top_n) * candidate_factor)), int(spec.top_n))
     df_candidates = (
         df_sorted

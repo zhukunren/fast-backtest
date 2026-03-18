@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from importlib.metadata import PackageNotFoundError, version as dist_version
 import json
 import os
 import platform
@@ -347,29 +348,29 @@ def _config_snapshot(cfg) -> dict[str, Any]:
     }
 
 
+def _distribution_version(dist_name: str) -> str | None:
+    name = str(dist_name or "").strip()
+    if name == "":
+        return None
+    try:
+        value = dist_version(name)
+    except PackageNotFoundError:
+        return None
+    except Exception:
+        return None
+    value = str(value).strip()
+    return value or None
+
+
 def _version_snapshot() -> dict[str, Any]:
     versions = {
         "python": sys.version.split()[0],
         "platform": platform.platform(),
     }
-    try:
-        import numpy as np
-
-        versions["numpy"] = np.__version__
-    except Exception:
-        pass
-    try:
-        import pandas as pd
-
-        versions["pandas"] = pd.__version__
-    except Exception:
-        pass
-    try:
-        import joblib
-
-        versions["joblib"] = joblib.__version__
-    except Exception:
-        pass
+    for dist_name in ("numpy", "pandas", "joblib"):
+        resolved = _distribution_version(dist_name)
+        if resolved:
+            versions[dist_name] = resolved
     return versions
 
 

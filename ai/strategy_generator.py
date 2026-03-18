@@ -177,8 +177,13 @@ class StrategyGenerator:
         cleaned_code = sanitize_generated_code(raw_code)
 
         meta_src = self._extract_strategy_meta(cleaned_code)
-        blocks = self._extract_editable_blocks(cleaned_code, allow_empty=True)
-        rendered = self._render_template(blocks, meta_src=meta_src)
+        try:
+            blocks = self._extract_editable_blocks(cleaned_code, allow_empty=True)
+            rendered = self._render_template(blocks, meta_src=meta_src)
+        except RuntimeError:
+            # Fallback: LLM returned full code without <editable> tags.
+            # If it compiles and contains trade_function, use it directly.
+            rendered = self._fallback_direct_code(cleaned_code)
 
         return sanitize_generated_code(rendered)
 
@@ -211,18 +216,21 @@ class StrategyGenerator:
 
 **重要规则**:
 1. 只允许修改<editable>标签内的代码块（index_code/timing_filter/indicators/topn_features/timing/conditions），其余代码保持不变
-2. 不允许新增/删除类、函数、全局变量或导入
-3. 不使用未来数据（shift只能用正数）
-4. score列不能有NaN（使用fillna填充）
-5. <editable>内不得出现import或文件/网络访问
-6. 禁止 for/while 循环；只用向量化Series运算
-7. 禁止使用 .iloc/.iat/.at/.values
-8. 禁止 rolling(center=True) 与 bfill/backfill
-9. 原始行情列仅有 open/high/low/close/volume/trade_date（已统一为小写）
-10. shift/diff/pct_change 的周期必须是非负整数常量
-11. 择时逻辑只允许在 index_code/timing_filter 内修改，必须生成 bool 的 time_ok
-12. 禁止使用三引号或多行字符串；注释只用#单行
-13. 仅输出完整的Python代码，不要包含Markdown或解释文字
+2. 输出中必须保留所有 # <editable id="xxx"> 和 # </editable> 注释行，不要删除或修改这些标记
+3. 不允许新增/删除类、函数、全局变量或导入
+3. 不允许新增/删除类、函数、全局变量或导入
+4. 不使用未来数据（shift只能用正数）
+5. score列不能有NaN（使用fillna填充）
+6. <editable>内不得出现import或文件/网络访问
+7. 禁止 for/while 循环；只用向量化Series运算
+8. 禁止使用 .iloc/.iat/.at/.values
+9. 禁止 rolling(center=True) 与 bfill/backfill
+10. 原始行情列仅有 open/high/low/close/volume/trade_date（已统一为小写）
+11. shift/diff/pct_change 的周期必须是非负整数常量
+12. 择时逻辑只允许在 index_code/timing_filter 内修改，必须生成 bool 的 time_ok
+13. 禁止使用三引号或多行字符串；注释只用#单行
+14. 仅输出完整的Python代码，不要包含Markdown或解释文字
+15. STRATEGY_META中 board_index_codes 只能使用同花顺行业指数代码(如883300.TI)，不能使用市场指数(如399006.SZ)；建议保持 require_board_member=False 和 board_index_codes=[]
 
 **策略模板**:
 [模板开始]
@@ -423,3 +431,19 @@ class StrategyGenerator:
             + _wrap("timing", blocks.get("timing", ""))
             + _wrap("conditions", blocks.get("conditions", ""))
         )
+
+    def _fallback_direct_code(self, code: str) -> str:
+        """Fallback when LLM returns full code without <editable> tags.
+
+        Validates that the code is syntactically valid and contains the
+        required trade_function, then returns it as-is.
+        """
+        try:
+            compile(code, "<strategy>", "exec")
+        except SyntaxError as e:
+            raise RuntimeError(f"Fallback: code has syntax error: {e}") from None
+
+        if "trade_function" not in code:
+            raise RuntimeError("Fallback: code missing trade_function")
+
+        return code

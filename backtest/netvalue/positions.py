@@ -129,6 +129,16 @@ def _trade_cost_rates_from_config(cfg) -> tuple[float, float]:
     return buy_rate, sell_rate
 
 
+def _require_portfolio_fraction(value: object, *, name: str) -> float:
+    try:
+        pct = float(value)
+    except Exception as exc:
+        raise ConfigurationError(f"{name} 非法，必须是 (0, 1] 区间内的数值。") from exc
+    if not (0.0 < pct <= 1.0):
+        raise ConfigurationError(f"{name}={pct} 非法，必须在 (0, 1] 区间内。")
+    return pct
+
+
 def _apply_trade_return_cost_approx(
     trade_return: pd.Series,
     *,
@@ -268,6 +278,10 @@ def _simulate_cash_execution(
     buy_timing = str(buy_timing).strip().lower() or "next_open"
     cycle_buy_cash = 0.0
     cycle_sell_cash = 0.0
+    max_gross_exposure = _require_portfolio_fraction(
+        getattr(cfg.portfolio, "max_gross_exposure", 1.0),
+        name="portfolio.max_gross_exposure",
+    )
 
     for i in range(n):
         if shares <= 0 and pending_sell:
@@ -332,8 +346,7 @@ def _simulate_cash_execution(
                 exec_price = apply_slippage(open_price, "buy", tc.slippage_bps if cost_enabled else 0.0)
             close_i = close_arr[i]
             equity_est = cash + shares * close_i
-            max_gross = float(getattr(cfg.portfolio, "max_gross_exposure", 1.0) or 1.0)
-            target_total = equity_est * max_gross
+            target_total = equity_est * max_gross_exposure
             invested = shares * close_i
             remaining_target = max(target_total - invested, 0.0)
             budget = min(cash * (1 - cash_buffer_pct), remaining_target)
@@ -772,6 +785,10 @@ def add_position_and_returns_cash(
     if allow_intraday is None:
         allow_intraday = bool(policy.allow_intraday)
     buy_timing = _normalize_buy_timing(policy)
+    _require_portfolio_fraction(
+        getattr(cfg.portfolio, "max_single_position_pct", 1.0),
+        name="portfolio.max_single_position_pct",
+    )
 
     open_arr = pd.to_numeric(df["open"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
     close_arr = pd.to_numeric(df["close"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)

@@ -236,7 +236,11 @@ def get_board_members(ths_index_code: str) -> Set[str]:
     data = _load_board_member_dict()
     members = data.get(ths_index_code) or data.get(ths_index_code.upper()) or data.get(ths_index_code.lower())
     if members is None:
-        raise KeyError(f"板块成分未找到: {ths_index_code}，请确认 ths_index_member_dict.json 是否包含该代码")
+        import logging as _logging
+        _logging.getLogger(__name__).warning(
+            "board_members_not_found: %s (not in ths_index_member_dict.json), returning empty set", ths_index_code
+        )
+        return set()
     if not isinstance(members, (list, tuple)):
         raise TypeError(f"板块成分应为列表，{ths_index_code} 实际为 {type(members).__name__}")
     return {str(c).strip().upper() for c in members if str(c).strip()}

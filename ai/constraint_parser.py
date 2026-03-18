@@ -45,10 +45,10 @@ class ConstraintParser:
 
     # 支持的指标映射
     METRIC_PATTERNS = {
-        "cum_return": r"(累计收益率|累计收益|总收益率|总收益|收益率)",
-        "max_drawdown": r"(最大回撤|回撤|最大回撤率)",
-        "sharpe_ratio": r"(夏普比率|夏普|Sharpe)",
-        "win_rate": r"(胜率|盈利概率)",
+        "cum_return": r"(累计收益率|累计收益|总收益率|总收益|收益率|cum_return)",
+        "max_drawdown": r"(最大回撤|回撤|最大回撤率|max_drawdown)",
+        "sharpe_ratio": r"(夏普比率|夏普|Sharpe|sharpe_ratio)",
+        "win_rate": r"(胜率|盈利概率|win_rate)",
     }
 
     # 操作符映射

@@ -59,6 +59,12 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
         warnings.append(
             "build_topn_trade_segments_report=1 adds per-signal TopN segment extraction and slows down runs."
         )
+    try:
+        candidate_factor = float(getattr(cfg.run, "topn_candidate_factor", 1.0))
+        if candidate_factor < 1.0:
+            errors.append("run.topn_candidate_factor must be >= 1.0.")
+    except Exception as e:
+        errors.append(f"run.topn_candidate_factor invalid: {e}")
 
     # Transaction cost validation
     try:
@@ -89,9 +95,9 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
         if not (0 <= cfg.portfolio.cash_buffer_pct < 1):
             errors.append("portfolio.cash_buffer_pct must be in [0,1).")
         if not (0 < cfg.portfolio.max_gross_exposure <= 1.0):
-            warnings.append("portfolio.max_gross_exposure should be in (0,1].")
+            errors.append("portfolio.max_gross_exposure must be in (0,1].")
         if not (0 < cfg.portfolio.max_single_position_pct <= 1.0):
-            warnings.append("portfolio.max_single_position_pct should be in (0,1].")
+            errors.append("portfolio.max_single_position_pct must be in (0,1].")
     except Exception as e:
         warnings.append(f"portfolio config invalid: {e}")
 

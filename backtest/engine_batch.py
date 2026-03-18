@@ -4,8 +4,10 @@ Batch backtest orchestration extracted from backtest.engine.
 from __future__ import annotations
 
 from collections import OrderedDict
+from collections.abc import Mapping
 from dataclasses import is_dataclass, replace
 import os
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -302,6 +304,93 @@ def _requires_thread_backend(price_cache: object | None) -> bool:
     return price_cache is not None and not hasattr(price_cache, "slice_df")
 
 
+def _available_price_cache_codes(price_cache: object | None) -> set[str] | None:
+    if price_cache is None:
+        return None
+    if isinstance(price_cache, Mapping):
+        out: set[str] = set()
+        try:
+            for raw_code, value in price_cache.items():
+                code = str(raw_code or "").strip()
+                if code == "" or value is None:
+                    continue
+                out.add(code)
+        except Exception:
+            return None
+        return out
+    if hasattr(price_cache, "signature"):
+        try:
+            entries = price_cache.signature()
+        except Exception:
+            return None
+        out: set[str] = set()
+        for entry in entries:
+            if not isinstance(entry, tuple) or not entry:
+                return None
+            code = str(entry[0] or "").strip()
+            if code:
+                out.add(code)
+        return out
+    return None
+
+
+def _thread_backend_mysql_guard_message(
+    *,
+    price_cache: object | None,
+    stock_code_list: list[str],
+    n_jobs: int,
+) -> str | None:
+    if max(1, int(n_jobs or 1)) <= 1:
+        return None
+
+    available_codes = _available_price_cache_codes(price_cache)
+    normalized_codes = [str(code or "").strip() for code in stock_code_list if str(code or "").strip()]
+    if not normalized_codes:
+        return None
+
+    if available_codes is not None:
+        missing_codes = [code for code in normalized_codes if code not in available_codes]
+        if not missing_codes:
+            return None
+        unique_missing = sorted(set(missing_codes), key=str.casefold)
+        sample = ", ".join(unique_missing[:5])
+        coverage_msg = (
+            f"price_cache 未覆盖全部股票（缺失 {len(unique_missing)} 支，sample={sample}）"
+        )
+    elif price_cache is None:
+        coverage_msg = "未提供 price_cache"
+    else:
+        coverage_msg = f"无法证明 {type(price_cache).__name__} 已覆盖全部股票"
+
+    return (
+        "检测到 n_jobs>1 且 backend=threading，但 "
+        f"{coverage_msg}，worker 仍可能回退到 MySQL 实时读取。"
+        "当前 data/mysql_support 将 SQLAlchemy engine 固定为 "
+        "pool_size=1, max_overflow=0，多线程会共享单连接池并导致读取近似串行；"
+        "已显式回退串行模式。建议保留 loky，或预加载完整 SharedPriceFrameCache/price_cache，"
+        "或将 n_jobs=1。"
+    )
+
+
+def _resolve_parallel_backend(
+    backend_name: str,
+    *,
+    price_cache: object | None,
+    stock_code_list: list[str],
+    n_jobs: int,
+) -> tuple[str, str | None]:
+    if str(backend_name).strip().lower() != "threading":
+        return backend_name, None
+    guard_msg = _thread_backend_mysql_guard_message(
+        price_cache=price_cache,
+        stock_code_list=stock_code_list,
+        n_jobs=n_jobs,
+    )
+    if guard_msg is not None:
+        return "serial", guard_msg
+    return "threading", None
+
+
 def run_backtest_all_stocks(
     start_time: str,
     end_time: str,
@@ -315,7 +404,6 @@ def run_backtest_all_stocks(
     """
     批量回测所有股票。
     """
-    from joblib import Parallel, delayed
     from tqdm import tqdm
 
     if ctx is None:
@@ -376,6 +464,14 @@ def run_backtest_all_stocks(
         # In-memory OHLCV cache is cheap to share across threads but very expensive
         # to pickle/copy into loky worker processes on Windows.
         joblib_backend = "threading"
+    joblib_backend, thread_guard_msg = _resolve_parallel_backend(
+        joblib_backend,
+        price_cache=price_cache,
+        stock_code_list=stock_code_list,
+        n_jobs=int(n_jobs or 1),
+    )
+    if thread_guard_msg:
+        log_warn(thread_guard_msg)
     log_info(
         f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs} backend={joblib_backend}"
     )
@@ -403,7 +499,7 @@ def run_backtest_all_stocks(
         store.signals.signal_data_dict.clear()
         store.prices.stock_data_dict.clear()
 
-    quiet_run = bool(cfg.run.quiet)
+    quiet_run = bool(cfg.run.quiet) or not sys.stdout.isatty()
 
     def _iter_stock_codes():
         return stock_code_list if quiet_run else tqdm(stock_code_list)
@@ -432,6 +528,8 @@ def run_backtest_all_stocks(
         )
 
     def _run_parallel_results(backend_name: str):
+        from joblib import Parallel, delayed
+
         parallel_kwargs = dict(
             n_jobs=n_jobs,
             backend=backend_name,
@@ -485,7 +583,7 @@ def run_backtest_all_stocks(
             for code in _iter_stock_codes()
         )
 
-    if int(n_jobs) == 1:
+    if int(n_jobs) == 1 or joblib_backend == "serial":
         results_iter = _run_serial_results()
     else:
         if joblib_backend == "loky":
@@ -493,11 +591,21 @@ def run_backtest_all_stocks(
                 results_iter = _run_parallel_results("loky")
             except PermissionError as exc:
                 log_warn(f"Joblib loky 初始化失败，尝试回退 threading backend: {exc}")
-                try:
-                    results_iter = _run_parallel_results("threading")
-                except PermissionError as thread_exc:
-                    log_warn(f"Joblib threading 初始化失败，已回退串行模式: {thread_exc}")
+                fallback_backend, fallback_guard_msg = _resolve_parallel_backend(
+                    "threading",
+                    price_cache=price_cache,
+                    stock_code_list=stock_code_list,
+                    n_jobs=int(n_jobs or 1),
+                )
+                if fallback_guard_msg:
+                    log_warn(f"Joblib loky 初始化失败后禁止回退 threading: {fallback_guard_msg}")
                     results_iter = _run_serial_results()
+                else:
+                    try:
+                        results_iter = _run_parallel_results("threading")
+                    except PermissionError as thread_exc:
+                        log_warn(f"Joblib threading 初始化失败，已回退串行模式: {thread_exc}")
+                        results_iter = _run_serial_results()
         else:
             try:
                 results_iter = _run_parallel_results(joblib_backend)

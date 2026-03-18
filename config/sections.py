@@ -271,13 +271,18 @@ def build_tushare(parser: configparser.ConfigParser, *, backtest: BacktestConfig
 def build_ai(parser: configparser.ConfigParser) -> AIConfig:
     ai_provider = pick_env("AI_PROVIDER", parser.get("ai", "provider", fallback="qwen")).strip() or "qwen"
     provider_norm = ai_provider.lower()
-    default_key_env = "OPENAI_API_KEY" if provider_norm in {"openai", "codex"} else "QWEN_API_KEY"
-    default_model = "gpt-4o-mini" if provider_norm in {"openai", "codex"} else "qwen-plus"
-    default_base_url = (
-        "https://api.openai.com/v1"
-        if provider_norm in {"openai", "codex"}
-        else "https://dashscope.aliyuncs.com/compatible-mode/v1"
-    )
+    if provider_norm in {"anthropic", "claude"}:
+        default_key_env = "ANTHROPIC_API_KEY"
+        default_model = "claude-sonnet-4-20250514"
+        default_base_url = "https://api.anthropic.com"
+    elif provider_norm in {"openai", "codex"}:
+        default_key_env = "OPENAI_API_KEY"
+        default_model = "gpt-4o-mini"
+        default_base_url = "https://api.openai.com/v1"
+    else:
+        default_key_env = "QWEN_API_KEY"
+        default_model = "qwen-plus"
+        default_base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 
     ai_key_env = parser.get("ai", "api_key_env", fallback=default_key_env).strip() or default_key_env
     ai_key = pick_env(ai_key_env, parser.get("ai", "api_key", fallback="")).strip()

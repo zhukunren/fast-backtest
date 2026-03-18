@@ -9,6 +9,13 @@ import pandas as pd
 from core.normalizers import dedup_by_date_code
 
 
+def _get_candidate_factor(cfg) -> float:
+    candidate_factor = float(cfg.run.topn_candidate_factor)
+    if candidate_factor < 1.0:
+        raise ValueError(f"topn_candidate_factor={candidate_factor} 非法，必须 >= 1.0。")
+    return candidate_factor
+
+
 def load_candidate_signals(
     *,
     sort_cols: list[str],
@@ -25,13 +32,13 @@ def load_candidate_signals(
     """
     if cfg is None:
         raise ValueError("load_candidate_signals 需要显式传入 cfg")
-    candidate_factor = float(cfg.run.topn_candidate_factor or 1.0)
+    candidate_factor = _get_candidate_factor(cfg)
     if candidate_factor <= 1.0:
         return None
 
     cand_df = None
     if fast_pipeline:
-        cand_df = getattr(store, "merged_signals_candidates_df", None)
+        cand_df = getattr(getattr(store, "signals", None), "merged_signals_candidates_df", None)
     else:
         cand_path = os.path.join(str(signal_dir), "merged_signals_candidates.csv")
         if os.path.exists(cand_path):

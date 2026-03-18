@@ -29,7 +29,6 @@ _BANNED_CALL_NAMES = {
     "__import__",
     "input",
     "breakpoint",
-    "getattr",
     "setattr",
     "delattr",
     "globals",

@@ -22,6 +22,7 @@ def _make_cfg():
         run=SimpleNamespace(
             plot_net_value=False,
             build_topn_trade_segments_report=False,
+            topn_candidate_factor=0.0,
             exec_buy_timing="next_open",
             exec_sell_timing="signal_close",
             exec_shift_t1=False,
@@ -63,16 +64,30 @@ def main():
     _assert_contains(errors, "portfolio.empty_reentry_mode invalid")
     _assert_contains(errors, "portfolio.initial_capital must be positive")
     _assert_contains(errors, "portfolio.cash_buffer_pct must be in [0,1).")
+    _assert_contains(errors, "portfolio.max_gross_exposure must be in (0,1].")
+    _assert_contains(errors, "portfolio.max_single_position_pct must be in (0,1].")
     _assert_contains(errors, "trade_constraints limit pct must be non-negative")
+    _assert_contains(errors, "run.topn_candidate_factor must be >= 1.0.")
 
     _assert_contains(warnings, "tushare.token is empty")
     _assert_contains(warnings, "mysql.driver contains whitespace")
     _assert_contains(warnings, "n_jobs=0 is non-positive")
-    _assert_contains(warnings, "portfolio.max_gross_exposure")
-    _assert_contains(warnings, "portfolio.max_single_position_pct")
     _assert_contains(warnings, "trade_constraints max_participation_rate")
 
     print("[OK] config_validation basic")
+
+
+def test_validate_config_rejects_candidate_factor_below_one():
+    cfg = _make_cfg()
+    errors, _warnings = validate_config(cfg)
+    _assert_contains(errors, "run.topn_candidate_factor must be >= 1.0.")
+
+
+def test_validate_config_rejects_invalid_portfolio_caps():
+    cfg = _make_cfg()
+    errors, _warnings = validate_config(cfg)
+    _assert_contains(errors, "portfolio.max_gross_exposure must be in (0,1].")
+    _assert_contains(errors, "portfolio.max_single_position_pct must be in (0,1].")
 
 
 if __name__ == "__main__":

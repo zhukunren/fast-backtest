@@ -58,13 +58,6 @@ python tools/benchmark_ai_models.py `
   --max-iters 2 --candidate-count 3
 ```
 
-### 投稿证据整理
-```powershell
-python tools/build_submission_evidence.py --run-checks
-```
-
----
-
 ## 配置速查（常用开关）
 - 回测窗口：`[backtest] start_time/end_time/offset_days`
 - 运行模式：`[run] run_mode=curve|assess|single`（`signal` 作为 `single` 别名）

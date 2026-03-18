@@ -126,3 +126,36 @@ def test_add_position_and_returns_cash_requires_execution_policy():
     cfg = _fake_cfg()
     with pytest.raises(ConfigurationError, match="execution_policy 不能为空"):
         add_position_and_returns_cash(df, initial_capital=1000.0, cfg=cfg)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("max_gross_exposure", 0.0),
+        ("max_single_position_pct", 0.0),
+    ],
+)
+def test_add_position_and_returns_cash_rejects_invalid_portfolio_caps(field: str, value: float):
+    df = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02", "2024-01-03"],
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "open": [10.0, 11.0],
+            "close": [10.5, 10.8],
+            "high": [10.6, 11.1],
+            "low": [9.8, 10.7],
+            "direction": ["buy", "sell"],
+            "volume": [1000, 1000],
+        }
+    )
+    cfg = _fake_cfg()
+    setattr(cfg.portfolio, field, value)
+    policy = SimpleNamespace(buy_timing="next_open", sell_timing="signal_close", allow_intraday=False)
+
+    with pytest.raises(ConfigurationError, match=field):
+        add_position_and_returns_cash(
+            df,
+            initial_capital=1000.0,
+            execution_policy=policy,
+            cfg=cfg,
+        )

@@ -34,6 +34,16 @@ from .portfolio_allocator import allocate_weights
 logger = logging.getLogger(__name__)
 
 
+def _require_fraction(value: object, *, name: str) -> float:
+    try:
+        pct = float(value)
+    except Exception as exc:
+        raise DataValidationError(f"{name} 非法，必须是 (0, 1] 区间内的数值。") from exc
+    if not (0.0 < pct <= 1.0):
+        raise DataValidationError(f"{name}={pct} 非法，必须在 (0, 1] 区间内。")
+    return pct
+
+
 def _build_price_meta(df_price: pd.DataFrame) -> dict[str, Any]:
     dates = pd.to_datetime(df_price[COL_TRADE_DATE], errors="raise").dt.normalize().to_numpy(dtype="datetime64[ns]")
     meta: dict[str, Any] = {
@@ -323,6 +333,14 @@ def run_broker_portfolio(
     constraints = cfg.trade_constraints
     pending_exits: dict[str, str] = {}
     budget_price_field = "open" if buy_timing == "next_open" else "close"
+    max_gross_exposure = _require_fraction(
+        getattr(cfg.portfolio, "max_gross_exposure", 1.0),
+        name="portfolio.max_gross_exposure",
+    )
+    max_single_position_pct = _require_fraction(
+        getattr(cfg.portfolio, "max_single_position_pct", 1.0),
+        name="portfolio.max_single_position_pct",
+    )
 
     daily_rows = []
     max_positions_cfg = int(cfg.portfolio.max_positions) if cfg.portfolio.max_positions is not None else 0
@@ -479,8 +497,7 @@ def run_broker_portfolio(
             )
             weight_map = {code: w for code, w in weights}
 
-            max_gross = float(cfg.portfolio.max_gross_exposure or 1.0)
-            target_total = equity_for_budget * max_gross
+            target_total = equity_for_budget * max_gross_exposure
             remaining_target = max(target_total - invested_value, 0.0)
             available_cash = broker.cash * (1 - float(cfg.portfolio.cash_buffer_pct))
             if available_cash < 0:
@@ -525,13 +542,12 @@ def run_broker_portfolio(
                 if weight <= 0:
                     continue
                 budget = available_cash * weight
-                max_single = float(cfg.portfolio.max_single_position_pct or 1.0)
                 existing_value = 0.0
                 pos = broker.positions.get(plan.stock_code)
                 if pos is not None:
                     ref_price = close_map_for_budget.get(plan.stock_code, price)
                     existing_value = float(pos.qty) * float(ref_price)
-                max_allowed = equity_for_budget * max_single
+                max_allowed = equity_for_budget * max_single_position_pct
                 remaining_allow = max(max_allowed - existing_value, 0.0)
                 budget = min(budget, remaining_allow)
                 if budget <= 0:

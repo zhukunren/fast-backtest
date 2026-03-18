@@ -117,8 +117,10 @@ class BacktestExecutor:
                 strategy=strategy,
             )
         except Exception as e:
+            import traceback as _tb
+            tb_str = _tb.format_exc()
             self.logger.exception("回测执行失败: %s", e)
-            raise RuntimeError(f"回测执行失败: {e}") from None
+            raise RuntimeError(f"回测执行失败: {e}\n{tb_str}") from None
 
         if merged_df is None or merged_df.empty:
             self.logger.error("回测结果为空")

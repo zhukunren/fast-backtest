@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import builtins
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -129,6 +130,43 @@ def test_run_backtest_all_stocks_uses_ctx_cache_and_stock_list():
     assert seen == [("AAA.SZ", price_cache), ("BBB.SZ", price_cache)]
 
 
+def test_run_backtest_all_stocks_serial_path_does_not_import_joblib():
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 1
+    store = create_store()
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        store=store,
+        stock_code_list=("AAA.SZ",),
+    )
+    original_import = builtins.__import__
+
+    def _guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if str(name) == "joblib" or str(name).startswith("joblib."):
+            raise AssertionError("serial path should not import joblib")
+        return original_import(name, globals, locals, fromlist, level)
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    with patch("builtins.__import__", side_effect=_guarded_import):
+        with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+            results = run_backtest_all_stocks(
+                "20240101",
+                "20240131",
+                trade_func=lambda df: df,
+                store=store,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert [row["stock_code"] for row in results] == ["AAA.SZ"]
+
+
 def test_run_backtest_all_stocks_switches_to_threading_when_price_cache_present():
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 2
@@ -174,7 +212,7 @@ def test_run_backtest_all_stocks_switches_to_threading_when_price_cache_present(
     assert captured["backend"] == "threading"
 
 
-def test_run_backtest_all_stocks_falls_back_to_threading_when_loky_init_denied():
+def test_run_backtest_all_stocks_blocks_unsafe_threading_mysql_reads():
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 2
     store = create_store()
@@ -186,30 +224,88 @@ def test_run_backtest_all_stocks_falls_back_to_threading_when_loky_init_denied()
         store=store,
         stock_code_list=("AAA.SZ",),
     )
-    captured: list[dict[str, object]] = []
 
-    class _FakeParallel:
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    class _ForbiddenParallel:
         def __init__(self, **kwargs):
-            captured.append(dict(kwargs))
-            if kwargs.get("backend") == "loky":
-                raise PermissionError(13, "拒绝访问。")
+            raise AssertionError("unsafe threading path should downgrade to serial before Parallel")
 
-        def __call__(self, tasks):
-            list(tasks)
-            return []
-
-    with patch.dict("os.environ", {}, clear=False):
-        with patch("joblib.Parallel", _FakeParallel):
+    with patch.dict("os.environ", {"JOBLIB_BACKEND": "threading"}, clear=False):
+        with patch("joblib.Parallel", _ForbiddenParallel):
             with patch("backtest.engine_batch.log_warn") as warn_mock:
-                run_backtest_all_stocks(
-                    "20240101",
-                    "20240131",
-                    trade_func=lambda df: df,
-                    store=store,
-                    execution_policy=ctx.execution_policy,
-                    compute_metrics_override=False,
-                    ctx=ctx,
-                )
+                with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+                    results = run_backtest_all_stocks(
+                        "20240101",
+                        "20240131",
+                        trade_func=lambda df: df,
+                        store=store,
+                        execution_policy=ctx.execution_policy,
+                        compute_metrics_override=False,
+                        ctx=ctx,
+                    )
+
+    assert [row["stock_code"] for row in results] == ["AAA.SZ"]
+    warn_mock.assert_called_once()
+    assert "pool_size=1" in str(warn_mock.call_args[0][0])
+    assert "已显式回退串行模式" in str(warn_mock.call_args[0][0])
+
+
+def test_run_backtest_all_stocks_falls_back_to_threading_when_loky_init_denied():
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 2
+    store = create_store()
+    shared_cache = SharedPriceFrameCache.from_frames(
+        {
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "stock_code": ["AAA.SZ"],
+                    "open": [1.0],
+                    "high": [1.0],
+                    "low": [1.0],
+                    "close": [1.0],
+                }
+            )
+        }
+    )
+    captured: list[dict[str, object]] = []
+    try:
+        ctx = create_backtest_context(
+            cfg=cfg,
+            spec=_make_spec(),
+            execution_policy=_make_policy(),
+            risk_cfg=None,
+            store=store,
+            price_cache=shared_cache,
+            stock_code_list=("AAA.SZ",),
+        )
+
+        class _FakeParallel:
+            def __init__(self, **kwargs):
+                captured.append(dict(kwargs))
+                if kwargs.get("backend") == "loky":
+                    raise PermissionError(13, "拒绝访问。")
+
+            def __call__(self, tasks):
+                list(tasks)
+                return []
+
+        with patch.dict("os.environ", {}, clear=False):
+            with patch("joblib.Parallel", _FakeParallel):
+                with patch("backtest.engine_batch.log_warn") as warn_mock:
+                    run_backtest_all_stocks(
+                        "20240101",
+                        "20240131",
+                        trade_func=lambda df: df,
+                        store=store,
+                        execution_policy=ctx.execution_policy,
+                        compute_metrics_override=False,
+                        ctx=ctx,
+                    )
+    finally:
+        shared_cache.cleanup()
 
     assert [row["backend"] for row in captured] == ["loky", "threading"]
     warn_mock.assert_called_once()
@@ -220,13 +316,19 @@ def test_run_backtest_all_stocks_falls_back_to_serial_when_joblib_backends_denie
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 2
     store = create_store()
-    ctx = create_backtest_context(
-        cfg=cfg,
-        spec=_make_spec(),
-        execution_policy=_make_policy(),
-        risk_cfg=None,
-        store=store,
-        stock_code_list=("AAA.SZ",),
+    shared_cache = SharedPriceFrameCache.from_frames(
+        {
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "stock_code": ["AAA.SZ"],
+                    "open": [1.0],
+                    "high": [1.0],
+                    "low": [1.0],
+                    "close": [1.0],
+                }
+            )
+        }
     )
     captured: list[dict[str, object]] = []
 
@@ -241,19 +343,31 @@ def test_run_backtest_all_stocks_falls_back_to_serial_when_joblib_backends_denie
     def _fake_backtest_one_stock(stock_code, *args, **kwargs):
         return {"stock_code": stock_code, "_t_read_sec": 0.0}
 
-    with patch.dict("os.environ", {}, clear=False):
-        with patch("joblib.Parallel", _FakeParallel):
-            with patch("backtest.engine_batch.log_warn") as warn_mock:
-                with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
-                    results = run_backtest_all_stocks(
-                        "20240101",
-                        "20240131",
-                        trade_func=lambda df: df,
-                        store=store,
-                        execution_policy=ctx.execution_policy,
-                        compute_metrics_override=False,
-                        ctx=ctx,
-                    )
+    try:
+        ctx = create_backtest_context(
+            cfg=cfg,
+            spec=_make_spec(),
+            execution_policy=_make_policy(),
+            risk_cfg=None,
+            store=store,
+            price_cache=shared_cache,
+            stock_code_list=("AAA.SZ",),
+        )
+        with patch.dict("os.environ", {}, clear=False):
+            with patch("joblib.Parallel", _FakeParallel):
+                with patch("backtest.engine_batch.log_warn") as warn_mock:
+                    with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+                        results = run_backtest_all_stocks(
+                            "20240101",
+                            "20240131",
+                            trade_func=lambda df: df,
+                            store=store,
+                            execution_policy=ctx.execution_policy,
+                            compute_metrics_override=False,
+                            ctx=ctx,
+                        )
+    finally:
+        shared_cache.cleanup()
 
     assert [row["backend"] for row in captured] == ["loky", "threading"]
     assert [row["stock_code"] for row in results] == ["AAA.SZ"]
