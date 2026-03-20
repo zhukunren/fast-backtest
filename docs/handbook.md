@@ -2,15 +2,14 @@
 
 ## 1. 项目定位
 
-急速回测系统用于 A 股策略回测，支持三类运行模式：
+急速回测系统用于 A 股策略回测，并扩展出独立的因子研究子系统。当前支持两条主线：
 
-1. `curve`：组合净值曲线
-2. `assess`：平均每笔收益率评估
-3. `single`：单票回测（`signal` / `single_stock` 别名）
+1. `curve` / `assess` / `single` 回测执行链
+2. `factors/` + `factorlab/` 因子研究链
 
 ## 2. 目录分层
 
-```
+```text
 main.py                  # 程序入口（薄封装）
 app/                     # 应用生命周期编排（校验、策略加载、执行、汇总、元数据）
   application.py         #   主应用类 BacktestApplication
@@ -39,6 +38,24 @@ strategies/              # 策略函数与策略元信息
   custom/                #   用户自定义策略 (gitignored)
   templates/             #   策略模板
   generated/             #   AI 生成策略 (gitignored)
+factors/                 # 因子定义域
+  base.py                #   因子元信息、输出契约、build_factor 适配
+  loader.py              #   因子模块加载与源码定位
+  builtin/               #   内置基线因子
+  templates/             #   因子模板
+  generated/             #   生成因子（预留）
+factorlab/               # 因子研究域
+  schema.py              #   评估请求/结果/注册表 dataclass
+  validator.py           #   因子结构校验
+  security.py            #   因子源码安全校验
+  labels.py              #   forward return 标签
+  neutralizer.py         #   市值/行业中性化
+  evaluator.py           #   RankIC / ICIR / 分组收益 / 单调性
+  selector.py            #   质量门槛与因子池相关性
+  registry.py            #   因子注册表（JSONL）
+  bridge.py              #   因子接入策略层的桥接接口
+  runner.py              #   因子研究运行器
+  __init__.py            #   惰性导出，避免 factors/factorlab 环路
 data/                    # 行情与交易日历读取
   data_loader.py         #   数据 Facade
   local_source.py        #   本地 CSV 数据源
@@ -64,14 +81,14 @@ backtest/                # 回测域逻辑
   netvalue/              #   净值: 持仓收益、合并、绘图
   evaluation/            #   评估: assess 模式、交易段汇总
   risk_control.py        #   风控
-ai/                      # AI 策略生成框架（Qwen 集成）
+ai/                      # AI 策略生成框架（历史路径，当前不作为因子域入口）
 web/                     # 策略库浏览器与回测 Web 服务
   server.py              #   Flask 服务入口
   library.py             #   策略库管理
   data_reader.py         #   数据读取
   backtest_runner.py     #   Web 回测执行
   qualified/             #   经验证的 AI 生成策略存档（原 qualified_functions/）
-tools/                   # 辅助脚本（切片核验、性能、多策略批测）
+tools/                   # 辅助脚本（切片核验、性能、多策略批测、因子评估）
 tests/                   # 单测与 smoke
 docs/                    # 项目文档
 ```
@@ -150,7 +167,10 @@ docs/                    # 项目文档
 3. `config/sections.py`：按 section 组装
 4. `config/app_config.py`：Facade + 缓存
 
-其中 AI 生成参数位于 `[ai]`，回测诊断与多起始点稳健性参数位于独立的 `[diagnostics]`。
+其中：
+- AI 生成参数位于 `[ai]`
+- 回测诊断与多起始点稳健性参数位于独立的 `[diagnostics]`
+- 因子研究参数位于独立的 `[factors]`
 
 统一获取方式：
 
@@ -159,9 +179,22 @@ from config import get_config
 cfg = get_config()
 ```
 
+### 6.1 因子子系统运行契约
+
+因子域通过独立入口运行，不嵌入主回测链：
+
+- 入口：`tools/evaluate_factor.py`
+- 运行器：`factorlab.runner.FactorResearchRunner`
+- 输入：因子模块（路径或 import path）+ 时间窗口 + `[factors]` 配置
+- 过程：股票池加载 -> 因子面板计算 -> forward return 标签 -> train/validation/test 切分 -> RankIC/ICIR/分组收益 -> 注册表/产物写入
+- 策略接入接口：`factorlab.bridge.attach_factor_module()` / `attach_factor_modules()` / `attach_registered_factors()`
+- 批准因子列表：`factorlab.registry.FactorRegistry.load_approved_factor_refs()`
+
+推荐的策略侧接入方式是在模板 `indicators` 区显式调用桥接函数，而不是把因子逻辑塞回主回测链。可直接参考 `strategies/templates/factor_driven_template.py`。
+
 ## 7. 输出目录结构
 
-```
+```text
 output/
   signal_data/              # 信号数据（merged_signals.csv 等）
   stock_data/               # 股票行情缓存
@@ -173,6 +206,7 @@ output/
                            # 以及主程序回测诊断 <run_id>_diagnostics.json
   logs/                     # 回测日志
   multi_strategy/           # 多策略批量回测结果
+  factorlab/                # 因子研究产物（summary/panel/registry 等）
 ```
 
 所有输出目录在 `.gitignore` 中已排除。清理方式：
@@ -205,6 +239,12 @@ python tools/multi_strategy_backtest.py
 python main.py
 ```
 
+因子评估：
+
+```bash
+python tools/evaluate_factor.py factors.builtin.price_volume_trend
+```
+
 Web 策略库浏览器：
 
 ```bash
@@ -219,3 +259,5 @@ python -m web
 4. `FAST_PIPELINE=1` 为默认内存模式；`CLEAR_ALL_TABLES=1` 仅清理配置输出目录。
 5. 测试临时目录统一放在 `_pytest_tmp/`（已 gitignored），conftest.py 自动清理旧运行。
 6. 避免在 print 日志中使用 emoji（Windows GBK 编码兼容）。
+7. 因子域保持与主回测链解耦；若要接入策略层，优先走 `factorlab.bridge`，不要把研究逻辑塞进 `backtest/`。
+

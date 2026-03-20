@@ -1,9 +1,10 @@
 # Strategy Templates
 
-This folder contains the canonical template used for AI or manual strategy creation.
+This folder contains canonical templates used for AI or manual strategy creation.
 
-## Template
+## Templates
 - `template.py`: TopN derived from portfolio 5x2 starter with clear `<editable>` blocks.
+- `factor_driven_template.py`: factor-aware strategy template; approved factors enter through `factorlab.bridge` instead of being hardcoded inside the strategy.
 - Imports shared helpers from `strategies/strategy_utils.py` (do not duplicate these).
 - State machine runs in the backtest engine; strategies only emit RAW signals.
 - JIT applies when `performance.state_machine_jit=1` (no shift warnings).
@@ -11,8 +12,10 @@ This folder contains the canonical template used for AI or manual strategy creat
 
 ## How to Use
 1. Copy the template to `strategies/builtin/` (tracked) or `strategies/generated/` (temporary).
-2. Edit only the `<editable>` blocks plus `STRATEGY_META`. Enable timing via `STRATEGY_META["use_index_timing"]`.
-3. Risk control is configured in `STRATEGY_META["risk_control"]` with independent `enable_nv` / `enable_dd` toggles.
+2. Edit only the `<editable>` blocks plus `STRATEGY_META`.
+3. For factor injection, either:
+   - set `factor_specs=[("alias", "factor.module_or_path")]`, or
+   - enable `use_registered_factors=1` and let the template load approved factors from `output/factorlab/registry.jsonl`.
 4. Point the runner to your module:
    ```powershell
    $env:STRATEGY_MODULE="strategies.builtin.my_strategy"
@@ -24,6 +27,7 @@ This folder contains the canonical template used for AI or manual strategy creat
 - `topn_features`: compute ranking columns used by `sort_spec` (required).
 - `timing`: optional index timing filter.
 - `conditions`: define `buy_cond` / `sell_cond`.
+- `factor_attach` (factor-driven template): attach approved factors into the strategy dataframe.
 
 ## Rules
 - Do not edit the signal generation block.

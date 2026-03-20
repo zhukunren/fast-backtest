@@ -1,6 +1,6 @@
 # 全市场回测系统（重构版）
 
-高效的股票批量回测与组合引擎，覆盖 TopN 择股、T+1 执行、滚动组合、交易成本/约束以及 AI 策略生成。
+高效的股票批量回测与组合引擎，覆盖 TopN 择股、T+1 执行、滚动组合、交易成本/约束、回测诊断，以及独立的因子研究子系统。
 
 ---
 
@@ -10,11 +10,12 @@
 - `docs/architecture/CURRENT_ARCHITECTURE.md`（当前架构总览）
 - `docs/validation/pydantic.md`（数据校验）
 - `docs/ai/README.md`（AI 工作流）
+- `docs/factor_subsystem_implementation_plan.md`（独立因子子系统实施记录）
 
 ---
 
 ## 核心特性
-- 单票批量回测 → TopN 合并 → 滚动组合（`legacy` / `slot` / `broker`）
+- 单票批量回测 -> TopN 合并 -> 滚动组合（`legacy` / `slot` / `broker`）
 - A 股执行语义：买入 T+1 open，卖出 `signal_close` 或 `next_open`；支持 T+1 顺延与同日进出开关
 - FAST_PIPELINE 内存模式 / 磁盘输出双模式
 - 交易成本、涨跌停/停牌/成交量约束（`legacy` / `slot` / `broker`）
@@ -23,6 +24,7 @@
 - 引擎语义：`legacy`=无现金账户（收益率法，成本按费率近似扣减），`slot`=槽位现金管理，`broker`=组合现金池+订单撮合
 - `legacy`/`slot` 路线同样执行停牌/涨跌停约束，并按候补顺序递补，无法成交则留空；`broker` 路线也会读取候补信号并按优先级下单
 - 离线 smoke 测试（运行时自动生成本地样例数据）；AI（Qwen/OpenAI/Codex 兼容）生成策略可直接回测
+- 独立因子研究子系统：模板因子、静态/安全校验、RankIC/ICIR/分组收益评估、注册表、桥接接口与离线 CLI
 
 ---
 
@@ -35,13 +37,18 @@ pip install -r requirements.txt
 ```
 
 ### 数据库模式（默认）
-1) 配置 `config/config.ini` 或 `config/config.local.ini` 的 MySQL / Tushare  
-2) 选择策略：`$env:STRATEGY_MODULE="strategies.builtin.breakout_20"`  
-3) 运行：`python main.py`
+1. 配置 `config/config.ini` 或 `config/config.local.ini` 的 MySQL / Tushare
+2. 选择策略：`$env:STRATEGY_MODULE="strategies.builtin.breakout_20"`
+3. 运行：`python main.py`
 
 ### 离线样例（无需 DB/Tushare）
 ```powershell
 python tests/test_offline_smoke.py
+```
+
+### 因子评估入口
+```powershell
+python tools/evaluate_factor.py factors.builtin.price_volume_trend
 ```
 
 ### 一键冒烟 / CI
@@ -70,6 +77,7 @@ python tools/benchmark_ai_models.py `
 - 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`n_jobs` / `batch_size`
 - AI：`[ai] provider=qwen|openai|codex`，`model`，`api_key/base_url/output_dir`，`candidates_per_iter`，`candidate_gen_workers`
 - 诊断：`[diagnostics] enabled`，`multi_start_*`，`robust_lambda/robust_gamma`，`max_top1_profit_share`，`max_trade_return_hhi`，`min_multi_start_robust_score`
+- 因子：`[factors] output_dir/registry_path/horizons/quantiles/min_cross_section_size/max_stocks_per_run`，`neutralize_size/neutralize_industry`，`min_validation_rankic/min_validation_icir/min_coverage_ratio/max_corr_with_pool`
 
 详解见 `docs/handbook.md`。
 
@@ -78,6 +86,7 @@ python tools/benchmark_ai_models.py `
 ## 输出与日志
 - FAST_PIPELINE=1：中间结果保存在内存 `core/global_store`
 - FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / return_date_with_returns / net_value_unique_date）
+- 因子研究默认输出：`output/factorlab/`
 - 运行元信息：`output/run_meta/<run_id>.json`
 - 主程序回测诊断：`output/run_meta/<run_id>_diagnostics.json`
 - 运行元信息包含 Git 信息与数据清单；若设置 `LOCAL_DATA_DIR`，默认会写入 `<LOCAL_DATA_DIR>/manifest.json`（可用 `DATA_MANIFEST_WRITE=0` 关闭）
@@ -93,13 +102,15 @@ python tools/benchmark_ai_models.py `
 - 执行语义：`python tests/test_execution_semantics.py`
 - 风控/约束：`python tests/test_risk_control.py`，`python tests/test_risk_config.py`，`python tests/test_segment_order.py`
 - 离线：`python tests/test_offline_smoke.py`
+- 因子域：`python -m pytest tests/test_factor_loader.py tests/test_factor_bridge.py tests/test_factor_evaluator.py tests/test_factor_runner_offline.py -q`
 - 端到端一致性：`python tests/test_end_to_end_consistency.py`
 - 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线）
 
 ---
 
 ## 文档导航
-`docs/README.md` → 索引  
-`docs/handbook.md` → 详细手册  
-`docs/ai/README.md` → AI 工作流  
-`docs/validation/pydantic.md` → Pydantic 校验
+`docs/README.md` -> 索引
+`docs/handbook.md` -> 详细手册
+`docs/ai/README.md` -> AI 工作流
+`docs/factor_subsystem_implementation_plan.md` -> 因子域实施记录
+`docs/validation/pydantic.md` -> Pydantic 校验

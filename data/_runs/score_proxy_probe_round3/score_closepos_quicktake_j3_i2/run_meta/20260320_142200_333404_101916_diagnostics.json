@@ -1,0 +1,308 @@
+{
+  "window": {
+    "start_time": "20230101",
+    "end_time": "20251231",
+    "num_days": 727
+  },
+  "metrics": {
+    "cum_return": 2.0499978489211887,
+    "annualized_return": 0.47188113997816794,
+    "max_drawdown": 0.156249490526335,
+    "sharpe_ratio": 1.8543803070860048,
+    "num_days": 727.0
+  },
+  "trade_diagnostics": {
+    "trade_count": 305.0,
+    "win_rate": 0.5278688524590164,
+    "avg_trade_return": 0.016323282769547212,
+    "stock_equal_avg_trade_return": 0.017588525200762747
+  },
+  "concentration": {
+    "slot_count": 6,
+    "top1_slot_profit_share": 0.7699672444767791,
+    "top3_slot_profit_share": 0.9426969360985095,
+    "slot_profit_hhi": 0.6109585122046718,
+    "effective_slot_count": 1.636772350370329,
+    "drop_top1_cum_return": 0.46493428402794845,
+    "drop_top1_sharpe_ratio": 1.311431780175874,
+    "slots": [
+      {
+        "slot": "df_1_1",
+        "final_net_value": 10.510381389359443,
+        "profit": 9.510381389359443,
+        "positive_profit": 9.510381389359443,
+        "positive_profit_share": 0.7699672444767791
+      },
+      {
+        "slot": "df_1_2",
+        "final_net_value": 2.385992584409991,
+        "profit": 1.385992584409991,
+        "positive_profit": 1.385992584409991,
+        "positive_profit_share": 0.11221094584885917
+      },
+      {
+        "slot": "df_2_1",
+        "final_net_value": 1.7475075824774866,
+        "profit": 0.7475075824774866,
+        "positive_profit": 0.7475075824774866,
+        "positive_profit_share": 0.060518745772871134
+      },
+      {
+        "slot": "df_2_2",
+        "final_net_value": 1.4814575189126404,
+        "profit": 0.48145751891264044,
+        "positive_profit": 0.48145751891264044,
+        "positive_profit_share": 0.03897914331643443
+      },
+      {
+        "slot": "df_3_1",
+        "final_net_value": 1.2263310219522914,
+        "profit": 0.22633102195229138,
+        "positive_profit": 0.22633102195229138,
+        "positive_profit_share": 0.018323920585056233
+      },
+      {
+        "slot": "df_3_2",
+        "final_net_value": 0.9483169964152808,
+        "profit": -0.05168300358471922,
+        "positive_profit": 0.0,
+        "positive_profit_share": 0.0
+      }
+    ],
+    "trade_count": 305.0,
+    "win_rate": 0.5278688524590164,
+    "avg_trade_return": 0.016323282769547212,
+    "stock_equal_avg_trade_return": 0.017588525200762747,
+    "trade_return_hhi": 0.011816828365011297,
+    "top_trade_return_share": 0.03183183897501055,
+    "top3_trade_return_share": 0.07877919158988815,
+    "top_decile_trimmed_avg_trade_return": -7.534273989522917e-06,
+    "stock_contributions": [
+      {
+        "stock_code": "301169.SZ",
+        "return_sum": 0.3132570101211216,
+        "positive_return_share": 0.03367121820493333
+      },
+      {
+        "stock_code": "688382.SH",
+        "return_sum": 0.2537065059380603,
+        "positive_return_share": 0.02727028237340522
+      },
+      {
+        "stock_code": "301120.SZ",
+        "return_sum": 0.23770965876229022,
+        "positive_return_share": 0.025550820990440277
+      },
+      {
+        "stock_code": "300058.SZ",
+        "return_sum": 0.2375102945834655,
+        "positive_return_share": 0.02552939182987701
+      },
+      {
+        "stock_code": "300600.SZ",
+        "return_sum": 0.22429906542056077,
+        "positive_return_share": 0.024109349610462523
+      },
+      {
+        "stock_code": "688323.SH",
+        "return_sum": 0.22031250000000013,
+        "positive_return_share": 0.02368084359199533
+      },
+      {
+        "stock_code": "301326.SZ",
+        "return_sum": 0.21721311475409832,
+        "positive_return_share": 0.02334769836764565
+      },
+      {
+        "stock_code": "300426.SZ",
+        "return_sum": 0.186726659167604,
+        "positive_return_share": 0.02007078495411676
+      },
+      {
+        "stock_code": "300240.SZ",
+        "return_sum": 0.18271954674220958,
+        "positive_return_share": 0.019640070389117924
+      },
+      {
+        "stock_code": "688651.SH",
+        "return_sum": 0.18184163012638632,
+        "positive_return_share": 0.01954570531193835
+      },
+      {
+        "stock_code": "300228.SZ",
+        "return_sum": 0.17420212765957444,
+        "positive_return_share": 0.018724554160563667
+      },
+      {
+        "stock_code": "300493.SZ",
+        "return_sum": 0.17194570135746612,
+        "positive_return_share": 0.018482016500026517
+      },
+      {
+        "stock_code": "300479.SZ",
+        "return_sum": 0.16044776119402981,
+        "positive_return_share": 0.01724613146109111
+      },
+      {
+        "stock_code": "300409.SZ",
+        "return_sum": 0.15972696245733764,
+        "positive_return_share": 0.01716865459461774
+      },
+      {
+        "stock_code": "301070.SZ",
+        "return_sum": 0.1578947368421053,
+        "positive_return_share": 0.016971713212628227
+      },
+      {
+        "stock_code": "300378.SZ",
+        "return_sum": 0.153769511790103,
+        "positive_return_share": 0.01652830301466739
+      },
+      {
+        "stock_code": "300508.SZ",
+        "return_sum": 0.15325316065371575,
+        "positive_return_share": 0.01647280171311012
+      },
+      {
+        "stock_code": "300380.SZ",
+        "return_sum": 0.14959568733153628,
+        "positive_return_share": 0.016079668987166618
+      },
+      {
+        "stock_code": "300308.SZ",
+        "return_sum": 0.14018165176371178,
+        "positive_return_share": 0.015067777678906158
+      },
+      {
+        "stock_code": "300461.SZ",
+        "return_sum": 0.13837535014005597,
+        "positive_return_share": 0.014873622802402281
+      }
+    ]
+  },
+  "actual_trade_segments_summary": {
+    "实际交易段交易笔数": 305.0,
+    "实际交易段收益率为正的交易笔数": 161.0,
+    "实际交易段收益率为负的交易笔数": 140.0,
+    "实际交易段收益率为0的交易笔数": 4.0,
+    "实际交易段平均每笔收益率": 0.016323282769547212,
+    "实际交易段胜率": 0.5278688524590164
+  },
+  "topn_trade_segments_summary": null,
+  "signal_daily_summary_head": [
+    {
+      "trade_date": "2023-01-04",
+      "signal_cnt": 2,
+      "candidate_cnt": 2,
+      "top_cnt": 2
+    },
+    {
+      "trade_date": "2023-01-18",
+      "signal_cnt": 1,
+      "candidate_cnt": 1,
+      "top_cnt": 1
+    },
+    {
+      "trade_date": "2023-01-30",
+      "signal_cnt": 4,
+      "candidate_cnt": 4,
+      "top_cnt": 4
+    },
+    {
+      "trade_date": "2023-01-31",
+      "signal_cnt": 3,
+      "candidate_cnt": 3,
+      "top_cnt": 3
+    },
+    {
+      "trade_date": "2023-02-02",
+      "signal_cnt": 1,
+      "candidate_cnt": 1,
+      "top_cnt": 1
+    }
+  ],
+  "risk_control_summary_head": [],
+  "risk_control_events_head": [],
+  "cost_summary_head": [
+    {
+      "portfolio": "df_1_1",
+      "buy_cnt": 146,
+      "sell_cnt": 146,
+      "net_value_pre_cost": 10.510381389359443,
+      "net_value_post_cost": 10.510381389359443,
+      "cost_drag_pct": 0.0,
+      "cost_rate_sum": 0.0
+    },
+    {
+      "portfolio": "df_1_2",
+      "buy_cnt": 74,
+      "sell_cnt": 74,
+      "net_value_pre_cost": 2.385992584409991,
+      "net_value_post_cost": 2.385992584409991,
+      "cost_drag_pct": 0.0,
+      "cost_rate_sum": 0.0
+    },
+    {
+      "portfolio": "df_2_1",
+      "buy_cnt": 36,
+      "sell_cnt": 36,
+      "net_value_pre_cost": 1.7475075824774866,
+      "net_value_post_cost": 1.7475075824774866,
+      "cost_drag_pct": 0.0,
+      "cost_rate_sum": 0.0
+    },
+    {
+      "portfolio": "df_2_2",
+      "buy_cnt": 24,
+      "sell_cnt": 24,
+      "net_value_pre_cost": 1.4814575189126404,
+      "net_value_post_cost": 1.4814575189126404,
+      "cost_drag_pct": 0.0,
+      "cost_rate_sum": 0.0
+    },
+    {
+      "portfolio": "df_3_1",
+      "buy_cnt": 15,
+      "sell_cnt": 15,
+      "net_value_pre_cost": 1.2263310219522914,
+      "net_value_post_cost": 1.2263310219522914,
+      "cost_drag_pct": 0.0,
+      "cost_rate_sum": 0.0
+    }
+  ],
+  "trade_segments_head": [
+    {
+      "stock_code": "301153.SZ",
+      "买入日": "2023-01-05",
+      "卖出日": "2023-01-06",
+      "盈亏": -0.012747875354107707
+    },
+    {
+      "stock_code": "688279.SH",
+      "买入日": "2023-01-05",
+      "卖出日": "2023-01-06",
+      "盈亏": 0.04615384615384621
+    },
+    {
+      "stock_code": "688177.SH",
+      "买入日": "2023-01-19",
+      "卖出日": "2023-01-20",
+      "盈亏": 0.02198607548552589
+    },
+    {
+      "stock_code": "688007.SH",
+      "买入日": "2023-01-31",
+      "卖出日": "2023-02-01",
+      "盈亏": 0.029648609077598698
+    },
+    {
+      "stock_code": "688062.SH",
+      "买入日": "2023-01-31",
+      "卖出日": "2023-02-01",
+      "盈亏": 0.02572706935123037
+    }
+  ],
+  "multi_start": null,
+  "issues": [],
+  "feedback_lines": []
+}

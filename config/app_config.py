@@ -18,6 +18,7 @@ from .models import (
     AppConfig,
     BacktestConfig,
     DiagnosticsConfig,
+    FactorsConfig,
     JoblibConfig,
     MysqlConfig,
     PathConfig,
@@ -33,6 +34,7 @@ from .sections import (
     build_ai,
     build_backtest,
     build_diagnostics,
+    build_factors,
     build_joblib,
     build_mysql,
     build_paths,
@@ -88,6 +90,7 @@ def load_config() -> AppConfig:
         tushare = _sec("tushare", build_tushare, parser, backtest=backtest)
         ai = _sec("ai", build_ai, parser)
         diagnostics = _sec("diagnostics", build_diagnostics, parser)
+        factors = _sec("factors", build_factors, parser)
         transaction_cost = _sec("transaction_cost", build_transaction_cost, parser)
         portfolio = _sec("portfolio", build_portfolio, parser)
         trade_constraints = _sec("trade_constraints", build_trade_constraints, parser)
@@ -103,6 +106,7 @@ def load_config() -> AppConfig:
             tushare=tushare,
             ai=ai,
             diagnostics=diagnostics,
+            factors=factors,
             transaction_cost=transaction_cost,
             portfolio=portfolio,
             trade_constraints=trade_constraints,

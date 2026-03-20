@@ -139,6 +139,22 @@ class DiagnosticsConfig:
 
 
 @dataclass(frozen=True)
+class FactorsConfig:
+    output_dir: str = "output/factorlab"
+    registry_path: str = "output/factorlab/registry.jsonl"
+    horizons: tuple[int, ...] = (1, 5, 10, 20)
+    quantiles: int = 5
+    min_cross_section_size: int = 5
+    max_stocks_per_run: int = 0
+    neutralize_size: bool = False
+    neutralize_industry: bool = False
+    min_validation_rankic: float = 0.0
+    min_validation_icir: float = 0.0
+    min_coverage_ratio: float = 0.0
+    max_corr_with_pool: float = 0.95
+
+
+@dataclass(frozen=True)
 class TransactionCostConfig:
     enable: bool
     commission_rate: float
@@ -186,6 +202,7 @@ class AppConfig:
     tushare: TushareConfig
     ai: AIConfig
     diagnostics: DiagnosticsConfig
+    factors: FactorsConfig
     transaction_cost: TransactionCostConfig
     portfolio: PortfolioConfig
     trade_constraints: TradeConstraintConfig

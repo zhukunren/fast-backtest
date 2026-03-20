@@ -11,6 +11,7 @@ from .models import (
     AIConfig,
     BacktestConfig,
     DiagnosticsConfig,
+    FactorsConfig,
     JoblibConfig,
     MysqlConfig,
     PathConfig,
@@ -405,6 +406,112 @@ def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
         max_top1_profit_share=max_top1_profit_share,
         max_trade_return_hhi=max_trade_return_hhi,
         min_multi_start_robust_score=min_multi_start_robust_score,
+    )
+
+
+def build_factors(parser: configparser.ConfigParser) -> FactorsConfig:
+    output_dir = pick_env(
+        "FACTOR_OUTPUT_DIR",
+        parser.get("factors", "output_dir", fallback="output/factorlab"),
+    ).strip() or "output/factorlab"
+    registry_path = pick_env(
+        "FACTOR_REGISTRY_PATH",
+        parser.get("factors", "registry_path", fallback="output/factorlab/registry.jsonl"),
+    ).strip() or "output/factorlab/registry.jsonl"
+    horizons_raw = pick_env(
+        "FACTOR_HORIZONS",
+        parser.get("factors", "horizons", fallback="1,5,10,20"),
+    ).strip()
+    horizons_list: list[int] = []
+    for token in str(horizons_raw).split(","):
+        token = str(token).strip()
+        if not token:
+            continue
+        value = parse_int(token, 0)
+        if value > 0:
+            horizons_list.append(value)
+    horizons = tuple(sorted(set(horizons_list))) if horizons_list else (1, 5, 10, 20)
+    quantiles = max(
+        2,
+        parse_int(
+            pick_env("FACTOR_QUANTILES", parser.get("factors", "quantiles", fallback="5")),
+            5,
+        ),
+    )
+    min_cross_section_size = max(
+        2,
+        parse_int(
+            pick_env(
+                "FACTOR_MIN_CROSS_SECTION_SIZE",
+                parser.get("factors", "min_cross_section_size", fallback="5"),
+            ),
+            5,
+        ),
+    )
+    max_stocks_per_run = max(
+        0,
+        parse_int(
+            pick_env(
+                "FACTOR_MAX_STOCKS_PER_RUN",
+                parser.get("factors", "max_stocks_per_run", fallback="0"),
+            ),
+            0,
+        ),
+    )
+    neutralize_size = parse_bool(
+        pick_env("FACTOR_NEUTRALIZE_SIZE", parser.get("factors", "neutralize_size", fallback="0")),
+        False,
+    )
+    neutralize_industry = parse_bool(
+        pick_env(
+            "FACTOR_NEUTRALIZE_INDUSTRY",
+            parser.get("factors", "neutralize_industry", fallback="0"),
+        ),
+        False,
+    )
+    min_validation_rankic = parse_float(
+        pick_env(
+            "FACTOR_MIN_VALIDATION_RANKIC",
+            parser.get("factors", "min_validation_rankic", fallback="0.0"),
+        ),
+        0.0,
+    )
+    min_validation_icir = parse_float(
+        pick_env(
+            "FACTOR_MIN_VALIDATION_ICIR",
+            parser.get("factors", "min_validation_icir", fallback="0.0"),
+        ),
+        0.0,
+    )
+    min_coverage_ratio = parse_float(
+        pick_env(
+            "FACTOR_MIN_COVERAGE_RATIO",
+            parser.get("factors", "min_coverage_ratio", fallback="0.0"),
+        ),
+        0.0,
+    )
+    max_corr_with_pool = parse_float(
+        pick_env(
+            "FACTOR_MAX_CORR_WITH_POOL",
+            parser.get("factors", "max_corr_with_pool", fallback="0.95"),
+        ),
+        0.95,
+    )
+    max_corr_with_pool = min(max(max_corr_with_pool, 0.0), 1.0)
+
+    return FactorsConfig(
+        output_dir=output_dir,
+        registry_path=registry_path,
+        horizons=horizons,
+        quantiles=quantiles,
+        min_cross_section_size=min_cross_section_size,
+        max_stocks_per_run=max_stocks_per_run,
+        neutralize_size=neutralize_size,
+        neutralize_industry=neutralize_industry,
+        min_validation_rankic=min_validation_rankic,
+        min_validation_icir=min_validation_icir,
+        min_coverage_ratio=min_coverage_ratio,
+        max_corr_with_pool=max_corr_with_pool,
     )
 
 
