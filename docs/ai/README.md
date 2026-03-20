@@ -249,6 +249,18 @@ promote_on_success = 0      # Auto-promote to builtin
 static_validate = 1         # Static structure validation
 min_trades = 1              # Min trade count gate (<=0 disables)
 min_num_days = 2            # Min backtest days gate (<=0 disables)
+
+[diagnostics]
+enabled = 1
+multi_start_enabled = 0
+multi_start_step_days = 20
+multi_start_window_days = 250
+multi_start_max_starts = 8
+robust_lambda = 0.5
+robust_gamma = 1.0
+max_top1_profit_share = 1.0
+max_trade_return_hhi = 1.0
+min_multi_start_robust_score = -1000000000
 ```
 
 **Environment Variable Override**:
@@ -267,6 +279,7 @@ python -m ai.cli --request "..."
 
 AI 候选策略会先通过静态结构检查（BaseStrategy/STRATEGY_META/trade_function），
 然后在回测结束后执行最小门槛过滤（最少交易笔数、最少回测天数）。
+收益集中度、多起始点稳健性等诊断门槛统一由 `[diagnostics]` 控制。
 未通过的候选会记录 `quality_gate_error.txt`，并不会进入候选池参与约束对比。
 
 ## Output Structure

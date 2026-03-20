@@ -28,4 +28,6 @@ class RuntimeContext:
     strategy_spec: StrategySpec | None = None
     risk_cfg: RiskControlSpec | None = None
     meta: dict[str, Any] | None = None
+    diagnostic_report: dict[str, Any] | None = None
+    diagnostic_path: Path | None = None
 

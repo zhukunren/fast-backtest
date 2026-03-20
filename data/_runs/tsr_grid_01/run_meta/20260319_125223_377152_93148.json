@@ -188,6 +188,16 @@
     ]
   },
   "extra": {
-    "status": "running"
-  }
+    "status": "completed"
+  },
+  "result": {
+    "final_net_value": 2.7888339170585215,
+    "cum_return": 1.7888339170585215,
+    "max_drawdown": 0.08851256572811403,
+    "signal_stock_count": 181,
+    "actual_segment_trade_count": 181,
+    "actual_segment_avg_trade_return": 0.02010513437159236,
+    "actual_segment_win_rate": 0.5580110497237569
+  },
+  "duration_sec": 95.24752712249756
 }

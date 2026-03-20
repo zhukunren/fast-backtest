@@ -378,7 +378,7 @@ result = engine.optimize(...)
 
 ## 配置
 
-所有AI配置在 `config/config.ini` 的 `[ai]` 部分：
+AI 生成参数在 `config/config.ini` 的 `[ai]` 部分，回测诊断参数在独立的 `[diagnostics]` 部分：
 
 ```ini
 [ai]
@@ -398,9 +398,17 @@ timeout_sec = 120                  # 请求超时
 max_iters = 5                       # 最大迭代次数
 output_dir = ai/output/ai_runs      # 输出目录
 
-# 可选：基础设施开关
-enable_web = 1                      # Web服务器
-enable_cli = 1                      # CLI工具
+[diagnostics]
+enabled = 1
+multi_start_enabled = 0
+multi_start_step_days = 20
+multi_start_window_days = 250
+multi_start_max_starts = 8
+robust_lambda = 0.5
+robust_gamma = 1.0
+max_top1_profit_share = 1.0
+max_trade_return_hhi = 1.0
+min_multi_start_robust_score = -1000000000
 ```
 
 ---

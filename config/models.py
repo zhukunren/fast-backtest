@@ -125,6 +125,20 @@ class AIConfig:
 
 
 @dataclass(frozen=True)
+class DiagnosticsConfig:
+    enabled: bool = True
+    multi_start_enabled: bool = False
+    multi_start_step_days: int = 20
+    multi_start_window_days: int = 250
+    multi_start_max_starts: int = 8
+    robust_lambda: float = 0.5
+    robust_gamma: float = 1.0
+    max_top1_profit_share: float = 1.0
+    max_trade_return_hhi: float = 1.0
+    min_multi_start_robust_score: float = -1e9
+
+
+@dataclass(frozen=True)
 class TransactionCostConfig:
     enable: bool
     commission_rate: float
@@ -171,6 +185,7 @@ class AppConfig:
     mysql: MysqlConfig
     tushare: TushareConfig
     ai: AIConfig
+    diagnostics: DiagnosticsConfig
     transaction_cost: TransactionCostConfig
     portfolio: PortfolioConfig
     trade_constraints: TradeConstraintConfig

@@ -369,9 +369,8 @@ def merge_net_value_from_trading_dfs(
                 f"{total_buy} total_sell={total_sell} avg_pre_nv={avg_pre:.6f} avg_post_nv={avg_post:.6f} cost_drag={drag_pct}"
             )
 
-    if fast_pipeline:
-        store.portfolio.return_date_with_returns_dict.clear()
-        store.portfolio.return_date_with_returns_dict.update(processed)
+    store.portfolio.return_date_with_returns_dict.clear()
+    store.portfolio.return_date_with_returns_dict.update(processed)
 
     dfs = []
     pos_frames = []

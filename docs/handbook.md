@@ -14,6 +14,7 @@
 main.py                  # 程序入口（薄封装）
 app/                     # 应用生命周期编排（校验、策略加载、执行、汇总、元数据）
   application.py         #   主应用类 BacktestApplication
+  diagnostics_service.py #   回测结束后的诊断后处理服务（单次诊断 + 多起始点复跑诊断）
   console.py             #   打印拦截与 TAG 聚合
   runtime.py             #   运行时上下文对象
 config/                  # 配置模型与解析（INI + 环境变量）
@@ -149,6 +150,8 @@ docs/                    # 项目文档
 3. `config/sections.py`：按 section 组装
 4. `config/app_config.py`：Facade + 缓存
 
+其中 AI 生成参数位于 `[ai]`，回测诊断与多起始点稳健性参数位于独立的 `[diagnostics]`。
+
 统一获取方式：
 
 ```python
@@ -167,6 +170,7 @@ output/
   return_date_with_returns/ # 带收益的交易日数据
   net_value_unique_date/    # 净值曲线
   run_meta/                 # 运行元数据 JSON
+                           # 以及主程序回测诊断 <run_id>_diagnostics.json
   logs/                     # 回测日志
   multi_strategy/           # 多策略批量回测结果
 ```

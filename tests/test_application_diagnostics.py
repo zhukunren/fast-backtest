@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+import json
+import logging
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.application import BacktestApplication
+from app.console import WarningCollector
+from app.diagnostics_service import BacktestDiagnosticsService
+from backtest.run_result import PortfolioRunResult
+from core.global_store import create_store
+
+
+def _make_ctx(tmp_path: Path):
+    return SimpleNamespace(
+        cfg=SimpleNamespace(
+            ai=SimpleNamespace(),
+            diagnostics=SimpleNamespace(
+                enabled=True,
+                multi_start_enabled=False,
+                multi_start_step_days=20,
+                multi_start_window_days=250,
+                multi_start_max_starts=8,
+                robust_lambda=0.5,
+                robust_gamma=1.0,
+            ),
+            run=SimpleNamespace(run_mode="curve"),
+            backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
+        ),
+        start_ts=time.time() - 1,
+        run_id="diag_run",
+        store=create_store(),
+        output_root=tmp_path,
+        run_meta_dir=tmp_path / "run_meta",
+        logger=logging.getLogger("test_application_diagnostics"),
+        raw_print=lambda *args: None,
+        warn_collector=WarningCollector(),
+        strategy_spec=None,
+        risk_cfg=None,
+        meta={"extra": {"status": "running"}},
+        diagnostic_report=None,
+        diagnostic_path=None,
+    )
+
+
+def test_collect_and_write_diagnostics_writes_json_and_updates_meta(tmp_path: Path):
+    service = BacktestDiagnosticsService()
+    ctx = _make_ctx(tmp_path)
+    result = PortfolioRunResult(
+        mode="curve",
+        data=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "sum_net_value": [1.0, 1.1],
+            }
+        ),
+        signal_stock_count=3,
+        final_net_value=1.1,
+        max_drawdown=0.0,
+    )
+    fake_report = {
+        "metrics": {"cum_return": 0.1},
+        "issues": [{"issue_type": "slot_profit_concentration_high"}],
+        "feedback_lines": ["收益过度集中于单一槽位"],
+        "concentration": {"top1_slot_profit_share": 0.91, "trade_return_hhi": 0.27},
+        "multi_start": None,
+    }
+
+    with patch("app.diagnostics_service.build_backtest_single_run_report", return_value=fake_report):
+        service.collect_and_write(
+            ctx,
+            result,
+            strategy=SimpleNamespace(trade_function=lambda df: df),
+            spec=SimpleNamespace(top_n=1),
+            execution_policy=SimpleNamespace(
+                buy_timing="next_open",
+                sell_timing="signal_close",
+                shift_t1_sell=False,
+                allow_intraday=False,
+            ),
+            risk_cfg=SimpleNamespace(enabled=False),
+            ensure_meta=lambda: ctx.meta,
+        )
+
+    assert ctx.diagnostic_path is not None
+    assert ctx.diagnostic_path.exists()
+    assert json.loads(ctx.diagnostic_path.read_text(encoding="utf-8")) == fake_report
+    assert ctx.meta["artifacts"]["diagnostics_path"] == str(ctx.diagnostic_path)
+    assert ctx.meta["diagnostics"]["issue_count"] == 1
+    assert ctx.meta["diagnostics"]["top1_slot_profit_share"] == 0.91
+
+
+def test_print_final_summary_outputs_diagnostics_path(tmp_path: Path):
+    outputs: list[str] = []
+    app = BacktestApplication()
+    ctx = _make_ctx(tmp_path)
+    ctx.raw_print = lambda *args: outputs.append(" ".join(str(a) for a in args))
+    ctx.diagnostic_path = tmp_path / "run_meta" / "diag_run_diagnostics.json"
+    ctx.diagnostic_report = {
+        "issues": [{"issue_type": "multi_start_unstable"}],
+        "feedback_lines": ["多起始点稳健性较差"],
+    }
+
+    result = PortfolioRunResult(
+        mode="curve",
+        data=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "sum_net_value": [1.0, 1.1],
+            }
+        ),
+        signal_stock_count=2,
+        final_net_value=1.1,
+        max_drawdown=0.0,
+    )
+
+    with patch.object(BacktestApplication, "_write_running_metadata", return_value=ctx.meta):
+        app._print_final_summary(ctx, result)
+
+    text = "\n".join(outputs)
+    assert "诊断文件:" in text
+    assert "诊断问题数: 1" in text
+    assert "诊断提示: 多起始点稳健性较差" in text
+
+
+def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
+    ctx = _make_ctx(tmp_path)
+    ctx.cfg.diagnostics.multi_start_enabled = True
+    service = BacktestDiagnosticsService()
+    base_report = {
+        "window": {"start_time": "20240101", "end_time": "20240131", "num_days": 2},
+        "metrics": {"cum_return": 0.1},
+        "trade_diagnostics": {"trade_count": 10.0, "avg_trade_return": 0.02, "stock_equal_avg_trade_return": 0.01},
+        "concentration": {"top1_slot_profit_share": 0.3, "trade_return_hhi": 0.1},
+        "multi_start": None,
+        "issues": [],
+        "feedback_lines": [],
+    }
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "sum_net_value": [1.0, 1.1],
+        }
+    )
+    fake_summary = {
+        "enabled": True,
+        "window_count": 3,
+        "robust_score": -0.1,
+        "oos_gap": 0.2,
+        "worst_cum_return": -0.05,
+        "rows": [],
+    }
+
+    @contextmanager
+    def _fake_tempdir(*args, **kwargs):
+        _ = args, kwargs
+        temp_dir = tmp_path / "multi_start_tmp"
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        yield str(temp_dir)
+
+    with patch.object(service.multi_start, "run_window_metrics", return_value={"cum_return": 0.1}):
+        with patch("app.diagnostics_service.tempfile.TemporaryDirectory", _fake_tempdir):
+            with patch("app.diagnostics_service.build_backtest_multi_start_summary", return_value=fake_summary):
+                report = service.multi_start.maybe_attach(
+                    base_report,
+                    merged_df=merged_df,
+                    ctx=ctx,
+                    strategy=SimpleNamespace(trade_function=lambda df: df),
+                    spec=SimpleNamespace(top_n=1),
+                    execution_policy=SimpleNamespace(
+                        buy_timing="next_open",
+                        sell_timing="signal_close",
+                        shift_t1_sell=False,
+                        allow_intraday=False,
+                    ),
+                    risk_cfg=SimpleNamespace(enabled=False),
+                )
+
+    assert report["multi_start"]["robust_score"] == -0.1
+    issue_types = {item["issue_type"] for item in report["issues"]}
+    assert "multi_start_unstable" in issue_types

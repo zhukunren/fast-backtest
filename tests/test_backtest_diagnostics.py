@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from backtest.diagnostics import build_backtest_diagnostic_report
+from core.global_store import create_store
+
+
+def _make_base_store():
+    store = create_store()
+    store.signals.signal_daily_summary_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "signal_count": [10, 12],
+        }
+    )
+    store.portfolio.trade_segments_summary_df = pd.DataFrame(
+        {
+            "实际交易段交易笔数": [4],
+            "实际交易段平均每笔收益率": [0.075],
+            "实际交易段胜率": [0.75],
+        }
+    )
+    return store
+
+
+def test_build_backtest_diagnostic_report_computes_concentration_metrics():
+    store = _make_base_store()
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+            "sum_net_value": [1.0, 1.225, 1.55],
+        }
+    )
+    store.portfolio.return_date_with_returns_dict = {
+        "slot_01": pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "net_value": [1.0, 1.4, 2.0],
+            }
+        ),
+        "slot_02": pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "net_value": [1.0, 1.05, 1.1],
+            }
+        ),
+    }
+    store.portfolio.trade_segments_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+            "stock_code": ["AAA.SZ", "BBB.SZ", "AAA.SZ", "CCC.SZ"],
+            "盈亏": [0.20, 0.10, -0.05, 0.05],
+        }
+    )
+
+    report = build_backtest_diagnostic_report(
+        merged_df=merged_df,
+        store=store,
+        start_time="20240102",
+        end_time="20240104",
+        multi_start_enabled=False,
+    )
+
+    assert math.isclose(float(report["metrics"]["cum_return"]), 0.55, rel_tol=0.0, abs_tol=1e-12)
+    assert math.isclose(
+        float(report["concentration"]["top1_slot_profit_share"]),
+        1.0 / 1.1,
+        rel_tol=0.0,
+        abs_tol=1e-12,
+    )
+    assert math.isclose(float(report["concentration"]["drop_top1_cum_return"]), 0.05, rel_tol=0.0, abs_tol=1e-12)
+    assert math.isclose(float(report["concentration"]["trade_return_hhi"]), 0.42857142857142855, rel_tol=0.0, abs_tol=1e-12)
+    assert math.isclose(
+        float(report["concentration"]["top_decile_trimmed_avg_trade_return"]),
+        (0.10 + 0.05 - 0.05) / 3.0,
+        rel_tol=0.0,
+        abs_tol=1e-12,
+    )
+    assert math.isclose(float(report["trade_diagnostics"]["stock_equal_avg_trade_return"]), 0.075, rel_tol=0.0, abs_tol=1e-12)
+    assert report["concentration"]["stock_contributions"][0]["stock_code"] == "AAA.SZ"
+    assert math.isclose(
+        float(report["concentration"]["stock_contributions"][0]["positive_return_share"]),
+        0.5,
+        rel_tol=0.0,
+        abs_tol=1e-12,
+    )
+
+
+def test_build_backtest_diagnostic_report_summarizes_multi_start_robustness():
+    store = _make_base_store()
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.bdate_range("2024-01-02", periods=12),
+            "sum_net_value": [1.0, 1.02, 1.03, 1.01, 1.05, 1.08, 1.06, 1.04, 1.09, 1.07, 1.10, 1.12],
+        }
+    )
+
+    window_metrics = {
+        "20240102": {"cum_return": 0.30, "annualized_return": 0.40, "max_drawdown": 0.10, "sharpe_ratio": 1.8, "num_days": 4},
+        "20240104": {"cum_return": 0.10, "annualized_return": 0.20, "max_drawdown": 0.08, "sharpe_ratio": 1.3, "num_days": 4},
+        "20240108": {"cum_return": -0.20, "annualized_return": -0.10, "max_drawdown": 0.25, "sharpe_ratio": -0.4, "num_days": 4},
+        "20240112": {"cum_return": 0.05, "annualized_return": 0.10, "max_drawdown": 0.06, "sharpe_ratio": 0.9, "num_days": 4},
+    }
+
+    def runner(start_time: str, end_time: str) -> dict[str, float]:
+        _ = end_time
+        return window_metrics[start_time]
+
+    report = build_backtest_diagnostic_report(
+        merged_df=merged_df,
+        store=store,
+        start_time="20240102",
+        end_time="20240117",
+        multi_start_runner=runner,
+        multi_start_enabled=True,
+        multi_start_step_days=2,
+        multi_start_window_days=4,
+        multi_start_max_starts=4,
+        robust_lambda=0.5,
+        robust_gamma=1.0,
+    )
+
+    multi_start = report["multi_start"]
+    assert multi_start is not None
+    assert int(multi_start["window_count"]) == 4
+    assert math.isclose(float(multi_start["mean_train_annualized_return"]), 0.30, rel_tol=0.0, abs_tol=1e-12)
+    assert math.isclose(float(multi_start["std_train_annualized_return"]), 0.10, rel_tol=0.0, abs_tol=1e-12)
+    assert math.isclose(float(multi_start["mean_oos_annualized_return"]), 0.0, rel_tol=0.0, abs_tol=1e-12)
+    assert math.isclose(float(multi_start["oos_gap"]), 0.30, rel_tol=0.0, abs_tol=1e-12)
+    assert math.isclose(float(multi_start["robust_score"]), -0.05, rel_tol=0.0, abs_tol=1e-12)
+    issue_types = {item["issue_type"] for item in report["issues"]}
+    assert "worst_start_negative" in issue_types
+    assert "multi_start_unstable" in issue_types

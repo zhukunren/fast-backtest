@@ -20,5 +20,8 @@ Recommended reading order:
 
 Notes:
 - Signal pipeline public entry is `backtest/signal/processor.py:run_signal_pipeline()`.
+- `docs/handbook.md` 中的输出章节已包含主程序回测诊断文件 `output/run_meta/<run_id>_diagnostics.json`。
+- `app/diagnostics_service.py` 负责主程序回测结束后的诊断后处理，并已拆分为单次回测诊断与多起始点复跑诊断两层。
+- 诊断配置已从 `[ai]` 独立到 `config/config.ini` 的 `[diagnostics]` section。
 - `docs/graphs/` contains historical snapshots and may lag; treat `CURRENT_ARCHITECTURE.md` as source of truth.
 - `web/` module provides a Flask-based strategy library browser and backtest runner (see `web/README.md`).

@@ -331,6 +331,7 @@ class IterationEngine:
                         end_time,
                     )
                     metrics = self.analyzer.compute(merged_df)
+                    diagnostic_report = self.executor.get_diagnostic_report()
                     self.iter_logger.log_backtest_complete(i, metrics)
                 except Exception as e:
                     err = str(e)
@@ -351,10 +352,18 @@ class IterationEngine:
                     json.dumps(metrics, ensure_ascii=False, indent=2),
                     encoding="utf-8",
                 )
+                diagnostics_path = None
+                if diagnostic_report is not None:
+                    diagnostics_path = cand_dir / "diagnostics.json"
+                    diagnostics_path.write_text(
+                        json.dumps(diagnostic_report, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
 
                 qc_ok, qc_failures = self._check_quality_gates(
                     metrics,
                     self.executor.get_summary_df(),
+                    diagnostic_report,
                     cfg,
                 )
                 if not qc_ok:
@@ -367,12 +376,22 @@ class IterationEngine:
                             "status": "quality_gate_failed",
                             "temperature": temperature,
                             "metrics": metrics,
+                            "diagnostics": self._diagnostic_snapshot(diagnostic_report),
+                            "diagnostics_file": str(diagnostics_path) if diagnostics_path is not None else None,
                             "error": msg,
                         }
                     )
                     continue
 
-                ok, failures_list = self._check_constraints(metrics, constraints)
+                ok, constraint_failures = self._check_constraints(metrics, constraints)
+                diagnostic_feedback = []
+                if isinstance(diagnostic_report, dict):
+                    diagnostic_feedback = [
+                        str(item)
+                        for item in diagnostic_report.get("feedback_lines") or []
+                        if str(item).strip()
+                    ]
+                failures_list = self._merge_failure_lines(constraint_failures, diagnostic_feedback)
                 self.iter_logger.log_constraints_check(i, ok, failures_list)
 
                 print(f"  [候选{cand_idx}] 指标:")
@@ -391,6 +410,8 @@ class IterationEngine:
                     "metrics": metrics,
                     "constraints_met": ok,
                     "failures": failures_list,
+                    "diagnostics": self._diagnostic_snapshot(diagnostic_report),
+                    "diagnostics_file": str(diagnostics_path) if diagnostics_path is not None else None,
                     "strategy_path": str(strategy_path),
                     "code": code,
                 }
@@ -481,6 +502,17 @@ class IterationEngine:
                     json.dumps(winner["metrics"], ensure_ascii=False, indent=2),
                     encoding="utf-8",
                 )
+                winner_diagnostics_file = str(winner.get("diagnostics_file") or "").strip()
+                if winner_diagnostics_file and Path(winner_diagnostics_file).exists():
+                    (success_dir / "diagnostics.json").write_text(
+                        Path(winner_diagnostics_file).read_text(encoding="utf-8"),
+                        encoding="utf-8",
+                    )
+                elif winner.get("diagnostics"):
+                    (success_dir / "diagnostics.json").write_text(
+                        json.dumps(winner["diagnostics"], ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
 
                 meta["extra"]["status"] = "success"
                 meta["extra"]["best_iteration"] = i
@@ -542,6 +574,50 @@ class IterationEngine:
         delta = (candidate_idx - center) * 0.08
         return max(0.0, min(0.95, base_temperature + delta))
 
+    def _merge_failure_lines(self, *groups: list[str] | None) -> list[str]:
+        merged: list[str] = []
+        seen: set[str] = set()
+        for group in groups:
+            for item in group or []:
+                text = str(item or "").strip()
+                if not text or text in seen:
+                    continue
+                seen.add(text)
+                merged.append(text)
+        return merged
+
+    def _diagnostic_snapshot(self, diagnostics: Dict[str, Any] | None) -> Dict[str, Any]:
+        if not isinstance(diagnostics, dict):
+            return {}
+        concentration = diagnostics.get("concentration") or {}
+        multi_start = diagnostics.get("multi_start") or {}
+        issues = diagnostics.get("issues") or []
+        return {
+            "issue_count": int(len(issues)),
+            "issue_types": [
+                str(item.get("issue_type"))
+                for item in issues
+                if isinstance(item, dict) and str(item.get("issue_type") or "").strip()
+            ],
+            "feedback_lines": [str(item) for item in diagnostics.get("feedback_lines") or [] if str(item).strip()],
+            "top1_slot_profit_share": concentration.get("top1_slot_profit_share"),
+            "top3_slot_profit_share": concentration.get("top3_slot_profit_share"),
+            "trade_return_hhi": concentration.get("trade_return_hhi"),
+            "avg_trade_return": concentration.get("avg_trade_return"),
+            "stock_equal_avg_trade_return": concentration.get("stock_equal_avg_trade_return"),
+            "robust_score": multi_start.get("robust_score") if isinstance(multi_start, dict) else None,
+            "oos_gap": multi_start.get("oos_gap") if isinstance(multi_start, dict) else None,
+            "worst_cum_return": multi_start.get("worst_cum_return") if isinstance(multi_start, dict) else None,
+        }
+
+    def _metric_gate_value(self, source: Dict[str, Any] | None, key: str) -> float | None:
+        if not isinstance(source, dict) or key not in source:
+            return None
+        try:
+            return float(source[key])
+        except Exception:
+            return None
+
     def _check_constraints(
         self, metrics: Dict[str, float], constraints: List[Constraint]
     ) -> Tuple[bool, List[str]]:
@@ -574,6 +650,7 @@ class IterationEngine:
         self,
         metrics: Dict[str, float],
         summary_df,
+        diagnostics: Dict[str, Any] | None,
         cfg,
     ) -> Tuple[bool, List[str]]:
         failures: list[str] = []
@@ -596,6 +673,43 @@ class IterationEngine:
                 failures.append("trade_count_unavailable")
             elif trade_cnt < min_trades:
                 failures.append(f"trade_count<{min_trades}")
+
+        diagnostics_cfg = getattr(cfg, "diagnostics", None)
+        diagnostics_enabled = bool(getattr(diagnostics_cfg, "enabled", True))
+        if diagnostics_enabled:
+            if not isinstance(diagnostics, dict):
+                failures.append("diagnostics_unavailable")
+                return len(failures) == 0, failures
+
+            concentration = diagnostics.get("concentration") or {}
+            max_top1_profit_share = float(getattr(diagnostics_cfg, "max_top1_profit_share", 1.0) or 1.0)
+            if max_top1_profit_share < 1.0:
+                top1_share = self._metric_gate_value(concentration, "top1_slot_profit_share")
+                if top1_share is None:
+                    failures.append("top1_slot_profit_share_unavailable")
+                elif top1_share > max_top1_profit_share:
+                    failures.append(
+                        f"top1_slot_profit_share={top1_share:.4f} > {max_top1_profit_share:.4f}"
+                    )
+
+            max_trade_return_hhi = float(getattr(diagnostics_cfg, "max_trade_return_hhi", 1.0) or 1.0)
+            if max_trade_return_hhi < 1.0:
+                trade_hhi = self._metric_gate_value(concentration, "trade_return_hhi")
+                if trade_hhi is None:
+                    failures.append("trade_return_hhi_unavailable")
+                elif trade_hhi > max_trade_return_hhi:
+                    failures.append(f"trade_return_hhi={trade_hhi:.4f} > {max_trade_return_hhi:.4f}")
+
+            if bool(getattr(diagnostics_cfg, "multi_start_enabled", False)):
+                multi_start = diagnostics.get("multi_start") or {}
+                min_robust = float(getattr(diagnostics_cfg, "min_multi_start_robust_score", -1e9) or -1e9)
+                robust_score = self._metric_gate_value(multi_start, "robust_score")
+                if robust_score is None:
+                    failures.append("multi_start_robust_score_unavailable")
+                elif robust_score < min_robust:
+                    failures.append(
+                        f"multi_start_robust_score={robust_score:.4f} < {min_robust:.4f}"
+                    )
 
         return len(failures) == 0, failures
 

@@ -21,6 +21,7 @@ from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies import load_strategy
 
 from .console import WarningCollector
+from .diagnostics_service import BacktestDiagnosticsService
 from .runtime import RuntimeContext
 
 
@@ -29,6 +30,9 @@ class BacktestApplication:
     Thin application layer for startup lifecycle:
     config -> validation -> strategy load -> backtest -> summary/metadata.
     """
+
+    def __init__(self) -> None:
+        self.diagnostics = BacktestDiagnosticsService()
 
     def run(self) -> None:
         cfg = get_config()
@@ -62,6 +66,15 @@ class BacktestApplication:
                 spec=spec,
                 execution_policy=execution_policy,
                 risk_cfg=risk_cfg,
+            )
+            self.diagnostics.collect_and_write(
+                ctx,
+                result,
+                strategy,
+                spec=spec,
+                execution_policy=execution_policy,
+                risk_cfg=risk_cfg,
+                ensure_meta=lambda: self._write_running_metadata(ctx, strategy_meta=ctx.strategy_spec),
             )
             self._print_final_summary(ctx, result)
             self._write_completed_metadata(ctx)
@@ -318,6 +331,14 @@ class BacktestApplication:
             ctx.raw_print(f"实际交易段交易笔数: {result.actual_segment_trade_count}")
             ctx.raw_print(f"实际交易段平均每笔收益率: {result.actual_segment_avg_trade_return * 100:.2f}%")
             ctx.raw_print(f"实际交易段胜率: {result.actual_segment_win_rate * 100:.2f}%")
+        diagnostic_path = getattr(ctx, "diagnostic_path", None)
+        diagnostic_report = getattr(ctx, "diagnostic_report", None) or {}
+        if diagnostic_path is not None:
+            ctx.raw_print(f"诊断文件: {diagnostic_path}")
+            issue_count = int(len(diagnostic_report.get("issues") or []))
+            ctx.raw_print(f"诊断问题数: {issue_count}")
+            for line in list(diagnostic_report.get("feedback_lines") or [])[:3]:
+                ctx.raw_print(f"诊断提示: {line}")
 
         meta = ctx.meta or self._write_running_metadata(ctx, strategy_meta=None)
         meta["result"] = {

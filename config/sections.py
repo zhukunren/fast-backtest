@@ -10,6 +10,7 @@ from pathlib import Path
 from .models import (
     AIConfig,
     BacktestConfig,
+    DiagnosticsConfig,
     JoblibConfig,
     MysqlConfig,
     PathConfig,
@@ -328,6 +329,82 @@ def build_ai(parser: configparser.ConfigParser) -> AIConfig:
         static_validate=ai_static_validate,
         min_trades=ai_min_trades,
         min_num_days=ai_min_num_days,
+    )
+
+
+def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
+    enabled = parse_bool(
+        pick_env("DIAGNOSTICS_ENABLED", parser.get("diagnostics", "enabled", fallback="1")),
+        True,
+    )
+    multi_start_enabled = parse_bool(
+        pick_env("DIAGNOSTICS_MULTI_START_ENABLED", parser.get("diagnostics", "multi_start_enabled", fallback="0")),
+        False,
+    )
+    multi_start_step_days = parse_int(
+        pick_env("DIAGNOSTICS_MULTI_START_STEP_DAYS", parser.get("diagnostics", "multi_start_step_days", fallback="20")),
+        20,
+    )
+    multi_start_step_days = max(multi_start_step_days, 1)
+    multi_start_window_days = parse_int(
+        pick_env(
+            "DIAGNOSTICS_MULTI_START_WINDOW_DAYS",
+            parser.get("diagnostics", "multi_start_window_days", fallback="250"),
+        ),
+        250,
+    )
+    multi_start_window_days = max(multi_start_window_days, 2)
+    multi_start_max_starts = parse_int(
+        pick_env(
+            "DIAGNOSTICS_MULTI_START_MAX_STARTS",
+            parser.get("diagnostics", "multi_start_max_starts", fallback="8"),
+        ),
+        8,
+    )
+    multi_start_max_starts = max(multi_start_max_starts, 1)
+    robust_lambda = parse_float(
+        pick_env("DIAGNOSTICS_ROBUST_LAMBDA", parser.get("diagnostics", "robust_lambda", fallback="0.5")),
+        0.5,
+    )
+    robust_gamma = parse_float(
+        pick_env("DIAGNOSTICS_ROBUST_GAMMA", parser.get("diagnostics", "robust_gamma", fallback="1.0")),
+        1.0,
+    )
+    max_top1_profit_share = parse_float(
+        pick_env(
+            "DIAGNOSTICS_MAX_TOP1_PROFIT_SHARE",
+            parser.get("diagnostics", "max_top1_profit_share", fallback="1.0"),
+        ),
+        1.0,
+    )
+    max_top1_profit_share = min(max(max_top1_profit_share, 0.0), 1.0)
+    max_trade_return_hhi = parse_float(
+        pick_env(
+            "DIAGNOSTICS_MAX_TRADE_RETURN_HHI",
+            parser.get("diagnostics", "max_trade_return_hhi", fallback="1.0"),
+        ),
+        1.0,
+    )
+    max_trade_return_hhi = max(max_trade_return_hhi, 0.0)
+    min_multi_start_robust_score = parse_float(
+        pick_env(
+            "DIAGNOSTICS_MIN_MULTI_START_ROBUST_SCORE",
+            parser.get("diagnostics", "min_multi_start_robust_score", fallback="-1000000000"),
+        ),
+        -1e9,
+    )
+
+    return DiagnosticsConfig(
+        enabled=enabled,
+        multi_start_enabled=multi_start_enabled,
+        multi_start_step_days=multi_start_step_days,
+        multi_start_window_days=multi_start_window_days,
+        multi_start_max_starts=multi_start_max_starts,
+        robust_lambda=robust_lambda,
+        robust_gamma=robust_gamma,
+        max_top1_profit_share=max_top1_profit_share,
+        max_trade_return_hhi=max_trade_return_hhi,
+        min_multi_start_robust_score=min_multi_start_robust_score,
     )
 
 

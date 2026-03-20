@@ -69,6 +69,7 @@ python tools/benchmark_ai_models.py `
 - 成本/约束：`[transaction_cost] enable`，`[trade_constraints] enable_no_trade_day/enable_limit/enable_volume_limit`；涨跌停幅可不填，默认主板 ±10%，科/创 ±19.8%，北交所 ±29.8%，ST ±4.9%，可用环境变量 `TC_LIMIT_UP_PCT/TC_LIMIT_DOWN_PCT` 覆写
 - 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`n_jobs` / `batch_size`
 - AI：`[ai] provider=qwen|openai|codex`，`model`，`api_key/base_url/output_dir`，`candidates_per_iter`，`candidate_gen_workers`
+- 诊断：`[diagnostics] enabled`，`multi_start_*`，`robust_lambda/robust_gamma`，`max_top1_profit_share`，`max_trade_return_hhi`，`min_multi_start_robust_score`
 
 详解见 `docs/handbook.md`。
 
@@ -78,6 +79,7 @@ python tools/benchmark_ai_models.py `
 - FAST_PIPELINE=1：中间结果保存在内存 `core/global_store`
 - FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / return_date_with_returns / net_value_unique_date）
 - 运行元信息：`output/run_meta/<run_id>.json`
+- 主程序回测诊断：`output/run_meta/<run_id>_diagnostics.json`
 - 运行元信息包含 Git 信息与数据清单；若设置 `LOCAL_DATA_DIR`，默认会写入 `<LOCAL_DATA_DIR>/manifest.json`（可用 `DATA_MANIFEST_WRITE=0` 关闭）
 - 日志：`output/logs/backtest_<run_id>.log`
 - 控制台：以 `[TAG]` 开头的行不再逐条打印，统一汇总；详细内容写入日志（`[ERROR]`/`[FAIL]` 仍直接输出）

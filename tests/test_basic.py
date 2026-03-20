@@ -118,6 +118,8 @@ def test_config() -> None:
     cfg = get_config(reload=True)
     assert cfg.backtest.start_time, "start_time should not be empty"
     assert cfg.backtest.end_time, "end_time should not be empty"
+    assert hasattr(cfg, "diagnostics"), "diagnostics config should exist"
+    assert not hasattr(cfg.ai, "max_top1_profit_share"), "legacy diagnostics keys should not remain under ai"
     print(f"   Config: {cfg.backtest.start_time} ~ {cfg.backtest.end_time}")
     print("   Config OK!")
 
