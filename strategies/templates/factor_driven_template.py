@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from strategies.factory import create_strategy_class
+
 import numpy as np
 import pandas as pd
 
 from factorlab.bridge import attach_factor_modules, attach_registered_factors
 from strategies.builtin.common import finalize_signals, preprocess_ohlcv
-from strategies.strategy_utils import validate_sort_spec_columns
+from strategies.validation import validate_sort_spec_columns
 
 STRATEGY_META = {
     "top_n": 10,
@@ -85,3 +87,8 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     df = finalize_signals(df, buy_cond, sell_cond)
     validate_sort_spec_columns(df, STRATEGY_META.get("sort_spec"))
     return df
+
+Strategy = create_strategy_class(
+    trade_function=trade_function,
+    strategy_meta=STRATEGY_META,
+)

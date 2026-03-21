@@ -1,0 +1,22 @@
+"""
+Structured result for net-value merge outputs.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pandas as pd
+
+
+@dataclass(frozen=True, slots=True)
+class NetValueMergeResult:
+    merged_df: pd.DataFrame
+    processed_dfs: dict[str, pd.DataFrame]
+    trade_segments_df: pd.DataFrame
+    trade_segments_summary_df: pd.DataFrame
+    risk_control_summary_df: pd.DataFrame | None = None
+    risk_control_events_df: pd.DataFrame | None = None
+    cost_summary_df: pd.DataFrame | None = None
+
+
+__all__ = ["NetValueMergeResult"]

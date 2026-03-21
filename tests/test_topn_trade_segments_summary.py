@@ -5,7 +5,6 @@ import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pandas as pd
 
@@ -13,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.application import BacktestApplication
 from app.console import WarningCollector
+from app.run_summary_service import RunSummaryService
 from backtest.allocation.trade_extraction import build_all_trade_segments
 from core.global_store import create_store
 
@@ -246,7 +245,7 @@ def test_build_all_trade_segments_skips_last_trade_day_next_open(tmp_path: Path)
 
 def test_print_final_summary_for_curve_mode_outputs_actual_segment_metrics():
     outputs: list[str] = []
-    app = BacktestApplication()
+    summary = RunSummaryService()
     ctx = SimpleNamespace(
         cfg=SimpleNamespace(
             run=SimpleNamespace(run_mode="curve"),
@@ -281,8 +280,7 @@ def test_print_final_summary_for_curve_mode_outputs_actual_segment_metrics():
         }
     )
 
-    with patch.object(BacktestApplication, "_write_running_metadata", return_value=ctx.meta):
-        app._print_final_summary(ctx, merged_df)
+    summary.print_final_summary(ctx, merged_df)
 
     text = "\n".join(outputs)
     assert "累计收益率: 10.00%" in text

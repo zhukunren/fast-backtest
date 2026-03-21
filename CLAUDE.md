@@ -68,7 +68,7 @@ indicators/
 strategies/
   ├─ base.py                 # BaseStrategy abstract class
   ├─ strategy_loader.py      # Dynamic import (module path or file path)
-  ├─ strategy_utils.py       # Validation & normalization helpers
+  ├─ validation.py           # Strategy contract validation helpers
   ├─ adapters.py             # Strategy adapter layer
   ├─ module_resolver.py      # Module path resolution
   ├─ builtin/                # Production strategies (version-controlled)
@@ -272,7 +272,9 @@ class Strategy(BaseStrategy):
 
 ### Shared Utilities
 - `strategies.builtin.common`: `preprocess_ohlcv()`, `finalize_signals()`
-- `strategies.strategy_utils`: Column validation, timing filters, index loading
+- `core.dataframe_utils`: Column normalization and OHLCV validation
+- `core.market_timing`: Timing filters, board membership, index/board data helpers
+- `strategies.validation`: `validate_sort_spec_columns()` strategy contract checks
 - `strategies.templates.guardrails`: `apply_guardrails()` signal validation
 
 ## Critical Coding Rules

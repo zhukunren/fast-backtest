@@ -4,7 +4,7 @@ import pandas as pd
 
 from strategies.base import BaseStrategy
 from strategies.builtin.common import finalize_signals, preprocess_ohlcv
-from strategies.strategy_utils import validate_sort_spec_columns
+from strategies.validation import validate_sort_spec_columns
 
 
 class Strategy(BaseStrategy):

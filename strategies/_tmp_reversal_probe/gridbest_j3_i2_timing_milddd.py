@@ -1,20 +1,24 @@
 from __future__ import annotations
 
+from strategies.factory import create_strategy_class
+
 from functools import lru_cache
 import numpy as np
 import pandas as pd
-from strategies.strategy_utils import (
+from core.dataframe_utils import (
+    normalize_columns,
+    parse_trade_date,
+    validate_no_duplicate_dates,
+    validate_required_columns,
+)
+from core.market_timing import (
     apply_timing_filter,
     align_timing_signal,
     get_board_members,
     get_all_board_codes,
     _should_apply_timing_in_trade_func,
-    normalize_columns,
-    parse_trade_date,
     read_index_cached,
     read_board_index_cached,
-    validate_no_duplicate_dates,
-    validate_required_columns,
 )
 from strategies.templates.guardrails import apply_guardrails
 
@@ -392,3 +396,10 @@ STRATEGY_META = {'sort_spec': ['-score'],
                   'dd_ratio_warning': 0.85,
                   'dd_ratio_danger': 0.65,
                   'dd_ratio_lock': 0.45}}
+
+Strategy = create_strategy_class(
+    trade_function=trade_function,
+    strategy_meta=STRATEGY_META,
+    build_time_ok=build_time_ok,
+    build_board_time_ok=build_board_time_ok,
+)

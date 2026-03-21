@@ -28,7 +28,8 @@ core/                    # 通用能力（异常、日志、执行策略、存�
   trade_state_machine.py #   交易状态机（唯一实现）
   global_store.py        #   MemoryStore 内存产物容器
   execution_policy.py    #   买卖执行时机策略
-  reset_registry.py      #   全局 reset 回调注册
+  runtime_reset.py       #   主执行链显式 reset 入口
+  reset_registry.py      #   全局 reset 回调注册（兼容/测试 fallback）
   run_metadata.py        #   运行元数据构建与写入
   schema.py / models.py  #   Pydantic 数据模型与校验
 strategies/              # 策略函数与策略元信息
@@ -206,6 +207,7 @@ output/
                            # 以及主程序回测诊断 <run_id>_diagnostics.json
   logs/                     # 回测日志
   multi_strategy/           # 多策略批量回测结果
+  strategy_validation/      # 策略验真协议与正式报告输出
   factorlab/                # 因子研究产物（summary/panel/registry 等）
 ```
 
@@ -221,11 +223,27 @@ output/
 python tests/test_offline_smoke.py
 ```
 
+离线口径基线回归：
+
+```bash
+pytest tests/test_offline_smoke_baseline.py -q
+```
+
+性能 smoke：
+
+```bash
+python tools/perf_smoke.py
+```
+
+默认会为 smoke 命令注入 `RUN_QUIET=1` 和 `PROFILE_TIMING=0`，更接近纯执行链性能基线。
+
 切片核验：
 
 ```bash
 python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
+
+若目标日期无信号，`check_topn_slice.py` 会打印最近有信号的日期，方便继续做人工切片比对。
 
 多策略批量回测：
 
@@ -238,6 +256,14 @@ python tools/multi_strategy_backtest.py
 ```bash
 python main.py
 ```
+
+策略验真：
+
+```bash
+python tools/validate_strategy.py
+```
+
+协议模板默认使用 `docs/validation/strategy_validation_protocol_template.json`，输出落到 `output/strategy_validation/<run_id>_<strategy_slug>/`。
 
 因子评估：
 

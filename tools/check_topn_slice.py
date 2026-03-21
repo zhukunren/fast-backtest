@@ -6,6 +6,58 @@ from pathlib import Path
 import pandas as pd
 
 
+def _normalize_trade_dates(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.normalize()
+    return out
+
+
+def _sort_slice(slice_df: pd.DataFrame) -> pd.DataFrame:
+    if slice_df.empty:
+        return slice_df
+    sort_cols: list[str] = []
+    ascending: list[bool] = []
+    if "score" in slice_df.columns:
+        sort_cols.append("score")
+        ascending.append(False)
+    sort_cols.append("stock_code")
+    ascending.append(True)
+    return slice_df.sort_values(sort_cols, ascending=ascending, kind="mergesort").reset_index(drop=True)
+
+
+def _nearest_dates(df: pd.DataFrame, target_date: pd.Timestamp, *, limit: int = 5) -> pd.DataFrame:
+    if df.empty:
+        return pd.DataFrame(columns=["trade_date", "rows"])
+    grouped = (
+        df.groupby("trade_date", sort=True)
+        .size()
+        .reset_index(name="rows")
+    )
+    grouped["distance_days"] = (grouped["trade_date"] - target_date).abs().dt.days
+    grouped = grouped.sort_values(
+        ["distance_days", "trade_date"],
+        ascending=[True, True],
+        kind="mergesort",
+    ).head(max(1, int(limit)))
+    grouped["trade_date"] = grouped["trade_date"].dt.strftime("%Y-%m-%d")
+    return grouped.loc[:, ["trade_date", "rows"]].reset_index(drop=True)
+
+
+def _build_slice(path: Path, trade_date: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    df = pd.read_csv(path)
+    if "trade_date" not in df.columns or "stock_code" not in df.columns:
+        raise KeyError("merged_signals.csv missing trade_date/stock_code columns")
+
+    df = _normalize_trade_dates(df)
+    target_date = pd.Timestamp(trade_date).normalize()
+    slice_df = df[df["trade_date"] == target_date].copy()
+    nearest_df = _nearest_dates(df, target_date)
+    if not slice_df.empty:
+        slice_df["trade_date"] = slice_df["trade_date"].dt.strftime("%Y-%m-%d")
+        slice_df = _sort_slice(slice_df)
+    return slice_df, nearest_df
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check TopN slice by trade_date.")
     parser.add_argument("--date", required=True, help="YYYY-MM-DD")
@@ -21,19 +73,18 @@ def main() -> int:
     if not path.exists():
         raise FileNotFoundError(f"missing file: {path}")
 
-    df = pd.read_csv(path)
-    if "trade_date" not in df.columns or "stock_code" not in df.columns:
-        raise KeyError("merged_signals.csv missing trade_date/stock_code columns")
-
-    df["trade_date"] = pd.to_datetime(df["trade_date"], errors="raise").dt.strftime("%Y-%m-%d")
-    slice_df = df[df["trade_date"] == args.date]
+    slice_df, nearest_df = _build_slice(path, args.date)
     if slice_df.empty:
         print(f"No rows found for {args.date}")
+        if not nearest_df.empty:
+            print("Nearest populated dates:")
+            print(nearest_df.to_string(index=False))
         return 1
 
     cols = ["trade_date", "stock_code"]
     if "score" in slice_df.columns and "score" not in cols:
         cols.append("score")
+    print(f"Rows for {args.date}: {len(slice_df)}")
     print(slice_df.loc[:, cols].head(args.top))
     return 0
 

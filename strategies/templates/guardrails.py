@@ -3,7 +3,7 @@ from __future__ import annotations
 import pandas as pd
 
 from strategies.custom import finalize_signals
-from strategies.strategy_utils import validate_sort_spec_columns
+from strategies.validation import validate_sort_spec_columns
 
 
 def apply_guardrails(df: pd.DataFrame, buy_cond: pd.Series, sell_cond: pd.Series, sort_spec) -> pd.DataFrame:

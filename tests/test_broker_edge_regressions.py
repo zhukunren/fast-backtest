@@ -123,7 +123,7 @@ def test_broker_allow_missing_stock_data_skips_missing_code(tmp_path: Path):
         }
     )
 
-    out = run_broker_portfolio(
+    result = run_broker_portfolio(
         signal_df,
         trade_days,
         store=store,
@@ -132,9 +132,10 @@ def test_broker_allow_missing_stock_data_skips_missing_code(tmp_path: Path):
         execution_policy=policy,
     )
 
+    out = result.merged_df
     assert isinstance(out, pd.DataFrame)
     assert not out.empty
-    fills = store.portfolio.portfolio_fills_df
+    fills = result.fills_df
     assert fills is not None
     buy_codes = set(fills.loc[fills["side"] == "buy", "stock_code"].astype(str).tolist())
     assert "AAA.SZ" in buy_codes
@@ -436,7 +437,7 @@ def test_broker_applies_risk_control_when_enabled(tmp_path: Path):
         dd_ratios=(1.0, 1.0, 1.0, 1.0),
     )
 
-    out = run_broker_portfolio(
+    result = run_broker_portfolio(
         signal_df,
         trade_days,
         store=store,
@@ -446,6 +447,7 @@ def test_broker_applies_risk_control_when_enabled(tmp_path: Path):
         risk_cfg=risk_cfg,
     )
 
+    out = result.merged_df
     assert "net_value_raw" in out.columns
     assert "final_position_ratio" in out.columns
     assert float(out["final_position_ratio"].min()) <= 0.6
@@ -501,7 +503,7 @@ def test_broker_risk_control_keeps_effective_utilization_when_position_not_full(
         dd_ratios=(1.0, 1.0, 1.0, 1.0),
     )
 
-    out = run_broker_portfolio(
+    result = run_broker_portfolio(
         signal_df,
         trade_days,
         store=store,
@@ -511,6 +513,7 @@ def test_broker_risk_control_keeps_effective_utilization_when_position_not_full(
         risk_cfg=risk_cfg,
     )
 
+    out = result.merged_df
     day1 = out.loc[out["trade_date"] == d1].iloc[0]
     assert abs(float(day1["final_position_ratio"]) - 1.0) < 1e-12
     assert abs(float(day1["utilization_rate"]) - 0.6) < 1e-12

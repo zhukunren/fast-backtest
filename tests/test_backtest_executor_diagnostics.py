@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backtest.artifacts import build_portfolio_artifacts
 from ai.backtest_executor import BacktestExecutor
 from backtest.run_result import PortfolioRunResult
 
@@ -67,7 +68,13 @@ def test_backtest_executor_exposes_run_result_and_diagnostics(monkeypatch, tmp_p
                 "sum_net_value": [1.0, 1.1, 1.2],
             }
         )
-        return PortfolioRunResult(mode="curve", data=merged_df, signal_stock_count=3, duration_sec=0.12)
+        return PortfolioRunResult(
+            mode="curve",
+            data=merged_df,
+            artifacts=build_portfolio_artifacts(store=store),
+            signal_stock_count=3,
+            duration_sec=0.12,
+        )
 
     monkeypatch.setattr("ai.backtest_executor.run_portfolio_backtest_result", fake_run_portfolio_backtest_result)
 
@@ -82,3 +89,16 @@ def test_backtest_executor_exposes_run_result_and_diagnostics(monkeypatch, tmp_p
     assert diagnostics["window"]["start_time"] == "20240102"
     assert float(diagnostics["metrics"]["cum_return"]) > 0
     assert int(diagnostics["trade_diagnostics"]["trade_count"]) == 4
+
+
+def test_backtest_executor_summary_prefers_explicit_assess_result() -> None:
+    executor = BacktestExecutor()
+    summary_df = pd.DataFrame({"交易笔数": [7]})
+    executor._run_result = PortfolioRunResult(mode="assess", data=summary_df)
+    executor._store = SimpleNamespace(signals=SimpleNamespace(backtest_summary_df=None))
+
+    out = executor.get_summary_df()
+
+    assert out is not None
+    assert int(out.loc[0, "交易笔数"]) == 7
+    assert out is not summary_df

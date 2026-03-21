@@ -5,13 +5,17 @@ Runs strategies sequentially in a background thread, caching results in run_meta
 """
 from __future__ import annotations
 
-import os
 import sys
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from app.backtest_session_service import BacktestSessionService
+from config import apply_config_overrides, get_config
+
+from .run_config import build_batch_run_overrides
 
 _project_root = Path(__file__).resolve().parent.parent
 if str(_project_root) not in sys.path:
@@ -45,18 +49,6 @@ class RunProgress:
 
 _progress = RunProgress()
 _lock = threading.Lock()
-
-
-def _save_env_override(saved: dict[str, str | None], key: str, value: str) -> None:
-    if key not in saved:
-        saved[key] = os.environ.get(key)
-    os.environ[key] = value
-
-
-def _apply_web_run_env_defaults(saved: dict[str, str | None]) -> None:
-    _save_env_override(saved, "RUN_QUIET", "1")
-    _save_env_override(saved, "FAST_PIPELINE", os.environ.get("FAST_PIPELINE", "1"))
-    _save_env_override(saved, "PLOT_NET_VALUE", "0")
 
 
 def get_progress() -> dict[str, Any]:
@@ -100,46 +92,12 @@ def discover_strategies() -> list[dict[str, str]]:
 
 def _run_single_strategy(module: str, output_root: Path) -> dict[str, Any]:
     """Run a single strategy backtest and return result dict."""
-    from config import get_config
-    from core.config_validator import validate_config
-    from core.execution_policy import get_execution_policy
-    from core.global_store import clear_memory_outputs, create_store
-    from core.run_logger import get_run_logger
-    from core.run_metadata import (
-        build_run_metadata,
-        create_run_id,
-        write_run_metadata,
-    )
-    from core.strategy_runtime import clear_loaded_strategy_cache
-    from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
-    from backtest import run_portfolio_backtest
-    from backtest.metrics import compute_max_drawdown
-    from strategies import load_strategy
-    from strategies.strategy_utils import clear_timing_cache
-
     t0 = time.time()
     slug = module.split(".")[-1]
-
-    # Set env for this strategy
-    saved_env: dict[str, str | None] = {}
-    _save_env_override(saved_env, "STRATEGY_MODULE", module)
-    _apply_web_run_env_defaults(saved_env)
 
     # Use per-strategy output dirs to avoid collisions
     strat_out = output_root / "multi_strategy" / slug
     strat_out.mkdir(parents=True, exist_ok=True)
-    _save_env_override(saved_env, "SIGNAL_DATA_DIR", str(strat_out / "signal_data"))
-    _save_env_override(saved_env, "RETURN_DATE_DIR", str(strat_out / "return_date"))
-    _save_env_override(
-        saved_env,
-        "RETURN_DATE_WITH_RETURNS_DIR",
-        str(strat_out / "return_date_with_returns"),
-    )
-    _save_env_override(
-        saved_env,
-        "NET_VALUE_UNIQUE_DATE_DIR",
-        str(strat_out / "net_value_unique_date"),
-    )
 
     result = {
         "module": module,
@@ -155,101 +113,49 @@ def _run_single_strategy(module: str, output_root: Path) -> dict[str, Any]:
     }
 
     try:
-        clear_loaded_strategy_cache()
-        clear_timing_cache()
-
-        cfg = get_config(reload=True)
-        run_id = create_run_id()
-        store = create_store()
-        cfg_output_root = Path(cfg.paths.signal_data).parent
-        run_meta_dir = cfg_output_root / "run_meta"
-        logger = get_run_logger(run_id, cfg_output_root / "logs")
-
-        policy = None
-        try:
-            policy = get_execution_policy(cfg)
-        except Exception:
-            pass
-
-        errors, _ = validate_config(cfg)
-        if errors:
-            result["error"] = "; ".join(errors)
-            result["status"] = "config_failed"
+        base_cfg = get_config(reload=True)
+        cfg = apply_config_overrides(
+            base_cfg,
+            build_batch_run_overrides(
+                module,
+                output_root=strat_out,
+                fast_pipeline=bool(base_cfg.run.fast_pipeline),
+            ),
+        )
+        session = BacktestSessionService()
+        outcome = session.run(cfg, raw_print=lambda *args, **kwargs: None, print_summary=False)
+        run_result = outcome.result
+        meta = dict(outcome.ctx.meta or {})
+        if run_result is None:
+            result["status"] = "config_failed" if str((meta.get("extra") or {}).get("reason") or "").startswith("config_validation") else "failed"
+            result["error"] = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
             return result
-
-        strategy = load_strategy(module)
-        spec = get_strategy_spec(module=strategy)
-        risk_cfg = get_strategy_risk_config(module=strategy)
-
-        meta = build_run_metadata(
-            cfg,
-            run_id=run_id,
-            start_time=cfg.backtest.start_time,
-            end_time=cfg.backtest.end_time,
-            fast_pipeline=cfg.run.fast_pipeline,
-            strategy_module=module,
-            strategy_meta=spec,
-            execution_policy=policy,
-            risk_cfg=risk_cfg,
-            extra={"status": "running"},
-        )
-        write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
-
-        merged_df = run_portfolio_backtest(
-            cfg.backtest.start_time,
-            cfg.backtest.end_time,
-            trade_func=strategy.trade_function,
-            logger=logger,
-            run_id=run_id,
-            store=store,
-            cfg=cfg,
-            spec=spec,
-            execution_policy=policy,
-            risk_cfg=risk_cfg,
-            strategy=strategy,
-        )
+        merged_df = run_result.data
 
         if merged_df is not None and not merged_df.empty and "sum_net_value" in merged_df.columns:
-            final_nv = float(merged_df["sum_net_value"].iloc[-1])
-            cum_ret = final_nv - 1
-            max_dd = float(compute_max_drawdown(merged_df["sum_net_value"]))
+            final_nv = float(run_result.final_net_value or merged_df["sum_net_value"].iloc[-1])
+            cum_ret = final_nv - 1.0
+            max_dd = float(run_result.max_drawdown or 0.0)
             result.update({
                 "status": "completed",
                 "cum_return": cum_ret,
                 "max_drawdown": max_dd,
                 "final_net_value": final_nv,
+                "trade_count": int(run_result.actual_segment_trade_count),
+                "win_rate": float(run_result.actual_segment_win_rate),
             })
-            meta["result"] = {
-                "final_net_value": final_nv,
-                "cum_return": cum_ret,
-                "max_drawdown": max_dd,
-            }
         else:
-            result["status"] = "no_signal"
-
-        meta["duration_sec"] = float(time.time() - t0)
-        meta["extra"]["status"] = result["status"]
-        write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
-
-        # Export web data
-        try:
-            from web.exporter import export_run
-            export_run(store, run_id)
-        except Exception:
-            pass
-
-        clear_memory_outputs(store=store)
-
+            status = str((meta.get("extra") or {}).get("status") or "").strip().lower()
+            if status == "failed":
+                result["status"] = "failed"
+                result["error"] = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
+            else:
+                result["status"] = "no_signal"
     except Exception as e:
         result["error"] = str(e)
         result["status"] = "failed"
     finally:
         result["duration_sec"] = round(time.time() - t0, 2)
-        for key, old_val in saved_env.items():
-            if old_val is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = old_val
 
     return result
 

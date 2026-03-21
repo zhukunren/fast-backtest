@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.strategy_validation_service import StrategyValidationService
+
+
+def test_load_protocol_parses_cases_and_gates(tmp_path):
+    protocol_path = tmp_path / "protocol.json"
+    protocol_path.write_text(
+        json.dumps(
+            {
+                "version": "test-v1",
+                "description": "test protocol",
+                "promotion_target": "strategies.qualified",
+                "defaults": {
+                    "overrides": {
+                        "run.fast_pipeline": True,
+                    }
+                },
+                "cases": [
+                    {
+                        "name": "base_full",
+                        "description": "base",
+                        "start_time": "20240101",
+                        "end_time": "20241231",
+                        "gate_required": True,
+                        "overrides": {
+                            "diagnostics.multi_start_enabled": True,
+                        },
+                    },
+                    {
+                        "name": "cost_stress_full",
+                        "description": "cost",
+                        "start_time": "20240101",
+                        "end_time": "20241231",
+                        "gate_required": True,
+                        "overrides": {
+                            "transaction_cost.enable": True,
+                        },
+                    },
+                ],
+                "gates": [
+                    {
+                        "name": "base_trade_count",
+                        "kind": "threshold",
+                        "case": "base_full",
+                        "path": "result.actual_segment_trade_count",
+                        "op": ">=",
+                        "value": 30,
+                        "level": "hard",
+                    },
+                    {
+                        "name": "cost_drop_cap",
+                        "kind": "max_relative_drop",
+                        "case": "cost_stress_full",
+                        "base_case": "base_full",
+                        "path": "result.final_net_value",
+                        "value": 0.2,
+                        "level": "hard",
+                    },
+                ],
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    protocol = StrategyValidationService.load_protocol(protocol_path)
+
+    assert protocol.version == "test-v1"
+    assert protocol.promotion_target == "strategies.qualified"
+    assert len(protocol.cases) == 2
+    assert protocol.cases[0].name == "base_full"
+    assert protocol.cases[0].overrides["diagnostics.multi_start_enabled"] is True
+    assert len(protocol.gates) == 2
+    assert protocol.gates[1].kind == "max_relative_drop"
+    assert protocol.gates[1].base_case == "base_full"
+
+
+def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
+    service = StrategyValidationService(session=object())
+    case_results = {
+        "base_full": {
+            "name": "base_full",
+            "gate_required": True,
+            "status": "completed",
+            "error": "",
+            "result": {
+                "final_net_value": 1.50,
+                "cum_return": 0.50,
+                "actual_segment_trade_count": 40,
+            },
+            "diagnostics": {
+                "concentration": {
+                    "top1_slot_profit_share": 0.84,
+                }
+            },
+        },
+        "cost_stress_full": {
+            "name": "cost_stress_full",
+            "gate_required": True,
+            "status": "completed",
+            "error": "",
+            "result": {
+                "final_net_value": 1.32,
+                "cum_return": 0.32,
+                "actual_segment_trade_count": 33,
+            },
+            "diagnostics": {},
+        },
+        "broker_replay_full": {
+            "name": "broker_replay_full",
+            "gate_required": False,
+            "status": "failed",
+            "error": "broker replay failed",
+            "result": {},
+            "diagnostics": {},
+        },
+    }
+    protocol = StrategyValidationService.load_protocol(
+        ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"
+    )
+    gates = (
+        next(item for item in protocol.gates if item.name == "base_trade_count"),
+        next(item for item in protocol.gates if item.name == "base_top1_concentration_cap"),
+        next(item for item in protocol.gates if item.name == "cost_final_net_value_drop_cap"),
+        next(item for item in protocol.gates if item.name == "broker_replay_observation"),
+    )
+
+    gate_results = service._evaluate_gates(case_results, gates)
+    verdict = service._build_verdict(case_results, gate_results, protocol)
+
+    gate_status = {item["name"]: item for item in gate_results}
+    assert gate_status["base_trade_count"]["passed"] is True
+    assert gate_status["base_top1_concentration_cap"]["passed"] is True
+    assert gate_status["cost_final_net_value_drop_cap"]["passed"] is True
+    assert abs(float(gate_status["cost_final_net_value_drop_cap"]["relative_drop"]) - 0.12) < 1e-12
+    assert gate_status["broker_replay_observation"]["passed"] is False
+    assert verdict["passed"] is True
+    assert verdict["required_case_failures"] == []
+    assert len(verdict["warn_gate_failures"]) == 1

@@ -5,7 +5,6 @@ import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pandas as pd
 
@@ -13,13 +12,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.application import BacktestApplication
 from app.console import WarningCollector
+from app.run_summary_service import RunSummaryService
+from app.runtime_bootstrap_service import RuntimeBootstrapService
 
 
 def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
     outputs: list[str] = []
-    app = BacktestApplication()
+    service = RunSummaryService()
     ctx = SimpleNamespace(
         cfg=SimpleNamespace(
             run=SimpleNamespace(run_mode="assess"),
@@ -68,8 +68,7 @@ def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
         ]
     )
 
-    with patch.object(BacktestApplication, "_write_running_metadata", return_value=ctx.meta):
-        app._print_final_summary(ctx, summary_df)
+    service.print_final_summary(ctx, summary_df)
 
     text = "\n".join(outputs)
     assert "评估股票数: 2" in text
@@ -85,7 +84,7 @@ def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
 
 def test_print_final_summary_for_assess_mode_prefers_explicit_stock_count_column():
     outputs: list[str] = []
-    app = BacktestApplication()
+    service = RunSummaryService()
     ctx = SimpleNamespace(
         cfg=SimpleNamespace(
             run=SimpleNamespace(run_mode="assess"),
@@ -113,8 +112,7 @@ def test_print_final_summary_for_assess_mode_prefers_explicit_stock_count_column
         ]
     )
 
-    with patch.object(BacktestApplication, "_write_running_metadata", return_value=ctx.meta):
-        app._print_final_summary(ctx, summary_df)
+    service.print_final_summary(ctx, summary_df)
 
     text = "\n".join(outputs)
     assert "评估股票数: 128" in text
@@ -122,7 +120,7 @@ def test_print_final_summary_for_assess_mode_prefers_explicit_stock_count_column
 
 
 def test_log_strategy_contract_raises_on_invalid_risk_config():
-    app = BacktestApplication()
+    service = RuntimeBootstrapService()
     ctx = SimpleNamespace(
         run_id="test_run",
         cfg=SimpleNamespace(strategy=SimpleNamespace(module="strategies.builtin.offline_smoke"), run=SimpleNamespace(quiet=True)),
@@ -141,7 +139,7 @@ def test_log_strategy_contract_raises_on_invalid_risk_config():
     )
 
     try:
-        app._log_strategy_contract(ctx, strategy)
+        service.log_strategy_contract(ctx, strategy)
     except Exception as exc:
         msg = str(exc)
         assert ("risk.enable_nv" in msg) or ("bool" in msg.lower())

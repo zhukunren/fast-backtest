@@ -40,6 +40,7 @@ pydantic_validate_sample = 200
 
 补充：Pydantic 负责行记录级数据校验；运行期的轻量类型契约由普通 Python 类型承担，例如：
 - `core/strategy_protocol.py:StrategyLike`：约束策略对象至少提供 `trade_function(df) -> DataFrame`
+- `strategies/strategy_loader.py`：约束策略模块必须导出 `class Strategy(BaseStrategy)`，模板可通过 `strategies.factory.create_strategy_class(...)` 满足该契约
 - `backtest/context.py:BacktestContext`：显式收拢 `cfg/spec/execution_policy/risk_cfg/store/strategy`
 - `backtest/trade_calendar.py:normalize_trade_days_index()`：runner 层统一把 `trade_days` 规范化为 `pd.DatetimeIndex`
 
@@ -524,6 +525,8 @@ records = [SignalRecord(**d) for d in df.to_dict('records')]
 - `core/models.py` - Pydantic 模型定义
 - `core/validation.py` - 校验开关与抽样逻辑
 - `core/schema.py` - 现有验证函数（向后兼容）
+- `docs/validation/strategy_validation.md` - 策略验真入口与协议说明
+- `docs/validation/strategy_validation_protocol_template.json` - 默认策略验真协议模板
 - `docs/archive/IMPROVEMENTS_SUMMARY.md` - Task #10 完成说明
 
 ---

@@ -60,6 +60,8 @@ def main() -> int:
     perf_tmp_root = ROOT / "output" / "perf_smoke" / "_tmp"
     perf_tmp_root.mkdir(parents=True, exist_ok=True)
     env.setdefault("OFFLINE_SMOKE_TMP_ROOT", str(perf_tmp_root))
+    env.setdefault("RUN_QUIET", "1")
+    env.setdefault("PROFILE_TIMING", "0")
     rc, elapsed = _run(args.cmd, env=env)
     if rc != 0:
         print(f"[FAIL] command failed: {' '.join(args.cmd)}")

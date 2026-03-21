@@ -12,9 +12,9 @@ ResetCallback = Callable[[], None]
 _DEFAULT_RESET_MODULES: tuple[str, ...] = (
     "backtest.netvalue.positions",
     "backtest.signal.board_cache",
+    "core.market_timing",
     "core.trade_state_machine",
     "core.strategy_runtime",
-    "strategies.strategy_utils",
 )
 
 _RESET_CALLBACKS: dict[str, ResetCallback] = {}

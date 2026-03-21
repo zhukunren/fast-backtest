@@ -4,11 +4,11 @@ Rolling portfolio allocation from TopN daily signals.
 from __future__ import annotations
 
 import os
+import sys
 from typing import Any, Dict, Optional
 
 import numpy as np
 import pandas as pd
-from tqdm import tqdm
 
 from core.constants import (
     COL_STOCK_CODE,
@@ -37,6 +37,33 @@ def clear_folder(folder_path: str) -> None:
         file_path = os.path.join(folder_path, filename)
         if os.path.isfile(file_path):
             os.remove(file_path)
+
+
+class _NullProgressBar:
+    def __enter__(self) -> _NullProgressBar:
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        return False
+
+    def update(self, _n: int = 1) -> None:
+        return None
+
+
+def _should_show_progress(*, cfg, total: int) -> bool:
+    if bool(cfg.run.quiet):
+        return False
+    if total <= 256:
+        return False
+    return bool(sys.stdout.isatty())
+
+
+def _make_progress_bar(*, cfg, total: int, desc: str):
+    if not _should_show_progress(cfg=cfg, total=total):
+        return _NullProgressBar()
+    from tqdm import tqdm
+
+    return tqdm(total=total, desc=desc, disable=False)
 
 
 def build_trade_segments(
@@ -438,7 +465,7 @@ def build_trade_segments(
     check_tradable_fast = _check_tradable_fast
     append_segment_rows = _append_segment_rows
     schedule_slot = _schedule_slot
-    with tqdm(total=total, desc="处理中", disable=bool(cfg.run.quiet)) as pbar:
+    with _make_progress_bar(cfg=cfg, total=total, desc="处理中") as pbar:
         slot_count = len(keys)
         for day_idx in range(len(trade_days)):
             date = trade_days[day_idx]

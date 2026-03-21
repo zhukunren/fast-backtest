@@ -135,7 +135,7 @@ def _run_once(engine: str) -> pd.DataFrame:
         store.prices.stock_data_dict["000001.SZ"] = price_df
 
         if engine == "broker":
-            merged = run_broker_portfolio(
+            result = run_broker_portfolio(
                 signal_df=signal_df,
                 trade_days=list(trade_days),
                 store=store,
@@ -143,7 +143,7 @@ def _run_once(engine: str) -> pd.DataFrame:
                 spec=spec,
                 execution_policy=policy,
             )
-            return merged
+            return result.merged_df
 
         trading_dfs = build_trade_segments(
             clear_outputs=True,

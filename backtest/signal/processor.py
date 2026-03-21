@@ -23,7 +23,11 @@ from core.normalizers import dedup_by_date_code
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
 from core.exceptions import DataValidationError, SignalExtractionError
 from core.strategy_runtime import resolve_strategy
-from strategies.strategy_utils import apply_timing_filter, get_all_board_codes, get_board_members
+from core.market_timing import (
+    apply_timing_filter,
+    get_all_board_codes,
+    get_board_members,
+)
 
 from .board_cache import get_board_time_series_cached
 from ..context import BacktestContext

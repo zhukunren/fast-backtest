@@ -150,7 +150,7 @@ def test_broker_rebuy_after_sell_same_day() -> None:
         spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
 
-        run_broker_portfolio(
+        result = run_broker_portfolio(
             signal_df,
             trade_days,
             store=store,
@@ -160,7 +160,7 @@ def test_broker_rebuy_after_sell_same_day() -> None:
             execution_policy=policy,
         )
 
-        fills = store.portfolio.portfolio_fills_df
+        fills = result.fills_df
         assert fills is not None and not fills.empty, "expected broker fills"
         buys = fills.loc[fills["side"] == "buy", "stock_code"].astype(str).tolist()
         assert "000002.SZ" in buys, "expected rebuy after same-day sell"

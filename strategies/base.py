@@ -26,5 +26,9 @@ class BaseStrategy(ABC):
         """
         pass
 
+    def reset_runtime_state(self) -> None:
+        """Optional per-run cache reset hook for strategy-local globals."""
+        return None
+
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}>"

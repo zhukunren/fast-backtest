@@ -9,6 +9,7 @@
 - `docs/handbook.md`（综合使用手册）
 - `docs/architecture/CURRENT_ARCHITECTURE.md`（当前架构总览）
 - `docs/validation/pydantic.md`（数据校验）
+- `docs/validation/strategy_validation.md`（策略验真）
 - `docs/ai/README.md`（AI 工作流）
 - `docs/factor_subsystem_implementation_plan.md`（独立因子子系统实施记录）
 
@@ -25,8 +26,10 @@
 - `legacy`/`slot` 路线同样执行停牌/涨跌停约束，并按候补顺序递补，无法成交则留空；`broker` 路线也会读取候补信号并按优先级下单
 - 离线 smoke 测试（运行时自动生成本地样例数据）；AI（Qwen/OpenAI/Codex 兼容）生成策略可直接回测
 - 独立因子研究子系统：模板因子、静态/安全校验、RankIC/ICIR/分组收益评估、注册表、桥接接口与离线 CLI
+- 研究策略、参数搜索与批量扫描脚本已从 `data/` 拆出到 `research/`
+- 运行时策略模块统一导出 `Strategy` 类；模板通过 `strategies.factory.create_strategy_class(...)` 暴露标准类契约
 
----
+--- 
 
 ## 快速开始
 ### 安装依赖
@@ -49,6 +52,11 @@ python tests/test_offline_smoke.py
 ### 因子评估入口
 ```powershell
 python tools/evaluate_factor.py factors.builtin.price_volume_trend
+```
+
+### 策略验真入口
+```powershell
+python tools/validate_strategy.py
 ```
 
 ### 一键冒烟 / CI
@@ -89,6 +97,7 @@ python tools/benchmark_ai_models.py `
 - 因子研究默认输出：`output/factorlab/`
 - 运行元信息：`output/run_meta/<run_id>.json`
 - 主程序回测诊断：`output/run_meta/<run_id>_diagnostics.json`
+- 策略验真报告：`output/strategy_validation/<run_id>_<strategy_slug>/validation_report.json`
 - 运行元信息包含 Git 信息与数据清单；若设置 `LOCAL_DATA_DIR`，默认会写入 `<LOCAL_DATA_DIR>/manifest.json`（可用 `DATA_MANIFEST_WRITE=0` 关闭）
 - 日志：`output/logs/backtest_<run_id>.log`
 - 控制台：以 `[TAG]` 开头的行不再逐条打印，统一汇总；详细内容写入日志（`[ERROR]`/`[FAIL]` 仍直接输出）
@@ -104,7 +113,7 @@ python tools/benchmark_ai_models.py `
 - 离线：`python tests/test_offline_smoke.py`
 - 因子域：`python -m pytest tests/test_factor_loader.py tests/test_factor_bridge.py tests/test_factor_evaluator.py tests/test_factor_runner_offline.py -q`
 - 端到端一致性：`python tests/test_end_to_end_consistency.py`
-- 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线）
+- 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线；默认注入 `RUN_QUIET=1` 与 `PROFILE_TIMING=0`）
 
 ---
 
@@ -114,3 +123,4 @@ python tools/benchmark_ai_models.py `
 `docs/ai/README.md` -> AI 工作流
 `docs/factor_subsystem_implementation_plan.md` -> 因子域实施记录
 `docs/validation/pydantic.md` -> Pydantic 校验
+`docs/validation/strategy_validation.md` -> 策略验真

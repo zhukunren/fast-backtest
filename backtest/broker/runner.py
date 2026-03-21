@@ -30,6 +30,7 @@ from ..trade_calendar import normalize_trade_days_index
 from .engine import BrokerConfig, SimpleBroker
 from .plan import TradePlan, build_trade_plan, load_price_df
 from .portfolio_allocator import allocate_weights
+from .result import BrokerPortfolioResult
 
 logger = logging.getLogger(__name__)
 
@@ -158,7 +159,7 @@ def run_broker_portfolio(
     spec=None,
     execution_policy=None,
     risk_cfg=None,
-) -> pd.DataFrame:
+) -> BrokerPortfolioResult:
     cfg = cfg or getattr(ctx, "cfg", None)
     spec = spec or getattr(ctx, "spec", None)
     execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
@@ -292,7 +293,11 @@ def run_broker_portfolio(
             df_out.to_csv(out_dir / "merged_net_value_with_sum.csv", index=False)
             pd.DataFrame().to_csv(out_dir / "portfolio_orders.csv", index=False)
             pd.DataFrame().to_csv(out_dir / "portfolio_fills.csv", index=False)
-        return df_out
+        return BrokerPortfolioResult(
+            merged_df=df_out,
+            orders_df=pd.DataFrame(),
+            fills_df=pd.DataFrame(),
+        )
 
     sell_timing = str(getattr(execution_policy, "sell_timing", "")).strip().lower()
     allow_intraday = bool(getattr(execution_policy, "allow_intraday", False))
@@ -718,7 +723,11 @@ def run_broker_portfolio(
         orders_df.to_csv(out_dir / "portfolio_orders.csv", index=False)
         fills_df.to_csv(out_dir / "portfolio_fills.csv", index=False)
 
-    return df_out
+    return BrokerPortfolioResult(
+        merged_df=df_out,
+        orders_df=orders_df,
+        fills_df=fills_df,
+    )
 
 
 __all__ = ["run_broker_portfolio"]

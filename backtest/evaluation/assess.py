@@ -266,7 +266,13 @@ def build_assess_summary_from_stock_results(
     )
 
 
-def load_assess_broker_fills(ctx: BacktestContext) -> pd.DataFrame:
+def load_assess_broker_fills(
+    ctx: BacktestContext,
+    *,
+    fills_df: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    if isinstance(fills_df, pd.DataFrame):
+        return fills_df.copy()
     fills_df = getattr(ctx.store.portfolio, "portfolio_fills_df", None)
     if isinstance(fills_df, pd.DataFrame):
         return fills_df.copy()
@@ -436,8 +442,9 @@ def build_assess_summary_from_broker(
     *,
     merged_df: pd.DataFrame | None,
     assess_stock_count: int,
+    fills_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    fills_df = load_assess_broker_fills(ctx)
+    fills_df = load_assess_broker_fills(ctx, fills_df=fills_df)
     trades_df = build_assess_trades_from_broker_fills(fills_df, logger=ctx.logger)
     if trades_df.empty:
         return empty_assess_summary_df(assess_stock_count=assess_stock_count)
@@ -568,8 +575,12 @@ def build_assess_summary_from_broker(
     )
 
 
-def build_actual_trade_segments_from_broker(ctx: BacktestContext) -> pd.DataFrame:
-    fills_df = load_assess_broker_fills(ctx)
+def build_actual_trade_segments_from_broker(
+    ctx: BacktestContext,
+    *,
+    fills_df: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    fills_df = load_assess_broker_fills(ctx, fills_df=fills_df)
     return build_assess_trades_from_broker_fills(fills_df, logger=ctx.logger)
 
 
@@ -577,8 +588,9 @@ def build_actual_trade_segments_summary_from_broker(
     ctx: BacktestContext,
     *,
     prefix: str = "实际交易段",
+    fills_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    trades_df = build_actual_trade_segments_from_broker(ctx)
+    trades_df = build_actual_trade_segments_from_broker(ctx, fills_df=fills_df)
     return build_trade_segments_summary_df(trades_df, prefix=prefix)
 
 
@@ -664,6 +676,7 @@ def build_assess_summary(
     merged_df: pd.DataFrame | None,
     assess_stock_count: int,
     assess_stock_codes: set[str] | None = None,
+    broker_fills_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     if stock_results is not None:
         return build_assess_summary_from_stock_results(
@@ -683,6 +696,7 @@ def build_assess_summary(
             ctx,
             merged_df=merged_df,
             assess_stock_count=assess_stock_count,
+            fills_df=broker_fills_df,
         )
     raise DataValidationError(
         "assess 模式要求存在可评估交易；"

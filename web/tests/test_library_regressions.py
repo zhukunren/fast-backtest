@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 import threading
 import time
@@ -13,7 +12,10 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backtest.artifacts import PortfolioArtifacts
+from config import apply_config_overrides, get_config
 import web.library as library
+from web.run_config import build_library_run_overrides
 
 
 def _snapshot_progress() -> dict:
@@ -37,24 +39,18 @@ def test_sort_library_entries_treats_zero_return_as_real_value():
 
 
 def test_export_daily_holdings_tolerates_missing_optional_columns(tmp_path):
-    class Portfolio:
-        pass
+    artifacts = PortfolioArtifacts(
+        return_date_with_returns_dict={
+            "df_2_1_with_returns": pd.DataFrame({
+                "trade_date": ["2024-01-03", "2024-01-02"],
+                "stock_code": ["300002.SZ", "300001.SZ"],
+                "direction": ["", "buy"],
+                "net_value": [1.1, 1.0],
+            })
+        }
+    )
 
-    class Store:
-        pass
-
-    store = Store()
-    store.portfolio = Portfolio()
-    store.portfolio.return_date_with_returns_dict = {
-        "df_2_1_with_returns": pd.DataFrame({
-            "trade_date": ["2024-01-03", "2024-01-02"],
-            "stock_code": ["300002.SZ", "300001.SZ"],
-            "direction": ["", "buy"],
-            "net_value": [1.1, 1.0],
-        })
-    }
-
-    library._export_daily_holdings(store, tmp_path)
+    library._export_daily_holdings(artifacts, tmp_path)
 
     payload = json.loads((tmp_path / "daily_holdings.json").read_text(encoding="utf-8"))
     assert list(payload) == ["2024-01-02", "2024-01-03"]
@@ -67,34 +63,38 @@ def test_export_daily_holdings_tolerates_missing_optional_columns(tmp_path):
     }]
 
 
-def test_set_env_from_config_restores_original_value_when_overridden_twice(monkeypatch):
-    monkeypatch.setenv("FAST_PIPELINE", "orig")
+def test_build_library_run_overrides_applies_web_safe_defaults(tmp_path):
+    overrides = build_library_run_overrides(
+        {
+            "strategy.module": "strategies.builtin.breakout_20",
+            "run.fast_pipeline": "0",
+            "backtest.universe_prefixes": "300,301",
+        },
+        output_root=tmp_path,
+    )
 
-    saved: dict[str, str | None] = {}
-    library._save_env_override(saved, "FAST_PIPELINE", "1")
-    library._set_env_from_config({"run.fast_pipeline": "0"}, saved=saved)
-    library._restore_env(saved)
+    assert overrides["strategy.module"] == "strategies.builtin.breakout_20"
+    assert overrides["run.fast_pipeline"] == "0"
+    assert overrides["run.quiet"] is True
+    assert overrides["run.plot_net_value"] is False
+    assert overrides["run.clear_outputs"] is False
+    assert overrides["paths.signal_data"] == tmp_path / "signal_data"
 
-    assert os.environ["FAST_PIPELINE"] == "orig"
 
+def test_apply_config_overrides_supports_library_style_values(tmp_path):
+    cfg = get_config(reload=True)
+    new_cfg = apply_config_overrides(
+        cfg,
+        {
+            "backtest.universe_prefixes": "300,301",
+            "run.quiet": True,
+            "paths.signal_data": tmp_path / "signal_data",
+        },
+    )
 
-def test_apply_web_run_env_defaults_disables_plot_window(monkeypatch):
-    monkeypatch.setenv("RUN_QUIET", "outer-quiet")
-    monkeypatch.setenv("FAST_PIPELINE", "outer-fast")
-    monkeypatch.setenv("PLOT_NET_VALUE", "1")
-
-    saved: dict[str, str | None] = {}
-    library._apply_web_run_env_defaults(saved, {})
-
-    assert os.environ["RUN_QUIET"] == "1"
-    assert os.environ["FAST_PIPELINE"] == "1"
-    assert os.environ["PLOT_NET_VALUE"] == "0"
-
-    library._restore_env(saved)
-
-    assert os.environ["RUN_QUIET"] == "outer-quiet"
-    assert os.environ["FAST_PIPELINE"] == "outer-fast"
-    assert os.environ["PLOT_NET_VALUE"] == "1"
+    assert new_cfg.backtest.universe_prefixes == ("300", "301")
+    assert new_cfg.run.quiet is True
+    assert new_cfg.paths.signal_data == tmp_path / "signal_data"
 
 
 def test_start_library_backtest_rejects_concurrent_requests(monkeypatch):

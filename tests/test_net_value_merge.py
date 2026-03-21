@@ -11,7 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.netvalue.merge import merge_net_value_from_trading_dfs
+from backtest.netvalue.merge import (
+    merge_net_value_from_trading_dfs,
+    merge_net_value_result_from_trading_dfs,
+)
 from core.global_store import create_store
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from core.execution_policy import get_execution_policy
@@ -69,6 +72,47 @@ def test_merge_respects_explicit_trade_days_window():
     )
 
     assert pd.to_datetime(out["trade_date"]).tolist() == explicit_trade_days
+
+
+def test_merge_result_exposes_processed_and_summary_artifacts():
+    class DummyStrategy:
+        STRATEGY_META = {
+            "sort_spec": ["stock_code"],
+            "portfolio_num_j": 1,
+            "portfolio_num_i": 1,
+        }
+
+    strategy = DummyStrategy()
+    store = create_store()
+    cfg = get_config()
+    spec = get_strategy_spec(module=strategy)
+    risk_cfg = get_strategy_risk_config(module=strategy)
+    policy = get_execution_policy(cfg)
+    trade_days = [
+        pd.Timestamp("2024-01-02"),
+        pd.Timestamp("2024-01-03"),
+        pd.Timestamp("2024-01-04"),
+    ]
+    trading = {
+        "df_1_1": _make_trading_df(trade_days, with_dup=False),
+    }
+
+    result = merge_net_value_result_from_trading_dfs(
+        trading,
+        store=store,
+        trade_days=trade_days,
+        execution_policy=policy,
+        cfg=cfg,
+        spec=spec,
+        risk_cfg=risk_cfg,
+    )
+
+    assert isinstance(result.merged_df, pd.DataFrame)
+    assert list(result.processed_dfs) == ["df_1_1"]
+    assert isinstance(result.trade_segments_df, pd.DataFrame)
+    assert isinstance(result.trade_segments_summary_df, pd.DataFrame)
+    assert result.cost_summary_df is None or isinstance(result.cost_summary_df, pd.DataFrame)
+    assert store.portfolio.merged_net_value_df is not None
 
 
 def test_merge_requires_explicit_trade_days():

@@ -5,7 +5,9 @@ This folder contains canonical templates used for AI or manual strategy creation
 ## Templates
 - `template.py`: TopN derived from portfolio 5x2 starter with clear `<editable>` blocks.
 - `factor_driven_template.py`: factor-aware strategy template; approved factors enter through `factorlab.bridge` instead of being hardcoded inside the strategy.
-- Imports shared helpers from `strategies/strategy_utils.py` (do not duplicate these).
+- Imports shared helpers from `core/dataframe_utils.py`, `core/market_timing.py`, and `strategies/validation.py` (do not duplicate these).
+- Runtime contract is class-only: the loader only accepts `class Strategy(BaseStrategy)`.
+- Templates keep module-level editable blocks, then export `Strategy` via `strategies.factory.create_strategy_class(...)`.
 - State machine runs in the backtest engine; strategies only emit RAW signals.
 - JIT applies when `performance.state_machine_jit=1` (no shift warnings).
 - Disable JIT via `STATE_MACHINE_JIT=0` or config to restore shift logging.
@@ -38,3 +40,4 @@ This folder contains canonical templates used for AI or manual strategy creation
 - Strategies must output `buy_signal_raw/sell_signal_raw`; the engine will derive final signals.
 - `build_time_ok(stock_code)` should return an index df with `time_ok`, and `apply_timing_filter` aligns it to the stock df.
 - Execution semantics: buy at next-day open, sell at signal-day close; next-day sell signals are shifted to avoid T+1 violations.
+- If you handwrite a strategy without the template helper, you still must export `class Strategy(BaseStrategy)`.

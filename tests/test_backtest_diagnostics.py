@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backtest.artifacts import build_portfolio_artifacts
 from backtest.diagnostics import build_backtest_diagnostic_report
 from core.global_store import create_store
 
@@ -64,7 +65,7 @@ def test_build_backtest_diagnostic_report_computes_concentration_metrics():
 
     report = build_backtest_diagnostic_report(
         merged_df=merged_df,
-        store=store,
+        artifacts=build_portfolio_artifacts(store=store),
         start_time="20240102",
         end_time="20240104",
         multi_start_enabled=False,
@@ -117,7 +118,7 @@ def test_build_backtest_diagnostic_report_summarizes_multi_start_robustness():
 
     report = build_backtest_diagnostic_report(
         merged_df=merged_df,
-        store=store,
+        artifacts=build_portfolio_artifacts(store=store),
         start_time="20240102",
         end_time="20240117",
         multi_start_runner=runner,

@@ -21,6 +21,7 @@ class RuntimeContext:
     store: MemoryStore
     output_root: Path
     run_meta_dir: Path
+    tag_log_path: Path
     logger: logging.Logger
     raw_print: Callable[..., None]
     warn_collector: WarningCollector

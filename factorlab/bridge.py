@@ -7,7 +7,10 @@ from typing import Iterable
 import pandas as pd
 
 from factors import apply_factor_module, get_factor_meta, load_factor
-from strategies.strategy_utils import normalize_columns, parse_trade_date
+from core.dataframe_utils import (
+    normalize_columns,
+    parse_trade_date,
+)
 
 from .registry import FactorRegistry
 

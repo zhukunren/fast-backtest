@@ -1,0 +1,71 @@
+{
+  "merged_signals": [
+    {
+      "trade_date": "2025-01-02",
+      "stock_code": "300001.SZ",
+      "score": 1.0,
+      "direction": "buy"
+    }
+  ],
+  "signal_daily_summary": [
+    {
+      "trade_date": "2025-01-02",
+      "signal_cnt": 1,
+      "candidate_cnt": 1,
+      "top_cnt": 1
+    }
+  ],
+  "result": {
+    "row_count": 63,
+    "final_net_value": 1.247766,
+    "max_drawdown": 0.087502,
+    "signal_stock_count": 1,
+    "actual_segment_trade_count": 1,
+    "actual_segment_avg_trade_return": 0.247766,
+    "actual_segment_win_rate": 1.0
+  },
+  "net_value_head": [
+    {
+      "trade_date": "2025-01-02",
+      "sum_net_value": 1.0
+    },
+    {
+      "trade_date": "2025-01-03",
+      "sum_net_value": 0.998579
+    },
+    {
+      "trade_date": "2025-01-06",
+      "sum_net_value": 1.024602
+    },
+    {
+      "trade_date": "2025-01-07",
+      "sum_net_value": 1.043304
+    },
+    {
+      "trade_date": "2025-01-08",
+      "sum_net_value": 1.052514
+    }
+  ],
+  "net_value_tail": [
+    {
+      "trade_date": "2025-03-25",
+      "sum_net_value": 1.189094
+    },
+    {
+      "trade_date": "2025-03-26",
+      "sum_net_value": 1.189804
+    },
+    {
+      "trade_date": "2025-03-27",
+      "sum_net_value": 1.200693
+    },
+    {
+      "trade_date": "2025-03-28",
+      "sum_net_value": 1.220823
+    },
+    {
+      "trade_date": "2025-03-31",
+      "sum_net_value": 1.247766
+    }
+  ]
+}

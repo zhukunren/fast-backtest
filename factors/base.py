@@ -5,7 +5,11 @@ from types import ModuleType
 
 import pandas as pd
 
-from strategies.strategy_utils import normalize_columns, parse_trade_date, validate_no_duplicate_dates
+from core.dataframe_utils import (
+    normalize_columns,
+    parse_trade_date,
+    validate_no_duplicate_dates,
+)
 
 _ALLOWED_DIRECTIONS = {"higher_better", "lower_better"}
 

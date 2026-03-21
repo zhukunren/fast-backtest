@@ -20,10 +20,12 @@ from .app_config import (
     PortfolioConfig,
     TradeConstraintConfig,
 )
+from .overrides import apply_config_overrides
 
 __all__ = [
     'get_config',
     'load_config',
+    'apply_config_overrides',
     'AppConfig',
     'PathConfig',
     'BacktestConfig',

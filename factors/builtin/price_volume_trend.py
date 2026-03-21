@@ -3,13 +3,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.strategy_utils import (
+from core.dataframe_utils import (
     normalize_columns,
     parse_trade_date,
     validate_no_duplicate_dates,
     validate_required_columns,
 )
-
 FACTOR_META = {
     "name": "price_volume_trend",
     "direction": "higher_better",

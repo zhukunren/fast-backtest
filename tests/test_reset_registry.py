@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from app.application import BacktestApplication
-from core.reset_registry import register_reset_callback, reset_all, unregister_reset_callback
+from core.reset_registry import list_reset_callbacks, register_reset_callback, reset_all, unregister_reset_callback
 
 
 def test_reset_all_runs_registered_callbacks_in_name_order():
@@ -20,10 +19,8 @@ def test_reset_all_runs_registered_callbacks_in_name_order():
     assert seen == ["a", "z"]
 
 
-def test_application_reset_global_state_uses_registry():
-    app = BacktestApplication()
+def test_list_reset_callbacks_loads_defaults_by_default():
+    with patch("core.reset_registry._ensure_default_reset_callbacks_loaded") as mock_load_defaults:
+        list_reset_callbacks()
 
-    with patch("app.application.reset_all") as mock_reset_all:
-        app._reset_global_state()
-
-    mock_reset_all.assert_called_once_with()
+    mock_load_defaults.assert_called_once_with()

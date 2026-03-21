@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .artifacts import PortfolioArtifacts
 from .metrics import compute_max_drawdown
 
 
@@ -497,15 +498,14 @@ def _extract_trade_dates(merged_df: pd.DataFrame | None) -> pd.DatetimeIndex | N
 def _build_report_core(
     *,
     merged_df: pd.DataFrame,
-    store,
+    artifacts: PortfolioArtifacts | None,
     start_time: str,
     end_time: str,
 ) -> dict[str, Any]:
     merged_df = _normalize_dates(merged_df, column="trade_date") if isinstance(merged_df, pd.DataFrame) else merged_df
-    signal_store = getattr(store, "signals", None)
-    portfolio_store = getattr(store, "portfolio", None)
-    trades_df = getattr(portfolio_store, "trade_segments_df", None)
-    processed_dfs = getattr(portfolio_store, "return_date_with_returns_dict", None)
+    resolved_artifacts = artifacts if isinstance(artifacts, PortfolioArtifacts) else PortfolioArtifacts()
+    trades_df = resolved_artifacts.trade_segments_df
+    processed_dfs = resolved_artifacts.return_date_with_returns_dict
     return {
         "window": {
             "start_time": str(start_time),
@@ -518,12 +518,12 @@ def _build_report_core(
             **_build_slot_concentration(processed_dfs, merged_df=merged_df),
             **_build_trade_concentration(trades_df),
         },
-        "actual_trade_segments_summary": _summary_row(getattr(portfolio_store, "trade_segments_summary_df", None)),
-        "topn_trade_segments_summary": _summary_row(getattr(signal_store, "topn_trade_segments_summary_df", None)),
-        "signal_daily_summary_head": _head_records(getattr(signal_store, "signal_daily_summary_df", None)),
-        "risk_control_summary_head": _head_records(getattr(portfolio_store, "risk_control_summary_df", None)),
-        "risk_control_events_head": _head_records(getattr(portfolio_store, "risk_control_events_df", None)),
-        "cost_summary_head": _head_records(getattr(portfolio_store, "cost_summary_df", None)),
+        "actual_trade_segments_summary": _summary_row(resolved_artifacts.trade_segments_summary_df),
+        "topn_trade_segments_summary": _summary_row(resolved_artifacts.topn_trade_segments_summary_df),
+        "signal_daily_summary_head": _head_records(resolved_artifacts.signal_daily_summary_df),
+        "risk_control_summary_head": _head_records(resolved_artifacts.risk_control_summary_df),
+        "risk_control_events_head": _head_records(resolved_artifacts.risk_control_events_df),
+        "cost_summary_head": _head_records(resolved_artifacts.cost_summary_df),
         "trade_segments_head": _head_records(trades_df),
         "multi_start": None,
     }
@@ -532,13 +532,13 @@ def _build_report_core(
 def build_backtest_single_run_report(
     *,
     merged_df: pd.DataFrame,
-    store,
+    artifacts: PortfolioArtifacts | None,
     start_time: str,
     end_time: str,
 ) -> dict[str, Any]:
     report = _build_report_core(
         merged_df=merged_df,
-        store=store,
+        artifacts=artifacts,
         start_time=start_time,
         end_time=end_time,
     )
@@ -592,7 +592,7 @@ def attach_multi_start_to_diagnostic_report(
 def build_backtest_diagnostic_report(
     *,
     merged_df: pd.DataFrame,
-    store,
+    artifacts: PortfolioArtifacts | None,
     start_time: str,
     end_time: str,
     multi_start_runner: Callable[[str, str], dict[str, float]] | None = None,
@@ -605,7 +605,7 @@ def build_backtest_diagnostic_report(
 ) -> dict[str, Any]:
     report = build_backtest_single_run_report(
         merged_df=merged_df,
-        store=store,
+        artifacts=artifacts,
         start_time=start_time,
         end_time=end_time,
     )

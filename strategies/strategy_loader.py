@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from .adapters import FunctionStrategyAdapter
 from .base import BaseStrategy
 from .module_resolver import import_strategy_module
 
@@ -23,27 +22,15 @@ def load_strategy(module_path: str) -> BaseStrategy:
     """
     module: Any = import_strategy_module(module_path)
 
-    if hasattr(module, "Strategy") and isinstance(module.Strategy, type):
-        if issubclass(module.Strategy, BaseStrategy):
-            strategy = module.Strategy()
-            validate_strategy(strategy)
-            return strategy
-
-    trade_func = getattr(module, "trade_function", None)
-    meta = getattr(module, "STRATEGY_META", None)
-    if callable(trade_func) and isinstance(meta, dict):
-        strategy = FunctionStrategyAdapter(
-            trade_func=trade_func,
-            strategy_meta=meta,
-            build_time_ok=getattr(module, "build_time_ok", None),
-            build_board_time_ok=getattr(module, "build_board_time_ok", None),
-        )
+    strategy_cls = getattr(module, "Strategy", None)
+    if isinstance(strategy_cls, type) and issubclass(strategy_cls, BaseStrategy):
+        strategy = strategy_cls()
         validate_strategy(strategy)
         return strategy
 
     raise ValueError(
         f"策略模块格式不正确: {module_path}\n"
-        "需要定义 Strategy 类 (继承 BaseStrategy)"
+        "需要定义 class Strategy(BaseStrategy)"
     )
 
 

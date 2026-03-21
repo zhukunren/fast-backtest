@@ -1,5 +1,8 @@
 """
-数据层模块
+运行时数据访问 facade。
+
+本包只保留主回测/因子链所需的数据读取、交易日历与股票池辅助能力。
+研究策略、参数搜索脚本与研究辅助模块已迁到 ``research/``。
 """
 from .data_loader import (
     read_daily_from_mysql,

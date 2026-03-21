@@ -15,9 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.application import BacktestApplication
 from app.console import WarningCollector
 from app.diagnostics_service import BacktestDiagnosticsService
+from app.run_summary_service import RunSummaryService
 from backtest.run_result import PortfolioRunResult
 from core.global_store import create_store
 
@@ -103,7 +103,7 @@ def test_collect_and_write_diagnostics_writes_json_and_updates_meta(tmp_path: Pa
 
 def test_print_final_summary_outputs_diagnostics_path(tmp_path: Path):
     outputs: list[str] = []
-    app = BacktestApplication()
+    summary = RunSummaryService()
     ctx = _make_ctx(tmp_path)
     ctx.raw_print = lambda *args: outputs.append(" ".join(str(a) for a in args))
     ctx.diagnostic_path = tmp_path / "run_meta" / "diag_run_diagnostics.json"
@@ -125,8 +125,7 @@ def test_print_final_summary_outputs_diagnostics_path(tmp_path: Path):
         max_drawdown=0.0,
     )
 
-    with patch.object(BacktestApplication, "_write_running_metadata", return_value=ctx.meta):
-        app._print_final_summary(ctx, result)
+    summary.print_final_summary(ctx, result)
 
     text = "\n".join(outputs)
     assert "诊断文件:" in text

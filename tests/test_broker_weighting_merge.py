@@ -144,7 +144,7 @@ def test_broker_weighting_merges_signal_dates() -> None:
         spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
 
-        run_broker_portfolio(
+        result = run_broker_portfolio(
             signal_df,
             trade_days,
             store=store,
@@ -154,7 +154,7 @@ def test_broker_weighting_merges_signal_dates() -> None:
             execution_policy=policy,
         )
 
-        fills = store.portfolio.portfolio_fills_df
+        fills = result.fills_df
         assert fills is not None and not fills.empty, "expected broker fills"
         buys = fills.loc[fills["side"] == "buy", "stock_code"].astype(str).unique().tolist()
         assert set(buys) == {"000001.SZ", "000002.SZ"}, "expected buys for both signal_dates"

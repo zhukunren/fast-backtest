@@ -8,10 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .allocation.allocator import build_trade_segments
-from .allocation.trade_extraction import build_all_trade_segments
-from .broker.runner import run_broker_portfolio
-from .portfolio_stage import PortfolioStageResult
+from .artifacts import PortfolioArtifacts, build_portfolio_artifacts
 from core.global_store import MemoryStore, require_store
 from core.logging_utils import log_info, log_metric, log_warn
 from core.strategy_protocol import StrategyLike, TradeFunction
@@ -20,51 +17,20 @@ from core.strategy_runtime import resolve_strategy
 from core.timing import StageTimer
 
 from .context import BacktestContext, create_backtest_context
-from .engine import backtest_all_stocks
 from .evaluation.assess import (
     attach_topn_trade_segments_summary,
-    build_actual_trade_segments_from_broker,
-    build_actual_trade_segments_summary_from_broker,
     build_assess_summary,
 )
 from .evaluation.topn_signal_segments import evaluate_topn_signal_trade_segments
-from .netvalue.merge import merge_net_value_from_trading_dfs
 from .netvalue.plot import plot_net_value
+from .portfolio_stage_runner import PortfolioStageRunner
 from .run_result import PortfolioRunResult, build_portfolio_run_result
-from .signal.processor import run_signal_pipeline
+from .signal_pipeline_runner import (
+    SignalPipelineRunner,
+    clear_topn_trade_segments_summary,
+    get_topn_trade_segments_summary_df,
+)
 from .single_runner import run_single_stock
-from .trade_calendar import normalize_trade_days_index
-
-
-def _extract_signal_codes(items: list[object]) -> list[str]:
-    codes: list[str] = []
-    seen: set[str] = set()
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        code_val = item.get("stock_code") or item.get("代码")
-        if code_val is None:
-            continue
-        code = str(code_val).strip()
-        if not code or code in seen:
-            continue
-        seen.add(code)
-        codes.append(code)
-    return codes
-
-
-def _get_topn_trade_segments_summary_df(store) -> pd.DataFrame | None:
-    signals = getattr(store, "signals", None)
-    df = getattr(signals, "topn_trade_segments_summary_df", None)
-    return df if isinstance(df, pd.DataFrame) else None
-
-
-def _clear_topn_trade_segments_summary(store) -> None:
-    signals = getattr(store, "signals", None)
-    if signals is None:
-        return
-    signals.topn_trade_segments_df = pd.DataFrame()
-    signals.topn_trade_segments_summary_df = pd.DataFrame()
 
 
 class PortfolioBacktestRunner:
@@ -90,6 +56,19 @@ class PortfolioBacktestRunner:
         self.execution_policy = ctx.execution_policy
         self.output_root = Path(self.cfg.paths.signal_data).parent
         self.timer = StageTimer(enabled=bool(self.cfg.run.profile_timing))
+        self.signal_pipeline = SignalPipelineRunner(
+            ctx=ctx,
+            start_time=start_time,
+            end_time=end_time,
+            trade_func=trade_func,
+            timer=self.timer,
+        )
+        self.portfolio_stage = PortfolioStageRunner(
+            ctx=ctx,
+            trade_func=trade_func,
+            output_root=self.output_root,
+            timer=self.timer,
+        )
 
     def run(self) -> PortfolioRunResult:
         started_at = time.time()
@@ -110,6 +89,7 @@ class PortfolioBacktestRunner:
             result = build_portfolio_run_result(
                 mode="single",
                 data=data,
+                artifacts=PortfolioArtifacts(merged_df=data if isinstance(data, pd.DataFrame) else None),
                 store=self.store,
                 signal_stock_count=1 if isinstance(data, pd.DataFrame) and not data.empty else 0,
                 duration_sec=time.time() - started_at,
@@ -121,104 +101,46 @@ class PortfolioBacktestRunner:
         self._print_timing_summary()
         return result
 
-    def _run_signal_pipeline(
-        self,
-        *,
-        compute_metrics_override: bool,
-        build_topn_trade_segments: bool,
-        no_signal_warn: str,
-        topn_empty_warn: str,
-        log_empty_info: bool,
-    ) -> tuple[list[object], pd.DataFrame | None, pd.DatetimeIndex | None]:
-        with self.timer.measure("backtest_all_stocks"):
-            results = backtest_all_stocks(
-                self.start_time,
-                self.end_time,
-                self.trade_func,
-                store=self.store,
-                execution_policy=self.execution_policy,
-                compute_metrics_override=compute_metrics_override,
-                ctx=self.ctx,
-            )
-
-        allowed_stock_codes = None
-        signal_data_dict = getattr(getattr(self.store, "signals", None), "signal_data_dict", None)
-        if self.fast_pipeline and isinstance(signal_data_dict, dict):
-            if not signal_data_dict:
-                log_warn(no_signal_warn, self.logger)
-                if log_empty_info and self.logger is not None:
-                    self.logger.info("no_signal run_id=%s", self.run_id)
-                return results, None, None
-        else:
-            signal_codes = _extract_signal_codes(results)
-            if not signal_codes:
-                log_warn(no_signal_warn, self.logger)
-                if log_empty_info and self.logger is not None:
-                    self.logger.info("no_signal run_id=%s", self.run_id)
-                return results, None, None
-            allowed_stock_codes = set(signal_codes)
-
-        with self.timer.measure("run_signal_pipeline"):
-            top10_df, trade_days = run_signal_pipeline(
-                return_data=True,
-                start_time=self.start_time,
-                end_time=self.end_time,
-                trade_func=self.trade_func,
-                allowed_stock_codes=allowed_stock_codes,
-                store=self.store,
-                ctx=self.ctx,
-                logger=self.logger,
-            )
-        if top10_df is None or top10_df.empty:
-            log_warn(topn_empty_warn, self.logger)
-            if log_empty_info and self.logger is not None:
-                self.logger.info("top10_empty run_id=%s", self.run_id)
-            return results, None, None
-        trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
-        if build_topn_trade_segments:
-            with self.timer.measure("build_topn_trade_segments"):
-                build_all_trade_segments(
-                    top10_df,
-                    trade_func=self.trade_func,
-                    store=self.store,
-                    execution_policy=self.execution_policy,
-                    ctx=self.ctx,
-                    trade_days=trade_days_idx,
-                )
-        return results, top10_df, trade_days_idx
-
     def _run_curve_mode(self, *, start_ts: float | None = None) -> PortfolioRunResult:
         start_ts = time.time() if start_ts is None else start_ts
-        results, top10_df, trade_days = self._run_signal_pipeline(
+        pipeline_result = self.signal_pipeline.run(
             compute_metrics_override=bool(self.cfg.run.compute_metrics),
             build_topn_trade_segments=bool(self.cfg.run.build_topn_trade_segments_report),
             no_signal_warn="本次回测未产生任何信号，跳过后续流程",
             topn_empty_warn="Top10 信号为空，跳过组合净值计算",
             log_empty_info=True,
         )
+        results = pipeline_result.stock_results
+        top10_df = pipeline_result.topn_df
+        trade_days = pipeline_result.trade_days
 
         if bool(self.cfg.run.compute_metrics):
             self._print_backtest_summary_stats(results)
         if top10_df is None:
+            artifacts = build_portfolio_artifacts(store=self.store)
             return build_portfolio_run_result(
                 mode="curve",
                 data=None,
+                artifacts=artifacts,
                 store=self.store,
                 signal_stock_count=len(results),
                 duration_sec=time.time() - start_ts,
             )
 
-        stage_result = self._run_portfolio_stage(top10_df=top10_df, trade_days=trade_days)
+        stage_result = self.portfolio_stage.run(top10_df=top10_df, trade_days=trade_days)
         merged_df = stage_result.merged_df
+        artifacts = build_portfolio_artifacts(store=self.store, stage_result=stage_result)
         if bool(self.cfg.run.plot_net_value) and merged_df is not None and not merged_df.empty:
             with self.timer.measure("plot_net_value"):
                 plot_net_value(merged_df)
         result = build_portfolio_run_result(
             mode="curve",
             data=merged_df,
+            artifacts=artifacts,
             store=self.store,
             signal_stock_count=len(results),
             duration_sec=time.time() - start_ts,
+            actual_trade_segments_summary_df=artifacts.trade_segments_summary_df,
         )
         if self.logger is not None and result.final_net_value is not None and result.max_drawdown is not None:
             self.logger.info(
@@ -232,15 +154,22 @@ class PortfolioBacktestRunner:
 
     def _run_assess_mode_result(self, *, start_ts: float | None = None) -> PortfolioRunResult:
         start_ts = time.time() if start_ts is None else start_ts
-        _stock_results, top10_df, trade_days = self._run_signal_pipeline(
+        pipeline_result = self.signal_pipeline.run(
             compute_metrics_override=False,
             build_topn_trade_segments=False,
             no_signal_warn="assess: 未产生任何信号，无法评估平均每笔收益率",
             topn_empty_warn="assess: TopN 信号为空，无法评估平均每笔收益率",
             log_empty_info=False,
         )
+        top10_df = pipeline_result.topn_df
+        trade_days = pipeline_result.trade_days
         if top10_df is None:
-            return PortfolioRunResult(mode="assess", data=None, duration_sec=time.time() - start_ts)
+            return PortfolioRunResult(
+                mode="assess",
+                data=None,
+                artifacts=build_portfolio_artifacts(store=self.store),
+                duration_sec=time.time() - start_ts,
+            )
 
         try:
             evaluate_topn_signal_trade_segments(
@@ -252,7 +181,7 @@ class PortfolioBacktestRunner:
                 trade_days=trade_days,
             )
         except Exception as exc:
-            _clear_topn_trade_segments_summary(self.store)
+            clear_topn_trade_segments_summary(self.store)
             log_warn(f"assess: TopN后交易段评估失败，已跳过附加统计: {exc}", self.logger)
 
         assess_stock_codes = None
@@ -264,10 +193,11 @@ class PortfolioBacktestRunner:
             }
         assess_stock_count = len(assess_stock_codes or set())
 
-        stage_result = self._run_portfolio_stage(
+        stage_result = self.portfolio_stage.run(
             top10_df=top10_df,
             trade_days=trade_days,
         )
+        artifacts = build_portfolio_artifacts(store=self.store, stage_result=stage_result)
         summary_df = build_assess_summary(
             self.ctx,
             stock_results=None,
@@ -275,16 +205,27 @@ class PortfolioBacktestRunner:
             merged_df=stage_result.merged_df,
             assess_stock_count=assess_stock_count,
             assess_stock_codes=assess_stock_codes,
+            broker_fills_df=stage_result.portfolio_fills_df,
         )
         summary_df = attach_topn_trade_segments_summary(
             summary_df,
-            _get_topn_trade_segments_summary_df(self.store),
+            get_topn_trade_segments_summary_df(self.store),
         )
 
         if summary_df is None or summary_df.empty:
-            return PortfolioRunResult(mode="assess", data=None, duration_sec=time.time() - start_ts)
+            return PortfolioRunResult(
+                mode="assess",
+                data=None,
+                artifacts=artifacts,
+                duration_sec=time.time() - start_ts,
+            )
         self.store.signals.backtest_summary_df = summary_df
-        return PortfolioRunResult(mode="assess", data=summary_df, duration_sec=time.time() - start_ts)
+        return PortfolioRunResult(
+            mode="assess",
+            data=summary_df,
+            artifacts=artifacts,
+            duration_sec=time.time() - start_ts,
+        )
 
     def _log_run_header(self) -> None:
         log_info(
@@ -359,62 +300,6 @@ class PortfolioBacktestRunner:
                 log_metric("win_rate", logger=self.logger, value=f"{win_rate * 100:.2f}%")
             else:
                 log_metric("win_rate", logger=self.logger, value="N/A")
-
-    def _run_portfolio_stage(
-        self,
-        *,
-        top10_df: pd.DataFrame,
-        trade_days: pd.DatetimeIndex,
-    ) -> PortfolioStageResult:
-        use_broker = str(getattr(self.cfg.portfolio, "engine", "legacy")).lower() == "broker"
-        if use_broker:
-            with self.timer.measure("broker_portfolio"):
-                merged_df = run_broker_portfolio(
-                    top10_df,
-                    trade_days,
-                    store=self.store,
-                    logger=self.logger,
-                    run_id=self.run_id,
-                    log_dir=self.output_root / "logs",
-                    ctx=self.ctx,
-                )
-            self.store.portfolio.trade_segments_df = build_actual_trade_segments_from_broker(self.ctx)
-            self.store.portfolio.trade_segments_summary_df = build_actual_trade_segments_summary_from_broker(
-                self.ctx,
-                prefix="实际交易段",
-            )
-            return PortfolioStageResult(
-                merged_df=merged_df,
-                trade_segments_df=self.store.portfolio.trade_segments_df,
-                trade_segments_summary_df=self.store.portfolio.trade_segments_summary_df,
-            )
-
-        with self.timer.measure("build_trade_segments"):
-            trading_dfs = build_trade_segments(
-                clear_outputs=self.cfg.run.clear_outputs,
-                signal_df=top10_df,
-                trade_days=trade_days,
-                trade_func=self.trade_func,
-                store=self.store,
-                execution_policy=self.execution_policy,
-                ctx=self.ctx,
-            )
-        mode = str(getattr(self.cfg.run, "run_mode", "curve")).strip().lower()
-        if mode == "assess":
-            return PortfolioStageResult(trading_dfs=trading_dfs)
-        with self.timer.measure("merge_net_value"):
-            merged_df = merge_net_value_from_trading_dfs(
-                trading_dfs,
-                store=self.store,
-                trade_days=trade_days,
-                execution_policy=self.execution_policy,
-                ctx=self.ctx,
-            )
-        return PortfolioStageResult(
-            merged_df=merged_df,
-            trade_segments_df=getattr(self.store.portfolio, "trade_segments_df", None),
-            trade_segments_summary_df=getattr(self.store.portfolio, "trade_segments_summary_df", None),
-        )
 
     def _print_timing_summary(self) -> None:
         if not (self.timer.enabled and self.timer.times):

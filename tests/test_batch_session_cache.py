@@ -28,7 +28,7 @@ from config import get_config
 from core.execution_policy import get_execution_policy
 from core.global_store import create_store
 from core.strategy_spec import get_strategy_risk_config, get_strategy_runtime_specs, get_strategy_spec
-from data.shared_price_cache import SharedPriceFrameCache
+from research.common.shared_price_cache import SharedPriceFrameCache
 from tools.multi_strategy_backtest import (
     StrategyResult,
     _append_summary_csv_row,
@@ -957,3 +957,5 @@ def test_cleanup_output_root_keeps_only_summary_csv(tmp_path):
     _cleanup_output_root(output_dir, keep_names={"summary.csv"})
 
     assert sorted(path.name for path in output_dir.iterdir()) == ["summary.csv"]
+
+

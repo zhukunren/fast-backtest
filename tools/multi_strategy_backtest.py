@@ -30,7 +30,7 @@ os.environ["FAST_PIPELINE"] = "1"
 
 from config import get_config
 from data import compute_trade_date_offset
-from data.shared_price_cache import SharedPriceFrameCache
+from research.common.shared_price_cache import SharedPriceFrameCache
 from backtest.engine_batch import resolve_backtest_stock_codes
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
@@ -40,7 +40,7 @@ from core.run_metadata import build_run_metadata, create_run_id, write_run_metad
 from core.strategy_spec import get_strategy_runtime_specs
 from backtest.portfolio_runner import run_portfolio_backtest_result
 from strategies import load_strategy
-from strategies.strategy_utils import clear_timing_cache
+from core.market_timing import clear_timing_cache
 
 
 # ===== 用户配置区域 =====
@@ -695,3 +695,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+

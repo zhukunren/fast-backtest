@@ -18,7 +18,7 @@ from core.global_store import MemoryStore, require_store
 from core.logging_utils import log_info, log_warn
 from core.market_rules import register_st_codes
 from core.pipeline_io import is_fast_pipeline, should_write_outputs
-from core.reset_registry import reset_all
+from core.runtime_reset import reset_runtime_state
 from core.strategy_runtime import load_strategy_cached
 from data import compute_trade_date_offset, get_all_stocks
 
@@ -138,7 +138,10 @@ def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None
     )
     if _BATCH_WORKER_STRATEGY_KEY != runtime_key:
         if _BATCH_WORKER_STRATEGY_KEY is not None:
-            reset_all()
+            reset_runtime_state(
+                strategy=params.get("strategy"),
+                clear_strategy_cache=True,
+            )
         strategy = None
         trade_func = params.get("trade_func")
         if module_key:

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import contextvars
-import os
 import sys
 from dataclasses import dataclass, field
 from typing import Callable
+
+from core.runtime_flags import get_tag_log_path
 
 
 @dataclass
@@ -48,7 +49,7 @@ class WarningCollector:
                     except Exception:
                         pass
         total = len(self.warn_messages)
-        log_path = str(os.environ.get("TAG_LOG_PATH", "")).strip()
+        log_path = get_tag_log_path()
         if log_path:
             try:
                 total = 0

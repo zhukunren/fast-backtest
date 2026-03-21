@@ -1,18 +1,19 @@
 """
-Export backtest MemoryStore data to web-readable JSON files.
+Export backtest artifacts to web-readable JSON files.
 
 Usage after a backtest run:
     from web.exporter import export_run
-    export_run(store, run_id)
+    export_run(run_id, artifacts=result.artifacts)
 """
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+
+from backtest.artifacts import PortfolioArtifacts, build_portfolio_artifacts
 
 
 def _web_data_dir(run_id: str) -> Path:
@@ -48,32 +49,22 @@ def _df_to_json_safe(df: pd.DataFrame) -> list[dict[str, Any]]:
     return records
 
 
-def export_run(store, run_id: str) -> Path:
-    """
-    Export MemoryStore data to web/data/{run_id}/ as JSON files.
-
-    Returns the export directory path.
-    """
-    out_dir = _web_data_dir(run_id)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    _export_net_value(store, out_dir)
-    _export_trades(store, out_dir)
-    _export_positions(store, out_dir)
-
-    return out_dir
+def resolve_artifacts(
+    *,
+    artifacts: PortfolioArtifacts | None = None,
+    store=None,
+) -> PortfolioArtifacts:
+    if isinstance(artifacts, PortfolioArtifacts):
+        return artifacts
+    return build_portfolio_artifacts(store=store)
 
 
-def _export_net_value(store, out_dir: Path) -> None:
-    """Export merged net value curve."""
-    df = getattr(store.portfolio, "merged_net_value_df", None)
-    if not isinstance(df, pd.DataFrame) or df.empty:
-        return
+def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
+    df = artifacts.merged_df
+    if not isinstance(df, pd.DataFrame) or df.empty or "trade_date" not in df.columns:
+        return None
 
     df = df.copy()
-    if "trade_date" not in df.columns:
-        return
-
     df["trade_date"] = pd.to_datetime(df["trade_date"]).dt.strftime("%Y-%m-%d")
     data: dict[str, Any] = {"dates": df["trade_date"].tolist()}
 
@@ -88,7 +79,6 @@ def _export_net_value(store, out_dir: Path) -> None:
         util = pd.to_numeric(df["utilization_rate"], errors="coerce").fillna(0.0)
         data["utilization"] = [round(_safe_float(v), 4) for v in util]
 
-    # Per-portfolio columns
     nv_cols = [
         c for c in df.columns
         if c.endswith("_net_value") and c not in ("sum_net_value", "avg_net_value")
@@ -99,44 +89,36 @@ def _export_net_value(store, out_dir: Path) -> None:
             name = col.replace("_with_returns_net_value", "")
             vals = pd.to_numeric(df[col], errors="coerce").fillna(1.0)
             data["portfolios"][name] = [round(_safe_float(v), 6) for v in vals]
-
-    (out_dir / "net_value.json").write_text(
-        json.dumps(data, ensure_ascii=False), encoding="utf-8"
-    )
+    return data
 
 
-def _export_trades(store, out_dir: Path) -> None:
-    """Export trade segment summary."""
-    df = getattr(store.portfolio, "trade_segments_df", None)
+def build_trades_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
+    df = artifacts.trade_segments_df
     if not isinstance(df, pd.DataFrame) or df.empty:
-        # Try summary
-        df = getattr(store.portfolio, "trade_segments_summary_df", None)
+        df = artifacts.trade_segments_summary_df
     if not isinstance(df, pd.DataFrame) or df.empty:
-        return
-
-    records = _df_to_json_safe(df)
-    columns = list(df.columns)
-    data = {"columns": columns, "records": records}
-
-    (out_dir / "trades.json").write_text(
-        json.dumps(data, ensure_ascii=False), encoding="utf-8"
-    )
+        return None
+    return {
+        "columns": list(df.columns),
+        "records": _df_to_json_safe(df),
+    }
 
 
-def _export_positions(store, out_dir: Path) -> None:
-    """Export per-portfolio position details."""
-    rwr = getattr(store.portfolio, "return_date_with_returns_dict", None)
+def build_positions_payload(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
+    rwr = artifacts.return_date_with_returns_dict
     if not isinstance(rwr, dict) or not rwr:
-        return
+        return []
 
-    result = []
+    result: list[dict[str, Any]] = []
     for name, df in sorted(rwr.items(), key=lambda x: str(x[0]).casefold()):
         if not isinstance(df, pd.DataFrame) or df.empty:
             continue
         keep_cols = []
-        for col in ("trade_date", "stock_code", "direction", "open", "close",
-                     "net_value", "position", "buy_trade", "sell_trade",
-                     "return_pct", "utilization_rate", "effective_position_ratio"):
+        for col in (
+            "trade_date", "stock_code", "direction", "open", "close",
+            "net_value", "position", "buy_trade", "sell_trade",
+            "return_pct", "utilization_rate", "effective_position_ratio",
+        ):
             if col in df.columns:
                 keep_cols.append(col)
         if not keep_cols:
@@ -144,10 +126,125 @@ def _export_positions(store, out_dir: Path) -> None:
         sub = df[keep_cols].copy()
         if "trade_date" in sub.columns:
             sub["trade_date"] = pd.to_datetime(sub["trade_date"]).dt.strftime("%Y-%m-%d")
-        records = _df_to_json_safe(sub)
-        result.append({"name": name, "records": records})
+        result.append({"name": name, "records": _df_to_json_safe(sub)})
+    return result
 
-    if result:
-        (out_dir / "positions.json").write_text(
-            json.dumps(result, ensure_ascii=False), encoding="utf-8"
-        )
+
+def build_daily_holdings_payload(artifacts: PortfolioArtifacts) -> dict[str, list[dict[str, Any]]] | None:
+    rwr = artifacts.return_date_with_returns_dict
+    if not isinstance(rwr, dict) or not rwr:
+        return None
+
+    frames = []
+    for slot_name, df in sorted(rwr.items(), key=lambda x: str(x[0]).casefold()):
+        if not isinstance(df, pd.DataFrame) or df.empty:
+            continue
+        slot_label = slot_name.replace("df_", "").replace("_with_returns", "").replace("_", "-")
+        if "trade_date" not in df.columns or "stock_code" not in df.columns:
+            continue
+        keep_cols = [
+            col for col in ("trade_date", "stock_code", "direction", "close", "net_value")
+            if col in df.columns
+        ]
+        sub = df[keep_cols].copy()
+        if "direction" not in sub.columns:
+            sub["direction"] = ""
+        if "close" not in sub.columns:
+            sub["close"] = None
+        if "net_value" not in sub.columns:
+            sub["net_value"] = None
+        sub = sub[["trade_date", "stock_code", "direction", "close", "net_value"]]
+        sub["slot"] = slot_label
+        frames.append(sub)
+
+    if not frames:
+        return None
+
+    all_df = pd.concat(frames, ignore_index=True)
+    all_df = all_df.dropna(subset=["stock_code"])
+    all_df = all_df[all_df["stock_code"] != ""]
+    if all_df.empty:
+        return None
+
+    all_df["trade_date"] = pd.to_datetime(all_df["trade_date"], errors="coerce")
+    all_df = all_df.dropna(subset=["trade_date"])
+    if all_df.empty:
+        return None
+    all_df = all_df.sort_values(["trade_date", "slot"], kind="mergesort").reset_index(drop=True)
+    all_df["trade_date"] = all_df["trade_date"].dt.strftime("%Y-%m-%d")
+    all_df["direction"] = all_df["direction"].fillna("")
+    all_df["close"] = pd.to_numeric(all_df["close"], errors="coerce").round(2)
+    all_df["net_value"] = pd.to_numeric(all_df["net_value"], errors="coerce").round(4)
+
+    by_date: dict[str, list[dict[str, Any]]] = {}
+    for date_str, group in all_df.groupby("trade_date", sort=True):
+        holdings = []
+        for _, row in group.iterrows():
+            holdings.append(
+                {
+                    "slot": row["slot"],
+                    "code": str(row["stock_code"]),
+                    "dir": str(row["direction"]),
+                    "close": None if pd.isna(row["close"]) else float(row["close"]),
+                    "nv": None if pd.isna(row["net_value"]) else float(row["net_value"]),
+                }
+            )
+        by_date[str(date_str)] = holdings
+    return by_date or None
+
+
+def _write_json_if_present(path: Path, payload: Any) -> None:
+    if payload is None:
+        return
+    if isinstance(payload, list) and not payload:
+        return
+    if isinstance(payload, dict) and not payload:
+        return
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def export_run(
+    run_id: str,
+    *,
+    artifacts: PortfolioArtifacts | None = None,
+    store=None,
+) -> Path:
+    """
+    Export run artifacts to web/data/{run_id}/ as JSON files.
+
+    Returns the export directory path.
+    """
+    out_dir = _web_data_dir(run_id)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    resolved_artifacts = resolve_artifacts(artifacts=artifacts, store=store)
+
+    _export_net_value(resolved_artifacts, out_dir)
+    _export_trades(resolved_artifacts, out_dir)
+    _export_positions(resolved_artifacts, out_dir)
+
+    return out_dir
+
+
+def _export_net_value(artifacts: PortfolioArtifacts, out_dir: Path) -> None:
+    """Export merged net value curve."""
+    _write_json_if_present(out_dir / "net_value.json", build_net_value_payload(artifacts))
+
+
+def _export_trades(artifacts: PortfolioArtifacts, out_dir: Path) -> None:
+    """Export trade segment summary."""
+    _write_json_if_present(out_dir / "trades.json", build_trades_payload(artifacts))
+
+
+def _export_positions(artifacts: PortfolioArtifacts, out_dir: Path) -> None:
+    """Export per-portfolio position details."""
+    _write_json_if_present(out_dir / "positions.json", build_positions_payload(artifacts))
+
+
+__all__ = [
+    "build_daily_holdings_payload",
+    "build_net_value_payload",
+    "build_positions_payload",
+    "build_trades_payload",
+    "export_run",
+    "resolve_artifacts",
+]

@@ -22,6 +22,7 @@ from ..evaluation.trade_segment_summary import (
 from ..risk_control import apply_risk_control
 from ..trade_calendar import normalize_trade_days_index
 from .positions import add_position_and_returns_cash, add_position_and_returns_close_auto
+from .result import NetValueMergeResult
 
 
 def _slot_initial_capital(cfg, *, spec=None) -> float:
@@ -51,23 +52,28 @@ def _summarize_risk_control(name: str, df: pd.DataFrame) -> dict:
     return out
 
 
-def _write_risk_summary(
-    processed: dict[str, pd.DataFrame],
-    *,
-    store: MemoryStore,
-    output_folder: str | None = None,
-    cfg=None,
-) -> None:
+def _build_risk_summary_df(processed: dict[str, pd.DataFrame]) -> pd.DataFrame | None:
     if not processed:
-        return
+        return None
     rows = []
     for name, df in processed.items():
         if df is None or df.empty:
             continue
         rows.append(_summarize_risk_control(name, df))
     if not rows:
+        return None
+    return pd.DataFrame(rows)
+
+
+def _store_or_write_risk_summary(
+    summary_df: pd.DataFrame | None,
+    *,
+    store: MemoryStore,
+    output_folder: str | None = None,
+    cfg=None,
+) -> None:
+    if summary_df is None or summary_df.empty:
         return
-    summary_df = pd.DataFrame(rows)
     if cfg is None:
         raise DataValidationError("_write_risk_summary 需要显式传入 cfg。")
     fast_pipeline = is_fast_pipeline(cfg)
@@ -150,21 +156,26 @@ def _build_risk_events(name: str, df: pd.DataFrame) -> list[dict]:
     return rows
 
 
-def _write_risk_events(
-    processed: dict[str, pd.DataFrame],
+def _build_risk_events_df(processed: dict[str, pd.DataFrame]) -> pd.DataFrame | None:
+    if not processed:
+        return None
+    rows: list[dict] = []
+    for name, df in processed.items():
+        rows.extend(_build_risk_events(name, df))
+    if not rows:
+        return None
+    return pd.DataFrame(rows)
+
+
+def _store_or_write_risk_events(
+    events_df: pd.DataFrame | None,
     *,
     store: MemoryStore,
     output_folder: str | None = None,
     cfg=None,
 ) -> None:
-    if not processed:
+    if events_df is None or events_df.empty:
         return
-    rows: list[dict] = []
-    for name, df in processed.items():
-        rows.extend(_build_risk_events(name, df))
-    if not rows:
-        return
-    events_df = pd.DataFrame(rows)
     if cfg is None:
         raise DataValidationError("_write_risk_events 需要显式传入 cfg。")
     fast_pipeline = is_fast_pipeline(cfg)
@@ -180,7 +191,33 @@ def _write_risk_events(
     log_info(f"[RISK_EVENTS] stored={output_path} rows={len(events_df)}")
 
 
-def merge_net_value_from_trading_dfs(
+def _build_cost_summary_df(processed: dict[str, pd.DataFrame], *, cfg) -> pd.DataFrame | None:
+    cost_rows = []
+    for name, df in processed.items():
+        summary = df.attrs.get("cost_summary")
+        if not summary:
+            continue
+        row = {"portfolio": name}
+        row.update(summary)
+        cost_rows.append(row)
+    if not cost_rows:
+        return None
+    cost_rows = sorted(cost_rows, key=lambda r: str(r["portfolio"]).casefold())
+    cost_df = pd.DataFrame(cost_rows)
+    cost_df["cost_drag_pct"] = pd.to_numeric(cost_df["cost_drag"], errors="coerce") * 100.0
+    cols = [
+        "portfolio",
+        "buy_cnt",
+        "sell_cnt",
+        "net_value_pre_cost",
+        "net_value_post_cost",
+        "cost_drag_pct",
+        "cost_rate_sum",
+    ]
+    return cost_df.loc[:, [c for c in cols if c in cost_df.columns]]
+
+
+def merge_net_value_result_from_trading_dfs(
     trading_dfs: Dict[str, pd.DataFrame],
     *,
     store: MemoryStore,
@@ -192,7 +229,7 @@ def merge_net_value_from_trading_dfs(
     cfg=None,
     spec=None,
     risk_cfg=None,
-) -> pd.DataFrame:
+) -> NetValueMergeResult:
     cfg = cfg or getattr(ctx, "cfg", None)
     spec = spec or getattr(ctx, "spec", None)
     execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
@@ -262,9 +299,13 @@ def merge_net_value_from_trading_dfs(
             processed_df.to_csv(output_path, index=False)
         processed[name] = processed_df
 
+    risk_summary_df = None
+    risk_events_df = None
     if risk_cfg.enabled:
-        _write_risk_summary(processed, store=store, output_folder=output_folder, cfg=cfg)
-        _write_risk_events(processed, store=store, output_folder=output_folder, cfg=cfg)
+        risk_summary_df = _build_risk_summary_df(processed)
+        risk_events_df = _build_risk_events_df(processed)
+        _store_or_write_risk_summary(risk_summary_df, store=store, output_folder=output_folder, cfg=cfg)
+        _store_or_write_risk_events(risk_events_df, store=store, output_folder=output_folder, cfg=cfg)
 
     trade_segments_df = build_trade_segments_from_processed_dfs(processed_for_trade_segments)
     trade_segments_summary_df = build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段")
@@ -328,28 +369,8 @@ def merge_net_value_from_trading_dfs(
         aligned[name] = _align_to_trade_calendar(df, trade_days_idx)
     merge_sources = aligned
 
-    cost_rows = []
-    for name, df in processed.items():
-        summary = df.attrs.get("cost_summary")
-        if not summary:
-            continue
-        row = {"portfolio": name}
-        row.update(summary)
-        cost_rows.append(row)
-    if cost_rows:
-        cost_rows = sorted(cost_rows, key=lambda r: str(r["portfolio"]).casefold())
-        cost_df = pd.DataFrame(cost_rows)
-        cost_df["cost_drag_pct"] = pd.to_numeric(cost_df["cost_drag"], errors="coerce") * 100.0
-        cols = [
-            "portfolio",
-            "buy_cnt",
-            "sell_cnt",
-            "net_value_pre_cost",
-            "net_value_post_cost",
-            "cost_drag_pct",
-            "cost_rate_sum",
-        ]
-        cost_df = cost_df.loc[:, [c for c in cols if c in cost_df.columns]]
+    cost_df = _build_cost_summary_df(processed, cfg=cfg)
+    if cost_df is not None and not cost_df.empty:
         store.portfolio.cost_summary_df = cost_df
         if not bool(cfg.run.quiet):
             log_info("[COST_SUMMARY] per-portfolio trade counts and cost impact:")
@@ -441,7 +462,43 @@ def merge_net_value_from_trading_dfs(
     elif fast_pipeline:
         log_info("已完成净值合并（fast_pipeline=1：输出写入内存 merged_net_value_df）")
 
-    return out
+    return NetValueMergeResult(
+        merged_df=out,
+        processed_dfs=dict(processed),
+        trade_segments_df=trade_segments_df,
+        trade_segments_summary_df=trade_segments_summary_df,
+        risk_control_summary_df=risk_summary_df,
+        risk_control_events_df=risk_events_df,
+        cost_summary_df=cost_df,
+    )
 
 
-__all__ = ["merge_net_value_from_trading_dfs"]
+def merge_net_value_from_trading_dfs(
+    trading_dfs: Dict[str, pd.DataFrame],
+    *,
+    store: MemoryStore,
+    output_folder: Optional[str] = None,
+    detail_output_folder: Optional[str] = None,
+    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
+    execution_policy=None,
+    ctx=None,
+    cfg=None,
+    spec=None,
+    risk_cfg=None,
+) -> pd.DataFrame:
+    result = merge_net_value_result_from_trading_dfs(
+        trading_dfs,
+        store=store,
+        output_folder=output_folder,
+        detail_output_folder=detail_output_folder,
+        trade_days=trade_days,
+        execution_policy=execution_policy,
+        ctx=ctx,
+        cfg=cfg,
+        spec=spec,
+        risk_cfg=risk_cfg,
+    )
+    return result.merged_df
+
+
+__all__ = ["merge_net_value_from_trading_dfs", "merge_net_value_result_from_trading_dfs"]

@@ -17,13 +17,13 @@ from backtest.portfolio_runner import run_portfolio_backtest_result
 from backtest.run_result import PortfolioRunResult
 from config import AppConfig
 from core.global_store import clear_memory_outputs, create_store
-from strategies.strategy_utils import clear_timing_cache
+from core.runtime_reset import reset_runtime_state
 
 from .runtime import RuntimeContext
 
 
 class SingleRunDiagnosticsService:
-    """只读取本次回测结果与内存 store，生成单次回测诊断。"""
+    """只读取本次回测显式结果，生成单次回测诊断。"""
 
     def build_report(
         self,
@@ -38,7 +38,7 @@ class SingleRunDiagnosticsService:
             return None
         return build_backtest_single_run_report(
             merged_df=merged_df,
-            store=ctx.store,
+            artifacts=result.artifacts,
             start_time=ctx.cfg.backtest.start_time,
             end_time=ctx.cfg.backtest.end_time,
         )
@@ -87,7 +87,7 @@ class MultiStartRerunDiagnosticsService:
         end_time: str,
     ) -> dict[str, float]:
         store = create_store()
-        clear_timing_cache()
+        reset_runtime_state(strategy=strategy, clear_strategy_cache=False)
         clear_memory_outputs(store=store)
         result = run_portfolio_backtest_result(
             start_time,
@@ -105,7 +105,7 @@ class MultiStartRerunDiagnosticsService:
             raise RuntimeError("多起始点窗口回测结果为空")
         metrics = build_backtest_single_run_report(
             merged_df=merged_df,
-            store=store,
+            artifacts=result.artifacts,
             start_time=start_time,
             end_time=end_time,
         ).get("metrics", {})

@@ -43,7 +43,7 @@ from core.execution_policy import get_execution_policy
 from core.global_store import MemoryStore, clear_memory_outputs, create_store
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies import load_strategy
-from strategies.strategy_utils import clear_timing_cache
+from core.market_timing import clear_timing_cache
 from .logger import get_logger
 from .strategy_security import validate_strategy_path_security
 
@@ -58,6 +58,14 @@ class BacktestExecutor:
         self._diagnostic_report: Optional[dict] = None
 
     def get_summary_df(self) -> Optional[pd.DataFrame]:
+        run_result = self._run_result
+        if (
+            isinstance(run_result, PortfolioRunResult)
+            and run_result.mode == "assess"
+            and isinstance(run_result.data, pd.DataFrame)
+            and not run_result.data.empty
+        ):
+            return run_result.data.copy()
         store = self._store
         if store is None or store.signals.backtest_summary_df is None:
             return None
@@ -127,7 +135,7 @@ class BacktestExecutor:
             raise RuntimeError("多起始点窗口回测结果为空")
         return build_backtest_diagnostic_report(
             merged_df=merged_df,
-            store=store,
+            artifacts=result.artifacts,
             start_time=start_time,
             end_time=end_time,
             multi_start_runner=None,
@@ -229,7 +237,7 @@ class BacktestExecutor:
 
                     self._diagnostic_report = build_backtest_diagnostic_report(
                         merged_df=merged_df,
-                        store=store,
+                        artifacts=run_result.artifacts,
                         start_time=start_time,
                         end_time=end_time,
                         multi_start_runner=_runner,
@@ -243,7 +251,7 @@ class BacktestExecutor:
             else:
                 self._diagnostic_report = build_backtest_diagnostic_report(
                     merged_df=merged_df,
-                    store=store,
+                    artifacts=run_result.artifacts,
                     start_time=start_time,
                     end_time=end_time,
                     multi_start_runner=None,

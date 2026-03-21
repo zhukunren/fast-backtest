@@ -384,7 +384,7 @@ def test_broker_filters_window_end_signals_and_returns_flat_curve():
             cfg = get_config()
             spec = get_strategy_spec(module=strategy)
             policy = get_execution_policy(cfg)
-            out = run_broker_portfolio(
+            result = run_broker_portfolio(
                 signal_df,
                 trade_days,
                 store=store,
@@ -398,12 +398,13 @@ def test_broker_filters_window_end_signals_and_returns_flat_curve():
         assert any("broker 窗口末日信号无法 next_open 执行" in msg and "已过滤 1 条" in msg for msg in warn_msgs)
         assert any("无可执行交易计划" in msg for msg in warn_msgs)
 
+        out = result.merged_df
         assert len(out) == 2
         assert (out["net_value"] == 1.0).all()
         assert (out["sum_net_value"] == 1.0).all()
         assert (out["position_value"] == 0.0).all()
-        assert store.portfolio.portfolio_orders_df is not None
-        assert store.portfolio.portfolio_orders_df.empty
-        assert store.portfolio.portfolio_fills_df is not None
-        assert store.portfolio.portfolio_fills_df.empty
+        assert result.orders_df is not None
+        assert result.orders_df.empty
+        assert result.fills_df is not None
+        assert result.fills_df.empty
 

@@ -19,7 +19,6 @@ from __future__ import annotations
 import ast
 import configparser
 import json
-import os
 import re
 import shutil
 import sys
@@ -27,6 +26,17 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
+
+from app.backtest_session_service import BacktestSessionService
+from backtest.artifacts import PortfolioArtifacts
+from config import apply_config_overrides, get_config
+from web.exporter import (
+    build_daily_holdings_payload,
+    build_net_value_payload,
+    build_trades_payload,
+    resolve_artifacts,
+)
+from web.run_config import build_library_run_overrides
 
 _project_root = Path(__file__).resolve().parent.parent
 if str(_project_root) not in sys.path:
@@ -141,22 +151,6 @@ def _parse_int_text(value: Any) -> int | None:
         return int(str(value).strip())
     except (TypeError, ValueError):
         return None
-
-
-def _save_env_override(saved: dict[str, str | None], key: str, value: str) -> None:
-    if key not in saved:
-        saved[key] = os.environ.get(key)
-    os.environ[key] = value
-
-
-def _apply_web_run_env_defaults(
-    saved: dict[str, str | None],
-    strat_cfg: dict[str, str],
-) -> None:
-    _save_env_override(saved, "RUN_QUIET", "1")
-    _save_env_override(saved, "FAST_PIPELINE", strat_cfg.get("run.fast_pipeline", "1"))
-    # Web panel already renders net value from exported JSON; do not pop a browser plot window.
-    _save_env_override(saved, "PLOT_NET_VALUE", "0")
 
 
 def _module_basename(module: str) -> str:
@@ -613,53 +607,15 @@ def get_library_daily_holdings(name: str) -> dict[str, Any] | None:
 # 回测执行 + 缓存
 # ---------------------------------------------------------------------------
 
-def _set_env_from_config(
-    cfg: dict[str, str],
-    saved: dict[str, str | None] | None = None,
-) -> dict[str, str | None]:
-    """根据 config.ini 设置环境变量覆盖，返回旧值用于恢复。"""
-    env_map = {
-        "strategy.module": "STRATEGY_MODULE",
-        "backtest.start_time": "START_TIME",
-        "backtest.end_time": "END_TIME",
-        "backtest.offset_days": "OFFSET_DAYS",
-        "backtest.universe_prefixes": "UNIVERSE_PREFIXES",
-        "backtest.exclude_bj": "EXCLUDE_BJ",
-        "backtest.exclude_st": "EXCLUDE_ST",
-        "run.fast_pipeline": "FAST_PIPELINE",
-        "run.compute_metrics": "COMPUTE_METRICS",
-        "run.build_trade_segments": "BUILD_TRADE_SEGMENTS",
-        "run.exec_buy_timing": "EXEC_BUY_TIMING",
-        "run.exec_sell_timing": "EXEC_SELL_TIMING",
-        "run.exec_shift_t1": "EXEC_SHIFT_T1",
-        "transaction_cost.enable": "TC_ENABLE",
-        "portfolio.engine": "PORTFOLIO_ENGINE",
-        "portfolio.initial_capital": "PORTFOLIO_INITIAL_CAPITAL",
-    }
-    saved = {} if saved is None else saved
-    for ini_key, env_key in env_map.items():
-        val = cfg.get(ini_key)
-        if val is not None:
-            _save_env_override(saved, env_key, val)
-    return saved
-
-
-def _restore_env(saved: dict[str, str | None]) -> None:
-    for key, old_val in saved.items():
-        if old_val is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = old_val
-
-
-def _export_cache(store, meta: dict, cache_dir: Path) -> None:
+def _export_cache(artifacts: PortfolioArtifacts | None, meta: dict, cache_dir: Path) -> None:
     """将回测结果导出到策略缓存目录。"""
     import pandas as pd
 
     cache_dir.mkdir(parents=True, exist_ok=True)
+    resolved_artifacts = resolve_artifacts(artifacts=artifacts)
 
     # meta.json（含 sparkline）
-    nv_df = getattr(store.portfolio, "merged_net_value_df", None)
+    nv_df = resolved_artifacts.merged_df
     sparkline = None
     if isinstance(nv_df, pd.DataFrame) and not nv_df.empty and "sum_net_value" in nv_df.columns:
         nv_series = pd.to_numeric(nv_df["sum_net_value"], errors="coerce").fillna(1.0)
@@ -672,69 +628,25 @@ def _export_cache(store, meta: dict, cache_dir: Path) -> None:
     )
 
     # net_value.json
-    nv_df = getattr(store.portfolio, "merged_net_value_df", None)
-    if isinstance(nv_df, pd.DataFrame) and not nv_df.empty and "trade_date" in nv_df.columns:
-        df = nv_df.copy()
-        df["trade_date"] = pd.to_datetime(df["trade_date"]).dt.strftime("%Y-%m-%d")
-        nv_data: dict[str, Any] = {"dates": df["trade_date"].tolist()}
-
-        if "sum_net_value" in df.columns:
-            nv = pd.to_numeric(df["sum_net_value"], errors="coerce").fillna(1.0)
-            nv_data["net_value"] = [round(float(v), 6) for v in nv]
-            peak = nv.cummax()
-            dd = (nv - peak) / peak
-            nv_data["drawdown"] = [round(float(v), 6) for v in dd]
-
-        if "utilization_rate" in df.columns:
-            util = pd.to_numeric(df["utilization_rate"], errors="coerce").fillna(0.0)
-            nv_data["utilization"] = [round(float(v), 4) for v in util]
-
-        # 子组合净值
-        port_cols = [
-            c for c in df.columns
-            if c.endswith("_net_value") and c not in ("sum_net_value", "avg_net_value")
-        ]
-        if port_cols:
-            nv_data["portfolios"] = {}
-            for col in port_cols:
-                pname = col.replace("_with_returns_net_value", "")
-                vals = pd.to_numeric(df[col], errors="coerce").fillna(1.0)
-                nv_data["portfolios"][pname] = [round(float(v), 6) for v in vals]
-
+    nv_data = build_net_value_payload(resolved_artifacts)
+    if isinstance(nv_data, dict):
         (cache_dir / "net_value.json").write_text(
             json.dumps(nv_data, ensure_ascii=False), encoding="utf-8"
         )
 
     # trades.json
-    trades_df = getattr(store.portfolio, "trade_segments_df", None)
-    if not isinstance(trades_df, pd.DataFrame) or trades_df.empty:
-        trades_df = getattr(store.portfolio, "trade_segments_summary_df", None)
-    if isinstance(trades_df, pd.DataFrame) and not trades_df.empty:
-        records = []
-        for _, row in trades_df.iterrows():
-            rec = {}
-            for col in trades_df.columns:
-                v = row[col]
-                if pd.isna(v):
-                    rec[col] = None
-                elif isinstance(v, pd.Timestamp):
-                    rec[col] = v.strftime("%Y-%m-%d")
-                elif hasattr(v, "item"):
-                    rec[col] = v.item()
-                else:
-                    rec[col] = v
-            records.append(rec)
+    trades_data = build_trades_payload(resolved_artifacts)
+    if isinstance(trades_data, dict):
         (cache_dir / "trades.json").write_text(
-            json.dumps({"columns": list(trades_df.columns), "records": records},
-                       ensure_ascii=False),
+            json.dumps(trades_data, ensure_ascii=False),
             encoding="utf-8",
         )
 
     # daily_holdings.json — 核心：按日期索引的持仓数据（用于鼠标悬停）
-    _export_daily_holdings(store, cache_dir)
+    _export_daily_holdings(resolved_artifacts, cache_dir)
 
 
-def _export_daily_holdings(store, cache_dir: Path) -> None:
+def _export_daily_holdings(artifacts: PortfolioArtifacts | None, cache_dir: Path) -> None:
     """
     将 return_date_with_returns_dict 转换为按日期索引的持仓快照（向量化）。
 
@@ -748,70 +660,9 @@ def _export_daily_holdings(store, cache_dir: Path) -> None:
     }
     只包含有持仓（stock_code 非空）的槽位。
     """
-    import pandas as pd
-
-    rwr = getattr(store.portfolio, "return_date_with_returns_dict", None)
-    if not isinstance(rwr, dict) or not rwr:
-        return
-
-    frames = []
-    for slot_name, df in sorted(rwr.items(), key=lambda x: str(x[0]).casefold()):
-        if not isinstance(df, pd.DataFrame) or df.empty:
-            continue
-        slot_label = slot_name.replace("df_", "").replace("_with_returns", "").replace("_", "-")
-        if "trade_date" not in df.columns or "stock_code" not in df.columns:
-            continue
-        keep_cols = [
-            col for col in ("trade_date", "stock_code", "direction", "close", "net_value")
-            if col in df.columns
-        ]
-        sub = df[keep_cols].copy()
-        if "direction" not in sub.columns:
-            sub["direction"] = ""
-        if "close" not in sub.columns:
-            sub["close"] = None
-        if "net_value" not in sub.columns:
-            sub["net_value"] = None
-        sub = sub[["trade_date", "stock_code", "direction", "close", "net_value"]]
-        sub["slot"] = slot_label
-        frames.append(sub)
-
-    if not frames:
-        return
-
-    all_df = pd.concat(frames, ignore_index=True)
-
-    # 过滤空持仓
-    all_df = all_df.dropna(subset=["stock_code"])
-    all_df = all_df[all_df["stock_code"] != ""]
-
-    if all_df.empty:
-        return
-
-    all_df["trade_date"] = pd.to_datetime(all_df["trade_date"], errors="coerce")
-    all_df = all_df.dropna(subset=["trade_date"])
-    if all_df.empty:
-        return
-    all_df = all_df.sort_values(["trade_date", "slot"], kind="mergesort").reset_index(drop=True)
-    all_df["trade_date"] = all_df["trade_date"].dt.strftime("%Y-%m-%d")
-    all_df["direction"] = all_df["direction"].fillna("")
-    all_df["close"] = pd.to_numeric(all_df["close"], errors="coerce").round(2)
-    all_df["net_value"] = pd.to_numeric(all_df["net_value"], errors="coerce").round(4)
-
-    by_date: dict[str, list[dict]] = {}
-    for date_str, group in all_df.groupby("trade_date", sort=True):
-        holdings = []
-        for _, row in group.iterrows():
-            holdings.append({
-                "slot": row["slot"],
-                "code": str(row["stock_code"]),
-                "dir": str(row["direction"]),
-                "close": None if pd.isna(row["close"]) else float(row["close"]),
-                "nv": None if pd.isna(row["net_value"]) else float(row["net_value"]),
-            })
-        by_date[str(date_str)] = holdings
-
-    if by_date:
+    resolved_artifacts = resolve_artifacts(artifacts=artifacts)
+    by_date = build_daily_holdings_payload(resolved_artifacts)
+    if isinstance(by_date, dict) and by_date:
         (cache_dir / "daily_holdings.json").write_text(
             json.dumps(by_date, ensure_ascii=False), encoding="utf-8"
         )
@@ -819,19 +670,6 @@ def _export_daily_holdings(store, cache_dir: Path) -> None:
 
 def _run_single(name: str) -> dict[str, Any]:
     """运行单个策略库中的策略并缓存结果。"""
-    from config import get_config
-    from core.config_validator import validate_config
-    from core.execution_policy import get_execution_policy
-    from core.global_store import clear_memory_outputs, create_store
-    from core.run_logger import get_run_logger
-    from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
-    from core.strategy_runtime import clear_loaded_strategy_cache
-    from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
-    from backtest import run_portfolio_backtest
-    from backtest.metrics import compute_max_drawdown
-    from strategies import load_strategy
-    from strategies.strategy_utils import clear_timing_cache
-
     t0 = time.time()
     cfg_path = LIBRARY_ROOT / name / "config.ini"
     strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
@@ -848,128 +686,47 @@ def _run_single(name: str) -> dict[str, Any]:
         result["error"] = "config.ini missing strategy.module"
         return result
 
-    # 设置环境变量覆盖
-    saved_env: dict[str, str | None] = {}
-    _apply_web_run_env_defaults(saved_env, strat_cfg)
-    _set_env_from_config(strat_cfg, saved=saved_env)
-
     # 每策略独立输出目录
     strat_out = _project_root / "output" / "library" / name
     strat_out.mkdir(parents=True, exist_ok=True)
-    path_envs = {
-        "SIGNAL_DATA_DIR": str(strat_out / "signal_data"),
-        "RETURN_DATE_DIR": str(strat_out / "return_date"),
-        "RETURN_DATE_WITH_RETURNS_DIR": str(strat_out / "return_date_with_returns"),
-        "NET_VALUE_UNIQUE_DATE_DIR": str(strat_out / "net_value_unique_date"),
-    }
-    saved_paths = {}
-    for k, v in path_envs.items():
-        saved_paths[k] = os.environ.get(k)
-        os.environ[k] = v
 
     try:
-        clear_loaded_strategy_cache()
-        clear_timing_cache()
-
-        cfg = get_config(reload=True)
-        run_id = create_run_id()
-        store = create_store()
-        output_root = Path(cfg.paths.signal_data).parent
-        run_meta_dir = output_root / "run_meta"
-        logger = get_run_logger(run_id, output_root / "logs")
-
-        policy = None
-        try:
-            policy = get_execution_policy(cfg)
-        except Exception:
-            pass
-
-        errors, _ = validate_config(cfg)
-        if errors:
-            result["error"] = "; ".join(errors)
-            result["status"] = "config_failed"
+        base_cfg = get_config(reload=True)
+        cfg = apply_config_overrides(
+            base_cfg,
+            build_library_run_overrides(strat_cfg, output_root=strat_out),
+        )
+        session = BacktestSessionService()
+        outcome = session.run(cfg, raw_print=lambda *args, **kwargs: None, print_summary=False)
+        run_result = outcome.result
+        meta = dict(outcome.ctx.meta or {})
+        if run_result is None:
+            reason = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
+            result["status"] = "config_failed" if reason.startswith("config_validation") else "failed"
+            result["error"] = reason
             return result
-
-        strategy = load_strategy(module)
-        spec = get_strategy_spec(module=strategy)
-        risk_cfg = get_strategy_risk_config(module=strategy)
-
-        meta = build_run_metadata(
-            cfg,
-            run_id=run_id,
-            start_time=cfg.backtest.start_time,
-            end_time=cfg.backtest.end_time,
-            fast_pipeline=cfg.run.fast_pipeline,
-            strategy_module=module,
-            strategy_meta=spec,
-            execution_policy=policy,
-            risk_cfg=risk_cfg,
-            extra={"status": "running"},
-        )
-        write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
-
-        merged_df = run_portfolio_backtest(
-            cfg.backtest.start_time,
-            cfg.backtest.end_time,
-            trade_func=strategy.trade_function,
-            logger=logger,
-            run_id=run_id,
-            store=store,
-            cfg=cfg,
-            spec=spec,
-            execution_policy=policy,
-            risk_cfg=risk_cfg,
-            strategy=strategy,
-        )
+        merged_df = run_result.data
 
         if merged_df is not None and not merged_df.empty and "sum_net_value" in merged_df.columns:
-            final_nv = float(merged_df["sum_net_value"].iloc[-1])
-            cum_ret = final_nv - 1
-            max_dd = float(compute_max_drawdown(merged_df["sum_net_value"]))
-            meta["result"] = {
-                "final_net_value": final_nv,
-                "cum_return": cum_ret,
-                "max_drawdown": max_dd,
-            }
-            # 交易段统计
-            seg_df = getattr(store.portfolio, "trade_segments_df", None)
-            if seg_df is not None and not seg_df.empty:
-                import pandas as pd
-                # 盈亏列可能是中文
-                pnl_col = None
-                for c in seg_df.columns:
-                    if c in ("盈亏", "pnl", "return_pct", "profit_loss"):
-                        pnl_col = c
-                        break
-                if pnl_col:
-                    pnl = pd.to_numeric(seg_df[pnl_col], errors="coerce").dropna()
-                    meta["result"]["actual_segment_trade_count"] = int(len(pnl))
-                    meta["result"]["actual_segment_avg_trade_return"] = float(pnl.mean()) if len(pnl) > 0 else 0.0
-                    meta["result"]["actual_segment_win_rate"] = float((pnl > 0).sum() / len(pnl)) if len(pnl) > 0 else 0.0
-
+            final_nv = float(run_result.final_net_value or merged_df["sum_net_value"].iloc[-1])
+            cum_ret = final_nv - 1.0
+            max_dd = float(run_result.max_drawdown or 0.0)
             result.update({"status": "completed"})
         else:
-            result["status"] = "no_signal"
-
-        meta["duration_sec"] = float(time.time() - t0)
-        meta["extra"]["status"] = result["status"]
-        write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
+            status = str((meta.get("extra") or {}).get("status") or "").strip().lower()
+            if status == "failed":
+                result["status"] = "failed"
+                result["error"] = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
+            else:
+                result["status"] = "no_signal"
 
         # 导出缓存
-        _export_cache(store, meta, _cache_dir(name))
-        clear_memory_outputs(store=store)
-
+        _export_cache(run_result.artifacts, meta, _cache_dir(name))
     except Exception as e:
         result["error"] = str(e)
         result["status"] = "failed"
     finally:
         result["duration_sec"] = round(time.time() - t0, 2)
-        _restore_env(saved_env)
-        for k, old in saved_paths.items():
-            if old is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = old
 
     return result
 

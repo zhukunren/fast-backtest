@@ -4,6 +4,8 @@ import os
 from datetime import datetime
 from pathlib import Path
 
+from core.runtime_flags import get_tag_log_path
+
 
 def _format_timestamp() -> str:
     now = datetime.now()
@@ -32,7 +34,7 @@ def tag_print(msg: str) -> None:
     """
     Print tag messages to log file when TAG_LOG_PATH is set; otherwise fallback to print.
     """
-    log_path = os.environ.get("TAG_LOG_PATH", "").strip()
+    log_path = get_tag_log_path()
     if log_path:
         try:
             Path(log_path).parent.mkdir(parents=True, exist_ok=True)

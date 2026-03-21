@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import os
 from typing import Any
 
+from core.runtime_flags import get_tag_log_path, is_quiet_mode
 from core.tag_logger import tag_print
 
 
@@ -13,15 +13,10 @@ def _maybe_tag(msg: str, tag: str) -> str:
     return f"{tag} {msg}"
 
 
-def _is_quiet_mode() -> bool:
-    val = str(os.environ.get("RUN_QUIET", "")).strip().lower()
-    return val in {"1", "true", "yes", "y", "on"}
-
-
 def log_info(msg: str, logger: Any = None) -> None:
-    quiet = _is_quiet_mode()
+    quiet = is_quiet_mode()
     tagged = msg.lstrip().startswith("[")
-    tag_log_path = os.environ.get("TAG_LOG_PATH", "").strip()
+    tag_log_path = get_tag_log_path()
     if logger is not None and (not tagged or not tag_log_path):
         try:
             logger.info(msg)
@@ -39,7 +34,7 @@ def log_info(msg: str, logger: Any = None) -> None:
 
 def log_warn(msg: str, logger: Any = None) -> None:
     tagged_msg = _maybe_tag(msg, "[WARN]")
-    tag_log_path = os.environ.get("TAG_LOG_PATH", "").strip()
+    tag_log_path = get_tag_log_path()
     if logger is not None and not tag_log_path:
         try:
             logger.warning(tagged_msg)
@@ -50,7 +45,7 @@ def log_warn(msg: str, logger: Any = None) -> None:
 
 def log_error(msg: str, logger: Any = None) -> None:
     tagged_msg = _maybe_tag(msg, "[ERROR]")
-    tag_log_path = os.environ.get("TAG_LOG_PATH", "").strip()
+    tag_log_path = get_tag_log_path()
     if logger is not None and not tag_log_path:
         try:
             logger.error(tagged_msg)
