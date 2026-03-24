@@ -149,12 +149,41 @@ def test_shift_t1_ignored_for_next_open() -> None:
     assert pd.Timestamp(got_exit) == pd.Timestamp(expected_exit), "next_open should not double-shift sell"
 
 
+def test_signal_close_entry_uses_signal_day_close_and_can_finalize_at_end() -> None:
+    dates = pd.date_range("2024-01-01", periods=4, freq="D")
+    df = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "open": [10.0, 11.0, 12.0, 13.0],
+            "close": [10.5, 11.5, 12.5, 13.5],
+            "direction": ["", "buy", "", ""],
+            "buy_signal": [False, True, False, False],
+            "sell_signal": [False, False, False, False],
+        }
+    )
+    policy = ExecutionPolicy(
+        buy_timing="signal_close",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+
+    trades = build_trades_from_signals(df, stock_code="TEST", execution_policy=policy)
+
+    assert len(trades) == 1
+    assert pd.Timestamp(trades["买入日"].iloc[0]) == pd.Timestamp(dates[1])
+    assert np.isclose(float(trades["买入价"].iloc[0]), 11.5, atol=1e-12, rtol=0.0)
+    assert pd.Timestamp(trades["卖出日"].iloc[0]) == pd.Timestamp(dates[-1])
+    assert np.isclose(float(trades["卖出价"].iloc[0]), 13.5, atol=1e-12, rtol=0.0)
+
+
 def main() -> int:
     try:
         test_t1_shift_and_close_sell()
         test_t1_shift_avoids_same_day_conflict()
         test_signal_close_exit_same_day()
         test_shift_t1_ignored_for_next_open()
+        test_signal_close_entry_uses_signal_day_close_and_can_finalize_at_end()
         print("[OK] execution semantics")
         return 0
     except AssertionError as e:

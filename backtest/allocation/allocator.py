@@ -66,6 +66,86 @@ def _make_progress_bar(*, cfg, total: int, desc: str):
     return tqdm(total=total, desc=desc, disable=False)
 
 
+def _order_slots_for_assignment(
+    slots_to_process: list[int],
+    *,
+    slot_assignment_mode: str,
+    round_robin_cursor: int,
+) -> list[int]:
+    ordered_slots = sorted(slots_to_process)
+    if slot_assignment_mode != "round_robin" or len(ordered_slots) <= 1:
+        return ordered_slots
+    rotate_by = round_robin_cursor % len(ordered_slots)
+    if rotate_by == 0:
+        return ordered_slots
+    return ordered_slots[rotate_by:] + ordered_slots[:rotate_by]
+
+
+def _normalize_diversify_group_by(value: object) -> str:
+    raw = str(value or "").strip()
+    return raw or "none"
+
+
+def _build_signal_records_by_date(
+    df: pd.DataFrame,
+) -> Dict[pd.Timestamp, tuple[tuple[str, str], ...]]:
+    if df is None or df.empty:
+        return {}
+
+    work_df = df.loc[:, [COL_TRADE_DATE, COL_STOCK_CODE]].copy()
+    return {
+        d: tuple((str(code).strip(), "") for code in g[COL_STOCK_CODE].tolist())
+        for d, g in work_df.groupby(COL_TRADE_DATE, sort=False)
+    }
+
+
+def _build_candidate_records_by_date(
+    df: pd.DataFrame,
+    *,
+    group_by: str,
+) -> Dict[pd.Timestamp, tuple[tuple[str, str], ...]]:
+    if df is None or df.empty:
+        return {}
+
+    group_by_norm = _normalize_diversify_group_by(group_by)
+    lower_group_by = group_by_norm.lower()
+    if lower_group_by in {"none", ""}:
+        raise DataValidationError("enable_group_diversify=1 时，portfolio.diversify_group_by 必须指定 signal_df 中的自定义列名。")
+    if lower_group_by in {"code_prefix", "market"}:
+        raise DataValidationError(
+            "portfolio.diversify_group_by 不再支持内置分组 "
+            f"{group_by_norm!r}；请改用 signal_df 中的自定义列名，例如 cluster_id。"
+        )
+    if group_by_norm not in df.columns:
+        raise DataValidationError(
+            f"portfolio.diversify_group_by={group_by_norm!r} 不在 signal_df 中。"
+        )
+
+    raw_group = pd.Series(df[group_by_norm], index=df.index)
+    group_key_series = raw_group.where(raw_group.notna(), "").astype(str).str.strip()
+    missing_mask = group_key_series.eq("")
+    if bool(missing_mask.any()):
+        sample = (
+            df.loc[missing_mask, [COL_TRADE_DATE, COL_STOCK_CODE]]
+            .head(5)
+            .to_dict(orient="records")
+        )
+        raise DataValidationError(
+            f"portfolio.diversify_group_by={group_by_norm!r} 存在空分组值，示例：{sample}"
+        )
+    group_key_series = group_key_series.astype(object)
+
+    work_df = df.loc[:, [COL_TRADE_DATE, COL_STOCK_CODE]].copy()
+    work_df["_group_key"] = group_key_series.to_numpy(copy=False)
+    return {
+        d: tuple(
+            (str(code).strip(), str(group_key).strip())
+            for code, group_key in g[[COL_STOCK_CODE, "_group_key"]].itertuples(index=False, name=None)
+        )
+        for d, g in work_df.groupby(COL_TRADE_DATE, sort=False)
+    }
+
+
 def build_trade_segments(
     *,
     store: MemoryStore,
@@ -169,7 +249,13 @@ def build_trade_segments(
         stock_df = stock_df.sort_values(sort_cols_full, ascending=sort_asc_full, kind="mergesort").reset_index(drop=True)
         if not stock_df[COL_TRADE_DATE].is_monotonic_increasing:
             raise AssertionError("signal_df trade_date 未按升序排列")
-        assert_sorted_unique(stock_df, [COL_TRADE_DATE, COL_STOCK_CODE], name="signal_df trade_date+stock_code")
+        if stock_df.duplicated([COL_TRADE_DATE, COL_STOCK_CODE]).any():
+            dup = (
+                stock_df.loc[stock_df.duplicated([COL_TRADE_DATE, COL_STOCK_CODE]), [COL_TRADE_DATE, COL_STOCK_CODE]]
+                .head(5)
+                .to_dict(orient="records")
+            )
+            raise DataValidationError(f"signal_df trade_date+stock_code 存在重复: {dup}")
 
     trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
     if trade_days_idx.empty:
@@ -196,13 +282,30 @@ def build_trade_segments(
                 f"已过滤 {end_day_filtered_topn} 条 trade_date={last_trade_day.strftime('%Y-%m-%d')}。"
             )
 
-    signals_by_date: Dict[pd.Timestamp, tuple[str, ...]] = {
-        d: tuple(g[COL_STOCK_CODE].astype(str).str.strip().tolist())
-        for d, g in stock_df.groupby(COL_TRADE_DATE, sort=False)
-    }
+    diversify_group_by = _normalize_diversify_group_by(
+        getattr(cfg.portfolio, "diversify_group_by", "none")
+    )
+    enable_group_diversify = bool(getattr(cfg.portfolio, "enable_group_diversify", False))
+    max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
+    group_cap_fallback = (
+        str(getattr(cfg.portfolio, "group_cap_fallback", "relax") or "").strip().lower() or "relax"
+    )
+    use_group_cap = (
+        enable_group_diversify
+        and max_per_group_per_day > 0
+        and diversify_group_by.lower() != "none"
+    )
+
+    if use_group_cap:
+        signals_by_date: Dict[pd.Timestamp, tuple[tuple[str, str], ...]] = _build_candidate_records_by_date(
+            stock_df,
+            group_by=diversify_group_by,
+        )
+    else:
+        signals_by_date = _build_signal_records_by_date(stock_df)
 
     # 候补信号（TopN 候选）用于递补：topn_candidate_factor>1 时尝试加载
-    candidate_by_date: Dict[pd.Timestamp, tuple[str, ...]] = {}
+    candidate_by_date: Dict[pd.Timestamp, tuple[tuple[str, str], ...]] = {}
     cand_df = load_candidate_signals(
         sort_cols=sort_cols_full,
         sort_asc=sort_asc_full,
@@ -218,10 +321,13 @@ def build_trade_segments(
             end_day_filtered_candidate = int(last_mask.sum())
             if end_day_filtered_candidate:
                 cand_df = cand_df.loc[~last_mask].reset_index(drop=True)
-        candidate_by_date = {
-            d: tuple(g[COL_STOCK_CODE].astype(str).str.strip().tolist())
-            for d, g in cand_df.groupby(COL_TRADE_DATE, sort=False)
-        }
+        if use_group_cap:
+            candidate_by_date = _build_candidate_records_by_date(
+                cand_df,
+                group_by=diversify_group_by,
+            )
+        else:
+            candidate_by_date = _build_signal_records_by_date(cand_df)
     if end_day_filtered_candidate:
         log_warn(
             "窗口末日候补信号无法 next_open 执行："
@@ -229,23 +335,25 @@ def build_trade_segments(
         )
 
     if candidate_by_date:
-        merged_signals_by_date: Dict[pd.Timestamp, tuple[str, ...]] = {}
-        for date, base_codes in signals_by_date.items():
-            extra_codes = candidate_by_date.get(date)
-            if not extra_codes:
-                merged_signals_by_date[date] = base_codes
+        merged_signals_by_date: Dict[pd.Timestamp, tuple[tuple[str, str], ...]] = {}
+        for date, base_records in signals_by_date.items():
+            extra_records = candidate_by_date.get(date)
+            if not extra_records:
+                merged_signals_by_date[date] = base_records
                 continue
-            seen_codes = set(base_codes)
-            merged_codes = list(base_codes)
-            for code in extra_codes:
+            seen_codes = {code for code, _group_key in base_records}
+            merged_records = list(base_records)
+            for code, group_key in extra_records:
                 if code and code not in seen_codes:
                     seen_codes.add(code)
-                    merged_codes.append(code)
-            merged_signals_by_date[date] = tuple(merged_codes)
-        for date, extra_codes in candidate_by_date.items():
+                    merged_records.append((code, group_key))
+            merged_signals_by_date[date] = tuple(merged_records)
+        for date, extra_records in candidate_by_date.items():
             if date in merged_signals_by_date:
                 continue
-            merged_signals_by_date[date] = tuple(code for code in extra_codes if code)
+            merged_signals_by_date[date] = tuple(
+                (code, group_key) for code, group_key in extra_records if code
+            )
     else:
         merged_signals_by_date = signals_by_date
 
@@ -259,6 +367,12 @@ def build_trade_segments(
     num_j = int(spec.portfolio_num_j)
     num_i = int(spec.portfolio_num_i)
     empty_reentry_mode = str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all")).strip().lower() or "fill_all"
+    slot_assignment_mode = str(getattr(cfg.portfolio, "slot_assignment_mode", "fixed")).strip().lower() or "fixed"
+    if slot_assignment_mode not in {"fixed", "round_robin"}:
+        raise DataValidationError(
+            "portfolio.slot_assignment_mode 仅支持 fixed/round_robin，"
+            f"当前为 {slot_assignment_mode!r}。"
+        )
     out_cols = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION, "volume"]
     dfs_rows: Dict[str, list[dict]] = {}
     keys: list[str] = []
@@ -460,6 +574,10 @@ def build_trade_segments(
     skip_no_trade = 0
     skip_limit = 0
     use_fill_all_reentry = empty_reentry_mode == "fill_all"
+    round_robin_cursor = 0
+    group_cap_deferred = 0
+    group_cap_relax_assign = 0
+    group_cap_strict_reject = 0
     load_price_df = _load_price_df
     get_price_meta = _get_price_meta
     check_tradable_fast = _check_tradable_fast
@@ -472,6 +590,9 @@ def build_trade_segments(
             date_np = trade_days_np[day_idx]
             signals = merged_signals_by_date.get(date, ())
             sig_idx = 0
+            deferred_signals: list[tuple[str, str]] = []
+            deferred_idx = 0
+            group_assign_count: dict[str, int] = {}
 
             slots_to_process = avail_by_day_idx[day_idx]
             if not slots_to_process:
@@ -484,7 +605,11 @@ def build_trade_segments(
                 pbar.update(slot_count)
                 continue
 
-            slots_to_process.sort()
+            slots_to_process = _order_slots_for_assignment(
+                slots_to_process,
+                slot_assignment_mode=slot_assignment_mode,
+                round_robin_cursor=round_robin_cursor,
+            )
             eligible_open_slots = None
             if not use_fill_all_reentry:
                 eligible_open_slots = reentry_controller.eligible_open_slots(
@@ -504,9 +629,27 @@ def build_trade_segments(
 
                 assigned = False
                 if can_open_today and (row_is_empty or allow_reentry):
-                    while sig_idx < len(signals):
-                        code = signals[sig_idx]
-                        sig_idx += 1
+                    while True:
+                        relax_phase = False
+                        if sig_idx < len(signals):
+                            code, group_key = signals[sig_idx]
+                            sig_idx += 1
+                            if (
+                                use_group_cap
+                                and group_assign_count.get(group_key, 0) >= max_per_group_per_day
+                            ):
+                                group_cap_deferred += 1
+                                if group_cap_fallback == "relax":
+                                    deferred_signals.append((code, group_key))
+                                else:
+                                    group_cap_strict_reject += 1
+                                continue
+                        elif use_group_cap and group_cap_fallback == "relax" and deferred_idx < len(deferred_signals):
+                            code, group_key = deferred_signals[deferred_idx]
+                            deferred_idx += 1
+                            relax_phase = True
+                        else:
+                            break
 
                         try:
                             price_df = load_price_df(code)
@@ -585,6 +728,10 @@ def build_trade_segments(
                                 force_sell_at_end=force_sell_end,
                             )
 
+                        if use_group_cap:
+                            group_assign_count[group_key] = group_assign_count.get(group_key, 0) + 1
+                            if relax_phase:
+                                group_cap_relax_assign += 1
                         assigned = True
                         break
 
@@ -605,6 +752,8 @@ def build_trade_segments(
                 if next_date is not None:
                     schedule_slot(slot_idx)
 
+            if slot_assignment_mode == "round_robin" and signals and len(slots_to_process) > 1:
+                round_robin_cursor = (round_robin_cursor + 1) % slot_count
             pbar.update(slot_count)
 
     out = {name: pd.DataFrame(rows, columns=out_cols) for name, rows in dfs_rows.items()}
@@ -632,6 +781,19 @@ def build_trade_segments(
         if warn_missing_price:
             parts.append(f"缺行情/异常放行 {warn_missing_price}")
         log_info("滚动分配约束结果：" + "，".join(parts) + "。")
+    if use_group_cap:
+        parts = [
+            f"group_by={diversify_group_by}",
+            f"max_per_group_per_day={max_per_group_per_day}",
+            f"fallback={group_cap_fallback}",
+        ]
+        if group_cap_deferred:
+            parts.append(f"分组限额递延 {group_cap_deferred}")
+        if group_cap_strict_reject:
+            parts.append(f"严格拒绝 {group_cap_strict_reject}")
+        if group_cap_relax_assign:
+            parts.append(f"放宽回补 {group_cap_relax_assign}")
+        log_info("滚动分散约束结果：" + "，".join(parts) + "。")
 
     return out
 

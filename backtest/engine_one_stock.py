@@ -3,6 +3,7 @@ Single-stock backtest runner extracted from backtest.engine.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Dict, Optional
 
 import pandas as pd
@@ -52,6 +53,7 @@ def backtest_one_stock(
     cfg=None,
     spec=None,
     price_cache: object | None = None,
+    stock_industry_map: Mapping[str, object] | None = None,
 ) -> Optional[Dict[str, Any]]:
     """
     单票回测。
@@ -160,6 +162,7 @@ def backtest_one_stock(
     shift_t1_sell = bool(getattr(execution_policy, "shift_t1_sell", False))
     if str(getattr(execution_policy, "sell_timing", "")).lower() == "next_open":
         shift_t1_sell = False
+    allow_terminal_buy = str(getattr(execution_policy, "buy_timing", "")).lower() == "signal_close"
     df, t_trade_func_sec, t_state_machine_sec, t1_stats, skip_reason = _apply_trade_func_and_state_machine(
         df,
         trade_func=trade_func,
@@ -170,12 +173,17 @@ def backtest_one_stock(
         start_eval=start_eval,
         end_eval=end_eval,
         shift_t1_sell=shift_t1_sell,
+        allow_terminal_buy=allow_terminal_buy,
         aggregate_t1_stats=aggregate_t1_stats,
     )
     if skip_reason:
         return _skip(skip_reason)
 
-    signal_df, signal_payload = _build_signal_payload(df, spec)
+    signal_df, signal_payload = _build_signal_payload(
+        df,
+        spec,
+        stock_industry_map=stock_industry_map,
+    )
     if signal_df.empty:
         if verbose:
             log_info(f"{stock_code}: 没有交易信号,跳过回测")

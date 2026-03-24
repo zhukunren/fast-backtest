@@ -561,6 +561,32 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         "PORTFOLIO_EMPTY_REENTRY_MODE",
         parser.get("portfolio", "empty_reentry_mode", fallback="fill_all"),
     ).strip().lower() or "fill_all"
+    slot_assignment_mode = pick_env(
+        "PORTFOLIO_SLOT_ASSIGNMENT_MODE",
+        parser.get("portfolio", "slot_assignment_mode", fallback="fixed"),
+    ).strip().lower() or "fixed"
+    enable_group_diversify = parse_bool(
+        pick_env(
+            "PORTFOLIO_ENABLE_GROUP_DIVERSIFY",
+            parser.get("portfolio", "enable_group_diversify", fallback="0"),
+        ),
+        False,
+    )
+    diversify_group_by = pick_env(
+        "PORTFOLIO_DIVERSIFY_GROUP_BY",
+        parser.get("portfolio", "diversify_group_by", fallback="none"),
+    ).strip() or "none"
+    max_per_group_per_day = parse_int(
+        pick_env(
+            "PORTFOLIO_MAX_PER_GROUP_PER_DAY",
+            parser.get("portfolio", "max_per_group_per_day", fallback="0"),
+        ),
+        0,
+    )
+    group_cap_fallback = pick_env(
+        "PORTFOLIO_GROUP_CAP_FALLBACK",
+        parser.get("portfolio", "group_cap_fallback", fallback="relax"),
+    ).strip().lower() or "relax"
     initial_capital = parse_float(
         pick_env("PORTFOLIO_INITIAL_CAPITAL", parser.get("portfolio", "initial_capital", fallback="1000000")),
         1000000.0,
@@ -600,6 +626,11 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
     return PortfolioConfig(
         engine=engine,
         empty_reentry_mode=empty_reentry_mode,
+        slot_assignment_mode=slot_assignment_mode,
+        enable_group_diversify=enable_group_diversify,
+        diversify_group_by=diversify_group_by,
+        max_per_group_per_day=max_per_group_per_day,
+        group_cap_fallback=group_cap_fallback,
         initial_capital=initial_capital,
         position_size_method=position_size_method,
         max_positions=max_positions,

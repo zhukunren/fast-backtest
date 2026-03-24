@@ -40,6 +40,11 @@ def _make_cfg():
         portfolio=SimpleNamespace(
             engine="bad",
             empty_reentry_mode="bad",
+            slot_assignment_mode="bad",
+            enable_group_diversify=False,
+            diversify_group_by="none",
+            max_per_group_per_day=-1,
+            group_cap_fallback="bad",
             initial_capital=0,
             cash_buffer_pct=1.5,
             max_gross_exposure=2.0,
@@ -62,6 +67,9 @@ def main():
     _assert_contains(errors, "transaction_cost min_commission")
     _assert_contains(errors, "portfolio.engine invalid")
     _assert_contains(errors, "portfolio.empty_reentry_mode invalid")
+    _assert_contains(errors, "portfolio.slot_assignment_mode invalid")
+    _assert_contains(errors, "portfolio.group_cap_fallback invalid")
+    _assert_contains(errors, "portfolio.max_per_group_per_day must be >= 0.")
     _assert_contains(errors, "portfolio.initial_capital must be positive")
     _assert_contains(errors, "portfolio.cash_buffer_pct must be in [0,1).")
     _assert_contains(errors, "portfolio.max_gross_exposure must be in (0,1].")
@@ -88,6 +96,34 @@ def test_validate_config_rejects_invalid_portfolio_caps():
     errors, _warnings = validate_config(cfg)
     _assert_contains(errors, "portfolio.max_gross_exposure must be in (0,1].")
     _assert_contains(errors, "portfolio.max_single_position_pct must be in (0,1].")
+
+
+def test_validate_config_rejects_invalid_group_cap_settings():
+    cfg = _make_cfg()
+    errors, _warnings = validate_config(cfg)
+    _assert_contains(errors, "portfolio.group_cap_fallback invalid")
+    _assert_contains(errors, "portfolio.max_per_group_per_day must be >= 0.")
+
+
+def test_validate_config_warns_when_group_diversify_switch_is_off_but_suboptions_are_set():
+    cfg = _make_cfg()
+    cfg.portfolio.enable_group_diversify = False
+    cfg.portfolio.diversify_group_by = "cluster_id"
+    cfg.portfolio.max_per_group_per_day = 1
+    _errors, warnings = validate_config(cfg)
+    _assert_contains(
+        warnings,
+        "portfolio.enable_group_diversify=0; diversify_group_by/max_per_group_per_day/group_cap_fallback are ignored.",
+    )
+
+
+def test_validate_config_rejects_removed_builtin_group_modes():
+    cfg = _make_cfg()
+    cfg.portfolio.enable_group_diversify = True
+    cfg.portfolio.diversify_group_by = "code_prefix"
+    cfg.portfolio.max_per_group_per_day = 1
+    errors, _warnings = validate_config(cfg)
+    _assert_contains(errors, "portfolio.diversify_group_by no longer supports")
 
 
 if __name__ == "__main__":

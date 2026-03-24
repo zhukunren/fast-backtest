@@ -77,6 +77,8 @@ def build_trades_from_signals(
 
     opens = df["open"].to_numpy(dtype="float64", copy=False)
     closes = df["close"].to_numpy(dtype="float64", copy=False)
+    buy_timing = str(getattr(policy, "buy_timing", "")).strip().lower() or "next_open"
+    sell_timing = str(getattr(policy, "sell_timing", "")).strip().lower()
 
     def _calc_return(entry_val: float, exit_val: float) -> float:
         entry_f = float(entry_val)
@@ -132,7 +134,11 @@ def build_trades_from_signals(
 
     for i in range(n):
         if not holding and buy_exec[i]:
-            if i < n - 1:
+            if buy_timing == "signal_close":
+                entry_idx = i
+                entry_price = closes[entry_idx]
+                holding = True
+            elif i < n - 1:
                 entry_idx = i + 1
                 entry_price = opens[entry_idx]
                 holding = True
@@ -149,7 +155,6 @@ def build_trades_from_signals(
                 current_price = closes[i]
                 drawdown = (current_price / entry_price - 1)
                 if drawdown <= STOP_LOSS_THRESHOLD:
-                    sell_timing = str(getattr(policy, "sell_timing", ""))
                     if sell_timing == "next_open" and i < n - 1:
                         exit_idx = i + 1
                         exit_price = opens[exit_idx]
@@ -178,7 +183,6 @@ def build_trades_from_signals(
                     continue
 
             if sell_exec[i]:
-                sell_timing = str(getattr(policy, "sell_timing", ""))
                 sell_reason = "signal"
                 if sell_timing == "next_open" and i < n - 1:
                     exit_idx = i + 1
@@ -371,11 +375,15 @@ def _summarize_trades_from_exec_flags(
     holding = False
     entry_price = 0.0
     returns: list[float] = []
+    buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() or "next_open"
     sell_timing = str(getattr(execution_policy, "sell_timing", ""))
 
     for i in range(n):
         if not holding and buy_trade[i]:
-            if i < n - 1:
+            if buy_timing == "signal_close":
+                entry_price = float(close_arr[i])
+                holding = True
+            elif i < n - 1:
                 entry_price = float(open_arr[i + 1])
                 holding = True
             continue

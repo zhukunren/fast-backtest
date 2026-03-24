@@ -67,3 +67,32 @@ def test_apply_trade_func_and_state_machine_handles_copy_on_write_raw_signals():
     assert out_df[SIGNAL_COL_BUY_RAW].tolist() == [True, False]
     assert out_df[SIGNAL_COL_SELL_RAW].tolist() == [False, True]
     assert out_df[SIGNAL_COL_DIRECTION].tolist() == [DIRECTION_BUY, DIRECTION_SELL]
+
+
+def test_apply_trade_func_and_state_machine_keeps_terminal_buy_for_signal_close():
+    def trade_func_terminal_buy(df: pd.DataFrame) -> pd.DataFrame:
+        out = df.copy()
+        out[SIGNAL_COL_BUY_RAW] = pd.Series([False, False, True], index=out.index, dtype=bool)
+        out[SIGNAL_COL_SELL_RAW] = pd.Series([False, False, False], index=out.index, dtype=bool)
+        out["score"] = [0.0, 0.0, 1.0]
+        return out
+
+    out_df, _trade_sec, _state_sec, _t1_stats, skip_reason = _apply_trade_func_and_state_machine(
+        _base_price_df(),
+        trade_func=trade_func_terminal_buy,
+        spec=SimpleNamespace(sort_spec=[("score", False)], use_index_timing=False),
+        cfg=SimpleNamespace(run=SimpleNamespace(apply_timing_in_trade_function=False)),
+        stock_code="AAA.SZ",
+        offset_days=0,
+        start_eval=None,
+        end_eval=None,
+        shift_t1_sell=False,
+        allow_terminal_buy=True,
+        aggregate_t1_stats=False,
+    )
+
+    assert skip_reason is None
+    assert out_df is not None
+    assert out_df[SIGNAL_COL_BUY_RAW].tolist() == [False, False, True]
+    assert out_df[SIGNAL_COL_SELL_RAW].tolist() == [False, False, False]
+    assert out_df[SIGNAL_COL_DIRECTION].tolist() == ["", "", DIRECTION_BUY]

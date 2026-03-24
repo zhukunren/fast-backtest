@@ -76,11 +76,12 @@ python tools/benchmark_ai_models.py `
 ## 配置速查（常用开关）
 - 回测窗口：`[backtest] start_time/end_time/offset_days`
 - 运行模式：`[run] run_mode=curve|assess|single`（`signal` 作为 `single` 别名）
+- `single` 模式可直接对指数代码（如 `000300.SH`）回测；若 `stock_data` 无对应表，会自动回退读取 `index_data`
 - 股票池过滤：`universe_prefixes`，`exclude_bj`，`exclude_st`
 - 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`
 - 管道：`FAST_PIPELINE`，`allow_missing_stock_data`（缺行情是否允许跳过），`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_topn_trade_segments_report`（额外生成 TopN 交易段报告），`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）
 - 信号预检：`precheck_tradable_topn`（默认 0），`topn_candidate_factor`（候补倍数，默认 1.0），`require_next_bar`（默认 1，缺 next_bar/行情视为不可成交并过滤）
-- 组合：`[portfolio] engine=legacy|slot|broker`，`empty_reentry_mode=fill_all|staggered`（仅 `legacy/slot`，控制全空仓后 TopN 恢复时是一次性补满还是按滚动层级逐日重启），`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
+- 组合：`[portfolio] engine=legacy|slot|broker`，`empty_reentry_mode=fill_all|staggered`（仅 `legacy/slot`，控制全空仓后 TopN 恢复时是一次性补满还是按滚动层级逐日重启），`slot_assignment_mode=fixed|round_robin`（仅 `legacy/slot`，控制同日多个空槽位先拿 TopN 的顺序），`enable_group_diversify=0|1`（仅 `legacy/slot`，同日候选分散总开关），`diversify_group_by=<signal列名>` + `max_per_group_per_day` + `group_cap_fallback=relax|strict`（仅 `legacy/slot`，仅在总开关开启时生效，例如 `cluster_id`；当填 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动补列），`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
 - 成本/约束：`[transaction_cost] enable`，`[trade_constraints] enable_no_trade_day/enable_limit/enable_volume_limit`；涨跌停幅可不填，默认主板 ±10%，科/创 ±19.8%，北交所 ±29.8%，ST ±4.9%，可用环境变量 `TC_LIMIT_UP_PCT/TC_LIMIT_DOWN_PCT` 覆写
 - 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`n_jobs` / `batch_size`
 - AI：`[ai] provider=qwen|openai|codex`，`model`，`api_key/base_url/output_dir`，`candidates_per_iter`，`candidate_gen_workers`
@@ -102,6 +103,7 @@ python tools/benchmark_ai_models.py `
 - 日志：`output/logs/backtest_<run_id>.log`
 - 控制台：以 `[TAG]` 开头的行不再逐条打印，统一汇总；详细内容写入日志（`[ERROR]`/`[FAIL]` 仍直接输出）
 - 可选净值图：`run.plot_net_value=1`
+- `single` 模式在 `run.plot_net_value=1` 时会额外输出带实际买卖点标注的 K 线 HTML：`output/single_plots/<symbol>_candlestick_signals.html`
 
 ---
 

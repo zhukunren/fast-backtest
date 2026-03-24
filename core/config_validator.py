@@ -13,6 +13,14 @@ def _parse_date(value: str) -> dt.date:
     return dt.datetime.fromisoformat(s).date()
 
 
+def _parse_bool(value: object, *, default: bool = False) -> bool:
+    if value is None:
+        return bool(default)
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
 def validate_config(cfg) -> Tuple[List[str], List[str]]:
     errors: List[str] = []
     warnings: List[str] = []
@@ -83,12 +91,49 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
     try:
         engine = str(cfg.portfolio.engine or "").strip().lower()
         empty_reentry_mode = str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all") or "").strip().lower() or "fill_all"
+        slot_assignment_mode = str(getattr(cfg.portfolio, "slot_assignment_mode", "fixed") or "").strip().lower() or "fixed"
+        enable_group_diversify = _parse_bool(getattr(cfg.portfolio, "enable_group_diversify", False), default=False)
+        diversify_group_by = str(getattr(cfg.portfolio, "diversify_group_by", "none") or "").strip()
+        diversify_group_by_norm = diversify_group_by.lower()
+        group_cap_fallback = str(getattr(cfg.portfolio, "group_cap_fallback", "relax") or "").strip().lower() or "relax"
+        max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
         if engine not in {"legacy", "slot", "broker"}:
             errors.append(f"portfolio.engine invalid: {engine!r} (expected legacy/slot/broker)")
         if empty_reentry_mode not in {"fill_all", "staggered"}:
             errors.append(
                 "portfolio.empty_reentry_mode invalid: "
                 f"{empty_reentry_mode!r} (expected fill_all/staggered)"
+            )
+        if slot_assignment_mode not in {"fixed", "round_robin"}:
+            errors.append(
+                "portfolio.slot_assignment_mode invalid: "
+                f"{slot_assignment_mode!r} (expected fixed/round_robin)"
+            )
+        if group_cap_fallback not in {"relax", "strict"}:
+            errors.append(
+                "portfolio.group_cap_fallback invalid: "
+                f"{group_cap_fallback!r} (expected relax/strict)"
+            )
+        if diversify_group_by_norm in {"code_prefix", "market"}:
+            errors.append(
+                "portfolio.diversify_group_by no longer supports "
+                f"{diversify_group_by!r}; use a custom signal column name such as cluster_id."
+            )
+        if max_per_group_per_day < 0:
+            errors.append("portfolio.max_per_group_per_day must be >= 0.")
+        if enable_group_diversify and max_per_group_per_day > 0 and diversify_group_by_norm == "none":
+            warnings.append(
+                "portfolio.enable_group_diversify=1 but diversify_group_by=none; daily group cap is disabled."
+            )
+        if enable_group_diversify and max_per_group_per_day == 0:
+            warnings.append(
+                "portfolio.enable_group_diversify=1 but max_per_group_per_day=0; daily group cap is disabled."
+            )
+        if (not enable_group_diversify) and (
+            diversify_group_by_norm != "none" or max_per_group_per_day > 0
+        ):
+            warnings.append(
+                "portfolio.enable_group_diversify=0; diversify_group_by/max_per_group_per_day/group_cap_fallback are ignored."
             )
         if cfg.portfolio.initial_capital <= 0:
             errors.append("portfolio.initial_capital must be positive.")

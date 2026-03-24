@@ -45,6 +45,7 @@ Notes:
 - Web 批跑与策略库缓存链也已切到 `run_portfolio_backtest_result()` + `PortfolioRunResult.artifacts`。
 - `config.apply_config_overrides()` + `core.runtime_flags.py` 已用于替代 Web 运行期对 `STRATEGY_MODULE` / `RUN_QUIET` / `TAG_LOG_PATH` 等全局环境状态的直接写入。
 - 已补充 `tests/test_offline_smoke_baseline.py` + `tests/baselines/offline_smoke_curve_baseline.json`，用于冻结离线样本的信号/净值口径。
+- `docs/handbook.md` 已补充 `[portfolio].slot_assignment_mode=fixed|round_robin`、`enable_group_diversify=0|1` 与 `[portfolio].diversify_group_by/max_per_group_per_day/group_cap_fallback`，用于说明 legacy/slot 的槽位顺序与“自定义列 + cap”同日候选分散控制；其中 `diversify_group_by=industry` 会从 `stock_basic` / `pro.stock_basic` 自动映射补列。
 - Web 仪表盘导出与策略库缓存导出已共享同一套 payload builder，重复导出逻辑已收敛。
 - `docs/graphs/` contains historical snapshots and may lag; treat `CURRENT_ARCHITECTURE.md` as source of truth.
 - `web/` module provides a Flask-based strategy library browser and backtest runner (see `web/README.md`).

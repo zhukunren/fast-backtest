@@ -46,6 +46,20 @@ def _is_expected_missing_data_error(exc: Exception) -> bool:
     return any(hint.lower() in msg for hint in _EXPECTED_MISSING_DATA_HINTS)
 
 
+def _is_probable_index_code(stock_code: str) -> bool:
+    code = str(stock_code or "").strip().upper()
+    if "." not in code:
+        return False
+    raw, market = code.split(".", 1)
+    if len(raw) != 6 or not raw.isdigit():
+        return False
+    if market == "SH" and raw.startswith("000"):
+        return True
+    if market == "SZ" and raw.startswith("399"):
+        return True
+    return False
+
+
 def _ensure_strategy_ready(
     *,
     strategy=None,
@@ -178,7 +192,31 @@ def _validate_trade_frame_contract(df: pd.DataFrame, *, stock_code: str) -> pd.D
     return out
 
 
-def _build_signal_payload(df: pd.DataFrame, spec: StrategySpec) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _attach_signal_payload_industry(
+    signal_payload: pd.DataFrame,
+    *,
+    stock_industry_map: Mapping[str, object] | None = None,
+) -> pd.DataFrame:
+    if (
+        stock_industry_map is None
+        or signal_payload.empty
+        or "industry" in signal_payload.columns
+        or COL_STOCK_CODE not in signal_payload.columns
+    ):
+        return signal_payload
+
+    stock_codes = signal_payload[COL_STOCK_CODE].astype(str).str.strip().str.upper()
+    out = signal_payload.copy()
+    out["industry"] = stock_codes.map(stock_industry_map)
+    return out
+
+
+def _build_signal_payload(
+    df: pd.DataFrame,
+    spec: StrategySpec,
+    *,
+    stock_industry_map: Mapping[str, object] | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     buy_payload_df: pd.DataFrame | None = None
     if {SIGNAL_COL_BUY, SIGNAL_COL_SELL}.issubset(df.columns):
         buy_mask = df[SIGNAL_COL_BUY].fillna(False).to_numpy(dtype=bool)
@@ -207,7 +245,15 @@ def _build_signal_payload(df: pd.DataFrame, spec: StrategySpec) -> tuple[pd.Data
     for c, _asc in spec.sort_spec:
         if c in buy_payload_df.columns and c not in sig_cols:
             sig_cols.append(c)
-    signal_payload = buy_payload_df.loc[:, sig_cols]
+    # Preserve strategy-specific columns (for example custom diversification keys
+    # such as cluster_id) so downstream TopN/allocation stages can still access
+    # them after per-stock signal frames are merged.
+    extra_cols = [c for c in buy_payload_df.columns if c not in sig_cols]
+    signal_payload = buy_payload_df.loc[:, sig_cols + extra_cols]
+    signal_payload = _attach_signal_payload_industry(
+        signal_payload,
+        stock_industry_map=stock_industry_map,
+    )
     signal_payload.attrs[SIGNAL_NORMALIZED_ATTR] = True
     signal_payload.attrs[SIGNAL_SORTED_DATE_CODE_ATTR] = True
     return signal_df, signal_payload
@@ -309,13 +355,29 @@ def _read_price_df(
                 f"start_date={start_time_read!r} end_date={end_time_read!r}"
             )
     else:
-        df = read_ohlcv_from_mysql(
-            stock_code,
-            "stock",
-            start_date=start_time_read,
-            end_date=end_time_read,
-            cfg=cfg,
-        )
+        symbol_types = ["stock"]
+        if _is_probable_index_code(stock_code):
+            symbol_types.append("index")
+
+        last_error: Exception | None = None
+        for symbol_type in symbol_types:
+            try:
+                df = read_ohlcv_from_mysql(
+                    stock_code,
+                    symbol_type,
+                    start_date=start_time_read,
+                    end_date=end_time_read,
+                    cfg=cfg,
+                )
+                break
+            except Exception as exc:
+                last_error = exc
+                if symbol_type != "stock" or not _is_expected_missing_data_error(exc):
+                    raise
+        else:
+            if last_error is not None:
+                raise last_error
+            raise PriceDataError(f"读取行情失败: symbol_code={stock_code!r}")
     t_read_sec = time.perf_counter() - t_read_start
     return df, t_read_sec
 
@@ -331,6 +393,7 @@ def _apply_trade_func_and_state_machine(
     start_eval: pd.Timestamp | None,
     end_eval: pd.Timestamp | None,
     shift_t1_sell: bool = False,
+    allow_terminal_buy: bool = False,
     aggregate_t1_stats: bool = True,
 ) -> tuple[pd.DataFrame | None, float, float, dict, str | None]:
     t1_stats = {"shift": 0, "shift_fail": 0}
@@ -390,6 +453,7 @@ def _apply_trade_func_and_state_machine(
         stock_code=code_val,
         print_on_shift=False,
         shift_t1_sell=bool(shift_t1_sell),
+        allow_terminal_buy=bool(allow_terminal_buy),
         aggregate_t1_stats=bool(aggregate_t1_stats),
         cfg=cfg,
     )

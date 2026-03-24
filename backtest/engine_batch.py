@@ -24,6 +24,10 @@ from data import compute_trade_date_offset, get_all_stocks
 
 from .engine_one_stock import backtest_one_stock
 
+# Keep a module-level reset hook name so tests and local patches can intercept
+# worker runtime resets without changing the underlying implementation.
+reset_all = reset_runtime_state
+
 _BATCH_WORKER_PARAMS: dict[str, object] = {}
 _BATCH_WORKER_SHARED_PROXY: object | None = None
 _BATCH_WORKER_SHARED_PROXY_KEY: tuple[tuple[str, str], ...] | None = None
@@ -122,6 +126,66 @@ def _build_parallel_worker_cfg(cfg, *, fast_pipeline: bool, write_outputs: bool)
         return cfg
 
 
+def _normalize_stock_code_key(value: object) -> str:
+    return str(value or "").strip().upper()
+
+
+def _should_attach_industry_to_signals(cfg) -> bool:
+    portfolio_cfg = getattr(cfg, "portfolio", None)
+    if portfolio_cfg is None:
+        return False
+    if not bool(getattr(portfolio_cfg, "enable_group_diversify", False)):
+        return False
+    group_by = str(getattr(portfolio_cfg, "diversify_group_by", "none") or "").strip().lower()
+    return group_by == "industry"
+
+
+def _build_stock_industry_map_from_df(
+    universe_df: pd.DataFrame,
+    *,
+    stock_code_list: list[str] | None = None,
+) -> dict[str, object]:
+    if universe_df is None or universe_df.empty:
+        return {}
+    if "stock_code" not in universe_df.columns or "industry" not in universe_df.columns:
+        return {}
+
+    work_df = universe_df.loc[:, ["stock_code", "industry"]].copy()
+    work_df["stock_code"] = work_df["stock_code"].map(_normalize_stock_code_key)
+    work_df = work_df.loc[work_df["stock_code"].ne("")]
+
+    if stock_code_list:
+        keep_codes = {
+            _normalize_stock_code_key(code)
+            for code in stock_code_list
+            if _normalize_stock_code_key(code)
+        }
+        work_df = work_df.loc[work_df["stock_code"].isin(keep_codes)]
+
+    if work_df.empty:
+        return {}
+
+    work_df = work_df.drop_duplicates(subset=["stock_code"], keep="first").reset_index(drop=True)
+    return {
+        stock_code: industry
+        for stock_code, industry in work_df[["stock_code", "industry"]].itertuples(index=False, name=None)
+    }
+
+
+def _load_stock_industry_map(
+    *,
+    cfg,
+    stock_code_list: list[str],
+    universe_df: pd.DataFrame | None = None,
+) -> dict[str, object]:
+    if universe_df is None:
+        universe_df = get_all_stocks(cfg=cfg)
+    return _build_stock_industry_map_from_df(
+        universe_df,
+        stock_code_list=stock_code_list,
+    )
+
+
 def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None:
     global _BATCH_WORKER_STRATEGY_KEY
     params = _BATCH_WORKER_PARAMS
@@ -138,7 +202,7 @@ def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None
     )
     if _BATCH_WORKER_STRATEGY_KEY != runtime_key:
         if _BATCH_WORKER_STRATEGY_KEY is not None:
-            reset_runtime_state(
+            reset_all(
                 strategy=params.get("strategy"),
                 clear_strategy_cache=True,
             )
@@ -170,6 +234,7 @@ def _init_batch_worker(
     cfg,
     price_cache: object | None,
     worker_df_cache_limit: int | None,
+    stock_industry_map: Mapping[str, object] | None = None,
 ) -> None:
     global _BATCH_WORKER_PARAMS, _BATCH_WORKER_SHARED_PROXY, _BATCH_WORKER_SHARED_PROXY_KEY, _BATCH_WORKER_STRATEGY_KEY
     worker_price_cache = price_cache
@@ -205,6 +270,7 @@ def _init_batch_worker(
         "cfg": cfg,
         "spec": None,
         "price_cache": worker_price_cache,
+        "stock_industry_map": dict(stock_industry_map or {}),
         "strategy": None,
     }
 
@@ -227,6 +293,7 @@ def _run_batch_single_stock(
     cfg=None,
     spec=None,
     price_cache: object | None = None,
+    stock_industry_map: Mapping[str, object] | None = None,
 ):
     item = backtest_one_stock(
         stock_code,
@@ -246,6 +313,7 @@ def _run_batch_single_stock(
         cfg=cfg,
         spec=spec,
         price_cache=price_cache,
+        stock_industry_map=stock_industry_map,
     )
     if not return_payload or not isinstance(item, dict) or "summary" not in item:
         return item
@@ -277,6 +345,7 @@ def _run_batch_single_stock_worker(stock_code: str, strategy_module_name: str | 
         cfg=params["cfg"],
         spec=params["spec"],
         price_cache=params["price_cache"],
+        stock_industry_map=params.get("stock_industry_map"),
     )
 
 
@@ -438,8 +507,20 @@ def run_backtest_all_stocks(
         except Exception as e:
             raise ConfigurationError(f"offset_days 总览计算失败: {e}") from e
 
-    stock_code_list = list(ctx.stock_code_list) if getattr(ctx, "stock_code_list", None) is not None else resolve_backtest_stock_codes(cfg=cfg)
+    universe_df: pd.DataFrame | None = None
+    if getattr(ctx, "stock_code_list", None) is not None:
+        stock_code_list = list(ctx.stock_code_list)
+    else:
+        universe_df = build_backtest_universe_df(cfg=cfg)
+        stock_code_list = universe_df["stock_code"].astype(str).tolist()
     price_cache = getattr(ctx, "price_cache", None)
+    stock_industry_map: Mapping[str, object] | None = None
+    if _should_attach_industry_to_signals(cfg):
+        stock_industry_map = _load_stock_industry_map(
+            cfg=cfg,
+            stock_code_list=stock_code_list,
+            universe_df=universe_df,
+        )
 
     compute_metrics = cfg.run.compute_metrics
     if compute_metrics_override is not None:
@@ -526,6 +607,7 @@ def run_backtest_all_stocks(
                 cfg=cfg,
                 spec=worker_spec,
                 price_cache=price_cache,
+                stock_industry_map=stock_industry_map,
             )
             for code in _iter_stock_codes()
         )
@@ -557,6 +639,7 @@ def run_backtest_all_stocks(
                 worker_cfg,
                 price_cache,
                 shared_worker_df_cache_limit,
+                stock_industry_map,
             )
             return Parallel(
                 **parallel_kwargs,
@@ -582,6 +665,7 @@ def run_backtest_all_stocks(
                 cfg=cfg,
                 spec=worker_spec,
                 price_cache=price_cache,
+                stock_industry_map=stock_industry_map,
             )
             for code in _iter_stock_codes()
         )

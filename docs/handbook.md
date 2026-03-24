@@ -129,6 +129,10 @@ docs/                    # 项目文档
 -> 输出净值 DataFrame
 -> 可选绘图：净值曲线 + 买卖点信号图
 
+说明：
+- `single` 模式对 `000300.SH` / `399001.SZ` 等指数代码会在读取不到 `stock_data` 时自动回退到 `index_data`
+- 启用 `run.plot_net_value=1` 时，会在 `output/single_plots/` 额外写出带实际买卖点标注的 K 线 HTML
+
 ## 4. 返回契约（run_portfolio_backtest）
 
 - `curve`：返回组合净值 DataFrame（含 `trade_date`, `sum_net_value`）
@@ -172,6 +176,9 @@ docs/                    # 项目文档
 - AI 生成参数位于 `[ai]`
 - 回测诊断与多起始点稳健性参数位于独立的 `[diagnostics]`
 - 因子研究参数位于独立的 `[factors]`
+- `[portfolio].slot_assignment_mode` 控制 `legacy/slot` 在同日多个可开仓槽位时的 TopN 分配顺序：`fixed` 保持固定槽位顺序，`round_robin` 按有信号的交易日轮转首槽位。
+- `[portfolio].enable_group_diversify` 是 `legacy/slot` 的同日候选分散总开关：`0` 关闭，`1` 开启。
+- `[portfolio].diversify_group_by` + `max_per_group_per_day` + `group_cap_fallback` 控制 `legacy/slot` 的同日候选轻量分散，且仅在 `enable_group_diversify=1` 时生效：`diversify_group_by` 必须是 `signal_df` / `merged_signals_candidates` 中的自定义列名，例如 `cluster_id`。当配置为 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动映射补列。`strict` 表示达到组内上限后宁可留空也不放宽，`relax` 表示先按分组限额分散，不够槽位时再回补同组候选。
 
 统一获取方式：
 

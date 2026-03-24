@@ -169,6 +169,11 @@ class TransactionCostConfig:
 class PortfolioConfig:
     engine: str
     empty_reentry_mode: str
+    slot_assignment_mode: str
+    enable_group_diversify: bool
+    diversify_group_by: str
+    max_per_group_per_day: int
+    group_cap_fallback: str
     initial_capital: float
     position_size_method: str
     max_positions: int

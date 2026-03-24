@@ -91,6 +91,37 @@ def test_read_price_df_uses_price_cache_slice_without_mysql():
     assert df["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ", "AAA.SZ"]
 
 
+def test_read_price_df_retries_index_source_for_probable_index_code():
+    calls: list[tuple[str, str]] = []
+    index_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "stock_code": ["000300.SH", "000300.SH"],
+            "open": [10.0, 10.5],
+            "high": [10.2, 10.7],
+            "low": [9.8, 10.3],
+            "close": [10.1, 10.6],
+            "volume": [1000.0, 1200.0],
+        }
+    )
+
+    def _fake_read(symbol_code, symbol_type, start_date=None, end_date=None, cfg=None):
+        calls.append((symbol_code, symbol_type))
+        if symbol_type == "stock":
+            raise FileNotFoundError("stock_data missing")
+        return index_df
+
+    with patch("backtest.engine_helpers.read_ohlcv_from_mysql", side_effect=_fake_read):
+        df, _elapsed = _read_price_df(
+            stock_code="000300.SH",
+            start_time_read="20240102",
+            end_time_read="20240103",
+        )
+
+    assert calls == [("000300.SH", "stock"), ("000300.SH", "index")]
+    assert df["stock_code"].tolist() == ["000300.SH", "000300.SH"]
+
+
 def test_run_backtest_all_stocks_uses_ctx_cache_and_stock_list():
     cfg = _make_cfg()
     store = create_store()
@@ -128,6 +159,51 @@ def test_run_backtest_all_stocks_uses_ctx_cache_and_stock_list():
 
     assert [row["stock_code"] for row in results] == ["AAA.SZ", "BBB.SZ"]
     assert seen == [("AAA.SZ", price_cache), ("BBB.SZ", price_cache)]
+
+
+def test_run_backtest_all_stocks_attaches_stock_basic_industry_when_requested():
+    cfg = _make_cfg()
+    cfg.portfolio = SimpleNamespace(
+        enable_group_diversify=True,
+        diversify_group_by="industry",
+    )
+    store = create_store()
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        store=store,
+        stock_code_list=("AAA.SZ",),
+    )
+    seen: list[tuple[str, object]] = []
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        seen.append((stock_code, kwargs.get("stock_industry_map")))
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    stock_basic_df = pd.DataFrame(
+        {
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+            "stock_name": ["AAA", "BBB"],
+            "industry": ["计算机", "电子"],
+        }
+    )
+
+    with patch("backtest.engine_batch.get_all_stocks", return_value=stock_basic_df):
+        with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+            results = run_backtest_all_stocks(
+                "20240101",
+                "20240131",
+                trade_func=lambda df: df,
+                store=store,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert [row["stock_code"] for row in results] == ["AAA.SZ"]
+    assert seen == [("AAA.SZ", {"AAA.SZ": "计算机"})]
 
 
 def test_run_backtest_all_stocks_serial_path_does_not_import_joblib():

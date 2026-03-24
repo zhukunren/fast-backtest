@@ -24,7 +24,10 @@ def configure_plotly_renderer(default_renderer: str = DEFAULT_PLOTLY_RENDERER) -
 
 def show_plotly_figure(fig: Any, default_renderer: str = DEFAULT_PLOTLY_RENDERER) -> str | None:
     renderer = configure_plotly_renderer(default_renderer)
-    fig.show()
+    try:
+        fig.show()
+    except Exception:
+        return renderer
     return renderer
 
 

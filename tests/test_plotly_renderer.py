@@ -56,3 +56,15 @@ def test_show_plotly_figure_configures_renderer_before_show():
     assert renderer == "browser"
     mocked.assert_called_once_with("browser")
     fig.show.assert_called_once_with()
+
+
+def test_show_plotly_figure_swallows_show_errors():
+    fig = Mock()
+    fig.show.side_effect = RuntimeError("no browser")
+
+    with patch("core.plotly_renderer.configure_plotly_renderer", return_value="browser") as mocked:
+        renderer = show_plotly_figure(fig)
+
+    assert renderer == "browser"
+    mocked.assert_called_once_with("browser")
+    fig.show.assert_called_once_with()
