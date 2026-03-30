@@ -2,6 +2,70 @@ from __future__ import annotations
 
 import numpy as np
 
+try:
+    from numba import njit as _njit
+    _NUMBA_OK = True
+except Exception:
+    _njit = None
+    _NUMBA_OK = False
+
+# buy_timing flag: 0=next_open(default), 1=signal_close
+# sell_timing flag: 0=close(default), 1=next_open
+
+if _NUMBA_OK:
+    @_njit(cache=True)
+    def _par_jit(
+        open_arr: np.ndarray,
+        close_arr: np.ndarray,
+        entry: np.ndarray,
+        exit_: np.ndarray,
+        allow_intraday: bool,
+        buy_flag: int,
+        sell_flag: int,
+    ):
+        n = len(open_arr)
+        positions = np.zeros(n, dtype=np.int64)
+        buy_exec = np.zeros(n, dtype=np.bool_)
+        sell_exec = np.zeros(n, dtype=np.bool_)
+        daily_returns = np.zeros(n, dtype=np.float64)
+        prev_pos = 0
+        for i in range(n):
+            e = bool(entry[i])
+            x = bool(exit_[i])
+            buy_now = (prev_pos == 0) and e
+            if allow_intraday:
+                sell_now = ((prev_pos == 1) and x) or (buy_now and x)
+            else:
+                sell_now = (prev_pos == 1) and x
+            buy_exec[i] = buy_now
+            sell_exec[i] = sell_now
+            if prev_pos == 0 and e:
+                if x and (not allow_intraday):
+                    curr_pos = 1
+                else:
+                    curr_pos = 0 if x else 1
+            elif prev_pos == 1 and x:
+                curr_pos = 0
+            else:
+                curr_pos = prev_pos
+            positions[i] = curr_pos
+            if prev_pos == 0:
+                if e and buy_flag != 1:  # not signal_close
+                    open_price = open_arr[i]
+                    if open_price != 0.0:
+                        daily_returns[i] = close_arr[i] / open_price - 1.0
+            else:
+                prev_close = close_arr[i - 1] if i > 0 else 0.0
+                if prev_close != 0.0:
+                    if x and sell_flag == 1:  # next_open
+                        daily_returns[i] = open_arr[i] / prev_close - 1.0
+                    else:
+                        daily_returns[i] = close_arr[i] / prev_close - 1.0
+            prev_pos = curr_pos
+        return positions, buy_exec, sell_exec, daily_returns
+else:
+    _par_jit = None
+
 
 def compute_positions(
     entry: np.ndarray,
@@ -116,14 +180,30 @@ def compute_positions_and_returns(
     buy_timing: str,
     sell_timing: str,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    buy_timing = str(buy_timing).strip().lower() or "next_open"
+    sell_timing = str(sell_timing).strip().lower()
+
+    if _par_jit is not None:
+        try:
+            buy_flag = 1 if buy_timing == "signal_close" else 0
+            sell_flag = 1 if sell_timing == "next_open" else 0
+            return _par_jit(
+                np.asarray(open_arr, dtype=np.float64),
+                np.asarray(close_arr, dtype=np.float64),
+                np.asarray(entry, dtype=np.bool_),
+                np.asarray(exit_, dtype=np.bool_),
+                bool(allow_intraday),
+                buy_flag,
+                sell_flag,
+            )
+        except Exception:
+            pass
+
     n = len(open_arr)
     positions = np.zeros(n, dtype=int)
     buy_exec = np.zeros(n, dtype=bool)
     sell_exec = np.zeros(n, dtype=bool)
     daily_returns = np.zeros(n, dtype="float64")
-
-    buy_timing = str(buy_timing).strip().lower() or "next_open"
-    sell_timing = str(sell_timing).strip().lower()
 
     prev_pos = 0
     for i in range(n):

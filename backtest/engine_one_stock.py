@@ -34,6 +34,7 @@ from core.strategy_spec import StrategySpec
 from data import compute_trade_date_offset, get_trade_days_cached, read_ohlcv_from_mysql
 
 from .engine_metrics import backtest_results, build_trades_from_signals
+from core.trade_state_machine import apply_trade_state_machine as _apply_trade_state_machine
 
 _EXPECTED_MISSING_DATA_HINTS = (
     "查询结果为空",
@@ -444,11 +445,9 @@ def _apply_trade_func_and_state_machine(
         end_mask = (df["trade_date"] == end_eval).to_numpy(dtype=bool)
         buy_raw = np.logical_and(buy_raw, ~end_mask)
 
-    from core.trade_state_machine import apply_trade_state_machine
-
     code_val = str(df["stock_code"].iloc[0]) if "stock_code" in df.columns and len(df) > 0 else ""
     t_state_start = time.perf_counter()
-    buy_trade, sell_trade = apply_trade_state_machine(
+    buy_trade, sell_trade = _apply_trade_state_machine(
         buy_raw,
         sell_raw,
         trade_dates=None,

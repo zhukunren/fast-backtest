@@ -268,7 +268,7 @@ def apply_trade_state_machine(
 
     collect_stats = bool(shift_t1_sell and aggregate_t1_stats)
 
-    if shift_t1_sell and use_jit and _apply_trade_state_machine_jit is not None:
+    if use_jit and _apply_trade_state_machine_jit is not None:
         try:
             buy_trade, sell_trade, shift_cnt, shift_fail_cnt = _apply_trade_state_machine_jit(
                 buy_raw,
