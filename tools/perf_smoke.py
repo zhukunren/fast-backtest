@@ -57,7 +57,7 @@ def main() -> int:
 
     env = os.environ.copy()
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
-    perf_tmp_root = ROOT / "output" / "perf_smoke" / "_tmp"
+    perf_tmp_root = ROOT / "output" / "tools" / "perf_smoke" / "_tmp"
     perf_tmp_root.mkdir(parents=True, exist_ok=True)
     env.setdefault("OFFLINE_SMOKE_TMP_ROOT", str(perf_tmp_root))
     env.setdefault("RUN_QUIET", "1")
@@ -75,7 +75,7 @@ def main() -> int:
         "platform": sys.platform,
     }
 
-    out_dir = ROOT / "output" / "perf_smoke"
+    out_dir = ROOT / "output" / "tools" / "perf_smoke"
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"perf_smoke_{run_id}.json"
     out_path.write_text(json.dumps(record, ensure_ascii=True, indent=2), encoding="utf-8")

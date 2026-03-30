@@ -206,7 +206,7 @@ class StrategyValidationService:
     @staticmethod
     def _default_output_root(cfg: AppConfig, *, run_id: str, module: str) -> Path:
         module_slug = _slugify(str(module).split(".")[-1])
-        return Path(cfg.paths.repo_root) / "output" / "strategy_validation" / f"{run_id}_{module_slug}"
+        return Path(cfg.paths.repo_root) / "output" / "tools" / "strategy_validation" / f"{run_id}_{module_slug}"
 
     @staticmethod
     def _case_path_overrides(case_root: Path) -> dict[str, Any]:

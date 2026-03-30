@@ -50,7 +50,7 @@ BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "generated"
 # BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "custom"
 # ===== 配置区域结束 =====
 
-DEFAULT_BASE_OUTPUT = ROOT / "output" / "multi_strategy"
+DEFAULT_BASE_OUTPUT = ROOT / "output" / "tools" / "multi_strategy"
 SUMMARY_FIELDNAMES = [
     "module",
     "status",

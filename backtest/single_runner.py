@@ -184,7 +184,7 @@ def _plot_single_stock_outputs(
                 )
             )
 
-    output_root = Path(cfg.paths.signal_data).parent
+    output_root = Path(cfg.paths.repo_root) / "output" / "tools"
     plot_dir = output_root / "single_plots"
     plot_dir.mkdir(parents=True, exist_ok=True)
     plot_slug = stock_code.replace(".", "_")
