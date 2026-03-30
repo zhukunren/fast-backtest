@@ -6,12 +6,12 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from config import AppConfig, apply_config_overrides
 from core.run_metadata import create_run_id
 
-from .backtest_session_service import BacktestSessionService
+from .backtest_session_service import BacktestSessionOutcome, run_backtest_session
 from .diagnostics_service import BacktestDiagnosticsService
 
 
@@ -101,8 +101,11 @@ class StrategyValidationProtocol:
 class StrategyValidationService:
     """Run structured validation cases for a strategy module."""
 
-    def __init__(self, session: BacktestSessionService | None = None) -> None:
-        self.session = session or BacktestSessionService()
+    def __init__(
+        self,
+        session: Callable[..., BacktestSessionOutcome] | None = None,
+    ) -> None:
+        self.session = session or run_backtest_session
 
     @staticmethod
     def load_protocol(path: str | Path) -> StrategyValidationProtocol:
@@ -262,7 +265,7 @@ class StrategyValidationService:
             merged_overrides["backtest.end_time"] = case.end_time
         cfg = apply_config_overrides(base_cfg, merged_overrides)
 
-        outcome = self.session.run(
+        outcome = self.session(
             cfg,
             raw_print=lambda *args, **kwargs: None,
             print_summary=False,

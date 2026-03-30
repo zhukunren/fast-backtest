@@ -10,7 +10,7 @@
 
 - 收紧 `strategies/`、`backtest/`、`factorlab/`、`factors/` 之间的依赖边界
 - 把真正通用的 DataFrame 规范化/校验/择时辅助下沉到 `core/`
-- 降低 `app/application.py` 的编排复杂度
+- 降低 CLI 薄入口与 session 编排层之间的重复包装
 - 清理目录职责，让“框架代码”和“研究脚本”更容易区分
 - 在每一阶段保留可复现回归入口，避免交易语义漂移
 
@@ -109,7 +109,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 验收标准：
 
-- `app/application.py` 只保留生命周期编排
+- CLI 入口只保留生命周期编排
 - Web 导出不再由应用层静态方法直接触发
 - 运行输出与当前一致
 
@@ -280,7 +280,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - 已验证：`python tests/test_offline_smoke.py`
 - 已验证：`python -m pytest tests/test_offline_smoke_baseline.py tests/test_check_topn_slice.py tests/test_end_to_end_consistency.py tests/test_net_value_merge.py tests/test_topn_trade_segments_summary.py -q`
 - 已验证：`python tools/check_topn_slice.py --date 2025-05-16 --top 10`
-- 已验证：`python -m py_compile core/runtime_reset.py strategies/factory.py strategies/base.py app/backtest_session_service.py app/diagnostics_service.py backtest/engine_batch.py strategies/custom/limitup_gene_pullback_board_top2.py tests/test_runtime_reset.py web/strategy_library/breakout_20/strategy.py`
+- 已验证：`python -m py_compile core/runtime_reset.py strategies/factory.py strategies/base.py app/backtest_session_service.py app/diagnostics_service.py backtest/engine_batch.py strategies/custom/limitup_gene_pullback_board_top2.py tests/test_runtime_reset.py web/tests/test_strategy_library_catalog.py`
 - 已验证：`python -m pytest tests/test_runtime_reset.py tests/test_reset_registry.py -q`
 - 已验证：`python -m pytest web/tests/test_library_regressions.py tests/test_logging_quiet.py -q`
 - 已验证：`$env:PLOT_NET_VALUE='0'; python main.py`

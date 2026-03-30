@@ -3,13 +3,13 @@ Runtime helpers for explicit strategy resolution.
 """
 from __future__ import annotations
 
+import importlib
 from threading import RLock
 from typing import Any, cast
 
 from core.exceptions import StrategyError
 from core.strategy_protocol import StrategyLike, TradeFunction
 from core.reset_registry import register_reset_callback
-from strategies import load_strategy
 
 _LOADED_STRATEGY_CACHE: dict[str, StrategyLike] = {}
 _LOADED_STRATEGY_LOCK = RLock()
@@ -37,6 +37,14 @@ def strategy_from_trade_func(trade_func: TradeFunction | None) -> StrategyLike |
     return cast(StrategyLike | None, owner if owner is not None else None)
 
 
+def _load_strategy_via_loader(module_name: str) -> StrategyLike:
+    loader_module = importlib.import_module("strategies.strategy_loader")
+    loader = getattr(loader_module, "load_strategy", None)
+    if not callable(loader):
+        raise StrategyError("strategies.strategy_loader.load_strategy 不可用。")
+    return cast(StrategyLike, loader(module_name))
+
+
 def load_strategy_cached(module_name: str) -> StrategyLike:
     key = str(module_name or "").strip()
     if not key:
@@ -44,7 +52,7 @@ def load_strategy_cached(module_name: str) -> StrategyLike:
     with _LOADED_STRATEGY_LOCK:
         strategy = _LOADED_STRATEGY_CACHE.get(key)
         if strategy is None:
-            strategy = load_strategy(key)
+            strategy = _load_strategy_via_loader(key)
             _LOADED_STRATEGY_CACHE[key] = strategy
         return strategy
 

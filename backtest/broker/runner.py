@@ -17,16 +17,12 @@ from core.constants import (
 )
 from core.exceptions import DataValidationError
 from core.global_store import MemoryStore, require_store
-from core.invariants import ensure_trade_date_normalized
-from core.logging_utils import log_warn
-from core.normalizers import dedup_by_date_code
-from core.pipeline_io import is_fast_pipeline
-from core.run_logger import get_run_logger
+from core.logging import get_run_logger, log_warn
+from core.output_utils import is_fast_pipeline
 
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
-from ..allocation.candidates import load_candidate_signals
+from ..portfolio_signals import prepare_portfolio_signals
 from ..risk_control import _resolve_effective_position_ratio, apply_risk_fsm
-from ..trade_calendar import normalize_trade_days_index
 from .engine import BrokerConfig, SimpleBroker
 from .plan import TradePlan, build_trade_plan, load_price_df
 from .portfolio_allocator import allocate_weights
@@ -177,50 +173,48 @@ def run_broker_portfolio(
     if trade_days is None or len(trade_days) == 0:
         raise DataValidationError("trade_days 为空，无法执行 broker 回测。")
 
-    signal_df = ensure_trade_date_normalized(signal_df.copy(), col=COL_TRADE_DATE)
-
-    sort_cols = [COL_TRADE_DATE]
-    sort_asc = [True]
-    for col, asc in spec.sort_spec:
-        if not col or str(col).lower() == COL_TRADE_DATE:
-            continue
-        sort_cols.append(col)
-        sort_asc.append(bool(asc))
-    if COL_STOCK_CODE not in sort_cols:
-        sort_cols.append(COL_STOCK_CODE)
-        sort_asc.append(True)
-    signal_df = signal_df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").reset_index(drop=True)
+    buy_timing = str(
+        getattr(execution_policy, "buy_timing", getattr(cfg.run, "exec_buy_timing", ""))
+    ).strip().lower()
+    prepared_signals = prepare_portfolio_signals(
+        signal_df,
+        trade_days,
+        spec=spec,
+        cfg=cfg,
+        store=store,
+        fast_pipeline=fast_pipeline,
+        buy_timing=buy_timing,
+    )
+    signal_df = prepared_signals.signal_df
+    sort_cols = prepared_signals.sort_cols
+    sort_asc = prepared_signals.sort_asc
+    trade_days_idx = prepared_signals.trade_days_idx
+    trade_days = trade_days_idx.to_list()
+    last_trade_date = trade_days[-1]
     if logger:
         logger.info(
             "broker signals loaded rows=%d trade_days=%d",
             len(signal_df),
             len(trade_days),
         )
-
-    cand_df = load_candidate_signals(
-        sort_cols=sort_cols,
-        sort_asc=sort_asc,
-        store=store,
-        cfg=cfg,
-        fast_pipeline=fast_pipeline,
-        signal_dir=cfg.paths.signal_data,
-    )
-    if cand_df is not None and len(cand_df) > 0:
-        signal_df = pd.concat([signal_df, cand_df], ignore_index=True)
-        signal_df = dedup_by_date_code(
-            signal_df,
-            date_col=COL_TRADE_DATE,
-            code_col=COL_STOCK_CODE,
-            keep="first",
-            sort_cols=sort_cols,
-            sort_asc=sort_asc,
+    if prepared_signals.end_day_filtered_topn:
+        log_warn(
+            "broker 窗口末日信号无法 next_open 执行："
+            f"已过滤 {prepared_signals.end_day_filtered_topn} 条 trade_date={last_trade_date.strftime('%Y-%m-%d')}。",
+            logger,
         )
-
-    signal_df = signal_df.sort_values(sort_cols, ascending=sort_asc, kind="mergesort").reset_index(drop=True)
-    dup_mask = signal_df.duplicated(subset=[COL_TRADE_DATE, COL_STOCK_CODE], keep=False)
-    if dup_mask.any():
-        dup_sample = signal_df.loc[dup_mask, [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
-        raise AssertionError(f"broker signal_df 存在重复 trade_date+stock_code，sample={dup_sample}")
+        if logger:
+            logger.info(
+                "broker_end_day_filtered trade_date=%s dropped=%d",
+                last_trade_date.strftime("%Y-%m-%d"),
+                prepared_signals.end_day_filtered_topn,
+            )
+    if prepared_signals.end_day_filtered_candidate:
+        log_warn(
+            "broker 窗口末日候补信号无法 next_open 执行："
+            f"已过滤 {prepared_signals.end_day_filtered_candidate} 条 trade_date={last_trade_date.strftime('%Y-%m-%d')}。",
+            logger,
+        )
     _assert_sorted_with_direction(signal_df, sort_cols=sort_cols, sort_asc=sort_asc, name="broker signal_df")
 
     rank_map: dict[tuple[str, pd.Timestamp], int] = {}
@@ -232,31 +226,6 @@ def run_broker_portfolio(
         pd.Timestamp(date).normalize(): group.reset_index(drop=True)
         for date, group in signal_df.groupby(COL_TRADE_DATE, sort=False)
     }
-
-    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
-    trade_days = trade_days_idx.to_list()
-    last_trade_date = trade_days[-1]
-
-    buy_timing = str(
-        getattr(execution_policy, "buy_timing", getattr(cfg.run, "exec_buy_timing", ""))
-    ).strip().lower()
-    end_day_filtered = 0
-    if buy_timing == "next_open":
-        last_mask = signal_df[COL_TRADE_DATE].eq(last_trade_date)
-        end_day_filtered = int(last_mask.sum())
-        if end_day_filtered:
-            signal_df = signal_df.loc[~last_mask].reset_index(drop=True)
-            log_warn(
-                "broker 窗口末日信号无法 next_open 执行："
-                f"已过滤 {end_day_filtered} 条 trade_date={last_trade_date.strftime('%Y-%m-%d')}。",
-                logger,
-            )
-            if logger:
-                logger.info(
-                    "broker_end_day_filtered trade_date=%s dropped=%d",
-                    last_trade_date.strftime("%Y-%m-%d"),
-                    end_day_filtered,
-                )
 
     # Pre-convert to numpy datetime64 for fast comparisons in the loop
     trade_days_np = np.array(trade_days, dtype="datetime64[ns]")

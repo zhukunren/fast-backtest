@@ -14,7 +14,7 @@ except Exception:  # pragma: no cover
     njit = None
 
 from core.exceptions import DataValidationError
-from core.logging_utils import log_info
+from core.logging import log_info
 from core.reset_registry import register_reset_callback
 
 _STATS = threading.local()

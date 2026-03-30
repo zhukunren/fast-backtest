@@ -5,7 +5,7 @@ from typing import Callable
 
 import pandas as pd
 
-from backtest.run_result import PortfolioRunResult, build_portfolio_run_result
+from backtest.results import PortfolioRunResult, build_portfolio_run_result
 
 from .runtime import RuntimeContext
 

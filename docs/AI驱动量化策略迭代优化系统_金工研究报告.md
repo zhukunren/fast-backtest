@@ -566,7 +566,7 @@ LLM生成的代码经过多层校验：
 每次迭代保存完整审计链：
 
 ```
-ai/output/ai_runs/
+output/ai_runs/
   20260315_143022_ai_momentum/
     request.txt              # 原始需求
     constraints.json         # 结构化约束
@@ -860,7 +860,7 @@ class ExecutionPolicy:    # 执行语义，不可变
 ```
 项目根目录/                          # 总计约28,600行
   main.py                           # 入口
-  app/application.py                # 回测应用编排
+  app/__init__.py                   # 回测应用入口（run_application）
   config/                           # 配置管理
     app_config.py, models.py, config.ini
   core/                             # 核心基础设施

@@ -12,7 +12,8 @@
 ```text
 main.py                  # 程序入口（薄封装）
 app/                     # 应用生命周期编排（校验、策略加载、执行、汇总、元数据）
-  application.py         #   主应用类 BacktestApplication
+  __init__.py            #   CLI 薄入口（run_application）
+  backtest_session_service.py # CLI / Web 共用会话编排
   diagnostics_service.py #   回测结束后的诊断后处理服务（单次诊断 + 多起始点复跑诊断）
   console.py             #   打印拦截与 TAG 聚合
   runtime.py             #   运行时上下文对象
@@ -68,14 +69,11 @@ indicators/              # 技术指标函数 (RSI, MACD, Bollinger, ATR, KDJ, A
 backtest/                # 回测域逻辑
   portfolio_runner.py    #   组合模式主编排（curve/assess/single 分发）
   context.py             #   回测显式上下文
-  portfolio_stage.py     #   组合阶段统一结果
-  run_result.py          #   结构化回测结果
+  results.py             #   结构化回测结果/阶段结果/运行产物
   single_runner.py       #   single 模式
-  engine.py              #   引擎 Facade
   engine_one_stock.py    #   单票回测
   engine_batch.py        #   批量调度
   engine_metrics.py      #   指标构建
-  engine_helpers.py      #   热路径辅助
   signal/                #   信号: TopN、预检、板块择时
   allocation/            #   分配: 滚动持仓、交易段提取
   broker/                #   Broker: 计划、行情取价、执行循环
@@ -98,8 +96,8 @@ docs/                    # 项目文档
 
 `main.py`
 -> `app.run_application()`
--> `BacktestApplication.run()`
--> `backtest.run_portfolio_backtest()`
+-> `run_backtest_session()`
+-> `run_portfolio_backtest_result()`
 -> `PortfolioBacktestRunner.run()`
 -> `run_mode` 分支执行
 
@@ -139,23 +137,22 @@ docs/                    # 项目文档
 - `assess`：返回评估汇总 DataFrame（含交易笔数、胜负笔数、加权/未加权平均每笔收益率）
 - `single`：返回单票净值 DataFrame（`trade_date`, `sum_net_value`）
 
-说明：`app/application.py` 依据 `run_mode` 走对应摘要打印分支。
-`PortfolioBacktestRunner` 内部返回结构化结果；最终控制台摘要、元数据写入与 web 导出由 `app/application.py` 统一负责。
+说明：`app.run_application()` 通过 session 层依据 `run_mode` 走对应摘要打印分支。
+`PortfolioBacktestRunner` 内部返回结构化结果；最终控制台摘要和元数据由 session 层统一负责，Web JSON 导出由 Web 调用层显式触发。
 
 ## 5. backtest 关键模块
 
 - `portfolio_runner.py`：组合模式主编排
 - `context.py`：回测上下文对象（显式依赖；`strategy` 字段使用 `StrategyLike` 协议）
-- `portfolio_stage.py`：组合阶段统一返回对象（`PortfolioStageResult`）
-- `run_result.py`：结构化回测结果与汇总字段提取
+- `results.py`：结构化回测结果与运行产物（`PortfolioRunResult` / `PortfolioStageResult` / `PortfolioArtifacts`）
 - `evaluation/assess.py`：assess 模式收益评估计算
 - `evaluation/topn_signal_segments.py`：TopN 信号交易段分析
 - `evaluation/trade_segment_summary.py`：交易段汇总报表
 - `single_runner.py`：single 模式执行与绘图
-- `engine.py` + `engine_one_stock.py` + `engine_batch.py` + `engine_metrics.py` + `engine_helpers.py`
+- `engine_one_stock.py` + `engine_batch.py` + `engine_metrics.py`
 - `signal/processor.py` + `signal/inputs.py` + `signal/precheck.py` + `signal/board_cache.py`
 - `allocation/allocator.py` + `allocation/segment.py` + `allocation/candidates.py` + `allocation/trade_extraction.py` + `allocation/reentry_policy.py`
-- `broker/plan.py` + `broker/market.py` + `broker/runner.py` + `broker/engine.py` + `broker/order.py` + `broker/portfolio_allocator.py`
+- `broker/plan.py` + `broker/runner.py` + `broker/engine.py` + `broker/order.py` + `broker/portfolio_allocator.py`
 - `netvalue/positions.py` + `netvalue/merge.py` + `netvalue/plot.py`
 - `risk_control.py`
 - `topn_trade_segments.py`：TopN 交易段报告编排
@@ -179,6 +176,7 @@ docs/                    # 项目文档
 - `[portfolio].slot_assignment_mode` 控制 `legacy/slot` 在同日多个可开仓槽位时的 TopN 分配顺序：`fixed` 保持固定槽位顺序，`round_robin` 按有信号的交易日轮转首槽位。
 - `[portfolio].enable_group_diversify` 是 `legacy/slot` 的同日候选分散总开关：`0` 关闭，`1` 开启。
 - `[portfolio].diversify_group_by` + `max_per_group_per_day` + `group_cap_fallback` 控制 `legacy/slot` 的同日候选轻量分散，且仅在 `enable_group_diversify=1` 时生效：`diversify_group_by` 必须是 `signal_df` / `merged_signals_candidates` 中的自定义列名，例如 `cluster_id`。当配置为 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动映射补列。`strict` 表示达到组内上限后宁可留空也不放宽，`relax` 表示先按分组限额分散，不够槽位时再回补同组候选。
+- allocator 与 broker 现共享 `backtest/portfolio_signals.py` 的组合信号预处理，统一候补合并、排序与窗口末日 `next_open` 过滤口径。
 
 统一获取方式：
 
@@ -214,6 +212,10 @@ output/
                            # 以及主程序回测诊断 <run_id>_diagnostics.json
   logs/                     # 回测日志
   multi_strategy/           # 多策略批量回测结果
+  library/                  # Web 策略库运行态目录（config.ini / strategy.py / cache）
+  ui/
+    ai_frontend_dist/       # AI Web 前端构建产物
+  ai_runs/                  # AI 迭代输出目录
   strategy_validation/      # 策略验真协议与正式报告输出
   factorlab/                # 因子研究产物（summary/panel/registry 等）
 ```

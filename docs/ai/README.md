@@ -156,7 +156,7 @@ from config import get_config
 
 cfg = get_config()
 client = QwenClient(...)
-engine = IterationEngine(client, Path("strategies/templates/template.py"), Path("ai/output/ai_runs"))
+engine = IterationEngine(client, Path("strategies/templates/template.py"), Path("output/ai_runs"))
 
 result = engine.run(
     request="创建策略，收益率>50%，回撤<15%",
@@ -244,7 +244,7 @@ temperature = 0.2           # LLM creativity
 max_tokens = 2500           # Max output length
 timeout_sec = 120           # API timeout
 max_iters = 5               # Max iteration rounds
-output_dir = ai/output/ai_runs # Output directory
+output_dir = output/ai_runs # Output directory
 promote_on_success = 0      # Auto-promote to builtin
 static_validate = 1         # Static structure validation
 min_trades = 1              # Min trade count gate (<=0 disables)
@@ -287,7 +287,7 @@ AI 候选策略会先通过静态结构检查（BaseStrategy/STRATEGY_META/trade
 After each run, the following structure is created:
 
 ```
-ai/output/ai_runs/
+output/ai_runs/
 ├── 20250120_120530_my_strategy/        # Run directory
 │   ├── run_meta.json                   # Run metadata snapshot
 │   ├── request.txt                     # User request

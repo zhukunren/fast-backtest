@@ -37,7 +37,7 @@ AI Strategy Agent 配备了**企业级日志系统**，用于记录所有操作�
 ## 日志位置
 
 ```
-ai/output/logs/
+output/logs/ai/
 ├── ai_strategy.log              # 主日志（所有消息）
 ├── ai_strategy.log.1            # 备份1（自动轮转）
 ├── ai_strategy.log.2            # 备份2
@@ -122,7 +122,7 @@ python -m ai.log_viewer --stats
 ======================================================================
 日志系统统计
 ======================================================================
-日志目录: ai/output/logs
+日志目录: output/logs/ai
 总行数: 10,234
 文件大小: 45.23 MB
 
@@ -231,7 +231,7 @@ for i in range(1, 6):
 每次策略生成会创建独立的会话日志：
 
 ```
-ai/output/ai_runs/
+output/ai_runs/
 ├── 20250120_120530_strategy1/
 │   ├── session.log              # 会话日志
 │   ├── config.json              # 配置信息
@@ -248,7 +248,7 @@ ai/output/ai_runs/
 from ai.logger import SessionLogger
 from pathlib import Path
 
-session_dir = Path("ai/output/ai_runs/20250120_120530_strategy1")
+session_dir = Path("output/ai_runs/20250120_120530_strategy1")
 logger = SessionLogger(session_dir)
 
 # 保存配置
@@ -322,7 +322,7 @@ print(summary)
 from ai.logger import LogViewer
 from pathlib import Path
 
-viewer = LogViewer(Path("ai/output/logs"))
+viewer = LogViewer(Path("output/logs/ai"))
 
 # 读取JSON日志
 json_logs = viewer.read_json_logs()
@@ -421,7 +421,7 @@ log_dir = Path("custom/log/path")
 100次生成：~500MB-2.5GB
 ```
 
-**建议**：定期清理 `ai/output/logs` 目录
+**建议**：定期清理 `output/logs/ai` 目录
 
 ---
 
@@ -435,7 +435,7 @@ python -m ai.log_viewer --stats
 
 # 导出重要日志后删除
 python -m ai.log_viewer --export backup.json --format json
-rm ai/output/logs/*.log*
+rm output/logs/ai/*.log*
 ```
 
 ### 找不到特定的日志
@@ -454,8 +454,8 @@ python -m ai.log_viewer \
 
 检查权限：
 ```bash
-ls -la ai/output/logs
-chmod 755 ai/output/logs
+ls -la output/logs/ai
+chmod 755 output/logs/ai
 ```
 
 ---
@@ -498,3 +498,4 @@ python -m ai.log_viewer --export analysis.json --format json
 # 按时间查询
 python -m ai.log_viewer --start "2025-01-20 10:00:00" --end "2025-01-20 12:00:00"
 ```
+

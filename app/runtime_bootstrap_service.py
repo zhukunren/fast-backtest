@@ -7,8 +7,8 @@ from config import AppConfig
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
 from core.global_store import create_store
+from core.logging import get_run_logger, log_kv
 from core.output_utils import clear_output_files
-from core.run_logger import get_run_logger, log_kv
 from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies import load_strategy

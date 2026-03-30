@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from core.runtime_layout import get_ai_log_root
+
 
 def _resolve_log_dir(log_dir: Optional[Path]) -> Path:
     if log_dir is not None:
@@ -24,7 +26,7 @@ def _resolve_log_dir(log_dir: Optional[Path]) -> Path:
     env_dir = os.environ.get("AI_LOG_DIR", "").strip()
     if env_dir:
         return Path(env_dir)
-    return Path(__file__).resolve().parent / "output" / "logs"
+    return get_ai_log_root()
 
 # 日志级别颜色定义（仅在终端输出）
 class ColoredFormatter(logging.Formatter):
@@ -58,7 +60,7 @@ class AIStrategyLogger:
 
         Args:
             name: 日志器名称
-            log_dir: 日志目录（如果为None则使用 ai/output/logs）
+            log_dir: 日志目录（如果为None则使用 output/logs/ai）
         """
         self.name = name
         self.log_dir = _resolve_log_dir(log_dir)

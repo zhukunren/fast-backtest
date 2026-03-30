@@ -21,7 +21,7 @@ def _make_ai_cfg(provider: str) -> AIConfig:
         max_iters=2,
         candidates_per_iter=1,
         candidate_gen_workers=0,
-        output_dir="ai/output/ai_runs",
+        output_dir="output/ai_runs",
         promote_on_success=False,
     )
 

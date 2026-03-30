@@ -8,12 +8,12 @@ from typing import Any
 
 
 _LAZY_IMPORTS = {
-    "backtest_one_stock": (".engine", "backtest_one_stock"),
-    "backtest_all_stocks": (".engine", "backtest_all_stocks"),
-    "build_trades_from_signals": (".engine", "build_trades_from_signals"),
-    "build_daily_equity_curve": (".engine", "build_daily_equity_curve"),
-    "backtest_results": (".engine", "backtest_results"),
-    "compute_max_drawdown": (".metrics", "compute_max_drawdown"),
+    "backtest_one_stock": (".engine_one_stock", "backtest_one_stock"),
+    "backtest_all_stocks": (".engine_batch", "run_backtest_all_stocks"),
+    "build_trades_from_signals": (".engine_metrics", "build_trades_from_signals"),
+    "build_daily_equity_curve": (".engine_metrics", "build_daily_equity_curve"),
+    "backtest_results": (".engine_metrics", "backtest_results"),
+    "compute_max_drawdown": (".results", "compute_max_drawdown"),
     "run_portfolio_backtest": (".portfolio_runner", "run_portfolio_backtest"),
 }
 

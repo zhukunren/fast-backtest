@@ -21,7 +21,7 @@
 核心链路（当前）：
 
 `main.py`  
--> `app.application.BacktestApplication.run()`  
+-> `app.run_application()`  
 -> `backtest.run_portfolio_backtest()`  
 -> `backtest.portfolio_runner.PortfolioBacktestRunner.run()`  
 -> `backtest.engine.backtest_all_stocks()`  
@@ -38,7 +38,7 @@
 ### 2.1 Application 层（启动与生命周期）
 
 - `main.py`: 仅负责入口。
-- `app/application.py`: 负责运行生命周期（初始化、配置校验、策略加载、回测调用、元数据收尾）。
+- `app/__init__.py`: 当前 CLI 薄入口；运行生命周期已收口到 session 编排链。
 - `app/console.py`: 打印拦截与 TAG 聚合。
 - `app/runtime.py`: 运行时上下文对象。
 

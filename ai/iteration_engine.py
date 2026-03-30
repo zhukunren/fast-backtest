@@ -23,7 +23,7 @@
     engine = IterationEngine(
         client=client,
         template_path=Path("strategies/templates/basic.py"),
-        output_base_dir=Path("ai/output/ai_runs")
+        output_base_dir=Path("output/ai_runs")
     )
 
     parser = ConstraintParser()

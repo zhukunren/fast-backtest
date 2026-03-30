@@ -17,7 +17,7 @@ from core.constants import (
     SIGNAL_COL_DIRECTION,
 )
 from core.exceptions import ConfigurationError
-from core.logging_utils import log_warn
+from core.logging import log_warn
 from core.reset_registry import register_reset_callback
 from core.returns_calculator import compute_positions_and_returns
 from core.normalizers import normalize_direction_series

@@ -35,7 +35,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from backtest.metrics import compute_max_drawdown
+from backtest.results import compute_max_drawdown
 
 
 class MetricsAnalyzer:

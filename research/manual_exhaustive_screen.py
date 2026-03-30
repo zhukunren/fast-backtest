@@ -9,10 +9,12 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+from strategies.layout import get_family_root
+
 
 PROJECT_ROOT = Path(r"D:\项目\急速回测_重构版")
 RESEARCH_ROOT = PROJECT_ROOT / "research"
-PYC_ROOT = PROJECT_ROOT / "strategies" / "generated" / "__pycache__"
+PYC_ROOT = get_family_root("generated", repo_root=PROJECT_ROOT) / "__pycache__"
 OUTPUT_ROOT = RESEARCH_ROOT / "_runs" / "manual_remaining_fullscan_20230101_20251231"
 INITIAL_SUMMARIES = [
     RESEARCH_ROOT / "_runs" / "manual_selective_batch1_20230101_20251231" / "summary_recovered.csv",

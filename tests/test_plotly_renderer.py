@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.plotly_renderer import configure_plotly_renderer, show_plotly_figure
+from backtest.netvalue.plot import configure_plotly_renderer, show_plotly_figure
 
 
 def test_configure_plotly_renderer_defaults_to_browser(monkeypatch):
@@ -43,7 +43,7 @@ def test_configure_plotly_renderer_respects_env_override(monkeypatch):
 
 def test_backtest_package_does_not_configure_plotly_renderer_on_import():
     sys.modules.pop("backtest", None)
-    with patch("core.plotly_renderer.configure_plotly_renderer") as mocked:
+    with patch("backtest.netvalue.plot.configure_plotly_renderer") as mocked:
         module = importlib.import_module("backtest")
     assert module is not None
     mocked.assert_not_called()
@@ -51,7 +51,7 @@ def test_backtest_package_does_not_configure_plotly_renderer_on_import():
 
 def test_show_plotly_figure_configures_renderer_before_show():
     fig = Mock()
-    with patch("core.plotly_renderer.configure_plotly_renderer", return_value="browser") as mocked:
+    with patch("backtest.netvalue.plot.configure_plotly_renderer", return_value="browser") as mocked:
         renderer = show_plotly_figure(fig)
     assert renderer == "browser"
     mocked.assert_called_once_with("browser")
@@ -62,7 +62,7 @@ def test_show_plotly_figure_swallows_show_errors():
     fig = Mock()
     fig.show.side_effect = RuntimeError("no browser")
 
-    with patch("core.plotly_renderer.configure_plotly_renderer", return_value="browser") as mocked:
+    with patch("backtest.netvalue.plot.configure_plotly_renderer", return_value="browser") as mocked:
         renderer = show_plotly_figure(fig)
 
     assert renderer == "browser"

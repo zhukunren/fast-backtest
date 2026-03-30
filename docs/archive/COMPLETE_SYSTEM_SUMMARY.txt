@@ -76,8 +76,8 @@ ai/
 ├── CLAUDE.md                   (项目上下文)
 
 输出目录：
-├── ai/output/ai_runs/           (AI运行输出 + run_meta.json)
-├── ai/output/logs/              (AI日志)
+├── output/ai_runs/              (AI运行输出 + run_meta.json)
+├── output/logs/ai/              (AI日志)
 ├── output/run_meta/             (回测运行元信息)
 └── output/logs/                 (回测日志)
 
@@ -127,7 +127,7 @@ AI 生成与迭代流程:
        +--> ai/strategy_generator.py (Qwen)
        +--> ai/backtest_executor.py -> backtest/portfolio.py
        +--> ai/metrics_analyzer.py  -> 约束检查
-       +--> ai/output/ai_runs/<run>/ (request/constraints/iterations/run_meta.json)
+       +--> output/ai_runs/<run>/ (request/constraints/iterations/run_meta.json)
 
 ========================================================================
 模块依赖图 (细粒度)
@@ -231,11 +231,11 @@ AI 生成与迭代流程:
   - ai_strategy_error.log        错误日志 (ERROR+)
   - ai_strategy_structured.jsonl JSON日志
 日志目录：
-  - ai/output/logs/
+  - output/logs/ai/
 
 运行元信息与回测日志：
-  - AI运行：ai/output/ai_runs/<run>/run_meta.json
-  - AI日志：ai/output/logs/ai_strategy.log
+  - AI运行：output/ai_runs/<run>/run_meta.json
+  - AI日志：output/logs/ai/ai_strategy.log
   - 回测运行：output/run_meta/<run_id>.json、output/logs/backtest_<run_id>.log
 
 快速命令：
@@ -267,7 +267,7 @@ AI 生成与迭代流程:
   max_tokens     - 最大输出长度
   timeout_sec    - 超时时间
   max_iters      - 默认迭代次数
-  output_dir     - 输出目录 (默认 ai/output/ai_runs)
+  output_dir     - 输出目录 (默认 output/ai_runs)
 
 环境变量（优先级高）：
   QWEN_API_KEY   - API密钥
@@ -409,9 +409,9 @@ Web界面问题：
   - 约束不满足 → 放宽条件，增加迭代次数
 
 日志问题：
-  - 无法查看 → 确保 ai/output/logs 或 output/logs 目录存在
+  - 无法查看 → 确保 output/logs/ai 或 output/logs 目录存在
   - 文件过大 → 导出后删除备份
-  - 权限错误 → chmod 755 ai/output/logs 或 output/logs
+  - 权限错误 → chmod 755 output/logs/ai 或 output/logs
   - 缺少 run_meta → 检查 output/run_meta/ 是否写入
 
 API问题：

@@ -12,9 +12,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from app.backtest_session_service import BacktestSessionService
+from app.backtest_session_service import run_backtest_session
 from config import apply_config_overrides, get_config
 
+from .exporter import export_run
 from .run_config import build_batch_run_overrides
 
 _project_root = Path(__file__).resolve().parent.parent
@@ -122,14 +123,21 @@ def _run_single_strategy(module: str, output_root: Path) -> dict[str, Any]:
                 fast_pipeline=bool(base_cfg.run.fast_pipeline),
             ),
         )
-        session = BacktestSessionService()
-        outcome = session.run(cfg, raw_print=lambda *args, **kwargs: None, print_summary=False)
+        outcome = run_backtest_session(
+            cfg,
+            raw_print=lambda *args, **kwargs: None,
+            print_summary=False,
+        )
         run_result = outcome.result
         meta = dict(outcome.ctx.meta or {})
         if run_result is None:
             result["status"] = "config_failed" if str((meta.get("extra") or {}).get("reason") or "").startswith("config_validation") else "failed"
             result["error"] = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
             return result
+        try:
+            export_run(outcome.ctx.run_id, artifacts=run_result.artifacts)
+        except Exception:
+            pass
         merged_df = run_result.data
 
         if merged_df is not None and not merged_df.empty and "sum_net_value" in merged_df.columns:

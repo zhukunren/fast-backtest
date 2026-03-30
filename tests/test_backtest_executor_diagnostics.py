@@ -10,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.artifacts import build_portfolio_artifacts
+from backtest.results import build_portfolio_artifacts
 from ai.backtest_executor import BacktestExecutor
-from backtest.run_result import PortfolioRunResult
+from backtest.results import PortfolioRunResult
 
 
 def test_backtest_executor_exposes_run_result_and_diagnostics(monkeypatch, tmp_path: Path):

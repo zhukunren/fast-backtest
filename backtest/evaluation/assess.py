@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.logging_utils import log_warn
+from core.logging import log_warn
 
 from ..context import BacktestContext
 from ..netvalue.positions import add_position_and_returns_cash, add_position_and_returns_close_auto

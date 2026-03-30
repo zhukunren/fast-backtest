@@ -26,6 +26,86 @@ from .models import (
 from .parsing import parse_bool, parse_float, parse_int, pick_env, resolve_path
 
 
+def _pick_raw(
+    parser: configparser.ConfigParser,
+    section: str,
+    option: str,
+    *,
+    env: str | None = None,
+    fallback: str,
+) -> str:
+    raw = parser.get(section, option, fallback=fallback)
+    return pick_env(env, raw) if env else raw
+
+
+def _pick_text(
+    parser: configparser.ConfigParser,
+    section: str,
+    option: str,
+    *,
+    env: str | None = None,
+    fallback: str,
+    default: str | None = None,
+    lower: bool = False,
+) -> str:
+    value = str(_pick_raw(parser, section, option, env=env, fallback=fallback)).strip()
+    if lower:
+        value = value.lower()
+    if default is not None and not value:
+        return default
+    return value
+
+
+def _pick_bool(
+    parser: configparser.ConfigParser,
+    section: str,
+    option: str,
+    *,
+    env: str | None = None,
+    fallback: str,
+    default: bool,
+) -> bool:
+    return parse_bool(_pick_raw(parser, section, option, env=env, fallback=fallback), default)
+
+
+def _pick_int(
+    parser: configparser.ConfigParser,
+    section: str,
+    option: str,
+    *,
+    env: str | None = None,
+    fallback: str,
+    default: int,
+    minimum: int | None = None,
+    maximum: int | None = None,
+) -> int:
+    value = parse_int(_pick_raw(parser, section, option, env=env, fallback=fallback), default)
+    if minimum is not None:
+        value = max(value, minimum)
+    if maximum is not None:
+        value = min(value, maximum)
+    return value
+
+
+def _pick_float(
+    parser: configparser.ConfigParser,
+    section: str,
+    option: str,
+    *,
+    env: str | None = None,
+    fallback: str,
+    default: float,
+    minimum: float | None = None,
+    maximum: float | None = None,
+) -> float:
+    value = parse_float(_pick_raw(parser, section, option, env=env, fallback=fallback), default)
+    if minimum is not None:
+        value = max(value, minimum)
+    if maximum is not None:
+        value = min(value, maximum)
+    return value
+
+
 def build_paths(parser: configparser.ConfigParser, *, repo_root: Path) -> PathConfig:
     data_root_raw = pick_env("DATA_ROOT", parser.get("paths", "data_root", fallback="."))
     data_root = resolve_path(repo_root, data_root_raw or ".")
@@ -192,63 +272,82 @@ def build_joblib(parser: configparser.ConfigParser) -> JoblibConfig:
 
 
 def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
-    debug_stock_list = parse_bool(
-        pick_env("DEBUG_STOCK_LIST", parser.get("performance", "debug_stock_list", fallback="0")),
-        False,
-    )
-    state_machine_jit = parse_bool(
-        pick_env("STATE_MACHINE_JIT", parser.get("performance", "state_machine_jit", fallback="1")),
-        True,
-    )
-    net_value_jit = parse_bool(
-        pick_env("NET_VALUE_JIT", parser.get("performance", "net_value_jit", fallback="1")),
-        True,
-    )
     return PerformanceConfig(
-        debug_stock_list=debug_stock_list,
-        state_machine_jit=state_machine_jit,
-        net_value_jit=net_value_jit,
+        debug_stock_list=_pick_bool(
+            parser,
+            "performance",
+            "debug_stock_list",
+            env="DEBUG_STOCK_LIST",
+            fallback="0",
+            default=False,
+        ),
+        state_machine_jit=_pick_bool(
+            parser,
+            "performance",
+            "state_machine_jit",
+            env="STATE_MACHINE_JIT",
+            fallback="1",
+            default=True,
+        ),
+        net_value_jit=_pick_bool(
+            parser,
+            "performance",
+            "net_value_jit",
+            env="NET_VALUE_JIT",
+            fallback="1",
+            default=True,
+        ),
     )
 
 
 def build_strategy(parser: configparser.ConfigParser) -> StrategyConfig:
-    strategy_module = pick_env("STRATEGY_MODULE", parser.get("strategy", "module", fallback="")).strip()
-    if not strategy_module:
-        strategy_module = "strategies.builtin.breakout_20"
-    return StrategyConfig(module=strategy_module)
+    return StrategyConfig(
+        module=_pick_text(
+            parser,
+            "strategy",
+            "module",
+            env="STRATEGY_MODULE",
+            fallback="",
+            default="strategies.builtin.breakout_20",
+        )
+    )
 
 
 def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
-    mysql_host = pick_env("MYSQL_HOST", parser.get("mysql", "host", fallback="localhost")).strip() or "localhost"
-    mysql_port = parse_int(pick_env("MYSQL_PORT", parser.get("mysql", "port", fallback="3306")), 3306)
-    mysql_user = pick_env("MYSQL_USER", parser.get("mysql", "user", fallback="root")).strip() or "root"
-
-    password_env = parser.get("mysql", "password_env", fallback="MYSQL_PASSWORD").strip() or "MYSQL_PASSWORD"
+    password_env = _pick_text(
+        parser,
+        "mysql",
+        "password_env",
+        fallback="MYSQL_PASSWORD",
+        default="MYSQL_PASSWORD",
+    )
     mysql_password = pick_env(password_env, parser.get("mysql", "password", fallback=""))
-    mysql_charset = pick_env("MYSQL_CHARSET", parser.get("mysql", "charset", fallback="utf8mb4")).strip() or "utf8mb4"
-    stock_db = parser.get("mysql", "stock_db", fallback="stock_data").strip() or "stock_data"
-    index_db = parser.get("mysql", "index_db", fallback="index_data").strip() or "index_data"
-    ths_index_db = pick_env(
-        "THS_INDEX_DB",
-        parser.get("mysql", "ths_index_db", fallback="ths_index_daily"),
-    ).strip() or "ths_index_daily"
-    ths_index_member_db = pick_env(
-        "THS_INDEX_MEMBER_DB",
-        parser.get("mysql", "ths_index_member_db", fallback="ths_index_member"),
-    ).strip() or "ths_index_member"
-    mysql_driver = pick_env("MYSQL_DRIVER", parser.get("mysql", "driver", fallback="pymysql")).strip() or "pymysql"
 
     return MysqlConfig(
-        host=mysql_host,
-        port=mysql_port,
-        user=mysql_user,
+        host=_pick_text(parser, "mysql", "host", env="MYSQL_HOST", fallback="localhost", default="localhost"),
+        port=_pick_int(parser, "mysql", "port", env="MYSQL_PORT", fallback="3306", default=3306),
+        user=_pick_text(parser, "mysql", "user", env="MYSQL_USER", fallback="root", default="root"),
         password=mysql_password,
-        charset=mysql_charset,
-        stock_db=stock_db,
-        index_db=index_db,
-        ths_index_db=ths_index_db,
-        ths_index_member_db=ths_index_member_db,
-        driver=mysql_driver,
+        charset=_pick_text(parser, "mysql", "charset", env="MYSQL_CHARSET", fallback="utf8mb4", default="utf8mb4"),
+        stock_db=_pick_text(parser, "mysql", "stock_db", fallback="stock_data", default="stock_data"),
+        index_db=_pick_text(parser, "mysql", "index_db", fallback="index_data", default="index_data"),
+        ths_index_db=_pick_text(
+            parser,
+            "mysql",
+            "ths_index_db",
+            env="THS_INDEX_DB",
+            fallback="ths_index_daily",
+            default="ths_index_daily",
+        ),
+        ths_index_member_db=_pick_text(
+            parser,
+            "mysql",
+            "ths_index_member_db",
+            env="THS_INDEX_MEMBER_DB",
+            fallback="ths_index_member",
+            default="ths_index_member",
+        ),
+        driver=_pick_text(parser, "mysql", "driver", env="MYSQL_DRIVER", fallback="pymysql", default="pymysql"),
     )
 
 
@@ -304,9 +403,9 @@ def build_ai(parser: configparser.ConfigParser) -> AIConfig:
         0,
     )
     ai_candidate_gen_workers = max(0, ai_candidate_gen_workers)
-    ai_output_dir = pick_env("AI_OUTPUT_DIR", parser.get("ai", "output_dir", fallback="ai/output/ai_runs")).strip()
+    ai_output_dir = pick_env("AI_OUTPUT_DIR", parser.get("ai", "output_dir", fallback="output/ai_runs")).strip()
     if not ai_output_dir:
-        ai_output_dir = "ai/output/ai_runs"
+        ai_output_dir = "output/ai_runs"
     ai_promote = parse_bool(pick_env("AI_PROMOTE_ON_SUCCESS", parser.get("ai", "promote_on_success", fallback="0")), False)
     ai_static_validate = parse_bool(pick_env("AI_STATIC_VALIDATE", parser.get("ai", "static_validate", fallback="1")), True)
     ai_min_trades = parse_int(pick_env("AI_MIN_TRADES", parser.get("ai", "min_trades", fallback="1")), 1)
@@ -334,78 +433,86 @@ def build_ai(parser: configparser.ConfigParser) -> AIConfig:
 
 
 def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
-    enabled = parse_bool(
-        pick_env("DIAGNOSTICS_ENABLED", parser.get("diagnostics", "enabled", fallback="1")),
-        True,
-    )
-    multi_start_enabled = parse_bool(
-        pick_env("DIAGNOSTICS_MULTI_START_ENABLED", parser.get("diagnostics", "multi_start_enabled", fallback="0")),
-        False,
-    )
-    multi_start_step_days = parse_int(
-        pick_env("DIAGNOSTICS_MULTI_START_STEP_DAYS", parser.get("diagnostics", "multi_start_step_days", fallback="20")),
-        20,
-    )
-    multi_start_step_days = max(multi_start_step_days, 1)
-    multi_start_window_days = parse_int(
-        pick_env(
-            "DIAGNOSTICS_MULTI_START_WINDOW_DAYS",
-            parser.get("diagnostics", "multi_start_window_days", fallback="250"),
-        ),
-        250,
-    )
-    multi_start_window_days = max(multi_start_window_days, 2)
-    multi_start_max_starts = parse_int(
-        pick_env(
-            "DIAGNOSTICS_MULTI_START_MAX_STARTS",
-            parser.get("diagnostics", "multi_start_max_starts", fallback="8"),
-        ),
-        8,
-    )
-    multi_start_max_starts = max(multi_start_max_starts, 1)
-    robust_lambda = parse_float(
-        pick_env("DIAGNOSTICS_ROBUST_LAMBDA", parser.get("diagnostics", "robust_lambda", fallback="0.5")),
-        0.5,
-    )
-    robust_gamma = parse_float(
-        pick_env("DIAGNOSTICS_ROBUST_GAMMA", parser.get("diagnostics", "robust_gamma", fallback="1.0")),
-        1.0,
-    )
-    max_top1_profit_share = parse_float(
-        pick_env(
-            "DIAGNOSTICS_MAX_TOP1_PROFIT_SHARE",
-            parser.get("diagnostics", "max_top1_profit_share", fallback="1.0"),
-        ),
-        1.0,
-    )
-    max_top1_profit_share = min(max(max_top1_profit_share, 0.0), 1.0)
-    max_trade_return_hhi = parse_float(
-        pick_env(
-            "DIAGNOSTICS_MAX_TRADE_RETURN_HHI",
-            parser.get("diagnostics", "max_trade_return_hhi", fallback="1.0"),
-        ),
-        1.0,
-    )
-    max_trade_return_hhi = max(max_trade_return_hhi, 0.0)
-    min_multi_start_robust_score = parse_float(
-        pick_env(
-            "DIAGNOSTICS_MIN_MULTI_START_ROBUST_SCORE",
-            parser.get("diagnostics", "min_multi_start_robust_score", fallback="-1000000000"),
-        ),
-        -1e9,
-    )
-
     return DiagnosticsConfig(
-        enabled=enabled,
-        multi_start_enabled=multi_start_enabled,
-        multi_start_step_days=multi_start_step_days,
-        multi_start_window_days=multi_start_window_days,
-        multi_start_max_starts=multi_start_max_starts,
-        robust_lambda=robust_lambda,
-        robust_gamma=robust_gamma,
-        max_top1_profit_share=max_top1_profit_share,
-        max_trade_return_hhi=max_trade_return_hhi,
-        min_multi_start_robust_score=min_multi_start_robust_score,
+        enabled=_pick_bool(parser, "diagnostics", "enabled", env="DIAGNOSTICS_ENABLED", fallback="1", default=True),
+        multi_start_enabled=_pick_bool(
+            parser,
+            "diagnostics",
+            "multi_start_enabled",
+            env="DIAGNOSTICS_MULTI_START_ENABLED",
+            fallback="0",
+            default=False,
+        ),
+        multi_start_step_days=_pick_int(
+            parser,
+            "diagnostics",
+            "multi_start_step_days",
+            env="DIAGNOSTICS_MULTI_START_STEP_DAYS",
+            fallback="20",
+            default=20,
+            minimum=1,
+        ),
+        multi_start_window_days=_pick_int(
+            parser,
+            "diagnostics",
+            "multi_start_window_days",
+            env="DIAGNOSTICS_MULTI_START_WINDOW_DAYS",
+            fallback="250",
+            default=250,
+            minimum=2,
+        ),
+        multi_start_max_starts=_pick_int(
+            parser,
+            "diagnostics",
+            "multi_start_max_starts",
+            env="DIAGNOSTICS_MULTI_START_MAX_STARTS",
+            fallback="8",
+            default=8,
+            minimum=1,
+        ),
+        robust_lambda=_pick_float(
+            parser,
+            "diagnostics",
+            "robust_lambda",
+            env="DIAGNOSTICS_ROBUST_LAMBDA",
+            fallback="0.5",
+            default=0.5,
+        ),
+        robust_gamma=_pick_float(
+            parser,
+            "diagnostics",
+            "robust_gamma",
+            env="DIAGNOSTICS_ROBUST_GAMMA",
+            fallback="1.0",
+            default=1.0,
+        ),
+        max_top1_profit_share=_pick_float(
+            parser,
+            "diagnostics",
+            "max_top1_profit_share",
+            env="DIAGNOSTICS_MAX_TOP1_PROFIT_SHARE",
+            fallback="1.0",
+            default=1.0,
+            minimum=0.0,
+            maximum=1.0,
+        ),
+        max_trade_return_hhi=_pick_float(
+            parser,
+            "diagnostics",
+            "max_trade_return_hhi",
+            env="DIAGNOSTICS_MAX_TRADE_RETURN_HHI",
+            fallback="1.0",
+            default=1.0,
+            minimum=0.0,
+        ),
+        min_multi_start_robust_score=_pick_float(
+            parser,
+            "diagnostics",
+            "min_multi_start_robust_score",
+            env="DIAGNOSTICS_MIN_MULTI_START_ROBUST_SCORE",
+            fallback="-1000000000",
+            default=-1e9,
+        ),
     )
 
 
@@ -516,168 +623,237 @@ def build_factors(parser: configparser.ConfigParser) -> FactorsConfig:
 
 
 def build_transaction_cost(parser: configparser.ConfigParser) -> TransactionCostConfig:
-    tc_enable = parse_bool(pick_env("TC_ENABLE", parser.get("transaction_cost", "enable", fallback="0")), False)
-    tc_commission = parse_float(
-        pick_env("TC_COMMISSION_RATE", parser.get("transaction_cost", "commission_rate", fallback="0.0003")),
-        0.0003,
-    )
-    tc_min_commission = parse_float(
-        pick_env("TC_MIN_COMMISSION", parser.get("transaction_cost", "min_commission", fallback="5")),
-        5.0,
-    )
-    tc_stamp = parse_float(
-        pick_env("TC_STAMP_DUTY_RATE", parser.get("transaction_cost", "stamp_duty_rate", fallback="0.001")),
-        0.001,
-    )
-    tc_slippage = parse_float(
-        pick_env("TC_SLIPPAGE_BPS", parser.get("transaction_cost", "slippage_bps", fallback="5")),
-        5.0,
-    )
-    tc_buy_comm = parse_bool(
-        pick_env("TC_INCLUDE_BUY_COMMISSION", parser.get("transaction_cost", "include_buy_commission", fallback="1")),
-        True,
-    )
-    tc_sell_comm = parse_bool(
-        pick_env("TC_INCLUDE_SELL_COMMISSION", parser.get("transaction_cost", "include_sell_commission", fallback="1")),
-        True,
-    )
-
     return TransactionCostConfig(
-        enable=tc_enable,
-        commission_rate=tc_commission,
-        min_commission=tc_min_commission,
-        stamp_duty_rate=tc_stamp,
-        slippage_bps=tc_slippage,
-        include_buy_commission=tc_buy_comm,
-        include_sell_commission=tc_sell_comm,
+        enable=_pick_bool(parser, "transaction_cost", "enable", env="TC_ENABLE", fallback="0", default=False),
+        commission_rate=_pick_float(
+            parser,
+            "transaction_cost",
+            "commission_rate",
+            env="TC_COMMISSION_RATE",
+            fallback="0.0003",
+            default=0.0003,
+        ),
+        min_commission=_pick_float(
+            parser,
+            "transaction_cost",
+            "min_commission",
+            env="TC_MIN_COMMISSION",
+            fallback="5",
+            default=5.0,
+        ),
+        stamp_duty_rate=_pick_float(
+            parser,
+            "transaction_cost",
+            "stamp_duty_rate",
+            env="TC_STAMP_DUTY_RATE",
+            fallback="0.001",
+            default=0.001,
+        ),
+        slippage_bps=_pick_float(
+            parser,
+            "transaction_cost",
+            "slippage_bps",
+            env="TC_SLIPPAGE_BPS",
+            fallback="5",
+            default=5.0,
+        ),
+        include_buy_commission=_pick_bool(
+            parser,
+            "transaction_cost",
+            "include_buy_commission",
+            env="TC_INCLUDE_BUY_COMMISSION",
+            fallback="1",
+            default=True,
+        ),
+        include_sell_commission=_pick_bool(
+            parser,
+            "transaction_cost",
+            "include_sell_commission",
+            env="TC_INCLUDE_SELL_COMMISSION",
+            fallback="1",
+            default=True,
+        ),
     )
 
 
 def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
-    engine = pick_env("PORTFOLIO_ENGINE", parser.get("portfolio", "engine", fallback="legacy")).strip().lower()
-    if not engine:
-        engine = "legacy"
-    empty_reentry_mode = pick_env(
-        "PORTFOLIO_EMPTY_REENTRY_MODE",
-        parser.get("portfolio", "empty_reentry_mode", fallback="fill_all"),
-    ).strip().lower() or "fill_all"
-    slot_assignment_mode = pick_env(
-        "PORTFOLIO_SLOT_ASSIGNMENT_MODE",
-        parser.get("portfolio", "slot_assignment_mode", fallback="fixed"),
-    ).strip().lower() or "fixed"
-    enable_group_diversify = parse_bool(
-        pick_env(
-            "PORTFOLIO_ENABLE_GROUP_DIVERSIFY",
-            parser.get("portfolio", "enable_group_diversify", fallback="0"),
-        ),
-        False,
-    )
-    diversify_group_by = pick_env(
-        "PORTFOLIO_DIVERSIFY_GROUP_BY",
-        parser.get("portfolio", "diversify_group_by", fallback="none"),
-    ).strip() or "none"
-    max_per_group_per_day = parse_int(
-        pick_env(
-            "PORTFOLIO_MAX_PER_GROUP_PER_DAY",
-            parser.get("portfolio", "max_per_group_per_day", fallback="0"),
-        ),
-        0,
-    )
-    group_cap_fallback = pick_env(
-        "PORTFOLIO_GROUP_CAP_FALLBACK",
-        parser.get("portfolio", "group_cap_fallback", fallback="relax"),
-    ).strip().lower() or "relax"
-    initial_capital = parse_float(
-        pick_env("PORTFOLIO_INITIAL_CAPITAL", parser.get("portfolio", "initial_capital", fallback="1000000")),
-        1000000.0,
-    )
-    position_size_method = pick_env(
-        "PORTFOLIO_POSITION_SIZE_METHOD",
-        parser.get("portfolio", "position_size_method", fallback="equal"),
-    ).strip().lower() or "equal"
-    max_positions = parse_int(
-        pick_env("PORTFOLIO_MAX_POSITIONS", parser.get("portfolio", "max_positions", fallback="0")),
-        0,
-    )
-    max_single_position_pct = parse_float(
-        pick_env(
-            "PORTFOLIO_MAX_SINGLE_POSITION_PCT",
-            parser.get("portfolio", "max_single_position_pct", fallback="0.25"),
-        ),
-        0.25,
-    )
-    max_gross_exposure = parse_float(
-        pick_env(
-            "PORTFOLIO_MAX_GROSS_EXPOSURE",
-            parser.get("portfolio", "max_gross_exposure", fallback="1.0"),
-        ),
-        1.0,
-    )
-    cash_buffer_pct = parse_float(
-        pick_env("PORTFOLIO_CASH_BUFFER_PCT", parser.get("portfolio", "cash_buffer_pct", fallback="0.05")),
-        0.05,
-    )
-    allow_partial_fill = parse_bool(
-        pick_env("PORTFOLIO_ALLOW_PARTIAL_FILL", parser.get("portfolio", "allow_partial_fill", fallback="1")),
-        True,
-    )
-    lot_size = parse_int(pick_env("PORTFOLIO_LOT_SIZE", parser.get("portfolio", "lot_size", fallback="100")), 100)
-
     return PortfolioConfig(
-        engine=engine,
-        empty_reentry_mode=empty_reentry_mode,
-        slot_assignment_mode=slot_assignment_mode,
-        enable_group_diversify=enable_group_diversify,
-        diversify_group_by=diversify_group_by,
-        max_per_group_per_day=max_per_group_per_day,
-        group_cap_fallback=group_cap_fallback,
-        initial_capital=initial_capital,
-        position_size_method=position_size_method,
-        max_positions=max_positions,
-        max_single_position_pct=max_single_position_pct,
-        max_gross_exposure=max_gross_exposure,
-        cash_buffer_pct=cash_buffer_pct,
-        allow_partial_fill=allow_partial_fill,
-        lot_size=lot_size,
+        engine=_pick_text(parser, "portfolio", "engine", env="PORTFOLIO_ENGINE", fallback="legacy", default="legacy", lower=True),
+        empty_reentry_mode=_pick_text(
+            parser,
+            "portfolio",
+            "empty_reentry_mode",
+            env="PORTFOLIO_EMPTY_REENTRY_MODE",
+            fallback="fill_all",
+            default="fill_all",
+            lower=True,
+        ),
+        slot_assignment_mode=_pick_text(
+            parser,
+            "portfolio",
+            "slot_assignment_mode",
+            env="PORTFOLIO_SLOT_ASSIGNMENT_MODE",
+            fallback="fixed",
+            default="fixed",
+            lower=True,
+        ),
+        enable_group_diversify=_pick_bool(
+            parser,
+            "portfolio",
+            "enable_group_diversify",
+            env="PORTFOLIO_ENABLE_GROUP_DIVERSIFY",
+            fallback="0",
+            default=False,
+        ),
+        diversify_group_by=_pick_text(
+            parser,
+            "portfolio",
+            "diversify_group_by",
+            env="PORTFOLIO_DIVERSIFY_GROUP_BY",
+            fallback="none",
+            default="none",
+        ),
+        max_per_group_per_day=_pick_int(
+            parser,
+            "portfolio",
+            "max_per_group_per_day",
+            env="PORTFOLIO_MAX_PER_GROUP_PER_DAY",
+            fallback="0",
+            default=0,
+        ),
+        group_cap_fallback=_pick_text(
+            parser,
+            "portfolio",
+            "group_cap_fallback",
+            env="PORTFOLIO_GROUP_CAP_FALLBACK",
+            fallback="relax",
+            default="relax",
+            lower=True,
+        ),
+        initial_capital=_pick_float(
+            parser,
+            "portfolio",
+            "initial_capital",
+            env="PORTFOLIO_INITIAL_CAPITAL",
+            fallback="1000000",
+            default=1000000.0,
+        ),
+        position_size_method=_pick_text(
+            parser,
+            "portfolio",
+            "position_size_method",
+            env="PORTFOLIO_POSITION_SIZE_METHOD",
+            fallback="equal",
+            default="equal",
+            lower=True,
+        ),
+        max_positions=_pick_int(
+            parser,
+            "portfolio",
+            "max_positions",
+            env="PORTFOLIO_MAX_POSITIONS",
+            fallback="0",
+            default=0,
+        ),
+        max_single_position_pct=_pick_float(
+            parser,
+            "portfolio",
+            "max_single_position_pct",
+            env="PORTFOLIO_MAX_SINGLE_POSITION_PCT",
+            fallback="0.25",
+            default=0.25,
+        ),
+        max_gross_exposure=_pick_float(
+            parser,
+            "portfolio",
+            "max_gross_exposure",
+            env="PORTFOLIO_MAX_GROSS_EXPOSURE",
+            fallback="1.0",
+            default=1.0,
+        ),
+        cash_buffer_pct=_pick_float(
+            parser,
+            "portfolio",
+            "cash_buffer_pct",
+            env="PORTFOLIO_CASH_BUFFER_PCT",
+            fallback="0.05",
+            default=0.05,
+        ),
+        allow_partial_fill=_pick_bool(
+            parser,
+            "portfolio",
+            "allow_partial_fill",
+            env="PORTFOLIO_ALLOW_PARTIAL_FILL",
+            fallback="1",
+            default=True,
+        ),
+        lot_size=_pick_int(
+            parser,
+            "portfolio",
+            "lot_size",
+            env="PORTFOLIO_LOT_SIZE",
+            fallback="100",
+            default=100,
+        ),
     )
 
 
 def build_trade_constraints(parser: configparser.ConfigParser) -> TradeConstraintConfig:
-    tc_enable_no_trade = parse_bool(
-        pick_env("TC_NO_TRADE_DAY", parser.get("trade_constraints", "enable_no_trade_day", fallback="1")),
-        True,
-    )
-    tc_enable_limit = parse_bool(
-        pick_env("TC_LIMIT_ENABLE", parser.get("trade_constraints", "enable_limit", fallback="1")),
-        True,
-    )
-    tc_limit_up = parse_float(
-        pick_env("TC_LIMIT_UP_PCT", parser.get("trade_constraints", "limit_up_pct", fallback="0.098")),
-        0.098,
-    )
-    tc_limit_down = parse_float(
-        pick_env("TC_LIMIT_DOWN_PCT", parser.get("trade_constraints", "limit_down_pct", fallback="0.098")),
-        0.098,
-    )
-    tc_enable_volume = parse_bool(
-        pick_env("TC_VOLUME_LIMIT", parser.get("trade_constraints", "enable_volume_limit", fallback="0")),
-        False,
-    )
-    tc_participation = parse_float(
-        pick_env("TC_MAX_PARTICIPATION", parser.get("trade_constraints", "max_participation_rate", fallback="0.05")),
-        0.05,
-    )
-    tc_require_next_bar = parse_bool(
-        pick_env("TC_REQUIRE_NEXT_BAR", parser.get("trade_constraints", "require_next_bar", fallback="1")),
-        True,
-    )
-
     return TradeConstraintConfig(
-        enable_no_trade_day=tc_enable_no_trade,
-        enable_limit=tc_enable_limit,
-        limit_up_pct=tc_limit_up,
-        limit_down_pct=tc_limit_down,
-        enable_volume_limit=tc_enable_volume,
-        max_participation_rate=tc_participation,
-        require_next_bar=tc_require_next_bar,
+        enable_no_trade_day=_pick_bool(
+            parser,
+            "trade_constraints",
+            "enable_no_trade_day",
+            env="TC_NO_TRADE_DAY",
+            fallback="1",
+            default=True,
+        ),
+        enable_limit=_pick_bool(
+            parser,
+            "trade_constraints",
+            "enable_limit",
+            env="TC_LIMIT_ENABLE",
+            fallback="1",
+            default=True,
+        ),
+        limit_up_pct=_pick_float(
+            parser,
+            "trade_constraints",
+            "limit_up_pct",
+            env="TC_LIMIT_UP_PCT",
+            fallback="0.098",
+            default=0.098,
+        ),
+        limit_down_pct=_pick_float(
+            parser,
+            "trade_constraints",
+            "limit_down_pct",
+            env="TC_LIMIT_DOWN_PCT",
+            fallback="0.098",
+            default=0.098,
+        ),
+        enable_volume_limit=_pick_bool(
+            parser,
+            "trade_constraints",
+            "enable_volume_limit",
+            env="TC_VOLUME_LIMIT",
+            fallback="0",
+            default=False,
+        ),
+        max_participation_rate=_pick_float(
+            parser,
+            "trade_constraints",
+            "max_participation_rate",
+            env="TC_MAX_PARTICIPATION",
+            fallback="0.05",
+            default=0.05,
+        ),
+        require_next_bar=_pick_bool(
+            parser,
+            "trade_constraints",
+            "require_next_bar",
+            env="TC_REQUIRE_NEXT_BAR",
+            fallback="1",
+            default=True,
+        ),
     )

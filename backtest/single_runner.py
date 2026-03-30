@@ -8,11 +8,11 @@ from pathlib import Path
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.logging_utils import log_warn
-from core.plotly_renderer import show_plotly_figure
+from core.logging import log_warn
+from backtest.netvalue.plot import show_plotly_figure
 from core.strategy_protocol import StrategyLike, TradeFunction
 
-from .engine import backtest_one_stock
+from .engine_one_stock import backtest_one_stock
 
 
 def run_single_stock(

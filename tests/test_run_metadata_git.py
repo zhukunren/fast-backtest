@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import builtins
+from dataclasses import replace
 import os
 from unittest.mock import patch
 
@@ -73,3 +74,69 @@ def test_build_run_metadata_does_not_import_joblib_for_version_snapshot():
         )
 
     assert "python" in meta["versions"]
+
+
+def test_build_run_metadata_skips_data_manifest_by_default():
+    cfg = get_config(reload=True)
+
+    with patch.dict(os.environ, {"LOCAL_DATA_DIR": "/tmp/example"}, clear=False):
+        with patch("core.run_metadata._build_data_manifest", side_effect=AssertionError("should not collect manifest")):
+            meta = build_run_metadata(
+                cfg,
+                run_id="test_run",
+                start_time="20240101",
+                end_time="20241231",
+                fast_pipeline=True,
+                strategy_module="strategies.builtin.breakout_20",
+                strategy_meta=None,
+            )
+
+    assert "data_manifest" not in meta
+
+
+def test_build_run_metadata_collects_data_manifest_when_explicitly_enabled():
+    cfg = get_config(reload=True)
+    fake_manifest = {"source": "local", "prices_dir": {"file_count": 1}}
+
+    with patch.dict(
+        os.environ,
+        {"LOCAL_DATA_DIR": "/tmp/example", "RUN_META_DATA_MANIFEST": "1"},
+        clear=False,
+    ):
+        with patch("core.run_metadata._build_data_manifest", return_value=fake_manifest) as manifest_mock:
+            meta = build_run_metadata(
+                cfg,
+                run_id="test_run",
+                start_time="20240101",
+                end_time="20241231",
+                fast_pipeline=True,
+                strategy_module="strategies.builtin.breakout_20",
+                strategy_meta=None,
+            )
+
+    assert meta["data_manifest"] == fake_manifest
+    manifest_mock.assert_called_once()
+
+
+def test_build_run_metadata_masks_sensitive_nested_config_values():
+    cfg = get_config(reload=True)
+    cfg = replace(
+        cfg,
+        ai=replace(cfg.ai, api_key="SECRET_API_KEY"),
+        mysql=replace(cfg.mysql, password="SECRET_DB_PW"),
+        tushare=replace(cfg.tushare, token="SECRET_TS_TOKEN"),
+    )
+
+    meta = build_run_metadata(
+        cfg,
+        run_id="test_run",
+        start_time="20240101",
+        end_time="20241231",
+        fast_pipeline=True,
+        strategy_module="strategies.builtin.breakout_20",
+        strategy_meta=None,
+    )
+
+    assert meta["config"]["ai"]["api_key"] == "<set>"
+    assert meta["config"]["mysql"]["password"] == "<set>"
+    assert meta["config"]["tushare"]["token"] == "<set>"

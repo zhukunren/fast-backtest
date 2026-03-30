@@ -178,6 +178,46 @@ def test_trade_function() -> None:
         print("   Trade function OK!")
 
 
+def test_repo_hygiene() -> None:
+    """测试仓库卫生约束"""
+    assert not (ROOT / "tetx.py").exists(), "tetx.py should not exist at repo root"
+
+    scan_roots = [
+        ROOT / "app",
+        ROOT / "backtest",
+        ROOT / "core",
+        ROOT / "data",
+        ROOT / "research",
+        ROOT / "strategies",
+        ROOT / "tests",
+        ROOT / "tools",
+    ]
+    forbidden_tokens = [
+        "_tmp" + "_reversal_probe",
+        "_probe" + "_runtime",
+        "ai/output" + "/logs",
+    ]
+    offenders: list[str] = []
+    current_test = Path(__file__).resolve()
+    for scan_root in scan_roots:
+        for path in sorted(scan_root.rglob("*.py"), key=lambda p: str(p).casefold()):
+            if path.resolve() == current_test or path.name == "test_runtime_artifact_boundaries.py":
+                continue
+            text = path.read_text(encoding="utf-8")
+            if any(token in text for token in forbidden_tokens):
+                offenders.append(str(path.relative_to(ROOT)).replace("\\", "/"))
+    assert offenders == [], f"forbidden old probe paths found: {offenders}"
+
+    frontier_tool = (ROOT / "tools" / "search_focus_medium_frontier.py").read_text(encoding="utf-8")
+    assert 'get_research_runs_root(repo_root=ROOT) / "focus_medium_frontier"' in frontier_tool
+
+    ai_logger = (ROOT / "ai" / "logger.py").read_text(encoding="utf-8")
+    assert "get_ai_log_root" in ai_logger
+
+    assert not (ROOT / "strategies" / "_probe_runtime").exists()
+    assert not (ROOT / "strategies" / "_tmp_reversal_probe").exists()
+
+
 def main() -> bool:
     print("=" * 60)
     print("全市场回测系统 - 重构版测试")
@@ -189,6 +229,7 @@ def main() -> bool:
         ("Strategy", test_strategy_loading),
         ("Data", test_data_loading),
         ("Trade Function", test_trade_function),
+        ("Repo Hygiene", test_repo_hygiene),
     ]
 
     passed = 0

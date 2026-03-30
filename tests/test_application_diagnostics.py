@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 from app.console import WarningCollector
 from app.diagnostics_service import BacktestDiagnosticsService
 from app.run_summary_service import RunSummaryService
-from backtest.run_result import PortfolioRunResult
+from backtest.results import PortfolioRunResult
 from core.global_store import create_store
 
 

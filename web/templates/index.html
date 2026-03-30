@@ -1542,7 +1542,7 @@ function renderGrid() {
     : `当前显示 ${visible.length}/${strategies.length} 个策略`;
 
   if (!strategies.length) {
-    el.innerHTML = '<div class="empty" style="grid-column:1/-1">策略库为空。在 web/strategy_library/ 下添加策略目录。</div>';
+    el.innerHTML = '<div class="empty" style="grid-column:1/-1">策略库为空。在 output/library/ 下添加策略目录。</div>';
     return;
   }
 

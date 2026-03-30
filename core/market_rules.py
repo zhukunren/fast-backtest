@@ -1,12 +1,11 @@
 from __future__ import annotations
 
+import importlib
 import math
 import re
 from typing import Tuple
 
 import pandas as pd
-
-from config import get_config
 
 from core.constants import (
     LIMIT_UP_PCT_CYTECH,
@@ -21,6 +20,14 @@ from core.constants import (
 # ST stock code registry: populated at batch backtest startup from stock_name data.
 _st_codes: set[str] = set()
 _ST_NAME_RE = re.compile(r"^[*＊]?\s*ST", flags=re.IGNORECASE)
+
+
+def _load_get_config():
+    config_module = importlib.import_module("config")
+    get_config = getattr(config_module, "get_config", None)
+    if not callable(get_config):
+        raise RuntimeError("config.get_config 不可用。")
+    return get_config
 
 
 def register_st_codes(codes: set[str]) -> None:
@@ -95,7 +102,7 @@ def resolve_main_limit_percent(*, limit_up_pct: float | None = None, cfg=None) -
         if math.isfinite(raw) and raw > 0:
             return raw
     try:
-        cfg_obj = cfg or get_config()
+        cfg_obj = cfg or _load_get_config()()
         raw = float(getattr(cfg_obj.trade_constraints, "limit_up_pct", 0.0)) * 100.0
         if math.isfinite(raw) and raw > 0:
             return raw

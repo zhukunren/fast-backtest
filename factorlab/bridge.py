@@ -1,18 +1,32 @@
 from __future__ import annotations
 
+import importlib
 import re
+from functools import lru_cache
 from types import ModuleType
 from typing import Iterable
 
 import pandas as pd
 
-from factors import apply_factor_module, get_factor_meta, load_factor
 from core.dataframe_utils import (
     normalize_columns,
     parse_trade_date,
 )
 
 from .registry import FactorRegistry
+
+
+@lru_cache(maxsize=1)
+def _load_factors_module():
+    return importlib.import_module("factors")
+
+
+@lru_cache(maxsize=None)
+def _load_factors_attr(name: str):
+    attr = getattr(_load_factors_module(), name, None)
+    if not callable(attr):
+        raise RuntimeError(f"factors.{name} 不可用。")
+    return attr
 
 
 def _sanitize_factor_column_name(raw_name: str) -> str:
@@ -23,6 +37,7 @@ def _sanitize_factor_column_name(raw_name: str) -> str:
 def _resolve_factor_module(factor_ref: str | ModuleType) -> ModuleType:
     if isinstance(factor_ref, ModuleType):
         return factor_ref
+    load_factor = _load_factors_attr("load_factor")
     return load_factor(str(factor_ref))
 
 
@@ -44,6 +59,8 @@ def attach_factor_module(
     factor_col: str = "factor_score",
     overwrite: bool = False,
 ) -> pd.DataFrame:
+    get_factor_meta = _load_factors_attr("get_factor_meta")
+    apply_factor_module = _load_factors_attr("apply_factor_module")
     base_df = _normalize_base_frame(df)
     module = _resolve_factor_module(factor_ref)
     meta = get_factor_meta(module)
@@ -130,3 +147,4 @@ def attach_registered_factors(
         factor_col=factor_col,
         overwrite=overwrite,
     )
+

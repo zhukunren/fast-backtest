@@ -13,7 +13,7 @@ from typing import Any
 
 import pandas as pd
 
-from backtest.artifacts import PortfolioArtifacts, build_portfolio_artifacts
+from backtest.results import PortfolioArtifacts, build_portfolio_artifacts
 
 
 def _web_data_dir(run_id: str) -> Path:

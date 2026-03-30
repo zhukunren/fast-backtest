@@ -228,143 +228,51 @@ def _build_data_manifest() -> dict[str, Any] | None:
     return manifest
 
 
+_SENSITIVE_CONFIG_KEYS = {
+    "password",
+    "password_env",
+    "api_key",
+    "api_key_env",
+    "key_env",
+    "key_env_alt",
+    "token",
+    "token_env",
+    "token_env_alt",
+}
+
+
+def _snapshot_value(value: Any) -> Any:
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, tuple):
+        return [_snapshot_value(item) for item in value]
+    if isinstance(value, list):
+        return [_snapshot_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _snapshot_value(raw) for key, raw in value.items()}
+    return value
+
+
+def _mask_sensitive_config_values(value: Any) -> Any:
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for raw_key, raw_value in value.items():
+            key = str(raw_key)
+            if key in _SENSITIVE_CONFIG_KEYS and raw_value:
+                out[key] = "<set>"
+            else:
+                out[key] = _mask_sensitive_config_values(raw_value)
+        return out
+    if isinstance(value, list):
+        return [_mask_sensitive_config_values(item) for item in value]
+    if isinstance(value, tuple):
+        return [_mask_sensitive_config_values(item) for item in value]
+    return value
+
+
 def _config_snapshot(cfg) -> dict[str, Any]:
-    paths = {
-        "repo_root": str(cfg.paths.repo_root),
-        "data_root": str(cfg.paths.data_root),
-        "signal_data": str(cfg.paths.signal_data),
-        "stock_data": str(cfg.paths.stock_data),
-        "trade_data": str(cfg.paths.trade_data),
-        "return_date": str(cfg.paths.return_date),
-        "return_date_with_returns": str(cfg.paths.return_date_with_returns),
-        "net_value_unique_date": str(cfg.paths.net_value_unique_date),
-    }
-    backtest = {
-        "default_stock_code": cfg.backtest.default_stock_code,
-        "start_time": cfg.backtest.start_time,
-        "end_time": cfg.backtest.end_time,
-        "offset_days": cfg.backtest.offset_days,
-        "universe_prefixes": list(cfg.backtest.universe_prefixes),
-        "exclude_bj": cfg.backtest.exclude_bj,
-        "exclude_st": cfg.backtest.exclude_st,
-    }
-    run = {
-        "clear_outputs": cfg.run.clear_outputs,
-        "clear_all_tables": cfg.run.clear_all_tables,
-        "plot_net_value": cfg.run.plot_net_value,
-        "compute_metrics": cfg.run.compute_metrics,
-        "fast_pipeline": cfg.run.fast_pipeline,
-        "build_topn_trade_segments_report": cfg.run.build_topn_trade_segments_report,
-        "profile_timing": cfg.run.profile_timing,
-        "quiet": cfg.run.quiet,
-        "apply_timing_in_trade_function": cfg.run.apply_timing_in_trade_function,
-        "precheck_tradable_topn": cfg.run.precheck_tradable_topn,
-        "topn_candidate_factor": cfg.run.topn_candidate_factor,
-        "exec_buy_timing": cfg.run.exec_buy_timing,
-        "exec_sell_timing": cfg.run.exec_sell_timing,
-        "exec_shift_t1": cfg.run.exec_shift_t1,
-        "exec_allow_intraday": cfg.run.exec_allow_intraday,
-        "check_trade_calendar": cfg.run.check_trade_calendar,
-        "trade_calendar_missing_warn_ratio": cfg.run.trade_calendar_missing_warn_ratio,
-        "pydantic_validate": cfg.run.pydantic_validate,
-        "pydantic_validate_sample": cfg.run.pydantic_validate_sample,
-    }
-    joblib_cfg = {
-        "n_jobs": cfg.joblib.n_jobs,
-        "batch_size": cfg.joblib.batch_size,
-    }
-    performance = {
-        "debug_stock_list": cfg.performance.debug_stock_list,
-        "state_machine_jit": cfg.performance.state_machine_jit,
-        "net_value_jit": cfg.performance.net_value_jit,
-    }
-    strategy = {"module": cfg.strategy.module}
-    mysql = {
-        "host": cfg.mysql.host,
-        "port": cfg.mysql.port,
-        "charset": cfg.mysql.charset,
-        "stock_db": cfg.mysql.stock_db,
-        "index_db": cfg.mysql.index_db,
-        "driver": cfg.mysql.driver,
-    }
-    ai = {
-        "provider": cfg.ai.provider,
-        "model": cfg.ai.model,
-        "base_url": cfg.ai.base_url,
-        "temperature": cfg.ai.temperature,
-        "max_tokens": cfg.ai.max_tokens,
-        "timeout_sec": cfg.ai.timeout_sec,
-        "max_iters": cfg.ai.max_iters,
-        "candidates_per_iter": cfg.ai.candidates_per_iter,
-        "candidate_gen_workers": cfg.ai.candidate_gen_workers,
-        "output_dir": cfg.ai.output_dir,
-        "promote_on_success": cfg.ai.promote_on_success,
-        "static_validate": getattr(cfg.ai, "static_validate", None),
-        "min_trades": getattr(cfg.ai, "min_trades", None),
-        "min_num_days": getattr(cfg.ai, "min_num_days", None),
-    }
-    diagnostics_cfg = getattr(cfg, "diagnostics", None)
-    diagnostics = {
-        "enabled": getattr(diagnostics_cfg, "enabled", None),
-        "multi_start_enabled": getattr(diagnostics_cfg, "multi_start_enabled", None),
-        "multi_start_step_days": getattr(diagnostics_cfg, "multi_start_step_days", None),
-        "multi_start_window_days": getattr(diagnostics_cfg, "multi_start_window_days", None),
-        "multi_start_max_starts": getattr(diagnostics_cfg, "multi_start_max_starts", None),
-        "robust_lambda": getattr(diagnostics_cfg, "robust_lambda", None),
-        "robust_gamma": getattr(diagnostics_cfg, "robust_gamma", None),
-        "max_top1_profit_share": getattr(diagnostics_cfg, "max_top1_profit_share", None),
-        "max_trade_return_hhi": getattr(diagnostics_cfg, "max_trade_return_hhi", None),
-        "min_multi_start_robust_score": getattr(diagnostics_cfg, "min_multi_start_robust_score", None),
-    }
-    transaction_cost = {
-        "enable": cfg.transaction_cost.enable,
-        "commission_rate": cfg.transaction_cost.commission_rate,
-        "min_commission": cfg.transaction_cost.min_commission,
-        "stamp_duty_rate": cfg.transaction_cost.stamp_duty_rate,
-        "slippage_bps": cfg.transaction_cost.slippage_bps,
-        "include_buy_commission": cfg.transaction_cost.include_buy_commission,
-        "include_sell_commission": cfg.transaction_cost.include_sell_commission,
-    }
-    portfolio = {
-        "engine": cfg.portfolio.engine,
-        "empty_reentry_mode": getattr(cfg.portfolio, "empty_reentry_mode", "fill_all"),
-        "slot_assignment_mode": getattr(cfg.portfolio, "slot_assignment_mode", "fixed"),
-        "enable_group_diversify": getattr(cfg.portfolio, "enable_group_diversify", False),
-        "diversify_group_by": getattr(cfg.portfolio, "diversify_group_by", "none"),
-        "max_per_group_per_day": getattr(cfg.portfolio, "max_per_group_per_day", 0),
-        "group_cap_fallback": getattr(cfg.portfolio, "group_cap_fallback", "relax"),
-        "initial_capital": cfg.portfolio.initial_capital,
-        "position_size_method": cfg.portfolio.position_size_method,
-        "max_positions": cfg.portfolio.max_positions,
-        "max_single_position_pct": cfg.portfolio.max_single_position_pct,
-        "max_gross_exposure": cfg.portfolio.max_gross_exposure,
-        "cash_buffer_pct": cfg.portfolio.cash_buffer_pct,
-        "allow_partial_fill": cfg.portfolio.allow_partial_fill,
-        "lot_size": cfg.portfolio.lot_size,
-    }
-    trade_constraints = {
-        "enable_no_trade_day": cfg.trade_constraints.enable_no_trade_day,
-        "enable_limit": cfg.trade_constraints.enable_limit,
-        "limit_up_pct": cfg.trade_constraints.limit_up_pct,
-        "limit_down_pct": cfg.trade_constraints.limit_down_pct,
-        "enable_volume_limit": cfg.trade_constraints.enable_volume_limit,
-        "max_participation_rate": cfg.trade_constraints.max_participation_rate,
-        "require_next_bar": cfg.trade_constraints.require_next_bar,
-    }
-    return {
-        "paths": paths,
-        "backtest": backtest,
-        "run": run,
-        "joblib": joblib_cfg,
-        "performance": performance,
-        "strategy": strategy,
-        "mysql": mysql,
-        "ai": ai,
-        "diagnostics": diagnostics,
-        "transaction_cost": transaction_cost,
-        "portfolio": portfolio,
-        "trade_constraints": trade_constraints,
-    }
+    raw = asdict(cfg)
+    return _snapshot_value(_mask_sensitive_config_values(raw))
 
 
 def _distribution_version(dist_name: str) -> str | None:
@@ -393,6 +301,22 @@ def _version_snapshot() -> dict[str, Any]:
     return versions
 
 
+def _run_meta_level() -> str:
+    raw = str(os.environ.get("RUN_META_LEVEL") or "").strip().lower()
+    if raw in {"min", "minimal", "lite"}:
+        return "minimal"
+    if raw in {"full", "verbose", "audit"}:
+        return "full"
+    return "standard"
+
+
+def _should_collect_data_manifest(*, level: str) -> bool:
+    explicit = os.environ.get("RUN_META_DATA_MANIFEST")
+    if explicit is not None:
+        return _truthy(explicit, default=False)
+    return level == "full"
+
+
 def build_run_metadata(
     cfg,
     *,
@@ -406,6 +330,7 @@ def build_run_metadata(
     risk_cfg: Any | None = None,
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    meta_level = _run_meta_level()
     env_keys = [
         "STRATEGY_MODULE",
         "FAST_PIPELINE",
@@ -454,6 +379,8 @@ def build_run_metadata(
         "LOCAL_DATA_DIR",
         "SAMPLE_DATA_DIR",
         "DATA_MANIFEST_WRITE",
+        "RUN_META_LEVEL",
+        "RUN_META_DATA_MANIFEST",
         "DATA_MANIFEST_HASH_MAX_MB",
         "DATA_MANIFEST_ROWS_MAX_MB",
         "DATA_MANIFEST_MAX_FILES",
@@ -507,11 +434,12 @@ def build_run_metadata(
         "env_overrides": _safe_env_snapshot(env_keys),
         "versions": _version_snapshot(),
     }
-    include_git = _truthy(os.environ.get("RUN_META_GIT"), default=True)
+    include_git = _truthy(os.environ.get("RUN_META_GIT"), default=(meta_level != "minimal"))
     meta["git"] = _git_snapshot(Path(cfg.paths.repo_root)) if include_git else None
-    data_manifest = _build_data_manifest()
-    if data_manifest is not None:
-        meta["data_manifest"] = data_manifest
+    if _should_collect_data_manifest(level=meta_level):
+        data_manifest = _build_data_manifest()
+        if data_manifest is not None:
+            meta["data_manifest"] = data_manifest
     if execution_policy is None:
         meta["execution_policy"] = None
     elif hasattr(execution_policy, "to_dict"):

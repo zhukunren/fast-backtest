@@ -14,7 +14,7 @@ from backtest.diagnostics import (
     build_backtest_single_run_report,
 )
 from backtest.portfolio_runner import run_portfolio_backtest_result
-from backtest.run_result import PortfolioRunResult
+from backtest.results import PortfolioRunResult
 from config import AppConfig
 from core.global_store import clear_memory_outputs, create_store
 from core.runtime_reset import reset_runtime_state

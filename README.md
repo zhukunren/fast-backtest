@@ -82,6 +82,7 @@ python tools/benchmark_ai_models.py `
 - 管道：`FAST_PIPELINE`，`allow_missing_stock_data`（缺行情是否允许跳过），`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_topn_trade_segments_report`（额外生成 TopN 交易段报告），`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）
 - 信号预检：`precheck_tradable_topn`（默认 0），`topn_candidate_factor`（候补倍数，默认 1.0），`require_next_bar`（默认 1，缺 next_bar/行情视为不可成交并过滤）
 - 组合：`[portfolio] engine=legacy|slot|broker`，`empty_reentry_mode=fill_all|staggered`（仅 `legacy/slot`，控制全空仓后 TopN 恢复时是一次性补满还是按滚动层级逐日重启），`slot_assignment_mode=fixed|round_robin`（仅 `legacy/slot`，控制同日多个空槽位先拿 TopN 的顺序），`enable_group_diversify=0|1`（仅 `legacy/slot`，同日候选分散总开关），`diversify_group_by=<signal列名>` + `max_per_group_per_day` + `group_cap_fallback=relax|strict`（仅 `legacy/slot`，仅在总开关开启时生效，例如 `cluster_id`；当填 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动补列），`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
+- allocator 与 broker 现共享同一套组合信号预处理口径，候补合并与窗口末日 `next_open` 过滤保持一致。
 - 成本/约束：`[transaction_cost] enable`，`[trade_constraints] enable_no_trade_day/enable_limit/enable_volume_limit`；涨跌停幅可不填，默认主板 ±10%，科/创 ±19.8%，北交所 ±29.8%，ST ±4.9%，可用环境变量 `TC_LIMIT_UP_PCT/TC_LIMIT_DOWN_PCT` 覆写
 - 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`n_jobs` / `batch_size`
 - AI：`[ai] provider=qwen|openai|codex`，`model`，`api_key/base_url/output_dir`，`candidates_per_iter`，`candidate_gen_workers`
@@ -95,6 +96,10 @@ python tools/benchmark_ai_models.py `
 ## 输出与日志
 - FAST_PIPELINE=1：中间结果保存在内存 `core/global_store`
 - FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / return_date_with_returns / net_value_unique_date）
+- Web 策略库运行目录：`output/library/`
+- AI Web 前端静态资源目录：`output/ui/ai_frontend_dist/`
+- AI 迭代输出默认目录：`output/ai_runs/`
+- AI 日志默认目录：`output/logs/ai/`
 - 因子研究默认输出：`output/factorlab/`
 - 运行元信息：`output/run_meta/<run_id>.json`
 - 主程序回测诊断：`output/run_meta/<run_id>_diagnostics.json`

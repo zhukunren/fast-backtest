@@ -86,7 +86,7 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
 
 
 def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
-    service = StrategyValidationService(session=object())
+    service = StrategyValidationService(session=lambda *args, **kwargs: None)
     case_results = {
         "base_full": {
             "name": "base_full",

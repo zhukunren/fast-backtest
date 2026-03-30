@@ -6,6 +6,14 @@ from typing import Callable
 from core.global_store import clear_memory_outputs, MemoryStore
 
 
+def is_fast_pipeline(cfg) -> bool:
+    return bool(cfg.run.fast_pipeline)
+
+
+def should_write_outputs(cfg) -> bool:
+    return not is_fast_pipeline(cfg)
+
+
 def clear_output_files(cfg, *, store: MemoryStore, printer: Callable[[str], None] = print) -> None:
     """清理输出文件（限定在 config.paths.* 输出目录）。"""
     for p in [

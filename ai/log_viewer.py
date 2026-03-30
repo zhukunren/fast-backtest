@@ -7,8 +7,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
+from core.runtime_layout import get_ai_log_root
 
-DEFAULT_LOG_DIR = Path(__file__).resolve().parent / "output" / "logs"
+
+DEFAULT_LOG_DIR = get_ai_log_root()
 
 
 class LogViewer:

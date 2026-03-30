@@ -23,9 +23,20 @@ net_value_unique_date/
 **/.claude/
 _pytest_tmp*/
 .pytest_cache/
+_compare_*/
+*.prof
 
 # Web 临时会话数据
 web/data/
+web/strategy_library/
+ai/frontend_dist/
+
+# Research 运行产物
+research/_runs/*
+!research/_runs/README.md
+research/probes/**/__pycache__/
+research/probes/**/*.pyc
+research/probes/**/artifacts/
 
 # IDE
 .idea/
@@ -40,6 +51,9 @@ Thumbs.db
 # 本地配置
 config/config.local.ini
 config.local.ini
+
+# 本地工具
+.local_tools/
 
 # 日志
 *.log
@@ -60,10 +74,11 @@ config.local.ini
 # 用户自定义策略（仅忽略 .py 文件，保留框架文件）
 strategies/custom/*.py
 !strategies/custom/__init__.py
-!strategies/custom/common.py
 
 # AI/临时策略（默认忽略，仅保留说明文件）
-strategies/generated/*.py
+strategies/catalog/generated/*.py
+strategies/_probe_runtime/
+strategies/_tmp_reversal_probe/
 
 # 策略模板（版本控制）
 # 模板文件应该被追踪

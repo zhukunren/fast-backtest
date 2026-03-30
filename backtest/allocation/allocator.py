@@ -15,20 +15,17 @@ from core.constants import (
     COL_TRADE_DATE,
 )
 from core.global_store import MemoryStore, require_store
-from core.invariants import assert_direction_values, assert_sorted_unique
+from core.invariants import assert_sorted_unique
 from core.constants import DIRECTION_SELL, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.exceptions import PriceDataError
-from core.logging_utils import log_info, log_warn
+from core.logging import log_info, log_warn
 from core.market_rules import infer_limit_pct
-from core.pipeline_io import is_fast_pipeline, should_write_outputs
+from core.output_utils import is_fast_pipeline, should_write_outputs
 from core.price_cache import PriceDataCache
-from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
-from core.normalizers import normalize_direction_series
 
 from ..context import BacktestContext
-from ..trade_calendar import normalize_trade_days_index
-from .candidates import load_candidate_signals
+from ..portfolio_signals import prepare_portfolio_signals
 from .reentry_policy import EmptyReentryController
 
 
@@ -185,102 +182,34 @@ def build_trade_segments(
 
     if signal_df is None or signal_df.empty:
         raise DataValidationError("未提供 signal_df：请使用 run_signal_pipeline(return_data=True) 传入本次回测的 TopN。")
-    if not {COL_TRADE_DATE, COL_STOCK_CODE}.issubset(signal_df.columns):
-        raise DataValidationError("传入的 signal_df 缺少必要列（trade_date/stock_code），无法生成滚动交易列表。")
-    signal_attrs = signal_df.attrs
-    assume_normalized = bool(signal_attrs.get(SIGNAL_NORMALIZED_ATTR, False))
-    assume_sorted_date_code = bool(signal_attrs.get(SIGNAL_SORTED_DATE_CODE_ATTR, False))
-    stock_df = signal_df
-    if not pd.api.types.is_datetime64_any_dtype(stock_df[COL_TRADE_DATE]):
-        stock_df = stock_df.copy()
-        stock_df[COL_TRADE_DATE] = pd.to_datetime(stock_df[COL_TRADE_DATE], errors="raise").dt.normalize()
-        assume_normalized = False
-        assume_sorted_date_code = False
-    if SIGNAL_COL_DIRECTION in stock_df.columns and not assume_normalized:
-        if stock_df is signal_df:
-            stock_df = stock_df.copy()
-        stock_df[SIGNAL_COL_DIRECTION] = normalize_direction_series(stock_df[SIGNAL_COL_DIRECTION])
-        assert_direction_values(stock_df, col=SIGNAL_COL_DIRECTION)
-    if stock_df[COL_TRADE_DATE].isna().any():
-        raise DataValidationError("TopN 信号存在无法解析的 trade_date（请检查 merged_signals.csv / signal_df）。")
-
-    if not assume_normalized:
-        if stock_df is signal_df:
-            stock_df = stock_df.copy()
-        stock_df[COL_STOCK_CODE] = stock_df[COL_STOCK_CODE].astype(str).str.strip()
-        if (stock_df[COL_STOCK_CODE] == "").any():
-            raise DataValidationError("TopN 信号存在空 stock_code（请检查 merged_signals.csv / signal_df）。")
-    elif not isinstance(stock_df.index, pd.RangeIndex):
-        stock_df = stock_df.reset_index(drop=True)
-
-    if stock_df.empty:
-        raise DataValidationError("TopN 信号为空，无法生成滚动交易列表。")
 
     spec = spec or getattr(ctx, "spec", None)
     if spec is None:
         raise DataValidationError("build_trade_segments 需要显式传入 spec（或提供包含 spec 的 ctx）。")
-    sort_spec_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() != COL_TRADE_DATE]
-    if not sort_spec_cols:
-        raise DataValidationError("TopN 排序列为空：请在策略中提供 rank/score 等排序字段。")
-
-    sort_cols = []
-    sort_asc = []
-    for col, asc in spec.sort_spec:
-        if not col:
-            continue
-        if str(col).lower() == COL_TRADE_DATE:
-            continue
-        sort_cols.append(col)
-        sort_asc.append(bool(asc))
-
-    missing = [c for c in sort_cols if c not in stock_df.columns]
-    if missing:
-        raise DataValidationError(
-            f"TopN 信号缺少排序列 {missing}，无法稳定分配滚动持仓。"
-            "请在 merged_signals.csv / signal_df 保留排序字段。"
-        )
-
-    sort_cols_full = [COL_TRADE_DATE] + sort_cols
-    sort_asc_full = [True] + sort_asc
-    if COL_STOCK_CODE not in sort_cols_full:
-        sort_cols_full.append(COL_STOCK_CODE)
-        sort_asc_full.append(True)
-    if not (assume_normalized and assume_sorted_date_code):
-        stock_df = stock_df.sort_values(sort_cols_full, ascending=sort_asc_full, kind="mergesort").reset_index(drop=True)
-        if not stock_df[COL_TRADE_DATE].is_monotonic_increasing:
-            raise AssertionError("signal_df trade_date 未按升序排列")
-        if stock_df.duplicated([COL_TRADE_DATE, COL_STOCK_CODE]).any():
-            dup = (
-                stock_df.loc[stock_df.duplicated([COL_TRADE_DATE, COL_STOCK_CODE]), [COL_TRADE_DATE, COL_STOCK_CODE]]
-                .head(5)
-                .to_dict(orient="records")
-            )
-            raise DataValidationError(f"signal_df trade_date+stock_code 存在重复: {dup}")
-
-    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
-    if trade_days_idx.empty:
-        raise DataValidationError("trade_days 过滤后为空：请检查传入的 trade_days 是否覆盖信号日期范围。")
-    signal_days_idx = pd.DatetimeIndex(stock_df[COL_TRADE_DATE]).normalize()
-    missing_signal_days = signal_days_idx.difference(trade_days_idx)
-    if len(missing_signal_days) > 0:
-        sample = [pd.Timestamp(d).strftime("%Y-%m-%d") for d in missing_signal_days[:5]]
-        raise DataValidationError(f"signal_df 存在不在 trade_days 中的日期：{sample}")
+    buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() or "next_open"
+    prepared_signals = prepare_portfolio_signals(
+        signal_df,
+        trade_days,
+        spec=spec,
+        cfg=cfg,
+        store=store,
+        fast_pipeline=fast_pipeline,
+        buy_timing=buy_timing,
+    )
+    stock_df = prepared_signals.signal_df
+    trade_days_idx = prepared_signals.trade_days_idx
     trade_days = trade_days_idx.to_list()
     full_window_end_ts = pd.Timestamp(trade_days_idx[-1]).normalize()
-
-    buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() or "next_open"
-    end_day_filtered_topn = 0
-    end_day_filtered_candidate = 0
-    if buy_timing == "next_open":
-        last_trade_day = trade_days[-1]
-        last_mask = stock_df[COL_TRADE_DATE].eq(last_trade_day)
-        end_day_filtered_topn = int(last_mask.sum())
-        if end_day_filtered_topn:
-            stock_df = stock_df.loc[~last_mask].reset_index(drop=True)
-            log_warn(
-                "窗口末日信号无法 next_open 执行："
-                f"已过滤 {end_day_filtered_topn} 条 trade_date={last_trade_day.strftime('%Y-%m-%d')}。"
-            )
+    if prepared_signals.end_day_filtered_topn:
+        log_warn(
+            "窗口末日信号无法 next_open 执行："
+            f"已过滤 {prepared_signals.end_day_filtered_topn} 条 trade_date={trade_days[-1].strftime('%Y-%m-%d')}。"
+        )
+    if prepared_signals.end_day_filtered_candidate:
+        log_warn(
+            "窗口末日候补信号无法 next_open 执行："
+            f"已过滤 {prepared_signals.end_day_filtered_candidate} 条 trade_date={trade_days[-1].strftime('%Y-%m-%d')}。"
+        )
 
     diversify_group_by = _normalize_diversify_group_by(
         getattr(cfg.portfolio, "diversify_group_by", "none")
@@ -303,59 +232,6 @@ def build_trade_segments(
         )
     else:
         signals_by_date = _build_signal_records_by_date(stock_df)
-
-    # 候补信号（TopN 候选）用于递补：topn_candidate_factor>1 时尝试加载
-    candidate_by_date: Dict[pd.Timestamp, tuple[tuple[str, str], ...]] = {}
-    cand_df = load_candidate_signals(
-        sort_cols=sort_cols_full,
-        sort_asc=sort_asc_full,
-        store=store,
-        cfg=cfg,
-        fast_pipeline=fast_pipeline,
-        signal_dir=cfg.paths.signal_data,
-    )
-    if cand_df is not None:
-        if buy_timing == "next_open":
-            last_trade_day = trade_days[-1]
-            last_mask = cand_df[COL_TRADE_DATE].eq(last_trade_day)
-            end_day_filtered_candidate = int(last_mask.sum())
-            if end_day_filtered_candidate:
-                cand_df = cand_df.loc[~last_mask].reset_index(drop=True)
-        if use_group_cap:
-            candidate_by_date = _build_candidate_records_by_date(
-                cand_df,
-                group_by=diversify_group_by,
-            )
-        else:
-            candidate_by_date = _build_signal_records_by_date(cand_df)
-    if end_day_filtered_candidate:
-        log_warn(
-            "窗口末日候补信号无法 next_open 执行："
-            f"已过滤 {end_day_filtered_candidate} 条 trade_date={trade_days[-1].strftime('%Y-%m-%d')}。"
-        )
-
-    if candidate_by_date:
-        merged_signals_by_date: Dict[pd.Timestamp, tuple[tuple[str, str], ...]] = {}
-        for date, base_records in signals_by_date.items():
-            extra_records = candidate_by_date.get(date)
-            if not extra_records:
-                merged_signals_by_date[date] = base_records
-                continue
-            seen_codes = {code for code, _group_key in base_records}
-            merged_records = list(base_records)
-            for code, group_key in extra_records:
-                if code and code not in seen_codes:
-                    seen_codes.add(code)
-                    merged_records.append((code, group_key))
-            merged_signals_by_date[date] = tuple(merged_records)
-        for date, extra_records in candidate_by_date.items():
-            if date in merged_signals_by_date:
-                continue
-            merged_signals_by_date[date] = tuple(
-                (code, group_key) for code, group_key in extra_records if code
-            )
-    else:
-        merged_signals_by_date = signals_by_date
 
     next_date_map = {trade_days[i]: trade_days[i + 1] for i in range(len(trade_days) - 1)}
 
@@ -588,7 +464,7 @@ def build_trade_segments(
         for day_idx in range(len(trade_days)):
             date = trade_days[day_idx]
             date_np = trade_days_np[day_idx]
-            signals = merged_signals_by_date.get(date, ())
+            signals = signals_by_date.get(date, ())
             sig_idx = 0
             deferred_signals: list[tuple[str, str]] = []
             deferred_idx = 0

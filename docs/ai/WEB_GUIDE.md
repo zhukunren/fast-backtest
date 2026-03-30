@@ -383,7 +383,7 @@ Web页面使用轮询机制：
 
 生成的所有数据保存在：
 ```
-ai/output/ai_runs/
+output/ai_runs/
 ├── 20250120_120530_strategy_name/
 │   ├── iterations/
 │   │   └── iter_001/ ... iter_N/

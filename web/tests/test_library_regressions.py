@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.artifacts import PortfolioArtifacts
+from backtest.results import PortfolioArtifacts
 from config import apply_config_overrides, get_config
 import web.library as library
 from web.run_config import build_library_run_overrides

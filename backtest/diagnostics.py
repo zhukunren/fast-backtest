@@ -10,8 +10,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .artifacts import PortfolioArtifacts
-from .metrics import compute_max_drawdown
+from .results import PortfolioArtifacts, compute_max_drawdown
 
 
 def _safe_float(value: object, default: float = 0.0) -> float:

@@ -120,7 +120,7 @@ from pathlib import Path
 
 executor = BacktestExecutor()
 summary = executor.run(
-    strategy_path=Path("ai/output/ai_runs/strategy.py"),
+    strategy_path=Path("output/ai_runs/strategy.py"),
     start_time="2023-01-01",
     end_time="2025-01-01"
 )
@@ -190,7 +190,7 @@ client = QwenClient(...)
 engine = IterationEngine(
     client=client,
     template_path=Path("strategies/templates/basic.py"),
-    output_base_dir=Path("ai/output/ai_runs")
+    output_base_dir=Path("output/ai_runs")
 )
 
 parser = ConstraintParser()
@@ -396,7 +396,7 @@ timeout_sec = 120                  # 请求超时
 
 # 迭代参数
 max_iters = 5                       # 最大迭代次数
-output_dir = ai/output/ai_runs      # 输出目录
+output_dir = output/ai_runs         # 输出目录
 
 [diagnostics]
 enabled = 1
@@ -428,7 +428,7 @@ A: 不建议。如需并行优化多个策略，应该创建多个IterationEngin
 
 ### Q: 生成的策略存在哪里？
 
-A: 默认存储在 `ai/output/ai_runs/{timestamp}_{name}/` 目录，包含迭代历史和最终策略。
+A: 默认存储在 `output/ai_runs/{timestamp}_{name}/` 目录，包含迭代历史和最终策略。
 
 ### Q: 如何验证生成的策略是否正确？
 

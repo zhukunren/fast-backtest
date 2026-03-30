@@ -37,6 +37,7 @@ from flask import (
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 from config import get_config
+from core.runtime_layout import get_ai_frontend_dist_root
 
 from .logger import get_logger
 from .strategy_generator import StrategyGenerator
@@ -123,7 +124,7 @@ app.config["SESSION_COOKIE_SECURE"] = str(os.environ.get("WEB_COOKIE_SECURE", ""
     "on",
 }
 
-FRONTEND_DIST_DIR = Path(__file__).resolve().parent / "frontend_dist"
+FRONTEND_DIST_DIR = get_ai_frontend_dist_root(repo_root=REPO_ROOT)
 
 WEB_LOGGER = get_logger("ai_web")
 

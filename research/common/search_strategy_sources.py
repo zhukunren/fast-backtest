@@ -1,0 +1,6 @@
+from __future__ import annotations
+
+
+NOTIMING_T2_COMPACT_HOLD6 = "research.strategies.reversal_notiming_t2_compact_hold6"
+NOTIMING_T2_COMPACT_PLUS = "research.strategies.reversal_notiming_t2_compact_plus"
+TIGHTER_LOOSEMOM_T1_COMPACT_PLUS = "strategies.builtin.codex_reversal_loosemom_t1_compact_plus"

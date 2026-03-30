@@ -25,7 +25,7 @@ http://127.0.0.1:5000
 策略库根目录是：
 
 ```text
-web/strategy_library/
+output/library/
 ```
 
 每个策略一个子目录：
@@ -41,7 +41,7 @@ strategy_name/
     daily_holdings.json
 ```
 
-其中 `strategy.py` 是当前策略模块源码的本地镜像，便于在策略库目录内直接查看与归档。
+其中 `strategy.py` 是当前策略模块源码的本地镜像，便于在运行态策略库目录内直接查看与归档。
 
 `config.ini` 至少需要：
 

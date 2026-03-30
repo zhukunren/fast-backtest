@@ -1,4 +1,4 @@
-# 当前项目架构（2026-03-20）
+# 当前项目架构（2026-03-28）
 
 本文档描述当前主干代码的实际分层与调用链，作为 `docs/handbook.md` 的架构补充。
 
@@ -20,13 +20,13 @@ main.py
 
 ## 2. 显式运行时契约
 
-- `app/application.py` 只负责生命周期编排，并委托：
-  - `app/backtest_session_service.py`：CLI / Web 共用的单次回测会话服务
+- `app/__init__.py:run_application()` 只负责 CLI 入口，并调用 `app/backtest_session_service.py:run_backtest_session()`。
+- `app/backtest_session_service.py` 负责单次回测会话编排：
   - `app/runtime_bootstrap_service.py`：运行上下文、配置校验、策略加载
-  - `app/backtest_execution_service.py`：主回测执行与失败元数据写入
+  - `backtest/portfolio_runner.py:run_portfolio_backtest_result()`：主回测执行
   - `app/diagnostics_service.py`：回测诊断与多起始点复跑
   - `app/run_summary_service.py`：`curve/assess/single` 摘要输出
-  - `app/artifact_export_service.py`：运行元数据写入与 Web 导出
+  - `core/run_metadata.py`：运行元数据构建与写入
 - `config/apply_config_overrides()` 提供显式 dataclass 覆盖入口；Web 批跑与策略库不再通过环境变量拼装运行配置。
 - `strategies/strategy_loader.py` 只接受 `class Strategy(BaseStrategy)`；模板风格文件通过 `strategies.factory.create_strategy_class(...)` 暴露统一类契约。
 - 策略契约解析由 `app/runtime_bootstrap_service.py` 显式调用：
@@ -39,17 +39,18 @@ main.py
   - `risk_cfg`
   - `store`
   - `strategy`（`core/strategy_protocol.py:StrategyLike`）
-- `backtest/run_result.py` 定义 `PortfolioRunResult`；除 `data` 与摘要指标外，还显式携带 `PortfolioArtifacts`，供应用层、诊断层、AI/Web 导出层复用。
-- `backtest/portfolio_stage.py` 定义 `PortfolioStageResult`；组合阶段统一返回 `merged_df` / `trading_dfs` / `return_date_with_returns_dict` / `trade_segments_df` / `trade_segments_summary_df` / `risk_control_summary_df` / `risk_control_events_df` / `cost_summary_df` / `portfolio_orders_df` / `portfolio_fills_df`，不再按 legacy/broker 暴露不同形态。
-- `backtest/artifacts.py` 定义 `PortfolioArtifacts`；把信号日报、TopN 交易段、组合净值、风险/成本、broker orders/fills 等最终产物收口为统一交换对象。
-- `core/strategy_runtime.py` 负责 worker 侧策略解析与缓存，只保留"按模块名加载"的运行时缓存。
+- `backtest/results.py` 统一定义：
+  - `PortfolioRunResult`：最终返回对象，携带 `data`、摘要指标与 `PortfolioArtifacts`
+  - `PortfolioStageResult`：组合阶段统一结果
+  - `PortfolioArtifacts`：信号日报、TopN 交易段、组合净值、风险/成本、broker orders/fills 等最终产物
+- `core/strategy_runtime.py` 负责 worker 侧策略解析与缓存，只保留"按模块名加载"的运行时缓存；实际策略加载通过动态调用 `strategies.strategy_loader.load_strategy()` 完成，避免 `core` 对 `strategies` 的静态依赖。
 - `research/common/strategy_proxy.py` 仅在研究路径/pyc 装配场景下提供内部桥接，不再影响主运行时 loader。
 - `core/global_store.py` 的 `MemoryStore` 只保留嵌套命名空间：
   - `store.signals`
   - `store.prices`
   - `store.portfolio`
 - `core/global_store.clear_memory_outputs()` 只负责清理 `MemoryStore`，不再跨层清理 `strategies` 里的 timing cache。
-- `core/runtime_reset.py` 是应用层与 worker 切换路径的显式运行时重置入口；统一清理行情/板块/状态机/策略加载缓存，并可调用策略本地 `reset_runtime_state()`。
+- `core/runtime_reset.py` 是应用层与 worker 切换路径的显式运行时重置入口；通过 `core/reset_registry.py` 分发已注册 reset 回调，统一清理行情/板块/状态机/策略加载缓存，并可调用策略本地 `reset_runtime_state()`。
 - `core/reset_registry.py` 退回兼容/测试用途；底层模块仍可注册回调，但主执行链不再依赖 `reset_all()` 发现式清理。
 - `core/runtime_flags.py` 用 contextvars 承载 `quiet/tag_log_path`，替代运行期对 `RUN_QUIET/TAG_LOG_PATH` 的显式写入。
 - `core/trade_state_machine.py` 是唯一的交易状态机实现。
@@ -59,16 +60,15 @@ main.py
 ```
 main.py
 -> app.run_application()
--> BacktestApplication.run()
--> BacktestSessionService.run()
--> load_strategy()
+-> app.backtest_session_service.run_backtest_session()
+-> RuntimeBootstrapService.build_runtime() / load_strategy_or_fail()
 -> get_strategy_spec(module=strategy) / get_strategy_risk_config(module=strategy)
--> backtest.run_portfolio_backtest()
+-> backtest.portfolio_runner.run_portfolio_backtest_result()
 -> PortfolioBacktestRunner.run()
 -> run_mode 分支（curve | assess | single）
 ```
 
-说明：`PortfolioBacktestRunner` 负责业务阶段调度与运行期观测，并把最终产物封装进 `PortfolioRunResult.artifacts`；控制台摘要、诊断、元数据更新与 web 导出由 `app/` 服务层统一负责，`app/application.py` 仅保留编排。
+说明：`PortfolioBacktestRunner` 负责业务阶段调度与运行期观测，并把最终产物封装进 `PortfolioRunResult.artifacts`；控制台摘要、诊断、元数据更新与 web 导出由 `app/` 服务层统一负责，CLI 仅通过 `app.run_application()` 进入会话层。
 
 ## 4. 三种运行模式
 
@@ -80,10 +80,10 @@ PortfolioBacktestRunner._run_curve_mode()
    -> backtest_all_stocks()
    -> run_signal_pipeline()
    -> build_all_trade_segments()   # 可选，由 run.build_topn_trade_segments_report 控制
-   -> normalize_trade_days_index() # signal runner 层统一规范化 trade_days
+   -> normalize_trade_days_index() # runner 内统一规范化 trade_days
 -> PortfolioStageRunner.run()
-   -> build_trade_segments() + merge_net_value_from_trading_dfs()   # legacy/slot
-   -> 或 run_broker_portfolio()                                     # broker
+   -> build_trade_segments() + merge_net_value_result_from_trading_dfs()   # legacy/slot
+   -> 或 run_broker_portfolio()                                            # broker
 -> plot_net_value()（可选）
 ```
 
@@ -95,8 +95,7 @@ PortfolioBacktestRunner._run_curve_mode()
 PortfolioBacktestRunner._run_assess_mode_result()
 -> SignalPipelineRunner.run(compute_metrics_override=False)
 -> PortfolioStageRunner.run()
--> _build_assess_summary_from_segments()   # legacy/slot
-   或 _build_assess_summary_from_broker()  # broker
+-> build_assess_summary() / attach_topn_trade_segments_summary()
 ```
 
 返回：评估汇总 DataFrame（含加权/未加权平均每笔收益率）。
@@ -106,7 +105,7 @@ PortfolioBacktestRunner._run_assess_mode_result()
 ```
 PortfolioBacktestRunner.run()
 -> backtest.single_runner.run_single_stock()
--> backtest_one_stock(return_payload=True)
+-> backtest.engine_one_stock.backtest_one_stock(return_payload=True)
 -> 组装净值输出 + 画图（可选）
 ```
 
@@ -118,7 +117,6 @@ PortfolioBacktestRunner.run()
 ```
 engine_batch.backtest_all_stocks()
 -> engine_one_stock.backtest_one_stock()
--> engine_helpers._apply_trade_func_and_state_machine()
    -> strategy.trade_function(df)
    -> core.trade_state_machine.apply_trade_state_machine()
 -> signal.processor.run_signal_pipeline()
@@ -135,12 +133,8 @@ engine_batch.backtest_all_stocks()
 ## 6. backtest 目录职责
 
 - `portfolio_runner.py`: 组合模式编排入口（curve/assess/single 分发）。
-- `signal_pipeline_runner.py`: 信号阶段执行器（单票批跑 -> TopN 汇总 -> 可选 TopN 交易段）。
-- `portfolio_stage_runner.py`: 组合阶段执行器（legacy/broker 分支收口）。
 - `context.py`: 回测显式上下文（cfg/spec/execution_policy/risk_cfg/store/strategy/logger/run_id）。
-- `portfolio_stage.py`: 组合阶段统一结果对象（`PortfolioStageResult`）。
-- `run_result.py`: 结构化回测结果、最终汇总字段与 `PortfolioArtifacts` 挂接点。
-- `artifacts.py`: 显式运行产物对象（diagnostics/export/web/ai 共用）。
+- `results.py`: 结构化回测结果、组合阶段结果与运行产物对象（`PortfolioRunResult` / `PortfolioStageResult` / `PortfolioArtifacts`）。
 - `single_runner.py`: single 模式执行与绘图。
 - `topn_trade_segments.py`: TopN 交易段报告编排。
 - `trade_calendar.py`: 交易日归一化（`normalize_trade_days_index()`）。
@@ -151,11 +145,9 @@ engine_batch.backtest_all_stocks()
 
 ### engine 子模块
 
-- `engine.py`: 引擎门面（导出 `backtest_one_stock`、`backtest_all_stocks` 等）。
 - `engine_one_stock.py`: 单票回测主流程。
 - `engine_batch.py`: 批量回测调度。
 - `engine_metrics.py`: 交易/净值指标构建。
-- `engine_helpers.py`: 单票热路径辅助（trade_function 执行、状态机、输出规范化）。
 
 ### signal 子包
 
@@ -171,13 +163,13 @@ engine_batch.backtest_all_stocks()
 - `allocation/candidates.py`: TopN 候补信号加载。
 - `allocation/trade_extraction.py`: 从信号提取交易段（供 signal 侧产物）。
 - `allocation/reentry_policy.py`: 再入策略规则。
+- `portfolio_signals.py`: allocator/broker 共用的组合信号预处理（排序、候补合并、末日过滤）。
 
 ### broker 子包
 
 - `broker/engine.py`: Broker 核心引擎。
 - `broker/plan.py`: 交易计划与数据加载。
 - `broker/result.py`: Broker 组合执行结构化结果。
-- `broker/market.py`: 行情取价工具。
 - `broker/runner.py`: 主执行循环。
 - `broker/order.py`: 订单模型。
 - `broker/portfolio_allocator.py`: Broker 组合分配。
@@ -217,11 +209,9 @@ engine_batch.backtest_all_stocks()
 - `validation.py`: Pydantic 校验开关与抽样。
 - `returns_calculator.py`: 收益率计算。
 - `output_utils.py`: 输出文件清理。
-- `logging_utils.py` / `run_logger.py` / `tag_logger.py`: 日志工具。
-- `pipeline_io.py`: 管线 IO 辅助。
-- `data_utils.py`: 数据工具。
-- `timing.py`: 计时工具。
-- `plotly_renderer.py`: Plotly 渲染器配置。
+- `logging.py`: 日志工具与运行期日志入口。
+- `dataframe_utils.py`: DataFrame 结构辅助工具。
+- `market_timing.py`: 指数/市场择时辅助。
 
 ## 8. 其他模块
 
@@ -239,10 +229,11 @@ engine_batch.backtest_all_stocks()
 - `server.py`: Flask 服务入口。
 - `library.py`: 策略库管理（扫描、注册、展示）。
 - `data_reader.py`: 策略数据读取（信号、净值、元数据）。
-- `backtest_runner.py`: Web 端批跑执行；通过 `BacktestSessionService` + `apply_config_overrides()` 复用主执行链。
+- `backtest_runner.py`: Web 端批跑执行；通过 `run_backtest_session()` + `apply_config_overrides()` 复用主执行链，并在 Web 层显式触发导出。
 - `exporter.py`: 数据导出与共享 payload builder；优先消费 `PortfolioArtifacts`。
 - `run_config.py`: Web 端显式配置覆盖构造，不再通过环境变量旁路驱动主运行时。
-- `strategy_library/`: 已注册策略的输出数据。
+- `output/library/`: 已注册策略的运行态输出数据（配置、源码快照、缓存）。
+- `output/ui/ai_frontend_dist/`: AI Web 前端构建产物。
 - `templates/`: HTML 模板。
 
 ### tools/（辅助脚本）

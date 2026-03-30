@@ -23,7 +23,7 @@ from backtest.engine_batch import (
     _worker_df_cache_limit,
     run_backtest_all_stocks,
 )
-from backtest.engine_helpers import _read_price_df
+from backtest.engine_one_stock import _read_price_df
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core.global_store import create_store
@@ -79,7 +79,7 @@ def test_read_price_df_uses_price_cache_slice_without_mysql():
         }
     )
 
-    with patch("backtest.engine_helpers.read_ohlcv_from_mysql", side_effect=AssertionError("should not hit mysql")):
+    with patch("backtest.engine_one_stock.read_ohlcv_from_mysql", side_effect=AssertionError("should not hit mysql")):
         df, _elapsed = _read_price_df(
             stock_code="AAA.SZ",
             start_time_read="20240102",
@@ -111,7 +111,7 @@ def test_read_price_df_retries_index_source_for_probable_index_code():
             raise FileNotFoundError("stock_data missing")
         return index_df
 
-    with patch("backtest.engine_helpers.read_ohlcv_from_mysql", side_effect=_fake_read):
+    with patch("backtest.engine_one_stock.read_ohlcv_from_mysql", side_effect=_fake_read):
         df, _elapsed = _read_price_df(
             stock_code="000300.SH",
             start_time_read="20240102",
@@ -469,7 +469,7 @@ def test_read_price_df_uses_shared_price_cache_slice_without_mysql():
         }
     )
     try:
-        with patch("backtest.engine_helpers.read_ohlcv_from_mysql", side_effect=AssertionError("should not hit mysql")):
+        with patch("backtest.engine_one_stock.read_ohlcv_from_mysql", side_effect=AssertionError("should not hit mysql")):
             df, _elapsed = _read_price_df(
                 stock_code="AAA.SZ",
                 start_time_read="20240102",

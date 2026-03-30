@@ -14,9 +14,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import search_broad_template_candidates as broad
+from core.runtime_layout import get_research_runs_root
 
 
-PROBE_ROOT = ROOT / "strategies" / "_probe_runtime" / "focus_medium_frontier"
+PROBE_ROOT = get_research_runs_root(repo_root=ROOT) / "focus_medium_frontier"
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,5 @@
 """
-多策略顺序回测入口：默认运行 strategies/builtin，可通过参数指定目录。
+多策略顺序回测入口：默认运行指定策略目录，可通过参数切换。
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from backtest.engine_batch import resolve_backtest_stock_codes
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
 from core.global_store import clear_memory_outputs, create_store
-from core.run_logger import get_run_logger
+from core.logging import get_run_logger
 from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
 from core.strategy_spec import get_strategy_runtime_specs
 from backtest.portfolio_runner import run_portfolio_backtest_result
@@ -205,7 +205,9 @@ def discover_builtin_modules() -> List[str]:
     builtin_dir = BACKTEST_STRATEGY_DIR
     modules: List[str] = []
     for path in _discover_strategy_files(builtin_dir):
-        modules.append(f"strategies.generated.{path.stem}")
+        module = _path_to_module(path)
+        if module is not None:
+            modules.append(module)
     return modules
 
 

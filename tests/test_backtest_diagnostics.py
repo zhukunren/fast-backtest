@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.artifacts import build_portfolio_artifacts
+from backtest.results import build_portfolio_artifacts
 from backtest.diagnostics import build_backtest_diagnostic_report
 from core.global_store import create_store
 

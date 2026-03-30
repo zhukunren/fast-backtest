@@ -14,7 +14,7 @@
 
     executor = BacktestExecutor()
     summary = executor.run(
-        strategy_path=Path("ai/output/ai_runs/my_strategy.py"),
+        strategy_path=Path("output/ai_runs/my_strategy.py"),
         start_time="2023-01-01",
         end_time="2025-01-01"
     )
@@ -37,7 +37,7 @@ import pandas as pd
 
 from backtest.diagnostics import build_backtest_diagnostic_report
 from backtest.portfolio_runner import run_portfolio_backtest_result
-from backtest.run_result import PortfolioRunResult
+from backtest.results import PortfolioRunResult
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core.global_store import MemoryStore, clear_memory_outputs, create_store

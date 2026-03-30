@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -11,6 +12,30 @@ from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.reset_registry import register_reset_callback
 
 _INDEX_TIMING_CACHE: dict[tuple[object, str, str, str, int], pd.DataFrame] = {}
+
+
+def _load_get_config():
+    config_module = importlib.import_module("config")
+    get_config = getattr(config_module, "get_config", None)
+    if not callable(get_config):
+        raise RuntimeError("config.get_config 不可用。")
+    return get_config
+
+
+def _load_read_thsindex_daily_from_mysql():
+    data_loader_module = importlib.import_module("data.data_loader")
+    reader = getattr(data_loader_module, "read_thsindex_daily_from_mysql", None)
+    if not callable(reader):
+        raise RuntimeError("data.data_loader.read_thsindex_daily_from_mysql 不可用。")
+    return reader
+
+
+def _load_read_daily_from_mysql():
+    data_module = importlib.import_module("data")
+    reader = getattr(data_module, "read_daily_from_mysql", None)
+    if not callable(reader):
+        raise RuntimeError("data.read_daily_from_mysql 不可用。")
+    return reader
 
 
 def clear_timing_cache() -> None:
@@ -51,9 +76,7 @@ def align_timing_signal(timing_ok: pd.Series, df: pd.DataFrame) -> pd.Series:
 
 def _build_timing_cache_key(build_time_ok: Callable[[str], pd.DataFrame], stock_code: str) -> tuple[object, str, str, str, int]:
     try:
-        from config import get_config
-
-        cfg = get_config()
+        cfg = _load_get_config()()
         start_time = str(cfg.backtest.start_time)
         end_time = str(cfg.backtest.end_time)
         offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
@@ -69,9 +92,7 @@ def _build_timing_cache_key(build_time_ok: Callable[[str], pd.DataFrame], stock_
 def _should_apply_timing_in_trade_func() -> bool:
     """Read whether timing should be applied inside trade_function."""
     try:
-        from config import get_config
-
-        cfg = get_config()
+        cfg = _load_get_config()()
         run_cfg = getattr(cfg, "run", None)
         value = getattr(run_cfg, "apply_timing_in_trade_function", None)
         if value is not None:
@@ -134,9 +155,7 @@ def read_board_index_cached(
     columns: list[str] | None = None,
 ) -> pd.DataFrame:
     """Read THS board index data. Timing-result caching is handled elsewhere."""
-    from data.data_loader import read_thsindex_daily_from_mysql
-
-    return read_thsindex_daily_from_mysql(
+    return _load_read_thsindex_daily_from_mysql()(
         ths_index_code,
         start_date=start_date,
         end_date=end_date,
@@ -211,8 +230,6 @@ def read_index_cached(
     columns: list[str] | None = None,
 ) -> pd.DataFrame:
     """Read index data. Timing-result caching is handled by apply_timing_filter."""
-    from data import read_daily_from_mysql
-
     if start_date is None or end_date is None:
         if df.empty:
             raise ValueError("df is empty; cannot infer index date range.")
@@ -223,7 +240,7 @@ def read_index_cached(
         if end_date is None:
             end_date = end_ts.strftime("%Y%m%d")
 
-    out = read_daily_from_mysql(
+    out = _load_read_daily_from_mysql()(
         str(symbol_code),
         symbol_type="index",
         start_date=start_date,

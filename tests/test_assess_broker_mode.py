@@ -17,8 +17,13 @@ from backtest.evaluation.assess import (
     load_assess_broker_fills,
 )
 from backtest.context import create_backtest_context
-from backtest.portfolio_stage import PortfolioStageResult
-from backtest.portfolio_runner import PortfolioBacktestRunner
+from backtest.portfolio_runner import (
+    PortfolioBacktestRunner,
+    PortfolioStageRunner,
+    SignalPipelineResult,
+    SignalPipelineRunner,
+)
+from backtest.results import PortfolioStageResult
 
 
 def _make_cfg():
@@ -102,14 +107,22 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
             "utilization_rate": [1.0, 0.0],
         }
     )
+    pipeline_result = SignalPipelineResult(
+        stock_results=[{"stock_code": "000001.SZ"}, {"stock_code": "000002.SZ"}],
+        topn_df=top10_df,
+        trade_days=pd.DatetimeIndex(trade_days),
+    )
     patches = [
-        patch("backtest.portfolio_runner.backtest_all_stocks", return_value=[{"stock_code": "000001.SZ"}, {"stock_code": "000002.SZ"}]),
-        patch("backtest.portfolio_runner.run_signal_pipeline", return_value=(top10_df, trade_days)),
+        patch.object(SignalPipelineRunner, "run", return_value=pipeline_result),
         patch(
             "backtest.portfolio_runner.evaluate_topn_signal_trade_segments",
             return_value=(pd.DataFrame(), pd.DataFrame()),
         ),
-        patch.object(PortfolioBacktestRunner, "_run_portfolio_stage", return_value=PortfolioStageResult(merged_df=merged_df)),
+        patch.object(
+            PortfolioStageRunner,
+            "run",
+            return_value=PortfolioStageResult(merged_df=merged_df, portfolio_fills_df=fills_df),
+        ),
     ]
     for p in patches:
         p.start()

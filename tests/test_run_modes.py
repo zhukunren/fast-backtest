@@ -12,7 +12,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.context import create_backtest_context
-from backtest.portfolio_runner import PortfolioBacktestRunner, run_portfolio_backtest
+from backtest.portfolio_runner import (
+    PortfolioBacktestRunner,
+    PortfolioStageRunner,
+    SignalPipelineResult,
+    SignalPipelineRunner,
+    run_portfolio_backtest,
+)
+from backtest.results import PortfolioStageResult
 
 
 def _make_cfg(mode: str):
@@ -60,6 +67,14 @@ def _make_risk_cfg():
     return SimpleNamespace(enabled=False)
 
 
+def _make_pipeline_result(*, stock_results, top10_df, trade_days):
+    return SignalPipelineResult(
+        stock_results=stock_results,
+        topn_df=top10_df,
+        trade_days=pd.DatetimeIndex(trade_days),
+    )
+
+
 def _common_patches():
     return [
         patch("backtest.portfolio_runner.require_store", side_effect=lambda store, name=None: store),
@@ -75,19 +90,21 @@ def test_curve_mode_runs_portfolio_net_value_pipeline():
     store = _make_store()
     seen = {"compute_override": None}
 
-    def _fake_backtest_all_stocks(*args, **kwargs):
+    def _fake_signal_pipeline_run(*args, **kwargs):
         seen["compute_override"] = kwargs.get("compute_metrics_override")
-        return [{"stock_code": "000001.SZ"}]
+        return _make_pipeline_result(
+            stock_results=[{"stock_code": "000001.SZ"}],
+            top10_df=top10_df,
+            trade_days=trade_days,
+        )
 
     top10_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["000001.SZ"], "direction": ["buy"]})
     trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
     merged_df = pd.DataFrame({"trade_date": trade_days, "sum_net_value": [1.0, 1.1]})
 
     patches = _common_patches() + [
-        patch("backtest.portfolio_runner.backtest_all_stocks", side_effect=_fake_backtest_all_stocks),
-        patch("backtest.portfolio_runner.run_signal_pipeline", return_value=(top10_df, trade_days)),
-        patch("backtest.portfolio_runner.build_trade_segments", return_value={"df_1_1": pd.DataFrame()}),
-        patch("backtest.portfolio_runner.merge_net_value_from_trading_dfs", return_value=merged_df),
+        patch.object(SignalPipelineRunner, "run", side_effect=_fake_signal_pipeline_run),
+        patch.object(PortfolioStageRunner, "run", return_value=PortfolioStageResult(merged_df=merged_df)),
     ]
     for p in patches:
         p.start()
@@ -117,7 +134,7 @@ def test_curve_mode_preserves_full_trade_days_into_portfolio_stage():
     policy = _make_policy()
     risk_cfg = _make_risk_cfg()
     store = _make_store()
-    seen = {"trade_days_build": None, "trade_days_merge": None}
+    seen = {"trade_days_stage": None}
 
     top10_df = pd.DataFrame(
         {
@@ -136,21 +153,22 @@ def test_curve_mode_preserves_full_trade_days_into_portfolio_stage():
         }
     )
 
-    def _fake_build_trade_segments(*args, **kwargs):
+    def _fake_portfolio_stage_run(*args, **kwargs):
         trade_days_val = kwargs.get("trade_days")
-        seen["trade_days_build"] = list(trade_days_val) if trade_days_val is not None else []
-        return {"df_1_1": pd.DataFrame()}
-
-    def _fake_merge(*args, **kwargs):
-        trade_days_val = kwargs.get("trade_days")
-        seen["trade_days_merge"] = list(trade_days_val) if trade_days_val is not None else []
-        return merged_df
+        seen["trade_days_stage"] = list(trade_days_val) if trade_days_val is not None else []
+        return PortfolioStageResult(merged_df=merged_df)
 
     patches = _common_patches() + [
-        patch("backtest.portfolio_runner.backtest_all_stocks", return_value=[{"stock_code": "000001.SZ"}]),
-        patch("backtest.portfolio_runner.run_signal_pipeline", return_value=(top10_df, trade_days)),
-        patch("backtest.portfolio_runner.build_trade_segments", side_effect=_fake_build_trade_segments),
-        patch("backtest.portfolio_runner.merge_net_value_from_trading_dfs", side_effect=_fake_merge),
+        patch.object(
+            SignalPipelineRunner,
+            "run",
+            return_value=_make_pipeline_result(
+                stock_results=[{"stock_code": "000001.SZ"}],
+                top10_df=top10_df,
+                trade_days=trade_days,
+            ),
+        ),
+        patch.object(PortfolioStageRunner, "run", side_effect=_fake_portfolio_stage_run),
     ]
     for p in patches:
         p.start()
@@ -170,8 +188,7 @@ def test_curve_mode_preserves_full_trade_days_into_portfolio_stage():
             p.stop()
 
     expected_trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]).tolist()
-    assert seen["trade_days_build"] == expected_trade_days
-    assert seen["trade_days_merge"] == expected_trade_days
+    assert seen["trade_days_stage"] == expected_trade_days
     assert isinstance(out, pd.DataFrame)
 
 
@@ -192,16 +209,18 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
         "trading_dfs_passed": None,
     }
 
-    def _fake_backtest_all_stocks(*args, **kwargs):
+    def _fake_signal_pipeline_run(*args, **kwargs):
         seen["compute_override"] = kwargs.get("compute_metrics_override")
-        return [{"stock_code": "000001.SZ", "交易笔数": 2, "单笔平均收益率": 0.15}]
+        seen["run_signal_pipeline_called"] = True
+        seen["build_topn_trade_segments_called"] = kwargs.get("build_topn_trade_segments")
+        return _make_pipeline_result(
+            stock_results=[{"stock_code": "000001.SZ", "交易笔数": 2, "单笔平均收益率": 0.15}],
+            top10_df=top10_df,
+            trade_days=trade_days,
+        )
 
     top10_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["000001.SZ"], "direction": ["buy"]})
     trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
-
-    def _fake_run_signal_pipeline(*args, **kwargs):
-        seen["run_signal_pipeline_called"] = True
-        return top10_df, trade_days
 
     def _fake_build_trade_segments(*args, **kwargs):
         seen["build_trade_segments_called"] = True
@@ -228,12 +247,7 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
         return _build_assess_summary(*args, **kwargs)
 
     patches = _common_patches() + [
-        patch("backtest.portfolio_runner.backtest_all_stocks", side_effect=_fake_backtest_all_stocks),
-        patch("backtest.portfolio_runner.run_signal_pipeline", side_effect=_fake_run_signal_pipeline),
-        patch(
-            "backtest.portfolio_runner.build_all_trade_segments",
-            side_effect=lambda *args, **kwargs: seen.__setitem__("build_topn_trade_segments_called", True),
-        ),
+        patch.object(SignalPipelineRunner, "run", side_effect=_fake_signal_pipeline_run),
         patch("backtest.portfolio_runner.build_trade_segments", side_effect=_fake_build_trade_segments),
         patch(
             "backtest.portfolio_runner.evaluate_topn_signal_trade_segments",
@@ -288,11 +302,15 @@ def test_assess_mode_ignores_topn_trade_segment_failures():
     trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
 
     patches = _common_patches() + [
-        patch(
-            "backtest.portfolio_runner.backtest_all_stocks",
-            return_value=[{"stock_code": "000001.SZ", "交易笔数": 1, "单笔平均收益率": 0.1}],
+        patch.object(
+            SignalPipelineRunner,
+            "run",
+            return_value=_make_pipeline_result(
+                stock_results=[{"stock_code": "000001.SZ", "交易笔数": 1, "单笔平均收益率": 0.1}],
+                top10_df=top10_df,
+                trade_days=trade_days,
+            ),
         ),
-        patch("backtest.portfolio_runner.run_signal_pipeline", return_value=(top10_df, trade_days)),
         patch("backtest.portfolio_runner.build_trade_segments", return_value={"df_1_1": pd.DataFrame()}),
         patch("backtest.portfolio_runner.evaluate_topn_signal_trade_segments", side_effect=RuntimeError("boom")),
     ]
@@ -391,7 +409,8 @@ def test_single_mode_runs_backtest_one_stock_only():
 
     patches = _common_patches() + [
         patch("backtest.single_runner.backtest_one_stock", side_effect=_fake_backtest_one_stock),
-        patch("backtest.portfolio_runner.backtest_all_stocks", side_effect=AssertionError("single mode should not call backtest_all_stocks")),
+        patch.object(SignalPipelineRunner, "run", side_effect=AssertionError("single mode should not call SignalPipelineRunner.run")),
+        patch.object(PortfolioStageRunner, "run", side_effect=AssertionError("single mode should not call PortfolioStageRunner.run")),
     ]
     for p in patches:
         p.start()

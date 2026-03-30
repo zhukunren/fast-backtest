@@ -2,7 +2,14 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from core.reset_registry import list_reset_callbacks, register_reset_callback, reset_all, unregister_reset_callback
+from core.reset_registry import (
+    get_reset_callback,
+    list_reset_callbacks,
+    register_reset_callback,
+    reset_all,
+    run_reset_callbacks,
+    unregister_reset_callback,
+)
 
 
 def test_reset_all_runs_registered_callbacks_in_name_order():
@@ -24,3 +31,18 @@ def test_list_reset_callbacks_loads_defaults_by_default():
         list_reset_callbacks()
 
     mock_load_defaults.assert_called_once_with()
+
+
+def test_run_reset_callbacks_resolves_by_name():
+    seen: list[str] = []
+
+    register_reset_callback("test_reset_registry.named", lambda: seen.append("named"))
+    try:
+        callback = get_reset_callback("test_reset_registry.named", load_defaults=False)
+        assert callback is not None
+        executed = run_reset_callbacks(["test_reset_registry.named"], load_defaults=False)
+    finally:
+        unregister_reset_callback("test_reset_registry.named")
+
+    assert executed == ("test_reset_registry.named",)
+    assert seen == ["named"]

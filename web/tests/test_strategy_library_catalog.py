@@ -57,7 +57,7 @@ exclude_st = 1
 
 def test_library_catalog_and_api_return_structured_catalog(tmp_path, monkeypatch):
     project_root = tmp_path / "project"
-    library_root = project_root / "web" / "strategy_library"
+    library_root = project_root / "output" / "library"
 
     _write_strategy_module(
         project_root / "strategies" / "builtin" / "demo_alpha.py",
@@ -158,3 +158,4 @@ STRATEGY_META = {
 
     assert payload["overview"]["total"] == 2
     assert payload["items"][0]["name"] == "demo_alpha"
+

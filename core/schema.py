@@ -17,8 +17,8 @@ from core.constants import (
     SIGNAL_COL_SELL,
     VALID_DIRECTIONS,
 )
+from core.logging import log_warn
 from core.normalizers import normalize_direction_series
-from core.logging_utils import log_warn
 from core.exceptions import DataValidationError
 
 SIGNAL_NORMALIZED_ATTR = "_normalized_signal_frame"

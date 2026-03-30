@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from functools import lru_cache
 from types import ModuleType
 from uuid import uuid4
 
@@ -13,7 +15,6 @@ import pandas as pd
 
 from config import get_config
 from data import get_all_stocks, read_ohlcv_from_mysql
-from factors import apply_factor_module, get_factor_meta, get_factor_source_path, load_factor
 from core.dataframe_utils import (
     normalize_columns,
     parse_trade_date,
@@ -27,6 +28,18 @@ from .registry import FactorRegistry
 from .schema import FactorEvaluationRequest, FactorEvaluationResult, FactorRegistryEntry
 from .selector import choose_primary_horizon, estimate_factor_pool_correlation, evaluate_factor_quality_gates
 
+
+@lru_cache(maxsize=1)
+def _load_factors_module():
+    return importlib.import_module("factors")
+
+
+@lru_cache(maxsize=None)
+def _load_factors_attr(name: str):
+    attr = getattr(_load_factors_module(), name, None)
+    if not callable(attr):
+        raise RuntimeError(f"factors.{name} 不可用。")
+    return attr
 
 def _json_default(value):
     if isinstance(value, Path):
@@ -52,6 +65,9 @@ class FactorResearchRunner:
         self.registry = registry or FactorRegistry.from_config(cfg=self.cfg)
 
     def evaluate(self, request: FactorEvaluationRequest) -> FactorEvaluationResult:
+        load_factor = _load_factors_attr("load_factor")
+        get_factor_meta = _load_factors_attr("get_factor_meta")
+        get_factor_source_path = _load_factors_attr("get_factor_source_path")
         req = self._normalize_request(request)
         module = load_factor(req.factor_ref)
         meta = get_factor_meta(module)
@@ -263,6 +279,7 @@ class FactorResearchRunner:
         request: FactorEvaluationRequest,
         universe_df: pd.DataFrame,
     ) -> tuple[pd.DataFrame, list[dict[str, str]]]:
+        apply_factor_module = _load_factors_attr("apply_factor_module")
         frames: list[pd.DataFrame] = []
         skipped: list[dict[str, str]] = []
 
@@ -439,3 +456,4 @@ class FactorResearchRunner:
         if source_path is None or not source_path.exists():
             return ""
         return hashlib.sha256(source_path.read_bytes()).hexdigest()
+

@@ -59,7 +59,7 @@ class BasicAIEngine:
             strategy_name: 策略名称
             start_time: 回测开始日期
             end_time: 回测结束日期
-            output_dir: 输出目录（可选，覆盖默认ai/output/ai_runs）
+            output_dir: 输出目录（可选，覆盖默认output/ai_runs）
 
         Returns:
             {

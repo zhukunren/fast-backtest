@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from backtest.engine_helpers import _build_signal_payload
+from backtest.engine_one_stock import _build_signal_payload
 from core.strategy_spec import StrategySpec
 
 

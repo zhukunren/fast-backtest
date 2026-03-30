@@ -20,7 +20,7 @@ import config.app_config as app_config_module
 from backtest.context import create_backtest_context
 from backtest.engine_batch import resolve_backtest_stock_codes
 from backtest.portfolio_runner import PortfolioBacktestRunner
-from backtest.run_result import build_portfolio_run_result
+from backtest.results import build_portfolio_run_result
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core.global_store import create_store

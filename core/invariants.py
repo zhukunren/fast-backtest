@@ -73,6 +73,15 @@ def ensure_trade_date_normalized(
     return out
 
 
+def assert_sorted_unique_index(df: pd.DataFrame, name: str = "trade_date") -> None:
+    """断言索引已按升序排序且无重复。"""
+    if not df.index.is_monotonic_increasing:
+        raise DataValidationError(f"{name} 索引未排序：{df.index[:3]} ... {df.index[-3:]}")
+    if df.index.has_duplicates:
+        dup = df.index[df.index.duplicated()].unique()[:5]
+        raise DataValidationError(f"{name} 索引存在重复：{dup}")
+
+
 def assert_positive_float(val, *, name: str, allow_zero: bool = False) -> float:
     """检查浮点为有限正数，允许容差。"""
     f = float(val)

@@ -2,4 +2,4 @@
 Custom strategies - User-defined strategies go here.
 """
 
-from strategies.custom.common import finalize_signals  # noqa: F401
+from strategies.builtin.common import finalize_signals, preprocess_ohlcv  # noqa: F401

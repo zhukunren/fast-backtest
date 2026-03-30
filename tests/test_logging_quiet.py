@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.logging_utils import log_info, log_warn
+from core.logging import log_info, log_warn
 
 
 @contextmanager
