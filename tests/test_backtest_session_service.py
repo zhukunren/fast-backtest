@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -14,6 +15,9 @@ if str(ROOT) not in sys.path:
 
 import app.backtest_session_service as session_service
 from backtest.results import PortfolioRunResult
+
+
+pytestmark = pytest.mark.integration
 
 
 def _make_cfg() -> SimpleNamespace:

@@ -7,10 +7,14 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+
+pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
 
 def _prepare_sample_data(sample_dir: Path) -> None:

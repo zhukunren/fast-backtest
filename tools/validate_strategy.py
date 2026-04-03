@@ -8,11 +8,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.strategy_validation_service import StrategyValidationService
-from config import get_config
+
+def _load_validation_deps():
+    from app.strategy_validation_service import StrategyValidationService
+    from config import get_config
+
+    return get_config, StrategyValidationService
 
 
 def main() -> int:
+    get_config, StrategyValidationService = _load_validation_deps()
     cfg = get_config(reload=True)
     parser = argparse.ArgumentParser(description="Run structured validation cases for a strategy module.")
     parser.add_argument(

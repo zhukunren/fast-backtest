@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from tools.check_topn_slice import _build_slice, _resolve_input_path
+
+
+pytestmark = pytest.mark.unit
 
 
 def test_build_slice_sorts_by_score_desc_then_stock_code(tmp_path):

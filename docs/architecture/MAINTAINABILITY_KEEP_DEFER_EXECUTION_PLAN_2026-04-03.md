@@ -367,3 +367,23 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - `docs/architecture/CURRENT_ARCHITECTURE.md` 已同步到 2026-04-04，补齐 bootstrap 私有 helper、config loader split 与 `portfolio_runner` 新的私有 result/log helper 边界
   - `app/__init__.py` 已改为通过私有 lazy loader 解析 `get_config()` 与 session service，纯 `import app` 不再提前装载 config/session/backtest 链
   - 已新增 `tests/test_app_entrypoint.py` 与 import-boundary 守卫，冻结默认 CLI 入口行为与轻量导入边界
+
+- 2026-04-04 Batch I completed
+  - `main.py` 已改为通过私有 lazy loader 在调用时解析 `app.run_application()`，纯 `import main` 不再提前装载 app/config/backtest 链
+  - `web/__main__.py` 已改为通过私有 lazy loader 在执行 `python -m web` 时再解析 `web.server.main()`，纯导入入口模块不会提前装载 Flask 服务链
+  - 已新增 `tests/test_cli_entrypoints.py`，并在 `tests/test_import_boundaries.py` 补充 `main` / `web.__main__` 轻量导入守卫
+
+- 2026-04-04 Batch J completed
+  - `tools/validate_strategy.py` 已改为通过私有 loader 在运行时解析 `config` 与 `StrategyValidationService`
+  - `tools/evaluate_factor.py` 已改为通过私有 loader 在运行时解析 `config` 与 `factorlab` 依赖
+  - `tools/check_topn_slice.py` 已把 pandas 装载延后到实际执行路径，纯导入脚本保持轻量
+  - 已新增 `tests/test_tool_entrypoints.py`，并在 `tests/test_import_boundaries.py` 补充 tool 入口轻量导入守卫
+
+- 2026-04-04 Batch K completed
+  - `PortfolioArtifacts` / `PortfolioRunResult` 已补充 `signal_input_report_df_or_none()`、`topn_df_or_none()`、`candidate_df_or_none()`、`portfolio_orders_df_or_none()`、`portfolio_fills_df_or_none()` 等常用读侧访问器，继续保持嵌套结果契约，但减少消费侧重复解包
+  - `config/loader_utils.py:pick_env_aliases()` 已统一承接 `OFFSET_DAYS/LOOKBACK_DAYS` 与 `TUSHARE_TOKEN/TS_TOKEN` 的 env alias 优先级，保持现有 dataclass + INI 加载模型不变
+  - `pytest.ini` 已新增 `unit` / `integration` / `e2e` / `slow` marker，并为代表性测试文件补充最小分层标记；当前测试目录结构不动
+  - 本轮 targeted regression：`python -m pytest tests/test_config_sections.py tests/test_runtime_bootstrap_service.py tests/test_backtest_session_service.py tests/test_runtime_cache_boundaries.py tests/test_run_modes.py tests/test_offline_smoke_baseline.py tests/test_import_boundaries.py tests/test_app_entrypoint.py tests/test_cli_entrypoints.py tests/test_tool_entrypoints.py tests/test_check_topn_slice.py -q` -> `78 passed`
+  - marker sanity：`python -m pytest tests/test_config_sections.py tests/test_app_entrypoint.py tests/test_cli_entrypoints.py tests/test_tool_entrypoints.py tests/test_check_topn_slice.py tests/test_runtime_bootstrap_service.py -m unit -q` -> `22 passed`
+  - e2e smoke：`python -m pytest tests/test_e2e_smoke_single_mode.py -m e2e -q` -> `1 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.477s`，在 `baseline=0.540s`、`tol=20%` 容差内通过

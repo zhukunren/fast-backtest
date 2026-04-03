@@ -4,6 +4,7 @@ Shared helpers for config section loaders.
 from __future__ import annotations
 
 import configparser
+import os
 
 from .parsing import parse_bool, parse_float, parse_int, pick_env
 
@@ -18,6 +19,16 @@ def pick_raw(
 ) -> str:
     raw = parser.get(section, option, fallback=fallback)
     return pick_env(env, raw) if env else raw
+
+
+def pick_env_aliases(*names: str, fallback: str) -> str:
+    for name in names:
+        env_name = str(name or "").strip()
+        if not env_name:
+            continue
+        if env_name in os.environ:
+            return os.environ.get(env_name, "")
+    return fallback
 
 
 def pick_text(
@@ -90,6 +101,7 @@ def pick_float(
 
 __all__ = [
     "pick_bool",
+    "pick_env_aliases",
     "pick_float",
     "pick_int",
     "pick_raw",

@@ -20,6 +20,7 @@ main.py
 
 ## 2. 显式运行时契约
 
+- `main.py:main()` 通过私有 lazy loader 在调用时解析 `app.run_application()`；纯 `import main` 不会提前装载 app/config/backtest 链。
 - `app/__init__.py:run_application()` 只负责 CLI 入口，并通过私有 lazy loader 在调用时解析 `get_config()` 与 `app/backtest_session_service.py:run_backtest_session()`，避免纯 `import app` 提前拉起 config/session 链。
 - `app/backtest_session_service.py` 负责单次回测会话编排：
   - `app/runtime_bootstrap_service.py`：运行上下文、配置校验、策略加载
@@ -34,7 +35,7 @@ main.py
 - `app/diagnostics_service.py` 已瘦身为薄 orchestration service；单次诊断、多起始点复跑、snapshot 与写盘职责已拆到 `app/diagnostics/` 子包
 - `app/run_summary_service.py` 现只负责编排输出；assess 聚合与 curve 模式结果 payload/摘要行拼装已集中到 `app/run_summary_support.py`
 - `app/strategy_validation_service.py` 现保持薄 orchestration 入口；协议 dataclass/loader、case 执行、gate verdict 与报告写盘已拆到 `app/strategy_validation/` 子包
-- `config/sections.py` 保留稳定 re-export 边界，内部已拆成 `config/sections_runtime.py`、`config/sections_integrations.py`、`config/sections_trading.py`，共享 section loader helper 集中在 `config/loader_utils.py`
+- `config/sections.py` 保留稳定 re-export 边界，内部已拆成 `config/sections_runtime.py`、`config/sections_integrations.py`、`config/sections_trading.py`，共享 section loader helper 集中在 `config/loader_utils.py`；`OFFSET_DAYS/LOOKBACK_DAYS` 与 `TUSHARE_TOKEN/TS_TOKEN` 这类 env alias 优先级也统一由 helper 处理
 - `config/apply_config_overrides()` 提供显式 dataclass 覆盖入口；Web 批跑与策略库不再通过环境变量拼装运行配置。
 - `strategies/strategy_loader.py` 只接受 `class Strategy(BaseStrategy)`；模板风格文件通过 `strategies.factory.create_strategy_class(...)` 暴露统一类契约。
 - 策略契约解析由 `app/runtime_bootstrap_service.py` 显式调用：
@@ -49,10 +50,10 @@ main.py
   - `strategy`（`core/strategy_protocol.py:StrategyLike`）
 - `backtest/context.py:create_backtest_context()` 在未提供 `runtime_cache` 时会自动创建一个最小 `RuntimeCache` 作为可选缓存容器；公开 runner 不再暴露旧缓存形参。
 - `backtest/results.py` 统一定义：
-  - `PortfolioRunResult`：最终返回对象，携带 `data`、摘要指标、`PortfolioArtifacts` 与 `stage_timings_sec`，并通过 `summary_df_or_none()` / `require_artifacts()` 暴露稳定只读访问入口
+  - `PortfolioRunResult`：最终返回对象，携带 `data`、摘要指标、`PortfolioArtifacts` 与 `stage_timings_sec`，并通过 `summary_df_or_none()` / `topn_df_or_none()` / `portfolio_orders_df_or_none()` / `require_artifacts()` 等入口暴露稳定只读访问面
   - `SignalArtifacts`：信号阶段稳定产物（`backtest_summary_df` / `input_report_df` / `topn_df` / `candidate_df` / `daily_summary_df`）
   - `PortfolioStageResult`：组合阶段统一结果
-  - `PortfolioArtifacts`：只组合 `merged_df`、`signals`、`topn_segments`、`stage` 四类稳定产物；派生访问统一通过 `*_or_none()` / `*_or_empty()` 方法完成，不再平铺宽字段
+  - `PortfolioArtifacts`：只组合 `merged_df`、`signals`、`topn_segments`、`stage` 四类稳定产物；派生访问统一通过 `*_or_none()` / `*_or_empty()` 方法完成，不再平铺宽字段，常见读侧字段（如 `signal_input_report_df` / `topn_df` / `candidate_df` / `portfolio_orders_df` / `portfolio_fills_df`）也统一走访问器
   - `SignalPipelineResult`：信号阶段统一结果
   - `BatchBacktestResult` / `SignalSelectionResult` / `AllocationBuildResult` / `TradeSegmentsBuildResult`：批量回测、TopN 合并、滚动分配、交易段提取的显式阶段结果
   - 主链统一通过显式工厂构造结果对象：`SignalPipelineResult.with_topn()/without_topn()`、`PortfolioStageResult.from_*()`、`PortfolioArtifacts.from_*()`、`PortfolioRunResult.from_data()`
@@ -79,6 +80,7 @@ main.py
 - `backtest/portfolio_runner.py` 已进一步切到模式级延迟导入：纯模块导入不再提前拉起 broker / assess / single / plot / artifact writer 重依赖。
 - `backtest/portfolio_runner.py` 继续保持单文件 orchestration；内部通过私有 `_StageInputs`、`_build_assess_stock_scope()`、`_run_mode_result()`、`_build_mode_result()`、`_log_curve_result_summary()` 与 `_finalize_result()` 收口 mode 分支中的局部重复，但没有新增新的 public facade，也没有触碰热路径计算逻辑。
 - `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
+- `web/__main__.py` 也改为通过私有 lazy loader 在执行 `python -m web` 时再解析 `web.server.main()`，避免纯导入模块时提前装载 Flask 服务链。
 
 ## 3. 主入口链路
 
@@ -304,6 +306,8 @@ engine_batch.backtest_all_stocks()
 - `ci_smoke.py`: CI smoke 测试。
 - `benchmark_ai_models.py`: AI 模型基准测试。
 - `add_trade_date_indexes.py`: 数据库索引工具。
+- `tools/validate_strategy.py` 与 `tools/evaluate_factor.py` 现保持薄 CLI 入口：运行时才解析 config/app/factorlab 依赖，纯导入模块不会提前拉起主执行链或因子研究链。
+- `tools/check_topn_slice.py` 继续作为校验脚本，但已把 config fallback 与 pandas 装载延后到真正执行路径，纯导入模块保持轻量。
 
 ### strategies/validated/（验证通过的 AI 策略）
 
@@ -348,4 +352,5 @@ output/
 ```
 
 测试临时文件统一放在 `_pytest_tmp/`（已 gitignored），conftest.py 自动清理旧运行。
+`pytest.ini` 现声明 `unit` / `integration` / `e2e` / `slow` marker；当前仓库仍保留原测试目录结构，只通过 marker 做最小分层与筛选。
 

@@ -164,7 +164,10 @@ def test_portfolio_artifacts_contract_stays_nested_and_accessor_based() -> None:
         "topn_segments_or_empty",
         "stage_or_empty",
         "backtest_summary_df_or_none",
+        "signal_input_report_df_or_none",
+        "topn_df_or_none",
         "merged_signals_df_or_none",
+        "candidate_df_or_none",
         "signal_daily_summary_df_or_none",
         "topn_trade_segments_df_or_none",
         "topn_trade_segments_summary_df_or_none",
@@ -174,6 +177,8 @@ def test_portfolio_artifacts_contract_stays_nested_and_accessor_based() -> None:
         "risk_control_summary_df_or_none",
         "risk_control_events_df_or_none",
         "cost_summary_df_or_none",
+        "portfolio_orders_df_or_none",
+        "portfolio_fills_df_or_none",
     ):
         assert hasattr(PortfolioArtifacts, name)
 

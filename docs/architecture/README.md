@@ -44,6 +44,11 @@ strategies (signal)
 - 组合编排入口在 `backtest/portfolio_runner.py`，single 模式在 `backtest/single_runner.py`。
 - `app/__init__.py:run_application()` 现只做薄入口，主执行链通过 `app/backtest_session_service.py` 协调 `runtime_bootstrap_service.py`、`diagnostics_service.py`、`run_summary_service.py` 与运行元数据写入。
 - `app/__init__.py:run_application()` 现通过私有 lazy loader 在调用时解析 config/session 依赖；纯 `import app` 不会再提前装载 session/backtest 链。
+- `main.py` 与 `web/__main__.py` 也已切到 lazy entry loader；纯导入入口模块不会再提前装载 app 或 Flask 服务链。
+- `tools/validate_strategy.py`、`tools/evaluate_factor.py` 与 `tools/check_topn_slice.py` 也已切到轻量导入边界；纯导入工具模块不会再提前拉起 config/app/factorlab/pandas 重依赖。
+- `backtest/results.py` 继续保留嵌套 result object，但 `PortfolioRunResult` / `PortfolioArtifacts` 已补充常用 `*_or_none()` 访问器，读侧不再需要层层展开 nested artifacts。
+- `config/loader_utils.py` 现集中处理环境变量别名优先级；`OFFSET_DAYS/LOOKBACK_DAYS` 与 `TUSHARE_TOKEN/TS_TOKEN` 已统一走 helper，当前 dataclass + INI 模型保持不变。
+- `pytest.ini` 现提供 `unit` / `integration` / `e2e` / `slow` 最小分组 marker；当前测试目录结构不动，只增加筛选入口。
 - `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure / run-start 摘要的局部重复已收口到私有 helper，但没有新增新的 app 分层。
 - `app/backtest_session_service.py` 现同时承接基础会话入口与配置覆盖入口；AI/Web 不再依赖额外的 `session_overrides` facade。
 - `app/backtest_session_service.py` 继续保持单一 orchestrator；本轮只收口局部重复 callback / outcome 逻辑，没有再增加新的 session 分层。

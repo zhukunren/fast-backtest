@@ -4,9 +4,7 @@ Integration-oriented config section loaders.
 from __future__ import annotations
 
 import configparser
-import os
-
-from .loader_utils import pick_bool, pick_float, pick_int, pick_text
+from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text
 from .models import AIConfig, BacktestConfig, DiagnosticsConfig, FactorsConfig, MysqlConfig, TushareConfig
 from .parsing import parse_bool, parse_float, parse_int, pick_env
 
@@ -53,7 +51,7 @@ def build_tushare(parser: configparser.ConfigParser, *, backtest: BacktestConfig
     token_cfg = parser.get("tushare", "token", fallback="").strip()
     token_env = parser.get("tushare", "token_env", fallback="TUSHARE_TOKEN").strip() or "TUSHARE_TOKEN"
     token_env_alt = parser.get("tushare", "token_env_alt", fallback="TS_TOKEN").strip() or "TS_TOKEN"
-    token = os.environ.get(token_env) or os.environ.get(token_env_alt) or token_cfg
+    token = pick_env_aliases(token_env, token_env_alt, fallback=token_cfg)
 
     exchange = pick_env("TUSHARE_EXCHANGE", parser.get("tushare", "exchange", fallback="")).strip()
     cal_start = pick_env("TRADE_CAL_START", parser.get("tushare", "trade_cal_start", fallback="")).strip() or backtest.start_time

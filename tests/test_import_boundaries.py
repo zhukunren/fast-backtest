@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIRS = (
@@ -23,6 +25,9 @@ SOURCE_DIRS = (
     "tools",
     "web",
 )
+
+
+pytestmark = pytest.mark.integration
 
 
 def _imported_modules(path: Path) -> set[str]:
@@ -147,6 +152,109 @@ print(json.dumps({
         "config.app_config": False,
         "app.backtest_session_service": False,
         "backtest.portfolio_runner": False,
+    }
+
+
+def test_main_module_import_stays_lightweight() -> None:
+    state = _run_python_json(
+        """
+import json
+import sys
+import main
+print(json.dumps({
+    "app": "app" in sys.modules,
+    "config": "config" in sys.modules,
+    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+}))
+"""
+    )
+
+    assert state == {
+        "app": False,
+        "config": False,
+        "backtest.portfolio_runner": False,
+    }
+
+
+def test_web_module_entry_import_stays_lightweight() -> None:
+    state = _run_python_json(
+        """
+import json
+import sys
+import web.__main__
+print(json.dumps({
+    "web.server": "web.server" in sys.modules,
+    "web.library": "web.library" in sys.modules,
+    "config": "config" in sys.modules,
+}))
+"""
+    )
+
+    assert state == {
+        "web.server": False,
+        "web.library": False,
+        "config": False,
+    }
+
+
+def test_validate_strategy_tool_import_stays_lightweight() -> None:
+    state = _run_python_json(
+        """
+import json
+import sys
+import tools.validate_strategy
+print(json.dumps({
+    "config": "config" in sys.modules,
+    "app.strategy_validation_service": "app.strategy_validation_service" in sys.modules,
+    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+}))
+"""
+    )
+
+    assert state == {
+        "config": False,
+        "app.strategy_validation_service": False,
+        "backtest.portfolio_runner": False,
+    }
+
+
+def test_evaluate_factor_tool_import_stays_lightweight() -> None:
+    state = _run_python_json(
+        """
+import json
+import sys
+import tools.evaluate_factor
+print(json.dumps({
+    "config": "config" in sys.modules,
+    "factorlab": "factorlab" in sys.modules,
+    "factorlab.runner": "factorlab.runner" in sys.modules,
+}))
+"""
+    )
+
+    assert state == {
+        "config": False,
+        "factorlab": False,
+        "factorlab.runner": False,
+    }
+
+
+def test_check_topn_slice_tool_import_stays_lightweight() -> None:
+    state = _run_python_json(
+        """
+import json
+import sys
+import tools.check_topn_slice
+print(json.dumps({
+    "config": "config" in sys.modules,
+    "pandas": "pandas" in sys.modules,
+}))
+"""
+    )
+
+    assert state == {
+        "config": False,
+        "pandas": False,
     }
 
 

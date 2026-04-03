@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tools.evaluate_factor as evaluate_factor
+import tools.validate_strategy as validate_strategy
+
+
+pytestmark = pytest.mark.unit
+
+
+def test_validate_strategy_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, capsys) -> None:
+    fake_cfg = SimpleNamespace(strategy=SimpleNamespace(module="strategies.builtin.offline_smoke"))
+    seen: dict[str, object] = {}
+
+    class _FakeService:
+        def load_protocol(self, path: str):
+            seen["protocol_path"] = path
+            return {"version": "1"}
+
+        def run(self, *, base_cfg, module, protocol, output_root):
+            seen["base_cfg"] = base_cfg
+            seen["module"] = module
+            seen["protocol"] = protocol
+            seen["output_root"] = output_root
+            return {
+                "module": module,
+                "protocol_version": "1",
+                "summary": {"passed": True, "decision": "accept"},
+                "output_root": str(tmp_path / "validation_out"),
+            }
+
+    monkeypatch.setattr(
+        validate_strategy,
+        "_load_validation_deps",
+        lambda: (lambda *, reload=False: fake_cfg, _FakeService),
+    )
+    monkeypatch.setattr(
+        validate_strategy.argparse.ArgumentParser,
+        "parse_args",
+        lambda self: SimpleNamespace(
+            module="strategies.generated.demo",
+            protocol=str(tmp_path / "protocol.json"),
+            output_root=str(tmp_path / "custom_out"),
+        ),
+    )
+
+    rc = validate_strategy.main()
+
+    assert rc == 0
+    assert seen["base_cfg"] is fake_cfg
+    assert seen["module"] == "strategies.generated.demo"
+    assert seen["protocol"] == {"version": "1"}
+    assert seen["output_root"] == (tmp_path / "custom_out")
+    stdout = capsys.readouterr().out
+    assert "decision=accept" in stdout
+
+
+def test_evaluate_factor_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, capsys) -> None:
+    fake_cfg = SimpleNamespace(
+        backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
+        factors=SimpleNamespace(
+            horizons=(1, 5),
+            quantiles=5,
+            min_cross_section_size=10,
+            max_stocks_per_run=20,
+            output_dir=str(tmp_path / "factor_out"),
+        ),
+    )
+    seen: dict[str, object] = {}
+
+    class _FakeRequest:
+        def __init__(self, **kwargs) -> None:
+            seen["request_kwargs"] = kwargs
+
+    class _FakeResult:
+        def to_dict(self) -> dict[str, object]:
+            return {"status": "ok", "factor_ref": "factors.demo"}
+
+    class _FakeRunner:
+        def __init__(self, *, cfg) -> None:
+            seen["runner_cfg"] = cfg
+
+        def evaluate(self, request):
+            seen["request_obj"] = request
+            return _FakeResult()
+
+    monkeypatch.setattr(
+        evaluate_factor,
+        "_load_factor_eval_deps",
+        lambda: (lambda *, reload=False: fake_cfg, _FakeRequest, _FakeRunner),
+    )
+    monkeypatch.setattr(
+        evaluate_factor.argparse.ArgumentParser,
+        "parse_args",
+        lambda self: SimpleNamespace(
+            factor_ref="factors.demo",
+            start="20240201",
+            end="20240228",
+            train_end="20240215",
+            validation_end="20240220",
+            horizons="1,10",
+            quantiles=7,
+            min_cross_section_size=12,
+            max_stocks=30,
+            output_dir=str(tmp_path / "out"),
+            stock=["000001.SZ", "000002.SZ"],
+            register=True,
+            neutralize_size=True,
+            neutralize_industry=False,
+        ),
+    )
+
+    rc = evaluate_factor.main()
+
+    assert rc == 0
+    assert seen["runner_cfg"] is fake_cfg
+    assert seen["request_kwargs"] == {
+        "factor_ref": "factors.demo",
+        "start_time": "20240201",
+        "end_time": "20240228",
+        "horizons": (1, 10),
+        "quantiles": 7,
+        "min_cross_section_size": 12,
+        "max_stocks": 30,
+        "output_dir": str(tmp_path / "out"),
+        "register": True,
+        "neutralize_size": True,
+        "neutralize_industry": False,
+        "train_end_time": "20240215",
+        "validation_end_time": "20240220",
+        "limit_stock_codes": ("000001.SZ", "000002.SZ"),
+    }
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "ok"

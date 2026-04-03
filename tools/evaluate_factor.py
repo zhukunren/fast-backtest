@@ -9,8 +9,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from config import get_config
-from factorlab import FactorEvaluationRequest, FactorResearchRunner
+
+def _load_factor_eval_deps():
+    from config import get_config
+    from factorlab import FactorEvaluationRequest, FactorResearchRunner
+
+    return get_config, FactorEvaluationRequest, FactorResearchRunner
 
 
 def _parse_horizons(raw: str) -> tuple[int, ...]:
@@ -26,6 +30,7 @@ def _parse_horizons(raw: str) -> tuple[int, ...]:
 
 
 def main() -> int:
+    get_config, FactorEvaluationRequest, FactorResearchRunner = _load_factor_eval_deps()
     cfg = get_config(reload=True)
     parser = argparse.ArgumentParser(description="Evaluate a factor module on the configured universe.")
     parser.add_argument("factor_ref", help="Factor module path or Python import path")

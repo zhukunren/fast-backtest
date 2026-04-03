@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -24,6 +25,8 @@ from backtest.results import (
     SignalPipelineResult,
     TradeSegmentsBuildResult,
 )
+
+pytestmark = pytest.mark.integration
 
 
 def _make_cfg(mode: str):
@@ -286,14 +289,15 @@ def test_curve_mode_surfaces_explicit_signal_artifacts_without_store():
             p.stop()
 
     assert result.artifacts is not None
-    assert result.artifacts.signals is not None
-    assert result.artifacts.signals.backtest_summary_df is not None
-    assert result.artifacts.signals.backtest_summary_df.equals(backtest_summary_df)
-    assert result.artifacts.signals.daily_summary_df is not None
-    assert result.artifacts.signals.daily_summary_df.equals(daily_summary_df)
-    assert result.artifacts.topn_segments is not None
-    assert result.artifacts.topn_segments.all_trade_dates_df.equals(all_trade_dates_df)
-    assert result.artifacts.topn_segments.topn_trade_segments_summary_df.equals(topn_trade_segments_summary_df)
+    assert result.backtest_summary_df_or_none() is not None
+    assert result.backtest_summary_df_or_none().equals(backtest_summary_df)
+    assert result.signal_daily_summary_df_or_none() is not None
+    assert result.signal_daily_summary_df_or_none().equals(daily_summary_df)
+    assert result.topn_trade_segments_summary_df_or_none() is not None
+    assert result.topn_trade_segments_summary_df_or_none().equals(topn_trade_segments_summary_df)
+    assert result.topn_trade_segments_df_or_none() is not None
+    assert result.topn_trade_segments_df_or_none().equals(topn_trade_segments_df)
+    assert result.require_artifacts().topn_segments_or_empty().all_trade_dates_df.equals(all_trade_dates_df)
 
 
 def test_fast_pipeline_skips_strategy_spec_and_artifact_writes():
@@ -590,9 +594,9 @@ def test_assess_mode_ignores_topn_trade_segment_failures():
     assert "交易笔数" in out.columns
     assert "TopN后交易段交易笔数" not in out.columns
     assert result.artifacts is not None
-    assert result.artifacts.topn_segments is not None
-    assert isinstance(result.artifacts.topn_segments.topn_trade_segments_summary_df, pd.DataFrame)
-    assert result.artifacts.topn_segments.topn_trade_segments_summary_df.empty
+    summary_df = result.topn_trade_segments_summary_df_or_none()
+    assert isinstance(summary_df, pd.DataFrame)
+    assert summary_df.empty
 
 
 def test_backtest_summary_stats_does_not_log_stale_actual_segment_metrics():

@@ -7,7 +7,7 @@ import configparser
 import os
 from pathlib import Path
 
-from .loader_utils import pick_bool, pick_float, pick_int, pick_text
+from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text
 from .models import BacktestConfig, JoblibConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
 from .parsing import parse_int, pick_env, resolve_path
 
@@ -60,11 +60,11 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
     ).strip() or "688766.SH"
     start_time = pick_env("START_TIME", parser.get("backtest", "start_time", fallback="20240101")).strip() or "20240101"
     end_time = pick_env("END_TIME", parser.get("backtest", "end_time", fallback="20251231")).strip() or "20251231"
-    offset_raw = parser.get("backtest", "offset_days", fallback="0")
-    if "OFFSET_DAYS" in os.environ:
-        offset_raw = os.environ.get("OFFSET_DAYS", "0")
-    elif "LOOKBACK_DAYS" in os.environ:
-        offset_raw = os.environ.get("LOOKBACK_DAYS", "0")
+    offset_raw = pick_env_aliases(
+        "OFFSET_DAYS",
+        "LOOKBACK_DAYS",
+        fallback=parser.get("backtest", "offset_days", fallback="0"),
+    )
     offset_days = parse_int(str(offset_raw).strip() or "0", 0)
 
     prefixes_raw = parser.get("backtest", "universe_prefixes", fallback="300,301,688")

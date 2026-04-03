@@ -4,6 +4,8 @@ import configparser
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -19,6 +21,9 @@ from config.sections import (
     build_trade_constraints,
     build_tushare,
 )
+
+
+pytestmark = pytest.mark.unit
 
 
 def _parser(data: dict[str, dict[str, str]]) -> configparser.ConfigParser:
@@ -125,6 +130,28 @@ def test_build_tushare_prefers_alt_env_token_and_backtest_window(monkeypatch) ->
     assert cfg.token == "token-from-alt-env"
     assert cfg.trade_cal_start == "20240115"
     assert cfg.trade_cal_end == "20240215"
+
+
+def test_build_tushare_prefers_primary_env_token_over_alt(monkeypatch) -> None:
+    monkeypatch.setenv("TUSHARE_TOKEN", "token-from-primary-env")
+    monkeypatch.setenv("TS_TOKEN", "token-from-alt-env")
+    backtest_cfg = build_backtest(
+        _parser(
+            {
+                "backtest": {
+                    "start_time": "20240115",
+                    "end_time": "20240215",
+                }
+            }
+        )
+    )
+
+    cfg = build_tushare(
+        _parser({"tushare": {"token": "fallback-token"}}),
+        backtest=backtest_cfg,
+    )
+
+    assert cfg.token == "token-from-primary-env"
 
 
 def test_build_factors_sorts_horizons_and_clamps_bounds(monkeypatch) -> None:

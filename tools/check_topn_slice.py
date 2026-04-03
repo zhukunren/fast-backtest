@@ -3,7 +3,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-import pandas as pd
+
+def _load_pandas():
+    import pandas as pd
+
+    return pd
 
 
 def _candidate_default_paths() -> list[Path]:
@@ -45,6 +49,7 @@ def _resolve_input_path(path_arg: str | None) -> Path:
 
 
 def _normalize_trade_dates(df: pd.DataFrame) -> pd.DataFrame:
+    pd = _load_pandas()
     out = df.copy()
     out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.normalize()
     return out
@@ -64,6 +69,7 @@ def _sort_slice(slice_df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _nearest_dates(df: pd.DataFrame, target_date: pd.Timestamp, *, limit: int = 5) -> pd.DataFrame:
+    pd = _load_pandas()
     if df.empty:
         return pd.DataFrame(columns=["trade_date", "rows"])
     grouped = (
@@ -82,6 +88,7 @@ def _nearest_dates(df: pd.DataFrame, target_date: pd.Timestamp, *, limit: int = 
 
 
 def _build_slice(path: Path, trade_date: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    pd = _load_pandas()
     df = pd.read_csv(path)
     if "trade_date" not in df.columns or "stock_code" not in df.columns:
         raise KeyError("merged_signals.csv missing trade_date/stock_code columns")

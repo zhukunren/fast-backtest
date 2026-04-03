@@ -3,11 +3,16 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app
+
+
+pytestmark = pytest.mark.unit
 
 
 def test_run_application_loads_default_deps_and_runs_session(monkeypatch) -> None:

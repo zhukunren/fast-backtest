@@ -4,11 +4,16 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app.runtime_bootstrap_service as bootstrap_module
+
+
+pytestmark = pytest.mark.unit
 
 
 class _LoggerStub:
