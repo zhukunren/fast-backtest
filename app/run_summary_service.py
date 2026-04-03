@@ -37,10 +37,10 @@ class RunSummaryService:
         ctx.raw_print(f"总耗时: {time.time() - ctx.start_ts:.2f} 秒")
 
         if run_mode == "assess":
-            self.print_assess_summary(ctx, result.summary_df_or_none())
+            self.print_assess_summary(ctx, result.backtest_summary_df_or_none())
             return
 
-        merged_df = result.data
+        merged_df = result.merged_df_or_none()
         if merged_df is None or merged_df.empty or result.final_net_value is None or result.max_drawdown is None:
             return
 

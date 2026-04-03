@@ -65,6 +65,17 @@ def require_explicit_artifacts(
     raise ValueError(error_msg)
 
 
+def _resolved_trades_df(artifacts: PortfolioArtifacts) -> pd.DataFrame | None:
+    df = artifacts.trade_segments_df_or_none()
+    if isinstance(df, pd.DataFrame) and not df.empty:
+        return df
+    return artifacts.trade_segments_summary_df_or_none()
+
+
+def _sorted_return_frames(artifacts: PortfolioArtifacts) -> list[tuple[str, pd.DataFrame]]:
+    return artifacts.sorted_return_date_with_returns_items()
+
+
 def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
     df = artifacts.merged_df
     if not isinstance(df, pd.DataFrame) or df.empty or "trade_date" not in df.columns:
@@ -99,9 +110,7 @@ def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | N
 
 
 def build_trades_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
-    df = artifacts.trade_segments_df_or_none()
-    if not isinstance(df, pd.DataFrame) or df.empty:
-        df = artifacts.trade_segments_summary_df_or_none()
+    df = _resolved_trades_df(artifacts)
     if not isinstance(df, pd.DataFrame) or df.empty:
         return None
     return {
@@ -111,14 +120,8 @@ def build_trades_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None
 
 
 def build_positions_payload(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
-    rwr = artifacts.return_date_with_returns_dict_or_none()
-    if not isinstance(rwr, dict) or not rwr:
-        return []
-
     result: list[dict[str, Any]] = []
-    for name, df in sorted(rwr.items(), key=lambda x: str(x[0]).casefold()):
-        if not isinstance(df, pd.DataFrame) or df.empty:
-            continue
+    for name, df in _sorted_return_frames(artifacts):
         keep_cols = []
         for col in (
             "trade_date", "stock_code", "direction", "open", "close",
@@ -137,14 +140,8 @@ def build_positions_payload(artifacts: PortfolioArtifacts) -> list[dict[str, Any
 
 
 def build_daily_holdings_payload(artifacts: PortfolioArtifacts) -> dict[str, list[dict[str, Any]]] | None:
-    rwr = artifacts.return_date_with_returns_dict_or_none()
-    if not isinstance(rwr, dict) or not rwr:
-        return None
-
     frames = []
-    for slot_name, df in sorted(rwr.items(), key=lambda x: str(x[0]).casefold()):
-        if not isinstance(df, pd.DataFrame) or df.empty:
-            continue
+    for slot_name, df in _sorted_return_frames(artifacts):
         slot_label = slot_name.replace("df_", "").replace("_with_returns", "").replace("_", "-")
         if "trade_date" not in df.columns or "stock_code" not in df.columns:
             continue

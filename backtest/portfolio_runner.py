@@ -571,8 +571,46 @@ class PortfolioBacktestRunner:
             topn_trade_segments_summary_df=topn_trade_segments_summary_df,
         )
 
+    @staticmethod
+    def _resolve_start_ts(start_ts: float | None) -> float:
+        return time.time() if start_ts is None else start_ts
+
+    @staticmethod
+    def _duration_since(start_ts: float) -> float:
+        return time.time() - start_ts
+
+    def _build_mode_result(
+        self,
+        *,
+        mode: str,
+        data: pd.DataFrame | None,
+        artifacts: PortfolioArtifacts | None,
+        start_ts: float,
+        signal_stock_count: int = 0,
+        actual_trade_segments_summary_df: pd.DataFrame | None = None,
+    ) -> PortfolioRunResult:
+        return PortfolioRunResult.from_data(
+            mode=mode,
+            data=data,
+            artifacts=artifacts,
+            signal_stock_count=signal_stock_count,
+            duration_sec=self._duration_since(start_ts),
+            actual_trade_segments_summary_df=actual_trade_segments_summary_df,
+        )
+
+    def _log_curve_result_summary(self, result: PortfolioRunResult) -> None:
+        if self.logger is None or result.final_net_value is None or result.max_drawdown is None:
+            return
+        self.logger.info(
+            "run_portfolio_backtest_result summary run_id=%s return=%.6f drawdown=%.6f duration=%.2f",
+            self.run_id,
+            result.final_net_value - 1.0,
+            result.max_drawdown,
+            float(result.duration_sec or 0.0),
+        )
+
     def _run_curve_mode(self, *, start_ts: float | None = None) -> PortfolioRunResult:
-        start_ts = time.time() if start_ts is None else start_ts
+        start_ts = self._resolve_start_ts(start_ts)
         pipeline_result = self.signal_pipeline.run(
             compute_metrics_override=bool(self.cfg.run.compute_metrics),
             build_topn_trade_segments=bool(self.cfg.run.build_topn_trade_segments_report),
@@ -586,13 +624,12 @@ class PortfolioBacktestRunner:
         if bool(self.cfg.run.compute_metrics):
             self._print_backtest_summary_stats(results)
         if stage_inputs.top10_df is None:
-            artifacts = self._build_artifacts(pipeline_result=pipeline_result)
-            return PortfolioRunResult.from_data(
+            return self._build_mode_result(
                 mode="curve",
                 data=None,
-                artifacts=artifacts,
+                artifacts=self._build_artifacts(pipeline_result=pipeline_result),
                 signal_stock_count=len(results),
-                duration_sec=time.time() - start_ts,
+                start_ts=start_ts,
             )
 
         stage_result = stage_inputs.run_stage(self.portfolio_stage)
@@ -604,26 +641,19 @@ class PortfolioBacktestRunner:
         if bool(self.cfg.run.plot_net_value) and merged_df is not None and not merged_df.empty:
             with self.timer.measure("plot_net_value"):
                 _load_net_value_plotter()(merged_df)
-        result = PortfolioRunResult.from_data(
+        result = self._build_mode_result(
             mode="curve",
             data=merged_df,
             artifacts=artifacts,
             signal_stock_count=len(results),
-            duration_sec=time.time() - start_ts,
+            start_ts=start_ts,
             actual_trade_segments_summary_df=artifacts.trade_segments_summary_df_or_none(),
         )
-        if self.logger is not None and result.final_net_value is not None and result.max_drawdown is not None:
-            self.logger.info(
-                "run_portfolio_backtest_result summary run_id=%s return=%.6f drawdown=%.6f duration=%.2f",
-                self.run_id,
-                result.final_net_value - 1.0,
-                result.max_drawdown,
-                float(result.duration_sec or 0.0),
-            )
+        self._log_curve_result_summary(result)
         return result
 
     def _run_assess_mode_result(self, *, start_ts: float | None = None) -> PortfolioRunResult:
-        start_ts = time.time() if start_ts is None else start_ts
+        start_ts = self._resolve_start_ts(start_ts)
         pipeline_result = self.signal_pipeline.run(
             compute_metrics_override=False,
             build_topn_trade_segments=False,
@@ -633,11 +663,11 @@ class PortfolioBacktestRunner:
         )
         stage_inputs = _StageInputs.from_pipeline_result(pipeline_result)
         if stage_inputs.top10_df is None:
-            return PortfolioRunResult(
+            return self._build_mode_result(
                 mode="assess",
                 data=None,
                 artifacts=self._build_artifacts(pipeline_result=pipeline_result),
-                duration_sec=time.time() - start_ts,
+                start_ts=start_ts,
             )
 
         topn_trade_segments_df = None
@@ -681,17 +711,17 @@ class PortfolioBacktestRunner:
         )
 
         if summary_df is None or summary_df.empty:
-            return PortfolioRunResult(
+            return self._build_mode_result(
                 mode="assess",
                 data=None,
                 artifacts=artifacts,
-                duration_sec=time.time() - start_ts,
+                start_ts=start_ts,
             )
-        return PortfolioRunResult(
+        return self._build_mode_result(
             mode="assess",
             data=summary_df,
             artifacts=artifacts,
-            duration_sec=time.time() - start_ts,
+            start_ts=start_ts,
         )
 
     def _log_run_header(self) -> None:

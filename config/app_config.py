@@ -68,49 +68,39 @@ def _build_parser(config_dir: Path, repo_root: Path) -> configparser.ConfigParse
     return parser
 
 
+def _build_section(name: str, fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except Exception as exc:
+        raise ConfigurationError(f"load_config.{name} 解析失败: {exc}") from exc
+
+
+def _load_sections(parser: configparser.ConfigParser, *, repo_root: Path) -> dict[str, object]:
+    backtest = _build_section("backtest", build_backtest, parser)
+    return {
+        "paths": _build_section("paths", build_paths, parser, repo_root=repo_root),
+        "backtest": backtest,
+        "run": _build_section("run", build_run, parser),
+        "joblib": _build_section("joblib", build_joblib, parser),
+        "performance": _build_section("performance", build_performance, parser),
+        "strategy": _build_section("strategy", build_strategy, parser),
+        "mysql": _build_section("mysql", build_mysql, parser),
+        "tushare": _build_section("tushare", build_tushare, parser, backtest=backtest),
+        "ai": _build_section("ai", build_ai, parser),
+        "diagnostics": _build_section("diagnostics", build_diagnostics, parser),
+        "factors": _build_section("factors", build_factors, parser),
+        "transaction_cost": _build_section("transaction_cost", build_transaction_cost, parser),
+        "portfolio": _build_section("portfolio", build_portfolio, parser),
+        "trade_constraints": _build_section("trade_constraints", build_trade_constraints, parser),
+    }
+
+
 def load_config() -> AppConfig:
     try:
         config_dir = Path(__file__).resolve().parent
         repo_root = config_dir.parent
         parser = _build_parser(config_dir, repo_root)
-
-        def _sec(name: str, fn, *args, **kwargs):
-            try:
-                return fn(*args, **kwargs)
-            except Exception as exc:
-                raise ConfigurationError(f"load_config.{name} 解析失败: {exc}") from exc
-
-        paths = _sec("paths", build_paths, parser, repo_root=repo_root)
-        backtest = _sec("backtest", build_backtest, parser)
-        run = _sec("run", build_run, parser)
-        joblib_cfg = _sec("joblib", build_joblib, parser)
-        perf = _sec("performance", build_performance, parser)
-        strategy = _sec("strategy", build_strategy, parser)
-        mysql = _sec("mysql", build_mysql, parser)
-        tushare = _sec("tushare", build_tushare, parser, backtest=backtest)
-        ai = _sec("ai", build_ai, parser)
-        diagnostics = _sec("diagnostics", build_diagnostics, parser)
-        factors = _sec("factors", build_factors, parser)
-        transaction_cost = _sec("transaction_cost", build_transaction_cost, parser)
-        portfolio = _sec("portfolio", build_portfolio, parser)
-        trade_constraints = _sec("trade_constraints", build_trade_constraints, parser)
-
-        return AppConfig(
-            paths=paths,
-            backtest=backtest,
-            run=run,
-            joblib=joblib_cfg,
-            performance=perf,
-            strategy=strategy,
-            mysql=mysql,
-            tushare=tushare,
-            ai=ai,
-            diagnostics=diagnostics,
-            factors=factors,
-            transaction_cost=transaction_cost,
-            portfolio=portfolio,
-            trade_constraints=trade_constraints,
-        )
+        return AppConfig(**_load_sections(parser, repo_root=repo_root))
     except ConfigurationError:
         raise
     except Exception as exc:

@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+import configparser
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from config.sections import (
+    build_ai,
+    build_backtest,
+    build_factors,
+    build_mysql,
+    build_paths,
+    build_portfolio,
+    build_run,
+    build_trade_constraints,
+    build_tushare,
+)
+
+
+def _parser(data: dict[str, dict[str, str]]) -> configparser.ConfigParser:
+    parser = configparser.ConfigParser()
+    parser.read_dict(data)
+    return parser
+
+
+def test_build_paths_resolves_output_dirs_from_data_root(tmp_path: Path, monkeypatch) -> None:
+    for name in (
+        "DATA_ROOT",
+        "SIGNAL_DATA_DIR",
+        "STOCK_DATA_DIR",
+        "TRADE_DATA_DIR",
+        "RETURN_DATE_DIR",
+        "RETURN_DATE_WITH_RETURNS_DIR",
+        "NET_VALUE_UNIQUE_DATE_DIR",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    cfg = build_paths(
+        _parser(
+            {
+                "paths": {
+                    "data_root": "runtime_data",
+                    "signal_data": "signals",
+                    "stock_data": "stocks",
+                    "trade_data": "trades",
+                    "return_date": "returns",
+                    "return_date_with_returns": "returns_wr",
+                    "net_value_unique_date": "nv",
+                }
+            }
+        ),
+        repo_root=tmp_path,
+    )
+
+    assert cfg.data_root == (tmp_path / "runtime_data").resolve()
+    assert cfg.signal_data == (cfg.data_root / "signals").resolve()
+    assert cfg.stock_data == (cfg.data_root / "stocks").resolve()
+    assert cfg.trade_data == (cfg.data_root / "trades").resolve()
+
+
+def test_build_run_prefers_env_override_and_normalizes_alias(monkeypatch) -> None:
+    monkeypatch.setenv("RUN_MODE", "signal")
+    run_cfg = build_run(_parser({"run": {"run_mode": "curve"}}))
+    assert run_cfg.run_mode == "single"
+
+
+def test_build_backtest_prefers_offset_days_env_over_lookback(monkeypatch) -> None:
+    parser = _parser({"backtest": {"offset_days": "3"}})
+    monkeypatch.setenv("LOOKBACK_DAYS", "9")
+    monkeypatch.setenv("OFFSET_DAYS", "11")
+
+    cfg = build_backtest(parser)
+
+    assert cfg.offset_days == 11
+
+
+def test_build_mysql_uses_custom_password_env(monkeypatch) -> None:
+    monkeypatch.setenv("CUSTOM_DB_PASSWORD", "secret-from-env")
+    cfg = build_mysql(
+        _parser(
+            {
+                "mysql": {
+                    "password_env": "CUSTOM_DB_PASSWORD",
+                    "password": "fallback-password",
+                }
+            }
+        )
+    )
+
+    assert cfg.password == "secret-from-env"
+
+
+def test_build_ai_uses_provider_specific_defaults(monkeypatch) -> None:
+    monkeypatch.delenv("AI_MODEL", raising=False)
+    monkeypatch.delenv("AI_BASE_URL", raising=False)
+    cfg = build_ai(_parser({"ai": {"provider": "openai"}}))
+
+    assert cfg.model == "gpt-4o-mini"
+    assert cfg.base_url == "https://api.openai.com/v1"
+
+
+def test_build_tushare_prefers_alt_env_token_and_backtest_window(monkeypatch) -> None:
+    monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
+    monkeypatch.setenv("TS_TOKEN", "token-from-alt-env")
+    backtest_cfg = build_backtest(
+        _parser(
+            {
+                "backtest": {
+                    "start_time": "20240115",
+                    "end_time": "20240215",
+                }
+            }
+        )
+    )
+
+    cfg = build_tushare(
+        _parser({"tushare": {"token": "fallback-token"}}),
+        backtest=backtest_cfg,
+    )
+
+    assert cfg.token == "token-from-alt-env"
+    assert cfg.trade_cal_start == "20240115"
+    assert cfg.trade_cal_end == "20240215"
+
+
+def test_build_factors_sorts_horizons_and_clamps_bounds(monkeypatch) -> None:
+    for name in (
+        "FACTOR_HORIZONS",
+        "FACTOR_QUANTILES",
+        "FACTOR_MIN_CROSS_SECTION_SIZE",
+        "FACTOR_MAX_CORR_WITH_POOL",
+        "FACTOR_NEUTRALIZE_SIZE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    cfg = build_factors(
+        _parser(
+            {
+                "factors": {
+                    "horizons": "20,5,5,1,0",
+                    "quantiles": "1",
+                    "min_cross_section_size": "1",
+                    "max_corr_with_pool": "1.5",
+                    "neutralize_size": "1",
+                }
+            }
+        )
+    )
+
+    assert cfg.horizons == (1, 5, 20)
+    assert cfg.quantiles == 2
+    assert cfg.min_cross_section_size == 2
+    assert cfg.max_corr_with_pool == 1.0
+    assert cfg.neutralize_size is True
+
+
+def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypatch) -> None:
+    monkeypatch.setenv("PORTFOLIO_ENGINE", "BROKER")
+    monkeypatch.setenv("PORTFOLIO_ALLOW_PARTIAL_FILL", "0")
+
+    cfg = build_portfolio(
+        _parser(
+            {
+                "portfolio": {
+                    "slot_assignment_mode": "ROUND_ROBIN",
+                    "group_cap_fallback": "RELAX",
+                }
+            }
+        )
+    )
+
+    assert cfg.engine == "broker"
+    assert cfg.slot_assignment_mode == "round_robin"
+    assert cfg.group_cap_fallback == "relax"
+    assert cfg.allow_partial_fill is False
+
+
+def test_build_trade_constraints_honors_env_override_for_next_bar(monkeypatch) -> None:
+    monkeypatch.setenv("TC_REQUIRE_NEXT_BAR", "0")
+
+    cfg = build_trade_constraints(
+        _parser(
+            {
+                "trade_constraints": {
+                    "enable_limit": "1",
+                    "require_next_bar": "1",
+                }
+            }
+        )
+    )
+
+    assert cfg.enable_limit is True
+    assert cfg.require_next_bar is False

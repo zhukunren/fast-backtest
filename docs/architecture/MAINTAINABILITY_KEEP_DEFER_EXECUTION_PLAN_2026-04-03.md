@@ -1,0 +1,358 @@
+# 可维护性改造保留/延期执行计划（2026-04-03）
+
+本文件替代 2026-04 那组“大而全”改造规划，作为当前唯一生效的精简执行版本。
+
+核心目标只有一条：
+
+- 在不降低性能的前提下，持续提升可读性、可维护性、可扩展性，为后续重构留出清晰边界。
+
+当前结论：
+
+- 保留低风险、可验证、能直接改善代码理解成本的改造。
+- 延期高抽象、高框架化、会明显增加复杂度的改造。
+- 热路径与主执行链优先保持稳定，不为“看起来更分层”而新增层级。
+
+---
+
+## 1. 执行原则
+
+1. **性能优先**
+   - 默认假设性能余量紧张。
+   - 2026-04-03 本地执行 `python tools/perf_smoke.py` 报告 `0.683s`，相对基线 `0.540s` 已超 20% 容差；在基线重新确认前，不引入新的框架层。
+
+2. **渐进式、小步提交**
+   - 只做可以独立回滚的小改造。
+   - 单次改动优先聚焦一个边界、一类重复逻辑或一个明显的可读性痛点。
+
+3. **保留现有稳定边界**
+   - `app/backtest_session_service.py` 继续作为唯一 session orchestrator。
+   - `backtest/portfolio_runner.py` 继续作为主回测 orchestration 单点。
+   - `backtest/results.py` 继续作为显式结果对象契约中心。
+
+4. **不为抽象而抽象**
+   - 没有两个以上真实调用方、没有重复分叉演化、没有明确测试/性能收益时，不新增 facade / manager / pipeline / container / plugin 层。
+
+5. **验证先于宣称**
+   - 文档里的每个“已完成”都必须对应可复现验证命令。
+   - 若触碰交易/合并语义，必须追加固定切片核验。
+
+---
+
+## 2. 保留执行项
+
+### K1. 结果契约与消费侧可读性收口
+
+保留原因：
+
+- 这是当前最直接影响 `app/`、`web/`、`ai/` 理解成本的区域。
+- 现有显式结果对象方向是对的，但消费侧仍有局部回退逻辑和命名理解成本。
+
+保留范围：
+
+- 继续沿用 `BatchBacktestResult` / `SignalPipelineResult` / `PortfolioArtifacts` / `PortfolioRunResult`。
+- 允许新增少量私有 helper 或显式访问器，收口重复判空/回退逻辑。
+- 允许补文档，明确“哪个结果对象给谁用”。
+
+明确不做：
+
+- 不引入通用 `BacktestResult` 大对象。
+- 不把显式结果对象退化成 `dict + _extras + get(key)`。
+- 不为了减少字段数而牺牲阶段语义。
+
+建议落点：
+
+- `backtest/results.py`
+- `app/run_summary_service.py`
+- `app/diagnostics_service.py`
+- `web/exporter.py`
+- `ai/backtest_executor.py`
+
+完成标准：
+
+- 消费侧不再重复维护同一套 artifacts 判空/回退逻辑。
+- 文档能明确说明每类结果对象的职责和消费边界。
+- 不破坏现有公开入口与产物结构。
+
+### K2. 配置解析瘦身，但保持当前运行时模型
+
+保留原因：
+
+- `config/sections.py` 体量偏大，维护成本高。
+- 这是可读性和局部可测试性问题，适合小步拆分。
+
+保留范围：
+
+- 保留 `AppConfig` dataclass 模型。
+- 保留当前 INI + 环境变量覆盖语义。
+- 保留 `pydantic_validate=1` 的按需校验链，不把 Pydantic 拉回启动主路径。
+- 允许把 `config/sections.py` 进一步拆成若干低风险子模块，或按领域重组内部 helper。
+
+明确不做：
+
+- 不引入 `BaseSettings` 作为默认配置加载主入口。
+- 不要求一次性迁移全部配置模型。
+- 不新增运行期 DI container。
+
+建议落点：
+
+- `config/app_config.py`
+- `config/sections.py`
+- `config/parsing.py`
+- `config/models.py`
+
+完成标准：
+
+- 配置加载行为保持一致。
+- 配置解析代码比当前更容易定位和测试。
+- 默认运行时不新增 Pydantic 启动成本。
+
+### K3. 薄 orchestration 继续精修，但禁止新增层级
+
+保留原因：
+
+- `app/` 和 `backtest/` 主编排链仍有局部重复和跳转成本。
+- 这类问题适合私有 helper 收口，不需要新的架构模式。
+
+保留范围：
+
+- 只在单文件内部或同目录 helper 内做轻整理。
+- 允许提炼私有函数、纯计算 helper、局部 dataclass。
+- 允许补针对性守卫测试，冻结当前边界。
+
+明确不做：
+
+- 不引入责任链/管道框架。
+- 不把 session 主链切碎成多级 service/factory。
+- 不把 `portfolio_runner` 改造成新的调度框架。
+
+建议落点：
+
+- `app/backtest_session_service.py`
+- `app/runtime_bootstrap_service.py`
+- `backtest/portfolio_runner.py`
+
+完成标准：
+
+- 主入口保持单点可读。
+- 局部重复减少，但调用链没有新增跳转层数。
+- 热路径计算函数不因“整洁架构”被包更多层。
+
+### K4. 验证与文档索引收口
+
+保留原因：
+
+- 当前仓库文档很多，真正有价值的是“当前真实架构 + 当前执行计划 + 可复现验证命令”。
+- 需要减少计划文档本身的维护成本。
+
+保留范围：
+
+- 只维护少量正在生效的计划文档。
+- 文档索引聚焦“先看什么、现在哪份文档有效”。
+- 每次边界变化同步更新 `docs/README.md`、`docs/architecture/README.md`，必要时更新 `docs/architecture/CURRENT_ARCHITECTURE.md`。
+
+明确不做：
+
+- 不再维护周报式大表格、签字表、庆祝清单。
+- 不再拆出多份未来阶段长文档。
+
+完成标准：
+
+- 新人能快速找到当前有效计划。
+- 文档数量不再继续膨胀。
+- 文档描述与代码边界一致。
+
+---
+
+## 3. 延期项
+
+以下事项统一标记为 `deferred`，当前不进入实施：
+
+### D1. 责任链/通用管道框架
+
+延期原因：
+
+- 与当前“单一 orchestrator + 局部 helper”方向冲突。
+- 会增加跳转层级、调试成本和性能风险。
+
+只有在以下条件同时满足时才允许重新评估：
+
+- session 主链再次出现明确的多调用场景；
+- 私有 helper 收口已经无法继续降低复杂度；
+- 有单独的性能预算和回滚方案。
+
+### D2. Repository + 依赖注入容器
+
+延期原因：
+
+- 当前数据访问点分散范围广，迁移成本高。
+- 额外抽象层和 DataFrame 拷贝缓存很容易打到热路径。
+
+重新评估前提：
+
+- 真实出现“生产级双数据源切换”需求；
+- 已明确调用面清单；
+- 有按模块迁移方案，而不是一次性全域改造。
+
+### D3. AI / Factor / Research / Web 插件化
+
+延期原因：
+
+- 当前仓库并不存在成熟的应用插件生命周期框架。
+- 会显著提高系统复杂度和维护成本。
+
+重新评估前提：
+
+- 真的需要第三方扩展或独立发布的插件边界；
+- 先有稳定命令、配置、生命周期契约；
+- 不是为了“架构更漂亮”而做。
+
+### D4. 事件总线/事件驱动架构
+
+延期原因：
+
+- 当前模块协作关系仍以显式调用链为主。
+- 引入事件总线会降低可追踪性，并增加隐式依赖。
+
+重新评估前提：
+
+- 至少存在多个独立订阅者且显式调用链已明显失控；
+- 有清晰的同步/异步、失败处理、顺序语义定义；
+- 有事件级测试与性能验证方案。
+
+### D5. 全量 Pydantic Settings 化
+
+延期原因：
+
+- 与当前启动链瘦身工作冲突。
+- 普通运行默认不应为配置框架化支付额外启动成本。
+
+重新评估前提：
+
+- 当前 dataclass + parser 模型确实无法支撑新增配置复杂度；
+- 已证明收益明显高于启动成本与迁移成本。
+
+### D6. 9 个月统一大计划
+
+延期原因：
+
+- 当前仓库更适合短周期、可回滚、低风险计划。
+- 长计划在本项目里很容易变成文档负担。
+
+重新评估前提：
+
+- 团队规模、职责分工、交付周期都发生明显变化。
+
+---
+
+## 4. 执行顺序
+
+本轮只保留一个短周期执行序列：
+
+### Phase A. 基线确认与范围冻结（0.5-1 天）
+
+- 记录当前有效计划为本文件。
+- 删除已废弃的大规划文档。
+- 跑一轮基线验证，确认当前性能与回归状态。
+
+### Phase B. 结果契约/消费侧收口（2-4 天）
+
+- 优先处理 `app/`、`web/`、`ai/` 对结果对象的重复消费逻辑。
+- 只做显式契约增强和私有 helper 收口。
+
+### Phase C. 配置解析瘦身（2-4 天）
+
+- 以 `config/sections.py` 为中心做小步拆分或整理。
+- 保持外部行为与默认性能不变。
+
+### Phase D. 文档回填与守卫测试（1-2 天）
+
+- 同步索引与必要边界说明。
+- 为新收口的边界补最小守卫测试。
+- 完成总回归。
+
+总原则：
+
+- 如果 Phase B/C 中任一步出现性能或语义风险，立即停在当前阶段，不继续往后推。
+
+---
+
+## 5. 统一验收命令
+
+默认最小验收：
+
+```powershell
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+```
+
+如修改 session / app / web 边界，追加对应 targeted pytest。
+
+如修改交易、合并、信号语义，必须追加：
+
+```powershell
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+```
+
+建议按改动范围追加：
+
+```powershell
+python -m pytest tests/test_import_boundaries.py -q
+python -m pytest tests/test_backtest_session_service.py tests/test_session_override_boundaries.py -q
+python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
+```
+
+最终通过条件：
+
+- targeted pytest 通过；
+- `python tests/test_offline_smoke.py` 通过；
+- 若触碰交易语义，`check_topn_slice.py` 通过；
+- `python tools/perf_smoke.py` 不得超出容差，或必须先解释并修复基线差异。
+
+---
+
+## 6. 进入延期项前的门槛
+
+任何延期项如果要重新开启，必须先补一页以内的 mini proposal，至少回答：
+
+1. 当前真实痛点是什么，证据是什么？
+2. 为什么现有“薄 orchestration + helper 收口”已经不够？
+3. 新抽象层会增加哪些复杂度？
+4. 对冷启动、单次回测、热路径会有什么影响？
+5. 回滚路径和最小验证命令是什么？
+
+没有这五项，不立项。
+
+---
+
+## 7. 当前状态
+
+- 本文件生效后，2026-04 那组全面改造规划文档全部视为废弃并删除。
+- 当前生效策略：继续做，但只做低风险、可验证、性能可守的可维护性改造。
+
+## 8. 进度日志
+
+- 2026-04-03 Batch A completed
+  - 已新增 `tests/test_config_sections.py`
+  - 已为配置段加载补上 env 覆盖、provider 默认值、路径解析等最小守卫测试
+
+- 2026-04-03 Batch B completed
+  - `PortfolioRunResult` 已补充常用读侧访问器，减少 `app/` 与 `ai/` 消费侧直接解包
+  - `BacktestDiagnosticsService` / `RunSummaryService` 已切到新的 run-result 访问入口
+
+- 2026-04-03 Batch C completed
+  - `web/exporter.py` 已收口交易段与持仓 payload 的重复取数逻辑
+
+- 2026-04-03 Batch D completed
+  - `config/sections.py` 已拆成 runtime/integrations/trading 三个内部模块
+  - `config/loader_utils.py` 已集中承接通用 loader helper
+  - `config/sections.py` 保留稳定 re-export 边界，避免影响外部调用
+
+- 2026-04-03 Batch E completed
+  - `app/backtest_session_service.py` 已把 running metadata callback 收口到私有 helper，session 主链更线性
+  - `backtest/portfolio_runner.py` 已新增私有 mode-result helper，收口 curve/assess 的 duration/result 构造重复
+  - `backtest/portfolio_runner.py` 已把 curve 模式结果摘要日志收口到单点 helper，保持单文件 orchestration 不变
+
+- 2026-04-03 Batch F completed
+  - `tests/test_run_modes.py` 已补无 TopN 分支守卫，冻结 curve/assess 在 artifacts-only 路径下不得误触发 portfolio stage
+  - `tests/test_config_sections.py` 已补 tushare / factors / portfolio / trade_constraints 守卫测试
+  - 本轮 targeted regression：`python -m pytest tests/test_backtest_session_service.py tests/test_session_override_boundaries.py tests/test_run_modes.py tests/test_assess_broker_mode.py tests/test_application_diagnostics.py tests/test_application_assess_summary.py tests/test_config_sections.py tests/test_import_boundaries.py -q` -> `70 passed`

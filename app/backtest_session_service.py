@@ -45,6 +45,10 @@ def _write_session_running_metadata(ctx: RuntimeContext) -> dict[str, Any]:
     )
 
 
+def _make_running_meta_callback(ctx: RuntimeContext) -> Callable[[], dict[str, Any]]:
+    return lambda: _write_session_running_metadata(ctx)
+
+
 def _run_backtest_execution(
     ctx: RuntimeContext,
     strategy,
@@ -119,10 +123,8 @@ def run_backtest_session(
         spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
         ctx.strategy_spec = spec
         ctx.risk_cfg = risk_cfg
-        ctx.meta = _write_session_running_metadata(ctx)
-
-        def ensure_meta() -> dict[str, Any]:
-            return _write_session_running_metadata(ctx)
+        ensure_meta = _make_running_meta_callback(ctx)
+        ctx.meta = ensure_meta()
 
         result = _run_backtest_execution(
             ctx,

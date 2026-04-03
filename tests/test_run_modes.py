@@ -340,6 +340,45 @@ def test_fast_pipeline_skips_strategy_spec_and_artifact_writes():
     write_artifacts.assert_not_called()
 
 
+def test_curve_mode_returns_artifacts_only_when_signal_pipeline_has_no_topn():
+    cfg = _make_cfg(mode="curve")
+    spec = _make_spec()
+    policy = _make_policy()
+    risk_cfg = _make_risk_cfg()
+    pipeline_result = SignalPipelineResult.without_topn(
+        stock_results=[{"stock_code": "000001.SZ"}, {"stock_code": "000002.SZ"}],
+        backtest_summary_df=pd.DataFrame([{"stock_code": "000001.SZ", "交易笔数": 1}]),
+        daily_summary_df=pd.DataFrame(
+            [{"trade_date": pd.Timestamp("2024-01-02"), "signal_cnt": 2, "candidate_cnt": 2, "top_cnt": 0}]
+        ),
+    )
+
+    with (
+        patch("backtest.portfolio_runner._load_write_strategy_spec", return_value=lambda *args, **kwargs: None),
+        patch.object(SignalPipelineRunner, "run", return_value=pipeline_result),
+        patch.object(
+            PortfolioStageRunner,
+            "run",
+            side_effect=AssertionError("curve mode should not call PortfolioStageRunner.run without topn"),
+        ),
+    ):
+        result = run_portfolio_backtest_result(
+            "20240101",
+            "20240131",
+            trade_func=lambda df: df,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
+            risk_cfg=risk_cfg,
+        )
+
+    assert result.data is None
+    assert result.signal_stock_count == 2
+    assert result.artifacts is not None
+    assert result.backtest_summary_df_or_none() is not None
+    assert result.signal_daily_summary_df_or_none() is not None
+
+
 def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results():
     cfg = _make_cfg(mode="assess")
     spec = _make_spec()
@@ -445,6 +484,43 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
     assert isinstance(out, pd.DataFrame)
     assert int(out.loc[0, "交易笔数"]) == 1
     assert abs(float(out.loc[0, "单笔平均收益率"]) - 0.1) < 1e-12
+
+
+def test_assess_mode_returns_artifacts_only_when_signal_pipeline_has_no_topn():
+    cfg = _make_cfg(mode="assess")
+    spec = _make_spec()
+    policy = _make_policy()
+    risk_cfg = _make_risk_cfg()
+    pipeline_result = SignalPipelineResult.without_topn(
+        stock_results=[{"stock_code": "000001.SZ"}],
+        daily_summary_df=pd.DataFrame(
+            [{"trade_date": pd.Timestamp("2024-01-02"), "signal_cnt": 1, "candidate_cnt": 1, "top_cnt": 0}]
+        ),
+    )
+
+    with (
+        patch("backtest.portfolio_runner._load_write_strategy_spec", return_value=lambda *args, **kwargs: None),
+        patch.object(SignalPipelineRunner, "run", return_value=pipeline_result),
+        patch.object(
+            PortfolioStageRunner,
+            "run",
+            side_effect=AssertionError("assess mode should not call PortfolioStageRunner.run without topn"),
+        ),
+    ):
+        result = run_portfolio_backtest_result(
+            "20240101",
+            "20240131",
+            trade_func=lambda df: df,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
+            risk_cfg=risk_cfg,
+        )
+
+    assert result.data is None
+    assert result.mode == "assess"
+    assert result.artifacts is not None
+    assert result.signal_daily_summary_df_or_none() is not None
 
 
 def test_assess_mode_ignores_topn_trade_segment_failures():

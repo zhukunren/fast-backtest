@@ -54,7 +54,7 @@ class BacktestExecutor:
 
     def get_summary_df(self) -> Optional[pd.DataFrame]:
         run_result = self._run_result
-        summary_df = run_result.summary_df_or_none() if isinstance(run_result, PortfolioRunResult) else None
+        summary_df = run_result.backtest_summary_df_or_none() if isinstance(run_result, PortfolioRunResult) else None
         if isinstance(summary_df, pd.DataFrame):
             return summary_df.copy()
         return None

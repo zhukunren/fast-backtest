@@ -46,7 +46,7 @@ class BacktestDiagnosticsService:
             report = self.single_run.build_report(ctx=ctx, result=result)
             if not isinstance(report, dict):
                 return
-            merged_df = result.data if isinstance(result, PortfolioRunResult) else None
+            merged_df = result.merged_df_or_none() if isinstance(result, PortfolioRunResult) else None
             if merged_df is None or merged_df.empty:
                 return
             report = self.multi_start.maybe_attach(

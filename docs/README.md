@@ -12,6 +12,7 @@ This folder contains project documentation. Key areas:
 - `docs/factor_strategy_prompt_templates.md` - Copy-ready prompts for factor development, factor iteration, and factor-driven strategy composition.
 - `docs/validation/strategy_validation.md` - Structured strategy validation workflow, protocol, and report outputs.
 - `docs/architecture/REFACTOR_ROADMAP_2026-03-20.md` - Incremental refactor roadmap with phased tasks and rollout order.
+- `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` - Current maintainability execution plan; keeps low-risk refactors and defers framework-heavy redesign.
 - `docs/architecture/refactor_roadmap_p1_p3.md` - Scoped follow-up roadmap for allocator, stage-result contracts, and execution adapters; use with `CURRENT_ARCHITECTURE.md`.
 - `docs/architecture/REMEDIATION_EXECUTION_PLAN_2026-04-02.md` - Completed high-risk remediation execution record for strategy packaging, execution semantics, research scripts, and runtime-cache slimming.
 - `docs/architecture/BOUNDARY_SLIMMING_EXECUTION_PLAN_2026-04-02.md` - Ongoing maintainability slimming plan for research isolation, AI/Web session boundaries, and import/API guards.
@@ -43,25 +44,26 @@ Recommended reading order:
 7. `docs/factor_subsystem_implementation_plan.md` - Factor domain implementation phases and completed status.
 8. `docs/factor_strategy_prompt_templates.md` - Prompt templates for Codex / Claude Code workflows.
 9. `docs/validation/strategy_validation.md` - Strategy validation protocol and formal report workflow.
-10. `docs/architecture/REFACTOR_ROADMAP_2026-03-20.md` - Current incremental refactor execution plan.
-11. `docs/architecture/refactor_roadmap_p1_p3.md` - Supplemental scoped roadmap aligned to the current repository state.
-12. `docs/architecture/REMEDIATION_EXECUTION_PLAN_2026-04-02.md` - Completed step-by-step remediation record for the 2026-04-02 cleanup round.
-13. `docs/architecture/BOUNDARY_SLIMMING_EXECUTION_PLAN_2026-04-02.md` - Current execution record for research isolation and AI/Web boundary slimming.
-14. `docs/architecture/RESEARCH_SUBSYSTEM_ISOLATION_PLAN_2026-04-02.md` - Research subsystem isolation phases, validation commands, and completion log.
-15. `docs/architecture/RESEARCH_API_BOUNDARY_CLEANUP_PLAN_2026-04-02.md` - Research compatibility-shell cleanup and explicit result-API cleanup record.
-16. `docs/architecture/RESULT_CONTRACT_HARDENING_PLAN_2026-04-02.md` - Result-contract hardening record for explicit factories and app/web strict-input cleanup.
-17. `docs/architecture/ARTIFACT_BOUNDARY_FREEZE_PLAN_2026-04-03.md` - Artifact-boundary freezing record for nested `PortfolioArtifacts` and unified result accessors.
-18. `docs/architecture/EXECUTION_SEMANTICS_AND_VALIDATED_PACKAGE_PLAN_2026-04-03.md` - Execution-semantics boundary unification and `strategies.validated` package cleanup record.
-19. `docs/architecture/STAGE_BOUNDARY_AND_PERF_FREEZE_PLAN_2026-04-03.md` - Stage compute/output boundary cleanup and profiling/perf freeze execution plan.
-20. `docs/architecture/SIGNAL_EVALUATION_OUTPUT_AND_HOTPATH_OPT_PLAN_2026-04-03.md` - Signal/evaluation artifact-write unification and hot-path optimization record.
-21. `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md` - Startup import optimization and boundary-slimming record.
-22. `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md` - `core` facade slimming and schema light/heavy split record.
-23. `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md` - Engine hot-path split record for single/batch/metrics orchestration cleanup.
-24. `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md` - Perf-recovery record for mode-specific lazy imports, fast-pipeline side-effect cleanup, and single-stock hot-path recovery.
-25. `docs/architecture/IMPORT_BOUNDARY_AND_HOTPATH_API_CLEANUP_PLAN_2026-04-03.md` - Import-boundary cleanup record for removing `portfolio_runner` thin facades and `backtest` root-package re-exports.
-26. `docs/architecture/SYSTEM_SLIMDOWN_MAINLINE_PLAN_2026-04-03.md` - Mainline slimming record for removing `app/session_overrides.py` and centralizing Web artifact-boundary helpers.
-27. `docs/architecture/WEB_EXECUTION_CHAIN_SLIMDOWN_PLAN_2026-04-03.md` - Web execution-chain slimming record for centralizing batch/library session execution and status resolution.
-28. `docs/architecture/SERVICE_LAYER_SLIMDOWN_PLAN_2026-04-03.md` - Execution record for centralizing session metadata updates and splitting strategy-validation internals into `app/strategy_validation/`.
+10. `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` - Current active keep/defer execution plan for maintainability work.
+11. `docs/architecture/REFACTOR_ROADMAP_2026-03-20.md` - Current incremental refactor execution plan.
+12. `docs/architecture/refactor_roadmap_p1_p3.md` - Supplemental scoped roadmap aligned to the current repository state.
+13. `docs/architecture/REMEDIATION_EXECUTION_PLAN_2026-04-02.md` - Completed step-by-step remediation record for the 2026-04-02 cleanup round.
+14. `docs/architecture/BOUNDARY_SLIMMING_EXECUTION_PLAN_2026-04-02.md` - Current execution record for research isolation and AI/Web boundary slimming.
+15. `docs/architecture/RESEARCH_SUBSYSTEM_ISOLATION_PLAN_2026-04-02.md` - Research subsystem isolation phases, validation commands, and completion log.
+16. `docs/architecture/RESEARCH_API_BOUNDARY_CLEANUP_PLAN_2026-04-02.md` - Research compatibility-shell cleanup and explicit result-API cleanup record.
+17. `docs/architecture/RESULT_CONTRACT_HARDENING_PLAN_2026-04-02.md` - Result-contract hardening record for explicit factories and app/web strict-input cleanup.
+18. `docs/architecture/ARTIFACT_BOUNDARY_FREEZE_PLAN_2026-04-03.md` - Artifact-boundary freezing record for nested `PortfolioArtifacts` and unified result accessors.
+19. `docs/architecture/EXECUTION_SEMANTICS_AND_VALIDATED_PACKAGE_PLAN_2026-04-03.md` - Execution-semantics boundary unification and `strategies.validated` package cleanup record.
+20. `docs/architecture/STAGE_BOUNDARY_AND_PERF_FREEZE_PLAN_2026-04-03.md` - Stage compute/output boundary cleanup and profiling/perf freeze execution plan.
+21. `docs/architecture/SIGNAL_EVALUATION_OUTPUT_AND_HOTPATH_OPT_PLAN_2026-04-03.md` - Signal/evaluation artifact-write unification and hot-path optimization record.
+22. `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md` - Startup import optimization and boundary-slimming record.
+23. `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md` - `core` facade slimming and schema light/heavy split record.
+24. `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md` - Engine hot-path split record for single/batch/metrics orchestration cleanup.
+25. `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md` - Perf-recovery record for mode-specific lazy imports, fast-pipeline side-effect cleanup, and single-stock hot-path recovery.
+26. `docs/architecture/IMPORT_BOUNDARY_AND_HOTPATH_API_CLEANUP_PLAN_2026-04-03.md` - Import-boundary cleanup record for removing `portfolio_runner` thin facades and `backtest` root-package re-exports.
+27. `docs/architecture/SYSTEM_SLIMDOWN_MAINLINE_PLAN_2026-04-03.md` - Mainline slimming record for removing `app/session_overrides.py` and centralizing Web artifact-boundary helpers.
+28. `docs/architecture/WEB_EXECUTION_CHAIN_SLIMDOWN_PLAN_2026-04-03.md` - Web execution-chain slimming record for centralizing batch/library session execution and status resolution.
+29. `docs/architecture/SERVICE_LAYER_SLIMDOWN_PLAN_2026-04-03.md` - Execution record for centralizing session metadata updates and splitting strategy-validation internals into `app/strategy_validation/`.
 
 Notes:
 - Signal pipeline public entry is `backtest/signal/processor.py:run_signal_pipeline()`.
@@ -69,7 +71,8 @@ Notes:
 - `app/` 应用层已收口为 bootstrap / session / diagnostics / summary 几个明确入口，CLI 薄入口现直接收口到 `app/__init__.py:run_application()`。
 - `app/backtest_session_service.py` 现同时承接基础会话入口 `run_backtest_session()` 与配置覆盖入口 `run_backtest_session_with_overrides()`；AI/Web 不再依赖额外的 `session_overrides` facade。
 - `app/backtest_session_service.py` 现作为 CLI / Web 共用会话入口；Web 批跑与策略库缓存链已不再通过环境变量拼装回测配置，Web JSON 导出也已收口到 Web 调用层显式触发。
-- `app/backtest_session_service.py` 在本轮继续保持单一 orchestrator；只收口了 outcome / running metadata 的局部重复，没有再新增 facade / manager / service 层。
+- `app/backtest_session_service.py` 在本轮继续保持单一 orchestrator；已把 outcome / running metadata callback 的局部重复收口到私有 helper，没有再新增 facade / manager / service 层。
+- 2026-04 那组“全面架构改造”长文档已删除；当前只保留 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 作为生效计划。
 - `app/session_metadata.py` 现作为 session run metadata 的单点 helper；`RuntimeBootstrapService` 与 `backtest_session_service` 不再各自拼装 running/failed/completed 状态。
 - `core/runtime_reset.py` 现作为主执行链显式运行时 reset 入口；`core/reset_registry.py` 仅保留兼容/测试 fallback 角色。
 - `app/diagnostics_service.py` 现保持薄 orchestration 入口；单次诊断、多起始点复跑、snapshot 与写盘 helper 已拆到 `app/diagnostics/`。
@@ -97,7 +100,8 @@ Notes:
 - `PortfolioRunResult.stage_timings_sec` + `tools/profile_backtest.py` 现提供结构化阶段耗时入口；`tools/perf_smoke.py` 的 baseline 记录已包含 profiling 载荷，profile 入口会显式打开阶段计时。
 - `backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 的包级导出已切到懒加载；`core.validation.py` 也已改为仅在 `pydantic_validate=1` 时按需装载 `pydantic` / `core.models`。
 - `backtest/portfolio_runner.py` 现进一步按运行模式延迟解析 broker / assess / single / plot / artifact writer 依赖；`FAST_PIPELINE=1` 下不会再写 `strategy_spec.json` 或触发 artifact writer。
-- `backtest/portfolio_runner.py` 本轮继续保持单文件主编排，只通过私有 helper 收口 stage inputs、assess 股票范围和 mode dispatch 的局部重复逻辑；没有新增公共 API，也没有改热路径计算。
+- `backtest/portfolio_runner.py` 本轮继续保持单文件主编排，只通过私有 helper 收口 stage inputs、assess 股票范围、mode result 构造与 curve 摘要日志的局部重复逻辑；没有新增公共 API，也没有改热路径计算。
+- `config/sections.py` 现保留稳定 re-export 边界，内部已拆成 runtime / integrations / trading loader 模块，并由 `tests/test_config_sections.py` 冻结常见 env/default 守卫。
 - `core.schema` 现只保留轻量 schema attrs / sort helper / `SignalSchema`；`normalize_signal_frame()` / `normalize_price_frame()` / `normalize_trade_output()` 已迁到 `core.dataframe_schema`。
 - `backtest/engine_one_stock.py`、`backtest/engine_batch.py`、`backtest/engine_metrics.py` 已收口为 orchestration 入口；数据读取、worker 生命周期、trade/equity/stats fastpath 细节已拆到各自 helper 模块。
 - `ai.BacktestExecutor` 默认不再要求预建任何历史缓存容器。
