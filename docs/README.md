@@ -77,6 +77,7 @@ Notes:
 - `config/loader_utils.py` 现集中承接环境变量别名优先级（如 `OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN`），保持现有 dataclass + INI 语义不变。
 - `pytest.ini` 现声明 `unit` / `integration` / `e2e` / `slow` marker；仓库暂不迁移测试目录，只做最小分层和筛选入口。
 - `tests/test_runtime_cache_boundaries.py` 现额外冻结 `app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 消费层不得直接读取裸 `result.data` / `result.artifacts`；优先通过 `PortfolioRunResult` 访问器读取显式结果。
+- `tools/perf_smoke.py` 现优先使用结构化 `profile.elapsed_sec` 作为性能比较口径，避免 Windows subprocess 冷启动波动把 smoke 结果误判成真实回归；总耗时 `elapsed_sec` 仍会继续记录到输出 JSON。
 - `app/runtime_bootstrap_service.py` 继续保持前置装配入口；config 校验失败、策略加载失败与 run-start 摘要的局部重复已收口到私有 helper，并由 `tests/test_runtime_bootstrap_service.py` 冻结边界。
 - `app/backtest_session_service.py` 现同时承接基础会话入口 `run_backtest_session()` 与配置覆盖入口 `run_backtest_session_with_overrides()`；AI/Web 不再依赖额外的 `session_overrides` facade。
 - `app/backtest_session_service.py` 现作为 CLI / Web 共用会话入口；Web 批跑与策略库缓存链已不再通过环境变量拼装回测配置，Web JSON 导出也已收口到 Web 调用层显式触发。

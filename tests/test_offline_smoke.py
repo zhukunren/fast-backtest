@@ -17,7 +17,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
 def main() -> int:
     run = run_offline_smoke_backtest()
-    merged = run.result.data
+    merged = run.result.merged_df_or_none()
 
     if merged is None or merged.empty:
         print("[FAIL] offline smoke: merged_df empty")

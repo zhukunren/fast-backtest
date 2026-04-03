@@ -132,7 +132,7 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path):
             risk_cfg=risk_cfg,
             strategy=strategy,
         )
-        merged_df = result.data
+        merged_df = result.merged_df_or_none()
 
         assert isinstance(merged_df, pd.DataFrame)
         assert not merged_df.empty

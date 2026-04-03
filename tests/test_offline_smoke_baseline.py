@@ -54,8 +54,9 @@ def test_offline_smoke_curve_baseline_is_stable():
     assert _normalize_signal_daily_summary(signal_daily_summary_df) == baseline["signal_daily_summary"]
 
     result = run.result
-    assert result.data is not None
-    assert len(result.data) == int(baseline["result"]["row_count"])
+    merged_df = result.merged_df_or_none()
+    assert merged_df is not None
+    assert len(merged_df) == int(baseline["result"]["row_count"])
     assert round(float(result.final_net_value or 0.0), 6) == float(baseline["result"]["final_net_value"])
     assert round(float(result.max_drawdown or 0.0), 6) == float(baseline["result"]["max_drawdown"])
     assert int(result.signal_stock_count) == int(baseline["result"]["signal_stock_count"])
@@ -64,5 +65,5 @@ def test_offline_smoke_curve_baseline_is_stable():
         baseline["result"]["actual_segment_avg_trade_return"]
     )
     assert round(float(result.actual_segment_win_rate), 6) == float(baseline["result"]["actual_segment_win_rate"])
-    assert _normalize_net_value_records(result.data.head(5)) == baseline["net_value_head"]
-    assert _normalize_net_value_records(result.data.tail(5)) == baseline["net_value_tail"]
+    assert _normalize_net_value_records(merged_df.head(5)) == baseline["net_value_head"]
+    assert _normalize_net_value_records(merged_df.tail(5)) == baseline["net_value_tail"]

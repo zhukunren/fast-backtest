@@ -277,7 +277,7 @@ python tools/perf_smoke.py
 python tools/profile_backtest.py --case offline_smoke
 ```
 
-`perf_smoke.py` 默认走 `tools/profile_backtest.py --case offline_smoke`，会同时记录总耗时与结构化阶段耗时；smoke 仍会注入 `RUN_QUIET=1`，但 profile 入口会显式打开阶段计时，因此 baseline JSON 中会稳定包含 `stage_timings_sec`。
+`perf_smoke.py` 默认走 `tools/profile_backtest.py --case offline_smoke`，会同时记录总耗时与结构化阶段耗时；smoke 仍会注入 `RUN_QUIET=1`，但 profile 入口会显式打开阶段计时，因此 baseline JSON 中会稳定包含 `stage_timings_sec`。在存在 structured profile payload 时，smoke 会优先使用 `profile.elapsed_sec` 做基线比较，外层 subprocess 总耗时继续作为观测值记录，避免 Windows 冷启动波动把一次正常运行误判成性能回退。
 
 切片核验：
 

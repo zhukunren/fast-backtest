@@ -138,7 +138,7 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
             end_time="20240131",
             trade_func=lambda df: df,
         )
-        out = runner._run_assess_mode_result().data
+        out = runner._run_assess_mode_result().summary_df_or_none()
     finally:
         for p in reversed(patches):
             p.stop()

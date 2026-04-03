@@ -82,6 +82,7 @@ main.py
 - `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，且读侧统一通过 `PortfolioRunResult.merged_df_or_none()` / `require_artifacts()` 解析结果，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
 - `web/__main__.py` 也改为通过私有 lazy loader 在执行 `python -m web` 时再解析 `web.server.main()`，避免纯导入模块时提前装载 Flask 服务链。
 - `tests/test_runtime_cache_boundaries.py` 现对 consumer 层增加文本守卫：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不得再直接读取裸 `result.data` / `result.artifacts`，以防回退到显式结果访问器之前的读侧模式。
+- `tools/perf_smoke.py` 在存在结构化 profile payload 时，现优先使用 `profile.elapsed_sec` 作为 baseline 比较口径；外层 subprocess 总耗时继续记录但不再直接决定是否判定性能回退，从而降低 Windows 冷启动噪声影响。
 
 ## 3. 主入口链路
 

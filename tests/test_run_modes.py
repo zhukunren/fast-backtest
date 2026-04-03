@@ -132,7 +132,7 @@ def test_curve_mode_runs_portfolio_net_value_pipeline():
             p.stop()
 
     assert seen["compute_override"] is False
-    out = result.data
+    out = result.merged_df_or_none()
     assert isinstance(out, pd.DataFrame)
     assert "sum_net_value" in out.columns
 
@@ -196,7 +196,7 @@ def test_curve_mode_preserves_full_trade_days_into_portfolio_stage():
 
     expected_trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]).tolist()
     assert seen["trade_days_stage"] == expected_trade_days
-    out = result.data
+    out = result.merged_df_or_none()
     assert isinstance(out, pd.DataFrame)
 
 
@@ -288,7 +288,7 @@ def test_curve_mode_surfaces_explicit_signal_artifacts_without_store():
         for p in reversed(patches):
             p.stop()
 
-    assert result.artifacts is not None
+    assert result.artifacts_or_none() is not None
     assert result.backtest_summary_df_or_none() is not None
     assert result.backtest_summary_df_or_none().equals(backtest_summary_df)
     assert result.signal_daily_summary_df_or_none() is not None
@@ -339,7 +339,7 @@ def test_fast_pipeline_skips_strategy_spec_and_artifact_writes():
             risk_cfg=risk_cfg,
         )
 
-    assert isinstance(result.data, pd.DataFrame)
+    assert isinstance(result.merged_df_or_none(), pd.DataFrame)
     write_spec.assert_not_called()
     write_artifacts.assert_not_called()
 
@@ -376,9 +376,9 @@ def test_curve_mode_returns_artifacts_only_when_signal_pipeline_has_no_topn():
             risk_cfg=risk_cfg,
         )
 
-    assert result.data is None
+    assert result.merged_df_or_none() is None
     assert result.signal_stock_count == 2
-    assert result.artifacts is not None
+    assert result.artifacts_or_none() is not None
     assert result.backtest_summary_df_or_none() is not None
     assert result.signal_daily_summary_df_or_none() is not None
 
@@ -484,7 +484,7 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
     assert seen["build_trade_segments_called"] is True
     assert seen["stock_results_passed"] is None
     assert isinstance(seen["trading_dfs_passed"], dict)
-    out = result.data
+    out = result.summary_df_or_none()
     assert isinstance(out, pd.DataFrame)
     assert int(out.loc[0, "交易笔数"]) == 1
     assert abs(float(out.loc[0, "单笔平均收益率"]) - 0.1) < 1e-12
@@ -521,9 +521,9 @@ def test_assess_mode_returns_artifacts_only_when_signal_pipeline_has_no_topn():
             risk_cfg=risk_cfg,
         )
 
-    assert result.data is None
+    assert result.summary_df_or_none() is None
     assert result.mode == "assess"
-    assert result.artifacts is not None
+    assert result.artifacts_or_none() is not None
     assert result.signal_daily_summary_df_or_none() is not None
 
 
@@ -589,11 +589,11 @@ def test_assess_mode_ignores_topn_trade_segment_failures():
         for p in reversed(patches):
             p.stop()
 
-    out = result.data
+    out = result.summary_df_or_none()
     assert isinstance(out, pd.DataFrame)
     assert "交易笔数" in out.columns
     assert "TopN后交易段交易笔数" not in out.columns
-    assert result.artifacts is not None
+    assert result.artifacts_or_none() is not None
     summary_df = result.topn_trade_segments_summary_df_or_none()
     assert isinstance(summary_df, pd.DataFrame)
     assert summary_df.empty
@@ -679,7 +679,7 @@ def test_single_mode_runs_backtest_one_stock_only():
             execution_policy=policy,
             risk_cfg=risk_cfg,
         )
-        out = result.data
+        out = result.merged_df_or_none()
     finally:
         for p in reversed(patches):
             p.stop()
@@ -739,7 +739,7 @@ def test_single_mode_plots_single_stock_outputs_when_enabled():
             execution_policy=policy,
             risk_cfg=risk_cfg,
         )
-        out = result.data
+        out = result.merged_df_or_none()
     finally:
         for p in reversed(patches):
             p.stop()

@@ -403,3 +403,11 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - 本轮 targeted regression：`python -m pytest tests/test_config_sections.py tests/test_runtime_cache_boundaries.py tests/test_application_diagnostics.py tests/test_assess_broker_mode.py tests/test_backtest_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_session_exports.py -q` -> `45 passed`
   - marker sanity：`python -m pytest tests/test_config_sections.py tests/test_backtest_diagnostics.py -m unit -q` -> `15 passed`；`python -m pytest tests/test_application_diagnostics.py tests/test_assess_broker_mode.py tests/test_backtest_executor_diagnostics.py tests/test_web_session_exports.py -m integration -q` -> `20 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.493s`，在 `baseline=0.540s`、`tol=20%` 容差内通过
+
+- 2026-04-04 Batch N completed
+  - `tests/test_run_modes.py`、`tests/test_assess_broker_mode.py`、`tests/test_offline_smoke.py`、`tests/test_offline_smoke_baseline.py`、`tests/test_e2e_smoke_single_mode.py` 已优先改用 `merged_df_or_none()` / `summary_df_or_none()` / `artifacts_or_none()`，减少测试侧继续示范裸 `result.data`
+  - `config/sections_runtime.py` 已增加私有 `_pick_auto_or_int()` helper，收口 `build_joblib()` 中的 `auto/int` 解析重复逻辑，保持现有 dataclass + env 语义不变
+  - 已新增 `tests/test_perf_smoke_tool.py`，冻结 `tools/perf_smoke.py` 在存在 structured profile 时优先使用 `profile.elapsed_sec` 做 baseline 比较的行为
+  - 本轮 targeted regression：`python -m pytest tests/test_perf_smoke_tool.py tests/test_run_modes.py tests/test_assess_broker_mode.py tests/test_offline_smoke_baseline.py tests/test_config_sections.py tests/test_runtime_cache_boundaries.py -q` -> `47 passed`
+  - e2e smoke：`python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py -m e2e -q` -> `1 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.669s`, `compare=0.111s`, 使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过

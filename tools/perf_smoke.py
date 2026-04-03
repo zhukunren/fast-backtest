@@ -29,6 +29,27 @@ def _load_json(path: Path) -> dict | None:
         return None
 
 
+def _coerce_positive_float(value: object) -> float:
+    try:
+        out = float(value)
+    except Exception:
+        return 0.0
+    return out if out > 0 else 0.0
+
+
+def _resolve_comparison_elapsed(record: dict | None) -> tuple[float, str]:
+    if isinstance(record, dict):
+        profile = record.get("profile")
+        if isinstance(profile, dict):
+            profile_elapsed = _coerce_positive_float(profile.get("elapsed_sec"))
+            if profile_elapsed > 0:
+                return profile_elapsed, "profile.elapsed_sec"
+        outer_elapsed = _coerce_positive_float(record.get("elapsed_sec"))
+        if outer_elapsed > 0:
+            return outer_elapsed, "elapsed_sec"
+    return 0.0, "elapsed_sec"
+
+
 def _default_profile_command(*, profile_json_path: Path) -> list[str]:
     return [
         sys.executable,
@@ -40,7 +61,7 @@ def _default_profile_command(*, profile_json_path: Path) -> list[str]:
     ]
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Performance smoke test with baseline comparison.")
     parser.add_argument(
         "--baseline",
@@ -64,7 +85,7 @@ def main() -> int:
         default=None,
         help="Optional custom command to run for perf smoke.",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     env = os.environ.copy()
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -91,12 +112,18 @@ def main() -> int:
     }
     if profile_payload is not None:
         record["profile"] = profile_payload
+    comparison_elapsed, comparison_source = _resolve_comparison_elapsed(record)
+    record["comparison_elapsed_sec"] = comparison_elapsed
+    record["comparison_source"] = comparison_source
 
     out_dir = ROOT / "output" / "tools" / "perf_smoke"
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"perf_smoke_{run_id}.json"
     out_path.write_text(json.dumps(record, ensure_ascii=True, indent=2), encoding="utf-8")
-    print(f"[OK] perf_smoke elapsed={elapsed:.3f}s output={out_path}")
+    print(
+        f"[OK] perf_smoke elapsed={elapsed:.3f}s compare={comparison_elapsed:.3f}s "
+        f"source={comparison_source} output={out_path}"
+    )
 
     baseline_path = Path(args.baseline)
     baseline = _load_json(baseline_path)
@@ -107,22 +134,24 @@ def main() -> int:
         print(f"[OK] baseline updated: {baseline_path}")
         return 0
 
-    base_elapsed = float(baseline.get("elapsed_sec", 0.0))
+    base_elapsed, base_source = _resolve_comparison_elapsed(baseline)
     if base_elapsed <= 0:
         print("[WARN] baseline invalid, skipping comparison")
         return 0
 
     allowed = base_elapsed * (1 + args.tolerance_pct / 100.0)
-    if elapsed > allowed:
+    if comparison_elapsed > allowed:
         print(
-            f"[FAIL] regression detected: elapsed={elapsed:.3f}s "
-            f"baseline={base_elapsed:.3f}s tol={args.tolerance_pct:.1f}%"
+            f"[FAIL] regression detected: compare={comparison_elapsed:.3f}s "
+            f"baseline={base_elapsed:.3f}s tol={args.tolerance_pct:.1f}% "
+            f"current_source={comparison_source} baseline_source={base_source}"
         )
         return 1
 
     print(
-        f"[OK] within tolerance: elapsed={elapsed:.3f}s "
-        f"baseline={base_elapsed:.3f}s tol={args.tolerance_pct:.1f}%"
+        f"[OK] within tolerance: compare={comparison_elapsed:.3f}s "
+        f"baseline={base_elapsed:.3f}s tol={args.tolerance_pct:.1f}% "
+        f"current_source={comparison_source} baseline_source={base_source}"
     )
     return 0
 

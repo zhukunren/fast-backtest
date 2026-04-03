@@ -132,7 +132,7 @@ python tools/benchmark_ai_models.py `
 - 离线：`python tests/test_offline_smoke.py`
 - 因子域：`python -m pytest tests/test_factor_loader.py tests/test_factor_bridge.py tests/test_factor_evaluator.py tests/test_factor_runner_offline.py -q`
 - 端到端一致性：`python tests/test_end_to_end_consistency.py`
-- 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线；默认走 `tools/profile_backtest.py --case offline_smoke`，同时记录总耗时与结构化阶段耗时；profile 入口会显式打开阶段计时）
+- 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线；默认走 `tools/profile_backtest.py --case offline_smoke`，同时记录总耗时与结构化阶段耗时；profile 入口会显式打开阶段计时；存在 structured profile 时会优先用 `profile.elapsed_sec` 做基线比较）
 
 ---
 

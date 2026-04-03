@@ -12,6 +12,26 @@ from .models import BacktestConfig, JoblibConfig, PathConfig, PerformanceConfig,
 from .parsing import parse_int, pick_env, resolve_path
 
 
+def _pick_auto_or_int(
+    parser: configparser.ConfigParser,
+    section: str,
+    option: str,
+    *,
+    env: str,
+    fallback: str,
+    default_int: int,
+    auto_value: int | str,
+    minimum: int | None = None,
+) -> int | str:
+    raw = pick_text(parser, section, option, env=env, fallback=fallback, default="auto", lower=True)
+    if raw == "auto":
+        return auto_value
+    value = parse_int(raw, default_int)
+    if minimum is not None:
+        value = max(value, minimum)
+    return value
+
+
 def build_paths(parser: configparser.ConfigParser, *, repo_root: Path) -> PathConfig:
     data_root_raw = pick_env("DATA_ROOT", parser.get("paths", "data_root", fallback="."))
     data_root = resolve_path(repo_root, data_root_raw or ".")
@@ -216,18 +236,27 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
 
 
 def build_joblib(parser: configparser.ConfigParser) -> JoblibConfig:
-    n_jobs_raw = pick_env("N_JOBS", parser.get("joblib", "n_jobs", fallback="auto")).strip().lower()
-    if n_jobs_raw in {"", "auto"}:
-        n_jobs = os.cpu_count() or 1
-    else:
-        n_jobs = parse_int(n_jobs_raw, os.cpu_count() or 1)
-
-    batch_raw = pick_env("JOBLIB_BATCH_SIZE", parser.get("joblib", "batch_size", fallback="auto")).strip().lower()
-    batch_size: object
-    if batch_raw in {"", "auto"}:
-        batch_size = "auto"
-    else:
-        batch_size = parse_int(batch_raw, 1)
+    cpu_count = os.cpu_count() or 1
+    n_jobs = _pick_auto_or_int(
+        parser,
+        "joblib",
+        "n_jobs",
+        env="N_JOBS",
+        fallback="auto",
+        default_int=cpu_count,
+        auto_value=cpu_count,
+        minimum=1,
+    )
+    batch_size = _pick_auto_or_int(
+        parser,
+        "joblib",
+        "batch_size",
+        env="JOBLIB_BATCH_SIZE",
+        fallback="auto",
+        default_int=1,
+        auto_value="auto",
+        minimum=1,
+    )
 
     return JoblibConfig(n_jobs=n_jobs, batch_size=batch_size)
 
