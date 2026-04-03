@@ -3,10 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 
-_FAMILY_REAL_DIRS: dict[str, tuple[str, ...]] = {
-    "builtin": ("catalog", "builtin"),
-    "generated": ("catalog", "generated"),
-    "qualified": ("catalog", "qualified"),
+_FAMILY_DIRS: dict[str, tuple[str, ...]] = {
+    "builtin": ("builtin",),
+    "generated": ("generated",),
+    "validated": ("validated",),
     "custom": ("custom",),
     "templates": ("templates",),
 }
@@ -19,7 +19,7 @@ def get_strategies_root(*, repo_root: Path | None = None) -> Path:
 
 def get_family_root(family: str, *, repo_root: Path | None = None) -> Path:
     strategies_root = get_strategies_root(repo_root=repo_root)
-    parts = _FAMILY_REAL_DIRS.get(str(family).strip())
+    parts = _FAMILY_DIRS.get(str(family).strip())
     if parts is None:
         return strategies_root / family
     return strategies_root.joinpath(*parts)

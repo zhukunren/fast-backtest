@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 from app.console import WarningCollector
 from app.run_summary_service import RunSummaryService
 from backtest.allocation.trade_extraction import build_all_trade_segments
-from core.global_store import create_store
+from backtest.results import PortfolioArtifacts, PortfolioRunResult, PortfolioStageResult
 
 
 def _make_trade_extraction_cfg(tmp_path: Path):
@@ -33,7 +33,7 @@ def _make_trade_extraction_cfg(tmp_path: Path):
 
 def test_build_all_trade_segments_stores_topn_segment_trade_summary(tmp_path: Path):
     cfg = _make_trade_extraction_cfg(tmp_path)
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     signal_df = pd.DataFrame(
         {
@@ -54,8 +54,8 @@ def test_build_all_trade_segments_stores_topn_segment_trade_summary(tmp_path: Pa
             "direction": ["buy", "", "sell"],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = dummy_price_df.copy()
-    store.prices.stock_data_dict["BBB.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = dummy_price_df.copy()
+    price_frames["BBB.SZ"] = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-03", "2024-01-04", "2024-01-05"]),
             "stock_code": ["BBB.SZ", "BBB.SZ", "BBB.SZ"],
@@ -68,9 +68,9 @@ def test_build_all_trade_segments_stores_topn_segment_trade_summary(tmp_path: Pa
         }
     )
 
-    build_all_trade_segments(
+    result = build_all_trade_segments(
         signal_df,
-        store=store,
+        price_frames=price_frames,
         trade_func=lambda df: df,
         execution_policy=SimpleNamespace(
             buy_timing="next_open",
@@ -81,8 +81,8 @@ def test_build_all_trade_segments_stores_topn_segment_trade_summary(tmp_path: Pa
         cfg=cfg,
     )
 
-    trades_df = store.signals.topn_trade_segments_df
-    summary_df = store.signals.topn_trade_segments_summary_df
+    trades_df = result.topn_trade_segments_df
+    summary_df = result.topn_trade_segments_summary_df
 
     assert isinstance(trades_df, pd.DataFrame)
     assert trades_df["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ"]
@@ -104,7 +104,7 @@ def test_build_all_trade_segments_stores_topn_segment_trade_summary(tmp_path: Pa
 
 def test_build_all_trade_segments_supports_signal_close_entry(tmp_path: Path):
     cfg = _make_trade_extraction_cfg(tmp_path)
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
     signal_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02"]),
@@ -112,7 +112,7 @@ def test_build_all_trade_segments_supports_signal_close_entry(tmp_path: Path):
             "direction": ["buy"],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
             "stock_code": ["AAA.SZ"] * 3,
@@ -125,9 +125,9 @@ def test_build_all_trade_segments_supports_signal_close_entry(tmp_path: Path):
         }
     )
 
-    build_all_trade_segments(
+    result = build_all_trade_segments(
         signal_df,
-        store=store,
+        price_frames=price_frames,
         trade_func=lambda df: df,
         execution_policy=SimpleNamespace(
             buy_timing="signal_close",
@@ -138,8 +138,8 @@ def test_build_all_trade_segments_supports_signal_close_entry(tmp_path: Path):
         cfg=cfg,
     )
 
-    trades_df = store.signals.topn_trade_segments_df
-    all_trade_dates_df = store.signals.all_trade_dates_df
+    trades_df = result.topn_trade_segments_df
+    all_trade_dates_df = result.all_trade_dates_df
     assert len(trades_df) == 1
     assert pd.Timestamp(trades_df.loc[0, "buy_date"]) == pd.Timestamp("2024-01-02")
     assert pd.Timestamp(trades_df.loc[0, "sell_date"]) == pd.Timestamp("2024-01-04")
@@ -151,7 +151,7 @@ def test_build_all_trade_segments_supports_signal_close_entry(tmp_path: Path):
 
 def test_build_all_trade_segments_clips_exit_to_trade_days_window(tmp_path: Path):
     cfg = _make_trade_extraction_cfg(tmp_path)
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
     signal_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02"]),
@@ -159,7 +159,7 @@ def test_build_all_trade_segments_clips_exit_to_trade_days_window(tmp_path: Path
             "direction": ["buy"],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
             "stock_code": ["AAA.SZ"] * 4,
@@ -172,9 +172,9 @@ def test_build_all_trade_segments_clips_exit_to_trade_days_window(tmp_path: Path
         }
     )
 
-    build_all_trade_segments(
+    result = build_all_trade_segments(
         signal_df,
-        store=store,
+        price_frames=price_frames,
         trade_func=lambda df: df,
         execution_policy=SimpleNamespace(
             buy_timing="next_open",
@@ -186,8 +186,8 @@ def test_build_all_trade_segments_clips_exit_to_trade_days_window(tmp_path: Path
         trade_days=pd.to_datetime(["2024-01-02", "2024-01-03"]).tolist(),
     )
 
-    trades_df = store.signals.topn_trade_segments_df
-    all_trade_dates_df = store.signals.all_trade_dates_df
+    trades_df = result.topn_trade_segments_df
+    all_trade_dates_df = result.all_trade_dates_df
     assert len(trades_df) == 1
     assert pd.Timestamp(trades_df.loc[0, "buy_date"]) == pd.Timestamp("2024-01-03")
     assert pd.Timestamp(trades_df.loc[0, "sell_date"]) == pd.Timestamp("2024-01-03")
@@ -200,7 +200,7 @@ def test_build_all_trade_segments_clips_exit_to_trade_days_window(tmp_path: Path
 
 def test_build_all_trade_segments_skips_last_trade_day_next_open(tmp_path: Path):
     cfg = _make_trade_extraction_cfg(tmp_path)
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
     signal_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-03"]),
@@ -208,7 +208,7 @@ def test_build_all_trade_segments_skips_last_trade_day_next_open(tmp_path: Path)
             "direction": ["buy"],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-03", "2024-01-04"]),
             "stock_code": ["AAA.SZ"] * 2,
@@ -221,9 +221,9 @@ def test_build_all_trade_segments_skips_last_trade_day_next_open(tmp_path: Path)
         }
     )
 
-    build_all_trade_segments(
+    result = build_all_trade_segments(
         signal_df,
-        store=store,
+        price_frames=price_frames,
         trade_func=lambda df: df,
         execution_policy=SimpleNamespace(
             buy_timing="next_open",
@@ -235,9 +235,9 @@ def test_build_all_trade_segments_skips_last_trade_day_next_open(tmp_path: Path)
         trade_days=pd.to_datetime(["2024-01-02", "2024-01-03"]).tolist(),
     )
 
-    assert store.signals.topn_trade_segments_df.empty
-    assert store.signals.topn_trade_segments_summary_df.empty
-    report_df = store.signals.all_trade_dates_report_df
+    assert result.topn_trade_segments_df.empty
+    assert result.topn_trade_segments_summary_df.empty
+    report_df = result.report_df
     assert len(report_df) == 1
     assert report_df.loc[0, "status"] == "skipped"
     assert report_df.loc[0, "reason"] == "window_end_no_next_open"
@@ -246,6 +246,15 @@ def test_build_all_trade_segments_skips_last_trade_day_next_open(tmp_path: Path)
 def test_print_final_summary_for_curve_mode_outputs_actual_segment_metrics():
     outputs: list[str] = []
     summary = RunSummaryService()
+    trade_segments_summary_df = pd.DataFrame(
+        [
+            {
+                "实际交易段交易笔数": 20,
+                "实际交易段平均每笔收益率": 0.03,
+                "实际交易段胜率": 0.55,
+            }
+        ]
+    )
     ctx = SimpleNamespace(
         cfg=SimpleNamespace(
             run=SimpleNamespace(run_mode="curve"),
@@ -253,19 +262,6 @@ def test_print_final_summary_for_curve_mode_outputs_actual_segment_metrics():
         ),
         start_ts=time.time() - 1,
         run_id="test_curve_actual_summary",
-        store=SimpleNamespace(
-            portfolio=SimpleNamespace(
-                trade_segments_summary_df=pd.DataFrame(
-                    [
-                        {
-                            "实际交易段交易笔数": 20,
-                            "实际交易段平均每笔收益率": 0.03,
-                            "实际交易段胜率": 0.55,
-                        }
-                    ]
-                )
-            )
-        ),
         output_root=Path("."),
         run_meta_dir=Path("."),
         logger=logging.getLogger("test_curve_actual_summary"),
@@ -280,7 +276,16 @@ def test_print_final_summary_for_curve_mode_outputs_actual_segment_metrics():
         }
     )
 
-    summary.print_final_summary(ctx, merged_df)
+    result = PortfolioRunResult.from_data(
+        mode="curve",
+        data=merged_df,
+        artifacts=PortfolioArtifacts(
+            stage=PortfolioStageResult(
+                trade_segments_summary_df=trade_segments_summary_df,
+            ),
+        ),
+    )
+    summary.print_final_summary(ctx, result)
 
     text = "\n".join(outputs)
     assert "累计收益率: 10.00%" in text

@@ -12,8 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from app.backtest_session_service import run_backtest_session
-from config import apply_config_overrides, get_config
+from app.session_overrides import run_backtest_session_with_overrides
+from config import get_config
+from backtest.results import PortfolioArtifacts, PortfolioRunResult
 
 from .exporter import export_run
 from .run_config import build_batch_run_overrides
@@ -52,6 +53,18 @@ _progress = RunProgress()
 _lock = threading.Lock()
 
 
+def _require_artifacts(run_result) -> PortfolioArtifacts:
+    if isinstance(run_result, PortfolioRunResult):
+        try:
+            return run_result.require_artifacts()
+        except ValueError as exc:
+            raise ValueError("web batch backtest 需要显式 PortfolioArtifacts。") from exc
+    artifacts = getattr(run_result, "artifacts", None)
+    if isinstance(artifacts, PortfolioArtifacts):
+        return artifacts
+    raise ValueError("web batch backtest 需要显式 PortfolioArtifacts。")
+
+
 def get_progress() -> dict[str, Any]:
     with _lock:
         return _progress.to_dict()
@@ -63,13 +76,13 @@ def is_running() -> bool:
 
 
 def discover_strategies() -> list[dict[str, str]]:
-    """Discover all strategy files from builtin + generated + custom + qualified."""
+    """Discover all strategy files from builtin + generated + custom + validated."""
     strategies = []
     dirs = [
         ("strategies.builtin", _project_root / "strategies" / "builtin"),
         ("strategies.generated", _project_root / "strategies" / "generated"),
         ("strategies.custom", _project_root / "strategies" / "custom"),
-        ("strategies.qualified", _project_root / "strategies" / "qualified"),
+        ("strategies.validated", _project_root / "strategies" / "validated"),
     ]
     for prefix, directory in dirs:
         if not directory.is_dir():
@@ -115,16 +128,13 @@ def _run_single_strategy(module: str, output_root: Path) -> dict[str, Any]:
 
     try:
         base_cfg = get_config(reload=True)
-        cfg = apply_config_overrides(
+        outcome = run_backtest_session_with_overrides(
             base_cfg,
             build_batch_run_overrides(
                 module,
                 output_root=strat_out,
                 fast_pipeline=bool(base_cfg.run.fast_pipeline),
             ),
-        )
-        outcome = run_backtest_session(
-            cfg,
             raw_print=lambda *args, **kwargs: None,
             print_summary=False,
         )
@@ -134,8 +144,9 @@ def _run_single_strategy(module: str, output_root: Path) -> dict[str, Any]:
             result["status"] = "config_failed" if str((meta.get("extra") or {}).get("reason") or "").startswith("config_validation") else "failed"
             result["error"] = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
             return result
+        artifacts = _require_artifacts(run_result)
         try:
-            export_run(outcome.ctx.run_id, artifacts=run_result.artifacts)
+            export_run(outcome.ctx.run_id, run_result=run_result)
         except Exception:
             pass
         merged_df = run_result.data

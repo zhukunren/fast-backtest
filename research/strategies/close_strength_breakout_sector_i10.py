@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from research import manual_close_strength_breakout_cfg_i6 as base
+from research.strategies import manual_close_strength_breakout_cfg_i6 as base
 from strategies.generated._manual_support import build_board_time_ok, run_template_strategy
 
 

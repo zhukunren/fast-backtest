@@ -2,15 +2,22 @@ from __future__ import annotations
 
 import csv
 import os
+import sys
 import time
 from pathlib import Path
 
-import distinct_style_search_batch2 as b2
-import distinct_style_search_batch3 as b3
-import score_close_family_round2 as sc2
+from core.runtime_layout import get_research_runs_root
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from research import distinct_style_search_batch2 as b2
+from research import distinct_style_search_batch3 as b3
+from research import score_close_family_round2 as sc2
 
 
-OUTPUT_ROOT = b2.broad.ROOT / "research" / "_runs" / "diverse_lastmile_search_round1_20230101_20251231"
+OUTPUT_ROOT = get_research_runs_root(repo_root=ROOT) / "diverse_lastmile_search_round1_20230101_20251231"
 
 
 NO_TIMING = """
@@ -656,15 +663,14 @@ def _run_candidate(
     module, src = b2.broad._build_module(candidate)
     (strategy_dir / f"{candidate.name}.py").write_text(src, encoding="utf-8")
     spec, risk_cfg = b2.broad.get_strategy_runtime_specs(module=module)
-    store = b2.broad.create_store()
-    b2.broad.clear_memory_outputs(store=store)
+    runtime_cache = b2.broad.create_runtime_cache()
+    b2.broad.clear_runtime_cache(runtime_cache=runtime_cache)
     b2.broad.clear_timing_cache()
     started = time.perf_counter()
     result = b2.broad.run_portfolio_backtest_result(
         str(cfg.backtest.start_time),
         str(cfg.backtest.end_time),
         trade_func=module.trade_function,
-        store=store,
         cfg=cfg,
         spec=spec,
         execution_policy=execution_policy,

@@ -2,24 +2,32 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Iterable, Optional
 
 import pandas as pd
-from pydantic import ValidationError as PydanticValidationError
 
 from core.exceptions import ValidationError
-from core.models import (
-    SignalRecord,
-    PriceRecord,
-    TradeRecord,
-    BacktestMetrics,
-)
 
 
 @dataclass(frozen=True)
 class ValidationSettings:
     enabled: bool
     sample_size: int
+
+
+@lru_cache(maxsize=1)
+def _get_pydantic_validation_error_cls():
+    from pydantic import ValidationError as PydanticValidationError
+
+    return PydanticValidationError
+
+
+@lru_cache(maxsize=None)
+def _get_model_cls(name: str):
+    from core import models as core_models
+
+    return getattr(core_models, name)
 
 
 def _parse_bool(value: Optional[str], default: bool) -> bool:
@@ -77,18 +85,22 @@ def _sample_frame(df: pd.DataFrame, sample_size: int) -> pd.DataFrame:
 
 def _validate_records(
     records: Iterable[dict],
-    model_cls,
+    model_name: str,
     *,
     source: str,
 ) -> None:
+    model_cls = _get_model_cls(model_name)
+    pydantic_validation_error_cls = _get_pydantic_validation_error_cls()
     for idx, row in enumerate(records):
         try:
             model_cls.model_validate(row)
-        except PydanticValidationError as exc:
-            raise ValidationError(
-                f"{source} pydantic validation failed at row={idx}: {exc}",
-                errors=exc.errors(),
-            ) from exc
+        except Exception as exc:
+            if isinstance(exc, pydantic_validation_error_cls):
+                raise ValidationError(
+                    f"{source} pydantic validation failed at row={idx}: {exc}",
+                    errors=exc.errors(),
+                ) from exc
+            raise
 
 
 def maybe_validate_signal_frame(df: pd.DataFrame, *, source: str = "signal_frame", cfg=None) -> None:
@@ -96,7 +108,7 @@ def maybe_validate_signal_frame(df: pd.DataFrame, *, source: str = "signal_frame
     if not settings.enabled:
         return
     sample_df = _sample_frame(df, settings.sample_size)
-    _validate_records(sample_df.to_dict("records"), SignalRecord, source=source)
+    _validate_records(sample_df.to_dict("records"), "SignalRecord", source=source)
 
 
 def maybe_validate_price_frame(df: pd.DataFrame, *, source: str = "price_frame", cfg=None) -> None:
@@ -104,7 +116,7 @@ def maybe_validate_price_frame(df: pd.DataFrame, *, source: str = "price_frame",
     if not settings.enabled:
         return
     sample_df = _sample_frame(df, settings.sample_size)
-    _validate_records(sample_df.to_dict("records"), PriceRecord, source=source)
+    _validate_records(sample_df.to_dict("records"), "PriceRecord", source=source)
 
 
 def maybe_validate_trade_records(df: pd.DataFrame, *, source: str = "trade_records", cfg=None) -> None:
@@ -129,11 +141,11 @@ def maybe_validate_trade_records(df: pd.DataFrame, *, source: str = "trade_recor
                 "exit_reason": row.get("卖出原因", ""),
             }
         )
-    _validate_records(records, TradeRecord, source=source)
+    _validate_records(records, "TradeRecord", source=source)
 
 
 def maybe_validate_metrics(metrics: dict, *, source: str = "backtest_metrics", cfg=None) -> None:
     settings = _get_settings(cfg=cfg)
     if not settings.enabled:
         return
-    _validate_records([metrics], BacktestMetrics, source=source)
+    _validate_records([metrics], "BacktestMetrics", source=source)

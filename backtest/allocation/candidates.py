@@ -6,6 +6,7 @@ from typing import Optional
 
 import pandas as pd
 
+from core.exceptions import DataValidationError
 from core.normalizers import dedup_by_date_code
 
 
@@ -20,7 +21,7 @@ def load_candidate_signals(
     *,
     sort_cols: list[str],
     sort_asc: list[bool],
-    store=None,
+    candidate_df: pd.DataFrame | None = None,
     cfg=None,
     fast_pipeline: bool,
     signal_dir: str | Path,
@@ -36,10 +37,13 @@ def load_candidate_signals(
     if candidate_factor <= 1.0:
         return None
 
-    cand_df = None
-    if fast_pipeline:
-        cand_df = getattr(getattr(store, "signals", None), "merged_signals_candidates_df", None)
-    else:
+    cand_df = candidate_df
+    if cand_df is None and fast_pipeline:
+        raise DataValidationError(
+            "fast_pipeline=1 且启用 TopN 候补时，必须显式传入 candidate_df；"
+            "已移除通过历史运行时缓存候补表的隐式回读。"
+        )
+    if cand_df is None:
         cand_path = os.path.join(str(signal_dir), "merged_signals_candidates.csv")
         if os.path.exists(cand_path):
             cand_df = pd.read_csv(cand_path)

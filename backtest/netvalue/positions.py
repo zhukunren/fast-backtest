@@ -25,15 +25,9 @@ from core.normalizers import normalize_direction_series
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from ..costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
 
-try:
-    from numba import njit
-
-    _NUMBA_AVAILABLE = True
-except Exception:
-    njit = None
-    _NUMBA_AVAILABLE = False
-
 _NET_VALUE_JIT_WARNED = False
+_NET_VALUE_CLOSE_JIT_RESOLVED = False
+_calc_position_returns_close_jit = None
 
 
 def reset_net_value_jit_warning() -> None:
@@ -46,6 +40,99 @@ register_reset_callback(
     "backtest.netvalue.positions.reset_net_value_jit_warning",
     reset_net_value_jit_warning,
 )
+
+
+def _use_net_value_jit(cfg=None) -> bool:
+    performance = getattr(cfg, "performance", None)
+    return bool(getattr(performance, "net_value_jit", False))
+
+
+def _get_close_return_jit():
+    global _NET_VALUE_CLOSE_JIT_RESOLVED
+    global _calc_position_returns_close_jit
+
+    if _NET_VALUE_CLOSE_JIT_RESOLVED:
+        return _calc_position_returns_close_jit
+    _NET_VALUE_CLOSE_JIT_RESOLVED = True
+
+    try:
+        from numba import njit
+    except Exception:
+        _calc_position_returns_close_jit = None
+        return None
+
+    @njit(cache=True)
+    def _compiled_close_returns(open_arr, close_arr, entry_arr, exit_arr, allow_intraday):
+        n = len(open_arr)
+        positions = np.zeros(n, dtype=np.int8)
+        buy_price = np.empty(n, dtype=np.float64)
+        sell_price = np.empty(n, dtype=np.float64)
+        daily_return = np.zeros(n, dtype=np.float64)
+        trade_return = np.empty(n, dtype=np.float64)
+        net_value = np.empty(n, dtype=np.float64)
+
+        buy_price.fill(np.nan)
+        sell_price.fill(np.nan)
+        trade_return.fill(np.nan)
+
+        prev_pos = 0
+        last_entry = np.nan
+        net = 1.0
+
+        for i in range(n):
+            e = entry_arr[i]
+            x = exit_arr[i]
+
+            curr = prev_pos
+            if prev_pos == 0 and e:
+                if x and (not allow_intraday):
+                    curr = 1
+                else:
+                    curr = 0 if x else 1
+            elif prev_pos == 1 and x:
+                curr = 0
+
+            positions[i] = curr
+
+            buy_exec = (prev_pos == 0) and e
+            if allow_intraday:
+                sell_exec = ((prev_pos == 1) and x) or ((prev_pos == 0) and e and x)
+            else:
+                sell_exec = (prev_pos == 1) and x
+
+            if buy_exec:
+                buy_price[i] = open_arr[i]
+                last_entry = open_arr[i]
+            if sell_exec:
+                sell_price[i] = close_arr[i]
+
+            dr = 0.0
+            if buy_exec:
+                o = open_arr[i]
+                if o != 0:
+                    dr = close_arr[i] / o - 1.0
+            elif prev_pos == 1:
+                if i > 0:
+                    c_prev = close_arr[i - 1]
+                    if c_prev != 0:
+                        dr = close_arr[i] / c_prev - 1.0
+
+            daily_return[i] = dr
+            net = net * (1.0 + dr)
+            net_value[i] = net
+
+            if sell_exec:
+                if (not np.isnan(last_entry)) and last_entry != 0:
+                    trade_return[i] = sell_price[i] / last_entry - 1.0
+                else:
+                    trade_return[i] = 0.0
+
+            prev_pos = curr
+
+        return positions, buy_price, sell_price, daily_return, trade_return, net_value
+
+    _calc_position_returns_close_jit = _compiled_close_returns
+    return _calc_position_returns_close_jit
 
 
 def _stable_net_value(daily_returns: pd.Series | np.ndarray) -> np.ndarray:
@@ -589,6 +676,7 @@ def add_position_and_returns(
         allow_intraday=allow_intraday,
         buy_timing=buy_timing,
         sell_timing="next_open",
+        prefer_jit=_use_net_value_jit(cfg),
     )
 
     df["position"] = positions
@@ -918,89 +1006,12 @@ def add_position_and_returns_cash(
     return df
 
 
-if _NUMBA_AVAILABLE:
-
-    @njit(cache=True)
-    def _calc_position_returns_close_jit(open_arr, close_arr, entry_arr, exit_arr, allow_intraday):
-        n = len(open_arr)
-        positions = np.zeros(n, dtype=np.int8)
-        buy_price = np.empty(n, dtype=np.float64)
-        sell_price = np.empty(n, dtype=np.float64)
-        daily_return = np.zeros(n, dtype=np.float64)
-        trade_return = np.empty(n, dtype=np.float64)
-        net_value = np.empty(n, dtype=np.float64)
-
-        buy_price.fill(np.nan)
-        sell_price.fill(np.nan)
-        trade_return.fill(np.nan)
-
-        prev_pos = 0
-        last_entry = np.nan
-        net = 1.0
-
-        for i in range(n):
-            e = entry_arr[i]
-            x = exit_arr[i]
-
-            curr = prev_pos
-            if prev_pos == 0 and e:
-                if x and (not allow_intraday):
-                    curr = 1
-                else:
-                    curr = 0 if x else 1
-            elif prev_pos == 1 and x:
-                curr = 0
-
-            positions[i] = curr
-
-            buy_exec = (prev_pos == 0) and e
-            if allow_intraday:
-                sell_exec = ((prev_pos == 1) and x) or ((prev_pos == 0) and e and x)
-            else:
-                sell_exec = (prev_pos == 1) and x
-
-            if buy_exec:
-                buy_price[i] = open_arr[i]
-                last_entry = open_arr[i]
-            if sell_exec:
-                sell_price[i] = close_arr[i]
-
-            dr = 0.0
-            if buy_exec:
-                o = open_arr[i]
-                if o != 0:
-                    dr = close_arr[i] / o - 1.0
-            elif prev_pos == 1:
-                if i > 0:
-                    c_prev = close_arr[i - 1]
-                    if c_prev != 0:
-                        dr = close_arr[i] / c_prev - 1.0
-
-            daily_return[i] = dr
-            net = net * (1.0 + dr)
-            net_value[i] = net
-
-            if sell_exec:
-                if (not np.isnan(last_entry)) and last_entry != 0:
-                    trade_return[i] = sell_price[i] / last_entry - 1.0
-                else:
-                    trade_return[i] = 0.0
-
-            prev_pos = curr
-
-        return positions, buy_price, sell_price, daily_return, trade_return, net_value
-
-else:
-
-    def _calc_position_returns_close_jit(open_arr, close_arr, entry_arr, exit_arr, allow_intraday):
-        raise ConfigurationError("numba not available")
-
-
 def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool = False) -> pd.DataFrame:
     """
     add_position_and_returns_close 的 numba 版本（需要 numba）。
     """
-    if not _NUMBA_AVAILABLE:
+    calc_position_returns_close_jit = _get_close_return_jit()
+    if calc_position_returns_close_jit is None:
         raise ConfigurationError("numba not available")
 
     df = _prepare_trade_frame(df, date_col=COL_TRADE_DATE)
@@ -1019,7 +1030,7 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
     open_arr = pd.to_numeric(df["open"], errors="raise").to_numpy(dtype="float64", copy=False)
     close_arr = pd.to_numeric(df["close"], errors="raise").to_numpy(dtype="float64", copy=False)
 
-    positions, buy_price, sell_price, daily_return, trade_return, net_value = _calc_position_returns_close_jit(
+    positions, buy_price, sell_price, daily_return, trade_return, net_value = calc_position_returns_close_jit(
         open_arr, close_arr, entry, exit_, bool(allow_intraday)
     )
 
@@ -1044,7 +1055,7 @@ def add_position_and_returns_close_auto(
     global _NET_VALUE_JIT_WARNED
     if cfg is None:
         raise ConfigurationError("add_position_and_returns_close_auto 需要显式传入 cfg。")
-    use_jit = bool(cfg.performance.net_value_jit)
+    use_jit = _use_net_value_jit(cfg)
     if execution_policy is None:
         raise ConfigurationError("add_position_and_returns_close_auto 需要显式传入 execution_policy。")
     policy = execution_policy
@@ -1074,7 +1085,7 @@ def add_position_and_returns_close_auto(
         return out
 
     out: pd.DataFrame | None = None
-    if use_jit and _NUMBA_AVAILABLE and buy_timing == "next_open":
+    if use_jit and buy_timing == "next_open":
         try:
             out = add_position_and_returns_close_jit(df, allow_intraday=allow_intraday)
         except Exception as e:
@@ -1085,11 +1096,6 @@ def add_position_and_returns_close_auto(
         if not _NET_VALUE_JIT_WARNED:
             log_warn("NET_VALUE_JIT=1 但 buy_timing=signal_close 尚未提供 JIT 版本，已回退到纯 Python。")
             _NET_VALUE_JIT_WARNED = True
-    elif use_jit and (not _NUMBA_AVAILABLE):
-        if not _NET_VALUE_JIT_WARNED:
-            log_warn("NET_VALUE_JIT=1 但未安装 numba，已回退到纯 Python。")
-            _NET_VALUE_JIT_WARNED = True
-
     if out is None:
         out = add_position_and_returns_close(
             df,
@@ -1162,6 +1168,7 @@ def add_position_and_returns_close(
         allow_intraday=bool(allow_intraday),
         buy_timing=buy_timing,
         sell_timing=str(getattr(execution_policy, "sell_timing", "")),
+        prefer_jit=_use_net_value_jit(cfg),
     )
 
     df["position"] = positions

@@ -8,16 +8,13 @@ from typing import Tuple
 
 import numpy as np
 
-try:
-    from numba import njit
-except Exception:  # pragma: no cover
-    njit = None
-
 from core.exceptions import DataValidationError
 from core.logging import log_info
 from core.reset_registry import register_reset_callback
 
 _STATS = threading.local()
+_STATE_MACHINE_JIT_RESOLVED = False
+_apply_trade_state_machine_jit = None
 
 
 def _get_stats_obj():
@@ -154,10 +151,22 @@ def _apply_trade_state_machine_py(
     return buy_trade, sell_trade
 
 
-if njit is not None:  # pragma: no cover
+def _get_state_machine_jit():
+    global _STATE_MACHINE_JIT_RESOLVED
+    global _apply_trade_state_machine_jit
+
+    if _STATE_MACHINE_JIT_RESOLVED:
+        return _apply_trade_state_machine_jit
+    _STATE_MACHINE_JIT_RESOLVED = True
+
+    try:
+        from numba import njit
+    except Exception:  # pragma: no cover
+        _apply_trade_state_machine_jit = None
+        return None
 
     @njit(cache=True)
-    def _apply_trade_state_machine_jit(
+    def _compiled_trade_state_machine(
         buy_raw: np.ndarray,
         sell_raw: np.ndarray,
         shift_t1_sell: bool,
@@ -206,8 +215,9 @@ if njit is not None:  # pragma: no cover
                 continue
 
         return buy_trade, sell_trade, shift_cnt, shift_fail
-else:  # pragma: no cover
-    _apply_trade_state_machine_jit = None
+
+    _apply_trade_state_machine_jit = _compiled_trade_state_machine
+    return _apply_trade_state_machine_jit
 
 
 def _should_use_state_machine_jit(cfg=None) -> bool:
@@ -226,8 +236,12 @@ _USE_JIT_LOCK = threading.Lock()
 def reset_state_machine_cache() -> None:
     """Reset cached state-machine acceleration flag between runs."""
     global _USE_JIT_CACHED
+    global _STATE_MACHINE_JIT_RESOLVED
+    global _apply_trade_state_machine_jit
     with _USE_JIT_LOCK:
         _USE_JIT_CACHED = None
+    _STATE_MACHINE_JIT_RESOLVED = False
+    _apply_trade_state_machine_jit = None
 
 
 register_reset_callback(
@@ -268,9 +282,14 @@ def apply_trade_state_machine(
 
     collect_stats = bool(shift_t1_sell and aggregate_t1_stats)
 
-    if use_jit and _apply_trade_state_machine_jit is not None:
+    if use_jit:
+        apply_trade_state_machine_jit = _get_state_machine_jit()
+    else:
+        apply_trade_state_machine_jit = None
+
+    if apply_trade_state_machine_jit is not None:
         try:
-            buy_trade, sell_trade, shift_cnt, shift_fail_cnt = _apply_trade_state_machine_jit(
+            buy_trade, sell_trade, shift_cnt, shift_fail_cnt = apply_trade_state_machine_jit(
                 buy_raw,
                 sell_raw,
                 bool(shift_t1_sell),

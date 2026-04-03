@@ -15,8 +15,8 @@ if str(ROOT) not in sys.path:
 from backtest.broker.runner import run_broker_portfolio
 from backtest.allocation.allocator import build_trade_segments
 from backtest.netvalue.positions import add_position_and_returns_cash, add_position_and_returns_close_auto
+from backtest.results import AllocationBuildResult
 from config import get_config
-from core.global_store import create_store
 from core.strategy_spec import get_strategy_spec
 from core.execution_policy import get_execution_policy
 from strategies.base import BaseStrategy
@@ -118,7 +118,7 @@ def _with_env(*, engine: str, sell_timing: str = "signal_close", tc_enable: str 
 
 def test_allocator_filters_window_end_signals_for_next_open():
     with _with_env(engine="legacy"):
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         strategy = AllocatorStrategy()
 
         d0 = pd.Timestamp("2025-02-26")
@@ -135,7 +135,7 @@ def test_allocator_filters_window_end_signals_for_next_open():
             }
         )
 
-        store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        price_frames["AAA.SZ"] = pd.DataFrame(
             {
                 "trade_date": trade_days,
                 "stock_code": ["AAA.SZ"] * 3,
@@ -147,7 +147,7 @@ def test_allocator_filters_window_end_signals_for_next_open():
                 "direction": ["buy", "sell", ""],
             }
         )
-        store.prices.stock_data_dict["BBB.SZ"] = pd.DataFrame(
+        price_frames["BBB.SZ"] = pd.DataFrame(
             {
                 "trade_date": trade_days,
                 "stock_code": ["BBB.SZ"] * 3,
@@ -165,7 +165,7 @@ def test_allocator_filters_window_end_signals_for_next_open():
             spec = get_strategy_spec(module=strategy)
             policy = get_execution_policy(cfg)
             out = build_trade_segments(
-                store=store,
+                price_frames=price_frames,
                 signal_df=signal_df,
                 trade_days=trade_days,
                 trade_func=lambda df: df,
@@ -177,14 +177,15 @@ def test_allocator_filters_window_end_signals_for_next_open():
         warn_msgs = [str(args[0]) for args, _kwargs in warn_mock.call_args_list if args]
         assert any("窗口末日信号无法 next_open 执行" in msg and "已过滤 1 条" in msg for msg in warn_msgs)
 
-        df_out = out["df_1_1"]
+        assert isinstance(out, AllocationBuildResult)
+        df_out = out.trading_dfs["df_1_1"]
         assert "AAA.SZ" in df_out["stock_code"].astype(str).tolist()
         assert "BBB.SZ" not in df_out["stock_code"].astype(str).tolist()
 
 
 def test_allocator_preserves_full_trade_window_for_next_open():
     with _with_env(engine="legacy"):
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         strategy = AllocatorStrategy()
 
         d0 = pd.Timestamp("2025-02-25")
@@ -201,7 +202,7 @@ def test_allocator_preserves_full_trade_window_for_next_open():
                 "score": [1.0],
             }
         )
-        store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        price_frames["AAA.SZ"] = pd.DataFrame(
             {
                 "trade_date": trade_days,
                 "stock_code": ["AAA.SZ"] * 4,
@@ -219,7 +220,7 @@ def test_allocator_preserves_full_trade_window_for_next_open():
             spec = get_strategy_spec(module=strategy)
             policy = get_execution_policy(cfg)
             out = build_trade_segments(
-                store=store,
+                price_frames=price_frames,
                 signal_df=signal_df,
                 trade_days=trade_days,
                 trade_func=lambda df: df,
@@ -228,7 +229,8 @@ def test_allocator_preserves_full_trade_window_for_next_open():
                 spec=spec,
             )
 
-        df_out = out["df_1_1"]
+        assert isinstance(out, AllocationBuildResult)
+        df_out = out.trading_dfs["df_1_1"]
         warn_msgs = [str(args[0]) for args, _kwargs in warn_mock.call_args_list if args]
         assert not any("窗口末日信号无法 next_open 执行" in msg for msg in warn_msgs)
         assert pd.to_datetime(df_out["trade_date"]).tolist() == [d0, d1, d2, d3]
@@ -239,7 +241,7 @@ def test_allocator_preserves_full_trade_window_for_next_open():
 
 def test_allocator_filters_missing_volume_as_no_trade_day():
     with _with_env(engine="legacy", no_trade_day="1"):
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         strategy = AllocatorStrategy()
 
         d0 = pd.Timestamp("2025-02-25")
@@ -255,7 +257,7 @@ def test_allocator_filters_missing_volume_as_no_trade_day():
                 "score": [2.0, 1.0],
             }
         )
-        store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        price_frames["AAA.SZ"] = pd.DataFrame(
             {
                 "trade_date": trade_days,
                 "stock_code": ["AAA.SZ"] * 3,
@@ -266,7 +268,7 @@ def test_allocator_filters_missing_volume_as_no_trade_day():
                 "direction": ["buy", "", "sell"],
             }
         )
-        store.prices.stock_data_dict["BBB.SZ"] = pd.DataFrame(
+        price_frames["BBB.SZ"] = pd.DataFrame(
             {
                 "trade_date": trade_days,
                 "stock_code": ["BBB.SZ"] * 3,
@@ -283,7 +285,7 @@ def test_allocator_filters_missing_volume_as_no_trade_day():
         spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
         out = build_trade_segments(
-            store=store,
+            price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
             trade_func=lambda df: df,
@@ -292,7 +294,8 @@ def test_allocator_filters_missing_volume_as_no_trade_day():
             spec=spec,
         )
 
-        df_out = out["df_1_1"]
+        assert isinstance(out, AllocationBuildResult)
+        df_out = out.trading_dfs["df_1_1"]
         assert pd.to_datetime(df_out["trade_date"]).tolist() == [d0, d1, d2]
         assert pd.isna(df_out.loc[0, "stock_code"])
         assert df_out.loc[1, "stock_code"] == "BBB.SZ"
@@ -354,7 +357,7 @@ def test_slot_next_open_forces_final_exit():
 
 def test_broker_filters_window_end_signals_and_returns_flat_curve():
     with _with_env(engine="broker"):
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         strategy = BrokerStrategy()
 
         d0 = pd.Timestamp("2025-02-27")
@@ -367,7 +370,7 @@ def test_broker_filters_window_end_signals_and_returns_flat_curve():
                 "direction": ["buy"],
             }
         )
-        store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        price_frames["AAA.SZ"] = pd.DataFrame(
             {
                 "trade_date": trade_days,
                 "stock_code": ["AAA.SZ"] * 2,
@@ -387,7 +390,7 @@ def test_broker_filters_window_end_signals_and_returns_flat_curve():
             result = run_broker_portfolio(
                 signal_df,
                 trade_days,
-                store=store,
+                price_frames=price_frames,
                 logger=None,
                 cfg=cfg,
                 spec=spec,

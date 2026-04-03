@@ -30,12 +30,12 @@ os.environ["FAST_PIPELINE"] = "1"
 
 from config import get_config
 from data import compute_trade_date_offset
-from research.common.shared_price_cache import SharedPriceFrameCache
+from core.shared_price_cache import SharedPriceFrameCache
 from backtest.engine_batch import resolve_backtest_stock_codes
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
-from core.global_store import clear_memory_outputs, create_store
 from core.logging import get_run_logger
+from core.runtime_cache import clear_runtime_cache, create_runtime_cache
 from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
 from core.strategy_spec import get_strategy_runtime_specs
 from backtest.portfolio_runner import run_portfolio_backtest_result
@@ -231,9 +231,10 @@ def _path_to_module(path: Path) -> str | None:
 
 def _normalize_strategy_target(raw: str | Path) -> str:
     path = Path(raw)
-    if path.suffix.lower() == ".py" and path.exists():
+    if path.suffix.lower() == ".py":
         module = _path_to_module(path)
-        return module or str(path)
+        if module:
+            return module
     return str(raw)
 
 
@@ -390,7 +391,7 @@ def run_one(
     stable_output = _metadata_output_root(base_output, cleanup_output=cleanup_output)
     clear_timing_cache()
 
-    store = create_store()
+    runtime_cache = create_runtime_cache()
     cfg = None
     policy = None
     meta = None
@@ -489,7 +490,6 @@ def run_one(
                     cfg.backtest.start_time,
                     cfg.backtest.end_time,
                     trade_func=strategy.trade_function,
-                    store=store,
                     cfg=cfg,
                     spec=spec,
                     execution_policy=policy,
@@ -502,7 +502,7 @@ def run_one(
                 )
             except Exception as e:
                 meta["extra"]["status"] = "failed"
-                meta["extra"]["reason"] = f"run_portfolio_backtest: {e}"
+                meta["extra"]["reason"] = f"run_portfolio_backtest_result: {e}"
                 meta["duration_sec"] = float(time.time() - t0)
                 run_meta_path = write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
                 return StrategyResult(
@@ -556,7 +556,7 @@ def run_one(
                 run_meta_path=run_meta_path,
             )
     finally:
-        clear_memory_outputs(store=store)
+        clear_runtime_cache(runtime_cache=runtime_cache)
         if cleanup_output:
             _remove_path(out_root)
 

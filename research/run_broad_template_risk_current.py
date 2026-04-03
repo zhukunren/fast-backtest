@@ -4,17 +4,17 @@ import os
 import sys
 from pathlib import Path
 
+from core.runtime_layout import get_research_runs_root
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS_DIR = ROOT / "tools"
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-import search_broad_template_candidates as broad
-import distinct_style_search_batch2 as b2
+from research import distinct_style_search_batch2 as b2
+from research import search_broad_template_candidates as broad
 
 
-OUTPUT_ROOT = ROOT / "research" / "_runs" / "broad_template_risk_current_20230101_20251231"
+OUTPUT_ROOT = get_research_runs_root(repo_root=ROOT) / "broad_template_risk_current_20230101_20251231"
 
 SELECTED_NAMES = [
     "reversal_notiming_t1_compact_plus_softrisk",

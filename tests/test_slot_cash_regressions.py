@@ -13,11 +13,10 @@ if str(ROOT) not in sys.path:
 
 from backtest.allocation.allocator import build_trade_segments
 from backtest.evaluation.trade_segment_summary import build_trade_segments_from_processed_df
-from backtest.netvalue.merge import merge_net_value_from_trading_dfs
+from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import add_position_and_returns_cash
 from config import get_config
 from core.execution_policy import get_execution_policy
-from core.global_store import create_store
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies.base import BaseStrategy
 
@@ -187,7 +186,7 @@ def test_slot_trade_summary_marks_open_remainder_to_market_at_window_end():
 def test_allocator_caps_segments_within_explicit_trade_window():
     with _with_env(PORTFOLIO_ENGINE="legacy", TC_REQUIRE_NEXT_BAR="1"):
         strategy = RegressionStrategy()
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         cfg = get_config()
         spec = get_strategy_spec(module=strategy)
         risk_cfg = get_strategy_risk_config(module=strategy)
@@ -203,7 +202,7 @@ def test_allocator_caps_segments_within_explicit_trade_window():
             }
         )
         price_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"])
-        store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        price_frames["AAA.SZ"] = pd.DataFrame(
             {
                 "trade_date": price_days,
                 "stock_code": ["AAA.SZ"] * len(price_days),
@@ -217,7 +216,7 @@ def test_allocator_caps_segments_within_explicit_trade_window():
         )
 
         trading_dfs = build_trade_segments(
-            store=store,
+            price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
             trade_func=lambda df: df,
@@ -226,17 +225,16 @@ def test_allocator_caps_segments_within_explicit_trade_window():
             spec=spec,
         )
 
-        df_out = trading_dfs["df_1_1"]
+        df_out = trading_dfs.trading_dfs["df_1_1"]
         assert pd.to_datetime(df_out["trade_date"]).tolist() == trade_days
 
-        merged = merge_net_value_from_trading_dfs(
-            trading_dfs,
-            store=store,
+        merged = merge_net_value_result_from_trading_dfs(
+            trading_dfs.trading_dfs,
             trade_days=trade_days,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
             risk_cfg=risk_cfg,
-        )
+        ).merged_df
 
     assert pd.to_datetime(merged["trade_date"]).tolist() == trade_days

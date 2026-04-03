@@ -15,11 +15,15 @@ from backtest.context import create_backtest_context
 from backtest.portfolio_runner import (
     PortfolioBacktestRunner,
     PortfolioStageRunner,
-    SignalPipelineResult,
     SignalPipelineRunner,
-    run_portfolio_backtest,
+    run_portfolio_backtest_result,
 )
-from backtest.results import PortfolioStageResult
+from backtest.results import (
+    AllocationBuildResult,
+    PortfolioStageResult,
+    SignalPipelineResult,
+    TradeSegmentsBuildResult,
+)
 
 
 def _make_cfg(mode: str):
@@ -56,28 +60,31 @@ def _make_policy():
     )
 
 
-def _make_store():
-    return SimpleNamespace(
-        signals=SimpleNamespace(backtest_summary_df=None),
-        portfolio=SimpleNamespace(merged_net_value_df=None),
-    )
-
-
 def _make_risk_cfg():
     return SimpleNamespace(enabled=False)
 
 
-def _make_pipeline_result(*, stock_results, top10_df, trade_days):
-    return SignalPipelineResult(
+def _make_pipeline_result(
+    *,
+    stock_results,
+    top10_df,
+    trade_days,
+    backtest_summary_df=None,
+    daily_summary_df=None,
+    trade_segments_result=None,
+):
+    return SignalPipelineResult.with_topn(
         stock_results=stock_results,
         topn_df=top10_df,
         trade_days=pd.DatetimeIndex(trade_days),
+        backtest_summary_df=backtest_summary_df,
+        daily_summary_df=daily_summary_df,
+        trade_segments_result=trade_segments_result,
     )
 
 
 def _common_patches():
     return [
-        patch("backtest.portfolio_runner.require_store", side_effect=lambda store, name=None: store),
         patch("backtest.portfolio_runner.write_strategy_spec", return_value=None),
     ]
 
@@ -87,7 +94,6 @@ def test_curve_mode_runs_portfolio_net_value_pipeline():
     spec = _make_spec()
     policy = _make_policy()
     risk_cfg = _make_risk_cfg()
-    store = _make_store()
     seen = {"compute_override": None}
 
     def _fake_signal_pipeline_run(*args, **kwargs):
@@ -109,11 +115,10 @@ def test_curve_mode_runs_portfolio_net_value_pipeline():
     for p in patches:
         p.start()
     try:
-        out = run_portfolio_backtest(
+        result = run_portfolio_backtest_result(
             "20240101",
             "20240131",
             trade_func=lambda df: df,
-            store=store,
             cfg=cfg,
             spec=spec,
             execution_policy=policy,
@@ -124,6 +129,7 @@ def test_curve_mode_runs_portfolio_net_value_pipeline():
             p.stop()
 
     assert seen["compute_override"] is False
+    out = result.data
     assert isinstance(out, pd.DataFrame)
     assert "sum_net_value" in out.columns
 
@@ -133,7 +139,6 @@ def test_curve_mode_preserves_full_trade_days_into_portfolio_stage():
     spec = _make_spec()
     policy = _make_policy()
     risk_cfg = _make_risk_cfg()
-    store = _make_store()
     seen = {"trade_days_stage": None}
 
     top10_df = pd.DataFrame(
@@ -173,11 +178,10 @@ def test_curve_mode_preserves_full_trade_days_into_portfolio_stage():
     for p in patches:
         p.start()
     try:
-        out = run_portfolio_backtest(
+        result = run_portfolio_backtest_result(
             "20240101",
             "20240131",
             trade_func=lambda df: df,
-            store=store,
             cfg=cfg,
             spec=spec,
             execution_policy=policy,
@@ -189,7 +193,107 @@ def test_curve_mode_preserves_full_trade_days_into_portfolio_stage():
 
     expected_trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]).tolist()
     assert seen["trade_days_stage"] == expected_trade_days
+    out = result.data
     assert isinstance(out, pd.DataFrame)
+
+
+def test_curve_mode_surfaces_explicit_signal_artifacts_without_store():
+    cfg = _make_cfg(mode="curve")
+    spec = _make_spec()
+    policy = _make_policy()
+    risk_cfg = _make_risk_cfg()
+    top10_df = pd.DataFrame(
+        {
+            "trade_date": [pd.Timestamp("2024-01-02")],
+            "stock_code": ["000001.SZ"],
+            "direction": ["buy"],
+        }
+    )
+    trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
+    merged_df = pd.DataFrame({"trade_date": trade_days, "sum_net_value": [1.0, 1.1]})
+    backtest_summary_df = pd.DataFrame([{"stock_code": "000001.SZ", "交易笔数": 1}])
+    daily_summary_df = pd.DataFrame(
+        [{"trade_date": pd.Timestamp("2024-01-02"), "signal_cnt": 1, "candidate_cnt": 1, "top_cnt": 1}]
+    )
+    all_trade_dates_df = pd.DataFrame(
+        [
+            {
+                "trade_date": pd.Timestamp("2024-01-02"),
+                "stock_code": "000001.SZ",
+                "open": 10.0,
+                "close": 11.0,
+                "direction": "buy",
+                "buy_price": 10.0,
+                "sell_price": None,
+                "trade_return": None,
+            }
+        ]
+    )
+    all_trade_dates_report_df = pd.DataFrame(
+        [{"trade_date": pd.Timestamp("2024-01-02"), "stock_code": "000001.SZ", "status": "ok", "reason": ""}]
+    )
+    topn_trade_segments_df = pd.DataFrame(
+        [
+            {
+                "trade_date": pd.Timestamp("2024-01-02"),
+                "stock_code": "000001.SZ",
+                "buy_date": pd.Timestamp("2024-01-02"),
+                "sell_date": pd.Timestamp("2024-01-03"),
+                "trade_return": 0.1,
+                "segment_rows": 2,
+            }
+        ]
+    )
+    topn_trade_segments_summary_df = pd.DataFrame([{"TopN后交易段交易笔数": 1}])
+    trade_segments_result = TradeSegmentsBuildResult(
+        all_trade_dates_df=all_trade_dates_df,
+        report_df=all_trade_dates_report_df,
+        topn_trade_segments_df=topn_trade_segments_df,
+        topn_trade_segments_summary_df=topn_trade_segments_summary_df,
+    )
+
+    patches = [
+        patch("backtest.portfolio_runner.write_strategy_spec", return_value=None),
+        patch.object(
+            SignalPipelineRunner,
+            "run",
+            return_value=_make_pipeline_result(
+                stock_results=[{"stock_code": "000001.SZ"}],
+                top10_df=top10_df,
+                trade_days=trade_days,
+                backtest_summary_df=backtest_summary_df,
+                daily_summary_df=daily_summary_df,
+                trade_segments_result=trade_segments_result,
+            ),
+        ),
+        patch.object(PortfolioStageRunner, "run", return_value=PortfolioStageResult(merged_df=merged_df)),
+    ]
+    for p in patches:
+        p.start()
+    try:
+        result = run_portfolio_backtest_result(
+            "20240101",
+            "20240131",
+            trade_func=lambda df: df,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
+            risk_cfg=risk_cfg,
+            strategy=SimpleNamespace(),
+        )
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+    assert result.artifacts is not None
+    assert result.artifacts.signals is not None
+    assert result.artifacts.signals.backtest_summary_df is not None
+    assert result.artifacts.signals.backtest_summary_df.equals(backtest_summary_df)
+    assert result.artifacts.signals.daily_summary_df is not None
+    assert result.artifacts.signals.daily_summary_df.equals(daily_summary_df)
+    assert result.artifacts.topn_segments is not None
+    assert result.artifacts.topn_segments.all_trade_dates_df.equals(all_trade_dates_df)
+    assert result.artifacts.topn_segments.topn_trade_segments_summary_df.equals(topn_trade_segments_summary_df)
 
 
 def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results():
@@ -197,7 +301,6 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
     spec = _make_spec()
     policy = _make_policy()
     risk_cfg = _make_risk_cfg()
-    store = _make_store()
     seen = {
         "compute_override": None,
         "run_signal_pipeline_called": False,
@@ -224,20 +327,22 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
 
     def _fake_build_trade_segments(*args, **kwargs):
         seen["build_trade_segments_called"] = True
-        return {
-            "df_1_1": pd.DataFrame(
-                {
-                    "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-                    "stock_code": ["000001.SZ", "000001.SZ"],
-                    "open": [10.0, 10.0],
-                    "close": [10.0, 11.0],
-                    "high": [10.0, 11.0],
-                    "low": [10.0, 10.0],
-                    "direction": ["buy", "sell"],
-                    "volume": [1000.0, 1000.0],
-                }
-            )
-        }
+        return AllocationBuildResult(
+            trading_dfs={
+                "df_1_1": pd.DataFrame(
+                    {
+                        "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                        "stock_code": ["000001.SZ", "000001.SZ"],
+                        "open": [10.0, 10.0],
+                        "close": [10.0, 11.0],
+                        "high": [10.0, 11.0],
+                        "low": [10.0, 10.0],
+                        "direction": ["buy", "sell"],
+                        "volume": [1000.0, 1000.0],
+                    }
+                )
+            }
+        )
 
     def _capture_build_assess_summary(*args, **kwargs):
         seen["stock_results_passed"] = kwargs.get("stock_results")
@@ -262,11 +367,10 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
     for p in patches:
         p.start()
     try:
-        out = run_portfolio_backtest(
+        result = run_portfolio_backtest_result(
             "20240101",
             "20240131",
             trade_func=lambda df: df,
-            store=store,
             cfg=cfg,
             spec=spec,
             execution_policy=policy,
@@ -284,6 +388,7 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
     assert seen["build_trade_segments_called"] is True
     assert seen["stock_results_passed"] is None
     assert isinstance(seen["trading_dfs_passed"], dict)
+    out = result.data
     assert isinstance(out, pd.DataFrame)
     assert int(out.loc[0, "交易笔数"]) == 1
     assert abs(float(out.loc[0, "单笔平均收益率"]) - 0.1) < 1e-12
@@ -294,10 +399,6 @@ def test_assess_mode_ignores_topn_trade_segment_failures():
     spec = _make_spec()
     policy = _make_policy()
     risk_cfg = _make_risk_cfg()
-    store = _make_store()
-    store.signals.topn_trade_segments_df = pd.DataFrame([{"trade_date": pd.Timestamp("2024-01-02")}])
-    store.signals.topn_trade_segments_summary_df = pd.DataFrame([{"TopN后交易段交易笔数": 9}])
-
     top10_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["000001.SZ"], "direction": ["buy"]})
     trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
 
@@ -311,17 +412,19 @@ def test_assess_mode_ignores_topn_trade_segment_failures():
                 trade_days=trade_days,
             ),
         ),
-        patch("backtest.portfolio_runner.build_trade_segments", return_value={"df_1_1": pd.DataFrame()}),
+        patch(
+            "backtest.portfolio_runner.build_trade_segments",
+            return_value=AllocationBuildResult(trading_dfs={"df_1_1": pd.DataFrame()}),
+        ),
         patch("backtest.portfolio_runner.evaluate_topn_signal_trade_segments", side_effect=RuntimeError("boom")),
     ]
     for p in patches:
         p.start()
     try:
-        out = run_portfolio_backtest(
+        result = run_portfolio_backtest_result(
             "20240101",
             "20240131",
             trade_func=lambda df: df,
-            store=store,
             cfg=cfg,
             spec=spec,
             execution_policy=policy,
@@ -331,11 +434,14 @@ def test_assess_mode_ignores_topn_trade_segment_failures():
         for p in reversed(patches):
             p.stop()
 
+    out = result.data
     assert isinstance(out, pd.DataFrame)
     assert "交易笔数" in out.columns
     assert "TopN后交易段交易笔数" not in out.columns
-    assert isinstance(store.signals.topn_trade_segments_summary_df, pd.DataFrame)
-    assert store.signals.topn_trade_segments_summary_df.empty
+    assert result.artifacts is not None
+    assert result.artifacts.topn_segments is not None
+    assert isinstance(result.artifacts.topn_segments.topn_trade_segments_summary_df, pd.DataFrame)
+    assert result.artifacts.topn_segments.topn_trade_segments_summary_df.empty
 
 
 def test_backtest_summary_stats_does_not_log_stale_actual_segment_metrics():
@@ -344,16 +450,11 @@ def test_backtest_summary_stats_does_not_log_stale_actual_segment_metrics():
     spec = _make_spec()
     policy = _make_policy()
     risk_cfg = _make_risk_cfg()
-    store = _make_store()
-    store.portfolio.trade_segments_summary_df = pd.DataFrame(
-        [{"实际交易段交易笔数": 20, "实际交易段平均每笔收益率": 0.03, "实际交易段胜率": 0.55}]
-    )
     ctx = create_backtest_context(
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
         risk_cfg=risk_cfg,
-        store=store,
     )
     runner = PortfolioBacktestRunner(
         ctx=ctx,
@@ -386,7 +487,6 @@ def test_single_mode_runs_backtest_one_stock_only():
     spec = _make_spec()
     policy = _make_policy()
     risk_cfg = _make_risk_cfg()
-    store = _make_store()
     seen = {"return_payload": None}
 
     equity_curve = pd.DataFrame(
@@ -415,16 +515,16 @@ def test_single_mode_runs_backtest_one_stock_only():
     for p in patches:
         p.start()
     try:
-        out = run_portfolio_backtest(
+        result = run_portfolio_backtest_result(
             "20240101",
             "20240131",
             trade_func=lambda df: df,
-            store=store,
             cfg=cfg,
             spec=spec,
             execution_policy=policy,
             risk_cfg=risk_cfg,
         )
+        out = result.data
     finally:
         for p in reversed(patches):
             p.stop()
@@ -441,7 +541,6 @@ def test_single_mode_plots_single_stock_outputs_when_enabled():
     spec = _make_spec()
     policy = _make_policy()
     risk_cfg = _make_risk_cfg()
-    store = _make_store()
     seen = {"plot_called": False}
 
     equity_curve = pd.DataFrame(
@@ -476,16 +575,16 @@ def test_single_mode_plots_single_stock_outputs_when_enabled():
     for p in patches:
         p.start()
     try:
-        out = run_portfolio_backtest(
+        result = run_portfolio_backtest_result(
             "20240101",
             "20240131",
             trade_func=lambda df: df,
-            store=store,
             cfg=cfg,
             spec=spec,
             execution_policy=policy,
             risk_cfg=risk_cfg,
         )
+        out = result.data
     finally:
         for p in reversed(patches):
             p.stop()

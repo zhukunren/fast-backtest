@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from tools.check_topn_slice import _build_slice
+from tools.check_topn_slice import _build_slice, _resolve_input_path
 
 
 def test_build_slice_sorts_by_score_desc_then_stock_code(tmp_path):
@@ -36,3 +36,23 @@ def test_build_slice_returns_nearest_populated_dates_when_target_missing(tmp_pat
     assert slice_df.empty
     assert nearest_df["trade_date"].tolist()[:3] == ["2025-05-13", "2025-05-19", "2025-05-09"]
     assert nearest_df["rows"].tolist()[:3] == [1, 1, 1]
+
+
+def test_resolve_input_path_prefers_existing_auto_resolved_candidate(tmp_path, monkeypatch):
+    current_path = tmp_path / "output" / "pipeline" / "signal_data" / "merged_signals.csv"
+    legacy_path = tmp_path / "output" / "signal_data" / "merged_signals.csv"
+    current_path.parent.mkdir(parents=True, exist_ok=True)
+    current_path.write_text("trade_date,stock_code\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        "tools.check_topn_slice._candidate_default_paths",
+        lambda: [current_path, legacy_path],
+    )
+
+    assert _resolve_input_path(None) == current_path
+
+
+def test_resolve_input_path_preserves_explicit_arg(tmp_path):
+    explicit_path = tmp_path / "custom" / "merged_signals.csv"
+
+    assert _resolve_input_path(str(explicit_path)) == explicit_path

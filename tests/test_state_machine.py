@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import core.trade_state_machine as trade_state_machine
 from config import get_config
 from core.trade_state_machine import apply_trade_state_machine
 
@@ -17,6 +18,27 @@ from core.trade_state_machine import apply_trade_state_machine
 def _build_dates(n: int) -> np.ndarray:
     base = np.datetime64("2024-01-01")
     return np.array([str(base + np.timedelta64(i, "D")) for i in range(n)])
+
+
+def test_apply_trade_state_machine_skips_jit_loader_when_jit_disabled(monkeypatch) -> None:
+    trade_state_machine.reset_state_machine_cache()
+    monkeypatch.setattr(trade_state_machine, "_USE_JIT_CACHED", False)
+
+    def _unexpected_jit_loader():
+        raise AssertionError("jit loader should not run when state_machine_jit is disabled")
+
+    monkeypatch.setattr(trade_state_machine, "_get_state_machine_jit", _unexpected_jit_loader)
+
+    buy_trade, sell_trade = apply_trade_state_machine(
+        np.asarray([True, False, False], dtype=bool),
+        np.asarray([False, True, False], dtype=bool),
+        trade_dates=_build_dates(3),
+        print_on_shift=False,
+        shift_t1_sell=False,
+    )
+
+    assert buy_trade.tolist() == [True, False, False]
+    assert sell_trade.tolist() == [False, True, False]
 
 
 def main() -> int:

@@ -426,6 +426,27 @@ def read_ohlcv_from_mysql(
     Read minimum OHLCV columns required by strategies.
     """
     base_cols = ["trade_date", "stock_code", "open", "high", "low", "close"]
+
+    local_dir = _get_local_data_dir()
+    if local_dir is not None:
+        df = _read_local_daily(
+            local_dir,
+            symbol_code,
+            start_date=start_date,
+            end_date=end_date,
+            columns=None,
+        )
+        if "volume" not in df.columns and "vol" in df.columns:
+            df["volume"] = df["vol"]
+        keep_cols = [c for c in base_cols if c in df.columns]
+        if "stock_name" in df.columns:
+            keep_cols.append("stock_name")
+        if "volume" in df.columns:
+            keep_cols.append("volume")
+        if "vol" in df.columns and "vol" not in keep_cols:
+            keep_cols.append("vol")
+        return df.loc[:, keep_cols]
+
     # 优先读取 stock_name，缺失时自动回退，不影响主流程。
     name_candidates = ["stock_name", None]
     vol_candidates = ("volume", "vol")

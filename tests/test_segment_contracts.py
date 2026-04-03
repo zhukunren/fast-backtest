@@ -12,8 +12,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.allocation.segment import build_trade_windows_from_signals
+from core.dataframe_schema import normalize_price_frame
 from core.exceptions import DataValidationError, TradeSegmentError
-from core.schema import normalize_price_frame
 
 
 def _make_policy():

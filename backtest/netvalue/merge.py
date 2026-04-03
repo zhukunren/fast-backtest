@@ -3,7 +3,6 @@ Net value merge and risk summary helpers.
 """
 from __future__ import annotations
 
-import os
 from typing import Dict, Optional
 
 import numpy as np
@@ -11,9 +10,7 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE, POSITION_UTILIZATION_THRESHOLD
 from core.exceptions import DataValidationError
-from core.global_store import MemoryStore, require_store
 from core.logging import log_info, log_warn
-from core.output_utils import is_fast_pipeline, should_write_outputs
 
 from ..evaluation.trade_segment_summary import (
     build_trade_segments_from_processed_dfs,
@@ -63,30 +60,6 @@ def _build_risk_summary_df(processed: dict[str, pd.DataFrame]) -> pd.DataFrame |
     if not rows:
         return None
     return pd.DataFrame(rows)
-
-
-def _store_or_write_risk_summary(
-    summary_df: pd.DataFrame | None,
-    *,
-    store: MemoryStore,
-    output_folder: str | None = None,
-    cfg=None,
-) -> None:
-    if summary_df is None or summary_df.empty:
-        return
-    if cfg is None:
-        raise DataValidationError("_write_risk_summary 需要显式传入 cfg。")
-    fast_pipeline = is_fast_pipeline(cfg)
-    if fast_pipeline:
-        store = require_store(store, name="_write_risk_summary")
-        store.portfolio.risk_control_summary_df = summary_df
-        log_info(f"[RISK_SUMMARY] stored=memory rows={len(summary_df)}")
-        return
-    out_dir = output_folder or str(cfg.paths.net_value_unique_date)
-    os.makedirs(out_dir, exist_ok=True)
-    output_path = os.path.join(out_dir, "risk_control_summary.csv")
-    summary_df.to_csv(output_path, index=False)
-    log_info(f"[RISK_SUMMARY] stored={output_path} rows={len(summary_df)}")
 
 
 def _build_risk_events(name: str, df: pd.DataFrame) -> list[dict]:
@@ -167,30 +140,6 @@ def _build_risk_events_df(processed: dict[str, pd.DataFrame]) -> pd.DataFrame | 
     return pd.DataFrame(rows)
 
 
-def _store_or_write_risk_events(
-    events_df: pd.DataFrame | None,
-    *,
-    store: MemoryStore,
-    output_folder: str | None = None,
-    cfg=None,
-) -> None:
-    if events_df is None or events_df.empty:
-        return
-    if cfg is None:
-        raise DataValidationError("_write_risk_events 需要显式传入 cfg。")
-    fast_pipeline = is_fast_pipeline(cfg)
-    if fast_pipeline:
-        store = require_store(store, name="_write_risk_events")
-        store.portfolio.risk_control_events_df = events_df
-        log_info(f"[RISK_EVENTS] stored=memory rows={len(events_df)}")
-        return
-    out_dir = output_folder or str(cfg.paths.net_value_unique_date)
-    os.makedirs(out_dir, exist_ok=True)
-    output_path = os.path.join(out_dir, "risk_control_events.csv")
-    events_df.to_csv(output_path, index=False)
-    log_info(f"[RISK_EVENTS] stored={output_path} rows={len(events_df)}")
-
-
 def _build_cost_summary_df(processed: dict[str, pd.DataFrame], *, cfg) -> pd.DataFrame | None:
     cost_rows = []
     for name, df in processed.items():
@@ -220,9 +169,6 @@ def _build_cost_summary_df(processed: dict[str, pd.DataFrame], *, cfg) -> pd.Dat
 def merge_net_value_result_from_trading_dfs(
     trading_dfs: Dict[str, pd.DataFrame],
     *,
-    store: MemoryStore,
-    output_folder: Optional[str] = None,
-    detail_output_folder: Optional[str] = None,
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
     execution_policy=None,
     ctx=None,
@@ -235,25 +181,16 @@ def merge_net_value_result_from_trading_dfs(
     execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
     if cfg is None or spec is None or execution_policy is None:
         raise DataValidationError(
-            "merge_net_value_from_trading_dfs 需要显式传入 cfg/spec/execution_policy（或提供包含这些字段的 ctx）。"
+            "merge_net_value_result_from_trading_dfs 需要显式传入 cfg/spec/execution_policy（或提供包含这些字段的 ctx）。"
         )
     if not trading_dfs:
         raise DataValidationError("trading_dfs 为空，无法合并净值。")
 
-    fast_pipeline = is_fast_pipeline(cfg)
-    write_outputs = should_write_outputs(cfg)
-    store = require_store(store, name="merge_net_value_from_trading_dfs")
     risk_cfg = risk_cfg or getattr(ctx, "risk_cfg", None)
     if risk_cfg is None:
         raise DataValidationError(
-            "merge_net_value_from_trading_dfs 需要显式 risk_cfg（参数或 ctx.risk_cfg）。"
+            "merge_net_value_result_from_trading_dfs 需要显式 risk_cfg（参数或 ctx.risk_cfg）。"
         )
-    write_file = write_outputs
-    write_detail = write_outputs
-    if detail_output_folder is None:
-        detail_output_folder = str(cfg.paths.return_date_with_returns)
-    if write_detail:
-        os.makedirs(detail_output_folder, exist_ok=True)
 
     processed = {}
     processed_for_trade_segments = {}
@@ -293,10 +230,6 @@ def merge_net_value_result_from_trading_dfs(
             )
             if cost_summary is not None:
                 processed_df.attrs["cost_summary"] = cost_summary
-        if write_detail:
-            output_name = f"{name}_with_returns.csv"
-            output_path = os.path.join(detail_output_folder, output_name)
-            processed_df.to_csv(output_path, index=False)
         processed[name] = processed_df
 
     risk_summary_df = None
@@ -304,25 +237,13 @@ def merge_net_value_result_from_trading_dfs(
     if risk_cfg.enabled:
         risk_summary_df = _build_risk_summary_df(processed)
         risk_events_df = _build_risk_events_df(processed)
-        _store_or_write_risk_summary(risk_summary_df, store=store, output_folder=output_folder, cfg=cfg)
-        _store_or_write_risk_events(risk_events_df, store=store, output_folder=output_folder, cfg=cfg)
 
     trade_segments_df = build_trade_segments_from_processed_dfs(processed_for_trade_segments)
     trade_segments_summary_df = build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段")
-    store.portfolio.trade_segments_df = trade_segments_df
-    store.portfolio.trade_segments_summary_df = trade_segments_summary_df
-    if write_outputs:
-        summary_dir = output_folder or str(cfg.paths.net_value_unique_date)
-        os.makedirs(summary_dir, exist_ok=True)
-        trade_segments_summary_df.to_csv(
-            os.path.join(summary_dir, "trade_segments_summary.csv"),
-            index=False,
-            encoding="utf-8-sig",
-        )
 
     # Reindex processed curves to full trade calendar for smooth net-value curves.
     if trade_days is None:
-        raise DataValidationError("merge_net_value_from_trading_dfs 需要显式传入 trade_days。")
+        raise DataValidationError("merge_net_value_result_from_trading_dfs 需要显式传入 trade_days。")
     trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
 
     def _align_to_trade_calendar(df: pd.DataFrame, days_idx: pd.DatetimeIndex) -> pd.DataFrame:
@@ -371,7 +292,6 @@ def merge_net_value_result_from_trading_dfs(
 
     cost_df = _build_cost_summary_df(processed, cfg=cfg)
     if cost_df is not None and not cost_df.empty:
-        store.portfolio.cost_summary_df = cost_df
         if not bool(cfg.run.quiet):
             log_info("[COST_SUMMARY] per-portfolio trade counts and cost impact:")
             log_info(cost_df.to_string(index=False))
@@ -389,9 +309,6 @@ def merge_net_value_result_from_trading_dfs(
                 "[COST_SUMMARY] total_buy="
                 f"{total_buy} total_sell={total_sell} avg_pre_nv={avg_pre:.6f} avg_post_nv={avg_post:.6f} cost_drag={drag_pct}"
             )
-
-    store.portfolio.return_date_with_returns_dict.clear()
-    store.portfolio.return_date_with_returns_dict.update(processed)
 
     dfs = []
     pos_frames = []
@@ -451,17 +368,6 @@ def merge_net_value_result_from_trading_dfs(
 
     out = merged.reset_index().rename(columns={"index": "trade_date"})
 
-    store.portfolio.merged_net_value_df = out
-
-    if write_file:
-        out_dir = output_folder or str(cfg.paths.net_value_unique_date)
-        os.makedirs(out_dir, exist_ok=True)
-        output_path = os.path.join(out_dir, "merged_net_value_with_sum.csv")
-        out.to_csv(output_path, index=False)
-        log_info(f"已成功保存合并文件到: {output_path}")
-    elif fast_pipeline:
-        log_info("已完成净值合并（fast_pipeline=1：输出写入内存 merged_net_value_df）")
-
     return NetValueMergeResult(
         merged_df=out,
         processed_dfs=dict(processed),
@@ -472,33 +378,4 @@ def merge_net_value_result_from_trading_dfs(
         cost_summary_df=cost_df,
     )
 
-
-def merge_net_value_from_trading_dfs(
-    trading_dfs: Dict[str, pd.DataFrame],
-    *,
-    store: MemoryStore,
-    output_folder: Optional[str] = None,
-    detail_output_folder: Optional[str] = None,
-    trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
-    execution_policy=None,
-    ctx=None,
-    cfg=None,
-    spec=None,
-    risk_cfg=None,
-) -> pd.DataFrame:
-    result = merge_net_value_result_from_trading_dfs(
-        trading_dfs,
-        store=store,
-        output_folder=output_folder,
-        detail_output_folder=detail_output_folder,
-        trade_days=trade_days,
-        execution_policy=execution_policy,
-        ctx=ctx,
-        cfg=cfg,
-        spec=spec,
-        risk_cfg=risk_cfg,
-    )
-    return result.merged_df
-
-
-__all__ = ["merge_net_value_from_trading_dfs", "merge_net_value_result_from_trading_dfs"]
+__all__ = ["merge_net_value_result_from_trading_dfs"]

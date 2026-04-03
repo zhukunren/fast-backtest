@@ -10,38 +10,36 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.results import build_portfolio_artifacts
+from backtest.results import PortfolioArtifacts, PortfolioStageResult, SignalArtifacts
 from backtest.diagnostics import build_backtest_diagnostic_report
-from core.global_store import create_store
 
 
-def _make_base_store():
-    store = create_store()
-    store.signals.signal_daily_summary_df = pd.DataFrame(
+def _make_base_artifacts():
+    signal_daily_summary_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
             "signal_count": [10, 12],
         }
     )
-    store.portfolio.trade_segments_summary_df = pd.DataFrame(
+    trade_segments_summary_df = pd.DataFrame(
         {
             "实际交易段交易笔数": [4],
             "实际交易段平均每笔收益率": [0.075],
             "实际交易段胜率": [0.75],
         }
     )
-    return store
+    return signal_daily_summary_df, trade_segments_summary_df
 
 
 def test_build_backtest_diagnostic_report_computes_concentration_metrics():
-    store = _make_base_store()
+    signal_daily_summary_df, trade_segments_summary_df = _make_base_artifacts()
     merged_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
             "sum_net_value": [1.0, 1.225, 1.55],
         }
     )
-    store.portfolio.return_date_with_returns_dict = {
+    return_date_with_returns_dict = {
         "slot_01": pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
@@ -55,7 +53,7 @@ def test_build_backtest_diagnostic_report_computes_concentration_metrics():
             }
         ),
     }
-    store.portfolio.trade_segments_df = pd.DataFrame(
+    trade_segments_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
             "stock_code": ["AAA.SZ", "BBB.SZ", "AAA.SZ", "CCC.SZ"],
@@ -65,7 +63,16 @@ def test_build_backtest_diagnostic_report_computes_concentration_metrics():
 
     report = build_backtest_diagnostic_report(
         merged_df=merged_df,
-        artifacts=build_portfolio_artifacts(store=store),
+        artifacts=PortfolioArtifacts(
+            signals=SignalArtifacts(
+                daily_summary_df=signal_daily_summary_df,
+            ),
+            stage=PortfolioStageResult(
+                return_date_with_returns_dict=return_date_with_returns_dict,
+                trade_segments_df=trade_segments_df,
+                trade_segments_summary_df=trade_segments_summary_df,
+            ),
+        ),
         start_time="20240102",
         end_time="20240104",
         multi_start_enabled=False,
@@ -97,7 +104,7 @@ def test_build_backtest_diagnostic_report_computes_concentration_metrics():
 
 
 def test_build_backtest_diagnostic_report_summarizes_multi_start_robustness():
-    store = _make_base_store()
+    signal_daily_summary_df, trade_segments_summary_df = _make_base_artifacts()
     merged_df = pd.DataFrame(
         {
             "trade_date": pd.bdate_range("2024-01-02", periods=12),
@@ -118,7 +125,14 @@ def test_build_backtest_diagnostic_report_summarizes_multi_start_robustness():
 
     report = build_backtest_diagnostic_report(
         merged_df=merged_df,
-        artifacts=build_portfolio_artifacts(store=store),
+        artifacts=PortfolioArtifacts(
+            signals=SignalArtifacts(
+                daily_summary_df=signal_daily_summary_df,
+            ),
+            stage=PortfolioStageResult(
+                trade_segments_summary_df=trade_segments_summary_df,
+            ),
+        ),
         start_time="20240102",
         end_time="20240117",
         multi_start_runner=runner,

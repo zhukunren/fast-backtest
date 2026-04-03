@@ -20,6 +20,10 @@ from core.invariants import assert_sorted_unique, ensure_trade_date_normalized
 from core.normalizers import normalize_direction_series
 
 from core.trade_state_machine import apply_trade_state_machine
+from ..execution_semantics import (
+    iterate_trade_windows_from_flags,
+    resolve_execution_semantics,
+)
 
 
 _WINDOW_COLS = [
@@ -84,57 +88,6 @@ def _normalize_signal_dates(signal_dates: Sequence[pd.Timestamp] | pd.Series | p
     return sorted(pd.Index(dates).unique().tolist())
 
 
-def _resolve_entry(
-    *,
-    signal_pos: int,
-    last_idx: int,
-    dates: pd.Series,
-    opens: np.ndarray,
-    closes: np.ndarray,
-    buy_timing: str,
-    stock_code: str,
-) -> tuple[int, pd.Timestamp, float, str]:
-    if buy_timing == "signal_close":
-        entry_idx = signal_pos
-        return entry_idx, pd.Timestamp(dates.iloc[entry_idx]).normalize(), float(closes[entry_idx]), "close"
-
-    entry_idx = signal_pos + 1
-    if entry_idx > last_idx:
-        raise TradeSegmentError(f"{stock_code}: 买入信号位于样本最后一天，无法 next_open 成交。")
-    return entry_idx, pd.Timestamp(dates.iloc[entry_idx]).normalize(), float(opens[entry_idx]), "open"
-
-
-def _resolve_exit(
-    *,
-    sell_pos: int | None,
-    entry_idx: int,
-    last_idx: int,
-    dates: pd.Series,
-    opens: np.ndarray,
-    closes: np.ndarray,
-    sell_timing: str,
-    shift_t1_sell: bool,
-    allow_intraday: bool,
-) -> tuple[int, pd.Timestamp, float, str]:
-    if sell_pos is None:
-        exit_idx = last_idx
-        return exit_idx, pd.Timestamp(dates.iloc[exit_idx]).normalize(), float(closes[exit_idx]), "close"
-
-    if sell_timing == "next_open":
-        if sell_pos < last_idx:
-            exit_idx = sell_pos + 1
-            return exit_idx, pd.Timestamp(dates.iloc[exit_idx]).normalize(), float(opens[exit_idx]), "open"
-        exit_idx = sell_pos
-        return exit_idx, pd.Timestamp(dates.iloc[exit_idx]).normalize(), float(closes[exit_idx]), "close"
-
-    exit_idx = sell_pos
-    if exit_idx == entry_idx and (shift_t1_sell or (not allow_intraday)):
-        next_idx = entry_idx + 1
-        if next_idx <= last_idx:
-            exit_idx = next_idx
-    return exit_idx, pd.Timestamp(dates.iloc[exit_idx]).normalize(), float(closes[exit_idx]), "close"
-
-
 def _calc_trade_return(entry_price: float, exit_price: float) -> float:
     entry = float(entry_price)
     exit_val = float(exit_price)
@@ -165,12 +118,7 @@ def build_trade_windows_from_signals(
             norm = norm.loc[date_mask].reset_index(drop=True)
     dates = pd.to_datetime(norm[COL_TRADE_DATE], errors="raise").dt.normalize()
     date_to_idx = {pd.Timestamp(d).normalize(): idx for idx, d in enumerate(dates.tolist())}
-    buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() or "next_open"
-    if buy_timing not in {"next_open", "signal_close"}:
-        raise TradeSegmentError(f"{code or 'UNKNOWN'}: 不支持的 buy_timing={buy_timing!r}。")
-    sell_timing = str(getattr(execution_policy, "sell_timing", "")).strip().lower() or "signal_close"
-    if sell_timing not in {"signal_close", "next_open"}:
-        raise TradeSegmentError(f"{code or 'UNKNOWN'}: 不支持的 sell_timing={sell_timing!r}。")
+    semantics = resolve_execution_semantics(execution_policy)
 
     signal_dates_norm = _normalize_signal_dates(signal_dates)
     missing_dates: list[pd.Timestamp] = []
@@ -188,12 +136,6 @@ def build_trade_windows_from_signals(
     if not signal_positions:
         return pd.DataFrame(columns=_WINDOW_COLS), missing_dates, [], []
 
-    shift_t1_sell = bool(getattr(execution_policy, "shift_t1_sell", False))
-    allow_intraday = bool(getattr(execution_policy, "allow_intraday", False))
-    if sell_timing == "next_open":
-        shift_t1_sell = False
-        allow_intraday = False
-    allow_terminal_buy = buy_timing == "signal_close"
     directions = normalize_direction_series(norm[SIGNAL_COL_DIRECTION]).to_numpy(dtype=object, copy=False)
     sell_raw = directions == DIRECTION_SELL
     trade_dates = dates.dt.strftime("%Y-%m-%d").to_numpy()
@@ -202,8 +144,8 @@ def build_trade_windows_from_signals(
         sell_raw,
         trade_dates=trade_dates,
         print_on_shift=False,
-        shift_t1_sell=shift_t1_sell,
-        allow_terminal_buy=allow_terminal_buy,
+        shift_t1_sell=semantics.shift_t1_sell,
+        allow_terminal_buy=semantics.allow_terminal_buy,
         cfg=cfg,
     )
 
@@ -215,98 +157,39 @@ def build_trade_windows_from_signals(
         signal_date = pd.Timestamp(dates.iloc[pos]).normalize()
         if pos in executed_positions:
             continue
-        if (not allow_terminal_buy) and pos >= last_idx:
+        if (not semantics.allow_terminal_buy) and pos >= last_idx:
             no_next_bar_dates.append(signal_date)
         else:
             suppressed_dates.append(signal_date)
 
     opens = pd.to_numeric(norm["open"], errors="coerce").to_numpy(dtype="float64", copy=False)
     closes = pd.to_numeric(norm["close"], errors="coerce").to_numpy(dtype="float64", copy=False)
+    windows = iterate_trade_windows_from_flags(
+        buy_trade=buy_trade,
+        sell_trade=sell_trade,
+        dates=dates,
+        opens=opens,
+        closes=closes,
+        execution_policy=execution_policy,
+        stock_code=code or "UNKNOWN",
+    )
     rows: list[dict[str, object]] = []
-    holding = False
-    signal_pos: int | None = None
-    entry_idx: int | None = None
-    entry_date: pd.Timestamp | None = None
-    entry_price = np.nan
-    entry_price_type = "open"
-    for pos in range(len(norm)):
-        if (not holding) and buy_trade[pos]:
-            signal_pos = pos
-            entry_idx, entry_date, entry_price, entry_price_type = _resolve_entry(
-                signal_pos=pos,
-                last_idx=last_idx,
-                dates=dates,
-                opens=opens,
-                closes=closes,
-                buy_timing=buy_timing,
-                stock_code=code or "UNKNOWN",
-            )
-            holding = True
-            continue
-
-        if holding and sell_trade[pos]:
-            exit_idx, exit_date, exit_price, exit_price_type = _resolve_exit(
-                sell_pos=pos,
-                entry_idx=int(entry_idx),
-                last_idx=last_idx,
-                dates=dates,
-                opens=opens,
-                closes=closes,
-                sell_timing=sell_timing,
-                shift_t1_sell=shift_t1_sell,
-                allow_intraday=allow_intraday,
-            )
-            rows.append(
-                {
-                    "signal_date": pd.Timestamp(dates.iloc[signal_pos]).normalize(),
-                    COL_STOCK_CODE: str(norm[COL_STOCK_CODE].iloc[signal_pos]).strip(),
-                    "signal_pos": int(signal_pos),
-                    "entry_idx": int(entry_idx),
-                    "exit_idx": int(exit_idx),
-                    "entry_date": entry_date,
-                    "exit_date": exit_date,
-                    "entry_price": float(entry_price),
-                    "exit_price": float(exit_price),
-                    "entry_price_type": entry_price_type,
-                    "exit_price_type": exit_price_type,
-                    "trade_return": _calc_trade_return(entry_price, exit_price),
-                    "segment_rows": int(exit_idx - signal_pos + 1),
-                }
-            )
-            holding = False
-            signal_pos = None
-            entry_idx = None
-            entry_date = None
-            entry_price = np.nan
-            entry_price_type = "open"
-
-    if holding and signal_pos is not None and entry_idx is not None and entry_date is not None:
-        exit_idx, exit_date, exit_price, exit_price_type = _resolve_exit(
-            sell_pos=None,
-            entry_idx=int(entry_idx),
-            last_idx=last_idx,
-            dates=dates,
-            opens=opens,
-            closes=closes,
-            sell_timing=sell_timing,
-            shift_t1_sell=shift_t1_sell,
-            allow_intraday=allow_intraday,
-        )
+    for window in windows:
         rows.append(
             {
-                "signal_date": pd.Timestamp(dates.iloc[signal_pos]).normalize(),
-                COL_STOCK_CODE: str(norm[COL_STOCK_CODE].iloc[signal_pos]).strip(),
-                "signal_pos": int(signal_pos),
-                "entry_idx": int(entry_idx),
-                "exit_idx": int(exit_idx),
-                "entry_date": entry_date,
-                "exit_date": exit_date,
-                "entry_price": float(entry_price),
-                "exit_price": float(exit_price),
-                "entry_price_type": entry_price_type,
-                "exit_price_type": exit_price_type,
-                "trade_return": _calc_trade_return(entry_price, exit_price),
-                "segment_rows": int(exit_idx - signal_pos + 1),
+                "signal_date": pd.Timestamp(dates.iloc[window.signal_pos]).normalize(),
+                COL_STOCK_CODE: str(norm[COL_STOCK_CODE].iloc[window.signal_pos]).strip(),
+                "signal_pos": int(window.signal_pos),
+                "entry_idx": int(window.entry_idx),
+                "exit_idx": int(window.exit_idx),
+                "entry_date": window.entry_date,
+                "exit_date": window.exit_date,
+                "entry_price": float(window.entry_price),
+                "exit_price": float(window.exit_price),
+                "entry_price_type": window.entry_price_type,
+                "exit_price_type": window.exit_price_type,
+                "trade_return": _calc_trade_return(window.entry_price, window.exit_price),
+                "segment_rows": int(window.exit_idx - window.signal_pos + 1),
             }
         )
 

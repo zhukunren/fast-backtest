@@ -12,7 +12,20 @@ This folder contains project documentation. Key areas:
 - `docs/factor_strategy_prompt_templates.md` - Copy-ready prompts for factor development, factor iteration, and factor-driven strategy composition.
 - `docs/validation/strategy_validation.md` - Structured strategy validation workflow, protocol, and report outputs.
 - `docs/architecture/REFACTOR_ROADMAP_2026-03-20.md` - Incremental refactor roadmap with phased tasks and rollout order.
-- `research/README.md` - Research/experiment scripts, shared helpers, tracked probe sources, and run-output conventions.
+- `docs/architecture/refactor_roadmap_p1_p3.md` - Scoped follow-up roadmap for allocator, stage-result contracts, and execution adapters; use with `CURRENT_ARCHITECTURE.md`.
+- `docs/architecture/REMEDIATION_EXECUTION_PLAN_2026-04-02.md` - Completed high-risk remediation execution record for strategy packaging, execution semantics, research scripts, and runtime-cache slimming.
+- `docs/architecture/BOUNDARY_SLIMMING_EXECUTION_PLAN_2026-04-02.md` - Ongoing maintainability slimming plan for research isolation, AI/Web session boundaries, and import/API guards.
+- `docs/architecture/RESEARCH_SUBSYSTEM_ISOLATION_PLAN_2026-04-02.md` - Execution record for making `research/` a clearer standalone subsystem with its own CLI, dependency entry, and boundary guards.
+- `docs/architecture/RESEARCH_API_BOUNDARY_CLEANUP_PLAN_2026-04-02.md` - Execution record for deleting research compatibility shells and removing legacy backtest facade/container APIs.
+- `docs/architecture/RESULT_CONTRACT_HARDENING_PLAN_2026-04-02.md` - Execution record for centralizing result contracts, deleting permissive builders, and tightening app/web explicit-result boundaries.
+- `docs/architecture/ARTIFACT_BOUNDARY_FREEZE_PLAN_2026-04-03.md` - Execution record for slimming `PortfolioArtifacts`, centralizing result accessors, and freezing the new artifact/public API boundary.
+- `docs/architecture/EXECUTION_SEMANTICS_AND_VALIDATED_PACKAGE_PLAN_2026-04-03.md` - Execution record for unifying execution semantics helpers and renaming the validated strategy package.
+- `docs/architecture/STAGE_BOUNDARY_AND_PERF_FREEZE_PLAN_2026-04-03.md` - Execution plan for splitting stage compute/output side effects and freezing profiling/perf contracts.
+- `docs/architecture/SIGNAL_EVALUATION_OUTPUT_AND_HOTPATH_OPT_PLAN_2026-04-03.md` - Execution plan for unifying signal/evaluation artifact writes and optimizing profiled hot paths.
+- `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md` - Execution plan for startup import optimization, lazy package exports, and validation-chain slimming.
+- `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md` - Execution record for slimming `core` public imports and splitting `core.schema` into light/heavy layers.
+- `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md` - Execution record for splitting `engine_one_stock` / `engine_batch` / `engine_metrics` into clearer hot-path helpers.
+- `research/README.md` - Research subsystem usage, `python -m research` entrypoints, dependency install path, and run-output conventions.
 
 Recommended reading order:
 
@@ -26,11 +39,25 @@ Recommended reading order:
 8. `docs/factor_strategy_prompt_templates.md` - Prompt templates for Codex / Claude Code workflows.
 9. `docs/validation/strategy_validation.md` - Strategy validation protocol and formal report workflow.
 10. `docs/architecture/REFACTOR_ROADMAP_2026-03-20.md` - Current incremental refactor execution plan.
+11. `docs/architecture/refactor_roadmap_p1_p3.md` - Supplemental scoped roadmap aligned to the current repository state.
+12. `docs/architecture/REMEDIATION_EXECUTION_PLAN_2026-04-02.md` - Completed step-by-step remediation record for the 2026-04-02 cleanup round.
+13. `docs/architecture/BOUNDARY_SLIMMING_EXECUTION_PLAN_2026-04-02.md` - Current execution record for research isolation and AI/Web boundary slimming.
+14. `docs/architecture/RESEARCH_SUBSYSTEM_ISOLATION_PLAN_2026-04-02.md` - Research subsystem isolation phases, validation commands, and completion log.
+15. `docs/architecture/RESEARCH_API_BOUNDARY_CLEANUP_PLAN_2026-04-02.md` - Research compatibility-shell cleanup and explicit result-API cleanup record.
+16. `docs/architecture/RESULT_CONTRACT_HARDENING_PLAN_2026-04-02.md` - Result-contract hardening record for explicit factories and app/web strict-input cleanup.
+17. `docs/architecture/ARTIFACT_BOUNDARY_FREEZE_PLAN_2026-04-03.md` - Artifact-boundary freezing record for nested `PortfolioArtifacts` and unified result accessors.
+18. `docs/architecture/EXECUTION_SEMANTICS_AND_VALIDATED_PACKAGE_PLAN_2026-04-03.md` - Execution-semantics boundary unification and `strategies.validated` package cleanup record.
+19. `docs/architecture/STAGE_BOUNDARY_AND_PERF_FREEZE_PLAN_2026-04-03.md` - Stage compute/output boundary cleanup and profiling/perf freeze execution plan.
+20. `docs/architecture/SIGNAL_EVALUATION_OUTPUT_AND_HOTPATH_OPT_PLAN_2026-04-03.md` - Signal/evaluation artifact-write unification and hot-path optimization record.
+21. `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md` - Startup import optimization and boundary-slimming record.
+22. `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md` - `core` facade slimming and schema light/heavy split record.
+23. `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md` - Engine hot-path split record for single/batch/metrics orchestration cleanup.
 
 Notes:
 - Signal pipeline public entry is `backtest/signal/processor.py:run_signal_pipeline()`.
 - `docs/handbook.md` 中的输出章节已包含主程序回测诊断文件 `output/run_meta/<run_id>_diagnostics.json`。
 - `app/` 应用层已收口为 bootstrap / session / diagnostics / summary 几个明确入口，CLI 薄入口现直接收口到 `app/__init__.py:run_application()`。
+- `app/session_overrides.py` 现作为 AI/Web 侧的统一配置覆盖会话入口，避免上层重复拼装 `apply_config_overrides()` + `run_backtest_session()`。
 - `app/backtest_session_service.py` 现作为 CLI / Web 共用会话入口；Web 批跑与策略库缓存链已不再通过环境变量拼装回测配置，Web JSON 导出也已收口到 Web 调用层显式触发。
 - `core/runtime_reset.py` 现作为主执行链显式运行时 reset 入口；`core/reset_registry.py` 仅保留兼容/测试 fallback 角色。
 - `app/diagnostics_service.py` 负责主程序回测结束后的诊断后处理，并已拆分为单次回测诊断与多起始点复跑诊断两层。
@@ -38,14 +65,29 @@ Notes:
 - 诊断配置已从 `[ai]` 独立到 `config/config.ini` 的 `[diagnostics]` section。
 - 因子研究子系统采用独立 `factors/` + `factorlab/` 分层，并通过 `tools/evaluate_factor.py` 作为独立入口，不嵌入主回测链。
 - `data/` 现只保留运行时数据访问模块；研究策略、搜索脚本已迁到 `research/`，共享 helper 进一步收敛到 `research/common/`。
-- `research/` 现进一步分为 `research/strategies/`、`research/searches/`、`research/probes/`、`research/common/` 和 `research/_runs/`；顶层旧策略模块目前保留为兼容 wrapper。
+- `core/shared_price_cache.py` 现承接共享价格帧缓存能力；生产侧与测试不再从 `research/` 引用共享运行时模块。
+- `research/` 现进一步分为 `research/strategies/`、`research/search_*.py`、`research/searches/`、`research/probes/`、`research/common/` 和 `research/_runs/`；`tools/` 不再承载研究搜索实现，顶层研究入口统一通过 `python -m research list|run <entry>` 暴露，且 CLI 仅枚举真正定义 `main()` 的入口。
+- `research/requirements.txt` 现作为 research 子系统单独依赖入口；研究运行产物根目录统一经由 `core.runtime_layout.get_research_runs_root()`。
+- `research/` 已增加静态导入边界守卫：研究代码不得静态 import `app`、`ai`、`web`、`tools`、`tests`、`tests_support`。
+- `research/` 顶层策略 wrapper 与 `research/slot_search_*` 包壳已删除；`research.strategies.*` 与 `research.searches.*` 现为唯一真实实现路径。
 - 运行时策略加载已收口为 `class Strategy(BaseStrategy)`；`research/common/strategy_proxy.py` 是唯一保留按路径/pyc 装配研究策略的内部桥接点。
-- 组合阶段结果对象已开始替代 `MemoryStore` 作为 broker 阶段产物交换介质；当前 broker orders/fills 已显式挂在 `PortfolioStageResult`。
+- 组合阶段结果对象已完全替代旧缓存回读路径作为 broker / allocator / netvalue 阶段产物交换介质；broker orders/fills 与 legacy/slot processed/risk/cost 结果均已显式挂在阶段 result 对象上。
 - `legacy/slot` 净值合并也已补充结构化 merge result；阶段结果对象现可显式携带 processed/risk/cost 产物。
-- 运行结果现已显式挂载 `PortfolioArtifacts`；主程序诊断、AI 诊断、Web 导出优先消费该对象，`MemoryStore` 主要退回执行期缓存角色。
+- 运行结果现已显式挂载 `PortfolioArtifacts`；其顶层只保留 `merged_df + signals + topn_segments + stage` 四类稳定产物，主程序诊断、AI 诊断、Web 导出统一通过 `PortfolioRunResult.summary_df_or_none()` / `require_artifacts()` 与 `PortfolioArtifacts.*_or_none()` 访问派生结果；`RuntimeCache` 仅保留运行时价格缓存与输出清理职责。
+- 批量回测/信号流水线/交易段/净值合并现已形成完整显式数据流；`run_portfolio_backtest_result()` 与 `merge_net_value_result_from_trading_dfs()` 现为唯一公开执行入口，旧裸 DataFrame facade 已删除。
+- `BatchBacktestResult`、`SignalSelectionResult`、`AllocationBuildResult` 不再伪装成 list/dict 容器，调用方统一显式访问 `.summaries` / `.topn_df` / `.trading_dfs`。
 - Web 批跑与策略库缓存链也已切到 `run_portfolio_backtest_result()` + `PortfolioRunResult.artifacts`。
+- `SignalPipelineResult` / `PortfolioStageResult` / `PortfolioArtifacts` / `PortfolioRunResult` 已集中定义在 `backtest/results.py`，主链统一通过显式工厂构造结果对象。
+- `web/exporter.export_run()` 现只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`；`RunSummaryService.print_final_summary()` 也只接受显式 `PortfolioRunResult`。
+- `backtest/artifact_outputs.py` 现作为 run artifact 写盘总入口；signal / evaluation / allocator / broker / netvalue 低层函数已收口为纯计算 + 结构化结果返回，其中 `backtest/stage_outputs.py` 负责 stage 文件落盘。
+- `PortfolioRunResult.stage_timings_sec` + `tools/profile_backtest.py` 现提供结构化阶段耗时入口；`tools/perf_smoke.py` 的 baseline 记录已包含 profiling 载荷，profile 入口会显式打开阶段计时。
+- `backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 的包级导出已切到懒加载；`core.validation.py` 也已改为仅在 `pydantic_validate=1` 时按需装载 `pydantic` / `core.models`。
+- `core.schema` 现只保留轻量 schema attrs / sort helper / `SignalSchema`；`normalize_signal_frame()` / `normalize_price_frame()` / `normalize_trade_output()` 已迁到 `core.dataframe_schema`。
+- `backtest/engine_one_stock.py`、`backtest/engine_batch.py`、`backtest/engine_metrics.py` 已收口为 orchestration 入口；数据读取、worker 生命周期、trade/equity/stats fastpath 细节已拆到各自 helper 模块。
+- `ai.BacktestExecutor` 默认不再要求预建任何历史缓存容器。
 - Web 策略库的运行态目录已统一迁到 `output/library/`，不再把缓存/源码快照放在 `web/` 源码树下。
-- `strategies/` 现把 `builtin/ generated/ qualified` 的真实实现目录收口到 `strategies/catalog/`，旧包名继续通过兼容壳保留。
+- `strategies/` 已恢复为直接目录布局：`builtin/`、`generated/`、`validated/` 即真实实现目录；`strategies/catalog/` 兼容层已移除。
+- `backtest/execution_semantics.py` 现作为执行语义 helper 单点：统一 trade flag 解析、entry/exit flag/window 推导与 `engine_metrics.py` 的消费边界。
 - AI Web 前端构建产物已统一迁到 `output/ui/ai_frontend_dist/`，不再放在 `ai/` 源码树下。
 - AI 迭代输出默认目录已统一为 `output/ai_runs/`。
 - AI 日志默认目录已统一为 `output/logs/ai/`，不再写入 `ai/` 源码树。
@@ -56,4 +98,5 @@ Notes:
 - Web 仪表盘导出与策略库缓存导出已共享同一套 payload builder，重复导出逻辑已收敛。
 - `docs/graphs/` contains historical snapshots and may lag; treat `CURRENT_ARCHITECTURE.md` as source of truth.
 - 历史/归档文档中的路径示例已按当前目录结构做过基础对齐；若与现行代码仍有冲突，以 `docs/handbook.md` 和 `docs/architecture/CURRENT_ARCHITECTURE.md` 为准。
+- `docs/architecture/refactor_roadmap_p1_p3.md` 现为补充性路线图，不替代 `CURRENT_ARCHITECTURE.md` 与 `REFACTOR_ROADMAP_2026-03-20.md`。
 - `web/` module provides a Flask-based strategy library browser and backtest runner (see `web/README.md`).

@@ -18,9 +18,16 @@
 ## 核心特性
 - 单票批量回测 -> TopN 合并 -> 滚动组合（`legacy` / `slot` / `broker`）
 - A 股执行语义：买入 T+1 open，卖出 `signal_close` 或 `next_open`；支持 T+1 顺延与同日进出开关
+- 执行语义边界已收口到 `backtest/execution_semantics.py`：trade flag 解析、entry/exit window 推导与 `engine_metrics.py` 消费统一走同一 helper
 - FAST_PIPELINE 内存模式 / 磁盘输出双模式
+- 主执行链显式结果对象：`run_portfolio_backtest_result()` 返回 `PortfolioRunResult`；`PortfolioArtifacts` 顶层只保留 `merged_df + signals + topn_segments + stage`，摘要/导出统一通过结果对象访问器读取；运行时缓存已收敛为轻量 `RuntimeCache`，只负责价格帧复用与输出清理
+- 组合与信号阶段现已拆分为“纯计算 + 单点写盘”：signal / evaluation / allocator / broker / netvalue 只返回结构化结果，`backtest/artifact_outputs.py` 统一编排 run artifact 落盘，其中 `backtest/stage_outputs.py` 负责 stage 文件写盘
+- 包级 API 已切到懒加载：`backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 保留公开导出名，但纯包导入不再提前装载重子模块
+- `core` 公共边界也已瘦身：`import core` 与 `import core.schema` 都保持轻量；`core.schema` 只保留 attrs / sort contract / `SignalSchema`，DataFrame 规范化入口统一迁到 `core.dataframe_schema`
+- 单票 / 批量 / 指标热路径已拆成 orchestration + helper：`engine_one_stock_*`、`engine_batch_*`、`engine_metrics_*` 负责承接数据读取、worker 生命周期、trade/equity/stats fastpath 等细节
 - 交易成本、涨跌停/停牌/成交量约束（`legacy` / `slot` / `broker`）
 - 策略元信息驱动：`sort_spec`、指数/板块择时、组合维度、净值/回撤风控
+- 策略目录分层已固定：`strategies/builtin/` 为生产基线，`strategies/generated/` 为待验真策略，`strategies/validated/` 为已通过协议验真的策略
 - TopN 前置信号预检（涨停/停牌，板块化涨跌停幅）与候补截取（`topn_candidate_factor`）
 - 引擎语义：`legacy`=无现金账户（收益率法，成本按费率近似扣减），`slot`=槽位现金管理，`broker`=组合现金池+订单撮合
 - `legacy`/`slot` 路线同样执行停牌/涨跌停约束，并按候补顺序递补，无法成交则留空；`broker` 路线也会读取候补信号并按优先级下单
@@ -59,6 +66,8 @@ python tools/evaluate_factor.py factors.builtin.price_volume_trend
 python tools/validate_strategy.py
 ```
 
+默认协议的 `promotion_target` 为 `strategies.validated`。
+
 ### 一键冒烟 / CI
 ```powershell
 python tools/ci_smoke.py
@@ -79,7 +88,8 @@ python tools/benchmark_ai_models.py `
 - `single` 模式可直接对指数代码（如 `000300.SH`）回测；若 `stock_data` 无对应表，会自动回退读取 `index_data`
 - 股票池过滤：`universe_prefixes`，`exclude_bj`，`exclude_st`
 - 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`
-- 管道：`FAST_PIPELINE`，`allow_missing_stock_data`（缺行情是否允许跳过），`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_topn_trade_segments_report`（额外生成 TopN 交易段报告），`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）
+- 管道：`FAST_PIPELINE`，`allow_missing_stock_data`（缺行情是否允许跳过），`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_topn_trade_segments_report`（额外生成 TopN 交易段报告），`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）；`profile_timing=1` 时阶段耗时也会挂到 `PortfolioRunResult.stage_timings_sec`
+- Pydantic 校验：默认关闭；`core.schema` 为轻量契约层，`core.dataframe_schema` 承接 `normalize_*`；只有 `pydantic_validate=1` 且实际进入 `maybe_validate_*()` 时才会按需加载 `core.models` / `pydantic`
 - 信号预检：`precheck_tradable_topn`（默认 0），`topn_candidate_factor`（候补倍数，默认 1.0），`require_next_bar`（默认 1，缺 next_bar/行情视为不可成交并过滤）
 - 组合：`[portfolio] engine=legacy|slot|broker`，`empty_reentry_mode=fill_all|staggered`（仅 `legacy/slot`，控制全空仓后 TopN 恢复时是一次性补满还是按滚动层级逐日重启），`slot_assignment_mode=fixed|round_robin`（仅 `legacy/slot`，控制同日多个空槽位先拿 TopN 的顺序），`enable_group_diversify=0|1`（仅 `legacy/slot`，同日候选分散总开关），`diversify_group_by=<signal列名>` + `max_per_group_per_day` + `group_cap_fallback=relax|strict`（仅 `legacy/slot`，仅在总开关开启时生效，例如 `cluster_id`；当填 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动补列），`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
 - allocator 与 broker 现共享同一套组合信号预处理口径，候补合并与窗口末日 `next_open` 过滤保持一致。
@@ -94,8 +104,9 @@ python tools/benchmark_ai_models.py `
 ---
 
 ## 输出与日志
-- FAST_PIPELINE=1：中间结果保存在内存 `core/global_store`
+- FAST_PIPELINE=1：运行时价格缓存与输出清理由 `core/runtime_cache.py` 承载；主执行链结果优先通过 `PortfolioRunResult.summary_df_or_none()` / `require_artifacts()` 与 `PortfolioArtifacts.*_or_none()` 暴露显式结果对象
 - FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / return_date_with_returns / net_value_unique_date）
+- run artifact 写盘由 `backtest/artifact_outputs.py` 统一负责；其中 stage 文件仍由 `backtest/stage_outputs.py` 落盘，signal / evaluation / allocator / broker / netvalue 低层 API 不再直接写 CSV
 - Web 策略库运行目录：`output/library/`
 - AI Web 前端静态资源目录：`output/ui/ai_frontend_dist/`
 - AI 迭代输出默认目录：`output/ai_runs/`
@@ -120,7 +131,7 @@ python tools/benchmark_ai_models.py `
 - 离线：`python tests/test_offline_smoke.py`
 - 因子域：`python -m pytest tests/test_factor_loader.py tests/test_factor_bridge.py tests/test_factor_evaluator.py tests/test_factor_runner_offline.py -q`
 - 端到端一致性：`python tests/test_end_to_end_consistency.py`
-- 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线；默认注入 `RUN_QUIET=1` 与 `PROFILE_TIMING=0`）
+- 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线；默认走 `tools/profile_backtest.py --case offline_smoke`，同时记录总耗时与结构化阶段耗时；profile 入口会显式打开阶段计时）
 
 ---
 

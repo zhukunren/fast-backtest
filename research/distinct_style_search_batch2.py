@@ -5,15 +5,16 @@ import sys
 import time
 from pathlib import Path
 
+from core.runtime_layout import get_research_runs_root
+
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS_DIR = ROOT / "tools"
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-import search_broad_template_candidates as broad
+from research import search_broad_template_candidates as broad
 
 
-OUTPUT_ROOT = broad.ROOT / "research" / "_runs" / "distinct_style_batch2_20230101_20251231"
+OUTPUT_ROOT = get_research_runs_root(repo_root=ROOT) / "distinct_style_batch2_20230101_20251231"
 
 
 COMMON_TIMING_GROWTH = """
@@ -602,15 +603,14 @@ def _run_candidate(
     module, src = broad._build_module(candidate)
     (strategy_dir / f"{candidate.name}.py").write_text(src, encoding="utf-8")
     spec, risk_cfg = broad.get_strategy_runtime_specs(module=module)
-    store = broad.create_store()
-    broad.clear_memory_outputs(store=store)
+    runtime_cache = broad.create_runtime_cache()
+    broad.clear_runtime_cache(runtime_cache=runtime_cache)
     broad.clear_timing_cache()
     started = time.perf_counter()
     result = broad.run_portfolio_backtest_result(
         str(cfg.backtest.start_time),
         str(cfg.backtest.end_time),
         trade_func=module.trade_function,
-        store=store,
         cfg=cfg,
         spec=spec,
         execution_policy=execution_policy,

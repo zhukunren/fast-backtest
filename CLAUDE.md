@@ -14,7 +14,7 @@ main.py                     # Entry point → delegates to app.run_application()
 app/
   ├─ __init__.py             # Exposes run_application()
   ├─ application.py          # BacktestApplication: startup lifecycle orchestration
-  ├─ runtime.py              # RuntimeContext dataclass (cfg, store, run_id, etc.)
+  ├─ runtime.py              # RuntimeContext dataclass (cfg, runtime_cache, run_id, etc.)
   └─ console.py              # WarningCollector for deferred warning output
 
 config/
@@ -31,7 +31,7 @@ core/                        # Shared infrastructure (models, logging, utilities
   ├─ schema.py               # Data schema definitions
   ├─ validation.py           # Generic validation utilities
   ├─ config_validator.py     # Config-specific validation
-  ├─ global_store.py         # In-memory MemoryStore for FAST_PIPELINE mode
+  ├─ runtime_cache.py       # Minimal RuntimeCache for price frames and output cleanup
   ├─ strategy_spec.py        # StrategySpec / RiskControlSpec parser
   ├─ strategy_protocol.py    # Strategy type protocol
   ├─ strategy_runtime.py     # Strategy runtime helpers

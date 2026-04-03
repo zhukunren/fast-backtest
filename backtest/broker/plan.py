@@ -13,7 +13,6 @@ from core.constants import (
     COL_TRADE_DATE,
 )
 from core.exceptions import ConfigurationError, DataValidationError, PriceDataError
-from core.global_store import MemoryStore, require_store
 from core.invariants import ensure_trade_date_normalized
 from core.price_cache import PriceDataCache
 
@@ -36,17 +35,15 @@ class TradePlan:
 def load_price_df(
     code: str,
     *,
-    store: MemoryStore,
     cfg=None,
+    price_frames: dict[str, pd.DataFrame] | None = None,
     price_cache: PriceDataCache | None = None,
 ) -> pd.DataFrame:
     if cfg is None:
         raise ConfigurationError("load_price_df 需要显式传入 cfg。")
-    store = require_store(store, name="load_price_df")
     cache = price_cache or PriceDataCache(
         cfg=cfg,
-        store=store,
-        use_store=True,
+        frames=price_frames,
         allow_missing=False,
     )
     df = cache.get(str(code).strip(), allow_missing=False)
@@ -59,7 +56,7 @@ def build_trade_plan(
     signal_df: pd.DataFrame,
     *,
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame,
-    store: MemoryStore,
+    price_frames: dict[str, pd.DataFrame] | None = None,
     rank_map: dict[tuple[str, pd.Timestamp], int] | None = None,
     execution_policy=None,
     cfg=None,
@@ -69,8 +66,6 @@ def build_trade_plan(
     if execution_policy is None:
         raise ConfigurationError("build_trade_plan 需要显式传入 execution_policy。")
     policy = execution_policy
-    store = require_store(store, name="build_trade_plan")
-
     if signal_df is None or signal_df.empty:
         return []
 
@@ -90,8 +85,7 @@ def build_trade_plan(
     allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
     price_cache = PriceDataCache(
         cfg=cfg,
-        store=store,
-        use_store=True,
+        frames=price_frames,
         allow_missing=allow_missing_stock_data,
     )
     for code, df_code in grouped:
@@ -99,7 +93,7 @@ def build_trade_plan(
         if not code:
             continue
         try:
-            price_df = load_price_df(code, store=store, cfg=cfg, price_cache=price_cache)
+            price_df = load_price_df(code, cfg=cfg, price_frames=price_frames, price_cache=price_cache)
         except PriceDataError as exc:
             if allow_missing_stock_data:
                 logger.warning("broker_missing_stock_data_skip code=%s error=%s", code, exc)

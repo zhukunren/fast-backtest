@@ -1,4 +1,4 @@
-# 当前项目架构（2026-03-28）
+# 当前项目架构（2026-04-03）
 
 本文档描述当前主干代码的实际分层与调用链，作为 `docs/handbook.md` 的架构补充。
 
@@ -27,6 +27,7 @@ main.py
   - `app/diagnostics_service.py`：回测诊断与多起始点复跑
   - `app/run_summary_service.py`：`curve/assess/single` 摘要输出
   - `core/run_metadata.py`：运行元数据构建与写入
+- `app/session_overrides.py:run_backtest_session_with_overrides()` 为 AI/Web 提供统一的“配置覆盖 + 会话执行”入口，上层不再重复拼装 `apply_config_overrides()` 与 `run_backtest_session()`
 - `config/apply_config_overrides()` 提供显式 dataclass 覆盖入口；Web 批跑与策略库不再通过环境变量拼装运行配置。
 - `strategies/strategy_loader.py` 只接受 `class Strategy(BaseStrategy)`；模板风格文件通过 `strategies.factory.create_strategy_class(...)` 暴露统一类契约。
 - 策略契约解析由 `app/runtime_bootstrap_service.py` 显式调用：
@@ -37,23 +38,37 @@ main.py
   - `spec`
   - `execution_policy`
   - `risk_cfg`
-  - `store`
+  - `runtime_cache`
   - `strategy`（`core/strategy_protocol.py:StrategyLike`）
+- `backtest/context.py:create_backtest_context()` 在未提供 `runtime_cache` 时会自动创建一个最小 `RuntimeCache` 作为可选缓存容器；公开 runner 不再暴露旧缓存形参。
 - `backtest/results.py` 统一定义：
-  - `PortfolioRunResult`：最终返回对象，携带 `data`、摘要指标与 `PortfolioArtifacts`
+  - `PortfolioRunResult`：最终返回对象，携带 `data`、摘要指标、`PortfolioArtifacts` 与 `stage_timings_sec`，并通过 `summary_df_or_none()` / `require_artifacts()` 暴露稳定只读访问入口
+  - `SignalArtifacts`：信号阶段稳定产物（`backtest_summary_df` / `input_report_df` / `topn_df` / `candidate_df` / `daily_summary_df`）
   - `PortfolioStageResult`：组合阶段统一结果
-  - `PortfolioArtifacts`：信号日报、TopN 交易段、组合净值、风险/成本、broker orders/fills 等最终产物
+  - `PortfolioArtifacts`：只组合 `merged_df`、`signals`、`topn_segments`、`stage` 四类稳定产物；派生访问统一通过 `*_or_none()` / `*_or_empty()` 方法完成，不再平铺宽字段
+  - `SignalPipelineResult`：信号阶段统一结果
+  - `BatchBacktestResult` / `SignalSelectionResult` / `AllocationBuildResult` / `TradeSegmentsBuildResult`：批量回测、TopN 合并、滚动分配、交易段提取的显式阶段结果
+  - 主链统一通过显式工厂构造结果对象：`SignalPipelineResult.with_topn()/without_topn()`、`PortfolioStageResult.from_*()`、`PortfolioArtifacts.from_*()`、`PortfolioRunResult.from_data()`
+  - 这些 result object 只通过命名字段暴露数据，不再提供 list/dict 兼容容器行为
 - `core/strategy_runtime.py` 负责 worker 侧策略解析与缓存，只保留"按模块名加载"的运行时缓存；实际策略加载通过动态调用 `strategies.strategy_loader.load_strategy()` 完成，避免 `core` 对 `strategies` 的静态依赖。
 - `research/common/strategy_proxy.py` 仅在研究路径/pyc 装配场景下提供内部桥接，不再影响主运行时 loader。
-- `core/global_store.py` 的 `MemoryStore` 只保留嵌套命名空间：
-  - `store.signals`
-  - `store.prices`
-  - `store.portfolio`
-- `core/global_store.clear_memory_outputs()` 只负责清理 `MemoryStore`，不再跨层清理 `strategies` 里的 timing cache。
+- `core/runtime_cache.py` 现提供轻量运行时缓存契约：
+  - `RuntimeCache.prices.stock_data_dict`
+  - `RuntimeCache.prices.trade_data_dict`
+  - `OutputSink.clear()`
+- `core/shared_price_cache.py` 提供跨进程/共享内存价格帧缓存；该能力现归属主代码域，`tools/`、`tests/` 与 `research/` 统一从 `core` 引用
+- `RuntimeCache` 现在只承担运行时价格缓存与输出清理职责，而不是主执行链结果交换内核；主链结果优先由上述 result dataclass 逐层显式传递。
 - `core/runtime_reset.py` 是应用层与 worker 切换路径的显式运行时重置入口；通过 `core/reset_registry.py` 分发已注册 reset 回调，统一清理行情/板块/状态机/策略加载缓存，并可调用策略本地 `reset_runtime_state()`。
 - `core/reset_registry.py` 退回兼容/测试用途；底层模块仍可注册回调，但主执行链不再依赖 `reset_all()` 发现式清理。
 - `core/runtime_flags.py` 用 contextvars 承载 `quiet/tag_log_path`，替代运行期对 `RUN_QUIET/TAG_LOG_PATH` 的显式写入。
+- `core/runtime_layout.py` 统一承接运行期目录布局；`get_research_runs_root()` 是 research 子系统产物根目录的唯一约定入口。
 - `core/trade_state_machine.py` 是唯一的交易状态机实现。
+- `core/schema.py` 现只保留轻量 schema attrs、sort helper 与 `SignalSchema` 契约，不再承担 pandas-heavy 规范化逻辑。
+- `core/dataframe_schema.py` 集中承接 `normalize_signal_frame()` / `normalize_price_frame()` / `normalize_trade_output()` 等 DataFrame 规范化入口。
+- `core.validation.py` 默认保持轻量：仅在 `pydantic_validate=1` 时按需导入 `pydantic` 与 `core.models`，避免普通运行为校验链支付启动成本。
+- `backtest/execution_semantics.py` 是执行语义 helper 单点：统一解析 `direction` / `buy_trade` / `sell_trade`，并向 `engine_metrics.py`、summary fastpath 等消费侧输出一致的 entry/exit flags。
+- `backtest/artifact_outputs.py` 是 run artifact 写盘总入口：signal / evaluation / allocator / broker / netvalue 低层函数只做阶段计算并返回结构化结果；其中 `backtest/stage_outputs.py` 专门负责组合 stage 文件落盘。
+- `backtest/allocation`、`backtest/netvalue`、`backtest/evaluation` 包级 `__init__` 已切为懒导出，避免纯包导入时提前装载重子模块。
 
 ## 3. 主入口链路
 
@@ -68,7 +83,7 @@ main.py
 -> run_mode 分支（curve | assess | single）
 ```
 
-说明：`PortfolioBacktestRunner` 负责业务阶段调度与运行期观测，并把最终产物封装进 `PortfolioRunResult.artifacts`；控制台摘要、诊断、元数据更新与 web 导出由 `app/` 服务层统一负责，CLI 仅通过 `app.run_application()` 进入会话层。
+说明：`PortfolioBacktestRunner` 负责业务阶段调度、artifact 写盘与运行期观测，并把最终产物封装进 `PortfolioRunResult.artifacts`；控制台摘要、诊断、元数据更新与 web 导出由 `app/` 服务层统一负责，CLI 仅通过 `app.run_application()` 进入会话层。
 
 ## 4. 三种运行模式
 
@@ -127,14 +142,24 @@ engine_batch.backtest_all_stocks()
 设计要点：
 
 - 行情读取、交易日历、股票池辅助函数均改为显式接收 `cfg`，避免热路径隐式全局查找。
-- 状态机、DataFrame 规范化与择时辅助已下沉到 `core.trade_state_machine` / `core.dataframe_utils` / `core.market_timing`，减少跨层隐式依赖。
-- `FAST_PIPELINE=1` 下所有中间产物优先写入 `MemoryStore`，不做不必要落盘。
+- 状态机、DataFrame 规范化与择时辅助已下沉到 `core.trade_state_machine` / `core.dataframe_schema` / `core.market_timing`，减少跨层隐式依赖。
+- `FAST_PIPELINE=1` 下主链结果已不再镜像写回运行时缓存；批量回测、信号流水线、TopN 交易段、broker/netvalue 结果统一通过 `BatchBacktestResult` / `SignalSelectionResult` / `TradeSegmentsBuildResult` / `NetValueMergeResult` / `PortfolioArtifacts` 显式传递；运行时缓存仅保留价格帧与输出清理职责。
+- `SignalPipelineResult`、`SignalArtifacts`、`PortfolioStageResult`、`PortfolioArtifacts`、`PortfolioRunResult` 已集中到 `backtest/results.py`；`build_portfolio_artifacts()` / `build_portfolio_run_result()` 等宽松 builder 已删除。
+- diagnostics / summary / exporter / Web cache 现统一通过 `PortfolioRunResult.summary_df_or_none()`、`PortfolioRunResult.require_artifacts()` 与 `PortfolioArtifacts.*_or_none()` 访问派生结果，消费侧不再重复维护字段回退逻辑。
+- 主回测公开 runner 已收口为 `run_portfolio_backtest_result()`；净值合并公开入口已收口为 `merge_net_value_result_from_trading_dfs()`；旧裸 DataFrame facade 已删除。
+- signal / evaluation / 组合阶段低层 API 已进一步收口为纯计算：`run_backtest_all_stocks()`、`run_signal_pipeline()`、`build_all_trade_segments()`、`evaluate_topn_signal_trade_segments()`、`build_trade_segments()`、`run_broker_portfolio()`、`merge_net_value_result_from_trading_dfs()` 不再直接写 CSV；统一由 `backtest/artifact_outputs.py` 编排落盘，其中 stage 文件由 `backtest/stage_outputs.py` 写出。
+- `profile_timing=1` 的阶段耗时除了日志外，也会挂到 `PortfolioRunResult.stage_timings_sec` 并写入 run metadata；`tools/profile_backtest.py` 与 `tools/perf_smoke.py` 现提供结构化 profiling / baseline 入口，且 profile 入口会显式打开阶段计时。
+- `core/returns_calculator.py`、`core/trade_state_machine.py` 与 `backtest/netvalue/positions.py` 的 numba 路径已改为按需懒加载；当 `NET_VALUE_JIT=0` / `STATE_MACHINE_JIT=0` 时，普通回测不会再为未启用的 JIT 支付 numba 启动成本。
+- `core.validation.py` 现只在真正执行 `maybe_validate_*()` 且校验开关开启时才会解析 `pydantic` / `core.models`；默认关闭校验时，`import core.schema` 保持轻量，`import core.dataframe_schema` 也不会拉起 Pydantic 模型链。
+- `backtest/engine_one_stock.py`、`backtest/engine_batch.py`、`backtest/engine_metrics.py` 已进一步收口为 orchestration；单票 data/signal helper、batch worker/support helper、metrics trade/stats/fastpath helper 已拆到独立模块。
 
 ## 6. backtest 目录职责
 
 - `portfolio_runner.py`: 组合模式编排入口（curve/assess/single 分发）。
-- `context.py`: 回测显式上下文（cfg/spec/execution_policy/risk_cfg/store/strategy/logger/run_id）。
-- `results.py`: 结构化回测结果、组合阶段结果与运行产物对象（`PortfolioRunResult` / `PortfolioStageResult` / `PortfolioArtifacts`）。
+- `artifact_outputs.py`: run artifact 写盘总入口。
+- `stage_outputs.py`: 组合 stage 文件写盘单点。
+- `context.py`: 回测显式上下文（cfg/spec/execution_policy/risk_cfg/runtime_cache/strategy/logger/run_id）。
+- `results.py`: 结构化回测结果、组合阶段结果与运行产物对象（`BatchBacktestResult` / `SignalSelectionResult` / `SignalArtifacts` / `SignalPipelineResult` / `TradeSegmentsBuildResult` / `PortfolioRunResult` / `PortfolioStageResult` / `PortfolioArtifacts`）。
 - `single_runner.py`: single 模式执行与绘图。
 - `topn_trade_segments.py`: TopN 交易段报告编排。
 - `trade_calendar.py`: 交易日归一化（`normalize_trade_days_index()`）。
@@ -145,9 +170,17 @@ engine_batch.backtest_all_stocks()
 
 ### engine 子模块
 
-- `engine_one_stock.py`: 单票回测主流程。
-- `engine_batch.py`: 批量回测调度。
-- `engine_metrics.py`: 交易/净值指标构建。
+- `engine_one_stock.py`: 单票回测 orchestration 入口。
+- `engine_one_stock_data.py`: 单票回测窗口、价格读取、交易日历/预热检查与 signal/price 输出写盘。
+- `engine_one_stock_signals.py`: trade_function 输出规整、signal payload 构建与状态机执行。
+- `engine_batch.py`: 批量回测 orchestration 入口。
+- `engine_batch_worker.py`: batch worker shared cache、worker runtime preload、worker 执行包装。
+- `engine_batch_support.py`: universe 构建、industry map 与 backend resolve helper。
+- `engine_metrics.py`: 指标 orchestration 入口；执行语义解析统一委托给 `execution_semantics.py`。
+- `engine_metrics_trade_ops.py`: trade 明细、daily equity 与 exec-flag summary helper。
+- `engine_metrics_stats.py`: benchmark/statistics/helper summary builder。
+- `engine_metrics_fastpath.py`: summary-only fastpath。
+- `execution_semantics.py`: `trade_state_machine.py` 与指标/交易明细消费侧之间的统一 helper 层，负责 trade-flag 解析与 entry/exit window 推导。
 
 ### signal 子包
 
@@ -155,6 +188,7 @@ engine_batch.backtest_all_stocks()
 - `signal/inputs.py`: 信号输入读取与交易日辅助。
 - `signal/precheck.py`: TopN 买入可成交预检。
 - `signal/board_cache.py`: 板块择时缓存。
+- `allocation/__init__.py` / `netvalue/__init__.py` / `evaluation/__init__.py`: 包级惰性导出，仅在访问公开符号时解析真实子模块。
 
 ### allocation 子包
 
@@ -177,7 +211,7 @@ engine_batch.backtest_all_stocks()
 ### netvalue 子包
 
 - `netvalue/positions.py`: 持仓收益计算。
-- `netvalue/merge.py`: 净值合并；保留 DataFrame 兼容包装，同时提供结构化 merge result。
+- `netvalue/merge.py`: 净值合并；公开入口已收口为 `merge_net_value_result_from_trading_dfs()`。
 - `netvalue/result.py`: 净值合并结构化结果。
 - `netvalue/plot.py`: 净值绘图。
 
@@ -193,13 +227,15 @@ engine_batch.backtest_all_stocks()
 - `strategy_runtime.py`: 解析 `strategy` / `trade_func` / `strategy_module_name`，供批量与单票运行时复用。
 - `strategy_protocol.py`: `StrategyLike` 协议定义。
 - `trade_state_machine.py`: 交易状态机、T+1 统计、JIT/Python 路径选择。
-- `global_store.py`: 内存产物容器与输出清理。
+- `runtime_cache.py`: 运行时价格缓存与输出清理契约。
 - `execution_policy.py`: 买卖执行时机策略解析。
 - `runtime_reset.py`: 主运行时显式 reset 入口，负责组合已知 cache reset 与策略本地 reset hook。
 - `reset_registry.py`: 全局 reset 回调注册与执行（兼容/测试 fallback）。
 - `run_metadata.py`: 运行元数据构建与写入。
 - `config_validator.py`: 配置校验规则。
-- `schema.py` / `models.py`: Pydantic 数据模型与运行时校验。
+- `schema.py`: 轻量 schema attrs、sort helper 与 `SignalSchema` 契约。
+- `dataframe_schema.py`: DataFrame 规范化重逻辑（`normalize_signal_frame()` / `normalize_price_frame()` / `normalize_trade_output()`）。
+- `models.py`: Pydantic 数据模型定义。
 - `normalizers.py`: 数据归一化工具。
 - `price_cache.py`: 行情缓存。
 - `market_rules.py`: 市场规则（涨停幅度等）。
@@ -217,53 +253,70 @@ engine_batch.backtest_all_stocks()
 
 ### research/（研究与实验脚本）
 
-- 研究策略模块、参数搜索、批量扫描脚本与研究专用 helper。
-- `research/common/shared_price_cache.py`：研究批量回测/搜索使用的共享行情缓存。
+- 研究策略模块、参数搜索、批量扫描脚本与研究专用 helper；以子系统方式独立于 `app/ai/web/tools/tests`。
+- `python -m research list|run <entry>`：research 顶层统一 CLI 入口；CLI 只暴露真正定义 `main()` 的顶层入口模块。
+- `research/requirements.txt`：research 子系统单独依赖入口。
+- `research/` 不再承载生产侧共享运行时 helper；研究批量回测所需共享行情缓存统一复用 `core/shared_price_cache.py`。
+- `research/strategies/`：研究策略定义的唯一真实目录；顶层策略 wrapper 已删除。
+- `research/searches/slot_search_*`：slot-search 真实实现目录；顶层 `research/slot_search_*` 包壳已删除。
 - `research/common/strategy_proxy.py`：按模块或路径动态装配研究策略代理，并在研究域内部把路径/pyc 来源统一暴露为 `Strategy` 类。
 - `research/common/style_common.py`：研究策略共用的 DataFrame 预处理与指数择时辅助。
 - `research/common/board_leader_common.py`：板块龙头策略共用的指标、择时与 guardrails 编排。
-- `research/_runs/`：新的研究产物默认输出根。
+- `research/_runs/`：研究产物默认输出根；所有研究输出根路径统一通过 `core.runtime_layout.get_research_runs_root()` 解析。
+- 目录边界守卫：`research/` 代码禁止静态 import `app`、`ai`、`web`、`tools`、`tests`、`tests_support`；研究域只允许依赖底层稳定契约。
 
 ### web/（策略库浏览器）
 
 - `server.py`: Flask 服务入口。
 - `library.py`: 策略库管理（扫描、注册、展示）。
 - `data_reader.py`: 策略数据读取（信号、净值、元数据）。
-- `backtest_runner.py`: Web 端批跑执行；通过 `run_backtest_session()` + `apply_config_overrides()` 复用主执行链，并在 Web 层显式触发导出。
-- `exporter.py`: 数据导出与共享 payload builder；优先消费 `PortfolioArtifacts`。
+- `backtest_runner.py`: Web 端批跑执行；通过 `app/session_overrides.py` 进入应用层会话 facade，并在 Web 层显式触发导出。
+- `exporter.py`: 数据导出与共享 payload builder；只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`。
 - `run_config.py`: Web 端显式配置覆盖构造，不再通过环境变量旁路驱动主运行时。
 - `output/library/`: 已注册策略的运行态输出数据（配置、源码快照、缓存）。
 - `output/ui/ai_frontend_dist/`: AI Web 前端构建产物。
 - `templates/`: HTML 模板。
 
+### ai/（AI 回测执行）
+
+- `ai/backtest_executor.py`: AI 生成策略的回测入口；现通过 `app/session_overrides.py` 进入应用层会话 facade，并优先通过 `PortfolioRunResult.summary_df_or_none()` 与 `PortfolioArtifacts` 访问器读取摘要和诊断输入。
+
 ### tools/（辅助脚本）
 
 - `multi_strategy_backtest.py`: 多策略批量回测。
 - `check_topn_slice.py`: TopN 切片核验。
+- `profile_backtest.py`: 结构化 profiling 入口（当前提供 offline smoke case）。
 - `perf_smoke.py`: 性能 smoke 测试。
 - `ci_smoke.py`: CI smoke 测试。
 - `benchmark_ai_models.py`: AI 模型基准测试。
 - `add_trade_date_indexes.py`: 数据库索引工具。
 
-### strategies/qualified/（验证通过的 AI 策略）
+### strategies/validated/（验证通过的 AI 策略）
 
-存放经过验证的 AI 生成策略文件（已从旧 `qualified_functions/` 迁移），可被 `tools/multi_strategy_backtest.py` 批量执行。
+存放经过验证的 AI 生成策略文件，可被 `tools/multi_strategy_backtest.py` 批量执行；旧 `qualified` 命名已删除，不再保留兼容层。
 
 ## 9. 关键轻量契约
 
 - 模块加载契约：运行时策略模块必须导出 `class Strategy(BaseStrategy)`。
 - 策略对象契约：`StrategyLike` 只要求暴露 `trade_function(df) -> DataFrame`。
+- 执行语义契约：`core/trade_state_machine.py` 只负责状态推进；`backtest/execution_semantics.py` 统一负责 trade flag 解析与 entry/exit flags/window 推导，`engine_metrics.py` 与 summary fastpath 禁止再各自维护 fallback。
 - 组合阶段契约：`PortfolioStageResult` 让 curve/assess 共用一套返回结构。
-- 运行产物契约：`PortfolioRunResult.artifacts` 是诊断/导出的主输入，`MemoryStore` 退回执行期中间缓存。
+- 运行产物契约：`PortfolioRunResult.artifacts` 是诊断/导出的主输入，`RuntimeCache` 只保留执行期价格缓存与清理职责；主链公共 runner 已不再暴露旧缓存形参。
+- profiling 契约：`PortfolioRunResult.stage_timings_sec` 是结构化阶段耗时入口；run metadata 与 perf baseline 工具禁止再只依赖日志文本抽取阶段耗时。
+- artifacts 边界契约：`PortfolioArtifacts` 顶层只保留 `merged_df + signals + topn_segments + stage`；消费侧禁止回流旧平铺字段，统一通过 `PortfolioArtifacts.trade_segments_summary_df_or_none()` 等访问器读取派生产物。
+- app/web 边界契约：`RunSummaryService.print_final_summary()` 只接受显式 `PortfolioRunResult`；`web.exporter.export_run()` / `web.library` / `web.backtest_runner` 在缺失 `PortfolioArtifacts` 时会快速失败，而不是隐式兜底。
+- schema 边界契约：`core.schema` 只允许承载轻量 attrs / sort / contract；任何 pandas-heavy `normalize_*` 逻辑必须放在 `core.dataframe_schema`。
 - 交易日契约：`trade_days` 在 runner 层统一归一化为 `pd.DatetimeIndex`。
+- research 子系统契约：研究入口通过 `python -m research` 统一暴露，研究依赖通过 `research/requirements.txt` 管理，研究输出根通过 `get_research_runs_root()` 统一解析。
+- result object 契约：`BatchBacktestResult` / `SignalSelectionResult` / `AllocationBuildResult` 只允许显式字段访问；不再支持把结果对象当作 list/dict 容器消费，且构造入口已集中到 `backtest/results.py`。
 
 ## 10. 对外稳定接口
 
 - 应用入口：`main.py`
-- 回测入口：`backtest.run_portfolio_backtest(...)`
+- 回测入口：`app/backtest_session_service.py:run_backtest_session()`（应用层）或 `backtest/portfolio_runner.py:run_portfolio_backtest_result()`（底层 runner）
 - 配置入口：`config.get_config()`
 
-以上接口保持稳定，内部模块可以继续增量重排。`research/` 下的脚本与实验策略不承诺稳定导入路径。
+以上接口保持稳定，内部模块可以继续增量重排。`research/` 下的脚本与实验策略不承诺稳定导入路径，但统一通过 `python -m research` 暴露可运行入口。
 
 ## 11. 输出目录结构
 

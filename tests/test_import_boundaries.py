@@ -1,10 +1,28 @@
 from __future__ import annotations
 
 import ast
+import json
 from pathlib import Path
+import subprocess
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE_DIRS = (
+    "app",
+    "ai",
+    "backtest",
+    "config",
+    "core",
+    "data",
+    "factorlab",
+    "research",
+    "strategies",
+    "tests",
+    "tests_support",
+    "tools",
+    "web",
+)
 
 
 def _imported_modules(path: Path) -> set[str]:
@@ -17,6 +35,26 @@ def _imported_modules(path: Path) -> set[str]:
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module)
     return imported
+
+
+def _iter_python_files() -> list[Path]:
+    files: list[Path] = []
+    for dirname in SOURCE_DIRS:
+        base = ROOT / dirname
+        if base.is_dir():
+            files.extend(sorted(base.rglob("*.py"), key=lambda p: str(p).casefold()))
+    return files
+
+
+def _run_python_json(script: str) -> dict[str, object]:
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(completed.stdout)
 
 
 def test_core_runtime_reset_has_no_static_backtest_imports():
@@ -48,3 +86,297 @@ def test_factorlab_bridge_has_no_static_factors_imports():
 def test_factorlab_runner_has_no_static_factors_imports():
     imported = _imported_modules(ROOT / "factorlab" / "runner.py")
     assert all(not module.startswith("factors") for module in imported)
+
+
+def test_non_research_code_has_no_static_research_imports():
+    targets = [
+        ROOT / "app",
+        ROOT / "ai",
+        ROOT / "backtest",
+        ROOT / "config",
+        ROOT / "core",
+        ROOT / "data",
+        ROOT / "factorlab",
+        ROOT / "strategies",
+        ROOT / "tools",
+        ROOT / "web",
+        ROOT / "tests_support",
+    ]
+    for base in targets:
+        for path in sorted(base.rglob("*.py"), key=lambda p: str(p).casefold()):
+            imported = _imported_modules(path)
+            assert all(not module.startswith("research") for module in imported), str(path.relative_to(ROOT))
+
+
+def test_ai_backtest_executor_uses_app_session_facade_only():
+    imported = _imported_modules(ROOT / "ai" / "backtest_executor.py")
+    assert "app.session_overrides" in imported
+    assert "backtest.portfolio_runner" not in imported
+    assert "core.execution_policy" not in imported
+    assert "core.strategy_spec" not in imported
+    assert "strategies" not in imported
+
+
+def test_web_entrypoints_use_app_session_facade():
+    for rel in ("web/backtest_runner.py", "web/library.py"):
+        imported = _imported_modules(ROOT / rel)
+        assert "app.session_overrides" in imported, rel
+        assert "app.backtest_session_service" not in imported, rel
+
+
+def test_engine_metrics_uses_execution_semantics_helper_layer():
+    main_path = ROOT / "backtest" / "engine_metrics.py"
+    fastpath_path = ROOT / "backtest" / "engine_metrics_fastpath.py"
+
+    main_imported = _imported_modules(main_path)
+    fastpath_imported = _imported_modules(fastpath_path)
+    main_text = main_path.read_text(encoding="utf-8")
+    fastpath_text = fastpath_path.read_text(encoding="utf-8")
+
+    assert "execution_semantics" in main_imported
+    assert "execution_semantics" in fastpath_imported
+    assert "core.trade_state_machine" not in main_imported
+    assert "core.trade_state_machine" not in fastpath_imported
+    assert "resolve_trade_flags_from_frames(" in main_text
+    assert "resolve_trade_flags(" in fastpath_text
+    assert "apply_trade_state_machine(" not in main_text
+    assert "apply_trade_state_machine(" not in fastpath_text
+
+
+def test_research_code_has_no_static_app_ai_web_tooling_imports():
+    forbidden_prefixes = ("app", "ai", "web", "tools", "tests", "tests_support")
+    for path in sorted((ROOT / "research").rglob("*.py"), key=lambda p: str(p).casefold()):
+        imported = _imported_modules(path)
+        assert all(not module.startswith(forbidden_prefixes) for module in imported), str(path.relative_to(ROOT))
+
+
+def test_source_tree_has_no_legacy_qualified_strategy_package_references():
+    legacy_token = "strategies." + "qualified"
+    violations: list[str] = []
+    for path in _iter_python_files():
+        text = path.read_text(encoding="utf-8")
+        if legacy_token in text:
+            violations.append(str(path.relative_to(ROOT)))
+
+    assert not (ROOT / "strategies" / "qualified").exists()
+    assert (ROOT / "strategies" / "validated").is_dir()
+    assert violations == []
+
+
+def test_source_tree_uses_dataframe_schema_for_heavy_normalizers() -> None:
+    forbidden_names = {
+        "normalize_price_frame",
+        "normalize_signal_frame",
+        "normalize_signal_frame_strict",
+        "normalize_trade_output",
+    }
+    violations: list[str] = []
+    for path in _iter_python_files():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom) or node.module != "core.schema":
+                continue
+            heavy_names = sorted(
+                alias.name
+                for alias in node.names
+                if alias.name in forbidden_names
+            )
+            if heavy_names:
+                violations.append(f"{path.relative_to(ROOT)} -> {heavy_names}")
+    assert violations == []
+
+
+def test_backtest_packages_do_not_eager_load_heavy_submodules() -> None:
+    payload = _run_python_json(
+        """
+import json
+import sys
+
+import backtest.allocation
+import backtest.netvalue
+import backtest.evaluation
+
+print(json.dumps({
+    "allocation.allocator": "backtest.allocation.allocator" in sys.modules,
+    "allocation.segment": "backtest.allocation.segment" in sys.modules,
+    "allocation.trade_extraction": "backtest.allocation.trade_extraction" in sys.modules,
+    "netvalue.merge": "backtest.netvalue.merge" in sys.modules,
+    "netvalue.positions": "backtest.netvalue.positions" in sys.modules,
+    "evaluation.assess": "backtest.evaluation.assess" in sys.modules,
+}))
+"""
+    )
+
+    assert payload == {
+        "allocation.allocator": False,
+        "allocation.segment": False,
+        "allocation.trade_extraction": False,
+        "netvalue.merge": False,
+        "netvalue.positions": False,
+        "evaluation.assess": False,
+    }
+
+
+def test_backtest_package_lazy_exports_still_resolve_public_names() -> None:
+    payload = _run_python_json(
+        """
+import json
+import sys
+
+import backtest.allocation as allocation
+import backtest.netvalue as netvalue
+import backtest.evaluation as evaluation
+
+_ = allocation.build_trade_segments
+_ = netvalue.merge_net_value_result_from_trading_dfs
+_ = evaluation.build_assess_summary
+
+print(json.dumps({
+    "allocation.allocator": "backtest.allocation.allocator" in sys.modules,
+    "netvalue.merge": "backtest.netvalue.merge" in sys.modules,
+    "evaluation.assess": "backtest.evaluation.assess" in sys.modules,
+}))
+"""
+    )
+
+    assert payload == {
+        "allocation.allocator": True,
+        "netvalue.merge": True,
+        "evaluation.assess": True,
+    }
+
+
+def test_core_schema_import_stays_lightweight_when_only_contract_layer_is_loaded() -> None:
+    payload = _run_python_json(
+        """
+import json
+import os
+import sys
+
+os.environ.pop("PYDANTIC_VALIDATE", None)
+import core.schema
+
+print(json.dumps({
+    "pandas": "pandas" in sys.modules,
+    "core.validation": "core.validation" in sys.modules,
+    "core.models": "core.models" in sys.modules,
+    "pydantic": "pydantic" in sys.modules,
+}))
+"""
+    )
+
+    assert payload == {
+        "pandas": False,
+        "core.validation": False,
+        "core.models": False,
+        "pydantic": False,
+    }
+
+
+def test_dataframe_schema_import_loads_pandas_but_not_pydantic_models_when_validation_disabled() -> None:
+    payload = _run_python_json(
+        """
+import json
+import os
+import sys
+
+os.environ.pop("PYDANTIC_VALIDATE", None)
+import core.dataframe_schema
+
+print(json.dumps({
+    "pandas": "pandas" in sys.modules,
+    "core.validation": "core.validation" in sys.modules,
+    "core.models": "core.models" in sys.modules,
+    "pydantic": "pydantic" in sys.modules,
+}))
+"""
+    )
+
+    assert payload == {
+        "pandas": True,
+        "core.validation": False,
+        "core.models": False,
+        "pydantic": False,
+    }
+
+
+def test_validation_path_loads_pydantic_models_only_when_enabled() -> None:
+    payload = _run_python_json(
+        """
+import json
+import os
+import sys
+
+import pandas as pd
+
+os.environ["PYDANTIC_VALIDATE"] = "1"
+from core.validation import maybe_validate_signal_frame
+
+df = pd.DataFrame({
+    "trade_date": ["2024-01-02"],
+    "stock_code": ["000001.SZ"],
+    "direction": ["buy"],
+})
+maybe_validate_signal_frame(df, source="test")
+
+print(json.dumps({
+    "core.models": "core.models" in sys.modules,
+    "pydantic": "pydantic" in sys.modules,
+}))
+"""
+    )
+
+    assert payload == {
+        "core.models": True,
+        "pydantic": True,
+    }
+
+
+def test_core_package_does_not_eager_load_runtime_cache_or_strategy_spec() -> None:
+    payload = _run_python_json(
+        """
+import json
+import sys
+
+import core
+
+print(json.dumps({
+    "core.runtime_cache": "core.runtime_cache" in sys.modules,
+    "core.strategy_spec": "core.strategy_spec" in sys.modules,
+    "core.execution_policy": "core.execution_policy" in sys.modules,
+}))
+"""
+    )
+
+    assert payload == {
+        "core.runtime_cache": False,
+        "core.strategy_spec": False,
+        "core.execution_policy": False,
+    }
+
+
+def test_core_package_lazy_exports_still_resolve_public_names() -> None:
+    payload = _run_python_json(
+        """
+import json
+import sys
+
+import core
+
+_ = core.get_execution_policy
+_ = core.RuntimeCache
+_ = core.get_strategy_spec
+
+print(json.dumps({
+    "core.runtime_cache": "core.runtime_cache" in sys.modules,
+    "core.strategy_spec": "core.strategy_spec" in sys.modules,
+    "core.execution_policy": "core.execution_policy" in sys.modules,
+}))
+"""
+    )
+
+    assert payload == {
+        "core.runtime_cache": True,
+        "core.strategy_spec": True,
+        "core.execution_policy": True,
+    }

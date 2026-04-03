@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.results import PortfolioArtifacts
+from backtest.results import PortfolioArtifacts, PortfolioStageResult
 from config import apply_config_overrides, get_config
 import web.library as library
 from web.run_config import build_library_run_overrides
@@ -40,14 +40,16 @@ def test_sort_library_entries_treats_zero_return_as_real_value():
 
 def test_export_daily_holdings_tolerates_missing_optional_columns(tmp_path):
     artifacts = PortfolioArtifacts(
-        return_date_with_returns_dict={
-            "df_2_1_with_returns": pd.DataFrame({
-                "trade_date": ["2024-01-03", "2024-01-02"],
-                "stock_code": ["300002.SZ", "300001.SZ"],
-                "direction": ["", "buy"],
-                "net_value": [1.1, 1.0],
-            })
-        }
+        stage=PortfolioStageResult(
+            return_date_with_returns_dict={
+                "df_2_1_with_returns": pd.DataFrame({
+                    "trade_date": ["2024-01-03", "2024-01-02"],
+                    "stock_code": ["300002.SZ", "300001.SZ"],
+                    "direction": ["", "buy"],
+                    "net_value": [1.1, 1.0],
+                })
+            }
+        ),
     )
 
     library._export_daily_holdings(artifacts, tmp_path)
@@ -133,3 +135,12 @@ def test_start_library_backtest_rejects_concurrent_requests(monkeypatch):
             time.sleep(0.01)
         with library._lock:
             library._progress = original_progress
+
+
+def test_library_require_artifacts_rejects_missing_input() -> None:
+    try:
+        library._require_artifacts(None)
+    except ValueError as exc:
+        assert "PortfolioArtifacts" in str(exc)
+    else:
+        raise AssertionError("missing artifacts should fail fast")

@@ -14,19 +14,19 @@ from backtest.portfolio_runner import run_portfolio_backtest_result
 from config import get_config
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
-from core.global_store import clear_memory_outputs, create_store
+from core.runtime_layout import get_research_runs_root
 from core.strategy_spec import get_strategy_runtime_specs
+from core.runtime_cache import clear_runtime_cache, create_runtime_cache
 from data import compute_trade_date_offset
-from research.common.shared_price_cache import SharedPriceFrameCache
+from core.shared_price_cache import SharedPriceFrameCache
 from research.common.strategy_proxy import load_strategy_proxy
 from core.market_timing import clear_timing_cache
 
 
-OUTPUT_ROOT = ROOT / "research" / "_runs" / "tighter_loosemom_slot_search_20230101_20251231"
+RESEARCH_RUNS_ROOT = get_research_runs_root(repo_root=ROOT)
+OUTPUT_ROOT = RESEARCH_RUNS_ROOT / "tighter_loosemom_slot_search_20230101_20251231"
 SOURCE_PATH = (
-    ROOT
-    / "research"
-    / "_runs"
+    RESEARCH_RUNS_ROOT
     / "broad_template_risk_current_20230101_20251231"
     / "strategies"
     / "reversal_tighter_loosemom_t1_compact_plus.py"
@@ -115,14 +115,13 @@ def main() -> int:
                 portfolio_num_i=portfolio_num_i,
             )
             spec, risk_cfg = get_strategy_runtime_specs(module=module)
-            store = create_store()
-            clear_memory_outputs(store=store)
+            runtime_cache = create_runtime_cache()
+            clear_runtime_cache(runtime_cache=runtime_cache)
             clear_timing_cache()
             result = run_portfolio_backtest_result(
                 str(cfg.backtest.start_time),
                 str(cfg.backtest.end_time),
                 trade_func=module.trade_function,
-                store=store,
                 cfg=cfg,
                 spec=spec,
                 execution_policy=execution_policy,

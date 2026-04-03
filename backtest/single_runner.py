@@ -100,7 +100,7 @@ def _plot_single_stock_outputs(
             if not nv_df.empty:
                 from .netvalue.plot import plot_net_value
 
-                plot_net_value(nv_df)
+                plot_net_value(nv_df, show_fn=show_plotly_figure)
 
     if not isinstance(price_df, pd.DataFrame) or price_df.empty:
         return
@@ -184,7 +184,12 @@ def _plot_single_stock_outputs(
                 )
             )
 
-    output_root = Path(cfg.paths.repo_root) / "output" / "tools"
+    repo_root = getattr(cfg.paths, "repo_root", None)
+    if repo_root:
+        output_root = Path(repo_root) / "output" / "tools"
+    else:
+        signal_data_root = getattr(cfg.paths, "signal_data", None)
+        output_root = Path(signal_data_root).parent if signal_data_root else Path.cwd()
     plot_dir = output_root / "single_plots"
     plot_dir.mkdir(parents=True, exist_ok=True)
     plot_slug = stock_code.replace(".", "_")

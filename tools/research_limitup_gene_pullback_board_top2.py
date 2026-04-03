@@ -23,7 +23,6 @@ from backtest.portfolio_runner import PortfolioBacktestRunner
 from backtest.results import build_portfolio_run_result
 from config import get_config
 from core.execution_policy import get_execution_policy
-from core.global_store import create_store
 from core.reset_registry import reset_all
 from core.strategy_runtime import clear_loaded_strategy_cache
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
@@ -184,13 +183,11 @@ def evaluate_variant(name: str, params: dict[str, Any]) -> dict[str, Any]:
         clear_cache()
 
     strategy, spec, risk_cfg, execution_policy, stock_code_list = prepare_runtime(cfg)
-    store = create_store()
     ctx = create_backtest_context(
         cfg=cfg,
         spec=spec,
         execution_policy=execution_policy,
         risk_cfg=risk_cfg,
-        store=store,
         stock_code_list=stock_code_list,
         strategy=strategy,
     )
@@ -202,14 +199,17 @@ def evaluate_variant(name: str, params: dict[str, Any]) -> dict[str, Any]:
     )
 
     started_at = time.time()
-    stock_results, topn_df, trade_days = runner._run_signal_pipeline(
+    pipeline_result = runner.signal_pipeline.run(
         compute_metrics_override=False,
         build_topn_trade_segments=False,
         no_signal_warn="no_signal",
         topn_empty_warn="topn_empty",
         log_empty_info=False,
     )
-    signal_daily_summary = store.signals.signal_daily_summary_df
+    stock_results = pipeline_result.stock_results
+    topn_df = pipeline_result.topn_df
+    trade_days = pipeline_result.trade_days
+    signal_daily_summary = pipeline_result.daily_summary_df
     pre_topn_buy_rows = _sum_col(signal_daily_summary, "signal_cnt")
     candidate_buy_rows = _sum_col(signal_daily_summary, "candidate_cnt")
     topn_buy_rows = 0 if topn_df is None else int(len(topn_df))
@@ -230,11 +230,20 @@ def evaluate_variant(name: str, params: dict[str, Any]) -> dict[str, Any]:
             "params": applied_params,
         }
 
-    stage_result = runner._run_portfolio_stage(top10_df=topn_df, trade_days=trade_days)
+    stage_result = runner.portfolio_stage.run(
+        top10_df=topn_df,
+        trade_days=trade_days,
+        candidate_df=pipeline_result.candidate_df,
+        price_frames=pipeline_result.price_frames,
+    )
+    artifacts = runner._build_artifacts(
+        pipeline_result=pipeline_result,
+        stage_result=stage_result,
+    )
     result = build_portfolio_run_result(
         mode="curve",
         data=stage_result.merged_df,
-        store=store,
+        artifacts=artifacts,
         signal_stock_count=len(stock_results),
         duration_sec=time.time() - started_at,
     )

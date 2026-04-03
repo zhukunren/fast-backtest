@@ -51,10 +51,13 @@ def _write_failure_metadata(ctx: RuntimeContext, *, reason: str) -> dict[str, An
     return meta
 
 
-def _write_completed_metadata(ctx: RuntimeContext) -> None:
+def _write_completed_metadata(ctx: RuntimeContext, *, result: PortfolioRunResult | None) -> None:
     meta = ctx.meta or _write_running_metadata(ctx, strategy_meta=None)
     meta["duration_sec"] = float(time.time() - ctx.start_ts)
     meta["extra"]["status"] = "completed"
+    stage_timings = result.stage_timings_or_empty() if isinstance(result, PortfolioRunResult) else {}
+    if stage_timings:
+        meta["extra"]["stage_timings_sec"] = stage_timings
     write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
     ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
 
@@ -74,7 +77,6 @@ def _run_backtest_execution(
             trade_func=strategy.trade_function,
             logger=ctx.logger,
             run_id=ctx.run_id,
-            store=ctx.store,
             cfg=ctx.cfg,
             spec=spec,
             execution_policy=execution_policy,
@@ -85,7 +87,7 @@ def _run_backtest_execution(
         ctx.logger.exception("run_portfolio_backtest_failed run_id=%s", ctx.run_id)
         ctx.meta = _write_failure_metadata(
             ctx,
-            reason=f"run_portfolio_backtest: {exc}",
+            reason=f"run_portfolio_backtest_result: {exc}",
         )
         ctx.warn_collector.emit_summary(ctx.raw_print)
         raise
@@ -159,7 +161,7 @@ def run_backtest_session(
                 result,
                 ensure_meta=lambda: _write_running_metadata(ctx, strategy_meta=None),
             )
-        _write_completed_metadata(ctx)
+        _write_completed_metadata(ctx, result=result)
         return BacktestSessionOutcome(ctx=ctx, strategy=strategy, result=result)
 
 __all__ = [

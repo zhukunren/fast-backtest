@@ -14,6 +14,8 @@ from core.exceptions import DataSourceError, DataValidationError, PriceDataError
 
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
+_YYYYMMDD_RE = re.compile(r"\d{8}")
+
 
 def _get_local_data_dir() -> Path | None:
     """
@@ -50,7 +52,27 @@ def _read_local_daily(
     if path is None:
         raise PriceDataError(f"本地行情文件不存在: {symbol_code} dir={local_dir}")
 
-    df = pd.read_csv(path)
+    read_kwargs: dict[str, object] = {"memory_map": True}
+    if columns is not None:
+        selected_cols: set[str] = {"trade_date"}
+        for raw_col in columns:
+            if raw_col is None:
+                continue
+            col = str(raw_col).strip()
+            if not col:
+                continue
+            lower_col = col.lower()
+            if lower_col in {"stock_code", "ts_code"}:
+                selected_cols.update({"stock_code", "ts_code"})
+                continue
+            if lower_col in {"volume", "vol"}:
+                selected_cols.update({"volume", "vol"})
+                continue
+            selected_cols.add(col)
+        selected_folded = {col.casefold() for col in selected_cols}
+        read_kwargs["usecols"] = lambda col: str(col).casefold() in selected_folded
+
+    df = pd.read_csv(path, **read_kwargs)
     if df.empty:
         raise DataSourceError(f"本地行情文件为空: {path}")
 
@@ -58,11 +80,33 @@ def _read_local_daily(
     if "trade_date" not in df.columns:
         raise DataValidationError(f"本地行情文件缺少 trade_date 列: {path}")
 
+    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
+
     td_raw = df["trade_date"].astype(str).str.strip()
-    if td_raw.str.fullmatch(r"\d{8}").all():
+    digits_only = bool(td_raw.str.fullmatch(_YYYYMMDD_RE).all())
+    if digits_only:
+        mask = pd.Series(True, index=df.index)
+        if start_ts is not None:
+            mask &= td_raw.ge(start_ts.strftime("%Y%m%d"))
+        if end_ts is not None:
+            mask &= td_raw.le(end_ts.strftime("%Y%m%d"))
+        if not bool(mask.all()):
+            df = df.loc[mask].copy()
+            td_raw = td_raw.loc[mask]
         trade_dates = pd.to_datetime(td_raw, format="%Y%m%d", errors="raise")
     else:
         trade_dates = pd.to_datetime(td_raw, errors="raise")
+        if start_ts is not None:
+            mask = trade_dates.ge(start_ts)
+            if not bool(mask.all()):
+                df = df.loc[mask].copy()
+                trade_dates = trade_dates.loc[mask]
+        if end_ts is not None:
+            mask = trade_dates.le(end_ts)
+            if not bool(mask.all()):
+                df = df.loc[mask].copy()
+                trade_dates = trade_dates.loc[mask]
     if trade_dates.isna().any():
         bad = df.loc[trade_dates.isna()].head(5).to_dict(orient="records")
         raise DataValidationError(f"本地行情 trade_date 存在 NaT: {bad}")
@@ -73,13 +117,8 @@ def _read_local_daily(
             df["stock_code"] = df["ts_code"]
         else:
             df["stock_code"] = symbol_code
-
-    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
-    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
-    if start_ts is not None:
-        df = df.loc[df["trade_date"] >= start_ts]
-    if end_ts is not None:
-        df = df.loc[df["trade_date"] <= end_ts]
+    if "volume" not in df.columns and "vol" in df.columns:
+        df["volume"] = df["vol"]
 
     if columns is not None:
         raw_cols: list[str] = []
@@ -89,8 +128,11 @@ def _read_local_daily(
             cs = str(c).strip()
             if not cs:
                 continue
-            if cs.lower() == "ts_code":
+            lower_cs = cs.lower()
+            if lower_cs == "ts_code":
                 cs = "stock_code"
+            elif lower_cs == "vol":
+                cs = "volume"
             raw_cols.append(cs)
 
         if not any(str(c).lower() == "trade_date" for c in raw_cols):
@@ -110,13 +152,10 @@ def _read_local_daily(
             raise DataValidationError(f"本地行情缺少列: {missing} file={path}")
         df = df.loc[:, wanted].copy()
 
-    df.sort_values(by="trade_date", kind="mergesort", inplace=True)
     if not df["trade_date"].is_monotonic_increasing:
-        raise AssertionError(f"本地行情 trade_date 未升序排序: {path}")
-    df.reset_index(drop=True, inplace=True)
-
-    if "vol" in df.columns and "volume" not in df.columns:
-        df["volume"] = df["vol"]
+        df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
+    elif not isinstance(df.index, pd.RangeIndex):
+        df = df.reset_index(drop=True)
 
     return df
 

@@ -193,37 +193,37 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 - 新增 `backtest/broker/result.py`，Broker 组合执行改为返回结构化结果
 - `PortfolioStageResult` 扩展为显式携带 `portfolio_orders_df` / `portfolio_fills_df`
-- `PortfolioBacktestRunner` 优先消费 broker 结构化结果，不再回头从 `store` 反查 fills 才组装阶段结果
-- `assess` 汇总与 curve 最终摘要优先使用阶段返回对象，减少对 `MemoryStore` 的隐式回读
+- `PortfolioBacktestRunner` 优先消费 broker 结构化结果，不再回头从旧缓存镜像反查 fills 才组装阶段结果
+- `assess` 汇总与 curve 最终摘要优先使用阶段返回对象，减少对旧缓存镜像的隐式回读
 
 ### Batch 2（已完成）
 
 - 新增 `backtest/netvalue/result.py`，legacy/slot 净值合并新增结构化结果对象
 - `merge_net_value_from_trading_dfs()` 保留旧 DataFrame 包装；主链改为优先使用 `merge_net_value_result_from_trading_dfs()`
 - `PortfolioStageResult` 继续扩展，显式携带 `return_date_with_returns_dict` / `risk_control_summary_df` / `risk_control_events_df` / `cost_summary_df`
-- 组合 runner 对 legacy/slot 链路也优先消费阶段显式返回值，进一步减少对 `MemoryStore` 的隐式依赖
+- 组合 runner 对 legacy/slot 链路也优先消费阶段显式返回值，进一步减少对旧缓存镜像的隐式依赖
 
 ### Batch 3（已完成）
 
 - 新增 `backtest/artifacts.py`，统一定义 `PortfolioArtifacts`
 - `PortfolioRunResult` 显式携带 `artifacts`，作为应用层、诊断层、AI/Web 导出层的主交换对象
-- `backtest/diagnostics.py` 改为直接消费 `PortfolioArtifacts`，不再以 `MemoryStore` 作为诊断主输入
+- `backtest/diagnostics.py` 改为直接消费 `PortfolioArtifacts`，不再以旧缓存容器作为诊断主输入
 - `app/diagnostics_service.py` / `app/artifact_export_service.py` / `ai/backtest_executor.py` 沿 `PortfolioRunResult.artifacts` 传递最终产物
-- `web/exporter.py` 改为优先消费显式 artifacts；`MemoryStore` 只保留兜底组装路径
+- `web/exporter.py` 改为优先消费显式 artifacts；运行时缓存不再承担导出结果组装职责
 
 ### Batch 4（已完成）
 
 - `web/backtest_runner.py` 改为直接调用 `run_portfolio_backtest_result()`，不再依赖 `run_portfolio_backtest()` 的裸 DataFrame 返回
 - Web 批跑元数据直接复用 `PortfolioRunResult` 的汇总字段与 `artifacts`
 - `web/library.py` 的策略库回测与缓存导出改为优先消费 `PortfolioRunResult.artifacts`
-- `daily_holdings` / `trades` / `net_value` 缓存导出链不再从 `MemoryStore` 反查主结果
+- `daily_holdings` / `trades` / `net_value` 缓存导出链不再从旧缓存镜像反查主结果
 
 ### Batch 5（已完成）
 
 - `web/exporter.py` 下沉公共 payload builder，统一产出 `net_value` / `trades` / `positions` / `daily_holdings`
 - `web/library.py` 的策略库缓存导出复用 `web.exporter` 的公共构建逻辑，去掉重复 JSON 组装实现
 - `ai/backtest_executor.py` 的 `get_summary_df()` 对 `assess` 模式优先读取显式 `PortfolioRunResult.data`
-- Web/AI 两侧对 `MemoryStore` 中结果表的依赖进一步降为兜底路径
+- Web/AI 两侧对旧缓存镜像中结果表的依赖进一步降为兜底路径
 
 ### Batch 6（已完成）
 
@@ -267,7 +267,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - 已完成：Phase 4（运行时策略模块统一为 `Strategy(BaseStrategy)`，公共 loader 兼容层已删除）
 - 已完成：Phase 5 / Batch 1（broker 组合执行返回结构化结果，阶段结果对象显式携带 orders/fills）
 - 已完成：Phase 5 / Batch 2（legacy/slot 净值合并返回结构化结果，阶段结果对象显式携带 processed/risk/cost 产物）
-- 已完成：Phase 5 / Batch 3（运行结果显式携带 `PortfolioArtifacts`，诊断与 Web 导出主链不再依赖 `MemoryStore` 回读）
+- 已完成：Phase 5 / Batch 3（运行结果显式携带 `PortfolioArtifacts`，诊断与 Web 导出主链不再依赖旧缓存回读）
 - 已完成：Phase 5 / Batch 4（Web 批跑与策略库缓存链切到 `run_portfolio_backtest_result()` 与 `PortfolioRunResult.artifacts`）
 - 已完成：Phase 5 / Batch 5（Web 导出与策略库缓存共享 payload builder，AI assess 摘要优先读取显式结果）
 - 已完成：Phase 5 / Batch 6（CLI / Web 会话入口收口，Web 环境变量旁路移除，主执行链改为显式 `runtime_reset`）

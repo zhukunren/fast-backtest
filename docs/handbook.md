@@ -22,17 +22,19 @@ config/                  # 配置模型与解析（INI + 环境变量）
   models.py              #   配置 dataclass
   parsing.py             #   基础解析器
   sections.py            #   按 section 组装
-core/                    # 通用能力（异常、日志、执行策略、存储、运行上下文）
+core/                    # 通用能力（异常、日志、执行策略、运行时缓存、运行上下文）
   strategy_spec.py       #   解析 STRATEGY_META 与风控配置
   strategy_runtime.py    #   运行时策略解析与缓存
   strategy_protocol.py   #   StrategyLike 协议
   trade_state_machine.py #   交易状态机（唯一实现）
-  global_store.py        #   MemoryStore 内存产物容器
+  runtime_cache.py       #   RuntimeCache 运行时价格缓存与输出清理契约
   execution_policy.py    #   买卖执行时机策略
   runtime_reset.py       #   主执行链显式 reset 入口
   reset_registry.py      #   全局 reset 回调注册（兼容/测试 fallback）
   run_metadata.py        #   运行元数据构建与写入
-  schema.py / models.py  #   Pydantic 数据模型与校验
+  schema.py              #   轻量 schema attrs / sort contract
+  dataframe_schema.py    #   DataFrame 规范化重逻辑（normalize_*）
+  models.py              #   Pydantic 数据模型
 strategies/              # 策略函数与策略元信息
   base.py                #   BaseStrategy 抽象类
   strategy_loader.py     #   动态加载与校验
@@ -40,6 +42,7 @@ strategies/              # 策略函数与策略元信息
   custom/                #   用户自定义策略 (gitignored)
   templates/             #   策略模板
   generated/             #   AI 生成策略 (gitignored)
+  validated/            #   经协议验真的 AI 策略
 factors/                 # 因子定义域
   base.py                #   因子元信息、输出契约、build_factor 适配
   loader.py              #   因子模块加载与源码定位
@@ -70,10 +73,20 @@ backtest/                # 回测域逻辑
   portfolio_runner.py    #   组合模式主编排（curve/assess/single 分发）
   context.py             #   回测显式上下文
   results.py             #   结构化回测结果/阶段结果/运行产物
+  artifact_outputs.py    #   run artifact 写盘总入口
   single_runner.py       #   single 模式
-  engine_one_stock.py    #   单票回测
-  engine_batch.py        #   批量调度
-  engine_metrics.py      #   指标构建
+  engine_one_stock.py    #   单票回测 orchestration
+  engine_one_stock_data.py # 单票数据/窗口/输出 helper
+  engine_one_stock_signals.py # 单票信号/状态机 helper
+  engine_batch.py        #   批量调度 orchestration
+  engine_batch_worker.py #   批量 worker 生命周期 helper
+  engine_batch_support.py #  universe / industry / backend helper
+  engine_metrics.py      #   指标 orchestration
+  engine_metrics_trade_ops.py # trade/equity helper
+  engine_metrics_stats.py #  benchmark/statistics helper
+  engine_metrics_fastpath.py # summary-only fastpath
+  execution_semantics.py #   执行语义 helper（trade flag / entry-exit 收口）
+  stage_outputs.py       #   组合阶段文件写盘单点
   signal/                #   信号: TopN、预检、板块择时
   allocation/            #   分配: 滚动持仓、交易段提取
   broker/                #   Broker: 计划、行情取价、执行循环
@@ -86,7 +99,6 @@ web/                     # 策略库浏览器与回测 Web 服务
   library.py             #   策略库管理
   data_reader.py         #   数据读取
   backtest_runner.py     #   Web 回测执行
-  qualified/             #   经验证的 AI 生成策略存档（原 qualified_functions/）
 tools/                   # 辅助脚本（切片核验、性能、多策略批测、因子评估）
 tests/                   # 单测与 smoke
 docs/                    # 项目文档
@@ -108,7 +120,7 @@ docs/                    # 项目文档
 -> `run_signal_pipeline()`
 -> `build_all_trade_segments()`（可选；由 `run.build_topn_trade_segments_report` 控制）
 -> `_run_portfolio_stage()`
--> `build_trade_segments()` + `merge_net_value_from_trading_dfs()`（legacy/slot）
+-> `build_trade_segments()` + `merge_net_value_result_from_trading_dfs()`（legacy/slot）
 或 `broker/runner.py:run_broker_portfolio()`（broker）
 
 说明：`_run_signal_pipeline()` 会在 runner 层统一把 `trade_days` 规范化为 `pd.DatetimeIndex`，后续组合分配、broker 和评估阶段直接复用该契约。
@@ -131,11 +143,16 @@ docs/                    # 项目文档
 - `single` 模式对 `000300.SH` / `399001.SZ` 等指数代码会在读取不到 `stock_data` 时自动回退到 `index_data`
 - 启用 `run.plot_net_value=1` 时，会在 `output/single_plots/` 额外写出带实际买卖点标注的 K 线 HTML
 
-## 4. 返回契约（run_portfolio_backtest）
+## 4. 返回契约（run_portfolio_backtest_result）
 
-- `curve`：返回组合净值 DataFrame（含 `trade_date`, `sum_net_value`）
-- `assess`：返回评估汇总 DataFrame（含交易笔数、胜负笔数、加权/未加权平均每笔收益率）
-- `single`：返回单票净值 DataFrame（`trade_date`, `sum_net_value`）
+- `curve`：返回 `PortfolioRunResult`；`result.data` 为组合净值 DataFrame（含 `trade_date`, `sum_net_value`）
+- `assess`：返回 `PortfolioRunResult`；`result.data` 为评估汇总 DataFrame（含交易笔数、胜负笔数、加权/未加权平均每笔收益率）
+- `single`：返回 `PortfolioRunResult`；`result.data` 为单票净值 DataFrame（`trade_date`, `sum_net_value`）
+- 运行产物：统一通过 `result.artifacts` 暴露嵌套产物，其中 `PortfolioArtifacts` 顶层只保留 `merged_df`、`signals`、`topn_segments`、`stage`
+- Profiling：`result.stage_timings_sec` 暴露结构化阶段耗时；`profile_timing=1` 时会同步写入 run metadata
+- 派生访问：摘要/诊断/导出统一通过 `PortfolioRunResult.summary_df_or_none()`、`PortfolioRunResult.require_artifacts()` 与 `PortfolioArtifacts.*_or_none()` / `*_or_empty()` 访问，不再直连旧平铺字段
+- 结果对象构造：主链统一通过 `backtest/results.py` 中的显式工厂构造 `SignalPipelineResult` / `PortfolioStageResult` / `PortfolioArtifacts` / `PortfolioRunResult`
+- app/web 边界：`RunSummaryService.print_final_summary()` 只接受显式 `PortfolioRunResult`；`web.exporter.export_run()` 只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`
 
 说明：`app.run_application()` 通过 session 层依据 `run_mode` 走对应摘要打印分支。
 `PortfolioBacktestRunner` 内部返回结构化结果；最终控制台摘要和元数据由 session 层统一负责，Web JSON 导出由 Web 调用层显式触发。
@@ -144,12 +161,16 @@ docs/                    # 项目文档
 
 - `portfolio_runner.py`：组合模式主编排
 - `context.py`：回测上下文对象（显式依赖；`strategy` 字段使用 `StrategyLike` 协议）
-- `results.py`：结构化回测结果与运行产物（`PortfolioRunResult` / `PortfolioStageResult` / `PortfolioArtifacts`）
+- `results.py`：结构化回测结果与运行产物（`BatchBacktestResult` / `SignalSelectionResult` / `SignalArtifacts` / `SignalPipelineResult` / `TradeSegmentsBuildResult` / `PortfolioRunResult` / `PortfolioStageResult` / `PortfolioArtifacts`）
+- `artifact_outputs.py`：run artifact 写盘总入口；`stage_outputs.py` 负责 stage 文件写盘，signal / evaluation / allocator / broker / netvalue 低层函数只返回结构化结果
+- `allocation/__init__.py`、`netvalue/__init__.py`、`evaluation/__init__.py`：包级公开 API 懒导出，纯包导入不再提前装载重子模块
 - `evaluation/assess.py`：assess 模式收益评估计算
 - `evaluation/topn_signal_segments.py`：TopN 信号交易段分析
 - `evaluation/trade_segment_summary.py`：交易段汇总报表
 - `single_runner.py`：single 模式执行与绘图
-- `engine_one_stock.py` + `engine_batch.py` + `engine_metrics.py`
+- `engine_one_stock.py` + `engine_one_stock_data.py` + `engine_one_stock_signals.py`
+- `engine_batch.py` + `engine_batch_worker.py` + `engine_batch_support.py`
+- `engine_metrics.py` + `engine_metrics_trade_ops.py` + `engine_metrics_stats.py` + `engine_metrics_fastpath.py` + `execution_semantics.py`
 - `signal/processor.py` + `signal/inputs.py` + `signal/precheck.py` + `signal/board_cache.py`
 - `allocation/allocator.py` + `allocation/segment.py` + `allocation/candidates.py` + `allocation/trade_extraction.py` + `allocation/reentry_policy.py`
 - `broker/plan.py` + `broker/runner.py` + `broker/engine.py` + `broker/order.py` + `broker/portfolio_allocator.py`
@@ -177,6 +198,8 @@ docs/                    # 项目文档
 - `[portfolio].enable_group_diversify` 是 `legacy/slot` 的同日候选分散总开关：`0` 关闭，`1` 开启。
 - `[portfolio].diversify_group_by` + `max_per_group_per_day` + `group_cap_fallback` 控制 `legacy/slot` 的同日候选轻量分散，且仅在 `enable_group_diversify=1` 时生效：`diversify_group_by` 必须是 `signal_df` / `merged_signals_candidates` 中的自定义列名，例如 `cluster_id`。当配置为 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动映射补列。`strict` 表示达到组内上限后宁可留空也不放宽，`relax` 表示先按分组限额分散，不够槽位时再回补同组候选。
 - allocator 与 broker 现共享 `backtest/portfolio_signals.py` 的组合信号预处理，统一候补合并、排序与窗口末日 `next_open` 过滤口径。
+- `core.schema` 现只保留轻量契约；`core.dataframe_schema` 承接 `normalize_*` DataFrame 规范化逻辑。
+- `pydantic_validate=1` 时才会真正按需导入 `core.models` / `pydantic` 并执行记录级抽样校验；默认关闭时不会为启动链引入这部分成本。
 
 统一获取方式：
 
@@ -242,9 +265,10 @@ pytest tests/test_offline_smoke_baseline.py -q
 
 ```bash
 python tools/perf_smoke.py
+python tools/profile_backtest.py --case offline_smoke
 ```
 
-默认会为 smoke 命令注入 `RUN_QUIET=1` 和 `PROFILE_TIMING=0`，更接近纯执行链性能基线。
+`perf_smoke.py` 默认走 `tools/profile_backtest.py --case offline_smoke`，会同时记录总耗时与结构化阶段耗时；smoke 仍会注入 `RUN_QUIET=1`，但 profile 入口会显式打开阶段计时，因此 baseline JSON 中会稳定包含 `stage_timings_sec`。
 
 切片核验：
 

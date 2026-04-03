@@ -16,7 +16,6 @@ from backtest.netvalue.positions import add_position_and_returns_cash
 from backtest.signal.precheck import precheck_tradable
 from core.trade_state_machine import apply_trade_state_machine
 from core.execution_policy import ExecutionPolicy
-from core.global_store import MemoryStore
 from config import get_config
 
 
@@ -112,17 +111,17 @@ def test_precheck_exception_keeps_signals() -> None:
                 "direction": ["buy"],
             }
         )
-        store = MemoryStore()
-        # Missing required columns to trigger precheck exception
-        store.prices.stock_data_dict["000001"] = pd.DataFrame(
+        price_frames = {
+            "000001": pd.DataFrame(
             {
                 "trade_date": dates,
                 "stock_code": ["000001", "000001"],
                 "close": [10.0, 10.5],
                 "direction": ["", ""],
             }
-        )
-        out = precheck_tradable(df, store=store, cfg=get_config())
+            )
+        }
+        out = precheck_tradable(df, cfg=get_config(), price_frames=price_frames)
         assert len(out) == len(df), "precheck should keep signals on exception"
     finally:
         if orig_precheck is None:

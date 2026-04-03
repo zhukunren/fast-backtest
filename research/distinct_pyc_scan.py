@@ -10,8 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 
-PROJECT_ROOT = Path(r"D:\项目\急速回测_重构版")
-RESEARCH_ROOT = PROJECT_ROOT / "research"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def parse_case(text: str) -> tuple[str, str]:

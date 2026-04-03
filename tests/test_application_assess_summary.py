@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 from app.console import WarningCollector
 from app.run_summary_service import RunSummaryService
 from app.runtime_bootstrap_service import RuntimeBootstrapService
+from backtest.results import PortfolioRunResult
 
 
 def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
@@ -27,7 +28,6 @@ def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
         ),
         start_ts=time.time() - 1,
         run_id="test_run",
-        store=SimpleNamespace(),
         output_root=Path("."),
         run_meta_dir=Path("."),
         logger=logging.getLogger("test_assess_summary"),
@@ -68,7 +68,10 @@ def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
         ]
     )
 
-    service.print_final_summary(ctx, summary_df)
+    service.print_final_summary(
+        ctx,
+        PortfolioRunResult(mode="assess", data=summary_df),
+    )
 
     text = "\n".join(outputs)
     assert "评估股票数: 2" in text
@@ -92,7 +95,6 @@ def test_print_final_summary_for_assess_mode_prefers_explicit_stock_count_column
         ),
         start_ts=time.time() - 1,
         run_id="test_run",
-        store=SimpleNamespace(),
         output_root=Path("."),
         run_meta_dir=Path("."),
         logger=logging.getLogger("test_assess_summary_explicit_stock_count"),
@@ -112,7 +114,10 @@ def test_print_final_summary_for_assess_mode_prefers_explicit_stock_count_column
         ]
     )
 
-    service.print_final_summary(ctx, summary_df)
+    service.print_final_summary(
+        ctx,
+        PortfolioRunResult(mode="assess", data=summary_df),
+    )
 
     text = "\n".join(outputs)
     assert "评估股票数: 128" in text
@@ -145,3 +150,28 @@ def test_log_strategy_contract_raises_on_invalid_risk_config():
         assert ("risk.enable_nv" in msg) or ("bool" in msg.lower())
     else:
         raise AssertionError("invalid risk config should fail fast")
+
+
+def test_print_final_summary_rejects_non_run_result() -> None:
+    service = RunSummaryService()
+    ctx = SimpleNamespace(
+        cfg=SimpleNamespace(
+            run=SimpleNamespace(run_mode="curve"),
+            backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
+        ),
+        start_ts=time.time(),
+        run_id="bad_input",
+        output_root=Path("."),
+        run_meta_dir=Path("."),
+        logger=logging.getLogger("test_summary_requires_run_result"),
+        raw_print=lambda *args: None,
+        warn_collector=WarningCollector(),
+        meta={"extra": {"status": "running"}},
+    )
+
+    try:
+        service.print_final_summary(ctx, None)
+    except TypeError as exc:
+        assert "PortfolioRunResult" in str(exc)
+    else:
+        raise AssertionError("non-run-result input should fail fast")

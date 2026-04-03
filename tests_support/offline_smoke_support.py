@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 @dataclass(frozen=True, slots=True)
 class OfflineSmokeRun:
     result: object
-    store: object
 
 
 def prepare_sample_data(sample_dir: Path) -> None:
@@ -62,13 +61,13 @@ def prepare_sample_data(sample_dir: Path) -> None:
     trade_cal_df.to_csv(sample_dir / "trade_calendar.csv", index=False)
 
 
-def _set_env(sample_dir: Path) -> None:
+def _set_env(sample_dir: Path, *, profile_timing: bool = False) -> None:
     os.environ["LOCAL_DATA_DIR"] = str(sample_dir.resolve())
     os.environ["STRATEGY_MODULE"] = "strategies.builtin.offline_smoke"
     os.environ["FAST_PIPELINE"] = "1"
     os.environ["COMPUTE_METRICS"] = "1"
     os.environ["RUN_QUIET"] = "1"
-    os.environ["PROFILE_TIMING"] = "0"
+    os.environ["PROFILE_TIMING"] = "1" if profile_timing else "0"
     os.environ["PLOT_NET_VALUE"] = "0"
     os.environ["CLEAR_OUTPUTS"] = "1"
     os.environ["CLEAR_ALL_TABLES"] = "0"
@@ -90,7 +89,7 @@ def resolve_tmp_root() -> Path:
 
 
 @contextmanager
-def with_test_env(sample_dir: Path):
+def with_test_env(sample_dir: Path, *, profile_timing: bool = False):
     keys = [
         "LOCAL_DATA_DIR",
         "STRATEGY_MODULE",
@@ -111,7 +110,7 @@ def with_test_env(sample_dir: Path):
         "PYDANTIC_VALIDATE_SAMPLE",
     ]
     old_env = {k: os.environ.get(k) for k in keys}
-    _set_env(sample_dir)
+    _set_env(sample_dir, profile_timing=profile_timing)
 
     from config import get_config
 
@@ -127,22 +126,20 @@ def with_test_env(sample_dir: Path):
         get_config(reload=True)
 
 
-def run_offline_smoke_backtest() -> OfflineSmokeRun:
+def run_offline_smoke_backtest(*, profile_timing: bool = False) -> OfflineSmokeRun:
     sample_dir = resolve_tmp_root() / f"offline_smoke_{uuid4().hex}"
     sample_dir.mkdir(parents=True, exist_ok=False)
     try:
         prepare_sample_data(sample_dir)
-        with with_test_env(sample_dir):
+        with with_test_env(sample_dir, profile_timing=profile_timing):
             from backtest.portfolio_runner import run_portfolio_backtest_result
             from config import get_config
             from core.execution_policy import get_execution_policy
-            from core.global_store import create_store
             from core.runtime_reset import reset_runtime_state
             from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
             from strategies import load_strategy
 
             cfg = get_config(reload=True)
-            store = create_store()
             reset_runtime_state(clear_strategy_cache=True)
             strategy = load_strategy(cfg.strategy.module)
             spec = get_strategy_spec(module=strategy)
@@ -152,13 +149,12 @@ def run_offline_smoke_backtest() -> OfflineSmokeRun:
                 "20250102",
                 "20250331",
                 trade_func=strategy.trade_function,
-                store=store,
                 cfg=cfg,
                 spec=spec,
                 execution_policy=execution_policy,
                 risk_cfg=risk_cfg,
                 strategy=strategy,
             )
-            return OfflineSmokeRun(result=result, store=store)
+            return OfflineSmokeRun(result=result)
     finally:
         shutil.rmtree(sample_dir, ignore_errors=True)

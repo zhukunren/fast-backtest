@@ -4,16 +4,16 @@ import os
 import sys
 from pathlib import Path
 
+from core.runtime_layout import get_research_runs_root
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS_DIR = ROOT / "tools"
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-import search_ge2_highwin_reversal_candidates as search
+from research import search_ge2_highwin_reversal_candidates as search
 
 
-search.OUTPUT_ROOT = ROOT / "research" / "_runs" / "ge2_highwin_reversal_current_20230101_20251231"
+search.OUTPUT_ROOT = get_research_runs_root(repo_root=ROOT) / "ge2_highwin_reversal_current_20230101_20251231"
 IO_ROOT = search.OUTPUT_ROOT / "_io"
 os.environ["SIGNAL_DATA_DIR"] = str(IO_ROOT / "signal_data")
 os.environ["STOCK_DATA_DIR"] = str(IO_ROOT / "stock_data")

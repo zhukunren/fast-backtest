@@ -146,7 +146,7 @@ def prepare_portfolio_signals(
     *,
     spec,
     cfg,
-    store,
+    candidate_df: pd.DataFrame | None = None,
     fast_pipeline: bool,
     buy_timing: str,
 ) -> PreparedPortfolioSignals:
@@ -168,7 +168,7 @@ def prepare_portfolio_signals(
     candidate_df = load_candidate_signals(
         sort_cols=sort_cols,
         sort_asc=sort_asc,
-        store=store,
+        candidate_df=candidate_df,
         cfg=cfg,
         fast_pipeline=fast_pipeline,
         signal_dir=cfg.paths.signal_data,

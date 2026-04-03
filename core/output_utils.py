@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from core.global_store import clear_memory_outputs, MemoryStore
+from core.runtime_cache import OutputSink, clear_runtime_cache
 
 
 def is_fast_pipeline(cfg) -> bool:
@@ -14,7 +14,12 @@ def should_write_outputs(cfg) -> bool:
     return not is_fast_pipeline(cfg)
 
 
-def clear_output_files(cfg, *, store: MemoryStore, printer: Callable[[str], None] = print) -> None:
+def clear_output_files(
+    cfg,
+    *,
+    output_sink: OutputSink | None = None,
+    printer: Callable[[str], None] = print,
+) -> None:
     """清理输出文件（限定在 config.paths.* 输出目录）。"""
     for p in [
         cfg.paths.signal_data,
@@ -41,4 +46,5 @@ def clear_output_files(cfg, *, store: MemoryStore, printer: Callable[[str], None
             except Exception as e:
                 printer(f"[WARN] 删除文件失败: {child} error={e}")
     printer("输出目录清理完成")
-    clear_memory_outputs(store=store)
+    if output_sink is not None:
+        clear_runtime_cache(runtime_cache=output_sink)

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import sys
 from unittest.mock import patch
@@ -52,6 +53,32 @@ def main() -> None:
             raise AssertionError(f"missing column: {col}")
 
     print("[OK] read_ohlcv fallback")
+
+
+def test_read_ohlcv_local_source_reads_once_without_column_probe() -> None:
+    calls: list[dict[str, object]] = []
+
+    def _fake_read_local(local_dir, symbol_code, *, start_date=None, end_date=None, columns=None):
+        calls.append(
+            {
+                "local_dir": str(local_dir),
+                "symbol_code": symbol_code,
+                "start_date": start_date,
+                "end_date": end_date,
+                "columns": columns,
+            }
+        )
+        return _make_df()
+
+    with patch.dict(os.environ, {"LOCAL_DATA_DIR": str(ROOT / "_pytest_tmp" / "fake_local_data")}, clear=False):
+        with patch("data.market_data._read_local_daily", side_effect=_fake_read_local):
+            df = market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240101", end_date="20240131")
+
+    assert len(calls) == 1
+    assert calls[0]["symbol_code"] == "AAA.SZ"
+    assert calls[0]["columns"] is None
+    assert "stock_name" not in df.columns
+    assert df["volume"].tolist() == [1000, 1200]
 
 
 if __name__ == "__main__":

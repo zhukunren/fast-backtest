@@ -14,7 +14,6 @@ _LAZY_IMPORTS = {
     "build_daily_equity_curve": (".engine_metrics", "build_daily_equity_curve"),
     "backtest_results": (".engine_metrics", "backtest_results"),
     "compute_max_drawdown": (".results", "compute_max_drawdown"),
-    "run_portfolio_backtest": (".portfolio_runner", "run_portfolio_backtest"),
 }
 
 
@@ -38,6 +37,5 @@ __all__ = [
     'build_daily_equity_curve',
     'backtest_results',
     'compute_max_drawdown',
-    'run_portfolio_backtest',
 ]
 

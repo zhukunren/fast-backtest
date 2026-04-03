@@ -1,8 +1,29 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 import math
 from core.constants import FLOAT_TOLERANCE
 from core.market_rules import infer_limit_pct
+
+
+class BaseTradeConstraint:
+    """交易约束基类"""
+
+    def check(
+        self,
+        *,
+        stock_code: str,
+        bar_today: dict | None,
+        bar_next: dict | None,
+        side: str,
+        cons_cfg: object,
+        current_state: dict | None = None,
+    ) -> tuple[bool, str]:
+        """
+        检查约束是否满足
+        返回: (是否通过, 原因)
+        """
+        raise NotImplementedError
 
 
 def is_no_trade_day(
@@ -88,6 +109,115 @@ def is_limit_locked(
         limit_down = _limit_price(prev_close, limit_down_pct, side="down")
         return c <= limit_down + tol
     return False
+
+
+class DiversifyConstraint(BaseTradeConstraint):
+    """分散度约束：行业/板块限额"""
+
+    __slots__ = ("max_per_group",)
+
+    def __init__(self, max_per_group: int):
+        self.max_per_group = max_per_group
+
+    def check_group(
+        self,
+        *,
+        group_key: str | None,
+        group_assign_count: Mapping[str, int],
+    ) -> tuple[bool, str]:
+        if group_key is None:
+            return True, "ok"
+
+        count = int(group_assign_count.get(group_key, 0))
+        if count >= self.max_per_group:
+            return False, "group_cap_exceeded"
+
+        return True, "ok"
+
+    def check(
+        self,
+        *,
+        stock_code: str,
+        bar_today: dict | None,
+        bar_next: dict | None,
+        side: str,
+        cons_cfg: object,
+        current_state: dict | None = None,
+    ) -> tuple[bool, str]:
+        if current_state is None:
+            return True, "ok"
+        return self.check_group(
+            group_key=current_state.get("group_key"),
+            group_assign_count=current_state.get("group_assign_count", {}),
+        )
+
+
+class HardRuleConstraint(BaseTradeConstraint):
+    """高性能核心约束：涨跌停、停牌、无量、行情缺失 (直接在 meta 上操作以保证性能)"""
+
+    __slots__ = ("buy_is_signal_close",)
+
+    def __init__(self, buy_timing: str):
+        self.buy_is_signal_close = (buy_timing == "signal_close")
+
+    def check_meta(
+        self,
+        *,
+        meta: dict,
+        idx: int,
+        cons_cfg: object,
+    ) -> tuple[bool, str]:
+        """针对 allocator.py 的优化检查方法，避免频繁构造 dict"""
+        exec_idx = idx if self.buy_is_signal_close else idx + 1
+        prev_idx = idx - 1 if self.buy_is_signal_close else idx
+
+        if exec_idx > meta["last_idx"]:
+            return False, "missing_price"
+
+        # 1. 行情缺失检查
+        open_price = meta["open"][exec_idx]
+        high_price = meta["high"][exec_idx]
+        low_price = meta["low"][exec_idx]
+        close_price = meta["close"][exec_idx]
+
+        if not (
+            math.isfinite(open_price)
+            and math.isfinite(high_price)
+            and math.isfinite(low_price)
+            and math.isfinite(close_price)
+        ):
+            return (True, "missing_price") if not getattr(cons_cfg, "require_next_bar", True) else (False, "missing_price")
+
+        # 2. 停牌/无量检查
+        if getattr(cons_cfg, "enable_no_trade_day", True):
+            volume_arr = meta.get("volume")
+            volume = volume_arr[exec_idx] if volume_arr is not None else None
+            # 简化版 is_no_trade_day
+            if volume is None or not math.isfinite(volume) or volume <= FLOAT_TOLERANCE:
+                return False, "no_trade_day"
+            if any(abs(p) <= FLOAT_TOLERANCE for p in (open_price, high_price, low_price, close_price)):
+                return False, "no_trade_day"
+
+        # 3. 涨跌停检查
+        if getattr(cons_cfg, "enable_limit", True):
+            prev_close = meta["close"][prev_idx] if 0 <= prev_idx <= meta["last_idx"] else math.nan
+            # 一字板判定
+            is_flat = (
+                abs(open_price - high_price) <= FLOAT_TOLERANCE
+                and abs(high_price - low_price) <= FLOAT_TOLERANCE
+                and abs(low_price - close_price) <= FLOAT_TOLERANCE
+            )
+            if is_flat and math.isfinite(prev_close) and prev_close > FLOAT_TOLERANCE:
+                # 这里侧重于买入封死，卖出封死逻辑在 side 判断中体现，为了性能 allocator 通常只传 buy
+                limit_up = prev_close * (1.0 + meta.get("limit_up_pct", 0.1))
+                if close_price >= limit_up - FLOAT_TOLERANCE:
+                    return False, "limit_locked"
+
+        return True, "ok"
+
+    def check(self, **kwargs) -> tuple[bool, str]:
+        # 保持接口兼容，但核心路径应调用 check_meta
+        return True, "ok"
 
 
 def is_tradable(

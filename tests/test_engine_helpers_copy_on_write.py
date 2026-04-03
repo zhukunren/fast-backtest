@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest.engine_one_stock import _apply_trade_func_and_state_machine
+from backtest.engine_one_stock_signals import _apply_trade_func_and_state_machine
 from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,

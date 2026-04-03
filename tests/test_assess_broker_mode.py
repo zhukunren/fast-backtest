@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -17,13 +18,13 @@ from backtest.evaluation.assess import (
     load_assess_broker_fills,
 )
 from backtest.context import create_backtest_context
+from core.exceptions import DataValidationError
 from backtest.portfolio_runner import (
     PortfolioBacktestRunner,
     PortfolioStageRunner,
-    SignalPipelineResult,
     SignalPipelineRunner,
 )
-from backtest.results import PortfolioStageResult
+from backtest.results import PortfolioStageResult, SignalPipelineResult
 
 
 def _make_cfg():
@@ -62,13 +63,12 @@ def _make_policy():
     )
 
 
-def _make_ctx(cfg, spec, policy, store, risk_cfg):
+def _make_ctx(cfg, spec, policy, risk_cfg):
     return create_backtest_context(
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
         risk_cfg=risk_cfg,
-        store=store,
     )
 
 
@@ -88,11 +88,7 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
         }
     )
     risk_cfg = SimpleNamespace(enabled=False)
-    store = SimpleNamespace(
-        signals=SimpleNamespace(backtest_summary_df=None),
-        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
-    )
-    ctx = _make_ctx(cfg, spec, policy, store, risk_cfg)
+    ctx = _make_ctx(cfg, spec, policy, risk_cfg)
     top10_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-04"]),
@@ -107,7 +103,7 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
             "utilization_rate": [1.0, 0.0],
         }
     )
-    pipeline_result = SignalPipelineResult(
+    pipeline_result = SignalPipelineResult.with_topn(
         stock_results=[{"stock_code": "000001.SZ"}, {"stock_code": "000002.SZ"}],
         topn_df=top10_df,
         trade_days=pd.DatetimeIndex(trade_days),
@@ -152,23 +148,9 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
     assert abs(float(out.loc[0, "控仓加权交易权重"]) - 1.0) < 1e-12
 
 
-def test_assess_broker_loads_empty_fills_csv_without_error(tmp_path: Path):
-    cfg = _make_cfg()
-    cfg.paths.net_value_unique_date = tmp_path
-    (tmp_path / "portfolio_fills.csv").write_text("", encoding="utf-8")
-
-    spec = _make_spec()
-    policy = _make_policy()
-    risk_cfg = SimpleNamespace(enabled=False)
-    store = SimpleNamespace(
-        signals=SimpleNamespace(backtest_summary_df=None),
-        portfolio=SimpleNamespace(portfolio_fills_df=None),
-    )
-    ctx = _make_ctx(cfg, spec, policy, store, risk_cfg)
-
-    fills = load_assess_broker_fills(ctx)
-    assert isinstance(fills, pd.DataFrame)
-    assert fills.empty
+def test_assess_broker_requires_explicit_fills_df():
+    with pytest.raises(DataValidationError):
+        load_assess_broker_fills(fills_df=None)
 
 
 def test_assess_broker_applies_risk_cfg_weighting_to_trade_weights():
@@ -196,11 +178,7 @@ def test_assess_broker_applies_risk_cfg_weighting_to_trade_weights():
         nv_ratios=(1.0, 0.8, 0.5, 0.0),
         dd_ratios=(1.0, 1.0, 1.0, 1.0),
     )
-    store = SimpleNamespace(
-        signals=SimpleNamespace(backtest_summary_df=None),
-        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
-    )
-    ctx = _make_ctx(cfg, spec, policy, store, risk_cfg)
+    ctx = _make_ctx(cfg, spec, policy, risk_cfg)
     merged_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
@@ -212,6 +190,7 @@ def test_assess_broker_applies_risk_cfg_weighting_to_trade_weights():
         ctx,
         merged_df=merged_df,
         assess_stock_count=2,
+        fills_df=fills_df,
     )
 
     assert isinstance(out, pd.DataFrame)
@@ -239,11 +218,7 @@ def test_assess_broker_keeps_unclosed_trade_as_neutral_return():
         }
     )
     risk_cfg = SimpleNamespace(enabled=False)
-    store = SimpleNamespace(
-        signals=SimpleNamespace(backtest_summary_df=None),
-        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
-    )
-    ctx = _make_ctx(cfg, spec, policy, store, risk_cfg)
+    ctx = _make_ctx(cfg, spec, policy, risk_cfg)
     merged_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02"]),
@@ -254,6 +229,7 @@ def test_assess_broker_keeps_unclosed_trade_as_neutral_return():
         ctx,
         merged_df=merged_df,
         assess_stock_count=1,
+        fills_df=fills_df,
     )
 
     assert isinstance(out, pd.DataFrame)
@@ -293,11 +269,7 @@ def test_assess_broker_prefers_existing_final_position_ratio():
         nv_ratios=(1.0, 0.8, 0.5, 0.3),
         dd_ratios=(1.0, 0.8, 0.5, 0.3),
     )
-    store = SimpleNamespace(
-        signals=SimpleNamespace(backtest_summary_df=None),
-        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
-    )
-    ctx = _make_ctx(cfg, spec, policy, store, risk_cfg)
+    ctx = _make_ctx(cfg, spec, policy, risk_cfg)
     merged_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
@@ -309,6 +281,7 @@ def test_assess_broker_prefers_existing_final_position_ratio():
         ctx,
         merged_df=merged_df,
         assess_stock_count=2,
+        fills_df=fills_df,
     )
 
     assert isinstance(out, pd.DataFrame)
@@ -342,11 +315,7 @@ def test_assess_broker_prefers_effective_position_ratio_over_final_position_rati
         nv_ratios=(1.0, 0.8, 0.5, 0.3),
         dd_ratios=(1.0, 0.8, 0.5, 0.3),
     )
-    store = SimpleNamespace(
-        signals=SimpleNamespace(backtest_summary_df=None),
-        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
-    )
-    ctx = _make_ctx(cfg, spec, policy, store, risk_cfg)
+    ctx = _make_ctx(cfg, spec, policy, risk_cfg)
     merged_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
@@ -359,6 +328,7 @@ def test_assess_broker_prefers_effective_position_ratio_over_final_position_rati
         ctx,
         merged_df=merged_df,
         assess_stock_count=1,
+        fills_df=fills_df,
     )
 
     assert isinstance(out, pd.DataFrame)
@@ -393,11 +363,7 @@ def test_assess_broker_rebuild_respects_enable_flags():
         nv_ratios=(1.0, 0.8, 0.5, 0.3),
         dd_ratios=(1.0, 0.8, 0.5, 0.3),
     )
-    store = SimpleNamespace(
-        signals=SimpleNamespace(backtest_summary_df=None),
-        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
-    )
-    ctx = _make_ctx(cfg, spec, policy, store, risk_cfg)
+    ctx = _make_ctx(cfg, spec, policy, risk_cfg)
     merged_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
@@ -408,6 +374,7 @@ def test_assess_broker_rebuild_respects_enable_flags():
         ctx,
         merged_df=merged_df,
         assess_stock_count=2,
+        fills_df=fills_df,
     )
 
     assert isinstance(out, pd.DataFrame)
@@ -431,16 +398,13 @@ def test_assess_broker_outputs_stock_equal_average_trade_return():
         }
     )
     risk_cfg = SimpleNamespace(enabled=False)
-    store = SimpleNamespace(
-        signals=SimpleNamespace(backtest_summary_df=None),
-        portfolio=SimpleNamespace(portfolio_fills_df=fills_df),
-    )
-    ctx = _make_ctx(cfg, spec, policy, store, risk_cfg)
+    ctx = _make_ctx(cfg, spec, policy, risk_cfg)
 
     out = build_assess_summary_from_broker(
         ctx,
         merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "utilization_rate": [1.0]}),
         assess_stock_count=2,
+        fills_df=fills_df,
     )
 
     assert isinstance(out, pd.DataFrame)

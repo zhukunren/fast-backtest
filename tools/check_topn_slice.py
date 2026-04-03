@@ -6,6 +6,44 @@ from pathlib import Path
 import pandas as pd
 
 
+def _candidate_default_paths() -> list[Path]:
+    candidates: list[Path] = []
+    try:
+        from config import get_config
+
+        cfg = get_config()
+        candidates.append(Path(cfg.paths.signal_data) / "merged_signals.csv")
+    except Exception:
+        pass
+
+    candidates.extend(
+        [
+            Path("output/pipeline/signal_data/merged_signals.csv"),
+            Path("output/signal_data/merged_signals.csv"),
+        ]
+    )
+
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        key = str(candidate)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(candidate)
+    return unique
+
+
+def _resolve_input_path(path_arg: str | None) -> Path:
+    if path_arg:
+        return Path(path_arg)
+    candidates = _candidate_default_paths()
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[0] if candidates else Path("output/signal_data/merged_signals.csv")
+
+
 def _normalize_trade_dates(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise").dt.normalize()
@@ -64,12 +102,12 @@ def main() -> int:
     parser.add_argument("--top", type=int, default=10, help="Rows to display")
     parser.add_argument(
         "--path",
-        default="output/signal_data/merged_signals.csv",
-        help="Path to merged_signals.csv",
+        default=None,
+        help="Path to merged_signals.csv (default: auto-resolve from config paths.signal_data)",
     )
     args = parser.parse_args()
 
-    path = Path(args.path)
+    path = _resolve_input_path(args.path)
     if not path.exists():
         raise FileNotFoundError(f"missing file: {path}")
 

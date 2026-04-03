@@ -13,12 +13,11 @@ from core.constants import (
     SIGNAL_COL_DIRECTION,
 )
 from core.exceptions import DataValidationError, TradeSegmentError
-from core.global_store import MemoryStore, require_store
 from core.logging import log_info, log_warn
-from core.output_utils import is_fast_pipeline, should_write_outputs
 from core.price_cache import PriceDataCache
 
 from ..context import BacktestContext
+from ..results import TradeSegmentsBuildResult
 from ..topn_trade_segments import (
     build_topn_trade_segments_summary_df,
     finalize_topn_trade_segments_df,
@@ -44,26 +43,21 @@ def _build_topn_trade_segment_row(
 def build_all_trade_segments(
     df: pd.DataFrame,
     *,
-    store: MemoryStore,
+    price_frames: dict[str, pd.DataFrame] | None = None,
     trade_func=None,
     execution_policy=None,
     ctx: BacktestContext | None = None,
     cfg=None,
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame | None = None,
-) -> None:
+) -> TradeSegmentsBuildResult:
     """
     提取并保存所有交易段落（严格版）。
     """
     cfg = cfg or getattr(ctx, "cfg", None)
     if cfg is None:
         raise DataValidationError("build_all_trade_segments 需要显式传入 cfg（或提供包含 cfg 的 ctx）。")
-    fast_pipeline = is_fast_pipeline(cfg)
-    write_outputs = should_write_outputs(cfg)
     allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
-    store = require_store(store, name="build_all_trade_segments")
     output_dir = str(cfg.paths.signal_data)
-    if write_outputs:
-        os.makedirs(output_dir, exist_ok=True)
 
     if df is None or df.empty:
         raise DataValidationError("build_all_trade_segments: 输入 df 为空。")
@@ -103,8 +97,7 @@ def build_all_trade_segments(
 
     price_cache = PriceDataCache(
         cfg=cfg,
-        store=store,
-        use_store=fast_pipeline,
+        frames=price_frames,
         allow_missing=allow_missing_stock_data,
     )
 
@@ -213,34 +206,16 @@ def build_all_trade_segments(
     if not report_df.empty and COL_TRADE_DATE in report_df.columns:
         report_df[COL_TRADE_DATE] = pd.to_datetime(report_df[COL_TRADE_DATE], errors="raise").dt.normalize()
         report_df = report_df.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
-    store.signals.topn_trade_segments_df = topn_trade_segments_df
-    store.signals.topn_trade_segments_summary_df = topn_trade_segments_summary_df
-
     report_path = os.path.join(output_dir, "all_trade_dates_report.csv")
-    if fast_pipeline:
-        store.signals.all_trade_dates_df = all_trade_dates
-        store.signals.all_trade_dates_report_df = report_df
-    elif write_outputs:
-        all_trade_path = os.path.join(output_dir, "all_trade_dates.csv")
-        topn_trade_path = os.path.join(output_dir, "topn_trade_segments.csv")
-        topn_trade_summary_path = os.path.join(output_dir, "topn_trade_segments_summary.csv")
-        all_trade_dates.to_csv(all_trade_path, index=False, encoding="utf-8-sig")
-        report_df.to_csv(report_path, index=False, encoding="utf-8-sig")
-        topn_trade_segments_df.to_csv(topn_trade_path, index=False, encoding="utf-8-sig")
-        topn_trade_segments_summary_df.to_csv(topn_trade_summary_path, index=False, encoding="utf-8-sig")
 
     total = len(report_df)
     ok = int((report_df["status"] == "ok").sum()) if total else 0
     failed = int((report_df["status"] == "failed").sum()) if total else 0
     skipped = int((report_df["status"] == "skipped").sum()) if total else 0
-    report_loc = "内存(all_trade_dates_report_df)" if fast_pipeline else report_path
+    report_loc = f"结果对象(all_trade_dates_report_df) -> {report_path}"
     log_info(f"交易段落提取：总数 {total}，成功 {ok}，失败 {failed}，跳过 {skipped}（详情：{report_loc}）")
-    if fast_pipeline:
-        log_info("交易信号已写入内存 all_trade_dates_df")
-        log_info("TopN后交易段汇总已写入内存 topn_trade_segments_df")
-    else:
-        log_info("交易信号已保存为 all_trade_dates.csv")
-        log_info("TopN后交易段汇总已保存为 topn_trade_segments.csv")
+    log_info("交易信号已写入结果对象 all_trade_dates_df")
+    log_info("TopN后交易段汇总已写入结果对象 topn_trade_segments_df")
 
     if skipped > 0:
         log_warn("交易段落提取：跳过 %d 条信号（缺行情、窗口末日或持仓内重复，详见报告）。" % skipped)
@@ -248,6 +223,13 @@ def build_all_trade_segments(
     if failed:
         bad = report_df[report_df["status"] == "failed"].head(5).to_dict(orient="records")
         raise TradeSegmentError(f"交易段落提取失败：failed={failed}/{total}（详情：{report_loc}）。示例：{bad}")
+
+    return TradeSegmentsBuildResult(
+        all_trade_dates_df=all_trade_dates,
+        report_df=report_df,
+        topn_trade_segments_df=topn_trade_segments_df,
+        topn_trade_segments_summary_df=topn_trade_segments_summary_df,
+    )
 
 
 __all__ = ["build_all_trade_segments"]

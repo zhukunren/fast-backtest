@@ -502,9 +502,9 @@ def _build_report_core(
     end_time: str,
 ) -> dict[str, Any]:
     merged_df = _normalize_dates(merged_df, column="trade_date") if isinstance(merged_df, pd.DataFrame) else merged_df
-    resolved_artifacts = artifacts if isinstance(artifacts, PortfolioArtifacts) else PortfolioArtifacts()
-    trades_df = resolved_artifacts.trade_segments_df
-    processed_dfs = resolved_artifacts.return_date_with_returns_dict
+    resolved_artifacts = artifacts if isinstance(artifacts, PortfolioArtifacts) else PortfolioArtifacts.empty()
+    trades_df = resolved_artifacts.trade_segments_df_or_none()
+    processed_dfs = resolved_artifacts.return_date_with_returns_dict_or_none()
     return {
         "window": {
             "start_time": str(start_time),
@@ -517,12 +517,12 @@ def _build_report_core(
             **_build_slot_concentration(processed_dfs, merged_df=merged_df),
             **_build_trade_concentration(trades_df),
         },
-        "actual_trade_segments_summary": _summary_row(resolved_artifacts.trade_segments_summary_df),
-        "topn_trade_segments_summary": _summary_row(resolved_artifacts.topn_trade_segments_summary_df),
-        "signal_daily_summary_head": _head_records(resolved_artifacts.signal_daily_summary_df),
-        "risk_control_summary_head": _head_records(resolved_artifacts.risk_control_summary_df),
-        "risk_control_events_head": _head_records(resolved_artifacts.risk_control_events_df),
-        "cost_summary_head": _head_records(resolved_artifacts.cost_summary_df),
+        "actual_trade_segments_summary": _summary_row(resolved_artifacts.trade_segments_summary_df_or_none()),
+        "topn_trade_segments_summary": _summary_row(resolved_artifacts.topn_trade_segments_summary_df_or_none()),
+        "signal_daily_summary_head": _head_records(resolved_artifacts.signal_daily_summary_df_or_none()),
+        "risk_control_summary_head": _head_records(resolved_artifacts.risk_control_summary_df_or_none()),
+        "risk_control_events_head": _head_records(resolved_artifacts.risk_control_events_df_or_none()),
+        "cost_summary_head": _head_records(resolved_artifacts.cost_summary_df_or_none()),
         "trade_segments_head": _head_records(trades_df),
         "multi_start": None,
     }

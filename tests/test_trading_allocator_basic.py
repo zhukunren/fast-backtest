@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.allocation.allocator import build_trade_segments
-from core.global_store import create_store
+from backtest.results import AllocationBuildResult
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_spec
 
@@ -48,7 +48,7 @@ def _with_test_env():
 
 def main():
     strategy = DummyStrategy()
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     trade_days = [
         pd.Timestamp("2024-01-02"),
@@ -79,7 +79,7 @@ def main():
         }
     )
 
-    store.prices.stock_data_dict["AAA.SZ"] = price_df
+    price_frames["AAA.SZ"] = price_df
 
     with _with_test_env():
         from config import get_config
@@ -88,7 +88,7 @@ def main():
         spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
         out = build_trade_segments(
-            store=store,
+            price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
             trade_func=lambda df: df,
@@ -97,7 +97,8 @@ def main():
             spec=spec,
         )
 
-    df_out = out.get("df_1_1")
+    assert isinstance(out, AllocationBuildResult)
+    df_out = out.trading_dfs.get("df_1_1")
     if df_out is None or df_out.empty:
         raise AssertionError("df_1_1 should not be empty")
 

@@ -29,6 +29,17 @@ def _load_json(path: Path) -> dict | None:
         return None
 
 
+def _default_profile_command(*, profile_json_path: Path) -> list[str]:
+    return [
+        sys.executable,
+        "tools/profile_backtest.py",
+        "--case",
+        "offline_smoke",
+        "--json-out",
+        str(profile_json_path),
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Performance smoke test with baseline comparison.")
     parser.add_argument(
@@ -50,8 +61,8 @@ def main() -> int:
     parser.add_argument(
         "--cmd",
         nargs="+",
-        default=[sys.executable, "tests/test_offline_smoke.py"],
-        help="Command to run for perf smoke.",
+        default=None,
+        help="Optional custom command to run for perf smoke.",
     )
     args = parser.parse_args()
 
@@ -59,21 +70,27 @@ def main() -> int:
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
     perf_tmp_root = ROOT / "output" / "tools" / "perf_smoke" / "_tmp"
     perf_tmp_root.mkdir(parents=True, exist_ok=True)
+    profile_json_path = perf_tmp_root / f"profile_{run_id}.json"
     env.setdefault("OFFLINE_SMOKE_TMP_ROOT", str(perf_tmp_root))
     env.setdefault("RUN_QUIET", "1")
     env.setdefault("PROFILE_TIMING", "0")
-    rc, elapsed = _run(args.cmd, env=env)
+    cmd = list(args.cmd) if args.cmd else _default_profile_command(profile_json_path=profile_json_path)
+    rc, elapsed = _run(cmd, env=env)
     if rc != 0:
-        print(f"[FAIL] command failed: {' '.join(args.cmd)}")
+        print(f"[FAIL] command failed: {' '.join(cmd)}")
         return rc
+
+    profile_payload = _load_json(profile_json_path)
 
     record = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
-        "command": args.cmd,
+        "command": cmd,
         "elapsed_sec": elapsed,
         "python": sys.version.split()[0],
         "platform": sys.platform,
     }
+    if profile_payload is not None:
+        record["profile"] = profile_payload
 
     out_dir = ROOT / "output" / "tools" / "perf_smoke"
     out_dir.mkdir(parents=True, exist_ok=True)

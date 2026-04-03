@@ -16,10 +16,9 @@ from core.constants import (
     SIGNAL_COL_DIRECTION,
 )
 from core.exceptions import DataValidationError, SignalExtractionError
-from core.global_store import MemoryStore, require_store
 from core.logging import log_info, log_warn
 from core.normalizers import dedup_by_date_code
-from core.output_utils import is_fast_pipeline, should_write_outputs
+from core.output_utils import is_fast_pipeline
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR, normalize_sort_spec
 from core.strategy_runtime import resolve_strategy
 from core.market_timing import (
@@ -30,6 +29,7 @@ from core.market_timing import (
 
 from .board_cache import get_board_time_series_cached
 from ..context import BacktestContext
+from ..results import SignalSelectionResult
 from .inputs import (
     get_trade_days as _get_trade_days_impl,
     read_and_concat_signal_dict as _read_and_concat_signal_dict_impl,
@@ -73,8 +73,13 @@ def read_and_concat_signal_dict(
     )
 
 
-def _precheck_tradable(df: pd.DataFrame, store: MemoryStore, *, cfg=None) -> pd.DataFrame:
-    return _precheck_tradable_impl(df, store=store, cfg=cfg)
+def _precheck_tradable(
+    df: pd.DataFrame,
+    *,
+    cfg=None,
+    price_frames: dict[str, pd.DataFrame] | None = None,
+) -> pd.DataFrame:
+    return _precheck_tradable_impl(df, cfg=cfg, price_frames=price_frames)
 
 
 def _apply_board_filters(
@@ -186,22 +191,14 @@ def _apply_board_filters(
     return df_temp
 
 
-def _store_signal_input_report(
+def _describe_signal_input_report(
     *,
     read_report: pd.DataFrame,
     signal_dir: str,
-    store: MemoryStore,
-    fast_pipeline: bool,
-    write_outputs: bool,
     logger=None,
 ) -> str:
     report_path = os.path.join(signal_dir, "signal_input_report.csv")
-    if fast_pipeline:
-        store.signals.signal_input_report_df = read_report if read_report is not None else None
-    elif write_outputs:
-        read_report.to_csv(report_path, index=False, encoding="utf-8-sig")
-
-    report_loc = "内存(signal_input_report_df)" if fast_pipeline else report_path
+    report_loc = f"结果对象(signal_input_report_df) -> {report_path}"
     if read_report is not None and not read_report.empty and "status" in read_report.columns:
         summary = read_report["status"].value_counts(dropna=False).to_dict()
         log_info(f"信号文件读取：{summary}（详情：{report_loc}）", logger)
@@ -244,10 +241,10 @@ def _prepare_buy_signal_pool(
     df: pd.DataFrame,
     *,
     trade_days: list[pd.Timestamp],
-    store: MemoryStore,
     cfg,
     spec,
     strategy,
+    price_frames: dict[str, pd.DataFrame] | None = None,
     trade_func=None,
     logger=None,
 ) -> pd.DataFrame:
@@ -273,7 +270,7 @@ def _prepare_buy_signal_pool(
     df_temp = df[df[COL_TRADE_DATE].isin(trade_days_set)]
 
     before_precheck = len(df_temp)
-    df_temp = _precheck_tradable(df_temp, store=store, cfg=cfg)
+    df_temp = _precheck_tradable(df_temp, cfg=cfg, price_frames=price_frames)
     after_precheck = len(df_temp)
     if before_precheck != after_precheck:
         precheck_removed = before_precheck - after_precheck
@@ -443,40 +440,10 @@ def _assert_unique_date_code(df: pd.DataFrame, *, name: str) -> None:
     raise DataValidationError(f"{name} 存在重复 trade_date+stock_code（示例：{sample}）。")
 
 
-def _store_signal_outputs(
-    *,
-    df_topn: pd.DataFrame,
-    df_candidates: pd.DataFrame,
-    daily_summary: pd.DataFrame,
-    signal_dir: str,
-    store: MemoryStore,
-    fast_pipeline: bool,
-    write_outputs: bool,
-    candidate_n: int,
-    top_n: int,
-    logger=None,
-) -> None:
-    summary_path = os.path.join(signal_dir, "signal_daily_summary.csv")
-    if fast_pipeline:
-        store.signals.signal_daily_summary_df = daily_summary
-    elif write_outputs:
-        daily_summary.to_csv(summary_path, index=False, encoding="utf-8-sig")
-
-    output_path = os.path.join(signal_dir, "merged_signals.csv")
-    candidate_output_path = os.path.join(signal_dir, "merged_signals_candidates.csv")
-    if fast_pipeline:
-        store.signals.merged_signals_df = df_topn
-        store.signals.merged_signals_candidates_df = df_candidates
-    elif write_outputs:
-        df_topn.to_csv(output_path, index=False, encoding="utf-8-sig")
-        if candidate_n > top_n:
-            df_candidates.to_csv(candidate_output_path, index=False, encoding="utf-8-sig")
-        log_info(f"交易信号已保存为 {output_path}", logger)
-
-
 def run_signal_pipeline(
     *,
-    store: MemoryStore,
+    signal_frames: dict[str, pd.DataFrame] | None = None,
+    price_frames: dict[str, pd.DataFrame] | None = None,
     return_data: bool = False,
     start_time: str | None = None,
     end_time: str | None = None,
@@ -487,7 +454,7 @@ def run_signal_pipeline(
     spec=None,
     strategy=None,
     logger=None,
-) -> tuple[Optional[pd.DataFrame], Optional[list[pd.Timestamp]]]:
+) -> SignalSelectionResult:
     """
     合并信号并执行 TopN 选择流水线。
     """
@@ -501,9 +468,6 @@ def run_signal_pipeline(
         cfg=cfg,
     )
     fast_pipeline = is_fast_pipeline(cfg)
-    write_outputs = should_write_outputs(cfg)
-    store = require_store(store, name="run_signal_pipeline")
-
     cal_start = str(start_time or cfg.tushare.trade_cal_start or cfg.backtest.start_time)
     cal_end = str(end_time or cfg.tushare.trade_cal_end or cfg.backtest.end_time)
     trade_days = get_trade_days(cal_start, cal_end, exchange=cfg.tushare.exchange or "", cfg=cfg)
@@ -511,22 +475,22 @@ def run_signal_pipeline(
 
     signal_dir = str(cfg.paths.signal_data)
     if fast_pipeline:
-        if not store.signals.signal_data_dict:
-            raise SignalExtractionError("fast_pipeline=1 但 signal_data_dict 为空：请先运行批量回测生成信号。")
+        if not signal_frames:
+            raise SignalExtractionError(
+                "fast_pipeline=1 但未提供 signal_frames。"
+                "主链现已改为显式透传信号帧，不再回退读取历史运行时缓存中的 signal_data_dict。"
+            )
         df, read_report = read_and_concat_signal_dict(
-            store.signals.signal_data_dict,
+            signal_frames,
             allowed_stock_codes=allowed_stock_codes,
             build_report=(not bool(cfg.run.quiet)),
         )
     else:
         df, read_report = read_and_concat_signal_files(signal_dir, allowed_stock_codes=allowed_stock_codes)
 
-    report_loc = _store_signal_input_report(
+    report_loc = _describe_signal_input_report(
         read_report=read_report,
         signal_dir=signal_dir,
-        store=store,
-        fast_pipeline=fast_pipeline,
-        write_outputs=write_outputs,
         logger=logger,
     )
     _validate_signal_input_report(read_report, report_loc=report_loc, cfg=cfg, logger=logger)
@@ -534,10 +498,10 @@ def run_signal_pipeline(
     df_temp = _prepare_buy_signal_pool(
         df,
         trade_days=trade_days,
-        store=store,
         cfg=cfg,
         spec=spec,
         strategy=strategy,
+        price_frames=price_frames,
         trade_func=trade_func,
         logger=logger,
     )
@@ -552,7 +516,7 @@ def run_signal_pipeline(
         df_topn=df_top10_per_day,
     )
     if not daily_summary.empty:
-        summary_loc = "内存(signal_daily_summary_df)" if fast_pipeline else os.path.join(signal_dir, "signal_daily_summary.csv")
+        summary_loc = f"结果对象(signal_daily_summary_df) -> {os.path.join(signal_dir, 'signal_daily_summary.csv')}"
         log_info(
             f"每日信号统计：天数 {len(daily_summary)}，"
             f"signal_cnt(min/mean/max)={daily_summary['signal_cnt'].min()}/"
@@ -581,22 +545,21 @@ def run_signal_pipeline(
         df_top10_per_day.attrs[SIGNAL_NORMALIZED_ATTR] = True
         df_top10_per_day.attrs[SIGNAL_SORTED_DATE_CODE_ATTR] = True
 
-    _store_signal_outputs(
-        df_topn=df_top10_per_day,
-        df_candidates=df_candidates,
-        daily_summary=daily_summary,
-        signal_dir=signal_dir,
-        store=store,
-        fast_pipeline=fast_pipeline,
-        write_outputs=write_outputs,
-        candidate_n=candidate_n,
-        top_n=int(spec.top_n),
-        logger=logger,
-    )
-
     if return_data:
-        return df_top10_per_day, trade_days
-    return None, None
+        return SignalSelectionResult(
+            topn_df=df_top10_per_day,
+            trade_days=trade_days,
+            input_report_df=read_report,
+            candidate_df=df_candidates,
+            daily_summary_df=daily_summary,
+        )
+    return SignalSelectionResult(
+        topn_df=None,
+        trade_days=None,
+        input_report_df=read_report,
+        candidate_df=df_candidates,
+        daily_summary_df=daily_summary,
+    )
 
 
 __all__ = [

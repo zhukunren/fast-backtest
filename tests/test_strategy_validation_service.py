@@ -18,7 +18,7 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
             {
                 "version": "test-v1",
                 "description": "test protocol",
-                "promotion_target": "strategies.qualified",
+                "promotion_target": "strategies.validated",
                 "defaults": {
                     "overrides": {
                         "run.fast_pipeline": True,
@@ -76,7 +76,7 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
     protocol = StrategyValidationService.load_protocol(protocol_path)
 
     assert protocol.version == "test-v1"
-    assert protocol.promotion_target == "strategies.qualified"
+    assert protocol.promotion_target == "strategies.validated"
     assert len(protocol.cases) == 2
     assert protocol.cases[0].name == "base_full"
     assert protocol.cases[0].overrides["diagnostics.multi_start_enabled"] is True

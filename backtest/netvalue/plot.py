@@ -41,7 +41,7 @@ def show_plotly_figure(fig: Any, default_renderer: str = DEFAULT_PLOTLY_RENDERER
 # Net value chart
 # ---------------------------------------------------------------------------
 
-def plot_net_value(df, win_rates=None):
+def plot_net_value(df, win_rates=None, show_fn=show_plotly_figure):
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
 
@@ -167,7 +167,8 @@ def plot_net_value(df, win_rates=None):
     fig.update_yaxes(title_text="市值", row=2, col=1, secondary_y=False)
     fig.update_yaxes(title_text="资金利用率", tickformat=".0%", row=2, col=1, secondary_y=True)
 
-    show_plotly_figure(fig)
+    if show_fn is not None:
+        show_fn(fig)
 
 
 __all__ = ["plot_net_value", "configure_plotly_renderer", "show_plotly_figure"]

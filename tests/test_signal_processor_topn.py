@@ -14,7 +14,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.signal.processor import run_signal_pipeline
-from core.global_store import create_store
 
 
 class DummyStrategy:
@@ -49,7 +48,7 @@ def _with_test_env():
 
 def main():
     strategy = DummyStrategy()
-    store = create_store()
+    signal_frames: dict[str, pd.DataFrame] = {}
 
     df_a = pd.DataFrame(
         {
@@ -76,9 +75,9 @@ def main():
         }
     )
 
-    store.signals.signal_data_dict["AAA.SZ"] = df_a
-    store.signals.signal_data_dict["BBB.SZ"] = df_b
-    store.signals.signal_data_dict["CCC.SZ"] = df_c
+    signal_frames["AAA.SZ"] = df_a
+    signal_frames["BBB.SZ"] = df_b
+    signal_frames["CCC.SZ"] = df_c
 
     trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
 
@@ -89,7 +88,15 @@ def main():
 
             cfg = get_config()
             spec = get_strategy_spec(module=strategy)
-            df_topn, out_days = run_signal_pipeline(store=store, return_data=True, cfg=cfg, spec=spec)
+            result = run_signal_pipeline(
+                        signal_frames=dict(signal_frames),
+                return_data=True,
+                cfg=cfg,
+                spec=spec,
+            )
+
+    df_topn = result.topn_df
+    out_days = result.trade_days
 
     if out_days != trade_days:
         raise AssertionError(f"trade_days mismatch: {out_days} vs {trade_days}")
@@ -103,17 +110,17 @@ def main():
     if set(day2) != {"AAA.SZ", "BBB.SZ"}:
         raise AssertionError(f"day2 topn mismatch: {day2}")
 
-    stored = store.signals.merged_signals_df
+    stored = result.topn_df
     if stored is None or len(stored) != len(df_topn):
-        raise AssertionError("merged_signals_df not stored or length mismatch")
+        raise AssertionError("merged_signals_df result length mismatch")
 
     print("[OK] signal_processor TopN")
 
 
 def test_run_signal_pipeline_rejects_candidate_factor_below_one():
     strategy = DummyStrategy()
-    store = create_store()
-    store.signals.signal_data_dict["AAA.SZ"] = pd.DataFrame(
+    signal_frames: dict[str, pd.DataFrame] = {}
+    signal_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": ["2024-01-02"],
             "stock_code": ["AAA.SZ"],
@@ -141,7 +148,12 @@ def test_run_signal_pipeline_rejects_candidate_factor_below_one():
 
         spec = get_strategy_spec(module=strategy)
         with pytest.raises(Exception, match=r"topn_candidate_factor=.*必须 >= 1.0"):
-            run_signal_pipeline(store=store, return_data=True, cfg=cfg, spec=spec)
+            run_signal_pipeline(
+                        signal_frames=dict(signal_frames),
+                return_data=True,
+                cfg=cfg,
+                spec=spec,
+            )
 
 
 if __name__ == "__main__":

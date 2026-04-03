@@ -10,7 +10,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.signal.precheck import precheck_tradable
-from core.global_store import create_store
 from core.constants import DIRECTION_BUY
 
 
@@ -30,7 +29,6 @@ def _fake_cfg():
 
 
 def test_precheck_filters_signal_when_volume_column_missing():
-    store = create_store()
     price_df = pd.DataFrame(
         {
             "trade_date": ["2024-01-02", "2024-01-03"],
@@ -42,7 +40,6 @@ def test_precheck_filters_signal_when_volume_column_missing():
             "direction": ["", ""],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = price_df
 
     signals = pd.DataFrame(
         {
@@ -53,13 +50,12 @@ def test_precheck_filters_signal_when_volume_column_missing():
     )
 
     cfg = _fake_cfg()
-    out = precheck_tradable(signals, store=store, cfg=cfg)
+    out = precheck_tradable(signals, cfg=cfg, price_frames={"AAA.SZ": price_df})
 
     assert out.empty
 
 
 def main():
-    store = create_store()
     price_df = pd.DataFrame(
         {
             "trade_date": ["2024-01-02", "2024-01-03"],
@@ -72,7 +68,6 @@ def main():
             "volume": [1000, 0],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = price_df
 
     signals = pd.DataFrame(
         {
@@ -83,7 +78,7 @@ def main():
     )
 
     cfg = _fake_cfg()
-    out = precheck_tradable(signals, store=store, cfg=cfg)
+    out = precheck_tradable(signals, cfg=cfg, price_frames={"AAA.SZ": price_df})
 
     if not out.empty:
         raise AssertionError(f"expected signal to be filtered, got rows={len(out)}")

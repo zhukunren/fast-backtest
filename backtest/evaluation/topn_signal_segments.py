@@ -3,15 +3,11 @@ Lightweight TopN signal trade-segment evaluation.
 """
 from __future__ import annotations
 
-import os
-
 import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.exceptions import DataValidationError
-from core.global_store import MemoryStore, require_store
 from core.logging import log_info, log_warn
-from core.output_utils import is_fast_pipeline, should_write_outputs
 from core.price_cache import PriceDataCache
 
 from ..allocation.segment import build_trade_windows_from_signals
@@ -26,32 +22,10 @@ from ..trade_calendar import normalize_trade_days_index
 _DETAIL_COLS = empty_topn_trade_segments_df().columns.tolist()
 
 
-def _store_outputs(
-    *,
-    details_df: pd.DataFrame,
-    summary_df: pd.DataFrame,
-    store: MemoryStore,
-    cfg,
-) -> None:
-    fast_pipeline = is_fast_pipeline(cfg)
-    write_outputs = should_write_outputs(cfg)
-    store.signals.topn_trade_segments_df = details_df
-    store.signals.topn_trade_segments_summary_df = summary_df
-
-    if not write_outputs:
-        return
-    output_dir = str(cfg.paths.signal_data)
-    os.makedirs(output_dir, exist_ok=True)
-    details_df.to_csv(os.path.join(output_dir, "topn_trade_segments.csv"), index=False, encoding="utf-8-sig")
-    summary_df.to_csv(os.path.join(output_dir, "topn_trade_segments_summary.csv"), index=False, encoding="utf-8-sig")
-    if fast_pipeline:
-        return
-
-
 def evaluate_topn_signal_trade_segments(
     signal_df: pd.DataFrame,
     *,
-    store: MemoryStore,
+    price_frames: dict[str, pd.DataFrame] | None = None,
     execution_policy=None,
     cfg=None,
     logger=None,
@@ -61,13 +35,11 @@ def evaluate_topn_signal_trade_segments(
         raise DataValidationError("evaluate_topn_signal_trade_segments 需要显式传入 cfg。")
     if execution_policy is None:
         raise DataValidationError("evaluate_topn_signal_trade_segments 需要显式传入 execution_policy。")
-    store = require_store(store, name="evaluate_topn_signal_trade_segments")
 
     topn_df = normalize_topn_signal_df(signal_df, drop_empty_codes=True)
     if topn_df.empty:
         details_df = empty_topn_trade_segments_df()
         summary_df = empty_topn_trade_segments_summary_df()
-        _store_outputs(details_df=details_df, summary_df=summary_df, store=store, cfg=cfg)
         return details_df, summary_df
 
     total = int(len(topn_df))
@@ -92,8 +64,7 @@ def evaluate_topn_signal_trade_segments(
     allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
     price_cache = PriceDataCache(
         cfg=cfg,
-        store=store,
-        use_store=is_fast_pipeline(cfg),
+        frames=price_frames,
         allow_missing=allow_missing_stock_data,
     )
 
@@ -163,7 +134,6 @@ def evaluate_topn_signal_trade_segments(
 
     details_df = finalize_topn_trade_segments_df(pd.DataFrame(rows, columns=_DETAIL_COLS))
     summary_df = build_topn_trade_segments_summary_df(details_df)
-    _store_outputs(details_df=details_df, summary_df=summary_df, store=store, cfg=cfg)
 
     ok = int(len(details_df))
     log_info(f"TopN后交易段评估：总数 {total}，成功 {ok}，失败 {len(failures)}，跳过 {skipped}", logger)

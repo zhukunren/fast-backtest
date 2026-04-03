@@ -5,17 +5,19 @@ from typing import Dict, Optional
 
 import pandas as pd
 
+from core.dataframe_schema import normalize_price_frame
 from core.exceptions import PriceDataError
-from core.schema import normalize_price_frame
+from core.runtime_cache import RuntimeCacheLike
+from core.schema import PRICE_NORMALIZED_ATTR
 
-_NORMALIZED_ATTR = "_normalized_price_frame"
+_NORMALIZED_ATTR = PRICE_NORMALIZED_ATTR
 
 
 class PriceDataCache:
     """
     统一的价格数据缓存层。
 
-    - fast_pipeline=True 时复用 store.prices.stock_data_dict
+    - fast_pipeline=True 时可复用 runtime_cache.prices.stock_data_dict
     - 非 fast_pipeline 时使用内存缓存
     - 自动做 normalize_price_frame 并标记，避免重复规范化
     """
@@ -24,15 +26,17 @@ class PriceDataCache:
         self,
         *,
         cfg=None,
-        store=None,
-        use_store: bool = False,
+        runtime_cache: RuntimeCacheLike | None = None,
+        frames: Dict[str, pd.DataFrame] | None = None,
+        use_runtime_cache: bool = False,
         allow_missing: bool = False,
     ) -> None:
         if cfg is None:
             raise ValueError("PriceDataCache 需要显式传入 cfg。")
         self.cfg = cfg
-        self.store = store
-        self.use_store = bool(use_store)
+        self.runtime_cache = runtime_cache
+        self.frames = frames
+        self.use_runtime_cache = bool(use_runtime_cache)
         self.allow_missing = bool(allow_missing)
         self._mem_cache: Dict[str, pd.DataFrame] = {}
         self.cache_hits = 0
@@ -51,14 +55,18 @@ class PriceDataCache:
         out = normalize_price_frame(df, stock_code=code, source=source)
         return self._mark_normalized(out)
 
-    def _get_from_store(self, code: str) -> Optional[pd.DataFrame]:
-        if not (self.use_store and self.store is not None):
+    def _get_from_runtime_cache(self, code: str) -> Optional[pd.DataFrame]:
+        if self.frames is not None:
+            return self.frames.get(code)
+        if not (self.use_runtime_cache and self.runtime_cache is not None):
             return None
-        return self.store.prices.stock_data_dict.get(code)
+        return self.runtime_cache.prices.stock_data_dict.get(code)
 
-    def _put_to_store(self, code: str, df: pd.DataFrame) -> None:
-        if self.use_store and self.store is not None:
-            self.store.prices.stock_data_dict[code] = df
+    def _put_to_runtime_cache(self, code: str, df: pd.DataFrame) -> None:
+        if self.frames is not None:
+            self.frames[code] = df
+        if self.use_runtime_cache and self.runtime_cache is not None:
+            self.runtime_cache.prices.stock_data_dict[code] = df
 
     def _get_from_mem(self, code: str) -> Optional[pd.DataFrame]:
         return self._mem_cache.get(code)
@@ -70,12 +78,12 @@ class PriceDataCache:
         code = str(code).strip()
         allow_missing = self.allow_missing if allow_missing is None else bool(allow_missing)
 
-        df = self._get_from_store(code)
+        df = self._get_from_runtime_cache(code)
         if df is not None:
             self.cache_hits += 1
             df = self._normalize_if_needed(df, code=code, source="memory")
             # 归一化后回写，避免下次重复 normalize
-            self._put_to_store(code, df)
+            self._put_to_runtime_cache(code, df)
             return df
 
         df = self._get_from_mem(code)
@@ -98,9 +106,9 @@ class PriceDataCache:
 
         df = self._normalize_if_needed(df, code=code, source=path)
         self.cache_misses += 1
-        # 缓存到 store 或内存
-        if self.use_store:
-            self._put_to_store(code, df)
+        # 缓存到 runtime cache 或进程内存
+        if self.use_runtime_cache:
+            self._put_to_runtime_cache(code, df)
         else:
             self._put_to_mem(code, df)
         return df

@@ -31,17 +31,26 @@ pydantic_validate_sample = 200
 说明：
 - `pydantic_validate=1` 才启用校验（环境变量/ini 均支持大小写）
 - `pydantic_validate_sample` 为抽样行数，减少性能开销（<=0 全量）
+- `core.schema` 现只保留轻量 attrs / sort helper / `SignalSchema`；`normalize_*` DataFrame 规范化入口已迁到 `core.dataframe_schema`
+- `core.validation.py` 现为按需加载：默认关闭校验时，不会在 `import core.schema` 阶段提前导入 `pydantic` 与 `core.models`；`import core.dataframe_schema` 也只会隔离加载 pandas-heavy 规范化逻辑
+- 只有真正进入 `maybe_validate_signal_frame()` / `maybe_validate_price_frame()` / `maybe_validate_trade_records()` / `maybe_validate_metrics()` 且开关开启时，才会触发 Pydantic 模型加载与校验
 
 当前默认接入点（启用后自动校验）：
-- `normalize_signal_frame()` → `SignalRecord`
-- `normalize_price_frame()` → `PriceRecord`
+- `core.dataframe_schema.normalize_signal_frame()` → `SignalRecord`
+- `core.dataframe_schema.normalize_price_frame()` → `PriceRecord`
 - 交易记录（`build_trades_from_signals` / `maybe_validate_trade_records`）→ `TradeRecord`
 - 回测指标（`backtest_results`）→ `BacktestMetrics`
 
 补充：Pydantic 负责行记录级数据校验；运行期的轻量类型契约由普通 Python 类型承担，例如：
 - `core/strategy_protocol.py:StrategyLike`：约束策略对象至少提供 `trade_function(df) -> DataFrame`
 - `strategies/strategy_loader.py`：约束策略模块必须导出 `class Strategy(BaseStrategy)`，模板可通过 `strategies.factory.create_strategy_class(...)` 满足该契约
-- `backtest/context.py:BacktestContext`：显式收拢 `cfg/spec/execution_policy/risk_cfg/store/strategy`
+- `docs/validation/strategy_validation_protocol_template.json`：策略验真协议默认将通过 gate 的策略晋级到 `strategies.validated`，与真实目录分层保持一致
+- `backtest/context.py:BacktestContext`：显式收拢 `cfg/spec/execution_policy/risk_cfg/runtime_cache/strategy`；`create_backtest_context(runtime_cache=None)` 时会自动创建最小 `RuntimeCache`
+- `backtest/results.py`：`SignalArtifacts` / `SignalPipelineResult` / `PortfolioStageResult` / `PortfolioArtifacts` / `PortfolioRunResult` 等结果契约统一集中定义，并通过显式工厂构造；`PortfolioArtifacts` 顶层只保留 `merged_df + signals + topn_segments + stage`，`PortfolioRunResult.stage_timings_sec` 进一步暴露结构化阶段耗时；派生访问统一经由 `summary_df_or_none()` / `require_artifacts()` / `*_or_none()` 等显式入口，不再要求调用方从旧缓存镜像回读，也不再保留宽松 builder
+- `backtest/signal/processor.py:run_signal_pipeline()`：`FAST_PIPELINE=1` 时必须显式提供 `signal_frames`；`backtest/allocation/candidates.py:load_candidate_signals()` 在快路径候补扩容场景下必须显式提供 `candidate_df`
+- `backtest/portfolio_runner.py:run_portfolio_backtest_result()`：公开 runner 入口已不再接受旧缓存形参，调用方统一通过 `cfg/spec/execution_policy/risk_cfg` 与显式结果对象交互
+- `app/run_summary_service.py:RunSummaryService.print_final_summary()`：应用层摘要只接受显式 `PortfolioRunResult`
+- `web/exporter.py:export_run()`：Web 导出只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`
 - `backtest/trade_calendar.py:normalize_trade_days_index()`：runner 层统一把 `trade_days` 规范化为 `pd.DatetimeIndex`
 
 ---
@@ -54,7 +63,7 @@ pydantic_validate_sample = 200
 
 **字段**:
 ```python
-from core import SignalRecord
+from core.models import SignalRecord
 from datetime import datetime
 
 signal = SignalRecord(
@@ -88,7 +97,7 @@ SignalRecord(trade_date="2025-01-29", stock_code="000001.SZ", direction="hold")
 
 **字段**:
 ```python
-from core import PriceRecord
+from core.models import PriceRecord
 
 price = PriceRecord(
     trade_date="2025-01-29",
@@ -133,7 +142,7 @@ PriceRecord(
 
 **字段**:
 ```python
-from core import TradeRecord
+from core.models import TradeRecord
 
 trade = TradeRecord(
     entry_date="2025-01-10",
@@ -184,7 +193,7 @@ TradeRecord(
 
 **字段**:
 ```python
-from core import StrategySignalOutput
+from core.models import StrategySignalOutput
 
 output = StrategySignalOutput(
     trade_date="2025-01-29",
@@ -226,7 +235,7 @@ StrategySignalOutput(
 
 **字段**:
 ```python
-from core import BacktestMetrics
+from core.models import BacktestMetrics
 
 metrics = BacktestMetrics(
     cumulative_return=0.5,          # 累计收益率 50%
@@ -264,7 +273,7 @@ BacktestMetrics(
 
 **字段**:
 ```python
-from core import RiskControlConfig
+from core.models import RiskControlConfig
 
 config = RiskControlConfig(
     warn_drawdown=0.1,      # 预警回撤 10%（>= 0, <= 1）
@@ -307,7 +316,7 @@ def validate_signals(df):
 
 **新方式**（使用 Pydantic）:
 ```python
-from core import SignalRecord
+from core.models import SignalRecord
 import pandas as pd
 
 def validate_signals(df):
@@ -324,7 +333,7 @@ def validate_signals(df):
 
 **使用 Pydantic**:
 ```python
-from core import BacktestMetrics
+from core.models import BacktestMetrics
 
 # 构建指标对象
 metrics = BacktestMetrics(
@@ -345,7 +354,7 @@ metrics_restored = BacktestMetrics.model_validate_json(metrics_json)
 
 **使用 Pydantic**:
 ```python
-from core import PriceRecord
+from core.models import PriceRecord
 
 def process_price_data(price_dict):
     """API 入口 - 验证所有输入数据"""
@@ -364,7 +373,7 @@ def process_price_data(price_dict):
 
 ### 步骤 1: 了解现有验证逻辑
 
-查看 `core/schema.py` 中的现有验证：
+查看 `core/dataframe_schema.py` 中的现有验证：
 ```python
 def normalize_signal_frame(df):
     # 手动验证代码...
@@ -384,20 +393,20 @@ def normalize_signal_frame(df):
 
 ```python
 # 旧方式
-from core import normalize_signal_frame
+from core.dataframe_schema import normalize_signal_frame
 df = normalize_signal_frame(raw_df)
 
 # 新方式（逐行验证）
-from core import SignalRecord
+from core.models import SignalRecord
 signals = [SignalRecord(**row) for _, row in raw_df.iterrows()]
 ```
 
 ### 步骤 4: 选择性迁移
 
-不需要一次迁移所有代码。可以：
-1. 在新代码中使用 Pydantic
-2. 保留旧的 `normalize_*` 函数用于向后兼容
-3. 逐步替换内部实现
+建议遵循当前边界：
+1. 轻量 schema attrs / sort contract 放在 `core.schema`
+2. `normalize_*` DataFrame 规范化统一从 `core.dataframe_schema` 导入
+3. API 边界或记录级验证统一使用 `core.models` + `core.validation`
 
 ---
 
@@ -524,13 +533,14 @@ records = [SignalRecord(**d) for d in df.to_dict('records')]
 
 - `core/models.py` - Pydantic 模型定义
 - `core/validation.py` - 校验开关与抽样逻辑
-- `core/schema.py` - 现有验证函数（向后兼容）
+- `core/schema.py` - 轻量 schema attrs / sort contract
+- `core/dataframe_schema.py` - `normalize_*` DataFrame 规范化入口
 - `docs/validation/strategy_validation.md` - 策略验真入口与协议说明
 - `docs/validation/strategy_validation_protocol_template.json` - 默认策略验真协议模板
 - `docs/archive/IMPROVEMENTS_SUMMARY.md` - Task #10 完成说明
 
 ---
 
-**文档版本**: 1.3
-**最后更新**: 2026-03-14
-**维护者**: Claude Code
+**文档版本**: 1.4
+**最后更新**: 2026-04-03
+**维护者**: Codex

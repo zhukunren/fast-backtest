@@ -16,7 +16,6 @@ from backtest.diagnostics import (
 from backtest.portfolio_runner import run_portfolio_backtest_result
 from backtest.results import PortfolioRunResult
 from config import AppConfig
-from core.global_store import clear_memory_outputs, create_store
 from core.runtime_reset import reset_runtime_state
 
 from .runtime import RuntimeContext
@@ -29,7 +28,7 @@ class SingleRunDiagnosticsService:
         self,
         *,
         ctx: RuntimeContext,
-        result: PortfolioRunResult | pd.DataFrame | None,
+        result: PortfolioRunResult | None,
     ) -> dict[str, Any] | None:
         if not isinstance(result, PortfolioRunResult):
             return None
@@ -86,14 +85,11 @@ class MultiStartRerunDiagnosticsService:
         start_time: str,
         end_time: str,
     ) -> dict[str, float]:
-        store = create_store()
         reset_runtime_state(strategy=strategy, clear_strategy_cache=False)
-        clear_memory_outputs(store=store)
         result = run_portfolio_backtest_result(
             start_time,
             end_time,
             trade_func=strategy.trade_function,
-            store=store,
             cfg=cfg,
             spec=spec,
             execution_policy=execution_policy,
@@ -194,7 +190,7 @@ class BacktestDiagnosticsService:
     def collect_and_write(
         self,
         ctx: RuntimeContext,
-        result: PortfolioRunResult | pd.DataFrame | None,
+        result: PortfolioRunResult | None,
         strategy,
         *,
         spec,

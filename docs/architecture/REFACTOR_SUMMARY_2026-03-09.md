@@ -71,11 +71,8 @@
 - `backtest/state_machine.py` 兼容包装层已删除。
 - `strategies/strategy_utils.py` 不再承载状态机实现，只保留策略辅助逻辑。
 - `backtest/signal/processor.py` 的主入口已明确为 `run_signal_pipeline()`；TopN 交易段提取由 `portfolio_runner.py` 显式编排，不再作为 signal pipeline 的隐式副作用。
-- `core/global_store.MemoryStore` 删除扁平兼容属性，只保留：
-  - `store.signals`
-  - `store.prices`
-  - `store.portfolio`
-- `core.global_store.clear_memory_outputs()` 仅清理 `MemoryStore`；策略 timing cache 清理由 app/web/ai 调用方显式负责。
+- `core/runtime_cache.RuntimeCache` 已收敛为最小运行时缓存边界，只保留 `runtime_cache.prices.stock_data_dict` 与 `runtime_cache.prices.trade_data_dict`。
+- `core/runtime_cache.clear_runtime_cache()` 统一清理运行时缓存；策略 timing cache 清理由 app/web/ai 调用方显式负责。
 - 相关测试与调用方已全部切换到显式 `strategy` 与新状态机路径。
 
 ---
@@ -103,7 +100,7 @@ main.py
 1. `run_portfolio_backtest(...)` 现在强制显式传入 `cfg/spec/execution_policy/risk_cfg`。
 2. 策略元信息解析必须显式传入 `module=strategy`；旧的全局 strategy module API 已移除。
 3. 状态机入口固定为 `core.trade_state_machine`；旧的 `backtest.state_machine` 路径已移除。
-4. `MemoryStore` 必须通过 `store.signals / store.prices / store.portfolio` 访问。
+4. `RuntimeCache` 仅通过 `runtime_cache.prices` 访问。
 5. 内部 import 路径按领域归组，旧平铺模块已迁移。
 6. `assess` 逻辑位于 `backtest/evaluation/assess.py`，组合编排器只负责调度。
 7. 外部入口保持不变：`backtest.run_portfolio_backtest` 仍为统一回测入口。

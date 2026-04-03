@@ -1,0 +1,196 @@
+"""
+Universe/industry/backend helpers for batch backtest orchestration.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+import pandas as pd
+
+from core.market_rules import register_st_codes
+from data import get_all_stocks
+
+
+def _normalize_stock_code_key(value: object) -> str:
+    return str(value or "").strip().upper()
+
+
+def _should_attach_industry_to_signals(cfg) -> bool:
+    portfolio_cfg = getattr(cfg, "portfolio", None)
+    if portfolio_cfg is None:
+        return False
+    if not bool(getattr(portfolio_cfg, "enable_group_diversify", False)):
+        return False
+    group_by = str(getattr(portfolio_cfg, "diversify_group_by", "none") or "").strip().lower()
+    return group_by == "industry"
+
+
+def _build_stock_industry_map_from_df(
+    universe_df: pd.DataFrame,
+    *,
+    stock_code_list: list[str] | None = None,
+) -> dict[str, object]:
+    if universe_df is None or universe_df.empty:
+        return {}
+    if "stock_code" not in universe_df.columns or "industry" not in universe_df.columns:
+        return {}
+
+    work_df = universe_df.loc[:, ["stock_code", "industry"]].copy()
+    work_df["stock_code"] = work_df["stock_code"].map(_normalize_stock_code_key)
+    work_df = work_df.loc[work_df["stock_code"].ne("")]
+
+    if stock_code_list:
+        keep_codes = {
+            _normalize_stock_code_key(code)
+            for code in stock_code_list
+            if _normalize_stock_code_key(code)
+        }
+        work_df = work_df.loc[work_df["stock_code"].isin(keep_codes)]
+
+    if work_df.empty:
+        return {}
+
+    work_df = work_df.drop_duplicates(subset=["stock_code"], keep="first").reset_index(drop=True)
+    return {
+        stock_code: industry
+        for stock_code, industry in work_df[["stock_code", "industry"]].itertuples(index=False, name=None)
+    }
+
+
+def _load_stock_industry_map(
+    *,
+    cfg,
+    stock_code_list: list[str],
+    universe_df: pd.DataFrame | None = None,
+) -> dict[str, object]:
+    if universe_df is None:
+        universe_df = get_all_stocks(cfg=cfg)
+    return _build_stock_industry_map_from_df(
+        universe_df,
+        stock_code_list=stock_code_list,
+    )
+
+
+def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
+    all_stocks = get_all_stocks(cfg=cfg)
+
+    if "stock_name" in all_stocks.columns:
+        st_mask = all_stocks["stock_name"].astype(str).str.strip().str.upper().str.match(r"^[*＊]?\s*ST", na=False)
+        st_codes = set(all_stocks.loc[st_mask, "stock_code"].astype(str).str.upper().str.strip())
+        register_st_codes(st_codes)
+
+    cond = pd.Series(True, index=all_stocks.index)
+    if cfg.backtest.exclude_bj:
+        cond &= ~(all_stocks["stock_code"].astype(str).str.contains("BJ", na=False))
+    if cfg.backtest.exclude_st:
+        cond &= ~(all_stocks["stock_name"].astype(str).str.strip().str.upper().str.match(r"^[*＊]?\s*ST", na=False))
+    if cfg.backtest.universe_prefixes:
+        cond &= all_stocks["stock_code"].astype(str).str.startswith(cfg.backtest.universe_prefixes)
+    return all_stocks.loc[cond].reset_index(drop=True)
+
+
+def resolve_backtest_stock_codes(*, cfg) -> list[str]:
+    universe_df = build_backtest_universe_df(cfg=cfg)
+    return universe_df["stock_code"].astype(str).tolist()
+
+
+def _requires_thread_backend(price_cache: object | None) -> bool:
+    return price_cache is not None and not hasattr(price_cache, "slice_df")
+
+
+def _available_price_cache_codes(price_cache: object | None) -> set[str] | None:
+    if price_cache is None:
+        return None
+    if isinstance(price_cache, Mapping):
+        out: set[str] = set()
+        try:
+            for raw_code, value in price_cache.items():
+                code = str(raw_code or "").strip()
+                if code == "" or value is None:
+                    continue
+                out.add(code)
+        except Exception:
+            return None
+        return out
+    if hasattr(price_cache, "signature"):
+        try:
+            entries = price_cache.signature()
+        except Exception:
+            return None
+        out: set[str] = set()
+        for entry in entries:
+            if not isinstance(entry, tuple) or not entry:
+                return None
+            code = str(entry[0] or "").strip()
+            if code:
+                out.add(code)
+        return out
+    return None
+
+
+def _thread_backend_mysql_guard_message(
+    *,
+    price_cache: object | None,
+    stock_code_list: list[str],
+    n_jobs: int,
+) -> str | None:
+    if max(1, int(n_jobs or 1)) <= 1:
+        return None
+
+    available_codes = _available_price_cache_codes(price_cache)
+    normalized_codes = [str(code or "").strip() for code in stock_code_list if str(code or "").strip()]
+    if not normalized_codes:
+        return None
+
+    if available_codes is not None:
+        missing_codes = [code for code in normalized_codes if code not in available_codes]
+        if not missing_codes:
+            return None
+        unique_missing = sorted(set(missing_codes), key=str.casefold)
+        sample = ", ".join(unique_missing[:5])
+        coverage_msg = (
+            f"price_cache 未覆盖全部股票（缺失 {len(unique_missing)} 支，sample={sample}）"
+        )
+    elif price_cache is None:
+        coverage_msg = "未提供 price_cache"
+    else:
+        coverage_msg = f"无法证明 {type(price_cache).__name__} 已覆盖全部股票"
+
+    return (
+        "检测到 n_jobs>1 且 backend=threading，但 "
+        f"{coverage_msg}，worker 仍可能回退到 MySQL 实时读取。"
+        "当前 data/mysql_support 将 SQLAlchemy engine 固定为 "
+        "pool_size=1, max_overflow=0，多线程会共享单连接池并导致读取近似串行；"
+        "已显式回退串行模式。建议保留 loky，或预加载完整 SharedPriceFrameCache/price_cache，"
+        "或将 n_jobs=1。"
+    )
+
+
+def _resolve_parallel_backend(
+    backend_name: str,
+    *,
+    price_cache: object | None,
+    stock_code_list: list[str],
+    n_jobs: int,
+) -> tuple[str, str | None]:
+    if str(backend_name).strip().lower() != "threading":
+        return backend_name, None
+    guard_msg = _thread_backend_mysql_guard_message(
+        price_cache=price_cache,
+        stock_code_list=stock_code_list,
+        n_jobs=n_jobs,
+    )
+    if guard_msg is not None:
+        return "serial", guard_msg
+    return "threading", None
+
+
+__all__ = [
+    "_load_stock_industry_map",
+    "_requires_thread_backend",
+    "_resolve_parallel_backend",
+    "_should_attach_industry_to_signals",
+    "build_backtest_universe_df",
+    "get_all_stocks",
+    "resolve_backtest_stock_codes",
+]

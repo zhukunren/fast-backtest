@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import backtest.engine_batch as engine_batch_module
+import backtest.engine_batch_worker as engine_batch_worker_module
 from backtest.context import create_backtest_context
 from backtest.engine_batch import (
     _WorkerSharedPriceCacheProxy,
@@ -23,12 +23,11 @@ from backtest.engine_batch import (
     _worker_df_cache_limit,
     run_backtest_all_stocks,
 )
-from backtest.engine_one_stock import _read_price_df
+from backtest.engine_one_stock_data import _read_price_df
 from config import get_config
 from core.execution_policy import get_execution_policy
-from core.global_store import create_store
 from core.strategy_spec import get_strategy_risk_config, get_strategy_runtime_specs, get_strategy_spec
-from research.common.shared_price_cache import SharedPriceFrameCache
+from core.shared_price_cache import SharedPriceFrameCache
 from tools.multi_strategy_backtest import (
     StrategyResult,
     _append_summary_csv_row,
@@ -79,7 +78,7 @@ def test_read_price_df_uses_price_cache_slice_without_mysql():
         }
     )
 
-    with patch("backtest.engine_one_stock.read_ohlcv_from_mysql", side_effect=AssertionError("should not hit mysql")):
+    with patch("backtest.engine_one_stock_data.read_ohlcv_from_mysql", side_effect=AssertionError("should not hit mysql")):
         df, _elapsed = _read_price_df(
             stock_code="AAA.SZ",
             start_time_read="20240102",
@@ -111,7 +110,7 @@ def test_read_price_df_retries_index_source_for_probable_index_code():
             raise FileNotFoundError("stock_data missing")
         return index_df
 
-    with patch("backtest.engine_one_stock.read_ohlcv_from_mysql", side_effect=_fake_read):
+    with patch("backtest.engine_one_stock_data.read_ohlcv_from_mysql", side_effect=_fake_read):
         df, _elapsed = _read_price_df(
             stock_code="000300.SH",
             start_time_read="20240102",
@@ -124,7 +123,6 @@ def test_read_price_df_retries_index_source_for_probable_index_code():
 
 def test_run_backtest_all_stocks_uses_ctx_cache_and_stock_list():
     cfg = _make_cfg()
-    store = create_store()
     price_cache = {
         "AAA.SZ": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "close": [1.0]}),
         "BBB.SZ": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "close": [2.0]}),
@@ -136,7 +134,6 @@ def test_run_backtest_all_stocks_uses_ctx_cache_and_stock_list():
         spec=_make_spec(),
         execution_policy=_make_policy(),
         risk_cfg=None,
-        store=store,
         price_cache=price_cache,
         stock_code_list=("AAA.SZ", "BBB.SZ"),
     )
@@ -146,18 +143,17 @@ def test_run_backtest_all_stocks_uses_ctx_cache_and_stock_list():
         return {"stock_code": stock_code, "_t_read_sec": 0.0}
 
     with patch("backtest.engine_batch.resolve_backtest_stock_codes", side_effect=AssertionError("should use ctx stock list")):
-        with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+        with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
             results = run_backtest_all_stocks(
                 "20240101",
                 "20240131",
                 trade_func=lambda df: df,
-                store=store,
                 execution_policy=ctx.execution_policy,
                 compute_metrics_override=False,
                 ctx=ctx,
             )
 
-    assert [row["stock_code"] for row in results] == ["AAA.SZ", "BBB.SZ"]
+    assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ", "BBB.SZ"]
     assert seen == [("AAA.SZ", price_cache), ("BBB.SZ", price_cache)]
 
 
@@ -167,13 +163,11 @@ def test_run_backtest_all_stocks_attaches_stock_basic_industry_when_requested():
         enable_group_diversify=True,
         diversify_group_by="industry",
     )
-    store = create_store()
     ctx = create_backtest_context(
         cfg=cfg,
         spec=_make_spec(),
         execution_policy=_make_policy(),
         risk_cfg=None,
-        store=store,
         stock_code_list=("AAA.SZ",),
     )
     seen: list[tuple[str, object]] = []
@@ -190,32 +184,29 @@ def test_run_backtest_all_stocks_attaches_stock_basic_industry_when_requested():
         }
     )
 
-    with patch("backtest.engine_batch.get_all_stocks", return_value=stock_basic_df):
-        with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+    with patch("backtest.engine_batch_support.get_all_stocks", return_value=stock_basic_df):
+        with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
             results = run_backtest_all_stocks(
                 "20240101",
                 "20240131",
                 trade_func=lambda df: df,
-                store=store,
                 execution_policy=ctx.execution_policy,
                 compute_metrics_override=False,
                 ctx=ctx,
             )
 
-    assert [row["stock_code"] for row in results] == ["AAA.SZ"]
+    assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ"]
     assert seen == [("AAA.SZ", {"AAA.SZ": "计算机"})]
 
 
 def test_run_backtest_all_stocks_serial_path_does_not_import_joblib():
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 1
-    store = create_store()
     ctx = create_backtest_context(
         cfg=cfg,
         spec=_make_spec(),
         execution_policy=_make_policy(),
         risk_cfg=None,
-        store=store,
         stock_code_list=("AAA.SZ",),
     )
     original_import = builtins.__import__
@@ -229,24 +220,22 @@ def test_run_backtest_all_stocks_serial_path_does_not_import_joblib():
         return {"stock_code": stock_code, "_t_read_sec": 0.0}
 
     with patch("builtins.__import__", side_effect=_guarded_import):
-        with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+        with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
             results = run_backtest_all_stocks(
                 "20240101",
                 "20240131",
                 trade_func=lambda df: df,
-                store=store,
                 execution_policy=ctx.execution_policy,
                 compute_metrics_override=False,
                 ctx=ctx,
             )
 
-    assert [row["stock_code"] for row in results] == ["AAA.SZ"]
+    assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ"]
 
 
 def test_run_backtest_all_stocks_switches_to_threading_when_price_cache_present():
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 2
-    store = create_store()
     price_cache = {
         "AAA.SZ": pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "close": [1.0]}),
     }
@@ -255,7 +244,6 @@ def test_run_backtest_all_stocks_switches_to_threading_when_price_cache_present(
         spec=_make_spec(),
         execution_policy=_make_policy(),
         risk_cfg=None,
-        store=store,
         price_cache=price_cache,
         stock_code_list=("AAA.SZ",),
     )
@@ -279,7 +267,6 @@ def test_run_backtest_all_stocks_switches_to_threading_when_price_cache_present(
                 "20240101",
                 "20240131",
                 trade_func=lambda df: df,
-                store=store,
                 execution_policy=ctx.execution_policy,
                 compute_metrics_override=False,
                 ctx=ctx,
@@ -291,13 +278,11 @@ def test_run_backtest_all_stocks_switches_to_threading_when_price_cache_present(
 def test_run_backtest_all_stocks_blocks_unsafe_threading_mysql_reads():
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 2
-    store = create_store()
     ctx = create_backtest_context(
         cfg=cfg,
         spec=_make_spec(),
         execution_policy=_make_policy(),
         risk_cfg=None,
-        store=store,
         stock_code_list=("AAA.SZ",),
     )
 
@@ -311,18 +296,17 @@ def test_run_backtest_all_stocks_blocks_unsafe_threading_mysql_reads():
     with patch.dict("os.environ", {"JOBLIB_BACKEND": "threading"}, clear=False):
         with patch("joblib.Parallel", _ForbiddenParallel):
             with patch("backtest.engine_batch.log_warn") as warn_mock:
-                with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+                with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
                     results = run_backtest_all_stocks(
                         "20240101",
                         "20240131",
                         trade_func=lambda df: df,
-                        store=store,
-                        execution_policy=ctx.execution_policy,
+                                execution_policy=ctx.execution_policy,
                         compute_metrics_override=False,
                         ctx=ctx,
                     )
 
-    assert [row["stock_code"] for row in results] == ["AAA.SZ"]
+    assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ"]
     warn_mock.assert_called_once()
     assert "pool_size=1" in str(warn_mock.call_args[0][0])
     assert "已显式回退串行模式" in str(warn_mock.call_args[0][0])
@@ -331,7 +315,6 @@ def test_run_backtest_all_stocks_blocks_unsafe_threading_mysql_reads():
 def test_run_backtest_all_stocks_falls_back_to_threading_when_loky_init_denied():
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 2
-    store = create_store()
     shared_cache = SharedPriceFrameCache.from_frames(
         {
             "AAA.SZ": pd.DataFrame(
@@ -353,7 +336,6 @@ def test_run_backtest_all_stocks_falls_back_to_threading_when_loky_init_denied()
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=None,
-            store=store,
             price_cache=shared_cache,
             stock_code_list=("AAA.SZ",),
         )
@@ -375,8 +357,7 @@ def test_run_backtest_all_stocks_falls_back_to_threading_when_loky_init_denied()
                         "20240101",
                         "20240131",
                         trade_func=lambda df: df,
-                        store=store,
-                        execution_policy=ctx.execution_policy,
+                                execution_policy=ctx.execution_policy,
                         compute_metrics_override=False,
                         ctx=ctx,
                     )
@@ -391,7 +372,6 @@ def test_run_backtest_all_stocks_falls_back_to_threading_when_loky_init_denied()
 def test_run_backtest_all_stocks_falls_back_to_serial_when_joblib_backends_denied():
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 2
-    store = create_store()
     shared_cache = SharedPriceFrameCache.from_frames(
         {
             "AAA.SZ": pd.DataFrame(
@@ -425,20 +405,18 @@ def test_run_backtest_all_stocks_falls_back_to_serial_when_joblib_backends_denie
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=None,
-            store=store,
             price_cache=shared_cache,
             stock_code_list=("AAA.SZ",),
         )
         with patch.dict("os.environ", {}, clear=False):
             with patch("joblib.Parallel", _FakeParallel):
                 with patch("backtest.engine_batch.log_warn") as warn_mock:
-                    with patch("backtest.engine_batch.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+                    with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
                         results = run_backtest_all_stocks(
                             "20240101",
                             "20240131",
                             trade_func=lambda df: df,
-                            store=store,
-                            execution_policy=ctx.execution_policy,
+                                        execution_policy=ctx.execution_policy,
                             compute_metrics_override=False,
                             ctx=ctx,
                         )
@@ -446,7 +424,7 @@ def test_run_backtest_all_stocks_falls_back_to_serial_when_joblib_backends_denie
         shared_cache.cleanup()
 
     assert [row["backend"] for row in captured] == ["loky", "threading"]
-    assert [row["stock_code"] for row in results] == ["AAA.SZ"]
+    assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ"]
     assert warn_mock.call_count == 2
     assert "串行模式" in str(warn_mock.call_args_list[-1][0][0])
 
@@ -469,7 +447,7 @@ def test_read_price_df_uses_shared_price_cache_slice_without_mysql():
         }
     )
     try:
-        with patch("backtest.engine_one_stock.read_ohlcv_from_mysql", side_effect=AssertionError("should not hit mysql")):
+        with patch("backtest.engine_one_stock_data.read_ohlcv_from_mysql", side_effect=AssertionError("should not hit mysql")):
             df, _elapsed = _read_price_df(
                 stock_code="AAA.SZ",
                 start_time_read="20240102",
@@ -487,7 +465,6 @@ def test_read_price_df_uses_shared_price_cache_slice_without_mysql():
 def test_run_backtest_all_stocks_keeps_loky_when_shared_cache_present():
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 2
-    store = create_store()
     shared_cache = SharedPriceFrameCache.from_frames(
         {
             "AAA.SZ": pd.DataFrame(
@@ -508,7 +485,6 @@ def test_run_backtest_all_stocks_keeps_loky_when_shared_cache_present():
             spec=_make_spec(),
             execution_policy=_make_policy(),
             risk_cfg=None,
-            store=store,
             price_cache=shared_cache,
             stock_code_list=("AAA.SZ",),
         )
@@ -532,8 +508,7 @@ def test_run_backtest_all_stocks_keeps_loky_when_shared_cache_present():
                     "20240101",
                     "20240131",
                     trade_func=lambda df: df,
-                    store=store,
-                    execution_policy=ctx.execution_policy,
+                        execution_policy=ctx.execution_policy,
                     compute_metrics_override=False,
                     ctx=ctx,
                 )
@@ -601,15 +576,15 @@ def test_build_parallel_worker_cfg_normalizes_strategy_specific_paths():
 
 
 def test_init_batch_worker_sets_only_static_worker_state():
-    old_params = dict(engine_batch_module._BATCH_WORKER_PARAMS)
-    old_proxy = engine_batch_module._BATCH_WORKER_SHARED_PROXY
-    old_proxy_key = engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY
-    old_strategy_key = engine_batch_module._BATCH_WORKER_STRATEGY_KEY
+    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
+    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
+    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
+    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
     try:
-        engine_batch_module._BATCH_WORKER_PARAMS = {}
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY = None
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = None
-        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = ("x", "y", "z", 1)
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = ("x", "y", "z", 1)
         _init_batch_worker(
             "20240101",
             "20240131",
@@ -625,32 +600,32 @@ def test_init_batch_worker_sets_only_static_worker_state():
             None,
             None,
         )
-        params = dict(engine_batch_module._BATCH_WORKER_PARAMS)
+        params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
     finally:
-        engine_batch_module._BATCH_WORKER_PARAMS = old_params
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY = old_proxy
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
-        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
 
     assert params["strategy"] is None
     assert params["trade_func"] is None
     assert params["spec"] is None
-    assert engine_batch_module._BATCH_WORKER_STRATEGY_KEY == old_strategy_key
+    assert engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY == old_strategy_key
 
 
 def test_ensure_batch_worker_runtime_preloads_strategy_once_for_worker():
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
-    old_params = dict(engine_batch_module._BATCH_WORKER_PARAMS)
-    old_proxy = engine_batch_module._BATCH_WORKER_SHARED_PROXY
-    old_proxy_key = engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY
-    old_strategy_key = engine_batch_module._BATCH_WORKER_STRATEGY_KEY
+    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
+    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
+    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
+    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
     observed_strategy = None
     observed_trade_func = None
     try:
-        engine_batch_module._BATCH_WORKER_PARAMS = {}
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY = None
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = None
-        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = None
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = None
         _init_batch_worker(
             "20240101",
             "20240131",
@@ -666,15 +641,15 @@ def test_ensure_batch_worker_runtime_preloads_strategy_once_for_worker():
             None,
             None,
         )
-        with patch("backtest.engine_batch.load_strategy_cached", return_value=fake_strategy) as load_mock:
+        with patch("backtest.engine_batch_worker.load_strategy_cached", return_value=fake_strategy) as load_mock:
             _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
-            observed_strategy = engine_batch_module._BATCH_WORKER_PARAMS["strategy"]
-            observed_trade_func = engine_batch_module._BATCH_WORKER_PARAMS["trade_func"]
+            observed_strategy = engine_batch_worker_module._BATCH_WORKER_PARAMS["strategy"]
+            observed_trade_func = engine_batch_worker_module._BATCH_WORKER_PARAMS["trade_func"]
     finally:
-        engine_batch_module._BATCH_WORKER_PARAMS = old_params
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY = old_proxy
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
-        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
 
     assert load_mock.call_count == 1
     assert observed_strategy is fake_strategy
@@ -684,15 +659,15 @@ def test_ensure_batch_worker_runtime_preloads_strategy_once_for_worker():
 def test_ensure_batch_worker_runtime_resets_state_only_when_strategy_changes():
     alpha_strategy = SimpleNamespace(trade_function=lambda df: df)
     beta_strategy = SimpleNamespace(trade_function=lambda df: df)
-    old_params = dict(engine_batch_module._BATCH_WORKER_PARAMS)
-    old_proxy = engine_batch_module._BATCH_WORKER_SHARED_PROXY
-    old_proxy_key = engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY
-    old_strategy_key = engine_batch_module._BATCH_WORKER_STRATEGY_KEY
+    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
+    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
+    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
+    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
     try:
-        engine_batch_module._BATCH_WORKER_PARAMS = {}
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY = None
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = None
-        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = None
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = None
         _init_batch_worker(
             "20240101",
             "20240131",
@@ -708,16 +683,16 @@ def test_ensure_batch_worker_runtime_resets_state_only_when_strategy_changes():
             None,
             None,
         )
-        with patch("backtest.engine_batch.reset_all") as reset_mock:
-            with patch("backtest.engine_batch.load_strategy_cached", side_effect=[alpha_strategy, alpha_strategy, beta_strategy]):
+        with patch("backtest.engine_batch_worker.reset_all") as reset_mock:
+            with patch("backtest.engine_batch_worker.load_strategy_cached", side_effect=[alpha_strategy, alpha_strategy, beta_strategy]):
                 _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
                 _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
                 _ensure_batch_worker_runtime("strategies.generated.beta", _make_spec())
     finally:
-        engine_batch_module._BATCH_WORKER_PARAMS = old_params
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY = old_proxy
-        engine_batch_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
-        engine_batch_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
 
     assert reset_mock.call_count == 1
 
@@ -731,7 +706,6 @@ def test_run_backtest_all_stocks_uses_stable_loky_initargs_across_strategies():
     )
     cfg_a = _build_strategy_cfg(base_cfg, module="strategies.generated.alpha", out_root=ROOT / "_pytest_tmp" / "alpha")
     cfg_b = _build_strategy_cfg(base_cfg, module="strategies.generated.beta", out_root=ROOT / "_pytest_tmp" / "beta")
-    store = create_store()
     captured: list[dict[str, object]] = []
 
     class _FakeParallel:
@@ -747,7 +721,6 @@ def test_run_backtest_all_stocks_uses_stable_loky_initargs_across_strategies():
                 "20240101",
                 "20240131",
                 trade_func=lambda df: df,
-                store=store,
                 execution_policy=_make_policy(),
                 compute_metrics_override=False,
                 ctx=create_backtest_context(
@@ -755,15 +728,13 @@ def test_run_backtest_all_stocks_uses_stable_loky_initargs_across_strategies():
                     spec=_make_spec(),
                     execution_policy=_make_policy(),
                     risk_cfg=None,
-                    store=store,
-                    stock_code_list=("AAA.SZ",),
+                        stock_code_list=("AAA.SZ",),
                 ),
             )
             run_backtest_all_stocks(
                 "20240101",
                 "20240131",
                 trade_func=lambda df: df,
-                store=store,
                 execution_policy=_make_policy(),
                 compute_metrics_override=False,
                 ctx=create_backtest_context(
@@ -771,8 +742,7 @@ def test_run_backtest_all_stocks_uses_stable_loky_initargs_across_strategies():
                     spec=_make_spec(),
                     execution_policy=_make_policy(),
                     risk_cfg=None,
-                    store=store,
-                    stock_code_list=("AAA.SZ",),
+                        stock_code_list=("AAA.SZ",),
                 ),
             )
 
@@ -817,13 +787,13 @@ def test_build_strategy_cfg_updates_only_module_and_output_paths(tmp_path):
 
 
 def test_select_targets_in_dir_returns_module_names_for_repo_files():
-    strategy_dir = ROOT / "strategies" / "qualified"
+    strategy_dir = ROOT / "strategies" / "validated"
     discovered = [strategy_dir / "ai_iterative_momentum.py"]
 
     targets = _select_targets_in_dir(["ai_iterative_momentum"], strategy_dir, discovered)
 
-    assert targets == ["strategies.qualified.ai_iterative_momentum"]
-    assert _normalize_strategy_target(discovered[0]) == "strategies.qualified.ai_iterative_momentum"
+    assert targets == ["strategies.validated.ai_iterative_momentum"]
+    assert _normalize_strategy_target(discovered[0]) == "strategies.validated.ai_iterative_momentum"
 
 
 def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):

@@ -13,7 +13,6 @@ from core.constants import (
     SIGNAL_COL_DIRECTION,
 )
 from core.constants import FLOAT_TOLERANCE, LIMIT_UP_PCT_BEIJING, LIMIT_UP_PCT_CYTECH, LIMIT_UP_PCT_ST
-from core.global_store import MemoryStore, require_store
 from core.logging import log_info, log_warn
 from core.market_rules import _ST_NAME_RE, is_st_stock
 from core.normalizers import dedup_by_trade_date
@@ -21,9 +20,12 @@ from core.output_utils import is_fast_pipeline
 from core.price_cache import PriceDataCache
 from core.normalizers import normalize_direction_series
 
-
-
-def precheck_tradable(df: pd.DataFrame, *, store: MemoryStore, cfg=None) -> pd.DataFrame:
+def precheck_tradable(
+    df: pd.DataFrame,
+    *,
+    cfg=None,
+    price_frames: dict[str, pd.DataFrame] | None = None,
+) -> pd.DataFrame:
     """
     对买入信号做可成交预检：
     - 次日开盘涨停则过滤（板块化限幅，与撮合层一致）
@@ -38,14 +40,12 @@ def precheck_tradable(df: pd.DataFrame, *, store: MemoryStore, cfg=None) -> pd.D
     if not (cfg.run.precheck_tradable_topn and cons):
         return df
 
-    store = require_store(store, name="precheck_tradable")
     df = df.copy()
     df = df.reset_index(drop=True)
 
     price_cache = PriceDataCache(
         cfg=cfg,
-        store=store,
-        use_store=fast_pipeline,
+        frames=price_frames,
         allow_missing=True,
     )
 

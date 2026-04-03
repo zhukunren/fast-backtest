@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
 
-import distinct_style_search_batch2 as b2
+from core.runtime_layout import get_research_runs_root
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from research import distinct_style_search_batch2 as b2
 
 
-OUTPUT_ROOT = b2.broad.ROOT / "research" / "_runs" / "score_close_family_20230101_20251231"
+OUTPUT_ROOT = get_research_runs_root(repo_root=ROOT) / "score_close_family_20230101_20251231"
 
 
 MEDIUM_TIMING = """

@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 from core.trade_state_machine import apply_trade_state_machine
 from backtest.netvalue.positions import add_position_and_returns_close
 from backtest.engine_metrics import build_daily_equity_curve, build_trades_from_signals
+from backtest.execution_semantics import resolve_trade_flags, resolve_trade_flags_from_frames
 from config import get_config
 from core.execution_policy import ExecutionPolicy
 
@@ -177,6 +178,109 @@ def test_signal_close_entry_uses_signal_day_close_and_can_finalize_at_end() -> N
     assert np.isclose(float(trades["卖出价"].iloc[0]), 13.5, atol=1e-12, rtol=0.0)
 
 
+def test_signal_close_entry_updates_equity_from_signal_day_position() -> None:
+    dates = pd.date_range("2024-01-01", periods=5, freq="D")
+    df = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "open": [10.0, 11.0, 12.0, 13.0, 14.0],
+            "close": [10.5, 11.5, 12.5, 13.5, 14.5],
+            "direction": ["", "buy", "", "sell", ""],
+            "buy_signal": [False, True, False, False, False],
+            "sell_signal": [False, False, False, True, False],
+        }
+    )
+    policy = ExecutionPolicy(
+        buy_timing="signal_close",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+
+    equity = build_daily_equity_curve(df, trades_df=pd.DataFrame(), execution_policy=policy)
+
+    assert equity["position"].tolist() == [0, 1, 1, 0, 0]
+    assert np.isclose(float(equity["daily_return"].iloc[1]), 0.0, atol=1e-12, rtol=0.0)
+    assert np.isclose(
+        float(equity["daily_return"].iloc[2]),
+        12.5 / 11.5 - 1.0,
+        atol=1e-12,
+        rtol=0.0,
+    )
+    assert np.isclose(
+        float(equity["daily_return"].iloc[3]),
+        13.5 / 12.5 - 1.0,
+        atol=1e-12,
+        rtol=0.0,
+    )
+
+
+def test_resolve_trade_flags_from_frames_unifies_direction_and_explicit_flags() -> None:
+    dates = pd.date_range("2024-01-01", periods=5, freq="D")
+    frame = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "open": [10.0, 11.0, 12.0, 13.0, 14.0],
+            "close": [10.5, 11.5, 12.5, 13.5, 14.5],
+            "direction": ["buy", "", "sell", "buy", ""],
+        }
+    ).set_index("trade_date")
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+
+    from_direction = resolve_trade_flags_from_frames(
+        frame,
+        execution_policy=policy,
+        stock_code="TEST",
+        aggregate_t1_stats=False,
+    )
+    from_explicit = resolve_trade_flags(
+        execution_policy=policy,
+        buy_trade=from_direction.buy_trade,
+        sell_trade=from_direction.sell_trade,
+        stock_code="TEST",
+        aggregate_t1_stats=False,
+    )
+
+    assert from_direction.buy_trade.tolist() == from_explicit.buy_trade.tolist()
+    assert from_direction.sell_trade.tolist() == from_explicit.sell_trade.tolist()
+    assert from_direction.entry_flags.tolist() == from_explicit.entry_flags.tolist()
+    assert from_direction.exit_flags.tolist() == from_explicit.exit_flags.tolist()
+
+
+def test_build_trades_from_signals_accepts_explicit_flags_without_direction() -> None:
+    dates = pd.date_range("2024-01-01", periods=4, freq="D")
+    df = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "open": [10.0, 11.0, 12.0, 13.0],
+            "close": [10.5, 11.5, 12.5, 13.5],
+        }
+    )
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+
+    trades = build_trades_from_signals(
+        df,
+        stock_code="TEST",
+        execution_policy=policy,
+        buy_trade=np.array([True, False, False, False], dtype=bool),
+        sell_trade=np.array([False, False, True, False], dtype=bool),
+    )
+
+    assert len(trades) == 1
+    assert pd.Timestamp(trades["买入日"].iloc[0]) == pd.Timestamp(dates[1])
+    assert pd.Timestamp(trades["卖出日"].iloc[0]) == pd.Timestamp(dates[2])
+
+
 def main() -> int:
     try:
         test_t1_shift_and_close_sell()
@@ -184,6 +288,9 @@ def main() -> int:
         test_signal_close_exit_same_day()
         test_shift_t1_ignored_for_next_open()
         test_signal_close_entry_uses_signal_day_close_and_can_finalize_at_end()
+        test_signal_close_entry_updates_equity_from_signal_day_position()
+        test_resolve_trade_flags_from_frames_unifies_direction_and_explicit_flags()
+        test_build_trades_from_signals_accepts_explicit_flags_without_direction()
         print("[OK] execution semantics")
         return 0
     except AssertionError as e:

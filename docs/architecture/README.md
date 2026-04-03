@@ -5,9 +5,21 @@
 1. `docs/architecture/CURRENT_ARCHITECTURE.md`（当前真实架构，持续维护）
 2. `docs/architecture/REFACTOR_SUMMARY_2026-03-09.md`（本轮重构结果汇总）
 3. `docs/architecture/REFACTOR_ROADMAP_2026-03-20.md`（当前增量重构路线图与实施状态）
-4. `docs/handbook.md`（使用手册 + 主调用链）
-5. `docs/graphs/`（generated / historical snapshots，可能仍包含已删除 facade）
-6. `docs/architecture/LAYERED_REFACTOR_2026-03-04.md`（历史重构分析）
+4. `docs/architecture/REMEDIATION_EXECUTION_PLAN_2026-04-02.md`（2026-04-02 高风险修复执行记录与阶段验证结果）
+5. `docs/architecture/BOUNDARY_SLIMMING_EXECUTION_PLAN_2026-04-02.md`（research 隔离、AI/Web 边界收口与守卫测试执行记录）
+6. `docs/architecture/RESEARCH_SUBSYSTEM_ISOLATION_PLAN_2026-04-02.md`（research 子系统独立入口、依赖入口、输出根与边界守卫执行记录）
+7. `docs/architecture/RESEARCH_API_BOUNDARY_CLEANUP_PLAN_2026-04-02.md`（research 兼容壳删除与显式 result API 收口执行记录）
+8. `docs/architecture/RESULT_CONTRACT_HARDENING_PLAN_2026-04-02.md`（result contract 集中定义、显式工厂与 app/web 严格输入边界执行记录）
+9. `docs/architecture/ARTIFACT_BOUNDARY_FREEZE_PLAN_2026-04-03.md`（PortfolioArtifacts 瘦身、结果访问器统一与 public API 冻结执行记录）
+10. `docs/architecture/EXECUTION_SEMANTICS_AND_VALIDATED_PACKAGE_PLAN_2026-04-03.md`（执行语义 helper 收口与 `strategies.validated` 包命名清理执行记录）
+11. `docs/architecture/STAGE_BOUNDARY_AND_PERF_FREEZE_PLAN_2026-04-03.md`（组合阶段计算/输出副作用拆分与 profiling/perf freeze 执行计划）
+12. `docs/architecture/SIGNAL_EVALUATION_OUTPUT_AND_HOTPATH_OPT_PLAN_2026-04-03.md`（signal/evaluation 输出收口与热路径优化执行计划）
+13. `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md`（启动链优化与包边界瘦身执行计划）
+14. `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md`（`core` facade 瘦身与 `core.schema` 轻/重分层执行记录）
+15. `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md`（`engine_one_stock` / `engine_batch` / `engine_metrics` 热路径拆分执行记录）
+16. `docs/handbook.md`（使用手册 + 主调用链）
+17. `docs/graphs/`（generated / historical snapshots，可能仍包含已删除 facade）
+18. `docs/architecture/LAYERED_REFACTOR_2026-03-04.md`（历史重构分析）
 
 当前回测核心链路（简版）：
 
@@ -24,11 +36,30 @@ strategies (signal)
 - 单票与批量入口已收口到 `engine_one_stock.py`、`engine_batch.py`；组合编排在 `portfolio_runner.py` 内部完成信号阶段与组合阶段调度。
 - 组合编排入口在 `backtest/portfolio_runner.py`，single 模式在 `backtest/single_runner.py`。
 - `app/__init__.py:run_application()` 现只做薄入口，主执行链通过 `app/backtest_session_service.py` 协调 `runtime_bootstrap_service.py`、`diagnostics_service.py`、`run_summary_service.py` 与运行元数据写入。
+- `app/session_overrides.py` 现作为 AI/Web 侧统一的配置覆盖会话 facade，避免上层重复拼装 `apply_config_overrides()` + `run_backtest_session()`。
 - `data/` 仅保留运行时数据域；研究策略、扫描脚本已迁到 `research/`，共享辅助模块已收敛到 `research/common/`。
+- `core/shared_price_cache.py` 现承接共享价格缓存；非 `research/` 代码不再静态 import `research`。
+- `research/` 现提供 `python -m research list|run <entry>` 独立入口与 `research/requirements.txt` 单独依赖入口；研究输出根目录统一经由 `core.runtime_layout.get_research_runs_root()`，CLI 仅暴露真实 `main()` 入口。
+- `research/` 已增加静态导入守卫：研究代码不得静态 import `app` / `ai` / `web` / `tools` / `tests` / `tests_support`，仅复用稳定底层契约。
+- `research/` 顶层策略 wrapper 与 `research/slot_search_*` 包壳已删除；`research.strategies.*` 与 `research.searches.*` 是唯一真实实现路径。
 - 运行时策略模块加载只接受 `class Strategy(BaseStrategy)`；模板风格文件通过 `strategies.factory.create_strategy_class(...)` 导出该契约。
-- 组合阶段结果对象现已显式携带 broker orders/fills，以及 legacy/slot 的 processed/risk/cost 产物；最终 `PortfolioRunResult` 进一步显式挂载 `PortfolioArtifacts`，诊断与 Web 导出主链优先消费该对象而非回读 `MemoryStore`。
-- `web/backtest_runner.py` 与 `web/library.py` 通过 `run_backtest_session()` 复用主执行链；Web JSON 导出在 Web 调用层显式触发，不再作为 session 隐式副作用。
+- `BatchBacktestResult`、`SignalSelectionResult`、`AllocationBuildResult`、`TradeSegmentsBuildResult`、`SignalPipelineResult`、`PortfolioStageResult`、`PortfolioArtifacts`、`PortfolioRunResult` 现统一定义在 `backtest/results.py`；这些 result object 不再暴露 list/dict 兼容外壳。
+- 运行时缓存已收敛为轻量 `RuntimeCache`；主链 runner 不再接受旧缓存形参，`create_backtest_context()` 仅在内部按需创建最小运行时缓存。
+- 结果对象现统一通过显式工厂构造：`SignalPipelineResult.with_topn()/without_topn()`、`PortfolioStageResult.from_*()`、`PortfolioArtifacts.from_*()`、`PortfolioRunResult.from_data()`；主链已删除宽松 builder。
+- `PortfolioArtifacts` 顶层现只保留 `merged_df + signals + topn_segments + stage` 四类稳定产物；摘要/诊断/导出统一通过 `PortfolioRunResult.summary_df_or_none()`、`PortfolioRunResult.require_artifacts()` 与 `PortfolioArtifacts.*_or_none()` 访问派生结果。
+- 组合阶段结果对象现已显式携带 broker orders/fills，以及 legacy/slot 的 processed/risk/cost 产物；最终 `PortfolioRunResult` 进一步显式挂载 `PortfolioArtifacts`，诊断与 Web 导出主链优先消费该对象而非回读任何旧缓存镜像。
+- `backtest/artifact_outputs.py` 现作为 run artifact 写盘总入口；`backtest/stage_outputs.py` 继续负责组合 stage 文件落盘，signal / evaluation / allocator / broker / netvalue 低层函数已去除写盘副作用。
+- `PortfolioRunResult.stage_timings_sec` 与 `tools/profile_backtest.py` 现提供结构化 profiling 入口；`tools/perf_smoke.py` baseline 已可携带阶段耗时载荷，profile 入口会显式打开阶段计时。
+- `core/returns_calculator.py`、`core/trade_state_machine.py` 与 `backtest/netvalue/positions.py` 的 numba 路径已改为按需懒加载；当 `NET_VALUE_JIT=0` / `STATE_MACHINE_JIT=0` 时，不再为一次普通回测额外引入 numba 启动成本。
+- `backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 的包级导出已切到懒加载；纯包导入不会再提前装载重子模块。
+- `core.schema` 现只负责轻量 schema attrs / sort helper / `SignalSchema`；`core.dataframe_schema` 承接 `normalize_*` DataFrame 规范化重逻辑。
+- `core.validation.py` 已改为按需导入 `pydantic` 与 `core.models`；默认 `pydantic_validate=0` 时，`import core.schema` 与 `import core.dataframe_schema` 都不会触发 Pydantic 模型构建链。
+- `backtest/engine_one_stock.py`、`backtest/engine_batch.py`、`backtest/engine_metrics.py` 现只保留 orchestration；单票数据读取、batch worker 生命周期、trade/equity/stats fastpath 已拆到独立 helper 模块。
+- AI 回测执行器与 Web 导出器也已切到显式结果链：`ai/backtest_executor.py` 与 `web/exporter.py` 直接消费 `PortfolioRunResult` / `PortfolioArtifacts`，不再暴露旧缓存调用面；`web/exporter.export_run()` 不再对空输入做弱 fallback。
+- `web/backtest_runner.py` 与 `web/library.py` 通过 `app/session_overrides.py:run_backtest_session_with_overrides()` 复用主执行链；Web JSON 导出在 Web 调用层显式触发，不再作为 session 隐式副作用。
 - `web/exporter.py` 现在同时承载共享 payload builder，`web/library.py` 复用同一套导出构建逻辑，避免两处重复 JSON 组装。
+- `backtest/execution_semantics.py` 现作为 `core.trade_state_machine.py` 与 `backtest/engine_metrics.py` 之间的唯一执行语义 helper 层，统一 trade flag 解析与 entry/exit window 口径。
+- `strategies/validated/` 是通过协议验真的 AI 策略真实目录；旧 `strategies.qualified` 命名已删除。
 - `docs/graphs/` 仅作为历史辅助材料；模块命名若与当前代码冲突，以 `CURRENT_ARCHITECTURE.md` 为准。
 - AI Web 层说明见 `docs/ai/README.md` 与 `docs/ai/AI_ARCHITECTURE.md`。
 - Web 策略库浏览器说明见 `web/README.md`。

@@ -16,7 +16,6 @@ from backtest.broker.runner import run_broker_portfolio
 from backtest.context import create_backtest_context
 from backtest.evaluation.assess import load_assess_broker_fills
 from core.exceptions import DataValidationError
-from core.global_store import create_store
 
 
 def _make_cfg(
@@ -96,7 +95,7 @@ def test_broker_allow_missing_stock_data_skips_missing_code(tmp_path: Path):
     cfg = _make_cfg(tmp_path, allow_missing_stock_data=True)
     spec = _make_spec()
     policy = _make_policy()
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
@@ -110,7 +109,7 @@ def test_broker_allow_missing_stock_data_skips_missing_code(tmp_path: Path):
             "score": [2.0, 1.0],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
             "stock_code": ["AAA.SZ"] * 3,
@@ -126,7 +125,7 @@ def test_broker_allow_missing_stock_data_skips_missing_code(tmp_path: Path):
     result = run_broker_portfolio(
         signal_df,
         trade_days,
-        store=store,
+        price_frames=price_frames,
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
@@ -142,11 +141,11 @@ def test_broker_allow_missing_stock_data_skips_missing_code(tmp_path: Path):
     assert "MISS.SZ" not in buy_codes
 
 
-def test_load_candidate_signals_reads_signal_store_in_fast_pipeline(tmp_path: Path):
+def test_load_candidate_signals_reads_explicit_candidate_df_in_fast_pipeline(tmp_path: Path):
     cfg = _make_cfg(tmp_path)
     cfg.run.topn_candidate_factor = 2.0
-    store = create_store()
-    store.signals.merged_signals_candidates_df = pd.DataFrame(
+    price_frames: dict[str, pd.DataFrame] = {}
+    candidate_df = pd.DataFrame(
         {
             "trade_date": [pd.Timestamp("2024-01-02")],
             "stock_code": ["AAA.SZ"],
@@ -157,7 +156,7 @@ def test_load_candidate_signals_reads_signal_store_in_fast_pipeline(tmp_path: Pa
     out = load_candidate_signals(
         sort_cols=["trade_date", "score", "stock_code"],
         sort_asc=[True, False, True],
-        store=store,
+        candidate_df=candidate_df,
         cfg=cfg,
         fast_pipeline=True,
         signal_dir=cfg.paths.signal_data,
@@ -171,7 +170,7 @@ def test_broker_plans_but_zero_fills_still_writes_empty_frames(tmp_path: Path):
     cfg = _make_cfg(tmp_path, enable_no_trade_day=True)
     spec = _make_spec()
     policy = _make_policy()
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
@@ -184,7 +183,7 @@ def test_broker_plans_but_zero_fills_still_writes_empty_frames(tmp_path: Path):
             "score": [1.0],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
             "stock_code": ["AAA.SZ", "AAA.SZ"],
@@ -197,26 +196,26 @@ def test_broker_plans_but_zero_fills_still_writes_empty_frames(tmp_path: Path):
         }
     )
 
-    run_broker_portfolio(
+    result = run_broker_portfolio(
         signal_df,
         trade_days,
-        store=store,
+        price_frames=price_frames,
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
     )
 
-    assert store.portfolio.portfolio_orders_df is not None
-    assert store.portfolio.portfolio_orders_df.empty
-    assert store.portfolio.portfolio_fills_df is not None
-    assert store.portfolio.portfolio_fills_df.empty
+    assert result.orders_df is not None
+    assert result.orders_df.empty
+    assert result.fills_df is not None
+    assert result.fills_df.empty
 
 
 def test_broker_next_open_budget_uses_open_not_close(tmp_path: Path):
     cfg = _make_cfg(tmp_path, max_gross_exposure=0.6)
     spec = _make_spec()
     policy = _make_policy()
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
@@ -233,7 +232,7 @@ def test_broker_next_open_budget_uses_open_not_close(tmp_path: Path):
         }
     )
 
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
             "stock_code": ["AAA.SZ"] * 4,
@@ -245,7 +244,7 @@ def test_broker_next_open_budget_uses_open_not_close(tmp_path: Path):
             "direction": ["buy", "", "", "sell"],
         }
     )
-    store.prices.stock_data_dict["BBB.SZ"] = pd.DataFrame(
+    price_frames["BBB.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
             "stock_code": ["BBB.SZ"] * 4,
@@ -258,16 +257,16 @@ def test_broker_next_open_budget_uses_open_not_close(tmp_path: Path):
         }
     )
 
-    run_broker_portfolio(
+    result = run_broker_portfolio(
         signal_df,
         trade_days,
-        store=store,
+        price_frames=price_frames,
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
     )
 
-    fills = store.portfolio.portfolio_fills_df
+    fills = result.fills_df
     assert fills is not None
     bbb_buy = fills.loc[
         (fills["stock_code"].astype(str) == "BBB.SZ") & (fills["side"].astype(str) == "buy"),
@@ -280,7 +279,7 @@ def test_broker_continuous_topn_same_stock_does_not_rebuy_while_holding(tmp_path
     cfg = _make_cfg(tmp_path, max_gross_exposure=0.6)
     spec = _make_spec()
     policy = _make_policy()
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
@@ -295,7 +294,7 @@ def test_broker_continuous_topn_same_stock_does_not_rebuy_while_holding(tmp_path
             "score": [2.0, 2.0],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
             "stock_code": ["AAA.SZ"] * 4,
@@ -308,16 +307,16 @@ def test_broker_continuous_topn_same_stock_does_not_rebuy_while_holding(tmp_path
         }
     )
 
-    run_broker_portfolio(
+    result = run_broker_portfolio(
         signal_df,
         trade_days,
-        store=store,
+        price_frames=price_frames,
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
     )
 
-    fills = store.portfolio.portfolio_fills_df
+    fills = result.fills_df
     buy_fills = fills.loc[
         (fills["stock_code"].astype(str) == "AAA.SZ") & (fills["side"].astype(str) == "buy"),
         :,
@@ -330,7 +329,7 @@ def test_assess_broker_fallback_file_not_polluted_after_zero_fill_run(tmp_path: 
     cfg = _make_cfg(tmp_path, enable_no_trade_day=True, fast_pipeline=False)
     spec = _make_spec()
     policy = _make_policy()
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
@@ -369,23 +368,15 @@ def test_assess_broker_fallback_file_not_polluted_after_zero_fill_run(tmp_path: 
         }
     ).to_csv(cfg.paths.stock_data / "AAA.SZ_data.csv", index=False)
 
-    run_broker_portfolio(
+    result = run_broker_portfolio(
         signal_df,
         trade_days,
-        store=store,
+        price_frames=price_frames,
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
     )
-    store.portfolio.portfolio_fills_df = None
-    ctx = create_backtest_context(
-        cfg=cfg,
-        spec=spec,
-        execution_policy=policy,
-        risk_cfg=SimpleNamespace(enabled=False),
-        store=store,
-    )
-    fills = load_assess_broker_fills(ctx)
+    fills = load_assess_broker_fills(fills_df=result.fills_df)
     assert isinstance(fills, pd.DataFrame)
     assert fills.empty
 
@@ -394,7 +385,7 @@ def test_broker_applies_risk_control_when_enabled(tmp_path: Path):
     cfg = _make_cfg(tmp_path, max_gross_exposure=1.0)
     spec = _make_spec()
     policy = _make_policy()
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
@@ -410,7 +401,7 @@ def test_broker_applies_risk_control_when_enabled(tmp_path: Path):
             "score": [1.0],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
             "stock_code": ["AAA.SZ"] * len(trade_days),
@@ -440,7 +431,7 @@ def test_broker_applies_risk_control_when_enabled(tmp_path: Path):
     result = run_broker_portfolio(
         signal_df,
         trade_days,
-        store=store,
+        price_frames=price_frames,
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
@@ -462,7 +453,7 @@ def test_broker_risk_control_keeps_effective_utilization_when_position_not_full(
         portfolio_num_i=1,
     )
     policy = _make_policy()
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
@@ -476,7 +467,7 @@ def test_broker_risk_control_keeps_effective_utilization_when_position_not_full(
             "score": [1.0],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
             "stock_code": ["AAA.SZ"] * len(trade_days),
@@ -506,7 +497,7 @@ def test_broker_risk_control_keeps_effective_utilization_when_position_not_full(
     result = run_broker_portfolio(
         signal_df,
         trade_days,
-        store=store,
+        price_frames=price_frames,
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
@@ -526,7 +517,7 @@ def test_broker_intraday_sell_respects_allow_intraday_false(tmp_path: Path):
     cfg = _make_cfg(tmp_path)
     spec = _make_spec()
     policy = _make_policy(allow_intraday=False)
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
@@ -540,7 +531,7 @@ def test_broker_intraday_sell_respects_allow_intraday_false(tmp_path: Path):
             "score": [1.0],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
             "stock_code": ["AAA.SZ"] * 3,
@@ -553,16 +544,16 @@ def test_broker_intraday_sell_respects_allow_intraday_false(tmp_path: Path):
         }
     )
 
-    run_broker_portfolio(
+    result = run_broker_portfolio(
         signal_df,
         trade_days,
-        store=store,
+        price_frames=price_frames,
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
     )
 
-    fills = store.portfolio.portfolio_fills_df
+    fills = result.fills_df
     sells = fills.loc[fills["side"] == "sell", "trade_date"].tolist()
     assert sells, "expected sell fill"
     assert pd.Timestamp(sells[0]).normalize() == d2
@@ -572,7 +563,7 @@ def test_broker_intraday_sell_respects_allow_intraday_true(tmp_path: Path):
     cfg = _make_cfg(tmp_path)
     spec = _make_spec()
     policy = _make_policy(allow_intraday=True)
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
@@ -586,7 +577,7 @@ def test_broker_intraday_sell_respects_allow_intraday_true(tmp_path: Path):
             "score": [1.0],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
             "stock_code": ["AAA.SZ"] * 3,
@@ -599,16 +590,16 @@ def test_broker_intraday_sell_respects_allow_intraday_true(tmp_path: Path):
         }
     )
 
-    run_broker_portfolio(
+    result = run_broker_portfolio(
         signal_df,
         trade_days,
-        store=store,
+        price_frames=price_frames,
         cfg=cfg,
         spec=spec,
         execution_policy=policy,
     )
 
-    fills = store.portfolio.portfolio_fills_df
+    fills = result.fills_df
     sells = fills.loc[fills["side"] == "sell", "trade_date"].tolist()
     assert sells, "expected sell fill"
     assert pd.Timestamp(sells[0]).normalize() == d1
@@ -626,7 +617,7 @@ def test_broker_rejects_invalid_portfolio_caps(tmp_path: Path, field: str, value
     cfg = _make_cfg(tmp_path, **kwargs)
     spec = _make_spec()
     policy = _make_policy()
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
 
     d0 = pd.Timestamp("2024-01-02")
     d1 = pd.Timestamp("2024-01-03")
@@ -639,7 +630,7 @@ def test_broker_rejects_invalid_portfolio_caps(tmp_path: Path, field: str, value
             "score": [1.0],
         }
     )
-    store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+    price_frames["AAA.SZ"] = pd.DataFrame(
         {
             "trade_date": trade_days,
             "stock_code": ["AAA.SZ"] * len(trade_days),
@@ -656,7 +647,7 @@ def test_broker_rejects_invalid_portfolio_caps(tmp_path: Path, field: str, value
         run_broker_portfolio(
             signal_df,
             trade_days,
-            store=store,
+            price_frames=price_frames,
             cfg=cfg,
             spec=spec,
             execution_policy=policy,

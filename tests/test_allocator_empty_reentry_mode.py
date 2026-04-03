@@ -12,9 +12,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.allocation.allocator import build_trade_segments
+from backtest.results import AllocationBuildResult
 from config import get_config
 from core.execution_policy import get_execution_policy
-from core.global_store import create_store
 from core.strategy_spec import get_strategy_spec
 from strategies.base import BaseStrategy
 
@@ -123,18 +123,18 @@ def _build_inputs():
     return signal_df, trade_days, price_data
 
 
-def _run_allocator(empty_reentry_mode: str) -> dict[str, pd.DataFrame]:
+def _run_allocator(empty_reentry_mode: str) -> AllocationBuildResult:
     with _with_env(empty_reentry_mode):
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         strategy = ReentryStrategy()
         signal_df, trade_days, price_data = _build_inputs()
         for code, price_df in price_data.items():
-            store.prices.stock_data_dict[code] = price_df
+            price_frames[code] = price_df
         cfg = get_config()
         spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
         return build_trade_segments(
-            store=store,
+            price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
             trade_func=lambda df: df,
@@ -153,22 +153,22 @@ def _first_entry(df: pd.DataFrame) -> tuple[pd.Timestamp, str]:
 def test_empty_reentry_mode_fill_all_opens_all_slots_on_first_signal_day():
     out = _run_allocator("fill_all")
 
-    assert _first_entry(out["df_1_1"]) == (pd.Timestamp("2024-01-06"), "A1.SZ")
-    assert _first_entry(out["df_2_1"]) == (pd.Timestamp("2024-01-06"), "A2.SZ")
-    assert _first_entry(out["df_3_1"]) == (pd.Timestamp("2024-01-06"), "A3.SZ")
+    assert _first_entry(out.trading_dfs["df_1_1"]) == (pd.Timestamp("2024-01-06"), "A1.SZ")
+    assert _first_entry(out.trading_dfs["df_2_1"]) == (pd.Timestamp("2024-01-06"), "A2.SZ")
+    assert _first_entry(out.trading_dfs["df_3_1"]) == (pd.Timestamp("2024-01-06"), "A3.SZ")
 
 
 def test_empty_reentry_mode_staggered_restarts_slot_layers_day_by_day():
     out = _run_allocator("staggered")
 
-    assert _first_entry(out["df_1_1"]) == (pd.Timestamp("2024-01-06"), "A1.SZ")
-    assert _first_entry(out["df_2_1"]) == (pd.Timestamp("2024-01-07"), "B1.SZ")
-    assert _first_entry(out["df_3_1"]) == (pd.Timestamp("2024-01-08"), "C1.SZ")
+    assert _first_entry(out.trading_dfs["df_1_1"]) == (pd.Timestamp("2024-01-06"), "A1.SZ")
+    assert _first_entry(out.trading_dfs["df_2_1"]) == (pd.Timestamp("2024-01-07"), "B1.SZ")
+    assert _first_entry(out.trading_dfs["df_3_1"]) == (pd.Timestamp("2024-01-08"), "C1.SZ")
 
 
 def test_allocator_keeps_full_trade_calendar_for_next_open_signal_on_penultimate_day():
     with _with_env("fill_all"):
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         strategy = ReentryStrategy()
         cfg = get_config()
         spec = get_strategy_spec(module=strategy)
@@ -185,7 +185,7 @@ def test_allocator_keeps_full_trade_calendar_for_next_open_signal_on_penultimate
                 "score": [1.0],
             }
         )
-        store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        price_frames["AAA.SZ"] = pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-05", "2024-01-06", "2024-01-07"]),
                 "stock_code": ["AAA.SZ"] * 3,
@@ -199,7 +199,7 @@ def test_allocator_keeps_full_trade_calendar_for_next_open_signal_on_penultimate
         )
 
         out = build_trade_segments(
-            store=store,
+            price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
             trade_func=lambda df: df,
@@ -208,13 +208,13 @@ def test_allocator_keeps_full_trade_calendar_for_next_open_signal_on_penultimate
             spec=spec,
         )
 
-    first = _first_entry(out["df_1_1"])
+    first = _first_entry(out.trading_dfs["df_1_1"])
     assert first == (pd.Timestamp("2024-01-05"), "AAA.SZ")
 
 
 def test_allocator_supports_signal_close_entry_on_final_trade_day():
     with _with_env("fill_all", buy_timing="signal_close"):
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         strategy = ReentryStrategy()
         cfg = get_config()
         spec = get_strategy_spec(module=strategy)
@@ -229,7 +229,7 @@ def test_allocator_supports_signal_close_entry_on_final_trade_day():
                 "score": [1.0],
             }
         )
-        store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        price_frames["AAA.SZ"] = pd.DataFrame(
             {
                 "trade_date": trade_days,
                 "stock_code": ["AAA.SZ"] * len(trade_days),
@@ -243,7 +243,7 @@ def test_allocator_supports_signal_close_entry_on_final_trade_day():
         )
 
         out = build_trade_segments(
-            store=store,
+            price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
             trade_func=lambda df: df,
@@ -252,7 +252,7 @@ def test_allocator_supports_signal_close_entry_on_final_trade_day():
             spec=spec,
         )
 
-    df_out = out["df_1_1"]
+    df_out = out.trading_dfs["df_1_1"]
     non_empty = df_out.loc[df_out["stock_code"].notna(), ["trade_date", "stock_code"]].reset_index(drop=True)
     assert policy.buy_timing == "signal_close"
     assert len(non_empty) == 1
@@ -262,7 +262,7 @@ def test_allocator_supports_signal_close_entry_on_final_trade_day():
 
 def test_allocator_signal_close_uses_current_bar_tradability_check():
     with _with_env("fill_all", buy_timing="signal_close", no_trade_day="1"):
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         strategy = ReentryStrategy()
         cfg = get_config()
         spec = get_strategy_spec(module=strategy)
@@ -277,7 +277,7 @@ def test_allocator_signal_close_uses_current_bar_tradability_check():
                 "score": [1.0],
             }
         )
-        store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        price_frames["AAA.SZ"] = pd.DataFrame(
             {
                 "trade_date": trade_days,
                 "stock_code": ["AAA.SZ"] * len(trade_days),
@@ -291,7 +291,7 @@ def test_allocator_signal_close_uses_current_bar_tradability_check():
         )
 
         out = build_trade_segments(
-            store=store,
+            price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
             trade_func=lambda df: df,
@@ -301,4 +301,4 @@ def test_allocator_signal_close_uses_current_bar_tradability_check():
         )
 
     assert policy.buy_timing == "signal_close"
-    assert _first_entry(out["df_1_1"]) == (pd.Timestamp("2024-01-02"), "AAA.SZ")
+    assert _first_entry(out.trading_dfs["df_1_1"]) == (pd.Timestamp("2024-01-02"), "AAA.SZ")

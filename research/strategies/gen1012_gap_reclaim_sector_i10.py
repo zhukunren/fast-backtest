@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from research import gen1012_gap_reclaim_native_i10 as base
+from research.strategies import gen1012_gap_reclaim_native_i10 as base
 from strategies.generated._manual_support import run_template_strategy
 
 

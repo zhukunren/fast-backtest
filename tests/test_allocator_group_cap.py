@@ -13,10 +13,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.allocation.allocator import build_trade_segments
+from backtest.results import AllocationBuildResult
 from config import get_config
 from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
-from core.global_store import create_store
 from core.strategy_spec import get_strategy_spec
 from strategies.base import BaseStrategy
 
@@ -127,23 +127,23 @@ def _run_allocator(
     max_per_group_per_day: int,
     fallback: str,
     rows: list[dict],
-) -> dict[str, pd.DataFrame]:
+) -> AllocationBuildResult:
     with _with_env(
         enable_group_diversify=enable_group_diversify,
         group_by=group_by,
         max_per_group_per_day=max_per_group_per_day,
         fallback=fallback,
     ):
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         strategy = GroupCapStrategy()
         signal_df, trade_days, price_data = _build_signal_df(rows)
         for code, price_df in price_data.items():
-            store.prices.stock_data_dict[code] = price_df
+            price_frames[code] = price_df
         cfg = get_config()
         spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
         return build_trade_segments(
-            store=store,
+            price_frames=price_frames,
             signal_df=signal_df,
             trade_days=trade_days,
             trade_func=lambda df: df,
@@ -153,10 +153,10 @@ def _run_allocator(
         )
 
 
-def _entry_codes_by_slot(out: dict[str, pd.DataFrame]) -> dict[str, list[str]]:
+def _entry_codes_by_slot(out: AllocationBuildResult) -> dict[str, list[str]]:
     return {
         key: df.loc[df["direction"].eq("buy"), "stock_code"].astype(str).tolist()
-        for key, df in sorted(out.items())
+        for key, df in sorted(out.trading_dfs.items())
     }
 
 

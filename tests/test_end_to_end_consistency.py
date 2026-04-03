@@ -11,12 +11,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import get_config
-from core.global_store import create_store
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies.base import BaseStrategy
 from backtest.allocation.allocator import build_trade_segments
-from backtest.netvalue.merge import merge_net_value_from_trading_dfs
+from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.broker.runner import run_broker_portfolio
 
 
@@ -124,7 +123,7 @@ def _with_env(engine: str):
 
 def _run_once(engine: str) -> pd.DataFrame:
     with _with_env(engine):
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         strategy = DummyStrategy()
         cfg = get_config()
         spec = get_strategy_spec(module=strategy)
@@ -132,13 +131,13 @@ def _run_once(engine: str) -> pd.DataFrame:
         risk_cfg = get_strategy_risk_config(module=strategy)
 
         signal_df, trade_days, price_df = _build_inputs()
-        store.prices.stock_data_dict["000001.SZ"] = price_df
+        price_frames["000001.SZ"] = price_df
 
         if engine == "broker":
             result = run_broker_portfolio(
                 signal_df=signal_df,
                 trade_days=list(trade_days),
-                store=store,
+                price_frames=price_frames,
                 cfg=cfg,
                 spec=spec,
                 execution_policy=policy,
@@ -146,24 +145,22 @@ def _run_once(engine: str) -> pd.DataFrame:
             return result.merged_df
 
         trading_dfs = build_trade_segments(
-            clear_outputs=True,
             signal_df=signal_df,
             trade_days=list(trade_days),
             trade_func=strategy.trade_function,
-            store=store,
+            price_frames=price_frames,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
         )
-        merged = merge_net_value_from_trading_dfs(
-            trading_dfs,
-            store=store,
+        merged = merge_net_value_result_from_trading_dfs(
+            trading_dfs.trading_dfs,
             trade_days=list(trade_days),
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
             risk_cfg=risk_cfg,
-        )
+        ).merged_df
         return merged
 
 

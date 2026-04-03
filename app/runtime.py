@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 from config import AppConfig
 from core.execution_policy import ExecutionPolicy
-from core.global_store import MemoryStore
+from core.runtime_cache import RuntimeCache
 from core.strategy_spec import RiskControlSpec, StrategySpec
 
 from .console import WarningCollector
@@ -18,7 +18,7 @@ class RuntimeContext:
     cfg: AppConfig
     start_ts: float
     run_id: str
-    store: MemoryStore
+    runtime_cache: RuntimeCache
     output_root: Path
     run_meta_dir: Path
     tag_log_path: Path

@@ -16,7 +16,6 @@ from core.constants import (
     DEFAULT_LOT_SIZE,
 )
 from core.exceptions import DataValidationError
-from core.global_store import MemoryStore, require_store
 from core.logging import get_run_logger, log_warn
 from core.output_utils import is_fast_pipeline
 
@@ -146,7 +145,8 @@ def run_broker_portfolio(
     signal_df: pd.DataFrame,
     trade_days: pd.DatetimeIndex | list[pd.Timestamp],
     *,
-    store: MemoryStore,
+    candidate_df: pd.DataFrame | None = None,
+    price_frames: dict[str, pd.DataFrame] | None = None,
     logger=None,
     run_id: str | None = None,
     log_dir=None,
@@ -163,9 +163,8 @@ def run_broker_portfolio(
     if cfg is None or spec is None or execution_policy is None:
         raise DataValidationError(
             "run_broker_portfolio 需要显式传入 cfg/spec/execution_policy（或提供包含这些字段的 ctx）。"
-        )
+    )
     fast_pipeline = is_fast_pipeline(cfg)
-    store = require_store(store, name="run_broker_portfolio")
     if logger is None and run_id and log_dir:
         logger = get_run_logger(run_id, log_dir)
     if signal_df is None or signal_df.empty:
@@ -181,7 +180,7 @@ def run_broker_portfolio(
         trade_days,
         spec=spec,
         cfg=cfg,
-        store=store,
+        candidate_df=candidate_df,
         fast_pipeline=fast_pipeline,
         buy_timing=buy_timing,
     )
@@ -233,7 +232,7 @@ def run_broker_portfolio(
     plans = build_trade_plan(
         signal_df,
         trade_days=trade_days,
-        store=store,
+        price_frames=price_frames,
         rank_map=rank_map,
         execution_policy=execution_policy,
         cfg=cfg,
@@ -252,16 +251,6 @@ def run_broker_portfolio(
                 "sum_net_value": [1.0] * len(trade_days),
             }
         )
-        if fast_pipeline:
-            store.portfolio.merged_net_value_df = df_out.copy()
-            store.portfolio.portfolio_orders_df = pd.DataFrame()
-            store.portfolio.portfolio_fills_df = pd.DataFrame()
-        else:
-            out_dir = cfg.paths.net_value_unique_date
-            out_dir.mkdir(parents=True, exist_ok=True)
-            df_out.to_csv(out_dir / "merged_net_value_with_sum.csv", index=False)
-            pd.DataFrame().to_csv(out_dir / "portfolio_orders.csv", index=False)
-            pd.DataFrame().to_csv(out_dir / "portfolio_fills.csv", index=False)
         return BrokerPortfolioResult(
             merged_df=df_out,
             orders_df=pd.DataFrame(),
@@ -301,7 +290,7 @@ def run_broker_portfolio(
     price_meta: dict[str, dict[str, Any]] = {}
     codes = sorted({str(plan.stock_code).strip() for plan in plans}, key=str.casefold)
     for code in codes:
-        df_price = load_price_df(code, store=store, cfg=cfg)
+        df_price = load_price_df(code, cfg=cfg, price_frames=price_frames)
         price_meta[code] = _build_price_meta(df_price)
 
     constraints = cfg.trade_constraints
@@ -680,17 +669,6 @@ def run_broker_portfolio(
         df_out["position_value"] = risk_equity * effective_ratio
         df_out["cash"] = risk_equity - df_out["position_value"]
         df_out["utilization_rate"] = effective_ratio
-
-    if fast_pipeline:
-        store.portfolio.merged_net_value_df = df_out.copy()
-        store.portfolio.portfolio_orders_df = orders_df
-        store.portfolio.portfolio_fills_df = fills_df
-    else:
-        out_dir = cfg.paths.net_value_unique_date
-        out_dir.mkdir(parents=True, exist_ok=True)
-        df_out.to_csv(out_dir / "merged_net_value_with_sum.csv", index=False)
-        orders_df.to_csv(out_dir / "portfolio_orders.csv", index=False)
-        fills_df.to_csv(out_dir / "portfolio_fills.csv", index=False)
 
     return BrokerPortfolioResult(
         merged_df=df_out,

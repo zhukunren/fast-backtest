@@ -1,0 +1,298 @@
+"""
+Worker lifecycle helpers for batch backtest orchestration.
+"""
+from __future__ import annotations
+
+from collections import OrderedDict
+from collections.abc import Mapping
+from dataclasses import is_dataclass, replace
+import os
+from pathlib import Path
+
+import pandas as pd
+
+from core.constants import DIRECTION_BUY, SIGNAL_COL_DIRECTION
+from core.exceptions import ConfigurationError
+from core.output_utils import is_fast_pipeline
+from core.runtime_reset import reset_runtime_state
+from core.strategy_runtime import load_strategy_cached
+
+from .engine_one_stock import backtest_one_stock
+
+
+reset_all = reset_runtime_state
+
+_BATCH_WORKER_PARAMS: dict[str, object] = {}
+_BATCH_WORKER_SHARED_PROXY: object | None = None
+_BATCH_WORKER_SHARED_PROXY_KEY: tuple[tuple[str, str], ...] | None = None
+_BATCH_WORKER_STRATEGY_KEY: tuple[str | None, str, str, int] | None = None
+
+
+def _compact_batch_price_payload(price_df: pd.DataFrame | None) -> pd.DataFrame | None:
+    if not isinstance(price_df, pd.DataFrame) or price_df.empty:
+        return None
+    payload = price_df
+    if SIGNAL_COL_DIRECTION in payload.columns:
+        buy_mask = (payload[SIGNAL_COL_DIRECTION] == DIRECTION_BUY).to_numpy(dtype=bool, copy=False)
+        if buy_mask.any():
+            first_buy_pos = int(buy_mask.argmax())
+            if first_buy_pos > 0:
+                payload = payload.iloc[first_buy_pos:]
+    if not isinstance(payload.index, pd.RangeIndex):
+        payload = payload.reset_index(drop=True)
+    payload.attrs["_normalized_price_frame"] = True
+    return payload
+
+
+class _WorkerSharedPriceCacheProxy:
+    def __init__(self, shared_cache: object, *, max_entries: int = 128) -> None:
+        self._shared_cache = shared_cache
+        self._max_entries = max(1, int(max_entries))
+        self._cache: OrderedDict[tuple[str, str, str], pd.DataFrame] = OrderedDict()
+
+    def slice_df(self, stock_code: str, start_date: str, end_date: str) -> pd.DataFrame | None:
+        key = (str(stock_code).strip(), str(start_date), str(end_date))
+        base_df = self._cache.get(key)
+        if base_df is None:
+            base_df = self._shared_cache.slice_df(key[0], key[1], key[2])
+            if base_df is None:
+                return None
+            self._cache[key] = base_df
+            if len(self._cache) > self._max_entries:
+                self._cache.popitem(last=False)
+        else:
+            self._cache.move_to_end(key)
+
+        if bool(getattr(pd.options.mode, "copy_on_write", False)):
+            return base_df.copy(deep=False)
+        return base_df.copy(deep=True)
+
+
+def _worker_df_cache_limit(
+    *,
+    price_cache: object | None = None,
+    stock_count: int = 0,
+    n_jobs: int = 1,
+) -> int:
+    raw = os.environ.get("BATCH_PRICE_DF_CACHE_SIZE")
+    if raw is not None and str(raw).strip():
+        try:
+            return max(1, int(str(raw).strip()))
+        except Exception:
+            pass
+
+    total_entries = max(0, int(stock_count or 0))
+    if total_entries <= 0:
+        try:
+            total_entries = max(0, int(len(price_cache)))  # type: ignore[arg-type]
+        except Exception:
+            total_entries = 0
+    if total_entries <= 0:
+        return 128
+
+    worker_count = max(1, int(n_jobs or 1))
+    per_worker = max(1, (total_entries + worker_count - 1) // worker_count)
+    buffer_entries = max(16, per_worker // 8)
+    return max(128, min(total_entries, per_worker + buffer_entries))
+
+
+def _build_parallel_worker_cfg(cfg, *, fast_pipeline: bool, write_outputs: bool):
+    if write_outputs or (not fast_pipeline) or (not is_dataclass(cfg)):
+        return cfg
+    try:
+        repo_root = Path(getattr(cfg.paths, "repo_root"))
+        stable_root = repo_root / "output" / "_batch_worker_shared"
+        return replace(
+            cfg,
+            strategy=replace(cfg.strategy, module=""),
+            paths=replace(
+                cfg.paths,
+                data_root=stable_root,
+                signal_data=stable_root / "signal_data",
+                stock_data=stable_root / "stock_data",
+                trade_data=stable_root / "trade_data",
+                return_date=stable_root / "return_date",
+                return_date_with_returns=stable_root / "return_date_with_returns",
+                net_value_unique_date=stable_root / "net_value_unique_date",
+            ),
+        )
+    except Exception:
+        return cfg
+
+
+def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None:
+    global _BATCH_WORKER_STRATEGY_KEY
+    params = _BATCH_WORKER_PARAMS
+    if not params:
+        raise RuntimeError("batch worker params not initialized")
+
+    module_key = str(strategy_module_name or "").strip() or None
+    cfg = params.get("cfg")
+    runtime_key = (
+        module_key,
+        str(params.get("start_time") or ""),
+        str(params.get("end_time") or ""),
+        int(getattr(getattr(cfg, "backtest", None), "offset_days", 0) or 0),
+    )
+    if _BATCH_WORKER_STRATEGY_KEY != runtime_key:
+        if _BATCH_WORKER_STRATEGY_KEY is not None:
+            reset_all(
+                strategy=params.get("strategy"),
+                clear_strategy_cache=True,
+            )
+        strategy = None
+        trade_func = params.get("trade_func")
+        if module_key:
+            strategy = load_strategy_cached(module_key)
+            trade_func = getattr(strategy, "trade_function", None)
+            if not callable(trade_func):
+                raise ConfigurationError(f"策略缺少可调用的 trade_function: {module_key}")
+        params["strategy"] = strategy
+        params["trade_func"] = trade_func
+        params["strategy_module_name"] = strategy_module_name
+        _BATCH_WORKER_STRATEGY_KEY = runtime_key
+    params["spec"] = spec
+
+
+def _init_batch_worker(
+    start_time: str,
+    end_time: str,
+    trade_func: callable | None,
+    compute_metrics: bool,
+    return_payload: bool,
+    return_status: bool,
+    execution_policy,
+    resolved_window,
+    aggregate_t1_stats: bool,
+    offset_clamp_log: bool,
+    cfg,
+    price_cache: object | None,
+    worker_df_cache_limit: int | None,
+    stock_industry_map: Mapping[str, object] | None = None,
+) -> None:
+    global _BATCH_WORKER_PARAMS, _BATCH_WORKER_SHARED_PROXY, _BATCH_WORKER_SHARED_PROXY_KEY, _BATCH_WORKER_STRATEGY_KEY
+    worker_price_cache = price_cache
+    if hasattr(pd.options.mode, "copy_on_write"):
+        pd.options.mode.copy_on_write = True
+    if hasattr(price_cache, "slice_df") and hasattr(price_cache, "signature"):
+        cache_key = price_cache.signature()
+        if _BATCH_WORKER_SHARED_PROXY is None or _BATCH_WORKER_SHARED_PROXY_KEY != cache_key:
+            _BATCH_WORKER_SHARED_PROXY = _WorkerSharedPriceCacheProxy(
+                price_cache,
+                max_entries=int(worker_df_cache_limit or 128),
+            )
+            _BATCH_WORKER_SHARED_PROXY_KEY = cache_key
+        worker_price_cache = _BATCH_WORKER_SHARED_PROXY
+    else:
+        _BATCH_WORKER_SHARED_PROXY = None
+        _BATCH_WORKER_SHARED_PROXY_KEY = None
+
+    _BATCH_WORKER_STRATEGY_KEY = None
+    _BATCH_WORKER_PARAMS = {
+        "start_time": start_time,
+        "end_time": end_time,
+        "trade_func": trade_func,
+        "compute_metrics": compute_metrics,
+        "return_payload": return_payload,
+        "return_status": return_status,
+        "execution_policy": execution_policy,
+        "resolved_window": resolved_window,
+        "strategy_module_name": None,
+        "aggregate_t1_stats": aggregate_t1_stats,
+        "offset_clamp_log": offset_clamp_log,
+        "cfg": cfg,
+        "spec": None,
+        "price_cache": worker_price_cache,
+        "stock_industry_map": dict(stock_industry_map or {}),
+        "strategy": None,
+    }
+
+
+def _run_batch_single_stock(
+    stock_code: str,
+    start_time: str,
+    end_time: str,
+    trade_func: callable | None,
+    *,
+    strategy=None,
+    compute_metrics: bool,
+    return_payload: bool,
+    return_status: bool,
+    execution_policy=None,
+    resolved_window=None,
+    strategy_module_name: str | None = None,
+    aggregate_t1_stats: bool = True,
+    offset_clamp_log: bool = False,
+    cfg=None,
+    spec=None,
+    price_cache: object | None = None,
+    stock_industry_map: Mapping[str, object] | None = None,
+):
+    item = backtest_one_stock(
+        stock_code,
+        start_time,
+        end_time,
+        trade_func,
+        strategy=strategy,
+        compute_metrics=compute_metrics,
+        return_payload=return_payload,
+        return_status=return_status,
+        execution_policy=execution_policy,
+        resolved_window=resolved_window,
+        strategy_module_name=strategy_module_name,
+        aggregate_t1_stats=aggregate_t1_stats,
+        offset_clamp_log=offset_clamp_log,
+        include_detail_outputs=False,
+        cfg=cfg,
+        spec=spec,
+        price_cache=price_cache,
+        stock_industry_map=stock_industry_map,
+    )
+    if not return_payload or not isinstance(item, dict) or "summary" not in item:
+        return item
+    return {
+        "summary": item["summary"],
+        "stock_code": item.get("stock_code"),
+        "signal_df": item.get("signal_df"),
+        "price_df": _compact_batch_price_payload(item.get("price_df")),
+    }
+
+
+def _run_batch_single_stock_worker(stock_code: str, strategy_module_name: str | None, spec):
+    _ensure_batch_worker_runtime(strategy_module_name, spec)
+    params = _BATCH_WORKER_PARAMS
+    return _run_batch_single_stock(
+        stock_code,
+        params["start_time"],
+        params["end_time"],
+        params["trade_func"],
+        strategy=params.get("strategy"),
+        compute_metrics=bool(params["compute_metrics"]),
+        return_payload=bool(params["return_payload"]),
+        return_status=bool(params["return_status"]),
+        execution_policy=params["execution_policy"],
+        resolved_window=params["resolved_window"],
+        strategy_module_name=params["strategy_module_name"],
+        aggregate_t1_stats=bool(params["aggregate_t1_stats"]),
+        offset_clamp_log=bool(params["offset_clamp_log"]),
+        cfg=params["cfg"],
+        spec=params["spec"],
+        price_cache=params["price_cache"],
+        stock_industry_map=params.get("stock_industry_map"),
+    )
+
+
+__all__ = [
+    "_BATCH_WORKER_PARAMS",
+    "_BATCH_WORKER_SHARED_PROXY",
+    "_BATCH_WORKER_SHARED_PROXY_KEY",
+    "_BATCH_WORKER_STRATEGY_KEY",
+    "_WorkerSharedPriceCacheProxy",
+    "_build_parallel_worker_cfg",
+    "_ensure_batch_worker_runtime",
+    "_init_batch_worker",
+    "_run_batch_single_stock",
+    "_run_batch_single_stock_worker",
+    "_worker_df_cache_limit",
+    "reset_all",
+]

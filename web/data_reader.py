@@ -1,7 +1,7 @@
 """
 Read backtest output data for all strategy directories.
 
-Strategy list is anchored to .py files in builtin/generated/custom/qualified.
+Strategy list is anchored to .py files in builtin/generated/custom/validated.
 For each strategy, the latest completed run (if any) is looked up from run_meta.
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ def _strategy_dirs() -> list[tuple[str, Path]]:
         ("strategies.builtin", root / "strategies" / "builtin"),
         ("strategies.generated", root / "strategies" / "generated"),
         ("strategies.custom", root / "strategies" / "custom"),
-        ("strategies.qualified", root / "strategies" / "qualified"),
+        ("strategies.validated", root / "strategies" / "validated"),
     ]
 
 
@@ -129,7 +129,7 @@ _SKIP_STEMS = {"__init__", "common", "offline_smoke", "guardrails"}
 
 def list_strategies(output_root: Path | None = None) -> list[dict[str, Any]]:
     """
-    Scan all strategy directories (builtin/generated/custom/qualified).
+    Scan all strategy directories (builtin/generated/custom/validated).
     Each entry enriched with latest completed run results (if any).
     Strategies with results sorted first (by return desc), then unrun ones.
     """

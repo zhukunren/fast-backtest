@@ -147,7 +147,7 @@ broker 在“无交易计划”分支会显式写空文件，但在正常结束�
 **建议**
 
 1. broker 每次运行都覆盖写出 `portfolio_orders.csv` 与 `portfolio_fills.csv`，哪怕为空。
-2. fast pipeline 下也应显式写入空的 `store.portfolio.portfolio_orders_df` / `portfolio_fills_df`。
+2. fast pipeline 下也应显式返回空的 `PortfolioStageResult.portfolio_orders_df` / `portfolio_fills_df`。
 3. 补回归测试：连续两次运行，第二次零成交，确认 assess 不会读取第一次的成交文件。
 
 ---

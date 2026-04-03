@@ -3,7 +3,6 @@ Rolling portfolio allocation from TopN daily signals.
 """
 from __future__ import annotations
 
-import os
 import sys
 from typing import Any, Dict, Optional
 
@@ -14,26 +13,19 @@ from core.constants import (
     COL_STOCK_CODE,
     COL_TRADE_DATE,
 )
-from core.global_store import MemoryStore, require_store
-from core.invariants import assert_sorted_unique
 from core.constants import DIRECTION_SELL, FLOAT_TOLERANCE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.exceptions import PriceDataError
 from core.logging import log_info, log_warn
 from core.market_rules import infer_limit_pct
-from core.output_utils import is_fast_pipeline, should_write_outputs
+from core.output_utils import is_fast_pipeline
 from core.price_cache import PriceDataCache
+from ..constraints import HardRuleConstraint, DiversifyConstraint
 
 from ..context import BacktestContext
 from ..portfolio_signals import prepare_portfolio_signals
+from ..results import AllocationBuildResult
 from .reentry_policy import EmptyReentryController
-
-
-def clear_folder(folder_path: str) -> None:
-    for filename in sorted(os.listdir(folder_path), key=str.casefold):
-        file_path = os.path.join(folder_path, filename)
-        if os.path.isfile(file_path):
-            os.remove(file_path)
 
 
 class _NullProgressBar:
@@ -143,18 +135,33 @@ def _build_candidate_records_by_date(
     }
 
 
+def _append_empty_slot_row(rows: list[dict], *, next_date: pd.Timestamp) -> None:
+    rows.append(
+        {
+            COL_TRADE_DATE: next_date,
+            COL_STOCK_CODE: None,
+            "open": np.nan,
+            "close": np.nan,
+            "high": np.nan,
+            "low": np.nan,
+            SIGNAL_COL_DIRECTION: None,
+            "volume": np.nan,
+        }
+    )
+
+
 def build_trade_segments(
     *,
-    store: MemoryStore,
-    clear_outputs: bool = True,
     signal_df: Optional[pd.DataFrame] = None,
+    candidate_df: Optional[pd.DataFrame] = None,
+    price_frames: dict[str, pd.DataFrame] | None = None,
     trade_days: Optional[pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame] = None,
     trade_func=None,
     execution_policy=None,
     ctx: BacktestContext | None = None,
     cfg=None,
     spec=None,
-) -> Dict[str, pd.DataFrame]:
+) -> AllocationBuildResult:
     execution_policy = execution_policy or getattr(ctx, "execution_policy", None)
     if execution_policy is None:
         raise DataValidationError(
@@ -164,19 +171,7 @@ def build_trade_segments(
     if cfg is None:
         raise DataValidationError("build_trade_segments 需要显式传入 cfg（或提供包含 cfg 的 ctx）。")
     fast_pipeline = is_fast_pipeline(cfg)
-    write_outputs = should_write_outputs(cfg)
     allow_missing_stock_data = bool(cfg.run.allow_missing_stock_data)
-    store = require_store(store, name="build_trade_segments")
-
-    folders = [str(cfg.paths.return_date), str(cfg.paths.return_date_with_returns)]
-    if clear_outputs:
-        if fast_pipeline:
-            store.portfolio.return_date_dict.clear()
-            store.portfolio.return_date_with_returns_dict.clear()
-        else:
-            for folder in folders:
-                if os.path.isdir(folder):
-                    clear_folder(folder)
 
     log_info("生成滚动交易列表中...")
 
@@ -192,7 +187,7 @@ def build_trade_segments(
         trade_days,
         spec=spec,
         cfg=cfg,
-        store=store,
+        candidate_df=candidate_df,
         fast_pipeline=fast_pipeline,
         buy_timing=buy_timing,
     )
@@ -280,8 +275,7 @@ def build_trade_segments(
 
     price_cache = PriceDataCache(
         cfg=cfg,
-        store=store,
-        use_store=fast_pipeline,
+        frames=price_frames,
         allow_missing=allow_missing_stock_data,
     )
 
@@ -289,10 +283,6 @@ def build_trade_segments(
         return price_cache.get(code, allow_missing=allow_missing_stock_data)
 
     cons = cfg.trade_constraints
-    cons_enable_no_trade = bool(cons.enable_no_trade_day)
-    cons_enable_limit = bool(cons.enable_limit)
-    cons_require_next_bar = bool(cons.require_next_bar)
-    buy_is_signal_close = buy_timing == "signal_close"
     price_meta_cache: Dict[str, Dict[str, Any]] = {}
 
     def _get_price_meta(code: str, price_df: pd.DataFrame) -> Dict[str, Any]:
@@ -328,60 +318,6 @@ def build_trade_segments(
         price_meta_cache[code] = meta
         return meta
 
-    def _check_tradable_fast(meta: Dict[str, Any], idx: int) -> tuple[bool, str]:
-        exec_idx = idx if buy_is_signal_close else idx + 1
-        prev_idx = idx - 1 if buy_is_signal_close else idx
-        if exec_idx > meta["last_idx"]:
-            return False, "missing_price"
-        prev_close = meta["close"][prev_idx] if 0 <= prev_idx <= meta["last_idx"] else np.nan
-        open_price = meta["open"][exec_idx]
-        high_price = meta["high"][exec_idx]
-        low_price = meta["low"][exec_idx]
-        close_price = meta["close"][exec_idx]
-        volume_arr = meta["volume"]
-        volume = volume_arr[exec_idx] if volume_arr is not None else None
-
-        prev_close_ok = buy_is_signal_close or np.isfinite(prev_close)
-        if not (
-            prev_close_ok
-            and np.isfinite(open_price)
-            and np.isfinite(high_price)
-            and np.isfinite(low_price)
-            and np.isfinite(close_price)
-        ):
-            if cons_require_next_bar:
-                return False, "missing_price"
-            return True, "missing_price"
-
-        if cons_enable_no_trade:
-            no_trade = (
-                abs(open_price) <= FLOAT_TOLERANCE
-                or abs(high_price) <= FLOAT_TOLERANCE
-                or abs(low_price) <= FLOAT_TOLERANCE
-                or abs(close_price) <= FLOAT_TOLERANCE
-            )
-            if not no_trade:
-                if volume is None:
-                    no_trade = True
-                else:
-                    vol_f = float(volume)
-                    if (not np.isfinite(vol_f)) or vol_f <= FLOAT_TOLERANCE:
-                        no_trade = True
-            if no_trade:
-                return False, "no_trade_day"
-
-        if cons_enable_limit:
-            is_flat = (
-                abs(open_price - high_price) <= FLOAT_TOLERANCE
-                and abs(high_price - low_price) <= FLOAT_TOLERANCE
-                and abs(low_price - close_price) <= FLOAT_TOLERANCE
-            )
-            if is_flat and np.isfinite(prev_close) and prev_close > FLOAT_TOLERANCE:
-                limit_up = prev_close * (1.0 + meta["limit_up_pct"])
-                if close_price >= limit_up - FLOAT_TOLERANCE:
-                    return False, "limit_locked"
-
-        return True, "ok"
 
     def _append_segment_rows(
         rows: list[dict],
@@ -454,10 +390,14 @@ def build_trade_segments(
     group_cap_deferred = 0
     group_cap_relax_assign = 0
     group_cap_strict_reject = 0
+    hard_cons = HardRuleConstraint(buy_timing=buy_timing)
+    div_cons = DiversifyConstraint(max_per_group=max_per_group_per_day) if use_group_cap else None
+    check_meta = hard_cons.check_meta
+    check_group = div_cons.check_group if div_cons is not None else None
     load_price_df = _load_price_df
     get_price_meta = _get_price_meta
-    check_tradable_fast = _check_tradable_fast
     append_segment_rows = _append_segment_rows
+    append_empty_slot_row = _append_empty_slot_row
     schedule_slot = _schedule_slot
     with _make_progress_bar(cfg=cfg, total=total, desc="处理中") as pbar:
         slot_count = len(keys)
@@ -510,16 +450,18 @@ def build_trade_segments(
                         if sig_idx < len(signals):
                             code, group_key = signals[sig_idx]
                             sig_idx += 1
-                            if (
-                                use_group_cap
-                                and group_assign_count.get(group_key, 0) >= max_per_group_per_day
-                            ):
-                                group_cap_deferred += 1
-                                if group_cap_fallback == "relax":
-                                    deferred_signals.append((code, group_key))
-                                else:
-                                    group_cap_strict_reject += 1
-                                continue
+                            if check_group is not None:
+                                ok, _ = check_group(
+                                    group_key=group_key,
+                                    group_assign_count=group_assign_count,
+                                )
+                                if not ok:
+                                    group_cap_deferred += 1
+                                    if group_cap_fallback == "relax":
+                                        deferred_signals.append((code, group_key))
+                                    else:
+                                        group_cap_strict_reject += 1
+                                    continue
                         elif use_group_cap and group_cap_fallback == "relax" and deferred_idx < len(deferred_signals):
                             code, group_key = deferred_signals[deferred_idx]
                             deferred_idx += 1
@@ -559,7 +501,7 @@ def build_trade_segments(
                             skip_missing_price += 1
                             continue
 
-                        ok, reason = check_tradable_fast(meta, idx)
+                        ok, reason = check_meta(meta=meta, idx=idx, cons_cfg=cons)
                         if not ok:
                             if reason == "no_trade_day":
                                 skip_no_trade += 1
@@ -604,7 +546,7 @@ def build_trade_segments(
                                 force_sell_at_end=force_sell_end,
                             )
 
-                        if use_group_cap:
+                        if check_group is not None:
                             group_assign_count[group_key] = group_assign_count.get(group_key, 0) + 1
                             if relax_phase:
                                 group_cap_relax_assign += 1
@@ -612,18 +554,7 @@ def build_trade_segments(
                         break
 
                 if not assigned and next_date is not None:
-                    rows.append(
-                        {
-                            COL_TRADE_DATE: next_date,
-                            COL_STOCK_CODE: None,
-                            "open": np.nan,
-                            "close": np.nan,
-                            "high": np.nan,
-                            "low": np.nan,
-                            SIGNAL_COL_DIRECTION: None,
-                            "volume": np.nan,
-                        }
-                    )
+                    append_empty_slot_row(rows, next_date=next_date)
 
                 if next_date is not None:
                     schedule_slot(slot_idx)
@@ -633,15 +564,6 @@ def build_trade_segments(
             pbar.update(slot_count)
 
     out = {name: pd.DataFrame(rows, columns=out_cols) for name, rows in dfs_rows.items()}
-
-    if fast_pipeline:
-        store.portfolio.return_date_dict.clear()
-        store.portfolio.return_date_dict.update(out)
-    elif write_outputs:
-        os.makedirs(cfg.paths.return_date, exist_ok=True)
-        for name, df_out in out.items():
-            df_out.to_csv(os.path.join(str(cfg.paths.return_date), f"{name}.csv"), index=False)
-        log_info("滚动交易列表已保存")
 
     skipped_total = skip_missing_price + skip_no_next_bar + skip_no_trade + skip_limit
     if skipped_total > 0 or warn_missing_price > 0:
@@ -671,10 +593,9 @@ def build_trade_segments(
             parts.append(f"放宽回补 {group_cap_relax_assign}")
         log_info("滚动分散约束结果：" + "，".join(parts) + "。")
 
-    return out
+    return AllocationBuildResult(trading_dfs=out)
 
 
 __all__ = [
     "build_trade_segments",
-    "clear_folder",
 ]

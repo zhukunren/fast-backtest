@@ -10,6 +10,10 @@
 - 共享 helper 优先放在 `research/common/`
 - 长期保留的研究探针源码放在 `research/probes/`
 - 新实验默认输出到 `research/_runs/`
+- `research/` 可通过 `python -m research ...` 作为独立子系统入口运行
+- `research/requirements.txt` 作为 research 子系统的单独依赖入口
+- 顶层 `research/*.py` 只保留真实可运行入口或研究编排模块，不再保留策略 wrapper
+- `research.strategies.*` 与 `research.searches.*` 是唯一真实实现路径
 
 当前已迁入：
 
@@ -17,7 +21,6 @@
 - 参数搜索 / exhaustive scan / distinct scan 脚本
 - `common/strategy_proxy.py`
 - `common/style_common.py`
-- `common/shared_price_cache.py`
 - `common/board_leader_common.py`
 - `probes/` 下的研究探针源码
 
@@ -27,17 +30,33 @@
 - 旧的 probe runtime 运行产物已收口到 `research/_runs/`
 - 以当前代码为准，新增研究流程只向 `research/_runs/` 写入产物
 - `research/common/strategy_proxy.py` 负责研究域内部的路径/pyc 策略装配；主运行时 loader 不再承担函数式兼容
+- `python -m research list` 现在只暴露真正定义 `main()` 的顶层入口，不会再枚举内部代理模块
 
 Research layout:
 
 - `research/strategies/` - strategy definition modules used for research iteration.
+- `research/search_*.py` - retained search/batch-evaluation entry modules moved out of `tools/`.
 - `research/searches/` - grouped batch-search packages and slot-search helpers.
 - `research/probes/` - probe sources and probe-only artifacts.
 - `research/common/` - shared helpers for research-only workflows.
 - `research/_runs/` - runtime outputs for research jobs.
+- `research/strategies/` - canonical research strategy definition modules.
+
+统一入口：
+
+```powershell
+python -m research list
+python -m research run search_broad_template_candidates
+python -m research run search_focus_medium_frontier -- --help
+```
+
+依赖安装：
+
+```powershell
+pip install -r research/requirements.txt
+```
 
 Compatibility note:
 
-- Legacy top-level `research/*.py` strategy modules remain as thin wrappers during the transition.
-- Legacy `research/slot_search_*` packages remain as compatibility package shells that point to `research/searches/`.
+- Top-level `research/search_*.py` search entries are now the real implementations; `tools/` no longer carries research-search code.
 - `research/searches/slot_search_*` now resolves source strategies from stable modules, not from historical `_runs/.../strategies/*.py` snapshots.

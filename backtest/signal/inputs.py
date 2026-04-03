@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from core.dataframe_schema import normalize_signal_frame
 from core.exceptions import DataValidationError
-from core.schema import normalize_signal_frame
 from core.schema import SIGNAL_NORMALIZED_ATTR
 from data import get_trade_days_cached
 

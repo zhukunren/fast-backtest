@@ -13,7 +13,6 @@ if str(ROOT) not in sys.path:
 from backtest.constraints import is_tradable
 from backtest.signal.processor import _precheck_tradable
 from core.constants import DIRECTION_BUY
-from core.global_store import create_store
 
 
 def _fake_cfg(stock_data_dir: str | Path, *, require_next_bar: bool):
@@ -105,9 +104,9 @@ def test_precheck_allows_missing_price_file_when_require_next_bar_false(tmp_path
     stock_data_dir.mkdir(parents=True, exist_ok=True)
 
     cfg_allow = _fake_cfg(stock_data_dir, require_next_bar=False)
-    out = _precheck_tradable(df, store=create_store(), cfg=cfg_allow)
+    out = _precheck_tradable(df, cfg=cfg_allow)
     assert len(out) == 1
 
     cfg_block = _fake_cfg(stock_data_dir, require_next_bar=True)
-    out = _precheck_tradable(df, store=create_store(), cfg=cfg_block)
+    out = _precheck_tradable(df, cfg=cfg_block)
     assert len(out) == 0

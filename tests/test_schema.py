@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.schema import normalize_signal_frame, normalize_trade_output, normalize_price_frame
+from core.dataframe_schema import normalize_price_frame, normalize_signal_frame, normalize_trade_output
 
 
 def main() -> int:

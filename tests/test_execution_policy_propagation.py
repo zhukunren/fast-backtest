@@ -16,7 +16,6 @@ if str(ROOT) not in sys.path:
 from backtest.netvalue.positions import add_position_and_returns_cash
 from backtest.allocation.allocator import build_trade_segments
 from config import get_config
-from core.global_store import create_store
 from core.exceptions import ConfigurationError, DataValidationError
 
 
@@ -78,7 +77,7 @@ def _fake_cfg():
 
 def test_build_trade_segments_requires_execution_policy():
     with _with_test_env():
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03"), pd.Timestamp("2024-01-04")]
         signal_df = pd.DataFrame(
             {
@@ -88,7 +87,7 @@ def test_build_trade_segments_requires_execution_policy():
                 "score": [1.0],
             }
         )
-        store.prices.stock_data_dict["AAA.SZ"] = pd.DataFrame(
+        price_frames["AAA.SZ"] = pd.DataFrame(
             {
                 "trade_date": trade_days,
                 "stock_code": ["AAA.SZ"] * len(trade_days),
@@ -103,7 +102,7 @@ def test_build_trade_segments_requires_execution_policy():
 
         with pytest.raises(DataValidationError, match="execution_policy 不能为空"):
             build_trade_segments(
-                store=store,
+                price_frames=price_frames,
                 signal_df=signal_df,
                 trade_days=trade_days,
                 trade_func=lambda df: df,

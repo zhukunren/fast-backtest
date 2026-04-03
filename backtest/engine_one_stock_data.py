@@ -1,0 +1,256 @@
+"""
+Data/window/output helpers for the single-stock backtest pipeline.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+import os
+from pathlib import Path
+import time
+from typing import Any
+
+import pandas as pd
+
+from core.constants import COL_TRADE_DATE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO
+from core.exceptions import DataValidationError, PriceDataError
+from core.logging import log_info
+from data import compute_trade_date_offset, get_trade_days_cached, read_ohlcv_from_mysql
+
+
+_EXPECTED_MISSING_DATA_HINTS = (
+    "查询结果为空",
+    "stock_data 文件不存在",
+    "本地行情文件不存在",
+    "表不存在",
+    "no such table",
+)
+
+
+def _is_expected_missing_data_error(exc: Exception) -> bool:
+    if isinstance(exc, (FileNotFoundError, PriceDataError)):
+        return True
+    msg = str(exc).lower()
+    return any(hint.lower() in msg for hint in _EXPECTED_MISSING_DATA_HINTS)
+
+
+def _is_probable_index_code(stock_code: str) -> bool:
+    code = str(stock_code or "").strip().upper()
+    if "." not in code:
+        return False
+    raw, market = code.split(".", 1)
+    if len(raw) != 6 or not raw.isdigit():
+        return False
+    if market == "SH" and raw.startswith("000"):
+        return True
+    if market == "SZ" and raw.startswith("399"):
+        return True
+    return False
+
+
+def _check_trade_calendar(
+    df: pd.DataFrame,
+    *,
+    stock_code: str,
+    start_eval: pd.Timestamp | None,
+    end_eval: pd.Timestamp | None,
+    start_ts: pd.Timestamp,
+    end_ts: pd.Timestamp,
+    cfg,
+) -> None:
+    if not bool(cfg.run.check_trade_calendar):
+        return
+    if bool(cfg.run.quiet):
+        return
+    try:
+        if COL_TRADE_DATE not in df.columns:
+            raise DataValidationError(f"缺少 {COL_TRADE_DATE} 列")
+        df_days = df[COL_TRADE_DATE]
+        if not pd.api.types.is_datetime64_any_dtype(df_days):
+            df_days = pd.to_datetime(df_days, errors="raise").dt.normalize()
+        if df_days.isna().any():
+            raise DataValidationError(f"{COL_TRADE_DATE} 存在 NaT")
+
+        check_start = start_eval if start_eval is not None else start_ts
+        check_end = end_eval if end_eval is not None else end_ts
+        trade_days = get_trade_days_cached(
+            check_start.strftime("%Y%m%d"),
+            check_end.strftime("%Y%m%d"),
+            exchange=cfg.tushare.exchange or "",
+            cfg=cfg,
+        )
+        if trade_days:
+            actual_days = set(df_days.tolist())
+            missing = [d for d in trade_days if d not in actual_days]
+            missing_ratio = len(missing) / len(trade_days)
+            warn_ratio = float(cfg.run.trade_calendar_missing_warn_ratio or DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO)
+            if missing_ratio >= warn_ratio:
+                sample = [d.strftime("%Y%m%d") for d in missing[:5]]
+                log_info(
+                    f"[CALENDAR_GAP] stock={stock_code} expected={len(trade_days)} "
+                    f"missing={len(missing)} ratio={missing_ratio:.4f} sample={sample}"
+                )
+    except Exception as exc:
+        log_info(f"[CALENDAR_GAP] stock={stock_code} check_failed={exc}")
+
+
+def _collect_warmup_shortfall(
+    df: pd.DataFrame,
+    *,
+    stock_code: str,
+    start_eval: pd.Timestamp | None,
+    offset_days: int,
+) -> dict | None:
+    if offset_days <= 0 or COL_TRADE_DATE not in df.columns or start_eval is None:
+        return None
+    td_series = df[COL_TRADE_DATE]
+    if not pd.api.types.is_datetime64_any_dtype(td_series):
+        td_series = pd.to_datetime(td_series, errors="raise").dt.normalize()
+    if td_series.isna().any():
+        bad = df.loc[td_series.isna()].head(5).to_dict(orient="records")
+        raise DataValidationError(f"{stock_code}: {COL_TRADE_DATE} 存在 NaT（示例：{bad}）")
+    pre_count = int((td_series < start_eval).sum())
+    if pre_count >= offset_days:
+        return None
+    actual_start = td_series.min()
+    actual_end = td_series.max()
+    actual_start_str = actual_start.strftime("%Y%m%d") if pd.notna(actual_start) else ""
+    actual_end_str = actual_end.strftime("%Y%m%d") if pd.notna(actual_end) else ""
+    return {
+        "stock_code": stock_code,
+        "pre_count": int(pre_count),
+        "offset_days": int(offset_days),
+        "actual_start": actual_start_str,
+        "actual_end": actual_end_str,
+    }
+
+
+def _write_signal_and_price_outputs(
+    *,
+    cfg,
+    write_outputs: bool,
+    stock_code: str,
+    signal_payload: pd.DataFrame,
+    df_price: pd.DataFrame,
+) -> None:
+    if write_outputs:
+        os.makedirs(cfg.paths.signal_data, exist_ok=True)
+        signal_payload.to_csv(
+            str(Path(cfg.paths.signal_data) / f"{stock_code}_signal.csv"),
+            index=False,
+        )
+
+    if write_outputs:
+        os.makedirs(cfg.paths.stock_data, exist_ok=True)
+        df_price.to_csv(
+            str(Path(cfg.paths.stock_data) / f"{stock_code}_data.csv"),
+            index=False,
+        )
+
+
+def _resolve_trade_window(
+    *,
+    cfg,
+    stock_code: str,
+    start_time: str,
+    end_time: str,
+    offset_days: int,
+    offset_clamp_log: bool | None = None,
+) -> tuple[str, str, pd.Timestamp | None, pd.Timestamp | None]:
+    start_eval = None
+    end_eval = None
+    if offset_days > 0:
+        start_eval = pd.to_datetime(start_time, format="%Y%m%d", errors="raise").normalize()
+        end_eval = pd.to_datetime(end_time, format="%Y%m%d", errors="raise").normalize()
+
+    start_time_read = start_time
+    end_time_read = end_time
+    if offset_days > 0:
+        start_time_read, end_time_read = compute_trade_date_offset(
+            start_time,
+            end_time,
+            offset_days,
+            cfg=cfg,
+            exchange=cfg.tushare.exchange,
+            cal_start=cfg.tushare.trade_cal_start,
+            cal_end=cfg.tushare.trade_cal_end,
+            allow_clamp=True,
+            stock_code=stock_code,
+            offset_clamp_log=offset_clamp_log,
+        )
+
+    return start_time_read, end_time_read, start_eval, end_eval
+
+
+def _read_price_df(
+    *,
+    stock_code: str,
+    start_time_read: str,
+    end_time_read: str,
+    cfg=None,
+    price_cache: Any | None = None,
+) -> tuple[pd.DataFrame, float]:
+    t_read_start = time.perf_counter()
+    cached_df = None
+    if price_cache is not None:
+        if hasattr(price_cache, "slice_df"):
+            cached_df = price_cache.slice_df(
+                str(stock_code).strip(),
+                start_time_read,
+                end_time_read,
+            )
+        elif isinstance(price_cache, Mapping):
+            cached_df = price_cache.get(str(stock_code).strip())
+    if cached_df is not None:
+        if COL_TRADE_DATE not in cached_df.columns:
+            raise DataValidationError(f"{stock_code}: price_cache 缺少 trade_date 列。")
+        if hasattr(price_cache, "slice_df"):
+            df = cached_df.reset_index(drop=True)
+        else:
+            start_ts = pd.to_datetime(start_time_read, format="%Y%m%d", errors="raise").normalize()
+            end_ts = pd.to_datetime(end_time_read, format="%Y%m%d", errors="raise").normalize()
+            trade_dates = cached_df[COL_TRADE_DATE]
+            if not pd.api.types.is_datetime64_any_dtype(trade_dates):
+                trade_dates = pd.to_datetime(trade_dates, errors="raise").dt.normalize()
+            mask = (trade_dates >= start_ts) & (trade_dates <= end_ts)
+            df = cached_df.loc[mask].reset_index(drop=True)
+        if df.empty:
+            raise PriceDataError(
+                f"price_cache 查询结果为空: symbol_code={stock_code!r} "
+                f"start_date={start_time_read!r} end_date={end_time_read!r}"
+            )
+    else:
+        symbol_types = ["stock"]
+        if _is_probable_index_code(stock_code):
+            symbol_types.append("index")
+
+        last_error: Exception | None = None
+        for symbol_type in symbol_types:
+            try:
+                df = read_ohlcv_from_mysql(
+                    stock_code,
+                    symbol_type,
+                    start_date=start_time_read,
+                    end_date=end_time_read,
+                    cfg=cfg,
+                )
+                break
+            except Exception as exc:
+                last_error = exc
+                if symbol_type != "stock" or not _is_expected_missing_data_error(exc):
+                    raise
+        else:
+            if last_error is not None:
+                raise last_error
+            raise PriceDataError(f"读取行情失败: symbol_code={stock_code!r}")
+    t_read_sec = time.perf_counter() - t_read_start
+    return df, t_read_sec
+
+
+__all__ = [
+    "_check_trade_calendar",
+    "_collect_warmup_shortfall",
+    "_is_expected_missing_data_error",
+    "_read_price_df",
+    "_resolve_trade_window",
+    "_write_signal_and_price_outputs",
+]

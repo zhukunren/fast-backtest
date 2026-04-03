@@ -40,8 +40,8 @@ STRATEGY_META = {
     "use_board_timing": True,  # 是否启用板块指数择时
     "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
     "require_board_member": False,  # 是否仅允许板块成分股参与买入
-    "portfolio_num_j": 5,  # 滚动仓位，资金分为N个仓位
-    "portfolio_num_i": 2,  # 每个仓位分平均分N个子仓位
+    "portfolio_num_j": 5,  # 滚动仓位，资金分为j个仓位
+    "portfolio_num_i": 2,  # 每个仓位分平均分i个子仓位
     "risk_control": {
         "enable_nv": False,   # 净值风控开关
         "enable_dd": False,   # 回撤风控开关
@@ -77,9 +77,11 @@ STRATEGY_META = {
 # ==========================================================
 
 # ==========================================================
-# AI 择时函数（固定名称，AI 决策择时逻辑）
+# AI 指数择时函数（固定名称，AI 决策择时逻辑）
 # - 仅修改 build_time_ok中的<editable> 区域
-# 约定：返回带 time_ok 列的指数 df
+# - 约定：返回带 time_ok 列的指数 df,示例供参考，AI 可根据策略需要修改指标、指数和逻辑，禁止使用未来数据。
+# - 板块代码通过 STRATEGY_META["board_index_codes"] 配置，支持多个板块，逗号分隔或列表；若未显式指定 require_board_member，则随板块配置自动开启
+# - 以下是指数择时的示例
 # ==========================================================
 def build_time_ok(stock_code: str) -> pd.DataFrame:
     """计算择时信号并返回指数 df（需包含 trade_date/time_ok）。"""
@@ -136,7 +138,8 @@ def build_time_ok(stock_code: str) -> pd.DataFrame:
 
 # ==========================================================
 # 板块择时函数（可选）
-# - 返回带 board_time_ok 的板块指数 df
+# - 返回带 board_time_ok 的板块指数 df，示例供参考，AI 可根据策略需要修改指标和逻辑，禁止使用未来数据。
+# - 约定：板块择时按 trade_date 对齐，禁止使用未来数据。
 # ==========================================================
 def build_board_time_ok(board_code: str) -> pd.DataFrame:
     """

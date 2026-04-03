@@ -13,15 +13,15 @@ def get_output_root(*, repo_root: Path | None = None) -> Path:
 
 
 def get_strategy_library_root(*, repo_root: Path | None = None) -> Path:
-    return get_output_root(repo_root=repo_root) / "app" / "library"
+    return get_output_root(repo_root=repo_root) / "library"
 
 
 def get_ai_frontend_dist_root(*, repo_root: Path | None = None) -> Path:
-    return get_output_root(repo_root=repo_root) / "app" / "ui" / "ai_frontend_dist"
+    return get_output_root(repo_root=repo_root) / "ui" / "ai_frontend_dist"
 
 
 def get_ai_log_root(*, repo_root: Path | None = None) -> Path:
-    return get_output_root(repo_root=repo_root) / "pipeline" / "logs" / "ai"
+    return get_output_root(repo_root=repo_root) / "logs" / "ai"
 
 
 def get_research_runs_root(*, repo_root: Path | None = None) -> Path:

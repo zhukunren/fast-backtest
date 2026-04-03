@@ -12,10 +12,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.netvalue.merge import (
-    merge_net_value_from_trading_dfs,
     merge_net_value_result_from_trading_dfs,
 )
-from core.global_store import create_store
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from core.execution_policy import get_execution_policy
 from config import get_config
@@ -47,7 +45,6 @@ def test_merge_respects_explicit_trade_days_window():
         }
 
     strategy = DummyStrategy()
-    store = create_store()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
@@ -61,15 +58,15 @@ def test_merge_respects_explicit_trade_days_window():
         "df_1_1": _make_trading_df([pd.Timestamp("2024-01-03")], with_dup=False),
     }
 
-    out = merge_net_value_from_trading_dfs(
+    result = merge_net_value_result_from_trading_dfs(
         trading,
-        store=store,
         trade_days=explicit_trade_days,
         execution_policy=policy,
         cfg=cfg,
         spec=spec,
         risk_cfg=risk_cfg,
     )
+    out = result.merged_df
 
     assert pd.to_datetime(out["trade_date"]).tolist() == explicit_trade_days
 
@@ -83,7 +80,6 @@ def test_merge_result_exposes_processed_and_summary_artifacts():
         }
 
     strategy = DummyStrategy()
-    store = create_store()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
@@ -99,7 +95,6 @@ def test_merge_result_exposes_processed_and_summary_artifacts():
 
     result = merge_net_value_result_from_trading_dfs(
         trading,
-        store=store,
         trade_days=trade_days,
         execution_policy=policy,
         cfg=cfg,
@@ -112,7 +107,43 @@ def test_merge_result_exposes_processed_and_summary_artifacts():
     assert isinstance(result.trade_segments_df, pd.DataFrame)
     assert isinstance(result.trade_segments_summary_df, pd.DataFrame)
     assert result.cost_summary_df is None or isinstance(result.cost_summary_df, pd.DataFrame)
-    assert store.portfolio.merged_net_value_df is not None
+
+
+def test_merge_result_accepts_none_store_and_returns_explicit_artifacts():
+    class DummyStrategy:
+        STRATEGY_META = {
+            "sort_spec": ["stock_code"],
+            "portfolio_num_j": 1,
+            "portfolio_num_i": 1,
+        }
+
+    strategy = DummyStrategy()
+    cfg = get_config()
+    spec = get_strategy_spec(module=strategy)
+    risk_cfg = get_strategy_risk_config(module=strategy)
+    policy = get_execution_policy(cfg)
+    trade_days = [
+        pd.Timestamp("2024-01-02"),
+        pd.Timestamp("2024-01-03"),
+        pd.Timestamp("2024-01-04"),
+    ]
+    trading = {
+        "df_1_1": _make_trading_df(trade_days, with_dup=False),
+    }
+
+    result = merge_net_value_result_from_trading_dfs(
+        trading,
+        trade_days=trade_days,
+        execution_policy=policy,
+        cfg=cfg,
+        spec=spec,
+        risk_cfg=risk_cfg,
+    )
+
+    assert isinstance(result.merged_df, pd.DataFrame)
+    assert list(result.processed_dfs) == ["df_1_1"]
+    assert isinstance(result.trade_segments_df, pd.DataFrame)
+    assert isinstance(result.trade_segments_summary_df, pd.DataFrame)
 
 
 def test_merge_requires_explicit_trade_days():
@@ -124,7 +155,6 @@ def test_merge_requires_explicit_trade_days():
         }
 
     strategy = DummyStrategy()
-    store = create_store()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
@@ -134,9 +164,8 @@ def test_merge_requires_explicit_trade_days():
     }
 
     with pytest.raises(DataValidationError, match="显式传入 trade_days"):
-        merge_net_value_from_trading_dfs(
+        merge_net_value_result_from_trading_dfs(
             trading,
-            store=store,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
@@ -153,7 +182,6 @@ def test_merge_rejects_processed_dates_outside_trade_days():
         }
 
     strategy = DummyStrategy()
-    store = create_store()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
@@ -166,9 +194,8 @@ def test_merge_rejects_processed_dates_outside_trade_days():
     }
 
     with pytest.raises(DataValidationError, match="不在 trade_days 中的日期"):
-        merge_net_value_from_trading_dfs(
+        merge_net_value_result_from_trading_dfs(
             trading,
-            store=store,
             trade_days=[pd.Timestamp("2024-01-03")],
             execution_policy=policy,
             cfg=cfg,
@@ -186,7 +213,6 @@ def test_merge_builds_actual_trade_segment_summary_from_processed_returns():
         }
 
     strategy = DummyStrategy()
-    store = create_store()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
@@ -232,17 +258,16 @@ def test_merge_builds_actual_trade_segment_summary_from_processed_returns():
     if str(getattr(cfg.portfolio, "engine", "legacy")).lower() == "slot":
         patch_target = "backtest.netvalue.merge.add_position_and_returns_cash"
     with patch(patch_target, side_effect=[processed_a, processed_b]):
-        merge_net_value_from_trading_dfs(
+        result = merge_net_value_result_from_trading_dfs(
             trading,
-            store=store,
-            trade_days=trade_days,
+                trade_days=trade_days,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
             risk_cfg=risk_cfg,
         )
 
-    summary_df = store.portfolio.trade_segments_summary_df
+    summary_df = result.trade_segments_summary_df
     assert summary_df is not None
     assert int(summary_df.loc[0, "实际交易段交易笔数"]) == 2
     assert int(summary_df.loc[0, "实际交易段收益率为正的交易笔数"]) == 1
@@ -261,7 +286,6 @@ def test_merge_actual_trade_segment_summary_uses_pre_risk_trade_details():
         }
 
     strategy = DummyStrategy()
-    store = create_store()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     policy = get_execution_policy(cfg)
@@ -315,18 +339,17 @@ def test_merge_actual_trade_segment_summary_uses_pre_risk_trade_details():
         "backtest.netvalue.merge.apply_risk_control",
         return_value=processed_after_risk,
     ):
-        merge_net_value_from_trading_dfs(
+        result = merge_net_value_result_from_trading_dfs(
             trading,
-            store=store,
-            trade_days=trade_days,
+                trade_days=trade_days,
             execution_policy=policy,
             cfg=cfg,
             spec=spec,
             risk_cfg=risk_cfg,
         )
 
-    trades_df = store.portfolio.trade_segments_df
-    summary_df = store.portfolio.trade_segments_summary_df
+    trades_df = result.trade_segments_df
+    summary_df = result.trade_segments_summary_df
     assert trades_df is not None
     assert len(trades_df) == 1
     assert abs(float(trades_df.loc[0, "盈亏"]) - 0.10) < 1e-12
@@ -344,7 +367,6 @@ def main():
         }
 
     strategy = DummyStrategy()
-    store = create_store()
     cfg = get_config()
     spec = get_strategy_spec(module=strategy)
     risk_cfg = get_strategy_risk_config(module=strategy)
@@ -354,23 +376,20 @@ def main():
         "df_1_2": _make_trading_df(trade_days, with_dup=False),
     }
 
-    out = merge_net_value_from_trading_dfs(
+    result = merge_net_value_result_from_trading_dfs(
         trading,
-        store=store,
         trade_days=trade_days,
         execution_policy=get_execution_policy(cfg),
         cfg=cfg,
         spec=spec,
         risk_cfg=risk_cfg,
     )
+    out = result.merged_df
 
     if out is None or out.empty:
         raise AssertionError("merged net value should not be empty")
     if "avg_net_value" not in out.columns:
         raise AssertionError("avg_net_value missing")
-    if store.portfolio.merged_net_value_df is None:
-        raise AssertionError("merged_net_value_df not stored")
-
     print("[OK] net_value_merge basic")
 
 

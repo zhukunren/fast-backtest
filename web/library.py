@@ -16,9 +16,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from app.backtest_session_service import run_backtest_session
-from backtest.results import PortfolioArtifacts
-from config import apply_config_overrides, get_config
+from app.session_overrides import run_backtest_session_with_overrides
+from backtest.results import PortfolioArtifacts, PortfolioRunResult
+from config import get_config
 from core.runtime_layout import get_strategy_library_root
 from web import library_catalog, library_metrics
 from web.exporter import (
@@ -26,7 +26,6 @@ from web.exporter import (
     build_net_value_payload,
     build_trades_payload,
     export_run,
-    resolve_artifacts,
 )
 from web.run_config import build_library_run_overrides
 
@@ -40,7 +39,7 @@ _FAMILY_SPECS: tuple[tuple[str, str, str], ...] = (
     ("strategies.builtin", "builtin", "内置"),
     ("strategies.generated", "generated", "生成"),
     ("strategies.custom", "custom", "自定义"),
-    ("strategies.qualified", "qualified", "候选"),
+    ("strategies.validated", "validated", "已验证"),
 )
 
 _STATUS_LABELS: dict[str, str] = {
@@ -140,9 +139,23 @@ def _sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]
     return library_catalog.sort_library_entries(entries)
 
 
-def _export_daily_holdings(artifacts: PortfolioArtifacts | None, cache_dir: Path) -> None:
-    resolved_artifacts = resolve_artifacts(artifacts=artifacts)
-    by_date = build_daily_holdings_payload(resolved_artifacts)
+def _require_artifacts(
+    artifacts: PortfolioArtifacts | None = None,
+    *,
+    run_result: PortfolioRunResult | None = None,
+) -> PortfolioArtifacts:
+    if isinstance(artifacts, PortfolioArtifacts):
+        return artifacts
+    if isinstance(run_result, PortfolioRunResult):
+        try:
+            return run_result.require_artifacts()
+        except ValueError as exc:
+            raise ValueError("library cache/export 需要显式 PortfolioArtifacts。") from exc
+    raise ValueError("library cache/export 需要显式 PortfolioArtifacts。")
+
+
+def _export_daily_holdings(artifacts: PortfolioArtifacts, cache_dir: Path) -> None:
+    by_date = build_daily_holdings_payload(artifacts)
     if isinstance(by_date, dict) and by_date:
         (cache_dir / "daily_holdings.json").write_text(
             json.dumps(by_date, ensure_ascii=False),
@@ -150,13 +163,12 @@ def _export_daily_holdings(artifacts: PortfolioArtifacts | None, cache_dir: Path
         )
 
 
-def _export_cache(artifacts: PortfolioArtifacts | None, meta: dict, cache_dir: Path) -> None:
+def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) -> None:
     import pandas as pd
 
     cache_dir.mkdir(parents=True, exist_ok=True)
-    resolved_artifacts = resolve_artifacts(artifacts=artifacts)
 
-    nv_df = resolved_artifacts.merged_df
+    nv_df = artifacts.merged_df
     sparkline = None
     if isinstance(nv_df, pd.DataFrame) and not nv_df.empty and "sum_net_value" in nv_df.columns:
         nv_series = pd.to_numeric(nv_df["sum_net_value"], errors="coerce").fillna(1.0)
@@ -169,21 +181,21 @@ def _export_cache(artifacts: PortfolioArtifacts | None, meta: dict, cache_dir: P
         encoding="utf-8",
     )
 
-    nv_data = build_net_value_payload(resolved_artifacts)
+    nv_data = build_net_value_payload(artifacts)
     if isinstance(nv_data, dict):
         (cache_dir / "net_value.json").write_text(
             json.dumps(nv_data, ensure_ascii=False),
             encoding="utf-8",
         )
 
-    trades_data = build_trades_payload(resolved_artifacts)
+    trades_data = build_trades_payload(artifacts)
     if isinstance(trades_data, dict):
         (cache_dir / "trades.json").write_text(
             json.dumps(trades_data, ensure_ascii=False),
             encoding="utf-8",
         )
 
-    _export_daily_holdings(resolved_artifacts, cache_dir)
+    _export_daily_holdings(artifacts, cache_dir)
 
 
 def _run_single(name: str) -> dict[str, Any]:
@@ -208,12 +220,9 @@ def _run_single(name: str) -> dict[str, Any]:
 
     try:
         base_cfg = get_config(reload=True)
-        cfg = apply_config_overrides(
+        outcome = run_backtest_session_with_overrides(
             base_cfg,
             build_library_run_overrides(strat_cfg, output_root=strat_out),
-        )
-        outcome = run_backtest_session(
-            cfg,
             raw_print=lambda *args, **kwargs: None,
             print_summary=False,
         )
@@ -226,8 +235,9 @@ def _run_single(name: str) -> dict[str, Any]:
             )
             result["error"] = reason
             return result
+        artifacts = _require_artifacts(run_result=run_result)
         try:
-            export_run(outcome.ctx.run_id, artifacts=run_result.artifacts)
+            export_run(outcome.ctx.run_id, run_result=run_result)
         except Exception:
             pass
         merged_df = run_result.data
@@ -242,7 +252,7 @@ def _run_single(name: str) -> dict[str, Any]:
             else:
                 result["status"] = "no_signal"
 
-        _export_cache(run_result.artifacts, meta, _cache_dir(name))
+        _export_cache(artifacts, meta, _cache_dir(name))
     except Exception as exc:
         result["error"] = str(exc)
         result["status"] = "failed"

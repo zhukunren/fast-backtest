@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import logging
 from config import AppConfig
 from core.execution_policy import ExecutionPolicy
-from core.global_store import MemoryStore
+from core.runtime_cache import RuntimeCache, create_runtime_cache
 from core.strategy_protocol import StrategyLike
 from core.strategy_spec import RiskControlSpec, StrategySpec
 
@@ -18,7 +18,7 @@ class BacktestContext:
     spec: StrategySpec
     execution_policy: ExecutionPolicy
     risk_cfg: RiskControlSpec | None
-    store: MemoryStore
+    runtime_cache: RuntimeCache
     price_cache: object | None = None
     stock_code_list: tuple[str, ...] | None = None
     strategy: StrategyLike | None = None
@@ -36,19 +36,20 @@ def create_backtest_context(
     spec: StrategySpec,
     execution_policy: ExecutionPolicy,
     risk_cfg: RiskControlSpec | None = None,
-    store: MemoryStore,
+    runtime_cache: RuntimeCache | None = None,
     price_cache: object | None = None,
     stock_code_list: tuple[str, ...] | None = None,
     strategy: StrategyLike | None = None,
     logger: logging.Logger | None = None,
     run_id: str | None = None,
 ) -> BacktestContext:
+    resolved_runtime_cache = runtime_cache if runtime_cache is not None else create_runtime_cache()
     return BacktestContext(
         cfg=cfg,
         spec=spec,
         execution_policy=execution_policy,
         risk_cfg=risk_cfg,
-        store=store,
+        runtime_cache=resolved_runtime_cache,
         price_cache=price_cache,
         stock_code_list=stock_code_list,
         strategy=strategy,

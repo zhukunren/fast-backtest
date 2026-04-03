@@ -13,8 +13,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.broker.plan import build_trade_plan
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
-from core.exceptions import DataValidationError, TradeSegmentError
-from core.global_store import create_store
+from core.exceptions import DataValidationError
 
 
 def _make_price_df():
@@ -63,7 +62,7 @@ def _run_case(
     expected_exit_date: str,
     expected_exit_type: str,
 ) -> None:
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
     price_df = _make_price_df()
     signal_df = pd.DataFrame(
         {
@@ -79,7 +78,7 @@ def _run_case(
         plans = build_trade_plan(
             signal_df,
             trade_days=trade_days,
-            store=store,
+            price_frames=price_frames,
             execution_policy=policy,
             cfg=cfg,
         )
@@ -126,7 +125,7 @@ def test_build_trade_plan_supports_signal_close_entry() -> None:
 
 
 def test_build_trade_plan_dedups_continuous_topn_signals() -> None:
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
     price_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]).tz_localize(None),
@@ -148,7 +147,7 @@ def test_build_trade_plan_dedups_continuous_topn_signals() -> None:
         plans = build_trade_plan(
             signal_df,
             trade_days=price_df["trade_date"].tolist(),
-            store=store,
+            price_frames=price_frames,
             execution_policy=_make_policy(),
             cfg=_make_cfg(),
         )
@@ -160,7 +159,7 @@ def test_build_trade_plan_dedups_continuous_topn_signals() -> None:
 
 
 def test_build_trade_plan_invalid_buy_timing_raises() -> None:
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
     price_df = _make_price_df()
     signal_df = pd.DataFrame(
         {
@@ -169,18 +168,18 @@ def test_build_trade_plan_invalid_buy_timing_raises() -> None:
         }
     )
 
-    with patch("backtest.broker.plan.load_price_df", return_value=price_df), pytest.raises(TradeSegmentError):
+    with patch("backtest.broker.plan.load_price_df", return_value=price_df), pytest.raises(DataValidationError):
         build_trade_plan(
             signal_df,
             trade_days=price_df["trade_date"].tolist(),
-            store=store,
+            price_frames=price_frames,
             execution_policy=_make_policy(buy_timing="bad"),
             cfg=_make_cfg(),
         )
 
 
 def test_build_trade_plan_rejects_signal_dates_outside_trade_days() -> None:
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
     signal_df = pd.DataFrame(
         {
             "trade_date": [pd.Timestamp("2024-01-05")],
@@ -192,14 +191,14 @@ def test_build_trade_plan_rejects_signal_dates_outside_trade_days() -> None:
         build_trade_plan(
             signal_df,
             trade_days=pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]).tolist(),
-            store=store,
+            price_frames=price_frames,
             execution_policy=_make_policy(),
             cfg=_make_cfg(),
         )
 
 
 def test_build_trade_plan_clips_exit_to_trade_days_window() -> None:
-    store = create_store()
+    price_frames: dict[str, pd.DataFrame] = {}
     price_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]).tz_localize(None),
@@ -222,7 +221,7 @@ def test_build_trade_plan_clips_exit_to_trade_days_window() -> None:
         plans = build_trade_plan(
             signal_df,
             trade_days=pd.to_datetime(["2024-01-02", "2024-01-03"]).tolist(),
-            store=store,
+            price_frames=price_frames,
             execution_policy=_make_policy(),
             cfg=_make_cfg(),
         )

@@ -6,9 +6,9 @@ from pathlib import Path
 from config import AppConfig
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
-from core.global_store import create_store
 from core.logging import get_run_logger, log_kv
 from core.output_utils import clear_output_files
+from core.runtime_cache import create_runtime_cache
 from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies import load_strategy
@@ -34,7 +34,7 @@ class RuntimeBootstrapService:
         warn_collector: WarningCollector,
     ) -> RuntimeContext:
         run_id = create_run_id()
-        store = create_store()
+        runtime_cache = create_runtime_cache()
         output_root = Path(cfg.paths.signal_data).parent
         run_meta_dir = output_root / "run_meta"
         logger = get_run_logger(run_id, output_root / "logs")
@@ -46,7 +46,7 @@ class RuntimeBootstrapService:
             cfg=cfg,
             start_ts=time.time(),
             run_id=run_id,
-            store=store,
+            runtime_cache=runtime_cache,
             output_root=output_root,
             run_meta_dir=run_meta_dir,
             tag_log_path=log_path,
@@ -126,12 +126,12 @@ class RuntimeBootstrapService:
     def clear_outputs_if_needed(self, ctx: RuntimeContext) -> None:
         if ctx.cfg.run.clear_all_tables:
             self.print_info(ctx, "开始清理输出目录（已限定为 config.paths.* 输出路径，避免误删源码）...")
-            clear_output_files(ctx.cfg, store=ctx.store)
+            clear_output_files(ctx.cfg, output_sink=ctx.runtime_cache)
             self.print_info(ctx, "清理完成")
             return
         if ctx.cfg.run.clear_outputs:
             self.print_info(ctx, "开始清理输出目录...")
-            clear_output_files(ctx.cfg, store=ctx.store)
+            clear_output_files(ctx.cfg, output_sink=ctx.runtime_cache)
 
     def load_strategy_or_fail(self, ctx: RuntimeContext):
         try:

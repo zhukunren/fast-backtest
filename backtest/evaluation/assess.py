@@ -3,8 +3,6 @@ Assess mode calculations.
 """
 from __future__ import annotations
 
-from pathlib import Path
-
 import pandas as pd
 
 from core.exceptions import DataValidationError
@@ -267,23 +265,14 @@ def build_assess_summary_from_stock_results(
 
 
 def load_assess_broker_fills(
-    ctx: BacktestContext,
     *,
     fills_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    if isinstance(fills_df, pd.DataFrame):
-        return fills_df.copy()
-    fills_df = getattr(ctx.store.portfolio, "portfolio_fills_df", None)
-    if isinstance(fills_df, pd.DataFrame):
-        return fills_df.copy()
-
-    fills_path = Path(ctx.cfg.paths.net_value_unique_date) / "portfolio_fills.csv"
-    if not fills_path.exists() or fills_path.stat().st_size <= 0:
-        return pd.DataFrame()
-    try:
-        return pd.read_csv(fills_path)
-    except pd.errors.EmptyDataError:
-        return pd.DataFrame()
+    if fills_df is None:
+        raise DataValidationError("broker assess 需要显式 fills_df。")
+    if not isinstance(fills_df, pd.DataFrame):
+        raise DataValidationError("broker assess fills_df 必须是 DataFrame。")
+    return fills_df.copy()
 
 
 def build_assess_trades_from_broker_fills(fills_df: pd.DataFrame, *, logger=None) -> pd.DataFrame:
@@ -444,7 +433,7 @@ def build_assess_summary_from_broker(
     assess_stock_count: int,
     fills_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    fills_df = load_assess_broker_fills(ctx, fills_df=fills_df)
+    fills_df = load_assess_broker_fills(fills_df=fills_df)
     trades_df = build_assess_trades_from_broker_fills(fills_df, logger=ctx.logger)
     if trades_df.empty:
         return empty_assess_summary_df(assess_stock_count=assess_stock_count)
@@ -576,21 +565,24 @@ def build_assess_summary_from_broker(
 
 
 def build_actual_trade_segments_from_broker(
-    ctx: BacktestContext,
     *,
     fills_df: pd.DataFrame | None = None,
+    logger=None,
 ) -> pd.DataFrame:
-    fills_df = load_assess_broker_fills(ctx, fills_df=fills_df)
-    return build_assess_trades_from_broker_fills(fills_df, logger=ctx.logger)
+    fills_df = load_assess_broker_fills(fills_df=fills_df)
+    return build_assess_trades_from_broker_fills(fills_df, logger=logger)
 
 
 def build_actual_trade_segments_summary_from_broker(
-    ctx: BacktestContext,
     *,
     prefix: str = "实际交易段",
     fills_df: pd.DataFrame | None = None,
+    logger=None,
 ) -> pd.DataFrame:
-    trades_df = build_actual_trade_segments_from_broker(ctx, fills_df=fills_df)
+    trades_df = build_actual_trade_segments_from_broker(
+        fills_df=fills_df,
+        logger=logger,
+    )
     return build_trade_segments_summary_df(trades_df, prefix=prefix)
 
 

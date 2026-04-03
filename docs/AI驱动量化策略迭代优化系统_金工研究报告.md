@@ -161,7 +161,7 @@ AI生成策略代码 ---> 标准化策略接口 ---> 配置驱动批量回测
 | Allocator         | MySQL数据源         | NetValueMerge      |
 | BrokerEngine      | Tushare数据源       | Metrics(20+)       |
 | SlotEngine        | 交易日历            | RiskControl        |
-| LegacyEngine      | MemoryStore        | Constraints        |
+| LegacyEngine      | RuntimeCache/显式结果 | Constraints        |
 +===================+====================+====================+
 ```
 
@@ -263,12 +263,12 @@ AI生成策略代码 ---> 标准化策略接口 ---> 配置驱动批量回测
 
 | 特性 | FAST_PIPELINE=1（内存模式） | FAST_PIPELINE=0（磁盘模式） |
 |------|---------------------------|---------------------------|
-| 中间结果存储 | MemoryStore三层架构 | CSV文件落盘 |
+| 中间结果存储 | RuntimeCache + 显式结果对象 | CSV文件落盘 |
 | 性能 | 基准（1分钟/全市场5000+标的） | 约慢2\~3倍 |
 | 内存占用 | 较高 | 较低 |
 | 适用场景 | 生产回测、AI迭代 | 审计复盘、开发调试 |
 
-MemoryStore采用三层存储：**SignalStore**（个股/合并/候选信号）、**PriceStore**（OHLCV缓存/交易明细）、**PortfolioStore**（持仓收益/组合指标）。
+当前实现将中间结果拆为显式结果对象链，并仅保留 `RuntimeCache` 承担 OHLCV/交易明细价格缓存与输出清理职责。
 
 这套机制使得回测可在**1分钟内完成全市场5000+标的一年日线数据的回测**，并能在需要时输出完整过程数据，兼顾效率与审计。
 
@@ -605,7 +605,7 @@ output/ai_runs/
 
 | 技术 | 机制 | 收益 |
 |------|------|------|
-| FAST_PIPELINE | 中间数据全部存入MemoryStore | 2\~3倍加速 |
+| FAST_PIPELINE | 价格缓存走 RuntimeCache，阶段结果显式透传 | 2\~3倍加速 |
 | Joblib多进程 | N核并行+共享缓存代理 | 8核约6.8倍加速（85%效率） |
 | Copy-on-Write | Pandas 2.x COW共享数据引用 | 减少~15%内存 |
 | LRU价格缓存 | 每Worker有界OrderedDict（128条） | 避免重复I/O |
@@ -864,7 +864,7 @@ class ExecutionPolicy:    # 执行语义，不可变
   config/                           # 配置管理
     app_config.py, models.py, config.ini
   core/                             # 核心基础设施
-    global_store.py                 # MemoryStore
+    runtime_cache.py                # RuntimeCache
     strategy_spec.py                # 策略元数据（frozen）
     execution_policy.py             # 执行语义（frozen）
     trade_state_machine.py          # 交易状态机

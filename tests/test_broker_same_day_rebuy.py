@@ -10,7 +10,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import get_config
-from core.global_store import create_store
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_spec
 from strategies.base import BaseStrategy
@@ -104,7 +103,7 @@ def _with_env():
 
 def test_broker_rebuy_after_sell_same_day() -> None:
     with _with_env():
-        store = create_store()
+        price_frames: dict[str, pd.DataFrame] = {}
         strategy = DummyStrategy()
 
         d0 = pd.Timestamp("2024-01-02")
@@ -144,8 +143,8 @@ def test_broker_rebuy_after_sell_same_day() -> None:
             }
         )
 
-        store.prices.stock_data_dict["000001.SZ"] = price_a
-        store.prices.stock_data_dict["000002.SZ"] = price_b
+        price_frames["000001.SZ"] = price_a
+        price_frames["000002.SZ"] = price_b
         cfg = get_config()
         spec = get_strategy_spec(module=strategy)
         policy = get_execution_policy(cfg)
@@ -153,7 +152,7 @@ def test_broker_rebuy_after_sell_same_day() -> None:
         result = run_broker_portfolio(
             signal_df,
             trade_days,
-            store=store,
+            price_frames=price_frames,
             logger=None,
             cfg=cfg,
             spec=spec,

@@ -35,14 +35,10 @@ from typing import Optional
 
 import pandas as pd
 
+from app.session_overrides import run_backtest_session_with_overrides
 from backtest.diagnostics import build_backtest_diagnostic_report
-from backtest.portfolio_runner import run_portfolio_backtest_result
 from backtest.results import PortfolioRunResult
 from config import get_config
-from core.execution_policy import get_execution_policy
-from core.global_store import MemoryStore, clear_memory_outputs, create_store
-from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
-from strategies import load_strategy
 from core.market_timing import clear_timing_cache
 from .logger import get_logger
 from .strategy_security import validate_strategy_path_security
@@ -53,23 +49,15 @@ class BacktestExecutor:
 
     def __init__(self):
         self.logger = get_logger("ai_backtest")
-        self._store: Optional[MemoryStore] = None
         self._run_result: Optional[PortfolioRunResult] = None
         self._diagnostic_report: Optional[dict] = None
 
     def get_summary_df(self) -> Optional[pd.DataFrame]:
         run_result = self._run_result
-        if (
-            isinstance(run_result, PortfolioRunResult)
-            and run_result.mode == "assess"
-            and isinstance(run_result.data, pd.DataFrame)
-            and not run_result.data.empty
-        ):
-            return run_result.data.copy()
-        store = self._store
-        if store is None or store.signals.backtest_summary_df is None:
-            return None
-        return store.signals.backtest_summary_df.copy()
+        summary_df = run_result.summary_df_or_none() if isinstance(run_result, PortfolioRunResult) else None
+        if isinstance(summary_df, pd.DataFrame):
+            return summary_df.copy()
+        return None
 
     def get_run_result(self) -> Optional[PortfolioRunResult]:
         return self._run_result
@@ -108,28 +96,26 @@ class BacktestExecutor:
     def _run_window_metrics(
         self,
         *,
-        strategy,
         cfg,
-        spec,
-        execution_policy,
-        risk_cfg,
+        strategy_module: str,
         start_time: str,
         end_time: str,
     ) -> dict[str, float]:
-        store = create_store()
         clear_timing_cache()
-        clear_memory_outputs(store=store)
-        result = run_portfolio_backtest_result(
-            start_time=start_time,
-            end_time=end_time,
-            trade_func=strategy.trade_function,
-            store=store,
-            cfg=cfg,
-            spec=spec,
-            execution_policy=execution_policy,
-            risk_cfg=risk_cfg,
-            strategy=strategy,
+        outcome = run_backtest_session_with_overrides(
+            cfg,
+            {
+                "strategy.module": strategy_module,
+                "backtest.start_time": start_time,
+                "backtest.end_time": end_time,
+            },
+            raw_print=lambda *args, **kwargs: None,
+            print_summary=False,
         )
+        result = outcome.result
+        if result is None:
+            reason = str(((outcome.ctx.meta or {}).get("extra") or {}).get("reason") or "backtest_failed")
+            raise RuntimeError(f"多起始点窗口回测失败: {reason}")
         merged_df = result.data
         if merged_df is None or merged_df.empty:
             raise RuntimeError("多起始点窗口回测结果为空")
@@ -161,15 +147,11 @@ class BacktestExecutor:
         Raises:
             RuntimeError: 回测执行失败
         """
-        # 清理内存缓存
-        store = create_store()
-        self._store = store
         self._run_result = None
         self._diagnostic_report = None
         clear_timing_cache()
-        clear_memory_outputs(store=store)
+        strategy_module = str(strategy_path)
 
-        # 动态加载策略
         try:
             validate_strategy_path_security(strategy_path)
             self.logger.info(
@@ -178,30 +160,28 @@ class BacktestExecutor:
                 start_time,
                 end_time,
             )
-            strategy = load_strategy(str(strategy_path))
         except Exception as e:
             self.logger.exception("策略加载失败: %s", e)
             if isinstance(e, ValueError):
                 raise RuntimeError(f"策略安全校验失败: {e}") from None
-            raise RuntimeError(f"策略加载失败: {e}") from None
+            raise RuntimeError(f"策略校验失败: {e}") from None
 
-        # 执行回测
         try:
             cfg = get_config()
-            spec = get_strategy_spec(module=strategy)
-            execution_policy = get_execution_policy(cfg)
-            risk_cfg = get_strategy_risk_config(module=strategy)
-            run_result = run_portfolio_backtest_result(
-                start_time=start_time,
-                end_time=end_time,
-                trade_func=strategy.trade_function,
-                store=store,
-                cfg=cfg,
-                spec=spec,
-                execution_policy=execution_policy,
-                risk_cfg=risk_cfg,
-                strategy=strategy,
+            outcome = run_backtest_session_with_overrides(
+                cfg,
+                {
+                    "strategy.module": strategy_module,
+                    "backtest.start_time": start_time,
+                    "backtest.end_time": end_time,
+                },
+                raw_print=lambda *args, **kwargs: None,
+                print_summary=False,
             )
+            run_result = outcome.result
+            if run_result is None:
+                reason = str(((outcome.ctx.meta or {}).get("extra") or {}).get("reason") or "backtest_failed")
+                raise RuntimeError(reason)
         except Exception as e:
             import traceback as _tb
             tb_str = _tb.format_exc()
@@ -218,19 +198,16 @@ class BacktestExecutor:
             self.logger.error("回测结果缺少sum_net_value列")
             raise RuntimeError("回测结果缺少sum_net_value列")
 
-        diagnostics_cfg = getattr(cfg, "diagnostics", None)
+        diagnostics_cfg = getattr(outcome.ctx.cfg, "diagnostics", None)
         if bool(getattr(diagnostics_cfg, "enabled", True)):
             if bool(getattr(diagnostics_cfg, "multi_start_enabled", False)):
                 with tempfile.TemporaryDirectory(prefix="ai_diag_") as tmp_dir:
-                    diag_cfg = self._build_diagnostic_rerun_cfg(cfg, root_dir=Path(tmp_dir))
+                    diag_cfg = self._build_diagnostic_rerun_cfg(outcome.ctx.cfg, root_dir=Path(tmp_dir))
 
                     def _runner(window_start: str, window_end: str) -> dict[str, float]:
                         return self._run_window_metrics(
-                            strategy=strategy,
                             cfg=diag_cfg,
-                            spec=spec,
-                            execution_policy=execution_policy,
-                            risk_cfg=risk_cfg,
+                            strategy_module=strategy_module,
                             start_time=window_start,
                             end_time=window_end,
                         )

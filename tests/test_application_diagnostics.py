@@ -19,7 +19,7 @@ from app.console import WarningCollector
 from app.diagnostics_service import BacktestDiagnosticsService
 from app.run_summary_service import RunSummaryService
 from backtest.results import PortfolioRunResult
-from core.global_store import create_store
+from core.runtime_cache import create_runtime_cache
 
 
 def _make_ctx(tmp_path: Path):
@@ -40,7 +40,7 @@ def _make_ctx(tmp_path: Path):
         ),
         start_ts=time.time() - 1,
         run_id="diag_run",
-        store=create_store(),
+        runtime_cache=create_runtime_cache(),
         output_root=tmp_path,
         run_meta_dir=tmp_path / "run_meta",
         logger=logging.getLogger("test_application_diagnostics"),

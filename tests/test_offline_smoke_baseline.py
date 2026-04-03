@@ -43,12 +43,15 @@ def _normalize_net_value_records(df: pd.DataFrame) -> list[dict[str, object]]:
 def test_offline_smoke_curve_baseline_is_stable():
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     run = run_offline_smoke_backtest()
+    artifacts = run.result.artifacts
 
-    merged_signals_df = run.store.signals.merged_signals_df
+    assert artifacts is not None
+    assert artifacts.signals is not None
+    merged_signals_df = artifacts.signals.topn_df
     assert isinstance(merged_signals_df, pd.DataFrame)
     assert _normalize_merged_signals(merged_signals_df) == baseline["merged_signals"]
 
-    signal_daily_summary_df = run.store.signals.signal_daily_summary_df
+    signal_daily_summary_df = artifacts.signals.daily_summary_df
     assert isinstance(signal_daily_summary_df, pd.DataFrame)
     assert _normalize_signal_daily_summary(signal_daily_summary_df) == baseline["signal_daily_summary"]
 

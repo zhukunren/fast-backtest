@@ -9,17 +9,19 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+from core.runtime_layout import get_research_runs_root
 from strategies.layout import get_family_root
 
 
-PROJECT_ROOT = Path(r"D:\项目\急速回测_重构版")
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RESEARCH_ROOT = PROJECT_ROOT / "research"
+RESEARCH_RUNS_ROOT = get_research_runs_root(repo_root=PROJECT_ROOT)
 PYC_ROOT = get_family_root("generated", repo_root=PROJECT_ROOT) / "__pycache__"
-OUTPUT_ROOT = RESEARCH_ROOT / "_runs" / "manual_remaining_fullscan_20230101_20251231"
+OUTPUT_ROOT = RESEARCH_RUNS_ROOT / "manual_remaining_fullscan_20230101_20251231"
 INITIAL_SUMMARIES = [
-    RESEARCH_ROOT / "_runs" / "manual_selective_batch1_20230101_20251231" / "summary_recovered.csv",
-    RESEARCH_ROOT / "_runs" / "manual_top6_probe_20230101_20251231" / "summary.csv",
-    RESEARCH_ROOT / "_runs" / "manual_selective_batch2_top6_20230101_20251231" / "summary.csv",
+    RESEARCH_RUNS_ROOT / "manual_selective_batch1_20230101_20251231" / "summary_recovered.csv",
+    RESEARCH_RUNS_ROOT / "manual_top6_probe_20230101_20251231" / "summary.csv",
+    RESEARCH_RUNS_ROOT / "manual_selective_batch2_top6_20230101_20251231" / "summary.csv",
 ]
 
 

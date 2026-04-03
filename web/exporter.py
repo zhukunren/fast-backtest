@@ -3,7 +3,7 @@ Export backtest artifacts to web-readable JSON files.
 
 Usage after a backtest run:
     from web.exporter import export_run
-    export_run(run_id, artifacts=result.artifacts)
+    export_run(run_id, run_result=result)
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any
 
 import pandas as pd
 
-from backtest.results import PortfolioArtifacts, build_portfolio_artifacts
+from backtest.results import PortfolioArtifacts, PortfolioRunResult
 
 
 def _web_data_dir(run_id: str) -> Path:
@@ -49,14 +49,21 @@ def _df_to_json_safe(df: pd.DataFrame) -> list[dict[str, Any]]:
     return records
 
 
-def resolve_artifacts(
+def _require_artifacts(
     *,
     artifacts: PortfolioArtifacts | None = None,
-    store=None,
+    run_result: PortfolioRunResult | None = None,
 ) -> PortfolioArtifacts:
     if isinstance(artifacts, PortfolioArtifacts):
         return artifacts
-    return build_portfolio_artifacts(store=store)
+    if isinstance(run_result, PortfolioRunResult):
+        try:
+            return run_result.require_artifacts()
+        except ValueError as exc:
+            raise ValueError(
+                "export_run 需要显式传入 artifacts，或传入带 artifacts 的 run_result。"
+            ) from exc
+    raise ValueError("export_run 需要显式传入 artifacts，或传入带 artifacts 的 run_result。")
 
 
 def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
@@ -93,9 +100,9 @@ def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | N
 
 
 def build_trades_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
-    df = artifacts.trade_segments_df
+    df = artifacts.trade_segments_df_or_none()
     if not isinstance(df, pd.DataFrame) or df.empty:
-        df = artifacts.trade_segments_summary_df
+        df = artifacts.trade_segments_summary_df_or_none()
     if not isinstance(df, pd.DataFrame) or df.empty:
         return None
     return {
@@ -105,7 +112,7 @@ def build_trades_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None
 
 
 def build_positions_payload(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
-    rwr = artifacts.return_date_with_returns_dict
+    rwr = artifacts.return_date_with_returns_dict_or_none()
     if not isinstance(rwr, dict) or not rwr:
         return []
 
@@ -131,7 +138,7 @@ def build_positions_payload(artifacts: PortfolioArtifacts) -> list[dict[str, Any
 
 
 def build_daily_holdings_payload(artifacts: PortfolioArtifacts) -> dict[str, list[dict[str, Any]]] | None:
-    rwr = artifacts.return_date_with_returns_dict
+    rwr = artifacts.return_date_with_returns_dict_or_none()
     if not isinstance(rwr, dict) or not rwr:
         return None
 
@@ -207,7 +214,7 @@ def export_run(
     run_id: str,
     *,
     artifacts: PortfolioArtifacts | None = None,
-    store=None,
+    run_result: PortfolioRunResult | None = None,
 ) -> Path:
     """
     Export run artifacts to web/data/{run_id}/ as JSON files.
@@ -216,7 +223,10 @@ def export_run(
     """
     out_dir = _web_data_dir(run_id)
     out_dir.mkdir(parents=True, exist_ok=True)
-    resolved_artifacts = resolve_artifacts(artifacts=artifacts, store=store)
+    resolved_artifacts = _require_artifacts(
+        artifacts=artifacts,
+        run_result=run_result,
+    )
 
     _export_net_value(resolved_artifacts, out_dir)
     _export_trades(resolved_artifacts, out_dir)
@@ -246,5 +256,4 @@ __all__ = [
     "build_positions_payload",
     "build_trades_payload",
     "export_run",
-    "resolve_artifacts",
 ]

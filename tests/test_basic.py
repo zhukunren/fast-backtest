@@ -102,11 +102,12 @@ def test_imports() -> None:
     print("1. Testing imports...")
     from config import get_config  # noqa: F401
     from core.strategy_spec import get_strategy_spec  # noqa: F401
-    from core.global_store import clear_memory_outputs  # noqa: F401
-    import core.global_store as GS  # noqa: F401
+    from core.runtime_cache import clear_runtime_cache  # noqa: F401
+    import core.runtime_cache as runtime_cache_module  # noqa: F401
     from data import read_ohlcv_from_mysql, get_all_stocks, select_time  # noqa: F401
     from strategies import load_strategy, BaseStrategy  # noqa: F401
-    from backtest import backtest_all_stocks, run_portfolio_backtest  # noqa: F401
+    from backtest import backtest_all_stocks  # noqa: F401
+    from backtest.portfolio_runner import run_portfolio_backtest_result  # noqa: F401
     print("   All imports OK!")
 
 
@@ -208,7 +209,9 @@ def test_repo_hygiene() -> None:
                 offenders.append(str(path.relative_to(ROOT)).replace("\\", "/"))
     assert offenders == [], f"forbidden old probe paths found: {offenders}"
 
-    frontier_tool = (ROOT / "tools" / "search_focus_medium_frontier.py").read_text(encoding="utf-8")
+    assert sorted((ROOT / "tools").glob("search_*.py"), key=lambda p: str(p).casefold()) == []
+
+    frontier_tool = (ROOT / "research" / "search_focus_medium_frontier.py").read_text(encoding="utf-8")
     assert 'get_research_runs_root(repo_root=ROOT) / "focus_medium_frontier"' in frontier_tool
 
     ai_logger = (ROOT / "ai" / "logger.py").read_text(encoding="utf-8")

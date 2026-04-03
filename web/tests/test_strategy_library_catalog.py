@@ -72,7 +72,7 @@ class Strategy:
 """.strip(),
     )
     _write_strategy_module(
-        project_root / "strategies" / "qualified" / "demo_beta.py",
+        project_root / "strategies" / "validated" / "demo_beta.py",
         """
 STRATEGY_META = {
     "top_n": 12,
@@ -115,7 +115,7 @@ STRATEGY_META = {
     _write_library_strategy(
         library_root,
         name="demo_beta",
-        module="strategies.qualified.demo_beta",
+        module="strategies.validated.demo_beta",
         title="Demo Beta",
         summary="候选函数，等待回测",
         cached_meta=None,
@@ -138,7 +138,7 @@ STRATEGY_META = {
     assert items[0]["portfolio_label"] == "4x2"
     assert items[0]["local_source_file"] == "strategy.py"
     assert items[0]["rank"] == 1
-    assert items[1]["family"] == "qualified"
+    assert items[1]["family"] == "validated"
     assert items[1]["status"] == "idle"
     assert items[1]["title"] == "Demo Beta"
     assert items[1]["local_source_file"] == "strategy.py"
@@ -148,7 +148,7 @@ STRATEGY_META = {
 
     families = {item["value"] for item in catalog["filters"]["families"]}
     statuses = {item["value"] for item in catalog["filters"]["statuses"]}
-    assert {"all", "builtin", "qualified"} <= families
+    assert {"all", "builtin", "validated"} <= families
     assert {"all", "completed", "idle"} <= statuses
 
     with app.test_client() as client:

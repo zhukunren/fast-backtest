@@ -1,0 +1,2 @@
+# research 子系统可独立安装；默认复用仓库主依赖集合。
+-r ../requirements.txt

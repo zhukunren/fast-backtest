@@ -2,19 +2,28 @@ from __future__ import annotations
 
 import numpy as np
 
-try:
-    from numba import njit as _njit
-    _NUMBA_OK = True
-except Exception:
-    _njit = None
-    _NUMBA_OK = False
+_NUMBA_JIT_RESOLVED = False
+_par_jit = None
 
-# buy_timing flag: 0=next_open(default), 1=signal_close
-# sell_timing flag: 0=close(default), 1=next_open
 
-if _NUMBA_OK:
+def _get_par_jit():
+    global _NUMBA_JIT_RESOLVED
+    global _par_jit
+
+    if _NUMBA_JIT_RESOLVED:
+        return _par_jit
+    _NUMBA_JIT_RESOLVED = True
+
+    try:
+        from numba import njit as _njit
+    except Exception:
+        _par_jit = None
+        return None
+
+    # buy_timing flag: 0=next_open(default), 1=signal_close
+    # sell_timing flag: 0=close(default), 1=next_open
     @_njit(cache=True)
-    def _par_jit(
+    def _compiled_positions_and_returns(
         open_arr: np.ndarray,
         close_arr: np.ndarray,
         entry: np.ndarray,
@@ -50,21 +59,22 @@ if _NUMBA_OK:
                 curr_pos = prev_pos
             positions[i] = curr_pos
             if prev_pos == 0:
-                if e and buy_flag != 1:  # not signal_close
+                if e and buy_flag != 1:
                     open_price = open_arr[i]
                     if open_price != 0.0:
                         daily_returns[i] = close_arr[i] / open_price - 1.0
             else:
                 prev_close = close_arr[i - 1] if i > 0 else 0.0
                 if prev_close != 0.0:
-                    if x and sell_flag == 1:  # next_open
+                    if x and sell_flag == 1:
                         daily_returns[i] = open_arr[i] / prev_close - 1.0
                     else:
                         daily_returns[i] = close_arr[i] / prev_close - 1.0
             prev_pos = curr_pos
         return positions, buy_exec, sell_exec, daily_returns
-else:
-    _par_jit = None
+
+    _par_jit = _compiled_positions_and_returns
+    return _par_jit
 
 
 def compute_positions(
@@ -179,15 +189,17 @@ def compute_positions_and_returns(
     allow_intraday: bool,
     buy_timing: str,
     sell_timing: str,
+    prefer_jit: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     buy_timing = str(buy_timing).strip().lower() or "next_open"
     sell_timing = str(sell_timing).strip().lower()
 
-    if _par_jit is not None:
+    par_jit = _get_par_jit() if prefer_jit else None
+    if par_jit is not None:
         try:
             buy_flag = 1 if buy_timing == "signal_close" else 0
             sell_flag = 1 if sell_timing == "next_open" else 0
-            return _par_jit(
+            return par_jit(
                 np.asarray(open_arr, dtype=np.float64),
                 np.asarray(close_arr, dtype=np.float64),
                 np.asarray(entry, dtype=np.bool_),

@@ -5,7 +5,7 @@ from typing import Callable
 
 import pandas as pd
 
-from backtest.results import PortfolioRunResult, build_portfolio_run_result
+from backtest.results import PortfolioRunResult
 
 from .runtime import RuntimeContext
 
@@ -16,19 +16,13 @@ class RunSummaryService:
     def print_final_summary(
         self,
         ctx: RuntimeContext,
-        result_or_data: PortfolioRunResult | pd.DataFrame | None,
+        result: PortfolioRunResult | None,
         *,
         ensure_meta: Callable[[], dict] | None = None,
     ) -> None:
-        run_mode = getattr(ctx.cfg.run, "run_mode", "curve")
-        if isinstance(result_or_data, PortfolioRunResult):
-            result = result_or_data
-        else:
-            result = build_portfolio_run_result(
-                mode=run_mode,
-                data=result_or_data,
-                store=getattr(ctx, "store", None),
-            )
+        if not isinstance(result, PortfolioRunResult):
+            raise TypeError("print_final_summary 需要显式 PortfolioRunResult。")
+        run_mode = result.mode
 
         ctx.warn_collector.emit_summary(ctx.raw_print)
         ctx.raw_print("\n" + "=" * 50)
@@ -38,7 +32,7 @@ class RunSummaryService:
         ctx.raw_print(f"总耗时: {time.time() - ctx.start_ts:.2f} 秒")
 
         if run_mode == "assess":
-            self.print_assess_summary(ctx, result.data)
+            self.print_assess_summary(ctx, result.summary_df_or_none())
             return
 
         merged_df = result.data
