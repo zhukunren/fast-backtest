@@ -16,6 +16,60 @@ from .metrics_analyzer import MetricsAnalyzer
 from .web_models import JobRecord
 
 
+def _set_job_progress(
+    job: JobRecord,
+    *,
+    status: str,
+    overall_progress: float,
+    message: str,
+    details: dict | None = None,
+) -> None:
+    progress = {
+        "status": status,
+        "overall_progress": overall_progress,
+        "message": message,
+    }
+    if isinstance(details, dict) and details:
+        progress["details"] = details
+    job.progress = progress
+
+
+def _start_job(job: JobRecord, *, message: str, append_job_log: Callable[[JobRecord, str, str], None]) -> None:
+    job.status = "running"
+    job.started_at = datetime.now()
+    _set_job_progress(job, status="running", overall_progress=0.05, message=message)
+    append_job_log(job, message, "info")
+
+
+def _finish_job_error(
+    job: JobRecord,
+    *,
+    error: str,
+    message: str,
+    level: str,
+    log_message: str | None = None,
+    append_job_log: Callable[[JobRecord, str, str], None],
+) -> None:
+    job.status = "error"
+    job.error = error
+    job.ended_at = datetime.now()
+    _set_job_progress(job, status="error", overall_progress=1.0, message=message)
+    append_job_log(job, log_message or message, level)
+
+
+def _finish_job_done(
+    job: JobRecord,
+    *,
+    message: str,
+    append_job_log: Callable[[JobRecord, str, str], None],
+    details: dict | None = None,
+) -> None:
+    job.status = "done"
+    job.ended_at = datetime.now()
+    _set_job_progress(job, status="done", overall_progress=1.0, message=message, details=details)
+    append_job_log(job, message, "info")
+
+
 @dataclass
 class WebJobRuntime:
     job_store: dict[str, JobRecord]
@@ -48,10 +102,7 @@ def run_backtest_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJo
     if job is None:
         return
 
-    job.status = "running"
-    job.started_at = datetime.now()
-    job.progress = {"status": "running", "overall_progress": 0.05, "message": "开始回测"}
-    runtime.append_job_log(job, "开始回测", "info")
+    _start_job(job, message="开始回测", append_job_log=runtime.append_job_log)
 
     cfg = get_config()
     start_time = runtime.normalize_date(payload.get("start_time") or cfg.backtest.start_time)
@@ -60,11 +111,13 @@ def run_backtest_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJo
     raw_strategy_path = str(payload.get("trade_function_file") or "").strip()
     strategy_path = runtime.resolve_existing_strategy_path(user_id, raw_strategy_path)
     if raw_strategy_path and strategy_path is None:
-        job.status = "error"
-        job.error = "strategy_path_invalid"
-        job.ended_at = datetime.now()
-        job.progress = {"status": "error", "overall_progress": 1.0, "message": "策略路径无效"}
-        runtime.append_job_log(job, "策略路径无效", "warning")
+        _finish_job_error(
+            job,
+            error="strategy_path_invalid",
+            message="策略路径无效",
+            level="warning",
+            append_job_log=runtime.append_job_log,
+        )
         return
 
     last_state = runtime.user_last_strategy.get(user_id, {})
@@ -94,19 +147,24 @@ def run_backtest_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJo
             }
         except Exception:
             runtime.web_logger.exception("backtest generate failed: job_id=%s user_id=%s", job_id, user_id)
-            job.status = "error"
-            job.error = "generate_failed"
-            job.ended_at = datetime.now()
-            job.progress = {"status": "error", "overall_progress": 1.0, "message": "生成失败"}
-            runtime.append_job_log(job, "生成失败", "error")
+            _finish_job_error(
+                job,
+                error="generate_failed",
+                message="生成失败",
+                level="error",
+                append_job_log=runtime.append_job_log,
+            )
             return
 
     if not strategy_path:
-        job.status = "error"
-        job.error = "strategy_not_found"
-        job.ended_at = datetime.now()
-        job.progress = {"status": "error", "overall_progress": 1.0, "message": "未找到策略"}
-        runtime.append_job_log(job, "未找到策略文件", "error")
+        _finish_job_error(
+            job,
+            error="strategy_not_found",
+            message="未找到策略",
+            level="error",
+            log_message="未找到策略文件",
+            append_job_log=runtime.append_job_log,
+        )
         return
 
     try:
@@ -118,15 +176,17 @@ def run_backtest_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJo
             user_id,
             strategy_path,
         )
-        job.status = "error"
-        job.error = "strategy_security_violation"
-        job.ended_at = datetime.now()
-        job.progress = {"status": "error", "overall_progress": 1.0, "message": "策略安全校验失败"}
-        runtime.append_job_log(job, "策略安全校验失败", "error")
+        _finish_job_error(
+            job,
+            error="strategy_security_violation",
+            message="策略安全校验失败",
+            level="error",
+            append_job_log=runtime.append_job_log,
+        )
         return
 
     try:
-        job.progress = {"status": "running", "overall_progress": 0.2, "message": "执行回测"}
+        _set_job_progress(job, status="running", overall_progress=0.2, message="执行回测")
         runtime.append_job_log(job, "执行回测", "info")
         with runtime.config_lock:
             with runtime.with_user_output_env(user_id):
@@ -136,7 +196,7 @@ def run_backtest_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJo
                     metrics = MetricsAnalyzer().compute(merged_df)
                     summary_df = executor.get_summary_df()
 
-        job.progress = {"status": "running", "overall_progress": 0.9, "message": "写入结果"}
+        _set_job_progress(job, status="running", overall_progress=0.9, message="写入结果")
         runtime.append_job_log(job, "写入结果", "info")
         runtime.finalize_job_outputs(
             job,
@@ -147,17 +207,16 @@ def run_backtest_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJo
             request_text=strategy_request or None,
         )
 
-        job.status = "done"
-        job.ended_at = datetime.now()
-        job.progress = {"status": "done", "overall_progress": 1.0, "message": "完成"}
-        runtime.append_job_log(job, "完成", "info")
+        _finish_job_done(job, message="完成", append_job_log=runtime.append_job_log)
     except Exception:
         runtime.web_logger.exception("backtest run failed: job_id=%s user_id=%s", job_id, user_id)
-        job.status = "error"
-        job.error = "backtest_failed"
-        job.ended_at = datetime.now()
-        job.progress = {"status": "error", "overall_progress": 1.0, "message": "回测失败"}
-        runtime.append_job_log(job, "回测失败", "error")
+        _finish_job_error(
+            job,
+            error="backtest_failed",
+            message="回测失败",
+            level="error",
+            append_job_log=runtime.append_job_log,
+        )
 
 
 def run_vip_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJobRuntime) -> None:
@@ -166,10 +225,7 @@ def run_vip_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJobRunt
     if job is None:
         return
 
-    job.status = "running"
-    job.started_at = datetime.now()
-    job.progress = {"status": "running", "overall_progress": 0.05, "message": "VIP优化中"}
-    runtime.append_job_log(job, "VIP优化中", "info")
+    _start_job(job, message="VIP优化中", append_job_log=runtime.append_job_log)
 
     cfg = get_config()
     start_time = runtime.normalize_date(payload.get("start_time") or cfg.backtest.start_time)
@@ -196,11 +252,13 @@ def run_vip_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJobRunt
     strategy_request = str(payload.get("strategy_request") or "").strip()
 
     if not constraints:
-        job.status = "error"
-        job.error = "invalid_goal"
-        job.ended_at = datetime.now()
-        job.progress = {"status": "error", "overall_progress": 1.0, "message": "目标无效"}
-        runtime.append_job_log(job, "目标无效", "warning")
+        _finish_job_error(
+            job,
+            error="invalid_goal",
+            message="目标无效",
+            level="warning",
+            append_job_log=runtime.append_job_log,
+        )
         return
 
     try:
@@ -237,12 +295,13 @@ def run_vip_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJobRunt
                 }
             )
 
-        job.progress = {
-            "status": "running",
-            "overall_progress": 0.7,
-            "message": "VIP优化完成，生成结果中",
-            "details": {"vip": {"iterations": vip_iters}},
-        }
+        _set_job_progress(
+            job,
+            status="running",
+            overall_progress=0.7,
+            message="VIP优化完成，生成结果中",
+            details={"vip": {"iterations": vip_iters}},
+        )
 
         best_path = result.final_strategy_path
         if best_path is None and result.best_iteration > 0 and result.run_dir:
@@ -262,11 +321,13 @@ def run_vip_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJobRunt
                 user_id,
                 best_path,
             )
-            job.status = "error"
-            job.error = "strategy_security_violation"
-            job.ended_at = datetime.now()
-            job.progress = {"status": "error", "overall_progress": 1.0, "message": "策略安全校验失败"}
-            runtime.append_job_log(job, "策略安全校验失败", "error")
+            _finish_job_error(
+                job,
+                error="strategy_security_violation",
+                message="策略安全校验失败",
+                level="error",
+                append_job_log=runtime.append_job_log,
+            )
             return
 
         with runtime.config_lock:
@@ -286,22 +347,21 @@ def run_vip_job(job_id: str, user_id: str, payload: dict, *, runtime: WebJobRunt
             request_text=strategy_request,
         )
 
-        job.status = "done"
-        job.ended_at = datetime.now()
-        job.progress = {
-            "status": "done",
-            "overall_progress": 1.0,
-            "message": "VIP完成",
-            "details": {"vip": {"iterations": vip_iters}},
-        }
-        runtime.append_job_log(job, "VIP完成", "info")
+        _finish_job_done(
+            job,
+            message="VIP完成",
+            append_job_log=runtime.append_job_log,
+            details={"vip": {"iterations": vip_iters}},
+        )
     except Exception:
         runtime.web_logger.exception("vip run failed: job_id=%s user_id=%s", job_id, user_id)
-        job.status = "error"
-        job.error = "vip_failed"
-        job.ended_at = datetime.now()
-        job.progress = {"status": "error", "overall_progress": 1.0, "message": "VIP失败"}
-        runtime.append_job_log(job, "VIP失败", "error")
+        _finish_job_error(
+            job,
+            error="vip_failed",
+            message="VIP失败",
+            level="error",
+            append_job_log=runtime.append_job_log,
+        )
 
 
 __all__ = [

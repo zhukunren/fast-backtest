@@ -419,3 +419,10 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - 本轮 targeted regression：`python -m pytest tests/test_backtest_session_metadata.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_execution.py tests/test_strategy_validation_service.py -q` -> `20 passed`
   - 共享边界回归：`python -m pytest tests/test_runtime_cache_boundaries.py tests/test_run_modes.py -q` -> `21 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.640s`, `compare=0.113s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+
+- 2026-04-04 Batch P completed
+  - `ai/web_jobs.py` 已新增私有 job-state helper，统一 `running/error/done` 状态、progress payload 与 error message/log 写入；`run_backtest_job()` 与 `run_vip_job()` 不再双份维护相同的错误收尾代码
+  - `config/loader_utils.py` 已新增 `split_csv_items()`；`config/sections_runtime.py` 与 `config/sections_integrations.py` 继续复用 shared loader helper，统一 CSV 拆分、env 文本读取与 factors/tushare/ai 的低风险解析逻辑
+  - 已新增 `tests/test_ai_web_jobs.py`，并在 `tests/test_config_sections.py` 补充 universe prefixes 与 factors env bool/float override 守卫
+  - 本轮 targeted regression：`python -m pytest tests/test_ai_web_jobs.py tests/test_config_sections.py tests/test_web_execution.py tests/test_backtest_executor_diagnostics.py tests/test_runtime_cache_boundaries.py tests/test_tool_entrypoints.py -q` -> `39 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.713s`, `compare=0.122s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过

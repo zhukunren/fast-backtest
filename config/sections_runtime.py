@@ -7,7 +7,7 @@ import configparser
 import os
 from pathlib import Path
 
-from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text
+from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
 from .models import BacktestConfig, JoblibConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
 from .parsing import parse_int, pick_env, resolve_path
 
@@ -87,8 +87,7 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
     )
     offset_days = parse_int(str(offset_raw).strip() or "0", 0)
 
-    prefixes_raw = parser.get("backtest", "universe_prefixes", fallback="300,301,688")
-    prefixes = tuple([p.strip() for p in str(prefixes_raw).split(",") if p.strip()])
+    prefixes = split_csv_items(parser.get("backtest", "universe_prefixes", fallback="300,301,688"))
     exclude_bj = pick_bool(parser, "backtest", "exclude_bj", env="EXCLUDE_BJ", fallback="1", default=True)
     exclude_st = pick_bool(parser, "backtest", "exclude_st", env="EXCLUDE_ST", fallback="1", default=True)
 

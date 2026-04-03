@@ -49,6 +49,10 @@ def pick_text(
     return value
 
 
+def split_csv_items(raw: str | None) -> tuple[str, ...]:
+    return tuple(item for item in (str(part).strip() for part in str(raw or "").split(",")) if item)
+
+
 def pick_bool(
     parser: configparser.ConfigParser,
     section: str,
@@ -106,4 +110,5 @@ __all__ = [
     "pick_int",
     "pick_raw",
     "pick_text",
+    "split_csv_items",
 ]

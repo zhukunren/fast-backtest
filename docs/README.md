@@ -74,7 +74,7 @@ Notes:
 - `tools/validate_strategy.py`、`tools/evaluate_factor.py` 与 `tools/check_topn_slice.py` 现也保持轻量导入边界；纯导入工具模块不会提前拉起 config/app/factorlab/pandas 重依赖。
 - `backtest/results.py` 继续保持嵌套结果契约，但 `PortfolioRunResult` / `PortfolioArtifacts` 已补充常用读侧访问器；`app/`、`web/`、`ai/` 消费侧优先走 `*_or_none()`，不再直接层层展开 `artifacts.signals.*`。
 - `app/diagnostics/`、`app/run_summary_support.py`、`ai/backtest_executor.py` 与 `web/execution.py` 现也统一通过 `PortfolioRunResult.merged_df_or_none()` / `artifacts_or_none()` 读取显式结果，进一步减少直接访问 `result.data` / `result.artifacts`。
-- `config/loader_utils.py` 现集中承接环境变量别名优先级（如 `OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN`），保持现有 dataclass + INI 语义不变。
+- `config/loader_utils.py` 现集中承接环境变量别名优先级（如 `OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN`）以及轻量 CSV/env 读取 helper，保持现有 dataclass + INI 语义不变。
 - `pytest.ini` 现声明 `unit` / `integration` / `e2e` / `slow` marker；仓库暂不迁移测试目录，只做最小分层和筛选入口。
 - `tests/test_runtime_cache_boundaries.py` 现额外冻结 `app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 消费层不得直接读取裸 `result.data` / `result.artifacts`；优先通过 `PortfolioRunResult` 访问器读取显式结果。
 - `tools/perf_smoke.py` 现优先使用结构化 `profile.elapsed_sec` 作为性能比较口径，避免 Windows subprocess 冷启动波动把 smoke 结果误判成真实回归；总耗时 `elapsed_sec` 仍会继续记录到输出 JSON。
@@ -88,6 +88,7 @@ Notes:
 - `app/diagnostics_service.py` 现保持薄 orchestration 入口；单次诊断、多起始点复跑、snapshot 与写盘 helper 已拆到 `app/diagnostics/`，其中 `app/diagnostics/multi_start.py` 统一承接 multi-start rerun config 与 diagnostics kwargs 展开。
 - `app/run_summary_service.py` 继续作为控制台摘要入口，但 assess 汇总计算、curve 模式结果 payload 与摘要行拼装已收口到 `app/run_summary_support.py`。
 - `app/strategy_validation_service.py` + `app/strategy_validation/` + `tools/validate_strategy.py` 现提供统一策略验真入口；service 只保留 orchestration，协议/执行/gate/reporting 已拆到子模块。
+- `ai/web_jobs.py` 现通过私有 job-state helper 统一后台任务的 `running/error/done` 状态、progress payload 与错误收尾逻辑，避免回测任务与 VIP 任务双份维护同类状态机代码。
 - 诊断配置已从 `[ai]` 独立到 `config/config.ini` 的 `[diagnostics]` section。
 - 因子研究子系统采用独立 `factors/` + `factorlab/` 分层，并通过 `tools/evaluate_factor.py` 作为独立入口，不嵌入主回测链。
 - `data/` 现只保留运行时数据访问模块；研究策略、搜索脚本已迁到 `research/`，共享 helper 进一步收敛到 `research/common/`。

@@ -48,7 +48,7 @@ strategies (signal)
 - `tools/validate_strategy.py`、`tools/evaluate_factor.py` 与 `tools/check_topn_slice.py` 也已切到轻量导入边界；纯导入工具模块不会再提前拉起 config/app/factorlab/pandas 重依赖。
 - `backtest/results.py` 继续保留嵌套 result object，但 `PortfolioRunResult` / `PortfolioArtifacts` 已补充常用 `*_or_none()` 访问器，读侧不再需要层层展开 nested artifacts。
 - `app/diagnostics/`、`app/run_summary_support.py`、`ai/backtest_executor.py` 与 `web/execution.py` 现也统一通过 `PortfolioRunResult.merged_df_or_none()` / `artifacts_or_none()` 读取回测结果，减少直接使用裸 `result.data` / `result.artifacts`。
-- `config/loader_utils.py` 现集中处理环境变量别名优先级；`OFFSET_DAYS/LOOKBACK_DAYS` 与 `TUSHARE_TOKEN/TS_TOKEN` 已统一走 helper，当前 dataclass + INI 模型保持不变。
+- `config/loader_utils.py` 现集中处理环境变量别名优先级与轻量 CSV/env 读取；`OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN`、prefix/horizon 拆分等都已统一走 helper，当前 dataclass + INI 模型保持不变。
 - `pytest.ini` 现提供 `unit` / `integration` / `e2e` / `slow` 最小分组 marker；当前测试目录结构不动，只增加筛选入口。
 - `tests/test_runtime_cache_boundaries.py` 现继续冻结 consumer 层访问边界：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不应再直接读取裸 `result.data` / `result.artifacts`。
 - `tools/perf_smoke.py` 现优先比较 `profile.elapsed_sec`，并仅把外层 subprocess 总耗时作为附加观测值保留，减少 Windows 冷态启动抖动对性能 smoke 的误报。
@@ -59,6 +59,7 @@ strategies (signal)
 - `app/diagnostics_service.py` 已瘦身为薄 orchestration 入口；单次诊断、多起始点复跑、snapshot 与写盘 helper 已拆到 `app/diagnostics/` 子包，其中 `app/diagnostics/multi_start.py` 继续集中管理 rerun cfg 与 report kwargs。
 - `app/run_summary_service.py` 现复用 `app/run_summary_support.py` 中的纯计算 helper；service 自身只保留输出 orchestration。
 - `app/strategy_validation_service.py` 已瘦身为薄 orchestration 入口；协议 loader、case runner、gate verdict 与报告写盘已拆到 `app/strategy_validation/` 子包。
+- `ai/web_jobs.py` 现通过私有 job-state helper 统一后台回测/VIP 任务的状态切换、progress payload 与错误收尾，继续保持单文件执行链，不新增新的 web/ai service 层。
 - `data/` 仅保留运行时数据域；研究策略、扫描脚本已迁到 `research/`，共享辅助模块已收敛到 `research/common/`。
 - `core/shared_price_cache.py` 现承接共享价格缓存；非 `research/` 代码不再静态 import `research`。
 - `research/` 现提供 `python -m research list|run <entry>` 独立入口与 `research/requirements.txt` 单独依赖入口；研究输出根目录统一经由 `core.runtime_layout.get_research_runs_root()`，CLI 仅暴露真实 `main()` 入口。

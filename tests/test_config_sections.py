@@ -94,6 +94,23 @@ def test_build_backtest_uses_lookback_when_offset_env_absent(monkeypatch) -> Non
     assert cfg.offset_days == 9
 
 
+def test_build_backtest_trims_universe_prefixes(monkeypatch) -> None:
+    monkeypatch.delenv("OFFSET_DAYS", raising=False)
+    monkeypatch.delenv("LOOKBACK_DAYS", raising=False)
+
+    cfg = build_backtest(
+        _parser(
+            {
+                "backtest": {
+                    "universe_prefixes": " 300, , 688 ,301 ,, ",
+                }
+            }
+        )
+    )
+
+    assert cfg.universe_prefixes == ("300", "688", "301")
+
+
 def test_build_mysql_uses_custom_password_env(monkeypatch) -> None:
     monkeypatch.setenv("CUSTOM_DB_PASSWORD", "secret-from-env")
     cfg = build_mysql(
@@ -234,6 +251,18 @@ def test_build_factors_sorts_horizons_and_clamps_bounds(monkeypatch) -> None:
     assert cfg.min_cross_section_size == 2
     assert cfg.max_corr_with_pool == 1.0
     assert cfg.neutralize_size is True
+
+
+def test_build_factors_reads_env_bool_and_float_overrides(monkeypatch) -> None:
+    monkeypatch.setenv("FACTOR_NEUTRALIZE_INDUSTRY", "1")
+    monkeypatch.setenv("FACTOR_MIN_VALIDATION_RANKIC", "0.12")
+    monkeypatch.setenv("FACTOR_MAX_CORR_WITH_POOL", "-1.0")
+
+    cfg = build_factors(_parser({"factors": {}}))
+
+    assert cfg.neutralize_industry is True
+    assert cfg.min_validation_rankic == 0.12
+    assert cfg.max_corr_with_pool == 0.0
 
 
 def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypatch) -> None:

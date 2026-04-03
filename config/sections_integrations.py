@@ -4,9 +4,9 @@ Integration-oriented config section loaders.
 from __future__ import annotations
 
 import configparser
-from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text
+from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
 from .models import AIConfig, BacktestConfig, DiagnosticsConfig, FactorsConfig, MysqlConfig, TushareConfig
-from .parsing import parse_bool, parse_float, parse_int, pick_env
+from .parsing import parse_int
 
 
 def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
@@ -17,7 +17,7 @@ def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
         fallback="MYSQL_PASSWORD",
         default="MYSQL_PASSWORD",
     )
-    mysql_password = pick_env(password_env, parser.get("mysql", "password", fallback=""))
+    mysql_password = pick_text(parser, "mysql", "password", env=password_env, fallback="", default="")
 
     return MysqlConfig(
         host=pick_text(parser, "mysql", "host", env="MYSQL_HOST", fallback="localhost", default="localhost"),
@@ -48,14 +48,28 @@ def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
 
 
 def build_tushare(parser: configparser.ConfigParser, *, backtest: BacktestConfig) -> TushareConfig:
-    token_cfg = parser.get("tushare", "token", fallback="").strip()
-    token_env = parser.get("tushare", "token_env", fallback="TUSHARE_TOKEN").strip() or "TUSHARE_TOKEN"
-    token_env_alt = parser.get("tushare", "token_env_alt", fallback="TS_TOKEN").strip() or "TS_TOKEN"
+    token_cfg = pick_text(parser, "tushare", "token", fallback="", default="")
+    token_env = pick_text(parser, "tushare", "token_env", fallback="TUSHARE_TOKEN", default="TUSHARE_TOKEN")
+    token_env_alt = pick_text(parser, "tushare", "token_env_alt", fallback="TS_TOKEN", default="TS_TOKEN")
     token = pick_env_aliases(token_env, token_env_alt, fallback=token_cfg)
 
-    exchange = pick_env("TUSHARE_EXCHANGE", parser.get("tushare", "exchange", fallback="")).strip()
-    cal_start = pick_env("TRADE_CAL_START", parser.get("tushare", "trade_cal_start", fallback="")).strip() or backtest.start_time
-    cal_end = pick_env("TRADE_CAL_END", parser.get("tushare", "trade_cal_end", fallback="")).strip() or backtest.end_time
+    exchange = pick_text(parser, "tushare", "exchange", env="TUSHARE_EXCHANGE", fallback="", default="")
+    cal_start = pick_text(
+        parser,
+        "tushare",
+        "trade_cal_start",
+        env="TRADE_CAL_START",
+        fallback="",
+        default=backtest.start_time,
+    )
+    cal_end = pick_text(
+        parser,
+        "tushare",
+        "trade_cal_end",
+        env="TRADE_CAL_END",
+        fallback="",
+        default=backtest.end_time,
+    )
 
     return TushareConfig(
         token=token,
@@ -87,11 +101,11 @@ def _resolve_ai_provider_defaults(provider: str) -> tuple[str, str, str]:
 
 
 def build_ai(parser: configparser.ConfigParser) -> AIConfig:
-    ai_provider = pick_env("AI_PROVIDER", parser.get("ai", "provider", fallback="qwen")).strip() or "qwen"
+    ai_provider = pick_text(parser, "ai", "provider", env="AI_PROVIDER", fallback="qwen", default="qwen")
     default_key_env, default_model, default_base_url = _resolve_ai_provider_defaults(ai_provider)
 
-    ai_key_env = parser.get("ai", "api_key_env", fallback=default_key_env).strip() or default_key_env
-    ai_key = pick_env(ai_key_env, parser.get("ai", "api_key", fallback="")).strip()
+    ai_key_env = pick_text(parser, "ai", "api_key_env", fallback=default_key_env, default=default_key_env)
+    ai_key = pick_text(parser, "ai", "api_key", env=ai_key_env, fallback="", default="")
     ai_model = pick_text(parser, "ai", "model", env="AI_MODEL", fallback=default_model, default=default_model)
     ai_base_url = pick_text(
         parser,
@@ -280,10 +294,7 @@ def build_factors(parser: configparser.ConfigParser) -> FactorsConfig:
         default="1,5,10,20",
     )
     horizons_list: list[int] = []
-    for token in str(horizons_raw).split(","):
-        token = str(token).strip()
-        if not token:
-            continue
+    for token in split_csv_items(horizons_raw):
         value = parse_int(token, 0)
         if value > 0:
             horizons_list.append(value)
@@ -314,31 +325,56 @@ def build_factors(parser: configparser.ConfigParser) -> FactorsConfig:
             default=0,
         ),
     )
-    neutralize_size = parse_bool(
-        pick_env("FACTOR_NEUTRALIZE_SIZE", parser.get("factors", "neutralize_size", fallback="0")),
-        False,
+    neutralize_size = pick_bool(
+        parser,
+        "factors",
+        "neutralize_size",
+        env="FACTOR_NEUTRALIZE_SIZE",
+        fallback="0",
+        default=False,
     )
-    neutralize_industry = parse_bool(
-        pick_env("FACTOR_NEUTRALIZE_INDUSTRY", parser.get("factors", "neutralize_industry", fallback="0")),
-        False,
+    neutralize_industry = pick_bool(
+        parser,
+        "factors",
+        "neutralize_industry",
+        env="FACTOR_NEUTRALIZE_INDUSTRY",
+        fallback="0",
+        default=False,
     )
-    min_validation_rankic = parse_float(
-        pick_env("FACTOR_MIN_VALIDATION_RANKIC", parser.get("factors", "min_validation_rankic", fallback="0.0")),
-        0.0,
+    min_validation_rankic = pick_float(
+        parser,
+        "factors",
+        "min_validation_rankic",
+        env="FACTOR_MIN_VALIDATION_RANKIC",
+        fallback="0.0",
+        default=0.0,
     )
-    min_validation_icir = parse_float(
-        pick_env("FACTOR_MIN_VALIDATION_ICIR", parser.get("factors", "min_validation_icir", fallback="0.0")),
-        0.0,
+    min_validation_icir = pick_float(
+        parser,
+        "factors",
+        "min_validation_icir",
+        env="FACTOR_MIN_VALIDATION_ICIR",
+        fallback="0.0",
+        default=0.0,
     )
-    min_coverage_ratio = parse_float(
-        pick_env("FACTOR_MIN_COVERAGE_RATIO", parser.get("factors", "min_coverage_ratio", fallback="0.0")),
-        0.0,
+    min_coverage_ratio = pick_float(
+        parser,
+        "factors",
+        "min_coverage_ratio",
+        env="FACTOR_MIN_COVERAGE_RATIO",
+        fallback="0.0",
+        default=0.0,
     )
-    max_corr_with_pool = parse_float(
-        pick_env("FACTOR_MAX_CORR_WITH_POOL", parser.get("factors", "max_corr_with_pool", fallback="0.95")),
-        0.95,
+    max_corr_with_pool = pick_float(
+        parser,
+        "factors",
+        "max_corr_with_pool",
+        env="FACTOR_MAX_CORR_WITH_POOL",
+        fallback="0.95",
+        default=0.95,
+        minimum=0.0,
+        maximum=1.0,
     )
-    max_corr_with_pool = min(max(max_corr_with_pool, 0.0), 1.0)
 
     return FactorsConfig(
         output_dir=output_dir,
