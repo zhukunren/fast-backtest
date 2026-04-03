@@ -201,6 +201,7 @@ def test_portfolio_artifacts_contract_stays_nested_and_accessor_based() -> None:
         assert legacy_name not in PortfolioArtifacts.__dataclass_fields__
 
     assert hasattr(PortfolioRunResult, "require_artifacts")
+    assert hasattr(PortfolioRunResult, "artifacts_or_none")
     assert hasattr(PortfolioRunResult, "summary_df_or_none")
     assert hasattr(PortfolioRunResult, "stage_timings_or_empty")
     assert "stage_timings_sec" in PortfolioRunResult.__dataclass_fields__

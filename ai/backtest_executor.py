@@ -116,12 +116,12 @@ class BacktestExecutor:
         if result is None:
             reason = str(((outcome.ctx.meta or {}).get("extra") or {}).get("reason") or "backtest_failed")
             raise RuntimeError(f"多起始点窗口回测失败: {reason}")
-        merged_df = result.data
+        merged_df = result.merged_df_or_none()
         if merged_df is None or merged_df.empty:
             raise RuntimeError("多起始点窗口回测结果为空")
         return build_backtest_diagnostic_report(
             merged_df=merged_df,
-            artifacts=result.artifacts,
+            artifacts=result.artifacts_or_none(),
             start_time=start_time,
             end_time=end_time,
             multi_start_runner=None,
@@ -189,7 +189,7 @@ class BacktestExecutor:
             raise RuntimeError(f"回测执行失败: {e}\n{tb_str}") from None
 
         self._run_result = run_result
-        merged_df = run_result.data
+        merged_df = run_result.merged_df_or_none()
         if merged_df is None or merged_df.empty:
             self.logger.error("回测结果为空")
             raise RuntimeError("回测结果为空")
@@ -214,7 +214,7 @@ class BacktestExecutor:
 
                     self._diagnostic_report = build_backtest_diagnostic_report(
                         merged_df=merged_df,
-                        artifacts=run_result.artifacts,
+                        artifacts=run_result.artifacts_or_none(),
                         start_time=start_time,
                         end_time=end_time,
                         multi_start_runner=_runner,
@@ -228,7 +228,7 @@ class BacktestExecutor:
             else:
                 self._diagnostic_report = build_backtest_diagnostic_report(
                     merged_df=merged_df,
-                    artifacts=run_result.artifacts,
+                    artifacts=run_result.artifacts_or_none(),
                     start_time=start_time,
                     end_time=end_time,
                     multi_start_runner=None,

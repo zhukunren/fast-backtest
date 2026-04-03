@@ -483,12 +483,16 @@ class PortfolioRunResult:
             raise ValueError("PortfolioRunResult 需要显式 PortfolioArtifacts。")
         return self.artifacts
 
+    def artifacts_or_none(self) -> PortfolioArtifacts | None:
+        return self.artifacts if isinstance(self.artifacts, PortfolioArtifacts) else None
+
     def summary_df_or_none(self) -> pd.DataFrame | None:
         if isinstance(self.data, pd.DataFrame) and self.mode == "assess" and not self.data.empty:
             return self.data
-        if not isinstance(self.artifacts, PortfolioArtifacts):
+        artifacts = self.artifacts_or_none()
+        if artifacts is None:
             return None
-        return self.artifacts.backtest_summary_df_or_none()
+        return artifacts.backtest_summary_df_or_none()
 
     def merged_df_or_none(self) -> pd.DataFrame | None:
         if self.mode == "assess":
@@ -498,7 +502,7 @@ class PortfolioRunResult:
         return None
 
     def _artifact_df_or_none(self, accessor_name: str) -> pd.DataFrame | None:
-        artifacts = self.artifacts if isinstance(self.artifacts, PortfolioArtifacts) else None
+        artifacts = self.artifacts_or_none()
         if artifacts is None:
             return None
         accessor = getattr(artifacts, accessor_name)
@@ -547,13 +551,13 @@ class PortfolioRunResult:
         return self._artifact_df_or_none("portfolio_fills_df_or_none")
 
     def return_date_with_returns_dict_or_none(self) -> dict[str, pd.DataFrame] | None:
-        artifacts = self.artifacts if isinstance(self.artifacts, PortfolioArtifacts) else None
+        artifacts = self.artifacts_or_none()
         if artifacts is None:
             return None
         return artifacts.return_date_with_returns_dict_or_none()
 
     def sorted_return_date_with_returns_items(self) -> list[tuple[str, pd.DataFrame]]:
-        artifacts = self.artifacts if isinstance(self.artifacts, PortfolioArtifacts) else None
+        artifacts = self.artifacts_or_none()
         if artifacts is None:
             return []
         return artifacts.sorted_return_date_with_returns_items()

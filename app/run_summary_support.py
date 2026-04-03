@@ -96,7 +96,7 @@ def build_curve_summary_lines(
     diagnostic_path,
     diagnostic_report: dict[str, Any] | None,
 ) -> list[str]:
-    merged_df = result.data
+    merged_df = result.merged_df_or_none()
     if merged_df is None or merged_df.empty or result.final_net_value is None or result.max_drawdown is None:
         return []
 

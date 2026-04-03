@@ -15,12 +15,12 @@ def build_single_run_diagnostic_report(
 ) -> dict[str, Any] | None:
     if not isinstance(result, PortfolioRunResult):
         return None
-    merged_df = result.data
+    merged_df = result.merged_df_or_none()
     if merged_df is None or merged_df.empty or "sum_net_value" not in merged_df.columns:
         return None
     return build_backtest_single_run_report(
         merged_df=merged_df,
-        artifacts=result.artifacts,
+        artifacts=result.artifacts_or_none(),
         start_time=ctx.cfg.backtest.start_time,
         end_time=ctx.cfg.backtest.end_time,
     )

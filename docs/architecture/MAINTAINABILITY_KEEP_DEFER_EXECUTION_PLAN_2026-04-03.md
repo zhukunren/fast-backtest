@@ -387,3 +387,10 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - marker sanity：`python -m pytest tests/test_config_sections.py tests/test_app_entrypoint.py tests/test_cli_entrypoints.py tests/test_tool_entrypoints.py tests/test_check_topn_slice.py tests/test_runtime_bootstrap_service.py -m unit -q` -> `22 passed`
   - e2e smoke：`python -m pytest tests/test_e2e_smoke_single_mode.py -m e2e -q` -> `1 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.477s`，在 `baseline=0.540s`、`tol=20%` 容差内通过
+
+- 2026-04-04 Batch L completed
+  - `PortfolioRunResult` 已补充 `artifacts_or_none()`；`app/diagnostics/`、`app/run_summary_support.py`、`ai/backtest_executor.py` 与 `web/execution.py` 已统一通过 `merged_df_or_none()` / `artifacts_or_none()` 读取显式结果
+  - 本轮 app/web/ai 扫描后，剩余 `execution.artifacts` 读取只存在于 `web.library` 对 `WebExecutionResult` 的消费，不再直接穿透 `PortfolioRunResult.artifacts`
+  - 已新增 `tests/test_web_execution.py`，冻结 Web 共享执行链在“显式 artifacts 成功”与“缺失 artifacts 快速失败”两类边界
+  - 本轮 targeted regression：`python -m pytest tests/test_runtime_cache_boundaries.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_execution.py tests/test_web_session_exports.py tests/test_run_modes.py -q` -> `32 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.519s`，在 `baseline=0.540s`、`tol=20%` 容差内通过

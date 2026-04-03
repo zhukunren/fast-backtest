@@ -59,7 +59,7 @@ def execute_web_backtest(
         except Exception:
             pass
 
-        merged_df = run_result.data if isinstance(run_result.data, pd.DataFrame) else None
+        merged_df = run_result.merged_df_or_none()
         if merged_df is not None and not merged_df.empty and "sum_net_value" in merged_df.columns:
             status = "completed"
             error = None

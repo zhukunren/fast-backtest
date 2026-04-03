@@ -71,12 +71,12 @@ def run_multi_start_window_metrics(
         risk_cfg=risk_cfg,
         strategy=strategy,
     )
-    merged_df = result.data
+    merged_df = result.merged_df_or_none()
     if merged_df is None or merged_df.empty:
         raise RuntimeError("多起始点窗口回测结果为空")
     metrics = build_backtest_single_run_report(
         merged_df=merged_df,
-        artifacts=result.artifacts,
+        artifacts=result.artifacts_or_none(),
         start_time=start_time,
         end_time=end_time,
     ).get("metrics", {})
