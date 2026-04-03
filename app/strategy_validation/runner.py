@@ -8,7 +8,8 @@ from config import AppConfig, apply_config_overrides
 
 from ..backtest_session_service import BacktestSessionOutcome
 from ..diagnostics.snapshot import build_diagnostic_snapshot
-from .common import ensure_dict, get_nested_value, slugify
+from ..session_metadata import read_session_meta_reason
+from .common import ensure_dict, slugify
 from .models import StrategyValidationCase, StrategyValidationProtocol
 
 ValidationSession = Callable[..., BacktestSessionOutcome]
@@ -95,7 +96,7 @@ def run_validation_case(
     diagnostics_snapshot = build_diagnostic_snapshot(diagnostics_report)
     error_reason = ""
     if outcome.result is None:
-        error_reason = str(get_nested_value(meta, "extra.reason") or "backtest_session_failed")
+        error_reason = read_session_meta_reason(meta, default="backtest_session_failed")
 
     return {
         "name": case.name,

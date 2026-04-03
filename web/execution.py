@@ -10,6 +10,7 @@ from typing import Any
 import pandas as pd
 
 from app.backtest_session_service import BacktestSessionOutcome, run_backtest_session_with_overrides
+from app.session_metadata import read_session_meta_reason, read_session_meta_status
 from backtest.results import PortfolioArtifacts, PortfolioRunResult
 
 from .exporter import export_run, require_explicit_artifacts
@@ -41,7 +42,7 @@ def execute_web_backtest(
         run_result = outcome.result
         meta = dict(outcome.ctx.meta or {})
         if run_result is None:
-            reason = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
+            reason = read_session_meta_reason(meta)
             status = "config_failed" if reason.startswith("config_validation") else "failed"
             return WebExecutionResult(
                 status=status,
@@ -64,10 +65,10 @@ def execute_web_backtest(
             status = "completed"
             error = None
         else:
-            meta_status = str((meta.get("extra") or {}).get("status") or "").strip().lower()
+            meta_status = read_session_meta_status(meta).strip().lower()
             if meta_status == "failed":
                 status = "failed"
-                error = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
+                error = read_session_meta_reason(meta)
             else:
                 status = "no_signal"
                 error = None

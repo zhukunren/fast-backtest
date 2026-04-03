@@ -27,7 +27,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import tempfile
 from copy import deepcopy
 from pathlib import Path
@@ -36,6 +35,8 @@ from typing import Optional
 import pandas as pd
 
 from app.backtest_session_service import run_backtest_session_with_overrides
+from app.diagnostics.multi_start import build_multi_start_rerun_cfg, resolve_multi_start_report_kwargs
+from app.session_metadata import read_session_meta_reason
 from backtest.diagnostics import build_backtest_diagnostic_report
 from backtest.results import PortfolioRunResult
 from config import get_config
@@ -68,31 +69,6 @@ class BacktestExecutor:
             return None
         return deepcopy(report)
 
-    def _build_diagnostic_rerun_cfg(self, cfg, *, root_dir: Path):
-        return replace(
-            cfg,
-            run=replace(
-                cfg.run,
-                clear_outputs=False,
-                plot_net_value=False,
-                compute_metrics=False,
-                fast_pipeline=True,
-                build_topn_trade_segments_report=False,
-                profile_timing=False,
-                quiet=True,
-            ),
-            paths=replace(
-                cfg.paths,
-                data_root=root_dir,
-                signal_data=root_dir / "signal_data",
-                stock_data=root_dir / "stock_data",
-                trade_data=root_dir / "trade_data",
-                return_date=root_dir / "return_date",
-                return_date_with_returns=root_dir / "return_date_with_returns",
-                net_value_unique_date=root_dir / "net_value_unique_date",
-            ),
-        )
-
     def _run_window_metrics(
         self,
         *,
@@ -114,7 +90,7 @@ class BacktestExecutor:
         )
         result = outcome.result
         if result is None:
-            reason = str(((outcome.ctx.meta or {}).get("extra") or {}).get("reason") or "backtest_failed")
+            reason = read_session_meta_reason(outcome.ctx.meta)
             raise RuntimeError(f"多起始点窗口回测失败: {reason}")
         merged_df = result.merged_df_or_none()
         if merged_df is None or merged_df.empty:
@@ -180,7 +156,7 @@ class BacktestExecutor:
             )
             run_result = outcome.result
             if run_result is None:
-                reason = str(((outcome.ctx.meta or {}).get("extra") or {}).get("reason") or "backtest_failed")
+                reason = read_session_meta_reason(outcome.ctx.meta)
                 raise RuntimeError(reason)
         except Exception as e:
             import traceback as _tb
@@ -202,7 +178,7 @@ class BacktestExecutor:
         if bool(getattr(diagnostics_cfg, "enabled", True)):
             if bool(getattr(diagnostics_cfg, "multi_start_enabled", False)):
                 with tempfile.TemporaryDirectory(prefix="ai_diag_") as tmp_dir:
-                    diag_cfg = self._build_diagnostic_rerun_cfg(outcome.ctx.cfg, root_dir=Path(tmp_dir))
+                    diag_cfg = build_multi_start_rerun_cfg(outcome.ctx.cfg, root_dir=Path(tmp_dir))
 
                     def _runner(window_start: str, window_end: str) -> dict[str, float]:
                         return self._run_window_metrics(
@@ -218,12 +194,10 @@ class BacktestExecutor:
                         start_time=start_time,
                         end_time=end_time,
                         multi_start_runner=_runner,
-                        multi_start_enabled=True,
-                        multi_start_step_days=int(getattr(diagnostics_cfg, "multi_start_step_days", 20)),
-                        multi_start_window_days=int(getattr(diagnostics_cfg, "multi_start_window_days", 250)),
-                        multi_start_max_starts=int(getattr(diagnostics_cfg, "multi_start_max_starts", 8)),
-                        robust_lambda=float(getattr(diagnostics_cfg, "robust_lambda", 0.5)),
-                        robust_gamma=float(getattr(diagnostics_cfg, "robust_gamma", 1.0)),
+                        **resolve_multi_start_report_kwargs(
+                            diagnostics_cfg,
+                            multi_start_enabled=True,
+                        ),
                     )
             else:
                 self._diagnostic_report = build_backtest_diagnostic_report(
@@ -232,12 +206,10 @@ class BacktestExecutor:
                     start_time=start_time,
                     end_time=end_time,
                     multi_start_runner=None,
-                    multi_start_enabled=False,
-                    multi_start_step_days=int(getattr(diagnostics_cfg, "multi_start_step_days", 20)),
-                    multi_start_window_days=int(getattr(diagnostics_cfg, "multi_start_window_days", 250)),
-                    multi_start_max_starts=int(getattr(diagnostics_cfg, "multi_start_max_starts", 8)),
-                    robust_lambda=float(getattr(diagnostics_cfg, "robust_lambda", 0.5)),
-                    robust_gamma=float(getattr(diagnostics_cfg, "robust_gamma", 1.0)),
+                    **resolve_multi_start_report_kwargs(
+                        diagnostics_cfg,
+                        multi_start_enabled=False,
+                    ),
                 )
 
         self.logger.info("回测完成: rows=%s", len(merged_df))

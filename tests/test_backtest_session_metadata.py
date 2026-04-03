@@ -13,8 +13,31 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.session_metadata import write_completed_metadata
+from app.session_metadata import (
+    read_session_meta_extra,
+    read_session_meta_reason,
+    read_session_meta_status,
+    write_completed_metadata,
+)
 from backtest.results import PortfolioRunResult
+
+
+def test_read_session_meta_helpers_return_extra_reason_and_status() -> None:
+    meta = {"extra": {"status": "failed", "reason": "config_validation: missing field", "keep": 1}}
+
+    extra = read_session_meta_extra(meta)
+
+    assert extra["status"] == "failed"
+    assert extra["reason"] == "config_validation: missing field"
+    assert read_session_meta_status(meta) == "failed"
+    assert read_session_meta_reason(meta) == "config_validation: missing field"
+
+
+def test_read_session_meta_helpers_fall_back_to_defaults() -> None:
+    assert read_session_meta_extra(None) == {}
+    assert read_session_meta_extra({"extra": "bad"}) == {}
+    assert read_session_meta_status({}, default="running") == "running"
+    assert read_session_meta_reason({}, default="backtest_session_failed") == "backtest_session_failed"
 
 
 def test_completed_metadata_includes_stage_timings(tmp_path: Path) -> None:

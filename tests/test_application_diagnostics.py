@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.console import WarningCollector
+from app.diagnostics.multi_start import resolve_multi_start_report_kwargs
 from app.diagnostics.snapshot import build_diagnostic_snapshot
 from app.diagnostics_service import BacktestDiagnosticsService
 from app.run_summary_service import RunSummaryService
@@ -159,6 +160,28 @@ def test_build_diagnostic_snapshot_filters_issue_types() -> None:
     assert snapshot["robust_score"] == -0.2
 
 
+def test_resolve_multi_start_report_kwargs_coerces_and_defaults() -> None:
+    cfg = SimpleNamespace(
+        multi_start_step_days="15",
+        multi_start_window_days="180",
+        multi_start_max_starts="6",
+        robust_lambda="0.25",
+        robust_gamma="1.75",
+    )
+
+    kwargs = resolve_multi_start_report_kwargs(cfg, multi_start_enabled=True)
+
+    assert kwargs == {
+        "multi_start_enabled": True,
+        "multi_start_step_days": 15,
+        "multi_start_window_days": 180,
+        "multi_start_max_starts": 6,
+        "robust_lambda": 0.25,
+        "robust_gamma": 1.75,
+    }
+    assert resolve_multi_start_report_kwargs(None, multi_start_enabled=False)["multi_start_enabled"] is False
+
+
 def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
     ctx = _make_ctx(tmp_path)
     ctx.cfg.diagnostics.multi_start_enabled = True
@@ -196,7 +219,7 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
 
     with patch.object(service.multi_start, "run_window_metrics", return_value={"cum_return": 0.1}):
         with patch("app.diagnostics.multi_start.tempfile.TemporaryDirectory", _fake_tempdir):
-            with patch("app.diagnostics.multi_start.build_backtest_multi_start_summary", return_value=fake_summary):
+            with patch("app.diagnostics.multi_start.build_backtest_multi_start_summary", return_value=fake_summary) as summary_mock:
                 report = service.multi_start.maybe_attach(
                     base_report,
                     merged_df=merged_df,
@@ -213,5 +236,11 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
                 )
 
     assert report["multi_start"]["robust_score"] == -0.1
+    assert summary_mock.call_args.kwargs["multi_start_enabled"] is True
+    assert summary_mock.call_args.kwargs["multi_start_step_days"] == 20
+    assert summary_mock.call_args.kwargs["multi_start_window_days"] == 250
+    assert summary_mock.call_args.kwargs["multi_start_max_starts"] == 8
+    assert summary_mock.call_args.kwargs["robust_lambda"] == 0.5
+    assert summary_mock.call_args.kwargs["robust_gamma"] == 1.0
     issue_types = {item["issue_type"] for item in report["issues"]}
     assert "multi_start_unstable" in issue_types

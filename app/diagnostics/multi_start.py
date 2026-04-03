@@ -50,6 +50,21 @@ def build_multi_start_rerun_cfg(cfg: AppConfig, *, root_dir: Path) -> AppConfig:
     )
 
 
+def resolve_multi_start_report_kwargs(
+    diagnostics_cfg,
+    *,
+    multi_start_enabled: bool,
+) -> dict[str, Any]:
+    return {
+        "multi_start_enabled": bool(multi_start_enabled),
+        "multi_start_step_days": int(getattr(diagnostics_cfg, "multi_start_step_days", 20)),
+        "multi_start_window_days": int(getattr(diagnostics_cfg, "multi_start_window_days", 250)),
+        "multi_start_max_starts": int(getattr(diagnostics_cfg, "multi_start_max_starts", 8)),
+        "robust_lambda": float(getattr(diagnostics_cfg, "robust_lambda", 0.5)),
+        "robust_gamma": float(getattr(diagnostics_cfg, "robust_gamma", 1.0)),
+    }
+
+
 def run_multi_start_window_metrics(
     *,
     strategy,
@@ -115,12 +130,10 @@ def maybe_attach_multi_start_summary(
         multi_start_summary = build_backtest_multi_start_summary(
             merged_df=merged_df,
             multi_start_runner=_runner,
-            multi_start_enabled=True,
-            multi_start_step_days=int(getattr(diagnostics_cfg, "multi_start_step_days", 20)),
-            multi_start_window_days=int(getattr(diagnostics_cfg, "multi_start_window_days", 250)),
-            multi_start_max_starts=int(getattr(diagnostics_cfg, "multi_start_max_starts", 8)),
-            robust_lambda=float(getattr(diagnostics_cfg, "robust_lambda", 0.5)),
-            robust_gamma=float(getattr(diagnostics_cfg, "robust_gamma", 1.0)),
+            **resolve_multi_start_report_kwargs(
+                diagnostics_cfg,
+                multi_start_enabled=True,
+            ),
         )
     return attach_multi_start_to_diagnostic_report(
         report,
@@ -183,5 +196,6 @@ __all__ = [
     "MultiStartRerunDiagnosticsService",
     "build_multi_start_rerun_cfg",
     "maybe_attach_multi_start_summary",
+    "resolve_multi_start_report_kwargs",
     "run_multi_start_window_metrics",
 ]

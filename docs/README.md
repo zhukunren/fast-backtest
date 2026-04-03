@@ -83,9 +83,9 @@ Notes:
 - `app/backtest_session_service.py` 现作为 CLI / Web 共用会话入口；Web 批跑与策略库缓存链已不再通过环境变量拼装回测配置，Web JSON 导出也已收口到 Web 调用层显式触发。
 - `app/backtest_session_service.py` 在本轮继续保持单一 orchestrator；已把 outcome / running metadata callback 的局部重复收口到私有 helper，没有再新增 facade / manager / service 层。
 - 2026-04 那组“全面架构改造”长文档已删除；当前只保留 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 作为生效计划。
-- `app/session_metadata.py` 现作为 session run metadata 的单点 helper；`RuntimeBootstrapService` 与 `backtest_session_service` 不再各自拼装 running/failed/completed 状态。
+- `app/session_metadata.py` 现作为 session run metadata 的单点 helper；`RuntimeBootstrapService` 与 `backtest_session_service` 不再各自拼装 running/failed/completed 状态，Web/AI/strategy validation 也统一通过 `read_session_meta_status()` / `read_session_meta_reason()` 读取失败态元数据。
 - `core/runtime_reset.py` 现作为主执行链显式运行时 reset 入口；`core/reset_registry.py` 仅保留兼容/测试 fallback 角色。
-- `app/diagnostics_service.py` 现保持薄 orchestration 入口；单次诊断、多起始点复跑、snapshot 与写盘 helper 已拆到 `app/diagnostics/`。
+- `app/diagnostics_service.py` 现保持薄 orchestration 入口；单次诊断、多起始点复跑、snapshot 与写盘 helper 已拆到 `app/diagnostics/`，其中 `app/diagnostics/multi_start.py` 统一承接 multi-start rerun config 与 diagnostics kwargs 展开。
 - `app/run_summary_service.py` 继续作为控制台摘要入口，但 assess 汇总计算、curve 模式结果 payload 与摘要行拼装已收口到 `app/run_summary_support.py`。
 - `app/strategy_validation_service.py` + `app/strategy_validation/` + `tools/validate_strategy.py` 现提供统一策略验真入口；service 只保留 orchestration，协议/执行/gate/reporting 已拆到子模块。
 - 诊断配置已从 `[ai]` 独立到 `config/config.ini` 的 `[diagnostics]` section。

@@ -124,3 +124,69 @@ def test_backtest_executor_summary_prefers_artifacts_backtest_summary() -> None:
     assert out is not None
     assert int(out.loc[0, "交易笔数"]) == 5
     assert out is not summary_df
+
+
+def test_backtest_executor_surfaces_meta_reason_when_session_returns_none(monkeypatch, tmp_path: Path) -> None:
+    cfg = SimpleNamespace(diagnostics=SimpleNamespace(enabled=False, multi_start_enabled=False))
+
+    monkeypatch.setattr("ai.backtest_executor.validate_strategy_path_security", lambda path: None)
+    monkeypatch.setattr("ai.backtest_executor.get_config", lambda: cfg)
+    monkeypatch.setattr(
+        "ai.backtest_executor.run_backtest_session_with_overrides",
+        lambda *args, **kwargs: SimpleNamespace(
+            result=None,
+            ctx=SimpleNamespace(meta={"extra": {"reason": "config_validation: missing strategy.module"}}),
+        ),
+    )
+
+    executor = BacktestExecutor()
+
+    with pytest.raises(RuntimeError, match="config_validation: missing strategy\\.module"):
+        executor.run(tmp_path / "demo_strategy.py", "20240102", "20240104")
+
+
+def test_backtest_executor_multi_start_uses_shared_report_kwargs(monkeypatch, tmp_path: Path) -> None:
+    cfg = SimpleNamespace(
+        diagnostics=SimpleNamespace(
+            enabled=True,
+            multi_start_enabled=True,
+            multi_start_step_days="12",
+            multi_start_window_days="160",
+            multi_start_max_starts="5",
+            robust_lambda="0.3",
+            robust_gamma="1.4",
+        )
+    )
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "sum_net_value": [1.0, 1.1],
+        }
+    )
+    run_result = PortfolioRunResult(mode="curve", data=merged_df)
+    outcome = SimpleNamespace(
+        result=run_result,
+        ctx=SimpleNamespace(cfg=cfg, meta={"extra": {"status": "completed"}}),
+    )
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr("ai.backtest_executor.validate_strategy_path_security", lambda path: None)
+    monkeypatch.setattr("ai.backtest_executor.get_config", lambda: cfg)
+    monkeypatch.setattr("ai.backtest_executor.run_backtest_session_with_overrides", lambda *args, **kwargs: outcome)
+
+    def _fake_build_backtest_diagnostic_report(**kwargs):
+        captured.update(kwargs)
+        return {"metrics": {"cum_return": 0.1}}
+
+    monkeypatch.setattr("ai.backtest_executor.build_backtest_diagnostic_report", _fake_build_backtest_diagnostic_report)
+
+    executor = BacktestExecutor()
+    executor.run(tmp_path / "demo_strategy.py", "20240102", "20240104")
+
+    assert captured["multi_start_enabled"] is True
+    assert captured["multi_start_step_days"] == 12
+    assert captured["multi_start_window_days"] == 160
+    assert captured["multi_start_max_starts"] == 5
+    assert captured["robust_lambda"] == 0.3
+    assert captured["robust_gamma"] == 1.4
+    assert callable(captured["multi_start_runner"])

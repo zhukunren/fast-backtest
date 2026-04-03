@@ -411,3 +411,11 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - 本轮 targeted regression：`python -m pytest tests/test_perf_smoke_tool.py tests/test_run_modes.py tests/test_assess_broker_mode.py tests/test_offline_smoke_baseline.py tests/test_config_sections.py tests/test_runtime_cache_boundaries.py -q` -> `47 passed`
   - e2e smoke：`python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py -m e2e -q` -> `1 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.669s`, `compare=0.111s`, 使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+
+- 2026-04-04 Batch O completed
+  - `app/session_metadata.py` 已新增 `read_session_meta_extra()` / `read_session_meta_status()` / `read_session_meta_reason()`，统一 session metadata 中 `extra.status` / `extra.reason` 的只读解析；`web/execution.py`、`ai/backtest_executor.py` 与 `app/strategy_validation/runner.py` 不再各自手写失败原因展开逻辑
+  - `app/diagnostics/multi_start.py` 已新增 `resolve_multi_start_report_kwargs()`，统一多起始点 diagnostics 参数展开；`app` 与 `ai` 诊断链不再双份维护 `multi_start_*` / `robust_*` kwargs
+  - 已补 `tests/test_backtest_session_metadata.py`、`tests/test_application_diagnostics.py`、`tests/test_backtest_executor_diagnostics.py`、`tests/test_web_execution.py`、`tests/test_strategy_validation_service.py`，冻结 metadata 失败原因读取与 multi-start diagnostics kwargs 收口边界
+  - 本轮 targeted regression：`python -m pytest tests/test_backtest_session_metadata.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_execution.py tests/test_strategy_validation_service.py -q` -> `20 passed`
+  - 共享边界回归：`python -m pytest tests/test_runtime_cache_boundaries.py tests/test_run_modes.py -q` -> `21 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.640s`, `compare=0.113s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过

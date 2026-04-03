@@ -30,9 +30,9 @@ main.py
   - `app/session_metadata.py` + `core/run_metadata.py`：运行元数据构建与状态写入
 - `app/backtest_session_service.py` 现同时提供 `run_backtest_session()` 与 `run_backtest_session_with_overrides()`；AI/Web 已直接依赖真实 session service，不再经过额外 facade
 - `app/backtest_session_service.py` 继续作为唯一 session orchestrator；本轮只收口 outcome 与 running metadata 的局部重复逻辑，避免为了“更碎”而引入新的 service/facade 层
-- `app/session_metadata.py` 现集中维护 session run metadata 的 `running/failed/completed` 三种状态；`RuntimeBootstrapService` 与 `backtest_session_service.py` 不再各自拼装失败态/完成态 metadata
+- `app/session_metadata.py` 现集中维护 session run metadata 的 `running/failed/completed` 三种状态；`RuntimeBootstrapService` 与 `backtest_session_service.py` 不再各自拼装失败态/完成态 metadata，Web/AI/strategy validation 也统一通过 `read_session_meta_status()` / `read_session_meta_reason()` 读取失败态元数据
 - `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure 的 metadata 回填与 warn summary 已收口到私有 helper，run-start banner / universe prefixes 摘要也已下沉到纯 helper，但没有新增新的 app 分层
-- `app/diagnostics_service.py` 已瘦身为薄 orchestration service；单次诊断、多起始点复跑、snapshot 与写盘职责已拆到 `app/diagnostics/` 子包，并统一通过 `PortfolioRunResult.merged_df_or_none()` / `artifacts_or_none()` 读取显式结果
+- `app/diagnostics_service.py` 已瘦身为薄 orchestration service；单次诊断、多起始点复跑、snapshot 与写盘职责已拆到 `app/diagnostics/` 子包，并统一通过 `PortfolioRunResult.merged_df_or_none()` / `artifacts_or_none()` 读取显式结果；其中 `app/diagnostics/multi_start.py` 继续集中维护多起始点 rerun cfg 与 diagnostics kwargs
 - `app/run_summary_service.py` 现只负责编排输出；assess 聚合与 curve 模式结果 payload/摘要行拼装已集中到 `app/run_summary_support.py`，读侧统一通过 `PortfolioRunResult.merged_df_or_none()` 读取净值结果
 - `app/strategy_validation_service.py` 现保持薄 orchestration 入口；协议 dataclass/loader、case 执行、gate verdict 与报告写盘已拆到 `app/strategy_validation/` 子包
 - `config/sections.py` 保留稳定 re-export 边界，内部已拆成 `config/sections_runtime.py`、`config/sections_integrations.py`、`config/sections_trading.py`，共享 section loader helper 集中在 `config/loader_utils.py`；`OFFSET_DAYS/LOOKBACK_DAYS` 与 `TUSHARE_TOKEN/TS_TOKEN` 这类 env alias 优先级也统一由 helper 处理
@@ -79,7 +79,7 @@ main.py
 - `backtest/allocation`、`backtest/netvalue`、`backtest/evaluation` 包级 `__init__` 已切为懒导出，避免纯包导入时提前装载重子模块。
 - `backtest/portfolio_runner.py` 已进一步切到模式级延迟导入：纯模块导入不再提前拉起 broker / assess / single / plot / artifact writer 重依赖。
 - `backtest/portfolio_runner.py` 继续保持单文件 orchestration；内部通过私有 `_StageInputs`、`_build_assess_stock_scope()`、`_run_mode_result()`、`_build_mode_result()`、`_log_curve_result_summary()` 与 `_finalize_result()` 收口 mode 分支中的局部重复，但没有新增新的 public facade，也没有触碰热路径计算逻辑。
-- `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，且读侧统一通过 `PortfolioRunResult.merged_df_or_none()` / `require_artifacts()` 解析结果，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
+- `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，且读侧统一通过 `PortfolioRunResult.merged_df_or_none()` / `require_artifacts()` 与 `app/session_metadata.py` 的 metadata read helper 解析结果，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
 - `web/__main__.py` 也改为通过私有 lazy loader 在执行 `python -m web` 时再解析 `web.server.main()`，避免纯导入模块时提前装载 Flask 服务链。
 - `tests/test_runtime_cache_boundaries.py` 现对 consumer 层增加文本守卫：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不得再直接读取裸 `result.data` / `result.artifacts`，以防回退到显式结果访问器之前的读侧模式。
 - `tools/perf_smoke.py` 在存在结构化 profile payload 时，现优先使用 `profile.elapsed_sec` 作为 baseline 比较口径；外层 subprocess 总耗时继续记录但不再直接决定是否判定性能回退，从而降低 Windows 冷启动噪声影响。
@@ -297,7 +297,7 @@ engine_batch.backtest_all_stocks()
 
 ### ai/（AI 回测执行）
 
-- `ai/backtest_executor.py`: AI 生成策略的回测入口；现通过 `app.backtest_session_service.py` 进入应用层会话服务，并优先通过 `PortfolioRunResult.summary_df_or_none()` 与 `PortfolioArtifacts` 访问器读取摘要和诊断输入。
+- `ai/backtest_executor.py`: AI 生成策略的回测入口；现通过 `app.backtest_session_service.py` 进入应用层会话服务，并优先通过 `PortfolioRunResult.summary_df_or_none()` 与 `PortfolioArtifacts` 访问器读取摘要和诊断输入；多起始点 diagnostics 参数与失败原因读取也已复用 `app/diagnostics/multi_start.py` / `app/session_metadata.py` 的共享 helper。
 
 ### tools/（辅助脚本）
 

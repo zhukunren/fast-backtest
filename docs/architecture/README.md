@@ -55,8 +55,8 @@ strategies (signal)
 - `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure / run-start 摘要的局部重复已收口到私有 helper，但没有新增新的 app 分层。
 - `app/backtest_session_service.py` 现同时承接基础会话入口与配置覆盖入口；AI/Web 不再依赖额外的 `session_overrides` facade。
 - `app/backtest_session_service.py` 继续保持单一 orchestrator；本轮只收口局部重复 callback / outcome 逻辑，没有再增加新的 session 分层。
-- `app/session_metadata.py` 现统一承接 running/failed/completed run metadata 写盘；bootstrap 与 session 已删除分散的状态拼装逻辑。
-- `app/diagnostics_service.py` 已瘦身为薄 orchestration 入口；单次诊断、多起始点复跑、snapshot 与写盘 helper 已拆到 `app/diagnostics/` 子包。
+- `app/session_metadata.py` 现统一承接 running/failed/completed run metadata 写盘；bootstrap 与 session 已删除分散的状态拼装逻辑，Web/AI/strategy validation 也统一通过 metadata read helper 解析失败原因与状态。
+- `app/diagnostics_service.py` 已瘦身为薄 orchestration 入口；单次诊断、多起始点复跑、snapshot 与写盘 helper 已拆到 `app/diagnostics/` 子包，其中 `app/diagnostics/multi_start.py` 继续集中管理 rerun cfg 与 report kwargs。
 - `app/run_summary_service.py` 现复用 `app/run_summary_support.py` 中的纯计算 helper；service 自身只保留输出 orchestration。
 - `app/strategy_validation_service.py` 已瘦身为薄 orchestration 入口；协议 loader、case runner、gate verdict 与报告写盘已拆到 `app/strategy_validation/` 子包。
 - `data/` 仅保留运行时数据域；研究策略、扫描脚本已迁到 `research/`，共享辅助模块已收敛到 `research/common/`。

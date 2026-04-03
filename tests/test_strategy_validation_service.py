@@ -3,11 +3,14 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.strategy_validation.models import StrategyValidationCase, StrategyValidationProtocol
+from app.strategy_validation.runner import run_validation_case
 from app.strategy_validation.gates import build_verdict, evaluate_gates
 from app.strategy_validation.protocol import load_protocol
 from app.strategy_validation_service import StrategyValidationService
@@ -149,3 +152,60 @@ def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
     assert verdict["passed"] is True
     assert verdict["required_case_failures"] == []
     assert len(verdict["warn_gate_failures"]) == 1
+
+
+def test_run_validation_case_reads_failed_reason_from_session_meta(monkeypatch, tmp_path: Path) -> None:
+    protocol = StrategyValidationProtocol(
+        version="v1",
+        description="",
+        promotion_target="strategies.validated",
+        defaults={"overrides": {"run.fast_pipeline": True}},
+        cases=(),
+        gates=(),
+    )
+    case = StrategyValidationCase(
+        name="base_case",
+        description="base",
+        start_time="20240101",
+        end_time="20240131",
+        gate_required=True,
+        overrides={},
+    )
+    cfg = SimpleNamespace(
+        backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
+        paths=SimpleNamespace(repo_root=tmp_path),
+    )
+    outcome = SimpleNamespace(
+        result=None,
+        ctx=SimpleNamespace(
+            run_id="validation_run",
+            run_meta_dir=tmp_path / "run_meta",
+            diagnostic_path=None,
+            diagnostic_report={},
+            meta={"extra": {"reason": "config_validation: missing strategy.module"}},
+            tag_log_path=tmp_path / "validation.log",
+        ),
+    )
+
+    monkeypatch.setattr(
+        "app.strategy_validation.runner.apply_config_overrides",
+        lambda base_cfg, overrides: SimpleNamespace(
+            backtest=SimpleNamespace(
+                start_time=overrides["backtest.start_time"],
+                end_time=overrides["backtest.end_time"],
+            ),
+            paths=base_cfg.paths,
+        ),
+    )
+
+    result = run_validation_case(
+        session=lambda *args, **kwargs: outcome,
+        base_cfg=cfg,
+        module="strategies.demo",
+        protocol=protocol,
+        case=case,
+        root_dir=tmp_path,
+    )
+
+    assert result["status"] == "failed"
+    assert result["error"] == "config_validation: missing strategy.module"

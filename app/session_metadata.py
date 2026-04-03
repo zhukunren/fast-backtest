@@ -9,6 +9,21 @@ from core.run_metadata import build_run_metadata, write_run_metadata
 from .runtime import RuntimeContext
 
 
+def read_session_meta_extra(meta: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(meta, dict):
+        return {}
+    extra = meta.get("extra")
+    return extra if isinstance(extra, dict) else {}
+
+
+def read_session_meta_status(meta: dict[str, Any] | None, *, default: str = "") -> str:
+    return str(read_session_meta_extra(meta).get("status") or default)
+
+
+def read_session_meta_reason(meta: dict[str, Any] | None, *, default: str = "backtest_failed") -> str:
+    return str(read_session_meta_extra(meta).get("reason") or default)
+
+
 def _ensure_session_metadata(
     ctx: RuntimeContext,
     *,
@@ -106,6 +121,9 @@ def write_completed_metadata(
 
 
 __all__ = [
+    "read_session_meta_extra",
+    "read_session_meta_reason",
+    "read_session_meta_status",
     "write_completed_metadata",
     "write_failed_metadata",
     "write_running_metadata",

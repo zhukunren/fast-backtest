@@ -60,3 +60,42 @@ def test_execute_web_backtest_fails_fast_when_run_result_lacks_artifacts(monkeyp
     assert "PortfolioArtifacts" in str(execution_result.error)
     assert execution_result.artifacts is None
     assert execution_result.merged_df is None
+
+
+def test_execute_web_backtest_uses_reason_for_config_failed(monkeypatch) -> None:
+    outcome = SimpleNamespace(
+        result=None,
+        ctx=SimpleNamespace(
+            run_id="web_run",
+            meta={"extra": {"reason": "config_validation: missing strategy.module"}},
+        ),
+    )
+
+    monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", lambda *args, **kwargs: outcome)
+
+    execution_result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
+
+    assert execution_result.status == "config_failed"
+    assert execution_result.error == "config_validation: missing strategy.module"
+    assert execution_result.run_result is None
+
+
+def test_execute_web_backtest_returns_failed_when_meta_status_failed(monkeypatch) -> None:
+    merged_df = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"])})
+    run_result = PortfolioRunResult(mode="curve", data=merged_df, artifacts=PortfolioArtifacts())
+    outcome = SimpleNamespace(
+        result=run_result,
+        ctx=SimpleNamespace(
+            run_id="web_run",
+            meta={"extra": {"status": "failed", "reason": "backtest_failed: empty signal set"}},
+        ),
+    )
+
+    monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", lambda *args, **kwargs: outcome)
+    monkeypatch.setattr(web_execution, "export_run", lambda *args, **kwargs: None)
+
+    execution_result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
+
+    assert execution_result.status == "failed"
+    assert execution_result.error == "backtest_failed: empty signal set"
+    assert execution_result.artifacts is run_result.artifacts_or_none()
