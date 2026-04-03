@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from web.progress_state import empty_progress, finish_progress, snapshot_progress, start_progress
+
+
+pytestmark = pytest.mark.unit
+
+
+def test_progress_state_helpers_keep_shape_and_elapsed(monkeypatch) -> None:
+    timeline = iter([10.0, 14.2, 17.8])
+    monkeypatch.setattr("web.progress_state.time.time", lambda: next(timeline))
+
+    progress = start_progress(total=3, current_key="current_module", include_error=True)
+    progress["current_module"] = "strategies.builtin.demo"
+    snapshot = snapshot_progress(progress)
+
+    assert snapshot["running"] is True
+    assert snapshot["total"] == 3
+    assert snapshot["current_module"] == "strategies.builtin.demo"
+    assert snapshot["error"] == ""
+    assert snapshot["elapsed_sec"] == 4.2
+
+    finished = finish_progress(progress, current_key="current_module")
+
+    assert finished["running"] is False
+    assert finished["current_module"] == ""
+    assert finished["elapsed_sec"] == 7.8
+
+
+def test_empty_progress_supports_without_error_field() -> None:
+    progress = empty_progress(current_key="current")
+
+    assert progress == {
+        "running": False,
+        "total": 0,
+        "completed": 0,
+        "current": "",
+        "results": [],
+        "elapsed_sec": 0.0,
+        "start_time": 0.0,
+    }

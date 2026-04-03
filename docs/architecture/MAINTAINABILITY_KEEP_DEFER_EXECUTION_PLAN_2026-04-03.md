@@ -433,3 +433,10 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - 已在 `tests/test_web_session_exports.py` 补充 Web 批跑异常结果形状与策略库缺失 module 的 payload 守卫
   - 本轮 targeted regression：`python -m pytest tests/test_web_session_exports.py tests/test_web_execution.py tests/test_config_sections.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py -q` -> `67 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.702s`, `compare=0.127s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+
+- 2026-04-04 Batch R completed
+  - `web/progress_state.py` 已新增 Web 后台任务共享 progress-state helper；`web/backtest_runner.py` 与 `web/library.py` 不再分别维护启动/快照/完成态 elapsed 计算逻辑
+  - `config/sections_trading.py` 已在文件内收口 section 级 pick helper，减少 `transaction_cost` / `portfolio` / `trade_constraints` loader 中的重复 `pick_*` 调用样板
+  - 已新增 `tests/test_web_progress_state.py`，并在 `tests/test_config_sections.py` 补充 `transaction_cost` env override 守卫
+  - 本轮 targeted regression：`python -m pytest tests/test_web_progress_state.py tests/test_config_sections.py tests/test_web_session_exports.py web/tests/test_library_regressions.py tests/test_import_boundaries.py -q` -> `62 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.702s`, `compare=0.127s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过

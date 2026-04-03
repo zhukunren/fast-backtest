@@ -26,6 +26,7 @@ from web.exporter import (
     build_net_value_payload,
     build_trades_payload,
 )
+from web.progress_state import empty_progress, finish_progress, snapshot_progress, start_progress
 from web.run_config import build_library_run_overrides
 from web.run_result_payloads import apply_duration, build_library_run_result
 
@@ -56,15 +57,7 @@ _lock = threading.Lock()
 
 
 def _empty_progress() -> dict[str, Any]:
-    return {
-        "running": False,
-        "total": 0,
-        "completed": 0,
-        "current": "",
-        "results": [],
-        "elapsed_sec": 0.0,
-        "start_time": 0.0,
-    }
+    return empty_progress(current_key="current")
 
 
 _progress: dict[str, Any] = _empty_progress()
@@ -72,10 +65,7 @@ _progress: dict[str, Any] = _empty_progress()
 
 def get_progress() -> dict[str, Any]:
     with _lock:
-        progress = dict(_progress)
-        if progress["running"]:
-            progress["elapsed_sec"] = round(time.time() - progress["start_time"], 1)
-        return progress
+        return snapshot_progress(_progress)
 
 
 def is_running() -> bool:
@@ -234,15 +224,7 @@ def start_library_backtest(names: list[str] | None = None) -> bool:
     with _lock:
         if _progress["running"]:
             return False
-        _progress = {
-            "running": True,
-            "total": len(names),
-            "completed": 0,
-            "current": "",
-            "results": [],
-            "elapsed_sec": 0.0,
-            "start_time": time.time(),
-        }
+        _progress = start_progress(total=len(names), current_key="current")
 
     def _worker() -> None:
         global _progress
@@ -261,9 +243,7 @@ def start_library_backtest(names: list[str] | None = None) -> bool:
                     _progress["completed"] += 1
         finally:
             with _lock:
-                _progress["running"] = False
-                _progress["current"] = ""
-                _progress["elapsed_sec"] = round(time.time() - _progress["start_time"], 1)
+                finish_progress(_progress, current_key="current")
 
     thread = threading.Thread(target=_worker, daemon=True)
     try:

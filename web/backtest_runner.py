@@ -8,13 +8,13 @@ from __future__ import annotations
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from config import get_config
 
 from .execution import execute_web_backtest
+from .progress_state import empty_progress, finish_progress, snapshot_progress, start_progress
 from .run_config import build_batch_run_overrides
 from .run_result_payloads import apply_duration, build_batch_strategy_result
 
@@ -23,43 +23,22 @@ if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
 
-@dataclass
-class RunProgress:
-    """Tracks the progress of a batch backtest run."""
-
-    running: bool = False
-    total: int = 0
-    completed: int = 0
-    current_module: str = ""
-    results: list[dict[str, Any]] = field(default_factory=list)
-    error: str = ""
-    start_time: float = 0.0
-
-    def to_dict(self) -> dict[str, Any]:
-        elapsed = time.time() - self.start_time if self.running else 0.0
-        return {
-            "running": self.running,
-            "total": self.total,
-            "completed": self.completed,
-            "current_module": self.current_module,
-            "results": self.results,
-            "error": self.error,
-            "elapsed_sec": round(elapsed, 1),
-        }
+def _empty_progress() -> dict[str, Any]:
+    return empty_progress(current_key="current_module", include_error=True)
 
 
-_progress = RunProgress()
+_progress: dict[str, Any] = _empty_progress()
 _lock = threading.Lock()
 
 
 def get_progress() -> dict[str, Any]:
     with _lock:
-        return _progress.to_dict()
+        return snapshot_progress(_progress)
 
 
 def is_running() -> bool:
     with _lock:
-        return _progress.running
+        return bool(_progress["running"])
 
 
 def discover_strategies() -> list[dict[str, str]]:
@@ -155,15 +134,9 @@ def start_backtest(modules: list[str] | None = None) -> bool:
         return False
 
     with _lock:
-        if _progress.running:
+        if _progress["running"]:
             return False
-        _progress.running = True
-        _progress.total = len(modules)
-        _progress.completed = 0
-        _progress.current_module = ""
-        _progress.results = []
-        _progress.error = ""
-        _progress.start_time = time.time()
+        _progress = start_progress(total=len(modules), current_key="current_module", include_error=True)
 
     def _worker():
         global _progress
@@ -171,7 +144,7 @@ def start_backtest(modules: list[str] | None = None) -> bool:
         try:
             for module in modules:
                 with _lock:
-                    _progress.current_module = module
+                    _progress["current_module"] = module
 
                 try:
                     res = _run_single_strategy(module, output_root)
@@ -179,18 +152,17 @@ def start_backtest(modules: list[str] | None = None) -> bool:
                     res = build_batch_strategy_result(module, error=str(e))
 
                 with _lock:
-                    _progress.results.append(res)
-                    _progress.completed += 1
+                    _progress["results"].append(res)
+                    _progress["completed"] += 1
         finally:
             with _lock:
-                _progress.running = False
-                _progress.current_module = ""
+                finish_progress(_progress, current_key="current_module")
 
     thread = threading.Thread(target=_worker, daemon=True)
     try:
         thread.start()
     except Exception:
         with _lock:
-            _progress = RunProgress()
+            _progress = _empty_progress()
         raise
     return True

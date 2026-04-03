@@ -19,6 +19,7 @@ from config.sections import (
     build_paths,
     build_portfolio,
     build_run,
+    build_transaction_cost,
     build_trade_constraints,
     build_tushare,
 )
@@ -302,3 +303,13 @@ def test_build_trade_constraints_honors_env_override_for_next_bar(monkeypatch) -
 
     assert cfg.enable_limit is True
     assert cfg.require_next_bar is False
+
+
+def test_build_transaction_cost_honors_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("TC_COMMISSION_RATE", "0.0008")
+    monkeypatch.setenv("TC_INCLUDE_SELL_COMMISSION", "0")
+
+    cfg = build_transaction_cost(_parser({"transaction_cost": {"commission_rate": "0.0003"}}))
+
+    assert cfg.commission_rate == 0.0008
+    assert cfg.include_sell_commission is False
