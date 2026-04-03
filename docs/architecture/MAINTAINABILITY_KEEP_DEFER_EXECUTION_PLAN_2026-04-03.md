@@ -356,3 +356,9 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - `tests/test_run_modes.py` 已补无 TopN 分支守卫，冻结 curve/assess 在 artifacts-only 路径下不得误触发 portfolio stage
   - `tests/test_config_sections.py` 已补 tushare / factors / portfolio / trade_constraints 守卫测试
   - 本轮 targeted regression：`python -m pytest tests/test_backtest_session_service.py tests/test_session_override_boundaries.py tests/test_run_modes.py tests/test_assess_broker_mode.py tests/test_application_diagnostics.py tests/test_application_assess_summary.py tests/test_config_sections.py tests/test_import_boundaries.py -q` -> `70 passed`
+
+- 2026-04-04 Batch G completed
+  - `app/runtime_bootstrap_service.py` 已把 bootstrap 失败态 metadata 回填与 warn summary 收口到私有 helper，减少 config 校验失败与策略加载失败路径的重复
+  - `app/runtime_bootstrap_service.py` 已把 run-start banner / universe prefixes 摘要收口到纯 helper，保持 bootstrap 主入口可读
+  - 已新增 `tests/test_runtime_bootstrap_service.py`，冻结 config failure / strategy load failure / 空 universe prefixes 三类边界
+  - 本轮 targeted regression：`python -m pytest tests/test_runtime_bootstrap_service.py tests/test_backtest_session_service.py tests/test_application_assess_summary.py tests/test_import_boundaries.py -q` -> `37 passed`

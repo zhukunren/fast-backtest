@@ -34,6 +34,16 @@ def _emit_config_validation_messages(ctx: RuntimeContext, *, warnings: list[str]
         ctx.logger.error("config_error: %s", msg)
 
 
+def _mark_bootstrap_failed(ctx: RuntimeContext, *, reason: str) -> None:
+    ctx.meta = write_failed_metadata(
+        ctx,
+        reason=reason,
+        strategy_meta=None,
+        risk_cfg=None,
+    )
+    ctx.warn_collector.emit_summary(ctx.raw_print)
+
+
 def _risk_threshold_order_warning(risk_cfg) -> str:
     warn_dd = float(risk_cfg.warn_dd)
     danger_dd = float(risk_cfg.danger_dd)
@@ -53,6 +63,25 @@ def _strategy_contract_summary(spec) -> str:
         f"sort_spec={list(spec.sort_spec)} "
         f"portfolio={int(spec.portfolio_num_j)}x{int(spec.portfolio_num_i)}"
     )
+
+
+def _run_flag_summary(cfg: AppConfig) -> str:
+    return "[RUN] fast_pipeline=%s compute_metrics=%s topn_trade_segments_report=%s" % (
+        bool(cfg.run.fast_pipeline),
+        bool(cfg.run.compute_metrics),
+        bool(cfg.run.build_topn_trade_segments_report),
+    )
+
+
+def _universe_prefix_summary(cfg: AppConfig) -> str:
+    return ",".join(cfg.backtest.universe_prefixes) or "ALL"
+
+
+def _emit_strategy_load_failure(ctx: RuntimeContext, exc: Exception) -> None:
+    ctx.logger.exception("strategy_load_failed module=%s", ctx.cfg.strategy.module)
+    ctx.raw_print(f"[ERROR] 无法加载策略: {exc}")
+    ctx.raw_print("请检查 config.ini 的 [strategy] module 配置或 STRATEGY_MODULE 环境变量")
+    _mark_bootstrap_failed(ctx, reason=f"load_strategy: {exc}")
 
 
 class RuntimeBootstrapService:
@@ -116,26 +145,12 @@ class RuntimeBootstrapService:
         if not errors:
             return True
 
-        ctx.meta = write_failed_metadata(
-            ctx,
-            reason="config_validation",
-            strategy_meta=None,
-            risk_cfg=None,
-        )
-        ctx.warn_collector.emit_summary(ctx.raw_print)
+        _mark_bootstrap_failed(ctx, reason="config_validation")
         return False
 
     def log_run_start(self, ctx: RuntimeContext) -> None:
-        self.print_info(
-            ctx,
-            "[RUN] fast_pipeline=%s compute_metrics=%s topn_trade_segments_report=%s"
-            % (
-                bool(ctx.cfg.run.fast_pipeline),
-                bool(ctx.cfg.run.compute_metrics),
-                bool(ctx.cfg.run.build_topn_trade_segments_report),
-            ),
-        )
-        prefixes = ",".join(ctx.cfg.backtest.universe_prefixes) or "ALL"
+        self.print_info(ctx, _run_flag_summary(ctx.cfg))
+        prefixes = _universe_prefix_summary(ctx.cfg)
         ctx.logger.info(
             "run_start run_id=%s module=%s universe_prefixes=%s exclude_bj=%s exclude_st=%s",
             ctx.run_id,
@@ -161,17 +176,7 @@ class RuntimeBootstrapService:
             self.print_info(ctx, f"[STRATEGY] 已加载策略: {strategy}")
             return strategy
         except Exception as exc:
-            ctx.logger.exception("strategy_load_failed module=%s", ctx.cfg.strategy.module)
-            ctx.raw_print(f"[ERROR] 无法加载策略: {exc}")
-            ctx.raw_print("请检查 config.ini 的 [strategy] module 配置或 STRATEGY_MODULE 环境变量")
-
-            ctx.meta = write_failed_metadata(
-                ctx,
-                reason=f"load_strategy: {exc}",
-                strategy_meta=None,
-                risk_cfg=None,
-            )
-            ctx.warn_collector.emit_summary(ctx.raw_print)
+            _emit_strategy_load_failure(ctx, exc)
             return None
 
     def log_strategy_contract(self, ctx: RuntimeContext, strategy):
