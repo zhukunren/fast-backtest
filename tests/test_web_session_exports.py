@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import sys
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -14,6 +15,9 @@ from backtest.results import PortfolioArtifacts, PortfolioRunResult
 import web.backtest_runner as backtest_runner
 import web.execution as web_execution
 import web.library as library
+
+
+pytestmark = pytest.mark.integration
 
 
 def test_library_run_single_exports_web_run_on_success(tmp_path, monkeypatch):

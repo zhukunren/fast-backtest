@@ -81,6 +81,7 @@ main.py
 - `backtest/portfolio_runner.py` 继续保持单文件 orchestration；内部通过私有 `_StageInputs`、`_build_assess_stock_scope()`、`_run_mode_result()`、`_build_mode_result()`、`_log_curve_result_summary()` 与 `_finalize_result()` 收口 mode 分支中的局部重复，但没有新增新的 public facade，也没有触碰热路径计算逻辑。
 - `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，且读侧统一通过 `PortfolioRunResult.merged_df_or_none()` / `require_artifacts()` 解析结果，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
 - `web/__main__.py` 也改为通过私有 lazy loader 在执行 `python -m web` 时再解析 `web.server.main()`，避免纯导入模块时提前装载 Flask 服务链。
+- `tests/test_runtime_cache_boundaries.py` 现对 consumer 层增加文本守卫：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不得再直接读取裸 `result.data` / `result.artifacts`，以防回退到显式结果访问器之前的读侧模式。
 
 ## 3. 主入口链路
 

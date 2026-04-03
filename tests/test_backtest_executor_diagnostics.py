@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -13,6 +14,9 @@ if str(ROOT) not in sys.path:
 from backtest.results import PortfolioArtifacts, PortfolioStageResult, SignalArtifacts
 from ai.backtest_executor import BacktestExecutor
 from backtest.results import PortfolioRunResult
+
+
+pytestmark = pytest.mark.integration
 
 
 def test_backtest_executor_exposes_run_result_and_diagnostics(monkeypatch, tmp_path: Path):

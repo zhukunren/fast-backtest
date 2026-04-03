@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -21,6 +22,9 @@ from app.diagnostics_service import BacktestDiagnosticsService
 from app.run_summary_service import RunSummaryService
 from backtest.results import PortfolioRunResult
 from core.runtime_cache import create_runtime_cache
+
+
+pytestmark = pytest.mark.integration
 
 
 def _make_ctx(tmp_path: Path):

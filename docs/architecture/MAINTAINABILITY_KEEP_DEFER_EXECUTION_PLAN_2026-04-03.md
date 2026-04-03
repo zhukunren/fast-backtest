@@ -394,3 +394,12 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - 已新增 `tests/test_web_execution.py`，冻结 Web 共享执行链在“显式 artifacts 成功”与“缺失 artifacts 快速失败”两类边界
   - 本轮 targeted regression：`python -m pytest tests/test_runtime_cache_boundaries.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_execution.py tests/test_web_session_exports.py tests/test_run_modes.py -q` -> `32 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.519s`，在 `baseline=0.540s`、`tol=20%` 容差内通过
+
+- 2026-04-04 Batch M completed
+  - 扫描 `tools/`、`tests_support/`、`research/` 后，未发现新的 `PortfolioRunResult` 裸字段消费点；本轮重点改为补 consumer-layer 守卫，防止未来回退
+  - `tests/test_runtime_cache_boundaries.py` 已新增 consumer 层文本守卫：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不得直接读取裸 `result.data` / `result.artifacts`
+  - `tests/test_config_sections.py` 已补 `LOOKBACK_DAYS` fallback、自定义 `tushare.token_env/token_env_alt` 别名优先级、`joblib` env override 等低风险配置守卫
+  - 已为 `tests/test_application_diagnostics.py`、`tests/test_assess_broker_mode.py`、`tests/test_backtest_diagnostics.py`、`tests/test_backtest_executor_diagnostics.py`、`tests/test_web_session_exports.py` 补充 `unit/integration` marker，继续做最小分层，不移动目录
+  - 本轮 targeted regression：`python -m pytest tests/test_config_sections.py tests/test_runtime_cache_boundaries.py tests/test_application_diagnostics.py tests/test_assess_broker_mode.py tests/test_backtest_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_session_exports.py -q` -> `45 passed`
+  - marker sanity：`python -m pytest tests/test_config_sections.py tests/test_backtest_diagnostics.py -m unit -q` -> `15 passed`；`python -m pytest tests/test_application_diagnostics.py tests/test_assess_broker_mode.py tests/test_backtest_executor_diagnostics.py tests/test_web_session_exports.py -m integration -q` -> `20 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.493s`，在 `baseline=0.540s`、`tol=20%` 容差内通过

@@ -29,6 +29,9 @@ from backtest.portfolio_runner import (
 from backtest.results import PortfolioStageResult, SignalPipelineResult
 
 
+pytestmark = pytest.mark.integration
+
+
 def _make_cfg():
     out_dir = ROOT / "_pytest_tmp" / "_tmp_assess_broker"
     return SimpleNamespace(

@@ -14,6 +14,7 @@ from config.sections import (
     build_ai,
     build_backtest,
     build_factors,
+    build_joblib,
     build_mysql,
     build_paths,
     build_portfolio,
@@ -81,6 +82,16 @@ def test_build_backtest_prefers_offset_days_env_over_lookback(monkeypatch) -> No
     cfg = build_backtest(parser)
 
     assert cfg.offset_days == 11
+
+
+def test_build_backtest_uses_lookback_when_offset_env_absent(monkeypatch) -> None:
+    parser = _parser({"backtest": {"offset_days": "3"}})
+    monkeypatch.delenv("OFFSET_DAYS", raising=False)
+    monkeypatch.setenv("LOOKBACK_DAYS", "9")
+
+    cfg = build_backtest(parser)
+
+    assert cfg.offset_days == 9
 
 
 def test_build_mysql_uses_custom_password_env(monkeypatch) -> None:
@@ -152,6 +163,46 @@ def test_build_tushare_prefers_primary_env_token_over_alt(monkeypatch) -> None:
     )
 
     assert cfg.token == "token-from-primary-env"
+
+
+def test_build_tushare_honors_custom_env_alias_names(monkeypatch) -> None:
+    monkeypatch.setenv("CUSTOM_TS_PRIMARY", "token-from-custom-primary")
+    monkeypatch.setenv("CUSTOM_TS_SECONDARY", "token-from-custom-secondary")
+    backtest_cfg = build_backtest(
+        _parser(
+            {
+                "backtest": {
+                    "start_time": "20240115",
+                    "end_time": "20240215",
+                }
+            }
+        )
+    )
+
+    cfg = build_tushare(
+        _parser(
+            {
+                "tushare": {
+                    "token": "fallback-token",
+                    "token_env": "CUSTOM_TS_PRIMARY",
+                    "token_env_alt": "CUSTOM_TS_SECONDARY",
+                }
+            }
+        ),
+        backtest=backtest_cfg,
+    )
+
+    assert cfg.token == "token-from-custom-primary"
+
+
+def test_build_joblib_reads_env_override_and_keeps_auto_batch_size(monkeypatch) -> None:
+    monkeypatch.setenv("N_JOBS", "3")
+    monkeypatch.setenv("JOBLIB_BATCH_SIZE", "auto")
+
+    cfg = build_joblib(_parser({"joblib": {"n_jobs": "1", "batch_size": "8"}}))
+
+    assert cfg.n_jobs == 3
+    assert cfg.batch_size == "auto"
 
 
 def test_build_factors_sorts_horizons_and_clamps_bounds(monkeypatch) -> None:

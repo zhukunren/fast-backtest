@@ -47,6 +47,14 @@ SOURCE_DIRS = (
     "tools",
     "web",
 )
+CONSUMER_RESULT_ACCESS_DIRS = (
+    "app",
+    "ai",
+    "research",
+    "tests_support",
+    "tools",
+    "web",
+)
 FORBIDDEN_PATTERNS = {
     "MemoryStore": re.compile(r"\bMemoryStore\b"),
     "global_store": re.compile(r"\bglobal_store\b"),
@@ -70,6 +78,10 @@ FORBIDDEN_ARTIFACT_ACCESS_PATTERNS = {
     "artifacts.portfolio_orders_df": re.compile(r"\bartifacts\.portfolio_orders_df\b"),
     "artifacts.portfolio_fills_df": re.compile(r"\bartifacts\.portfolio_fills_df\b"),
 }
+FORBIDDEN_RUN_RESULT_FIELD_ACCESS_PATTERNS = {
+    "result.data": re.compile(r"\b(?:run_result|result)\.data\b"),
+    "result.artifacts": re.compile(r"\b(?:run_result|result)\.artifacts\b"),
+}
 LOW_LEVEL_OUTPUT_MODULES = (
     ROOT / "backtest" / "engine_batch.py",
     ROOT / "backtest" / "signal" / "processor.py",
@@ -81,6 +93,14 @@ LOW_LEVEL_OUTPUT_MODULES = (
 def _iter_python_files() -> list[Path]:
     files: list[Path] = []
     for dirname in SOURCE_DIRS:
+        base = ROOT / dirname
+        files.extend(sorted(base.rglob("*.py")))
+    return files
+
+
+def _iter_python_files_in(directories: tuple[str, ...]) -> list[Path]:
+    files: list[Path] = []
+    for dirname in directories:
         base = ROOT / dirname
         files.extend(sorted(base.rglob("*.py")))
     return files
@@ -230,6 +250,17 @@ def test_source_tree_has_no_legacy_portfolio_artifact_flat_field_access() -> Non
     for path in _iter_python_files():
         text = path.read_text(encoding="utf-8")
         for label, pattern in FORBIDDEN_ARTIFACT_ACCESS_PATTERNS.items():
+            if pattern.search(text):
+                violations.append(f"{path.relative_to(ROOT)} -> {label}")
+
+    assert violations == []
+
+
+def test_consumer_layers_use_result_accessors_instead_of_raw_result_fields() -> None:
+    violations: list[str] = []
+    for path in _iter_python_files_in(CONSUMER_RESULT_ACCESS_DIRS):
+        text = path.read_text(encoding="utf-8")
+        for label, pattern in FORBIDDEN_RUN_RESULT_FIELD_ACCESS_PATTERNS.items():
             if pattern.search(text):
                 violations.append(f"{path.relative_to(ROOT)} -> {label}")
 
