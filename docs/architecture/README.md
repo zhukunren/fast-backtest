@@ -49,6 +49,7 @@ strategies (signal)
 - `backtest/results.py` 继续保留嵌套 result object，但 `PortfolioRunResult` / `PortfolioArtifacts` 已补充常用 `*_or_none()` 访问器，读侧不再需要层层展开 nested artifacts。
 - `app/diagnostics/`、`app/run_summary_support.py`、`ai/backtest_executor.py` 与 `web/execution.py` 现也统一通过 `PortfolioRunResult.merged_df_or_none()` / `artifacts_or_none()` 读取回测结果，减少直接使用裸 `result.data` / `result.artifacts`。
 - `config/loader_utils.py` 现集中处理环境变量别名优先级与轻量 CSV/env 读取；`OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN`、prefix/horizon 拆分等都已统一走 helper，当前 dataclass + INI 模型保持不变。
+- `config/sections_runtime.py` 现也继续复用 shared text/path helper；paths/backtest 常用 env 文本读取不再散落在 loader 内部。
 - `pytest.ini` 现提供 `unit` / `integration` / `e2e` / `slow` 最小分组 marker；当前测试目录结构不动，只增加筛选入口。
 - `tests/test_runtime_cache_boundaries.py` 现继续冻结 consumer 层访问边界：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不应再直接读取裸 `result.data` / `result.artifacts`。
 - `tools/perf_smoke.py` 现优先比较 `profile.elapsed_sec`，并仅把外层 subprocess 总耗时作为附加观测值保留，减少 Windows 冷态启动抖动对性能 smoke 的误报。
@@ -84,6 +85,7 @@ strategies (signal)
 - AI 回测执行器与 Web 导出器也已切到显式结果链：`ai/backtest_executor.py` 与 `web/exporter.py` 直接消费 `PortfolioRunResult` / `PortfolioArtifacts`，不再暴露旧缓存调用面；`web/exporter.export_run()` 不再对空输入做弱 fallback。
 - `web/execution.py` 现作为 Web 共享执行 helper：统一承接会话执行、artifacts 校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定。
 - `web/backtest_runner.py` 与 `web/library.py` 通过 `web.execution.execute_web_backtest()` 复用同一条 Web 执行链；Web JSON 导出继续在 Web 调用层显式触发，不再作为 session 隐式副作用。
+- `web/run_result_payloads.py` 现统一承接 Web 批跑/策略库后台结果 payload 骨架；批跑与策略库不再分别维护相同的 failed/no-signal 结果字典形状。
 - `web/exporter.require_explicit_artifacts()` 现作为 Web 层统一的 artifacts 边界校验 helper；`web/backtest_runner.py` 与 `web/library.py` 不再重复维护本地 `_require_artifacts()`。
 - `web/exporter.py` 现在同时承载共享 payload builder，`web/library.py` 复用同一套导出构建逻辑，避免两处重复 JSON 组装。
 - `backtest/execution_semantics.py` 现作为 `core.trade_state_machine.py` 与 `backtest/engine_metrics.py` 之间的唯一执行语义 helper 层，统一 trade flag 解析与 entry/exit window 口径。

@@ -27,6 +27,7 @@ from web.exporter import (
     build_trades_payload,
 )
 from web.run_config import build_library_run_overrides
+from web.run_result_payloads import apply_duration, build_library_run_result
 
 _project_root = Path(__file__).resolve().parent.parent
 if str(_project_root) not in sys.path:
@@ -188,13 +189,7 @@ def _run_single(name: str) -> dict[str, Any]:
     strat_cfg = library_catalog.parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
     module = strat_cfg.get("strategy.module", "")
 
-    result: dict[str, Any] = {
-        "name": name,
-        "module": module,
-        "status": "failed",
-        "duration_sec": 0.0,
-        "error": None,
-    }
+    result = build_library_run_result(name, module=module)
     if not module:
         result["error"] = "config.ini missing strategy.module"
         return result
@@ -223,7 +218,7 @@ def _run_single(name: str) -> dict[str, Any]:
         result["error"] = str(exc)
         result["status"] = "failed"
     finally:
-        result["duration_sec"] = round(time.time() - t0, 2)
+        apply_duration(result, started_at=t0)
 
     return result
 
@@ -259,12 +254,7 @@ def start_library_backtest(names: list[str] | None = None) -> bool:
                 try:
                     run_result = _run_single(name)
                 except Exception as exc:
-                    run_result = {
-                        "name": name,
-                        "status": "failed",
-                        "error": str(exc),
-                        "duration_sec": 0.0,
-                    }
+                    run_result = build_library_run_result(name, error=str(exc))
 
                 with _lock:
                     _progress["results"].append(run_result)

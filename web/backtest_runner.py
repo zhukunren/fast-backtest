@@ -16,6 +16,7 @@ from config import get_config
 
 from .execution import execute_web_backtest
 from .run_config import build_batch_run_overrides
+from .run_result_payloads import apply_duration, build_batch_strategy_result
 
 _project_root = Path(__file__).resolve().parent.parent
 if str(_project_root) not in sys.path:
@@ -99,18 +100,7 @@ def _run_single_strategy(module: str, output_root: Path) -> dict[str, Any]:
     strat_out = output_root / "multi_strategy" / slug
     strat_out.mkdir(parents=True, exist_ok=True)
 
-    result = {
-        "module": module,
-        "short_name": slug,
-        "status": "failed",
-        "duration_sec": 0.0,
-        "cum_return": None,
-        "max_drawdown": None,
-        "final_net_value": None,
-        "trade_count": None,
-        "win_rate": None,
-        "error": None,
-    }
+    result = build_batch_strategy_result(module)
 
     try:
         base_cfg = get_config(reload=True)
@@ -146,7 +136,7 @@ def _run_single_strategy(module: str, output_root: Path) -> dict[str, Any]:
         result["error"] = str(e)
         result["status"] = "failed"
     finally:
-        result["duration_sec"] = round(time.time() - t0, 2)
+        apply_duration(result, started_at=t0)
 
     return result
 
@@ -186,16 +176,7 @@ def start_backtest(modules: list[str] | None = None) -> bool:
                 try:
                     res = _run_single_strategy(module, output_root)
                 except Exception as e:
-                    res = {
-                        "module": module,
-                        "short_name": module.split(".")[-1],
-                        "status": "failed",
-                        "error": str(e),
-                        "duration_sec": 0.0,
-                        "cum_return": None,
-                        "max_drawdown": None,
-                        "final_net_value": None,
-                    }
+                    res = build_batch_strategy_result(module, error=str(e))
 
                 with _lock:
                     _progress.results.append(res)

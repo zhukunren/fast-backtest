@@ -75,6 +75,7 @@ Notes:
 - `backtest/results.py` 继续保持嵌套结果契约，但 `PortfolioRunResult` / `PortfolioArtifacts` 已补充常用读侧访问器；`app/`、`web/`、`ai/` 消费侧优先走 `*_or_none()`，不再直接层层展开 `artifacts.signals.*`。
 - `app/diagnostics/`、`app/run_summary_support.py`、`ai/backtest_executor.py` 与 `web/execution.py` 现也统一通过 `PortfolioRunResult.merged_df_or_none()` / `artifacts_or_none()` 读取显式结果，进一步减少直接访问 `result.data` / `result.artifacts`。
 - `config/loader_utils.py` 现集中承接环境变量别名优先级（如 `OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN`）以及轻量 CSV/env 读取 helper，保持现有 dataclass + INI 语义不变。
+- `config/sections_runtime.py` 现也进一步统一到 shared text/path helper；`build_paths()` 与 `build_backtest()` 不再分散手写 `pick_env(...).strip()` 路径。
 - `pytest.ini` 现声明 `unit` / `integration` / `e2e` / `slow` marker；仓库暂不迁移测试目录，只做最小分层和筛选入口。
 - `tests/test_runtime_cache_boundaries.py` 现额外冻结 `app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 消费层不得直接读取裸 `result.data` / `result.artifacts`；优先通过 `PortfolioRunResult` 访问器读取显式结果。
 - `tools/perf_smoke.py` 现优先使用结构化 `profile.elapsed_sec` 作为性能比较口径，避免 Windows subprocess 冷启动波动把 smoke 结果误判成真实回归；总耗时 `elapsed_sec` 仍会继续记录到输出 JSON。
@@ -107,6 +108,7 @@ Notes:
 - `SignalPipelineResult` / `PortfolioStageResult` / `PortfolioArtifacts` / `PortfolioRunResult` 已集中定义在 `backtest/results.py`，主链统一通过显式工厂构造结果对象。
 - `web/exporter.export_run()` 现只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`；`web/exporter.require_explicit_artifacts()` 已作为 Web 层统一 artifacts 边界校验 helper；`RunSummaryService.print_final_summary()` 也只接受显式 `PortfolioRunResult`。
 - `web/execution.py` 现统一承接 Web 批跑与策略库的共享执行链：会话执行、artifacts 校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定不再在 `web/backtest_runner.py` 与 `web/library.py` 双份维护。
+- `web/run_result_payloads.py` 现统一承接 Web 批跑与策略库后台任务的结果字典骨架与 duration 回填；`web/backtest_runner.py` 与 `web/library.py` 不再双份维护相同 payload 形状。
 - `backtest/artifact_outputs.py` 现作为 run artifact 写盘总入口；signal / evaluation / allocator / broker / netvalue 低层函数已收口为纯计算 + 结构化结果返回，其中 `backtest/stage_outputs.py` 负责 stage 文件落盘。
 - `PortfolioRunResult.stage_timings_sec` + `tools/profile_backtest.py` 现提供结构化阶段耗时入口；`tools/perf_smoke.py` 的 baseline 记录已包含 profiling 载荷，profile 入口会显式打开阶段计时。
 - `backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 的包级导出已切到懒加载；`core.validation.py` 也已改为仅在 `pydantic_validate=1` 时按需装载 `pydantic` / `core.models`。

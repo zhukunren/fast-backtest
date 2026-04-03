@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
 from .models import BacktestConfig, JoblibConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
-from .parsing import parse_int, pick_env, resolve_path
+from .parsing import parse_int, resolve_path
 
 
 def _pick_auto_or_int(
@@ -32,33 +32,35 @@ def _pick_auto_or_int(
     return value
 
 
+def _pick_path_text(
+    parser: configparser.ConfigParser,
+    option: str,
+    *,
+    env: str,
+    fallback: str,
+) -> str:
+    return pick_text(parser, "paths", option, env=env, fallback=fallback, default=fallback)
+
+
 def build_paths(parser: configparser.ConfigParser, *, repo_root: Path) -> PathConfig:
-    data_root_raw = pick_env("DATA_ROOT", parser.get("paths", "data_root", fallback="."))
+    data_root_raw = _pick_path_text(parser, "data_root", env="DATA_ROOT", fallback=".")
     data_root = resolve_path(repo_root, data_root_raw or ".")
 
-    signal_dir_raw = pick_env(
-        "SIGNAL_DATA_DIR",
-        parser.get("paths", "signal_data", fallback="output/signal_data"),
+    signal_dir_raw = _pick_path_text(parser, "signal_data", env="SIGNAL_DATA_DIR", fallback="output/signal_data")
+    stock_dir_raw = _pick_path_text(parser, "stock_data", env="STOCK_DATA_DIR", fallback="output/stock_data")
+    trade_dir_raw = _pick_path_text(parser, "trade_data", env="TRADE_DATA_DIR", fallback="output/trade_data")
+    return_dir_raw = _pick_path_text(parser, "return_date", env="RETURN_DATE_DIR", fallback="output/return_date")
+    return_wr_raw = _pick_path_text(
+        parser,
+        "return_date_with_returns",
+        env="RETURN_DATE_WITH_RETURNS_DIR",
+        fallback="output/return_date_with_returns",
     )
-    stock_dir_raw = pick_env(
-        "STOCK_DATA_DIR",
-        parser.get("paths", "stock_data", fallback="output/stock_data"),
-    )
-    trade_dir_raw = pick_env(
-        "TRADE_DATA_DIR",
-        parser.get("paths", "trade_data", fallback="output/trade_data"),
-    )
-    return_dir_raw = pick_env(
-        "RETURN_DATE_DIR",
-        parser.get("paths", "return_date", fallback="output/return_date"),
-    )
-    return_wr_raw = pick_env(
-        "RETURN_DATE_WITH_RETURNS_DIR",
-        parser.get("paths", "return_date_with_returns", fallback="output/return_date_with_returns"),
-    )
-    net_value_raw = pick_env(
-        "NET_VALUE_UNIQUE_DATE_DIR",
-        parser.get("paths", "net_value_unique_date", fallback="output/net_value_unique_date"),
+    net_value_raw = _pick_path_text(
+        parser,
+        "net_value_unique_date",
+        env="NET_VALUE_UNIQUE_DATE_DIR",
+        fallback="output/net_value_unique_date",
     )
 
     return PathConfig(
@@ -74,12 +76,30 @@ def build_paths(parser: configparser.ConfigParser, *, repo_root: Path) -> PathCo
 
 
 def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
-    default_stock_code = pick_env(
-        "DEFAULT_STOCK_CODE",
-        parser.get("backtest", "default_stock_code", fallback="688766.SH"),
-    ).strip() or "688766.SH"
-    start_time = pick_env("START_TIME", parser.get("backtest", "start_time", fallback="20240101")).strip() or "20240101"
-    end_time = pick_env("END_TIME", parser.get("backtest", "end_time", fallback="20251231")).strip() or "20251231"
+    default_stock_code = pick_text(
+        parser,
+        "backtest",
+        "default_stock_code",
+        env="DEFAULT_STOCK_CODE",
+        fallback="688766.SH",
+        default="688766.SH",
+    )
+    start_time = pick_text(
+        parser,
+        "backtest",
+        "start_time",
+        env="START_TIME",
+        fallback="20240101",
+        default="20240101",
+    )
+    end_time = pick_text(
+        parser,
+        "backtest",
+        "end_time",
+        env="END_TIME",
+        fallback="20251231",
+        default="20251231",
+    )
     offset_raw = pick_env_aliases(
         "OFFSET_DAYS",
         "LOOKBACK_DAYS",

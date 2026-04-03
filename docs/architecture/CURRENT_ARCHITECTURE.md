@@ -36,6 +36,7 @@ main.py
 - `app/run_summary_service.py` 现只负责编排输出；assess 聚合与 curve 模式结果 payload/摘要行拼装已集中到 `app/run_summary_support.py`，读侧统一通过 `PortfolioRunResult.merged_df_or_none()` 读取净值结果
 - `app/strategy_validation_service.py` 现保持薄 orchestration 入口；协议 dataclass/loader、case 执行、gate verdict 与报告写盘已拆到 `app/strategy_validation/` 子包
 - `config/sections.py` 保留稳定 re-export 边界，内部已拆成 `config/sections_runtime.py`、`config/sections_integrations.py`、`config/sections_trading.py`，共享 section loader helper 集中在 `config/loader_utils.py`；`OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN` 与 CSV 拆分这类轻量解析也统一由 helper 处理
+- `config/sections_runtime.py` 现也继续向 shared text/path helper 收口；`build_paths()` / `build_backtest()` 常用 env 文本读取不再散落在 section loader 内部
 - `config/apply_config_overrides()` 提供显式 dataclass 覆盖入口；Web 批跑与策略库不再通过环境变量拼装运行配置。
 - `strategies/strategy_loader.py` 只接受 `class Strategy(BaseStrategy)`；模板风格文件通过 `strategies.factory.create_strategy_class(...)` 暴露统一类契约。
 - 策略契约解析由 `app/runtime_bootstrap_service.py` 显式调用：
@@ -80,6 +81,7 @@ main.py
 - `backtest/portfolio_runner.py` 已进一步切到模式级延迟导入：纯模块导入不再提前拉起 broker / assess / single / plot / artifact writer 重依赖。
 - `backtest/portfolio_runner.py` 继续保持单文件 orchestration；内部通过私有 `_StageInputs`、`_build_assess_stock_scope()`、`_run_mode_result()`、`_build_mode_result()`、`_log_curve_result_summary()` 与 `_finalize_result()` 收口 mode 分支中的局部重复，但没有新增新的 public facade，也没有触碰热路径计算逻辑。
 - `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，且读侧统一通过 `PortfolioRunResult.merged_df_or_none()` / `require_artifacts()` 与 `app/session_metadata.py` 的 metadata read helper 解析结果，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
+- `web/run_result_payloads.py` 现统一承接 Web 批跑/策略库后台结果 payload 骨架与 duration 回填；`web/backtest_runner.py` 与 `web/library.py` 不再分别维护相同的 failed/no-signal 结果字典形状。
 - `ai/web_jobs.py` 继续保持后台任务执行单点；回测任务与 VIP 任务的 `running/error/done` 状态切换、progress payload 与错误收尾已收口到私有 helper，没有新增额外 service/facade。
 - `web/__main__.py` 也改为通过私有 lazy loader 在执行 `python -m web` 时再解析 `web.server.main()`，避免纯导入模块时提前装载 Flask 服务链。
 - `tests/test_runtime_cache_boundaries.py` 现对 consumer 层增加文本守卫：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不得再直接读取裸 `result.data` / `result.artifacts`，以防回退到显式结果访问器之前的读侧模式。
@@ -288,9 +290,9 @@ engine_batch.backtest_all_stocks()
 - `library.py`: 策略库管理（扫描、注册、展示）。
 - `data_reader.py`: 策略数据读取（信号、净值、元数据）。
 - `execution.py`: Web 共享执行 helper；统一批跑/策略库单次执行的会话调用、artifacts 校验、导出触发与状态判定。
-- `backtest_runner.py`: Web 端批跑执行；聚焦批跑状态机与结果字段映射，单次执行改为委托 `web/execution.py`。
+- `backtest_runner.py`: Web 端批跑执行；聚焦批跑状态机与结果字段映射，单次执行改为委托 `web/execution.py`，结果 payload 骨架复用 `web/run_result_payloads.py`。
 - `exporter.py`: 数据导出与共享 payload builder；只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`；`require_explicit_artifacts()` 是 Web 侧统一 artifacts 边界校验 helper。
-- `library.py`: 策略库管理（扫描、注册、展示、library cache 写盘）；单次执行同样复用 `web/execution.py`，不再重复维护会话执行/状态判定逻辑。
+- `library.py`: 策略库管理（扫描、注册、展示、library cache 写盘）；单次执行同样复用 `web/execution.py`，不再重复维护会话执行/状态判定逻辑，后台结果 payload 也复用 `web/run_result_payloads.py`。
 - `run_config.py`: Web 端显式配置覆盖构造，不再通过环境变量旁路驱动主运行时。
 - `output/library/`: 已注册策略的运行态输出数据（配置、源码快照、缓存）。
 - `output/ui/ai_frontend_dist/`: AI Web 前端构建产物。

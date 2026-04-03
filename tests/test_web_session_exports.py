@@ -116,3 +116,42 @@ def test_backtest_runner_fails_fast_when_run_result_lacks_artifacts(tmp_path, mo
 
     assert result["status"] == "failed"
     assert "PortfolioArtifacts" in str(result["error"])
+
+
+def test_backtest_runner_exception_keeps_failed_payload_shape(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        backtest_runner,
+        "get_config",
+        lambda reload=True: SimpleNamespace(run=SimpleNamespace(fast_pipeline=True)),
+    )
+    monkeypatch.setattr(backtest_runner, "build_batch_run_overrides", lambda module, output_root, fast_pipeline: {})
+    monkeypatch.setattr(
+        backtest_runner,
+        "execute_web_backtest",
+        lambda **kwargs: (_ for _ in ()).throw(RuntimeError("runner boom")),
+    )
+
+    result = backtest_runner._run_single_strategy("strategies.builtin.breakout_20", tmp_path)
+
+    assert result["status"] == "failed"
+    assert result["short_name"] == "breakout_20"
+    assert result["cum_return"] is None
+    assert result["final_net_value"] is None
+    assert result["error"] == "runner boom"
+
+
+def test_library_run_single_missing_module_keeps_failed_payload_shape(tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "LIBRARY_ROOT", tmp_path / "output" / "library")
+    strategy_dir = library.LIBRARY_ROOT / "demo"
+    strategy_dir.mkdir(parents=True, exist_ok=True)
+    (strategy_dir / "config.ini").write_text("[strategy]\nmodule = \n", encoding="utf-8")
+
+    result = library._run_single("demo")
+
+    assert result == {
+        "name": "demo",
+        "module": "",
+        "status": "failed",
+        "duration_sec": 0.0,
+        "error": "config.ini missing strategy.module",
+    }
