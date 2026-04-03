@@ -17,9 +17,10 @@
 13. `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md`（启动链优化与包边界瘦身执行计划）
 14. `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md`（`core` facade 瘦身与 `core.schema` 轻/重分层执行记录）
 15. `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md`（`engine_one_stock` / `engine_batch` / `engine_metrics` 热路径拆分执行记录）
-16. `docs/handbook.md`（使用手册 + 主调用链）
-17. `docs/graphs/`（generated / historical snapshots，可能仍包含已删除 facade）
-18. `docs/architecture/LAYERED_REFACTOR_2026-03-04.md`（历史重构分析）
+16. `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md`（`portfolio_runner` 冷启动导入回收与 fast_pipeline 副作用清理执行记录）
+17. `docs/handbook.md`（使用手册 + 主调用链）
+18. `docs/graphs/`（generated / historical snapshots，可能仍包含已删除 facade）
+19. `docs/architecture/LAYERED_REFACTOR_2026-03-04.md`（历史重构分析）
 
 当前回测核心链路（简版）：
 
@@ -52,6 +53,7 @@ strategies (signal)
 - `PortfolioRunResult.stage_timings_sec` 与 `tools/profile_backtest.py` 现提供结构化 profiling 入口；`tools/perf_smoke.py` baseline 已可携带阶段耗时载荷，profile 入口会显式打开阶段计时。
 - `core/returns_calculator.py`、`core/trade_state_machine.py` 与 `backtest/netvalue/positions.py` 的 numba 路径已改为按需懒加载；当 `NET_VALUE_JIT=0` / `STATE_MACHINE_JIT=0` 时，不再为一次普通回测额外引入 numba 启动成本。
 - `backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 的包级导出已切到懒加载；纯包导入不会再提前装载重子模块。
+- `backtest/portfolio_runner.py` 现也收口为模式级延迟导入：纯导入只保留 `context/results/trade_calendar` 轻依赖，broker/assess/single/plot/artifact writer 会按运行模式再解析。
 - `core.schema` 现只负责轻量 schema attrs / sort helper / `SignalSchema`；`core.dataframe_schema` 承接 `normalize_*` DataFrame 规范化重逻辑。
 - `core.validation.py` 已改为按需导入 `pydantic` 与 `core.models`；默认 `pydantic_validate=0` 时，`import core.schema` 与 `import core.dataframe_schema` 都不会触发 Pydantic 模型构建链。
 - `backtest/engine_one_stock.py`、`backtest/engine_batch.py`、`backtest/engine_metrics.py` 现只保留 orchestration；单票数据读取、batch worker 生命周期、trade/equity/stats fastpath 已拆到独立 helper 模块。

@@ -14,33 +14,17 @@ from typing import Iterator
 import pandas as pd
 
 from core.logging import log_info, log_metric, log_warn
+from core.output_utils import should_write_outputs
 from core.strategy_protocol import StrategyLike, TradeFunction
-from core.strategy_spec import write_strategy_spec
 from core.strategy_runtime import resolve_strategy
 
-from .allocation.allocator import build_trade_segments
-from .allocation.trade_extraction import build_all_trade_segments
-from .artifact_outputs import write_portfolio_artifact_outputs
-from .broker.runner import run_broker_portfolio
 from .context import BacktestContext, create_backtest_context
-from .evaluation.assess import (
-    attach_topn_trade_segments_summary,
-    build_actual_trade_segments_from_broker,
-    build_actual_trade_segments_summary_from_broker,
-    build_assess_summary,
-)
-from .evaluation.topn_signal_segments import evaluate_topn_signal_trade_segments
-from .engine_batch import run_backtest_all_stocks
-from .netvalue.merge import merge_net_value_result_from_trading_dfs
-from .netvalue.plot import plot_net_value
 from .results import (
     PortfolioArtifacts,
     PortfolioRunResult,
     PortfolioStageResult,
     SignalPipelineResult,
 )
-from .single_runner import run_single_stock
-from .signal.processor import run_signal_pipeline
 from .trade_calendar import normalize_trade_days_index
 
 
@@ -82,6 +66,102 @@ def _extract_signal_codes(items: list[object]) -> list[str]:
         seen.add(code)
         codes.append(code)
     return codes
+
+
+# Keep thin module-level wrappers so callers/tests can patch stable names
+# without forcing all mode-specific dependencies into the import path.
+def write_strategy_spec(*args, **kwargs):
+    from core.strategy_spec import write_strategy_spec as _write_strategy_spec
+
+    return _write_strategy_spec(*args, **kwargs)
+
+
+def build_trade_segments(*args, **kwargs):
+    from .allocation.allocator import build_trade_segments as _build_trade_segments
+
+    return _build_trade_segments(*args, **kwargs)
+
+
+def build_all_trade_segments(*args, **kwargs):
+    from .allocation.trade_extraction import build_all_trade_segments as _build_all_trade_segments
+
+    return _build_all_trade_segments(*args, **kwargs)
+
+
+def write_portfolio_artifact_outputs(*args, **kwargs):
+    from .artifact_outputs import write_portfolio_artifact_outputs as _write_portfolio_artifact_outputs
+
+    return _write_portfolio_artifact_outputs(*args, **kwargs)
+
+
+def run_broker_portfolio(*args, **kwargs):
+    from .broker.runner import run_broker_portfolio as _run_broker_portfolio
+
+    return _run_broker_portfolio(*args, **kwargs)
+
+
+def attach_topn_trade_segments_summary(*args, **kwargs):
+    from .evaluation.assess import attach_topn_trade_segments_summary as _attach_topn_trade_segments_summary
+
+    return _attach_topn_trade_segments_summary(*args, **kwargs)
+
+
+def build_actual_trade_segments_from_broker(*args, **kwargs):
+    from .evaluation.assess import build_actual_trade_segments_from_broker as _build_actual_trade_segments_from_broker
+
+    return _build_actual_trade_segments_from_broker(*args, **kwargs)
+
+
+def build_actual_trade_segments_summary_from_broker(*args, **kwargs):
+    from .evaluation.assess import (
+        build_actual_trade_segments_summary_from_broker as _build_actual_trade_segments_summary_from_broker,
+    )
+
+    return _build_actual_trade_segments_summary_from_broker(*args, **kwargs)
+
+
+def build_assess_summary(*args, **kwargs):
+    from .evaluation.assess import build_assess_summary as _build_assess_summary
+
+    return _build_assess_summary(*args, **kwargs)
+
+
+def evaluate_topn_signal_trade_segments(*args, **kwargs):
+    from .evaluation.topn_signal_segments import (
+        evaluate_topn_signal_trade_segments as _evaluate_topn_signal_trade_segments,
+    )
+
+    return _evaluate_topn_signal_trade_segments(*args, **kwargs)
+
+
+def run_backtest_all_stocks(*args, **kwargs):
+    from .engine_batch import run_backtest_all_stocks as _run_backtest_all_stocks
+
+    return _run_backtest_all_stocks(*args, **kwargs)
+
+
+def merge_net_value_result_from_trading_dfs(*args, **kwargs):
+    from .netvalue.merge import merge_net_value_result_from_trading_dfs as _merge_net_value_result_from_trading_dfs
+
+    return _merge_net_value_result_from_trading_dfs(*args, **kwargs)
+
+
+def plot_net_value(*args, **kwargs):
+    from .netvalue.plot import plot_net_value as _plot_net_value
+
+    return _plot_net_value(*args, **kwargs)
+
+
+def run_single_stock(*args, **kwargs):
+    from .single_runner import run_single_stock as _run_single_stock
+
+    return _run_single_stock(*args, **kwargs)
+
+
+def run_signal_pipeline(*args, **kwargs):
+    from .signal.processor import run_signal_pipeline as _run_signal_pipeline
+
+    return _run_signal_pipeline(*args, **kwargs)
 
 
 class SignalPipelineRunner:
@@ -409,7 +489,8 @@ class PortfolioBacktestRunner:
             result = self._run_assess_mode_result(start_ts=started_at)
         else:
             result = self._run_curve_mode(start_ts=started_at)
-        write_portfolio_artifact_outputs(cfg=self.cfg, artifacts=result.artifacts)
+        if should_write_outputs(self.cfg):
+            write_portfolio_artifact_outputs(cfg=self.cfg, artifacts=result.artifacts)
         result = replace(result, stage_timings_sec=self.timer.snapshot())
         self._print_timing_summary()
         return result
@@ -600,6 +681,8 @@ class PortfolioBacktestRunner:
         )
 
     def _write_strategy_spec(self) -> None:
+        if not should_write_outputs(self.cfg):
+            return
         Path(self.cfg.paths.signal_data).mkdir(parents=True, exist_ok=True)
         write_strategy_spec(
             Path(self.cfg.paths.signal_data) / "strategy_spec.json",

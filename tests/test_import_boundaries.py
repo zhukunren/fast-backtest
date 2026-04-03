@@ -246,6 +246,64 @@ print(json.dumps({
     }
 
 
+def test_portfolio_runner_import_keeps_mode_specific_modules_lazy() -> None:
+    payload = _run_python_json(
+        """
+import json
+import sys
+
+import backtest.portfolio_runner
+
+print(json.dumps({
+    "backtest.artifact_outputs": "backtest.artifact_outputs" in sys.modules,
+    "backtest.broker.runner": "backtest.broker.runner" in sys.modules,
+    "backtest.engine_batch": "backtest.engine_batch" in sys.modules,
+    "backtest.evaluation.assess": "backtest.evaluation.assess" in sys.modules,
+    "backtest.evaluation.topn_signal_segments": "backtest.evaluation.topn_signal_segments" in sys.modules,
+    "backtest.netvalue.merge": "backtest.netvalue.merge" in sys.modules,
+    "backtest.netvalue.plot": "backtest.netvalue.plot" in sys.modules,
+    "backtest.signal.processor": "backtest.signal.processor" in sys.modules,
+    "backtest.single_runner": "backtest.single_runner" in sys.modules,
+    "core.strategy_spec": "core.strategy_spec" in sys.modules,
+}))
+"""
+    )
+
+    assert payload == {
+        "backtest.artifact_outputs": False,
+        "backtest.broker.runner": False,
+        "backtest.engine_batch": False,
+        "backtest.evaluation.assess": False,
+        "backtest.evaluation.topn_signal_segments": False,
+        "backtest.netvalue.merge": False,
+        "backtest.netvalue.plot": False,
+        "backtest.signal.processor": False,
+        "backtest.single_runner": False,
+        "core.strategy_spec": False,
+    }
+
+
+def test_offline_smoke_support_import_stays_lightweight() -> None:
+    payload = _run_python_json(
+        """
+import json
+import sys
+
+import tests_support.offline_smoke_support
+
+print(json.dumps({
+    "numpy": "numpy" in sys.modules,
+    "pandas": "pandas" in sys.modules,
+}))
+"""
+    )
+
+    assert payload == {
+        "numpy": False,
+        "pandas": False,
+    }
+
+
 def test_core_schema_import_stays_lightweight_when_only_contract_layer_is_loaded() -> None:
     payload = _run_python_json(
         """

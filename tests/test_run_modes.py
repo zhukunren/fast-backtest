@@ -296,6 +296,50 @@ def test_curve_mode_surfaces_explicit_signal_artifacts_without_store():
     assert result.artifacts.topn_segments.topn_trade_segments_summary_df.equals(topn_trade_segments_summary_df)
 
 
+def test_fast_pipeline_skips_strategy_spec_and_artifact_writes():
+    cfg = _make_cfg(mode="curve")
+    spec = _make_spec()
+    policy = _make_policy()
+    risk_cfg = _make_risk_cfg()
+    top10_df = pd.DataFrame(
+        {
+            "trade_date": [pd.Timestamp("2024-01-02")],
+            "stock_code": ["000001.SZ"],
+            "direction": ["buy"],
+        }
+    )
+    trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
+    merged_df = pd.DataFrame({"trade_date": trade_days, "sum_net_value": [1.0, 1.1]})
+
+    with (
+        patch("backtest.portfolio_runner.write_strategy_spec") as write_spec,
+        patch("backtest.portfolio_runner.write_portfolio_artifact_outputs") as write_artifacts,
+        patch.object(
+            SignalPipelineRunner,
+            "run",
+            return_value=_make_pipeline_result(
+                stock_results=[{"stock_code": "000001.SZ"}],
+                top10_df=top10_df,
+                trade_days=trade_days,
+            ),
+        ),
+        patch.object(PortfolioStageRunner, "run", return_value=PortfolioStageResult(merged_df=merged_df)),
+    ):
+        result = run_portfolio_backtest_result(
+            "20240101",
+            "20240131",
+            trade_func=lambda df: df,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
+            risk_cfg=risk_cfg,
+        )
+
+    assert isinstance(result.data, pd.DataFrame)
+    write_spec.assert_not_called()
+    write_artifacts.assert_not_called()
+
+
 def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results():
     cfg = _make_cfg(mode="assess")
     spec = _make_spec()

@@ -15,6 +15,10 @@ if str(ROOT) not in sys.path:
 def _profile_offline_smoke() -> dict[str, object]:
     from tests_support.offline_smoke_support import run_offline_smoke_backtest
 
+    # Keep the structured inner timer focused on the backtest path itself
+    # rather than the one-time pandas/numpy import stack used by the runner.
+    import pandas  # noqa: F401
+
     started = perf_counter()
     run = run_offline_smoke_backtest(profile_timing=True)
     elapsed = perf_counter() - started

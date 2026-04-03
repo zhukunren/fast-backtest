@@ -7,10 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-import numpy as np
-import pandas as pd
-
 ROOT = Path(__file__).resolve().parents[1]
+FIXTURE_ROOT = ROOT / "tests_support" / "fixtures" / "offline_smoke"
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,46 +17,13 @@ class OfflineSmokeRun:
 
 
 def prepare_sample_data(sample_dir: Path) -> None:
-    prices_dir = sample_dir / "prices"
-    prices_dir.mkdir(parents=True, exist_ok=True)
+    if not FIXTURE_ROOT.is_dir():
+        raise FileNotFoundError(f"offline smoke fixture root missing: {FIXTURE_ROOT}")
 
-    trade_days = pd.bdate_range("2025-01-02", "2025-03-31")
-    x = np.arange(len(trade_days), dtype=float)
-
-    stock_code = "300001.SZ"
-    close = 12.0 + 0.06 * x + 0.8 * np.sin(x / 2.5)
-    open_ = close * (1.0 + 0.0015 * np.cos(x / 3.0))
-    high = np.maximum(open_, close) * 1.01
-    low = np.minimum(open_, close) * 0.99
-    volume = 1_000_000 + (x.astype(int) % 12) * 12_000
-
-    price_df = pd.DataFrame(
-        {
-            "trade_date": trade_days.strftime("%Y%m%d"),
-            "stock_code": stock_code,
-            "open": open_.round(4),
-            "high": high.round(4),
-            "low": low.round(4),
-            "close": close.round(4),
-            "volume": volume.astype(int),
-        }
-    )
-    price_df.to_csv(prices_dir / f"{stock_code}.csv", index=False)
-
-    stock_basic_df = pd.DataFrame(
-        {
-            "stock_code": [stock_code],
-            "stock_name": ["OFFLINE_SMOKE"],
-        }
-    )
-    stock_basic_df.to_csv(sample_dir / "stock_basic.csv", index=False)
-
-    trade_cal_df = pd.DataFrame(
-        {
-            "cal_date": trade_days.strftime("%Y%m%d"),
-        }
-    )
-    trade_cal_df.to_csv(sample_dir / "trade_calendar.csv", index=False)
+    sample_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(FIXTURE_ROOT / "stock_basic.csv", sample_dir / "stock_basic.csv")
+    shutil.copy2(FIXTURE_ROOT / "trade_calendar.csv", sample_dir / "trade_calendar.csv")
+    shutil.copytree(FIXTURE_ROOT / "prices", sample_dir / "prices", dirs_exist_ok=True)
 
 
 def _set_env(sample_dir: Path, *, profile_timing: bool = False) -> None:

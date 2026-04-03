@@ -5,11 +5,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
-from config import AppConfig
-from core.execution_policy import ExecutionPolicy
-from core.runtime_cache import RuntimeCache, create_runtime_cache
-from core.strategy_protocol import StrategyLike
-from core.strategy_spec import RiskControlSpec, StrategySpec
+from typing import TYPE_CHECKING
+
+from core.runtime_cache import create_runtime_cache
+
+if TYPE_CHECKING:
+    from config import AppConfig
+    from core.execution_policy import ExecutionPolicy
+    from core.runtime_cache import RuntimeCache
+    from core.strategy_protocol import StrategyLike
+    from core.strategy_spec import RiskControlSpec, StrategySpec
 
 
 @dataclass(frozen=True)

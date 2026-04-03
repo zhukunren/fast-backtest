@@ -25,6 +25,7 @@ This folder contains project documentation. Key areas:
 - `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md` - Execution plan for startup import optimization, lazy package exports, and validation-chain slimming.
 - `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md` - Execution record for slimming `core` public imports and splitting `core.schema` into light/heavy layers.
 - `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md` - Execution record for splitting `engine_one_stock` / `engine_batch` / `engine_metrics` into clearer hot-path helpers.
+- `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md` - Execution record for recovering `portfolio_runner` cold-start imports and removing fast-pipeline write side effects.
 - `research/README.md` - Research subsystem usage, `python -m research` entrypoints, dependency install path, and run-output conventions.
 
 Recommended reading order:
@@ -52,6 +53,7 @@ Recommended reading order:
 21. `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md` - Startup import optimization and boundary-slimming record.
 22. `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md` - `core` facade slimming and schema light/heavy split record.
 23. `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md` - Engine hot-path split record for single/batch/metrics orchestration cleanup.
+24. `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md` - Perf-recovery record for mode-specific lazy imports and fast-pipeline side-effect cleanup.
 
 Notes:
 - Signal pipeline public entry is `backtest/signal/processor.py:run_signal_pipeline()`.
@@ -82,6 +84,7 @@ Notes:
 - `backtest/artifact_outputs.py` 现作为 run artifact 写盘总入口；signal / evaluation / allocator / broker / netvalue 低层函数已收口为纯计算 + 结构化结果返回，其中 `backtest/stage_outputs.py` 负责 stage 文件落盘。
 - `PortfolioRunResult.stage_timings_sec` + `tools/profile_backtest.py` 现提供结构化阶段耗时入口；`tools/perf_smoke.py` 的 baseline 记录已包含 profiling 载荷，profile 入口会显式打开阶段计时。
 - `backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 的包级导出已切到懒加载；`core.validation.py` 也已改为仅在 `pydantic_validate=1` 时按需装载 `pydantic` / `core.models`。
+- `backtest/portfolio_runner.py` 现进一步按运行模式延迟解析 broker / assess / single / plot / artifact writer 依赖；`FAST_PIPELINE=1` 下不会再写 `strategy_spec.json` 或触发 artifact writer。
 - `core.schema` 现只保留轻量 schema attrs / sort helper / `SignalSchema`；`normalize_signal_frame()` / `normalize_price_frame()` / `normalize_trade_output()` 已迁到 `core.dataframe_schema`。
 - `backtest/engine_one_stock.py`、`backtest/engine_batch.py`、`backtest/engine_metrics.py` 已收口为 orchestration 入口；数据读取、worker 生命周期、trade/equity/stats fastpath 细节已拆到各自 helper 模块。
 - `ai.BacktestExecutor` 默认不再要求预建任何历史缓存容器。

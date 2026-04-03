@@ -163,6 +163,7 @@ docs/                    # 项目文档
 - `context.py`：回测上下文对象（显式依赖；`strategy` 字段使用 `StrategyLike` 协议）
 - `results.py`：结构化回测结果与运行产物（`BatchBacktestResult` / `SignalSelectionResult` / `SignalArtifacts` / `SignalPipelineResult` / `TradeSegmentsBuildResult` / `PortfolioRunResult` / `PortfolioStageResult` / `PortfolioArtifacts`）
 - `artifact_outputs.py`：run artifact 写盘总入口；`stage_outputs.py` 负责 stage 文件写盘，signal / evaluation / allocator / broker / netvalue 低层函数只返回结构化结果
+- `portfolio_runner.py`：模式级延迟导入主编排；broker / assess / single / plot / artifact writer 依赖只在实际运行分支中解析
 - `allocation/__init__.py`、`netvalue/__init__.py`、`evaluation/__init__.py`：包级公开 API 懒导出，纯包导入不再提前装载重子模块
 - `evaluation/assess.py`：assess 模式收益评估计算
 - `evaluation/topn_signal_segments.py`：TopN 信号交易段分析
@@ -316,7 +317,8 @@ python -m web
 2. 任何 `shift()` / rolling 前必须先按 `trade_date` 排序。
 3. 修改交易与合并逻辑后，必须提供可复现验证。
 4. `FAST_PIPELINE=1` 为默认内存模式；`CLEAR_ALL_TABLES=1` 仅清理配置输出目录。
-5. 测试临时目录统一放在 `_pytest_tmp/`（已 gitignored），conftest.py 自动清理旧运行。
-6. 避免在 print 日志中使用 emoji（Windows GBK 编码兼容）。
-7. 因子域保持与主回测链解耦；若要接入策略层，优先走 `factorlab.bridge`，不要把研究逻辑塞进 `backtest/`。
+5. `FAST_PIPELINE=1` 下不会再写 `strategy_spec.json`，也不会触发 artifact writer；结果统一通过显式 result object 在内存中传递。
+6. 测试临时目录统一放在 `_pytest_tmp/`（已 gitignored），conftest.py 自动清理旧运行。
+7. 避免在 print 日志中使用 emoji（Windows GBK 编码兼容）。
+8. 因子域保持与主回测链解耦；若要接入策略层，优先走 `factorlab.bridge`，不要把研究逻辑塞进 `backtest/`。
 

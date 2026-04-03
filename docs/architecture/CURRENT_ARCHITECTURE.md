@@ -69,6 +69,7 @@ main.py
 - `backtest/execution_semantics.py` 是执行语义 helper 单点：统一解析 `direction` / `buy_trade` / `sell_trade`，并向 `engine_metrics.py`、summary fastpath 等消费侧输出一致的 entry/exit flags。
 - `backtest/artifact_outputs.py` 是 run artifact 写盘总入口：signal / evaluation / allocator / broker / netvalue 低层函数只做阶段计算并返回结构化结果；其中 `backtest/stage_outputs.py` 专门负责组合 stage 文件落盘。
 - `backtest/allocation`、`backtest/netvalue`、`backtest/evaluation` 包级 `__init__` 已切为懒导出，避免纯包导入时提前装载重子模块。
+- `backtest/portfolio_runner.py` 已进一步切到模式级延迟导入：纯模块导入不再提前拉起 broker / assess / single / plot / artifact writer 重依赖。
 
 ## 3. 主入口链路
 
@@ -83,7 +84,7 @@ main.py
 -> run_mode 分支（curve | assess | single）
 ```
 
-说明：`PortfolioBacktestRunner` 负责业务阶段调度、artifact 写盘与运行期观测，并把最终产物封装进 `PortfolioRunResult.artifacts`；控制台摘要、诊断、元数据更新与 web 导出由 `app/` 服务层统一负责，CLI 仅通过 `app.run_application()` 进入会话层。
+说明：`PortfolioBacktestRunner` 负责业务阶段调度、artifact 写盘与运行期观测，并把最终产物封装进 `PortfolioRunResult.artifacts`；控制台摘要、诊断、元数据更新与 web 导出由 `app/` 服务层统一负责，CLI 仅通过 `app.run_application()` 进入会话层。`FAST_PIPELINE=1` 下，runner 不再写 `strategy_spec.json`，也不会触发 artifact writer。
 
 ## 4. 三种运行模式
 
@@ -152,6 +153,7 @@ engine_batch.backtest_all_stocks()
 - `core/returns_calculator.py`、`core/trade_state_machine.py` 与 `backtest/netvalue/positions.py` 的 numba 路径已改为按需懒加载；当 `NET_VALUE_JIT=0` / `STATE_MACHINE_JIT=0` 时，普通回测不会再为未启用的 JIT 支付 numba 启动成本。
 - `core.validation.py` 现只在真正执行 `maybe_validate_*()` 且校验开关开启时才会解析 `pydantic` / `core.models`；默认关闭校验时，`import core.schema` 保持轻量，`import core.dataframe_schema` 也不会拉起 Pydantic 模型链。
 - `backtest/engine_one_stock.py`、`backtest/engine_batch.py`、`backtest/engine_metrics.py` 已进一步收口为 orchestration；单票 data/signal helper、batch worker/support helper、metrics trade/stats/fastpath helper 已拆到独立模块。
+- `portfolio_runner.py` 的模块级 import 现已收缩到 `context/results/trade_calendar` 轻依赖；性能敏感的 mode-specific 依赖通过模块内薄 facade 延迟解析，既保留测试 patch 点，也避免导入即全链装载。
 
 ## 6. backtest 目录职责
 

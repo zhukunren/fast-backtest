@@ -20,6 +20,7 @@
 - A 股执行语义：买入 T+1 open，卖出 `signal_close` 或 `next_open`；支持 T+1 顺延与同日进出开关
 - 执行语义边界已收口到 `backtest/execution_semantics.py`：trade flag 解析、entry/exit window 推导与 `engine_metrics.py` 消费统一走同一 helper
 - FAST_PIPELINE 内存模式 / 磁盘输出双模式
+- `backtest/portfolio_runner.py` 已切到模式级延迟导入：broker / assess / single / plot / artifact writer 依赖只在实际运行分支中解析
 - 主执行链显式结果对象：`run_portfolio_backtest_result()` 返回 `PortfolioRunResult`；`PortfolioArtifacts` 顶层只保留 `merged_df + signals + topn_segments + stage`，摘要/导出统一通过结果对象访问器读取；运行时缓存已收敛为轻量 `RuntimeCache`，只负责价格帧复用与输出清理
 - 组合与信号阶段现已拆分为“纯计算 + 单点写盘”：signal / evaluation / allocator / broker / netvalue 只返回结构化结果，`backtest/artifact_outputs.py` 统一编排 run artifact 落盘，其中 `backtest/stage_outputs.py` 负责 stage 文件写盘
 - 包级 API 已切到懒加载：`backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 保留公开导出名，但纯包导入不再提前装载重子模块
@@ -104,7 +105,7 @@ python tools/benchmark_ai_models.py `
 ---
 
 ## 输出与日志
-- FAST_PIPELINE=1：运行时价格缓存与输出清理由 `core/runtime_cache.py` 承载；主执行链结果优先通过 `PortfolioRunResult.summary_df_or_none()` / `require_artifacts()` 与 `PortfolioArtifacts.*_or_none()` 暴露显式结果对象
+- FAST_PIPELINE=1：运行时价格缓存与输出清理由 `core/runtime_cache.py` 承载；主执行链结果优先通过 `PortfolioRunResult.summary_df_or_none()` / `require_artifacts()` 与 `PortfolioArtifacts.*_or_none()` 暴露显式结果对象；runner 不再写 `strategy_spec.json`，也不会触发 artifact writer
 - FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / return_date_with_returns / net_value_unique_date）
 - run artifact 写盘由 `backtest/artifact_outputs.py` 统一负责；其中 stage 文件仍由 `backtest/stage_outputs.py` 落盘，signal / evaluation / allocator / broker / netvalue 低层 API 不再直接写 CSV
 - Web 策略库运行目录：`output/library/`
