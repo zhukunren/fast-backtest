@@ -69,6 +69,7 @@ Notes:
 - Signal pipeline public entry is `backtest/signal/processor.py:run_signal_pipeline()`.
 - `docs/handbook.md` 中的输出章节已包含主程序回测诊断文件 `output/run_meta/<run_id>_diagnostics.json`。
 - `app/` 应用层已收口为 bootstrap / session / diagnostics / summary 几个明确入口，CLI 薄入口现直接收口到 `app/__init__.py:run_application()`。
+- `app/__init__.py:run_application()` 现通过私有 lazy loader 在调用时解析 `get_config()` 与 session service；纯 `import app` 不会再提前拉起 config/session/backtest 链。
 - `app/runtime_bootstrap_service.py` 继续保持前置装配入口；config 校验失败、策略加载失败与 run-start 摘要的局部重复已收口到私有 helper，并由 `tests/test_runtime_bootstrap_service.py` 冻结边界。
 - `app/backtest_session_service.py` 现同时承接基础会话入口 `run_backtest_session()` 与配置覆盖入口 `run_backtest_session_with_overrides()`；AI/Web 不再依赖额外的 `session_overrides` facade。
 - `app/backtest_session_service.py` 现作为 CLI / Web 共用会话入口；Web 批跑与策略库缓存链已不再通过环境变量拼装回测配置，Web JSON 导出也已收口到 Web 调用层显式触发。

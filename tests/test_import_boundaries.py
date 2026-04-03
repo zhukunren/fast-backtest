@@ -127,6 +127,29 @@ def test_web_entrypoints_use_shared_web_execution_facade():
     assert "app.backtest_session_service" in execution_imported
 
 
+def test_app_package_import_stays_lightweight() -> None:
+    state = _run_python_json(
+        """
+import json
+import sys
+import app
+print(json.dumps({
+    "config": "config" in sys.modules,
+    "config.app_config": "config.app_config" in sys.modules,
+    "app.backtest_session_service": "app.backtest_session_service" in sys.modules,
+    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+}))
+"""
+    )
+
+    assert state == {
+        "config": False,
+        "config.app_config": False,
+        "app.backtest_session_service": False,
+        "backtest.portfolio_runner": False,
+    }
+
+
 def test_session_metadata_updates_are_centralized_in_helper():
     bootstrap_imported = _imported_modules(ROOT / "app" / "runtime_bootstrap_service.py")
     session_imported = _imported_modules(ROOT / "app" / "backtest_session_service.py")

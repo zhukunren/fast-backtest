@@ -43,6 +43,7 @@ strategies (signal)
 - 单票与批量入口已收口到 `engine_one_stock.py`、`engine_batch.py`；组合编排在 `portfolio_runner.py` 内部完成信号阶段与组合阶段调度。
 - 组合编排入口在 `backtest/portfolio_runner.py`，single 模式在 `backtest/single_runner.py`。
 - `app/__init__.py:run_application()` 现只做薄入口，主执行链通过 `app/backtest_session_service.py` 协调 `runtime_bootstrap_service.py`、`diagnostics_service.py`、`run_summary_service.py` 与运行元数据写入。
+- `app/__init__.py:run_application()` 现通过私有 lazy loader 在调用时解析 config/session 依赖；纯 `import app` 不会再提前装载 session/backtest 链。
 - `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure / run-start 摘要的局部重复已收口到私有 helper，但没有新增新的 app 分层。
 - `app/backtest_session_service.py` 现同时承接基础会话入口与配置覆盖入口；AI/Web 不再依赖额外的 `session_overrides` facade。
 - `app/backtest_session_service.py` 继续保持单一 orchestrator；本轮只收口局部重复 callback / outcome 逻辑，没有再增加新的 session 分层。

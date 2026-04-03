@@ -362,3 +362,8 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - `app/runtime_bootstrap_service.py` 已把 run-start banner / universe prefixes 摘要收口到纯 helper，保持 bootstrap 主入口可读
   - 已新增 `tests/test_runtime_bootstrap_service.py`，冻结 config failure / strategy load failure / 空 universe prefixes 三类边界
   - 本轮 targeted regression：`python -m pytest tests/test_runtime_bootstrap_service.py tests/test_backtest_session_service.py tests/test_application_assess_summary.py tests/test_import_boundaries.py -q` -> `37 passed`
+
+- 2026-04-04 Batch H completed
+  - `docs/architecture/CURRENT_ARCHITECTURE.md` 已同步到 2026-04-04，补齐 bootstrap 私有 helper、config loader split 与 `portfolio_runner` 新的私有 result/log helper 边界
+  - `app/__init__.py` 已改为通过私有 lazy loader 解析 `get_config()` 与 session service，纯 `import app` 不再提前装载 config/session/backtest 链
+  - 已新增 `tests/test_app_entrypoint.py` 与 import-boundary 守卫，冻结默认 CLI 入口行为与轻量导入边界

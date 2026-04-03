@@ -1,4 +1,4 @@
-# 当前项目架构（2026-04-03）
+# 当前项目架构（2026-04-04）
 
 本文档描述当前主干代码的实际分层与调用链，作为 `docs/handbook.md` 的架构补充。
 
@@ -20,7 +20,7 @@ main.py
 
 ## 2. 显式运行时契约
 
-- `app/__init__.py:run_application()` 只负责 CLI 入口，并调用 `app/backtest_session_service.py:run_backtest_session()`。
+- `app/__init__.py:run_application()` 只负责 CLI 入口，并通过私有 lazy loader 在调用时解析 `get_config()` 与 `app/backtest_session_service.py:run_backtest_session()`，避免纯 `import app` 提前拉起 config/session 链。
 - `app/backtest_session_service.py` 负责单次回测会话编排：
   - `app/runtime_bootstrap_service.py`：运行上下文、配置校验、策略加载
   - `backtest/portfolio_runner.py:run_portfolio_backtest_result()`：主回测执行
@@ -30,9 +30,11 @@ main.py
 - `app/backtest_session_service.py` 现同时提供 `run_backtest_session()` 与 `run_backtest_session_with_overrides()`；AI/Web 已直接依赖真实 session service，不再经过额外 facade
 - `app/backtest_session_service.py` 继续作为唯一 session orchestrator；本轮只收口 outcome 与 running metadata 的局部重复逻辑，避免为了“更碎”而引入新的 service/facade 层
 - `app/session_metadata.py` 现集中维护 session run metadata 的 `running/failed/completed` 三种状态；`RuntimeBootstrapService` 与 `backtest_session_service.py` 不再各自拼装失败态/完成态 metadata
+- `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure 的 metadata 回填与 warn summary 已收口到私有 helper，run-start banner / universe prefixes 摘要也已下沉到纯 helper，但没有新增新的 app 分层
 - `app/diagnostics_service.py` 已瘦身为薄 orchestration service；单次诊断、多起始点复跑、snapshot 与写盘职责已拆到 `app/diagnostics/` 子包
 - `app/run_summary_service.py` 现只负责编排输出；assess 聚合与 curve 模式结果 payload/摘要行拼装已集中到 `app/run_summary_support.py`
 - `app/strategy_validation_service.py` 现保持薄 orchestration 入口；协议 dataclass/loader、case 执行、gate verdict 与报告写盘已拆到 `app/strategy_validation/` 子包
+- `config/sections.py` 保留稳定 re-export 边界，内部已拆成 `config/sections_runtime.py`、`config/sections_integrations.py`、`config/sections_trading.py`，共享 section loader helper 集中在 `config/loader_utils.py`
 - `config/apply_config_overrides()` 提供显式 dataclass 覆盖入口；Web 批跑与策略库不再通过环境变量拼装运行配置。
 - `strategies/strategy_loader.py` 只接受 `class Strategy(BaseStrategy)`；模板风格文件通过 `strategies.factory.create_strategy_class(...)` 暴露统一类契约。
 - 策略契约解析由 `app/runtime_bootstrap_service.py` 显式调用：
@@ -75,7 +77,7 @@ main.py
 - `backtest/artifact_outputs.py` 是 run artifact 写盘总入口：signal / evaluation / allocator / broker / netvalue 低层函数只做阶段计算并返回结构化结果；其中 `backtest/stage_outputs.py` 专门负责组合 stage 文件落盘。
 - `backtest/allocation`、`backtest/netvalue`、`backtest/evaluation` 包级 `__init__` 已切为懒导出，避免纯包导入时提前装载重子模块。
 - `backtest/portfolio_runner.py` 已进一步切到模式级延迟导入：纯模块导入不再提前拉起 broker / assess / single / plot / artifact writer 重依赖。
-- `backtest/portfolio_runner.py` 继续保持单文件 orchestration；内部通过私有 `_StageInputs`、`_build_assess_stock_scope()`、`_run_mode_result()` 与 `_finalize_result()` 收口 mode 分支中的局部重复，但没有新增新的 public facade，也没有触碰热路径计算逻辑。
+- `backtest/portfolio_runner.py` 继续保持单文件 orchestration；内部通过私有 `_StageInputs`、`_build_assess_stock_scope()`、`_run_mode_result()`、`_build_mode_result()`、`_log_curve_result_summary()` 与 `_finalize_result()` 收口 mode 分支中的局部重复，但没有新增新的 public facade，也没有触碰热路径计算逻辑。
 - `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
 
 ## 3. 主入口链路
@@ -91,7 +93,7 @@ main.py
 -> run_mode 分支（curve | assess | single）
 ```
 
-说明：`PortfolioBacktestRunner` 负责业务阶段调度、artifact 写盘与运行期观测，并把最终产物封装进 `PortfolioRunResult.artifacts`；控制台摘要、诊断、元数据更新与 web 导出由 `app/` 服务层统一负责，CLI 仅通过 `app.run_application()` 进入会话层。`FAST_PIPELINE=1` 下，runner 不再写 `strategy_spec.json`，也不会触发 artifact writer。
+说明：`PortfolioBacktestRunner` 负责业务阶段调度、artifact 写盘与运行期观测，并把最终产物封装进 `PortfolioRunResult.artifacts`；控制台摘要、诊断、元数据更新与 web 导出由 `app/` 服务层统一负责，CLI 仅通过 `app.run_application()` 进入会话层，且纯 `import app` 不会再提前拉起 config/session 重依赖。`FAST_PIPELINE=1` 下，runner 不再写 `strategy_spec.json`，也不会触发 artifact writer。
 
 ## 4. 三种运行模式
 
