@@ -127,6 +127,11 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
 def build_trade_segments_from_processed_dfs(processed_dfs: dict[str, pd.DataFrame]) -> pd.DataFrame:
     if not processed_dfs:
         return empty_trade_segments_df()
+    if len(processed_dfs) == 1:
+        processed_df = next(iter(processed_dfs.values()))
+        if processed_df is None or processed_df.empty:
+            return empty_trade_segments_df()
+        return build_trade_segments_from_processed_df(processed_df)
 
     all_trades: list[pd.DataFrame] = []
     for _name, processed_df in sorted(processed_dfs.items(), key=lambda kv: str(kv[0]).casefold()):

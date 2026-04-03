@@ -214,6 +214,8 @@ def test_run_backtest_all_stocks_serial_path_does_not_import_joblib():
     def _guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
         if str(name) == "joblib" or str(name).startswith("joblib."):
             raise AssertionError("serial path should not import joblib")
+        if str(name) == "tqdm" or str(name).startswith("tqdm."):
+            raise AssertionError("quiet serial path should not import tqdm")
         return original_import(name, globals, locals, fromlist, level)
 
     def _fake_backtest_one_stock(stock_code, *args, **kwargs):

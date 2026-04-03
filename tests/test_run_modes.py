@@ -85,7 +85,7 @@ def _make_pipeline_result(
 
 def _common_patches():
     return [
-        patch("backtest.portfolio_runner.write_strategy_spec", return_value=None),
+        patch("backtest.portfolio_runner._load_write_strategy_spec", return_value=lambda *args, **kwargs: None),
     ]
 
 
@@ -253,7 +253,7 @@ def test_curve_mode_surfaces_explicit_signal_artifacts_without_store():
     )
 
     patches = [
-        patch("backtest.portfolio_runner.write_strategy_spec", return_value=None),
+        patch("backtest.portfolio_runner._load_write_strategy_spec", return_value=lambda *args, **kwargs: None),
         patch.object(
             SignalPipelineRunner,
             "run",
@@ -312,8 +312,8 @@ def test_fast_pipeline_skips_strategy_spec_and_artifact_writes():
     merged_df = pd.DataFrame({"trade_date": trade_days, "sum_net_value": [1.0, 1.1]})
 
     with (
-        patch("backtest.portfolio_runner.write_strategy_spec") as write_spec,
-        patch("backtest.portfolio_runner.write_portfolio_artifact_outputs") as write_artifacts,
+        patch("backtest.portfolio_runner._load_write_strategy_spec") as write_spec,
+        patch("backtest.portfolio_runner._load_artifact_output_writer") as write_artifacts,
         patch.object(
             SignalPipelineRunner,
             "run",
@@ -397,16 +397,25 @@ def test_assess_mode_summarizes_trading_segments_instead_of_full_stock_results()
 
     patches = _common_patches() + [
         patch.object(SignalPipelineRunner, "run", side_effect=_fake_signal_pipeline_run),
-        patch("backtest.portfolio_runner.build_trade_segments", side_effect=_fake_build_trade_segments),
         patch(
-            "backtest.portfolio_runner.evaluate_topn_signal_trade_segments",
-            side_effect=lambda *args, **kwargs: (
-                seen.__setitem__("topn_eval_called", True),
-                seen.__setitem__("topn_eval_trade_days", kwargs.get("trade_days")),
-                (pd.DataFrame(), pd.DataFrame()),
-            )[-1],
+            "backtest.portfolio_runner._load_vectorized_stage_deps",
+            return_value=SimpleNamespace(
+                build_trade_segments=_fake_build_trade_segments,
+                merge_net_value_result_from_trading_dfs=lambda *args, **kwargs: None,
+            ),
         ),
-        patch("backtest.portfolio_runner.build_assess_summary", side_effect=_capture_build_assess_summary),
+        patch(
+            "backtest.portfolio_runner._load_assess_mode_deps",
+            return_value=SimpleNamespace(
+                evaluate_topn_signal_trade_segments=lambda *args, **kwargs: (
+                    seen.__setitem__("topn_eval_called", True),
+                    seen.__setitem__("topn_eval_trade_days", kwargs.get("trade_days")),
+                    (pd.DataFrame(), pd.DataFrame()),
+                )[-1],
+                build_assess_summary=_capture_build_assess_summary,
+                attach_topn_trade_segments_summary=lambda summary_df, topn_summary_df: summary_df,
+            ),
+        ),
     ]
     for p in patches:
         p.start()
@@ -457,10 +466,32 @@ def test_assess_mode_ignores_topn_trade_segment_failures():
             ),
         ),
         patch(
-            "backtest.portfolio_runner.build_trade_segments",
-            return_value=AllocationBuildResult(trading_dfs={"df_1_1": pd.DataFrame()}),
+            "backtest.portfolio_runner._load_vectorized_stage_deps",
+            return_value=SimpleNamespace(
+                build_trade_segments=lambda *args, **kwargs: AllocationBuildResult(
+                    trading_dfs={"df_1_1": pd.DataFrame()}
+                ),
+                merge_net_value_result_from_trading_dfs=lambda *args, **kwargs: None,
+            ),
         ),
-        patch("backtest.portfolio_runner.evaluate_topn_signal_trade_segments", side_effect=RuntimeError("boom")),
+        patch(
+            "backtest.portfolio_runner._load_assess_mode_deps",
+            return_value=SimpleNamespace(
+                evaluate_topn_signal_trade_segments=lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("boom")),
+                build_assess_summary=(
+                    lambda *args, **kwargs: __import__(
+                        "backtest.evaluation.assess",
+                        fromlist=["build_assess_summary"],
+                    ).build_assess_summary(*args, **kwargs)
+                ),
+                attach_topn_trade_segments_summary=(
+                    lambda summary_df, topn_summary_df: __import__(
+                        "backtest.evaluation.assess",
+                        fromlist=["attach_topn_trade_segments_summary"],
+                    ).attach_topn_trade_segments_summary(summary_df, topn_summary_df)
+                ),
+            ),
+        ),
     ]
     for p in patches:
         p.start()

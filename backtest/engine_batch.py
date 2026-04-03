@@ -45,8 +45,6 @@ def run_backtest_all_stocks(
     """
     批量回测所有股票。
     """
-    from tqdm import tqdm
-
     if ctx is None:
         raise ConfigurationError("run_backtest_all_stocks 需要显式传入 ctx。")
     cfg = ctx.cfg
@@ -92,37 +90,11 @@ def run_backtest_all_stocks(
     compute_metrics = cfg.run.compute_metrics if compute_metrics_override is None else compute_metrics_override
     if execution_policy is None:
         execution_policy = ctx.execution_policy
-    n_jobs = cfg.joblib.n_jobs
+    n_jobs = int(cfg.joblib.n_jobs or 1)
     batch_size = cfg.joblib.batch_size
-    worker_cfg = _build_parallel_worker_cfg(cfg, fast_pipeline=fast_pipeline, write_outputs=write_outputs)
-    shared_worker_df_cache_limit = _worker_df_cache_limit(
-        price_cache=price_cache,
-        stock_count=len(stock_code_list),
-        n_jobs=int(n_jobs or 1),
-    )
-
-    backend_env_raw = os.environ.get("JOBLIB_BACKEND")
-    if backend_env_raw is None or str(backend_env_raw).strip() == "":
-        joblib_backend = "loky"
-    else:
-        joblib_backend = str(backend_env_raw).strip().lower()
-    if joblib_backend not in {"loky", "threading"}:
-        joblib_backend = "loky"
-    if _requires_thread_backend(price_cache) and int(n_jobs) > 1 and joblib_backend == "loky":
-        joblib_backend = "threading"
-    joblib_backend, thread_guard_msg = _resolve_parallel_backend(
-        joblib_backend,
-        price_cache=price_cache,
-        stock_code_list=stock_code_list,
-        n_jobs=int(n_jobs or 1),
-    )
-    if thread_guard_msg:
-        log_warn(thread_guard_msg)
-    log_info(
-        f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs} backend={joblib_backend}"
-    )
     strategy_module_name = str(cfg.strategy.module)
     worker_spec = ctx.spec
+    serial_strategy = getattr(ctx, "strategy", None)
 
     skip_items = []
     all_results = []
@@ -146,7 +118,11 @@ def run_backtest_all_stocks(
     quiet_run = bool(cfg.run.quiet) or not sys.stdout.isatty()
 
     def _iter_stock_codes():
-        return stock_code_list if quiet_run else tqdm(stock_code_list)
+        if quiet_run or len(stock_code_list) <= 1:
+            return stock_code_list
+        from tqdm import tqdm
+
+        return tqdm(stock_code_list)
 
     def _run_serial_results():
         return (
@@ -155,7 +131,7 @@ def run_backtest_all_stocks(
                 start_time,
                 end_time,
                 trade_func,
-                strategy=None,
+                strategy=serial_strategy,
                 compute_metrics=compute_metrics,
                 return_payload=fast_pipeline,
                 return_status=True,
@@ -228,9 +204,38 @@ def run_backtest_all_stocks(
             for code in _iter_stock_codes()
         )
 
-    if int(n_jobs) == 1 or joblib_backend == "serial":
+    joblib_backend = "serial"
+    if n_jobs > 1:
+        backend_env_raw = os.environ.get("JOBLIB_BACKEND")
+        if backend_env_raw is None or str(backend_env_raw).strip() == "":
+            joblib_backend = "loky"
+        else:
+            joblib_backend = str(backend_env_raw).strip().lower()
+        if joblib_backend not in {"loky", "threading"}:
+            joblib_backend = "loky"
+        if _requires_thread_backend(price_cache) and joblib_backend == "loky":
+            joblib_backend = "threading"
+        joblib_backend, thread_guard_msg = _resolve_parallel_backend(
+            joblib_backend,
+            price_cache=price_cache,
+            stock_code_list=stock_code_list,
+            n_jobs=n_jobs,
+        )
+        if thread_guard_msg:
+            log_warn(thread_guard_msg)
+
+    log_info(
+        f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs} backend={joblib_backend}"
+    )
+    if n_jobs == 1 or joblib_backend == "serial":
         results_iter = _run_serial_results()
     else:
+        worker_cfg = _build_parallel_worker_cfg(cfg, fast_pipeline=fast_pipeline, write_outputs=write_outputs)
+        shared_worker_df_cache_limit = _worker_df_cache_limit(
+            price_cache=price_cache,
+            stock_count=len(stock_code_list),
+            n_jobs=n_jobs,
+        )
         if joblib_backend == "loky":
             try:
                 results_iter = _run_parallel_results("loky")
@@ -240,7 +245,7 @@ def run_backtest_all_stocks(
                     "threading",
                     price_cache=price_cache,
                     stock_code_list=stock_code_list,
-                    n_jobs=int(n_jobs or 1),
+                    n_jobs=n_jobs,
                 )
                 if fallback_guard_msg:
                     log_warn(f"Joblib loky 初始化失败后禁止回退 threading: {fallback_guard_msg}")

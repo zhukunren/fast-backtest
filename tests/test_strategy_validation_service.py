@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.strategy_validation.gates import build_verdict, evaluate_gates
+from app.strategy_validation.protocol import load_protocol
 from app.strategy_validation_service import StrategyValidationService
 
 
@@ -73,7 +75,7 @@ def test_load_protocol_parses_cases_and_gates(tmp_path):
         encoding="utf-8",
     )
 
-    protocol = StrategyValidationService.load_protocol(protocol_path)
+    protocol = load_protocol(protocol_path)
 
     assert protocol.version == "test-v1"
     assert protocol.promotion_target == "strategies.validated"
@@ -125,7 +127,7 @@ def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
             "diagnostics": {},
         },
     }
-    protocol = StrategyValidationService.load_protocol(
+    protocol = load_protocol(
         ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"
     )
     gates = (
@@ -135,8 +137,8 @@ def test_evaluate_gates_and_build_verdict_support_threshold_and_relative_drop():
         next(item for item in protocol.gates if item.name == "broker_replay_observation"),
     )
 
-    gate_results = service._evaluate_gates(case_results, gates)
-    verdict = service._build_verdict(case_results, gate_results, protocol)
+    gate_results = evaluate_gates(case_results, gates)
+    verdict = build_verdict(case_results, gate_results, protocol)
 
     gate_status = {item["name"]: item for item in gate_results}
     assert gate_status["base_trade_count"]["passed"] is True

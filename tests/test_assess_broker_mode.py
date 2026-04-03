@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.evaluation.assess import (
+    build_assess_summary,
     build_assess_summary_from_broker,
     build_assess_trades_from_broker_fills,
     load_assess_broker_fills,
@@ -23,6 +24,7 @@ from backtest.portfolio_runner import (
     PortfolioBacktestRunner,
     PortfolioStageRunner,
     SignalPipelineRunner,
+    _build_assess_stock_scope,
 )
 from backtest.results import PortfolioStageResult, SignalPipelineResult
 
@@ -111,8 +113,12 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
     patches = [
         patch.object(SignalPipelineRunner, "run", return_value=pipeline_result),
         patch(
-            "backtest.portfolio_runner.evaluate_topn_signal_trade_segments",
-            return_value=(pd.DataFrame(), pd.DataFrame()),
+            "backtest.portfolio_runner._load_assess_mode_deps",
+            return_value=SimpleNamespace(
+                evaluate_topn_signal_trade_segments=lambda *args, **kwargs: (pd.DataFrame(), pd.DataFrame()),
+                build_assess_summary=build_assess_summary,
+                attach_topn_trade_segments_summary=lambda summary_df, topn_summary_df: summary_df,
+            ),
         ),
         patch.object(
             PortfolioStageRunner,
@@ -146,6 +152,19 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
     assert abs(float(out.loc[0, "按股票等权平均单笔收益率"]) - 0.0) < 1e-12
     assert abs(float(out.loc[0, "单笔平均收益率"]) - 0.1) < 1e-12
     assert abs(float(out.loc[0, "控仓加权交易权重"]) - 1.0) < 1e-12
+
+
+def test_build_assess_stock_scope_normalizes_unique_codes():
+    top10_df = pd.DataFrame(
+        {
+            "stock_code": ["000001.SZ", " 000002.SZ ", "000001.SZ", "", None],
+        }
+    )
+
+    codes, count = _build_assess_stock_scope(top10_df)
+
+    assert codes == {"000001.SZ", "000002.SZ", "None"}
+    assert count == 3
 
 
 def test_assess_broker_requires_explicit_fills_df():

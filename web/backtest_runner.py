@@ -12,11 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from app.session_overrides import run_backtest_session_with_overrides
 from config import get_config
-from backtest.results import PortfolioArtifacts, PortfolioRunResult
 
-from .exporter import export_run
+from .execution import execute_web_backtest
 from .run_config import build_batch_run_overrides
 
 _project_root = Path(__file__).resolve().parent.parent
@@ -51,18 +49,6 @@ class RunProgress:
 
 _progress = RunProgress()
 _lock = threading.Lock()
-
-
-def _require_artifacts(run_result) -> PortfolioArtifacts:
-    if isinstance(run_result, PortfolioRunResult):
-        try:
-            return run_result.require_artifacts()
-        except ValueError as exc:
-            raise ValueError("web batch backtest 需要显式 PortfolioArtifacts。") from exc
-    artifacts = getattr(run_result, "artifacts", None)
-    if isinstance(artifacts, PortfolioArtifacts):
-        return artifacts
-    raise ValueError("web batch backtest 需要显式 PortfolioArtifacts。")
 
 
 def get_progress() -> dict[str, Any]:
@@ -128,30 +114,21 @@ def _run_single_strategy(module: str, output_root: Path) -> dict[str, Any]:
 
     try:
         base_cfg = get_config(reload=True)
-        outcome = run_backtest_session_with_overrides(
-            base_cfg,
-            build_batch_run_overrides(
+        execution = execute_web_backtest(
+            base_cfg=base_cfg,
+            overrides=build_batch_run_overrides(
                 module,
                 output_root=strat_out,
                 fast_pipeline=bool(base_cfg.run.fast_pipeline),
             ),
-            raw_print=lambda *args, **kwargs: None,
-            print_summary=False,
         )
-        run_result = outcome.result
-        meta = dict(outcome.ctx.meta or {})
-        if run_result is None:
-            result["status"] = "config_failed" if str((meta.get("extra") or {}).get("reason") or "").startswith("config_validation") else "failed"
-            result["error"] = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
+        run_result = execution.run_result
+        if execution.status in {"config_failed", "failed"}:
+            result["status"] = execution.status
+            result["error"] = execution.error
             return result
-        artifacts = _require_artifacts(run_result)
-        try:
-            export_run(outcome.ctx.run_id, run_result=run_result)
-        except Exception:
-            pass
-        merged_df = run_result.data
-
-        if merged_df is not None and not merged_df.empty and "sum_net_value" in merged_df.columns:
+        merged_df = execution.merged_df
+        if execution.status == "completed" and run_result is not None and merged_df is not None:
             final_nv = float(run_result.final_net_value or merged_df["sum_net_value"].iloc[-1])
             cum_ret = final_nv - 1.0
             max_dd = float(run_result.max_drawdown or 0.0)
@@ -164,12 +141,7 @@ def _run_single_strategy(module: str, output_root: Path) -> dict[str, Any]:
                 "win_rate": float(run_result.actual_segment_win_rate),
             })
         else:
-            status = str((meta.get("extra") or {}).get("status") or "").strip().lower()
-            if status == "failed":
-                result["status"] = "failed"
-                result["error"] = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
-            else:
-                result["status"] = "no_signal"
+            result["status"] = "no_signal"
     except Exception as e:
         result["error"] = str(e)
         result["status"] = "failed"

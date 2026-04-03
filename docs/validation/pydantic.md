@@ -51,6 +51,7 @@ pydantic_validate_sample = 200
 - `backtest/portfolio_runner.py:run_portfolio_backtest_result()`：公开 runner 入口已不再接受旧缓存形参，调用方统一通过 `cfg/spec/execution_policy/risk_cfg` 与显式结果对象交互
 - `app/run_summary_service.py:RunSummaryService.print_final_summary()`：应用层摘要只接受显式 `PortfolioRunResult`
 - `web/exporter.py:export_run()`：Web 导出只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`
+- `app/strategy_validation_service.py` + `app/strategy_validation/`：策略验真入口与协议/执行/gate/reporting 子模块分离；协议本身仍由 `docs/validation/strategy_validation_protocol_template.json` 驱动
 - `backtest/trade_calendar.py:normalize_trade_days_index()`：runner 层统一把 `trade_days` 规范化为 `pd.DatetimeIndex`
 
 ---

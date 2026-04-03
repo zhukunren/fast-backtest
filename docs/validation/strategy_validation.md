@@ -148,8 +148,32 @@ max(0, (base_value - actual_value) / abs(base_value))
 
 `warn` gate 只进入报告，不阻断结论。
 
+## 实现边界
+
+当前实现已按职责拆分：
+
+- `app/strategy_validation_service.py`
+  - 保留薄 orchestration 入口，供 `tools/validate_strategy.py` 调用
+- `app/strategy_validation/models.py`
+  - 协议 dataclass 定义
+- `app/strategy_validation/protocol.py`
+  - 协议 JSON loader / serializer
+- `app/strategy_validation/runner.py`
+  - 单 case 执行、路径覆盖与结果序列化
+- `app/strategy_validation/gates.py`
+  - gate 计算与最终 verdict 汇总
+- `app/strategy_validation/reporting.py`
+  - JSON/Markdown 报告写盘
+
+这样做的目的：
+
+- `StrategyValidationService` 保持稳定入口，不再堆积协议解析、gate 计算和 Markdown 渲染细节
+- 单元测试可直接覆盖协议 loader、gate 计算与报告渲染，而不必都绕过 service 私有方法
+- 后续如果增加新 gate kind、报告格式或协议版本，可以优先落在子模块，而不是继续膨胀单文件 service
+
 ## 实现位置
 
 - `app/strategy_validation_service.py`
+- `app/strategy_validation/`
 - `tools/validate_strategy.py`
 - `docs/validation/strategy_validation_protocol_template.json`

@@ -21,6 +21,13 @@ from ..trade_calendar import normalize_trade_days_index
 from .positions import add_position_and_returns_cash, add_position_and_returns_close_auto
 from .result import NetValueMergeResult
 
+_UTILIZATION_COL_CANDIDATES = (
+    "effective_position_ratio",
+    "utilization_rate",
+    "final_position_ratio",
+    "position",
+)
+
 
 def _slot_initial_capital(cfg, *, spec=None) -> float:
     if spec is None:
@@ -164,6 +171,52 @@ def _build_cost_summary_df(processed: dict[str, pd.DataFrame], *, cfg) -> pd.Dat
         "cost_rate_sum",
     ]
     return cost_df.loc[:, [c for c in cols if c in cost_df.columns]]
+
+
+def _resolve_utilization_col(df: pd.DataFrame) -> str | None:
+    for col in _UTILIZATION_COL_CANDIDATES:
+        if col in df.columns:
+            return col
+    return None
+
+
+def _prepare_merge_source_frame(name: str, df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    if df is None or df.empty:
+        raise DataValidationError(f"{name}: processed df 为空。")
+    if COL_TRADE_DATE not in df.columns or "net_value" not in df.columns:
+        raise DataValidationError(f"{name}: 缺少 trade_date/net_value 列，无法合并净值。")
+
+    util_col = _resolve_utilization_col(df)
+    use_cols = [COL_TRADE_DATE, "net_value"]
+    if util_col is not None:
+        use_cols.append(util_col)
+
+    temp = df.loc[:, use_cols].copy()
+    temp["net_value"] = pd.to_numeric(temp["net_value"], errors="raise").ffill().fillna(1.0)
+    if util_col is None:
+        temp["utilization_rate"] = 0.0
+    else:
+        temp["utilization_rate"] = pd.to_numeric(temp[util_col], errors="coerce").fillna(0.0)
+    temp["position_value"] = temp["net_value"] * temp["utilization_rate"]
+    temp = temp.set_index(COL_TRADE_DATE)
+
+    net_df = temp.loc[:, ["net_value"]].rename(columns={"net_value": f"{name}_with_returns_net_value"})
+    pos_df = temp.loc[:, ["position_value"]].rename(columns={"position_value": f"{name}_position_value"})
+    return temp, net_df, pos_df
+
+
+def _build_single_merged_df(name: str, df: pd.DataFrame) -> pd.DataFrame:
+    temp, net_df, _pos_df = _prepare_merge_source_frame(name, df)
+    net_col = str(net_df.columns[0])
+    out = net_df.copy()
+    utilization = temp["utilization_rate"].to_numpy(dtype="float64", copy=False)
+    position_value = temp["position_value"].to_numpy(dtype="float64", copy=False)
+    out["avg_net_value"] = out[net_col].to_numpy(dtype="float64", copy=False)
+    out["sum_net_value"] = out[net_col].to_numpy(dtype="float64", copy=False)
+    out["utilization_rate"] = utilization
+    out["avg_position_value"] = position_value
+    out["position_value"] = position_value
+    return out.reset_index()
 
 
 def merge_net_value_result_from_trading_dfs(
@@ -310,35 +363,23 @@ def merge_net_value_result_from_trading_dfs(
                 f"{total_buy} total_sell={total_sell} avg_pre_nv={avg_pre:.6f} avg_post_nv={avg_post:.6f} cost_drag={drag_pct}"
             )
 
+    if len(merge_sources) == 1:
+        merge_name, merge_df = next(iter(merge_sources.items()))
+        out = _build_single_merged_df(merge_name, merge_df)
+        return NetValueMergeResult(
+            merged_df=out,
+            processed_dfs=dict(processed),
+            trade_segments_df=trade_segments_df,
+            trade_segments_summary_df=trade_segments_summary_df,
+            risk_control_summary_df=risk_summary_df,
+            risk_control_events_df=risk_events_df,
+            cost_summary_df=cost_df,
+        )
+
     dfs = []
     pos_frames = []
     for name, df in merge_sources.items():
-        if df is None or df.empty:
-            raise DataValidationError(f"{name}: processed df 为空。")
-        if "trade_date" not in df.columns or "net_value" not in df.columns:
-            raise DataValidationError(f"{name}: 缺少 trade_date/net_value 列，无法合并净值。")
-
-        util_col = None
-        for col in ("effective_position_ratio", "utilization_rate", "final_position_ratio", "position"):
-            if col in df.columns:
-                util_col = col
-                break
-
-        use_cols = ["trade_date", "net_value"]
-        if util_col is not None and util_col not in use_cols:
-            use_cols.append(util_col)
-
-        temp = df.loc[:, use_cols].copy()
-        temp["net_value"] = pd.to_numeric(temp["net_value"], errors="raise")
-        temp = temp.set_index(COL_TRADE_DATE)
-        if util_col is None:
-            temp["utilization_rate"] = 0.0
-        else:
-            temp["utilization_rate"] = pd.to_numeric(temp[util_col], errors="coerce").fillna(0.0)
-        temp["position_value"] = temp["net_value"] * temp["utilization_rate"]
-
-        net_df = temp.loc[:, ["net_value"]].rename(columns={"net_value": f"{name}_with_returns_net_value"})
-        pos_df = temp.loc[:, ["position_value"]].rename(columns={"position_value": f"{name}_position_value"})
+        _temp, net_df, pos_df = _prepare_merge_source_frame(name, df)
         dfs.append(net_df)
         pos_frames.append(pos_df)
 

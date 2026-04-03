@@ -24,10 +24,15 @@ main.py
 - `app/backtest_session_service.py` 负责单次回测会话编排：
   - `app/runtime_bootstrap_service.py`：运行上下文、配置校验、策略加载
   - `backtest/portfolio_runner.py:run_portfolio_backtest_result()`：主回测执行
-  - `app/diagnostics_service.py`：回测诊断与多起始点复跑
-  - `app/run_summary_service.py`：`curve/assess/single` 摘要输出
-  - `core/run_metadata.py`：运行元数据构建与写入
-- `app/session_overrides.py:run_backtest_session_with_overrides()` 为 AI/Web 提供统一的“配置覆盖 + 会话执行”入口，上层不再重复拼装 `apply_config_overrides()` 与 `run_backtest_session()`
+  - `app/diagnostics_service.py` + `app/diagnostics/`：回测诊断 orchestration、单次诊断、多起始点复跑与 snapshot/写盘 helper
+  - `app/run_summary_service.py` + `app/run_summary_support.py`：`curve/assess/single` 摘要输出与纯计算 helper
+  - `app/session_metadata.py` + `core/run_metadata.py`：运行元数据构建与状态写入
+- `app/backtest_session_service.py` 现同时提供 `run_backtest_session()` 与 `run_backtest_session_with_overrides()`；AI/Web 已直接依赖真实 session service，不再经过额外 facade
+- `app/backtest_session_service.py` 继续作为唯一 session orchestrator；本轮只收口 outcome 与 running metadata 的局部重复逻辑，避免为了“更碎”而引入新的 service/facade 层
+- `app/session_metadata.py` 现集中维护 session run metadata 的 `running/failed/completed` 三种状态；`RuntimeBootstrapService` 与 `backtest_session_service.py` 不再各自拼装失败态/完成态 metadata
+- `app/diagnostics_service.py` 已瘦身为薄 orchestration service；单次诊断、多起始点复跑、snapshot 与写盘职责已拆到 `app/diagnostics/` 子包
+- `app/run_summary_service.py` 现只负责编排输出；assess 聚合与 curve 模式结果 payload/摘要行拼装已集中到 `app/run_summary_support.py`
+- `app/strategy_validation_service.py` 现保持薄 orchestration 入口；协议 dataclass/loader、case 执行、gate verdict 与报告写盘已拆到 `app/strategy_validation/` 子包
 - `config/apply_config_overrides()` 提供显式 dataclass 覆盖入口；Web 批跑与策略库不再通过环境变量拼装运行配置。
 - `strategies/strategy_loader.py` 只接受 `class Strategy(BaseStrategy)`；模板风格文件通过 `strategies.factory.create_strategy_class(...)` 暴露统一类契约。
 - 策略契约解析由 `app/runtime_bootstrap_service.py` 显式调用：
@@ -70,6 +75,8 @@ main.py
 - `backtest/artifact_outputs.py` 是 run artifact 写盘总入口：signal / evaluation / allocator / broker / netvalue 低层函数只做阶段计算并返回结构化结果；其中 `backtest/stage_outputs.py` 专门负责组合 stage 文件落盘。
 - `backtest/allocation`、`backtest/netvalue`、`backtest/evaluation` 包级 `__init__` 已切为懒导出，避免纯包导入时提前装载重子模块。
 - `backtest/portfolio_runner.py` 已进一步切到模式级延迟导入：纯模块导入不再提前拉起 broker / assess / single / plot / artifact writer 重依赖。
+- `backtest/portfolio_runner.py` 继续保持单文件 orchestration；内部通过私有 `_StageInputs`、`_build_assess_stock_scope()`、`_run_mode_result()` 与 `_finalize_result()` 收口 mode 分支中的局部重复，但没有新增新的 public facade，也没有触碰热路径计算逻辑。
+- `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
 
 ## 3. 主入口链路
 
@@ -153,7 +160,8 @@ engine_batch.backtest_all_stocks()
 - `core/returns_calculator.py`、`core/trade_state_machine.py` 与 `backtest/netvalue/positions.py` 的 numba 路径已改为按需懒加载；当 `NET_VALUE_JIT=0` / `STATE_MACHINE_JIT=0` 时，普通回测不会再为未启用的 JIT 支付 numba 启动成本。
 - `core.validation.py` 现只在真正执行 `maybe_validate_*()` 且校验开关开启时才会解析 `pydantic` / `core.models`；默认关闭校验时，`import core.schema` 保持轻量，`import core.dataframe_schema` 也不会拉起 Pydantic 模型链。
 - `backtest/engine_one_stock.py`、`backtest/engine_batch.py`、`backtest/engine_metrics.py` 已进一步收口为 orchestration；单票 data/signal helper、batch worker/support helper、metrics trade/stats/fastpath helper 已拆到独立模块。
-- `portfolio_runner.py` 的模块级 import 现已收缩到 `context/results/trade_calendar` 轻依赖；性能敏感的 mode-specific 依赖通过模块内薄 facade 延迟解析，既保留测试 patch 点，也避免导入即全链装载。
+- `portfolio_runner.py` 的模块级 import 现已收缩到 `context/results/trade_calendar` 轻依赖；性能敏感的 mode-specific 依赖通过私有 lazy resolver 延迟解析，不再暴露 public thin wrapper patch 点。
+- `backtest/__init__.py` 已不再 re-export `backtest_all_stocks()` / `backtest_one_stock()` / `backtest_results()` 等名字；调用方统一直连真实子模块。
 
 ## 6. backtest 目录职责
 
@@ -272,8 +280,10 @@ engine_batch.backtest_all_stocks()
 - `server.py`: Flask 服务入口。
 - `library.py`: 策略库管理（扫描、注册、展示）。
 - `data_reader.py`: 策略数据读取（信号、净值、元数据）。
-- `backtest_runner.py`: Web 端批跑执行；通过 `app/session_overrides.py` 进入应用层会话 facade，并在 Web 层显式触发导出。
-- `exporter.py`: 数据导出与共享 payload builder；只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`。
+- `execution.py`: Web 共享执行 helper；统一批跑/策略库单次执行的会话调用、artifacts 校验、导出触发与状态判定。
+- `backtest_runner.py`: Web 端批跑执行；聚焦批跑状态机与结果字段映射，单次执行改为委托 `web/execution.py`。
+- `exporter.py`: 数据导出与共享 payload builder；只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`；`require_explicit_artifacts()` 是 Web 侧统一 artifacts 边界校验 helper。
+- `library.py`: 策略库管理（扫描、注册、展示、library cache 写盘）；单次执行同样复用 `web/execution.py`，不再重复维护会话执行/状态判定逻辑。
 - `run_config.py`: Web 端显式配置覆盖构造，不再通过环境变量旁路驱动主运行时。
 - `output/library/`: 已注册策略的运行态输出数据（配置、源码快照、缓存）。
 - `output/ui/ai_frontend_dist/`: AI Web 前端构建产物。
@@ -281,7 +291,7 @@ engine_batch.backtest_all_stocks()
 
 ### ai/（AI 回测执行）
 
-- `ai/backtest_executor.py`: AI 生成策略的回测入口；现通过 `app/session_overrides.py` 进入应用层会话 facade，并优先通过 `PortfolioRunResult.summary_df_or_none()` 与 `PortfolioArtifacts` 访问器读取摘要和诊断输入。
+- `ai/backtest_executor.py`: AI 生成策略的回测入口；现通过 `app.backtest_session_service.py` 进入应用层会话服务，并优先通过 `PortfolioRunResult.summary_df_or_none()` 与 `PortfolioArtifacts` 访问器读取摘要和诊断输入。
 
 ### tools/（辅助脚本）
 

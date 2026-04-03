@@ -131,6 +131,12 @@ def test_low_level_signal_and_evaluation_modules_do_not_write_csv_directly() -> 
 
 def test_public_result_api_removes_legacy_facades_and_container_shims() -> None:
     assert not hasattr(backtest, "run_portfolio_backtest")
+    assert not hasattr(backtest, "backtest_one_stock")
+    assert not hasattr(backtest, "backtest_all_stocks")
+    assert not hasattr(backtest, "build_trades_from_signals")
+    assert not hasattr(backtest, "build_daily_equity_curve")
+    assert not hasattr(backtest, "backtest_results")
+    assert not hasattr(backtest, "compute_max_drawdown")
     assert not hasattr(portfolio_runner_module, "run_portfolio_backtest")
     assert not hasattr(backtest_netvalue, "merge_net_value_from_trading_dfs")
     assert not hasattr(backtest_netvalue_merge, "merge_net_value_from_trading_dfs")

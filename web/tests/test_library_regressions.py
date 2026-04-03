@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 from backtest.results import PortfolioArtifacts, PortfolioStageResult
 from config import apply_config_overrides, get_config
 import web.library as library
+from web.exporter import require_explicit_artifacts
 from web.run_config import build_library_run_overrides
 
 
@@ -139,7 +140,7 @@ def test_start_library_backtest_rejects_concurrent_requests(monkeypatch):
 
 def test_library_require_artifacts_rejects_missing_input() -> None:
     try:
-        library._require_artifacts(None)
+        require_explicit_artifacts()
     except ValueError as exc:
         assert "PortfolioArtifacts" in str(exc)
     else:

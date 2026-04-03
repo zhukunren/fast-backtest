@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import logging
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import app.backtest_session_service as session_service
+from backtest.results import PortfolioRunResult
+
+
+def _make_cfg() -> SimpleNamespace:
+    return SimpleNamespace(
+        run=SimpleNamespace(quiet=True),
+        backtest=SimpleNamespace(start_time="20240101", end_time="20240131"),
+    )
+
+
+def _make_ctx(cfg: SimpleNamespace) -> SimpleNamespace:
+    return SimpleNamespace(
+        cfg=cfg,
+        start_ts=time.time() - 1.0,
+        run_id="session_run",
+        tag_log_path=Path("output/logs/backtest_session_run.log"),
+        logger=logging.getLogger("test_backtest_session_service"),
+        raw_print=lambda *args, **kwargs: None,
+        warn_collector=SimpleNamespace(emit_summary=lambda raw_print: None),
+        strategy_spec=None,
+        risk_cfg=None,
+        execution_policy=None,
+        meta=None,
+    )
+
+
+class _BootstrapStub:
+    def __init__(self, ctx: SimpleNamespace, strategy, spec, risk_cfg, execution_policy) -> None:
+        self.ctx = ctx
+        self.strategy = strategy
+        self.spec = spec
+        self.risk_cfg = risk_cfg
+        self.execution_policy = execution_policy
+
+    def build_runtime(self, cfg, *, raw_print, warn_collector):
+        _ = raw_print, warn_collector
+        self.ctx.cfg = cfg
+        return self.ctx
+
+    def log_execution_policy(self, ctx):
+        _ = ctx
+        return self.execution_policy
+
+    def validate_and_log_config(self, ctx):
+        _ = ctx
+        return True
+
+    def log_run_start(self, ctx):
+        _ = ctx
+
+    def clear_outputs_if_needed(self, ctx):
+        _ = ctx
+
+    def load_strategy_or_fail(self, ctx):
+        _ = ctx
+        return self.strategy
+
+    def log_strategy_contract(self, ctx, strategy):
+        _ = ctx, strategy
+        return self.spec, self.risk_cfg
+
+
+class _DiagnosticsStub:
+    def __init__(self) -> None:
+        self.ensure_meta = None
+        self.meta_payload = None
+
+    def collect_and_write(self, ctx, result, strategy, **kwargs):
+        _ = ctx, result, strategy
+        self.ensure_meta = kwargs["ensure_meta"]
+        self.meta_payload = self.ensure_meta()
+
+
+class _SummaryStub:
+    def __init__(self) -> None:
+        self.ensure_meta = None
+        self.meta_payload = None
+
+    def print_final_summary(self, ctx, result, *, ensure_meta=None):
+        _ = ctx, result
+        self.ensure_meta = ensure_meta
+        self.meta_payload = ensure_meta() if ensure_meta is not None else None
+
+
+def test_run_backtest_session_reuses_same_running_meta_callback(monkeypatch) -> None:
+    cfg = _make_cfg()
+    ctx = _make_ctx(cfg)
+    strategy = SimpleNamespace(trade_function=lambda df: df)
+    spec = SimpleNamespace(top_n=3)
+    risk_cfg = SimpleNamespace(enabled=False)
+    execution_policy = SimpleNamespace(name="policy")
+    bootstrap = _BootstrapStub(ctx, strategy, spec, risk_cfg, execution_policy)
+    diagnostics = _DiagnosticsStub()
+    summary = _SummaryStub()
+
+    fake_result = PortfolioRunResult(
+        mode="curve",
+        data=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02"]),
+                "sum_net_value": [1.0],
+            }
+        ),
+        final_net_value=1.0,
+        max_drawdown=0.0,
+    )
+
+    running_meta_calls: list[tuple[object, object]] = []
+
+    def _fake_write_running_metadata(ctx_arg, *, strategy_meta, risk_cfg=None):
+        running_meta_calls.append((strategy_meta, risk_cfg))
+        return {"extra": {"status": "running"}}
+
+    monkeypatch.setattr(session_service, "write_running_metadata", _fake_write_running_metadata)
+    monkeypatch.setattr(
+        session_service,
+        "write_completed_metadata",
+        lambda ctx_arg, *, result, strategy_meta=None, risk_cfg=None: {"duration_sec": 1.0},
+    )
+    monkeypatch.setattr(
+        session_service,
+        "run_portfolio_backtest_result",
+        lambda *args, **kwargs: fake_result,
+    )
+
+    outcome = session_service.run_backtest_session(
+        cfg,
+        raw_print=lambda *args, **kwargs: None,
+        print_summary=True,
+        bootstrap=bootstrap,
+        summary=summary,
+        diagnostics=diagnostics,
+    )
+
+    assert outcome.strategy is strategy
+    assert outcome.result is fake_result
+    assert diagnostics.ensure_meta is summary.ensure_meta
+    assert diagnostics.meta_payload == {"extra": {"status": "running"}}
+    assert summary.meta_payload == {"extra": {"status": "running"}}
+    assert running_meta_calls == [
+        (spec, risk_cfg),
+        (spec, risk_cfg),
+        (spec, risk_cfg),
+    ]
+
+
+def test_run_backtest_session_returns_empty_outcome_on_validation_failure() -> None:
+    cfg = _make_cfg()
+    ctx = _make_ctx(cfg)
+    bootstrap = _BootstrapStub(
+        ctx,
+        strategy=SimpleNamespace(trade_function=lambda df: df),
+        spec=SimpleNamespace(top_n=3),
+        risk_cfg=SimpleNamespace(enabled=False),
+        execution_policy=SimpleNamespace(name="policy"),
+    )
+    bootstrap.validate_and_log_config = lambda current_ctx: False
+
+    outcome = session_service.run_backtest_session(
+        cfg,
+        raw_print=lambda *args, **kwargs: None,
+        print_summary=False,
+        bootstrap=bootstrap,
+        summary=_SummaryStub(),
+        diagnostics=_DiagnosticsStub(),
+    )
+
+    assert outcome.ctx is ctx
+    assert outcome.strategy is None
+    assert outcome.result is None

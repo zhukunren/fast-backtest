@@ -49,21 +49,20 @@ def _df_to_json_safe(df: pd.DataFrame) -> list[dict[str, Any]]:
     return records
 
 
-def _require_artifacts(
+def require_explicit_artifacts(
     *,
     artifacts: PortfolioArtifacts | None = None,
     run_result: PortfolioRunResult | None = None,
 ) -> PortfolioArtifacts:
+    error_msg = "需要显式 PortfolioArtifacts：请传入 artifacts，或传入带 artifacts 的 run_result。"
     if isinstance(artifacts, PortfolioArtifacts):
         return artifacts
     if isinstance(run_result, PortfolioRunResult):
         try:
             return run_result.require_artifacts()
         except ValueError as exc:
-            raise ValueError(
-                "export_run 需要显式传入 artifacts，或传入带 artifacts 的 run_result。"
-            ) from exc
-    raise ValueError("export_run 需要显式传入 artifacts，或传入带 artifacts 的 run_result。")
+            raise ValueError(error_msg) from exc
+    raise ValueError(error_msg)
 
 
 def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
@@ -223,7 +222,7 @@ def export_run(
     """
     out_dir = _web_data_dir(run_id)
     out_dir.mkdir(parents=True, exist_ok=True)
-    resolved_artifacts = _require_artifacts(
+    resolved_artifacts = require_explicit_artifacts(
         artifacts=artifacts,
         run_result=run_result,
     )
@@ -256,4 +255,5 @@ __all__ = [
     "build_positions_payload",
     "build_trades_payload",
     "export_run",
+    "require_explicit_artifacts",
 ]

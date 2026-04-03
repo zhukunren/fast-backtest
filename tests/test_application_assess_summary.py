@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 
 from app.console import WarningCollector
 from app.run_summary_service import RunSummaryService
+from app.run_summary_support import build_assess_summary_metrics
 from app.runtime_bootstrap_service import RuntimeBootstrapService
 from backtest.results import PortfolioRunResult
 
@@ -122,6 +123,50 @@ def test_print_final_summary_for_assess_mode_prefers_explicit_stock_count_column
     text = "\n".join(outputs)
     assert "评估股票数: 128" in text
     assert "总交易笔数: 10" in text
+
+
+def test_build_assess_summary_metrics_returns_weighted_aggregates() -> None:
+    summary_df = pd.DataFrame(
+        [
+            {
+                "评估股票数": 2,
+                "交易笔数": 4,
+                "收益率为正的交易笔数": 3,
+                "单笔平均收益率*交易笔数": 0.20,
+                "未加权交易笔数": 4,
+                "未加权平均每笔收益率": 0.05,
+                "按股票等权平均单笔收益率": 0.04,
+                "TopN后交易段交易笔数": 5,
+                "TopN后交易段平均每笔收益率": 0.03,
+                "TopN后交易段胜率": 0.6,
+            },
+            {
+                "评估股票数": 1,
+                "交易笔数": 6,
+                "收益率为正的交易笔数": 2,
+                "单笔平均收益率*交易笔数": 0.30,
+                "未加权交易笔数": 6,
+                "未加权平均每笔收益率": 0.05,
+                "按股票等权平均单笔收益率": 0.06,
+                "TopN后交易段交易笔数": 0,
+                "TopN后交易段平均每笔收益率": 0.0,
+                "TopN后交易段胜率": 0.0,
+            },
+        ]
+    )
+
+    metrics = build_assess_summary_metrics(summary_df)
+
+    assert metrics is not None
+    assert metrics.stock_count == 3
+    assert metrics.trade_count == 10
+    assert metrics.avg_rate == 0.05
+    assert metrics.win_rate == 0.5
+    assert metrics.unweighted_avg == 0.05
+    assert round(float(metrics.stock_equal_avg or 0.0), 6) == round((0.04 * 2 + 0.06 * 1) / 3, 6)
+    assert metrics.topn_trade_count == 5
+    assert metrics.topn_avg == 0.03
+    assert metrics.topn_win_rate == 0.6
 
 
 def test_log_strategy_contract_raises_on_invalid_risk_config():

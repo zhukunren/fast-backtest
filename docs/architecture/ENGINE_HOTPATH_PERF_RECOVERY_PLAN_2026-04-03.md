@@ -64,6 +64,7 @@
 | Phase 2 | completed | 去掉 fast_pipeline 的无意义写盘与副作用导入 | `backtest/portfolio_runner.py` `tests/test_run_modes.py` `tests/test_stage_output_writer.py` | offline smoke / perf 通过 |
 | Phase 3 | completed | 同步文档、回归结论与必要基线 | `README.md` `docs/README.md` `docs/architecture/README.md` `docs/architecture/CURRENT_ARCHITECTURE.md` `docs/handbook.md` | 最终回归 |
 | Phase 4 | completed | 收敛 `offline_smoke_support` / `profile_backtest` 冷态开销并稳定 perf smoke | `tests_support/offline_smoke_support.py` `tools/profile_backtest.py` `tests/` `tests_support/fixtures/offline_smoke/` | perf / profile / offline smoke 通过 |
+| Phase 5 | completed | 继续回收串行单标的热路径固定开销 | `backtest/engine_batch.py` `backtest/engine_one_stock.py` `backtest/netvalue/merge.py` `tests/` | 每步热点测试 + profile + perf smoke |
 
 ---
 
@@ -291,6 +292,84 @@ python tools/perf_smoke.py
 
 ---
 
+## Phase 5 - 串行单标的热路径二次收口
+
+状态：completed
+
+问题：
+
+- 当前 `offline_smoke` 已回到容差内，但 `cProfile` 仍显示固定开销主要集中在：
+  - `backtest/engine_batch.py:run_backtest_all_stocks`
+  - `backtest/engine_one_stock.py:backtest_one_stock`
+  - `backtest/netvalue/merge.py:merge_net_value_result_from_trading_dfs`
+- 这条路径的典型特征是：`n_jobs=1`、`stock_code_list` 已显式给定、`FAST_PIPELINE=1`、组合数通常很小
+- 当前实现仍沿用通用多标的/并行编排逻辑，导致串行单标的场景继续支付：
+  - backend 解析与 worker 配置构造
+  - 无意义的 `tqdm` 导入
+  - 单组合净值合并仍走多组合 `concat`/对齐通路
+  - `backtest_one_stock()` 在 trade callable 已可用时仍做策略解析
+
+执行项：
+
+1. 为 `run_backtest_all_stocks()` 增加真正的串行 fast path，只在并行分支构建 backend / worker 配置
+2. 收紧 `backtest_one_stock()` 的策略解析逻辑：已显式给定可调用 `trade_func` 时不再额外解析 strategy
+3. 为 `merge_net_value_result_from_trading_dfs()` 增加单组合 fast path，避免单元素 `concat` / 多余对齐对象构造
+4. 每一步都补边界测试，并执行 profile / perf smoke，确认无结果回归
+
+验收标准：
+
+- `python tools/profile_backtest.py --case offline_smoke` 的 `backtest_all_stocks` / `merge_net_value` 阶段进一步下降
+- 串行 `python tools/perf_smoke.py` 持续在容差内，并尽量靠近旧 baseline
+- 离线 smoke、关键回归与热点边界测试全部通过
+
+阶段测试：
+
+```powershell
+python -m pytest tests/test_batch_session_cache.py tests/test_net_value_merge.py tests/test_profile_backtest_tool.py -q
+python tests/test_offline_smoke.py
+python tools/profile_backtest.py --case offline_smoke
+python tools/perf_smoke.py
+```
+
+完成记录：
+
+- 已冻结本阶段范围：只做串行单标的热路径固定开销回收，不再扩散到新的大规模架构调整
+- `backtest/engine_batch.py` 已增加真正的串行 fast path：
+  - `n_jobs=1` 时不再解析并行 backend、不再构造 worker cfg / shared cache limit
+  - quiet / 单标的串行路径不再导入 `tqdm`
+  - 串行分支直接透传 `ctx.strategy`
+- `backtest/engine_one_stock.py` 已收紧策略解析：
+  - `trade_func` 已显式可调用时，不再额外走 `resolve_strategy()` / `resolve_trade_callable()`
+- 已补边界测试：
+  - `tests/test_batch_session_cache.py` 现冻结“quiet 串行路径不得导入 joblib/tqdm”
+  - `tests/test_engine_one_stock.py` 现冻结“可调用 trade_func 不再触发策略解析”
+- `backtest/netvalue/merge.py` 已增加单组合 fast path：
+  - 单组合时不再走多元素 `concat` 路径
+  - 仍保留 `<portfolio>_with_returns_net_value` 命名列，避免破坏下游可视化/导出契约
+- `backtest/evaluation/trade_segment_summary.py` 已增加单组合 trade-segment fast path：
+  - `processed_dfs` 只有 1 组时直接复用 `build_trade_segments_from_processed_df()`
+- 已补额外边界测试：
+  - `tests/test_net_value_merge.py` 现冻结“单组合 merge 仍保留命名净值列且与 avg/sum 口径一致”
+
+最终验证结果：
+
+- 第一轮热点测试：
+  - `python -m pytest tests/test_batch_session_cache.py tests/test_engine_one_stock.py -q` -> `28 passed`
+- 第二轮热点测试：
+  - `python -m pytest tests/test_net_value_merge.py tests/test_end_to_end_consistency.py tests/test_slot_cash_regressions.py -q` -> `14 passed`
+- 最终汇总测试：
+  - `python -m pytest tests/test_batch_session_cache.py tests/test_engine_one_stock.py tests/test_net_value_merge.py tests/test_profile_backtest_tool.py tests/test_offline_smoke_baseline.py -q` -> `39 passed`
+- 运行/性能回归：
+  - `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - `python tools/profile_backtest.py --case offline_smoke`：
+    - `elapsed_sec ~0.0976s -> 0.0957s`
+    - `duration_sec ~0.0507s -> 0.0462s`
+    - `backtest_all_stocks ~0.0228s -> 0.0172s`
+    - `merge_net_value ~0.0145s -> 0.0143s`
+  - `python tools/perf_smoke.py` -> `0.544s`, `within tolerance`
+
+---
+
 ## 进度日志
 
 | 时间 | 阶段 | 状态变更 | 摘要 | 验证 |
@@ -300,3 +379,4 @@ python tools/perf_smoke.py
 | 2026-04-03 | Phase 2 | completed | `FAST_PIPELINE=1` 下不再写 `strategy_spec.json`，也不会触发 artifact writer；新增 fast pipeline 副作用守卫测试 | `14 passed` + `offline smoke OK` + `perf_smoke within tolerance` |
 | 2026-04-03 | Phase 3 | completed | 文档已同步到新的性能回收边界；最终回归、offline smoke、importtime 与串行 perf smoke 全部通过，baseline 保持不变 | `38 passed` + `offline smoke OK` + `perf_smoke within tolerance` |
 | 2026-04-03 | Phase 4 | completed | offline smoke 支撑已改为固定 fixture + 轻量导入；profile tool 预热 pandas 后，inner elapsed 回到 baseline 附近，perf smoke 外层也重新收敛 | `25 passed` + `profile ~0.099s` + `perf_smoke 0.531~0.559s` |
+| 2026-04-03 | Phase 5 | completed | 已完成 `engine_batch` 串行 fast path、`engine_one_stock` 策略解析缩减、`netvalue.merge` / trade-segment 单组合 fast path；offline smoke inner elapsed 约 `0.0976s -> 0.0957s`，`backtest_all_stocks` 约 `0.0228s -> 0.0172s` | `39 passed` + `offline smoke OK` + `perf_smoke 0.544s` |

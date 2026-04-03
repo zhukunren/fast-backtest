@@ -17,10 +17,14 @@
 13. `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md`（启动链优化与包边界瘦身执行计划）
 14. `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md`（`core` facade 瘦身与 `core.schema` 轻/重分层执行记录）
 15. `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md`（`engine_one_stock` / `engine_batch` / `engine_metrics` 热路径拆分执行记录）
-16. `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md`（`portfolio_runner` 冷启动导入回收与 fast_pipeline 副作用清理执行记录）
-17. `docs/handbook.md`（使用手册 + 主调用链）
-18. `docs/graphs/`（generated / historical snapshots，可能仍包含已删除 facade）
-19. `docs/architecture/LAYERED_REFACTOR_2026-03-04.md`（历史重构分析）
+16. `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md`（`portfolio_runner` 冷启动导入回收、fast_pipeline 副作用清理与单标的热路径性能回收记录）
+17. `docs/architecture/IMPORT_BOUNDARY_AND_HOTPATH_API_CLEANUP_PLAN_2026-04-03.md`（`portfolio_runner` facade 与 `backtest` 根包兼容导出删除记录）
+18. `docs/architecture/SYSTEM_SLIMDOWN_MAINLINE_PLAN_2026-04-03.md`（系统瘦身主线：`session_overrides` 删除与 Web artifacts helper 收口记录）
+19. `docs/architecture/WEB_EXECUTION_CHAIN_SLIMDOWN_PLAN_2026-04-03.md`（Web 批跑 / 策略库共享执行链收口记录）
+20. `docs/architecture/SERVICE_LAYER_SLIMDOWN_PLAN_2026-04-03.md`（session metadata 收口与 strategy validation 服务拆分执行记录）
+21. `docs/handbook.md`（使用手册 + 主调用链）
+22. `docs/graphs/`（generated / historical snapshots，可能仍包含已删除 facade）
+23. `docs/architecture/LAYERED_REFACTOR_2026-03-04.md`（历史重构分析）
 
 当前回测核心链路（简版）：
 
@@ -37,7 +41,12 @@ strategies (signal)
 - 单票与批量入口已收口到 `engine_one_stock.py`、`engine_batch.py`；组合编排在 `portfolio_runner.py` 内部完成信号阶段与组合阶段调度。
 - 组合编排入口在 `backtest/portfolio_runner.py`，single 模式在 `backtest/single_runner.py`。
 - `app/__init__.py:run_application()` 现只做薄入口，主执行链通过 `app/backtest_session_service.py` 协调 `runtime_bootstrap_service.py`、`diagnostics_service.py`、`run_summary_service.py` 与运行元数据写入。
-- `app/session_overrides.py` 现作为 AI/Web 侧统一的配置覆盖会话 facade，避免上层重复拼装 `apply_config_overrides()` + `run_backtest_session()`。
+- `app/backtest_session_service.py` 现同时承接基础会话入口与配置覆盖入口；AI/Web 不再依赖额外的 `session_overrides` facade。
+- `app/backtest_session_service.py` 继续保持单一 orchestrator；本轮只收口局部重复 callback / outcome 逻辑，没有再增加新的 session 分层。
+- `app/session_metadata.py` 现统一承接 running/failed/completed run metadata 写盘；bootstrap 与 session 已删除分散的状态拼装逻辑。
+- `app/diagnostics_service.py` 已瘦身为薄 orchestration 入口；单次诊断、多起始点复跑、snapshot 与写盘 helper 已拆到 `app/diagnostics/` 子包。
+- `app/run_summary_service.py` 现复用 `app/run_summary_support.py` 中的纯计算 helper；service 自身只保留输出 orchestration。
+- `app/strategy_validation_service.py` 已瘦身为薄 orchestration 入口；协议 loader、case runner、gate verdict 与报告写盘已拆到 `app/strategy_validation/` 子包。
 - `data/` 仅保留运行时数据域；研究策略、扫描脚本已迁到 `research/`，共享辅助模块已收敛到 `research/common/`。
 - `core/shared_price_cache.py` 现承接共享价格缓存；非 `research/` 代码不再静态 import `research`。
 - `research/` 现提供 `python -m research list|run <entry>` 独立入口与 `research/requirements.txt` 单独依赖入口；研究输出根目录统一经由 `core.runtime_layout.get_research_runs_root()`，CLI 仅暴露真实 `main()` 入口。
@@ -58,7 +67,9 @@ strategies (signal)
 - `core.validation.py` 已改为按需导入 `pydantic` 与 `core.models`；默认 `pydantic_validate=0` 时，`import core.schema` 与 `import core.dataframe_schema` 都不会触发 Pydantic 模型构建链。
 - `backtest/engine_one_stock.py`、`backtest/engine_batch.py`、`backtest/engine_metrics.py` 现只保留 orchestration；单票数据读取、batch worker 生命周期、trade/equity/stats fastpath 已拆到独立 helper 模块。
 - AI 回测执行器与 Web 导出器也已切到显式结果链：`ai/backtest_executor.py` 与 `web/exporter.py` 直接消费 `PortfolioRunResult` / `PortfolioArtifacts`，不再暴露旧缓存调用面；`web/exporter.export_run()` 不再对空输入做弱 fallback。
-- `web/backtest_runner.py` 与 `web/library.py` 通过 `app/session_overrides.py:run_backtest_session_with_overrides()` 复用主执行链；Web JSON 导出在 Web 调用层显式触发，不再作为 session 隐式副作用。
+- `web/execution.py` 现作为 Web 共享执行 helper：统一承接会话执行、artifacts 校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定。
+- `web/backtest_runner.py` 与 `web/library.py` 通过 `web.execution.execute_web_backtest()` 复用同一条 Web 执行链；Web JSON 导出继续在 Web 调用层显式触发，不再作为 session 隐式副作用。
+- `web/exporter.require_explicit_artifacts()` 现作为 Web 层统一的 artifacts 边界校验 helper；`web/backtest_runner.py` 与 `web/library.py` 不再重复维护本地 `_require_artifacts()`。
 - `web/exporter.py` 现在同时承载共享 payload builder，`web/library.py` 复用同一套导出构建逻辑，避免两处重复 JSON 组装。
 - `backtest/execution_semantics.py` 现作为 `core.trade_state_machine.py` 与 `backtest/engine_metrics.py` 之间的唯一执行语义 helper 层，统一 trade flag 解析与 entry/exit window 口径。
 - `strategies/validated/` 是通过协议验真的 AI 策略真实目录；旧 `strategies.qualified` 命名已删除。

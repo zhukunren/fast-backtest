@@ -25,7 +25,11 @@ This folder contains project documentation. Key areas:
 - `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md` - Execution plan for startup import optimization, lazy package exports, and validation-chain slimming.
 - `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md` - Execution record for slimming `core` public imports and splitting `core.schema` into light/heavy layers.
 - `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md` - Execution record for splitting `engine_one_stock` / `engine_batch` / `engine_metrics` into clearer hot-path helpers.
-- `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md` - Execution record for recovering `portfolio_runner` cold-start imports and removing fast-pipeline write side effects.
+- `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md` - Execution record for recovering startup/import regressions, fast-pipeline side effects, and single-stock hot-path overhead.
+- `docs/architecture/IMPORT_BOUNDARY_AND_HOTPATH_API_CLEANUP_PLAN_2026-04-03.md` - Execution record for deleting `portfolio_runner` facades and the `backtest` root-package compatibility re-exports.
+- `docs/architecture/SYSTEM_SLIMDOWN_MAINLINE_PLAN_2026-04-03.md` - Mainline slimming record for collapsing session-entry facades and unifying Web artifact-boundary helpers.
+- `docs/architecture/WEB_EXECUTION_CHAIN_SLIMDOWN_PLAN_2026-04-03.md` - Execution record for consolidating the web batch-runner and library execution chains behind shared helpers.
+- `docs/architecture/SERVICE_LAYER_SLIMDOWN_PLAN_2026-04-03.md` - Execution plan for shrinking session/bootstrap metadata coupling and splitting strategy-validation service internals.
 - `research/README.md` - Research subsystem usage, `python -m research` entrypoints, dependency install path, and run-output conventions.
 
 Recommended reading order:
@@ -53,17 +57,24 @@ Recommended reading order:
 21. `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md` - Startup import optimization and boundary-slimming record.
 22. `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md` - `core` facade slimming and schema light/heavy split record.
 23. `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md` - Engine hot-path split record for single/batch/metrics orchestration cleanup.
-24. `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md` - Perf-recovery record for mode-specific lazy imports and fast-pipeline side-effect cleanup.
+24. `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md` - Perf-recovery record for mode-specific lazy imports, fast-pipeline side-effect cleanup, and single-stock hot-path recovery.
+25. `docs/architecture/IMPORT_BOUNDARY_AND_HOTPATH_API_CLEANUP_PLAN_2026-04-03.md` - Import-boundary cleanup record for removing `portfolio_runner` thin facades and `backtest` root-package re-exports.
+26. `docs/architecture/SYSTEM_SLIMDOWN_MAINLINE_PLAN_2026-04-03.md` - Mainline slimming record for removing `app/session_overrides.py` and centralizing Web artifact-boundary helpers.
+27. `docs/architecture/WEB_EXECUTION_CHAIN_SLIMDOWN_PLAN_2026-04-03.md` - Web execution-chain slimming record for centralizing batch/library session execution and status resolution.
+28. `docs/architecture/SERVICE_LAYER_SLIMDOWN_PLAN_2026-04-03.md` - Execution record for centralizing session metadata updates and splitting strategy-validation internals into `app/strategy_validation/`.
 
 Notes:
 - Signal pipeline public entry is `backtest/signal/processor.py:run_signal_pipeline()`.
 - `docs/handbook.md` 中的输出章节已包含主程序回测诊断文件 `output/run_meta/<run_id>_diagnostics.json`。
 - `app/` 应用层已收口为 bootstrap / session / diagnostics / summary 几个明确入口，CLI 薄入口现直接收口到 `app/__init__.py:run_application()`。
-- `app/session_overrides.py` 现作为 AI/Web 侧的统一配置覆盖会话入口，避免上层重复拼装 `apply_config_overrides()` + `run_backtest_session()`。
+- `app/backtest_session_service.py` 现同时承接基础会话入口 `run_backtest_session()` 与配置覆盖入口 `run_backtest_session_with_overrides()`；AI/Web 不再依赖额外的 `session_overrides` facade。
 - `app/backtest_session_service.py` 现作为 CLI / Web 共用会话入口；Web 批跑与策略库缓存链已不再通过环境变量拼装回测配置，Web JSON 导出也已收口到 Web 调用层显式触发。
+- `app/backtest_session_service.py` 在本轮继续保持单一 orchestrator；只收口了 outcome / running metadata 的局部重复，没有再新增 facade / manager / service 层。
+- `app/session_metadata.py` 现作为 session run metadata 的单点 helper；`RuntimeBootstrapService` 与 `backtest_session_service` 不再各自拼装 running/failed/completed 状态。
 - `core/runtime_reset.py` 现作为主执行链显式运行时 reset 入口；`core/reset_registry.py` 仅保留兼容/测试 fallback 角色。
-- `app/diagnostics_service.py` 负责主程序回测结束后的诊断后处理，并已拆分为单次回测诊断与多起始点复跑诊断两层。
-- `app/strategy_validation_service.py` + `tools/validate_strategy.py` 现提供统一策略验真入口，按协议驱动多 case 回测并输出 JSON/Markdown 报告。
+- `app/diagnostics_service.py` 现保持薄 orchestration 入口；单次诊断、多起始点复跑、snapshot 与写盘 helper 已拆到 `app/diagnostics/`。
+- `app/run_summary_service.py` 继续作为控制台摘要入口，但 assess 汇总计算、curve 模式结果 payload 与摘要行拼装已收口到 `app/run_summary_support.py`。
+- `app/strategy_validation_service.py` + `app/strategy_validation/` + `tools/validate_strategy.py` 现提供统一策略验真入口；service 只保留 orchestration，协议/执行/gate/reporting 已拆到子模块。
 - 诊断配置已从 `[ai]` 独立到 `config/config.ini` 的 `[diagnostics]` section。
 - 因子研究子系统采用独立 `factors/` + `factorlab/` 分层，并通过 `tools/evaluate_factor.py` 作为独立入口，不嵌入主回测链。
 - `data/` 现只保留运行时数据访问模块；研究策略、搜索脚本已迁到 `research/`，共享 helper 进一步收敛到 `research/common/`。
@@ -80,11 +91,13 @@ Notes:
 - `BatchBacktestResult`、`SignalSelectionResult`、`AllocationBuildResult` 不再伪装成 list/dict 容器，调用方统一显式访问 `.summaries` / `.topn_df` / `.trading_dfs`。
 - Web 批跑与策略库缓存链也已切到 `run_portfolio_backtest_result()` + `PortfolioRunResult.artifacts`。
 - `SignalPipelineResult` / `PortfolioStageResult` / `PortfolioArtifacts` / `PortfolioRunResult` 已集中定义在 `backtest/results.py`，主链统一通过显式工厂构造结果对象。
-- `web/exporter.export_run()` 现只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`；`RunSummaryService.print_final_summary()` 也只接受显式 `PortfolioRunResult`。
+- `web/exporter.export_run()` 现只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`；`web/exporter.require_explicit_artifacts()` 已作为 Web 层统一 artifacts 边界校验 helper；`RunSummaryService.print_final_summary()` 也只接受显式 `PortfolioRunResult`。
+- `web/execution.py` 现统一承接 Web 批跑与策略库的共享执行链：会话执行、artifacts 校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定不再在 `web/backtest_runner.py` 与 `web/library.py` 双份维护。
 - `backtest/artifact_outputs.py` 现作为 run artifact 写盘总入口；signal / evaluation / allocator / broker / netvalue 低层函数已收口为纯计算 + 结构化结果返回，其中 `backtest/stage_outputs.py` 负责 stage 文件落盘。
 - `PortfolioRunResult.stage_timings_sec` + `tools/profile_backtest.py` 现提供结构化阶段耗时入口；`tools/perf_smoke.py` 的 baseline 记录已包含 profiling 载荷，profile 入口会显式打开阶段计时。
 - `backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 的包级导出已切到懒加载；`core.validation.py` 也已改为仅在 `pydantic_validate=1` 时按需装载 `pydantic` / `core.models`。
 - `backtest/portfolio_runner.py` 现进一步按运行模式延迟解析 broker / assess / single / plot / artifact writer 依赖；`FAST_PIPELINE=1` 下不会再写 `strategy_spec.json` 或触发 artifact writer。
+- `backtest/portfolio_runner.py` 本轮继续保持单文件主编排，只通过私有 helper 收口 stage inputs、assess 股票范围和 mode dispatch 的局部重复逻辑；没有新增公共 API，也没有改热路径计算。
 - `core.schema` 现只保留轻量 schema attrs / sort helper / `SignalSchema`；`normalize_signal_frame()` / `normalize_price_frame()` / `normalize_trade_output()` 已迁到 `core.dataframe_schema`。
 - `backtest/engine_one_stock.py`、`backtest/engine_batch.py`、`backtest/engine_metrics.py` 已收口为 orchestration 入口；数据读取、worker 生命周期、trade/equity/stats fastpath 细节已拆到各自 helper 模块。
 - `ai.BacktestExecutor` 默认不再要求预建任何历史缓存容器。

@@ -14,7 +14,14 @@ main.py                  # 程序入口（薄封装）
 app/                     # 应用生命周期编排（校验、策略加载、执行、汇总、元数据）
   __init__.py            #   CLI 薄入口（run_application）
   backtest_session_service.py # CLI / Web 共用会话编排
-  diagnostics_service.py #   回测结束后的诊断后处理服务（单次诊断 + 多起始点复跑诊断）
+  runtime_bootstrap_service.py # 运行前 bootstrap orchestration
+  diagnostics_service.py #   回测诊断薄 orchestration 入口
+  diagnostics/           #   单次诊断 / 多起始点复跑 / snapshot / 写盘 helper
+  run_summary_service.py #   curve/assess/single 最终摘要输出
+  run_summary_support.py #   assess 聚合与 curve 摘要纯计算 helper
+  session_metadata.py    #   run metadata 状态写入 helper
+  strategy_validation_service.py # 策略验真薄 orchestration 入口
+  strategy_validation/   #   协议 / case runner / gates / reporting 子模块
   console.py             #   打印拦截与 TAG 聚合
   runtime.py             #   运行时上下文对象
 config/                  # 配置模型与解析（INI + 环境变量）
@@ -98,6 +105,7 @@ web/                     # 策略库浏览器与回测 Web 服务
   server.py              #   Flask 服务入口
   library.py             #   策略库管理
   data_reader.py         #   数据读取
+  execution.py           #   Web 共享执行链
   backtest_runner.py     #   Web 回测执行
 tools/                   # 辅助脚本（切片核验、性能、多策略批测、因子评估）
 tests/                   # 单测与 smoke

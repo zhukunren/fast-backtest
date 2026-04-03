@@ -106,7 +106,7 @@ def test_imports() -> None:
     import core.runtime_cache as runtime_cache_module  # noqa: F401
     from data import read_ohlcv_from_mysql, get_all_stocks, select_time  # noqa: F401
     from strategies import load_strategy, BaseStrategy  # noqa: F401
-    from backtest import backtest_all_stocks  # noqa: F401
+    from backtest.engine_batch import run_backtest_all_stocks  # noqa: F401
     from backtest.portfolio_runner import run_portfolio_backtest_result  # noqa: F401
     print("   All imports OK!")
 

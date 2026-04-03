@@ -1,0 +1,44 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True, slots=True)
+class StrategyValidationCase:
+    name: str
+    description: str
+    start_time: str
+    end_time: str
+    gate_required: bool
+    overrides: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class StrategyValidationGate:
+    name: str
+    kind: str
+    case: str
+    path: str
+    value: float
+    op: str = ">="
+    base_case: str = ""
+    level: str = "hard"
+    description: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class StrategyValidationProtocol:
+    version: str
+    description: str
+    promotion_target: str
+    defaults: dict[str, Any]
+    cases: tuple[StrategyValidationCase, ...]
+    gates: tuple[StrategyValidationGate, ...]
+
+
+__all__ = [
+    "StrategyValidationCase",
+    "StrategyValidationGate",
+    "StrategyValidationProtocol",
+]

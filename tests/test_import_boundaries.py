@@ -110,18 +110,54 @@ def test_non_research_code_has_no_static_research_imports():
 
 def test_ai_backtest_executor_uses_app_session_facade_only():
     imported = _imported_modules(ROOT / "ai" / "backtest_executor.py")
-    assert "app.session_overrides" in imported
+    assert "app.backtest_session_service" in imported
     assert "backtest.portfolio_runner" not in imported
     assert "core.execution_policy" not in imported
     assert "core.strategy_spec" not in imported
     assert "strategies" not in imported
 
 
-def test_web_entrypoints_use_app_session_facade():
-    for rel in ("web/backtest_runner.py", "web/library.py"):
-        imported = _imported_modules(ROOT / rel)
-        assert "app.session_overrides" in imported, rel
-        assert "app.backtest_session_service" not in imported, rel
+def test_web_entrypoints_use_shared_web_execution_facade():
+    runner_imported = _imported_modules(ROOT / "web" / "backtest_runner.py")
+    library_imported = _imported_modules(ROOT / "web" / "library.py")
+    execution_imported = _imported_modules(ROOT / "web" / "execution.py")
+
+    assert "execution" in runner_imported
+    assert "web.execution" in library_imported
+    assert "app.backtest_session_service" in execution_imported
+
+
+def test_session_metadata_updates_are_centralized_in_helper():
+    bootstrap_imported = _imported_modules(ROOT / "app" / "runtime_bootstrap_service.py")
+    session_imported = _imported_modules(ROOT / "app" / "backtest_session_service.py")
+
+    assert "session_metadata" in bootstrap_imported
+    assert "session_metadata" in session_imported
+
+
+def test_strategy_validation_service_uses_split_submodules():
+    imported = _imported_modules(ROOT / "app" / "strategy_validation_service.py")
+
+    assert "strategy_validation.models" in imported
+    assert "strategy_validation.protocol" in imported
+    assert "strategy_validation.runner" in imported
+    assert "strategy_validation.gates" in imported
+    assert "strategy_validation.reporting" in imported
+
+
+def test_diagnostics_service_uses_split_helper_modules():
+    imported = _imported_modules(ROOT / "app" / "diagnostics_service.py")
+
+    assert "diagnostics.multi_start" in imported
+    assert "diagnostics.reporting" in imported
+    assert "diagnostics.single_run" in imported
+    assert "diagnostics.snapshot" in imported
+
+
+def test_run_summary_service_uses_support_helpers():
+    imported = _imported_modules(ROOT / "app" / "run_summary_service.py")
+
+    assert "run_summary_support" in imported
 
 
 def test_engine_metrics_uses_execution_semantics_helper_layer():
@@ -214,6 +250,35 @@ print(json.dumps({
         "netvalue.merge": False,
         "netvalue.positions": False,
         "evaluation.assess": False,
+    }
+
+
+def test_backtest_root_package_has_no_compat_reexports() -> None:
+    payload = _run_python_json(
+        """
+import json
+import sys
+
+import backtest
+
+print(json.dumps({
+    "has_backtest_one_stock": hasattr(backtest, "backtest_one_stock"),
+    "has_backtest_all_stocks": hasattr(backtest, "backtest_all_stocks"),
+    "has_backtest_results": hasattr(backtest, "backtest_results"),
+    "engine_batch": "backtest.engine_batch" in sys.modules,
+    "engine_one_stock": "backtest.engine_one_stock" in sys.modules,
+    "engine_metrics": "backtest.engine_metrics" in sys.modules,
+}))
+"""
+    )
+
+    assert payload == {
+        "has_backtest_one_stock": False,
+        "has_backtest_all_stocks": False,
+        "has_backtest_results": False,
+        "engine_batch": False,
+        "engine_one_stock": False,
+        "engine_metrics": False,
     }
 
 

@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.console import WarningCollector
+from app.diagnostics.snapshot import build_diagnostic_snapshot
 from app.diagnostics_service import BacktestDiagnosticsService
 from app.run_summary_service import RunSummaryService
 from backtest.results import PortfolioRunResult
@@ -77,7 +78,7 @@ def test_collect_and_write_diagnostics_writes_json_and_updates_meta(tmp_path: Pa
         "multi_start": None,
     }
 
-    with patch("app.diagnostics_service.build_backtest_single_run_report", return_value=fake_report):
+    with patch("app.diagnostics.single_run.build_backtest_single_run_report", return_value=fake_report):
         service.collect_and_write(
             ctx,
             result,
@@ -133,6 +134,27 @@ def test_print_final_summary_outputs_diagnostics_path(tmp_path: Path):
     assert "诊断提示: 多起始点稳健性较差" in text
 
 
+def test_build_diagnostic_snapshot_filters_issue_types() -> None:
+    snapshot = build_diagnostic_snapshot(
+        {
+            "issues": [
+                {"issue_type": "multi_start_unstable"},
+                {"issue_type": ""},
+                "bad_item",
+            ],
+            "feedback_lines": [" line_a ", "", "line_b"],
+            "concentration": {"top1_slot_profit_share": 0.8},
+            "multi_start": {"robust_score": -0.2},
+        }
+    )
+
+    assert snapshot["issue_count"] == 3
+    assert snapshot["issue_types"] == ["multi_start_unstable"]
+    assert snapshot["feedback_lines"] == [" line_a ", "line_b"]
+    assert snapshot["top1_slot_profit_share"] == 0.8
+    assert snapshot["robust_score"] == -0.2
+
+
 def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
     ctx = _make_ctx(tmp_path)
     ctx.cfg.diagnostics.multi_start_enabled = True
@@ -169,8 +191,8 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
         yield str(temp_dir)
 
     with patch.object(service.multi_start, "run_window_metrics", return_value={"cum_return": 0.1}):
-        with patch("app.diagnostics_service.tempfile.TemporaryDirectory", _fake_tempdir):
-            with patch("app.diagnostics_service.build_backtest_multi_start_summary", return_value=fake_summary):
+        with patch("app.diagnostics.multi_start.tempfile.TemporaryDirectory", _fake_tempdir):
+            with patch("app.diagnostics.multi_start.build_backtest_multi_start_summary", return_value=fake_summary):
                 report = service.multi_start.maybe_attach(
                     base_report,
                     merged_df=merged_df,

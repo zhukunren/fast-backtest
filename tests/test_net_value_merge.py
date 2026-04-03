@@ -109,6 +109,43 @@ def test_merge_result_exposes_processed_and_summary_artifacts():
     assert result.cost_summary_df is None or isinstance(result.cost_summary_df, pd.DataFrame)
 
 
+def test_merge_single_portfolio_retains_named_curve_column():
+    class DummyStrategy:
+        STRATEGY_META = {
+            "sort_spec": ["stock_code"],
+            "portfolio_num_j": 1,
+            "portfolio_num_i": 1,
+        }
+
+    strategy = DummyStrategy()
+    cfg = get_config()
+    spec = get_strategy_spec(module=strategy)
+    risk_cfg = get_strategy_risk_config(module=strategy)
+    policy = get_execution_policy(cfg)
+    trade_days = [
+        pd.Timestamp("2024-01-02"),
+        pd.Timestamp("2024-01-03"),
+        pd.Timestamp("2024-01-04"),
+    ]
+    trading = {
+        "df_1_1": _make_trading_df([pd.Timestamp("2024-01-03")], with_dup=False),
+    }
+
+    result = merge_net_value_result_from_trading_dfs(
+        trading,
+        trade_days=trade_days,
+        execution_policy=policy,
+        cfg=cfg,
+        spec=spec,
+        risk_cfg=risk_cfg,
+    )
+
+    out = result.merged_df
+    assert "df_1_1_with_returns_net_value" in out.columns
+    assert out["df_1_1_with_returns_net_value"].tolist() == out["avg_net_value"].tolist()
+    assert out["sum_net_value"].tolist() == out["avg_net_value"].tolist()
+
+
 def test_merge_result_accepts_none_store_and_returns_explicit_artifacts():
     class DummyStrategy:
         STRATEGY_META = {

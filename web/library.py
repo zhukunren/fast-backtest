@@ -16,16 +16,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-from app.session_overrides import run_backtest_session_with_overrides
-from backtest.results import PortfolioArtifacts, PortfolioRunResult
+from backtest.results import PortfolioArtifacts
 from config import get_config
 from core.runtime_layout import get_strategy_library_root
+from web.execution import execute_web_backtest
 from web import library_catalog, library_metrics
 from web.exporter import (
     build_daily_holdings_payload,
     build_net_value_payload,
     build_trades_payload,
-    export_run,
 )
 from web.run_config import build_library_run_overrides
 
@@ -139,21 +138,6 @@ def _sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]
     return library_catalog.sort_library_entries(entries)
 
 
-def _require_artifacts(
-    artifacts: PortfolioArtifacts | None = None,
-    *,
-    run_result: PortfolioRunResult | None = None,
-) -> PortfolioArtifacts:
-    if isinstance(artifacts, PortfolioArtifacts):
-        return artifacts
-    if isinstance(run_result, PortfolioRunResult):
-        try:
-            return run_result.require_artifacts()
-        except ValueError as exc:
-            raise ValueError("library cache/export 需要显式 PortfolioArtifacts。") from exc
-    raise ValueError("library cache/export 需要显式 PortfolioArtifacts。")
-
-
 def _export_daily_holdings(artifacts: PortfolioArtifacts, cache_dir: Path) -> None:
     by_date = build_daily_holdings_payload(artifacts)
     if isinstance(by_date, dict) and by_date:
@@ -220,39 +204,21 @@ def _run_single(name: str) -> dict[str, Any]:
 
     try:
         base_cfg = get_config(reload=True)
-        outcome = run_backtest_session_with_overrides(
-            base_cfg,
-            build_library_run_overrides(strat_cfg, output_root=strat_out),
-            raw_print=lambda *args, **kwargs: None,
-            print_summary=False,
+        execution = execute_web_backtest(
+            base_cfg=base_cfg,
+            overrides=build_library_run_overrides(strat_cfg, output_root=strat_out),
         )
-        run_result = outcome.result
-        meta = dict(outcome.ctx.meta or {})
-        if run_result is None:
-            reason = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
-            result["status"] = (
-                "config_failed" if reason.startswith("config_validation") else "failed"
-            )
-            result["error"] = reason
+        if execution.status in {"config_failed", "failed"}:
+            result["status"] = execution.status
+            result["error"] = execution.error
             return result
-        artifacts = _require_artifacts(run_result=run_result)
-        try:
-            export_run(outcome.ctx.run_id, run_result=run_result)
-        except Exception:
-            pass
-        merged_df = run_result.data
-
-        if merged_df is not None and not merged_df.empty and "sum_net_value" in merged_df.columns:
+        if execution.status == "completed":
             result["status"] = "completed"
         else:
-            status = str((meta.get("extra") or {}).get("status") or "").strip().lower()
-            if status == "failed":
-                result["status"] = "failed"
-                result["error"] = str((meta.get("extra") or {}).get("reason") or "backtest_failed")
-            else:
-                result["status"] = "no_signal"
+            result["status"] = "no_signal"
 
-        _export_cache(artifacts, meta, _cache_dir(name))
+        if execution.artifacts is not None:
+            _export_cache(execution.artifacts, execution.meta, _cache_dir(name))
     except Exception as exc:
         result["error"] = str(exc)
         result["status"] = "failed"

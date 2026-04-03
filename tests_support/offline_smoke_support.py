@@ -9,6 +9,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_ROOT = ROOT / "tests_support" / "fixtures" / "offline_smoke"
+OFFLINE_SMOKE_STOCK_CODE = "300001.SZ"
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +105,7 @@ def run_offline_smoke_backtest(*, profile_timing: bool = False) -> OfflineSmokeR
             from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
             from strategies import load_strategy
 
-            cfg = get_config(reload=True)
+            cfg = get_config()
             reset_runtime_state(clear_strategy_cache=True)
             strategy = load_strategy(cfg.strategy.module)
             spec = get_strategy_spec(module=strategy)
@@ -118,6 +119,7 @@ def run_offline_smoke_backtest(*, profile_timing: bool = False) -> OfflineSmokeR
                 spec=spec,
                 execution_policy=execution_policy,
                 risk_cfg=risk_cfg,
+                stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
                 strategy=strategy,
             )
             return OfflineSmokeRun(result=result)

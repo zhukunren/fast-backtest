@@ -35,7 +35,7 @@ from typing import Optional
 
 import pandas as pd
 
-from app.session_overrides import run_backtest_session_with_overrides
+from app.backtest_session_service import run_backtest_session_with_overrides
 from backtest.diagnostics import build_backtest_diagnostic_report
 from backtest.results import PortfolioRunResult
 from config import get_config

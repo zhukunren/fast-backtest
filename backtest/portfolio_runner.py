@@ -3,10 +3,12 @@ Portfolio backtest orchestration.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field
 from dataclasses import replace
+from functools import lru_cache
 import time
 from pathlib import Path
 from typing import Iterator
@@ -68,100 +70,148 @@ def _extract_signal_codes(items: list[object]) -> list[str]:
     return codes
 
 
-# Keep thin module-level wrappers so callers/tests can patch stable names
-# without forcing all mode-specific dependencies into the import path.
-def write_strategy_spec(*args, **kwargs):
-    from core.strategy_spec import write_strategy_spec as _write_strategy_spec
-
-    return _write_strategy_spec(*args, **kwargs)
-
-
-def build_trade_segments(*args, **kwargs):
-    from .allocation.allocator import build_trade_segments as _build_trade_segments
-
-    return _build_trade_segments(*args, **kwargs)
+@dataclass(frozen=True)
+class _SignalPipelineDeps:
+    run_backtest_all_stocks: Callable[..., object]
+    run_signal_pipeline: Callable[..., object]
+    build_all_trade_segments: Callable[..., object]
 
 
-def build_all_trade_segments(*args, **kwargs):
-    from .allocation.trade_extraction import build_all_trade_segments as _build_all_trade_segments
-
-    return _build_all_trade_segments(*args, **kwargs)
-
-
-def write_portfolio_artifact_outputs(*args, **kwargs):
-    from .artifact_outputs import write_portfolio_artifact_outputs as _write_portfolio_artifact_outputs
-
-    return _write_portfolio_artifact_outputs(*args, **kwargs)
+@dataclass(frozen=True)
+class _BrokerStageDeps:
+    run_broker_portfolio: Callable[..., object]
+    build_actual_trade_segments_from_broker: Callable[..., object]
+    build_actual_trade_segments_summary_from_broker: Callable[..., object]
 
 
-def run_broker_portfolio(*args, **kwargs):
-    from .broker.runner import run_broker_portfolio as _run_broker_portfolio
-
-    return _run_broker_portfolio(*args, **kwargs)
-
-
-def attach_topn_trade_segments_summary(*args, **kwargs):
-    from .evaluation.assess import attach_topn_trade_segments_summary as _attach_topn_trade_segments_summary
-
-    return _attach_topn_trade_segments_summary(*args, **kwargs)
+@dataclass(frozen=True)
+class _VectorizedStageDeps:
+    build_trade_segments: Callable[..., object]
+    merge_net_value_result_from_trading_dfs: Callable[..., object]
 
 
-def build_actual_trade_segments_from_broker(*args, **kwargs):
-    from .evaluation.assess import build_actual_trade_segments_from_broker as _build_actual_trade_segments_from_broker
+@dataclass(frozen=True)
+class _AssessModeDeps:
+    attach_topn_trade_segments_summary: Callable[..., object]
+    build_assess_summary: Callable[..., object]
+    evaluate_topn_signal_trade_segments: Callable[..., object]
 
-    return _build_actual_trade_segments_from_broker(*args, **kwargs)
+
+@dataclass(frozen=True)
+class _StageInputs:
+    top10_df: pd.DataFrame | None
+    trade_days: pd.DatetimeIndex | None
+    candidate_df: pd.DataFrame | None
+    price_frames: dict[str, pd.DataFrame] | None
+
+    @classmethod
+    def from_pipeline_result(cls, pipeline_result: SignalPipelineResult) -> "_StageInputs":
+        return cls(
+            top10_df=pipeline_result.topn_df,
+            trade_days=pipeline_result.trade_days,
+            candidate_df=pipeline_result.candidate_df,
+            price_frames=pipeline_result.price_frames,
+        )
+
+    def run_stage(self, runner: "PortfolioStageRunner") -> PortfolioStageResult:
+        if self.top10_df is None or self.trade_days is None:
+            raise ValueError("stage inputs require explicit top10_df and trade_days")
+        return runner.run(
+            top10_df=self.top10_df,
+            trade_days=self.trade_days,
+            candidate_df=self.candidate_df,
+            price_frames=self.price_frames,
+        )
 
 
-def build_actual_trade_segments_summary_from_broker(*args, **kwargs):
+@lru_cache(maxsize=1)
+def _load_signal_pipeline_deps() -> _SignalPipelineDeps:
+    from .allocation.trade_extraction import build_all_trade_segments
+    from .engine_batch import run_backtest_all_stocks
+    from .signal.processor import run_signal_pipeline
+
+    return _SignalPipelineDeps(
+        run_backtest_all_stocks=run_backtest_all_stocks,
+        run_signal_pipeline=run_signal_pipeline,
+        build_all_trade_segments=build_all_trade_segments,
+    )
+
+
+@lru_cache(maxsize=1)
+def _load_broker_stage_deps() -> _BrokerStageDeps:
+    from .broker.runner import run_broker_portfolio
     from .evaluation.assess import (
-        build_actual_trade_segments_summary_from_broker as _build_actual_trade_segments_summary_from_broker,
+        build_actual_trade_segments_from_broker,
+        build_actual_trade_segments_summary_from_broker,
     )
 
-    return _build_actual_trade_segments_summary_from_broker(*args, **kwargs)
-
-
-def build_assess_summary(*args, **kwargs):
-    from .evaluation.assess import build_assess_summary as _build_assess_summary
-
-    return _build_assess_summary(*args, **kwargs)
-
-
-def evaluate_topn_signal_trade_segments(*args, **kwargs):
-    from .evaluation.topn_signal_segments import (
-        evaluate_topn_signal_trade_segments as _evaluate_topn_signal_trade_segments,
+    return _BrokerStageDeps(
+        run_broker_portfolio=run_broker_portfolio,
+        build_actual_trade_segments_from_broker=build_actual_trade_segments_from_broker,
+        build_actual_trade_segments_summary_from_broker=build_actual_trade_segments_summary_from_broker,
     )
 
-    return _evaluate_topn_signal_trade_segments(*args, **kwargs)
+
+@lru_cache(maxsize=1)
+def _load_vectorized_stage_deps() -> _VectorizedStageDeps:
+    from .allocation.allocator import build_trade_segments
+    from .netvalue.merge import merge_net_value_result_from_trading_dfs
+
+    return _VectorizedStageDeps(
+        build_trade_segments=build_trade_segments,
+        merge_net_value_result_from_trading_dfs=merge_net_value_result_from_trading_dfs,
+    )
 
 
-def run_backtest_all_stocks(*args, **kwargs):
-    from .engine_batch import run_backtest_all_stocks as _run_backtest_all_stocks
+@lru_cache(maxsize=1)
+def _load_assess_mode_deps() -> _AssessModeDeps:
+    from .evaluation.assess import attach_topn_trade_segments_summary, build_assess_summary
+    from .evaluation.topn_signal_segments import evaluate_topn_signal_trade_segments
 
-    return _run_backtest_all_stocks(*args, **kwargs)
-
-
-def merge_net_value_result_from_trading_dfs(*args, **kwargs):
-    from .netvalue.merge import merge_net_value_result_from_trading_dfs as _merge_net_value_result_from_trading_dfs
-
-    return _merge_net_value_result_from_trading_dfs(*args, **kwargs)
-
-
-def plot_net_value(*args, **kwargs):
-    from .netvalue.plot import plot_net_value as _plot_net_value
-
-    return _plot_net_value(*args, **kwargs)
+    return _AssessModeDeps(
+        attach_topn_trade_segments_summary=attach_topn_trade_segments_summary,
+        build_assess_summary=build_assess_summary,
+        evaluate_topn_signal_trade_segments=evaluate_topn_signal_trade_segments,
+    )
 
 
-def run_single_stock(*args, **kwargs):
-    from .single_runner import run_single_stock as _run_single_stock
+@lru_cache(maxsize=1)
+def _load_write_strategy_spec():
+    from core.strategy_spec import write_strategy_spec
 
-    return _run_single_stock(*args, **kwargs)
+    return write_strategy_spec
 
 
-def run_signal_pipeline(*args, **kwargs):
-    from .signal.processor import run_signal_pipeline as _run_signal_pipeline
+@lru_cache(maxsize=1)
+def _load_artifact_output_writer():
+    from .artifact_outputs import write_portfolio_artifact_outputs
 
-    return _run_signal_pipeline(*args, **kwargs)
+    return write_portfolio_artifact_outputs
+
+
+@lru_cache(maxsize=1)
+def _load_single_runner():
+    from .single_runner import run_single_stock
+
+    return run_single_stock
+
+
+@lru_cache(maxsize=1)
+def _load_net_value_plotter():
+    from .netvalue.plot import plot_net_value
+
+    return plot_net_value
+
+
+def _build_assess_stock_scope(top10_df: pd.DataFrame) -> tuple[set[str] | None, int]:
+    if "stock_code" not in top10_df.columns:
+        return None, 0
+    assess_stock_codes = {
+        str(code).strip()
+        for code in top10_df["stock_code"].astype(str).tolist()
+        if str(code).strip()
+    }
+    return assess_stock_codes or None, len(assess_stock_codes)
 
 
 class SignalPipelineRunner:
@@ -190,8 +240,9 @@ class SignalPipelineRunner:
         topn_empty_warn: str,
         log_empty_info: bool,
     ) -> SignalPipelineResult:
+        deps = _load_signal_pipeline_deps()
         with self.timer.measure("backtest_all_stocks"):
-            batch_result = run_backtest_all_stocks(
+            batch_result = deps.run_backtest_all_stocks(
                 self.start_time,
                 self.end_time,
                 self.trade_func,
@@ -228,7 +279,7 @@ class SignalPipelineRunner:
             allowed_stock_codes = set(signal_codes)
 
         with self.timer.measure("run_signal_pipeline"):
-            signal_result = run_signal_pipeline(
+            signal_result = deps.run_signal_pipeline(
                 return_data=True,
                 start_time=self.start_time,
                 end_time=self.end_time,
@@ -259,7 +310,7 @@ class SignalPipelineRunner:
         trade_segments_result = None
         if build_topn_trade_segments:
             with self.timer.measure("build_topn_trade_segments"):
-                trade_segments_result = build_all_trade_segments(
+                trade_segments_result = deps.build_all_trade_segments(
                     topn_df,
                     trade_func=self.trade_func,
                     price_frames=batch_result.price_frames,
@@ -301,8 +352,9 @@ class _BrokerStageAdapter:
         candidate_df: pd.DataFrame | None,
         price_frames: dict[str, pd.DataFrame] | None,
     ) -> PortfolioStageResult:
+        deps = _load_broker_stage_deps()
         with self.timer.measure("broker_portfolio"):
-            broker_result = run_broker_portfolio(
+            broker_result = deps.run_broker_portfolio(
                 top10_df,
                 trade_days,
                 candidate_df=candidate_df,
@@ -312,11 +364,11 @@ class _BrokerStageAdapter:
                 log_dir=self.output_root / "logs",
                 ctx=self.ctx,
             )
-        trade_segments_df = build_actual_trade_segments_from_broker(
+        trade_segments_df = deps.build_actual_trade_segments_from_broker(
             fills_df=broker_result.fills_df,
             logger=self.ctx.logger,
         )
-        trade_segments_summary_df = build_actual_trade_segments_summary_from_broker(
+        trade_segments_summary_df = deps.build_actual_trade_segments_summary_from_broker(
             prefix="实际交易段",
             fills_df=broker_result.fills_df,
             logger=self.ctx.logger,
@@ -348,8 +400,9 @@ class _VectorizedStageAdapter:
         candidate_df: pd.DataFrame | None,
         price_frames: dict[str, pd.DataFrame] | None,
     ) -> PortfolioStageResult:
+        deps = _load_vectorized_stage_deps()
         with self.timer.measure("build_trade_segments"):
-            allocation_result = build_trade_segments(
+            allocation_result = deps.build_trade_segments(
                 signal_df=top10_df,
                 candidate_df=candidate_df,
                 price_frames=price_frames,
@@ -364,7 +417,7 @@ class _VectorizedStageAdapter:
             return PortfolioStageResult.from_allocation_result(trading_dfs=trading_dfs)
 
         with self.timer.measure("merge_net_value"):
-            merge_result = merge_net_value_result_from_trading_dfs(
+            merge_result = deps.merge_net_value_result_from_trading_dfs(
                 trading_dfs,
                 trade_days=trade_days,
                 execution_policy=self.ctx.execution_policy,
@@ -464,36 +517,44 @@ class PortfolioBacktestRunner:
         started_at = time.time()
         self._log_run_header()
         self._write_strategy_spec()
+        result = self._run_mode_result(started_at=started_at)
+        return self._finalize_result(result)
+
+    def _run_mode_result(self, *, started_at: float) -> PortfolioRunResult:
         mode = getattr(self.cfg.run, "run_mode", "curve")
         if mode == "single":
-            data = run_single_stock(
-                cfg=self.cfg,
-                spec=self.spec,
-                start_time=self.start_time,
-                end_time=self.end_time,
-                trade_func=self.trade_func,
-                strategy=self.ctx.strategy,
-                execution_policy=self.execution_policy,
-                logger=self.logger,
-            )
-            result = PortfolioRunResult.from_data(
-                mode="single",
-                data=data,
-                artifacts=PortfolioArtifacts.from_single_run(
-                    merged_df=data if isinstance(data, pd.DataFrame) else None,
-                ),
-                signal_stock_count=1 if isinstance(data, pd.DataFrame) and not data.empty else 0,
-                duration_sec=time.time() - started_at,
-            )
-        elif mode == "assess":
-            result = self._run_assess_mode_result(start_ts=started_at)
-        else:
-            result = self._run_curve_mode(start_ts=started_at)
+            return self._run_single_mode_result(start_ts=started_at)
+        if mode == "assess":
+            return self._run_assess_mode_result(start_ts=started_at)
+        return self._run_curve_mode(start_ts=started_at)
+
+    def _finalize_result(self, result: PortfolioRunResult) -> PortfolioRunResult:
         if should_write_outputs(self.cfg):
-            write_portfolio_artifact_outputs(cfg=self.cfg, artifacts=result.artifacts)
+            _load_artifact_output_writer()(cfg=self.cfg, artifacts=result.artifacts)
         result = replace(result, stage_timings_sec=self.timer.snapshot())
         self._print_timing_summary()
         return result
+
+    def _run_single_mode_result(self, *, start_ts: float) -> PortfolioRunResult:
+        data = _load_single_runner()(
+            cfg=self.cfg,
+            spec=self.spec,
+            start_time=self.start_time,
+            end_time=self.end_time,
+            trade_func=self.trade_func,
+            strategy=self.ctx.strategy,
+            execution_policy=self.execution_policy,
+            logger=self.logger,
+        )
+        return PortfolioRunResult.from_data(
+            mode="single",
+            data=data,
+            artifacts=PortfolioArtifacts.from_single_run(
+                merged_df=data if isinstance(data, pd.DataFrame) else None,
+            ),
+            signal_stock_count=1 if isinstance(data, pd.DataFrame) and not data.empty else 0,
+            duration_sec=time.time() - start_ts,
+        )
 
     def _build_artifacts(
         self,
@@ -520,14 +581,11 @@ class PortfolioBacktestRunner:
             log_empty_info=True,
         )
         results = pipeline_result.stock_results
-        top10_df = pipeline_result.topn_df
-        trade_days = pipeline_result.trade_days
-        candidate_df = pipeline_result.candidate_df
-        price_frames = pipeline_result.price_frames
+        stage_inputs = _StageInputs.from_pipeline_result(pipeline_result)
 
         if bool(self.cfg.run.compute_metrics):
             self._print_backtest_summary_stats(results)
-        if top10_df is None:
+        if stage_inputs.top10_df is None:
             artifacts = self._build_artifacts(pipeline_result=pipeline_result)
             return PortfolioRunResult.from_data(
                 mode="curve",
@@ -537,12 +595,7 @@ class PortfolioBacktestRunner:
                 duration_sec=time.time() - start_ts,
             )
 
-        stage_result = self.portfolio_stage.run(
-            top10_df=top10_df,
-            trade_days=trade_days,
-            candidate_df=candidate_df,
-            price_frames=price_frames,
-        )
+        stage_result = stage_inputs.run_stage(self.portfolio_stage)
         merged_df = stage_result.merged_df
         artifacts = self._build_artifacts(
             pipeline_result=pipeline_result,
@@ -550,7 +603,7 @@ class PortfolioBacktestRunner:
         )
         if bool(self.cfg.run.plot_net_value) and merged_df is not None and not merged_df.empty:
             with self.timer.measure("plot_net_value"):
-                plot_net_value(merged_df)
+                _load_net_value_plotter()(merged_df)
         result = PortfolioRunResult.from_data(
             mode="curve",
             data=merged_df,
@@ -578,11 +631,8 @@ class PortfolioBacktestRunner:
             topn_empty_warn="assess: TopN 信号为空，无法评估平均每笔收益率",
             log_empty_info=False,
         )
-        top10_df = pipeline_result.topn_df
-        trade_days = pipeline_result.trade_days
-        candidate_df = pipeline_result.candidate_df
-        price_frames = pipeline_result.price_frames
-        if top10_df is None:
+        stage_inputs = _StageInputs.from_pipeline_result(pipeline_result)
+        if stage_inputs.top10_df is None:
             return PortfolioRunResult(
                 mode="assess",
                 data=None,
@@ -592,42 +642,31 @@ class PortfolioBacktestRunner:
 
         topn_trade_segments_df = None
         topn_trade_segments_summary_df = None
+        assess_deps = _load_assess_mode_deps()
         try:
-            topn_trade_segments_df, topn_trade_segments_summary_df = evaluate_topn_signal_trade_segments(
-                top10_df,
-                price_frames=price_frames,
+            topn_trade_segments_df, topn_trade_segments_summary_df = assess_deps.evaluate_topn_signal_trade_segments(
+                stage_inputs.top10_df,
+                price_frames=stage_inputs.price_frames,
                 execution_policy=self.execution_policy,
                 cfg=self.cfg,
                 logger=self.logger,
-                trade_days=trade_days,
+                trade_days=stage_inputs.trade_days,
             )
         except Exception as exc:
             topn_trade_segments_df = pd.DataFrame()
             topn_trade_segments_summary_df = pd.DataFrame()
             log_warn(f"assess: TopN后交易段评估失败，已跳过附加统计: {exc}", self.logger)
 
-        assess_stock_codes = None
-        if "stock_code" in top10_df.columns:
-            assess_stock_codes = {
-                str(code).strip()
-                for code in top10_df["stock_code"].astype(str).tolist()
-                if str(code).strip()
-            }
-        assess_stock_count = len(assess_stock_codes or set())
+        assess_stock_codes, assess_stock_count = _build_assess_stock_scope(stage_inputs.top10_df)
 
-        stage_result = self.portfolio_stage.run(
-            top10_df=top10_df,
-            trade_days=trade_days,
-            candidate_df=candidate_df,
-            price_frames=price_frames,
-        )
+        stage_result = stage_inputs.run_stage(self.portfolio_stage)
         artifacts = self._build_artifacts(
             pipeline_result=pipeline_result,
             stage_result=stage_result,
             topn_trade_segments_df=topn_trade_segments_df,
             topn_trade_segments_summary_df=topn_trade_segments_summary_df,
         )
-        summary_df = build_assess_summary(
+        summary_df = assess_deps.build_assess_summary(
             self.ctx,
             stock_results=None,
             trading_dfs=stage_result.trading_dfs,
@@ -636,7 +675,7 @@ class PortfolioBacktestRunner:
             assess_stock_codes=assess_stock_codes,
             broker_fills_df=stage_result.portfolio_fills_df,
         )
-        summary_df = attach_topn_trade_segments_summary(
+        summary_df = assess_deps.attach_topn_trade_segments_summary(
             summary_df,
             artifacts.topn_trade_segments_summary_df_or_none(),
         )
@@ -684,7 +723,7 @@ class PortfolioBacktestRunner:
         if not should_write_outputs(self.cfg):
             return
         Path(self.cfg.paths.signal_data).mkdir(parents=True, exist_ok=True)
-        write_strategy_spec(
+        _load_write_strategy_spec()(
             Path(self.cfg.paths.signal_data) / "strategy_spec.json",
             self.spec,
             risk_cfg=self.ctx.risk_cfg,

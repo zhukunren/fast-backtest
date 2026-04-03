@@ -64,18 +64,19 @@ def backtest_one_stock(
     if spec is None:
         raise ConfigurationError("backtest_one_stock 需要显式传入 spec。")
 
-    strategy = resolve_strategy(
-        strategy=strategy,
-        trade_func=trade_func,
-        strategy_module_name=strategy_module_name,
-        cfg=cfg,
-    )
-    trade_func = resolve_trade_callable(
-        trade_func=trade_func,
-        strategy=strategy,
-        strategy_module_name=strategy_module_name,
-        cfg=cfg,
-    )
+    if not callable(trade_func):
+        strategy = resolve_strategy(
+            strategy=strategy,
+            trade_func=trade_func,
+            strategy_module_name=strategy_module_name,
+            cfg=cfg,
+        )
+        trade_func = resolve_trade_callable(
+            trade_func=trade_func,
+            strategy=strategy,
+            strategy_module_name=strategy_module_name,
+            cfg=cfg,
+        )
 
     fast_pipeline = is_fast_pipeline(cfg)
     write_outputs = should_write_outputs(cfg)
