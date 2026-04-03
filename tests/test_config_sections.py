@@ -13,10 +13,12 @@ if str(ROOT) not in sys.path:
 from config.sections import (
     build_ai,
     build_backtest,
+    build_diagnostics,
     build_factors,
     build_joblib,
     build_mysql,
     build_paths,
+    build_performance,
     build_portfolio,
     build_run,
     build_transaction_cost,
@@ -137,6 +139,23 @@ def test_build_ai_uses_provider_specific_defaults(monkeypatch) -> None:
     assert cfg.base_url == "https://api.openai.com/v1"
 
 
+def test_build_ai_honors_custom_api_key_env(monkeypatch) -> None:
+    monkeypatch.setenv("CUSTOM_AI_KEY", "key-from-custom-env")
+
+    cfg = build_ai(
+        _parser(
+            {
+                "ai": {
+                    "api_key_env": "CUSTOM_AI_KEY",
+                    "api_key": "fallback-key",
+                }
+            }
+        )
+    )
+
+    assert cfg.api_key == "key-from-custom-env"
+
+
 def test_build_tushare_prefers_alt_env_token_and_backtest_window(monkeypatch) -> None:
     monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
     monkeypatch.setenv("TS_TOKEN", "token-from-alt-env")
@@ -221,6 +240,34 @@ def test_build_joblib_reads_env_override_and_keeps_auto_batch_size(monkeypatch) 
 
     assert cfg.n_jobs == 3
     assert cfg.batch_size == "auto"
+
+
+def test_build_performance_honors_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("DEBUG_STOCK_LIST", "1")
+    monkeypatch.setenv("NET_VALUE_JIT", "0")
+
+    cfg = build_performance(_parser({"performance": {"debug_stock_list": "0", "net_value_jit": "1"}}))
+
+    assert cfg.debug_stock_list is True
+    assert cfg.net_value_jit is False
+
+
+def test_build_diagnostics_honors_env_override_and_minimums(monkeypatch) -> None:
+    monkeypatch.setenv("DIAGNOSTICS_ENABLED", "0")
+    monkeypatch.setenv("DIAGNOSTICS_MULTI_START_STEP_DAYS", "0")
+    monkeypatch.setenv("DIAGNOSTICS_MULTI_START_WINDOW_DAYS", "1")
+    monkeypatch.setenv("DIAGNOSTICS_MULTI_START_MAX_STARTS", "0")
+    monkeypatch.setenv("DIAGNOSTICS_MAX_TOP1_PROFIT_SHARE", "2.0")
+    monkeypatch.setenv("DIAGNOSTICS_MAX_TRADE_RETURN_HHI", "-0.5")
+
+    cfg = build_diagnostics(_parser({"diagnostics": {}}))
+
+    assert cfg.enabled is False
+    assert cfg.multi_start_step_days == 1
+    assert cfg.multi_start_window_days == 2
+    assert cfg.multi_start_max_starts == 1
+    assert cfg.max_top1_profit_share == 1.0
+    assert cfg.max_trade_return_hhi == 0.0
 
 
 def test_build_factors_sorts_horizons_and_clamps_bounds(monkeypatch) -> None:

@@ -10,6 +10,12 @@ from .parsing import parse_int
 
 
 def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
+    def text_(option: str, *, fallback: str, env: str | None = None) -> str:
+        return pick_text(parser, "mysql", option, env=env, fallback=fallback, default=fallback)
+
+    def int_(option: str, *, env: str, fallback: str, default: int) -> int:
+        return pick_int(parser, "mysql", option, env=env, fallback=fallback, default=default)
+
     password_env = pick_text(
         parser,
         "mysql",
@@ -20,56 +26,31 @@ def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
     mysql_password = pick_text(parser, "mysql", "password", env=password_env, fallback="", default="")
 
     return MysqlConfig(
-        host=pick_text(parser, "mysql", "host", env="MYSQL_HOST", fallback="localhost", default="localhost"),
-        port=pick_int(parser, "mysql", "port", env="MYSQL_PORT", fallback="3306", default=3306),
-        user=pick_text(parser, "mysql", "user", env="MYSQL_USER", fallback="root", default="root"),
+        host=text_("host", env="MYSQL_HOST", fallback="localhost"),
+        port=int_("port", env="MYSQL_PORT", fallback="3306", default=3306),
+        user=text_("user", env="MYSQL_USER", fallback="root"),
         password=mysql_password,
-        charset=pick_text(parser, "mysql", "charset", env="MYSQL_CHARSET", fallback="utf8mb4", default="utf8mb4"),
-        stock_db=pick_text(parser, "mysql", "stock_db", fallback="stock_data", default="stock_data"),
-        index_db=pick_text(parser, "mysql", "index_db", fallback="index_data", default="index_data"),
-        ths_index_db=pick_text(
-            parser,
-            "mysql",
-            "ths_index_db",
-            env="THS_INDEX_DB",
-            fallback="ths_index_daily",
-            default="ths_index_daily",
-        ),
-        ths_index_member_db=pick_text(
-            parser,
-            "mysql",
-            "ths_index_member_db",
-            env="THS_INDEX_MEMBER_DB",
-            fallback="ths_index_member",
-            default="ths_index_member",
-        ),
-        driver=pick_text(parser, "mysql", "driver", env="MYSQL_DRIVER", fallback="pymysql", default="pymysql"),
+        charset=text_("charset", env="MYSQL_CHARSET", fallback="utf8mb4"),
+        stock_db=text_("stock_db", fallback="stock_data"),
+        index_db=text_("index_db", fallback="index_data"),
+        ths_index_db=text_("ths_index_db", env="THS_INDEX_DB", fallback="ths_index_daily"),
+        ths_index_member_db=text_("ths_index_member_db", env="THS_INDEX_MEMBER_DB", fallback="ths_index_member"),
+        driver=text_("driver", env="MYSQL_DRIVER", fallback="pymysql"),
     )
 
 
 def build_tushare(parser: configparser.ConfigParser, *, backtest: BacktestConfig) -> TushareConfig:
-    token_cfg = pick_text(parser, "tushare", "token", fallback="", default="")
-    token_env = pick_text(parser, "tushare", "token_env", fallback="TUSHARE_TOKEN", default="TUSHARE_TOKEN")
-    token_env_alt = pick_text(parser, "tushare", "token_env_alt", fallback="TS_TOKEN", default="TS_TOKEN")
+    def text_(option: str, *, fallback: str, env: str | None = None, default: str | None = None) -> str:
+        return pick_text(parser, "tushare", option, env=env, fallback=fallback, default=default or fallback)
+
+    token_cfg = text_("token", fallback="", default="")
+    token_env = text_("token_env", fallback="TUSHARE_TOKEN")
+    token_env_alt = text_("token_env_alt", fallback="TS_TOKEN")
     token = pick_env_aliases(token_env, token_env_alt, fallback=token_cfg)
 
-    exchange = pick_text(parser, "tushare", "exchange", env="TUSHARE_EXCHANGE", fallback="", default="")
-    cal_start = pick_text(
-        parser,
-        "tushare",
-        "trade_cal_start",
-        env="TRADE_CAL_START",
-        fallback="",
-        default=backtest.start_time,
-    )
-    cal_end = pick_text(
-        parser,
-        "tushare",
-        "trade_cal_end",
-        env="TRADE_CAL_END",
-        fallback="",
-        default=backtest.end_time,
-    )
+    exchange = text_("exchange", env="TUSHARE_EXCHANGE", fallback="", default="")
+    cal_start = text_("trade_cal_start", env="TRADE_CAL_START", fallback="", default=backtest.start_time)
+    cal_end = text_("trade_cal_end", env="TRADE_CAL_END", fallback="", default=backtest.end_time)
 
     return TushareConfig(
         token=token,
@@ -101,69 +82,48 @@ def _resolve_ai_provider_defaults(provider: str) -> tuple[str, str, str]:
 
 
 def build_ai(parser: configparser.ConfigParser) -> AIConfig:
-    ai_provider = pick_text(parser, "ai", "provider", env="AI_PROVIDER", fallback="qwen", default="qwen")
+    def text_(option: str, *, fallback: str, env: str | None = None, default: str | None = None) -> str:
+        return pick_text(parser, "ai", option, env=env, fallback=fallback, default=default or fallback)
+
+    def bool_(option: str, *, env: str, fallback: str, default: bool) -> bool:
+        return pick_bool(parser, "ai", option, env=env, fallback=fallback, default=default)
+
+    def int_(option: str, *, env: str, fallback: str, default: int, minimum: int | None = None) -> int:
+        return pick_int(parser, "ai", option, env=env, fallback=fallback, default=default, minimum=minimum)
+
+    def float_(option: str, *, env: str, fallback: str, default: float) -> float:
+        return pick_float(parser, "ai", option, env=env, fallback=fallback, default=default)
+
+    ai_provider = text_("provider", env="AI_PROVIDER", fallback="qwen")
     default_key_env, default_model, default_base_url = _resolve_ai_provider_defaults(ai_provider)
 
-    ai_key_env = pick_text(parser, "ai", "api_key_env", fallback=default_key_env, default=default_key_env)
-    ai_key = pick_text(parser, "ai", "api_key", env=ai_key_env, fallback="", default="")
-    ai_model = pick_text(parser, "ai", "model", env="AI_MODEL", fallback=default_model, default=default_model)
-    ai_base_url = pick_text(
-        parser,
-        "ai",
-        "base_url",
-        env="AI_BASE_URL",
-        fallback=default_base_url,
-        default=default_base_url,
-    )
-    ai_temperature = pick_float(parser, "ai", "temperature", env="AI_TEMPERATURE", fallback="0.2", default=0.2)
-    ai_max_tokens = pick_int(parser, "ai", "max_tokens", env="AI_MAX_TOKENS", fallback="2500", default=2500)
-    ai_timeout = pick_int(parser, "ai", "timeout_sec", env="AI_TIMEOUT_SEC", fallback="120", default=120)
-    ai_max_iters = pick_int(parser, "ai", "max_iters", env="AI_MAX_ITERS", fallback="5", default=5)
-    ai_candidates_per_iter = pick_int(
-        parser,
-        "ai",
+    ai_key_env = text_("api_key_env", fallback=default_key_env)
+    ai_key = text_("api_key", env=ai_key_env, fallback="", default="")
+    ai_model = text_("model", env="AI_MODEL", fallback=default_model)
+    ai_base_url = text_("base_url", env="AI_BASE_URL", fallback=default_base_url)
+    ai_temperature = float_("temperature", env="AI_TEMPERATURE", fallback="0.2", default=0.2)
+    ai_max_tokens = int_("max_tokens", env="AI_MAX_TOKENS", fallback="2500", default=2500)
+    ai_timeout = int_("timeout_sec", env="AI_TIMEOUT_SEC", fallback="120", default=120)
+    ai_max_iters = int_("max_iters", env="AI_MAX_ITERS", fallback="5", default=5)
+    ai_candidates_per_iter = int_(
         "candidates_per_iter",
         env="AI_CANDIDATES_PER_ITER",
         fallback="1",
         default=1,
         minimum=1,
     )
-    ai_candidate_gen_workers = pick_int(
-        parser,
-        "ai",
+    ai_candidate_gen_workers = int_(
         "candidate_gen_workers",
         env="AI_CANDIDATE_GEN_WORKERS",
         fallback="0",
         default=0,
         minimum=0,
     )
-    ai_output_dir = pick_text(
-        parser,
-        "ai",
-        "output_dir",
-        env="AI_OUTPUT_DIR",
-        fallback="output/ai_runs",
-        default="output/ai_runs",
-    )
-    ai_promote = pick_bool(parser, "ai", "promote_on_success", env="AI_PROMOTE_ON_SUCCESS", fallback="0", default=False)
-    ai_static_validate = pick_bool(
-        parser,
-        "ai",
-        "static_validate",
-        env="AI_STATIC_VALIDATE",
-        fallback="1",
-        default=True,
-    )
-    ai_min_trades = pick_int(parser, "ai", "min_trades", env="AI_MIN_TRADES", fallback="1", default=1, minimum=0)
-    ai_min_num_days = pick_int(
-        parser,
-        "ai",
-        "min_num_days",
-        env="AI_MIN_NUM_DAYS",
-        fallback="2",
-        default=2,
-        minimum=0,
-    )
+    ai_output_dir = text_("output_dir", env="AI_OUTPUT_DIR", fallback="output/ai_runs")
+    ai_promote = bool_("promote_on_success", env="AI_PROMOTE_ON_SUCCESS", fallback="0", default=False)
+    ai_static_validate = bool_("static_validate", env="AI_STATIC_VALIDATE", fallback="1", default=True)
+    ai_min_trades = int_("min_trades", env="AI_MIN_TRADES", fallback="1", default=1, minimum=0)
+    ai_min_num_days = int_("min_num_days", env="AI_MIN_NUM_DAYS", fallback="2", default=2, minimum=0)
 
     return AIConfig(
         provider=ai_provider,
@@ -185,62 +145,59 @@ def build_ai(parser: configparser.ConfigParser) -> AIConfig:
 
 
 def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
+    def bool_(option: str, *, env: str, fallback: str, default: bool) -> bool:
+        return pick_bool(parser, "diagnostics", option, env=env, fallback=fallback, default=default)
+
+    def int_(option: str, *, env: str, fallback: str, default: int, minimum: int | None = None) -> int:
+        return pick_int(parser, "diagnostics", option, env=env, fallback=fallback, default=default, minimum=minimum)
+
+    def float_(
+        option: str,
+        *,
+        env: str,
+        fallback: str,
+        default: float,
+        minimum: float | None = None,
+        maximum: float | None = None,
+    ) -> float:
+        return pick_float(
+            parser,
+            "diagnostics",
+            option,
+            env=env,
+            fallback=fallback,
+            default=default,
+            minimum=minimum,
+            maximum=maximum,
+        )
+
     return DiagnosticsConfig(
-        enabled=pick_bool(parser, "diagnostics", "enabled", env="DIAGNOSTICS_ENABLED", fallback="1", default=True),
-        multi_start_enabled=pick_bool(
-            parser,
-            "diagnostics",
-            "multi_start_enabled",
-            env="DIAGNOSTICS_MULTI_START_ENABLED",
-            fallback="0",
-            default=False,
-        ),
-        multi_start_step_days=pick_int(
-            parser,
-            "diagnostics",
+        enabled=bool_("enabled", env="DIAGNOSTICS_ENABLED", fallback="1", default=True),
+        multi_start_enabled=bool_("multi_start_enabled", env="DIAGNOSTICS_MULTI_START_ENABLED", fallback="0", default=False),
+        multi_start_step_days=int_(
             "multi_start_step_days",
             env="DIAGNOSTICS_MULTI_START_STEP_DAYS",
             fallback="20",
             default=20,
             minimum=1,
         ),
-        multi_start_window_days=pick_int(
-            parser,
-            "diagnostics",
+        multi_start_window_days=int_(
             "multi_start_window_days",
             env="DIAGNOSTICS_MULTI_START_WINDOW_DAYS",
             fallback="250",
             default=250,
             minimum=2,
         ),
-        multi_start_max_starts=pick_int(
-            parser,
-            "diagnostics",
+        multi_start_max_starts=int_(
             "multi_start_max_starts",
             env="DIAGNOSTICS_MULTI_START_MAX_STARTS",
             fallback="8",
             default=8,
             minimum=1,
         ),
-        robust_lambda=pick_float(
-            parser,
-            "diagnostics",
-            "robust_lambda",
-            env="DIAGNOSTICS_ROBUST_LAMBDA",
-            fallback="0.5",
-            default=0.5,
-        ),
-        robust_gamma=pick_float(
-            parser,
-            "diagnostics",
-            "robust_gamma",
-            env="DIAGNOSTICS_ROBUST_GAMMA",
-            fallback="1.0",
-            default=1.0,
-        ),
-        max_top1_profit_share=pick_float(
-            parser,
-            "diagnostics",
+        robust_lambda=float_("robust_lambda", env="DIAGNOSTICS_ROBUST_LAMBDA", fallback="0.5", default=0.5),
+        robust_gamma=float_("robust_gamma", env="DIAGNOSTICS_ROBUST_GAMMA", fallback="1.0", default=1.0),
+        max_top1_profit_share=float_(
             "max_top1_profit_share",
             env="DIAGNOSTICS_MAX_TOP1_PROFIT_SHARE",
             fallback="1.0",
@@ -248,18 +205,14 @@ def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
             minimum=0.0,
             maximum=1.0,
         ),
-        max_trade_return_hhi=pick_float(
-            parser,
-            "diagnostics",
+        max_trade_return_hhi=float_(
             "max_trade_return_hhi",
             env="DIAGNOSTICS_MAX_TRADE_RETURN_HHI",
             fallback="1.0",
             default=1.0,
             minimum=0.0,
         ),
-        min_multi_start_robust_score=pick_float(
-            parser,
-            "diagnostics",
+        min_multi_start_robust_score=float_(
             "min_multi_start_robust_score",
             env="DIAGNOSTICS_MIN_MULTI_START_ROBUST_SCORE",
             fallback="-1000000000",
@@ -269,30 +222,38 @@ def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
 
 
 def build_factors(parser: configparser.ConfigParser) -> FactorsConfig:
-    output_dir = pick_text(
-        parser,
-        "factors",
-        "output_dir",
-        env="FACTOR_OUTPUT_DIR",
-        fallback="output/factorlab",
-        default="output/factorlab",
-    )
-    registry_path = pick_text(
-        parser,
-        "factors",
-        "registry_path",
-        env="FACTOR_REGISTRY_PATH",
-        fallback="output/factorlab/registry.jsonl",
-        default="output/factorlab/registry.jsonl",
-    )
-    horizons_raw = pick_text(
-        parser,
-        "factors",
-        "horizons",
-        env="FACTOR_HORIZONS",
-        fallback="1,5,10,20",
-        default="1,5,10,20",
-    )
+    def text_(option: str, *, env: str, fallback: str) -> str:
+        return pick_text(parser, "factors", option, env=env, fallback=fallback, default=fallback)
+
+    def bool_(option: str, *, env: str, fallback: str, default: bool) -> bool:
+        return pick_bool(parser, "factors", option, env=env, fallback=fallback, default=default)
+
+    def int_(option: str, *, env: str, fallback: str, default: int) -> int:
+        return pick_int(parser, "factors", option, env=env, fallback=fallback, default=default)
+
+    def float_(
+        option: str,
+        *,
+        env: str,
+        fallback: str,
+        default: float,
+        minimum: float | None = None,
+        maximum: float | None = None,
+    ) -> float:
+        return pick_float(
+            parser,
+            "factors",
+            option,
+            env=env,
+            fallback=fallback,
+            default=default,
+            minimum=minimum,
+            maximum=maximum,
+        )
+
+    output_dir = text_("output_dir", env="FACTOR_OUTPUT_DIR", fallback="output/factorlab")
+    registry_path = text_("registry_path", env="FACTOR_REGISTRY_PATH", fallback="output/factorlab/registry.jsonl")
+    horizons_raw = text_("horizons", env="FACTOR_HORIZONS", fallback="1,5,10,20")
     horizons_list: list[int] = []
     for token in split_csv_items(horizons_raw):
         value = parse_int(token, 0)
@@ -301,73 +262,22 @@ def build_factors(parser: configparser.ConfigParser) -> FactorsConfig:
     horizons = tuple(sorted(set(horizons_list))) if horizons_list else (1, 5, 10, 20)
     quantiles = max(
         2,
-        pick_int(parser, "factors", "quantiles", env="FACTOR_QUANTILES", fallback="5", default=5),
+        int_("quantiles", env="FACTOR_QUANTILES", fallback="5", default=5),
     )
     min_cross_section_size = max(
         2,
-        pick_int(
-            parser,
-            "factors",
-            "min_cross_section_size",
-            env="FACTOR_MIN_CROSS_SECTION_SIZE",
-            fallback="5",
-            default=5,
-        ),
+        int_("min_cross_section_size", env="FACTOR_MIN_CROSS_SECTION_SIZE", fallback="5", default=5),
     )
     max_stocks_per_run = max(
         0,
-        pick_int(
-            parser,
-            "factors",
-            "max_stocks_per_run",
-            env="FACTOR_MAX_STOCKS_PER_RUN",
-            fallback="0",
-            default=0,
-        ),
+        int_("max_stocks_per_run", env="FACTOR_MAX_STOCKS_PER_RUN", fallback="0", default=0),
     )
-    neutralize_size = pick_bool(
-        parser,
-        "factors",
-        "neutralize_size",
-        env="FACTOR_NEUTRALIZE_SIZE",
-        fallback="0",
-        default=False,
-    )
-    neutralize_industry = pick_bool(
-        parser,
-        "factors",
-        "neutralize_industry",
-        env="FACTOR_NEUTRALIZE_INDUSTRY",
-        fallback="0",
-        default=False,
-    )
-    min_validation_rankic = pick_float(
-        parser,
-        "factors",
-        "min_validation_rankic",
-        env="FACTOR_MIN_VALIDATION_RANKIC",
-        fallback="0.0",
-        default=0.0,
-    )
-    min_validation_icir = pick_float(
-        parser,
-        "factors",
-        "min_validation_icir",
-        env="FACTOR_MIN_VALIDATION_ICIR",
-        fallback="0.0",
-        default=0.0,
-    )
-    min_coverage_ratio = pick_float(
-        parser,
-        "factors",
-        "min_coverage_ratio",
-        env="FACTOR_MIN_COVERAGE_RATIO",
-        fallback="0.0",
-        default=0.0,
-    )
-    max_corr_with_pool = pick_float(
-        parser,
-        "factors",
+    neutralize_size = bool_("neutralize_size", env="FACTOR_NEUTRALIZE_SIZE", fallback="0", default=False)
+    neutralize_industry = bool_("neutralize_industry", env="FACTOR_NEUTRALIZE_INDUSTRY", fallback="0", default=False)
+    min_validation_rankic = float_("min_validation_rankic", env="FACTOR_MIN_VALIDATION_RANKIC", fallback="0.0", default=0.0)
+    min_validation_icir = float_("min_validation_icir", env="FACTOR_MIN_VALIDATION_ICIR", fallback="0.0", default=0.0)
+    min_coverage_ratio = float_("min_coverage_ratio", env="FACTOR_MIN_COVERAGE_RATIO", fallback="0.0", default=0.0)
+    max_corr_with_pool = float_(
         "max_corr_with_pool",
         env="FACTOR_MAX_CORR_WITH_POOL",
         fallback="0.95",

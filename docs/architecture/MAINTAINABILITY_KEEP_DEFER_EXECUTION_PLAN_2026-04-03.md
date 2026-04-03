@@ -440,3 +440,10 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - 已新增 `tests/test_web_progress_state.py`，并在 `tests/test_config_sections.py` 补充 `transaction_cost` env override 守卫
   - 本轮 targeted regression：`python -m pytest tests/test_web_progress_state.py tests/test_config_sections.py tests/test_web_session_exports.py web/tests/test_library_regressions.py tests/test_import_boundaries.py -q` -> `62 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.702s`, `compare=0.127s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+
+- 2026-04-04 Batch S completed
+  - `config/sections_runtime.py` 已继续在 `build_backtest()` / `build_run()` / `build_performance()` 内收口 section 级 `text_/bool_/int_/float_` helper，减少重复 `pick_*` 样板，同时保持现有 dataclass + INI + env 语义不变
+  - `config/sections_integrations.py` 已在 `build_mysql()` / `build_tushare()` / `build_ai()` / `build_diagnostics()` / `build_factors()` 内补齐同类 section helper；custom env alias、数值 clamp 与 provider 默认值逻辑保持原状
+  - `tests/test_config_sections.py` 已补 `build_ai()` custom api key env、`build_performance()` env override 与 `build_diagnostics()` env + minimum/clamp 守卫
+  - 本轮 targeted regression：`python -m pytest tests/test_config_sections.py tests/test_import_boundaries.py tests/test_tool_entrypoints.py tests/test_runtime_cache_boundaries.py -q` -> `64 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.607s`, `compare=0.103s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过

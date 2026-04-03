@@ -76,30 +76,15 @@ def build_paths(parser: configparser.ConfigParser, *, repo_root: Path) -> PathCo
 
 
 def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
-    default_stock_code = pick_text(
-        parser,
-        "backtest",
-        "default_stock_code",
-        env="DEFAULT_STOCK_CODE",
-        fallback="688766.SH",
-        default="688766.SH",
-    )
-    start_time = pick_text(
-        parser,
-        "backtest",
-        "start_time",
-        env="START_TIME",
-        fallback="20240101",
-        default="20240101",
-    )
-    end_time = pick_text(
-        parser,
-        "backtest",
-        "end_time",
-        env="END_TIME",
-        fallback="20251231",
-        default="20251231",
-    )
+    def text_(option: str, *, env: str, fallback: str) -> str:
+        return pick_text(parser, "backtest", option, env=env, fallback=fallback, default=fallback)
+
+    def bool_(option: str, *, env: str, fallback: str, default: bool) -> bool:
+        return pick_bool(parser, "backtest", option, env=env, fallback=fallback, default=default)
+
+    default_stock_code = text_("default_stock_code", env="DEFAULT_STOCK_CODE", fallback="688766.SH")
+    start_time = text_("start_time", env="START_TIME", fallback="20240101")
+    end_time = text_("end_time", env="END_TIME", fallback="20251231")
     offset_raw = pick_env_aliases(
         "OFFSET_DAYS",
         "LOOKBACK_DAYS",
@@ -108,8 +93,8 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
     offset_days = parse_int(str(offset_raw).strip() or "0", 0)
 
     prefixes = split_csv_items(parser.get("backtest", "universe_prefixes", fallback="300,301,688"))
-    exclude_bj = pick_bool(parser, "backtest", "exclude_bj", env="EXCLUDE_BJ", fallback="1", default=True)
-    exclude_st = pick_bool(parser, "backtest", "exclude_st", env="EXCLUDE_ST", fallback="1", default=True)
+    exclude_bj = bool_("exclude_bj", env="EXCLUDE_BJ", fallback="1", default=True)
+    exclude_st = bool_("exclude_st", env="EXCLUDE_ST", fallback="1", default=True)
 
     return BacktestConfig(
         default_stock_code=default_stock_code,
@@ -123,134 +108,61 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
 
 
 def build_run(parser: configparser.ConfigParser) -> RunConfig:
-    run_mode = pick_text(parser, "run", "run_mode", env="RUN_MODE", fallback="curve", default="curve", lower=True)
+    def text_(option: str, *, env: str, fallback: str, lower: bool = False) -> str:
+        return pick_text(parser, "run", option, env=env, fallback=fallback, default=fallback, lower=lower)
+
+    def bool_(option: str, *, env: str, fallback: str, default: bool) -> bool:
+        return pick_bool(parser, "run", option, env=env, fallback=fallback, default=default)
+
+    def int_(option: str, *, env: str, fallback: str, default: int) -> int:
+        return pick_int(parser, "run", option, env=env, fallback=fallback, default=default)
+
+    def float_(option: str, *, env: str, fallback: str, default: float) -> float:
+        return pick_float(parser, "run", option, env=env, fallback=fallback, default=default)
+
+    run_mode = text_("run_mode", env="RUN_MODE", fallback="curve", lower=True)
     if run_mode in {"signal", "single_stock"}:
         run_mode = "single"
     if run_mode not in {"curve", "assess", "single"}:
         run_mode = "curve"
     return RunConfig(
         run_mode=run_mode,
-        clear_outputs=pick_bool(parser, "run", "clear_outputs", env="CLEAR_OUTPUTS", fallback="0", default=False),
-        clear_all_tables=pick_bool(
-            parser,
-            "run",
-            "clear_all_tables",
-            env="CLEAR_ALL_TABLES",
-            fallback="0",
-            default=False,
-        ),
-        plot_net_value=pick_bool(parser, "run", "plot_net_value", env="PLOT_NET_VALUE", fallback="1", default=True),
-        compute_metrics=pick_bool(parser, "run", "compute_metrics", env="COMPUTE_METRICS", fallback="1", default=True),
-        fast_pipeline=pick_bool(parser, "run", "fast_pipeline", env="FAST_PIPELINE", fallback="1", default=True),
-        build_topn_trade_segments_report=pick_bool(
-            parser,
-            "run",
+        clear_outputs=bool_("clear_outputs", env="CLEAR_OUTPUTS", fallback="0", default=False),
+        clear_all_tables=bool_("clear_all_tables", env="CLEAR_ALL_TABLES", fallback="0", default=False),
+        plot_net_value=bool_("plot_net_value", env="PLOT_NET_VALUE", fallback="1", default=True),
+        compute_metrics=bool_("compute_metrics", env="COMPUTE_METRICS", fallback="1", default=True),
+        fast_pipeline=bool_("fast_pipeline", env="FAST_PIPELINE", fallback="1", default=True),
+        build_topn_trade_segments_report=bool_(
             "build_topn_trade_segments_report",
             env="BUILD_TOPN_TRADE_SEGMENTS_REPORT",
             fallback="0",
             default=False,
         ),
-        profile_timing=pick_bool(parser, "run", "profile_timing", env="PROFILE_TIMING", fallback="0", default=False),
-        quiet=pick_bool(parser, "run", "quiet", env="RUN_QUIET", fallback="0", default=False),
-        apply_timing_in_trade_function=pick_bool(
-            parser,
-            "run",
+        profile_timing=bool_("profile_timing", env="PROFILE_TIMING", fallback="0", default=False),
+        quiet=bool_("quiet", env="RUN_QUIET", fallback="0", default=False),
+        apply_timing_in_trade_function=bool_(
             "apply_timing_in_trade_function",
             env="APPLY_TIMING_IN_TRADE_FUNCTION",
             fallback="0",
             default=False,
         ),
-        precheck_tradable_topn=pick_bool(
-            parser,
-            "run",
-            "precheck_tradable_topn",
-            env="PRECHECK_TRADABLE_TOPN",
-            fallback="0",
-            default=False,
-        ),
-        topn_candidate_factor=pick_float(
-            parser,
-            "run",
-            "topn_candidate_factor",
-            env="TOPN_CANDIDATE_FACTOR",
-            fallback="1.0",
-            default=1.0,
-        ),
-        signal_read_fail_ratio=pick_float(
-            parser,
-            "run",
-            "signal_read_fail_ratio",
-            env="SIGNAL_READ_FAIL_RATIO",
-            fallback="0.0",
-            default=0.0,
-        ),
-        exec_buy_timing=pick_text(
-            parser,
-            "run",
-            "exec_buy_timing",
-            env="EXEC_BUY_TIMING",
-            fallback="next_open",
-            default="next_open",
-            lower=True,
-        ),
-        exec_sell_timing=pick_text(
-            parser,
-            "run",
-            "exec_sell_timing",
-            env="EXEC_SELL_TIMING",
-            fallback="signal_close",
-            default="signal_close",
-            lower=True,
-        ),
-        exec_shift_t1=pick_bool(parser, "run", "exec_shift_t1", env="EXEC_SHIFT_T1", fallback="1", default=True),
-        exec_allow_intraday=pick_bool(
-            parser,
-            "run",
-            "exec_allow_intraday",
-            env="EXEC_ALLOW_INTRADAY",
-            fallback="0",
-            default=False,
-        ),
-        check_trade_calendar=pick_bool(
-            parser,
-            "run",
-            "check_trade_calendar",
-            env="CHECK_TRADE_CALENDAR",
-            fallback="0",
-            default=False,
-        ),
-        trade_calendar_missing_warn_ratio=pick_float(
-            parser,
-            "run",
+        precheck_tradable_topn=bool_("precheck_tradable_topn", env="PRECHECK_TRADABLE_TOPN", fallback="0", default=False),
+        topn_candidate_factor=float_("topn_candidate_factor", env="TOPN_CANDIDATE_FACTOR", fallback="1.0", default=1.0),
+        signal_read_fail_ratio=float_("signal_read_fail_ratio", env="SIGNAL_READ_FAIL_RATIO", fallback="0.0", default=0.0),
+        exec_buy_timing=text_("exec_buy_timing", env="EXEC_BUY_TIMING", fallback="next_open", lower=True),
+        exec_sell_timing=text_("exec_sell_timing", env="EXEC_SELL_TIMING", fallback="signal_close", lower=True),
+        exec_shift_t1=bool_("exec_shift_t1", env="EXEC_SHIFT_T1", fallback="1", default=True),
+        exec_allow_intraday=bool_("exec_allow_intraday", env="EXEC_ALLOW_INTRADAY", fallback="0", default=False),
+        check_trade_calendar=bool_("check_trade_calendar", env="CHECK_TRADE_CALENDAR", fallback="0", default=False),
+        trade_calendar_missing_warn_ratio=float_(
             "trade_calendar_missing_warn_ratio",
             env="TRADE_CALENDAR_MISSING_WARN_RATIO",
             fallback="0.05",
             default=0.05,
         ),
-        pydantic_validate=pick_bool(
-            parser,
-            "run",
-            "pydantic_validate",
-            env="PYDANTIC_VALIDATE",
-            fallback="0",
-            default=False,
-        ),
-        pydantic_validate_sample=pick_int(
-            parser,
-            "run",
-            "pydantic_validate_sample",
-            env="PYDANTIC_VALIDATE_SAMPLE",
-            fallback="200",
-            default=200,
-        ),
-        allow_missing_stock_data=pick_bool(
-            parser,
-            "run",
-            "allow_missing_stock_data",
-            env="ALLOW_MISSING_STOCK_DATA",
-            fallback="0",
-            default=False,
-        ),
+        pydantic_validate=bool_("pydantic_validate", env="PYDANTIC_VALIDATE", fallback="0", default=False),
+        pydantic_validate_sample=int_("pydantic_validate_sample", env="PYDANTIC_VALIDATE_SAMPLE", fallback="200", default=200),
+        allow_missing_stock_data=bool_("allow_missing_stock_data", env="ALLOW_MISSING_STOCK_DATA", fallback="0", default=False),
     )
 
 
@@ -281,31 +193,13 @@ def build_joblib(parser: configparser.ConfigParser) -> JoblibConfig:
 
 
 def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
+    def bool_(option: str, *, env: str, fallback: str, default: bool) -> bool:
+        return pick_bool(parser, "performance", option, env=env, fallback=fallback, default=default)
+
     return PerformanceConfig(
-        debug_stock_list=pick_bool(
-            parser,
-            "performance",
-            "debug_stock_list",
-            env="DEBUG_STOCK_LIST",
-            fallback="0",
-            default=False,
-        ),
-        state_machine_jit=pick_bool(
-            parser,
-            "performance",
-            "state_machine_jit",
-            env="STATE_MACHINE_JIT",
-            fallback="1",
-            default=True,
-        ),
-        net_value_jit=pick_bool(
-            parser,
-            "performance",
-            "net_value_jit",
-            env="NET_VALUE_JIT",
-            fallback="1",
-            default=True,
-        ),
+        debug_stock_list=bool_("debug_stock_list", env="DEBUG_STOCK_LIST", fallback="0", default=False),
+        state_machine_jit=bool_("state_machine_jit", env="STATE_MACHINE_JIT", fallback="1", default=True),
+        net_value_jit=bool_("net_value_jit", env="NET_VALUE_JIT", fallback="1", default=True),
     )
 
 
