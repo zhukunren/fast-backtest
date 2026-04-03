@@ -51,20 +51,26 @@ _CONFIG_CACHE: Optional[AppConfig] = None
 _CONFIG_LOCK = threading.RLock()
 
 
+def _resolve_config_roots() -> tuple[Path, Path]:
+    config_dir = Path(__file__).resolve().parent
+    return config_dir, config_dir.parent
+
+
+def _iter_config_candidate_paths(config_dir: Path, repo_root: Path) -> tuple[Path, ...]:
+    return (
+        config_dir / "config.ini",
+        config_dir / "config.local.ini",
+        repo_root / "config.ini",
+        repo_root / "config.local.ini",
+    )
+
+
 def _build_parser(config_dir: Path, repo_root: Path) -> configparser.ConfigParser:
     parser = configparser.ConfigParser(
         interpolation=None,
         inline_comment_prefixes=("#", ";"),
     )
-    parser.read(
-        [
-            str(config_dir / "config.ini"),
-            str(config_dir / "config.local.ini"),
-            str(repo_root / "config.ini"),
-            str(repo_root / "config.local.ini"),
-        ],
-        encoding="utf-8",
-    )
+    parser.read([str(path) for path in _iter_config_candidate_paths(config_dir, repo_root)], encoding="utf-8")
     return parser
 
 
@@ -75,30 +81,35 @@ def _build_section(name: str, fn, *args, **kwargs):
         raise ConfigurationError(f"load_config.{name} 解析失败: {exc}") from exc
 
 
+def _iter_section_specs(*, repo_root: Path, backtest: BacktestConfig) -> tuple[tuple[str, object, dict[str, object]], ...]:
+    return (
+        ("paths", build_paths, {"repo_root": repo_root}),
+        ("run", build_run, {}),
+        ("joblib", build_joblib, {}),
+        ("performance", build_performance, {}),
+        ("strategy", build_strategy, {}),
+        ("mysql", build_mysql, {}),
+        ("tushare", build_tushare, {"backtest": backtest}),
+        ("ai", build_ai, {}),
+        ("diagnostics", build_diagnostics, {}),
+        ("factors", build_factors, {}),
+        ("transaction_cost", build_transaction_cost, {}),
+        ("portfolio", build_portfolio, {}),
+        ("trade_constraints", build_trade_constraints, {}),
+    )
+
+
 def _load_sections(parser: configparser.ConfigParser, *, repo_root: Path) -> dict[str, object]:
     backtest = _build_section("backtest", build_backtest, parser)
-    return {
-        "paths": _build_section("paths", build_paths, parser, repo_root=repo_root),
-        "backtest": backtest,
-        "run": _build_section("run", build_run, parser),
-        "joblib": _build_section("joblib", build_joblib, parser),
-        "performance": _build_section("performance", build_performance, parser),
-        "strategy": _build_section("strategy", build_strategy, parser),
-        "mysql": _build_section("mysql", build_mysql, parser),
-        "tushare": _build_section("tushare", build_tushare, parser, backtest=backtest),
-        "ai": _build_section("ai", build_ai, parser),
-        "diagnostics": _build_section("diagnostics", build_diagnostics, parser),
-        "factors": _build_section("factors", build_factors, parser),
-        "transaction_cost": _build_section("transaction_cost", build_transaction_cost, parser),
-        "portfolio": _build_section("portfolio", build_portfolio, parser),
-        "trade_constraints": _build_section("trade_constraints", build_trade_constraints, parser),
-    }
+    sections = {"backtest": backtest}
+    for name, fn, kwargs in _iter_section_specs(repo_root=repo_root, backtest=backtest):
+        sections[name] = _build_section(name, fn, parser, **kwargs)
+    return sections
 
 
 def load_config() -> AppConfig:
     try:
-        config_dir = Path(__file__).resolve().parent
-        repo_root = config_dir.parent
+        config_dir, repo_root = _resolve_config_roots()
         parser = _build_parser(config_dir, repo_root)
         return AppConfig(**_load_sections(parser, repo_root=repo_root))
     except ConfigurationError:

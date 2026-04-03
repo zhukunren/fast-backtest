@@ -40,6 +40,7 @@ main.py
 - `config/sections_integrations.py` 也已在 `build_mysql()` / `build_tushare()` / `build_ai()` / `build_diagnostics()` / `build_factors()` 内统一 section 级 helper；provider 默认值、custom env alias 与数值 clamp 语义保持原状
 - `config/sections_trading.py` 也已在文件内收口 section 级 pick helper；`transaction_cost` / `portfolio` / `trade_constraints` loader 的重复 `pick_*` 样板进一步减少
 - `config/apply_config_overrides()` 提供显式 dataclass 覆盖入口；path/tuple/grouping 覆盖解析已下沉到私有 helper，Web 批跑与策略库仍不通过环境变量拼装运行配置。
+- `config/app_config.py` 现也通过私有 root/path/spec helper 组织 `load_config()`；`config.ini` / `config.local.ini` 候选路径顺序、`tushare <- backtest` 依赖传递与 `load_config.<section>` 错误包装由 `tests/test_app_config.py` 冻结。
 - `strategies/strategy_loader.py` 只接受 `class Strategy(BaseStrategy)`；模板风格文件通过 `strategies.factory.create_strategy_class(...)` 暴露统一类契约。
 - 策略契约解析由 `app/runtime_bootstrap_service.py` 显式调用：
   - `get_strategy_spec(module=strategy)`

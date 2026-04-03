@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import configparser
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.exceptions import ConfigurationError
+import config.app_config as app_config
+
+
+pytestmark = pytest.mark.unit
+
+
+def test_build_parser_uses_expected_candidate_order(tmp_path: Path) -> None:
+    config_dir = tmp_path / "config"
+    repo_root = tmp_path / "repo"
+    config_dir.mkdir(parents=True)
+    repo_root.mkdir(parents=True)
+
+    paths = app_config._iter_config_candidate_paths(config_dir, repo_root)
+
+    assert paths == (
+        config_dir / "config.ini",
+        config_dir / "config.local.ini",
+        repo_root / "config.ini",
+        repo_root / "config.local.ini",
+    )
+
+
+def test_build_section_wraps_errors_with_section_name() -> None:
+    def _boom(*args, **kwargs):
+        raise ValueError("bad config")
+
+    with pytest.raises(ConfigurationError, match=r"load_config\.ai 解析失败: bad config"):
+        app_config._build_section("ai", _boom)
+
+
+def test_load_sections_passes_backtest_to_tushare(monkeypatch, tmp_path: Path) -> None:
+    parser = configparser.ConfigParser()
+    seen: dict[str, object] = {}
+    backtest_cfg = object()
+
+    def _build_tushare(parser, *, backtest):
+        seen["tushare_backtest"] = backtest
+        return "tushare"
+
+    monkeypatch.setattr(app_config, "build_backtest", lambda parser: backtest_cfg)
+    monkeypatch.setattr(app_config, "build_paths", lambda parser, *, repo_root: ("paths", repo_root))
+    monkeypatch.setattr(app_config, "build_run", lambda parser: "run")
+    monkeypatch.setattr(app_config, "build_joblib", lambda parser: "joblib")
+    monkeypatch.setattr(app_config, "build_performance", lambda parser: "performance")
+    monkeypatch.setattr(app_config, "build_strategy", lambda parser: "strategy")
+    monkeypatch.setattr(app_config, "build_mysql", lambda parser: "mysql")
+    monkeypatch.setattr(app_config, "build_tushare", _build_tushare)
+    monkeypatch.setattr(app_config, "build_ai", lambda parser: "ai")
+    monkeypatch.setattr(app_config, "build_diagnostics", lambda parser: "diagnostics")
+    monkeypatch.setattr(app_config, "build_factors", lambda parser: "factors")
+    monkeypatch.setattr(app_config, "build_transaction_cost", lambda parser: "transaction_cost")
+    monkeypatch.setattr(app_config, "build_portfolio", lambda parser: "portfolio")
+    monkeypatch.setattr(app_config, "build_trade_constraints", lambda parser: "trade_constraints")
+
+    sections = app_config._load_sections(parser, repo_root=tmp_path)
+
+    assert sections["backtest"] is backtest_cfg
+    assert sections["paths"] == ("paths", tmp_path)
+    assert sections["tushare"] == "tushare"
+    assert seen["tushare_backtest"] is backtest_cfg
+
+
+def test_get_config_caches_until_reload(monkeypatch) -> None:
+    values = iter(["cfg-a", "cfg-b"])
+    monkeypatch.setattr(app_config, "_CONFIG_CACHE", None)
+    monkeypatch.setattr(app_config, "load_config", lambda: next(values))
+
+    first = app_config.get_config()
+    second = app_config.get_config()
+    third = app_config.get_config(reload=True)
+
+    assert first == "cfg-a"
+    assert second == "cfg-a"
+    assert third == "cfg-b"

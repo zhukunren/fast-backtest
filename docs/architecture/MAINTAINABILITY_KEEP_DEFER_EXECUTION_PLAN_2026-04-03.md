@@ -454,3 +454,9 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - 已新增 `tests/test_config_overrides.py`，并在 `tests/test_config_sections.py` 补 `build_strategy()` env override 守卫
   - 本轮 targeted regression：`python -m pytest tests/test_config_sections.py tests/test_config_overrides.py web/tests/test_library_regressions.py tests/test_tool_entrypoints.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py -q` -> `74 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.523s`, `compare=0.095s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+
+- 2026-04-04 Batch U completed
+  - `config/app_config.py` 已新增私有 config root / candidate path / section spec helper；`load_config()` / `_load_sections()` 不再把路径候选、section 编排与 `tushare <- backtest` 依赖展开混在单个函数里，保持原有加载顺序与异常语义不变
+  - 已新增 `tests/test_app_config.py`，冻结 config candidate 路径顺序、section 级错误包装、`tushare` 复用 `backtest` 配置对象，以及 `get_config()` cache/reload 行为
+  - 本轮 targeted regression：`python -m pytest tests/test_app_config.py tests/test_config_sections.py tests/test_config_overrides.py web/tests/test_library_regressions.py tests/test_tool_entrypoints.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py -q` -> `78 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.495s`, `compare=0.091s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
