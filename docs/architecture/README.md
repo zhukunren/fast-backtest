@@ -49,9 +49,10 @@ strategies (signal)
 - `backtest/results.py` 继续保留嵌套 result object，但 `PortfolioRunResult` / `PortfolioArtifacts` 已补充常用 `*_or_none()` 访问器，读侧不再需要层层展开 nested artifacts。
 - `app/diagnostics/`、`app/run_summary_support.py`、`ai/backtest_executor.py` 与 `web/execution.py` 现也统一通过 `PortfolioRunResult.merged_df_or_none()` / `artifacts_or_none()` 读取回测结果，减少直接使用裸 `result.data` / `result.artifacts`。
 - `config/loader_utils.py` 现集中处理环境变量别名优先级与轻量 CSV/env 读取；`OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN`、prefix/horizon 拆分等都已统一走 helper，当前 dataclass + INI 模型保持不变。
-- `config/sections_runtime.py` 现也继续在 `build_backtest()` / `build_run()` / `build_performance()` 内收口 section 级 helper；paths/runtime 常用 env/default 读取不再散落在 loader 内部。
+- `config/sections_runtime.py` 现也继续在 `build_backtest()` / `build_run()` / `build_performance()` / `build_strategy()` 内收口 section 级 helper；paths/runtime 常用 env/default 读取不再散落在 loader 内部。
 - `config/sections_integrations.py` 现也已在 `mysql` / `tushare` / `ai` / `diagnostics` / `factors` loader 内补齐同类 section helper；custom env alias、provider 默认值与 clamp 语义保持不变。
 - `config/sections_trading.py` 也已在文件内收口 section 级 pick helper；交易成本、组合与交易约束 loader 的重复 `pick_*` 样板进一步减少。
+- `config/overrides.py` 现也把 path/tuple/grouping 覆盖解析拆成私有 helper；`apply_config_overrides()` 主流程只保留 key 校验与 dataclass replace，行为保持不变。
 - `pytest.ini` 现提供 `unit` / `integration` / `e2e` / `slow` 最小分组 marker；当前测试目录结构不动，只增加筛选入口。
 - `tests/test_runtime_cache_boundaries.py` 现继续冻结 consumer 层访问边界：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不应再直接读取裸 `result.data` / `result.artifacts`。
 - `tools/perf_smoke.py` 现优先比较 `profile.elapsed_sec`，并仅把外层 subprocess 总耗时作为附加观测值保留，减少 Windows 冷态启动抖动对性能 smoke 的误报。

@@ -21,6 +21,7 @@ from config.sections import (
     build_performance,
     build_portfolio,
     build_run,
+    build_strategy,
     build_transaction_cost,
     build_trade_constraints,
     build_tushare,
@@ -75,6 +76,14 @@ def test_build_run_prefers_env_override_and_normalizes_alias(monkeypatch) -> Non
     monkeypatch.setenv("RUN_MODE", "signal")
     run_cfg = build_run(_parser({"run": {"run_mode": "curve"}}))
     assert run_cfg.run_mode == "single"
+
+
+def test_build_strategy_prefers_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("STRATEGY_MODULE", "strategies.builtin.offline_smoke")
+
+    cfg = build_strategy(_parser({"strategy": {"module": "strategies.builtin.breakout_20"}}))
+
+    assert cfg.module == "strategies.builtin.offline_smoke"
 
 
 def test_build_backtest_prefers_offset_days_env_over_lookback(monkeypatch) -> None:

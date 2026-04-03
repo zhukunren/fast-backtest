@@ -204,10 +204,11 @@ def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
 
 
 def build_strategy(parser: configparser.ConfigParser) -> StrategyConfig:
+    def text_(option: str, *, env: str, fallback: str, default: str) -> str:
+        return pick_text(parser, "strategy", option, env=env, fallback=fallback, default=default)
+
     return StrategyConfig(
-        module=pick_text(
-            parser,
-            "strategy",
+        module=text_(
             "module",
             env="STRATEGY_MODULE",
             fallback="",

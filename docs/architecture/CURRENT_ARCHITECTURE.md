@@ -36,10 +36,10 @@ main.py
 - `app/run_summary_service.py` 现只负责编排输出；assess 聚合与 curve 模式结果 payload/摘要行拼装已集中到 `app/run_summary_support.py`，读侧统一通过 `PortfolioRunResult.merged_df_or_none()` 读取净值结果
 - `app/strategy_validation_service.py` 现保持薄 orchestration 入口；协议 dataclass/loader、case 执行、gate verdict 与报告写盘已拆到 `app/strategy_validation/` 子包
 - `config/sections.py` 保留稳定 re-export 边界，内部已拆成 `config/sections_runtime.py`、`config/sections_integrations.py`、`config/sections_trading.py`，共享 section loader helper 集中在 `config/loader_utils.py`；`OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN` 与 CSV 拆分这类轻量解析也统一由 helper 处理
-- `config/sections_runtime.py` 现也继续向 shared text/path helper 收口；`build_paths()` / `build_backtest()` / `build_run()` / `build_performance()` 常用 env/default 读取不再散落在 section loader 内部
+- `config/sections_runtime.py` 现也继续向 shared text/path helper 收口；`build_paths()` / `build_backtest()` / `build_run()` / `build_performance()` / `build_strategy()` 常用 env/default 读取不再散落在 section loader 内部
 - `config/sections_integrations.py` 也已在 `build_mysql()` / `build_tushare()` / `build_ai()` / `build_diagnostics()` / `build_factors()` 内统一 section 级 helper；provider 默认值、custom env alias 与数值 clamp 语义保持原状
 - `config/sections_trading.py` 也已在文件内收口 section 级 pick helper；`transaction_cost` / `portfolio` / `trade_constraints` loader 的重复 `pick_*` 样板进一步减少
-- `config/apply_config_overrides()` 提供显式 dataclass 覆盖入口；Web 批跑与策略库不再通过环境变量拼装运行配置。
+- `config/apply_config_overrides()` 提供显式 dataclass 覆盖入口；path/tuple/grouping 覆盖解析已下沉到私有 helper，Web 批跑与策略库仍不通过环境变量拼装运行配置。
 - `strategies/strategy_loader.py` 只接受 `class Strategy(BaseStrategy)`；模板风格文件通过 `strategies.factory.create_strategy_class(...)` 暴露统一类契约。
 - 策略契约解析由 `app/runtime_bootstrap_service.py` 显式调用：
   - `get_strategy_spec(module=strategy)`

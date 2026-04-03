@@ -447,3 +447,10 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - `tests/test_config_sections.py` 已补 `build_ai()` custom api key env、`build_performance()` env override 与 `build_diagnostics()` env + minimum/clamp 守卫
   - 本轮 targeted regression：`python -m pytest tests/test_config_sections.py tests/test_import_boundaries.py tests/test_tool_entrypoints.py tests/test_runtime_cache_boundaries.py -q` -> `64 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.607s`, `compare=0.103s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+
+- 2026-04-04 Batch T completed
+  - `config/overrides.py` 已新增私有 path/tuple/grouping helper；`apply_config_overrides()` 不再把路径解析、tuple 拆分与 key 校验逻辑混在主循环里，保持现有 dataclass 覆盖语义不变
+  - `config/sections_runtime.py` 已把 `build_strategy()` 也收口到 section 级文本 helper，补齐 runtime loader 内最后一个裸 `pick_text()` 热点
+  - 已新增 `tests/test_config_overrides.py`，并在 `tests/test_config_sections.py` 补 `build_strategy()` env override 守卫
+  - 本轮 targeted regression：`python -m pytest tests/test_config_sections.py tests/test_config_overrides.py web/tests/test_library_regressions.py tests/test_tool_entrypoints.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py -q` -> `74 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.523s`, `compare=0.095s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
