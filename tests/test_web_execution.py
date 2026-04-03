@@ -34,13 +34,13 @@ def test_execute_web_backtest_returns_completed_with_explicit_artifacts(monkeypa
         lambda run_id, run_result=None, artifacts=None: export_calls.append((run_id, run_result or artifacts)),
     )
 
-    result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
+    execution_result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
 
-    assert result.status == "completed"
-    assert result.error is None
-    assert result.run_result is run_result
-    assert result.artifacts is run_result.artifacts
-    assert result.merged_df is not None
+    assert execution_result.status == "completed"
+    assert execution_result.error is None
+    assert execution_result.run_result is run_result
+    assert execution_result.artifacts is run_result.artifacts_or_none()
+    assert execution_result.merged_df is not None
     assert export_calls == [("web_run", run_result)]
 
 
@@ -54,9 +54,9 @@ def test_execute_web_backtest_fails_fast_when_run_result_lacks_artifacts(monkeyp
 
     monkeypatch.setattr(web_execution, "run_backtest_session_with_overrides", lambda *args, **kwargs: outcome)
 
-    result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
+    execution_result = web_execution.execute_web_backtest(base_cfg=object(), overrides={})
 
-    assert result.status == "failed"
-    assert "PortfolioArtifacts" in str(result.error)
-    assert result.artifacts is None
-    assert result.merged_df is None
+    assert execution_result.status == "failed"
+    assert "PortfolioArtifacts" in str(execution_result.error)
+    assert execution_result.artifacts is None
+    assert execution_result.merged_df is None
