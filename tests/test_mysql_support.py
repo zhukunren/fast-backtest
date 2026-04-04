@@ -178,6 +178,25 @@ def test_get_mysql_engine_does_not_fallback_for_non_auth_sqlalchemy_errors(
     assert mysql_support._MYSQL_ENGINE_CACHE == {}
 
 
+def test_format_sa_error_prefers_orig_and_falls_back_when_orig_missing_or_blank() -> None:
+    class _PlainError(Exception):
+        pass
+
+    assert (
+        mysql_support._format_sa_error(
+            _FakeSQLAlchemyError("wrapped message", orig="Access denied for user")
+        )
+        == "Access denied for user"
+    )
+    assert mysql_support._format_sa_error(_FakeSQLAlchemyError("wrapped message", orig="")) == "wrapped message"
+    assert mysql_support._format_sa_error(_PlainError("plain message")) == "plain message"
+
+
+def test_is_access_denied_matches_case_insensitively() -> None:
+    assert mysql_support._is_access_denied("ACCESS DENIED for user 'root'") is True
+    assert mysql_support._is_access_denied("unknown database 'stock_data'") is False
+
+
 def test_mysql_credentials_match_requires_same_user_and_password() -> None:
     primary = _FakeMysqlCfg("mysql://primary", user="tester", password="secret")
     same = _FakeMysqlCfg("mysql://fallback", user="tester", password="secret")

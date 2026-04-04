@@ -36,7 +36,11 @@ def _quote_sql_identifier(identifier: str, *, kind: str, allow_dot: bool = False
 
 
 def _format_sa_error(exc) -> str:
-    return str(getattr(exc, "__dict__", {}).get("orig")) or str(exc)
+    orig = getattr(exc, "__dict__", {}).get("orig")
+    if orig is None:
+        return str(exc)
+    orig_text = str(orig)
+    return orig_text or str(exc)
 
 
 def _is_access_denied(err_msg: str) -> bool:

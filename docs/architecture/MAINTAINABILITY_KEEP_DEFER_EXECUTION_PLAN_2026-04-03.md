@@ -1414,3 +1414,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 THS 指数 MySQL 列回退边界的一次低风险收口；没有增加系统复杂度，却把候选顺序与去重规则固定下来了
+
+- 2026-04-05 Batch CY completed
+  - `data/mysql_support.py` 已修正 `_format_sa_error()` 的空 `orig` / 缺失 `orig` 兜底逻辑，避免 `SQLAlchemyError.orig` 不存在时误返回字符串 `"None"`，把真实错误上下文吞掉
+  - `tests/test_mysql_support.py` 已补两类守卫：`_format_sa_error()` 会优先使用 `orig`，但在 `orig` 为空字符串或缺失时稳定回退到 `str(exc)`；`_is_access_denied()` 继续保持大小写无关的认证失败识别
+  - 本轮没有改变 MySQL engine 缓存策略、没有新增错误包装层，也没有修改认证回退分支；只是把已有错误格式化 helper 的兜底边界补齐并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_mysql_support.py -q` -> `7 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 错误格式化边界的一次低风险收口；没有增加系统复杂度，却把真实错误信息的兜底规则固定下来了
