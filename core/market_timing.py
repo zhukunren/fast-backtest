@@ -10,8 +10,25 @@ import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.reset_registry import register_reset_callback
+from core.timing_flags import coerce_timing_flag_series as _coerce_timing_flag_series
 
 _INDEX_TIMING_CACHE: dict[tuple[object, str, str, str, int], pd.DataFrame] = {}
+
+
+def _normalize_timing_frame(index_df: pd.DataFrame) -> pd.DataFrame:
+    if index_df is None or index_df.empty:
+        raise ValueError("index data empty for timing filter")
+    if COL_TRADE_DATE not in index_df.columns or "time_ok" not in index_df.columns:
+        raise ValueError(f"index data missing columns: {index_df.columns.tolist()}")
+
+    normalized = index_df.loc[:, [COL_TRADE_DATE, "time_ok"]].copy()
+    normalized[COL_TRADE_DATE] = pd.to_datetime(normalized[COL_TRADE_DATE], errors="raise").dt.normalize()
+    normalized = normalized.sort_values(COL_TRADE_DATE, kind="mergesort")
+    normalized["time_ok"] = _coerce_timing_flag_series(normalized["time_ok"], column_name="time_ok").to_numpy(
+        dtype=bool
+    )
+    normalized = normalized.drop_duplicates(subset=[COL_TRADE_DATE], keep="last").reset_index(drop=True)
+    return normalized
 
 
 def _load_get_config():
@@ -67,11 +84,7 @@ def align_timing_signal(timing_ok: pd.Series, df: pd.DataFrame) -> pd.Series:
                 f"len(timing_ok)={len(timing_ok)} len(df)={len(df)}"
             )
 
-    if timing_ok.isna().any():
-        timing_ok = timing_ok.copy()
-        timing_ok.loc[timing_ok.isna()] = False
-    timing_ok = timing_ok.infer_objects(copy=False)
-    return timing_ok.astype(bool)
+    return _coerce_timing_flag_series(timing_ok, column_name="time_ok")
 
 
 def _build_timing_cache_key(build_time_ok: Callable[[str], pd.DataFrame], stock_code: str) -> tuple[object, str, str, str, int]:
@@ -192,31 +205,20 @@ def apply_timing_filter(
         cache_key = _build_timing_cache_key(build_time_ok, stock_code)
         cached = _INDEX_TIMING_CACHE.get(cache_key)
         if cached is None:
-            index_df = build_time_ok(stock_code)
-            if index_df is None or index_df.empty:
-                raise ValueError("index data empty for timing filter")
-            if COL_TRADE_DATE not in index_df.columns or "time_ok" not in index_df.columns:
-                raise ValueError(f"index data missing columns: {index_df.columns.tolist()}")
-            index_df = index_df.copy()
-            index_df[COL_TRADE_DATE] = pd.to_datetime(index_df[COL_TRADE_DATE], errors="raise").dt.normalize()
-            index_df = index_df.sort_values(COL_TRADE_DATE, kind="mergesort")
-            cache_df = index_df.loc[:, [COL_TRADE_DATE, "time_ok"]].copy()
+            cache_df = _normalize_timing_frame(build_time_ok(stock_code))
             _INDEX_TIMING_CACHE[cache_key] = cache_df
             index_df = cache_df.copy()
         else:
             index_df = cached.copy()
-        if index_df is None or index_df.empty:
-            raise ValueError("index data empty for timing filter")
-        if COL_TRADE_DATE not in index_df.columns or "time_ok" not in index_df.columns:
-            raise ValueError(f"index data missing columns: {index_df.columns.tolist()}")
+        index_df = _normalize_timing_frame(index_df)
 
         idx_series = pd.Series(
-            index_df["time_ok"].astype(bool).to_numpy(),
+            index_df["time_ok"].to_numpy(dtype=bool),
             index=index_df[COL_TRADE_DATE],
         )
         timing_ok = align_timing_signal(idx_series, df)
         df["time_ok"] = timing_ok
-        return timing_ok.fillna(False).astype(bool)
+        return timing_ok.astype(bool)
 
     return pd.Series(True, index=df.index, dtype=bool)
 

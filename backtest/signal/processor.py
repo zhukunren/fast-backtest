@@ -21,11 +21,7 @@ from core.normalizers import dedup_by_date_code
 from core.output_utils import is_fast_pipeline
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR, normalize_sort_spec
 from core.strategy_runtime import resolve_strategy
-from core.market_timing import (
-    apply_timing_filter,
-    get_all_board_codes,
-    get_board_members,
-)
+from core.timing_flags import coerce_timing_flag_series
 
 from .board_cache import get_board_time_series_cached
 from ..context import BacktestContext
@@ -82,6 +78,30 @@ def _precheck_tradable(
     return _precheck_tradable_impl(df, cfg=cfg, price_frames=price_frames)
 
 
+def _resolve_strategy_for_signal_filters(
+    *,
+    strategy=None,
+    trade_func=None,
+    cfg=None,
+):
+    strategy_obj = resolve_strategy(strategy=strategy, trade_func=trade_func, cfg=cfg)
+    if strategy_obj is None:
+        raise AttributeError("无法解析策略对象，无法在汇总后应用时序过滤。")
+    return strategy_obj
+
+
+def _coerce_precomputed_flag_mask(
+    series: pd.Series,
+    *,
+    column_name: str,
+) -> pd.Series:
+    return coerce_timing_flag_series(
+        series,
+        column_name=column_name,
+        error_cls=DataValidationError,
+    )
+
+
 def _apply_board_filters(
     df_temp: pd.DataFrame,
     *,
@@ -93,33 +113,41 @@ def _apply_board_filters(
 ) -> pd.DataFrame:
     # 多板块择时 & 成分过滤（按日 OR：当日通过的板块，其成分股保留；未通过的板块成分剔除）
     board_keep_mask = pd.Series(False, index=df_temp.index)
+    board_filter_succeeded = False
     board_codes = list(spec.board_index_codes)
     if not board_codes and (spec.use_board_timing or spec.require_board_member):
+        from core.market_timing import get_all_board_codes
+
         board_codes = list(get_all_board_codes())
     if not board_codes:
         return df_temp
 
-    strategy = resolve_strategy(strategy=strategy, trade_func=trade_func, cfg=cfg)
-    build_board_time_ok = getattr(strategy, "build_board_time_ok", None)
     date_series = df_temp[COL_TRADE_DATE]
     # 单列 board_time_ok 仅能表达单板块时序；多板块场景优先逐板块重算并做 OR 聚合。
     # 若策略未提供 build_board_time_ok，为兼容历史策略仍复用单列并给出告警。
     has_precomputed_board_time = "board_time_ok" in df_temp.columns
-    if has_precomputed_board_time and len(board_codes) > 1 and build_board_time_ok is None:
-        log_warn("检测到多板块且仅有单列 board_time_ok，将按单列回退处理，建议策略提供 build_board_time_ok。", logger)
-    reuse_precomputed_board_time = has_precomputed_board_time and (
-        len(board_codes) <= 1 or build_board_time_ok is None
-    )
+    reuse_precomputed_board_time = has_precomputed_board_time and len(board_codes) <= 1
+
+    build_board_time_ok = None
+    if spec.use_board_timing and not reuse_precomputed_board_time:
+        strategy_obj = _resolve_strategy_for_signal_filters(
+            strategy=strategy,
+            trade_func=trade_func,
+            cfg=cfg,
+        )
+        build_board_time_ok = getattr(strategy_obj, "build_board_time_ok", None)
+        if has_precomputed_board_time and build_board_time_ok is None:
+            log_warn("检测到多板块且仅有单列 board_time_ok，将按单列回退处理，建议策略提供 build_board_time_ok。", logger)
+            reuse_precomputed_board_time = True
 
     # require_board_member=False 时，最终过滤只与“日期是否至少一个板块 time_ok=True”有关。
     # 先在日维度聚合可显著降低 395*行数 的布尔运算。
     if (not spec.require_board_member) and spec.use_board_timing:
         if reuse_precomputed_board_time:
-            board_keep_mask = (
-                df_temp["board_time_ok"]
-                .fillna(False)
-                .infer_objects(copy=False)
-                .astype(bool)
+            board_filter_succeeded = True
+            board_keep_mask = _coerce_precomputed_flag_mask(
+                df_temp["board_time_ok"],
+                column_name="board_time_ok",
             )
         else:
             if build_board_time_ok is None:
@@ -132,6 +160,7 @@ def _apply_board_filters(
                 except Exception as _e:
                     log_warn(f"board_timing_skip: {code}: {_e}", logger)
                     continue
+                board_filter_succeeded = True
                 day_keep |= board_series.reindex(unique_days, fill_value=False)
                 if bool(day_keep.all()):
                     break
@@ -141,6 +170,8 @@ def _apply_board_filters(
             )
     else:
         if spec.require_board_member:
+            from core.market_timing import get_board_members
+
             stock_codes_upper = df_temp[COL_STOCK_CODE].astype(str).str.upper()
         true_mask = pd.Series(True, index=df_temp.index)
 
@@ -154,11 +185,9 @@ def _apply_board_filters(
 
                 if spec.use_board_timing:
                     if reuse_precomputed_board_time:
-                        time_mask = (
-                            df_temp["board_time_ok"]
-                            .fillna(False)
-                            .infer_objects(copy=False)
-                            .astype(bool)
+                        time_mask = _coerce_precomputed_flag_mask(
+                            df_temp["board_time_ok"],
+                            column_name="board_time_ok",
                         )
                     else:
                         if build_board_time_ok is None:
@@ -169,6 +198,7 @@ def _apply_board_filters(
                 else:
                     time_mask = true_mask
 
+                board_filter_succeeded = True
                 per_board_keep = member_mask & time_mask
                 board_keep_mask = board_keep_mask | per_board_keep
                 if bool(board_keep_mask.all()):
@@ -179,7 +209,7 @@ def _apply_board_filters(
 
     # If no board code succeeded at all (all failed with exceptions),
     # skip board filtering entirely to avoid removing all signals.
-    if not board_keep_mask.any():
+    if not board_filter_succeeded:
         log_warn("所有板块代码均无法获取数据，跳过板块过滤。", logger)
         return df_temp
 
@@ -280,13 +310,24 @@ def _prepare_buy_signal_pool(
             logger,
         )
 
+    strategy_obj = strategy
     if spec.use_index_timing:
         if "time_ok" in df_temp.columns:
-            timing_ok = df_temp["time_ok"].fillna(False).astype(bool)
+            timing_ok = _coerce_precomputed_flag_mask(
+                df_temp["time_ok"],
+                column_name="time_ok",
+            )
         else:
-            build_time_ok = getattr(strategy, "build_time_ok", None)
+            strategy_obj = _resolve_strategy_for_signal_filters(
+                strategy=strategy,
+                trade_func=trade_func,
+                cfg=cfg,
+            )
+            build_time_ok = getattr(strategy_obj, "build_time_ok", None)
             if build_time_ok is None:
                 raise AttributeError("策略模块缺少 build_time_ok，无法在汇总后应用择时过滤。")
+            from core.market_timing import apply_timing_filter
+
             timing_ok = apply_timing_filter(
                 df_temp,
                 build_time_ok=build_time_ok,
@@ -300,7 +341,7 @@ def _prepare_buy_signal_pool(
     return _apply_board_filters(
         df_temp,
         spec=spec,
-        strategy=strategy,
+        strategy=strategy_obj,
         trade_func=trade_func,
         cfg=cfg,
         logger=logger,
@@ -462,11 +503,7 @@ def run_signal_pipeline(
     spec = spec or getattr(ctx, "spec", None)
     if cfg is None or spec is None:
         raise DataValidationError("run_signal_pipeline 需要显式传入 cfg/spec（或提供包含 cfg/spec 的 ctx）。")
-    strategy = resolve_strategy(
-        strategy=strategy or getattr(ctx, "strategy", None),
-        trade_func=trade_func,
-        cfg=cfg,
-    )
+    strategy = strategy or getattr(ctx, "strategy", None)
     fast_pipeline = is_fast_pipeline(cfg)
     cal_start = str(start_time or cfg.tushare.trade_cal_start or cfg.backtest.start_time)
     cal_end = str(end_time or cfg.tushare.trade_cal_end or cfg.backtest.end_time)

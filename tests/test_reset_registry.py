@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from core.reset_registry import (
     get_reset_callback,
     list_reset_callbacks,
@@ -46,3 +48,32 @@ def test_run_reset_callbacks_resolves_by_name():
 
     assert executed == ("test_reset_registry.named",)
     assert seen == ["named"]
+
+
+def test_run_reset_callbacks_reports_available_names_for_unknown_callback():
+    register_reset_callback("test_reset_registry.known", lambda: None)
+    try:
+        with pytest.raises(KeyError) as exc_info:
+            run_reset_callbacks(
+                ["test_reset_registry.missing"],
+                load_defaults=False,
+            )
+    finally:
+        unregister_reset_callback("test_reset_registry.known")
+
+    text = str(exc_info.value)
+    assert "test_reset_registry.missing" in text
+    assert "test_reset_registry.known" in text
+
+
+def test_run_reset_callbacks_accepts_single_name_string():
+    seen: list[str] = []
+
+    register_reset_callback("test_reset_registry.single", lambda: seen.append("single"))
+    try:
+        executed = run_reset_callbacks("test_reset_registry.single", load_defaults=False)
+    finally:
+        unregister_reset_callback("test_reset_registry.single")
+
+    assert executed == ("test_reset_registry.single",)
+    assert seen == ["single"]

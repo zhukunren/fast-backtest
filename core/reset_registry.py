@@ -22,6 +22,18 @@ _RESET_LOCK = RLock()
 _DEFAULTS_LOADED = False
 
 
+def _normalize_reset_callback_names(
+    names: str | tuple[str, ...] | list[str] | None,
+) -> tuple[str, ...]:
+    if names is None:
+        return ()
+    if isinstance(names, str):
+        raw_names = (names,)
+    else:
+        raw_names = tuple(names)
+    return tuple(str(name or "").strip() for name in raw_names if str(name or "").strip())
+
+
 def register_reset_callback(name: str, callback: ResetCallback) -> None:
     key = str(name or "").strip()
     if not key:
@@ -68,11 +80,11 @@ def reset_all(*, load_defaults: bool = True) -> tuple[str, ...]:
 
 
 def run_reset_callbacks(
-    names: tuple[str, ...] | list[str],
+    names: str | tuple[str, ...] | list[str] | None,
     *,
     load_defaults: bool = True,
 ) -> tuple[str, ...]:
-    normalized = tuple(str(name or "").strip() for name in names if str(name or "").strip())
+    normalized = _normalize_reset_callback_names(names)
     if not normalized:
         return ()
     if load_defaults:
@@ -82,7 +94,8 @@ def run_reset_callbacks(
         for name in normalized:
             callback = _RESET_CALLBACKS.get(name)
             if callback is None:
-                raise KeyError(f"reset callback not registered: {name}")
+                available = tuple(sorted(_RESET_CALLBACKS, key=str.casefold))
+                raise KeyError(f"reset callback not registered: {name}; available={available}")
             items.append((name, callback))
     for _name, callback in items:
         callback()

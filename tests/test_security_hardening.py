@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 
 import pytest
 
@@ -46,6 +47,57 @@ def test_plaintext_password_is_migrated_on_startup(tmp_path):
     assert auth.authenticate("legacy", "legacy123") is not None
 
 
+def test_password_migration_skips_malformed_user_records(tmp_path):
+    users_file = tmp_path / "users.json"
+    users_file.write_text(
+        json.dumps(
+            {
+                "broken": "not-a-user-dict",
+                "legacy": {
+                    "password": "legacy123",
+                    "username": "Legacy User",
+                    "role": "user",
+                    "created_at": "2026-01-01T00:00:00",
+                },
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    auth = SimpleAuthSystem(users_file)
+    users = json.loads(users_file.read_text(encoding="utf-8"))
+
+    assert users["broken"] == "not-a-user-dict"
+    assert users["legacy"]["password"].startswith("pbkdf2_sha256$")
+    assert auth.authenticate("broken", "not-a-user-dict") is None
+    assert auth.authenticate("legacy", "legacy123") is not None
+
+
+def test_malformed_pbkdf2_password_does_not_fallback_to_plaintext_auth(tmp_path):
+    users_file = tmp_path / "users.json"
+    users_file.write_text(
+        json.dumps(
+            {
+                "broken_hash": {
+                    "password": "pbkdf2_sha256$broken",
+                    "username": "Broken Hash",
+                    "role": "user",
+                    "created_at": "2026-01-01T00:00:00",
+                }
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    auth = SimpleAuthSystem(users_file)
+
+    assert auth.authenticate("broken_hash", "pbkdf2_sha256$broken") is None
+
+
 def test_inactive_user_cannot_authenticate(tmp_path):
     users_file = tmp_path / "users.json"
     auth = SimpleAuthSystem(users_file)
@@ -57,6 +109,37 @@ def test_inactive_user_cannot_authenticate(tmp_path):
 
     assert auth.authenticate("bob", "pwd123") is None
     assert auth.is_user_active("bob") is False
+
+
+def test_authenticate_tolerates_malformed_created_at(tmp_path):
+    users_file = tmp_path / "users.json"
+    auth = SimpleAuthSystem(users_file)
+    assert auth.create_user("carol", "pwd123", "Carol", "carol@example.com")
+
+    users = json.loads(users_file.read_text(encoding="utf-8"))
+    users["carol"]["created_at"] = "not-a-datetime"
+    users_file.write_text(json.dumps(users, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    profile = auth.authenticate("carol", "pwd123")
+
+    assert profile is not None
+    assert profile.user_id == "carol"
+    assert isinstance(profile.created_at, datetime)
+
+
+def test_vip_role_updates_skip_malformed_user_records(tmp_path):
+    users_file = tmp_path / "users.json"
+    users_file.write_text(
+        json.dumps({"broken": "not-a-user-dict"}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    auth = SimpleAuthSystem(users_file)
+
+    assert auth.upgrade_to_vip("broken") is False
+    assert auth.downgrade_to_user("broken") is False
+
+    users = json.loads(users_file.read_text(encoding="utf-8"))
+    assert users["broken"] == "not-a-user-dict"
 
 
 @pytest.mark.parametrize(

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.constraints import is_tradable
+from backtest.constraints import HardRuleConstraint, is_tradable
 from backtest.signal.processor import _precheck_tradable
 from core.constants import DIRECTION_BUY
 
@@ -110,3 +110,88 @@ def test_precheck_allows_missing_price_file_when_require_next_bar_false(tmp_path
     cfg_block = _fake_cfg(stock_data_dir, require_next_bar=True)
     out = _precheck_tradable(df, cfg=cfg_block)
     assert len(out) == 0
+
+
+def test_hard_rule_constraint_check_uses_bar_based_compatibility_path():
+    cons = SimpleNamespace(
+        require_next_bar=True,
+        enable_no_trade_day=False,
+        enable_limit=False,
+        limit_up_pct=0.1,
+        limit_down_pct=0.1,
+    )
+    constraint = HardRuleConstraint(buy_timing="next_open")
+
+    ok, reason = constraint.check(
+        stock_code="TEST",
+        bar_today={"close": 10.0},
+        bar_next={"open": 10.1, "high": 10.2, "low": 10.0, "close": 10.1, "volume": 1000},
+        side="buy",
+        cons_cfg=cons,
+    )
+
+    assert ok is True
+    assert reason == "ok"
+
+
+def test_hard_rule_constraint_check_supports_meta_fallback_path():
+    cons = SimpleNamespace(
+        require_next_bar=True,
+        enable_no_trade_day=False,
+        enable_limit=False,
+        limit_up_pct=0.1,
+        limit_down_pct=0.1,
+    )
+    constraint = HardRuleConstraint(buy_timing="next_open")
+    meta = {
+        "open": [10.0, 10.1],
+        "high": [10.2, 10.3],
+        "low": [9.9, 10.0],
+        "close": [10.1, 10.2],
+        "volume": [1000.0, 1000.0],
+        "last_idx": 1,
+        "limit_up_pct": 0.1,
+    }
+
+    ok, reason = constraint.check(
+        meta=meta,
+        idx=0,
+        cons_cfg=cons,
+    )
+
+    assert ok is True
+    assert reason == "ok"
+
+
+def test_hard_rule_constraint_check_rejects_partial_meta_compatibility_args():
+    cons = SimpleNamespace(
+        require_next_bar=True,
+        enable_no_trade_day=False,
+        enable_limit=False,
+        limit_up_pct=0.1,
+        limit_down_pct=0.1,
+    )
+    constraint = HardRuleConstraint(buy_timing="next_open")
+    meta = {
+        "open": [10.0, 10.1],
+        "high": [10.2, 10.3],
+        "low": [9.9, 10.0],
+        "close": [10.1, 10.2],
+        "volume": [1000.0, 1000.0],
+        "last_idx": 1,
+        "limit_up_pct": 0.1,
+    }
+
+    try:
+        constraint.check(meta=meta, cons_cfg=cons)
+    except TypeError as exc:
+        assert "meta and idx together" in str(exc)
+    else:
+        raise AssertionError("expected TypeError when meta is provided without idx")
+
+    try:
+        constraint.check(idx=0, cons_cfg=cons)
+    except TypeError as exc:
+        assert "meta and idx together" in str(exc)
+    else:
+        raise AssertionError("expected TypeError when idx is provided without meta")
