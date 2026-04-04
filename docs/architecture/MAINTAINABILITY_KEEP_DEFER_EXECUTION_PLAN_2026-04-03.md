@@ -580,3 +580,10 @@ python tools/run_curated_regression.py --group e2e
   - 固定回归护栏：`python -m pytest -m unit -q` -> `143 passed, 315 deselected`；`python -m pytest -m integration -q` -> `134 passed, 324 deselected`；`python -m pytest -m e2e -q` -> `1 passed, 457 deselected`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.495s`, `compare=0.088s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
   - 结论：这是在原 K1-K4 完成后的一个低风险后续收口项；没有触碰核心运行链，也没有增加主系统复杂度，但把固定回归入口从“文档块复制”收口成了可执行单点
+
+- 2026-04-04 Batch AJ completed
+  - 已完成本轮最终总收尾审计：工作区干净，最近关键提交链为 `2776a0f`（K3 主编排薄层收口）、`8c557d3`（K1 结果契约净值访问收口）、`e21a496`（K2 配置覆盖路径依赖顺序修正）、`825807c`（K4 文档索引与固定回归清单一致性守卫）、`a5f1d0b`（固定快速回归入口单点化）
+  - 统一回归入口实测通过：`python tools/run_curated_regression.py --group all` -> `42 passed` + `115 passed` + `1 passed`
+  - 文档与分层守卫复核：`python -m pytest tests/test_documentation_contracts.py tests/test_pytest_marker_contracts.py -q` -> `40 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.535s`, `compare=0.096s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 审计结论：当前保留执行项 K1/K2/K3/K4 已全部完成，后续小步 K5 也已完成；现阶段建议进入稳定维护状态，除非新增工作能满足“低风险、可回滚、性能可守、且不新增系统层级”这四个门槛
