@@ -490,4 +490,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 7` 已完成：
   - `tests/test_config_sections.py` 已补 `pydantic_validate` / `pydantic_validate_sample` 的默认值与环境覆盖守卫，冻结“默认关闭、按需开启”的配置口径。
   - `README.md` 与 `docs/validation/pydantic.md` 已补充使用说明：默认关闭是显式性能取舍，推荐仅在数据接入排查、离线审计、CI 守卫与疑难脏数据复现时临时开启。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` 记录为准。
+- `Batch 8` 已完成：
+  - `data/mysql_support.py` 已补边界说明：当前不是“没有连接池管理”，而是显式采用保守单连接池（`pool_size=1`, `max_overflow=0`）与 URL 级 engine cache。
+  - `tests/test_mysql_support.py` 已补守卫，冻结两类行为：同 URL 复用同一 engine 且保留保守 pool 参数；发生 `access denied` 时允许回退到本地配置，并把成功的 fallback engine 缓存到 fallback URL。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` 记录为准。

@@ -95,6 +95,14 @@ def _load_mysql_cfg_from_files() -> MysqlConfig | None:
 
 
 def _get_mysql_engine(db_name: str, *, cfg=None):
+    """
+    Return a cached SQLAlchemy engine for ``db_name``.
+
+    The helper intentionally keeps a conservative single-connection pool
+    (``pool_size=1`` / ``max_overflow=0``). This data path favors predictable
+    process-level reuse and avoids silently multiplying concurrent MySQL
+    connections when batch runners fan out.
+    """
     cfg = cfg or get_config()
     url = cfg.mysql.sqlalchemy_url(db_name)
 

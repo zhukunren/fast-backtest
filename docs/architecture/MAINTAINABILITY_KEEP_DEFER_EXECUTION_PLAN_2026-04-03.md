@@ -1102,3 +1102,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.069s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 Pydantic 默认关闭策略的一次低风险清债；收益不在功能变化，而在于把“性能优先下的显式取舍”解释清楚并冻结为可回归验证的配置边界
+
+- 2026-04-04 Batch BT completed
+  - `data/mysql_support.py` 已补边界说明：当前 MySQL engine 不是“没有连接池管理”，而是显式采用保守单连接池（`pool_size=1`, `max_overflow=0`）与 URL 级 engine cache，以避免批量回测链静默放大并发连接数
+  - 已新增 `tests/test_mysql_support.py`，冻结两类行为：同一 URL 只创建一次 engine 且保留 `pool_pre_ping=True/pool_size=1/max_overflow=0`；`access denied` 时允许回退到本地配置，并把成功 fallback 的 engine 缓存到 fallback URL
+  - 本轮没有引入新的连接池管理层、repository 层或运行时代理；只是把现有保守策略变成显式文档与测试契约
+  - 本轮 targeted regression：`python -m pytest tests/test_mysql_support.py tests/test_read_thsindex_fallback.py -q` -> `2 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后重跑 `python tools/perf_smoke.py` -> `compare=0.086s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 支撑层的一次低风险边界冻结；没有提高数据访问复杂度，却把“保守单连接池 + 明确 fallback”这条既有策略说清并锁定了

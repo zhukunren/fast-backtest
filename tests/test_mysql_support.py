@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from data import mysql_support
+
+
+pytestmark = pytest.mark.unit
+
+
+class _FakeSQLAlchemyError(Exception):
+    def __init__(self, message: str, *, orig: str | None = None) -> None:
+        super().__init__(message)
+        self.orig = orig if orig is not None else message
+
+
+class _FakeMysqlCfg:
+    def __init__(self, prefix: str, *, user: str = "user", password: str = "password") -> None:
+        self.prefix = prefix
+        self.user = user
+        self.password = password
+
+    def sqlalchemy_url(self, db_name: str) -> str:
+        return f"{self.prefix}/{db_name}"
+
+
+def setup_function() -> None:
+    mysql_support._MYSQL_ENGINE_CACHE.clear()
+
+
+def _install_fake_sqlalchemy(monkeypatch: pytest.MonkeyPatch, create_engine) -> None:
+    sqlalchemy_module = ModuleType("sqlalchemy")
+    exc_module = ModuleType("sqlalchemy.exc")
+    sqlalchemy_module.create_engine = create_engine
+    sqlalchemy_module.text = lambda sql: sql
+    exc_module.SQLAlchemyError = _FakeSQLAlchemyError
+    monkeypatch.setitem(sys.modules, "sqlalchemy", sqlalchemy_module)
+    monkeypatch.setitem(sys.modules, "sqlalchemy.exc", exc_module)
+
+
+def test_get_mysql_engine_uses_conservative_single_connection_pool_and_url_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    create_calls: list[tuple[str, dict[str, object]]] = []
+    seen_queries: list[str] = []
+
+    class _FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            return False
+
+        def execute(self, query) -> None:
+            seen_queries.append(str(query))
+
+    class _FakeEngine:
+        def __init__(self, url: str) -> None:
+            self.url = url
+
+        def connect(self) -> _FakeConnection:
+            return _FakeConnection()
+
+    def fake_create_engine(url: str, **kwargs):
+        create_calls.append((url, dict(kwargs)))
+        return _FakeEngine(url)
+
+    _install_fake_sqlalchemy(monkeypatch, fake_create_engine)
+    cfg = SimpleNamespace(mysql=_FakeMysqlCfg("mysql://primary", user="tester", password="secret"))
+
+    first = mysql_support._get_mysql_engine("stock_data", cfg=cfg)
+    second = mysql_support._get_mysql_engine("stock_data", cfg=cfg)
+
+    assert first is second
+    assert create_calls == [
+        (
+            "mysql://primary/stock_data",
+            {
+                "pool_pre_ping": True,
+                "pool_size": 1,
+                "max_overflow": 0,
+            },
+        )
+    ]
+    assert seen_queries == ["SELECT 1"]
+    assert mysql_support._MYSQL_ENGINE_CACHE == {"mysql://primary/stock_data": first}
+
+
+def test_get_mysql_engine_falls_back_to_file_cfg_after_access_denied(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    create_calls: list[str] = []
+    seen_queries: list[tuple[str, str]] = []
+
+    class _FakeConnection:
+        def __init__(self, url: str) -> None:
+            self.url = url
+
+        def __enter__(self):
+            if "primary" in self.url:
+                raise _FakeSQLAlchemyError("connect failed", orig="Access denied for user")
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            return False
+
+        def execute(self, query) -> None:
+            seen_queries.append((self.url, str(query)))
+
+    class _FakeEngine:
+        def __init__(self, url: str) -> None:
+            self.url = url
+
+        def connect(self) -> _FakeConnection:
+            return _FakeConnection(self.url)
+
+    def fake_create_engine(url: str, **kwargs):
+        create_calls.append(url)
+        return _FakeEngine(url)
+
+    _install_fake_sqlalchemy(monkeypatch, fake_create_engine)
+
+    primary_cfg = _FakeMysqlCfg("mysql://primary", user="bad_user", password="bad_password")
+    fallback_cfg = _FakeMysqlCfg("mysql://fallback", user="good_user", password="good_password")
+    monkeypatch.setattr(mysql_support, "_load_mysql_cfg_from_files", lambda: fallback_cfg)
+
+    engine = mysql_support._get_mysql_engine("stock_data", cfg=SimpleNamespace(mysql=primary_cfg))
+
+    assert engine.url == "mysql://fallback/stock_data"
+    assert create_calls == ["mysql://primary/stock_data", "mysql://fallback/stock_data"]
+    assert seen_queries == [("mysql://fallback/stock_data", "SELECT 1")]
+    assert mysql_support._MYSQL_ENGINE_CACHE == {"mysql://fallback/stock_data": engine}
+    assert "mysql_login_failed_fallback_used db=stock_data" in caplog.text
