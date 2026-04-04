@@ -16,6 +16,9 @@ if str(ROOT) not in sys.path:
 from backtest.signal.processor import run_signal_pipeline
 
 
+pytestmark = pytest.mark.integration
+
+
 class DummyStrategy:
     STRATEGY_META = {
         "sort_spec": [("score", False)],

@@ -3,6 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +12,9 @@ if str(ROOT) not in sys.path:
 
 from backtest.signal.precheck import precheck_tradable
 from core.constants import DIRECTION_BUY
+
+
+pytestmark = pytest.mark.unit
 
 
 def _fake_cfg():

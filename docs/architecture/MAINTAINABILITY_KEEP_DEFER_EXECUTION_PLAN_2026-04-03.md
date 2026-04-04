@@ -301,6 +301,14 @@ python -m pytest tests/test_backtest_session_service.py tests/test_session_overr
 python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
 ```
 
+当前固定快速回归入口建议分三组维护：
+
+```powershell
+python -m pytest tests/test_ai_client_factory.py tests/test_application_assess_summary.py tests/test_config_validation.py tests/test_tool_entrypoints.py tests/test_web_execution.py tests/test_state_machine.py tests/test_signal_precheck.py tests/test_broker_portfolio_allocator.py tests/test_broker_slippage_cost.py tests/test_engine_metrics_summary_only.py tests/test_engine_one_stock.py -m unit -q
+python -m pytest tests/test_strategy_validation_service.py tests/test_web_exporter.py web/tests/test_library_regressions.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_session_exports.py tests/test_signal_processor_topn.py tests/test_net_value_merge.py tests/test_broker_plan.py tests/test_topn_trade_segments_summary.py -m integration -q
+python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py -m e2e -q
+```
+
 最终通过条件：
 
 - targeted pytest 通过；
@@ -493,3 +501,11 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - 本轮 targeted regression：`python -m pytest tests/test_pytest_marker_contracts.py tests/test_runtime_cache_boundaries.py tests/test_import_boundaries.py tests/test_tool_entrypoints.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_execution.py tests/test_web_session_exports.py -q` -> `79 passed`
   - marker 回归入口：`python -m pytest tests/test_tool_entrypoints.py tests/test_web_execution.py -m unit -q` -> `6 passed`；`python -m pytest tests/test_runtime_cache_boundaries.py tests/test_import_boundaries.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_session_exports.py -m integration -q` -> `58 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.512s`, `compare=0.094s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+
+- 2026-04-04 Batch AA completed
+  - marker 覆盖已继续扩到 backtest 主链核心样例：`tests/test_state_machine.py`、`tests/test_signal_precheck.py`、`tests/test_broker_portfolio_allocator.py`、`tests/test_broker_slippage_cost.py`、`tests/test_engine_metrics_summary_only.py`、`tests/test_engine_one_stock.py` 已冻结为 `unit`；`tests/test_signal_processor_topn.py`、`tests/test_net_value_merge.py`、`tests/test_broker_plan.py`、`tests/test_topn_trade_segments_summary.py` 已冻结为 `integration`
+  - `tests/test_pytest_marker_contracts.py` 已同步扩展上述核心样例，继续用小批量文本守卫固定回归入口，不做测试目录迁移
+  - `docs/README.md`、`docs/architecture/README.md` 与 `docs/architecture/CURRENT_ARCHITECTURE.md` 已补固定快速回归清单，并把覆盖范围说明扩展到 state machine / broker / net value / TopN pipeline 等核心边界
+  - 本轮 targeted regression：`python -m pytest tests/test_pytest_marker_contracts.py tests/test_state_machine.py tests/test_signal_precheck.py tests/test_broker_portfolio_allocator.py tests/test_broker_slippage_cost.py tests/test_engine_metrics_summary_only.py tests/test_engine_one_stock.py tests/test_signal_processor_topn.py tests/test_net_value_merge.py tests/test_broker_plan.py tests/test_topn_trade_segments_summary.py -q` -> `55 passed`
+  - marker 回归入口：`python -m pytest tests/test_ai_client_factory.py tests/test_application_assess_summary.py tests/test_config_validation.py tests/test_tool_entrypoints.py tests/test_web_execution.py tests/test_state_machine.py tests/test_signal_precheck.py tests/test_broker_portfolio_allocator.py tests/test_broker_slippage_cost.py tests/test_engine_metrics_summary_only.py tests/test_engine_one_stock.py -m unit -q` -> `30 passed`；`python -m pytest tests/test_strategy_validation_service.py tests/test_web_exporter.py web/tests/test_library_regressions.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_session_exports.py tests/test_signal_processor_topn.py tests/test_net_value_merge.py tests/test_broker_plan.py tests/test_topn_trade_segments_summary.py -m integration -q` -> `90 passed`
+  - 必跑验证：`python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py -m e2e -q` -> `1 passed`；`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.512s`, `compare=0.090s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过

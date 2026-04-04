@@ -16,6 +16,9 @@ from core.constants import DIRECTION_BUY, DIRECTION_SELL
 from core.exceptions import DataValidationError
 
 
+pytestmark = pytest.mark.integration
+
+
 def _make_price_df():
     dates = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]).tz_localize(None)
     return pd.DataFrame(

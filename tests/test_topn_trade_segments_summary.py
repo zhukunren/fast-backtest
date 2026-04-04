@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -16,6 +17,9 @@ from app.console import WarningCollector
 from app.run_summary_service import RunSummaryService
 from backtest.allocation.trade_extraction import build_all_trade_segments
 from backtest.results import PortfolioArtifacts, PortfolioRunResult, PortfolioStageResult
+
+
+pytestmark = pytest.mark.integration
 
 
 def _make_trade_extraction_cfg(tmp_path: Path):

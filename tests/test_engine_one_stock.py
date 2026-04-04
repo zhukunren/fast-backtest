@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -13,6 +14,9 @@ if str(ROOT) not in sys.path:
 
 from backtest.engine_one_stock import backtest_one_stock
 from core.constants import DIRECTION_BUY
+
+
+pytestmark = pytest.mark.unit
 
 
 def _make_cfg():

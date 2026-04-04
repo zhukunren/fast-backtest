@@ -58,8 +58,15 @@ strategies (signal)
 - `config/parsing.py` 现也把 int/float 共用解析与 blank path 处理收口到私有 helper；`resolve_path()` 的空路径语义改为显式表达，并由 helper 测试冻结。
 - `config/loader_utils.py` 现也把数值 bounds clamp 收口到私有 helper；测试侧优先依赖公开 `config` 包导出，而不是继续直连 `config.app_config` 的 dataclass 名字。
 - 测试分层当前继续采用 marker 渐进收口，不做测试目录大迁移；推荐入口为 `python -m pytest -m unit -q`、`python -m pytest -m integration -q` 与 `python -m pytest -m e2e -q`，核心分层样例由 `tests/test_pytest_marker_contracts.py` 冻结。
-- 当前 marker 样例已覆盖 config/tool entrypoint、import/runtime boundary、app diagnostics、AI executor、web execution/export 等高价值模块；后续继续扩展时优先沿这个边界集合推进。
+- 当前 marker 样例已覆盖 config/tool entrypoint、import/runtime boundary、app diagnostics、AI executor、web execution/export，以及 core state machine、engine fastpath、signal precheck、broker allocator/cost、signal TopN pipeline、broker plan、net value merge、TopN trade segment summary 等高价值模块；后续继续扩展时优先沿这个边界集合推进。
 - `pytest.ini` 现提供 `unit` / `integration` / `e2e` / `slow` 最小分组 marker；当前测试目录结构不动，只增加筛选入口。
+- 固定快速回归清单建议分三组执行：
+
+```powershell
+python -m pytest tests/test_ai_client_factory.py tests/test_application_assess_summary.py tests/test_config_validation.py tests/test_tool_entrypoints.py tests/test_web_execution.py tests/test_state_machine.py tests/test_signal_precheck.py tests/test_broker_portfolio_allocator.py tests/test_broker_slippage_cost.py tests/test_engine_metrics_summary_only.py tests/test_engine_one_stock.py -m unit -q
+python -m pytest tests/test_strategy_validation_service.py tests/test_web_exporter.py web/tests/test_library_regressions.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_session_exports.py tests/test_signal_processor_topn.py tests/test_net_value_merge.py tests/test_broker_plan.py tests/test_topn_trade_segments_summary.py -m integration -q
+python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py -m e2e -q
+```
 - `tests/test_runtime_cache_boundaries.py` 现继续冻结 consumer 层访问边界：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不应再直接读取裸 `result.data` / `result.artifacts`。
 - `tools/perf_smoke.py` 现优先比较 `profile.elapsed_sec`，并仅把外层 subprocess 总耗时作为附加观测值保留，减少 Windows 冷态启动抖动对性能 smoke 的误报。
 - `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure / run-start 摘要的局部重复已收口到私有 helper，但没有新增新的 app 分层。

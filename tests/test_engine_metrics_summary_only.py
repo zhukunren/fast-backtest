@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -12,6 +13,9 @@ if str(ROOT) not in sys.path:
 from backtest.engine_metrics import _backtest_results_summary_only_fastpath, backtest_results
 from core.constants import SIGNAL_COL_BUY, SIGNAL_COL_SELL
 from core.execution_policy import ExecutionPolicy
+
+
+pytestmark = pytest.mark.unit
 
 
 def test_backtest_results_summary_only_matches_full_metrics() -> None:

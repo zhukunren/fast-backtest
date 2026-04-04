@@ -3,12 +3,16 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.broker import BrokerConfig, SimpleBroker
+
+
+pytestmark = pytest.mark.unit
 
 
 def test_broker_slippage_not_double_counted() -> None:

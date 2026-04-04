@@ -5,6 +5,7 @@ from pathlib import Path
 
 import os
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -13,6 +14,9 @@ if str(ROOT) not in sys.path:
 import core.trade_state_machine as trade_state_machine
 from config import get_config
 from core.trade_state_machine import apply_trade_state_machine
+
+
+pytestmark = pytest.mark.unit
 
 
 def _build_dates(n: int) -> np.ndarray:

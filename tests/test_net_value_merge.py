@@ -20,6 +20,9 @@ from config import get_config
 from core.exceptions import DataValidationError
 
 
+pytestmark = pytest.mark.integration
+
+
 def _make_trading_df(dates, with_dup=False):
     df = pd.DataFrame(
         {
