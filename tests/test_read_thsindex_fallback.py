@@ -44,6 +44,22 @@ def _fake_read_sql(query, con=None, params=None):
     return _make_df()
 
 
+def test_build_thsindex_mysql_column_candidates_preserves_order_and_volume_fallback_chain() -> None:
+    candidates = market_data._build_ths_index_mysql_column_candidates(
+        ["ths_index_code", "close", "volume", "close", "VOLUME"]
+    )
+
+    assert candidates == [
+        ["trade_date", "ts_code", "close", "volume"],
+        ["trade_date", "ts_code", "close", "vol"],
+        ["trade_date", "ts_code", "close"],
+    ]
+
+
+def test_build_thsindex_mysql_column_candidates_returns_single_none_for_full_row_reads() -> None:
+    assert market_data._build_ths_index_mysql_column_candidates(None) == [None]
+
+
 def test_read_thsindex_mysql_fallback_promotes_vol_to_canonical_volume() -> None:
     cfg = SimpleNamespace(mysql=SimpleNamespace(ths_index_db="ths_index_daily"))
     queries: list[str] = []

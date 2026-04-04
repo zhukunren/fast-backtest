@@ -1403,3 +1403,14 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 MySQL 认证回退边界的一次低风险收口；没有增加系统复杂度，却把“何时允许 fallback”的规则固定下来了
+
+- 2026-04-05 Batch CX completed
+  - `data/market_data.py` 已把 THS 指数日线 MySQL 列候选链收口到单点 helper，避免 `read_thsindex_daily_from_mysql()` 继续内联维护“规范列 -> vol 回退 -> 去掉成交量”的候选顺序
+  - `data/market_data.py` 同步把大小写无关去重提取为共享 helper，复用到 daily/THS 两条列规范化路径，减少重复循环但不新增运行时层级
+  - `tests/test_read_thsindex_fallback.py` 已补两类守卫：候选链会稳定保持 `trade_date + ts_code + close + volume -> vol -> 无成交量` 顺序；全列读取请求只返回单个 `None` 候选，不会凭空扩展回退链
+  - 本轮没有改变 THS 指数读取主流程、没有新增数据源 facade，也没有修改列缺失后的最终报错语义；只是把已有候选构造规则收口成单点实现并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `4 passed`；`python -m pytest tests/test_read_daily_aliases.py -q` -> `2 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 THS 指数 MySQL 列回退边界的一次低风险收口；没有增加系统复杂度，却把候选顺序与去重规则固定下来了

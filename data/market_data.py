@@ -28,6 +28,18 @@ def _thsindex_member_table_name(ths_index_code: str) -> str:
     return str(ths_index_code or "").strip().lower().replace(".", "_")
 
 
+def _dedupe_requested_columns(raw_cols: list[str]) -> list[str]:
+    seen = set()
+    wanted_cols: list[str] = []
+    for c in raw_cols:
+        cl = str(c).lower()
+        if cl in seen:
+            continue
+        seen.add(cl)
+        wanted_cols.append(c)
+    return wanted_cols
+
+
 def _normalize_daily_requested_columns(columns: Optional[list[str]]) -> list[str]:
     if columns is None:
         return []
@@ -46,15 +58,7 @@ def _normalize_daily_requested_columns(columns: Optional[list[str]]) -> list[str
     if not any(str(c).lower() == "trade_date" for c in raw_cols):
         raw_cols.insert(0, "trade_date")
 
-    seen = set()
-    wanted_cols: list[str] = []
-    for c in raw_cols:
-        cl = str(c).lower()
-        if cl in seen:
-            continue
-        seen.add(cl)
-        wanted_cols.append(c)
-    return wanted_cols
+    return _dedupe_requested_columns(raw_cols)
 
 
 def _normalize_ths_index_requested_columns(
@@ -82,15 +86,39 @@ def _normalize_ths_index_requested_columns(
     if not any(str(c).lower() == "trade_date" for c in raw_cols):
         raw_cols.insert(0, "trade_date")
 
-    seen = set()
-    wanted: list[str] = []
-    for c in raw_cols:
-        cl = str(c).lower()
-        if cl in seen:
+    return _dedupe_requested_columns(raw_cols)
+
+
+def _build_ths_index_mysql_column_candidates(
+    columns: Optional[list[str]],
+) -> list[list[str] | None]:
+    if columns is None:
+        return [None]
+
+    raw_cols = _normalize_ths_index_requested_columns(columns, code_column="ts_code")
+    candidates: list[list[str]] = [raw_cols]
+
+    has_volume = any(str(c).lower() == "volume" for c in raw_cols)
+    has_vol = any(str(c).lower() == "vol" for c in raw_cols)
+    if has_volume and not has_vol:
+        candidates.append(
+            ["vol" if str(c).lower() == "volume" else c for c in raw_cols]
+        )
+    if has_volume:
+        candidates.append([c for c in raw_cols if str(c).lower() != "volume"])
+    if has_vol:
+        candidates.append([c for c in raw_cols if str(c).lower() != "vol"])
+
+    seen_candidates: set[tuple[str, ...]] = set()
+    out: list[list[str]] = []
+    for cols in candidates:
+        deduped_cols = _dedupe_requested_columns(cols)
+        key = tuple(str(c).lower() for c in deduped_cols)
+        if key in seen_candidates:
             continue
-        seen.add(cl)
-        wanted.append(c)
-    return wanted
+        seen_candidates.add(key)
+        out.append(deduped_cols)
+    return out
 
 
 def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[list[str]]) -> pd.DataFrame:
@@ -255,44 +283,7 @@ def read_thsindex_daily_from_mysql(
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
 
-    def _dedupe_cols(raw_cols: list[str]) -> tuple[list[str], str]:
-        seen = set()
-        wanted_cols: list[str] = []
-        for c in raw_cols:
-            cl = str(c).lower()
-            if cl in seen:
-                continue
-            seen.add(cl)
-            wanted_cols.append(c)
-        cols_sql = ", ".join([_quote_sql_identifier(c, kind="column") for c in wanted_cols])
-        return wanted_cols, cols_sql
-
-    col_candidates: list[list[str] | None] = []
-    if columns is None:
-        col_candidates = [None]
-    else:
-        raw_cols = _normalize_ths_index_requested_columns(columns, code_column="ts_code")
-
-        candidates: list[list[str]] = [raw_cols]
-        has_volume = any(str(c).lower() == "volume" for c in raw_cols)
-        has_vol = any(str(c).lower() == "vol" for c in raw_cols)
-        if has_volume and not has_vol:
-            raw_cols_alt = ["vol" if str(c).lower() == "volume" else c for c in raw_cols]
-            candidates.append(raw_cols_alt)
-        if has_volume:
-            raw_cols_no_volume = [c for c in raw_cols if str(c).lower() != "volume"]
-            candidates.append(raw_cols_no_volume)
-        if has_vol:
-            raw_cols_no_vol = [c for c in raw_cols if str(c).lower() != "vol"]
-            candidates.append(raw_cols_no_vol)
-
-        seen_candidates: set[tuple[str, ...]] = set()
-        for cols in candidates:
-            key = tuple(str(c).lower() for c in cols)
-            if key in seen_candidates:
-                continue
-            seen_candidates.add(key)
-            col_candidates.append(cols)
+    col_candidates = _build_ths_index_mysql_column_candidates(columns)
 
     where: list[str] = []
     params: dict[str, str] = {}
@@ -348,7 +339,8 @@ def read_thsindex_daily_from_mysql(
                 wanted_cols = None
                 cols_sql = "*"
             else:
-                wanted_cols, cols_sql = _dedupe_cols(raw_cols)
+                wanted_cols = _dedupe_requested_columns(raw_cols)
+                cols_sql = ", ".join([_quote_sql_identifier(c, kind="column") for c in wanted_cols])
             try:
                 df = _read_table(tname, cols_sql, wanted_cols)
                 used_table_name = tname

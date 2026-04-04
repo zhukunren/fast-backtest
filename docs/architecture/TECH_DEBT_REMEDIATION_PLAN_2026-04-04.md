@@ -580,4 +580,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 37` 已完成：
   - `data/mysql_support.py` 已把“主凭据与回退凭据是否相同”的判断收口到单点 helper，避免 `_get_mysql_engine()` 继续内联维护用户名/密码逐项比较逻辑。
   - `tests/test_mysql_support.py` 已补两类守卫：凭据比较 helper 的真假边界；本地文件凭据与主凭据相同的场景下，不会再次尝试 fallback engine。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` / `Batch CQ` / `Batch CR` / `Batch CS` / `Batch CT` / `Batch CU` / `Batch CV` / `Batch CW` 记录为准。
+- `Batch 38` 已完成：
+  - `data/market_data.py` 已把 THS 指数日线 MySQL 列候选链收口到单点 helper，避免 `read_thsindex_daily_from_mysql()` 继续内联维护“规范列 -> `vol` 回退 -> 去掉成交量”的候选顺序。
+  - `data/market_data.py` 同步提取大小写无关列去重 helper，复用到 daily/THS 两条列规范化路径，减少重复循环但不增加额外抽象层。
+  - `tests/test_read_thsindex_fallback.py` 已补守卫：候选链顺序会稳定保持为 `trade_date + ts_code + close + volume -> vol -> 无成交量`；全列读取请求只返回单个 `None` 候选，不会凭空扩展 MySQL 回退链。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` / `Batch CQ` / `Batch CR` / `Batch CS` / `Batch CT` / `Batch CU` / `Batch CV` / `Batch CW` / `Batch CX` 记录为准。
