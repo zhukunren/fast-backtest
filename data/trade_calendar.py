@@ -52,6 +52,21 @@ def _normalize_local_trade_calendar_frame(df: pd.DataFrame, *, path: Path) -> pd
     return df.sort_values("cal_date", kind="mergesort").reset_index(drop=True)
 
 
+def _format_offset_clamp_warning(
+    *,
+    stock_code: str | None,
+    start_day: pd.Timestamp,
+    end_day: pd.Timestamp,
+) -> str:
+    code_label = f" stock_code={stock_code}" if stock_code else ""
+    return (
+        "[WARN] offset_days 超出交易日历范围，已使用可用边界："
+        f"{code_label} "
+        f"start={start_day.strftime('%Y%m%d')} "
+        f"end={end_day.strftime('%Y%m%d')}"
+    )
+
+
 def _parse_date_yyyymmdd_or_iso(value):
     if value is None or value == "":
         return None
@@ -221,12 +236,12 @@ def compute_trade_date_offset(
             global _OFFSET_CLAMP_WARNED
             if not _OFFSET_CLAMP_WARNED:
                 _OFFSET_CLAMP_WARNED = True
-                code_label = f" stock_code={stock_code}" if stock_code else ""
                 print(
-                    "[WARN] offset_days 超出交易日历范围，已使用可用边界："
-                    f"{code_label} "
-                    f"start={trade_days[start_offset_idx].strftime('%Y%m%d')} "
-                    f"end={trade_days[end_offset_idx].strftime('%Y%m%d')}"
+                    _format_offset_clamp_warning(
+                        stock_code=stock_code,
+                        start_day=trade_days[start_offset_idx],
+                        end_day=trade_days[end_offset_idx],
+                    )
                 )
 
     return (
@@ -257,6 +272,7 @@ def get_trade_days_cached(
 
 
 __all__ = [
+    "_format_offset_clamp_warning",
     "_normalize_local_trade_calendar_frame",
     "compute_trade_date_offset",
     "get_trade_calendar",

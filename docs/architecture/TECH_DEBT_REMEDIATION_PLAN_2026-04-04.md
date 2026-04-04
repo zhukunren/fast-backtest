@@ -571,4 +571,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 34` 已完成：
   - `backtest/engine_one_stock_data.py` 已把单票读取的 symbol type 候选判定收口到单点 helper，避免 `_read_price_df()` 继续内联维护“何时尝试 index 回退”的分支规则。
   - 已新增 `tests/test_engine_one_stock_data_contract.py`，冻结三类边界：指数代码启发式判定、单票读取的 symbol type 候选顺序，以及缺行情错误 hint 的稳定识别语义。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` / `Batch CQ` / `Batch CR` / `Batch CS` / `Batch CT` 记录为准。
+- `Batch 35` 已完成：
+  - `data/trade_calendar.py` 已把 offset clamp 告警文本收口到单点 helper，避免 `compute_trade_date_offset()` 继续内联拼接告警字符串。
+  - 已新增 `tests/test_trade_calendar_offsets.py`，冻结五类边界：日期解析兼容输入、`offset_days<=0` 的原样返回、超出交易日历且未允许 clamp 的报错、允许 clamp 且开启日志时只告警一次、关闭日志时不输出告警。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` / `Batch CQ` / `Batch CR` / `Batch CS` / `Batch CT` / `Batch CU` 记录为准。
