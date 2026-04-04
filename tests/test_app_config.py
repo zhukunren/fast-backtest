@@ -85,3 +85,37 @@ def test_get_config_caches_until_reload(monkeypatch) -> None:
     assert first == "cfg-a"
     assert second == "cfg-a"
     assert third == "cfg-b"
+
+
+def test_load_config_prefers_config_local_ini_over_config_ini(monkeypatch, tmp_path: Path) -> None:
+    config_dir = tmp_path / "config"
+    repo_root = tmp_path / "repo"
+    config_dir.mkdir(parents=True)
+    repo_root.mkdir(parents=True)
+    (config_dir / "config.ini").write_text("[run]\nfast_pipeline = 0\n", encoding="utf-8")
+    (config_dir / "config.local.ini").write_text("[run]\nfast_pipeline = 1\n", encoding="utf-8")
+
+    monkeypatch.delenv("FAST_PIPELINE", raising=False)
+    monkeypatch.setattr(app_config, "_CONFIG_CACHE", None)
+    monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
+
+    cfg = app_config.get_config(reload=True)
+
+    assert cfg.run.fast_pipeline is True
+
+
+def test_load_config_prefers_env_over_config_local_ini(monkeypatch, tmp_path: Path) -> None:
+    config_dir = tmp_path / "config"
+    repo_root = tmp_path / "repo"
+    config_dir.mkdir(parents=True)
+    repo_root.mkdir(parents=True)
+    (config_dir / "config.ini").write_text("[run]\nfast_pipeline = 0\n", encoding="utf-8")
+    (config_dir / "config.local.ini").write_text("[run]\nfast_pipeline = 1\n", encoding="utf-8")
+
+    monkeypatch.setenv("FAST_PIPELINE", "0")
+    monkeypatch.setattr(app_config, "_CONFIG_CACHE", None)
+    monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
+
+    cfg = app_config.get_config(reload=True)
+
+    assert cfg.run.fast_pipeline is False

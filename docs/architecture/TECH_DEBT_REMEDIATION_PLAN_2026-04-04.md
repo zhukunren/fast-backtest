@@ -493,4 +493,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 8` 已完成：
   - `data/mysql_support.py` 已补边界说明：当前不是“没有连接池管理”，而是显式采用保守单连接池（`pool_size=1`, `max_overflow=0`）与 URL 级 engine cache。
   - `tests/test_mysql_support.py` 已补守卫，冻结两类行为：同 URL 复用同一 engine 且保留保守 pool 参数；发生 `access denied` 时允许回退到本地配置，并把成功的 fallback engine 缓存到 fallback URL。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` 记录为准。
+- `Batch 9` 已完成：
+  - `tests/test_app_config.py` 已补配置覆盖优先级守卫，冻结 `config.ini < config.local.ini < env` 这条既有配置口径。
+  - `README.md` 已补一行速查说明，明确建议的配置放置方式：团队默认值放 `config.ini`，本机覆盖放 `config.local.ini`，命令级强制覆盖再用环境变量。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` 记录为准。

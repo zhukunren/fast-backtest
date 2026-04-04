@@ -1112,3 +1112,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后重跑 `python tools/perf_smoke.py` -> `compare=0.086s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 MySQL 支撑层的一次低风险边界冻结；没有提高数据访问复杂度，却把“保守单连接池 + 明确 fallback”这条既有策略说清并锁定了
+
+- 2026-04-04 Batch BU completed
+  - `tests/test_app_config.py` 已补两类优先级守卫，冻结 `config.ini < config.local.ini < env` 这条既有覆盖口径
+  - `README.md` 已补配置速查说明：团队默认值放 `config.ini`，本机覆盖放 `config.local.ini`，当前命令必须强制覆盖的开关再放环境变量
+  - 本轮没有改动 `AppConfig`、`ConfigParser` 装载模型或 section builder 结构；只是把已有三层覆盖规则补成显式测试与简明文档
+  - 本轮 targeted regression：`python -m pytest tests/test_app_config.py tests/test_config_sections.py -q` -> `28 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.106s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对配置层复杂度的一次低风险收口；没有引入新配置框架，却把三层覆盖的真实优先级说清并冻结成可回归验证的契约
