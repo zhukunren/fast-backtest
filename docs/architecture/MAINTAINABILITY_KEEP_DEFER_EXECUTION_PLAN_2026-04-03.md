@@ -1082,3 +1082,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.094s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 Web 进度全局态的一次低风险收口；没有改变后台线程模型，但缩小了轮询读侧误改内部状态的竞态面
+
+- 2026-04-04 Batch BR completed
+  - `strategies/strategy_loader.py` 已补 contract 边界说明：`validate_strategy()` 只校验静态 `STRATEGY_META`，不会在加载时执行 `trade_function()` 做行为级验证
+  - `tests/test_strategy_loader_contract.py` 已新增守卫：含“运行即抛错”`trade_function()` 的合法策略模块仍应被成功加载，只有调用 `trade_function()` 本身时才允许触发该异常
+  - 本轮没有把加载器升级成更重的行为验证器，也没有把 `trade_function` smoke/check 挂到普通导入链上；行为级验证仍保留给专门的 strategy validation 流程
+  - 本轮 targeted regression：`python -m pytest tests/test_strategy_loader_contract.py tests/test_tool_entrypoints.py -q` -> `9 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.101s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对“策略加载 vs 行为验真”边界的一次低风险冻结；没有增加导入链复杂度，却降低了未来把重验证误塞进加载器的风险

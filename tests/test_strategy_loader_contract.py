@@ -122,3 +122,26 @@ def test_load_strategy_allows_external_path_with_explicit_opt_in(caplog: pytest.
 
     assert result["score"].tolist() == [1.0]
     assert "loading_strategy_outside_repo" in caplog.text
+
+
+def test_load_strategy_does_not_execute_trade_function_during_contract_validation(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "no_behavior_validation_during_load.py"
+    strategy_path.write_text(
+        "from __future__ import annotations\n\n"
+        "import pandas as pd\n\n"
+        "from strategies.base import BaseStrategy\n\n"
+        "class Strategy(BaseStrategy):\n"
+        "    STRATEGY_META = {\n"
+        "        'sort_spec': ['-score'],\n"
+        "        'portfolio_num_j': 1,\n"
+        "        'portfolio_num_i': 1,\n"
+        "    }\n\n"
+        "    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:\n"
+        "        raise RuntimeError('trade_function should not run during load')\n",
+        encoding="utf-8",
+    )
+
+    strategy = load_strategy(str(strategy_path))
+
+    with pytest.raises(RuntimeError, match="should not run during load"):
+        strategy.trade_function(pd.DataFrame())

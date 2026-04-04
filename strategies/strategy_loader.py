@@ -108,7 +108,13 @@ def load_strategy(module_path: str) -> BaseStrategy:
 
 
 def validate_strategy(strategy: BaseStrategy) -> None:
-    """验证策略是否符合接口规范"""
+    """
+    Validate the static strategy contract exposed by ``STRATEGY_META``.
+
+    This loader intentionally does not execute ``trade_function()``. Behavioral
+    validation stays in the dedicated strategy-validation flow so ordinary
+    imports and worker warmup do not become heavier or more side-effect-prone.
+    """
     meta = strategy.STRATEGY_META
     required_keys = ['sort_spec', 'portfolio_num_j', 'portfolio_num_i']
 
