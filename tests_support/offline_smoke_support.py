@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from contextlib import contextmanager
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -10,6 +10,8 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_ROOT = ROOT / "tests_support" / "fixtures" / "offline_smoke"
 OFFLINE_SMOKE_STOCK_CODE = "300001.SZ"
+
+from .env import temporary_env
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,74 +29,82 @@ def prepare_sample_data(sample_dir: Path) -> None:
     shutil.copytree(FIXTURE_ROOT / "prices", sample_dir / "prices", dirs_exist_ok=True)
 
 
-def _set_env(sample_dir: Path, *, profile_timing: bool = False) -> None:
-    os.environ["LOCAL_DATA_DIR"] = str(sample_dir.resolve())
-    os.environ["STRATEGY_MODULE"] = "strategies.builtin.offline_smoke"
-    os.environ["FAST_PIPELINE"] = "1"
-    os.environ["COMPUTE_METRICS"] = "1"
-    os.environ["RUN_QUIET"] = "1"
-    os.environ["PROFILE_TIMING"] = "1" if profile_timing else "0"
-    os.environ["PLOT_NET_VALUE"] = "0"
-    os.environ["CLEAR_OUTPUTS"] = "1"
-    os.environ["CLEAR_ALL_TABLES"] = "0"
-    os.environ["STATE_MACHINE_JIT"] = "0"
-    os.environ["NET_VALUE_JIT"] = "0"
-    os.environ["N_JOBS"] = "1"
-    os.environ["OFFSET_DAYS"] = "0"
-    os.environ["CHECK_TRADE_CALENDAR"] = "0"
-    os.environ["PORTFOLIO_ENGINE"] = "legacy"
-    os.environ["PYDANTIC_VALIDATE"] = "1"
-    os.environ["PYDANTIC_VALIDATE_SAMPLE"] = "50"
+def _build_env_overrides(sample_dir: Path, *, profile_timing: bool = False) -> dict[str, str]:
+    return {
+        "LOCAL_DATA_DIR": str(sample_dir.resolve()),
+        "STRATEGY_MODULE": "strategies.builtin.offline_smoke",
+        "FAST_PIPELINE": "1",
+        "COMPUTE_METRICS": "1",
+        "RUN_QUIET": "1",
+        "PROFILE_TIMING": "1" if profile_timing else "0",
+        "PLOT_NET_VALUE": "0",
+        "CLEAR_OUTPUTS": "1",
+        "CLEAR_ALL_TABLES": "0",
+        "STATE_MACHINE_JIT": "0",
+        "NET_VALUE_JIT": "0",
+        "N_JOBS": "1",
+        "OFFSET_DAYS": "0",
+        "CHECK_TRADE_CALENDAR": "0",
+        "PORTFOLIO_ENGINE": "legacy",
+        "PYDANTIC_VALIDATE": "1",
+        "PYDANTIC_VALIDATE_SAMPLE": "50",
+    }
 
 
 def resolve_tmp_root() -> Path:
     override = str(os.environ.get("OFFLINE_SMOKE_TMP_ROOT") or "").strip()
-    tmp_root = Path(override) if override else ROOT / "_pytest_tmp"
-    tmp_root.mkdir(parents=True, exist_ok=True)
-    return tmp_root
+    if override:
+        try:
+            tmp_root = Path(override)
+            tmp_root.mkdir(parents=True, exist_ok=True)
+            return tmp_root
+        except Exception:
+            pass
+
+    candidates = (
+        Path.home() / ".codex" / "memories" / "_pytest_tmp",
+        Path(tempfile.gettempdir()) / "backtest_pytest_tmp",
+        ROOT / "_pytest_tmp",
+    )
+    last_error: Exception | None = None
+    for tmp_root in candidates:
+        try:
+            tmp_root.mkdir(parents=True, exist_ok=True)
+            return tmp_root
+        except Exception as exc:
+            last_error = exc
+    raise RuntimeError(f"unable to create offline smoke tmp root: {last_error}")
 
 
-@contextmanager
 def with_test_env(sample_dir: Path, *, profile_timing: bool = False):
-    keys = [
-        "LOCAL_DATA_DIR",
-        "STRATEGY_MODULE",
-        "FAST_PIPELINE",
-        "COMPUTE_METRICS",
-        "RUN_QUIET",
-        "PROFILE_TIMING",
-        "PLOT_NET_VALUE",
-        "CLEAR_OUTPUTS",
-        "CLEAR_ALL_TABLES",
-        "STATE_MACHINE_JIT",
-        "NET_VALUE_JIT",
-        "N_JOBS",
-        "OFFSET_DAYS",
-        "CHECK_TRADE_CALENDAR",
-        "PORTFOLIO_ENGINE",
-        "PYDANTIC_VALIDATE",
-        "PYDANTIC_VALIDATE_SAMPLE",
-    ]
-    old_env = {k: os.environ.get(k) for k in keys}
-    _set_env(sample_dir, profile_timing=profile_timing)
+    return temporary_env(_build_env_overrides(sample_dir, profile_timing=profile_timing))
 
-    from config import get_config
 
-    get_config(reload=True)
-    try:
-        yield
-    finally:
-        for k, v in old_env.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-        get_config(reload=True)
+def _allocate_sample_dir() -> Path:
+    roots = []
+    preferred_root = resolve_tmp_root()
+    roots.append(preferred_root)
+    fallback_root = Path.home() / ".codex" / "memories" / "_pytest_tmp"
+    if fallback_root != preferred_root:
+        roots.append(fallback_root)
+    temp_root = Path(tempfile.gettempdir()) / "backtest_pytest_tmp"
+    if temp_root not in roots:
+        roots.append(temp_root)
+
+    last_error: Exception | None = None
+    for root in roots:
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            sample_dir = root / f"offline_smoke_{uuid4().hex}"
+            sample_dir.mkdir(parents=True, exist_ok=False)
+            return sample_dir
+        except Exception as exc:
+            last_error = exc
+    raise RuntimeError(f"unable to allocate offline smoke sample dir: {last_error}")
 
 
 def run_offline_smoke_backtest(*, profile_timing: bool = False) -> OfflineSmokeRun:
-    sample_dir = resolve_tmp_root() / f"offline_smoke_{uuid4().hex}"
-    sample_dir.mkdir(parents=True, exist_ok=False)
+    sample_dir = _allocate_sample_dir()
     try:
         prepare_sample_data(sample_dir)
         with with_test_env(sample_dir, profile_timing=profile_timing):

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import os
+import shutil
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from tests_support import temporary_env, write_local_market_dataset
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -18,9 +19,6 @@ pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
 
 def _prepare_sample_data(sample_dir: Path) -> None:
-    prices_dir = sample_dir / "prices"
-    prices_dir.mkdir(parents=True, exist_ok=True)
-
     trade_days = pd.bdate_range("2025-01-02", "2025-01-31")
     x = np.arange(len(trade_days), dtype=float)
 
@@ -31,7 +29,7 @@ def _prepare_sample_data(sample_dir: Path) -> None:
     low = np.minimum(open_, close) * 0.99
     volume = 1_000_000 + (x.astype(int) % 10) * 10_000
 
-    pd.DataFrame(
+    price_df = pd.DataFrame(
         {
             "trade_date": trade_days.strftime("%Y%m%d"),
             "stock_code": stock_code,
@@ -41,100 +39,75 @@ def _prepare_sample_data(sample_dir: Path) -> None:
             "close": close.round(4),
             "volume": volume.astype(int),
         }
-    ).to_csv(prices_dir / f"{stock_code}.csv", index=False)
-
-    pd.DataFrame({"stock_code": [stock_code], "stock_name": ["SMOKE_SINGLE"]}).to_csv(
-        sample_dir / "stock_basic.csv",
-        index=False,
     )
-    pd.DataFrame({"cal_date": trade_days.strftime("%Y%m%d")}).to_csv(
-        sample_dir / "trade_calendar.csv",
-        index=False,
+    write_local_market_dataset(
+        sample_dir,
+        price_frames={stock_code: price_df},
+        stock_rows=[{"stock_code": stock_code, "stock_name": "SMOKE_SINGLE"}],
+        trade_days=trade_days,
     )
 
 
 @contextmanager
 def _with_env(sample_dir: Path):
-    keys = [
-        "LOCAL_DATA_DIR",
-        "STRATEGY_MODULE",
-        "RUN_MODE",
-        "DEFAULT_STOCK_CODE",
-        "FAST_PIPELINE",
-        "COMPUTE_METRICS",
-        "PLOT_NET_VALUE",
-        "CLEAR_OUTPUTS",
-        "CLEAR_ALL_TABLES",
-        "STATE_MACHINE_JIT",
-        "NET_VALUE_JIT",
-        "N_JOBS",
-        "OFFSET_DAYS",
-        "CHECK_TRADE_CALENDAR",
-        "PORTFOLIO_ENGINE",
-        "RUN_QUIET",
-    ]
-    old_env = {k: os.environ.get(k) for k in keys}
-    os.environ["LOCAL_DATA_DIR"] = str(sample_dir.resolve())
-    os.environ["STRATEGY_MODULE"] = "strategies.builtin.offline_smoke"
-    os.environ["RUN_MODE"] = "single"
-    os.environ["DEFAULT_STOCK_CODE"] = "300001.SZ"
-    os.environ["FAST_PIPELINE"] = "1"
-    os.environ["COMPUTE_METRICS"] = "1"
-    os.environ["PLOT_NET_VALUE"] = "0"
-    os.environ["CLEAR_OUTPUTS"] = "0"
-    os.environ["CLEAR_ALL_TABLES"] = "0"
-    os.environ["STATE_MACHINE_JIT"] = "0"
-    os.environ["NET_VALUE_JIT"] = "0"
-    os.environ["N_JOBS"] = "1"
-    os.environ["OFFSET_DAYS"] = "0"
-    os.environ["CHECK_TRADE_CALENDAR"] = "0"
-    os.environ["PORTFOLIO_ENGINE"] = "legacy"
-    os.environ["RUN_QUIET"] = "1"
-
-    from config import get_config
-
-    get_config(reload=True)
-    try:
+    with temporary_env(
+        {
+            "LOCAL_DATA_DIR": str(sample_dir.resolve()),
+            "STRATEGY_MODULE": "strategies.builtin.offline_smoke",
+            "RUN_MODE": "single",
+            "DEFAULT_STOCK_CODE": "300001.SZ",
+            "FAST_PIPELINE": "1",
+            "COMPUTE_METRICS": "1",
+            "PLOT_NET_VALUE": "0",
+            "CLEAR_OUTPUTS": "0",
+            "CLEAR_ALL_TABLES": "0",
+            "STATE_MACHINE_JIT": "0",
+            "NET_VALUE_JIT": "0",
+            "N_JOBS": "1",
+            "OFFSET_DAYS": "0",
+            "CHECK_TRADE_CALENDAR": "0",
+            "PORTFOLIO_ENGINE": "legacy",
+            "RUN_QUIET": "1",
+        }
+    ):
         yield
+
+
+def test_e2e_smoke_single_mode_runs_full_pipeline():
+    sample_dir = Path.home() / ".codex" / "memories" / "e2e_single_sample"
+    if sample_dir.exists():
+        shutil.rmtree(sample_dir, ignore_errors=True)
+    try:
+        _prepare_sample_data(sample_dir)
+
+        with _with_env(sample_dir):
+            from backtest.portfolio_runner import run_portfolio_backtest_result
+            from config import get_config
+            from core.execution_policy import get_execution_policy
+            from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
+            from strategies import load_strategy
+
+            cfg = get_config(reload=True)
+            strategy = load_strategy(cfg.strategy.module)
+            spec = get_strategy_spec(module=strategy)
+            execution_policy = get_execution_policy(cfg)
+            risk_cfg = get_strategy_risk_config(module=strategy)
+
+            result = run_portfolio_backtest_result(
+                "20250102",
+                "20250131",
+                trade_func=strategy.trade_function,
+                cfg=cfg,
+                spec=spec,
+                execution_policy=execution_policy,
+                risk_cfg=risk_cfg,
+                strategy=strategy,
+            )
+            merged_df = result.merged_df_or_none()
+
+            assert isinstance(merged_df, pd.DataFrame)
+            assert not merged_df.empty
+            assert "sum_net_value" in merged_df.columns
+            assert "trade_date" in merged_df.columns
     finally:
-        for k, v in old_env.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-        get_config(reload=True)
-
-
-def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path):
-    sample_dir = tmp_path / "e2e_single"
-    _prepare_sample_data(sample_dir)
-
-    with _with_env(sample_dir):
-        from backtest.portfolio_runner import run_portfolio_backtest_result
-        from config import get_config
-        from core.execution_policy import get_execution_policy
-        from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
-        from strategies import load_strategy
-
-        cfg = get_config(reload=True)
-        strategy = load_strategy(cfg.strategy.module)
-        spec = get_strategy_spec(module=strategy)
-        execution_policy = get_execution_policy(cfg)
-        risk_cfg = get_strategy_risk_config(module=strategy)
-
-        result = run_portfolio_backtest_result(
-            "20250102",
-            "20250131",
-            trade_func=strategy.trade_function,
-            cfg=cfg,
-            spec=spec,
-            execution_policy=execution_policy,
-            risk_cfg=risk_cfg,
-            strategy=strategy,
-        )
-        merged_df = result.merged_df_or_none()
-
-        assert isinstance(merged_df, pd.DataFrame)
-        assert not merged_df.empty
-        assert "sum_net_value" in merged_df.columns
-        assert "trade_date" in merged_df.columns
+        shutil.rmtree(sample_dir, ignore_errors=True)

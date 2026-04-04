@@ -1028,3 +1028,16 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
   - 必跑验证：`python tests/test_offline_smoke.py` 在设置 `OFFLINE_SMOKE_TMP_ROOT` 后通过；`python tools/perf_smoke.py` 在设置 `OFFLINE_SMOKE_TMP_ROOT`、`PERF_SMOKE_TMP_ROOT` 与 `PERF_SMOKE_OUTPUT_ROOT` 后 `compare=0.062s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：`T1-2` 这条 allocator 热路径可读性主线在当前“低风险、单文件、私有 helper 收口”的范围内可视为完成；后续默认不再主动拆这条线，除非出现新的真实语义痛点或回归证据
+
+- 2026-04-04 Batch BM completed
+  - 已新增 `docs/architecture/TECH_DEBT_REMEDIATION_PLAN_2026-04-04.md`，把本轮技术债清单逐项审计为 `confirmed/partial/stale`，并明确“先清测试/文档、后碰运行时”的批次顺序；执行前提已显式写为“不增加系统复杂度 + 默认性能余量紧张”
+  - `docs/README.md` 与 `docs/architecture/README.md` 已同步索引新文档，主计划仍保持 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 为唯一生效高层约束
+  - `tests_support/__init__.py` 已切到 lazy re-export，`import tests_support.offline_smoke_support` 不会再因包级导出提前拉起 `pandas`
+  - 已保留并继续使用 `tests_support/env.py` 与 `tests_support/local_data.py` 两个共享 helper，代表性测试 `tests/test_basic.py`、`tests/test_e2e_smoke_single_mode.py`、`tests/test_factor_runner_offline.py`、`tests/test_end_to_end_consistency.py` 与 `tests_support/offline_smoke_support.py` 已收口环境变量 restore / 本地 CSV 样板重复
+  - 已新增 `tests/test_tests_support_helpers.py`，冻结 `temporary_env()` 的 restore/reload 语义与 `write_local_market_dataset()` 的本地样本写盘契约
+  - `tests/test_basic.py` 现不再在 import 阶段污染 `FAST_PIPELINE`；固定样本目录改到可写 temp 路径，并在样本已存在时跳过重复重写
+  - `tests_support/offline_smoke_support.py` 现会在 `_pytest_tmp` / perf smoke 指定路径 ACL 不可写时自动回退到可写 tmp root，减少 Windows 本地回归因目录权限失败
+  - 本轮 targeted regression：`python -m pytest tests/test_tests_support_helpers.py tests/test_basic.py tests/test_e2e_smoke_single_mode.py tests/test_factor_runner_offline.py tests/test_end_to_end_consistency.py tests/test_documentation_contracts.py tests/test_import_boundaries.py::test_offline_smoke_support_import_stays_lightweight -q` -> `17 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.104s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是一批纯“测试基础设施 + 文档索引 + Windows 本地可执行性”清债，不触碰生产热路径，却显著降低了后续继续清债时的摩擦成本

@@ -3,28 +3,22 @@
 """
 from __future__ import annotations
 
-import os
 import sys
+import tempfile
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from tests_support import temporary_env, write_local_market_dataset
 
 # 确保项目根路径在 sys.path（兼容直接运行 python tests/test_basic.py）
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# 设置测试环境
-os.environ["FAST_PIPELINE"] = "1"
-
-
 def _prepare_sample_data(sample_dir: Path) -> None:
-    prices_dir = sample_dir / "prices"
-    prices_dir.mkdir(parents=True, exist_ok=True)
-
     trade_days = pd.bdate_range("2024-01-02", "2024-06-28")
     x = np.arange(len(trade_days), dtype=float)
 
@@ -47,54 +41,38 @@ def _prepare_sample_data(sample_dir: Path) -> None:
             "volume": volume.astype(int),
         }
     )
-    price_df.to_csv(prices_dir / f"{stock_code}.csv", index=False)
-
-    stock_basic_df = pd.DataFrame(
-        {
-            "stock_code": [stock_code],
-            "stock_name": ["BASIC_TEST"],
-        }
+    write_local_market_dataset(
+        sample_dir,
+        price_frames={stock_code: price_df},
+        stock_rows=[{"stock_code": stock_code, "stock_name": "BASIC_TEST"}],
+        trade_days=trade_days,
     )
-    stock_basic_df.to_csv(sample_dir / "stock_basic.csv", index=False)
-
-    trade_cal_df = pd.DataFrame(
-        {
-            "cal_date": trade_days.strftime("%Y%m%d"),
-        }
-    )
-    trade_cal_df.to_csv(sample_dir / "trade_calendar.csv", index=False)
 
 
 @lru_cache(maxsize=1)
 def _get_sample_dir() -> Path:
-    sample_dir = ROOT / "_pytest_tmp" / "test_basic_sample"
+    sample_dir = Path(tempfile.gettempdir()) / "backtest_test_basic_sample"
     sample_dir.mkdir(parents=True, exist_ok=True)
-    _prepare_sample_data(sample_dir)
+    if not (
+        (sample_dir / "stock_basic.csv").is_file()
+        and (sample_dir / "trade_calendar.csv").is_file()
+        and (sample_dir / "prices" / "300001.SZ.csv").is_file()
+    ):
+        _prepare_sample_data(sample_dir)
     return sample_dir
 
 
 @contextmanager
 def _with_local_test_env():
-    env_keys = ["LOCAL_DATA_DIR", "STRATEGY_MODULE", "OFFSET_DAYS", "FAST_PIPELINE"]
-    old_env = {k: os.environ.get(k) for k in env_keys}
-
-    os.environ["LOCAL_DATA_DIR"] = str(_get_sample_dir())
-    os.environ["STRATEGY_MODULE"] = "strategies.builtin.offline_smoke"
-    os.environ["OFFSET_DAYS"] = "0"
-    os.environ["FAST_PIPELINE"] = "1"
-
-    from config import get_config
-
-    get_config(reload=True)
-    try:
+    with temporary_env(
+        {
+            "LOCAL_DATA_DIR": str(_get_sample_dir()),
+            "STRATEGY_MODULE": "strategies.builtin.offline_smoke",
+            "OFFSET_DAYS": "0",
+            "FAST_PIPELINE": "1",
+        }
+    ):
         yield
-    finally:
-        for k, v in old_env.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-        get_config(reload=True)
 
 
 def test_imports() -> None:

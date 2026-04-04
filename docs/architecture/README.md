@@ -4,28 +4,29 @@
 
 1. `docs/architecture/CURRENT_ARCHITECTURE.md`（当前真实架构，持续维护）
 2. `docs/architecture/REFACTOR_SUMMARY_2026-03-09.md`（本轮重构结果汇总）
-3. `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`（当前生效的可维护性保留/延期执行计划，文末含 2026-04-04 审计后的剩余技术债清理主线）
-4. `docs/architecture/REFACTOR_ROADMAP_2026-03-20.md`（当前增量重构路线图与实施状态）
-5. `docs/architecture/REMEDIATION_EXECUTION_PLAN_2026-04-02.md`（2026-04-02 高风险修复执行记录与阶段验证结果）
-6. `docs/architecture/BOUNDARY_SLIMMING_EXECUTION_PLAN_2026-04-02.md`（research 隔离、AI/Web 边界收口与守卫测试执行记录）
-7. `docs/architecture/RESEARCH_SUBSYSTEM_ISOLATION_PLAN_2026-04-02.md`（research 子系统独立入口、依赖入口、输出根与边界守卫执行记录）
-8. `docs/architecture/RESEARCH_API_BOUNDARY_CLEANUP_PLAN_2026-04-02.md`（research 兼容壳删除与显式 result API 收口执行记录）
-9. `docs/architecture/RESULT_CONTRACT_HARDENING_PLAN_2026-04-02.md`（result contract 集中定义、显式工厂与 app/web 严格输入边界执行记录）
-10. `docs/architecture/ARTIFACT_BOUNDARY_FREEZE_PLAN_2026-04-03.md`（PortfolioArtifacts 瘦身、结果访问器统一与 public API 冻结执行记录）
-11. `docs/architecture/EXECUTION_SEMANTICS_AND_VALIDATED_PACKAGE_PLAN_2026-04-03.md`（执行语义 helper 收口与 `strategies.validated` 包命名清理执行记录）
-12. `docs/architecture/STAGE_BOUNDARY_AND_PERF_FREEZE_PLAN_2026-04-03.md`（组合阶段计算/输出副作用拆分与 profiling/perf freeze 执行计划）
-13. `docs/architecture/SIGNAL_EVALUATION_OUTPUT_AND_HOTPATH_OPT_PLAN_2026-04-03.md`（signal/evaluation 输出收口与热路径优化执行计划）
-14. `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md`（启动链优化与包边界瘦身执行计划）
-15. `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md`（`core` facade 瘦身与 `core.schema` 轻/重分层执行记录）
-16. `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md`（`engine_one_stock` / `engine_batch` / `engine_metrics` 热路径拆分执行记录）
-17. `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md`（`portfolio_runner` 冷启动导入回收、fast_pipeline 副作用清理与单标的热路径性能回收记录）
-18. `docs/architecture/IMPORT_BOUNDARY_AND_HOTPATH_API_CLEANUP_PLAN_2026-04-03.md`（`portfolio_runner` facade 与 `backtest` 根包兼容导出删除记录）
-19. `docs/architecture/SYSTEM_SLIMDOWN_MAINLINE_PLAN_2026-04-03.md`（系统瘦身主线：`session_overrides` 删除与 Web artifacts helper 收口记录）
-20. `docs/architecture/WEB_EXECUTION_CHAIN_SLIMDOWN_PLAN_2026-04-03.md`（Web 批跑 / 策略库共享执行链收口记录）
-21. `docs/architecture/SERVICE_LAYER_SLIMDOWN_PLAN_2026-04-03.md`（session metadata 收口与 strategy validation 服务拆分执行记录）
-22. `docs/handbook.md`（使用手册 + 主调用链）
-23. `docs/graphs/`（generated / historical snapshots，可能仍包含已删除 facade）
-24. `docs/architecture/LAYERED_REFACTOR_2026-03-04.md`（历史重构分析）
+3. `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`（当前生效的可维护性保留/延期执行计划）
+4. `docs/architecture/TECH_DEBT_REMEDIATION_PLAN_2026-04-04.md`（2026-04-04 技术债审计 + 细化执行方案；明确哪些债务真实存在、哪些已过时，以及“先清测试/文档、后碰运行时”的批次顺序）
+5. `docs/architecture/REFACTOR_ROADMAP_2026-03-20.md`（当前增量重构路线图与实施状态）
+6. `docs/architecture/REMEDIATION_EXECUTION_PLAN_2026-04-02.md`（2026-04-02 高风险修复执行记录与阶段验证结果）
+7. `docs/architecture/BOUNDARY_SLIMMING_EXECUTION_PLAN_2026-04-02.md`（research 隔离、AI/Web 边界收口与守卫测试执行记录）
+8. `docs/architecture/RESEARCH_SUBSYSTEM_ISOLATION_PLAN_2026-04-02.md`（research 子系统独立入口、依赖入口、输出根与边界守卫执行记录）
+9. `docs/architecture/RESEARCH_API_BOUNDARY_CLEANUP_PLAN_2026-04-02.md`（research 兼容壳删除与显式 result API 收口执行记录）
+10. `docs/architecture/RESULT_CONTRACT_HARDENING_PLAN_2026-04-02.md`（result contract 集中定义、显式工厂与 app/web 严格输入边界执行记录）
+11. `docs/architecture/ARTIFACT_BOUNDARY_FREEZE_PLAN_2026-04-03.md`（PortfolioArtifacts 瘦身、结果访问器统一与 public API 冻结执行记录）
+12. `docs/architecture/EXECUTION_SEMANTICS_AND_VALIDATED_PACKAGE_PLAN_2026-04-03.md`（执行语义 helper 收口与 `strategies.validated` 包命名清理执行记录）
+13. `docs/architecture/STAGE_BOUNDARY_AND_PERF_FREEZE_PLAN_2026-04-03.md`（组合阶段计算/输出副作用拆分与 profiling/perf freeze 执行计划）
+14. `docs/architecture/SIGNAL_EVALUATION_OUTPUT_AND_HOTPATH_OPT_PLAN_2026-04-03.md`（signal/evaluation 输出收口与热路径优化执行计划）
+15. `docs/architecture/STARTUP_IMPORT_AND_BOUNDARY_SLIMMING_PLAN_2026-04-03.md`（启动链优化与包边界瘦身执行计划）
+16. `docs/architecture/CORE_SURFACE_AND_SCHEMA_SPLIT_PLAN_2026-04-03.md`（`core` facade 瘦身与 `core.schema` 轻/重分层执行记录）
+17. `docs/architecture/ENGINE_HOTPATH_SPLIT_PLAN_2026-04-03.md`（`engine_one_stock` / `engine_batch` / `engine_metrics` 热路径拆分执行记录）
+18. `docs/architecture/ENGINE_HOTPATH_PERF_RECOVERY_PLAN_2026-04-03.md`（`portfolio_runner` 冷启动导入回收、fast_pipeline 副作用清理与单标的热路径性能回收记录）
+19. `docs/architecture/IMPORT_BOUNDARY_AND_HOTPATH_API_CLEANUP_PLAN_2026-04-03.md`（`portfolio_runner` facade 与 `backtest` 根包兼容导出删除记录）
+20. `docs/architecture/SYSTEM_SLIMDOWN_MAINLINE_PLAN_2026-04-03.md`（系统瘦身主线：`session_overrides` 删除与 Web artifacts helper 收口记录）
+21. `docs/architecture/WEB_EXECUTION_CHAIN_SLIMDOWN_PLAN_2026-04-03.md`（Web 批跑 / 策略库共享执行链收口记录）
+22. `docs/architecture/SERVICE_LAYER_SLIMDOWN_PLAN_2026-04-03.md`（session metadata 收口与 strategy validation 服务拆分执行记录）
+23. `docs/handbook.md`（使用手册 + 主调用链）
+24. `docs/graphs/`（generated / historical snapshots，可能仍包含已删除 facade）
+25. `docs/architecture/LAYERED_REFACTOR_2026-03-04.md`（历史重构分析）
 
 当前回测核心链路（简版）：
 
@@ -40,6 +41,7 @@ strategies (signal)
 说明：
 
 - 2026-04 那组“全面架构改造”长文档已删除；当前需要执行的计划以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 为准。
+- 技术债清单的逐项真伪审计与细化批次顺序，统一收口到 `docs/architecture/TECH_DEBT_REMEDIATION_PLAN_2026-04-04.md`；主计划仍只保留“做/不做什么”的高层约束。
 - 单票与批量入口已收口到 `engine_one_stock.py`、`engine_batch.py`；组合编排在 `portfolio_runner.py` 内部完成信号阶段与组合阶段调度。
 - 组合编排入口在 `backtest/portfolio_runner.py`，single 模式在 `backtest/single_runner.py`。
 - `app/__init__.py:run_application()` 现只做薄入口，主执行链通过 `app/backtest_session_service.py` 协调 `runtime_bootstrap_service.py`、`diagnostics_service.py`、`run_summary_service.py` 与运行元数据写入。

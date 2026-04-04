@@ -1,0 +1,475 @@
+# 技术债清理细化方案（2026-04-04）
+
+本文件是 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的配套细化文档，不替代当前生效主计划。
+
+用途只有两个：
+
+1. 把 2026-04-04 这轮“技术债清单”先做一遍审计，区分“真实存在 / 部分成立 / 已过时”。
+2. 在“**不增加系统复杂度**、**默认性能余量紧张**”前提下，给出可以逐步落地的低风险执行顺序。
+
+---
+
+## 1. 本轮硬约束
+
+### 1.1 绝对前提
+
+- 不新增框架层、manager 层、pipeline 层、container 层。
+- 不为了“统一抽象”而把热路径重新包一层。
+- 不把当前单文件主编排链拆成多级跳转。
+- 不以牺牲启动时间、单次回测延迟、内存占用为代价换“结构更漂亮”。
+
+### 1.2 默认性能假设
+
+- 默认假设系统性能余量紧张。
+- 任何清债动作都优先选择：
+  - 删除重复代码；
+  - 收口测试辅助；
+  - 增加守卫测试；
+  - 补文档与边界说明；
+  - 在单文件内提炼私有 helper。
+- 默认不做：
+  - 全量接口抽象；
+  - 跨模块重新分层；
+  - 运行期额外代理对象；
+  - 带额外序列化/拷贝成本的统一中间层。
+
+### 1.3 判定规则
+
+原始清单里的每一项按以下三类处理：
+
+- `confirmed`：问题真实存在，且当前代码仍能看到。
+- `partial`：问题方向基本对，但表述过时、文件路径不准，或风险比原描述小。
+- `stale`：当前仓库里已经修过，或原描述已不再成立。
+
+只有 `confirmed` / `partial` 才进入后续清理池；`stale` 只保留审计记录，不再立项。
+
+---
+
+## 2. 审计结论总览
+
+### 2.1 真实需要继续清的主线
+
+以下主线确认存在，且值得进入后续批次：
+
+1. **测试环境变量管理仍然分散**
+   - 多个测试文件仍手工写 `os.environ[...] = ...` + restore 逻辑。
+   - 这类代码既重复，也容易遗漏 `get_config(reload=True)`。
+
+2. **测试本地样本生成存在重复样板**
+   - 多个测试文件重复写 `prices/stock_basic/trade_calendar.csv` 样板。
+   - 这类重复很适合收口到 `tests_support/`，而且不会触碰生产热路径。
+
+3. **部分运行时缓存仍是进程级全局状态**
+   - `core/reset_registry.py`
+   - `backtest/signal/board_cache.py`
+   - `core/market_timing.py`
+   - 这类全局状态并非马上要“架构重做”，但必须继续靠 reset 入口和守卫测试冻结边界。
+
+4. **批量回测多进程/多线程分支依然复杂**
+   - `backtest/engine_batch.py`
+   - `backtest/engine_batch_worker.py`
+   - 这是实债，但属于高风险区，不适合第一批直接动主执行链。
+
+5. **AI 迭代引擎仍然过重**
+   - `ai/iteration_engine.py` 仍是 700+ 行单文件编排。
+   - 这是结构债，但当前不应为了拆文件而引入新的 AI orchestration 层。
+
+6. **allocator / netvalue / signal 等核心模块仍然偏大**
+   - `backtest/allocation/allocator.py`
+   - `backtest/netvalue/positions.py`
+   - `backtest/signal/processor.py`
+   - 这类模块更适合继续采用“单文件 + 私有 helper + targeted regression”策略，而不是大拆包。
+
+7. **文档与注释质量仍不均衡**
+   - 中英文混杂、部分历史文档冗长、API docstring 密度不足，仍是真问题。
+
+### 2.2 审计后需要降级或改写的问题
+
+以下问题方向基本对，但原始描述需要改写：
+
+- `config/app_config.py` 的 `_CONFIG_CACHE` 风险是“reload 语义与全局状态”，**不是**“无锁导致线程不安全”；当前已有 `_CONFIG_LOCK`。
+- MySQL engine 不是“缺少连接池管理”，而是**显式固定为保守单连接池**（`pool_size=1`, `max_overflow=0`）；问题是策略保守、扩展性弱，不是完全没管。
+- “价格缓存共享”路径写成了 `data/shared_price_cache.py`，当前真实实现位于 `core/shared_price_cache.py`。
+- “trade_calendar 告警阈值硬编码”已不成立；当前阈值已走 `cfg.run.trade_calendar_missing_warn_ratio`。
+- “config/sections.py 类型转换分散”已明显过时；当前真实 loader 已拆成 `sections_runtime/integrations/trading`。
+- “core/logging.py 日志路径硬编码”已过时；当前路径优先走 `core.runtime_flags.get_tag_log_path()`。
+
+### 2.3 已明显过时或不再单独立项的问题
+
+以下项不再作为独立技术债立项：
+
+- `data/shared_price_cache.py`：文件路径本身已不存在。
+- `config/sections.py` 大量重复类型转换：已被前序批次拆散。
+- `run.check_trade_calendar` 位于 `data/trade_calendar.py`：真实实现不在这里。
+- `tests/test_basic.py` 每次运行都重新生成样本：当前文件内已有 `@lru_cache(maxsize=1)`，至少同一进程内不会重复生成。
+
+---
+
+## 3. 原清单逐类审计
+
+## 3.1 全局状态与缓存管理
+
+- `config/app_config.py`：`partial`
+  - `_CONFIG_CACHE` 仍是全局单例，确实有全局状态面。
+  - 但当前已有 `_CONFIG_LOCK`，所以“线程不安全”表述不准确。
+  - 后续动作：只补使用约束与测试，不重做配置框架。
+
+- `core/reset_registry.py`：`confirmed`
+  - `_RESET_CALLBACKS` / `_DEFAULTS_LOADED` / `_RESET_LOCK` 都是模块级状态。
+  - 当前定位是兼容/测试 fallback，问题不在“存在全局状态”，而在“需要继续守住使用边界”。
+  - 后续动作：继续限制为 fallback，不扩用途。
+
+- `backtest/signal/board_cache.py`：`confirmed`
+  - `_BOARD_TIME_CACHE` 是模块级缓存。
+  - 已接到 reset registry，但仍需继续防跨测试污染。
+
+- `core/market_timing.py`：`confirmed`
+  - `_INDEX_TIMING_CACHE` 是模块级缓存。
+  - 当前已比旧版本更规范，但全局缓存事实仍在。
+
+- `web/library.py`：`partial`
+  - 真实存在的是模块级 `_progress` + `_lock` 进程内状态。
+  - 当前有锁，竞态风险比原描述小；但它仍然是全局可变状态面。
+  - 后续动作：保持现状，优先加边界说明/测试，不急着换成更重的状态容器。
+
+## 3.2 并发与多进程问题
+
+- `backtest/engine_batch.py` Joblib backend 动态切换：`confirmed`
+  - `loky/threading/serial` 间存在多层 fallback。
+  - 行为合理，但可读性和错误分支复杂度仍高。
+
+- `backtest/engine_batch_worker.py` worker 初始化共享状态：`confirmed`
+  - `_BATCH_WORKER_PARAMS`、`_BATCH_WORKER_SHARED_PROXY`、`_BATCH_WORKER_STRATEGY_KEY` 都是全局 worker 态。
+  - 这是典型“为了性能与并行成本控制而接受的复杂度”，短期不能重构成更重模型。
+
+- “跨进程价格缓存与进程内缓存职责重叠”：`partial`
+  - 真实文件是 `core/shared_price_cache.py` + `core/price_cache.py`。
+  - 两者确有功能交叠，但定位并不相同：一个是共享帧缓存，一个是运行期读/规范化缓存。
+  - 后续动作：先补文档说明，不急于合并实现。
+
+## 3.3 AI 模块架构债务
+
+- `ai/iteration_engine.py` 单文件过重：`confirmed`
+  - 718 行单文件，仍同时承担候选生成、并行生成、回测、诊断、收尾写盘。
+
+- `ai/strategy_generator.py::_fallback_direct_code`：`partial`
+  - fallback 的确允许绕开 `<editable>` 模板结构。
+  - 但生成链后面仍有安全/结构校验，因此“完全无安全约束”表述过重。
+  - 后续动作：先补行为说明与测试，不急着删 fallback。
+
+- `_candidate_temperature` 硬编码：`confirmed`
+  - 当前策略温度分布仍写死在 `IterationEngine` 内。
+
+- `ai/llm_client.py` 抽象泄漏：`partial`
+  - 确有很薄的 `Protocol`，实现也高度相似。
+  - 但当前耦合度还没高到必须再造 client framework；优先保持轻量。
+
+## 3.4 数据加载与验证
+
+- `data/mysql_support.py`：`partial`
+  - 真实情况是“有 engine cache 和保守连接池配置”，不是“没有连接池管理”。
+  - 这是运行策略保守，不是失控。
+
+- `data/local_source.py` 与 MySQL 回退逻辑分散：`confirmed`
+  - 本地 CSV / MySQL / trade calendar 的入口确有分散感。
+  - 但这条线如果贸然抽公共层，容易带来循环依赖或额外转发层。
+
+- `pydantic_validate=0` 默认关闭：`confirmed`
+  - 这是性能优先下的显式取舍，不是 bug。
+  - 需要在文档中明确风险与启用建议，而不是简单“改默认值”。
+
+- `trade calendar` 完整性检查阈值硬编码：`stale`
+  - 当前阈值已配置化。
+
+## 3.5 分配器性能瓶颈
+
+- `backtest/allocation/allocator.py` 体量大：`confirmed`
+  - 940 行级别，仍属高复杂热路径。
+  - 但前序批次已做过多轮 helper 收口，不能回退成新模块树。
+
+- `_build_price_meta` 重复计算：`partial`
+  - 当前已有 `price_meta_cache`，不是“每次都完全重算”。
+  - 但 price meta 仍在热路径中，是继续优化候选点。
+
+- `tqdm` 开销：`partial`
+  - 存在，但目前只在特定可视路径打开，不是无条件热路径主耗时。
+
+- `HardRuleConstraint` / `DiversifyConstraint` 重复调用：`confirmed`
+  - 约束检查仍在热路径中，且是性能敏感区。
+  - 但这条线只能做局部 fast path 收口，不能引入更通用规则引擎。
+
+## 3.6 策略加载与验证
+
+- `ALLOW_UNSAFE_STRATEGY_PATH=1`：`confirmed`
+  - 外部路径豁免确实存在。
+  - 这是明确保留的逃生口，不是短期删除项；需要继续清晰标注风险。
+
+- `validate_strategy` 只做元信息校验：`confirmed`
+  - 当前仍主要校验 `STRATEGY_META` 契约。
+  - 行为级验证已放到 `strategy_validation` 协议，不应把加载器变重。
+
+- `<editable>` 模板脆弱：`confirmed`
+  - 现状依赖模板注释块约定，没有版本协商机制。
+  - 但短期不宜引入模板版本框架。
+
+## 3.7 测试基础设施
+
+- 测试样本生成重复：`confirmed`
+  - 多个测试文件确有重复写 CSV 样板。
+
+- 环境变量污染：`confirmed`
+  - 仍有多处测试手工修改 `os.environ`。
+
+- DB 依赖测试缺少 mock：`partial`
+  - 部分链路已有离线 smoke 与本地样本，但数据库相关测试仍偏重。
+  - 适合继续补离线样本，不做全局 fake DB 框架。
+
+## 3.8 配置管理混乱
+
+- `config.ini + config.local.ini + env` 三层覆盖复杂：`confirmed`
+  - 这是真实复杂度，但短期不能靠换配置框架解决。
+
+- `config/sections.py` 重复类型转换：`stale`
+  - 旧问题基本已通过 loader split 缓解。
+
+- 默认值硬编码分散：`confirmed`
+  - 这类 `getattr(..., default)` 仍然存在。
+  - 但短期只收口新增重复点，不搞“一次性默认值中心化重构”。
+
+## 3.9 日志与诊断
+
+- `core/logging.py` 路径硬编码：`stale`
+  - 当前已走 `runtime_flags` + env 入口。
+
+- diagnostics JSON 膨胀且缺少清理：`confirmed`
+  - AI 迭代和诊断目录确实容易持续堆积。
+  - 但短期应先加文档与清理约定，不加后台回收机制。
+
+- 错误信息缺少上下文：`confirmed`
+  - 仓库里仍能看到若干短字符串异常。
+  - 适合在触达点顺手补上下文，不做统一异常中间层。
+
+## 3.10 代码重复与抽象不足
+
+- `backtest/signal/processor.py` 与 `backtest/portfolio_signals.py`：`partial`
+  - 确有相近预处理逻辑，但两者职责并不完全重叠。
+  - 不能为了去重强行抽一个更通用的大信号层。
+
+- `backtest/netvalue/positions.py` 与 `backtest/netvalue/merge.py`：`confirmed`
+  - 两边都较重，读起来仍有职责边界理解成本。
+
+- 涨跌停/停牌检查重复：`confirmed`
+  - allocator / broker / constraints 间仍存在同类规则分散。
+  - 但这条线只能在不伤热路径的前提下局部收口。
+
+## 3.11 文档与注释
+
+- 架构文档过时：`partial`
+  - 现在已经有 `docs/README.md` 与 `docs/architecture/README.md`，所以“完全缺索引”不成立。
+  - 真实问题是历史长文仍多，且主/辅文档关系需要继续明确。
+
+- 中英文混杂：`confirmed`
+  - 现实存在，但这更像持续治理项，不是一次性重构项。
+
+- API docstring 缺失：`confirmed`
+  - 尤其在核心 helper 层仍不均衡。
+
+## 3.12 性能优化遗留
+
+- JIT 开关收益未系统量化：`partial`
+  - JIT 已做懒加载，问题不在“完全没管”，而在“缺少专门 A/B 结论”。
+
+- `.copy()` 内存开销：`confirmed`
+  - 目前仍有大量显式 `.copy()`。
+  - 但很多 copy 是语义防御，必须逐点审查，不能机械删除。
+
+- `FAST_PIPELINE=0` 下 CSV I/O 偏重：`confirmed`
+  - 这是运行模式差异下的真实成本点。
+  - 但优先顺序低于主链正确性与热路径稳定性。
+
+---
+
+## 4. 执行策略：只走三条主线
+
+## 4.1 主线 A：先清测试与文档债
+
+理由：
+
+- 对运行时零风险。
+- 能直接减少未来继续清债时的维护摩擦。
+- 能立刻降低环境污染、样本生成重复和文档漂移。
+
+纳入项：
+
+- `tests_support/` 共享环境变量 helper
+- `tests_support/` 本地样本写盘 helper
+- 代表性测试改造
+- 守卫测试补齐
+- 详细清债文档与索引更新
+
+## 4.2 主线 B：继续守住“全局状态但可控”的边界
+
+理由：
+
+- `reset_registry`、timing cache、board cache 短期不会消失。
+- 真正合理的做法不是“把全局状态全改没”，而是：
+  - 明确它们只是运行时/测试 fallback；
+  - 保证 reset 可达；
+  - 冻结不要继续向外扩散。
+
+纳入项：
+
+- 补 reset / cache 边界文档
+- 补 targeted test
+- 减少新调用方继续直连这些全局态
+
+## 4.3 主线 C：高复杂运行时只做局部瘦身，不做大拆
+
+理由：
+
+- `engine_batch`、`iteration_engine`、`allocator`、`netvalue` 都是高风险区。
+- 当前只能接受：
+  - 单文件内私有 helper 收口；
+  - 参数/错误路径整理；
+  - 更清晰的测试与文档。
+
+明确不做：
+
+- 新 orchestration 层
+- 通用缓存框架
+- 统一规则引擎
+- Repository / DI container
+
+---
+
+## 5. 分批执行计划
+
+## Batch 1（立即执行）
+
+目标：先把“后续清债自己的脚手架”收干净。
+
+动作：
+
+1. 新增详细清债文档并更新索引。
+2. 完成 `tests_support/temporary_env` 与 `tests_support/write_local_market_dataset` 收口。
+3. 改造代表性测试，替换手写 env restore / CSV 样板。
+4. 补 `tests_support` helper 的最小单元测试。
+
+完成标准：
+
+- 不触碰生产热路径。
+- 仅减少测试重复与环境污染面。
+- targeted pytest 通过。
+
+## Batch 2（低风险，可继续）
+
+目标：继续清测试/文档侧的低风险债，不动主执行链语义。
+
+候选：
+
+- 把更多重复 `os.environ` 管理改用 `temporary_env`
+- 把更多重复本地行情样本写盘改用 `write_local_market_dataset`
+- 补 `tests_support/offline_smoke_support.py` 周边守卫
+
+门槛：
+
+- 只在测试侧动刀；
+- 不引入测试基类/fixture 框架大迁移。
+
+## Batch 3（中风险，需逐点判断）
+
+目标：补运行时全局状态的边界守卫，但不做抽象升级。
+
+候选：
+
+- `reset_registry` 使用边界说明与测试补强
+- `board_cache` / `market_timing` cache reset 行为继续冻结
+- `web/library.py` 全局进度态补边界测试
+
+门槛：
+
+- 只补 guard / helper / 文档；
+- 不引入新的状态容器或后台清理线程。
+
+## Batch 4（高风险，默认 defer）
+
+目标：只在有明确收益和 perf 证据时碰高复杂运行时模块。
+
+候选：
+
+- `engine_batch.py` fallback 分支继续瘦身
+- `iteration_engine.py` 单文件内职责收口
+- `allocator.py` / `positions.py` 局部可读性整理
+
+门槛：
+
+- 必须先有 targeted regression 清单；
+- 触碰交易/净值语义时必须跑固定切片校验；
+- 任何性能回归直接停止推进。
+
+---
+
+## 6. 当前明确 defer 的事项
+
+以下事项本轮默认不做：
+
+- 把所有全局 cache 改成统一缓存框架
+- 把 MySQL / local source / trade calendar 统一到新 repository 层
+- 把 AI client 抽成更完整 provider SDK 层
+- 给策略模板系统引入版本协商框架
+- 给 diagnostics / AI run 目录做后台自动清理
+- 把 allocator / netvalue / signal 拆成更多子模块
+
+原因都一样：
+
+- 复杂度上升明显；
+- 运行时收益不确定；
+- 性能余量不足以支撑大范围重构试错。
+
+---
+
+## 7. 验证要求
+
+默认验证：
+
+```powershell
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+```
+
+本轮如果只触碰测试辅助与文档，可缩小为 targeted pytest + 文档守卫测试。
+
+如果后续触碰交易、净值、信号语义，必须追加：
+
+```powershell
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+```
+
+---
+
+## 8. 本文档对应的首批落地范围
+
+2026-04-04 首批默认只做：
+
+- 文档索引补齐；
+- `tests_support` helper 收口；
+- 代表性测试改造；
+- helper 守卫测试；
+- 在主计划文档追加本批进度记录。
+
+不做：
+
+- 新运行时抽象；
+- 新缓存层；
+- 高风险数据源统一；
+- 高风险多进程主链调整。
+
+---
+
+## 9. 当前进度
+
+- `Batch 1` 已完成：
+  - 新文档、索引与主计划进度日志已同步。
+  - `tests_support` 的环境变量 helper / 本地样本 helper 已落地并接入代表性测试。
+  - `tests_support.offline_smoke_support` 已补 Windows ACL 场景下的可写 tmp root 回退。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` 记录为准。
