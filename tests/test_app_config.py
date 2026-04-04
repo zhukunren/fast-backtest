@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import configparser
+import os
 import sys
 from pathlib import Path
 
@@ -85,6 +86,22 @@ def test_get_config_caches_until_reload(monkeypatch) -> None:
     assert first == "cfg-a"
     assert second == "cfg-a"
     assert third == "cfg-b"
+
+
+def test_get_config_requires_reload_to_observe_env_change(monkeypatch) -> None:
+    monkeypatch.setattr(app_config, "_CONFIG_CACHE", None)
+    monkeypatch.setattr(app_config, "load_config", lambda: {"fast_pipeline": os.environ.get("FAST_PIPELINE", "")})
+
+    monkeypatch.setenv("FAST_PIPELINE", "0")
+    first = app_config.get_config()
+
+    monkeypatch.setenv("FAST_PIPELINE", "1")
+    second = app_config.get_config()
+    third = app_config.get_config(reload=True)
+
+    assert first == {"fast_pipeline": "0"}
+    assert second == {"fast_pipeline": "0"}
+    assert third == {"fast_pipeline": "1"}
 
 
 def test_load_config_prefers_config_local_ini_over_config_ini(monkeypatch, tmp_path: Path) -> None:

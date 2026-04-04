@@ -1152,3 +1152,14 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 Web 批跑全局态的一次低风险 guard 补强；没有改变线程模型，却继续缩小了进度态被误读/误改或启动失败残留的风险面
+
+- 2026-04-05 Batch BY completed
+  - `config/app_config.py` 已补边界说明：`get_config()` 返回进程级配置快照；环境变量或文件变更只有在 `reload=True` 时才会重新观察到
+  - `tests/test_app_config.py` 已新增守卫：首次缓存后直接变更环境变量，不会影响已缓存配置；只有 `get_config(reload=True)` 才会刷新为新值
+  - `README.md` 也已补一行速查说明，提醒命令期动态改 env 后若当前进程已装载配置，需要显式调用 `get_config(reload=True)`
+  - 本轮没有更换配置缓存模型、没有删除 `_CONFIG_CACHE/_CONFIG_LOCK`，也没有引入新的配置管理层；只是把现有快照语义冻结成更清晰的测试与文档契约
+  - 本轮 targeted regression：`python -m pytest tests/test_app_config.py tests/test_config_sections.py -q` -> `29 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.098s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对配置全局缓存语义的一次低风险收口；没有提高系统复杂度，却把“缓存何时刷新”这条真实边界从隐式行为变成了显式契约

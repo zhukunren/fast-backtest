@@ -103,6 +103,13 @@ def load_config() -> AppConfig:
 
 
 def get_config(*, reload: bool = False) -> AppConfig:
+    """
+    Return the process-global config snapshot.
+
+    Environment or file changes made after the first call are not observed
+    until `reload=True` is requested. This keeps ordinary call sites cheap and
+    makes cache refresh an explicit boundary.
+    """
     global _CONFIG_CACHE
     with _CONFIG_LOCK:
         if reload or _CONFIG_CACHE is None:

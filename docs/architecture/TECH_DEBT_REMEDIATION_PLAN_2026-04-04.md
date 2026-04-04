@@ -505,4 +505,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 12` 已完成：
   - `tests/test_web_session_exports.py` 已补 `web.backtest_runner` 的运行态守卫，补齐与 `web.library` 同类的全局进度边界覆盖。
   - 新增覆盖三类行为：并发启动时只能有一个请求成功；`get_progress()` 返回值不得反向污染内部 `_progress`；后台线程启动失败时必须恢复 idle 状态。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` 记录为准。
+- `Batch 13` 已完成：
+  - `config/app_config.py` 已补边界说明：`get_config()` 返回的是进程级配置快照，环境变量或文件变更只有在 `reload=True` 时才会重新观察到。
+  - `tests/test_app_config.py` 已新增守卫：首次缓存后直接变更环境变量，不会影响已缓存配置；只有 `get_config(reload=True)` 才会刷新为新值。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` 记录为准。
