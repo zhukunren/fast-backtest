@@ -101,7 +101,9 @@ def _get_mysql_engine(db_name: str, *, cfg=None):
     The helper intentionally keeps a conservative single-connection pool
     (``pool_size=1`` / ``max_overflow=0``). This data path favors predictable
     process-level reuse and avoids silently multiplying concurrent MySQL
-    connections when batch runners fan out.
+    connections when batch runners fan out. Only explicit authentication
+    failures trigger the local-config fallback path; other SQLAlchemy errors
+    fail fast with contextual db/url information.
     """
     cfg = cfg or get_config()
     url = cfg.mysql.sqlalchemy_url(db_name)

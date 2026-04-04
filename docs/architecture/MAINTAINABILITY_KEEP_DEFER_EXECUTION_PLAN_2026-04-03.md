@@ -1163,3 +1163,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.098s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对配置全局缓存语义的一次低风险收口；没有提高系统复杂度，却把“缓存何时刷新”这条真实边界从隐式行为变成了显式契约
+
+- 2026-04-05 Batch BZ completed
+  - `data/mysql_support.py` 已补 fallback 触发边界说明：只有明确的认证失败才会走本地配置回退；其余 SQLAlchemy 错误应直接带 `db/url` 上下文失败
+  - `tests/test_mysql_support.py` 已新增守卫：非认证类 SQLAlchemy 错误不得误触发 `_load_mysql_cfg_from_files()`，并且抛出的 `DataSourceError` 必须保留 `db='stock_data'`、目标 URL 与原始错误文本
+  - 本轮没有新增新的重试层、fallback 策略层或数据库代理；只是继续把 MySQL 支撑层的错误边界冻结成可回归验证的契约
+  - 本轮 targeted regression：`python -m pytest tests/test_mysql_support.py tests/test_read_thsindex_fallback.py -q` -> `3 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.090s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 错误诊断边界的一次低风险补强；没有增加数据访问复杂度，却减少了非认证错误被误判成 fallback 场景的空间
