@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.exceptions import DataValidationError
+from data.universe_utils import _parse_select_time_boundary, select_time
+
+
+pytestmark = pytest.mark.unit
+
+
+def test_parse_select_time_boundary_accepts_yyyymmdd_and_timestamp() -> None:
+    assert _parse_select_time_boundary("20240102") == pd.Timestamp("2024-01-02")
+    assert _parse_select_time_boundary(pd.Timestamp("2024-01-03")) == pd.Timestamp("2024-01-03")
+
+
+def test_select_time_supports_yy_mm_dd_trade_date_strings() -> None:
+    df = pd.DataFrame(
+        {
+            "trade_date": ["24/01/02", "24/01/03", "24/01/05"],
+            "close": [10.0, 10.5, 11.0],
+        }
+    )
+
+    result = select_time(df, start_time="20240103", end_time="20240104")
+
+    assert result["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240103"]
+    assert result["close"].tolist() == [10.5]
+
+
+def test_select_time_rejects_invalid_boundary_and_missing_trade_date() -> None:
+    df = pd.DataFrame({"value": [1, 2, 3]})
+
+    with pytest.raises(DataValidationError, match="无法解析日期"):
+        select_time(pd.DataFrame({"trade_date": ["20240102"]}), start_time="bad-date", end_time="20240103")
+
+    with pytest.raises(DataValidationError, match="既不存在 'trade_date' 列"):
+        select_time(df, start_time="20240101", end_time="20240103")

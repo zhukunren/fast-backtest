@@ -1323,3 +1323,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.098s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地股票列表 CSV 兼容边界的一次低风险收口；没有增加系统复杂度，却把列别名与缺列校验行为固定下来了
+
+- 2026-04-05 Batch CP completed
+  - `data/universe_utils.py` 已把 `select_time()` 的边界日期解析收口到单点 helper，避免时间切片函数继续内联维护边界解析规则
+  - 已新增 `tests/test_select_time_contract.py`，冻结三类边界：`YYYYMMDD`/`Timestamp` 边界解析、`yy/mm/dd` 交易日字符串切片兼容、非法边界或缺少 `trade_date` 时的稳定报错
+  - 本轮没有改变时间切片返回结构、没有新增通用日期解析层，也没有修改 `trade_date` 列的兼容格式；只是把已有边界解析规则收口成单点实现并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_select_time_contract.py -q` -> `3 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.104s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对时间切片边界解析的一次低风险收口；没有增加系统复杂度，却把日期边界兼容与错误语义固定下来了

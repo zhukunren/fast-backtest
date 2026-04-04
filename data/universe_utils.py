@@ -28,6 +28,21 @@ def _normalize_local_stock_basic_frame(data: pd.DataFrame, *, path) -> pd.DataFr
     return data
 
 
+def _parse_select_time_boundary(value):
+    if isinstance(value, (pd.Timestamp, dt.datetime, dt.date)):
+        return pd.Timestamp(value)
+    s = str(value).strip()
+    if re.fullmatch(r"\d{8}", s):
+        return pd.to_datetime(s, format="%Y%m%d")
+    try:
+        ts_val = pd.to_datetime(s, errors="raise")
+    except Exception:
+        raise DataValidationError(f"无法解析日期: {value!r}") from None
+    if pd.isna(ts_val):
+        raise DataValidationError(f"无法解析日期: {value!r}")
+    return ts_val
+
+
 def get_all_stocks(*, cfg=None) -> pd.DataFrame:
     """
     Get all A-share stocks from local source or Tushare.
@@ -73,23 +88,8 @@ def select_time(
     """
     Filter dataframe rows by [start_time, end_time].
     """
-
-    def _parse_boundary(value):
-        if isinstance(value, (pd.Timestamp, dt.datetime, dt.date)):
-            return pd.Timestamp(value)
-        s = str(value).strip()
-        if re.fullmatch(r"\d{8}", s):
-            return pd.to_datetime(s, format="%Y%m%d")
-        try:
-            ts_val = pd.to_datetime(s, errors="raise")
-        except Exception:
-            raise DataValidationError(f"无法解析日期: {value!r}") from None
-        if pd.isna(ts_val):
-            raise DataValidationError(f"无法解析日期: {value!r}")
-        return ts_val
-
-    start = _parse_boundary(start_time)
-    end = _parse_boundary(end_time)
+    start = _parse_select_time_boundary(start_time)
+    end = _parse_select_time_boundary(end_time)
     if start > end:
         raise DataValidationError(f"start_time 不能晚于 end_time: start_time={start_time!r} end_time={end_time!r}")
 
@@ -127,6 +127,7 @@ def select_time(
 
 
 __all__ = [
+    "_parse_select_time_boundary",
     "get_all_stocks",
     "_normalize_local_stock_basic_frame",
     "select_time",
