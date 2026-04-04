@@ -48,3 +48,14 @@ def test_empty_progress_supports_without_error_field() -> None:
         "elapsed_sec": 0.0,
         "start_time": 0.0,
     }
+
+
+def test_snapshot_progress_detaches_results_container_and_result_dicts() -> None:
+    progress = start_progress(total=1, current_key="current")
+    progress["results"].append({"name": "demo", "status": "completed"})
+
+    snapshot = snapshot_progress(progress)
+    snapshot["results"].append({"name": "other", "status": "failed"})
+    snapshot["results"][0]["status"] = "mutated"
+
+    assert progress["results"] == [{"name": "demo", "status": "completed"}]

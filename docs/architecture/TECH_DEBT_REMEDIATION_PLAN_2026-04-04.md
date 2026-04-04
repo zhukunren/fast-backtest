@@ -481,4 +481,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 4` 已完成：
   - `strategies/strategy_loader.py` 已补充路径安全边界说明：默认只接受项目内模块/文件路径；项目外文件路径必须显式设置 `ALLOW_UNSAFE_STRATEGY_PATH=1` 才能放行。
   - `tests/test_strategy_loader_contract.py` 已补充两类守卫：默认情况下外部路径必须拒绝；显式 opt-in 后才允许加载，并保留 warning 以提示正在绕过默认边界。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` 记录为准。
+- `Batch 5` 已完成：
+  - `web/progress_state.py` 的快照逻辑已补充“脱离 live state”的边界：轮询方拿到的 `results` 列表及其中的结果字典不再直接共享后台线程中的可变对象。
+  - `web/tests/test_library_regressions.py` 已补充两类守卫：`web.library.get_progress()` 返回值不得反向污染内部 `_progress`；后台线程启动失败时必须恢复 idle 进度态，避免卡死在 `running=True`。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` 记录为准。

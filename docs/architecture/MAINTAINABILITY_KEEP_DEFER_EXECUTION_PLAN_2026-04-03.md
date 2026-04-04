@@ -1071,3 +1071,14 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.114s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是一条“保留 escape hatch，但把默认安全边界写清并冻住”的低风险清债；没有提高系统复杂度，却减少了动态外部路径加载被误用的空间
+
+- 2026-04-04 Batch BQ completed
+  - `web/progress_state.py` 的 `snapshot_progress()` 已改为返回脱离 live state 的浅快照：轮询方拿到的 `results` 列表及其中的结果字典不再直接共享后台线程内部的可变对象
+  - `tests/test_web_progress_state.py` 已补 helper 守卫，冻结“修改 snapshot 不得反向污染原始 progress state”这条边界
+  - `web/tests/test_library_regressions.py` 已补 Web library 守卫：`get_progress()` 返回值不得污染内部 `_progress`；后台线程若在 `thread.start()` 阶段失败，必须把进度态恢复到 idle，避免卡死在 `running=True`
+  - 本轮没有新增新的 progress manager、事件总线或并发协调层；只是把既有进度轮询口径做成更安全的只读快照
+  - 本轮 targeted regression：`python -m pytest tests/test_web_progress_state.py web/tests/test_library_regressions.py tests/test_web_session_exports.py -q` -> `16 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.094s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 Web 进度全局态的一次低风险收口；没有改变后台线程模型，但缩小了轮询读侧误改内部状态的竞态面

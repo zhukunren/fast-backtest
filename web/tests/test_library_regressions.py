@@ -142,6 +142,43 @@ def test_start_library_backtest_rejects_concurrent_requests(monkeypatch):
             library._progress = original_progress
 
 
+def test_get_progress_returns_detached_results_snapshot() -> None:
+    original_progress = _snapshot_progress()
+    try:
+        with library._lock:
+            library._progress = library._empty_progress()
+            library._progress["results"].append({"name": "demo", "status": "completed"})
+
+        snapshot = library.get_progress()
+        snapshot["results"].append({"name": "other", "status": "failed"})
+        snapshot["results"][0]["status"] = "mutated"
+
+        with library._lock:
+            assert library._progress["results"] == [{"name": "demo", "status": "completed"}]
+    finally:
+        with library._lock:
+            library._progress = original_progress
+
+
+def test_start_library_backtest_resets_progress_when_worker_thread_fails_to_start(monkeypatch) -> None:
+    original_progress = _snapshot_progress()
+
+    def boom(self) -> None:
+        raise RuntimeError("thread start failed")
+
+    monkeypatch.setattr(threading.Thread, "start", boom)
+
+    try:
+        with pytest.raises(RuntimeError, match="thread start failed"):
+            library.start_library_backtest(["demo"])
+
+        with library._lock:
+            assert library._progress == library._empty_progress()
+    finally:
+        with library._lock:
+            library._progress = original_progress
+
+
 def test_library_require_artifacts_rejects_missing_input() -> None:
     try:
         require_explicit_artifacts()

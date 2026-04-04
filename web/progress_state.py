@@ -36,7 +36,11 @@ def start_progress(
 
 
 def snapshot_progress(progress: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a polling-safe snapshot detached from the live mutable progress state."""
     out = dict(progress)
+    results = out.get("results")
+    if isinstance(results, list):
+        out["results"] = [dict(item) if isinstance(item, dict) else item for item in results]
     if bool(out.get("running")):
         out["elapsed_sec"] = round(time.time() - float(out.get("start_time", 0.0) or 0.0), 1)
     return out
