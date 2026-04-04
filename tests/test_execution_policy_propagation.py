@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -8,6 +7,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -21,20 +21,8 @@ from core.exceptions import ConfigurationError, DataValidationError
 
 @contextmanager
 def _with_test_env():
-    keys = ["FAST_PIPELINE", "RUN_QUIET"]
-    old = {k: os.environ.get(k) for k in keys}
-    os.environ["FAST_PIPELINE"] = "1"
-    os.environ["RUN_QUIET"] = "1"
-    get_config(reload=True)
-    try:
+    with temporary_env({"FAST_PIPELINE": "1", "RUN_QUIET": "1"}):
         yield
-    finally:
-        for k, v in old.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-        get_config(reload=True)
 
 
 def _fake_cfg():

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -97,12 +97,7 @@ def test_shift_fail_fallback_to_same_day_sell() -> None:
 
 
 def test_precheck_exception_keeps_signals() -> None:
-    orig_precheck = os.environ.get("PRECHECK_TRADABLE_TOPN")
-    orig_fast = os.environ.get("FAST_PIPELINE")
-    os.environ["PRECHECK_TRADABLE_TOPN"] = "1"
-    os.environ["FAST_PIPELINE"] = "1"
-    get_config(reload=True)
-    try:
+    with temporary_env({"PRECHECK_TRADABLE_TOPN": "1", "FAST_PIPELINE": "1"}):
         dates = pd.date_range("2024-01-01", periods=2, freq="D")
         df = pd.DataFrame(
             {
@@ -123,16 +118,6 @@ def test_precheck_exception_keeps_signals() -> None:
         }
         out = precheck_tradable(df, cfg=get_config(), price_frames=price_frames)
         assert len(out) == len(df), "precheck should keep signals on exception"
-    finally:
-        if orig_precheck is None:
-            os.environ.pop("PRECHECK_TRADABLE_TOPN", None)
-        else:
-            os.environ["PRECHECK_TRADABLE_TOPN"] = orig_precheck
-        if orig_fast is None:
-            os.environ.pop("FAST_PIPELINE", None)
-        else:
-            os.environ["FAST_PIPELINE"] = orig_fast
-        get_config(reload=True)
 
 
 def main() -> int:

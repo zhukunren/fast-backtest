@@ -472,4 +472,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - 新文档、索引与主计划进度日志已同步。
   - `tests_support` 的环境变量 helper / 本地样本 helper 已落地并接入代表性测试。
   - `tests_support.offline_smoke_support` 已补 Windows ACL 场景下的可写 tmp root 回退。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` 记录为准。
+- `Batch 2` 已完成：
+  - allocator / broker / signal / runtime guard 相关测试里的手写 `os.environ` restore 样板已继续收口到 `temporary_env()`。
+  - `tests/` 中剩余直接 `os.environ` 改写已缩到极小范围，仅保留在 import-boundary 子进程脚本与 helper 自测断言中。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` 记录为准。

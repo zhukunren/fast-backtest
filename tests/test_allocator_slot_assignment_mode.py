@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import os
 import sys
 from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
+from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -35,45 +35,24 @@ class SlotAssignmentStrategy(BaseStrategy):
 
 @contextmanager
 def _with_env(slot_assignment_mode: str):
-    keys = [
-        "FAST_PIPELINE",
-        "RUN_QUIET",
-        "CLEAR_OUTPUTS",
-        "PORTFOLIO_ENGINE",
-        "PORTFOLIO_EMPTY_REENTRY_MODE",
-        "PORTFOLIO_SLOT_ASSIGNMENT_MODE",
-        "EXEC_BUY_TIMING",
-        "EXEC_SELL_TIMING",
-        "EXEC_SHIFT_T1",
-        "EXEC_ALLOW_INTRADAY",
-        "TC_NO_TRADE_DAY",
-        "TC_LIMIT_ENABLE",
-        "TC_REQUIRE_NEXT_BAR",
-    ]
-    old = {key: os.environ.get(key) for key in keys}
-    os.environ["FAST_PIPELINE"] = "1"
-    os.environ["RUN_QUIET"] = "1"
-    os.environ["CLEAR_OUTPUTS"] = "0"
-    os.environ["PORTFOLIO_ENGINE"] = "legacy"
-    os.environ["PORTFOLIO_EMPTY_REENTRY_MODE"] = "fill_all"
-    os.environ["PORTFOLIO_SLOT_ASSIGNMENT_MODE"] = slot_assignment_mode
-    os.environ["EXEC_BUY_TIMING"] = "next_open"
-    os.environ["EXEC_SELL_TIMING"] = "signal_close"
-    os.environ["EXEC_SHIFT_T1"] = "0"
-    os.environ["EXEC_ALLOW_INTRADAY"] = "0"
-    os.environ["TC_NO_TRADE_DAY"] = "0"
-    os.environ["TC_LIMIT_ENABLE"] = "0"
-    os.environ["TC_REQUIRE_NEXT_BAR"] = "1"
-    get_config(reload=True)
-    try:
+    with temporary_env(
+        {
+            "FAST_PIPELINE": "1",
+            "RUN_QUIET": "1",
+            "CLEAR_OUTPUTS": "0",
+            "PORTFOLIO_ENGINE": "legacy",
+            "PORTFOLIO_EMPTY_REENTRY_MODE": "fill_all",
+            "PORTFOLIO_SLOT_ASSIGNMENT_MODE": slot_assignment_mode,
+            "EXEC_BUY_TIMING": "next_open",
+            "EXEC_SELL_TIMING": "signal_close",
+            "EXEC_SHIFT_T1": "0",
+            "EXEC_ALLOW_INTRADAY": "0",
+            "TC_NO_TRADE_DAY": "0",
+            "TC_LIMIT_ENABLE": "0",
+            "TC_REQUIRE_NEXT_BAR": "1",
+        }
+    ):
         yield
-    finally:
-        for key, value in old.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
-        get_config(reload=True)
 
 
 def _build_inputs() -> tuple[pd.DataFrame, list[pd.Timestamp], dict[str, pd.DataFrame]]:

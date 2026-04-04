@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import os
 import sys
 from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
 import pytest
+from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -37,53 +37,28 @@ class GroupCapStrategy(BaseStrategy):
 
 @contextmanager
 def _with_env(*, enable_group_diversify: bool, group_by: str, max_per_group_per_day: int, fallback: str):
-    keys = [
-        "FAST_PIPELINE",
-        "RUN_QUIET",
-        "CLEAR_OUTPUTS",
-        "PORTFOLIO_ENGINE",
-        "PORTFOLIO_EMPTY_REENTRY_MODE",
-        "PORTFOLIO_SLOT_ASSIGNMENT_MODE",
-        "PORTFOLIO_ENABLE_GROUP_DIVERSIFY",
-        "PORTFOLIO_DIVERSIFY_GROUP_BY",
-        "PORTFOLIO_MAX_PER_GROUP_PER_DAY",
-        "PORTFOLIO_GROUP_CAP_FALLBACK",
-        "EXEC_BUY_TIMING",
-        "EXEC_SELL_TIMING",
-        "EXEC_SHIFT_T1",
-        "EXEC_ALLOW_INTRADAY",
-        "TC_NO_TRADE_DAY",
-        "TC_LIMIT_ENABLE",
-        "TC_REQUIRE_NEXT_BAR",
-    ]
-    old = {key: os.environ.get(key) for key in keys}
-    os.environ["FAST_PIPELINE"] = "1"
-    os.environ["RUN_QUIET"] = "1"
-    os.environ["CLEAR_OUTPUTS"] = "0"
-    os.environ["PORTFOLIO_ENGINE"] = "legacy"
-    os.environ["PORTFOLIO_EMPTY_REENTRY_MODE"] = "fill_all"
-    os.environ["PORTFOLIO_SLOT_ASSIGNMENT_MODE"] = "fixed"
-    os.environ["PORTFOLIO_ENABLE_GROUP_DIVERSIFY"] = "1" if enable_group_diversify else "0"
-    os.environ["PORTFOLIO_DIVERSIFY_GROUP_BY"] = group_by
-    os.environ["PORTFOLIO_MAX_PER_GROUP_PER_DAY"] = str(max_per_group_per_day)
-    os.environ["PORTFOLIO_GROUP_CAP_FALLBACK"] = fallback
-    os.environ["EXEC_BUY_TIMING"] = "next_open"
-    os.environ["EXEC_SELL_TIMING"] = "signal_close"
-    os.environ["EXEC_SHIFT_T1"] = "0"
-    os.environ["EXEC_ALLOW_INTRADAY"] = "0"
-    os.environ["TC_NO_TRADE_DAY"] = "0"
-    os.environ["TC_LIMIT_ENABLE"] = "0"
-    os.environ["TC_REQUIRE_NEXT_BAR"] = "1"
-    get_config(reload=True)
-    try:
+    with temporary_env(
+        {
+            "FAST_PIPELINE": "1",
+            "RUN_QUIET": "1",
+            "CLEAR_OUTPUTS": "0",
+            "PORTFOLIO_ENGINE": "legacy",
+            "PORTFOLIO_EMPTY_REENTRY_MODE": "fill_all",
+            "PORTFOLIO_SLOT_ASSIGNMENT_MODE": "fixed",
+            "PORTFOLIO_ENABLE_GROUP_DIVERSIFY": "1" if enable_group_diversify else "0",
+            "PORTFOLIO_DIVERSIFY_GROUP_BY": group_by,
+            "PORTFOLIO_MAX_PER_GROUP_PER_DAY": str(max_per_group_per_day),
+            "PORTFOLIO_GROUP_CAP_FALLBACK": fallback,
+            "EXEC_BUY_TIMING": "next_open",
+            "EXEC_SELL_TIMING": "signal_close",
+            "EXEC_SHIFT_T1": "0",
+            "EXEC_ALLOW_INTRADAY": "0",
+            "TC_NO_TRADE_DAY": "0",
+            "TC_LIMIT_ENABLE": "0",
+            "TC_REQUIRE_NEXT_BAR": "1",
+        }
+    ):
         yield
-    finally:
-        for key, value in old.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
-        get_config(reload=True)
 
 
 def _price_df_for(code: str, trade_days: list[pd.Timestamp]) -> pd.DataFrame:

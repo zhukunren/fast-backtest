@@ -1041,3 +1041,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.104s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是一批纯“测试基础设施 + 文档索引 + Windows 本地可执行性”清债，不触碰生产热路径，却显著降低了后续继续清债时的摩擦成本
+
+- 2026-04-04 Batch BN completed
+  - 已继续清理测试环境变量污染主线：`tests/test_allocator_group_cap.py`、`tests/test_allocator_empty_reentry_mode.py`、`tests/test_allocator_slot_assignment_mode.py`、`tests/test_broker_same_day_rebuy.py`、`tests/test_broker_weighting_merge.py`、`tests/test_execution_policy_propagation.py`、`tests/test_logging_quiet.py`、`tests/test_no_signals.py`、`tests/test_p0_regressions.py`、`tests/test_signal_processor_topn.py`、`tests/test_slot_cash_regressions.py`、`tests/test_state_machine.py`、`tests/test_trading_allocator_basic.py` 与 `tests/test_window_end_next_open.py` 已统一切到 `tests_support.temporary_env()`
+  - 本轮没有新增 fixture 框架、没有引入测试基类或全局 monkeypatch 机制；仍然坚持“轻 helper + 就地覆盖字典”的低复杂度策略
+  - 清理后重新扫描 `tests/` 中的 `os.environ[...]` / `os.environ.pop(...)`，剩余直接使用仅保留在 `tests/test_import_boundaries.py` 的子进程脚本片段，以及 `tests/test_tests_support_helpers.py` 对 helper 行为本身的断言
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_broker_same_day_rebuy.py tests/test_broker_weighting_merge.py tests/test_execution_policy_propagation.py tests/test_logging_quiet.py tests/test_no_signals.py tests/test_p0_regressions.py tests/test_signal_processor_topn.py tests/test_slot_cash_regressions.py tests/test_state_machine.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py -q` -> `48 passed`
+  - 补充守卫：`python -m pytest tests/test_import_boundaries.py::test_offline_smoke_support_import_stays_lightweight tests/test_documentation_contracts.py -q` -> `4 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.100s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：测试环境污染这条低风险主线可视为基本收口；后续若新增 env-heavy 回归样例，默认直接复用 `temporary_env()`，不再回退到手写 restore 样板

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import os
 import sys
 from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
+from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -67,19 +67,8 @@ def _with_env(**overrides: str):
         "N_JOBS": "1",
     }
     defaults.update({k: str(v) for k, v in overrides.items()})
-    old = {k: os.environ.get(k) for k in defaults}
-    for key, value in defaults.items():
-        os.environ[key] = value
-    get_config(reload=True)
-    try:
+    with temporary_env(defaults):
         yield
-    finally:
-        for key, value in old.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
-        get_config(reload=True)
 
 
 def test_slot_partial_fill_uses_max_affordable_quantity():

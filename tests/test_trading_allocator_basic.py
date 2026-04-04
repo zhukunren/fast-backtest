@@ -1,10 +1,10 @@
-import os
 import sys
 from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
 import pytest
+from tests_support import temporary_env
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,21 +33,8 @@ class DummyStrategy:
 
 @contextmanager
 def _with_test_env():
-    keys = ["FAST_PIPELINE"]
-    old = {k: os.environ.get(k) for k in keys}
-    os.environ["FAST_PIPELINE"] = "1"
-    from config import get_config
-
-    get_config(reload=True)
-    try:
+    with temporary_env({"FAST_PIPELINE": "1"}):
         yield
-    finally:
-        for k, v in old.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-        get_config(reload=True)
 
 
 def main():

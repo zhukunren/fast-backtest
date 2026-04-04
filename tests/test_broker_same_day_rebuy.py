@@ -1,10 +1,10 @@
-import os
 import sys
 from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
 import pytest
+from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -32,77 +32,41 @@ class DummyStrategy(BaseStrategy):
         return df
 
 
-def _set_env() -> None:
-    os.environ["FAST_PIPELINE"] = "1"
-    os.environ["RUN_QUIET"] = "1"
-    os.environ["COMPUTE_METRICS"] = "0"
-    os.environ["PLOT_NET_VALUE"] = "0"
-    os.environ["N_JOBS"] = "1"
-    os.environ["STATE_MACHINE_JIT"] = "0"
-    os.environ["NET_VALUE_JIT"] = "0"
-    os.environ["CLEAR_OUTPUTS"] = "0"
-    os.environ["PORTFOLIO_ENGINE"] = "broker"
-    os.environ["PORTFOLIO_POSITION_SIZE_METHOD"] = "equal_weight"
-    os.environ["PORTFOLIO_MAX_POSITIONS"] = "1"
-    os.environ["PORTFOLIO_CASH_BUFFER_PCT"] = "0"
-    os.environ["PORTFOLIO_INITIAL_CAPITAL"] = "1000"
-    os.environ["PORTFOLIO_MAX_SINGLE_POSITION_PCT"] = "1"
-    os.environ["PORTFOLIO_MAX_GROSS_EXPOSURE"] = "1"
-    os.environ["PORTFOLIO_ALLOW_PARTIAL_FILL"] = "1"
-    os.environ["PORTFOLIO_LOT_SIZE"] = "1"
-    os.environ["TC_ENABLE"] = "0"
-    os.environ["TC_NO_TRADE_DAY"] = "0"
-    os.environ["TC_LIMIT_ENABLE"] = "0"
-    os.environ["TC_VOLUME_LIMIT"] = "0"
-    os.environ["TC_REQUIRE_NEXT_BAR"] = "0"
-    os.environ["EXEC_BUY_TIMING"] = "next_open"
-    os.environ["EXEC_SELL_TIMING"] = "next_open"
-    os.environ["EXEC_SHIFT_T1"] = "0"
-    os.environ["EXEC_ALLOW_INTRADAY"] = "0"
+def _build_env_overrides() -> dict[str, str]:
+    return {
+        "FAST_PIPELINE": "1",
+        "RUN_QUIET": "1",
+        "COMPUTE_METRICS": "0",
+        "PLOT_NET_VALUE": "0",
+        "N_JOBS": "1",
+        "STATE_MACHINE_JIT": "0",
+        "NET_VALUE_JIT": "0",
+        "CLEAR_OUTPUTS": "0",
+        "PORTFOLIO_ENGINE": "broker",
+        "PORTFOLIO_POSITION_SIZE_METHOD": "equal_weight",
+        "PORTFOLIO_MAX_POSITIONS": "1",
+        "PORTFOLIO_CASH_BUFFER_PCT": "0",
+        "PORTFOLIO_INITIAL_CAPITAL": "1000",
+        "PORTFOLIO_MAX_SINGLE_POSITION_PCT": "1",
+        "PORTFOLIO_MAX_GROSS_EXPOSURE": "1",
+        "PORTFOLIO_ALLOW_PARTIAL_FILL": "1",
+        "PORTFOLIO_LOT_SIZE": "1",
+        "TC_ENABLE": "0",
+        "TC_NO_TRADE_DAY": "0",
+        "TC_LIMIT_ENABLE": "0",
+        "TC_VOLUME_LIMIT": "0",
+        "TC_REQUIRE_NEXT_BAR": "0",
+        "EXEC_BUY_TIMING": "next_open",
+        "EXEC_SELL_TIMING": "next_open",
+        "EXEC_SHIFT_T1": "0",
+        "EXEC_ALLOW_INTRADAY": "0",
+    }
 
 
 @contextmanager
 def _with_env():
-    keys = [
-        "FAST_PIPELINE",
-        "RUN_QUIET",
-        "COMPUTE_METRICS",
-        "PLOT_NET_VALUE",
-        "N_JOBS",
-        "STATE_MACHINE_JIT",
-        "NET_VALUE_JIT",
-        "CLEAR_OUTPUTS",
-        "PORTFOLIO_ENGINE",
-        "PORTFOLIO_POSITION_SIZE_METHOD",
-        "PORTFOLIO_MAX_POSITIONS",
-        "PORTFOLIO_CASH_BUFFER_PCT",
-        "PORTFOLIO_INITIAL_CAPITAL",
-        "PORTFOLIO_MAX_SINGLE_POSITION_PCT",
-        "PORTFOLIO_MAX_GROSS_EXPOSURE",
-        "PORTFOLIO_ALLOW_PARTIAL_FILL",
-        "PORTFOLIO_LOT_SIZE",
-        "TC_ENABLE",
-        "TC_NO_TRADE_DAY",
-        "TC_LIMIT_ENABLE",
-        "TC_VOLUME_LIMIT",
-        "TC_REQUIRE_NEXT_BAR",
-        "EXEC_BUY_TIMING",
-        "EXEC_SELL_TIMING",
-        "EXEC_SHIFT_T1",
-        "EXEC_ALLOW_INTRADAY",
-    ]
-    old_env = {k: os.environ.get(k) for k in keys}
-    _set_env()
-    get_config(reload=True)
-    try:
+    with temporary_env(_build_env_overrides()):
         yield
-    finally:
-        for k, v in old_env.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-        get_config(reload=True)
 
 
 def test_broker_rebuy_after_sell_same_day() -> None:

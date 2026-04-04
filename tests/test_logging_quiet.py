@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import io
-import os
 import sys
 from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
+from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -15,18 +15,8 @@ from core.logging import log_info, log_warn
 
 @contextmanager
 def _with_env(key: str, value: str | None):
-    old_val = os.environ.get(key)
-    try:
-        if value is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = value
+    with temporary_env({key: value}, reload_config=False):
         yield
-    finally:
-        if old_val is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = old_val
 
 
 def _capture_stdout(fn) -> str:
