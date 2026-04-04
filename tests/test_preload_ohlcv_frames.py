@@ -1,0 +1,58 @@
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.exceptions import PriceDataError
+from data.market_data import preload_ohlcv_frames
+
+
+def _make_df(code: str) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "stock_code": [code, code],
+            "open": [10.0, 10.5],
+            "high": [10.2, 10.7],
+            "low": [9.8, 10.1],
+            "close": [10.1, 10.6],
+            "volume": [1000, 1200],
+        }
+    )
+
+
+def test_preload_ohlcv_frames_skips_blank_and_duplicate_codes() -> None:
+    calls: list[str] = []
+
+    def _fake_read(code: str, **kwargs) -> pd.DataFrame:
+        calls.append(code)
+        return _make_df(code)
+
+    with patch("data.market_data.read_ohlcv_from_mysql", side_effect=_fake_read):
+        cache = preload_ohlcv_frames([" AAA.SZ ", "", None, "AAA.SZ", "BBB.SZ", "BBB.SZ"])
+
+    assert calls == ["AAA.SZ", "BBB.SZ"]
+    assert list(cache) == ["AAA.SZ", "BBB.SZ"]
+    assert cache["AAA.SZ"]["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ"]
+
+
+def test_preload_ohlcv_frames_raises_missing_symbol_when_allow_missing_disabled() -> None:
+    calls: list[str] = []
+
+    def _fake_read(code: str, **kwargs) -> pd.DataFrame:
+        calls.append(code)
+        if code == "BBB.SZ":
+            raise PriceDataError("missing")
+        return _make_df(code)
+
+    with patch("data.market_data.read_ohlcv_from_mysql", side_effect=_fake_read):
+        with pytest.raises(PriceDataError):
+            preload_ohlcv_frames(["AAA.SZ", "BBB.SZ", "CCC.SZ"], allow_missing=False)
+
+    assert calls == ["AAA.SZ", "BBB.SZ"]

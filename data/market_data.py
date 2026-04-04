@@ -510,8 +510,9 @@ def preload_ohlcv_frames(
     """
     Preload OHLCV frames once for a batch session.
 
-    Missing symbols are skipped by default so bulk backtests retain the
-    historical per-stock skip behavior.
+    Blank / duplicate codes are ignored after normalization so bulk backtests
+    do not pay repeated read costs, and missing symbols are skipped by default
+    so the historical per-stock skip behavior stays intact.
     """
     cache: dict[str, pd.DataFrame] = {}
     iterator = symbol_codes

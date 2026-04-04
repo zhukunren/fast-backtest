@@ -1253,3 +1253,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是一次针对 OHLCV 收尾重复逻辑的低风险去重；没有增加系统复杂度，却减少了本地与 MySQL 分支继续漂移的机会
+
+- 2026-04-05 Batch CI completed
+  - `data/market_data.py` 已补批量 OHLCV 预加载说明：空白代码和重复代码会在归一化后直接跳过，避免批量预读重复命中同一只股票
+  - 已新增 `tests/test_preload_ohlcv_frames.py`，冻结两类边界：空白/重复代码不会重复触发读取；`allow_missing=False` 时遇到缺行情会立即抛错而不是悄悄跳过
+  - 本轮没有改变 bulk preload 返回结构、没有新增批量缓存层，也没有改动缺行情默认跳过语义；只是把这两个已有边界补成显式测试契约
+  - 本轮 targeted regression：`python -m pytest tests/test_preload_ohlcv_frames.py tests/test_read_ohlcv_fallback.py -q` -> `6 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.070s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 bulk preload 性能边界的一次低风险补强；没有增加系统复杂度，却把“哪些输入会被跳过、哪些缺行情必须报错”固定下来了
