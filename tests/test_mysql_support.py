@@ -176,3 +176,49 @@ def test_get_mysql_engine_does_not_fallback_for_non_auth_sqlalchemy_errors(
     assert "unknown database 'stock_data'" in text
     assert fallback_calls == []
     assert mysql_support._MYSQL_ENGINE_CACHE == {}
+
+
+def test_mysql_credentials_match_requires_same_user_and_password() -> None:
+    primary = _FakeMysqlCfg("mysql://primary", user="tester", password="secret")
+    same = _FakeMysqlCfg("mysql://fallback", user="tester", password="secret")
+    diff_user = _FakeMysqlCfg("mysql://fallback", user="other", password="secret")
+    diff_password = _FakeMysqlCfg("mysql://fallback", user="tester", password="other")
+
+    assert mysql_support._mysql_credentials_match(primary, same) is True
+    assert mysql_support._mysql_credentials_match(primary, diff_user) is False
+    assert mysql_support._mysql_credentials_match(primary, diff_password) is False
+
+
+def test_get_mysql_engine_does_not_retry_fallback_when_file_cfg_credentials_match_primary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    create_calls: list[str] = []
+
+    class _FakeConnection:
+        def __enter__(self):
+            raise _FakeSQLAlchemyError("connect failed", orig="ACCESS DENIED FOR USER")
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            return False
+
+        def execute(self, query) -> None:
+            raise AssertionError("should not execute query after connect failure")
+
+    class _FakeEngine:
+        def connect(self) -> _FakeConnection:
+            return _FakeConnection()
+
+    def fake_create_engine(url: str, **kwargs):
+        create_calls.append(url)
+        return _FakeEngine()
+
+    _install_fake_sqlalchemy(monkeypatch, fake_create_engine)
+    primary_cfg = _FakeMysqlCfg("mysql://primary", user="tester", password="secret")
+    fallback_cfg = _FakeMysqlCfg("mysql://fallback", user="tester", password="secret")
+    monkeypatch.setattr(mysql_support, "_load_mysql_cfg_from_files", lambda: fallback_cfg)
+
+    with pytest.raises(mysql_support.DataSourceError, match="SQL 登录被拒绝: db='stock_data' user='tester'"):
+        mysql_support._get_mysql_engine("stock_data", cfg=SimpleNamespace(mysql=primary_cfg))
+
+    assert create_calls == ["mysql://primary/stock_data"]
+    assert mysql_support._MYSQL_ENGINE_CACHE == {}

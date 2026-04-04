@@ -1393,3 +1393,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.075s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 THS 指数成分股表名映射边界的一次低风险收口；没有增加系统复杂度，却把表名映射与缺表错误语义固定下来了
+
+- 2026-04-05 Batch CW completed
+  - `data/mysql_support.py` 已把“主凭据与回退凭据是否相同”的判断收口到单点 helper，避免 `_get_mysql_engine()` 继续内联维护用户名/密码逐项比较逻辑
+  - `tests/test_mysql_support.py` 已补两类守卫：凭据比较 helper 的真假边界；本地文件凭据与主凭据相同的场景下，不会再次尝试 fallback engine
+  - 本轮没有改变 MySQL engine 创建路径、没有新增连接管理层，也没有修改认证失败后的报错语义；只是把凭据比较规则收口成单点实现并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_mysql_support.py -q` -> `5 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 认证回退边界的一次低风险收口；没有增加系统复杂度，却把“何时允许 fallback”的规则固定下来了

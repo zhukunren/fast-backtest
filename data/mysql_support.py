@@ -43,6 +43,13 @@ def _is_access_denied(err_msg: str) -> bool:
     return "access denied" in err_msg.lower()
 
 
+def _mysql_credentials_match(primary_cfg: MysqlConfig, fallback_cfg: MysqlConfig) -> bool:
+    return (
+        str(primary_cfg.user) == str(fallback_cfg.user)
+        and str(primary_cfg.password) == str(fallback_cfg.password)
+    )
+
+
 def _load_mysql_cfg_from_files() -> MysqlConfig | None:
     """
     Load MySQL config directly from config.ini/config.local.ini.
@@ -147,7 +154,7 @@ def _get_mysql_engine(db_name: str, *, cfg=None):
             raise DataSourceError(
                 f"SQL 登录被拒绝，且无法加载本地配置进行回退: db={db_name!r} user={cfg.mysql.user!r}"
             ) from exc
-        if fallback_cfg.user == cfg.mysql.user and fallback_cfg.password == cfg.mysql.password:
+        if _mysql_credentials_match(cfg.mysql, fallback_cfg):
             raise DataSourceError(
                 f"SQL 登录被拒绝: db={db_name!r} user={cfg.mysql.user!r} err={err_msg}"
             ) from exc
@@ -173,5 +180,6 @@ __all__ = [
     "_get_mysql_engine",
     "_is_access_denied",
     "_load_mysql_cfg_from_files",
+    "_mysql_credentials_match",
     "_quote_sql_identifier",
 ]
