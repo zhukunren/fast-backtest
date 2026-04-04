@@ -11,16 +11,6 @@ from typing import Optional
 
 
 @dataclass
-class JobState:
-    thread: object
-    start_time: datetime
-    _logs: list = field(default_factory=list)
-    _current_iter: int = 0
-    _max_iters: int = 0
-    _log_seq: int = 0
-
-
-@dataclass
 class JobRecord:
     job_id: str
     user_id: str
@@ -39,5 +29,4 @@ class JobRecord:
 
 __all__ = [
     "JobRecord",
-    "JobState",
 ]

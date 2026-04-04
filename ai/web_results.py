@@ -17,13 +17,20 @@ def register_job_file(job: JobRecord, name: str, path: Path) -> None:
     job.files[name] = Path(path)
 
 
+def _sorted_job_file_names(job: JobRecord) -> list[str]:
+    return sorted(job.files.keys(), key=str.casefold)
+
+
 def assemble_results_payload(
     job: JobRecord,
     merged_df: Optional[pd.DataFrame],
     summary_df: Optional[pd.DataFrame],
     metrics: Optional[dict],
 ) -> dict:
-    files = {k: f"/api/jobs/{job.job_id}/download/{k}" for k in job.files.keys()}
+    files = {
+        name: f"/api/jobs/{job.job_id}/download/{name}"
+        for name in _sorted_job_file_names(job)
+    }
     result: dict = {
         "ok": True,
         "job_id": job.job_id,

@@ -12,15 +12,14 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
-import sys
 import threading
 import secrets
 from collections import deque
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from time import perf_counter
 from pathlib import Path
 from functools import wraps
-from typing import Optional
 from urllib.parse import urlparse
 
 from flask import (
@@ -53,12 +52,7 @@ from .user_management import (
     FeatureType,
     get_call_limiter,
 )
-from .web_models import JobRecord, JobState
-from .web_generation import (
-    run_generation as _run_generation_impl,
-    run_generation_basic as _run_generation_basic_impl,
-    run_generation_optimize as _run_generation_optimize_impl,
-)
+from .web_models import JobRecord
 from .web_jobs import (
     WebJobRuntime,
     run_backtest_job as _run_backtest_job_impl,
@@ -207,22 +201,29 @@ def _access_log_finish(response):
         pass
     return response
 
-# 全局状态
-current_job = None
-job_results = None
-job_error = None
-JOB_STORE: dict[str, JobRecord] = {}
-JOB_LOCK = threading.Lock()
-CONFIG_LOCK = threading.Lock()
-USER_LAST_STRATEGY: dict[str, dict] = {}
-USER_LAST_JOB: dict[str, str] = {}
+# Web 作业运行态
+@dataclass
+class _WebJobState:
+    job_store: dict[str, JobRecord] = field(default_factory=dict)
+    job_lock: object = field(default_factory=threading.Lock)
+    config_lock: object = field(default_factory=threading.Lock)
+    user_last_strategy: dict[str, dict] = field(default_factory=dict)
+    user_last_job: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class _LoginAttemptState:
+    attempts: dict[str, deque[datetime]] = field(default_factory=dict)
+    lock: object = field(default_factory=threading.Lock)
+
+
+_WEB_JOB_STATE = _WebJobState()
 
 # 登录防暴力破解（按来源IP限制）
 LOGIN_MAX_ATTEMPTS = max(3, int(os.environ.get("WEB_LOGIN_MAX_ATTEMPTS", "10")))
 LOGIN_WINDOW_MINUTES = max(1, int(os.environ.get("WEB_LOGIN_WINDOW_MINUTES", "10")))
 LOGIN_WINDOW = timedelta(minutes=LOGIN_WINDOW_MINUTES)
-LOGIN_ATTEMPTS: dict[str, deque[datetime]] = {}
-LOGIN_LOCK = threading.Lock()
+_LOGIN_ATTEMPT_STATE = _LoginAttemptState()
 
 # 作业内存保留策略
 JOB_RETENTION_HOURS = max(1, int(os.environ.get("WEB_JOB_RETENTION_HOURS", "24")))
@@ -328,8 +329,8 @@ def _client_ip() -> str:
 
 def _login_rate_limited(ip: str) -> bool:
     now = datetime.now()
-    with LOGIN_LOCK:
-        bucket = LOGIN_ATTEMPTS.setdefault(ip, deque())
+    with _LOGIN_ATTEMPT_STATE.lock:
+        bucket = _LOGIN_ATTEMPT_STATE.attempts.setdefault(ip, deque())
         while bucket and (now - bucket[0]) > LOGIN_WINDOW:
             bucket.popleft()
         return len(bucket) >= LOGIN_MAX_ATTEMPTS
@@ -337,16 +338,16 @@ def _login_rate_limited(ip: str) -> bool:
 
 def _record_login_failure(ip: str) -> None:
     now = datetime.now()
-    with LOGIN_LOCK:
-        bucket = LOGIN_ATTEMPTS.setdefault(ip, deque())
+    with _LOGIN_ATTEMPT_STATE.lock:
+        bucket = _LOGIN_ATTEMPT_STATE.attempts.setdefault(ip, deque())
         while bucket and (now - bucket[0]) > LOGIN_WINDOW:
             bucket.popleft()
         bucket.append(now)
 
 
 def _clear_login_failures(ip: str) -> None:
-    with LOGIN_LOCK:
-        LOGIN_ATTEMPTS.pop(ip, None)
+    with _LOGIN_ATTEMPT_STATE.lock:
+        _LOGIN_ATTEMPT_STATE.attempts.pop(ip, None)
 
 
 def _same_origin(url: str) -> bool:
@@ -388,91 +389,24 @@ def _prune_jobs_locked() -> None:
     now = datetime.now()
     cutoff = now - timedelta(hours=JOB_RETENTION_HOURS)
 
-    for job_id, job in list(JOB_STORE.items()):
+    for job_id, job in list(_WEB_JOB_STATE.job_store.items()):
         if job.ended_at and job.ended_at < cutoff:
-            JOB_STORE.pop(job_id, None)
+            _WEB_JOB_STATE.job_store.pop(job_id, None)
 
-    if len(JOB_STORE) > JOB_MAX_RECORDS:
+    if len(_WEB_JOB_STATE.job_store) > JOB_MAX_RECORDS:
         ended_jobs = [
             (jid, j)
-            for jid, j in JOB_STORE.items()
+            for jid, j in _WEB_JOB_STATE.job_store.items()
             if j.ended_at is not None
         ]
         ended_jobs.sort(key=lambda x: x[1].ended_at or x[1].created_at)
-        overflow = len(JOB_STORE) - JOB_MAX_RECORDS
+        overflow = len(_WEB_JOB_STATE.job_store) - JOB_MAX_RECORDS
         for jid, _job in ended_jobs[:overflow]:
-            JOB_STORE.pop(jid, None)
+            _WEB_JOB_STATE.job_store.pop(jid, None)
 
-    for user_id, jid in list(USER_LAST_JOB.items()):
-        if jid not in JOB_STORE:
-            USER_LAST_JOB.pop(user_id, None)
-
-
-def _build_legacy_status_payload(job: JobRecord) -> dict:
-    status_map = {
-        "queued": "running",
-        "running": "running",
-        "done": "completed",
-        "error": "error",
-    }
-    mapped_status = status_map.get(job.status, "running")
-
-    progress = job.progress if isinstance(job.progress, dict) else {}
-    overall_progress = progress.get("overall_progress")
-    try:
-        pct = int(float(overall_progress) * 100.0)
-        pct = max(0, min(100, pct))
-        current_iter = pct
-        max_iters = 100
-    except Exception:
-        current_iter = 1 if mapped_status == "completed" else 0
-        max_iters = 1
-
-    log_tail = list(job.log_tail)[-50:]
-    log_lines = [
-        {"seq": idx + 1, "message": str(msg), "type": "info"}
-        for idx, msg in enumerate(log_tail)
-    ]
-
-    job_results = None
-    if mapped_status == "completed":
-        if job.result_payload is None:
-            try:
-                job.result_payload = _build_results_payload(job)
-            except Exception:
-                WEB_LOGGER.exception("build results payload failed for legacy status: job_id=%s", job.job_id)
-                job.result_payload = {}
-
-        if isinstance(job.result_payload, dict):
-            result = dict(job.result_payload)
-            result.setdefault("success", True)
-            if "best_metrics" not in result:
-                perf = result.get("performance")
-                if isinstance(perf, dict):
-                    result["best_metrics"] = {
-                        "cum_return": perf.get("total_return"),
-                        "max_drawdown": perf.get("max_drawdown"),
-                        "sharpe_ratio": perf.get("sharpe_ratio"),
-                    }
-            if "final_strategy_code" not in result:
-                strategy_path = job.files.get("strategy.py")
-                if strategy_path and Path(strategy_path).exists():
-                    try:
-                        result["final_strategy_code"] = Path(strategy_path).read_text(encoding="utf-8")
-                    except Exception:
-                        pass
-            job_results = result
-
-    return {
-        "job_status": {
-            "status": mapped_status,
-            "current_iter": current_iter,
-            "max_iters": max_iters,
-            "log_lines": log_lines,
-        },
-        "job_results": job_results,
-        "job_error": job.error if mapped_status == "error" else None,
-    }
+    for user_id, jid in list(_WEB_JOB_STATE.user_last_job.items()):
+        if jid not in _WEB_JOB_STATE.job_store:
+            _WEB_JOB_STATE.user_last_job.pop(user_id, None)
 
 
 def _is_session_user_active() -> bool:
@@ -537,12 +471,6 @@ def _build_llm_client():
     cfg = get_config()
     return build_llm_client(cfg.ai)
 
-
-def _build_qwen_client():
-    # 兼容旧调用名称
-    return _build_llm_client()
-
-
 def _build_strategy_generator() -> StrategyGenerator:
     cfg = get_config()
     client = _build_llm_client()
@@ -555,10 +483,10 @@ def _build_strategy_generator() -> StrategyGenerator:
 
 
 _WEB_JOB_RUNTIME = WebJobRuntime(
-    job_store=JOB_STORE,
-    job_lock=JOB_LOCK,
-    config_lock=CONFIG_LOCK,
-    user_last_strategy=USER_LAST_STRATEGY,
+    job_store=_WEB_JOB_STATE.job_store,
+    job_lock=_WEB_JOB_STATE.job_lock,
+    config_lock=_WEB_JOB_STATE.config_lock,
+    user_last_strategy=_WEB_JOB_STATE.user_last_strategy,
     vip_max_iters_limit=WEB_VIP_MAX_ITERS_LIMIT,
     vip_candidate_count_limit=WEB_VIP_CANDIDATE_COUNT_LIMIT,
     vip_gen_workers_limit=WEB_VIP_GEN_WORKERS_LIMIT,
@@ -586,15 +514,15 @@ _WEB_JOBS_ROUTES_RUNTIME = WebJobsRoutesRuntime(
     feature_type=FeatureType,
     user_role_enum=UserRole,
     get_call_limiter=get_call_limiter,
-    job_store=JOB_STORE,
-    job_lock=JOB_LOCK,
-    user_last_job=USER_LAST_JOB,
+    job_store=_WEB_JOB_STATE.job_store,
+    job_lock=_WEB_JOB_STATE.job_lock,
+    user_last_job=_WEB_JOB_STATE.user_last_job,
     prune_jobs_locked=_prune_jobs_locked,
     get_user_output_root=_get_user_output_root,
     run_backtest_job=lambda job_id, user_id, data: _run_backtest_job(job_id, user_id, data),
     run_vip_job=lambda job_id, user_id, data: _run_vip_job(job_id, user_id, data),
     build_results_payload=_build_results_payload,
-    build_legacy_status_payload=_build_legacy_status_payload,
+    web_logger=WEB_LOGGER,
 )
 
 _WEB_STRATEGY_ROUTES_RUNTIME = WebStrategyRoutesRuntime(
@@ -609,8 +537,8 @@ _WEB_STRATEGY_ROUTES_RUNTIME = WebStrategyRoutesRuntime(
         code, source=source
     ),
     web_logger=WEB_LOGGER,
-    user_last_strategy=USER_LAST_STRATEGY,
-    config_lock=CONFIG_LOCK,
+    user_last_strategy=_WEB_JOB_STATE.user_last_strategy,
+    config_lock=_WEB_JOB_STATE.config_lock,
     with_user_output_env=_with_user_output_env,
     get_config=get_config,
     normalize_date=_normalize_date,
@@ -874,98 +802,3 @@ def get_status():
 
     user_id = session["user_id"]
     return _api_status_handler(user_id=user_id, runtime=_WEB_JOBS_ROUTES_RUNTIME)
-
-
-def _run_generation(
-    request_text,
-    name,
-    max_iters,
-    start_time,
-    end_time,
-    promote,
-    update_config,
-    mode,
-):
-    """后台生成任务"""
-    global current_job, job_results, job_error
-
-    state = {
-        "current_job": current_job,
-        "job_results": job_results,
-        "job_error": job_error,
-    }
-    _run_generation_impl(
-        state=state,
-        log_web=_log_web,
-        build_llm_client=_build_llm_client,
-        request_text=request_text,
-        name=name,
-        max_iters=max_iters,
-        start_time=start_time,
-        end_time=end_time,
-        promote=promote,
-        update_config=update_config,
-        mode=mode,
-    )
-    current_job = state.get("current_job")
-    job_results = state.get("job_results")
-    job_error = state.get("job_error")
-
-
-def _run_generation_basic(
-    log,
-    request_text,
-    name,
-    start_time,
-    end_time,
-):
-    """基础生成任务（无约束）"""
-    global current_job, job_results, job_error
-
-    state = {
-        "current_job": current_job,
-        "job_results": job_results,
-        "job_error": job_error,
-    }
-    _run_generation_basic_impl(
-        state=state,
-        log=log,
-        request_text=request_text,
-        name=name,
-        start_time=start_time,
-        end_time=end_time,
-    )
-    current_job = state.get("current_job")
-    job_results = state.get("job_results")
-    job_error = state.get("job_error")
-
-
-def _run_generation_optimize(
-    log,
-    request_text,
-    name,
-    max_iters,
-    start_time,
-    end_time,
-):
-    """VIP优化任务（带约束）"""
-    global current_job, job_results, job_error
-
-    state = {
-        "current_job": current_job,
-        "job_results": job_results,
-        "job_error": job_error,
-    }
-    _run_generation_optimize_impl(
-        state=state,
-        log=log,
-        build_llm_client=_build_llm_client,
-        request_text=request_text,
-        name=name,
-        max_iters=max_iters,
-        start_time=start_time,
-        end_time=end_time,
-    )
-    current_job = state.get("current_job")
-    job_results = state.get("job_results")
-    job_error = state.get("job_error")

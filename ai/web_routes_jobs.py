@@ -28,7 +28,98 @@ class WebJobsRoutesRuntime:
     run_backtest_job: object
     run_vip_job: object
     build_results_payload: object
-    build_legacy_status_payload: object
+    web_logger: object
+
+
+def _lookup_owned_job(*, user_id: str, job_id: str, runtime: WebJobsRoutesRuntime) -> JobRecord | None:
+    with runtime.job_lock:
+        runtime.prune_jobs_locked()
+        job = runtime.job_store.get(job_id)
+    if job is None or job.user_id != user_id:
+        return None
+    return job
+
+
+def _get_or_build_result_payload(job: JobRecord, *, build_results_payload: object):
+    if job.result_payload is None:
+        job.result_payload = build_results_payload(job)
+    return job.result_payload
+
+
+def _sorted_job_file_names(job: JobRecord) -> list[str]:
+    return sorted(job.files.keys(), key=str.casefold)
+
+
+def build_legacy_status_payload(
+    job: JobRecord,
+    *,
+    build_results_payload: object,
+    web_logger: object,
+) -> dict:
+    status_map = {
+        "queued": "running",
+        "running": "running",
+        "done": "completed",
+        "error": "error",
+    }
+    mapped_status = status_map.get(job.status, "running")
+
+    progress = job.progress if isinstance(job.progress, dict) else {}
+    overall_progress = progress.get("overall_progress")
+    try:
+        pct = int(float(overall_progress) * 100.0)
+        pct = max(0, min(100, pct))
+        current_iter = pct
+        max_iters = 100
+    except Exception:
+        current_iter = 1 if mapped_status == "completed" else 0
+        max_iters = 1
+
+    log_tail = list(job.log_tail)[-50:]
+    log_lines = [
+        {"seq": idx + 1, "message": str(msg), "type": "info"}
+        for idx, msg in enumerate(log_tail)
+    ]
+
+    legacy_results = None
+    if mapped_status == "completed":
+        try:
+            result_payload = _get_or_build_result_payload(job, build_results_payload=build_results_payload)
+        except Exception:
+            web_logger.exception("build results payload failed for legacy status: job_id=%s", job.job_id)
+            job.result_payload = {}
+            result_payload = job.result_payload
+
+        if isinstance(result_payload, dict):
+            result = dict(result_payload)
+            result.setdefault("success", True)
+            if "best_metrics" not in result:
+                perf = result.get("performance")
+                if isinstance(perf, dict):
+                    result["best_metrics"] = {
+                        "cum_return": perf.get("total_return"),
+                        "max_drawdown": perf.get("max_drawdown"),
+                        "sharpe_ratio": perf.get("sharpe_ratio"),
+                    }
+            if "final_strategy_code" not in result:
+                strategy_path = job.files.get("strategy.py")
+                if strategy_path and Path(strategy_path).exists():
+                    try:
+                        result["final_strategy_code"] = Path(strategy_path).read_text(encoding="utf-8")
+                    except Exception:
+                        pass
+            legacy_results = result
+
+    return {
+        "job_status": {
+            "status": mapped_status,
+            "current_iter": current_iter,
+            "max_iters": max_iters,
+            "log_lines": log_lines,
+        },
+        "job_results": legacy_results,
+        "job_error": job.error if mapped_status == "error" else None,
+    }
 
 
 def api_backtest_handler(*, user_id: str, user_role, data: dict, runtime: WebJobsRoutesRuntime):
@@ -68,11 +159,8 @@ def api_backtest_handler(*, user_id: str, user_role, data: dict, runtime: WebJob
 
 
 def api_job_status_handler(*, user_id: str, job_id: str, runtime: WebJobsRoutesRuntime):
-    with runtime.job_lock:
-        runtime.prune_jobs_locked()
-        job = runtime.job_store.get(job_id)
-
-    if job is None or job.user_id != user_id:
+    job = _lookup_owned_job(user_id=user_id, job_id=job_id, runtime=runtime)
+    if job is None:
         return jsonify({"ok": False, "error": "job_not_found"}), 404
 
     payload = {
@@ -85,36 +173,26 @@ def api_job_status_handler(*, user_id: str, job_id: str, runtime: WebJobsRoutesR
         "ended_at": job.ended_at.isoformat() if job.ended_at else None,
         "progress": job.progress or None,
         "log_tail": list(job.log_tail),
-        "files": list(job.files.keys()),
+        "files": _sorted_job_file_names(job),
     }
     return jsonify(payload)
 
 
 def api_job_results_handler(*, user_id: str, job_id: str, runtime: WebJobsRoutesRuntime):
-    with runtime.job_lock:
-        runtime.prune_jobs_locked()
-        job = runtime.job_store.get(job_id)
-
-    if job is None or job.user_id != user_id:
+    job = _lookup_owned_job(user_id=user_id, job_id=job_id, runtime=runtime)
+    if job is None:
         return jsonify({"ok": False, "error": "job_not_found"}), 404
 
     if job.status != "done":
         return jsonify({"ok": False, "error": "job_not_done", "status": job.status}), 409
 
-    if job.result_payload is not None:
-        return jsonify(job.result_payload)
-
-    result = runtime.build_results_payload(job)
-    job.result_payload = result
+    result = _get_or_build_result_payload(job, build_results_payload=runtime.build_results_payload)
     return jsonify(result)
 
 
 def api_job_download_handler(*, user_id: str, job_id: str, filename: str, runtime: WebJobsRoutesRuntime):
-    with runtime.job_lock:
-        runtime.prune_jobs_locked()
-        job = runtime.job_store.get(job_id)
-
-    if job is None or job.user_id != user_id:
+    job = _lookup_owned_job(user_id=user_id, job_id=job_id, runtime=runtime)
+    if job is None:
         return jsonify({"ok": False, "error": "job_not_found"}), 404
 
     file_path = job.files.get(filename)
@@ -178,7 +256,13 @@ def api_status_handler(*, user_id: str, runtime: WebJobsRoutesRuntime):
     if job is None:
         return jsonify({"job_status": None})
 
-    return jsonify(runtime.build_legacy_status_payload(job))
+    return jsonify(
+        build_legacy_status_payload(
+            job,
+            build_results_payload=runtime.build_results_payload,
+            web_logger=runtime.web_logger,
+        )
+    )
 
 
 __all__ = [
@@ -189,4 +273,5 @@ __all__ = [
     "api_job_status_handler",
     "api_status_handler",
     "api_vip_start_handler",
+    "build_legacy_status_payload",
 ]

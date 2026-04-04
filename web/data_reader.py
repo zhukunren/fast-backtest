@@ -44,6 +44,26 @@ def _short_name(module: str) -> str:
     return module.rsplit(".", 1)[-1] if "." in module else module
 
 
+def _find_stem_fallback_run_data(
+    run_index: dict[str, dict[str, Any]],
+    stem: str,
+) -> dict[str, Any] | None:
+    suffix = "." + stem.casefold()
+    best_data: dict[str, Any] | None = None
+    best_run_id = ""
+
+    for key in sorted(run_index.keys(), key=str.casefold):
+        if not key.endswith(suffix):
+            continue
+        candidate = run_index[key]
+        run_id = str(candidate.get("run_id", "") or "")
+        if best_data is None or run_id > best_run_id:
+            best_data = candidate
+            best_run_id = run_id
+
+    return best_data
+
+
 # ---------------------------------------------------------------------------
 # Extract STRATEGY_META from .py file without importing it
 # ---------------------------------------------------------------------------
@@ -97,7 +117,7 @@ def _build_run_index(output_root: Path) -> dict[str, dict[str, Any]]:
         return {}
 
     best: dict[str, dict[str, Any]] = {}
-    for f in meta_dir.glob("*.json"):
+    for f in sorted(meta_dir.glob("*.json"), key=lambda p: p.name.casefold()):
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
         except Exception:
@@ -179,10 +199,7 @@ def list_strategies(output_root: Path | None = None) -> list[dict[str, Any]]:
 
             run_data = run_index.get(_strategy_key(module))
             if run_data is None:
-                for rkey, rdata in run_index.items():
-                    if rkey.endswith("." + stem.lower()):
-                        run_data = rdata
-                        break
+                run_data = _find_stem_fallback_run_data(run_index, stem)
 
             if run_data is not None:
                 result = run_data.get("result", {})
@@ -224,10 +241,7 @@ def _latest_run_id(module: str, output_root: Path) -> str | None:
 
     data = run_index.get(key)
     if data is None:
-        for rkey, rdata in run_index.items():
-            if rkey.endswith("." + stem):
-                data = rdata
-                break
+        data = _find_stem_fallback_run_data(run_index, stem)
     if data is None:
         return None
     return data.get("run_id")

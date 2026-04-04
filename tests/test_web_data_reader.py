@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from web import data_reader
+
+
+pytestmark = pytest.mark.unit
+
+
+def _write_completed_run_meta(
+    meta_dir: Path,
+    *,
+    run_id: str,
+    strategy_module: str,
+    cum_return: float,
+) -> dict:
+    payload = {
+        "run_id": run_id,
+        "timestamp": run_id,
+        "strategy_module": strategy_module,
+        "extra": {"status": "completed"},
+        "backtest": {
+            "start_time": "20240101",
+            "end_time": "20240131",
+        },
+        "result": {
+            "cum_return": cum_return,
+            "max_drawdown": -0.1,
+            "final_net_value": 1.0 + cum_return,
+            "actual_segment_trade_count": 3,
+            "actual_segment_avg_trade_return": 0.01,
+            "actual_segment_win_rate": 0.6,
+        },
+    }
+    (meta_dir / f"{run_id}.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return payload
+
+
+def _prepare_strategy_root(tmp_path: Path) -> Path:
+    for group in ("builtin", "generated", "custom", "validated"):
+        (tmp_path / "strategies" / group).mkdir(parents=True, exist_ok=True)
+    strategy_path = tmp_path / "strategies" / "custom" / "demo.py"
+    strategy_path.write_text("STRATEGY_META = {'top_n': 5}\n", encoding="utf-8")
+    return strategy_path
+
+
+def test_list_strategies_prefers_latest_completed_stem_fallback(monkeypatch, tmp_path: Path) -> None:
+    _prepare_strategy_root(tmp_path)
+    meta_dir = tmp_path / "output" / "run_meta"
+    meta_dir.mkdir(parents=True, exist_ok=True)
+
+    _write_completed_run_meta(
+        meta_dir,
+        run_id="20240101010101",
+        strategy_module="legacy.alpha.demo",
+        cum_return=0.11,
+    )
+    latest = _write_completed_run_meta(
+        meta_dir,
+        run_id="20250101010101",
+        strategy_module="legacy.beta.demo",
+        cum_return=0.27,
+    )
+
+    monkeypatch.setattr(data_reader, "_project_root", lambda: tmp_path)
+
+    strategies = data_reader.list_strategies()
+
+    assert len(strategies) == 1
+    entry = strategies[0]
+    assert entry["strategy_module"] == "strategies.custom.demo"
+    assert entry["run_id"] == latest["run_id"]
+    assert entry["cum_return"] == latest["result"]["cum_return"]
+
+
+def test_get_strategy_detail_uses_same_latest_stem_fallback(monkeypatch, tmp_path: Path) -> None:
+    _prepare_strategy_root(tmp_path)
+    meta_dir = tmp_path / "output" / "run_meta"
+    meta_dir.mkdir(parents=True, exist_ok=True)
+
+    _write_completed_run_meta(
+        meta_dir,
+        run_id="20240101010101",
+        strategy_module="legacy.alpha.demo",
+        cum_return=0.11,
+    )
+    latest = _write_completed_run_meta(
+        meta_dir,
+        run_id="20250101010101",
+        strategy_module="legacy.beta.demo",
+        cum_return=0.27,
+    )
+
+    monkeypatch.setattr(data_reader, "_project_root", lambda: tmp_path)
+
+    detail = data_reader.get_strategy_detail("strategies.custom.demo")
+
+    assert detail is not None
+    assert detail["run_id"] == latest["run_id"]
+    assert detail["strategy_module"] == latest["strategy_module"]

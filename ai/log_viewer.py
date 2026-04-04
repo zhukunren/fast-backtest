@@ -19,11 +19,14 @@ class LogViewer:
     def __init__(self, log_dir: Path = DEFAULT_LOG_DIR):
         self.log_dir = log_dir
 
+    def _sorted_log_file_names(self) -> List[str]:
+        return sorted((f.name for f in self.log_dir.glob("*.log")), key=str.casefold)
+
     def list_log_files(self) -> List[str]:
         """列出所有日志文件"""
         if not self.log_dir.exists():
             return []
-        return sorted([f.name for f in self.log_dir.glob("*.log")])
+        return self._sorted_log_file_names()
 
     def read_log_file(self, filename: str, lines: int = 100) -> str:
         """读取日志文件（最后N行）"""

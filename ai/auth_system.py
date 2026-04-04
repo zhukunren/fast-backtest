@@ -28,9 +28,12 @@ class SimpleAuthSystem:
         digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
         return f"pbkdf2_sha256${iterations}${salt.hex()}${digest.hex()}"
 
+    def _is_pbkdf2_password(self, stored: object) -> bool:
+        return str(stored or "").startswith("pbkdf2_sha256$")
+
     def _verify_password(self, password: str, stored: str) -> bool:
         raw = str(stored or "")
-        if raw.startswith("pbkdf2_sha256$"):
+        if self._is_pbkdf2_password(raw):
             try:
                 _, iter_str, salt_hex, digest_hex = raw.split("$", 3)
                 iterations = int(iter_str)
@@ -55,6 +58,23 @@ class SimpleAuthSystem:
             return False
         return bool(value)
 
+    def _parse_datetime_or_now(self, value: object) -> datetime:
+        if isinstance(value, datetime):
+            return value
+        raw = str(value or "").strip()
+        if not raw:
+            return datetime.now()
+        try:
+            return datetime.fromisoformat(raw)
+        except Exception:
+            return datetime.now()
+
+    def _get_user_record(self, users: Dict, user_id: str) -> Dict | None:
+        user_data = users.get(user_id)
+        if not isinstance(user_data, dict):
+            return None
+        return user_data
+
     def _save_users(self, users: Dict) -> None:
         self.users_file.write_text(
             json.dumps(users, ensure_ascii=False, indent=2),
@@ -67,10 +87,12 @@ class SimpleAuthSystem:
             return
         changed = False
         for _uid, user_data in users.items():
+            if not isinstance(user_data, dict):
+                continue
             pwd = str(user_data.get("password") or "")
             if not pwd:
                 continue
-            if not pwd.startswith("pbkdf2_sha256$"):
+            if not self._is_pbkdf2_password(pwd):
                 user_data["password"] = self._hash_password(pwd)
                 changed = True
         if changed:
@@ -126,11 +148,9 @@ class SimpleAuthSystem:
     def authenticate(self, user_id: str, password: str) -> Optional[UserProfile]:
         """认证用户"""
         users = self.load_users()
-
-        if user_id not in users:
+        user_data = self._get_user_record(users, user_id)
+        if user_data is None:
             return None
-
-        user_data = users[user_id]
         stored_pwd = str(user_data.get("password") or "")
         if not self._verify_password(password, stored_pwd):
             return None
@@ -138,7 +158,7 @@ class SimpleAuthSystem:
         if not is_active:
             return None
         # 登录成功后，如果仍为旧明文，自动迁移为哈希
-        if stored_pwd and not stored_pwd.startswith("pbkdf2_sha256$"):
+        if stored_pwd and not self._is_pbkdf2_password(stored_pwd):
             users[user_id]["password"] = self._hash_password(password)
             self._save_users(users)
 
@@ -160,15 +180,15 @@ class SimpleAuthSystem:
             username=user_data.get('username', user_id),
             role=role,
             email=user_data.get('email', ''),
-            created_at=datetime.fromisoformat(user_data.get('created_at', datetime.now().isoformat())),
+            created_at=self._parse_datetime_or_now(user_data.get("created_at")),
             vip_until=vip_until,
             is_active=is_active,
         )
 
     def is_user_active(self, user_id: str) -> bool:
         users = self.load_users()
-        user_data = users.get(user_id)
-        if not isinstance(user_data, dict):
+        user_data = self._get_user_record(users, user_id)
+        if user_data is None:
             return False
         return self._parse_is_active(user_data.get("is_active", True))
 
@@ -200,12 +220,12 @@ class SimpleAuthSystem:
     def upgrade_to_vip(self, user_id: str, days: int = 30) -> bool:
         """升级用户为VIP"""
         users = self.load_users()
-
-        if user_id not in users:
+        user_data = self._get_user_record(users, user_id)
+        if user_data is None:
             return False
 
-        users[user_id]['role'] = 'vip'
-        users[user_id]['vip_until'] = (
+        user_data['role'] = 'vip'
+        user_data['vip_until'] = (
             datetime.now() + timedelta(days=days)
         ).isoformat()
 
@@ -215,12 +235,12 @@ class SimpleAuthSystem:
     def downgrade_to_user(self, user_id: str) -> bool:
         """降级用户为普通用户"""
         users = self.load_users()
-
-        if user_id not in users:
+        user_data = self._get_user_record(users, user_id)
+        if user_data is None:
             return False
 
-        users[user_id]['role'] = 'user'
-        users[user_id].pop('vip_until', None)
+        user_data['role'] = 'user'
+        user_data.pop('vip_until', None)
 
         self._save_users(users)
         return True
