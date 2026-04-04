@@ -75,6 +75,31 @@ def _normalize_diversify_group_by(value: object) -> str:
     return raw or "none"
 
 
+def _resolve_group_cap_settings(
+    cfg,
+) -> tuple[str, bool, int, str, bool]:
+    diversify_group_by = _normalize_diversify_group_by(
+        getattr(cfg.portfolio, "diversify_group_by", "none")
+    )
+    enable_group_diversify = bool(getattr(cfg.portfolio, "enable_group_diversify", False))
+    max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
+    group_cap_fallback = (
+        str(getattr(cfg.portfolio, "group_cap_fallback", "relax") or "").strip().lower() or "relax"
+    )
+    use_group_cap = (
+        enable_group_diversify
+        and max_per_group_per_day > 0
+        and diversify_group_by.lower() != "none"
+    )
+    return (
+        diversify_group_by,
+        enable_group_diversify,
+        max_per_group_per_day,
+        group_cap_fallback,
+        use_group_cap,
+    )
+
+
 def _build_signal_records_by_date(
     df: pd.DataFrame,
 ) -> Dict[pd.Timestamp, tuple[tuple[str, str], ...]]:
@@ -135,6 +160,45 @@ def _build_candidate_records_by_date(
     }
 
 
+def _select_next_candidate_signal(
+    *,
+    signals: tuple[tuple[str, str], ...],
+    sig_idx: int,
+    deferred_signals: list[tuple[str, str]],
+    deferred_idx: int,
+    use_group_cap: bool,
+    group_cap_fallback: str,
+    check_group,
+    group_assign_count: dict[str, int],
+) -> tuple[tuple[str, str] | None, bool, int, int, int, int]:
+    deferred_inc = 0
+    strict_reject_inc = 0
+    while True:
+        if sig_idx < len(signals):
+            code, group_key = signals[sig_idx]
+            sig_idx += 1
+            if check_group is not None:
+                ok, _ = check_group(
+                    group_key=group_key,
+                    group_assign_count=group_assign_count,
+                )
+                if not ok:
+                    deferred_inc += 1
+                    if group_cap_fallback == "relax":
+                        deferred_signals.append((code, group_key))
+                    else:
+                        strict_reject_inc += 1
+                    continue
+            return (code, group_key), False, sig_idx, deferred_idx, deferred_inc, strict_reject_inc
+
+        if use_group_cap and group_cap_fallback == "relax" and deferred_idx < len(deferred_signals):
+            candidate = deferred_signals[deferred_idx]
+            deferred_idx += 1
+            return candidate, True, sig_idx, deferred_idx, deferred_inc, strict_reject_inc
+
+        return None, False, sig_idx, deferred_idx, deferred_inc, strict_reject_inc
+
+
 def _append_empty_slot_row(rows: list[dict], *, next_date: pd.Timestamp) -> None:
     rows.append(
         {
@@ -148,6 +212,362 @@ def _append_empty_slot_row(rows: list[dict], *, next_date: pd.Timestamp) -> None
             "volume": np.nan,
         }
     )
+
+
+def _resolve_segment_end(
+    meta: Dict[str, Any],
+    *,
+    idx: int,
+    last_allowed_idx: int,
+) -> tuple[int, bool]:
+    sell_pos_arr = meta["sell_pos"]
+    next_sell_ptr = int(np.searchsorted(sell_pos_arr, idx + 1, side="left"))
+    if next_sell_ptr >= len(sell_pos_arr):
+        seg_end = last_allowed_idx
+        return seg_end, seg_end >= meta["last_idx"]
+    natural_sell_idx = int(sell_pos_arr[next_sell_ptr])
+    return min(natural_sell_idx, last_allowed_idx), False
+
+
+def _write_assigned_segment(
+    *,
+    rows: list[dict],
+    last_row: dict,
+    meta: Dict[str, Any],
+    idx: int,
+    seg_end: int,
+    force_sell_at_end: bool,
+    row_is_empty: bool,
+    append_segment_rows,
+) -> None:
+    if row_is_empty:
+        last_row[COL_STOCK_CODE] = meta["stock_codes"][idx]
+        last_row["open"] = meta["open"][idx]
+        last_row["close"] = meta["close"][idx]
+        last_row["high"] = meta["high"][idx]
+        last_row["low"] = meta["low"][idx]
+        last_row[SIGNAL_COL_DIRECTION] = meta["dir"][idx]
+        volume_arr = meta["volume"]
+        last_row["volume"] = volume_arr[idx] if volume_arr is not None else np.nan
+        if seg_end > idx:
+            append_segment_rows(
+                rows,
+                meta,
+                idx + 1,
+                seg_end,
+                force_sell_at_end=force_sell_at_end,
+            )
+        return
+    append_segment_rows(
+        rows,
+        meta,
+        idx,
+        seg_end,
+        force_sell_at_end=force_sell_at_end,
+    )
+
+
+def _append_segment_rows(
+    rows: list[dict],
+    meta: Dict[str, Any],
+    start: int,
+    end: int,
+    *,
+    force_sell_at_end: bool = False,
+) -> None:
+    """Append rows for positions [start, end] from cached price-meta arrays."""
+    dates = meta["dates"]
+    codes = meta["stock_codes"]
+    opens = meta["open"]
+    closes = meta["close"]
+    highs = meta["high"]
+    lows = meta["low"]
+    dirs = meta["dir"]
+    volume_arr = meta["volume"]
+    append_row = rows.append
+    if volume_arr is None:
+        for pos in range(start, end + 1):
+            dir_val = DIRECTION_SELL if (force_sell_at_end and pos == end) else dirs[pos]
+            append_row(
+                {
+                    COL_TRADE_DATE: dates[pos],
+                    COL_STOCK_CODE: codes[pos],
+                    "open": opens[pos],
+                    "close": closes[pos],
+                    "high": highs[pos],
+                    "low": lows[pos],
+                    SIGNAL_COL_DIRECTION: dir_val,
+                    "volume": np.nan,
+                }
+            )
+        return
+    for pos in range(start, end + 1):
+        dir_val = DIRECTION_SELL if (force_sell_at_end and pos == end) else dirs[pos]
+        append_row(
+            {
+                COL_TRADE_DATE: dates[pos],
+                COL_STOCK_CODE: codes[pos],
+                "open": opens[pos],
+                "close": closes[pos],
+                "high": highs[pos],
+                "low": lows[pos],
+                SIGNAL_COL_DIRECTION: dir_val,
+                "volume": volume_arr[pos],
+            }
+        )
+
+
+def _log_constraint_summary(
+    *,
+    skip_missing_price: int,
+    skip_no_next_bar: int,
+    skip_no_trade: int,
+    skip_limit: int,
+    warn_missing_price: int,
+) -> None:
+    skipped_total = skip_missing_price + skip_no_next_bar + skip_no_trade + skip_limit
+    if skipped_total <= 0 and warn_missing_price <= 0:
+        return
+    parts = []
+    if skip_missing_price:
+        parts.append(f"缺行情/异常过滤 {skip_missing_price}")
+    if skip_no_next_bar:
+        parts.append(f"无next_bar {skip_no_next_bar}")
+    if skip_no_trade:
+        parts.append(f"停牌/无量 {skip_no_trade}")
+    if skip_limit:
+        parts.append(f"涨跌停 {skip_limit}")
+    if warn_missing_price:
+        parts.append(f"缺行情/异常放行 {warn_missing_price}")
+    log_info("滚动分配约束结果：" + "，".join(parts) + "。")
+
+
+def _log_group_cap_summary(
+    *,
+    diversify_group_by: str,
+    max_per_group_per_day: int,
+    group_cap_fallback: str,
+    group_cap_deferred: int,
+    group_cap_strict_reject: int,
+    group_cap_relax_assign: int,
+) -> None:
+    parts = [
+        f"group_by={diversify_group_by}",
+        f"max_per_group_per_day={max_per_group_per_day}",
+        f"fallback={group_cap_fallback}",
+    ]
+    if group_cap_deferred:
+        parts.append(f"分组限额递延 {group_cap_deferred}")
+    if group_cap_strict_reject:
+        parts.append(f"严格拒绝 {group_cap_strict_reject}")
+    if group_cap_relax_assign:
+        parts.append(f"放宽回补 {group_cap_relax_assign}")
+    log_info("滚动分散约束结果：" + "，".join(parts) + "。")
+
+
+def _build_price_meta(
+    code: str,
+    price_df: pd.DataFrame,
+    *,
+    full_window_end_np: np.datetime64,
+    cons_cfg,
+) -> Dict[str, Any]:
+    dates = price_df[COL_TRADE_DATE].to_numpy(copy=False)
+    if not np.issubdtype(dates.dtype, np.datetime64):
+        dates = pd.to_datetime(dates, errors="raise").to_numpy()
+    dirs = price_df[SIGNAL_COL_DIRECTION].to_numpy(copy=False)
+    meta = {
+        "dates": dates,
+        "stock_codes": price_df[COL_STOCK_CODE].to_numpy(copy=False),
+        "open": price_df["open"].to_numpy(copy=False),
+        "close": price_df["close"].to_numpy(copy=False),
+        "high": price_df["high"].to_numpy(copy=False),
+        "low": price_df["low"].to_numpy(copy=False),
+        "dir": dirs,
+        "volume": (price_df["volume"].to_numpy(copy=False) if "volume" in price_df.columns else None),
+        "sell_pos": np.flatnonzero(dirs == DIRECTION_SELL),
+        "last_idx": int(len(price_df) - 1),
+        "window_last_idx": int(np.searchsorted(dates, full_window_end_np, side="right")) - 1,
+        "stock_name": (
+            str(price_df["stock_name"].iloc[0]).strip()
+            if "stock_name" in price_df.columns and len(price_df) > 0
+            else None
+        ),
+    }
+    up_pct, down_pct = infer_limit_pct(
+        code,
+        base_up_pct=float(cons_cfg.limit_up_pct),
+        base_down_pct=float(cons_cfg.limit_down_pct),
+        stock_name=meta["stock_name"],
+    )
+    meta["limit_up_pct"] = float(up_pct)
+    meta["limit_down_pct"] = float(down_pct)
+    return meta
+
+
+def _build_allocation_slots(
+    *,
+    trade_days: list[pd.Timestamp],
+    num_j: int,
+    num_i: int,
+    fill_all_init: bool,
+) -> tuple[Dict[str, list[dict]], list[str], list[list[dict]]]:
+    dfs_rows: Dict[str, list[dict]] = {}
+    keys: list[str] = []
+
+    for j in range(1, num_j + 1):
+        init_dates = trade_days[:1] if fill_all_init else (trade_days[:j] if len(trade_days) >= j else trade_days)
+        for i in range(1, num_i + 1):
+            key = f"df_{j}_{i}"
+            keys.append(key)
+            dfs_rows[key] = [
+                {
+                    COL_TRADE_DATE: d,
+                    COL_STOCK_CODE: None,
+                    "open": np.nan,
+                    "close": np.nan,
+                    "high": np.nan,
+                    "low": np.nan,
+                    SIGNAL_COL_DIRECTION: None,
+                }
+                for d in init_dates
+            ]
+
+    return dfs_rows, keys, [dfs_rows[key] for key in keys]
+
+
+def _schedule_slot_for_revisit(
+    *,
+    slot_idx: int,
+    rows_list: list[list[dict]],
+    trade_day_index: dict[np.datetime64, int],
+    avail_by_day_idx: list[list[int]],
+) -> None:
+    last_date_val = rows_list[slot_idx][-1][COL_TRADE_DATE]
+    day_idx = trade_day_index.get(np.datetime64(last_date_val, "ns"))
+    if day_idx is not None:
+        avail_by_day_idx[day_idx].append(slot_idx)
+
+
+def _prime_slot_schedule(
+    *,
+    rows_list: list[list[dict]],
+    trade_day_index: dict[np.datetime64, int],
+    avail_by_day_idx: list[list[int]],
+) -> None:
+    for slot_idx in range(len(rows_list)):
+        _schedule_slot_for_revisit(
+            slot_idx=slot_idx,
+            rows_list=rows_list,
+            trade_day_index=trade_day_index,
+            avail_by_day_idx=avail_by_day_idx,
+        )
+
+
+def _prepare_day_slots_for_assignment(
+    *,
+    day_idx: int,
+    date: pd.Timestamp,
+    avail_by_day_idx: list[list[int]],
+    next_date_map: dict[pd.Timestamp, pd.Timestamp],
+    buy_timing: str,
+    slot_assignment_mode: str,
+    round_robin_cursor: int,
+    use_fill_all_reentry: bool,
+    reentry_controller: EmptyReentryController,
+    signals_present: bool,
+    rows_list: list[list[dict]],
+) -> tuple[list[int], pd.Timestamp | None, set[int] | None]:
+    slots_to_process = avail_by_day_idx[day_idx]
+    if not slots_to_process:
+        return [], None, None
+
+    avail_by_day_idx[day_idx] = []
+    next_date = next_date_map.get(date)
+    if next_date is None and buy_timing != "signal_close":
+        return [], next_date, None
+
+    ordered_slots = _order_slots_for_assignment(
+        slots_to_process,
+        slot_assignment_mode=slot_assignment_mode,
+        round_robin_cursor=round_robin_cursor,
+    )
+    if use_fill_all_reentry:
+        return ordered_slots, next_date, None
+
+    eligible_open_slots = reentry_controller.eligible_open_slots(
+        day_idx=day_idx,
+        signals_present=signals_present,
+        slots_to_process=ordered_slots,
+        rows_list=rows_list,
+    )
+    return ordered_slots, next_date, eligible_open_slots
+
+
+def _prepare_day_signal_queue(
+    *,
+    signals_by_date: Dict[pd.Timestamp, tuple[tuple[str, str], ...]],
+    date: pd.Timestamp,
+) -> tuple[tuple[tuple[str, str], ...], int, list[tuple[str, str]], int, dict[str, int]]:
+    return (
+        signals_by_date.get(date, ()),
+        0,
+        [],
+        0,
+        {},
+    )
+
+
+def _resolve_slot_open_attempt(
+    *,
+    last_row: dict,
+    slot_idx: int,
+    use_fill_all_reentry: bool,
+    eligible_open_slots: set[int] | None,
+) -> tuple[bool, bool]:
+    stock_code_val = last_row[COL_STOCK_CODE]
+    row_is_empty = stock_code_val is None or stock_code_val == ""
+    allow_reentry = (not row_is_empty) and last_row[SIGNAL_COL_DIRECTION] == DIRECTION_SELL
+    can_open_today = use_fill_all_reentry or (
+        eligible_open_slots is not None and slot_idx in eligible_open_slots
+    )
+    return row_is_empty, can_open_today and (row_is_empty or allow_reentry)
+
+
+def _finalize_slot_for_day(
+    *,
+    assigned: bool,
+    next_date: pd.Timestamp | None,
+    rows: list[dict],
+    slot_idx: int,
+    append_empty_slot_row,
+    rows_list: list[list[dict]],
+    trade_day_index: dict[np.datetime64, int],
+    avail_by_day_idx: list[list[int]],
+) -> None:
+    if not assigned and next_date is not None:
+        append_empty_slot_row(rows, next_date=next_date)
+
+    if next_date is not None:
+        _schedule_slot_for_revisit(
+            slot_idx=slot_idx,
+            rows_list=rows_list,
+            trade_day_index=trade_day_index,
+            avail_by_day_idx=avail_by_day_idx,
+        )
+
+
+def _advance_round_robin_cursor(
+    *,
+    slot_assignment_mode: str,
+    signals: tuple[tuple[str, str], ...],
+    slots_to_process: list[int],
+    round_robin_cursor: int,
+    slot_count: int,
+) -> int:
+    if slot_assignment_mode == "round_robin" and signals and len(slots_to_process) > 1:
+        return (round_robin_cursor + 1) % slot_count
+    return round_robin_cursor
 
 
 def build_trade_segments(
@@ -206,19 +626,13 @@ def build_trade_segments(
             f"已过滤 {prepared_signals.end_day_filtered_candidate} 条 trade_date={trade_days[-1].strftime('%Y-%m-%d')}。"
         )
 
-    diversify_group_by = _normalize_diversify_group_by(
-        getattr(cfg.portfolio, "diversify_group_by", "none")
-    )
-    enable_group_diversify = bool(getattr(cfg.portfolio, "enable_group_diversify", False))
-    max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
-    group_cap_fallback = (
-        str(getattr(cfg.portfolio, "group_cap_fallback", "relax") or "").strip().lower() or "relax"
-    )
-    use_group_cap = (
-        enable_group_diversify
-        and max_per_group_per_day > 0
-        and diversify_group_by.lower() != "none"
-    )
+    (
+        diversify_group_by,
+        _enable_group_diversify,
+        max_per_group_per_day,
+        group_cap_fallback,
+        use_group_cap,
+    ) = _resolve_group_cap_settings(cfg)
 
     if use_group_cap:
         signals_by_date: Dict[pd.Timestamp, tuple[tuple[str, str], ...]] = _build_candidate_records_by_date(
@@ -244,33 +658,14 @@ def build_trade_segments(
             "portfolio.slot_assignment_mode 仅支持 fixed/round_robin，"
             f"当前为 {slot_assignment_mode!r}。"
         )
-    out_cols = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION, "volume"]
-    dfs_rows: Dict[str, list[dict]] = {}
-    keys: list[str] = []
-
     fill_all_init = empty_reentry_mode == "fill_all"
-    for j in range(1, num_j + 1):
-        if fill_all_init:
-            init_dates = trade_days[:1]
-        else:
-            init_dates = trade_days[:j] if len(trade_days) >= j else trade_days
-        for i in range(1, num_i + 1):
-            key = f"df_{j}_{i}"
-            keys.append(key)
-            dfs_rows[key] = [
-                {
-                    COL_TRADE_DATE: d,
-                    COL_STOCK_CODE: None,
-                    "open": np.nan,
-                    "close": np.nan,
-                    "high": np.nan,
-                    "low": np.nan,
-                    SIGNAL_COL_DIRECTION: None,
-                }
-                for d in init_dates
-            ]
-
-    rows_list = [dfs_rows[key] for key in keys]
+    out_cols = [COL_TRADE_DATE, COL_STOCK_CODE, "open", "close", "high", "low", SIGNAL_COL_DIRECTION, "volume"]
+    dfs_rows, keys, rows_list = _build_allocation_slots(
+        trade_days=trade_days,
+        num_j=num_j,
+        num_i=num_i,
+        fill_all_init=fill_all_init,
+    )
     reentry_controller = EmptyReentryController(mode=empty_reentry_mode, num_j=num_j, num_i=num_i)
 
     price_cache = PriceDataCache(
@@ -289,95 +684,21 @@ def build_trade_segments(
         meta = price_meta_cache.get(code)
         if meta is not None:
             return meta
-        dates = price_df[COL_TRADE_DATE].to_numpy(copy=False)
-        if not np.issubdtype(dates.dtype, np.datetime64):
-            dates = pd.to_datetime(dates, errors="raise").to_numpy()
-        dirs = price_df[SIGNAL_COL_DIRECTION].to_numpy(copy=False)
-        meta = {
-            "dates": dates,
-            "stock_codes": price_df[COL_STOCK_CODE].to_numpy(copy=False),
-            "open": price_df["open"].to_numpy(copy=False),
-            "close": price_df["close"].to_numpy(copy=False),
-            "high": price_df["high"].to_numpy(copy=False),
-            "low": price_df["low"].to_numpy(copy=False),
-            "dir": dirs,
-            "volume": (price_df["volume"].to_numpy(copy=False) if "volume" in price_df.columns else None),
-            "sell_pos": np.flatnonzero(dirs == DIRECTION_SELL),
-            "last_idx": int(len(price_df) - 1),
-            "window_last_idx": int(np.searchsorted(dates, full_window_end_np, side="right")) - 1,
-            "stock_name": (str(price_df["stock_name"].iloc[0]).strip() if "stock_name" in price_df.columns and len(price_df) > 0 else None),
-        }
-        up_pct, down_pct = infer_limit_pct(
+        meta = _build_price_meta(
             code,
-            base_up_pct=float(cons.limit_up_pct),
-            base_down_pct=float(cons.limit_down_pct),
-            stock_name=meta["stock_name"],
+            price_df,
+            full_window_end_np=full_window_end_np,
+            cons_cfg=cons,
         )
-        meta["limit_up_pct"] = float(up_pct)
-        meta["limit_down_pct"] = float(down_pct)
         price_meta_cache[code] = meta
         return meta
 
-
-    def _append_segment_rows(
-        rows: list[dict],
-        meta: Dict[str, Any],
-        start: int,
-        end: int,
-        *,
-        force_sell_at_end: bool = False,
-    ) -> None:
-        """Append rows for positions [start, end] from meta arrays."""
-        dates = meta["dates"]
-        codes = meta["stock_codes"]
-        opens = meta["open"]
-        closes = meta["close"]
-        highs = meta["high"]
-        lows = meta["low"]
-        dirs = meta["dir"]
-        volume_arr = meta["volume"]
-        append_row = rows.append
-        if volume_arr is None:
-            for pos in range(start, end + 1):
-                dir_val = DIRECTION_SELL if (force_sell_at_end and pos == end) else dirs[pos]
-                append_row(
-                    {
-                        COL_TRADE_DATE: dates[pos],
-                        COL_STOCK_CODE: codes[pos],
-                        "open": opens[pos],
-                        "close": closes[pos],
-                        "high": highs[pos],
-                        "low": lows[pos],
-                        SIGNAL_COL_DIRECTION: dir_val,
-                        "volume": np.nan,
-                    }
-                )
-            return
-        for pos in range(start, end + 1):
-            dir_val = DIRECTION_SELL if (force_sell_at_end and pos == end) else dirs[pos]
-            append_row(
-                {
-                    COL_TRADE_DATE: dates[pos],
-                    COL_STOCK_CODE: codes[pos],
-                    "open": opens[pos],
-                    "close": closes[pos],
-                    "high": highs[pos],
-                    "low": lows[pos],
-                    SIGNAL_COL_DIRECTION: dir_val,
-                    "volume": volume_arr[pos],
-                }
-            )
-
     avail_by_day_idx: list[list[int]] = [[] for _ in range(len(trade_days_np))]
-
-    def _schedule_slot(slot_idx: int) -> None:
-        last_date_val = rows_list[slot_idx][-1][COL_TRADE_DATE]
-        day_idx = trade_day_index.get(np.datetime64(last_date_val, "ns"))
-        if day_idx is not None:
-            avail_by_day_idx[day_idx].append(slot_idx)
-
-    for slot_idx in range(len(rows_list)):
-        _schedule_slot(slot_idx)
+    _prime_slot_schedule(
+        rows_list=rows_list,
+        trade_day_index=trade_day_index,
+        avail_by_day_idx=avail_by_day_idx,
+    )
 
     total = len(trade_days) * len(keys)
     warn_missing_price = 0
@@ -398,200 +719,218 @@ def build_trade_segments(
     get_price_meta = _get_price_meta
     append_segment_rows = _append_segment_rows
     append_empty_slot_row = _append_empty_slot_row
-    schedule_slot = _schedule_slot
+    advance_round_robin_cursor = _advance_round_robin_cursor
+    finalize_slot_for_day = _finalize_slot_for_day
+    prepare_day_slots_for_assignment = _prepare_day_slots_for_assignment
+    prepare_day_signal_queue = _prepare_day_signal_queue
+    resolve_segment_end = _resolve_segment_end
+    resolve_slot_open_attempt = _resolve_slot_open_attempt
+    select_next_candidate_signal = _select_next_candidate_signal
+    write_assigned_segment = _write_assigned_segment
+
+    def _record_constraint_skip(reason: str) -> None:
+        nonlocal skip_missing_price, skip_no_trade, skip_limit
+        if reason == "no_trade_day":
+            skip_no_trade += 1
+        elif reason == "limit_locked":
+            skip_limit += 1
+        else:
+            skip_missing_price += 1
+
+    def _try_assign_slot_from_signals(
+        *,
+        rows: list[dict],
+        last_row: dict,
+        row_is_empty: bool,
+        date_np: np.datetime64,
+        signals: tuple[tuple[str, str], ...],
+        sig_idx: int,
+        deferred_signals: list[tuple[str, str]],
+        deferred_idx: int,
+        group_assign_count: dict[str, int],
+    ) -> tuple[bool, int, int]:
+        nonlocal group_cap_deferred
+        nonlocal group_cap_relax_assign
+        nonlocal group_cap_strict_reject
+        nonlocal skip_missing_price
+        nonlocal skip_no_next_bar
+        nonlocal warn_missing_price
+
+        while True:
+            candidate, relax_phase, sig_idx, deferred_idx, deferred_inc, strict_reject_inc = (
+                select_next_candidate_signal(
+                    signals=signals,
+                    sig_idx=sig_idx,
+                    deferred_signals=deferred_signals,
+                    deferred_idx=deferred_idx,
+                    use_group_cap=use_group_cap,
+                    group_cap_fallback=group_cap_fallback,
+                    check_group=check_group,
+                    group_assign_count=group_assign_count,
+                )
+            )
+            group_cap_deferred += deferred_inc
+            group_cap_strict_reject += strict_reject_inc
+            if candidate is None:
+                return False, sig_idx, deferred_idx
+
+            code, group_key = candidate
+            try:
+                price_df = load_price_df(code)
+            except PriceDataError:
+                if not allow_missing_stock_data:
+                    raise
+                skip_missing_price += 1
+                continue
+            if price_df is None:
+                if not allow_missing_stock_data:
+                    raise PriceDataError(f"{code}: stock_data 缺失")
+                skip_missing_price += 1
+                continue
+
+            meta = get_price_meta(code, price_df)
+            dates_arr = meta["dates"]
+            last_allowed_idx = meta["window_last_idx"]
+            if last_allowed_idx < 0:
+                skip_missing_price += 1
+                continue
+
+            idx = int(np.searchsorted(dates_arr, date_np, side="left"))
+            if idx >= len(dates_arr) or dates_arr[idx] != date_np:
+                skip_missing_price += 1
+                continue
+            if buy_timing == "next_open":
+                if idx >= meta["last_idx"] or idx + 1 > last_allowed_idx:
+                    skip_no_next_bar += 1
+                    continue
+            elif idx > last_allowed_idx:
+                skip_missing_price += 1
+                continue
+
+            ok, reason = check_meta(meta=meta, idx=idx, cons_cfg=cons)
+            if not ok:
+                _record_constraint_skip(reason)
+                continue
+            if reason == "missing_price":
+                warn_missing_price += 1
+
+            seg_end, force_sell_end = resolve_segment_end(
+                meta,
+                idx=idx,
+                last_allowed_idx=last_allowed_idx,
+            )
+            if seg_end < idx:
+                skip_missing_price += 1
+                continue
+
+            write_assigned_segment(
+                rows=rows,
+                last_row=last_row,
+                meta=meta,
+                idx=idx,
+                seg_end=seg_end,
+                force_sell_at_end=force_sell_end,
+                row_is_empty=row_is_empty,
+                append_segment_rows=append_segment_rows,
+            )
+
+            if check_group is not None:
+                group_assign_count[group_key] = group_assign_count.get(group_key, 0) + 1
+                if relax_phase:
+                    group_cap_relax_assign += 1
+            return True, sig_idx, deferred_idx
+
     with _make_progress_bar(cfg=cfg, total=total, desc="处理中") as pbar:
         slot_count = len(keys)
         for day_idx in range(len(trade_days)):
             date = trade_days[day_idx]
             date_np = trade_days_np[day_idx]
-            signals = signals_by_date.get(date, ())
-            sig_idx = 0
-            deferred_signals: list[tuple[str, str]] = []
-            deferred_idx = 0
-            group_assign_count: dict[str, int] = {}
+            signals, sig_idx, deferred_signals, deferred_idx, group_assign_count = (
+                prepare_day_signal_queue(
+                    signals_by_date=signals_by_date,
+                    date=date,
+                )
+            )
 
-            slots_to_process = avail_by_day_idx[day_idx]
+            slots_to_process, next_date, eligible_open_slots = prepare_day_slots_for_assignment(
+                day_idx=day_idx,
+                date=date,
+                avail_by_day_idx=avail_by_day_idx,
+                next_date_map=next_date_map,
+                buy_timing=buy_timing,
+                slot_assignment_mode=slot_assignment_mode,
+                round_robin_cursor=round_robin_cursor,
+                use_fill_all_reentry=use_fill_all_reentry,
+                reentry_controller=reentry_controller,
+                signals_present=bool(signals),
+                rows_list=rows_list,
+            )
             if not slots_to_process:
                 pbar.update(slot_count)
                 continue
-            avail_by_day_idx[day_idx] = []
-
-            next_date = next_date_map.get(date)
-            if next_date is None and buy_timing != "signal_close":
-                pbar.update(slot_count)
-                continue
-
-            slots_to_process = _order_slots_for_assignment(
-                slots_to_process,
-                slot_assignment_mode=slot_assignment_mode,
-                round_robin_cursor=round_robin_cursor,
-            )
-            eligible_open_slots = None
-            if not use_fill_all_reentry:
-                eligible_open_slots = reentry_controller.eligible_open_slots(
-                    day_idx=day_idx,
-                    signals_present=bool(signals),
-                    slots_to_process=slots_to_process,
-                    rows_list=rows_list,
-                )
             for slot_idx in slots_to_process:
                 rows = rows_list[slot_idx]
 
                 last_row = rows[-1]
-                stock_code_val = last_row[COL_STOCK_CODE]
-                row_is_empty = stock_code_val is None or stock_code_val == ""
-                allow_reentry = (not row_is_empty) and last_row[SIGNAL_COL_DIRECTION] == DIRECTION_SELL
-                can_open_today = use_fill_all_reentry or (slot_idx in eligible_open_slots)
+                row_is_empty, should_try_assign = resolve_slot_open_attempt(
+                    last_row=last_row,
+                    slot_idx=slot_idx,
+                    use_fill_all_reentry=use_fill_all_reentry,
+                    eligible_open_slots=eligible_open_slots,
+                )
 
                 assigned = False
-                if can_open_today and (row_is_empty or allow_reentry):
-                    while True:
-                        relax_phase = False
-                        if sig_idx < len(signals):
-                            code, group_key = signals[sig_idx]
-                            sig_idx += 1
-                            if check_group is not None:
-                                ok, _ = check_group(
-                                    group_key=group_key,
-                                    group_assign_count=group_assign_count,
-                                )
-                                if not ok:
-                                    group_cap_deferred += 1
-                                    if group_cap_fallback == "relax":
-                                        deferred_signals.append((code, group_key))
-                                    else:
-                                        group_cap_strict_reject += 1
-                                    continue
-                        elif use_group_cap and group_cap_fallback == "relax" and deferred_idx < len(deferred_signals):
-                            code, group_key = deferred_signals[deferred_idx]
-                            deferred_idx += 1
-                            relax_phase = True
-                        else:
-                            break
+                if should_try_assign:
+                    assigned, sig_idx, deferred_idx = _try_assign_slot_from_signals(
+                        rows=rows,
+                        last_row=last_row,
+                        row_is_empty=row_is_empty,
+                        date_np=date_np,
+                        signals=signals,
+                        sig_idx=sig_idx,
+                        deferred_signals=deferred_signals,
+                        deferred_idx=deferred_idx,
+                        group_assign_count=group_assign_count,
+                    )
 
-                        try:
-                            price_df = load_price_df(code)
-                        except PriceDataError:
-                            if not allow_missing_stock_data:
-                                raise
-                            skip_missing_price += 1
-                            continue
-                        if price_df is None:
-                            if not allow_missing_stock_data:
-                                raise PriceDataError(f"{code}: stock_data 缺失")
-                            skip_missing_price += 1
-                            continue
+                finalize_slot_for_day(
+                    assigned=assigned,
+                    next_date=next_date,
+                    rows=rows,
+                    slot_idx=slot_idx,
+                    append_empty_slot_row=append_empty_slot_row,
+                    rows_list=rows_list,
+                    trade_day_index=trade_day_index,
+                    avail_by_day_idx=avail_by_day_idx,
+                )
 
-                        meta = get_price_meta(code, price_df)
-                        dates_arr = meta["dates"]
-                        last_allowed_idx = meta["window_last_idx"]
-                        if last_allowed_idx < 0:
-                            skip_missing_price += 1
-                            continue
-
-                        idx = int(np.searchsorted(dates_arr, date_np, side="left"))
-                        if idx >= len(dates_arr) or dates_arr[idx] != date_np:
-                            skip_missing_price += 1
-                            continue
-                        if buy_timing == "next_open":
-                            if idx >= meta["last_idx"] or idx + 1 > last_allowed_idx:
-                                skip_no_next_bar += 1
-                                continue
-                        elif idx > last_allowed_idx:
-                            skip_missing_price += 1
-                            continue
-
-                        ok, reason = check_meta(meta=meta, idx=idx, cons_cfg=cons)
-                        if not ok:
-                            if reason == "no_trade_day":
-                                skip_no_trade += 1
-                            elif reason == "limit_locked":
-                                skip_limit += 1
-                            else:
-                                skip_missing_price += 1
-                            continue
-                        if reason == "missing_price":
-                            warn_missing_price += 1
-
-                        sell_pos_arr = meta["sell_pos"]
-                        next_sell_ptr = int(np.searchsorted(sell_pos_arr, idx + 1, side="left"))
-                        force_sell_end = False
-                        if next_sell_ptr >= len(sell_pos_arr):
-                            seg_end = last_allowed_idx
-                            force_sell_end = seg_end >= meta["last_idx"]
-                        else:
-                            natural_sell_idx = int(sell_pos_arr[next_sell_ptr])
-                            seg_end = min(natural_sell_idx, last_allowed_idx)
-                        if seg_end < idx:
-                            skip_missing_price += 1
-                            continue
-
-                        if row_is_empty:
-                            last_row[COL_STOCK_CODE] = meta["stock_codes"][idx]
-                            last_row["open"] = meta["open"][idx]
-                            last_row["close"] = meta["close"][idx]
-                            last_row["high"] = meta["high"][idx]
-                            last_row["low"] = meta["low"][idx]
-                            last_row[SIGNAL_COL_DIRECTION] = meta["dir"][idx]
-                            volume_arr = meta["volume"]
-                            last_row["volume"] = volume_arr[idx] if volume_arr is not None else np.nan
-                            if seg_end > idx:
-                                append_segment_rows(
-                                    rows, meta, idx + 1, seg_end,
-                                    force_sell_at_end=force_sell_end,
-                                )
-                        else:
-                            append_segment_rows(
-                                rows, meta, idx, seg_end,
-                                force_sell_at_end=force_sell_end,
-                            )
-
-                        if check_group is not None:
-                            group_assign_count[group_key] = group_assign_count.get(group_key, 0) + 1
-                            if relax_phase:
-                                group_cap_relax_assign += 1
-                        assigned = True
-                        break
-
-                if not assigned and next_date is not None:
-                    append_empty_slot_row(rows, next_date=next_date)
-
-                if next_date is not None:
-                    schedule_slot(slot_idx)
-
-            if slot_assignment_mode == "round_robin" and signals and len(slots_to_process) > 1:
-                round_robin_cursor = (round_robin_cursor + 1) % slot_count
+            round_robin_cursor = advance_round_robin_cursor(
+                slot_assignment_mode=slot_assignment_mode,
+                signals=signals,
+                slots_to_process=slots_to_process,
+                round_robin_cursor=round_robin_cursor,
+                slot_count=slot_count,
+            )
             pbar.update(slot_count)
 
     out = {name: pd.DataFrame(rows, columns=out_cols) for name, rows in dfs_rows.items()}
 
-    skipped_total = skip_missing_price + skip_no_next_bar + skip_no_trade + skip_limit
-    if skipped_total > 0 or warn_missing_price > 0:
-        parts = []
-        if skip_missing_price:
-            parts.append(f"缺行情/异常过滤 {skip_missing_price}")
-        if skip_no_next_bar:
-            parts.append(f"无next_bar {skip_no_next_bar}")
-        if skip_no_trade:
-            parts.append(f"停牌/无量 {skip_no_trade}")
-        if skip_limit:
-            parts.append(f"涨跌停 {skip_limit}")
-        if warn_missing_price:
-            parts.append(f"缺行情/异常放行 {warn_missing_price}")
-        log_info("滚动分配约束结果：" + "，".join(parts) + "。")
+    _log_constraint_summary(
+        skip_missing_price=skip_missing_price,
+        skip_no_next_bar=skip_no_next_bar,
+        skip_no_trade=skip_no_trade,
+        skip_limit=skip_limit,
+        warn_missing_price=warn_missing_price,
+    )
     if use_group_cap:
-        parts = [
-            f"group_by={diversify_group_by}",
-            f"max_per_group_per_day={max_per_group_per_day}",
-            f"fallback={group_cap_fallback}",
-        ]
-        if group_cap_deferred:
-            parts.append(f"分组限额递延 {group_cap_deferred}")
-        if group_cap_strict_reject:
-            parts.append(f"严格拒绝 {group_cap_strict_reject}")
-        if group_cap_relax_assign:
-            parts.append(f"放宽回补 {group_cap_relax_assign}")
-        log_info("滚动分散约束结果：" + "，".join(parts) + "。")
+        _log_group_cap_summary(
+            diversify_group_by=diversify_group_by,
+            max_per_group_per_day=max_per_group_per_day,
+            group_cap_fallback=group_cap_fallback,
+            group_cap_deferred=group_cap_deferred,
+            group_cap_strict_reject=group_cap_strict_reject,
+            group_cap_relax_assign=group_cap_relax_assign,
+        )
 
     return AllocationBuildResult(trading_dfs=out)
 
