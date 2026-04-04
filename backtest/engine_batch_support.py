@@ -125,7 +125,7 @@ def _available_price_cache_codes(price_cache: object | None) -> set[str] | None:
         out: set[str] = set()
         try:
             for raw_code, value in price_cache.items():
-                code = str(raw_code or "").strip()
+                code = _normalize_stock_code_key(raw_code)
                 if code == "" or value is None:
                     continue
                 out.add(code)
@@ -141,7 +141,7 @@ def _available_price_cache_codes(price_cache: object | None) -> set[str] | None:
         for entry in entries:
             if not isinstance(entry, tuple) or not entry:
                 return None
-            code = str(entry[0] or "").strip()
+            code = _normalize_stock_code_key(entry[0])
             if code:
                 out.add(code)
         return out
@@ -158,7 +158,7 @@ def _thread_backend_mysql_guard_message(
         return None
 
     available_codes = _available_price_cache_codes(price_cache)
-    normalized_codes = [str(code or "").strip() for code in stock_code_list if str(code or "").strip()]
+    normalized_codes = [_normalize_stock_code_key(code) for code in stock_code_list if _normalize_stock_code_key(code)]
     if not normalized_codes:
         return None
 

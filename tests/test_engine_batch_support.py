@@ -12,7 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.engine_batch_support import _build_stock_industry_map_from_df, build_backtest_universe_df
+from backtest.engine_batch_support import (
+    _available_price_cache_codes,
+    _build_stock_industry_map_from_df,
+    _thread_backend_mysql_guard_message,
+    build_backtest_universe_df,
+)
 
 
 pytestmark = pytest.mark.unit
@@ -65,3 +70,25 @@ def test_build_backtest_universe_df_registers_st_codes_and_applies_filters() -> 
     register_mock.assert_called_once_with({"000001.SZ", "300001.SZ"})
     assert result["stock_code"].tolist() == ["688001.SH"]
     assert result["stock_name"].tolist() == ["成长股"]
+
+
+def test_available_price_cache_codes_normalizes_mapping_and_signature_codes() -> None:
+    class _FakeSignatureCache:
+        def signature(self):
+            return (("aaa.sz", "sig-a"), ("BBB.SZ", "sig-b"))
+
+    mapping_codes = _available_price_cache_codes({" aaa.sz ": object(), "": object(), "bbb.sz": None})
+    signature_codes = _available_price_cache_codes(_FakeSignatureCache())
+
+    assert mapping_codes == {"AAA.SZ"}
+    assert signature_codes == {"AAA.SZ", "BBB.SZ"}
+
+
+def test_thread_backend_guard_treats_stock_codes_case_insensitively() -> None:
+    guard_msg = _thread_backend_mysql_guard_message(
+        price_cache={"aaa.sz": object()},
+        stock_code_list=["AAA.SZ"],
+        n_jobs=2,
+    )
+
+    assert guard_msg is None
