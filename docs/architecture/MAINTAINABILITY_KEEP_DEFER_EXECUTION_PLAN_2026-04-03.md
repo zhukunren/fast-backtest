@@ -1283,3 +1283,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 THS 指数列兼容链的一次低风险收口；没有增加系统复杂度，却把本地和 MySQL 两条路径的列语义进一步统一了
+
+- 2026-04-05 Batch CL completed
+  - `backtest/engine_batch_support.py` 已把 `JOBLIB_BACKEND` 环境变量归一化收口到单点 helper，避免 `engine_batch.py` 在主执行链里继续内联维护空值/非法值回退规则
+  - `tests/test_batch_session_cache.py` 已补两类守卫：空值/非法值会稳定回退到 `loky`；共享 price cache 场景下，非法 backend 环境变量不会把批量回测带偏到非预期后端
+  - 本轮没有改变并行调度策略、没有引入新的 backend manager，也没有改动线程安全 guard；只是把已有环境变量归一化规则收口成单点实现
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 batch backend 选择边界的一次低风险收口；没有增加系统复杂度，却把环境变量输入的行为进一步固定下来了

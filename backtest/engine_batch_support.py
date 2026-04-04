@@ -98,6 +98,13 @@ def _requires_thread_backend(price_cache: object | None) -> bool:
     return price_cache is not None and not hasattr(price_cache, "slice_df")
 
 
+def _normalize_parallel_backend_name(backend_name: object | None) -> str:
+    normalized = str(backend_name or "").strip().lower()
+    if normalized in {"loky", "threading"}:
+        return normalized
+    return "loky"
+
+
 def _available_price_cache_codes(price_cache: object | None) -> set[str] | None:
     if price_cache is None:
         return None
@@ -187,6 +194,7 @@ def _resolve_parallel_backend(
 
 __all__ = [
     "_load_stock_industry_map",
+    "_normalize_parallel_backend_name",
     "_requires_thread_backend",
     "_resolve_parallel_backend",
     "_should_attach_industry_to_signals",

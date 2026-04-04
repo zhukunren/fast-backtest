@@ -23,6 +23,7 @@ from backtest.engine_batch import (
     _worker_df_cache_limit,
     run_backtest_all_stocks,
 )
+from backtest.engine_batch_support import _normalize_parallel_backend_name
 from backtest.engine_one_stock_data import _read_price_df
 from config import get_config
 from core.execution_policy import get_execution_policy
@@ -277,6 +278,13 @@ def test_run_backtest_all_stocks_switches_to_threading_when_price_cache_present(
     assert captured["backend"] == "threading"
 
 
+def test_normalize_parallel_backend_name_defaults_invalid_values_to_loky():
+    assert _normalize_parallel_backend_name(None) == "loky"
+    assert _normalize_parallel_backend_name("") == "loky"
+    assert _normalize_parallel_backend_name("  THREADING  ") == "threading"
+    assert _normalize_parallel_backend_name("weird-backend") == "loky"
+
+
 def test_run_backtest_all_stocks_blocks_unsafe_threading_mysql_reads():
     cfg = _make_cfg()
     cfg.joblib.n_jobs = 2
@@ -312,6 +320,57 @@ def test_run_backtest_all_stocks_blocks_unsafe_threading_mysql_reads():
     warn_mock.assert_called_once()
     assert "pool_size=1" in str(warn_mock.call_args[0][0])
     assert "已显式回退串行模式" in str(warn_mock.call_args[0][0])
+
+
+def test_run_backtest_all_stocks_invalid_backend_env_falls_back_to_loky():
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 2
+    shared_cache = SharedPriceFrameCache.from_frames(
+        {
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "stock_code": ["AAA.SZ"],
+                    "open": [1.0],
+                    "high": [1.0],
+                    "low": [1.0],
+                    "close": [1.0],
+                }
+            )
+        }
+    )
+    try:
+        ctx = create_backtest_context(
+            cfg=cfg,
+            spec=_make_spec(),
+            execution_policy=_make_policy(),
+            risk_cfg=None,
+            price_cache=shared_cache,
+            stock_code_list=("AAA.SZ",),
+        )
+        captured: dict[str, object] = {}
+
+        class _FakeParallel:
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+
+            def __call__(self, tasks):
+                return []
+
+        with patch.dict("os.environ", {"JOBLIB_BACKEND": " weird-backend "}, clear=False):
+            with patch("joblib.Parallel", _FakeParallel):
+                run_backtest_all_stocks(
+                    "20240101",
+                    "20240131",
+                    trade_func=lambda df: df,
+                    execution_policy=ctx.execution_policy,
+                    compute_metrics_override=False,
+                    ctx=ctx,
+                )
+    finally:
+        shared_cache.cleanup()
+
+    assert captured["backend"] == "loky"
 
 
 def test_run_backtest_all_stocks_falls_back_to_threading_when_loky_init_denied():

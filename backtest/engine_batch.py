@@ -15,6 +15,7 @@ from data import compute_trade_date_offset
 
 from .engine_batch_support import (
     _load_stock_industry_map,
+    _normalize_parallel_backend_name,
     _requires_thread_backend,
     _resolve_parallel_backend,
     _should_attach_industry_to_signals,
@@ -207,12 +208,7 @@ def run_backtest_all_stocks(
     joblib_backend = "serial"
     if n_jobs > 1:
         backend_env_raw = os.environ.get("JOBLIB_BACKEND")
-        if backend_env_raw is None or str(backend_env_raw).strip() == "":
-            joblib_backend = "loky"
-        else:
-            joblib_backend = str(backend_env_raw).strip().lower()
-        if joblib_backend not in {"loky", "threading"}:
-            joblib_backend = "loky"
+        joblib_backend = _normalize_parallel_backend_name(backend_env_raw)
         if _requires_thread_backend(price_cache) and joblib_backend == "loky":
             joblib_backend = "threading"
         joblib_backend, thread_guard_msg = _resolve_parallel_backend(
