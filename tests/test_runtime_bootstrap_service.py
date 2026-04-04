@@ -134,3 +134,60 @@ def test_log_run_start_uses_all_when_universe_prefixes_empty() -> None:
     msg, args = ctx.logger.infos[0]
     assert "run_start run_id=%s module=%s universe_prefixes=%s exclude_bj=%s exclude_st=%s" == msg
     assert args[2] == "ALL"
+
+
+def test_log_run_start_uses_raw_print_when_not_quiet() -> None:
+    service = bootstrap_module.RuntimeBootstrapService()
+    emitted: list[str] = []
+    ctx = _make_ctx(quiet=False)
+    ctx.raw_print = lambda msg: emitted.append(msg)
+
+    service.log_run_start(ctx)
+
+    assert emitted == ["[RUN] fast_pipeline=True compute_metrics=False topn_trade_segments_report=False"]
+
+
+def test_clear_outputs_if_needed_emits_scoped_messages(monkeypatch) -> None:
+    service = bootstrap_module.RuntimeBootstrapService()
+    emitted: list[str] = []
+    clear_calls: list[str] = []
+    ctx = _make_ctx(quiet=False)
+    ctx.raw_print = lambda msg: emitted.append(msg)
+    ctx.cfg.run.clear_all_tables = True
+    ctx.cfg.run.clear_outputs = False
+    ctx.runtime_cache = SimpleNamespace()
+
+    monkeypatch.setattr(
+        bootstrap_module,
+        "clear_output_files",
+        lambda cfg, *, output_sink=None: clear_calls.append("cleared"),
+    )
+
+    service.clear_outputs_if_needed(ctx)
+
+    assert clear_calls == ["cleared"]
+    assert emitted == [
+        "开始清理输出目录（已限定为 config.paths.* 输出路径，避免误删源码）...",
+        "清理完成",
+    ]
+
+
+def test_log_strategy_contract_warns_when_risk_thresholds_out_of_order(monkeypatch) -> None:
+    service = bootstrap_module.RuntimeBootstrapService()
+    emitted: list[str] = []
+    ctx = _make_ctx(quiet=False)
+    ctx.raw_print = lambda msg: emitted.append(msg)
+    strategy = object()
+    spec = SimpleNamespace(top_n=3, sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=1)
+    risk_cfg = SimpleNamespace(enabled=True, warn_dd=-0.1, danger_dd=-0.05, lock_dd=-0.2)
+
+    monkeypatch.setattr(bootstrap_module, "get_strategy_spec", lambda module: spec)
+    monkeypatch.setattr(bootstrap_module, "get_strategy_risk_config", lambda module: risk_cfg)
+
+    got_spec, got_risk_cfg = service.log_strategy_contract(ctx, strategy)
+
+    assert got_spec is spec
+    assert got_risk_cfg is risk_cfg
+    assert emitted[0].startswith("[WARN] risk_control thresholds not ordered:")
+    assert emitted[1] == "[STRATEGY] TopN=3 sort_spec=[('score', False)] portfolio=1x1"
+    assert ctx.logger.warnings[-1][0] == "risk_control_config %s"

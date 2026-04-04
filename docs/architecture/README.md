@@ -69,9 +69,9 @@ python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py
 ```
 - `tests/test_runtime_cache_boundaries.py` 现继续冻结 consumer 层访问边界：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不应再直接读取裸 `result.data` / `result.artifacts`。
 - `tools/perf_smoke.py` 现优先比较 `profile.elapsed_sec`，并仅把外层 subprocess 总耗时作为附加观测值保留，减少 Windows 冷态启动抖动对性能 smoke 的误报。
-- `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure / run-start 摘要的局部重复已收口到私有 helper，但没有新增新的 app 分层。
+- `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure / run-start 摘要的局部重复已收口到私有 helper，非 quiet 输出也统一走 `ctx.raw_print`，但没有新增新的 app 分层。
 - `app/backtest_session_service.py` 现同时承接基础会话入口与配置覆盖入口；AI/Web 不再依赖额外的 `session_overrides` facade。
-- `app/backtest_session_service.py` 继续保持单一 orchestrator；本轮只收口局部重复 callback / outcome 逻辑，没有再增加新的 session 分层。
+- `app/backtest_session_service.py` 继续保持单一 orchestrator；本轮继续把 strategy contract 绑定、running metadata callback 与 completed outcome 收口到私有 helper，没有再增加新的 session 分层。
 - `app/session_metadata.py` 现统一承接 running/failed/completed run metadata 写盘；bootstrap 与 session 已删除分散的状态拼装逻辑，Web/AI/strategy validation 也统一通过 metadata read helper 解析失败原因与状态。
 - `app/diagnostics_service.py` 已瘦身为薄 orchestration 入口；单次诊断、多起始点复跑、snapshot 与写盘 helper 已拆到 `app/diagnostics/` 子包，其中 `app/diagnostics/multi_start.py` 继续集中管理 rerun cfg 与 report kwargs。
 - `app/run_summary_service.py` 现复用 `app/run_summary_support.py` 中的纯计算 helper；service 自身只保留输出 orchestration。
@@ -93,7 +93,7 @@ python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py
 - `core/returns_calculator.py`、`core/trade_state_machine.py` 与 `backtest/netvalue/positions.py` 的 numba 路径已改为按需懒加载；当 `NET_VALUE_JIT=0` / `STATE_MACHINE_JIT=0` 时，不再为一次普通回测额外引入 numba 启动成本。
 - `backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 的包级导出已切到懒加载；纯包导入不会再提前装载重子模块。
 - `backtest/portfolio_runner.py` 现也收口为模式级延迟导入：纯导入只保留 `context/results/trade_calendar` 轻依赖，broker/assess/single/plot/artifact writer 会按运行模式再解析。
-- `backtest/portfolio_runner.py` 本轮继续保持单文件主编排；curve/assess 的 result 构造与 curve 摘要日志已收口到私有 helper，但没有引入新的调度层。
+- `backtest/portfolio_runner.py` 本轮继续保持单文件主编排；signal empty/topn empty 返回、curve/assess 的 pipeline-only 结果、assess TopN 评估兜底与 curve plot 触发逻辑已进一步收口到私有 helper，但没有引入新的调度层。
 - `config/sections.py` 保留稳定 re-export 边界，内部已拆成 runtime / integrations / trading 三个 loader 模块，新增守卫测试覆盖 tushare / factors / portfolio / trade_constraints 常见配置口径。
 - `core.schema` 现只负责轻量 schema attrs / sort helper / `SignalSchema`；`core.dataframe_schema` 承接 `normalize_*` DataFrame 规范化重逻辑。
 - `core.validation.py` 已改为按需导入 `pydantic` 与 `core.models`；默认 `pydantic_validate=0` 时，`import core.schema` 与 `import core.dataframe_schema` 都不会触发 Pydantic 模型构建链。

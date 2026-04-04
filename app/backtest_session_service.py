@@ -49,6 +49,35 @@ def _make_running_meta_callback(ctx: RuntimeContext) -> Callable[[], dict[str, A
     return lambda: _write_session_running_metadata(ctx)
 
 
+def _bind_strategy_runtime_context(
+    ctx: RuntimeContext,
+    *,
+    spec,
+    risk_cfg,
+) -> Callable[[], dict[str, Any]]:
+    ctx.strategy_spec = spec
+    ctx.risk_cfg = risk_cfg
+    ensure_meta = _make_running_meta_callback(ctx)
+    ctx.meta = ensure_meta()
+    return ensure_meta
+
+
+def _complete_successful_session(
+    ctx: RuntimeContext,
+    *,
+    strategy: object,
+    result: PortfolioRunResult,
+) -> BacktestSessionOutcome:
+    meta = write_completed_metadata(
+        ctx,
+        result=result,
+        strategy_meta=ctx.strategy_spec,
+        risk_cfg=ctx.risk_cfg,
+    )
+    ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
+    return _outcome(ctx, strategy=strategy, result=result)
+
+
 def _run_backtest_execution(
     ctx: RuntimeContext,
     strategy,
@@ -121,10 +150,7 @@ def run_backtest_session(
             return _outcome(ctx)
 
         spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
-        ctx.strategy_spec = spec
-        ctx.risk_cfg = risk_cfg
-        ensure_meta = _make_running_meta_callback(ctx)
-        ctx.meta = ensure_meta()
+        ensure_meta = _bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)
 
         result = _run_backtest_execution(
             ctx,
@@ -148,14 +174,7 @@ def run_backtest_session(
                 result,
                 ensure_meta=ensure_meta,
             )
-        meta = write_completed_metadata(
-            ctx,
-            result=result,
-            strategy_meta=ctx.strategy_spec,
-            risk_cfg=ctx.risk_cfg,
-        )
-        ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
-        return _outcome(ctx, strategy=strategy, result=result)
+        return _complete_successful_session(ctx, strategy=strategy, result=result)
 
 
 def run_backtest_session_with_overrides(

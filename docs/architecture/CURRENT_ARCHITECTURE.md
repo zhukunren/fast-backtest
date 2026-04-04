@@ -29,9 +29,9 @@ main.py
   - `app/run_summary_service.py` + `app/run_summary_support.py`：`curve/assess/single` 摘要输出与纯计算 helper
   - `app/session_metadata.py` + `core/run_metadata.py`：运行元数据构建与状态写入
 - `app/backtest_session_service.py` 现同时提供 `run_backtest_session()` 与 `run_backtest_session_with_overrides()`；AI/Web 已直接依赖真实 session service，不再经过额外 facade
-- `app/backtest_session_service.py` 继续作为唯一 session orchestrator；本轮只收口 outcome 与 running metadata 的局部重复逻辑，避免为了“更碎”而引入新的 service/facade 层
+- `app/backtest_session_service.py` 继续作为唯一 session orchestrator；本轮继续把 strategy contract 绑定、running metadata callback 与 completed outcome 的局部重复逻辑收口到私有 helper，避免为了“更碎”而引入新的 service/facade 层
 - `app/session_metadata.py` 现集中维护 session run metadata 的 `running/failed/completed` 三种状态；`RuntimeBootstrapService` 与 `backtest_session_service.py` 不再各自拼装失败态/完成态 metadata，Web/AI/strategy validation 也统一通过 `read_session_meta_status()` / `read_session_meta_reason()` 读取失败态元数据
-- `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure 的 metadata 回填与 warn summary 已收口到私有 helper，run-start banner / universe prefixes 摘要也已下沉到纯 helper，但没有新增新的 app 分层
+- `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure 的 metadata 回填与 warn summary 已收口到私有 helper，run-start banner / universe prefixes 摘要也已下沉到纯 helper，非 quiet 输出统一走 `ctx.raw_print`，但没有新增新的 app 分层
 - `app/diagnostics_service.py` 已瘦身为薄 orchestration service；单次诊断、多起始点复跑、snapshot 与写盘职责已拆到 `app/diagnostics/` 子包，并统一通过 `PortfolioRunResult.merged_df_or_none()` / `artifacts_or_none()` 读取显式结果；其中 `app/diagnostics/multi_start.py` 继续集中维护多起始点 rerun cfg 与 diagnostics kwargs
 - `app/run_summary_service.py` 现只负责编排输出；assess 聚合与 curve 模式结果 payload/摘要行拼装已集中到 `app/run_summary_support.py`，读侧统一通过 `PortfolioRunResult.merged_df_or_none()` 读取净值结果
 - `app/strategy_validation_service.py` 现保持薄 orchestration 入口；协议 dataclass/loader、case 执行、gate verdict 与报告写盘已拆到 `app/strategy_validation/` 子包
@@ -87,7 +87,7 @@ main.py
 - `backtest/artifact_outputs.py` 是 run artifact 写盘总入口：signal / evaluation / allocator / broker / netvalue 低层函数只做阶段计算并返回结构化结果；其中 `backtest/stage_outputs.py` 专门负责组合 stage 文件落盘。
 - `backtest/allocation`、`backtest/netvalue`、`backtest/evaluation` 包级 `__init__` 已切为懒导出，避免纯包导入时提前装载重子模块。
 - `backtest/portfolio_runner.py` 已进一步切到模式级延迟导入：纯模块导入不再提前拉起 broker / assess / single / plot / artifact writer 重依赖。
-- `backtest/portfolio_runner.py` 继续保持单文件 orchestration；内部通过私有 `_StageInputs`、`_build_assess_stock_scope()`、`_run_mode_result()`、`_build_mode_result()`、`_log_curve_result_summary()` 与 `_finalize_result()` 收口 mode 分支中的局部重复，但没有新增新的 public facade，也没有触碰热路径计算逻辑。
+- `backtest/portfolio_runner.py` 继续保持单文件 orchestration；内部通过私有 `_StageInputs`、`_build_assess_stock_scope()`、signal empty/topn empty 返回 helper、pipeline-only mode result helper、assess TopN 评估兜底 helper、curve plot helper、`_run_mode_result()`、`_build_mode_result()`、`_log_curve_result_summary()` 与 `_finalize_result()` 收口 mode 分支中的局部重复，但没有新增新的 public facade，也没有触碰热路径计算逻辑。
 - `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，且读侧统一通过 `PortfolioRunResult.merged_df_or_none()` / `require_artifacts()` 与 `app/session_metadata.py` 的 metadata read helper 解析结果，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
 - `web/run_result_payloads.py` 现统一承接 Web 批跑/策略库后台结果 payload 骨架与 duration 回填；`web/backtest_runner.py` 与 `web/library.py` 不再分别维护相同的 failed/no-signal 结果字典形状。
 - `web/progress_state.py` 现统一承接 Web 批跑/策略库后台 progress-state 骨架、运行中快照与完成态 elapsed 计算；`web/backtest_runner.py` 与 `web/library.py` 不再分别维护相同的 progress 逻辑。

@@ -95,10 +95,10 @@ python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py
 ```
 - `tests/test_runtime_cache_boundaries.py` 现额外冻结 `app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 消费层不得直接读取裸 `result.data` / `result.artifacts`；优先通过 `PortfolioRunResult` 访问器读取显式结果。
 - `tools/perf_smoke.py` 现优先使用结构化 `profile.elapsed_sec` 作为性能比较口径，避免 Windows subprocess 冷启动波动把 smoke 结果误判成真实回归；总耗时 `elapsed_sec` 仍会继续记录到输出 JSON。
-- `app/runtime_bootstrap_service.py` 继续保持前置装配入口；config 校验失败、策略加载失败与 run-start 摘要的局部重复已收口到私有 helper，并由 `tests/test_runtime_bootstrap_service.py` 冻结边界。
+- `app/runtime_bootstrap_service.py` 继续保持前置装配入口；config 校验失败、策略加载失败与 run-start 摘要的局部重复已收口到私有 helper，非 quiet 输出也统一走 `ctx.raw_print`，并由 `tests/test_runtime_bootstrap_service.py` 冻结边界。
 - `app/backtest_session_service.py` 现同时承接基础会话入口 `run_backtest_session()` 与配置覆盖入口 `run_backtest_session_with_overrides()`；AI/Web 不再依赖额外的 `session_overrides` facade。
 - `app/backtest_session_service.py` 现作为 CLI / Web 共用会话入口；Web 批跑与策略库缓存链已不再通过环境变量拼装回测配置，Web JSON 导出也已收口到 Web 调用层显式触发。
-- `app/backtest_session_service.py` 在本轮继续保持单一 orchestrator；已把 outcome / running metadata callback 的局部重复收口到私有 helper，没有再新增 facade / manager / service 层。
+- `app/backtest_session_service.py` 在本轮继续保持单一 orchestrator；已把 strategy contract 绑定、running metadata callback 与 completed outcome 收口到私有 helper，没有再新增 facade / manager / service 层。
 - 2026-04 那组“全面架构改造”长文档已删除；当前只保留 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 作为生效计划。
 - `app/session_metadata.py` 现作为 session run metadata 的单点 helper；`RuntimeBootstrapService` 与 `backtest_session_service` 不再各自拼装 running/failed/completed 状态，Web/AI/strategy validation 也统一通过 `read_session_meta_status()` / `read_session_meta_reason()` 读取失败态元数据。
 - `core/runtime_reset.py` 现作为主执行链显式运行时 reset 入口；`core/reset_registry.py` 仅保留兼容/测试 fallback 角色。
@@ -130,7 +130,7 @@ python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py
 - `PortfolioRunResult.stage_timings_sec` + `tools/profile_backtest.py` 现提供结构化阶段耗时入口；`tools/perf_smoke.py` 的 baseline 记录已包含 profiling 载荷，profile 入口会显式打开阶段计时。
 - `backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 的包级导出已切到懒加载；`core.validation.py` 也已改为仅在 `pydantic_validate=1` 时按需装载 `pydantic` / `core.models`。
 - `backtest/portfolio_runner.py` 现进一步按运行模式延迟解析 broker / assess / single / plot / artifact writer 依赖；`FAST_PIPELINE=1` 下不会再写 `strategy_spec.json` 或触发 artifact writer。
-- `backtest/portfolio_runner.py` 本轮继续保持单文件主编排，只通过私有 helper 收口 stage inputs、assess 股票范围、mode result 构造与 curve 摘要日志的局部重复逻辑；没有新增公共 API，也没有改热路径计算。
+- `backtest/portfolio_runner.py` 本轮继续保持单文件主编排，只通过私有 helper 收口 signal empty/topn empty 返回、curve/assess 的 pipeline-only 结果、assess TopN 评估失败兜底与 curve plot 触发逻辑；没有新增公共 API，也没有改热路径计算。
 - `config/sections.py` 现保留稳定 re-export 边界，内部已拆成 runtime / integrations / trading loader 模块，并由 `tests/test_config_sections.py` 冻结常见 env/default 守卫。
 - `core.schema` 现只保留轻量 schema attrs / sort helper / `SignalSchema`；`normalize_signal_frame()` / `normalize_price_frame()` / `normalize_trade_output()` 已迁到 `core.dataframe_schema`。
 - `backtest/engine_one_stock.py`、`backtest/engine_batch.py`、`backtest/engine_metrics.py` 已收口为 orchestration 入口；数据读取、worker 生命周期、trade/equity/stats fastpath 细节已拆到各自 helper 模块。

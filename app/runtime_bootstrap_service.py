@@ -84,6 +84,16 @@ def _emit_strategy_load_failure(ctx: RuntimeContext, exc: Exception) -> None:
     _mark_bootstrap_failed(ctx, reason=f"load_strategy: {exc}")
 
 
+def _warn_risk_threshold_order(ctx: RuntimeContext, risk_cfg) -> None:
+    if not risk_cfg.enabled:
+        return
+    msg = _risk_threshold_order_warning(risk_cfg)
+    if not msg:
+        return
+    ctx.raw_print(f"[WARN] {msg}")
+    ctx.logger.warning("risk_control_config %s", msg)
+
+
 class RuntimeBootstrapService:
     """Build runtime context and handle pre-run validation/load steps."""
 
@@ -91,7 +101,7 @@ class RuntimeBootstrapService:
     def print_info(ctx: RuntimeContext, msg: str) -> None:
         if bool(ctx.cfg.run.quiet):
             return
-        print(msg)
+        ctx.raw_print(msg)
 
     def build_runtime(
         self,
@@ -184,11 +194,7 @@ class RuntimeBootstrapService:
         risk_cfg = None
         try:
             risk_cfg = get_strategy_risk_config(module=strategy)
-            if risk_cfg.enabled:
-                msg = _risk_threshold_order_warning(risk_cfg)
-                if msg:
-                    ctx.raw_print(f"[WARN] {msg}")
-                    ctx.logger.warning("risk_control_config %s", msg)
+            _warn_risk_threshold_order(ctx, risk_cfg)
         except Exception:
             ctx.logger.exception("risk_control_config_invalid error")
             raise
