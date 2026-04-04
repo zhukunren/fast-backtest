@@ -72,3 +72,29 @@ def test_read_local_daily_supports_alias_columns_and_date_window(tmp_path: Path)
     assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
     assert df["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ"]
     assert df["volume"].tolist() == [1100, 1200]
+
+
+def test_read_local_daily_dedupes_alias_requests_to_stable_output_columns(tmp_path: Path) -> None:
+    local_dir = tmp_path / "sample"
+    prices_dir = local_dir / "prices"
+    prices_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        {
+            "trade_date": ["20240102", "20240103"],
+            "ts_code": ["AAA.SZ", "AAA.SZ"],
+            "close": [10.6, 10.9],
+            "vol": [1100, 1200],
+        }
+    ).to_csv(prices_dir / "AAA.SZ.csv", index=False)
+
+    df = _read_local_daily(
+        local_dir,
+        "AAA.SZ",
+        start_date=None,
+        end_date=None,
+        columns=["close", "vol", "volume", "ts_code", "stock_code"],
+    )
+
+    assert df.columns.tolist() == ["trade_date", "close", "volume", "stock_code"]
+    assert df["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ"]
+    assert df["volume"].tolist() == [1100, 1200]

@@ -51,6 +51,38 @@ def _resolve_local_price_path(local_dir: Path, symbol_code: str) -> Path | None:
     return None
 
 
+def _normalize_local_requested_columns(columns: Optional[list[str]]) -> list[str]:
+    if columns is None:
+        return []
+
+    raw_cols: list[str] = []
+    for raw_col in columns:
+        if raw_col is None:
+            continue
+        col = str(raw_col).strip()
+        if not col:
+            continue
+        lower_col = col.lower()
+        if lower_col in {"stock_code", "ts_code"}:
+            col = "stock_code"
+        elif lower_col in {"volume", "vol"}:
+            col = "volume"
+        raw_cols.append(col)
+
+    if not any(str(col).lower() == "trade_date" for col in raw_cols):
+        raw_cols.insert(0, "trade_date")
+
+    seen = set()
+    wanted: list[str] = []
+    for col in raw_cols:
+        folded = str(col).lower()
+        if folded in seen:
+            continue
+        seen.add(folded)
+        wanted.append(col)
+    return wanted
+
+
 def _read_local_daily(
     local_dir: Path,
     symbol_code: str,
@@ -63,23 +95,14 @@ def _read_local_daily(
     if path is None:
         raise PriceDataError(f"本地行情文件不存在: {symbol_code} dir={local_dir}")
 
+    wanted_cols = _normalize_local_requested_columns(columns)
     read_kwargs: dict[str, object] = {"memory_map": True}
-    if columns is not None:
-        selected_cols: set[str] = {"trade_date"}
-        for raw_col in columns:
-            if raw_col is None:
-                continue
-            col = str(raw_col).strip()
-            if not col:
-                continue
-            lower_col = col.lower()
-            if lower_col in {"stock_code", "ts_code"}:
-                selected_cols.update({"stock_code", "ts_code"})
-                continue
-            if lower_col in {"volume", "vol"}:
-                selected_cols.update({"volume", "vol"})
-                continue
-            selected_cols.add(col)
+    if wanted_cols:
+        selected_cols: set[str] = set(wanted_cols)
+        if "stock_code" in selected_cols:
+            selected_cols.add("ts_code")
+        if "volume" in selected_cols:
+            selected_cols.add("vol")
         selected_folded = {col.casefold() for col in selected_cols}
         read_kwargs["usecols"] = lambda col: str(col).casefold() in selected_folded
 
@@ -131,37 +154,11 @@ def _read_local_daily(
     if "volume" not in df.columns and "vol" in df.columns:
         df["volume"] = df["vol"]
 
-    if columns is not None:
-        raw_cols: list[str] = []
-        for c in columns:
-            if c is None:
-                continue
-            cs = str(c).strip()
-            if not cs:
-                continue
-            lower_cs = cs.lower()
-            if lower_cs == "ts_code":
-                cs = "stock_code"
-            elif lower_cs == "vol":
-                cs = "volume"
-            raw_cols.append(cs)
-
-        if not any(str(c).lower() == "trade_date" for c in raw_cols):
-            raw_cols.insert(0, "trade_date")
-
-        seen = set()
-        wanted: list[str] = []
-        for c in raw_cols:
-            cl = str(c).lower()
-            if cl in seen:
-                continue
-            seen.add(cl)
-            wanted.append(c)
-
-        missing = [c for c in wanted if c not in df.columns]
+    if wanted_cols:
+        missing = [c for c in wanted_cols if c not in df.columns]
         if missing:
             raise DataValidationError(f"本地行情缺少列: {missing} file={path}")
-        df = df.loc[:, wanted].copy()
+        df = df.loc[:, wanted_cols].copy()
 
     if not df["trade_date"].is_monotonic_increasing:
         df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
