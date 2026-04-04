@@ -7,12 +7,13 @@ from unittest.mock import patch
 
 import pandas as pd
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from data.market_data import read_daily_from_mysql
+from data.market_data import DataSourceError, read_daily_from_mysql
 
 
 pytestmark = pytest.mark.unit
@@ -71,3 +72,23 @@ def test_read_daily_mysql_dedupes_stock_code_aliases_in_requested_columns() -> N
     assert queries == ["SELECT `trade_date`, `close`, `ts_code` FROM `AAA_SZ`"]
     assert df.columns.tolist() == ["trade_date", "stock_code", "close"]
     assert df["stock_code"].tolist() == ["AAA.SZ"]
+
+
+def test_read_daily_mysql_preserves_exception_text_when_sqlalchemy_error_has_no_orig() -> None:
+    cfg = _make_cfg()
+
+    class _PlainSQLAlchemyError(SQLAlchemyError):
+        pass
+
+    def _fake_read_sql(query, con=None, params=None):
+        raise _PlainSQLAlchemyError("plain db failure")
+
+    with patch("data.market_data._get_mysql_engine", return_value=object()), patch(
+        "data.market_data.pd.read_sql", side_effect=_fake_read_sql
+    ):
+        with pytest.raises(DataSourceError) as exc_info:
+            read_daily_from_mysql("AAA.SZ", columns=["close"], cfg=cfg)
+
+    text = str(exc_info.value)
+    assert "plain db failure" in text
+    assert "err=None" not in text

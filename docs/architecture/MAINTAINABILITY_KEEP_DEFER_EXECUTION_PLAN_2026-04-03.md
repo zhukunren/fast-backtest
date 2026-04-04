@@ -1424,3 +1424,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 MySQL 错误格式化边界的一次低风险收口；没有增加系统复杂度，却把真实错误信息的兜底规则固定下来了
+
+- 2026-04-05 Batch CZ completed
+  - `data/market_data.py` 已复用 `data/mysql_support.py` 的 `_format_sa_error()`，把 daily/THS 两条 MySQL 读取路径上的 SQLAlchemy 错误格式化收口到同一个 helper，去掉重复且不一致的 `exc.__dict__.get("orig")` 内联逻辑
+  - `tests/test_read_daily_aliases.py` 已补边界守卫：当 `SQLAlchemyError` 没有 `orig` 属性时，`read_daily_from_mysql()` 仍会保留真实异常文案，不再把 `err=None` 写进 `DataSourceError`
+  - 本轮没有改变 MySQL 查询 SQL、没有新增错误适配层，也没有修改列缺失/缺表分支；只是把错误文本提取逻辑与已修复 helper 对齐并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `3 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `4 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.100s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 读取错误文案一致性的一次低风险收口；没有增加系统复杂度，却把 daily/THS 两条路径的异常上下文保真规则固定下来了

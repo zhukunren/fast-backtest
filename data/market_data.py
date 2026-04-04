@@ -10,7 +10,12 @@ from config import get_config
 
 from core.exceptions import DataSourceError, DataValidationError, PriceDataError
 from .local_source import _coerce_trade_date_series, _get_local_data_dir, _read_local_daily
-from .mysql_support import TableNotFoundError, _get_mysql_engine, _quote_sql_identifier
+from .mysql_support import (
+    TableNotFoundError,
+    _format_sa_error,
+    _get_mysql_engine,
+    _quote_sql_identifier,
+)
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 
@@ -203,7 +208,7 @@ def read_daily_from_mysql(
 
         df = pd.read_sql(text(query), con=engine, params=params or None)
     except SQLAlchemyError as exc:
-        err_msg = str(exc.__dict__.get("orig")) or str(exc)
+        err_msg = _format_sa_error(exc)
         if "doesn't exist" in err_msg or "Unknown table" in err_msg:
             raise FileNotFoundError(
                 f"MySQL 表不存在: db={db_name!r} table={table_name!r} symbol_code={symbol_code!r}"
@@ -310,7 +315,7 @@ def read_thsindex_daily_from_mysql(
 
             return pd.read_sql(text(query), con=engine, params=params or None)
         except SQLAlchemyError as exc:
-            err_msg = str(exc.__dict__.get("orig")) or str(exc)
+            err_msg = _format_sa_error(exc)
             if "doesn't exist" in err_msg or "Unknown table" in err_msg:
                 raise FileNotFoundError(
                     f"MySQL 表不存在: db={db_name!r} table={tname!r} ths_index_code={ths_index_code!r}"
