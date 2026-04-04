@@ -52,7 +52,7 @@ strategies (signal)
 - `config/sections_runtime.py` 现也继续在 `build_backtest()` / `build_run()` / `build_performance()` / `build_strategy()` 内收口 section 级 helper；paths/runtime 常用 env/default 读取不再散落在 loader 内部。
 - `config/sections_integrations.py` 现也已在 `mysql` / `tushare` / `ai` / `diagnostics` / `factors` loader 内补齐同类 section helper；custom env alias、provider 默认值与 clamp 语义保持不变。
 - `config/sections_trading.py` 也已在文件内收口 section 级 pick helper；交易成本、组合与交易约束 loader 的重复 `pick_*` 样板进一步减少。
-- `config/overrides.py` 现也把 path/tuple/grouping 覆盖解析拆成私有 helper；`apply_config_overrides()` 主流程只保留 key 校验与 dataclass replace，行为保持不变。
+- `config/overrides.py` 现也把 path/tuple/grouping 覆盖解析拆成私有 helper；同一 section 内的覆盖会按 dataclass 字段顺序应用，`paths.data_root` 与 `paths.signal_data` 这类相关路径覆盖不再意外依赖旧 base path。
 - `config/app_config.py` 现也把 config root、候选 ini 路径与 section 编排拆成私有 helper；`tushare` 继续显式复用 `backtest` 配置对象，section 级错误包装语义保持不变。
 - `config/models.py` 现补了显式 `__all__`；`config/__init__.py` 直接复用该导出集合来稳定包级 dataclass re-export，避免 package export 名单继续双份维护。
 - `config/parsing.py` 现也把 int/float 共用解析与 blank path 处理收口到私有 helper；`resolve_path()` 的空路径语义改为显式表达，并由 helper 测试冻结。

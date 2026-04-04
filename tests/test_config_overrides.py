@@ -44,6 +44,24 @@ def test_apply_config_overrides_resolves_relative_paths_from_expected_bases() ->
     assert data_cfg.paths.signal_data == (cfg.paths.data_root / "nested/signal_data").resolve()
 
 
+def test_apply_config_overrides_resolves_dependent_path_updates_against_updated_data_root() -> None:
+    cfg = get_config(reload=True)
+
+    new_cfg = apply_config_overrides(
+        cfg,
+        {
+            "paths.signal_data": "nested/signal_data",
+            "paths.data_root": "alt_data_root",
+            "paths.trade_data": "nested/trade_data",
+        },
+    )
+
+    expected_data_root = (cfg.paths.data_root / "alt_data_root").resolve()
+    assert new_cfg.paths.data_root == expected_data_root
+    assert new_cfg.paths.signal_data == (expected_data_root / "nested/signal_data").resolve()
+    assert new_cfg.paths.trade_data == (expected_data_root / "nested/trade_data").resolve()
+
+
 def test_apply_config_overrides_rejects_invalid_keys() -> None:
     cfg = get_config(reload=True)
 

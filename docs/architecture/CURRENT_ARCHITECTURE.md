@@ -39,7 +39,7 @@ main.py
 - `config/sections_runtime.py` 现也继续向 shared text/path helper 收口；`build_paths()` / `build_backtest()` / `build_run()` / `build_performance()` / `build_strategy()` 常用 env/default 读取不再散落在 section loader 内部
 - `config/sections_integrations.py` 也已在 `build_mysql()` / `build_tushare()` / `build_ai()` / `build_diagnostics()` / `build_factors()` 内统一 section 级 helper；provider 默认值、custom env alias 与数值 clamp 语义保持原状
 - `config/sections_trading.py` 也已在文件内收口 section 级 pick helper；`transaction_cost` / `portfolio` / `trade_constraints` loader 的重复 `pick_*` 样板进一步减少
-- `config/apply_config_overrides()` 提供显式 dataclass 覆盖入口；path/tuple/grouping 覆盖解析已下沉到私有 helper，Web 批跑与策略库仍不通过环境变量拼装运行配置。
+- `config/apply_config_overrides()` 提供显式 dataclass 覆盖入口；path/tuple/grouping 覆盖解析已下沉到私有 helper，同一 section 内的覆盖会按 dataclass 字段顺序应用，避免 `paths.data_root` 与 `paths.signal_data` 这类相关路径覆盖继续解析到旧 base path；Web 批跑与策略库仍不通过环境变量拼装运行配置。
 - `config/app_config.py` 现也通过私有 root/path/spec helper 组织 `load_config()`；`config.ini` / `config.local.ini` 候选路径顺序、`tushare <- backtest` 依赖传递与 `load_config.<section>` 错误包装由 `tests/test_app_config.py` 冻结。
 - `config/models.py` 现补了显式 `__all__`；`config/__init__.py` 直接复用 model export 集合维持包级 dataclass re-export 边界，相关稳定性由 `tests/test_config_package_exports.py` 冻结。
 - `config/parsing.py` 现也把 int/float 共用解析与 blank path 处理下沉到私有 helper；parse/pick/path 基础行为由 `tests/test_config_helper_utils.py` 冻结。

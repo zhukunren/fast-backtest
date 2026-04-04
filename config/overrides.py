@@ -17,7 +17,6 @@ def _parse_bool(value: Any) -> bool:
 def _coerce_override_value(
     cfg: AppConfig,
     *,
-    section_name: str,
     field_name: str,
     current: Any,
     value: Any,
@@ -53,7 +52,7 @@ def _coerce_tuple_override_value(value: Any) -> tuple[str, ...]:
     return tuple(str(item).strip() for item in value if str(item).strip())
 
 
-def _group_override_updates(cfg: AppConfig, overrides: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+def _group_raw_overrides(cfg: AppConfig, overrides: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     grouped: dict[str, dict[str, Any]] = {}
     for dotted_key, raw_value in overrides.items():
         key = str(dotted_key or "").strip()
@@ -65,15 +64,28 @@ def _group_override_updates(cfg: AppConfig, overrides: Mapping[str, Any]) -> dic
             raise KeyError(f"unknown config section: {section_name!r}")
         if not hasattr(section, field_name):
             raise KeyError(f"unknown config field: {key!r}")
-        current = getattr(section, field_name)
-        grouped.setdefault(section_name, {})[field_name] = _coerce_override_value(
-            cfg,
-            section_name=section_name,
-            field_name=field_name,
-            current=current,
-            value=raw_value,
-        )
+        grouped.setdefault(section_name, {})[field_name] = raw_value
     return grouped
+
+
+def _apply_section_overrides(cfg: AppConfig, section_name: str, raw_updates: Mapping[str, Any]):
+    section = getattr(cfg, section_name)
+    current_cfg = cfg
+    current_section = section
+    ordered_fields = tuple(section.__dataclass_fields__)
+    for field_name in ordered_fields:
+        if field_name not in raw_updates:
+            continue
+        current_value = getattr(current_section, field_name)
+        coerced_value = _coerce_override_value(
+            current_cfg,
+            field_name=field_name,
+            current=current_value,
+            value=raw_updates[field_name],
+        )
+        current_section = replace(current_section, **{field_name: coerced_value})
+        current_cfg = replace(current_cfg, **{section_name: current_section})
+    return current_section
 
 
 def apply_config_overrides(cfg: AppConfig, overrides: Mapping[str, Any] | None = None) -> AppConfig:
@@ -81,9 +93,9 @@ def apply_config_overrides(cfg: AppConfig, overrides: Mapping[str, Any] | None =
         return cfg
 
     result = cfg
-    for section_name, updates in _group_override_updates(cfg, overrides).items():
-        section = getattr(result, section_name)
-        result = replace(result, **{section_name: replace(section, **updates)})
+    for section_name, raw_updates in _group_raw_overrides(cfg, overrides).items():
+        updated_section = _apply_section_overrides(result, section_name, raw_updates)
+        result = replace(result, **{section_name: updated_section})
     return result
 
 

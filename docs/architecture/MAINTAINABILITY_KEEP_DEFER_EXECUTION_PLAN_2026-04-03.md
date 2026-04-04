@@ -552,3 +552,11 @@ python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py
   - 固定回归护栏：`python -m pytest -m unit -q` -> `138 passed, 314 deselected`；`python -m pytest -m integration -q` -> `133 passed, 319 deselected`；`python -m pytest -m e2e -q` -> `1 passed, 451 deselected`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.553s`, `compare=0.097s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
   - 结论：`K1` 这条“结果契约与消费侧可读性收口”主线在当前保留范围内已完成；本轮没有新增结果大对象、没有引入新框架，也没有牺牲现有热路径性能
+
+- 2026-04-04 Batch AG completed
+  - `config/overrides.py` 已把同一 section 内的覆盖应用改成按 dataclass 字段顺序收口；`apply_config_overrides()` 仍保持显式 dataclass replace 模型，但 `paths.data_root`、`paths.signal_data`、`paths.trade_data` 这类相关路径覆盖不再因为 dict 书写顺序或旧 base path 产生错误解析
+  - `tests/test_config_overrides.py` 已补相关路径覆盖守卫，冻结“先覆盖 `data_root`，再解析子路径”的当前行为
+  - 本轮 targeted regression：`python -m pytest tests/test_config_overrides.py tests/test_config_helper_utils.py tests/test_config_package_exports.py tests/test_app_config.py tests/test_config_sections.py tests/test_import_boundaries.py tests/test_tool_entrypoints.py tests/test_runtime_cache_boundaries.py -q` -> `80 passed`
+  - 固定回归护栏：`python -m pytest -m unit -q` -> `139 passed, 314 deselected`；`python -m pytest -m integration -q` -> `133 passed, 320 deselected`；`python -m pytest -m e2e -q` -> `1 passed, 452 deselected`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.551s`, `compare=0.104s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：`K2` 这条“配置解析瘦身，但保持当前运行时模型”主线在当前保留范围内已完成；本轮没有引入 `BaseSettings`、没有改 dataclass + INI + env 模型，也没有增加默认启动成本
