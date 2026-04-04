@@ -77,8 +77,8 @@ def _sorted_return_frames(artifacts: PortfolioArtifacts) -> list[tuple[str, pd.D
 
 
 def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
-    df = artifacts.merged_df
-    if not isinstance(df, pd.DataFrame) or df.empty or "trade_date" not in df.columns:
+    df = artifacts.net_value_df_or_none()
+    if not isinstance(df, pd.DataFrame) or "trade_date" not in df.columns:
         return None
 
     df = df.copy()

@@ -143,9 +143,9 @@ def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) ->
 
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-    nv_df = artifacts.merged_df
+    nv_df = artifacts.net_value_df_or_none()
     sparkline = None
-    if isinstance(nv_df, pd.DataFrame) and not nv_df.empty and "sum_net_value" in nv_df.columns:
+    if isinstance(nv_df, pd.DataFrame):
         nv_series = pd.to_numeric(nv_df["sum_net_value"], errors="coerce").fillna(1.0)
         arr = [round(float(v), 6) for v in nv_series]
         step = max(1, len(arr) // 60)

@@ -92,9 +92,10 @@ class BacktestExecutor:
         if result is None:
             reason = read_session_meta_reason(outcome.ctx.meta)
             raise RuntimeError(f"多起始点窗口回测失败: {reason}")
-        merged_df = result.merged_df_or_none()
-        if merged_df is None or merged_df.empty:
-            raise RuntimeError("多起始点窗口回测结果为空")
+        try:
+            merged_df = result.require_net_value_df()
+        except ValueError as exc:
+            raise RuntimeError(f"多起始点窗口回测失败: {exc}") from None
         return build_backtest_diagnostic_report(
             merged_df=merged_df,
             artifacts=result.artifacts_or_none(),
@@ -165,14 +166,11 @@ class BacktestExecutor:
             raise RuntimeError(f"回测执行失败: {e}\n{tb_str}") from None
 
         self._run_result = run_result
-        merged_df = run_result.merged_df_or_none()
-        if merged_df is None or merged_df.empty:
-            self.logger.error("回测结果为空")
-            raise RuntimeError("回测结果为空")
-
-        if "sum_net_value" not in merged_df.columns:
-            self.logger.error("回测结果缺少sum_net_value列")
-            raise RuntimeError("回测结果缺少sum_net_value列")
+        try:
+            merged_df = run_result.require_net_value_df()
+        except ValueError as exc:
+            self.logger.error(str(exc))
+            raise RuntimeError(str(exc)) from None
 
         diagnostics_cfg = getattr(outcome.ctx.cfg, "diagnostics", None)
         if bool(getattr(diagnostics_cfg, "enabled", True)):

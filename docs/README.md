@@ -72,8 +72,8 @@ Notes:
 - `app/__init__.py:run_application()` 现通过私有 lazy loader 在调用时解析 `get_config()` 与 session service；纯 `import app` 不会再提前拉起 config/session/backtest 链。
 - `main.py` 与 `web/__main__.py` 现也使用同类 lazy entry loader；纯导入入口模块不会提前装载 app 或 Flask 服务链。
 - `tools/validate_strategy.py`、`tools/evaluate_factor.py` 与 `tools/check_topn_slice.py` 现也保持轻量导入边界；纯导入工具模块不会提前拉起 config/app/factorlab/pandas 重依赖。
-- `backtest/results.py` 继续保持嵌套结果契约，但 `PortfolioRunResult` / `PortfolioArtifacts` 已补充常用读侧访问器；`app/`、`web/`、`ai/` 消费侧优先走 `*_or_none()`，不再直接层层展开 `artifacts.signals.*`。
-- `app/diagnostics/`、`app/run_summary_support.py`、`ai/backtest_executor.py` 与 `web/execution.py` 现也统一通过 `PortfolioRunResult.merged_df_or_none()` / `artifacts_or_none()` 读取显式结果，进一步减少直接访问 `result.data` / `result.artifacts`。
+- `backtest/results.py` 继续保持嵌套结果契约，但 `PortfolioRunResult` / `PortfolioArtifacts` 已补充常用读侧访问器；净值曲线读侧优先走 `net_value_df_or_none()` / `require_net_value_df()`，curve 摘要判定优先走 `has_curve_summary_metrics()`，不再让 `app/`、`web/`、`ai/` 在消费侧重复维护 `sum_net_value` 与空结果检查。
+- `app/diagnostics/`、`app/run_summary_support.py`、`ai/backtest_executor.py` 与 `web/execution.py` 现也统一通过 `PortfolioRunResult.net_value_df_or_none()` / `require_net_value_df()` / `has_curve_summary_metrics()` 与 `artifacts_or_none()` 读取显式结果，进一步减少直接访问 `result.data` / `result.artifacts`。
 - `config/loader_utils.py` 现集中承接环境变量别名优先级（如 `OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN`）以及轻量 CSV/env 读取 helper，保持现有 dataclass + INI 语义不变。
 - `config/sections_runtime.py` 现也继续在 `build_backtest()` / `build_run()` / `build_performance()` / `build_strategy()` 内收口 section 级 helper；`build_paths()` 与常用 env/default 读取不再散落成重复 `pick_*` 样板。
 - `config/sections_integrations.py` 现也已在 `mysql` / `tushare` / `ai` / `diagnostics` / `factors` loader 内统一 section 级 helper；custom env alias、provider 默认值与 clamp 逻辑保持原状。

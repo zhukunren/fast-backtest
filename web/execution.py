@@ -60,8 +60,8 @@ def execute_web_backtest(
         except Exception:
             pass
 
-        merged_df = run_result.merged_df_or_none()
-        if merged_df is not None and not merged_df.empty and "sum_net_value" in merged_df.columns:
+        merged_df = run_result.net_value_df_or_none()
+        if merged_df is not None:
             status = "completed"
             error = None
         else:

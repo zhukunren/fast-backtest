@@ -190,6 +190,7 @@ def test_portfolio_artifacts_contract_stays_nested_and_accessor_based() -> None:
         "backtest_summary_df_or_none",
         "signal_input_report_df_or_none",
         "topn_df_or_none",
+        "net_value_df_or_none",
         "merged_signals_df_or_none",
         "candidate_df_or_none",
         "signal_daily_summary_df_or_none",
@@ -227,6 +228,9 @@ def test_portfolio_artifacts_contract_stays_nested_and_accessor_based() -> None:
     assert hasattr(PortfolioRunResult, "require_artifacts")
     assert hasattr(PortfolioRunResult, "artifacts_or_none")
     assert hasattr(PortfolioRunResult, "summary_df_or_none")
+    assert hasattr(PortfolioRunResult, "net_value_df_or_none")
+    assert hasattr(PortfolioRunResult, "require_net_value_df")
+    assert hasattr(PortfolioRunResult, "has_curve_summary_metrics")
     assert hasattr(PortfolioRunResult, "stage_timings_or_empty")
     assert "stage_timings_sec" in PortfolioRunResult.__dataclass_fields__
 

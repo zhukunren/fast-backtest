@@ -40,8 +40,7 @@ class RunSummaryService:
             self.print_assess_summary(ctx, result.backtest_summary_df_or_none())
             return
 
-        merged_df = result.merged_df_or_none()
-        if merged_df is None or merged_df.empty or result.final_net_value is None or result.max_drawdown is None:
+        if not result.has_curve_summary_metrics():
             return
 
         diagnostic_path = getattr(ctx, "diagnostic_path", None)

@@ -543,3 +543,12 @@ python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py
   - 固定回归护栏：`python -m pytest -m unit -q` -> `134 passed, 314 deselected`；`python -m pytest -m integration -q` -> `133 passed, 315 deselected`；`python -m pytest -m e2e -q` -> `1 passed, 447 deselected`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.563s`, `compare=0.101s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
   - 结论：`K3` 这条“薄 orchestration 继续精修，但禁止新增层级”主线在当前计划范围内已完成，本轮之后默认回到“以固定回归护栏保护后续小步改造”的常态推进方式
+
+- 2026-04-04 Batch AF completed
+  - `backtest/results.py` 已补 `PortfolioArtifacts.net_value_df_or_none()`、`PortfolioRunResult.net_value_df_or_none()`、`PortfolioRunResult.require_net_value_df()` 与 `PortfolioRunResult.has_curve_summary_metrics()`；继续保持嵌套结果契约，不新增新的结果层级，只把净值曲线可用性判断收回显式结果对象
+  - `app/diagnostics_service.py`、`app/diagnostics/single_run.py`、`app/diagnostics/multi_start.py`、`app/run_summary_service.py`、`app/run_summary_support.py`、`ai/backtest_executor.py`、`web/execution.py`、`web/exporter.py` 与 `web/library.py` 已切到上述访问器，不再在消费侧重复手写 `merged_df` 判空与 `sum_net_value` 列检查
+  - 已新增 `tests/test_result_accessors.py`，并在 `tests/test_runtime_cache_boundaries.py` 补结果访问器契约守卫，冻结净值访问器与 curve 摘要判定边界
+  - 本轮 targeted regression：`python -m pytest tests/test_result_accessors.py tests/test_runtime_cache_boundaries.py tests/test_web_execution.py tests/test_backtest_executor_diagnostics.py tests/test_application_diagnostics.py tests/test_application_assess_summary.py -q` -> `33 passed`
+  - 固定回归护栏：`python -m pytest -m unit -q` -> `138 passed, 314 deselected`；`python -m pytest -m integration -q` -> `133 passed, 319 deselected`；`python -m pytest -m e2e -q` -> `1 passed, 451 deselected`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.553s`, `compare=0.097s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：`K1` 这条“结果契约与消费侧可读性收口”主线在当前保留范围内已完成；本轮没有新增结果大对象、没有引入新框架，也没有牺牲现有热路径性能

@@ -21,6 +21,10 @@ def compute_max_drawdown(series: pd.Series) -> float:
     return float(abs(drawdown.min()))
 
 
+def _nonempty_df_or_none(df: pd.DataFrame | None) -> pd.DataFrame | None:
+    return df if isinstance(df, pd.DataFrame) and not df.empty else None
+
+
 @dataclass(frozen=True, slots=True)
 class BatchBacktestResult:
     summaries: list[object]
@@ -361,6 +365,12 @@ class PortfolioArtifacts:
         df = self.signals_or_empty().topn_df
         return df if isinstance(df, pd.DataFrame) else None
 
+    def net_value_df_or_none(self) -> pd.DataFrame | None:
+        df = _nonempty_df_or_none(self.merged_df)
+        if df is None or "sum_net_value" not in df.columns:
+            return None
+        return df
+
     def merged_signals_df_or_none(self) -> pd.DataFrame | None:
         return self.topn_df_or_none()
 
@@ -500,6 +510,27 @@ class PortfolioRunResult:
         if isinstance(self.data, pd.DataFrame) and not self.data.empty:
             return self.data
         return None
+
+    def net_value_df_or_none(self) -> pd.DataFrame | None:
+        merged_df = self.merged_df_or_none()
+        if merged_df is None or "sum_net_value" not in merged_df.columns:
+            return None
+        return merged_df
+
+    def require_net_value_df(self) -> pd.DataFrame:
+        merged_df = self.merged_df_or_none()
+        if merged_df is None:
+            raise ValueError("回测结果为空")
+        if "sum_net_value" not in merged_df.columns:
+            raise ValueError("回测结果缺少sum_net_value列")
+        return merged_df
+
+    def has_curve_summary_metrics(self) -> bool:
+        return (
+            self.net_value_df_or_none() is not None
+            and self.final_net_value is not None
+            and self.max_drawdown is not None
+        )
 
     def _artifact_df_or_none(self, accessor_name: str) -> pd.DataFrame | None:
         artifacts = self.artifacts_or_none()

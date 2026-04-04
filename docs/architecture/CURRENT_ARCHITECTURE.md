@@ -32,8 +32,8 @@ main.py
 - `app/backtest_session_service.py` 继续作为唯一 session orchestrator；本轮继续把 strategy contract 绑定、running metadata callback 与 completed outcome 的局部重复逻辑收口到私有 helper，避免为了“更碎”而引入新的 service/facade 层
 - `app/session_metadata.py` 现集中维护 session run metadata 的 `running/failed/completed` 三种状态；`RuntimeBootstrapService` 与 `backtest_session_service.py` 不再各自拼装失败态/完成态 metadata，Web/AI/strategy validation 也统一通过 `read_session_meta_status()` / `read_session_meta_reason()` 读取失败态元数据
 - `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure 的 metadata 回填与 warn summary 已收口到私有 helper，run-start banner / universe prefixes 摘要也已下沉到纯 helper，非 quiet 输出统一走 `ctx.raw_print`，但没有新增新的 app 分层
-- `app/diagnostics_service.py` 已瘦身为薄 orchestration service；单次诊断、多起始点复跑、snapshot 与写盘职责已拆到 `app/diagnostics/` 子包，并统一通过 `PortfolioRunResult.merged_df_or_none()` / `artifacts_or_none()` 读取显式结果；其中 `app/diagnostics/multi_start.py` 继续集中维护多起始点 rerun cfg 与 diagnostics kwargs
-- `app/run_summary_service.py` 现只负责编排输出；assess 聚合与 curve 模式结果 payload/摘要行拼装已集中到 `app/run_summary_support.py`，读侧统一通过 `PortfolioRunResult.merged_df_or_none()` 读取净值结果
+- `app/diagnostics_service.py` 已瘦身为薄 orchestration service；单次诊断、多起始点复跑、snapshot 与写盘职责已拆到 `app/diagnostics/` 子包，并统一通过 `PortfolioRunResult.net_value_df_or_none()` / `artifacts_or_none()` 读取显式结果；其中 `app/diagnostics/multi_start.py` 继续集中维护多起始点 rerun cfg 与 diagnostics kwargs
+- `app/run_summary_service.py` 现只负责编排输出；assess 聚合与 curve 模式结果 payload/摘要行拼装已集中到 `app/run_summary_support.py`，curve 摘要读侧统一通过 `PortfolioRunResult.has_curve_summary_metrics()` 判定是否具备可输出的净值摘要
 - `app/strategy_validation_service.py` 现保持薄 orchestration 入口；协议 dataclass/loader、case 执行、gate verdict 与报告写盘已拆到 `app/strategy_validation/` 子包
 - `config/sections.py` 保留稳定 re-export 边界，内部已拆成 `config/sections_runtime.py`、`config/sections_integrations.py`、`config/sections_trading.py`，共享 section loader helper 集中在 `config/loader_utils.py`；`OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN` 与 CSV 拆分这类轻量解析也统一由 helper 处理
 - `config/sections_runtime.py` 现也继续向 shared text/path helper 收口；`build_paths()` / `build_backtest()` / `build_run()` / `build_performance()` / `build_strategy()` 常用 env/default 读取不再散落在 section loader 内部
@@ -59,10 +59,10 @@ main.py
   - `strategy`（`core/strategy_protocol.py:StrategyLike`）
 - `backtest/context.py:create_backtest_context()` 在未提供 `runtime_cache` 时会自动创建一个最小 `RuntimeCache` 作为可选缓存容器；公开 runner 不再暴露旧缓存形参。
 - `backtest/results.py` 统一定义：
-  - `PortfolioRunResult`：最终返回对象，携带 `data`、摘要指标、`PortfolioArtifacts` 与 `stage_timings_sec`，并通过 `merged_df_or_none()` / `artifacts_or_none()` / `summary_df_or_none()` / `topn_df_or_none()` / `portfolio_orders_df_or_none()` / `require_artifacts()` 等入口暴露稳定只读访问面
+  - `PortfolioRunResult`：最终返回对象，携带 `data`、摘要指标、`PortfolioArtifacts` 与 `stage_timings_sec`，并通过 `merged_df_or_none()` / `net_value_df_or_none()` / `require_net_value_df()` / `has_curve_summary_metrics()` / `artifacts_or_none()` / `summary_df_or_none()` / `topn_df_or_none()` / `portfolio_orders_df_or_none()` / `require_artifacts()` 等入口暴露稳定只读访问面
   - `SignalArtifacts`：信号阶段稳定产物（`backtest_summary_df` / `input_report_df` / `topn_df` / `candidate_df` / `daily_summary_df`）
   - `PortfolioStageResult`：组合阶段统一结果
-  - `PortfolioArtifacts`：只组合 `merged_df`、`signals`、`topn_segments`、`stage` 四类稳定产物；派生访问统一通过 `*_or_none()` / `*_or_empty()` 方法完成，不再平铺宽字段，常见读侧字段（如 `signal_input_report_df` / `topn_df` / `candidate_df` / `portfolio_orders_df` / `portfolio_fills_df`）也统一走访问器
+  - `PortfolioArtifacts`：只组合 `merged_df`、`signals`、`topn_segments`、`stage` 四类稳定产物；派生访问统一通过 `*_or_none()` / `*_or_empty()` 方法完成，不再平铺宽字段，常见读侧字段（如 `signal_input_report_df` / `topn_df` / `candidate_df` / `portfolio_orders_df` / `portfolio_fills_df`）以及净值曲线读取都统一走访问器
   - `SignalPipelineResult`：信号阶段统一结果
   - `BatchBacktestResult` / `SignalSelectionResult` / `AllocationBuildResult` / `TradeSegmentsBuildResult`：批量回测、TopN 合并、滚动分配、交易段提取的显式阶段结果
   - 主链统一通过显式工厂构造结果对象：`SignalPipelineResult.with_topn()/without_topn()`、`PortfolioStageResult.from_*()`、`PortfolioArtifacts.from_*()`、`PortfolioRunResult.from_data()`
@@ -88,7 +88,7 @@ main.py
 - `backtest/allocation`、`backtest/netvalue`、`backtest/evaluation` 包级 `__init__` 已切为懒导出，避免纯包导入时提前装载重子模块。
 - `backtest/portfolio_runner.py` 已进一步切到模式级延迟导入：纯模块导入不再提前拉起 broker / assess / single / plot / artifact writer 重依赖。
 - `backtest/portfolio_runner.py` 继续保持单文件 orchestration；内部通过私有 `_StageInputs`、`_build_assess_stock_scope()`、signal empty/topn empty 返回 helper、pipeline-only mode result helper、assess TopN 评估兜底 helper、curve plot helper、`_run_mode_result()`、`_build_mode_result()`、`_log_curve_result_summary()` 与 `_finalize_result()` 收口 mode 分支中的局部重复，但没有新增新的 public facade，也没有触碰热路径计算逻辑。
-- `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，且读侧统一通过 `PortfolioRunResult.merged_df_or_none()` / `require_artifacts()` 与 `app/session_metadata.py` 的 metadata read helper 解析结果，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
+- `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，且读侧统一通过 `PortfolioRunResult.net_value_df_or_none()` / `require_artifacts()` 与 `app/session_metadata.py` 的 metadata read helper 解析结果，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
 - `web/run_result_payloads.py` 现统一承接 Web 批跑/策略库后台结果 payload 骨架与 duration 回填；`web/backtest_runner.py` 与 `web/library.py` 不再分别维护相同的 failed/no-signal 结果字典形状。
 - `web/progress_state.py` 现统一承接 Web 批跑/策略库后台 progress-state 骨架、运行中快照与完成态 elapsed 计算；`web/backtest_runner.py` 与 `web/library.py` 不再分别维护相同的 progress 逻辑。
 - `ai/web_jobs.py` 继续保持后台任务执行单点；回测任务与 VIP 任务的 `running/error/done` 状态切换、progress payload 与错误收尾已收口到私有 helper，没有新增额外 service/facade。
@@ -171,7 +171,7 @@ engine_batch.backtest_all_stocks()
 - 状态机、DataFrame 规范化与择时辅助已下沉到 `core.trade_state_machine` / `core.dataframe_schema` / `core.market_timing`，减少跨层隐式依赖。
 - `FAST_PIPELINE=1` 下主链结果已不再镜像写回运行时缓存；批量回测、信号流水线、TopN 交易段、broker/netvalue 结果统一通过 `BatchBacktestResult` / `SignalSelectionResult` / `TradeSegmentsBuildResult` / `NetValueMergeResult` / `PortfolioArtifacts` 显式传递；运行时缓存仅保留价格帧与输出清理职责。
 - `SignalPipelineResult`、`SignalArtifacts`、`PortfolioStageResult`、`PortfolioArtifacts`、`PortfolioRunResult` 已集中到 `backtest/results.py`；`build_portfolio_artifacts()` / `build_portfolio_run_result()` 等宽松 builder 已删除。
-- diagnostics / summary / exporter / Web cache 现统一通过 `PortfolioRunResult.summary_df_or_none()`、`PortfolioRunResult.require_artifacts()` 与 `PortfolioArtifacts.*_or_none()` 访问派生结果，消费侧不再重复维护字段回退逻辑。
+- diagnostics / summary / exporter / Web cache 现统一通过 `PortfolioRunResult.summary_df_or_none()`、`PortfolioRunResult.net_value_df_or_none()` / `require_net_value_df()` / `has_curve_summary_metrics()`、`PortfolioRunResult.require_artifacts()` 与 `PortfolioArtifacts.*_or_none()` 访问派生结果，消费侧不再重复维护字段回退逻辑。
 - 主回测公开 runner 已收口为 `run_portfolio_backtest_result()`；净值合并公开入口已收口为 `merge_net_value_result_from_trading_dfs()`；旧裸 DataFrame facade 已删除。
 - signal / evaluation / 组合阶段低层 API 已进一步收口为纯计算：`run_backtest_all_stocks()`、`run_signal_pipeline()`、`build_all_trade_segments()`、`evaluate_topn_signal_trade_segments()`、`build_trade_segments()`、`run_broker_portfolio()`、`merge_net_value_result_from_trading_dfs()` 不再直接写 CSV；统一由 `backtest/artifact_outputs.py` 编排落盘，其中 stage 文件由 `backtest/stage_outputs.py` 写出。
 - `profile_timing=1` 的阶段耗时除了日志外，也会挂到 `PortfolioRunResult.stage_timings_sec` 并写入 run metadata；`tools/profile_backtest.py` 与 `tools/perf_smoke.py` 现提供结构化 profiling / baseline 入口，且 profile 入口会显式打开阶段计时。
