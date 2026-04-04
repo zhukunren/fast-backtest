@@ -553,4 +553,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 28` 已完成：
   - `data/trade_calendar.py` 已把本地 `trade_calendar.csv` 规范化收口到单点 helper，避免日期列别名解析、日期转换和稳定排序继续内联堆在 `get_trade_calendar()` 里。
   - `tests/test_trade_calendar_local.py` 已补 `date` 别名守卫：本地交易日历支持 `date -> cal_date` 归一化，并保持稳定排序输出。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` 记录为准。
+- `Batch 29` 已完成：
+  - `data/universe_utils.py` 已把本地 `stock_basic.csv` 规范化收口到单点 helper，统一 `ts_code -> stock_code`、`name -> stock_name` 的别名归一化与缺列报错。
+  - 已新增 `tests/test_stock_basic_local.py`，冻结两类边界：本地股票列表支持 `ts_code/name` 历史列名；缺少归一化后的关键列时会稳定抛出校验错误。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` 记录为准。

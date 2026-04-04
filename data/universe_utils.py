@@ -15,6 +15,19 @@ from config import get_config
 from .local_source import _get_local_data_dir
 
 
+def _normalize_local_stock_basic_frame(data: pd.DataFrame, *, path) -> pd.DataFrame:
+    data = data.copy()
+    data.columns = data.columns.astype(str)
+    if "ts_code" in data.columns and "stock_code" not in data.columns:
+        data.rename(columns={"ts_code": "stock_code"}, inplace=True)
+    if "name" in data.columns and "stock_name" not in data.columns:
+        data.rename(columns={"name": "stock_name"}, inplace=True)
+    missing = [c for c in ["stock_code", "stock_name"] if c not in data.columns]
+    if missing:
+        raise DataValidationError(f"本地 stock_basic.csv 缺少列: {missing} file={path}")
+    return data
+
+
 def get_all_stocks(*, cfg=None) -> pd.DataFrame:
     """
     Get all A-share stocks from local source or Tushare.
@@ -24,16 +37,7 @@ def get_all_stocks(*, cfg=None) -> pd.DataFrame:
         path = local_dir / "stock_basic.csv"
         if not path.exists():
             raise DataSourceError(f"本地 stock_basic.csv 不存在: {path}")
-        data = pd.read_csv(path)
-        data.columns = data.columns.astype(str)
-        if "ts_code" in data.columns and "stock_code" not in data.columns:
-            data.rename(columns={"ts_code": "stock_code"}, inplace=True)
-        if "name" in data.columns and "stock_name" not in data.columns:
-            data.rename(columns={"name": "stock_name"}, inplace=True)
-        missing = [c for c in ["stock_code", "stock_name"] if c not in data.columns]
-        if missing:
-            raise DataValidationError(f"本地 stock_basic.csv 缺少列: {missing}")
-        return data
+        return _normalize_local_stock_basic_frame(pd.read_csv(path), path=path)
 
     cfg = cfg or get_config()
     token = cfg.tushare.token
@@ -124,5 +128,6 @@ def select_time(
 
 __all__ = [
     "get_all_stocks",
+    "_normalize_local_stock_basic_frame",
     "select_time",
 ]
