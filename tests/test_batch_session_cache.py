@@ -835,6 +835,55 @@ def test_ensure_batch_worker_runtime_resets_state_only_when_strategy_changes():
         engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
 
     assert reset_mock.call_count == 1
+    reset_mock.assert_called_once_with(
+        strategy=alpha_strategy,
+        clear_strategy_cache=True,
+    )
+
+
+def test_ensure_batch_worker_runtime_resets_state_when_window_changes_even_if_module_same():
+    alpha_strategy = SimpleNamespace(trade_function=lambda df: df)
+    beta_strategy = SimpleNamespace(trade_function=lambda df: df)
+    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
+    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
+    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
+    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    try:
+        cfg = _make_cfg()
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = None
+        _init_batch_worker(
+            "20240101",
+            "20240131",
+            None,
+            False,
+            False,
+            True,
+            _make_policy(),
+            None,
+            True,
+            False,
+            cfg,
+            None,
+            None,
+        )
+        with patch("backtest.engine_batch_worker.reset_all") as reset_mock:
+            with patch("backtest.engine_batch_worker.load_strategy_cached", side_effect=[alpha_strategy, beta_strategy]):
+                _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
+                cfg.backtest.offset_days = 5
+                _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
+    finally:
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+
+    reset_mock.assert_called_once_with(
+        strategy=alpha_strategy,
+        clear_strategy_cache=True,
+    )
 
 
 def test_run_backtest_all_stocks_uses_stable_loky_initargs_across_strategies():

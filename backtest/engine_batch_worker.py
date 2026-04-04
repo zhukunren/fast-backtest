@@ -121,6 +121,13 @@ def _build_parallel_worker_cfg(cfg, *, fast_pipeline: bool, write_outputs: bool)
 
 
 def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None:
+    """
+    Ensure worker strategy/runtime state matches the current batch runtime key.
+
+    When the strategy module or backtest window changes, the previous worker
+    runtime is reset before loading the next strategy so process-global caches
+    do not leak across logically separate batch runs.
+    """
     global _BATCH_WORKER_STRATEGY_KEY
     params = _BATCH_WORKER_PARAMS
     if not params:

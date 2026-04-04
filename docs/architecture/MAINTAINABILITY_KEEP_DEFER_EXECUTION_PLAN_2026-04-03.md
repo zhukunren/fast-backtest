@@ -1213,3 +1213,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 board cache 全局缓存边界的一次低风险补强；没有改变缓存模型，却把“哪些场景应复用、哪些场景必须隔离”说清并冻结了
+
+- 2026-04-05 Batch CE completed
+  - `backtest/engine_batch_worker.py` 已补 runtime 切换边界说明：当策略模块或回测窗口变化时，worker 必须先 reset 旧 runtime，再解析下一轮策略状态
+  - `tests/test_batch_session_cache.py` 已新增两类守卫：strategy 模块变化与 window 变化都会触发 `reset_all(strategy=<old_strategy>, clear_strategy_cache=True)`，确保 worker 级全局状态不会跨逻辑批次泄漏
+  - 本轮没有改变 worker runtime key 结构、没有改动 batch 主执行链，也没有新增新的 worker manager；只是把“什么时候必须 reset 旧 runtime”冻结成更精确的测试契约
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q` -> `30 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 batch worker 运行时全局状态的一次低风险补强；没有增加并发架构复杂度，却进一步缩小了跨批次状态泄漏的空间

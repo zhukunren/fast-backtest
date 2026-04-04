@@ -523,4 +523,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 18` 已完成：
   - `backtest/signal/board_cache.py` 已补缓存键边界说明：board timing cache 默认按“builder callable identity + board code”隔离，避免不同策略静默共享板块 timing 结果。
   - `tests/test_market_timing.py` 已补守卫：同一 builder + board code 会复用 cache；不同 builder 即使 board code 相同也不得共享 cache。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` 记录为准。
+- `Batch 19` 已完成：
+  - `backtest/engine_batch_worker.py` 已补 runtime 切换边界说明：当策略模块或回测窗口变化时，worker 必须先 reset 旧 runtime，再解析下一轮策略状态。
+  - `tests/test_batch_session_cache.py` 已补守卫：strategy 模块变化与 window 变化都会触发 `reset_all(strategy=<old_strategy>, clear_strategy_cache=True)`，确保 worker 级全局状态不会跨逻辑批次泄漏。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` 记录为准。
