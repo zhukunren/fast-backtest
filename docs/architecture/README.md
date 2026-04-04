@@ -55,6 +55,7 @@ strategies (signal)
 - `config/overrides.py` 现也把 path/tuple/grouping 覆盖解析拆成私有 helper；`apply_config_overrides()` 主流程只保留 key 校验与 dataclass replace，行为保持不变。
 - `config/app_config.py` 现也把 config root、候选 ini 路径与 section 编排拆成私有 helper；`tushare` 继续显式复用 `backtest` 配置对象，section 级错误包装语义保持不变。
 - `config/models.py` 现补了显式 `__all__`；`config/__init__.py` 直接复用该导出集合来稳定包级 dataclass re-export，避免 package export 名单继续双份维护。
+- `config/parsing.py` 现也把 int/float 共用解析与 blank path 处理收口到私有 helper；`resolve_path()` 的空路径语义改为显式表达，并由 helper 测试冻结。
 - `pytest.ini` 现提供 `unit` / `integration` / `e2e` / `slow` 最小分组 marker；当前测试目录结构不动，只增加筛选入口。
 - `tests/test_runtime_cache_boundaries.py` 现继续冻结 consumer 层访问边界：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不应再直接读取裸 `result.data` / `result.artifacts`。
 - `tools/perf_smoke.py` 现优先比较 `profile.elapsed_sec`，并仅把外层 subprocess 总耗时作为附加观测值保留，减少 Windows 冷态启动抖动对性能 smoke 的误报。
