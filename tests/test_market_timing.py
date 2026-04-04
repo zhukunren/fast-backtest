@@ -219,3 +219,51 @@ def test_get_board_time_series_cached_rejects_invalid_flag_value() -> None:
 
     with pytest.raises(DataValidationError, match="board_time_ok"):
         get_board_time_series_cached(build_board_time_ok, "BK001")
+
+
+def test_get_board_time_series_cached_reuses_same_builder_and_board_code() -> None:
+    seen_board_codes: list[str] = []
+
+    def build_board_time_ok(board_code: str) -> pd.DataFrame:
+        seen_board_codes.append(board_code)
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "board_time_ok": [True, False],
+            }
+        )
+
+    first = get_board_time_series_cached(build_board_time_ok, "BK001")
+    second = get_board_time_series_cached(build_board_time_ok, "BK001")
+
+    assert seen_board_codes == ["BK001"]
+    assert first is second
+
+
+def test_get_board_time_series_cached_does_not_share_across_builder_functions() -> None:
+    seen: list[tuple[str, str]] = []
+
+    def build_board_time_ok_a(board_code: str) -> pd.DataFrame:
+        seen.append(("a", board_code))
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
+                "board_time_ok": [True],
+            }
+        )
+
+    def build_board_time_ok_b(board_code: str) -> pd.DataFrame:
+        seen.append(("b", board_code))
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
+                "board_time_ok": [False],
+            }
+        )
+
+    series_a = get_board_time_series_cached(build_board_time_ok_a, "BK001")
+    series_b = get_board_time_series_cached(build_board_time_ok_b, "BK001")
+
+    assert seen == [("a", "BK001"), ("b", "BK001")]
+    assert series_a.tolist() == [True]
+    assert series_b.tolist() == [False]

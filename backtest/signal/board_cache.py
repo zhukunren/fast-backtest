@@ -17,6 +17,10 @@ _BOARD_TIME_CACHE: dict[tuple[int, str], pd.Series] = {}
 def get_board_time_series_cached(build_board_time_ok, board_code: str) -> pd.Series:
     """
     Cache board timing series by (callable identity, board code).
+
+    The cache is intentionally scoped to the exact builder callable instead of
+    only `board_code`, so different strategies can reuse their own board timing
+    results without accidentally sharing precomputed frames across strategies.
     """
     key = (id(build_board_time_ok), str(board_code))
     cached = _BOARD_TIME_CACHE.get(key)

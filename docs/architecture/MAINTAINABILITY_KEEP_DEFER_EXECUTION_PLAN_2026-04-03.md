@@ -1203,3 +1203,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.072s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地行情文件发现边界的一次低风险补强；没有增加数据源复杂度，却把历史布局兼容的真实优先级冻结成了可验证契约
+
+- 2026-04-05 Batch CD completed
+  - `backtest/signal/board_cache.py` 已补缓存键边界说明：board timing cache 默认按“builder callable identity + board code”隔离，避免不同策略静默共享板块 timing 结果
+  - `tests/test_market_timing.py` 已新增两类守卫：同一 builder + board code 会复用 cache；不同 builder 即使 board code 相同也不得共享 cache
+  - 本轮没有改变 board cache 的 key 结构、没有新增缓存容器，也没有改变 `build_board_time_ok` 接口；只是把“builder 级隔离 + board 级复用”的真实语义冻结成测试契约
+  - 本轮 targeted regression：`python -m pytest tests/test_market_timing.py tests/test_runtime_reset.py -q` -> `14 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 board cache 全局缓存边界的一次低风险补强；没有改变缓存模型，却把“哪些场景应复用、哪些场景必须隔离”说清并冻结了

@@ -520,4 +520,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 17` 已完成：
   - `data/local_source.py` 已补本地价格文件解析顺序说明：优先 `prices/<symbol>.csv`，其次根目录，再回退到下划线别名。
   - `tests/test_local_source.py` 已补守卫，冻结两类边界：候选路径选择顺序稳定；缺少点号文件名时允许回退到历史下划线别名。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` 记录为准。
+- `Batch 18` 已完成：
+  - `backtest/signal/board_cache.py` 已补缓存键边界说明：board timing cache 默认按“builder callable identity + board code”隔离，避免不同策略静默共享板块 timing 结果。
+  - `tests/test_market_timing.py` 已补守卫：同一 builder + board code 会复用 cache；不同 builder 即使 board code 相同也不得共享 cache。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` 记录为准。
