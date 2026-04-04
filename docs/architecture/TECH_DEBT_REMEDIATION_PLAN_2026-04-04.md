@@ -526,4 +526,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 19` 已完成：
   - `backtest/engine_batch_worker.py` 已补 runtime 切换边界说明：当策略模块或回测窗口变化时，worker 必须先 reset 旧 runtime，再解析下一轮策略状态。
   - `tests/test_batch_session_cache.py` 已补守卫：strategy 模块变化与 window 变化都会触发 `reset_all(strategy=<old_strategy>, clear_strategy_cache=True)`，确保 worker 级全局状态不会跨逻辑批次泄漏。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` 记录为准。
+- `Batch 20` 已完成：
+  - `data/market_data.py` 已补 THS 指数本地 CSV 回退说明：本地回退支持 `ts_code` / `stock_code -> ths_index_code` 归一化，以及 `vol -> volume` 的显式请求映射。
+  - `tests/test_thsindex_local_source.py` 已补守卫：本地 THS 指数 CSV 会稳定排序，并能把 `stock_code` / `ts_code` 统一归一到 `ths_index_code`，同时支持 `vol` 别名回填 `volume`。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` 记录为准。

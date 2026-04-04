@@ -1223,3 +1223,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 batch worker 运行时全局状态的一次低风险补强；没有增加并发架构复杂度，却进一步缩小了跨批次状态泄漏的空间
+
+- 2026-04-05 Batch CF completed
+  - `data/market_data.py` 已补 THS 指数本地 CSV 回退说明：本地回退支持 `ts_code` / `stock_code -> ths_index_code` 归一化，以及 `vol -> volume` 的显式请求映射
+  - 已新增 `tests/test_thsindex_local_source.py`，冻结两类边界：本地 THS 指数 CSV 会先按 `trade_date` 稳定排序，并能把 `stock_code` / `ts_code` 统一归一到 `ths_index_code`，同时支持 `vol` 别名回填 `volume`
+  - 本轮没有改动 THS 指数 MySQL 查询回退逻辑、列候选策略或表名回退；只是把本地 CSV 兼容链冻结成更明确的测试契约
+  - 本轮 targeted regression：`python -m pytest tests/test_thsindex_local_source.py tests/test_read_thsindex_fallback.py -q` -> `2 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.101s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 THS 指数本地数据回退的一次低风险补强；没有增加数据层复杂度，却把本地样本兼容语义进一步冻结了

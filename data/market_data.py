@@ -188,6 +188,10 @@ def read_thsindex_daily_from_mysql(
 ) -> pd.DataFrame:
     """
     Read THS index daily bars from MySQL/local source.
+
+    Local CSV fallback stays tolerant of historical column names: `ts_code` and
+    `stock_code` are normalized to `ths_index_code`, and `vol` can be promoted
+    to `volume` when the caller explicitly requests volume data.
     """
     local_dir = _get_local_data_dir()
     if local_dir is not None:
