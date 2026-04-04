@@ -18,6 +18,9 @@ from backtest.evaluation.assess import load_assess_broker_fills
 from core.exceptions import DataValidationError
 
 
+pytestmark = pytest.mark.integration
+
+
 def _make_cfg(
     tmp_path: Path,
     *,

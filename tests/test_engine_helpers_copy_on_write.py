@@ -17,6 +17,9 @@ from core.constants import (
 )
 
 
+pytestmark = pytest.mark.unit
+
+
 def _base_price_df() -> pd.DataFrame:
     return pd.DataFrame(
         {

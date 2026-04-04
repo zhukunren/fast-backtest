@@ -5,12 +5,16 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.evaluation.topn_signal_segments import evaluate_topn_signal_trade_segments
+
+
+pytestmark = pytest.mark.integration
 
 
 def _make_cfg(tmp_path: Path):
