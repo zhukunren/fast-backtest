@@ -511,4 +511,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 14` 已完成：
   - `data/mysql_support.py` 已补 fallback 触发边界说明：只有明确的认证失败才会走本地配置回退，其余 SQLAlchemy 错误应直接带上下文失败。
   - `tests/test_mysql_support.py` 已新增守卫：非认证类 SQLAlchemy 错误不得误触发 fallback，并且异常消息必须保留 `db/url` 与原始错误上下文。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` 记录为准。
+- `Batch 15` 已完成：
+  - `backtest/engine_batch_worker.py` 已补 worker 初始化边界说明：共享价格缓存代理按 shared-cache signature 复用，而策略/运行时状态仍由 `_ensure_batch_worker_runtime()` 重新解析。
+  - `tests/test_batch_session_cache.py` 已新增守卫：shared-cache signature 不变时复用同一 `_WorkerSharedPriceCacheProxy`；signature 改变时必须重建 proxy，避免跨批次错误共享 worker 侧缓存壳。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` 记录为准。

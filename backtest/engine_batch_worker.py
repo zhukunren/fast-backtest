@@ -170,6 +170,13 @@ def _init_batch_worker(
     worker_df_cache_limit: int | None,
     stock_industry_map: Mapping[str, object] | None = None,
 ) -> None:
+    """
+    Initialize per-worker static state for a batch run.
+
+    Shared price caches are wrapped once per shared-cache signature so worker
+    processes can reuse the proxy across strategy swaps, while strategy/runtime
+    state is reset to be re-resolved by `_ensure_batch_worker_runtime()`.
+    """
     global _BATCH_WORKER_PARAMS, _BATCH_WORKER_SHARED_PROXY, _BATCH_WORKER_SHARED_PROXY_KEY, _BATCH_WORKER_STRATEGY_KEY
     worker_price_cache = price_cache
     if hasattr(pd.options.mode, "copy_on_write"):

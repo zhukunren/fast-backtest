@@ -615,6 +615,144 @@ def test_init_batch_worker_sets_only_static_worker_state():
     assert engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY == old_strategy_key
 
 
+def test_init_batch_worker_reuses_shared_proxy_for_same_cache_signature():
+    class _FakeSharedCache:
+        def __init__(self, signature_value):
+            self._signature_value = signature_value
+
+        def signature(self):
+            return self._signature_value
+
+        def slice_df(self, stock_code, start_date, end_date):
+            return None
+
+    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
+    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
+    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
+    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    try:
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = None
+
+        first_cache = _FakeSharedCache((("AAA.SZ", "sig-a"),))
+        second_cache = _FakeSharedCache((("AAA.SZ", "sig-a"),))
+
+        _init_batch_worker(
+            "20240101",
+            "20240131",
+            None,
+            False,
+            False,
+            True,
+            _make_policy(),
+            None,
+            True,
+            False,
+            _make_cfg(),
+            first_cache,
+            7,
+        )
+        first_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
+        first_params_cache = engine_batch_worker_module._BATCH_WORKER_PARAMS["price_cache"]
+
+        _init_batch_worker(
+            "20240101",
+            "20240131",
+            None,
+            False,
+            False,
+            True,
+            _make_policy(),
+            None,
+            True,
+            False,
+            _make_cfg(),
+            second_cache,
+            7,
+        )
+        second_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
+        second_params_cache = engine_batch_worker_module._BATCH_WORKER_PARAMS["price_cache"]
+    finally:
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+
+    assert isinstance(first_proxy, engine_batch_worker_module._WorkerSharedPriceCacheProxy)
+    assert second_proxy is first_proxy
+    assert first_params_cache is first_proxy
+    assert second_params_cache is second_proxy
+
+
+def test_init_batch_worker_rebuilds_shared_proxy_when_cache_signature_changes():
+    class _FakeSharedCache:
+        def __init__(self, signature_value):
+            self._signature_value = signature_value
+
+        def signature(self):
+            return self._signature_value
+
+        def slice_df(self, stock_code, start_date, end_date):
+            return None
+
+    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
+    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
+    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
+    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    try:
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = None
+
+        _init_batch_worker(
+            "20240101",
+            "20240131",
+            None,
+            False,
+            False,
+            True,
+            _make_policy(),
+            None,
+            True,
+            False,
+            _make_cfg(),
+            _FakeSharedCache((("AAA.SZ", "sig-a"),)),
+            7,
+        )
+        first_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
+
+        _init_batch_worker(
+            "20240101",
+            "20240131",
+            None,
+            False,
+            False,
+            True,
+            _make_policy(),
+            None,
+            True,
+            False,
+            _make_cfg(),
+            _FakeSharedCache((("AAA.SZ", "sig-b"),)),
+            7,
+        )
+        second_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
+        second_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
+    finally:
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
+        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+
+    assert isinstance(first_proxy, engine_batch_worker_module._WorkerSharedPriceCacheProxy)
+    assert isinstance(second_proxy, engine_batch_worker_module._WorkerSharedPriceCacheProxy)
+    assert second_proxy is not first_proxy
+    assert second_key == (("AAA.SZ", "sig-b"),)
+
+
 def test_ensure_batch_worker_runtime_preloads_strategy_once_for_worker():
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
     old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)

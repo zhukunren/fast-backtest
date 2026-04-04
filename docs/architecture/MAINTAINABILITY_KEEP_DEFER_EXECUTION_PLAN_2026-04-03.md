@@ -1173,3 +1173,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.090s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 MySQL 错误诊断边界的一次低风险补强；没有增加数据访问复杂度，却减少了非认证错误被误判成 fallback 场景的空间
+
+- 2026-04-05 Batch CA completed
+  - `backtest/engine_batch_worker.py` 已补 worker 初始化边界说明：共享价格缓存代理按 shared-cache signature 复用，而策略/运行时状态继续由 `_ensure_batch_worker_runtime()` 重新解析
+  - `tests/test_batch_session_cache.py` 已新增两类 worker 守卫：shared-cache signature 不变时复用同一 `_WorkerSharedPriceCacheProxy`；signature 改变时必须重建 proxy，避免跨批次误复用旧代理壳
+  - 本轮没有改动 joblib backend 选择、worker strategy reset 逻辑或 batch 主执行链；只是把 worker 共享缓存壳的复用/重建边界冻结成测试契约
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q` -> `29 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.065s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 batch worker 共享状态的一次低风险补强；没有引入新并发抽象，却把“什么情况下复用代理、什么情况下必须重建”说清并冻结了
