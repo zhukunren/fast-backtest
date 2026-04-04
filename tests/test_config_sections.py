@@ -78,6 +78,23 @@ def test_build_run_prefers_env_override_and_normalizes_alias(monkeypatch) -> Non
     assert run_cfg.run_mode == "single"
 
 
+def test_build_run_keeps_pydantic_validation_disabled_by_default() -> None:
+    run_cfg = build_run(_parser({"run": {}}))
+
+    assert run_cfg.pydantic_validate is False
+    assert run_cfg.pydantic_validate_sample == 200
+
+
+def test_build_run_supports_pydantic_validation_env_overrides(monkeypatch) -> None:
+    monkeypatch.setenv("PYDANTIC_VALIDATE", "1")
+    monkeypatch.setenv("PYDANTIC_VALIDATE_SAMPLE", "0")
+
+    run_cfg = build_run(_parser({"run": {"pydantic_validate": "0", "pydantic_validate_sample": "200"}}))
+
+    assert run_cfg.pydantic_validate is True
+    assert run_cfg.pydantic_validate_sample == 0
+
+
 def test_build_strategy_prefers_env_override(monkeypatch) -> None:
     monkeypatch.setenv("STRATEGY_MODULE", "strategies.builtin.offline_smoke")
 

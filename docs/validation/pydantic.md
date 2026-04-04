@@ -30,10 +30,23 @@ pydantic_validate_sample = 200
 
 说明：
 - `pydantic_validate=1` 才启用校验（环境变量/ini 均支持大小写）
-- `pydantic_validate_sample` 为抽样行数，减少性能开销（<=0 全量）
+- `pydantic_validate_sample` 为抽样行数，减少性能开销（<=0 全量）；默认 `200`
+- 默认保持 `pydantic_validate=0` 是有意的性能取舍：常规回测、批量回放与 perf smoke 不为记录级校验额外支付启动和逐行验证成本
+- 推荐开启场景：新数据源接入、字段口径排查、离线审计、CI 守卫、疑难脏数据复现；不建议把它当成所有生产/大批量回测的常开开关
 - `core.schema` 现只保留轻量 attrs / sort helper / `SignalSchema`；`normalize_*` DataFrame 规范化入口已迁到 `core.dataframe_schema`
 - `core.validation.py` 现为按需加载：默认关闭校验时，不会在 `import core.schema` 阶段提前导入 `pydantic` 与 `core.models`；`import core.dataframe_schema` 也只会隔离加载 pandas-heavy 规范化逻辑
 - 只有真正进入 `maybe_validate_signal_frame()` / `maybe_validate_price_frame()` / `maybe_validate_trade_records()` / `maybe_validate_metrics()` 且开关开启时，才会触发 Pydantic 模型加载与校验
+
+建议启用方式：
+
+```powershell
+# 仅在当前命令临时开启，避免把性能开销扩散到其他回测
+$env:PYDANTIC_VALIDATE="1"
+$env:PYDANTIC_VALIDATE_SAMPLE="200"
+python tests/test_offline_smoke.py
+```
+
+如果需要做更严格的全量审计，可把 `PYDANTIC_VALIDATE_SAMPLE` 设为 `0` 或负数；建议优先在离线样本、目标 case 或 CI 守卫里使用，而不是直接对大批量主回测常开。
 
 当前默认接入点（启用后自动校验）：
 - `core.dataframe_schema.normalize_signal_frame()` → `SignalRecord`

@@ -1092,3 +1092,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.101s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对“策略加载 vs 行为验真”边界的一次低风险冻结；没有增加导入链复杂度，却降低了未来把重验证误塞进加载器的风险
+
+- 2026-04-04 Batch BS completed
+  - `tests/test_config_sections.py` 已补 `build_run()` 守卫，冻结 `pydantic_validate=False` 与 `pydantic_validate_sample=200` 的默认配置口径，并验证 `PYDANTIC_VALIDATE` / `PYDANTIC_VALIDATE_SAMPLE` 环境覆盖仍然生效
+  - `README.md` 与 `docs/validation/pydantic.md` 已补使用说明：默认关闭 Pydantic 校验是显式的性能取舍，推荐仅在数据接入排查、离线审计、CI 守卫与疑难脏数据复现时临时开启，而不是在常规大批量回测中常开
+  - 本轮没有改动默认配置值、没有把 Pydantic 拉回启动主链，也没有新增运行时校验层；只是继续把“默认关闭、按需开启”的既有策略冻结成测试与文档契约
+  - 本轮 targeted regression：`python -m pytest tests/test_config_sections.py -q` -> `22 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.069s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 Pydantic 默认关闭策略的一次低风险清债；收益不在功能变化，而在于把“性能优先下的显式取舍”解释清楚并冻结为可回归验证的配置边界

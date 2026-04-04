@@ -97,7 +97,7 @@ python tools/benchmark_ai_models.py `
 - 股票池过滤：`universe_prefixes`，`exclude_bj`，`exclude_st`
 - 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`
 - 管道：`FAST_PIPELINE`，`allow_missing_stock_data`（缺行情是否允许跳过），`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_topn_trade_segments_report`（额外生成 TopN 交易段报告），`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）；`profile_timing=1` 时阶段耗时也会挂到 `PortfolioRunResult.stage_timings_sec`
-- Pydantic 校验：默认关闭；`core.schema` 为轻量契约层，`core.dataframe_schema` 承接 `normalize_*`；只有 `pydantic_validate=1` 且实际进入 `maybe_validate_*()` 时才会按需加载 `core.models` / `pydantic`
+- Pydantic 校验：默认关闭；当前默认这样设计是为了不给常规回测与批量运行增加启动/校验成本。建议只在数据接入排查、离线审计、CI 守卫或问题复现时显式打开；`core.schema` 为轻量契约层，`core.dataframe_schema` 承接 `normalize_*`；只有 `pydantic_validate=1` 且实际进入 `maybe_validate_*()` 时才会按需加载 `core.models` / `pydantic`
 - 信号预检：`precheck_tradable_topn`（默认 0），`topn_candidate_factor`（候补倍数，默认 1.0），`require_next_bar`（默认 1，缺 next_bar/行情视为不可成交并过滤）
 - 组合：`[portfolio] engine=legacy|slot|broker`，`empty_reentry_mode=fill_all|staggered`（仅 `legacy/slot`，控制全空仓后 TopN 恢复时是一次性补满还是按滚动层级逐日重启），`slot_assignment_mode=fixed|round_robin`（仅 `legacy/slot`，控制同日多个空槽位先拿 TopN 的顺序），`enable_group_diversify=0|1`（仅 `legacy/slot`，同日候选分散总开关），`diversify_group_by=<signal列名>` + `max_per_group_per_day` + `group_cap_fallback=relax|strict`（仅 `legacy/slot`，仅在总开关开启时生效，例如 `cluster_id`；当填 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动补列），`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
 - allocator 与 broker 现共享同一套组合信号预处理口径，候补合并与窗口末日 `next_open` 过滤保持一致。

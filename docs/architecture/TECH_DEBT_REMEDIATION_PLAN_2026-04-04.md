@@ -487,4 +487,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 6` 已完成：
   - `strategies/strategy_loader.validate_strategy()` 已补边界说明：加载器只校验静态 `STRATEGY_META` 契约，不会执行 `trade_function()` 做行为级验证。
   - `tests/test_strategy_loader_contract.py` 已新增守卫：`load_strategy()` 对合法策略模块做加载时，不得因为 contract 校验而提前执行 `trade_function()`；行为级验证继续留在专门的 strategy validation 流程。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` 记录为准。
+- `Batch 7` 已完成：
+  - `tests/test_config_sections.py` 已补 `pydantic_validate` / `pydantic_validate_sample` 的默认值与环境覆盖守卫，冻结“默认关闭、按需开启”的配置口径。
+  - `README.md` 与 `docs/validation/pydantic.md` 已补充使用说明：默认关闭是显式性能取舍，推荐仅在数据接入排查、离线审计、CI 守卫与疑难脏数据复现时临时开启。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` 记录为准。
