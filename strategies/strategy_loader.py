@@ -31,6 +31,10 @@ def _looks_like_file_path(module_path: str) -> bool:
 def import_strategy_module(module_path: str) -> ModuleType:
     """
     Import strategy from Python module path or file path.
+
+    File-path loading is repo-scoped by default. Absolute or relative paths
+    outside the current project root remain blocked unless the caller opts in
+    via ``ALLOW_UNSAFE_STRATEGY_PATH=1``.
     """
     try:
         return importlib.import_module(module_path)

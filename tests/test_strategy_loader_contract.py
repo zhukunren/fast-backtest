@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 import pandas as pd
@@ -11,6 +12,24 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from strategies import load_strategy
+from tests_support import temporary_env
+
+
+def _write_base_strategy_file(path: Path) -> None:
+    path.write_text(
+        "from __future__ import annotations\n\n"
+        "import pandas as pd\n\n"
+        "from strategies.base import BaseStrategy\n\n"
+        "class Strategy(BaseStrategy):\n"
+        "    STRATEGY_META = {\n"
+        "        'sort_spec': ['-score'],\n"
+        "        'portfolio_num_j': 1,\n"
+        "        'portfolio_num_i': 1,\n"
+        "    }\n\n"
+        "    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:\n"
+        "        return df.assign(score=1.0)\n",
+        encoding="utf-8",
+    )
 
 
 def test_load_strategy_rejects_function_only_module(tmp_path: Path) -> None:
@@ -69,3 +88,37 @@ def test_load_strategy_accepts_helper_exported_strategy_class(tmp_path: Path) ->
     assert "score" in result.columns
     timing_df = strategy.build_time_ok("000001.SZ")
     assert bool(timing_df["time_ok"].iloc[0]) is True
+
+
+def test_load_strategy_rejects_external_path_without_explicit_opt_in() -> None:
+    with tempfile.TemporaryDirectory(prefix="external_strategy_") as tmp_dir:
+        strategy_path = Path(tmp_dir) / "external_strategy.py"
+        _write_base_strategy_file(strategy_path)
+
+        assert not str(strategy_path.resolve()).startswith(str(Path.cwd().resolve()))
+
+        with temporary_env({"ALLOW_UNSAFE_STRATEGY_PATH": None}, reload_config=False):
+            with pytest.raises(PermissionError, match="ALLOW_UNSAFE_STRATEGY_PATH=1"):
+                load_strategy(str(strategy_path))
+
+
+def test_load_strategy_allows_external_path_with_explicit_opt_in(caplog: pytest.LogCaptureFixture) -> None:
+    with tempfile.TemporaryDirectory(prefix="external_strategy_") as tmp_dir:
+        strategy_path = Path(tmp_dir) / "external_strategy.py"
+        _write_base_strategy_file(strategy_path)
+
+        with temporary_env({"ALLOW_UNSAFE_STRATEGY_PATH": "1"}, reload_config=False):
+            with caplog.at_level("WARNING", logger="strategies.strategy_loader"):
+                strategy = load_strategy(str(strategy_path))
+
+    result = strategy.trade_function(
+        pd.DataFrame(
+            {
+                "trade_date": ["20240102"],
+                "stock_code": ["000001.SZ"],
+            }
+        )
+    )
+
+    assert result["score"].tolist() == [1.0]
+    assert "loading_strategy_outside_repo" in caplog.text

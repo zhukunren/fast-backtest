@@ -1061,3 +1061,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.081s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是一条纯 boundary-guard 清债；没有重做全局缓存模型，但把“哪些缓存一定要被 reset 入口带走”冻结成了可回归验证的契约
+
+- 2026-04-04 Batch BP completed
+  - `strategies/strategy_loader.py` 已补路径安全边界说明：默认只允许项目根目录与 `strategies/` 目录内的模块/文件路径；项目外文件路径必须显式设置 `ALLOW_UNSAFE_STRATEGY_PATH=1` 才能加载
+  - `tests/test_strategy_loader_contract.py` 已新增两类守卫：默认情况下外部策略文件必须抛 `PermissionError`，显式 opt-in 后才允许加载，并继续记录 `loading_strategy_outside_repo` warning
+  - 本轮没有新增策略沙箱、签名校验器或额外的导入代理层；只是继续把现有 escape hatch 的默认拒绝口径冻结为测试契约
+  - 本轮 targeted regression：`python -m pytest tests/test_strategy_loader_contract.py tests/test_tool_entrypoints.py -q` -> `8 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.114s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是一条“保留 escape hatch，但把默认安全边界写清并冻住”的低风险清债；没有提高系统复杂度，却减少了动态外部路径加载被误用的空间
