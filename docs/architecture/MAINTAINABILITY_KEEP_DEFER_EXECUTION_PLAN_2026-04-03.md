@@ -1132,3 +1132,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.090s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地数据源边界的一次低风险收口；没有增加共享层复杂度，却把两处允许保留的轻量重复实现冻结成了可验证契约
+
+- 2026-04-05 Batch BW completed
+  - `data/trade_calendar.py` 已补本地 CSV 回退说明：当启用本地数据目录时，会优先读取 `trade_calendar.csv`，并接受 `cal_date` / `trade_date` / `date` 三种日期列名，然后再回退到 Tushare
+  - 已新增 `tests/test_trade_calendar_local.py`，冻结两类边界：本地 `trade_calendar.csv` 会先按 `cal_date` 稳定排序；缺少受支持日期列时必须带文件路径抛出 `DataValidationError`
+  - 本轮没有改动 trade calendar 的远端拉取逻辑、缓存层或日期偏移算法；只是把本地 CSV 回退这条已有兼容链补成显式契约
+  - 本轮 targeted regression：`python -m pytest tests/test_trade_calendar_local.py tests/test_local_data_roots.py -q` -> `6 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.086s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对本地 trade calendar 数据验证的一次低风险补强；没有引入新层级，却进一步缩小了本地样本格式漂移导致的静默问题面

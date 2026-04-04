@@ -71,6 +71,11 @@ def get_trade_calendar(
 ) -> pd.DataFrame:
     """
     获取交易日历。
+
+    When `LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` is set, this first tries
+    `trade_calendar.csv` from the local directory and accepts `cal_date`,
+    `trade_date`, or `date` as the source date column before falling back to
+    Tushare.
     """
     local_dir = _get_local_data_dir()
     if local_dir is not None:

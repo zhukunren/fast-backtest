@@ -499,4 +499,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 10` 已完成：
   - `data/local_source.py` 与 `data/trade_calendar.py` 已补边界说明：`LOCAL_DATA_DIR/SAMPLE_DATA_DIR` 解析 helper 保留轻量重复实现，不跨模块抽共享层，以避免额外耦合。
   - `tests/test_local_data_roots.py` 已补守卫，冻结两处 helper 的共同口径：`LOCAL_DATA_DIR` 优先于 `SAMPLE_DATA_DIR`，且都会返回 `Path.resolve()` 后的绝对路径。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` 记录为准。
+- `Batch 11` 已完成：
+  - `data/trade_calendar.py` 已补本地 CSV 回退说明：当启用本地数据目录时，会优先读取 `trade_calendar.csv`，并接受 `cal_date` / `trade_date` / `date` 三种日期列名。
+  - `tests/test_trade_calendar_local.py` 已补守卫，冻结两类边界：本地 `trade_calendar.csv` 会稳定排序；缺少受支持日期列时必须带路径抛出 `DataValidationError`。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` 记录为准。
