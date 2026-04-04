@@ -1293,3 +1293,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 batch backend 选择边界的一次低风险收口；没有增加系统复杂度，却把环境变量输入的行为进一步固定下来了
+
+- 2026-04-05 Batch CM completed
+  - `backtest/engine_one_stock_data.py` 已把交易日历缺口告警阈值解析收口到单点 helper，避免 `_check_trade_calendar()` 继续内联维护“空值回默认阈值”的兼容规则
+  - 已新增 `tests/test_trade_calendar_gap_logging.py`，冻结两类边界：空阈值仍回退默认常量；显式覆盖阈值时，只有缺口比例达到阈值才输出 `[CALENDAR_GAP]` 告警
+  - 本轮没有改变交易日历校验开关、没有修改缺口比例计算方式，也没有新增诊断框架；只是把阈值解析规则收口成单点实现并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_trade_calendar_gap_logging.py -q` -> `6 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.065s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对交易日历告警阈值边界的一次低风险收口；没有增加系统复杂度，却把默认阈值与显式覆盖的行为固定下来了

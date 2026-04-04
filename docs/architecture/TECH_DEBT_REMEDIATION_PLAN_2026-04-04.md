@@ -547,4 +547,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 26` 已完成：
   - `backtest/engine_batch_support.py` 已把 `JOBLIB_BACKEND` 环境变量归一化收口到单点 helper，避免 `engine_batch.py` 在主执行链里继续内联维护空值/非法值回退规则。
   - `tests/test_batch_session_cache.py` 已补守卫：空值/非法值会稳定回退到 `loky`；共享 price cache 场景下，非法 backend 环境变量不会把批量回测带偏到非预期后端。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` 记录为准。
+- `Batch 27` 已完成：
+  - `backtest/engine_one_stock_data.py` 已把交易日历缺口告警阈值解析收口到单点 helper，避免主检查函数继续内联维护“空值回默认阈值”的兼容规则。
+  - 已新增 `tests/test_trade_calendar_gap_logging.py`，冻结两类边界：空阈值仍回退默认常量；显式覆盖阈值时，只有缺口比例达到阈值才输出 `[CALENDAR_GAP]` 告警。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` 记录为准。

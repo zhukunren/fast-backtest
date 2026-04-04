@@ -82,7 +82,7 @@ def _check_trade_calendar(
             actual_days = set(df_days.tolist())
             missing = [d for d in trade_days if d not in actual_days]
             missing_ratio = len(missing) / len(trade_days)
-            warn_ratio = float(cfg.run.trade_calendar_missing_warn_ratio or DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO)
+            warn_ratio = _resolve_trade_calendar_warn_ratio(cfg)
             if missing_ratio >= warn_ratio:
                 sample = [d.strftime("%Y%m%d") for d in missing[:5]]
                 log_info(
@@ -91,6 +91,15 @@ def _check_trade_calendar(
                 )
     except Exception as exc:
         log_info(f"[CALENDAR_GAP] stock={stock_code} check_failed={exc}")
+
+
+def _resolve_trade_calendar_warn_ratio(cfg) -> float:
+    """
+    Keep the historical default warn threshold unless an explicit non-empty
+    override is provided by runtime config parsing.
+    """
+    raw_ratio = getattr(cfg.run, "trade_calendar_missing_warn_ratio", None)
+    return float(raw_ratio or DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO)
 
 
 def _collect_warmup_shortfall(
@@ -251,6 +260,7 @@ __all__ = [
     "_collect_warmup_shortfall",
     "_is_expected_missing_data_error",
     "_read_price_df",
+    "_resolve_trade_calendar_warn_ratio",
     "_resolve_trade_window",
     "_write_signal_and_price_outputs",
 ]
