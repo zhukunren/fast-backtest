@@ -1333,3 +1333,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.104s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对时间切片边界解析的一次低风险收口；没有增加系统复杂度，却把日期边界兼容与错误语义固定下来了
+
+- 2026-04-05 Batch CQ completed
+  - `backtest/engine_batch_support.py` 已把 ST 股票名判定收口到单点 helper，避免注册 ST 代码与 `exclude_st` 过滤继续各自维护一份相同正则逻辑
+  - 已新增 `tests/test_engine_batch_support.py`，冻结两类边界：行业映射会规范化代码、过滤空白并保留首个重复值；批量股票池构建会先注册 ST 代码，再按 `exclude_bj` / `exclude_st` / `universe_prefixes` 组合过滤
+  - 本轮没有改变 batch 主编排链、没有新增 universe manager，也没有修改股票池过滤顺序；只是把已有 ST 判定规则收口成单点实现并补了守卫测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `2 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.072s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 batch 股票池辅助边界的一次低风险收口；没有增加系统复杂度，却把 ST 判定和行业映射规范化行为固定下来了

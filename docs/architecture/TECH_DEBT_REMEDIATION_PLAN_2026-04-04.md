@@ -559,4 +559,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 30` 已完成：
   - `data/universe_utils.py` 已把 `select_time()` 的边界日期解析收口到单点 helper，避免时间切片函数继续内联维护边界解析规则。
   - 已新增 `tests/test_select_time_contract.py`，冻结三类边界：`YYYYMMDD`/`Timestamp` 边界解析、`yy/mm/dd` 交易日字符串切片兼容、非法边界或缺少 `trade_date` 时的稳定报错。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` 记录为准。
+- `Batch 31` 已完成：
+  - `backtest/engine_batch_support.py` 已把 ST 股票名判定收口到单点 helper，避免注册 ST 代码与 `exclude_st` 过滤继续各自维护一份相同正则逻辑。
+  - 已新增 `tests/test_engine_batch_support.py`，冻结两类边界：行业映射会规范化代码、过滤空白并保留首个重复值；批量股票池构建会先注册 ST 代码，再按 `exclude_bj` / `exclude_st` / `universe_prefixes` 组合过滤。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` / `Batch CQ` 记录为准。

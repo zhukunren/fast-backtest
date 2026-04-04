@@ -15,6 +15,15 @@ def _normalize_stock_code_key(value: object) -> str:
     return str(value or "").strip().upper()
 
 
+def _st_stock_mask(stock_name_series: pd.Series) -> pd.Series:
+    return (
+        stock_name_series.astype(str)
+        .str.strip()
+        .str.upper()
+        .str.match(r"^[*＊]?\s*ST", na=False)
+    )
+
+
 def _should_attach_industry_to_signals(cfg) -> bool:
     portfolio_cfg = getattr(cfg, "portfolio", None)
     if portfolio_cfg is None:
@@ -75,15 +84,19 @@ def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
     all_stocks = get_all_stocks(cfg=cfg)
 
     if "stock_name" in all_stocks.columns:
-        st_mask = all_stocks["stock_name"].astype(str).str.strip().str.upper().str.match(r"^[*＊]?\s*ST", na=False)
-        st_codes = set(all_stocks.loc[st_mask, "stock_code"].astype(str).str.upper().str.strip())
+        st_mask = _st_stock_mask(all_stocks["stock_name"])
+        st_codes = {
+            _normalize_stock_code_key(code)
+            for code in all_stocks.loc[st_mask, "stock_code"].tolist()
+            if _normalize_stock_code_key(code)
+        }
         register_st_codes(st_codes)
 
     cond = pd.Series(True, index=all_stocks.index)
     if cfg.backtest.exclude_bj:
         cond &= ~(all_stocks["stock_code"].astype(str).str.contains("BJ", na=False))
     if cfg.backtest.exclude_st:
-        cond &= ~(all_stocks["stock_name"].astype(str).str.strip().str.upper().str.match(r"^[*＊]?\s*ST", na=False))
+        cond &= ~_st_stock_mask(all_stocks["stock_name"])
     if cfg.backtest.universe_prefixes:
         cond &= all_stocks["stock_code"].astype(str).str.startswith(cfg.backtest.universe_prefixes)
     return all_stocks.loc[cond].reset_index(drop=True)
