@@ -24,6 +24,35 @@ def _normalize_ths_index_code_column(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _normalize_daily_requested_columns(columns: Optional[list[str]]) -> list[str]:
+    if columns is None:
+        return []
+
+    raw_cols: list[str] = []
+    for c in columns:
+        if c is None:
+            continue
+        cs = str(c).strip()
+        if cs == "":
+            continue
+        if cs.lower() == "stock_code":
+            cs = "ts_code"
+        raw_cols.append(cs)
+
+    if not any(str(c).lower() == "trade_date" for c in raw_cols):
+        raw_cols.insert(0, "trade_date")
+
+    seen = set()
+    wanted_cols: list[str] = []
+    for c in raw_cols:
+        cl = str(c).lower()
+        if cl in seen:
+            continue
+        seen.add(cl)
+        wanted_cols.append(c)
+    return wanted_cols
+
+
 def _normalize_ths_index_requested_columns(
     columns: Optional[list[str]],
     *,
@@ -120,29 +149,7 @@ def read_daily_from_mysql(
     cols_sql = "*"
     wanted_cols: list[str] | None = None
     if columns is not None:
-        raw_cols: list[str] = []
-        for c in columns:
-            if c is None:
-                continue
-            cs = str(c).strip()
-            if cs == "":
-                continue
-            if cs.lower() == "stock_code":
-                cs = "ts_code"
-            raw_cols.append(cs)
-
-        if not any(str(c).lower() == "trade_date" for c in raw_cols):
-            raw_cols.insert(0, "trade_date")
-
-        seen = set()
-        wanted_cols = []
-        for c in raw_cols:
-            cl = str(c).lower()
-            if cl in seen:
-                continue
-            seen.add(cl)
-            wanted_cols.append(c)
-
+        wanted_cols = _normalize_daily_requested_columns(columns)
         cols_sql = ", ".join([_quote_sql_identifier(c, kind="column") for c in wanted_cols])
 
     query = f"SELECT {cols_sql} FROM {table_ident}"

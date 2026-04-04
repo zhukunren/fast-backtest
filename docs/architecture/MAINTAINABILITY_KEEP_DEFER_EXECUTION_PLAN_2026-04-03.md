@@ -1353,3 +1353,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.075s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 batch cache 覆盖检查边界的一次低风险补强；没有增加系统复杂度，却把大小写不敏感的代码匹配行为固定下来了
+
+- 2026-04-05 Batch CS completed
+  - `data/market_data.py` 已把 `read_daily_from_mysql()` 的请求列规范化收口到单点 helper，统一 `stock_code -> ts_code` 的别名映射、`trade_date` 自动补入和大小写无关去重
+  - 已新增 `tests/test_read_daily_aliases.py`，冻结两类边界：缺少 `trade_date` 时会自动补入查询列；重复 `stock_code` 别名请求只会查询一次 `ts_code`，且结果会稳定回填为 `stock_code` 输出列
+  - 本轮没有改变 MySQL 查询失败语义、没有新增列选择抽象层，也没有修改结果集的日期排序逻辑；只是把已有请求列规范化规则收口成单点实现并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `2 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.072s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 daily MySQL 列请求边界的一次低风险收口；没有增加系统复杂度，却把列别名与自动补列行为固定下来了

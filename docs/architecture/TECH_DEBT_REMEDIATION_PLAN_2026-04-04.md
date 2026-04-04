@@ -565,4 +565,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 32` 已完成：
   - `backtest/engine_batch_support.py` 已把 price cache 覆盖检查统一改为大小写无关的股票代码规范化，避免 `price_cache` 键大小写与股票池代码大小写不一致时被误判为“未覆盖”。
   - `tests/test_engine_batch_support.py` 已补守卫：映射缓存与 signature 缓存都会统一归一到大写股票代码；threading backend 的覆盖检查对大小写不敏感。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` / `Batch CQ` / `Batch CR` 记录为准。
+- `Batch 33` 已完成：
+  - `data/market_data.py` 已把 `read_daily_from_mysql()` 的请求列规范化收口到单点 helper，统一 `stock_code -> ts_code` 的别名映射、`trade_date` 自动补入和大小写无关去重。
+  - 已新增 `tests/test_read_daily_aliases.py`，冻结两类边界：缺少 `trade_date` 时会自动补入查询列；重复 `stock_code` 别名请求只会查询一次 `ts_code`，且结果会稳定回填为 `stock_code` 输出列。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` / `Batch CQ` / `Batch CR` / `Batch CS` 记录为准。
