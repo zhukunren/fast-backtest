@@ -25,6 +25,14 @@ def reset_runtime_state(
     strategy: object | None = None,
     clear_strategy_cache: bool = True,
 ) -> tuple[str, ...]:
+    """
+    Reset run-scoped process globals between tests, batches, or worker runs.
+
+    ``clear_strategy_cache`` only controls the loaded strategy-module cache.
+    Timing, board, state-machine, and JIT warning caches are always cleared so
+    callers can opt out of strategy re-imports without keeping other runtime
+    globals alive across runs.
+    """
     callback_names = list(_RUNTIME_RESET_CALLBACK_NAMES)
     if clear_strategy_cache:
         callback_names.append("core.strategy_runtime.clear_loaded_strategy_cache")

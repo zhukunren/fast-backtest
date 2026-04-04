@@ -475,4 +475,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 2` 已完成：
   - allocator / broker / signal / runtime guard 相关测试里的手写 `os.environ` restore 样板已继续收口到 `temporary_env()`。
   - `tests/` 中剩余直接 `os.environ` 改写已缩到极小范围，仅保留在 import-boundary 子进程脚本与 helper 自测断言中。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` 记录为准。
+- `Batch 3` 已完成：
+  - `core.runtime_reset.reset_runtime_state()` 的边界说明已补充：`clear_strategy_cache=False` 只会保留策略模块缓存，不会保留 timing / board / state-machine 等其余运行时全局缓存。
+  - `tests/test_runtime_reset.py` 已新增运行时守卫，冻结两类口径：默认 reset 必须清空 `core.market_timing` / `backtest.signal.board_cache` 缓存；关闭 `clear_strategy_cache` 时仍必须清空这些缓存，但允许保留已加载策略模块对象。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` 记录为准。

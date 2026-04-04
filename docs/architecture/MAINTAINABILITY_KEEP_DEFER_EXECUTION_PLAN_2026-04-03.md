@@ -1051,3 +1051,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.100s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：测试环境污染这条低风险主线可视为基本收口；后续若新增 env-heavy 回归样例，默认直接复用 `temporary_env()`，不再回退到手写 restore 样板
+
+- 2026-04-04 Batch BO completed
+  - `core/runtime_reset.py` 已补边界说明：`clear_strategy_cache=False` 只影响 `core.strategy_runtime.clear_loaded_strategy_cache`，不会放过 timing / board / state-machine / JIT warning 这类其余运行时 reset callback
+  - `tests/test_runtime_reset.py` 已新增运行时守卫，冻结两类边界：默认 `reset_runtime_state()` 必须清空 `core.market_timing._INDEX_TIMING_CACHE` 与 `backtest.signal.board_cache._BOARD_TIME_CACHE`；关闭 `clear_strategy_cache` 时，这两类缓存仍必须清空，但已加载策略模块对象可继续复用
+  - 本轮没有引入新的 reset manager、缓存容器或后台清理线程；只是继续把“进程级全局缓存只能通过统一 reset 入口复位”的边界显式化
+  - 本轮 targeted regression：`python -m pytest tests/test_runtime_reset.py tests/test_market_timing.py tests/test_reset_registry.py -q` -> `15 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.081s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是一条纯 boundary-guard 清债；没有重做全局缓存模型，但把“哪些缓存一定要被 reset 入口带走”冻结成了可回归验证的契约
