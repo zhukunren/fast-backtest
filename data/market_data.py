@@ -428,6 +428,11 @@ def read_ohlcv_from_mysql(
 ) -> pd.DataFrame:
     """
     Read minimum OHLCV columns required by strategies.
+
+    The reader first prefers `stock_name` plus a canonical `volume` column, but
+    it will gracefully fall back across `volume`/`vol` and optional
+    `stock_name` availability so older schemas do not break the main strategy
+    path.
     """
     base_cols = ["trade_date", "stock_code", "open", "high", "low", "close"]
 

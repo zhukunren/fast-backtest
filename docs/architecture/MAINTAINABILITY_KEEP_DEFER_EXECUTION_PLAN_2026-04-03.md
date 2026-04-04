@@ -1233,3 +1233,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.101s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 THS 指数本地数据回退的一次低风险补强；没有增加数据层复杂度，却把本地样本兼容语义进一步冻结了
+
+- 2026-04-05 Batch CG completed
+  - `data/market_data.py` 已补 OHLCV 列候选回退说明：优先请求 `stock_name + volume`，必要时再回退到 `vol` 或去掉 `stock_name`，以兼容旧 MySQL 表结构
+  - `tests/test_read_ohlcv_fallback.py` 已新增两类守卫：缺少 `stock_name` 时会按既定顺序回退；只有 `vol` 可用时会把它稳定回填为 `volume` 并保留兼容输出列
+  - 本轮没有改动 OHLCV 主读取流程、没有新增数据源抽象，也没有改变旧表回退策略；只是把列候选顺序冻结成更明确的测试契约
+  - 本轮 targeted regression：`python -m pytest tests/test_read_ohlcv_fallback.py tests/test_thsindex_local_source.py -q` -> `5 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对旧版 MySQL OHLCV 列兼容边界的一次低风险补强；没有提高数据层复杂度，却把回退顺序和兼容输出冻结得更清楚

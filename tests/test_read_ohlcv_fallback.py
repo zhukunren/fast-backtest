@@ -14,6 +14,69 @@ from core.exceptions import DataValidationError
 from data import market_data
 
 
+def test_read_ohlcv_mysql_fallback_drops_stock_name_when_column_missing() -> None:
+    calls: list[list[str]] = []
+
+    def fake_read_daily(
+        symbol_code: str,
+        symbol_type: str = "stock",
+        start_date: str | None = None,
+        end_date: str | None = None,
+        columns: list[str] | None = None,
+        *,
+        cfg=None,
+    ) -> pd.DataFrame:
+        calls.append(list(columns or []))
+        if columns and "stock_name" in columns:
+            raise DataValidationError(
+                "MySQL 查询列不存在: db='stock_data' table='AAA_SZ' wanted_cols=['stock_name']"
+            )
+        return _make_df()
+
+    with patch("data.market_data.read_daily_from_mysql", side_effect=fake_read_daily):
+        df = market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240101", end_date="20240131")
+
+    assert calls == [
+        ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "volume"],
+        ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "vol"],
+        ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
+    ]
+    assert "stock_name" not in df.columns
+    assert df["volume"].tolist() == [1000, 1200]
+
+
+def test_read_ohlcv_mysql_fallback_promotes_vol_alias_to_volume() -> None:
+    calls: list[list[str]] = []
+
+    def fake_read_daily(
+        symbol_code: str,
+        symbol_type: str = "stock",
+        start_date: str | None = None,
+        end_date: str | None = None,
+        columns: list[str] | None = None,
+        *,
+        cfg=None,
+    ) -> pd.DataFrame:
+        calls.append(list(columns or []))
+        if columns and "volume" in columns:
+            raise DataValidationError(
+                "MySQL 查询列不存在: db='stock_data' table='AAA_SZ' wanted_cols=['volume']"
+            )
+        df = _make_df().rename(columns={"volume": "vol"})
+        return df
+
+    with patch("data.market_data.read_daily_from_mysql", side_effect=fake_read_daily):
+        df = market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240101", end_date="20240131")
+
+    assert calls == [
+        ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "volume"],
+        ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "vol"],
+    ]
+    assert df.columns.tolist() == ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "vol"]
+    assert df["volume"].tolist() == [1000, 1200]
+    assert df["vol"].tolist() == [1000, 1200]
+
+
 def _make_df() -> pd.DataFrame:
     return pd.DataFrame(
         {
