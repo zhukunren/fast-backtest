@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -14,6 +16,14 @@ import tools.perf_smoke as perf_smoke
 
 
 pytestmark = pytest.mark.unit
+
+
+def _temp_test_dir() -> Path:
+    base = ROOT / "output" / "test_tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    path = base / f"perf_smoke_{uuid4().hex}"
+    path.mkdir(parents=True, exist_ok=False)
+    return path
 
 
 def test_resolve_comparison_elapsed_prefers_profile_payload() -> None:
@@ -28,34 +38,67 @@ def test_resolve_comparison_elapsed_prefers_profile_payload() -> None:
     assert source == "profile.elapsed_sec"
 
 
-def test_perf_smoke_main_compares_against_profile_elapsed_when_available(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(perf_smoke, "ROOT", tmp_path)
-    baseline_path = tmp_path / "baseline.json"
-    baseline_path.write_text(
-        json.dumps(
-            {
-                "elapsed_sec": 0.54,
-                "profile": {"elapsed_sec": 0.108},
-            }
-        ),
-        encoding="utf-8",
-    )
+def test_perf_smoke_main_compares_against_profile_elapsed_when_available(monkeypatch) -> None:
+    tmp_path = _temp_test_dir()
+    try:
+        monkeypatch.setattr(perf_smoke, "ROOT", tmp_path)
+        baseline_path = tmp_path / "baseline.json"
+        baseline_path.write_text(
+            json.dumps(
+                {
+                    "elapsed_sec": 0.54,
+                    "profile": {"elapsed_sec": 0.108},
+                }
+            ),
+            encoding="utf-8",
+        )
 
-    def _fake_run(cmd: list[str], *, env: dict | None = None) -> tuple[int, float]:
-        _ = env
-        profile_path = Path(cmd[-1])
-        profile_path.parent.mkdir(parents=True, exist_ok=True)
-        profile_path.write_text(json.dumps({"elapsed_sec": 0.114, "case": "offline_smoke"}), encoding="utf-8")
-        return 0, 0.82
+        def _fake_run(cmd: list[str], *, env: dict | None = None) -> tuple[int, float]:
+            _ = env
+            profile_path = Path(cmd[-1])
+            profile_path.parent.mkdir(parents=True, exist_ok=True)
+            profile_path.write_text(json.dumps({"elapsed_sec": 0.114, "case": "offline_smoke"}), encoding="utf-8")
+            return 0, 0.82
 
-    monkeypatch.setattr(perf_smoke, "_run", _fake_run)
+        monkeypatch.setattr(perf_smoke, "_run", _fake_run)
 
-    rc = perf_smoke.main(["--baseline", str(baseline_path)])
+        rc = perf_smoke.main(["--baseline", str(baseline_path)])
 
-    assert rc == 0
-    out_files = sorted((tmp_path / "output" / "tools" / "perf_smoke").glob("perf_smoke_*.json"))
-    assert out_files
-    payload = json.loads(out_files[-1].read_text(encoding="utf-8"))
-    assert payload["elapsed_sec"] == 0.82
-    assert payload["comparison_elapsed_sec"] == 0.114
-    assert payload["comparison_source"] == "profile.elapsed_sec"
+        assert rc == 0
+        out_files = sorted((tmp_path / "output" / "tools" / "perf_smoke").glob("perf_smoke_*.json"))
+        assert out_files
+        payload = json.loads(out_files[-1].read_text(encoding="utf-8"))
+        assert payload["elapsed_sec"] == 0.82
+        assert payload["comparison_elapsed_sec"] == 0.114
+        assert payload["comparison_source"] == "profile.elapsed_sec"
+    finally:
+        shutil.rmtree(tmp_path, ignore_errors=True)
+
+
+def test_perf_smoke_main_honors_perf_tmp_root_override(monkeypatch) -> None:
+    tmp_path = _temp_test_dir()
+    try:
+        monkeypatch.setattr(perf_smoke, "ROOT", tmp_path)
+        monkeypatch.setenv("PERF_SMOKE_TMP_ROOT", str(tmp_path / "perf_tmp_override"))
+        monkeypatch.setenv("PERF_SMOKE_OUTPUT_ROOT", str(tmp_path / "perf_output_override"))
+
+        seen: dict[str, Path] = {}
+
+        def _fake_run(cmd: list[str], *, env: dict | None = None) -> tuple[int, float]:
+            _ = env
+            profile_path = Path(cmd[-1])
+            seen["profile_path"] = profile_path
+            profile_path.parent.mkdir(parents=True, exist_ok=True)
+            profile_path.write_text(json.dumps({"elapsed_sec": 0.101, "case": "offline_smoke"}), encoding="utf-8")
+            return 0, 0.51
+
+        monkeypatch.setattr(perf_smoke, "_run", _fake_run)
+
+        rc = perf_smoke.main(["--baseline", str(tmp_path / "baseline.json")])
+
+        assert rc == 0
+        assert seen["profile_path"].parent == tmp_path / "perf_tmp_override"
+        out_files = sorted((tmp_path / "perf_output_override").glob("perf_smoke_*.json"))
+        assert out_files
+    finally:
+        shutil.rmtree(tmp_path, ignore_errors=True)

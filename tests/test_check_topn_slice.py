@@ -60,3 +60,35 @@ def test_resolve_input_path_preserves_explicit_arg(tmp_path):
     explicit_path = tmp_path / "custom" / "merged_signals.csv"
 
     assert _resolve_input_path(str(explicit_path)) == explicit_path
+
+
+def test_resolve_input_path_uses_compare_results_fallback_when_primary_missing(tmp_path, monkeypatch):
+    missing_primary = tmp_path / "output" / "pipeline" / "signal_data" / "merged_signals.csv"
+    compare_current = tmp_path / "output" / "_compare_results" / "current" / "merged_signals.csv"
+    compare_current.parent.mkdir(parents=True, exist_ok=True)
+    compare_current.write_text("trade_date,stock_code\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        "tools.check_topn_slice._candidate_default_paths",
+        lambda: [missing_primary, compare_current],
+    )
+
+    assert _resolve_input_path(None) == compare_current
+
+
+def test_resolve_input_path_reports_all_auto_candidates_when_missing(tmp_path, monkeypatch):
+    missing_primary = tmp_path / "output" / "pipeline" / "signal_data" / "merged_signals.csv"
+    missing_compare = tmp_path / "output" / "_compare_results" / "current" / "merged_signals.csv"
+
+    monkeypatch.setattr(
+        "tools.check_topn_slice._candidate_default_paths",
+        lambda: [missing_primary, missing_compare],
+    )
+
+    with pytest.raises(FileNotFoundError) as excinfo:
+        _resolve_input_path(None)
+
+    message = str(excinfo.value)
+    assert "searched:" in message
+    assert str(missing_primary) in message
+    assert str(missing_compare) in message

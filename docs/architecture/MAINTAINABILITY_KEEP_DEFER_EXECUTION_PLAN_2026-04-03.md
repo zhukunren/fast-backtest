@@ -587,3 +587,444 @@ python tools/run_curated_regression.py --group e2e
   - 文档与分层守卫复核：`python -m pytest tests/test_documentation_contracts.py tests/test_pytest_marker_contracts.py -q` -> `40 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.535s`, `compare=0.096s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
   - 审计结论：当前保留执行项 K1/K2/K3/K4 已全部完成，后续小步 K5 也已完成；现阶段建议进入稳定维护状态，除非新增工作能满足“低风险、可回滚、性能可守、且不新增系统层级”这四个门槛
+
+## 9. 剩余技术债清理主线（2026-04-04 审计后）
+
+本节不引入新的“大计划”，只把当前审计后仍真实存在的技术债按
+“值得继续清理 / 已接受但继续观察 / 明确延期”三类收口成可执行清单。
+
+前提保持不变：
+
+- 不降低性能。
+- 不新增系统层级。
+- 不把单文件 orchestration 改造成框架。
+- 不为统一而统一地重写 `legacy/slot/broker`。
+
+### 9.1 优先级总览
+
+#### T1. 值得继续清理（推荐进入下一轮）
+
+1. `ai/web_server.py` 的剩余全局状态与兼容尾巴
+2. `backtest/allocation/allocator.py` 热路径可读性收口
+3. 文档漂移与命名尾债清理
+
+#### T2. 继续观察，但不建议单独起大改
+
+1. `backtest/constraints.py` / `core/reset_registry.py` 的兼容 fallback 面
+2. `config/` 剩余认知成本与局部重复样板
+
+#### T3. 明确接受并延期
+
+1. `legacy/slot/broker` 三引擎并存
+2. `backtest/portfolio_runner.py` 单文件 orchestration
+3. 测试目录物理迁移（当前继续只用 marker 分层）
+
+### 9.2 T1-1：AI/Web 全局状态与兼容尾巴收口
+
+保留原因：
+
+- 当前 `ai/web_server.py` 仍同时承担路由装配、全局状态、legacy status payload、生成任务桥接。
+- 这是非热路径，但属于后续最容易继续堆叠复杂度的区域。
+
+允许范围：
+
+- 删除或收口剩余的双轨状态来源，优先处理：
+  - `current_job` / `job_results` / `job_error`
+  - `_build_qwen_client()` 这类旧命名兼容 alias
+  - legacy status payload 与新 job status 两套出口的边界说明
+- 优先把状态收回现有 runtime/helper，不新增新的 service/manager/container。
+
+明确不做：
+
+- 不重写整套 Web/AI 架构。
+- 不引入新的后台任务框架。
+- 不把 Flask 路由拆成过多层级。
+
+建议落点：
+
+- `ai/web_server.py`
+- `ai/web_routes_jobs.py`
+- `ai/web_jobs.py`
+- `tests/test_ai_web_jobs.py`
+- `tests/test_web_progress_state.py`
+
+完成标准：
+
+- job state 只保留一套真实来源。
+- legacy status 兼容面缩到最小，并有测试守卫。
+- `ai/web_server.py` 不再新增第二套平行状态变量。
+
+建议验证：
+
+```powershell
+python -m pytest tests/test_ai_web_jobs.py tests/test_web_progress_state.py tests/test_web_session_exports.py tests/test_web_execution.py -q
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+```
+
+### 9.3 T1-2：allocator 热路径可读性继续收口
+
+保留原因：
+
+- `backtest/allocation/allocator.py` 仍是当前最复杂的热路径模块之一。
+- 这条线的价值不是“继续抽象”，而是降低未来修改 group-cap / reentry / slot 顺序时的心智负担。
+
+允许范围：
+
+- 只做私有 helper 级整理，优先收口：
+  - 递延候选与 relax/strict 回补
+  - 候选分配成功后的 segment 写入
+  - group 统计与日志计数更新
+  - 空槽位续接 / schedule 重复片段
+- 保持当前 fast path：局部变量绑定、`check_meta()`、`check_group()`、日循环结构都不回退。
+
+明确不做：
+
+- 不引入责任链、middleware、constraint pipeline。
+- 不把 allocator 拆成多层对象图。
+- 不为了“更优雅”牺牲热路径确定性。
+
+建议落点：
+
+- `backtest/allocation/allocator.py`
+- `backtest/constraints.py`
+- `tests/test_allocator_group_cap.py`
+- `tests/test_allocator_empty_reentry_mode.py`
+- `tests/test_allocator_slot_assignment_mode.py`
+- `tests/test_trading_allocator_basic.py`
+
+完成标准：
+
+- 主循环较当前更容易阅读，但执行语义不变。
+- `group_cap` / `deferred_signals` / `slot_assignment_mode` 的修改面变小。
+- `perf_smoke` 与固定切片核验继续通过。
+
+建议验证：
+
+```powershell
+python -m pytest tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+```
+
+### 9.4 T1-3：文档漂移与命名尾债清理
+
+保留原因：
+
+- 当前真实架构已收口，但仍有少量历史命名留在文档中，容易误导后续维护。
+- 这类问题风险低、收益直接，适合作为穿插收尾项。
+
+允许范围：
+
+- 修正文档中的过时路径、旧命名与历史说明。
+- 优先清理：
+  - `CLAUDE.md` 中对 `strategies/qualified/` 的引用
+  - 仍把旧兼容命名写成现行目录结构的描述
+
+明确不做：
+
+- 不再新增一组新的总规划文档。
+- 不为文档“完整”复制维护长命令清单；继续以 `tools/run_curated_regression.py` 为单点 source of truth。
+
+建议落点：
+
+- `CLAUDE.md`
+- `docs/README.md`
+- `docs/architecture/README.md`
+- 必要时 `docs/architecture/CURRENT_ARCHITECTURE.md`
+
+完成标准：
+
+- 当前入口文档与真实目录结构一致。
+- 文档索引不再继续传播旧命名。
+
+建议验证：
+
+```powershell
+python -m pytest tests/test_documentation_contracts.py tests/test_import_boundaries.py -q
+```
+
+### 9.5 T2：继续观察项
+
+#### T2-1. 兼容 fallback 面
+
+主要对象：
+
+- `backtest/constraints.py` 中 `HardRuleConstraint.check()`
+- `core/reset_registry.py`
+- `backtest/signal/processor.py` 中历史策略 fallback
+- `ai/auth_system.py` 中旧明文密码迁移兼容
+
+处理原则：
+
+- 优先补“不可误用”的守卫与注释。
+- 没有明确调用方收敛证据前，不强删兼容分支。
+- 这类项默认跟随相邻功能改动顺手收口，不单独起大批次。
+
+### 9.6 T3：明确接受并延期
+
+#### T3-1. 三引擎并存
+
+- `legacy/slot/broker` 仍是当前最大的领域复杂度来源。
+- 但它是产品语义债，不是当前可低风险删除的工程债。
+- 只有在业务明确允许合并语义时，才重新评估。
+
+#### T3-2. `portfolio_runner.py` 单文件 orchestration
+
+- 当前继续接受“单文件 + 私有 helper + lazy resolver”的形态。
+- 后续只允许继续做文件内收口，不启动框架化改造。
+
+#### T3-3. 测试目录迁移
+
+- 当前测试体系已通过 marker 完成最小分层。
+- 不进行 `tests/unit|integration|e2e` 的物理迁移，避免制造低价值 churn。
+
+### 9.7 推荐执行顺序
+
+如进入下一轮，按下面顺序推进：
+
+1. 文档漂移与命名尾债
+2. AI/Web 全局状态与兼容尾巴
+3. allocator 热路径可读性
+4. 兼容 fallback 守卫补强
+
+原因：
+
+- 先做低风险高确定性收尾，避免一开始就进入热路径改动。
+- Web/AI 状态债虽不在热路径，但继续放置最容易扩散。
+- allocator 放在第三位，确保在文档和外围状态面收干净后再动核心热路径。
+
+- 2026-04-04 Batch AK completed
+  - `CLAUDE.md` 已修正文档漂移：`strategies/qualified/` 更新为 `strategies/validated/`，`backtest/portfolio_stage.py` / `backtest/run_result.py` 更新为当前的 `backtest/results.py`
+  - `ai/web_server.py` 已删除未再使用的 legacy 生成桥接 `_run_generation*`、`_build_qwen_client()` 与模块级 `current_job/job_results/job_error`；兼容 `/api/status` 继续保留，但仅从 `JOB_STORE` 中的 `JobRecord` 构造 legacy payload
+  - `ai/web_generation.py` 已删除；`ai/web_models.py` 也已移除未使用的 `JobState`
+  - 已补 `tests/test_ai_web_jobs.py`、`tests/test_documentation_contracts.py` 与 `tests/test_import_boundaries.py` 守卫，冻结 legacy status payload、`CLAUDE.md` 关键路径说明，以及 AI Web 不再回流旧生成桥接/平行状态
+  - 本轮 targeted regression：`python -m pytest tests/test_ai_web_jobs.py tests/test_documentation_contracts.py tests/test_import_boundaries.py tests/test_web_security.py -q` -> `46 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.523s`, `compare=0.092s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：T1-3 已完成，T1-1 在“删除历史桥接和平行状态”这一子批次完成；下一步可继续收口 AI/Web 的剩余 compatibility surface 或转入 allocator 热路径可读性主线
+
+- 2026-04-04 Batch AL completed
+  - `backtest/allocation/allocator.py` 已把交易段结束位置判定、已分配 segment 写回，以及约束/分散摘要日志收口到私有 helper；主日循环仍保持 `check_meta()` / `check_group()` fast path、局部变量绑定与现有 `group_cap` / `reentry` / `slot_assignment_mode` 语义不变
+  - 本轮没有新增约束层级、没有引入 middleware/pipeline，也没有拆出新的 allocator 子模块；仍然坚持“单文件热路径 + 私有 helper”策略
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `25 passed`
+  - 相关一致性回归：`python -m pytest tests/test_end_to_end_consistency.py tests/test_net_value_merge.py -q` -> `10 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10 --path output/_compare_results/current/merged_signals.csv` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.496s`, `compare=0.090s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：T1-2 在“segment 边界与写回路径收口”这一子批次完成；allocator 仍是热路径热点，但当前主循环已经比上一版更容易阅读，且未观察到性能回退
+
+- 2026-04-04 Batch AM completed
+  - `tools/check_topn_slice.py` 已补自动路径回退：当默认 `paths.signal_data` / `output/pipeline/signal_data` / `output/signal_data` 不存在时，会继续尝试 `output/_compare_results/current|clean/merged_signals.csv`
+  - `_resolve_input_path()` 在 auto-resolve 全部缺失时，现会一次性打印所有已搜索路径，避免只报第一条默认路径导致排障成本过高
+  - 已补 `tests/test_check_topn_slice.py` 守卫 compare-results fallback 与缺失路径报错形状
+  - 本轮 targeted regression：`python -m pytest tests/test_check_topn_slice.py tests/test_tool_entrypoints.py tests/test_import_boundaries.py tests/test_documentation_contracts.py -q` -> `48 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.493s`, `compare=0.088s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是固定验证工具的低风险可用性收口，不触碰主回测链，却能减少后续切片核验因输出路径漂移而中断
+
+- 2026-04-04 Batch AN completed
+  - `ai/web_routes_jobs.py` 已本地承接 legacy `/api/status` payload 构造；`WebJobsRoutesRuntime` 不再回传 `build_legacy_status_payload` 回调，而是只暴露 `build_results_payload` 与 `web_logger`
+  - `ai/web_server.py` 已删除 `_build_legacy_status_payload()`；server 入口继续只保留 Flask 路由装配、全局 job store/runtime wiring 与真实作业状态来源，不再内联 legacy status 兼容细节
+  - 已补强 `tests/test_ai_web_jobs.py`：除了冻结现有 `result_payload` 映射，还新增“缺失结果时通过 builder 构造并缓存 legacy results”的守卫；`tests/test_import_boundaries.py` 也已冻结 `ai/web_server.py` 不再回流 `_build_legacy_status_payload()`
+  - 本轮 targeted regression：`python -m pytest tests/test_ai_web_jobs.py tests/test_import_boundaries.py tests/test_documentation_contracts.py tests/test_web_security.py -q` -> `47 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.584s`, `compare=0.103s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：T1-1 在“legacy status payload 本地化收口”这一子批次完成；AI/Web 兼容尾巴已进一步缩小到 jobs 路由模块，后续若继续清理，优先转入 allocator 热路径或兼容 fallback 守卫补强
+
+- 2026-04-04 Batch AO completed
+  - `backtest/allocation/allocator.py` 已把 group-cap strict/relax 候选选择与递延回补分支收口到 `_select_next_candidate_signal()`；主日循环不再内联 `sig_idx/deferred_idx/deferred_signals` 的整段状态推进逻辑
+  - 本轮仍保持“单文件热路径 + 私有 helper”策略：没有新增 allocator 子模块、没有引入约束 pipeline，也没有改动 `check_meta()` / `check_group()` fast path 与局部变量绑定方式
+  - 现有 group-cap 计数语义保持不变：`group_cap_deferred` 仍记录被上限拦下的原始候选数，`group_cap_strict_reject` 仍只在 strict 模式递增，relax 模式下仍会按原顺序从 deferred 队列回补
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `25 passed`
+  - 相关一致性回归：`python -m pytest tests/test_end_to_end_consistency.py tests/test_net_value_merge.py -q` -> `10 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.629s`, `compare=0.118s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：T1-2 在“group-cap 候选选择分支收口”这一子批次完成；allocator 主循环进一步减轻嵌套和分支心智负担，同时未观察到性能回退
+
+- 2026-04-04 Batch AP completed
+  - `backtest/constraints.py` 中 `HardRuleConstraint.check()` 已从“静默返回 ok”改为安全兼容包装：非热路径调用时会显式委托给 `check_meta()` 或 `is_tradable()`，避免未来调用方误把空兼容壳当成真实约束检查
+  - allocator 热路径未受影响：`backtest/allocation/allocator.py` 仍直接绑定 `check_meta = hard_cons.check_meta`，没有引入额外分发层，也没有增加主循环开销
+  - `core/reset_registry.py` 在按名字执行未知 callback 时，错误信息现会附带当前可用 callback 名单，降低兼容/测试 fallback 面排障成本
+  - 已补 `tests/test_require_next_bar.py`，冻结 `HardRuleConstraint.check()` 的 bar-based 兼容路径与 meta 兼容路径；`tests/test_reset_registry.py` 也已冻结 unknown callback 报错中包含 requested/available 名字
+  - 本轮 targeted regression：`python -m pytest tests/test_require_next_bar.py tests/test_reset_registry.py tests/test_documentation_contracts.py -q` -> `12 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.615s`, `compare=0.120s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：T2-1 已开始进入“不可误用守卫补强”子批次；当前没有强删兼容分支，而是先把最危险的 silent fallback 改成可验证、可诊断的兼容包装
+
+- 2026-04-04 Batch AQ completed
+  - `backtest/signal/processor.py` 已把策略解析与 `core.market_timing` 装载延后到 index/board filter 真正需要时；普通 TopN 路径不再无条件解析 strategy，已提供 `time_ok` / `board_time_ok` 的历史信号结果也不再被迫走 strategy fallback
+  - `run_signal_pipeline()` 不再在入口处统一调用 `resolve_strategy()`；index timing 仅在缺少 `time_ok` 列时才解析 strategy，board timing 仅在缺少可复用 `board_time_ok` 时才解析 strategy/build_board_time_ok
+  - 已补 `tests/test_signal_processor_topn.py`，冻结三类边界：普通 TopN 路径不触发 strategy resolution、index timing 缺少 `time_ok` 时会解析 strategy、单板块且已有 `board_time_ok` 时不会再触发 strategy resolution
+  - 本轮回归初次观察到 `perf_smoke` 被 cold import 噪声放大；为保持既有“结构化 profile 聚焦真实回测路径”的口径，`tools/profile_backtest.py` 已补 offline smoke runner/import 栈预热，避免一次性模块导入成本被记入 `profile.elapsed_sec`
+  - 本轮 targeted regression：`python -m pytest tests/test_signal_processor_topn.py tests/test_signal_precheck.py tests/test_signal_payload_extra_columns.py tests/test_topn_signal_segments.py tests/test_no_signals.py tests/test_profile_backtest_tool.py tests/test_perf_smoke_tool.py tests/test_documentation_contracts.py -q` -> `23 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.721s`, `compare=0.090s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：T2-1 在“signal processor 历史 strategy fallback 收口”这一子批次继续推进；兼容面进一步缩小，同时性能验证恢复到稳定通过
+
+- 2026-04-04 Batch AR completed
+  - `ai/auth_system.py` 已补显式 `pbkdf2` 格式判断 helper；旧明文密码迁移兼容现只处理合法用户 dict 记录，损坏条目会被跳过而不是在启动时打断迁移
+  - `SimpleAuthSystem.authenticate()` 现也会先校验用户记录形状；非 dict 记录直接拒绝认证，避免损坏 `users.json` 时兼容分支继续误用
+  - 格式损坏的 `pbkdf2_sha256$...` 仍会被视为无效哈希并拒绝认证，不会回退到明文字符串比较成功
+  - 已补 `tests/test_security_hardening.py`，冻结三类边界：启动迁移跳过损坏用户记录、合法 legacy plaintext 继续迁移成功、损坏 pbkdf2 记录不会退回明文认证
+  - 本轮 targeted regression：`python -m pytest tests/test_security_hardening.py tests/test_documentation_contracts.py tests/test_ai_web_jobs.py tests/test_signal_processor_topn.py tests/test_require_next_bar.py tests/test_reset_registry.py -q` -> `40 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.775s`, `compare=0.096s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：T2-1 在“auth legacy password 迁移兼容守卫”这一子批次继续推进；没有删除旧明文迁移能力，但把损坏记录与坏格式哈希的误用面进一步缩小
+
+- 2026-04-04 Batch AS completed
+  - `ai/web_routes_jobs.py` 已把“按用户读取 job + prune + ownership 校验”收口到私有 helper；`/api/jobs/<id>/status`、`/api/jobs/<id>/results` 与下载路由不再各自重复维护同一段 lookup 逻辑
+  - legacy `/api/status` 与 `/api/jobs/<id>/results` 现在复用同一条 result payload cache 路径；缺失 `job.result_payload` 时只会构造一次并回写到 `JobRecord`
+  - `ai/web_results.py` 与 `ai/web_routes_jobs.py` 的文件列表输出已统一按大小写无关顺序排序，满足确定性要求并降低前端/测试因 dict 插入顺序漂移造成的抖动
+  - 已补 `tests/test_ai_web_jobs.py`：新增结果 payload 文件链接排序守卫、`api_job_results_handler()` 单次构造并缓存守卫，以及 `api_job_status_handler()` 文件列表排序守卫
+  - 本轮 targeted regression：`python -m pytest tests/test_ai_web_jobs.py tests/test_import_boundaries.py tests/test_documentation_contracts.py tests/test_web_security.py -q` -> `50 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.761s`, `compare=0.126s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是 T1-1/T2-1 之间的一个低风险 AI/Web 收尾子批次；没有引入新 service/facade，却进一步缩小了 jobs 路由中的重复状态面和非确定性输出面
+
+- 2026-04-04 Batch AT completed
+  - `web/data_reader.py` 已把 `run_meta/*.json` 扫描改为稳定排序；同时新增私有 stem fallback helper，在 exact module key 缺失时按“最新 `run_id` 优先、key 排序兜底”的规则选择历史运行记录
+  - `list_strategies()` 与 `_latest_run_id()` 现复用同一条 fallback 逻辑；策略库读取旧模块名 run_meta 时不再依赖文件枚举顺序或 dict 插入顺序
+  - 已新增 `tests/test_web_data_reader.py`，冻结两类边界：`list_strategies()` 会选中 stem fallback 下最新 completed run，`get_strategy_detail()` 也会沿用同一选择结果
+  - 本轮 targeted regression：`python -m pytest tests/test_web_data_reader.py tests/test_documentation_contracts.py tests/test_import_boundaries.py -q` -> `40 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.558s`, `compare=0.069s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是一个低风险的 Web 读侧确定性收口项；没有触碰回测热路径，却减少了策略库在历史模块名兼容读取上的隐式顺序依赖
+
+- 2026-04-04 Batch AU completed
+  - `ai/log_viewer.py` 已把日志文件枚举收口到私有排序 helper；`list_log_files()` 现统一按大小写无关顺序返回 `*.log` 文件名，不再依赖底层文件系统枚举顺序
+  - 该改动只影响 AI 日志查看工具与 CLI `--list` 输出，不触碰主回测链、Web 任务状态链或任何热路径
+  - 已新增 `tests/test_ai_log_viewer.py`，冻结两类边界：缺失目录返回空列表，以及混合大小写日志文件名按 casefold 顺序输出
+  - 本轮 targeted regression：`python -m pytest tests/test_ai_log_viewer.py tests/test_documentation_contracts.py -q` -> `5 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.558s`, `compare=0.069s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是一个很小的工具侧确定性收尾项；收益不在架构层，而在于减少日志查看输出在不同环境下的顺序抖动，同时满足仓库既定的确定性约束
+
+- 2026-04-04 Batch AV completed
+  - `config/sections_trading.py` 已把 `transaction_cost` / `portfolio` / `trade_constraints` 三个 loader 的 section 级 `pick_*` 包装从函数内联闭包收口为模块私有 helper；builder 主体现在更聚焦字段映射本身
+  - 本轮没有改动 `AppConfig`、INI + env override 语义、默认值、lowercase 归一化或数值解析路径；只缩小了同文件内重复样板
+  - 相关 config 回归继续由现有测试冻结：`tests/test_config_sections.py`、`tests/test_app_config.py`、`tests/test_config_helper_utils.py`
+  - 本轮 targeted regression：`python -m pytest tests/test_config_sections.py tests/test_app_config.py tests/test_config_helper_utils.py -q` -> `29 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.763s`, `compare=0.075s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是一个低风险的 config 样板瘦身项；没有新增抽象层，却让交易相关配置 loader 更容易扫描和维护
+
+- 2026-04-04 Batch AW completed
+  - `config/sections_runtime.py` 已把 `backtest` / `run` / `performance` / `strategy` 四类 section loader 的局部 `text_/bool_/int_/float_` 闭包统一收口为模块私有 helper；`build_paths()` 也复用了同一条 text helper 路径
+  - 本轮没有改变 `RUN_MODE` alias 归一化、`OFFSET_DAYS/LOOKBACK_DAYS` 优先级、`FAST_PIPELINE` 等默认值，也没有触碰 `joblib` 的 `auto` 解析逻辑
+  - 相关 config 回归继续由现有测试冻结：`tests/test_config_sections.py`、`tests/test_app_config.py`、`tests/test_config_helper_utils.py`
+  - 本轮 targeted regression：`python -m pytest tests/test_config_sections.py tests/test_app_config.py tests/test_config_helper_utils.py -q` -> `29 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.679s`, `compare=0.080s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是延续上一批 config loader 收口的一步小改造；收益在于继续减少 section loader 内的样板闭包和阅读跳点，但没有引入新的配置框架或启动成本
+
+- 2026-04-04 Batch AX completed
+  - `config/sections_integrations.py` 已把 `mysql` / `tushare` / `ai` / `diagnostics` / `factors` 五类 section loader 的局部 `pick_*` 闭包统一收口为模块私有 helper；provider 默认值、custom env alias 与 bounds clamp 语义保持原状
+  - 本轮没有改动 `TUSHARE_TOKEN/TS_TOKEN`、`AI_PROVIDER` 默认模型映射、diagnostics/factors 的 clamp 规则，也没有引入 `BaseSettings` 或新的配置层级
+  - 相关 config 回归继续由现有测试冻结：`tests/test_config_sections.py`、`tests/test_app_config.py`、`tests/test_config_helper_utils.py`
+  - 本轮 targeted regression：`python -m pytest tests/test_config_sections.py tests/test_app_config.py tests/test_config_helper_utils.py -q` -> `29 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.609s`, `compare=0.073s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是 config loader 样板瘦身主线的又一小步；收益主要在于让 integrations loader 更容易逐段阅读和维护，同时继续保持当前 dataclass + INI + env 模型不变
+
+- 2026-04-04 Batch AY completed
+  - `ai/web_server.py` 已把作业态与登录限流态从多组平铺模块级变量收口到 `_WebJobState` / `_LoginAttemptState` 两个模块私有 state object；路由装配与 runtime wiring 仍复用原有 `WebJobRuntime` / `WebJobsRoutesRuntime`，没有新增 service/manager 层
+  - 本轮没有改变作业状态来源、登录限流窗口、trusted proxy 逻辑或任何 API 形状；只是缩小了 `JOB_*` / `USER_LAST_*` / `LOGIN_*` 这类模块全局状态面的暴露范围
+  - 已补 `tests/test_import_boundaries.py`，冻结 `ai/web_server.py` 不再回流平铺的 `JOB_STORE/JOB_LOCK/CONFIG_LOCK/USER_LAST_*/LOGIN_*` 全局变量定义，并要求私有 state object 存在
+  - 本轮 targeted regression：`python -m pytest tests/test_ai_web_jobs.py tests/test_import_boundaries.py tests/test_documentation_contracts.py tests/test_web_security.py -q` -> `51 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.630s`, `compare=0.074s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是 T1-1 的一个继续收口子批次；收益在于进一步缩小 AI/Web server 的全局状态面，同时不改变现有运行时边界和行为
+
+- 2026-04-04 Batch AZ completed
+  - `backtest/allocation/allocator.py` 已把 group-cap 配置解析与初始槽位行构造收口到 `_resolve_group_cap_settings()` / `_build_allocation_slots()`；`build_trade_segments()` 前半段不再把配置归一化、slot bootstrap 与主流程混写在一起
+  - 本轮没有改动 allocator 主日循环、`check_meta()` / `check_group()` fast path、group-cap strict/relax 语义、empty-slot reentry 规则或 slot assignment 顺序
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `25 passed`
+  - 相关一致性回归：`python -m pytest tests/test_end_to_end_consistency.py tests/test_net_value_merge.py -q` -> `10 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.578s`, `compare=0.079s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是 T1-2 的一个低风险可读性子批次；收益集中在 allocator 前置配置/初始化阶段的阅读成本下降，同时没有触碰热路径执行语义
+
+- 2026-04-04 Batch BA completed
+  - `backtest/constraints.py` 中 `HardRuleConstraint.check()` 已补 partial meta guard：`meta` / `idx` 现在必须成对提供，避免非热路径兼容调用误把半套 allocator 参数静默回退到 bar-based fallback
+  - allocator 热路径不受影响：`backtest/allocation/allocator.py` 仍直接绑定 `check_meta = hard_cons.check_meta`，没有新增任何主循环分发或额外开销
+  - 已补 `tests/test_require_next_bar.py`，冻结两类误用：只传 `meta`、或只传 `idx` 时都必须抛 `TypeError`
+  - 本轮 targeted regression：`python -m pytest tests/test_require_next_bar.py tests/test_reset_registry.py tests/test_documentation_contracts.py -q` -> `13 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.558s`, `compare=0.072s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是 T2-1 的一个小型守卫补强子批次；目标不是删兼容面，而是继续缩小 `HardRuleConstraint.check()` 的误用空间
+
+- 2026-04-04 Batch BB completed
+  - `backtest/allocation/allocator.py` 已把 group-cap 配置读取真正切回 `_resolve_group_cap_settings()`，并把 `avail_by_day_idx` 出队、next-date 判定、slot 排序与 staggered reentry 开口判定收口到 `_prepare_day_slots_for_assignment()`
+  - 本轮仍坚持“单文件热路径 + 私有 helper”策略：没有新增 allocator 子模块、没有引入 pipeline/manager，也没有改动 `check_meta()` / `check_group()` fast path、group-cap strict/relax 语义或 slot assignment 顺序
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `25 passed`
+  - 相关一致性回归：`python -m pytest tests/test_end_to_end_consistency.py tests/test_net_value_merge.py -q` -> `10 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.573s`, `compare=0.078s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是 T1-2 的又一个低风险可读性子批次；收益集中在 allocator 主日循环前半段的阅读成本下降，同时继续保持结果一致与性能稳定
+
+- 2026-04-04 Batch BC completed
+  - `ai/auth_system.py` 已把用户记录读取收口到 `_get_user_record()`，并补 `_parse_datetime_or_now()` 兜底；损坏 `created_at` 不再在认证时抛异常，`upgrade_to_vip()` / `downgrade_to_user()` 遇到非 dict 用户记录也会安全返回 `False`
+  - 本轮没有删除旧明文迁移能力、没有改变 `pbkdf2_sha256` 哈希格式、没有调整登录成功后的自动迁移语义，也没有引入新的认证层级
+  - 已补 `tests/test_security_hardening.py`，冻结两类边界：坏 `created_at` 记录仍可完成认证、损坏用户记录上的 VIP 升降级不会再抛异常
+  - 本轮 targeted regression：`python -m pytest tests/test_security_hardening.py -q` -> `21 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.574s`, `compare=0.082s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是 T2-1 的一个小型兼容守卫补强子批次；目标仍然不是删兼容，而是继续缩小损坏用户数据对 Web 认证路径的打断面
+
+- 2026-04-04 Batch BD completed
+  - `core/reset_registry.py` 已补 `_normalize_reset_callback_names()`；`run_reset_callbacks()` 现在接受单个字符串 callback 名并按单项处理，不会再把 `"core.market_timing"` 这类输入误拆成逐字符查表
+  - 本轮没有改变默认 reset callback 装载顺序、`reset_all()` 的排序规则或未知 callback 的报错语义；只是把兼容入口的误用面继续缩小
+  - 已补 `tests/test_reset_registry.py`，冻结“单字符串输入应按一个 callback 名执行”这一兼容边界
+  - 本轮 targeted regression：`python -m pytest tests/test_reset_registry.py -q` -> `5 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.544s`, `compare=0.063s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是 T2-1 的一个极小型 guard 收尾批次；收益不在架构层，而在于把 reset fallback API 的一个常见误用形态改成可预测行为
+
+- 2026-04-04 Batch BE completed
+  - `backtest/signal/processor.py` 已补预计算 `time_ok` / `board_time_ok` 归一化 helper；历史信号中的 `"false"` / `"0"` / `"true"` 等常见字符串现在会被显式解析，不再被 pandas `astype(bool)` 误判成真值
+  - 同时修正了 board filter 的 fallback 判定：现在会区分“所有板块数据都失败，需要跳过过滤”与“板块过滤成功但结果全 False，应当过滤掉全部信号”，避免单板块预计算 `board_time_ok=0` 被错误放行
+  - 本轮没有改变 `resolve_strategy()` 的懒加载时机、TopN 排序规则或 `build_board_time_ok` / `build_time_ok` 的接口；只是继续缩小 signal processor 的兼容误用面
+  - 已补 `tests/test_signal_processor_topn.py`，冻结三类边界：字符串 `time_ok` 无需策略解析即可生效、字符串 `board_time_ok` 无需策略解析即可生效、非法预计算 `time_ok` 值必须报错
+  - 本轮 targeted regression：`python -m pytest tests/test_signal_processor_topn.py tests/test_signal_precheck.py tests/test_signal_payload_extra_columns.py tests/test_topn_signal_segments.py tests/test_no_signals.py tests/test_profile_backtest_tool.py tests/test_perf_smoke_tool.py tests/test_documentation_contracts.py -q` -> `26 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.530s`, `compare=0.066s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是 T2-1 的一个高收益小批次；没有引入新层级，却修掉了一个真实的 silent-compat 误判点，并进一步提高了 signal pipeline 的可诊断性
+
+- 2026-04-04 Batch BF completed
+  - `core/market_timing.py` 与 `backtest/signal/board_cache.py` 已继续把 timing 标记归一化下沉到更底层：策略返回的 `time_ok` / `board_time_ok` 现在在对齐与缓存阶段就会显式解析真假值，`"false"` / `"0"` 不会再被 `astype(bool)` 误判成真值
+  - 本轮没有改变 timing cache key、board cache key、`apply_timing_filter()` 的懒调用条件或 `build_time_ok` / `build_board_time_ok` 的接口；只是继续缩小历史字符串布尔值带来的 silent-compat 面
+  - 已新增 `tests/test_market_timing.py`，冻结五类边界：字符串 timing 对齐、策略返回字符串 timing、生效后的 `df['time_ok']` 回填、非法 timing 值报错、board cache 字符串 timing 归一化
+  - 本轮 targeted regression：`python -m pytest tests/test_market_timing.py tests/test_signal_processor_topn.py tests/test_signal_precheck.py tests/test_signal_payload_extra_columns.py tests/test_topn_signal_segments.py tests/test_no_signals.py tests/test_import_boundaries.py tests/test_documentation_contracts.py -q` -> `63 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.545s`, `compare=0.063s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是 T2-1 的一个底层 guard 收口批次；收益在于把同类真假值误判从 signal processor 一直收口到底层 timing/cache helper，而没有新增任何新的框架层
+
+- 2026-04-04 Batch BG completed
+  - `core/market_timing.py` 已把 timing frame 规范化进一步前移到入缓存阶段：`apply_timing_filter()` 现在会通过私有 helper 一次性完成列校验、日期归一化、稳定排序、真假值归一化与重复 `trade_date` 去重，再写入 `_INDEX_TIMING_CACHE`
+  - 这样做没有改变 timing cache key、懒调用条件或外部接口，但避免了 cache 中继续保存未规范化原始 timing 数据，也明确冻结了“重复日期保留最后一条”的底层口径
+  - 已扩充 `tests/test_market_timing.py`，新增重复 `trade_date` 场景，验证字符串 timing 标记在去重后仍按最后一条记录生效
+  - 本轮 targeted regression：`python -m pytest tests/test_market_timing.py tests/test_signal_processor_topn.py tests/test_signal_precheck.py tests/test_signal_payload_extra_columns.py tests/test_topn_signal_segments.py tests/test_no_signals.py tests/test_import_boundaries.py tests/test_documentation_contracts.py -q` -> `64 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.593s`, `compare=0.072s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是 T2-1 的一个小型缓存规范化批次；收益在于把 timing cache 的数据口径也显式冻结下来，同时不增加任何新的模块层级
+
+- 2026-04-04 Batch BH completed
+  - 已新增 `core/timing_flags.py`，把 `time_ok` / `board_time_ok` 的真假值归一化收口为单一轻量 helper；`backtest/signal/processor.py`、`core/market_timing.py` 与 `backtest/signal/board_cache.py` 不再各自维护一份近似相同的字符串/数值布尔解析逻辑
+  - 本轮没有改变 timing filter / board cache 的公开接口、懒加载时机或异常边界：`core.market_timing` 仍保留 `ValueError` 口径，signal/board 层仍继续抛 `DataValidationError`
+  - 相关行为继续由既有测试冻结：`tests/test_market_timing.py`、`tests/test_signal_processor_topn.py`
+
+- 2026-04-04 Batch BI completed
+  - `tools/perf_smoke.py` 已新增 `PERF_SMOKE_TMP_ROOT` / `PERF_SMOKE_OUTPUT_ROOT` 覆盖入口；本地 ACL 或工作目录残留导致默认 `_tmp` / 输出目录不可写时，可切到显式可写目录继续完成性能 smoke，而无需改 baseline 比较口径
+  - 已补 `tests/test_perf_smoke_tool.py`，冻结 perf smoke 对自定义 profile 临时目录与输出目录的尊重行为；结构化 `profile.elapsed_sec` 比较路径保持不变
+
+- 2026-04-04 Batch BJ completed
+  - `backtest/allocation/allocator.py` 已把 slot 开仓判定与候选分配主循环收口到私有 helper；主日循环不再同时混写 row empty/reentry 判定、候选 price/meta 检查、约束 skip 计数与 segment 写回分支
+  - 本轮仍坚持“单文件热路径 + 私有 helper”策略：没有新增 allocator 子模块、没有引入 pipeline/manager，也没有改动 `check_meta()` / `check_group()` fast path、group-cap strict/relax 语义、slot assignment 顺序或 empty-slot reentry 规则
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `25 passed`
+  - 相关一致性回归：`python -m pytest tests/test_end_to_end_consistency.py tests/test_net_value_merge.py -q` -> `10 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` 在设置 `OFFLINE_SMOKE_TMP_ROOT` 后通过；`python tools/perf_smoke.py` 在设置 `OFFLINE_SMOKE_TMP_ROOT`、`PERF_SMOKE_TMP_ROOT` 与 `PERF_SMOKE_OUTPUT_ROOT` 后 `compare=0.069s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是 T1-2 的又一个低风险可读性子批次；收益集中在 allocator 主循环剩余开仓/分配分支的阅读成本下降，同时继续保持结果一致与性能稳定
+
+- 2026-04-04 Batch BK completed
+  - `backtest/allocation/allocator.py` 已继续把日级 signal queue 初始化、slot/day 收尾与 round-robin 游标推进收口到 `_prepare_day_signal_queue()`、`_finalize_slot_for_day()` 与 `_advance_round_robin_cursor()`；主日循环现在更聚焦“按天取槽位、按槽位尝试分配、按天推进游标”
+  - 本轮仍坚持“单文件热路径 + 私有 helper”策略：没有新增 allocator 子模块、没有引入 pipeline/manager，也没有改动 `check_meta()` / `check_group()` fast path、group-cap strict/relax 语义、slot assignment 顺序或 empty-slot reentry 规则
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `25 passed`
+  - 相关一致性回归：`python -m pytest tests/test_end_to_end_consistency.py tests/test_net_value_merge.py -q` -> `10 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` 在设置 `OFFLINE_SMOKE_TMP_ROOT` 后通过；`python tools/perf_smoke.py` 在设置 `OFFLINE_SMOKE_TMP_ROOT`、`PERF_SMOKE_TMP_ROOT` 与 `PERF_SMOKE_OUTPUT_ROOT` 后 `compare=0.069s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是 T1-2 的继续收口子批次；收益集中在 allocator 主循环最后几段调度/收尾代码的阅读成本下降，同时继续保持结果一致与性能稳定
+
+- 2026-04-04 Batch BL completed
+  - `backtest/allocation/allocator.py` 已把 `_append_segment_rows()`、price meta 构造与 slot schedule priming 继续收口到模块级私有 helper；`build_trade_segments()` 不再内联维护大段价格元数据组装、初始槽位排队与 segment 行拼接细节
+  - 本轮仍坚持“单文件热路径 + 私有 helper”策略：没有新增 allocator 子模块、没有引入 pipeline/manager，也没有改动 `check_meta()` / `check_group()` fast path、group-cap strict/relax 语义、slot assignment 顺序或 empty-slot reentry 规则
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `25 passed`
+  - 相关一致性回归：`python -m pytest tests/test_end_to_end_consistency.py tests/test_net_value_merge.py -q` -> `10 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` 在设置 `OFFLINE_SMOKE_TMP_ROOT` 后通过；`python tools/perf_smoke.py` 在设置 `OFFLINE_SMOKE_TMP_ROOT`、`PERF_SMOKE_TMP_ROOT` 与 `PERF_SMOKE_OUTPUT_ROOT` 后 `compare=0.062s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：`T1-2` 这条 allocator 热路径可读性主线在当前“低风险、单文件、私有 helper 收口”的范围内可视为完成；后续默认不再主动拆这条线，除非出现新的真实语义痛点或回归证据

@@ -76,7 +76,8 @@ main.py
 - `core/shared_price_cache.py` 提供跨进程/共享内存价格帧缓存；该能力现归属主代码域，`tools/`、`tests/` 与 `research/` 统一从 `core` 引用
 - `RuntimeCache` 现在只承担运行时价格缓存与输出清理职责，而不是主执行链结果交换内核；主链结果优先由上述 result dataclass 逐层显式传递。
 - `core/runtime_reset.py` 是应用层与 worker 切换路径的显式运行时重置入口；通过 `core/reset_registry.py` 分发已注册 reset 回调，统一清理行情/板块/状态机/策略加载缓存，并可调用策略本地 `reset_runtime_state()`。
-- `core/reset_registry.py` 退回兼容/测试用途；底层模块仍可注册回调，但主执行链不再依赖 `reset_all()` 发现式清理。
+- `core/reset_registry.py` 退回兼容/测试用途；底层模块仍可注册回调，但主执行链不再依赖 `reset_all()` 发现式清理，且按名字执行未知 callback 时会直接报出当前可用 callback 名单；单个 callback 名也可直接按字符串安全传入，降低 fallback 面排障成本。
+- `ai/auth_system.py` 的旧明文密码迁移兼容现只处理合法用户 dict 记录；损坏条目会被跳过而不是在启动时打断迁移，格式损坏的 `pbkdf2_sha256$...` 也不会回退成明文比较，坏 `created_at` 与损坏用户记录上的 VIP 升降级也不会再打断认证流程。
 - `core/runtime_flags.py` 用 contextvars 承载 `quiet/tag_log_path`，替代运行期对 `RUN_QUIET/TAG_LOG_PATH` 的显式写入。
 - `core/runtime_layout.py` 统一承接运行期目录布局；`get_research_runs_root()` 是 research 子系统产物根目录的唯一约定入口。
 - `core/trade_state_machine.py` 是唯一的交易状态机实现。
@@ -86,16 +87,23 @@ main.py
 - `backtest/execution_semantics.py` 是执行语义 helper 单点：统一解析 `direction` / `buy_trade` / `sell_trade`，并向 `engine_metrics.py`、summary fastpath 等消费侧输出一致的 entry/exit flags。
 - `backtest/artifact_outputs.py` 是 run artifact 写盘总入口：signal / evaluation / allocator / broker / netvalue 低层函数只做阶段计算并返回结构化结果；其中 `backtest/stage_outputs.py` 专门负责组合 stage 文件落盘。
 - `backtest/allocation`、`backtest/netvalue`、`backtest/evaluation` 包级 `__init__` 已切为懒导出，避免纯包导入时提前装载重子模块。
+- `backtest/allocation/allocator.py` 在不改热路径语义的前提下，已进一步把交易段结束位置判定、已分配 segment 写回、group-cap 递延候选选择、group-cap 配置解析、初始槽位行构造、日级 slot 准备、日级 signal queue、slot schedule priming、slot 开仓判定、slot/day 收尾、price meta 构造与约束/分散摘要日志收口到私有 helper；主日循环继续保持 `check_meta()` / `check_group()` fast path 与局部变量绑定，不引入新的约束层级。
+- `backtest/signal/processor.py` 现把策略解析与 `core.market_timing` 装载延后到 index/board filter 真正需要时；普通 TopN 路径，以及已提供 `time_ok` / `board_time_ok` 的历史信号结果，不再无条件触发策略解析；预计算 timing 标记也会做显式真假值归一化，并区分“所有板块数据都失败”与“板块过滤成功但结果全 False”。
+- `core/market_timing.py` 与 `backtest/signal/board_cache.py` 也已对策略返回的 timing 标记做显式真假值归一化；`"0"` / `"false"` 这类历史字符串值不会再在底层缓存/对齐阶段被误判成真值。
+- `core/timing_flags.py` 现作为共享 timing 标记归一化 helper，统一 `signal/processor.py`、`core/market_timing.py` 与 `backtest/signal/board_cache.py` 的真假值解析逻辑，同时保留原有 `ValueError` / `DataValidationError` 边界。
+- `core/market_timing.py` 现还会在 timing frame 入缓存前一次性完成列校验、日期归一化、稳定排序、真假值归一化与重复日期去重；底层 cache 不再保留未规范化的原始 timing 载荷。
 - `backtest/portfolio_runner.py` 已进一步切到模式级延迟导入：纯模块导入不再提前拉起 broker / assess / single / plot / artifact writer 重依赖。
 - `backtest/portfolio_runner.py` 继续保持单文件 orchestration；内部通过私有 `_StageInputs`、`_build_assess_stock_scope()`、signal empty/topn empty 返回 helper、pipeline-only mode result helper、assess TopN 评估兜底 helper、curve plot helper、`_run_mode_result()`、`_build_mode_result()`、`_log_curve_result_summary()` 与 `_finalize_result()` 收口 mode 分支中的局部重复，但没有新增新的 public facade，也没有触碰热路径计算逻辑。
 - `web/execution.py` 现作为 Web 层共享执行 helper，统一串联 `run_backtest_session_with_overrides()`、artifacts 边界校验、导出触发与 `completed/no_signal/config_failed/failed` 状态判定，且读侧统一通过 `PortfolioRunResult.net_value_df_or_none()` / `require_artifacts()` 与 `app/session_metadata.py` 的 metadata read helper 解析结果，避免 `web/backtest_runner.py` 与 `web/library.py` 再维护双份 orchestration。
 - `web/run_result_payloads.py` 现统一承接 Web 批跑/策略库后台结果 payload 骨架与 duration 回填；`web/backtest_runner.py` 与 `web/library.py` 不再分别维护相同的 failed/no-signal 结果字典形状。
 - `web/progress_state.py` 现统一承接 Web 批跑/策略库后台 progress-state 骨架、运行中快照与完成态 elapsed 计算；`web/backtest_runner.py` 与 `web/library.py` 不再分别维护相同的 progress 逻辑。
 - `ai/web_jobs.py` 继续保持后台任务执行单点；回测任务与 VIP 任务的 `running/error/done` 状态切换、progress payload 与错误收尾已收口到私有 helper，没有新增额外 service/facade。
+- `ai/web_server.py` 已删除旧生成桥接 `_run_generation*`、`_build_qwen_client()` 与模块级 `current_job/job_results/job_error` 平行状态；legacy `/api/status` payload 构造现已本地收口到 `ai/web_routes_jobs.py`，并与 `/api/jobs/<id>/results` 复用共享 job lookup / result payload cache helper；作业态与登录限流态也已收口到模块私有 state object，相关文件列表输出统一按大小写无关顺序返回，server 入口继续只保留路由装配与 runtime wiring，不再维护第二套生成任务全局状态。
 - `web/__main__.py` 也改为通过私有 lazy loader 在执行 `python -m web` 时再解析 `web.server.main()`，避免纯导入模块时提前装载 Flask 服务链。
 - `tests/test_runtime_cache_boundaries.py` 现对 consumer 层增加文本守卫：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不得再直接读取裸 `result.data` / `result.artifacts`，以防回退到显式结果访问器之前的读侧模式。
 - `tests/test_documentation_contracts.py` 现冻结 `docs/README.md`、`docs/architecture/README.md` 与当前生效计划中的固定快速回归入口说明；`tools/run_curated_regression.py` 已作为固定快速回归入口的单点 source of truth，避免文档索引与推荐回归入口继续漂移。
-- `tools/perf_smoke.py` 在存在结构化 profile payload 时，现优先使用 `profile.elapsed_sec` 作为 baseline 比较口径；外层 subprocess 总耗时继续记录但不再直接决定是否判定性能回退，从而降低 Windows 冷启动噪声影响。
+- `tools/perf_smoke.py` 在存在结构化 profile payload 时，现优先使用 `profile.elapsed_sec` 作为 baseline 比较口径；外层 subprocess 总耗时继续记录但不再直接决定是否判定性能回退，从而降低 Windows 冷启动噪声影响，并支持 `PERF_SMOKE_TMP_ROOT` / `PERF_SMOKE_OUTPUT_ROOT` 覆盖 perf 临时目录与结果输出目录。
+- `tools/profile_backtest.py` 现会在 offline smoke 结构化计时前预热 runner/import 栈，尽量让 `profile.elapsed_sec` 聚焦真实回测路径，而不是一次性模块导入成本。
 
 ## 3. 主入口链路
 
@@ -192,7 +200,7 @@ engine_batch.backtest_all_stocks()
 - `single_runner.py`: single 模式执行与绘图。
 - `topn_trade_segments.py`: TopN 交易段报告编排。
 - `trade_calendar.py`: 交易日归一化（`normalize_trade_days_index()`）。
-- `constraints.py`: 回测约束条件。
+- `constraints.py`: 回测约束条件；`HardRuleConstraint.check()` 现作为非热路径兼容包装，安全委托给 `check_meta()` / `is_tradable()`，且 `meta` / `idx` 必须成对提供；allocator 热路径仍直接使用 `check_meta()`。
 - `costs.py`: 交易成本模型。
 - `metrics.py`: 基础回测指标。
 - `risk_control.py`: 净值/回撤控仓风控。
@@ -213,7 +221,7 @@ engine_batch.backtest_all_stocks()
 
 ### signal 子包
 
-- `signal/processor.py`: 信号汇总、TopN 排序、板块过滤、可成交预检；主入口为 `run_signal_pipeline()`。
+- `signal/processor.py`: 信号汇总、TopN 排序、板块过滤、可成交预检；主入口为 `run_signal_pipeline()`，策略解析与 `core.market_timing` 装载会延后到 index/board filter 真正需要时。
 - `signal/inputs.py`: 信号输入读取与交易日辅助。
 - `signal/precheck.py`: TopN 买入可成交预检。
 - `signal/board_cache.py`: 板块择时缓存。
@@ -221,7 +229,7 @@ engine_batch.backtest_all_stocks()
 
 ### allocation 子包
 
-- `allocation/allocator.py`: TopN 滚动持仓分配（legacy/slot）。
+- `allocation/allocator.py`: TopN 滚动持仓分配（legacy/slot）；group-cap strict/relax 候选选择继续保留在单文件热路径内，但已通过私有 helper 收口递延回补分支。
 - `allocation/segment.py`: 单交易段提取细节。
 - `allocation/candidates.py`: TopN 候补信号加载。
 - `allocation/trade_extraction.py`: 从信号提取交易段（供 signal 侧产物）。
@@ -298,7 +306,7 @@ engine_batch.backtest_all_stocks()
 
 - `server.py`: Flask 服务入口。
 - `library.py`: 策略库管理（扫描、注册、展示）。
-- `data_reader.py`: 策略数据读取（信号、净值、元数据）。
+- `data_reader.py`: 策略数据读取（信号、净值、元数据）；`run_meta` 的 stem fallback 现按稳定排序扫描并选择最新 `run_id`，历史模块名兼容读取不再依赖文件枚举顺序。
 - `execution.py`: Web 共享执行 helper；统一批跑/策略库单次执行的会话调用、artifacts 校验、导出触发与状态判定。
 - `backtest_runner.py`: Web 端批跑执行；聚焦批跑状态机与结果字段映射，单次执行改为委托 `web/execution.py`，结果 payload 骨架复用 `web/run_result_payloads.py`。
 - `progress_state.py`: Web 后台批跑/策略库共享 progress-state helper；统一空对象、运行中快照与完成态 elapsed 计算。
@@ -312,6 +320,8 @@ engine_batch.backtest_all_stocks()
 ### ai/（AI 回测执行）
 
 - `ai/backtest_executor.py`: AI 生成策略的回测入口；现通过 `app.backtest_session_service.py` 进入应用层会话服务，并优先通过 `PortfolioRunResult.summary_df_or_none()` 与 `PortfolioArtifacts` 访问器读取摘要和诊断输入；多起始点 diagnostics 参数与失败原因读取也已复用 `app/diagnostics/multi_start.py` / `app/session_metadata.py` 的共享 helper。
+- `ai/web_server.py`: AI Web 路由装配入口；作业态与登录限流态现已收口到模块私有 state object，并把 legacy `/api/status` payload 组装收口到 `ai/web_routes_jobs.py`，不再保留历史生成任务桥接模块和第二套全局状态变量。
+- `ai/log_viewer.py`: AI 日志查看工具；日志文件列表现统一按大小写无关顺序返回，避免 CLI 与测试侧依赖底层文件系统枚举顺序。
 
 ### tools/（辅助脚本）
 
@@ -324,7 +334,7 @@ engine_batch.backtest_all_stocks()
 - `benchmark_ai_models.py`: AI 模型基准测试。
 - `add_trade_date_indexes.py`: 数据库索引工具。
 - `tools/validate_strategy.py` 与 `tools/evaluate_factor.py` 现保持薄 CLI 入口：运行时才解析 config/app/factorlab 依赖，纯导入模块不会提前拉起主执行链或因子研究链。
-- `tools/check_topn_slice.py` 继续作为校验脚本，但已把 config fallback 与 pandas 装载延后到真正执行路径，纯导入模块保持轻量。
+- `tools/check_topn_slice.py` 继续作为校验脚本，但已把 config fallback 与 pandas 装载延后到真正执行路径，纯导入模块保持轻量；默认 `paths.signal_data` 缺失时会继续尝试 `output/_compare_results/current|clean` 中的 `merged_signals.csv`，避免固定切片核验被单一路径漂移阻塞。
 
 ### strategies/validated/（验证通过的 AI 策略）
 

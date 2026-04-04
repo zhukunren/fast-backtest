@@ -12,7 +12,7 @@ This folder contains project documentation. Key areas:
 - `docs/factor_strategy_prompt_templates.md` - Copy-ready prompts for factor development, factor iteration, and factor-driven strategy composition.
 - `docs/validation/strategy_validation.md` - Structured strategy validation workflow, protocol, and report outputs.
 - `docs/architecture/REFACTOR_ROADMAP_2026-03-20.md` - Incremental refactor roadmap with phased tasks and rollout order.
-- `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` - Current maintainability execution plan; keeps low-risk refactors and defers framework-heavy redesign.
+- `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` - Current maintainability execution plan; keeps low-risk refactors and defers framework-heavy redesign, and now includes the post-audit technical-debt cleanup backlog.
 - `docs/architecture/refactor_roadmap_p1_p3.md` - Scoped follow-up roadmap for allocator, stage-result contracts, and execution adapters; use with `CURRENT_ARCHITECTURE.md`.
 - `docs/architecture/REMEDIATION_EXECUTION_PLAN_2026-04-02.md` - Completed high-risk remediation execution record for strategy packaging, execution semantics, research scripts, and runtime-cache slimming.
 - `docs/architecture/BOUNDARY_SLIMMING_EXECUTION_PLAN_2026-04-02.md` - Ongoing maintainability slimming plan for research isolation, AI/Web session boundaries, and import/API guards.
@@ -44,7 +44,7 @@ Recommended reading order:
 7. `docs/factor_subsystem_implementation_plan.md` - Factor domain implementation phases and completed status.
 8. `docs/factor_strategy_prompt_templates.md` - Prompt templates for Codex / Claude Code workflows.
 9. `docs/validation/strategy_validation.md` - Strategy validation protocol and formal report workflow.
-10. `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` - Current active keep/defer execution plan for maintainability work.
+10. `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` - Current active keep/defer execution plan for maintainability work, including the remaining technical-debt cleanup priorities after the 2026-04-04 audit.
 11. `docs/architecture/REFACTOR_ROADMAP_2026-03-20.md` - Current incremental refactor execution plan.
 12. `docs/architecture/refactor_roadmap_p1_p3.md` - Supplemental scoped roadmap aligned to the current repository state.
 13. `docs/architecture/REMEDIATION_EXECUTION_PLAN_2026-04-02.md` - Completed step-by-step remediation record for the 2026-04-02 cleanup round.
@@ -71,7 +71,7 @@ Notes:
 - `app/` 应用层已收口为 bootstrap / session / diagnostics / summary 几个明确入口，CLI 薄入口现直接收口到 `app/__init__.py:run_application()`。
 - `app/__init__.py:run_application()` 现通过私有 lazy loader 在调用时解析 `get_config()` 与 session service；纯 `import app` 不会再提前拉起 config/session/backtest 链。
 - `main.py` 与 `web/__main__.py` 现也使用同类 lazy entry loader；纯导入入口模块不会提前装载 app 或 Flask 服务链。
-- `tools/validate_strategy.py`、`tools/evaluate_factor.py` 与 `tools/check_topn_slice.py` 现也保持轻量导入边界；纯导入工具模块不会提前拉起 config/app/factorlab/pandas 重依赖。
+- `tools/validate_strategy.py`、`tools/evaluate_factor.py` 与 `tools/check_topn_slice.py` 现也保持轻量导入边界；纯导入工具模块不会提前拉起 config/app/factorlab/pandas 重依赖，且 `check_topn_slice.py` 在默认 `paths.signal_data` 缺失时会继续回退检查 `_compare_results/current|clean`。
 - `backtest/results.py` 继续保持嵌套结果契约，但 `PortfolioRunResult` / `PortfolioArtifacts` 已补充常用读侧访问器；净值曲线读侧优先走 `net_value_df_or_none()` / `require_net_value_df()`，curve 摘要判定优先走 `has_curve_summary_metrics()`，不再让 `app/`、`web/`、`ai/` 在消费侧重复维护 `sum_net_value` 与空结果检查。
 - `app/diagnostics/`、`app/run_summary_support.py`、`ai/backtest_executor.py` 与 `web/execution.py` 现也统一通过 `PortfolioRunResult.net_value_df_or_none()` / `require_net_value_df()` / `has_curve_summary_metrics()` 与 `artifacts_or_none()` 读取显式结果，进一步减少直接访问 `result.data` / `result.artifacts`。
 - `config/loader_utils.py` 现集中承接环境变量别名优先级（如 `OFFSET_DAYS/LOOKBACK_DAYS`、`TUSHARE_TOKEN/TS_TOKEN`）以及轻量 CSV/env 读取 helper，保持现有 dataclass + INI 语义不变。
@@ -96,7 +96,8 @@ python tools/run_curated_regression.py --group e2e
 - `tools/run_curated_regression.py` 现作为固定快速回归入口的单点 source of truth；如需串行执行三组，可直接运行 `python tools/run_curated_regression.py --group all`，如需查看底层 pytest 命令可加 `--dry-run`。
 - `tests/test_documentation_contracts.py` 现冻结 `docs/README.md`、`docs/architecture/README.md` 与当前生效计划中的固定快速回归入口说明，避免索引与回归入口说明继续漂移。
 - `tests/test_runtime_cache_boundaries.py` 现额外冻结 `app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 消费层不得直接读取裸 `result.data` / `result.artifacts`；优先通过 `PortfolioRunResult` 访问器读取显式结果。
-- `tools/perf_smoke.py` 现优先使用结构化 `profile.elapsed_sec` 作为性能比较口径，避免 Windows subprocess 冷启动波动把 smoke 结果误判成真实回归；总耗时 `elapsed_sec` 仍会继续记录到输出 JSON。
+- `tools/perf_smoke.py` 现优先使用结构化 `profile.elapsed_sec` 作为性能比较口径，避免 Windows subprocess 冷启动波动把 smoke 结果误判成真实回归；总耗时 `elapsed_sec` 仍会继续记录到输出 JSON，并支持 `PERF_SMOKE_TMP_ROOT` / `PERF_SMOKE_OUTPUT_ROOT` 覆盖 perf 临时目录与结果输出目录。
+- `tools/profile_backtest.py` 现会在启动 offline smoke 结构化计时前预热 runner/import 栈，尽量让 `profile.elapsed_sec` 聚焦真实回测路径，而不是一次性模块导入成本。
 - `app/runtime_bootstrap_service.py` 继续保持前置装配入口；config 校验失败、策略加载失败与 run-start 摘要的局部重复已收口到私有 helper，非 quiet 输出也统一走 `ctx.raw_print`，并由 `tests/test_runtime_bootstrap_service.py` 冻结边界。
 - `app/backtest_session_service.py` 现同时承接基础会话入口 `run_backtest_session()` 与配置覆盖入口 `run_backtest_session_with_overrides()`；AI/Web 不再依赖额外的 `session_overrides` facade。
 - `app/backtest_session_service.py` 现作为 CLI / Web 共用会话入口；Web 批跑与策略库缓存链已不再通过环境变量拼装回测配置，Web JSON 导出也已收口到 Web 调用层显式触发。
@@ -104,10 +105,22 @@ python tools/run_curated_regression.py --group e2e
 - 2026-04 那组“全面架构改造”长文档已删除；当前只保留 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 作为生效计划。
 - `app/session_metadata.py` 现作为 session run metadata 的单点 helper；`RuntimeBootstrapService` 与 `backtest_session_service` 不再各自拼装 running/failed/completed 状态，Web/AI/strategy validation 也统一通过 `read_session_meta_status()` / `read_session_meta_reason()` 读取失败态元数据。
 - `core/runtime_reset.py` 现作为主执行链显式运行时 reset 入口；`core/reset_registry.py` 仅保留兼容/测试 fallback 角色。
+- `backtest/constraints.py` 中 `HardRuleConstraint.check()` 不再是“永远成功”的空兼容壳；非热路径兼容调用现会安全委托给 `check_meta()` 或 `is_tradable()`，且 `meta` / `idx` 必须成对提供，allocator 热路径仍直接走 `check_meta()`。
+- `core/reset_registry.py` 在按名字执行未知 callback 时，报错现会携带当前可用 callback 名单，便于排查兼容/测试 fallback 配置问题；单个 callback 名也可直接按字符串传入，而不会被误拆成逐字符执行。
+- `ai/auth_system.py` 的旧明文密码迁移兼容现只处理合法的用户 dict 记录；损坏条目会被跳过而不是在启动时打断迁移，格式损坏的 `pbkdf2_sha256$...` 也不会再回退成明文比较成功，坏 `created_at` 与损坏用户记录上的 VIP 升降级也不会再打断认证流程。
+- `backtest/allocation/allocator.py` 现也把 group-cap 配置解析、日级 slot 准备、日级 signal queue、slot schedule priming、slot 开仓判定、slot/day 收尾、price meta 构造与候选分配主循环统一收口到私有 helper；主循环不再混写 `avail_by_day_idx` 出队、next-date 判定、slot 排序、staggered reentry 开口判定、空槽补行/重排队、price meta 构造与候选价格检查/segment 写回分支。
+- `backtest/signal/processor.py` 现会显式归一化预计算的 `time_ok` / `board_time_ok` 标记；历史信号里的 `"false"` / `"0"` 不会再被当成真值，且板块过滤会区分“全部取数失败”与“过滤结果本来就全 False”。
+- `core/market_timing.py` 与 `backtest/signal/board_cache.py` 现也会显式归一化策略返回的 timing 标记；`"false"` / `"0"` 不会再在底层对齐或缓存阶段被误判成真值，非法值会直接报错。
+- `core/timing_flags.py` 现作为 timing 标记归一化的共享 helper；`processor` / `market_timing` / `board_cache` 不再各自维护一份真假值解析逻辑，错误类型仍按原调用点保持 `ValueError` 或 `DataValidationError`。
+- `core/market_timing.py` 现还会在 timing frame 入缓存前完成列校验、日期归一化、稳定排序和重复 trade_date 去重；后续命中 timing cache 时拿到的是已规范化数据。
 - `app/diagnostics_service.py` 现保持薄 orchestration 入口；单次诊断、多起始点复跑、snapshot 与写盘 helper 已拆到 `app/diagnostics/`，其中 `app/diagnostics/multi_start.py` 统一承接 multi-start rerun config 与 diagnostics kwargs 展开。
 - `app/run_summary_service.py` 继续作为控制台摘要入口，但 assess 汇总计算、curve 模式结果 payload 与摘要行拼装已收口到 `app/run_summary_support.py`。
 - `app/strategy_validation_service.py` + `app/strategy_validation/` + `tools/validate_strategy.py` 现提供统一策略验真入口；service 只保留 orchestration，协议/执行/gate/reporting 已拆到子模块。
 - `ai/web_jobs.py` 现通过私有 job-state helper 统一后台任务的 `running/error/done` 状态、progress payload 与错误收尾逻辑，避免回测任务与 VIP 任务双份维护同类状态机代码。
+- `ai/web_routes_jobs.py` 现本地承接 legacy `/api/status` payload 组装，并复用共享 job lookup / result payload cache helper；`/api/jobs/<id>/status` 与结果 payload 中的文件列表也统一按大小写无关顺序输出，降低前端与测试抖动。
+- `ai/web_server.py` 现把作业态与登录限流态收口到模块私有 state object；路由 wiring 继续复用原有 runtime，但不再平铺维护多组 `JOB_*` / `USER_LAST_*` / `LOGIN_*` 模块级变量。
+- `ai/log_viewer.py` 的日志文件枚举现统一按大小写无关顺序返回，命令行 `--list` 与测试环境下的文件列表输出不再依赖文件系统大小写排序差异。
+- `web/data_reader.py` 现对 `run_meta` 的 stem fallback 采用“最新 `run_id` + 稳定排序扫描”规则；策略库读取历史模块名结果时不再依赖文件扫描顺序。
 - 诊断配置已从 `[ai]` 独立到 `config/config.ini` 的 `[diagnostics]` section。
 - 因子研究子系统采用独立 `factors/` + `factorlab/` 分层，并通过 `tools/evaluate_factor.py` 作为独立入口，不嵌入主回测链。
 - `data/` 现只保留运行时数据访问模块；研究策略、搜索脚本已迁到 `research/`，共享 helper 进一步收敛到 `research/common/`。
@@ -129,6 +142,8 @@ python tools/run_curated_regression.py --group e2e
 - `web/run_result_payloads.py` 现统一承接 Web 批跑与策略库后台任务的结果字典骨架与 duration 回填；`web/backtest_runner.py` 与 `web/library.py` 不再双份维护相同 payload 形状。
 - `web/progress_state.py` 现统一承接 Web 批跑与策略库后台任务的 progress-state 空对象、运行中快照与完成态 elapsed 回填；`web/backtest_runner.py` 与 `web/library.py` 不再双份维护相同 progress 逻辑。
 - `backtest/artifact_outputs.py` 现作为 run artifact 写盘总入口；signal / evaluation / allocator / broker / netvalue 低层函数已收口为纯计算 + 结构化结果返回，其中 `backtest/stage_outputs.py` 负责 stage 文件落盘。
+- `backtest/allocation/allocator.py` 继续保持单文件热路径，但交易段结束位置、segment 写回、group-cap 递延候选选择、group-cap 配置解析、初始槽位行构造、日级 signal queue、slot schedule priming、slot 开仓判定、slot/day 收尾、price meta 构造与约束/分散摘要日志都已收口到私有 helper；主循环仍保留 `check_meta()` / `check_group()` fast path 与局部变量绑定。
+- `backtest/signal/processor.py` 现把策略解析与 `core.market_timing` 装载延后到 index/board filter 真正需要时；普通 TopN 路径，以及已提供 `time_ok` / `board_time_ok` 的历史信号结果，不再无条件触发策略解析。
 - `PortfolioRunResult.stage_timings_sec` + `tools/profile_backtest.py` 现提供结构化阶段耗时入口；`tools/perf_smoke.py` 的 baseline 记录已包含 profiling 载荷，profile 入口会显式打开阶段计时。
 - `backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 的包级导出已切到懒加载；`core.validation.py` 也已改为仅在 `pydantic_validate=1` 时按需装载 `pydantic` / `core.models`。
 - `backtest/portfolio_runner.py` 现进一步按运行模式延迟解析 broker / assess / single / plot / artifact writer 依赖；`FAST_PIPELINE=1` 下不会再写 `strategy_spec.json` 或触发 artifact writer。

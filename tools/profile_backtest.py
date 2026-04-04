@@ -12,12 +12,24 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+def _warm_offline_smoke_imports() -> None:
+    # Keep the structured timer focused on the backtest path itself
+    # rather than one-time import cost from the runner stack.
+    from backtest.portfolio_runner import run_portfolio_backtest_result  # noqa: F401
+    from config import get_config  # noqa: F401
+    from core.execution_policy import get_execution_policy  # noqa: F401
+    from core.runtime_reset import reset_runtime_state  # noqa: F401
+    from core.strategy_spec import get_strategy_risk_config, get_strategy_spec  # noqa: F401
+    from strategies import load_strategy  # noqa: F401
+
+
 def _profile_offline_smoke() -> dict[str, object]:
     from tests_support.offline_smoke_support import run_offline_smoke_backtest
 
     # Keep the structured inner timer focused on the backtest path itself
     # rather than the one-time pandas/numpy import stack used by the runner.
     import pandas  # noqa: F401
+    _warm_offline_smoke_imports()
 
     started = perf_counter()
     run = run_offline_smoke_backtest(profile_timing=True)

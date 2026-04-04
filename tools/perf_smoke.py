@@ -61,6 +61,20 @@ def _default_profile_command(*, profile_json_path: Path) -> list[str]:
     ]
 
 
+def _resolve_perf_tmp_root() -> Path:
+    override = str(os.environ.get("PERF_SMOKE_TMP_ROOT") or "").strip()
+    if override:
+        return Path(override)
+    return ROOT / "output" / "tools" / "perf_smoke" / "_tmp"
+
+
+def _resolve_perf_output_root() -> Path:
+    override = str(os.environ.get("PERF_SMOKE_OUTPUT_ROOT") or "").strip()
+    if override:
+        return Path(override)
+    return ROOT / "output" / "tools" / "perf_smoke"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Performance smoke test with baseline comparison.")
     parser.add_argument(
@@ -89,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
 
     env = os.environ.copy()
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
-    perf_tmp_root = ROOT / "output" / "tools" / "perf_smoke" / "_tmp"
+    perf_tmp_root = _resolve_perf_tmp_root()
     perf_tmp_root.mkdir(parents=True, exist_ok=True)
     profile_json_path = perf_tmp_root / f"profile_{run_id}.json"
     env.setdefault("OFFLINE_SMOKE_TMP_ROOT", str(perf_tmp_root))
@@ -116,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     record["comparison_elapsed_sec"] = comparison_elapsed
     record["comparison_source"] = comparison_source
 
-    out_dir = ROOT / "output" / "tools" / "perf_smoke"
+    out_dir = _resolve_perf_output_root()
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"perf_smoke_{run_id}.json"
     out_path.write_text(json.dumps(record, ensure_ascii=True, indent=2), encoding="utf-8")

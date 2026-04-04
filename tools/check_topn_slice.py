@@ -24,6 +24,8 @@ def _candidate_default_paths() -> list[Path]:
         [
             Path("output/pipeline/signal_data/merged_signals.csv"),
             Path("output/signal_data/merged_signals.csv"),
+            Path("output/_compare_results/current/merged_signals.csv"),
+            Path("output/_compare_results/clean/merged_signals.csv"),
         ]
     )
 
@@ -45,7 +47,10 @@ def _resolve_input_path(path_arg: str | None) -> Path:
     for candidate in candidates:
         if candidate.exists():
             return candidate
-    return candidates[0] if candidates else Path("output/signal_data/merged_signals.csv")
+    if not candidates:
+        raise FileNotFoundError("missing merged_signals.csv: no auto-resolve candidates configured")
+    searched = "\n".join(f"- {candidate}" for candidate in candidates)
+    raise FileNotFoundError(f"missing merged_signals.csv; searched:\n{searched}")
 
 
 def _normalize_trade_dates(df: pd.DataFrame) -> pd.DataFrame:
@@ -115,7 +120,7 @@ def main() -> int:
     args = parser.parse_args()
 
     path = _resolve_input_path(args.path)
-    if not path.exists():
+    if args.path and not path.exists():
         raise FileNotFoundError(f"missing file: {path}")
 
     slice_df, nearest_df = _build_slice(path, args.date)

@@ -78,7 +78,7 @@ strategies/
   ├─ custom/                 # User-defined strategies (gitignored *.py)
   ├─ templates/              # Strategy templates
   │  └─ guardrails.py        # apply_guardrails() for signal validation
-  ├─ qualified/              # Verified candidates (legacy function-style)
+  ├─ validated/              # Verified AI candidates (current validated package)
   └─ generated/              # Auto-generated/AI strategies (gitignored *.py)
 
 backtest/                    # Backtest engine
@@ -88,14 +88,13 @@ backtest/                    # Backtest engine
   ├─ engine_metrics.py       # Trade building & equity curve from signals
   ├─ engine_helpers.py       # Shared helpers for engine modules
   ├─ portfolio_runner.py     # Full portfolio pipeline orchestration
-  ├─ portfolio_stage.py      # PortfolioStageResult dataclass
+  ├─ results.py              # Structured result dataclasses (run/stage/artifacts)
   ├─ single_runner.py        # Single-strategy runner
   ├─ risk_control.py         # Risk control (drawdown/NV-based position sizing)
   ├─ constraints.py          # Trade constraint enforcement
   ├─ costs.py                # Transaction cost model (commission, stamp tax, slippage)
   ├─ context.py              # Backtest context container
   ├─ metrics.py              # compute_max_drawdown()
-  ├─ run_result.py           # PortfolioRunResult dataclass
   ├─ trade_calendar.py       # Backtest-specific calendar utilities
   ├─ topn_trade_segments.py  # TopN trade segment extraction
   ├─ signal/                 # Signal processing subpackage
@@ -244,7 +243,7 @@ Edit `config/config.ini` or set environment variables (env var overrides INI):
 - **Builtin** (`strategies/builtin/*.py`): Production strategies (version-controlled)
 - **Custom** (`strategies/custom/*.py`): User experiments (gitignored)
 - **Generated** (`strategies/generated/`): AI/auto-generated (gitignored)
-- **Qualified** (`strategies/qualified/`): Verified candidates (legacy function-style)
+- **Validated** (`strategies/validated/`): Verified AI candidates (current package)
 
 ### Creating a New Strategy
 1. Copy `strategies/builtin/breakout_20.py` to `strategies/custom/my_strategy.py`

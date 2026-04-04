@@ -353,6 +353,48 @@ def test_source_tree_has_no_legacy_qualified_strategy_package_references():
     assert violations == []
 
 
+def test_ai_web_server_has_no_legacy_generation_bridge_or_parallel_state() -> None:
+    imported = _imported_modules(ROOT / "ai" / "web_server.py")
+    text = (ROOT / "ai" / "web_server.py").read_text(encoding="utf-8")
+
+    assert "web_generation" not in imported
+    assert not (ROOT / "ai" / "web_generation.py").exists()
+    for token in (
+        "current_job = None",
+        "job_results = None",
+        "job_error = None",
+        "def _build_legacy_status_payload(",
+        "def _build_qwen_client(",
+        "def _run_generation(",
+        "def _run_generation_basic(",
+        "def _run_generation_optimize(",
+    ):
+        assert token not in text
+
+
+def test_ai_web_server_consolidates_runtime_state_into_private_state_objects() -> None:
+    text = (ROOT / "ai" / "web_server.py").read_text(encoding="utf-8")
+
+    for token in (
+        "JOB_STORE: dict[str, JobRecord] = {}",
+        "JOB_LOCK = threading.Lock()",
+        "CONFIG_LOCK = threading.Lock()",
+        "USER_LAST_STRATEGY: dict[str, dict] = {}",
+        "USER_LAST_JOB: dict[str, str] = {}",
+        "LOGIN_ATTEMPTS: dict[str, deque[datetime]] = {}",
+        "LOGIN_LOCK = threading.Lock()",
+    ):
+        assert token not in text
+
+    for token in (
+        "class _WebJobState:",
+        "class _LoginAttemptState:",
+        "_WEB_JOB_STATE = _WebJobState()",
+        "_LOGIN_ATTEMPT_STATE = _LoginAttemptState()",
+    ):
+        assert token in text
+
+
 def test_source_tree_uses_dataframe_schema_for_heavy_normalizers() -> None:
     forbidden_names = {
         "normalize_price_frame",

@@ -68,3 +68,14 @@ def test_quick_regression_blocks_stay_in_sync_across_docs() -> None:
             expected_block = block
             continue
         assert block == expected_block, f"{path.relative_to(ROOT)} quick regression block drifted from the canonical list"
+
+
+def test_claude_md_tracks_current_strategy_and_result_paths() -> None:
+    text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+
+    assert "strategies/qualified/" not in text
+    assert "qualified/" not in text
+    assert "backtest/portfolio_stage.py" not in text
+    assert "backtest/run_result.py" not in text
+    assert "strategies/validated/" in text
+    assert "results.py" in text
