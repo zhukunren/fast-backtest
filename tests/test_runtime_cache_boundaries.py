@@ -29,6 +29,7 @@ from backtest.results import (
 )
 from core.output_utils import clear_output_files
 from core.price_cache import PriceDataCache
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,6 +89,9 @@ LOW_LEVEL_OUTPUT_MODULES = (
     ROOT / "backtest" / "allocation" / "trade_extraction.py",
     ROOT / "backtest" / "evaluation" / "topn_signal_segments.py",
 )
+
+
+pytestmark = pytest.mark.integration
 
 
 def _iter_python_files() -> list[Path]:

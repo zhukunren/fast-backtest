@@ -17,12 +17,19 @@ pytestmark = pytest.mark.unit
 EXPECTED_MARKERS = {
     "tests/test_ai_client_factory.py": "unit",
     "tests/test_application_assess_summary.py": "unit",
+    "tests/test_application_diagnostics.py": "integration",
+    "tests/test_backtest_executor_diagnostics.py": "integration",
     "tests/test_config_validation.py": "unit",
-    "tests/test_strategy_validation_service.py": "integration",
-    "tests/test_web_exporter.py": "integration",
-    "web/tests/test_library_regressions.py": "integration",
     "tests/test_offline_smoke.py": "e2e",
     "tests/test_e2e_smoke_single_mode.py": "e2e",
+    "tests/test_import_boundaries.py": "integration",
+    "tests/test_runtime_cache_boundaries.py": "integration",
+    "tests/test_strategy_validation_service.py": "integration",
+    "tests/test_tool_entrypoints.py": "unit",
+    "tests/test_web_execution.py": "unit",
+    "tests/test_web_exporter.py": "integration",
+    "tests/test_web_session_exports.py": "integration",
+    "web/tests/test_library_regressions.py": "integration",
 }
 
 
