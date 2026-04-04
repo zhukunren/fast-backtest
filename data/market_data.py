@@ -24,6 +24,10 @@ def _normalize_ths_index_code_column(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _thsindex_member_table_name(ths_index_code: str) -> str:
+    return str(ths_index_code or "").strip().lower().replace(".", "_")
+
+
 def _normalize_daily_requested_columns(columns: Optional[list[str]]) -> list[str]:
     if columns is None:
         return []
@@ -404,7 +408,7 @@ def read_thsindex_daily_from_mysql(
 
 
 def read_thsindex_member_from_mysql(ths_index_code: str, *, cfg=None) -> pd.DataFrame:
-    table_name = ths_index_code.lower().replace(".", "_")
+    table_name = _thsindex_member_table_name(ths_index_code)
     table_ident = _quote_sql_identifier(table_name, kind="table")
 
     cfg = cfg or get_config()
@@ -554,6 +558,7 @@ def preload_ohlcv_frames(
 
 __all__ = [
     "TableNotFoundError",
+    "_thsindex_member_table_name",
     "preload_ohlcv_frames",
     "read_daily_from_mysql",
     "read_ohlcv_from_mysql",

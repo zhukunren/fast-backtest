@@ -1383,3 +1383,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.075s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对交易日历 offset clamp 边界的一次低风险收口；没有增加系统复杂度，却把告警文本与 clamp 关键语义固定下来了
+
+- 2026-04-05 Batch CV completed
+  - `data/market_data.py` 已把 THS 指数成分股表名映射收口到单点 helper，避免 `read_thsindex_member_from_mysql()` 继续内联维护 `lower() + replace('.', '_')` 的表名规则
+  - 已新增 `tests/test_thsindex_member_contract.py`，冻结三类边界：表名映射规则、成功路径下的信息模式探测与查询表名、缺表时的 `TableNotFoundError` 文案
+  - 本轮没有改变 THS 指数成分股读取主流程、没有新增 repository 层，也没有修改信息模式探测 SQL；只是把表名映射规则收口成单点实现并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_thsindex_member_contract.py -q` -> `3 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.075s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 THS 指数成分股表名映射边界的一次低风险收口；没有增加系统复杂度，却把表名映射与缺表错误语义固定下来了
