@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 from sqlalchemy.exc import OperationalError
 
 # Ensure repo root is on sys.path when running from tests/.
@@ -14,15 +15,23 @@ if str(ROOT) not in sys.path:
 from data import market_data
 
 
-def _make_df() -> pd.DataFrame:
+pytestmark = pytest.mark.unit
+
+
+def _make_df(*, with_code: bool = False, volume_col: str | None = None) -> pd.DataFrame:
+    data: dict[str, object] = {
+        "trade_date": ["2024-01-02", "2024-01-03"],
+        "open": [10.0, 10.5],
+        "high": [10.8, 11.0],
+        "low": [9.9, 10.2],
+        "close": [10.6, 10.9],
+    }
+    if with_code:
+        data["ts_code"] = ["883300.TI", "883300.TI"]
+    if volume_col is not None:
+        data[volume_col] = [1000, 1200]
     return pd.DataFrame(
-        {
-            "trade_date": ["2024-01-02", "2024-01-03"],
-            "open": [10.0, 10.5],
-            "high": [10.8, 11.0],
-            "low": [9.9, 10.2],
-            "close": [10.6, 10.9],
-        }
+        data
     )
 
 
@@ -33,6 +42,67 @@ def _fake_read_sql(query, con=None, params=None):
     if "`vol`" in query_str:
         raise OperationalError(query_str, params, Exception("Unknown column 'vol' in 'field list'"))
     return _make_df()
+
+
+def test_read_thsindex_mysql_fallback_promotes_vol_to_canonical_volume() -> None:
+    cfg = SimpleNamespace(mysql=SimpleNamespace(ths_index_db="ths_index_daily"))
+    queries: list[str] = []
+
+    def _fake_read_sql_with_vol(query, con=None, params=None):
+        query_str = str(query)
+        queries.append(query_str)
+        if "volume" in query_str:
+            raise OperationalError(query_str, params, Exception("Unknown column 'volume' in 'field list'"))
+        return _make_df(with_code=True, volume_col="vol")
+
+    with patch("data.market_data.get_config", return_value=cfg), patch(
+        "data.market_data._get_mysql_engine", return_value=object()
+    ), patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql_with_vol):
+        df = market_data.read_thsindex_daily_from_mysql(
+            "883300.TI",
+            start_date="20240101",
+            end_date="20240131",
+            columns=["ths_index_code", "close", "volume"],
+        )
+
+    assert len(queries) == 2
+    assert "`volume`" in queries[0]
+    assert "`vol`" in queries[1]
+    assert df.columns.tolist() == ["trade_date", "ths_index_code", "close", "volume"]
+    assert df["ths_index_code"].tolist() == ["883300.TI", "883300.TI"]
+    assert df["volume"].tolist() == [1000, 1200]
+
+
+def test_read_thsindex_mysql_fallback_drops_volume_after_all_aliases_fail() -> None:
+    cfg = SimpleNamespace(mysql=SimpleNamespace(ths_index_db="ths_index_daily"))
+    queries: list[str] = []
+
+    def _fake_read_sql_drop_volume(query, con=None, params=None):
+        query_str = str(query)
+        queries.append(query_str)
+        if "volume" in query_str:
+            raise OperationalError(query_str, params, Exception("Unknown column 'volume' in 'field list'"))
+        if "`vol`" in query_str:
+            raise OperationalError(query_str, params, Exception("Unknown column 'vol' in 'field list'"))
+        return _make_df(with_code=True)
+
+    with patch("data.market_data.get_config", return_value=cfg), patch(
+        "data.market_data._get_mysql_engine", return_value=object()
+    ), patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql_drop_volume):
+        df = market_data.read_thsindex_daily_from_mysql(
+            "883300.TI",
+            start_date="20240101",
+            end_date="20240131",
+            columns=["ths_index_code", "close", "volume"],
+        )
+
+    assert len(queries) == 3
+    assert "`volume`" in queries[0]
+    assert "`vol`" in queries[1]
+    assert "`volume`" not in queries[2]
+    assert "`vol`" not in queries[2]
+    assert df.columns.tolist() == ["trade_date", "ths_index_code", "close"]
+    assert df["ths_index_code"].tolist() == ["883300.TI", "883300.TI"]
 
 
 def main() -> None:

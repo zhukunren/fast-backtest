@@ -24,9 +24,13 @@ def _normalize_ths_index_code_column(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[list[str]]) -> pd.DataFrame:
+def _normalize_ths_index_requested_columns(
+    columns: Optional[list[str]],
+    *,
+    code_column: str,
+) -> list[str]:
     if columns is None:
-        return df
+        return []
 
     raw_cols: list[str] = []
     for c in columns:
@@ -37,7 +41,9 @@ def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[list[str]]) ->
             continue
         cl = cs.lower()
         if cl in {"index_code", "ths_index_code", "ts_code", "stock_code"}:
-            cs = "ths_index_code"
+            cs = code_column
+        elif cl in {"volume", "vol"}:
+            cs = "volume"
         raw_cols.append(cs)
 
     if not any(str(c).lower() == "trade_date" for c in raw_cols):
@@ -51,7 +57,14 @@ def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[list[str]]) ->
             continue
         seen.add(cl)
         wanted.append(c)
+    return wanted
 
+
+def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[list[str]]) -> pd.DataFrame:
+    if columns is None:
+        return df
+
+    wanted = _normalize_ths_index_requested_columns(columns, code_column="ths_index_code")
     missing = [c for c in wanted if c not in df.columns]
     if missing:
         raise DataValidationError(f"行情缺少列: {missing}")
@@ -201,8 +214,9 @@ def read_thsindex_daily_from_mysql(
     Read THS index daily bars from MySQL/local source.
 
     Local CSV fallback stays tolerant of historical column names: `ts_code` and
-    `stock_code` are normalized to `ths_index_code`, and `vol` can be promoted
-    to `volume` when the caller explicitly requests volume data.
+    `stock_code` are normalized to `ths_index_code`, while `vol` is promoted to
+    canonical `volume` output when available and only dropped after all volume
+    aliases are exhausted.
     """
     local_dir = _get_local_data_dir()
     if local_dir is not None:
@@ -246,19 +260,7 @@ def read_thsindex_daily_from_mysql(
     if columns is None:
         col_candidates = [None]
     else:
-        raw_cols: list[str] = []
-        for c in columns:
-            if c is None:
-                continue
-            cs = str(c).strip()
-            if cs == "":
-                continue
-            if cs.lower() in {"index_code", "ths_index_code", "stock_code", "ts_code"}:
-                cs = "ts_code"
-            raw_cols.append(cs)
-
-        if not any(str(c).lower() == "trade_date" for c in raw_cols):
-            raw_cols.insert(0, "trade_date")
+        raw_cols = _normalize_ths_index_requested_columns(columns, code_column="ts_code")
 
         candidates: list[list[str]] = [raw_cols]
         has_volume = any(str(c).lower() == "volume" for c in raw_cols)

@@ -541,4 +541,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 24` 已完成：
   - `data/local_source.py` 已把本地 CSV 列请求规范化收口到同一个私有 helper，避免 `usecols` 预筛选和最终输出选择各自维护一份 `ts_code/stock_code`、`vol/volume` 别名逻辑。
   - `tests/test_local_source.py` 已补守卫：重复别名请求会稳定收口成 `trade_date + close + volume + stock_code` 的规范输出列，不再依赖两段重复循环碰巧保持一致。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` 记录为准。
+- `Batch 25` 已完成：
+  - `data/market_data.py` 已把 THS 指数列请求规范化收口到单点 helper，统一 `ths_index_code/ts_code/stock_code` 与 `volume/vol` 的别名映射，避免本地选择与 MySQL 候选链各自维护一套规则。
+  - `tests/test_read_thsindex_fallback.py` 已补 MySQL 回退守卫：`vol` 成功时会回填为规范 `volume` 输出；只有 `volume` 和 `vol` 都缺失时，才按既定顺序降级为不返回成交量列。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` 记录为准。

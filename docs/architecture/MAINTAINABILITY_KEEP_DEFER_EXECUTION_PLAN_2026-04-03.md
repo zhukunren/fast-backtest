@@ -1268,8 +1268,18 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - `data/local_source.py` 已把本地 CSV 列请求规范化收口到同一个私有 helper，避免 `usecols` 预筛选与最终输出选择重复维护 `ts_code/stock_code`、`vol/volume` 的别名映射
   - `tests/test_local_source.py` 已补守卫：重复别名请求会稳定收口成 `trade_date + close + volume + stock_code` 的规范输出列，避免两段循环以后继续漂移
   - 本轮没有新增本地数据层抽象、没有改变日期过滤与排序语义，也没有扩大读取列集合；只是把同一套列规范化规则收口成单点实现
-  - 本轮 targeted regression：`python -m pytest tests/test_local_source.py tests/test_read_ohlcv_fallback.py -q` -> `7 passed`
+  - 本轮 targeted regression：`python -m pytest tests/test_local_source.py tests/test_read_ohlcv_fallback.py -q` -> `8 passed`
   - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地 CSV 列别名处理的一次低风险去重；没有增加系统复杂度，却把读取前后的列规范化行为统一到了一个地方
+
+- 2026-04-05 Batch CK completed
+  - `data/market_data.py` 已把 THS 指数列请求规范化收口到单点 helper，统一 `ths_index_code/ts_code/stock_code` 与 `volume/vol` 的别名映射，避免本地选择与 MySQL 候选链各自维护一套规则
+  - `tests/test_read_thsindex_fallback.py` 已补 MySQL 回退守卫：`vol` 成功时会稳定回填为规范 `volume` 输出；只有 `volume` 和 `vol` 都缺失时，才按既定顺序降级为不返回成交量列
+  - 本轮没有改变 THS 指数表名回退逻辑、没有新增数据源 facade，也没有修改日期过滤语义；只是把列别名与成交量候选顺序收口成单点实现
+  - 本轮 targeted regression：`python -m pytest tests/test_read_thsindex_fallback.py tests/test_thsindex_local_source.py -q` -> `4 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 THS 指数列兼容链的一次低风险收口；没有增加系统复杂度，却把本地和 MySQL 两条路径的列语义进一步统一了
