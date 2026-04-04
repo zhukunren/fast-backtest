@@ -478,3 +478,11 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - `tests/test_config_helper_utils.py` 已补 `pick_raw()` / `pick_bool()` / `pick_int()` / `pick_float()` 的 env 与 bounds 守卫；`tests/test_ai_client_factory.py` 已改为依赖公开 `config.AIConfig` 边界，而不是继续直连 `config.app_config`
   - 本轮 targeted regression：`python -m pytest tests/test_config_helper_utils.py tests/test_config_package_exports.py tests/test_app_config.py tests/test_config_sections.py tests/test_config_overrides.py tests/test_ai_client_factory.py tests/test_import_boundaries.py tests/test_tool_entrypoints.py tests/test_runtime_cache_boundaries.py -q` -> `83 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.494s`, `compare=0.090s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+
+- 2026-04-04 Batch Y completed
+  - 测试分层开始做 marker 渐进收口：`tests/test_ai_client_factory.py`、`tests/test_application_assess_summary.py`、`tests/test_config_validation.py` 已标记为 `unit`；`tests/test_strategy_validation_service.py`、`tests/test_web_exporter.py` 与 `web/tests/test_library_regressions.py` 已标记为 `integration`
+  - 已新增 `tests/test_pytest_marker_contracts.py`，冻结上述样例模块以及 `tests/test_offline_smoke.py`、`tests/test_e2e_smoke_single_mode.py` 的 primary marker，避免回归入口再次漂移
+  - 文档已补推荐入口：`python -m pytest -m unit -q`、`python -m pytest -m integration -q`、`python -m pytest -m e2e -q`
+  - 本轮 targeted regression：`python -m pytest tests/test_pytest_marker_contracts.py tests/test_ai_client_factory.py tests/test_application_assess_summary.py tests/test_config_validation.py tests/test_strategy_validation_service.py tests/test_web_exporter.py web/tests/test_library_regressions.py tests/test_import_boundaries.py tests/test_tool_entrypoints.py -q` -> `69 passed`
+  - marker 回归入口：`python -m pytest tests/test_ai_client_factory.py tests/test_application_assess_summary.py tests/test_config_validation.py -m unit -q` -> `14 passed`；`python -m pytest tests/test_strategy_validation_service.py tests/test_web_exporter.py web/tests/test_library_regressions.py -m integration -q` -> `12 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.500s`, `compare=0.090s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过

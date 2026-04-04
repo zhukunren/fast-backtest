@@ -1,0 +1,36 @@
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+
+pytestmark = pytest.mark.unit
+
+
+EXPECTED_MARKERS = {
+    "tests/test_ai_client_factory.py": "unit",
+    "tests/test_application_assess_summary.py": "unit",
+    "tests/test_config_validation.py": "unit",
+    "tests/test_strategy_validation_service.py": "integration",
+    "tests/test_web_exporter.py": "integration",
+    "web/tests/test_library_regressions.py": "integration",
+    "tests/test_offline_smoke.py": "e2e",
+    "tests/test_e2e_smoke_single_mode.py": "e2e",
+}
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "marker"),
+    sorted(EXPECTED_MARKERS.items(), key=lambda item: item[0].casefold()),
+)
+def test_curated_test_modules_keep_expected_primary_markers(relative_path: str, marker: str) -> None:
+    text = (ROOT / relative_path).read_text(encoding="utf-8")
+    pattern = re.compile(rf"pytestmark\s*=.*pytest\.mark\.{re.escape(marker)}\b", re.S)
+    assert pattern.search(text), f"{relative_path} should declare pytest.mark.{marker}"

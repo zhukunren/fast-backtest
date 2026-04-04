@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -17,6 +18,9 @@ from config import apply_config_overrides, get_config
 import web.library as library
 from web.exporter import require_explicit_artifacts
 from web.run_config import build_library_run_overrides
+
+
+pytestmark = pytest.mark.integration
 
 
 def _snapshot_progress() -> dict:

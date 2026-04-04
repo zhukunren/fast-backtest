@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -14,6 +16,9 @@ from app.strategy_validation.runner import run_validation_case
 from app.strategy_validation.gates import build_verdict, evaluate_gates
 from app.strategy_validation.protocol import load_protocol
 from app.strategy_validation_service import StrategyValidationService
+
+
+pytestmark = pytest.mark.integration
 
 
 def test_load_protocol_parses_cases_and_gates(tmp_path):

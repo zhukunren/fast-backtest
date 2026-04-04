@@ -2,12 +2,17 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.config_validator import validate_config
+
+
+pytestmark = pytest.mark.unit
 
 
 def _assert_contains(items, keyword: str) -> None:

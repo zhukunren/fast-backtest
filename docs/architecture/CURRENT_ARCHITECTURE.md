@@ -44,6 +44,7 @@ main.py
 - `config/models.py` 现补了显式 `__all__`；`config/__init__.py` 直接复用 model export 集合维持包级 dataclass re-export 边界，相关稳定性由 `tests/test_config_package_exports.py` 冻结。
 - `config/parsing.py` 现也把 int/float 共用解析与 blank path 处理下沉到私有 helper；parse/pick/path 基础行为由 `tests/test_config_helper_utils.py` 冻结。
 - `config/loader_utils.py` 现也把数值 bounds clamp 收口到私有 helper；测试与业务调用方优先依赖公开 `config` 包导出，而不是继续把 dataclass 名字从 `config.app_config` 当成稳定边界。
+- 测试分层继续采用 marker 渐进收口：`pytest.ini` 提供 `unit/integration/e2e/slow` 入口，关键样例模块的 primary marker 由 `tests/test_pytest_marker_contracts.py` 文本守卫冻结。
 - `strategies/strategy_loader.py` 只接受 `class Strategy(BaseStrategy)`；模板风格文件通过 `strategies.factory.create_strategy_class(...)` 暴露统一类契约。
 - 策略契约解析由 `app/runtime_bootstrap_service.py` 显式调用：
   - `get_strategy_spec(module=strategy)`

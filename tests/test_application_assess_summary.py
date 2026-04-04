@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -17,6 +18,9 @@ from app.run_summary_service import RunSummaryService
 from app.run_summary_support import build_assess_summary_metrics
 from app.runtime_bootstrap_service import RuntimeBootstrapService
 from backtest.results import PortfolioRunResult
+
+
+pytestmark = pytest.mark.unit
 
 
 def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():

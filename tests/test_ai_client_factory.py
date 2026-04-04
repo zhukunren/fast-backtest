@@ -2,11 +2,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from ai.client_factory import build_llm_client
 from ai.iteration_engine import IterationEngine
 from ai.openai_client import OpenAIClient
 from ai.qwen_client import QwenClient
 from config import AIConfig
+
+
+pytestmark = pytest.mark.unit
 
 
 def _make_ai_cfg(provider: str) -> AIConfig:
