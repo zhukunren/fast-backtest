@@ -144,5 +144,29 @@ def test_read_ohlcv_local_source_reads_once_without_column_probe() -> None:
     assert df["volume"].tolist() == [1000, 1200]
 
 
+def test_read_ohlcv_local_source_promotes_vol_and_preserves_stock_name() -> None:
+    local_df = _make_df().rename(columns={"volume": "vol"})
+    local_df["stock_name"] = ["AAA", "AAA"]
+
+    with patch.dict(os.environ, {"LOCAL_DATA_DIR": str(ROOT / "_pytest_tmp" / "fake_local_data")}, clear=False):
+        with patch("data.market_data._read_local_daily", return_value=local_df):
+            df = market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240101", end_date="20240131")
+
+    assert df.columns.tolist() == [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "stock_name",
+        "volume",
+        "vol",
+    ]
+    assert df["stock_name"].tolist() == ["AAA", "AAA"]
+    assert df["volume"].tolist() == [1000, 1200]
+    assert df["vol"].tolist() == [1000, 1200]
+
+
 if __name__ == "__main__":
     main()

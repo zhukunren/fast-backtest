@@ -59,6 +59,17 @@ def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[list[str]]) ->
     return df.loc[:, wanted].copy()
 
 
+def _finalize_ohlcv_frame(df: pd.DataFrame, base_cols: list[str]) -> pd.DataFrame:
+    if "volume" not in df.columns and "vol" in df.columns:
+        df["volume"] = df["vol"]
+
+    keep_cols = [c for c in base_cols if c in df.columns]
+    for name in ("stock_name", "volume", "vol"):
+        if name in df.columns and name not in keep_cols:
+            keep_cols.append(name)
+    return df.loc[:, keep_cols]
+
+
 def read_daily_from_mysql(
     symbol_code: str,
     symbol_type: str = "stock",
@@ -445,16 +456,7 @@ def read_ohlcv_from_mysql(
             end_date=end_date,
             columns=None,
         )
-        if "volume" not in df.columns and "vol" in df.columns:
-            df["volume"] = df["vol"]
-        keep_cols = [c for c in base_cols if c in df.columns]
-        if "stock_name" in df.columns:
-            keep_cols.append("stock_name")
-        if "volume" in df.columns:
-            keep_cols.append("volume")
-        if "vol" in df.columns and "vol" not in keep_cols:
-            keep_cols.append("vol")
-        return df.loc[:, keep_cols]
+        return _finalize_ohlcv_frame(df, base_cols)
 
     # 优先读取 stock_name，缺失时自动回退，不影响主流程。
     name_candidates = ["stock_name", None]
@@ -476,16 +478,7 @@ def read_ohlcv_from_mysql(
                     columns=req_cols,
                     cfg=cfg,
                 )
-                if "volume" not in df.columns and "vol" in df.columns:
-                    df["volume"] = df["vol"]
-                keep_cols = [c for c in base_cols if c in df.columns]
-                if "stock_name" in df.columns:
-                    keep_cols.append("stock_name")
-                if "volume" in df.columns:
-                    keep_cols.append("volume")
-                if "vol" in df.columns and "vol" not in keep_cols:
-                    keep_cols.append("vol")
-                return df.loc[:, keep_cols]
+                return _finalize_ohlcv_frame(df, base_cols)
             except KeyError as exc:
                 last_key_error = exc
                 continue

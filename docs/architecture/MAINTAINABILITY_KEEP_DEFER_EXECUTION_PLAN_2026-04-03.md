@@ -1243,3 +1243,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对旧版 MySQL OHLCV 列兼容边界的一次低风险补强；没有提高数据层复杂度，却把回退顺序和兼容输出冻结得更清楚
+
+- 2026-04-05 Batch CH completed
+  - `data/market_data.py` 已把 OHLCV 收尾列整理收口到同一个私有 helper，避免本地 CSV 与 MySQL 回退路径重复维护 `stock_name` / `volume` / `vol` 兼容逻辑
+  - `tests/test_read_ohlcv_fallback.py` 已补本地数据守卫：本地 CSV 只有 `vol` 时仍会稳定补出 `volume`，并保留 `trade_date..close, stock_name, volume, vol` 的输出列顺序
+  - 本轮没有新增数据层 facade、没有改变列候选回退顺序，也没有引入额外缓存；只是把两条已有兼容链收口到同一个私有实现
+  - 本轮 targeted regression：`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `4 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是一次针对 OHLCV 收尾重复逻辑的低风险去重；没有增加系统复杂度，却减少了本地与 MySQL 分支继续漂移的机会

@@ -532,4 +532,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 21` 已完成：
   - `data/market_data.py` 已补 OHLCV 列候选回退说明：优先 `stock_name + volume`，必要时再回退到 `vol` 或去掉 `stock_name`，以兼容旧表结构。
   - `tests/test_read_ohlcv_fallback.py` 已补守卫：缺少 `stock_name` 时会按既定顺序回退；只有 `vol` 可用时会把它回填为 `volume`，且保留兼容输出列。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` 记录为准。
+- `Batch 22` 已完成：
+  - `data/market_data.py` 已把 OHLCV 收尾列整理收口到同一个私有 helper，避免本地 CSV 与 MySQL 回退路径各自维护一份 `stock_name` / `volume` / `vol` 兼容逻辑。
+  - `tests/test_read_ohlcv_fallback.py` 已补本地数据守卫：本地 CSV 只有 `vol` 时仍会稳定补出 `volume`，且保留 `stock_name -> volume -> vol` 的输出列顺序。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` 记录为准。
