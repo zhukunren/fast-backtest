@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from backtest.engine_one_stock_signals import _build_signal_payload
 from core.strategy_spec import StrategySpec
+
+
+pytestmark = pytest.mark.unit
 
 
 def test_build_signal_payload_preserves_strategy_extra_columns() -> None:

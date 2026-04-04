@@ -45,7 +45,7 @@ main.py
 - `config/parsing.py` 现也把 int/float 共用解析与 blank path 处理下沉到私有 helper；parse/pick/path 基础行为由 `tests/test_config_helper_utils.py` 冻结。
 - `config/loader_utils.py` 现也把数值 bounds clamp 收口到私有 helper；测试与业务调用方优先依赖公开 `config` 包导出，而不是继续把 dataclass 名字从 `config.app_config` 当成稳定边界。
 - 测试分层继续采用 marker 渐进收口：`pytest.ini` 提供 `unit/integration/e2e/slow` 入口，关键样例模块的 primary marker 由 `tests/test_pytest_marker_contracts.py` 文本守卫冻结。
-- 当前 marker 样例已覆盖 tool entrypoint、import/runtime boundary、app diagnostics、AI executor、web execution/export，以及 core state machine、engine fastpath、engine copy-on-write signal path、signal precheck、broker allocator/cost、signal TopN pipeline、TopN signal segments、broker plan、broker edge regressions、net value merge、TopN trade segment summary 等核心回归边界，目录结构本身保持不动。
+- 当前 marker 样例已覆盖 tool entrypoint、import/runtime boundary、app diagnostics、AI executor、web execution/export，以及 core state machine、engine fastpath、engine copy-on-write signal path、signal precheck/payload extra columns、segment contracts/order、trade return consistency、broker allocator/cost/plan/same-day rebuy/edge regressions、signal TopN pipeline、TopN signal segments、net value merge、TopN trade segment summary 等核心回归边界，目录结构本身保持不动。
 - `strategies/strategy_loader.py` 只接受 `class Strategy(BaseStrategy)`；模板风格文件通过 `strategies.factory.create_strategy_class(...)` 暴露统一类契约。
 - 策略契约解析由 `app/runtime_bootstrap_service.py` 显式调用：
   - `get_strategy_spec(module=strategy)`

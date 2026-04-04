@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -14,6 +15,9 @@ from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_spec
 from strategies.base import BaseStrategy
 from backtest.broker.runner import run_broker_portfolio
+
+
+pytestmark = pytest.mark.integration
 
 
 class DummyStrategy(BaseStrategy):

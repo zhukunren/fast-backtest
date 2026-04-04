@@ -16,6 +16,9 @@ from core.dataframe_schema import normalize_price_frame
 from core.exceptions import DataValidationError, TradeSegmentError
 
 
+pytestmark = pytest.mark.unit
+
+
 def _make_policy():
     return SimpleNamespace(
         buy_timing="next_open",

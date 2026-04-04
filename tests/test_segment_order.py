@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -10,6 +11,9 @@ if str(ROOT) not in sys.path:
 from backtest.netvalue.positions import add_position_and_returns_close, add_position_and_returns
 from config import get_config
 from core.execution_policy import get_execution_policy
+
+
+pytestmark = pytest.mark.unit
 
 
 def _assert_same_order(df_in, df_out, label):
@@ -39,6 +43,10 @@ def main():
     _assert_same_order(df, out_open, "add_position_and_returns")
 
     print("[OK] segment order preserved")
+
+
+def test_segment_order_preserved():
+    main()
 
 
 if __name__ == "__main__":

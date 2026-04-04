@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import pytest
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +13,9 @@ if str(ROOT) not in sys.path:
 
 from backtest.netvalue.positions import add_position_and_returns, add_position_and_returns_cash
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
+
+
+pytestmark = pytest.mark.unit
 
 
 def _make_df():
@@ -89,6 +93,10 @@ def main():
         raise AssertionError(f"unexpected cash trade_return: {out_cash['trade_return'].tolist()}")
 
     print("[OK] trade_return consistency")
+
+
+def test_trade_return_consistency():
+    main()
 
 
 if __name__ == "__main__":
