@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 import sys
+import threading
+import time
 
 import pandas as pd
 import pytest
@@ -18,6 +20,13 @@ import web.library as library
 
 
 pytestmark = pytest.mark.integration
+
+
+def _snapshot_backtest_progress() -> dict:
+    with backtest_runner._lock:
+        snapshot = dict(backtest_runner._progress)
+        snapshot["results"] = list(backtest_runner._progress["results"])
+        return snapshot
 
 
 def test_library_run_single_exports_web_run_on_success(tmp_path, monkeypatch):
@@ -155,3 +164,91 @@ def test_library_run_single_missing_module_keeps_failed_payload_shape(tmp_path, 
         "duration_sec": 0.0,
         "error": "config.ini missing strategy.module",
     }
+
+
+def test_start_backtest_rejects_concurrent_requests(monkeypatch) -> None:
+    release = threading.Event()
+    original_progress = _snapshot_backtest_progress()
+
+    def fake_run_single_strategy(module: str, output_root: Path) -> dict[str, object]:
+        release.wait(timeout=2)
+        return {
+            "module": module,
+            "short_name": module.split(".")[-1],
+            "status": "completed",
+            "duration_sec": 0.0,
+            "error": "",
+            "cum_return": None,
+            "max_drawdown": None,
+            "final_net_value": None,
+            "trade_count": None,
+            "win_rate": None,
+        }
+
+    monkeypatch.setattr(backtest_runner, "_run_single_strategy", fake_run_single_strategy)
+    with backtest_runner._lock:
+        backtest_runner._progress = backtest_runner._empty_progress()
+
+    barrier = threading.Barrier(3)
+    results: list[bool] = []
+
+    def worker() -> None:
+        barrier.wait()
+        results.append(backtest_runner.start_backtest(["strategies.builtin.demo"]))
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+
+    try:
+        for thread in threads:
+            thread.start()
+        barrier.wait()
+        for thread in threads:
+            thread.join()
+
+        assert sorted(results) == [False, True]
+    finally:
+        release.set()
+        deadline = time.time() + 2
+        while backtest_runner.is_running() and time.time() < deadline:
+            time.sleep(0.01)
+        with backtest_runner._lock:
+            backtest_runner._progress = original_progress
+
+
+def test_backtest_runner_get_progress_returns_detached_results_snapshot() -> None:
+    original_progress = _snapshot_backtest_progress()
+    try:
+        with backtest_runner._lock:
+            backtest_runner._progress = backtest_runner._empty_progress()
+            backtest_runner._progress["results"].append({"module": "strategies.builtin.demo", "status": "completed"})
+
+        snapshot = backtest_runner.get_progress()
+        snapshot["results"].append({"module": "other", "status": "failed"})
+        snapshot["results"][0]["status"] = "mutated"
+
+        with backtest_runner._lock:
+            assert backtest_runner._progress["results"] == [
+                {"module": "strategies.builtin.demo", "status": "completed"}
+            ]
+    finally:
+        with backtest_runner._lock:
+            backtest_runner._progress = original_progress
+
+
+def test_start_backtest_resets_progress_when_worker_thread_fails_to_start(monkeypatch) -> None:
+    original_progress = _snapshot_backtest_progress()
+
+    def boom(self) -> None:
+        raise RuntimeError("thread start failed")
+
+    monkeypatch.setattr(threading.Thread, "start", boom)
+
+    try:
+        with pytest.raises(RuntimeError, match="thread start failed"):
+            backtest_runner.start_backtest(["strategies.builtin.demo"])
+
+        with backtest_runner._lock:
+            assert backtest_runner._progress == backtest_runner._empty_progress()
+    finally:
+        with backtest_runner._lock:
+            backtest_runner._progress = original_progress

@@ -1142,3 +1142,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.086s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地 trade calendar 数据验证的一次低风险补强；没有引入新层级，却进一步缩小了本地样本格式漂移导致的静默问题面
+
+- 2026-04-05 Batch BX completed
+  - `tests/test_web_session_exports.py` 已补 `web.backtest_runner` 的运行态守卫，收口到与 `web.library` 同级别的全局进度边界覆盖
+  - 新增覆盖三类行为：并发启动时只能有一个请求成功；`get_progress()` 返回的 snapshot 不得反向污染内部 `_progress`；后台线程若在 `thread.start()` 阶段失败，必须恢复 idle 状态，避免卡死在 `running=True`
+  - 本轮没有新增新的 backtest-runner manager、事件通道或并发协调层；只是把现有后台线程 + progress-state 口径进一步冻结成测试契约
+  - 本轮 targeted regression：`python -m pytest tests/test_web_session_exports.py tests/test_web_progress_state.py web/tests/test_library_regressions.py -q` -> `19 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 Web 批跑全局态的一次低风险 guard 补强；没有改变线程模型，却继续缩小了进度态被误读/误改或启动失败残留的风险面

@@ -502,4 +502,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 11` 已完成：
   - `data/trade_calendar.py` 已补本地 CSV 回退说明：当启用本地数据目录时，会优先读取 `trade_calendar.csv`，并接受 `cal_date` / `trade_date` / `date` 三种日期列名。
   - `tests/test_trade_calendar_local.py` 已补守卫，冻结两类边界：本地 `trade_calendar.csv` 会稳定排序；缺少受支持日期列时必须带路径抛出 `DataValidationError`。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` 记录为准。
+- `Batch 12` 已完成：
+  - `tests/test_web_session_exports.py` 已补 `web.backtest_runner` 的运行态守卫，补齐与 `web.library` 同类的全局进度边界覆盖。
+  - 新增覆盖三类行为：并发启动时只能有一个请求成功；`get_progress()` 返回值不得反向污染内部 `_progress`；后台线程启动失败时必须恢复 idle 状态。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` 记录为准。
