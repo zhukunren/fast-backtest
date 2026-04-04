@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -10,6 +11,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.netvalue.positions import add_position_and_returns
+
+
+pytestmark = pytest.mark.unit
 
 
 def main():
@@ -39,6 +43,10 @@ def main():
         raise AssertionError("net_value mismatch")
 
     print("[OK] net_value next_open semantics")
+
+
+def test_net_value_positions_next_open():
+    main()
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +15,9 @@ from backtest.allocation.allocator import build_trade_segments
 from backtest.results import AllocationBuildResult
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_spec
+
+
+pytestmark = pytest.mark.integration
 
 
 class DummyStrategy:
@@ -113,6 +117,10 @@ def main():
         raise AssertionError(f"expected empty slot on last day, got: {codes[3]!r}")
 
     print("[OK] trading_allocator basic")
+
+
+def test_trading_allocator_basic():
+    main()
 
 
 if __name__ == "__main__":

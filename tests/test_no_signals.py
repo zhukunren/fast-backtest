@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +14,9 @@ if str(ROOT) not in sys.path:
 
 from backtest.signal.processor import run_signal_pipeline
 from core.exceptions import SignalExtractionError
+
+
+pytestmark = pytest.mark.integration
 
 
 class DummyStrategy:
@@ -68,6 +72,10 @@ def main():
                 return
 
     raise AssertionError("expected SignalExtractionError for empty signal_data_dict")
+
+
+def test_no_signals_fast_pipeline():
+    main()
 
 
 if __name__ == "__main__":

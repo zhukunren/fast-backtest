@@ -3,6 +3,7 @@ import sys
 
 import numpy as np
 import pandas as pd
+import pytest
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +14,9 @@ from backtest.netvalue import positions as nvp
 from backtest.netvalue.positions import add_position_and_returns_close, add_position_and_returns_close_jit
 from config import get_config
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
+
+
+pytestmark = pytest.mark.unit
 
 
 def _make_df() -> pd.DataFrame:
@@ -76,6 +80,10 @@ def main() -> None:
         raise AssertionError(f"direction mismatch: {dir_py} vs {dir_jit}")
 
     print("[OK] net_value_positions_close_jit")
+
+
+def test_net_value_positions_close_jit():
+    main()
 
 
 if __name__ == "__main__":
