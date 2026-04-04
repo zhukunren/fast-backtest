@@ -4,12 +4,43 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from data.local_source import _read_local_daily
+from data.local_source import _read_local_daily, _resolve_local_price_path
+
+
+pytestmark = pytest.mark.unit
+
+
+def test_resolve_local_price_path_prefers_prices_dir_over_root_and_aliases(tmp_path: Path) -> None:
+    local_dir = tmp_path / "sample"
+    prices_dir = local_dir / "prices"
+    prices_dir.mkdir(parents=True)
+    (local_dir / "AAA.SZ.csv").write_text("root", encoding="utf-8")
+    (local_dir / "AAA_SZ.csv").write_text("alias_root", encoding="utf-8")
+    (prices_dir / "AAA_SZ.csv").write_text("alias_prices", encoding="utf-8")
+    preferred = prices_dir / "AAA.SZ.csv"
+    preferred.write_text("preferred", encoding="utf-8")
+
+    path = _resolve_local_price_path(local_dir, "AAA.SZ")
+
+    assert path == preferred
+
+
+def test_resolve_local_price_path_falls_back_to_underscore_alias_when_needed(tmp_path: Path) -> None:
+    local_dir = tmp_path / "sample"
+    prices_dir = local_dir / "prices"
+    prices_dir.mkdir(parents=True)
+    alias_path = local_dir / "AAA_SZ.csv"
+    alias_path.write_text("alias_root", encoding="utf-8")
+
+    path = _resolve_local_price_path(local_dir, "AAA.SZ")
+
+    assert path == alias_path
 
 
 def test_read_local_daily_supports_alias_columns_and_date_window(tmp_path: Path) -> None:

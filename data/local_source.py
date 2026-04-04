@@ -33,6 +33,12 @@ def _get_local_data_dir() -> Path | None:
 
 
 def _resolve_local_price_path(local_dir: Path, symbol_code: str) -> Path | None:
+    """
+    Resolve the first supported local price file for `symbol_code`.
+
+    Preference stays deterministic: `prices/<symbol>.csv` first, then the local
+    root, then underscore-normalized aliases for historical sample layouts.
+    """
     candidates = [
         local_dir / "prices" / f"{symbol_code}.csv",
         local_dir / f"{symbol_code}.csv",

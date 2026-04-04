@@ -1193,3 +1193,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.073s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 timing 全局缓存边界的一次低风险补强；没有改变缓存模型，却把“默认共享 vs 显式按股票拆分”的真实语义说清并冻结了
+
+- 2026-04-05 Batch CC completed
+  - `data/local_source.py` 已补本地价格文件解析顺序说明：优先 `prices/<symbol>.csv`，其次根目录，再回退到下划线别名，保持历史样本布局兼容但避免路径选择漂移
+  - `tests/test_local_source.py` 已新增两类守卫：候选路径选择顺序稳定；缺少点号文件名时允许回退到历史下划线别名
+  - 本轮没有新增新的本地数据索引层、目录扫描层或统一文件发现器；只是把现有本地价格文件解析顺序冻结成测试契约
+  - 本轮 targeted regression：`python -m pytest tests/test_local_source.py tests/test_local_data_roots.py tests/test_trade_calendar_local.py -q` -> `9 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.072s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对本地行情文件发现边界的一次低风险补强；没有增加数据源复杂度，却把历史布局兼容的真实优先级冻结成了可验证契约

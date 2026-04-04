@@ -517,4 +517,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 16` 已完成：
   - `core/market_timing.py` 已补 timing cache key 边界说明：默认 cache 只按 timing builder + 回测窗口划分；只有显式设置 `_timing_cache_by_stock=True` 的 builder 才会按股票分 cache。
   - `tests/test_market_timing.py` 已补双向守卫：默认情况下不同股票会复用同一 timing cache；显式 opt-in 后才允许按股票拆分 cache。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` 记录为准。
+- `Batch 17` 已完成：
+  - `data/local_source.py` 已补本地价格文件解析顺序说明：优先 `prices/<symbol>.csv`，其次根目录，再回退到下划线别名。
+  - `tests/test_local_source.py` 已补守卫，冻结两类边界：候选路径选择顺序稳定；缺少点号文件名时允许回退到历史下划线别名。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` 记录为准。
