@@ -19,6 +19,13 @@ _OFFSET_CLAMP_WARNED = False
 
 
 def _get_local_data_dir() -> Path | None:
+    """
+    Resolve local sample/data directory from environment.
+
+    This tiny helper is intentionally duplicated instead of importing from
+    `data.local_source`; keeping trade-calendar reads self-contained avoids
+    coupling two data helpers through an extra shared runtime layer.
+    """
     env_val = os.environ.get("LOCAL_DATA_DIR") or os.environ.get("SAMPLE_DATA_DIR")
     if env_val:
         return Path(env_val).resolve()

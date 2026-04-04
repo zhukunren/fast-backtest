@@ -20,6 +20,11 @@ _YYYYMMDD_RE = re.compile(r"\d{8}")
 def _get_local_data_dir() -> Path | None:
     """
     Resolve local sample/data directory from environment.
+
+    This helper intentionally stays local to the module instead of importing a
+    shared runtime resolver from a sibling data module. The tiny duplication
+    keeps local-price reads decoupled from trade-calendar imports and avoids
+    adding another cross-module dependency on the hot path.
     """
     env_val = os.environ.get("LOCAL_DATA_DIR") or os.environ.get("SAMPLE_DATA_DIR")
     if env_val:
