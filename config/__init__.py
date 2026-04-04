@@ -1,44 +1,32 @@
 """
 配置管理模块
 """
-from .app_config import (
-    get_config,
-    load_config,
+from . import models as _models
+from .app_config import get_config, load_config
+from .models import (
     AppConfig,
-    PathConfig,
-    BacktestConfig,
-    RunConfig,
-    JoblibConfig,
-    PerformanceConfig,
-    StrategyConfig,
-    MysqlConfig,
-    TushareConfig,
     AIConfig,
+    BacktestConfig,
     DiagnosticsConfig,
     FactorsConfig,
-    TransactionCostConfig,
+    JoblibConfig,
+    MysqlConfig,
+    PathConfig,
+    PerformanceConfig,
     PortfolioConfig,
+    RunConfig,
+    StrategyConfig,
     TradeConstraintConfig,
+    TransactionCostConfig,
+    TushareConfig,
 )
 from .overrides import apply_config_overrides
 
+_MODEL_EXPORTS = tuple(_models.__all__)
+
 __all__ = [
-    'get_config',
-    'load_config',
-    'apply_config_overrides',
-    'AppConfig',
-    'PathConfig',
-    'BacktestConfig',
-    'RunConfig',
-    'JoblibConfig',
-    'PerformanceConfig',
-    'StrategyConfig',
-    'MysqlConfig',
-    'TushareConfig',
-    'AIConfig',
-    'DiagnosticsConfig',
-    'FactorsConfig',
-    'TransactionCostConfig',
-    'PortfolioConfig',
-    'TradeConstraintConfig',
+    "get_config",
+    "load_config",
+    "apply_config_overrides",
+    *_MODEL_EXPORTS,
 ]

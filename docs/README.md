@@ -80,6 +80,7 @@ Notes:
 - `config/sections_trading.py` 也已在文件内收口 section 级 pick helper；`transaction_cost` / `portfolio` / `trade_constraints` loader 的重复 `pick_*` 样板进一步减少。
 - `config/overrides.py` 现也把 path/tuple/grouping 的覆盖解析拆成私有 helper；`apply_config_overrides()` 主流程只保留 key 校验后的 dataclass replace，行为保持不变。
 - `config/app_config.py` 现也把 config root、候选 ini 路径与 section 编排拆成私有 helper；`tushare` 继续显式复用 `backtest` 配置对象，错误包装语义保持不变。
+- `config/models.py` 现补了显式 `__all__`；`config/__init__.py` 直接复用该导出集合来稳定包级 dataclass re-export，避免重复维护模型名列表。
 - `pytest.ini` 现声明 `unit` / `integration` / `e2e` / `slow` marker；仓库暂不迁移测试目录，只做最小分层和筛选入口。
 - `tests/test_runtime_cache_boundaries.py` 现额外冻结 `app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 消费层不得直接读取裸 `result.data` / `result.artifacts`；优先通过 `PortfolioRunResult` 访问器读取显式结果。
 - `tools/perf_smoke.py` 现优先使用结构化 `profile.elapsed_sec` 作为性能比较口径，避免 Windows subprocess 冷启动波动把 smoke 结果误判成真实回归；总耗时 `elapsed_sec` 仍会继续记录到输出 JSON。

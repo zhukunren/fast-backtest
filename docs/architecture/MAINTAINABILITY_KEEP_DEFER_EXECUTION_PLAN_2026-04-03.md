@@ -460,3 +460,9 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - 已新增 `tests/test_app_config.py`，冻结 config candidate 路径顺序、section 级错误包装、`tushare` 复用 `backtest` 配置对象，以及 `get_config()` cache/reload 行为
   - 本轮 targeted regression：`python -m pytest tests/test_app_config.py tests/test_config_sections.py tests/test_config_overrides.py web/tests/test_library_regressions.py tests/test_tool_entrypoints.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py -q` -> `78 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.495s`, `compare=0.091s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+
+- 2026-04-04 Batch V completed
+  - `config/models.py` 已补显式 `__all__`，冻结 config dataclass 的包级导出集合；`config/__init__.py` 现直接复用 model export 列表组装 `__all__`，减少 package re-export 重复维护
+  - 已新增 `tests/test_config_package_exports.py`，冻结 `config` 包对 dataclass 模型与 runtime entrypoint 的稳定导出边界
+  - 本轮 targeted regression：`python -m pytest tests/test_config_package_exports.py tests/test_app_config.py tests/test_config_sections.py tests/test_config_overrides.py tests/test_ai_client_factory.py tests/test_import_boundaries.py tests/test_tool_entrypoints.py tests/test_runtime_cache_boundaries.py -q` -> `78 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.514s`, `compare=0.093s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
