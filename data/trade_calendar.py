@@ -38,6 +38,20 @@ def _should_log_offset_clamp(enabled: bool | None) -> bool:
     return bool(enabled)
 
 
+def _normalize_local_trade_calendar_frame(df: pd.DataFrame, *, path: Path) -> pd.DataFrame:
+    df = df.copy()
+    df.columns = df.columns.astype(str)
+    if "cal_date" not in df.columns:
+        if "trade_date" in df.columns:
+            df.rename(columns={"trade_date": "cal_date"}, inplace=True)
+        elif "date" in df.columns:
+            df.rename(columns={"date": "cal_date"}, inplace=True)
+    if "cal_date" not in df.columns:
+        raise DataValidationError(f"本地 trade_calendar.csv 缺少 cal_date 列: {path}")
+    df["cal_date"] = pd.to_datetime(df["cal_date"], format="%Y%m%d", errors="raise")
+    return df.sort_values("cal_date", kind="mergesort").reset_index(drop=True)
+
+
 def _parse_date_yyyymmdd_or_iso(value):
     if value is None or value == "":
         return None
@@ -81,18 +95,7 @@ def get_trade_calendar(
     if local_dir is not None:
         path = local_dir / "trade_calendar.csv"
         if path.exists():
-            df = pd.read_csv(path)
-            df.columns = df.columns.astype(str)
-            if "cal_date" not in df.columns:
-                if "trade_date" in df.columns:
-                    df.rename(columns={"trade_date": "cal_date"}, inplace=True)
-                elif "date" in df.columns:
-                    df.rename(columns={"date": "cal_date"}, inplace=True)
-            if "cal_date" not in df.columns:
-                raise DataValidationError(f"本地 trade_calendar.csv 缺少 cal_date 列: {path}")
-            df["cal_date"] = pd.to_datetime(df["cal_date"], format="%Y%m%d", errors="raise")
-            df = df.sort_values("cal_date", kind="mergesort").reset_index(drop=True)
-            return df
+            return _normalize_local_trade_calendar_frame(pd.read_csv(path), path=path)
 
     exchange_val, cfg_token = _resolve_tushare_runtime(cfg=cfg, exchange=exchange)
     token = cfg_token if token is None else token
@@ -254,6 +257,7 @@ def get_trade_days_cached(
 
 
 __all__ = [
+    "_normalize_local_trade_calendar_frame",
     "compute_trade_date_offset",
     "get_trade_calendar",
     "get_trade_days_cached",

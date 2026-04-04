@@ -550,4 +550,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 27` 已完成：
   - `backtest/engine_one_stock_data.py` 已把交易日历缺口告警阈值解析收口到单点 helper，避免主检查函数继续内联维护“空值回默认阈值”的兼容规则。
   - 已新增 `tests/test_trade_calendar_gap_logging.py`，冻结两类边界：空阈值仍回退默认常量；显式覆盖阈值时，只有缺口比例达到阈值才输出 `[CALENDAR_GAP]` 告警。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` 记录为准。
+- `Batch 28` 已完成：
+  - `data/trade_calendar.py` 已把本地 `trade_calendar.csv` 规范化收口到单点 helper，避免日期列别名解析、日期转换和稳定排序继续内联堆在 `get_trade_calendar()` 里。
+  - `tests/test_trade_calendar_local.py` 已补 `date` 别名守卫：本地交易日历支持 `date -> cal_date` 归一化，并保持稳定排序输出。
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` 记录为准。

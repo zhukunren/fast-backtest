@@ -1303,3 +1303,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.065s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对交易日历告警阈值边界的一次低风险收口；没有增加系统复杂度，却把默认阈值与显式覆盖的行为固定下来了
+
+- 2026-04-05 Batch CN completed
+  - `data/trade_calendar.py` 已把本地 `trade_calendar.csv` 规范化收口到单点 helper，避免日期列别名解析、日期转换和稳定排序继续内联堆在 `get_trade_calendar()` 里
+  - `tests/test_trade_calendar_local.py` 已补 `date` 别名守卫：本地交易日历支持 `date -> cal_date` 归一化，并保持稳定排序输出
+  - 本轮没有新增共享本地数据 resolver、没有改变 Tushare 拉取路径，也没有修改交易日历缓存语义；只是把本地 CSV 规范化收口成单点实现
+  - 本轮 targeted regression：`python -m pytest tests/test_trade_calendar_local.py -q` -> `3 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.068s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对本地交易日历 CSV 兼容边界的一次低风险收口；没有增加系统复杂度，却把本地日期列别名与排序语义固定下来了

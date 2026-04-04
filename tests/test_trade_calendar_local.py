@@ -37,3 +37,15 @@ def test_get_trade_calendar_rejects_local_csv_without_supported_date_column(tmp_
     with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
         with pytest.raises(DataValidationError, match="trade_calendar.csv 缺少 cal_date 列"):
             get_trade_calendar("20240101", "20240131")
+
+
+def test_get_trade_calendar_reads_local_csv_with_date_alias(tmp_path: Path) -> None:
+    local_dir = tmp_path / "sample"
+    local_dir.mkdir(parents=True)
+    pd.DataFrame({"date": ["20240105", "20240102", "20240103"]}).to_csv(local_dir / "trade_calendar.csv", index=False)
+
+    with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
+        cal = get_trade_calendar("20240101", "20240131")
+
+    assert cal.columns.tolist() == ["cal_date"]
+    assert cal["cal_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103", "20240105"]
