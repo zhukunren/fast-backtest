@@ -1363,3 +1363,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.072s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 daily MySQL 列请求边界的一次低风险收口；没有增加系统复杂度，却把列别名与自动补列行为固定下来了
+
+- 2026-04-05 Batch CT completed
+  - `backtest/engine_one_stock_data.py` 已把单票读取的 symbol type 候选判定收口到单点 helper，避免 `_read_price_df()` 继续内联维护“何时尝试 index 回退”的分支规则
+  - 已新增 `tests/test_engine_one_stock_data_contract.py`，冻结三类边界：指数代码启发式判定、单票读取的 symbol type 候选顺序，以及缺行情错误 hint 的稳定识别语义
+  - 本轮没有改变单票读取主流程、没有新增数据源 fallback 管理层，也没有修改异常重试策略；只是把已有启发式规则收口成单点实现并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_one_stock_data_contract.py -q` -> `7 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.068s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对单票读取 fallback 启发式边界的一次低风险收口；没有增加系统复杂度，却把指数代码识别与缺行情 hint 行为固定下来了

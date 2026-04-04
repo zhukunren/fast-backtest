@@ -47,6 +47,13 @@ def _is_probable_index_code(stock_code: str) -> bool:
     return False
 
 
+def _candidate_symbol_types(stock_code: str) -> list[str]:
+    symbol_types = ["stock"]
+    if _is_probable_index_code(stock_code):
+        symbol_types.append("index")
+    return symbol_types
+
+
 def _check_trade_calendar(
     df: pd.DataFrame,
     *,
@@ -228,12 +235,8 @@ def _read_price_df(
                 f"start_date={start_time_read!r} end_date={end_time_read!r}"
             )
     else:
-        symbol_types = ["stock"]
-        if _is_probable_index_code(stock_code):
-            symbol_types.append("index")
-
         last_error: Exception | None = None
-        for symbol_type in symbol_types:
+        for symbol_type in _candidate_symbol_types(stock_code):
             try:
                 df = read_ohlcv_from_mysql(
                     stock_code,
@@ -256,6 +259,7 @@ def _read_price_df(
 
 
 __all__ = [
+    "_candidate_symbol_types",
     "_check_trade_calendar",
     "_collect_warmup_shortfall",
     "_is_expected_missing_data_error",
