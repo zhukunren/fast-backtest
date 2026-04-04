@@ -67,6 +67,7 @@ python -m pytest tests/test_ai_client_factory.py tests/test_application_assess_s
 python -m pytest tests/test_strategy_validation_service.py tests/test_web_exporter.py web/tests/test_library_regressions.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_session_exports.py tests/test_signal_processor_topn.py tests/test_no_signals.py tests/test_trading_allocator_basic.py tests/test_topn_signal_segments.py tests/test_net_value_merge.py tests/test_broker_plan.py tests/test_broker_weighting_merge.py tests/test_broker_same_day_rebuy.py tests/test_broker_edge_regressions.py tests/test_topn_trade_segments_summary.py -m integration -q
 python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py -m e2e -q
 ```
+- `tests/test_documentation_contracts.py` 现冻结 `docs/README.md`、本文件与当前生效计划中的固定快速回归清单，避免文档索引与回归入口说明继续漂移。
 - `tests/test_runtime_cache_boundaries.py` 现继续冻结 consumer 层访问边界：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不应再直接读取裸 `result.data` / `result.artifacts`。
 - `tools/perf_smoke.py` 现优先比较 `profile.elapsed_sec`，并仅把外层 subprocess 总耗时作为附加观测值保留，减少 Windows 冷态启动抖动对性能 smoke 的误报。
 - `app/runtime_bootstrap_service.py` 继续保持前置 bootstrap 入口；config failure / strategy load failure / run-start 摘要的局部重复已收口到私有 helper，非 quiet 输出也统一走 `ctx.raw_print`，但没有新增新的 app 分层。

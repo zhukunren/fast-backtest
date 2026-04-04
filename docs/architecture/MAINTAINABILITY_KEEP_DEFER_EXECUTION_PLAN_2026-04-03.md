@@ -560,3 +560,11 @@ python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py
   - 固定回归护栏：`python -m pytest -m unit -q` -> `139 passed, 314 deselected`；`python -m pytest -m integration -q` -> `133 passed, 320 deselected`；`python -m pytest -m e2e -q` -> `1 passed, 452 deselected`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.551s`, `compare=0.104s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
   - 结论：`K2` 这条“配置解析瘦身，但保持当前运行时模型”主线在当前保留范围内已完成；本轮没有引入 `BaseSettings`、没有改 dataclass + INI + env 模型，也没有增加默认启动成本
+
+- 2026-04-04 Batch AH completed
+  - 已新增 `tests/test_documentation_contracts.py`，冻结 `docs/README.md`、`docs/architecture/README.md` 与当前生效计划中的固定快速回归清单，防止文档索引、source-of-truth 入口与推荐回归命令继续漂移
+  - `docs/README.md`、`docs/architecture/README.md` 与 `docs/architecture/CURRENT_ARCHITECTURE.md` 已同步补充上述文档守卫说明，当前有效文档入口与固定回归清单现在同时由代码守卫冻结
+  - 本轮 targeted regression：`python -m pytest tests/test_documentation_contracts.py tests/test_pytest_marker_contracts.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py tests/test_tool_entrypoints.py -q` -> `85 passed`
+  - 固定回归护栏：`python -m pytest -m unit -q` -> `141 passed, 314 deselected`；`python -m pytest -m integration -q` -> `133 passed, 322 deselected`；`python -m pytest -m e2e -q` -> `1 passed, 454 deselected`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.488s`, `compare=0.088s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：`K4` 这条“验证与文档索引收口”主线在当前保留范围内已完成；当前真实架构、当前生效计划与固定快速回归入口已具备文档索引 + 测试守卫双重约束
