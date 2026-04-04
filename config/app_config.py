@@ -13,23 +13,7 @@ from typing import Optional
 
 from core.exceptions import ConfigurationError
 
-from .models import (
-    AIConfig,
-    AppConfig,
-    BacktestConfig,
-    DiagnosticsConfig,
-    FactorsConfig,
-    JoblibConfig,
-    MysqlConfig,
-    PathConfig,
-    PerformanceConfig,
-    PortfolioConfig,
-    RunConfig,
-    StrategyConfig,
-    TradeConstraintConfig,
-    TransactionCostConfig,
-    TushareConfig,
-)
+from .models import AppConfig, BacktestConfig
 from .sections import (
     build_ai,
     build_backtest,

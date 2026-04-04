@@ -6,7 +6,7 @@ from ai.client_factory import build_llm_client
 from ai.iteration_engine import IterationEngine
 from ai.openai_client import OpenAIClient
 from ai.qwen_client import QwenClient
-from config.app_config import AIConfig
+from config import AIConfig
 
 
 def _make_ai_cfg(provider: str) -> AIConfig:

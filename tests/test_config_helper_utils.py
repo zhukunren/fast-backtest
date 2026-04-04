@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from config.loader_utils import pick_env_aliases, pick_text, split_csv_items
+from config.loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_raw, pick_text, split_csv_items
 from config.parsing import parse_bool, parse_float, parse_int, pick_env, resolve_path
 
 
@@ -57,6 +57,16 @@ def test_pick_text_and_split_csv_items_trim_values() -> None:
     assert pick_text(parser, "demo", "name", fallback="x", default="x", lower=True) == "hello"
     assert pick_text(parser, "demo", "empty", fallback="", default="fallback") == "fallback"
     assert split_csv_items(" 300, , 688 ,301 ,, ") == ("300", "688", "301")
+
+
+def test_pick_raw_bool_int_float_cover_env_and_bounds(monkeypatch) -> None:
+    parser = _parser({"demo": {"flag": "0", "count": "3", "ratio": "1.5"}})
+    monkeypatch.setenv("DEMO_FLAG", "1")
+
+    assert pick_raw(parser, "demo", "flag", env="DEMO_FLAG", fallback="0") == "1"
+    assert pick_bool(parser, "demo", "flag", env="DEMO_FLAG", fallback="0", default=False) is True
+    assert pick_int(parser, "demo", "count", fallback="0", default=0, minimum=5, maximum=7) == 5
+    assert pick_float(parser, "demo", "ratio", fallback="0.0", default=0.0, minimum=0.0, maximum=1.0) == 1.0
 
 
 def test_resolve_path_handles_blank_relative_and_absolute_values(tmp_path: Path) -> None:

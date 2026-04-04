@@ -9,6 +9,14 @@ import os
 from .parsing import parse_bool, parse_float, parse_int, pick_env
 
 
+def _apply_bounds(value, *, minimum=None, maximum=None):
+    if minimum is not None:
+        value = max(value, minimum)
+    if maximum is not None:
+        value = min(value, maximum)
+    return value
+
+
 def pick_raw(
     parser: configparser.ConfigParser,
     section: str,
@@ -77,11 +85,7 @@ def pick_int(
     maximum: int | None = None,
 ) -> int:
     value = parse_int(pick_raw(parser, section, option, env=env, fallback=fallback), default)
-    if minimum is not None:
-        value = max(value, minimum)
-    if maximum is not None:
-        value = min(value, maximum)
-    return value
+    return int(_apply_bounds(value, minimum=minimum, maximum=maximum))
 
 
 def pick_float(
@@ -96,11 +100,7 @@ def pick_float(
     maximum: float | None = None,
 ) -> float:
     value = parse_float(pick_raw(parser, section, option, env=env, fallback=fallback), default)
-    if minimum is not None:
-        value = max(value, minimum)
-    if maximum is not None:
-        value = min(value, maximum)
-    return value
+    return float(_apply_bounds(value, minimum=minimum, maximum=maximum))
 
 
 __all__ = [

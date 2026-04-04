@@ -472,3 +472,9 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
   - 已新增 `tests/test_config_helper_utils.py`，冻结 parse helper、env alias、CSV trim 与 path resolve 的当前行为
   - 本轮 targeted regression：`python -m pytest tests/test_config_helper_utils.py tests/test_config_package_exports.py tests/test_app_config.py tests/test_config_sections.py tests/test_config_overrides.py tests/test_ai_client_factory.py tests/test_import_boundaries.py tests/test_tool_entrypoints.py tests/test_runtime_cache_boundaries.py -q` -> `82 passed`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.507s`, `compare=0.091s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+
+- 2026-04-04 Batch X completed
+  - `config/loader_utils.py` 已把 `pick_int()` / `pick_float()` 共用的 bounds clamp 收口到私有 helper；`config/app_config.py` 也已清掉不再需要的模型导入，降低入口文件阅读噪声
+  - `tests/test_config_helper_utils.py` 已补 `pick_raw()` / `pick_bool()` / `pick_int()` / `pick_float()` 的 env 与 bounds 守卫；`tests/test_ai_client_factory.py` 已改为依赖公开 `config.AIConfig` 边界，而不是继续直连 `config.app_config`
+  - 本轮 targeted regression：`python -m pytest tests/test_config_helper_utils.py tests/test_config_package_exports.py tests/test_app_config.py tests/test_config_sections.py tests/test_config_overrides.py tests/test_ai_client_factory.py tests/test_import_boundaries.py tests/test_tool_entrypoints.py tests/test_runtime_cache_boundaries.py -q` -> `83 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.494s`, `compare=0.090s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
