@@ -1183,3 +1183,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.065s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 batch worker 共享状态的一次低风险补强；没有引入新并发抽象，却把“什么情况下复用代理、什么情况下必须重建”说清并冻结了
+
+- 2026-04-05 Batch CB completed
+  - `core/market_timing.py` 已补 timing cache key 边界说明：默认 cache 只按 timing builder + 回测窗口划分；只有显式设置 `_timing_cache_by_stock=True` 的 builder 才会按股票拆分 cache
+  - `tests/test_market_timing.py` 已新增双向守卫：默认情况下不同股票会复用同一 timing cache；显式 opt-in 后才允许按股票拆分 cache
+  - 本轮没有改动 timing cache key 的实际组成、没有新增缓存容器，也没有改变 `apply_timing_filter()` 的公开接口；只是把“按股票拆分 cache 需要显式 opt-in”冻结成更清晰的测试契约
+  - 本轮 targeted regression：`python -m pytest tests/test_market_timing.py tests/test_runtime_reset.py -q` -> `12 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.073s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 timing 全局缓存边界的一次低风险补强；没有改变缓存模型，却把“默认共享 vs 显式按股票拆分”的真实语义说清并冻结了

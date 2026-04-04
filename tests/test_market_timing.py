@@ -112,6 +112,88 @@ def test_apply_timing_filter_keeps_last_duplicate_trade_date_value() -> None:
     assert df["time_ok"].tolist() == [True, False]
 
 
+def test_apply_timing_filter_reuses_cache_across_stocks_by_default() -> None:
+    first_df = pd.DataFrame(
+        {
+            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ"],
+        }
+    )
+    second_df = pd.DataFrame(
+        {
+            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            COL_STOCK_CODE: ["BBB.SZ", "BBB.SZ"],
+        }
+    )
+    seen_stock_codes: list[str] = []
+
+    def build_time_ok(stock_code: str) -> pd.DataFrame:
+        seen_stock_codes.append(stock_code)
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "time_ok": [True, False],
+            }
+        )
+
+    apply_timing_filter(
+        first_df,
+        build_time_ok=build_time_ok,
+        use_index_timing=True,
+        apply_filter=True,
+    )
+    apply_timing_filter(
+        second_df,
+        build_time_ok=build_time_ok,
+        use_index_timing=True,
+        apply_filter=True,
+    )
+
+    assert seen_stock_codes == ["AAA.SZ"]
+
+
+def test_apply_timing_filter_can_opt_into_per_stock_cache() -> None:
+    first_df = pd.DataFrame(
+        {
+            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ"],
+        }
+    )
+    second_df = pd.DataFrame(
+        {
+            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            COL_STOCK_CODE: ["BBB.SZ", "BBB.SZ"],
+        }
+    )
+    seen_stock_codes: list[str] = []
+
+    def build_time_ok(stock_code: str) -> pd.DataFrame:
+        seen_stock_codes.append(stock_code)
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "time_ok": [True, False],
+            }
+        )
+
+    build_time_ok._timing_cache_by_stock = True  # type: ignore[attr-defined]
+
+    apply_timing_filter(
+        first_df,
+        build_time_ok=build_time_ok,
+        use_index_timing=True,
+        apply_filter=True,
+    )
+    apply_timing_filter(
+        second_df,
+        build_time_ok=build_time_ok,
+        use_index_timing=True,
+        apply_filter=True,
+    )
+
+    assert seen_stock_codes == ["AAA.SZ", "BBB.SZ"]
+
+
 def test_get_board_time_series_cached_coerces_string_flags() -> None:
     def build_board_time_ok(_board_code: str) -> pd.DataFrame:
         return pd.DataFrame(

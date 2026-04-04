@@ -88,6 +88,13 @@ def align_timing_signal(timing_ok: pd.Series, df: pd.DataFrame) -> pd.Series:
 
 
 def _build_timing_cache_key(build_time_ok: Callable[[str], pd.DataFrame], stock_code: str) -> tuple[object, str, str, str, int]:
+    """
+    Build the per-process timing cache key.
+
+    By default the cache is scoped to the timing builder plus backtest window.
+    Callables that truly vary by stock can opt into per-stock cache separation
+    by setting `_timing_cache_by_stock = True`.
+    """
     try:
         cfg = _load_get_config()()
         start_time = str(cfg.backtest.start_time)
