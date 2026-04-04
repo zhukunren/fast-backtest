@@ -74,6 +74,13 @@ python tools/validate_strategy.py
 python tools/ci_smoke.py
 ```
 
+### 固定快速回归
+```powershell
+python tools/run_curated_regression.py --group all
+```
+
+仅运行某一组时可使用 `--group unit|integration|e2e`，如需查看底层 pytest 命令可加 `--dry-run`。
+
 ### AI 模型基准评测
 ```powershell
 python tools/benchmark_ai_models.py `

@@ -94,7 +94,7 @@ main.py
 - `ai/web_jobs.py` 继续保持后台任务执行单点；回测任务与 VIP 任务的 `running/error/done` 状态切换、progress payload 与错误收尾已收口到私有 helper，没有新增额外 service/facade。
 - `web/__main__.py` 也改为通过私有 lazy loader 在执行 `python -m web` 时再解析 `web.server.main()`，避免纯导入模块时提前装载 Flask 服务链。
 - `tests/test_runtime_cache_boundaries.py` 现对 consumer 层增加文本守卫：`app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 不得再直接读取裸 `result.data` / `result.artifacts`，以防回退到显式结果访问器之前的读侧模式。
-- `tests/test_documentation_contracts.py` 现冻结 `docs/README.md`、`docs/architecture/README.md` 与当前生效计划中的固定快速回归清单，避免文档索引与推荐回归入口继续漂移。
+- `tests/test_documentation_contracts.py` 现冻结 `docs/README.md`、`docs/architecture/README.md` 与当前生效计划中的固定快速回归入口说明；`tools/run_curated_regression.py` 已作为固定快速回归入口的单点 source of truth，避免文档索引与推荐回归入口继续漂移。
 - `tools/perf_smoke.py` 在存在结构化 profile payload 时，现优先使用 `profile.elapsed_sec` 作为 baseline 比较口径；外层 subprocess 总耗时继续记录但不再直接决定是否判定性能回退，从而降低 Windows 冷启动噪声影响。
 
 ## 3. 主入口链路
@@ -316,6 +316,7 @@ engine_batch.backtest_all_stocks()
 ### tools/（辅助脚本）
 
 - `multi_strategy_backtest.py`: 多策略批量回测。
+- `run_curated_regression.py`: 固定快速回归入口；显式维护 `unit/integration/e2e` 三组推荐样例，并支持 `--group` / `--dry-run`。
 - `check_topn_slice.py`: TopN 切片核验。
 - `profile_backtest.py`: 结构化 profiling 入口（当前提供 offline smoke case）。
 - `perf_smoke.py`: 性能 smoke 测试。

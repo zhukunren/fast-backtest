@@ -89,11 +89,12 @@ Notes:
 - 固定快速回归清单建议分三组执行：
 
 ```powershell
-python -m pytest tests/test_ai_client_factory.py tests/test_application_assess_summary.py tests/test_config_validation.py tests/test_tool_entrypoints.py tests/test_web_execution.py tests/test_state_machine.py tests/test_signal_precheck.py tests/test_signal_payload_extra_columns.py tests/test_segment_contracts.py tests/test_segment_order.py tests/test_trade_return_consistency.py tests/test_net_value_positions_next_open.py tests/test_net_value_positions_close_jit.py tests/test_broker_portfolio_allocator.py tests/test_broker_slippage_cost.py tests/test_engine_metrics_summary_only.py tests/test_engine_one_stock.py tests/test_engine_helpers_copy_on_write.py -m unit -q
-python -m pytest tests/test_strategy_validation_service.py tests/test_web_exporter.py web/tests/test_library_regressions.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_session_exports.py tests/test_signal_processor_topn.py tests/test_no_signals.py tests/test_trading_allocator_basic.py tests/test_topn_signal_segments.py tests/test_net_value_merge.py tests/test_broker_plan.py tests/test_broker_weighting_merge.py tests/test_broker_same_day_rebuy.py tests/test_broker_edge_regressions.py tests/test_topn_trade_segments_summary.py -m integration -q
-python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py -m e2e -q
+python tools/run_curated_regression.py --group unit
+python tools/run_curated_regression.py --group integration
+python tools/run_curated_regression.py --group e2e
 ```
-- `tests/test_documentation_contracts.py` 现冻结 `docs/README.md`、`docs/architecture/README.md` 与当前生效计划中的固定快速回归清单，避免索引与回归入口说明继续漂移。
+- `tools/run_curated_regression.py` 现作为固定快速回归入口的单点 source of truth；如需串行执行三组，可直接运行 `python tools/run_curated_regression.py --group all`，如需查看底层 pytest 命令可加 `--dry-run`。
+- `tests/test_documentation_contracts.py` 现冻结 `docs/README.md`、`docs/architecture/README.md` 与当前生效计划中的固定快速回归入口说明，避免索引与回归入口说明继续漂移。
 - `tests/test_runtime_cache_boundaries.py` 现额外冻结 `app/`、`ai/`、`web/`、`tools/`、`tests_support/`、`research/` 消费层不得直接读取裸 `result.data` / `result.artifacts`；优先通过 `PortfolioRunResult` 访问器读取显式结果。
 - `tools/perf_smoke.py` 现优先使用结构化 `profile.elapsed_sec` 作为性能比较口径，避免 Windows subprocess 冷启动波动把 smoke 结果误判成真实回归；总耗时 `elapsed_sec` 仍会继续记录到输出 JSON。
 - `app/runtime_bootstrap_service.py` 继续保持前置装配入口；config 校验失败、策略加载失败与 run-start 摘要的局部重复已收口到私有 helper，非 quiet 输出也统一走 `ctx.raw_print`，并由 `tests/test_runtime_bootstrap_service.py` 冻结边界。

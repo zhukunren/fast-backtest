@@ -304,10 +304,12 @@ python -m pytest tests/test_run_modes.py tests/test_assess_broker_mode.py -q
 当前固定快速回归入口建议分三组维护：
 
 ```powershell
-python -m pytest tests/test_ai_client_factory.py tests/test_application_assess_summary.py tests/test_config_validation.py tests/test_tool_entrypoints.py tests/test_web_execution.py tests/test_state_machine.py tests/test_signal_precheck.py tests/test_signal_payload_extra_columns.py tests/test_segment_contracts.py tests/test_segment_order.py tests/test_trade_return_consistency.py tests/test_net_value_positions_next_open.py tests/test_net_value_positions_close_jit.py tests/test_broker_portfolio_allocator.py tests/test_broker_slippage_cost.py tests/test_engine_metrics_summary_only.py tests/test_engine_one_stock.py tests/test_engine_helpers_copy_on_write.py -m unit -q
-python -m pytest tests/test_strategy_validation_service.py tests/test_web_exporter.py web/tests/test_library_regressions.py tests/test_import_boundaries.py tests/test_runtime_cache_boundaries.py tests/test_application_diagnostics.py tests/test_backtest_executor_diagnostics.py tests/test_web_session_exports.py tests/test_signal_processor_topn.py tests/test_no_signals.py tests/test_trading_allocator_basic.py tests/test_topn_signal_segments.py tests/test_net_value_merge.py tests/test_broker_plan.py tests/test_broker_weighting_merge.py tests/test_broker_same_day_rebuy.py tests/test_broker_edge_regressions.py tests/test_topn_trade_segments_summary.py -m integration -q
-python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py -m e2e -q
+python tools/run_curated_regression.py --group unit
+python tools/run_curated_regression.py --group integration
+python tools/run_curated_regression.py --group e2e
 ```
+
+样例列表的单点 source of truth 已收口到 `tools/run_curated_regression.py`；如需串行执行三组，可直接运行 `python tools/run_curated_regression.py --group all`，如需查看底层 pytest 命令可加 `--dry-run`。
 
 最终通过条件：
 
@@ -568,3 +570,13 @@ python -m pytest tests/test_offline_smoke.py tests/test_e2e_smoke_single_mode.py
   - 固定回归护栏：`python -m pytest -m unit -q` -> `141 passed, 314 deselected`；`python -m pytest -m integration -q` -> `133 passed, 322 deselected`；`python -m pytest -m e2e -q` -> `1 passed, 454 deselected`
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.488s`, `compare=0.088s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
   - 结论：`K4` 这条“验证与文档索引收口”主线在当前保留范围内已完成；当前真实架构、当前生效计划与固定快速回归入口已具备文档索引 + 测试守卫双重约束
+
+- 2026-04-04 Batch AI completed
+  - 已新增 `tools/run_curated_regression.py`，把固定快速回归入口收口为单点工具，显式维护 `unit` / `integration` / `e2e` 三组推荐样例，并支持 `--group` / `--dry-run`
+  - `tests/test_tool_entrypoints.py`、`tests/test_import_boundaries.py` 与 `tests/test_documentation_contracts.py` 已同步补充守卫，冻结工具 dry-run 输出、串行执行顺序、轻量导入边界，以及 `docs/README.md` / `docs/architecture/README.md` / 本文件对固定回归入口的文档口径
+  - `README.md`、`docs/README.md`、`docs/architecture/README.md` 与 `docs/architecture/CURRENT_ARCHITECTURE.md` 已改为把 `tools/run_curated_regression.py` 作为固定快速回归入口的单点 source of truth，不再在三份文档里重复维护超长 pytest 命令
+  - dry-run 验证：`python tools/run_curated_regression.py --group unit --dry-run`、`python tools/run_curated_regression.py --group integration --dry-run`、`python tools/run_curated_regression.py --group e2e --dry-run` -> 均通过
+  - 本轮 targeted regression：`python -m pytest tests/test_tool_entrypoints.py tests/test_import_boundaries.py tests/test_documentation_contracts.py -q` -> `40 passed`
+  - 固定回归护栏：`python -m pytest -m unit -q` -> `143 passed, 315 deselected`；`python -m pytest -m integration -q` -> `134 passed, 324 deselected`；`python -m pytest -m e2e -q` -> `1 passed, 457 deselected`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` -> `elapsed=0.495s`, `compare=0.088s`，使用 `profile.elapsed_sec` 与 baseline `0.108s` 比较后在 `20%` 容差内通过
+  - 结论：这是在原 K1-K4 完成后的一个低风险后续收口项；没有触碰核心运行链，也没有增加主系统复杂度，但把固定回归入口从“文档块复制”收口成了可执行单点

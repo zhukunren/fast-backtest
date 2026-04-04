@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tools.evaluate_factor as evaluate_factor
+import tools.run_curated_regression as run_curated_regression
 import tools.validate_strategy as validate_strategy
 
 
@@ -142,3 +143,48 @@ def test_evaluate_factor_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, capsy
     }
     payload = json.loads(capsys.readouterr().out)
     assert payload["status"] == "ok"
+
+
+def test_run_curated_regression_dry_run_prints_curated_pytest_commands(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        run_curated_regression,
+        "parse_args",
+        lambda: SimpleNamespace(group="integration", dry_run=True),
+    )
+
+    rc = run_curated_regression.main()
+
+    assert rc == 0
+    lines = [line.strip() for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert lines == [run_curated_regression.format_pytest_command("integration")]
+
+
+def test_run_curated_regression_runs_selected_groups_in_order(monkeypatch) -> None:
+    seen: list[tuple[list[str], str]] = []
+
+    class _Completed:
+        returncode = 0
+
+    monkeypatch.setattr(
+        run_curated_regression,
+        "parse_args",
+        lambda: SimpleNamespace(group="all", dry_run=False),
+    )
+
+    def _fake_run(command, cwd, check):
+        seen.append((list(command), cwd))
+        assert check is False
+        return _Completed()
+
+    monkeypatch.setattr(run_curated_regression.subprocess, "run", _fake_run)
+
+    rc = run_curated_regression.main()
+
+    assert rc == 0
+    assert [cmd[-2] for cmd, _ in seen] == ["unit", "integration", "e2e"]
+    assert [cmd for cmd, _ in seen] == [
+        run_curated_regression.build_pytest_command("unit"),
+        run_curated_regression.build_pytest_command("integration"),
+        run_curated_regression.build_pytest_command("e2e"),
+    ]
+    assert all(cwd == str(ROOT) for _, cwd in seen)

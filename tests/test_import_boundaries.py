@@ -258,6 +258,29 @@ print(json.dumps({
     }
 
 
+def test_run_curated_regression_tool_import_stays_lightweight() -> None:
+    state = _run_python_json(
+        """
+import json
+import sys
+import tools.run_curated_regression
+print(json.dumps({
+    "config": "config" in sys.modules,
+    "backtest.portfolio_runner": "backtest.portfolio_runner" in sys.modules,
+    "pandas": "pandas" in sys.modules,
+    "pytest": "pytest" in sys.modules,
+}))
+"""
+    )
+
+    assert state == {
+        "config": False,
+        "backtest.portfolio_runner": False,
+        "pandas": False,
+        "pytest": False,
+    }
+
+
 def test_session_metadata_updates_are_centralized_in_helper():
     bootstrap_imported = _imported_modules(ROOT / "app" / "runtime_bootstrap_service.py")
     session_imported = _imported_modules(ROOT / "app" / "backtest_session_service.py")
