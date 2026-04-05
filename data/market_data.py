@@ -337,6 +337,33 @@ def _raise_mysql_query_error(
     ) from exc
 
 
+def _read_mysql_query_frame(
+    *,
+    query: str,
+    engine,
+    params: dict[str, str] | None,
+    db_name: str,
+    table_name: str,
+    code_label: str,
+    code_value: str,
+    wanted_cols: list[str] | None,
+) -> pd.DataFrame:
+    try:
+        from sqlalchemy import text
+        from sqlalchemy.exc import SQLAlchemyError
+
+        return pd.read_sql(text(query), con=engine, params=params or None)
+    except SQLAlchemyError as exc:
+        _raise_mysql_query_error(
+            exc=exc,
+            db_name=db_name,
+            table_name=table_name,
+            code_label=code_label,
+            code_value=code_value,
+            wanted_cols=wanted_cols,
+        )
+
+
 def _iter_unique_nonempty_symbol_codes(symbol_codes: Iterable[object]) -> Iterable[str]:
     seen: set[str] = set()
     for raw_code in symbol_codes:
@@ -397,20 +424,16 @@ def read_daily_from_mysql(
         where=where,
     )
 
-    try:
-        from sqlalchemy import text
-        from sqlalchemy.exc import SQLAlchemyError
-
-        df = pd.read_sql(text(query), con=engine, params=params or None)
-    except SQLAlchemyError as exc:
-        _raise_mysql_query_error(
-            exc=exc,
-            db_name=db_name,
-            table_name=table_name,
-            code_label="symbol_code",
-            code_value=symbol_code,
-            wanted_cols=wanted_cols,
-        )
+    df = _read_mysql_query_frame(
+        query=query,
+        engine=engine,
+        params=params,
+        db_name=db_name,
+        table_name=table_name,
+        code_label="symbol_code",
+        code_value=symbol_code,
+        wanted_cols=wanted_cols,
+    )
 
     if df.empty:
         raise PriceDataError(
@@ -487,20 +510,16 @@ def read_thsindex_daily_from_mysql(
 
     def _read_table(tname: str, cols_sql: str, wanted_cols: list[str] | None) -> pd.DataFrame:
         query = _build_query(tname, cols_sql)
-        try:
-            from sqlalchemy import text
-            from sqlalchemy.exc import SQLAlchemyError
-
-            return pd.read_sql(text(query), con=engine, params=params or None)
-        except SQLAlchemyError as exc:
-            _raise_mysql_query_error(
-                exc=exc,
-                db_name=db_name,
-                table_name=tname,
-                code_label="ths_index_code",
-                code_value=ths_index_code,
-                wanted_cols=wanted_cols,
-            )
+        return _read_mysql_query_frame(
+            query=query,
+            engine=engine,
+            params=params,
+            db_name=db_name,
+            table_name=tname,
+            code_label="ths_index_code",
+            code_value=ths_index_code,
+            wanted_cols=wanted_cols,
+        )
 
     df = None
     used_table_name: str | None = None

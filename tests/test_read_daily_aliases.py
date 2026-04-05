@@ -322,6 +322,37 @@ def test_raise_mysql_query_error_translates_missing_table_and_column_and_generic
         )
 
 
+def test_read_mysql_query_frame_forwards_query_engine_and_params() -> None:
+    expected = pd.DataFrame({"trade_date": ["20240102"], "close": [10.5]})
+    captured: dict[str, object] = {}
+    engine = object()
+
+    def _fake_read_sql(query, con=None, params=None):
+        captured["query"] = str(query)
+        captured["con"] = con
+        captured["params"] = params
+        return expected
+
+    with patch("data.market_data.pd.read_sql", side_effect=_fake_read_sql):
+        df = market_data._read_mysql_query_frame(
+            query="SELECT `trade_date`, `close` FROM `AAA_SZ` WHERE `trade_date` >= :start_date",
+            engine=engine,
+            params={"start_date": "20240102"},
+            db_name="stock_data",
+            table_name="AAA_SZ",
+            code_label="symbol_code",
+            code_value="AAA.SZ",
+            wanted_cols=["trade_date", "close"],
+        )
+
+    assert df is expected
+    assert captured == {
+        "query": "SELECT `trade_date`, `close` FROM `AAA_SZ` WHERE `trade_date` >= :start_date",
+        "con": engine,
+        "params": {"start_date": "20240102"},
+    }
+
+
 def test_mysql_result_message_helpers_preserve_context_labels_and_time_window() -> None:
     assert market_data._missing_mysql_engine_message(
         db_name="stock_data",
