@@ -14,6 +14,7 @@ from core.exceptions import DataValidationError
 from data.universe_utils import (
     _coerce_select_time_trade_dates,
     _parse_select_time_boundary,
+    _resolve_select_time_window,
     _select_time_from_datetime_index,
     _select_time_from_trade_date_column,
     select_time,
@@ -26,6 +27,16 @@ pytestmark = pytest.mark.unit
 def test_parse_select_time_boundary_accepts_yyyymmdd_and_timestamp() -> None:
     assert _parse_select_time_boundary("20240102") == pd.Timestamp("2024-01-02")
     assert _parse_select_time_boundary(pd.Timestamp("2024-01-03")) == pd.Timestamp("2024-01-03")
+
+
+def test_resolve_select_time_window_parses_boundaries_and_rejects_descending_order() -> None:
+    start, end = _resolve_select_time_window("20240102", "2024-01-03")
+
+    assert start == pd.Timestamp("2024-01-02")
+    assert end == pd.Timestamp("2024-01-03")
+
+    with pytest.raises(DataValidationError, match="start_time 不能晚于 end_time"):
+        _resolve_select_time_window("20240105", "20240103")
 
 
 def test_coerce_select_time_trade_dates_supports_supported_string_formats() -> None:

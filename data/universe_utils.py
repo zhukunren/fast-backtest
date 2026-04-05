@@ -102,6 +102,17 @@ def _read_local_stock_basic(local_dir) -> pd.DataFrame:
     return _normalize_local_stock_basic_frame(pd.read_csv(path), path=path)
 
 
+def _resolve_select_time_window(
+    start_time,
+    end_time,
+) -> tuple[pd.Timestamp, pd.Timestamp]:
+    start = _parse_select_time_boundary(start_time)
+    end = _parse_select_time_boundary(end_time)
+    if start > end:
+        raise DataValidationError(f"start_time 不能晚于 end_time: start_time={start_time!r} end_time={end_time!r}")
+    return start, end
+
+
 def _read_tushare_stock_basic(*, cfg) -> pd.DataFrame:
     token = cfg.tushare.token
     try:
@@ -147,10 +158,7 @@ def select_time(
     """
     Filter dataframe rows by [start_time, end_time].
     """
-    start = _parse_select_time_boundary(start_time)
-    end = _parse_select_time_boundary(end_time)
-    if start > end:
-        raise DataValidationError(f"start_time 不能晚于 end_time: start_time={start_time!r} end_time={end_time!r}")
+    start, end = _resolve_select_time_window(start_time, end_time)
 
     if "trade_date" in df.columns:
         return _select_time_from_trade_date_column(df, start=start, end=end)
