@@ -79,6 +79,18 @@ def _select_time_from_trade_date_column(
     return df2.loc[mask]
 
 
+def _select_time_from_datetime_index(
+    df: pd.DataFrame,
+    *,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+) -> pd.DataFrame:
+    idx = df.index
+    if pd.isna(idx).any():
+        raise DataValidationError("索引包含 NaT，无法按时间筛选。")
+    return df.loc[(idx >= start) & (idx <= end)]
+
+
 def get_all_stocks(*, cfg=None) -> pd.DataFrame:
     """
     Get all A-share stocks from local source or Tushare.
@@ -134,9 +146,7 @@ def select_time(
 
     idx = df.index
     if pd.api.types.is_datetime64_any_dtype(idx):
-        if pd.isna(idx).any():
-            raise DataValidationError("索引包含 NaT，无法按时间筛选。")
-        return df.loc[(idx >= start) & (idx <= end)]
+        return _select_time_from_datetime_index(df, start=start, end=end)
 
     raise DataValidationError("既不存在 'trade_date' 列，且索引不是 DatetimeIndex，无法按时间筛选。")
 
@@ -144,6 +154,7 @@ def select_time(
 __all__ = [
     "_coerce_select_time_trade_dates",
     "_parse_select_time_boundary",
+    "_select_time_from_datetime_index",
     "_select_time_from_trade_date_column",
     "get_all_stocks",
     "_normalize_local_stock_basic_frame",
