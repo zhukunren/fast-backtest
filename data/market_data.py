@@ -205,6 +205,16 @@ def _build_ohlcv_mysql_probe_columns(base_cols: list[str]) -> list[list[str]]:
     return candidates
 
 
+def _iter_unique_nonempty_symbol_codes(symbol_codes: Iterable[object]) -> Iterable[str]:
+    seen: set[str] = set()
+    for raw_code in symbol_codes:
+        code = str(raw_code or "").strip()
+        if not code or code in seen:
+            continue
+        seen.add(code)
+        yield code
+
+
 def read_daily_from_mysql(
     symbol_code: str,
     symbol_type: str = "stock",
@@ -540,10 +550,7 @@ def preload_ohlcv_frames(
             unit="stock",
             dynamic_ncols=True,
         )
-    for raw_code in iterator:
-        code = str(raw_code or "").strip()
-        if not code or code in cache:
-            continue
+    for code in _iter_unique_nonempty_symbol_codes(iterator):
         try:
             cache[code] = read_ohlcv_from_mysql(
                 code,

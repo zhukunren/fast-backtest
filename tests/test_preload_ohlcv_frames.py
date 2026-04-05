@@ -10,7 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.exceptions import PriceDataError
-from data.market_data import preload_ohlcv_frames
+from data.market_data import _iter_unique_nonempty_symbol_codes, preload_ohlcv_frames
 
 
 def _make_df(code: str) -> pd.DataFrame:
@@ -40,6 +40,12 @@ def test_preload_ohlcv_frames_skips_blank_and_duplicate_codes() -> None:
     assert calls == ["AAA.SZ", "BBB.SZ"]
     assert list(cache) == ["AAA.SZ", "BBB.SZ"]
     assert cache["AAA.SZ"]["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ"]
+
+
+def test_iter_unique_nonempty_symbol_codes_preserves_first_seen_order() -> None:
+    assert list(
+        _iter_unique_nonempty_symbol_codes([" AAA.SZ ", "", None, "AAA.SZ", "BBB.SZ", "BBB.SZ"])
+    ) == ["AAA.SZ", "BBB.SZ"]
 
 
 def test_preload_ohlcv_frames_raises_missing_symbol_when_allow_missing_disabled() -> None:
