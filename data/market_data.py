@@ -54,6 +54,12 @@ def _dedupe_requested_columns(raw_cols: list[str]) -> list[str]:
     return wanted_cols
 
 
+def _ensure_trade_date_requested(raw_cols: list[str]) -> list[str]:
+    if any(str(c).lower() == "trade_date" for c in raw_cols):
+        return raw_cols
+    return ["trade_date", *raw_cols]
+
+
 def _normalize_daily_requested_columns(columns: Optional[list[str]]) -> list[str]:
     if columns is None:
         return []
@@ -69,10 +75,7 @@ def _normalize_daily_requested_columns(columns: Optional[list[str]]) -> list[str
             cs = "ts_code"
         raw_cols.append(cs)
 
-    if not any(str(c).lower() == "trade_date" for c in raw_cols):
-        raw_cols.insert(0, "trade_date")
-
-    return _dedupe_requested_columns(raw_cols)
+    return _dedupe_requested_columns(_ensure_trade_date_requested(raw_cols))
 
 
 def _normalize_ths_index_requested_columns(
@@ -97,10 +100,7 @@ def _normalize_ths_index_requested_columns(
             cs = "volume"
         raw_cols.append(cs)
 
-    if not any(str(c).lower() == "trade_date" for c in raw_cols):
-        raw_cols.insert(0, "trade_date")
-
-    return _dedupe_requested_columns(raw_cols)
+    return _dedupe_requested_columns(_ensure_trade_date_requested(raw_cols))
 
 
 def _build_ths_index_mysql_column_candidates(

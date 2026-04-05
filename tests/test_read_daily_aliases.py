@@ -180,6 +180,18 @@ def test_build_trade_date_where_clause_uses_inclusive_start_and_exclusive_end() 
     assert params == {"start_date": "20240102", "end_excl": "20240201"}
 
 
+def test_ensure_trade_date_requested_prepends_only_when_missing() -> None:
+    assert market_data._ensure_trade_date_requested(["close", "ts_code"]) == [
+        "trade_date",
+        "close",
+        "ts_code",
+    ]
+    assert market_data._ensure_trade_date_requested(["trade_date", "close"]) == [
+        "trade_date",
+        "close",
+    ]
+
+
 def test_build_mysql_select_query_appends_where_clause_only_when_present() -> None:
     assert market_data._build_mysql_select_query(
         table_ident="`AAA_SZ`",
