@@ -45,6 +45,17 @@ def test_read_ohlcv_mysql_fallback_drops_stock_name_when_column_missing() -> Non
     assert df["volume"].tolist() == [1000, 1200]
 
 
+def test_build_ohlcv_mysql_probe_columns_preserves_stock_name_then_volume_fallback_order() -> None:
+    assert market_data._build_ohlcv_mysql_probe_columns(
+        ["trade_date", "stock_code", "open", "high", "low", "close"]
+    ) == [
+        ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "volume"],
+        ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "vol"],
+        ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
+        ["trade_date", "stock_code", "open", "high", "low", "close", "vol"],
+    ]
+
+
 def test_read_ohlcv_mysql_fallback_promotes_vol_alias_to_volume() -> None:
     calls: list[list[str]] = []
 

@@ -1514,3 +1514,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.076s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 price cache 覆盖检查边界的一次低风险收口；没有增加系统复杂度，却把映射缓存与 signature 缓存的容错规则固定下来了
+
+- 2026-04-05 Batch DI completed
+  - `data/market_data.py` 已把 OHLCV MySQL 读取时的探测列序列收口到 `_build_ohlcv_mysql_probe_columns()`，避免 `read_ohlcv_from_mysql()` 继续内联维护“先尝试 `stock_name+volume`，再回退到 `stock_name+vol`，最后去掉 `stock_name`”的顺序
+  - `tests/test_read_ohlcv_fallback.py` 已补守卫：helper 会稳定生成四步探测序列，固定 `stock_name` 与 `volume/vol` 的优先级
+  - 本轮没有改变 OHLCV 主流程、没有新增读取 facade，也没有修改列缺失时的 fallback 语义；只是把已有探测序列构造逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `5 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.099s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 OHLCV 列探测边界的一次低风险收口；没有增加系统复杂度，却把探测顺序固定下来了

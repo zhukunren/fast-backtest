@@ -193,6 +193,18 @@ def _build_trade_date_where_clause(
     return where, params
 
 
+def _build_ohlcv_mysql_probe_columns(base_cols: list[str]) -> list[list[str]]:
+    candidates: list[list[str]] = []
+    for name_col in ["stock_name", None]:
+        for vol_col in ("volume", "vol"):
+            req_cols = list(base_cols)
+            if name_col:
+                req_cols.append(name_col)
+            req_cols.append(vol_col)
+            candidates.append(req_cols)
+    return candidates
+
+
 def read_daily_from_mysql(
     symbol_code: str,
     symbol_type: str = "stock",
@@ -469,36 +481,28 @@ def read_ohlcv_from_mysql(
         )
         return _finalize_ohlcv_frame(df, base_cols)
 
-    # 优先读取 stock_name，缺失时自动回退，不影响主流程。
-    name_candidates = ["stock_name", None]
-    vol_candidates = ("volume", "vol")
     last_key_error = None
     last_col_error: DataValidationError | None = None
-    for name_col in name_candidates:
-        for vol_col in vol_candidates:
-            req_cols = list(base_cols)
-            if name_col:
-                req_cols.append(name_col)
-            req_cols.append(vol_col)
-            try:
-                df = read_daily_from_mysql(
-                    symbol_code,
-                    symbol_type=symbol_type,
-                    start_date=start_date,
-                    end_date=end_date,
-                    columns=req_cols,
-                    cfg=cfg,
-                )
-                return _finalize_ohlcv_frame(df, base_cols)
-            except KeyError as exc:
-                last_key_error = exc
-                continue
-            except DataValidationError as exc:
-                msg = str(exc)
-                if ("查询列不存在" not in msg) and ("缺少列" not in msg):
-                    raise
-                last_col_error = exc
-                continue
+    for req_cols in _build_ohlcv_mysql_probe_columns(base_cols):
+        try:
+            df = read_daily_from_mysql(
+                symbol_code,
+                symbol_type=symbol_type,
+                start_date=start_date,
+                end_date=end_date,
+                columns=req_cols,
+                cfg=cfg,
+            )
+            return _finalize_ohlcv_frame(df, base_cols)
+        except KeyError as exc:
+            last_key_error = exc
+            continue
+        except DataValidationError as exc:
+            msg = str(exc)
+            if ("查询列不存在" not in msg) and ("缺少列" not in msg):
+                raise
+            last_col_error = exc
+            continue
 
     if last_key_error is not None:
         raise last_key_error
