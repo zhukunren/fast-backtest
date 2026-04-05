@@ -152,6 +152,39 @@ def test_ensure_nonempty_mysql_result_returns_frame_or_raises_with_context() -> 
         )
 
 
+def test_finalize_nonempty_mysql_trade_date_frame_reuses_empty_guard_and_normalizes_order() -> None:
+    df = market_data._finalize_nonempty_mysql_trade_date_frame(
+        pd.DataFrame(
+            {
+                "trade_date": ["2024-01-03", "2024-01-02"],
+                "close": [10.5, 10.0],
+            },
+            index=[9, 3],
+        ),
+        db_name="stock_data",
+        table_name="AAA_SZ",
+        code_label="symbol_code",
+        code_value="AAA.SZ",
+        start_date="20240101",
+        end_date="20240131",
+    )
+
+    assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
+    assert df["close"].tolist() == [10.0, 10.5]
+    assert isinstance(df.index, pd.RangeIndex)
+
+    with pytest.raises(market_data.PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
+        market_data._finalize_nonempty_mysql_trade_date_frame(
+            pd.DataFrame(),
+            db_name="stock_data",
+            table_name="AAA_SZ",
+            code_label="symbol_code",
+            code_value="AAA.SZ",
+            start_date="20240101",
+            end_date="20240131",
+        )
+
+
 def test_read_daily_mysql_normalizes_unsorted_trade_dates_and_resets_index() -> None:
     cfg = _make_cfg()
 

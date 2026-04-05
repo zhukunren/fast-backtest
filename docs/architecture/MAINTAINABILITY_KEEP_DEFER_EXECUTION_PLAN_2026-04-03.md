@@ -2074,3 +2074,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.082s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对批量预加载缺失处理入口的一次低风险收口；没有增加系统复杂度，却把跳过/重抛边界固定下来了
+
+- 2026-04-05 Batch FN completed
+  - `data/market_data.py` 已把 MySQL 行情结果的“非空守卫 + trade_date 归一化”收口到 `_finalize_nonempty_mysql_trade_date_frame()`，避免 `read_daily_from_mysql()` 与 `read_thsindex_daily_from_mysql()` 继续分别内联维护同一段收尾边界
+  - `tests/test_read_daily_aliases.py` 已补守卫：helper 会在非空结果上稳定按 `trade_date` 升序重排并重置索引，也会在空结果时继续保留完整上下文抛出 `PriceDataError`
+  - 本轮没有改变日线/THS 指数查询顺序、没有修改空结果报错语义、没有新增新的 MySQL 访问层；只是把既有结果收尾边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `25 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `8 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.085s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 行情结果收尾边界的一次低风险收口；没有增加系统复杂度，却把非空守卫与日期归一化入口固定下来了

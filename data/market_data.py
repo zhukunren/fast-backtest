@@ -381,6 +381,28 @@ def _ensure_nonempty_mysql_result(
     return df
 
 
+def _finalize_nonempty_mysql_trade_date_frame(
+    df: pd.DataFrame,
+    *,
+    db_name: str,
+    table_name: str,
+    code_label: str,
+    code_value: str,
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> pd.DataFrame:
+    df = _ensure_nonempty_mysql_result(
+        df,
+        db_name=db_name,
+        table_name=table_name,
+        code_label=code_label,
+        code_value=code_value,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    return _normalize_mysql_trade_date_frame(df)
+
+
 def _raise_mysql_query_error(
     *,
     exc: Exception,
@@ -562,7 +584,7 @@ def read_daily_from_mysql(
         wanted_cols=wanted_cols,
     )
 
-    df = _ensure_nonempty_mysql_result(
+    df = _finalize_nonempty_mysql_trade_date_frame(
         df,
         db_name=db_name,
         table_name=table_name,
@@ -571,7 +593,6 @@ def read_daily_from_mysql(
         start_date=start_date,
         end_date=end_date,
     )
-    df = _normalize_mysql_trade_date_frame(df)
     return _finalize_daily_frame(df)
 
 
@@ -624,7 +645,7 @@ def read_thsindex_daily_from_mysql(
         params=params,
     )
 
-    df = _ensure_nonempty_mysql_result(
+    df = _finalize_nonempty_mysql_trade_date_frame(
         df,
         db_name=db_name,
         table_name=used_table_name,
@@ -633,7 +654,6 @@ def read_thsindex_daily_from_mysql(
         start_date=start_date,
         end_date=end_date,
     )
-    df = _normalize_mysql_trade_date_frame(df)
 
     return _finalize_ths_index_daily_frame(df, used_columns)
 
