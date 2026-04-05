@@ -803,16 +803,11 @@ def preload_ohlcv_frames(
     so the historical per-stock skip behavior stays intact.
     """
     cache: dict[str, pd.DataFrame] = {}
-    iterator = symbol_codes
-    if show_progress:
-        from tqdm import tqdm
-
-        iterator = tqdm(
-            symbol_codes,
-            desc=progress_desc or "Preload",
-            unit="stock",
-            dynamic_ncols=True,
-        )
+    iterator = _build_preload_ohlcv_iterator(
+        symbol_codes,
+        progress_desc=progress_desc,
+        show_progress=show_progress,
+    )
     for code in _iter_unique_nonempty_symbol_codes(iterator):
         frame = _read_preload_ohlcv_frame(
             code,
@@ -825,6 +820,25 @@ def preload_ohlcv_frames(
         if frame is not None:
             cache[code] = frame
     return cache
+
+
+def _build_preload_ohlcv_iterator(
+    symbol_codes: Iterable[str],
+    *,
+    progress_desc: str | None,
+    show_progress: bool,
+):
+    if not show_progress:
+        return symbol_codes
+
+    from tqdm import tqdm
+
+    return tqdm(
+        symbol_codes,
+        desc=progress_desc or "Preload",
+        unit="stock",
+        dynamic_ncols=True,
+    )
 
 
 def _read_preload_ohlcv_frame(

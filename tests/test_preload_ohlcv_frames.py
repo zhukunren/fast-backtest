@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import ModuleType
 import sys
 from unittest.mock import patch
 
@@ -10,7 +11,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.exceptions import PriceDataError
-from data.market_data import _iter_unique_nonempty_symbol_codes, _read_preload_ohlcv_frame, preload_ohlcv_frames
+from data.market_data import (
+    _build_preload_ohlcv_iterator,
+    _iter_unique_nonempty_symbol_codes,
+    _read_preload_ohlcv_frame,
+    preload_ohlcv_frames,
+)
 
 
 def _make_df(code: str) -> pd.DataFrame:
@@ -88,3 +94,34 @@ def test_read_preload_ohlcv_frame_skips_or_reraises_missing_reads_by_flag() -> N
                 cfg=None,
                 allow_missing=False,
             )
+
+
+def test_build_preload_ohlcv_iterator_wraps_tqdm_only_when_requested(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+    fake_tqdm = ModuleType("tqdm")
+
+    def _fake_tqdm(symbol_codes, **kwargs):
+        calls.append({"codes": list(symbol_codes), **kwargs})
+        return ["wrapped"]
+
+    fake_tqdm.tqdm = _fake_tqdm
+    monkeypatch.setitem(sys.modules, "tqdm", fake_tqdm)
+
+    raw_codes = ["AAA.SZ", "BBB.SZ"]
+    assert _build_preload_ohlcv_iterator(raw_codes, progress_desc=None, show_progress=False) is raw_codes
+
+    wrapped = _build_preload_ohlcv_iterator(
+        raw_codes,
+        progress_desc="Warmup",
+        show_progress=True,
+    )
+
+    assert wrapped == ["wrapped"]
+    assert calls == [
+        {
+            "codes": ["AAA.SZ", "BBB.SZ"],
+            "desc": "Warmup",
+            "unit": "stock",
+            "dynamic_ncols": True,
+        }
+    ]
