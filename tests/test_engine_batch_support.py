@@ -18,6 +18,7 @@ from backtest.engine_batch_support import (
     _filter_stock_industry_frame_by_codes,
     _build_stock_industry_map_from_df,
     _format_missing_price_cache_coverage_message,
+    _format_thread_backend_mysql_guard_message,
     _load_stock_industry_map,
     _mapping_price_cache_codes,
     _missing_price_cache_codes,
@@ -287,6 +288,15 @@ def test_format_missing_price_cache_coverage_message_caps_sample_to_first_five_c
     assert _format_missing_price_cache_coverage_message(
         ["AAA.SZ", "BBB.SZ", "CCC.SZ", "DDD.SZ", "EEE.SZ", "FFF.SZ"]
     ) == "price_cache 未覆盖全部股票（缺失 6 支，sample=AAA.SZ, BBB.SZ, CCC.SZ, DDD.SZ, EEE.SZ）"
+
+
+def test_format_thread_backend_mysql_guard_message_preserves_coverage_context() -> None:
+    msg = _format_thread_backend_mysql_guard_message("price_cache 未覆盖全部股票（缺失 2 支，sample=AAA.SZ, BBB.SZ）")
+
+    assert "backend=threading" in msg
+    assert "缺失 2 支" in msg
+    assert "pool_size=1, max_overflow=0" in msg
+    assert msg.endswith("或将 n_jobs=1。")
 
 
 def test_thread_backend_coverage_message_handles_missing_or_unprovable_cache() -> None:

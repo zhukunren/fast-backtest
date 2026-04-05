@@ -208,6 +208,17 @@ def _format_missing_price_cache_coverage_message(missing_codes: list[str]) -> st
     return f"price_cache 未覆盖全部股票（缺失 {len(missing_codes)} 支，sample={sample}）"
 
 
+def _format_thread_backend_mysql_guard_message(coverage_msg: str) -> str:
+    return (
+        "检测到 n_jobs>1 且 backend=threading，但 "
+        f"{coverage_msg}，worker 仍可能回退到 MySQL 实时读取。"
+        "当前 data/mysql_support 将 SQLAlchemy engine 固定为 "
+        "pool_size=1, max_overflow=0，多线程会共享单连接池并导致读取近似串行；"
+        "已显式回退串行模式。建议保留 loky，或预加载完整 SharedPriceFrameCache/price_cache，"
+        "或将 n_jobs=1。"
+    )
+
+
 def _thread_backend_coverage_message(
     *,
     price_cache: object | None,
@@ -241,14 +252,7 @@ def _thread_backend_mysql_guard_message(
     if coverage_msg is None:
         return None
 
-    return (
-        "检测到 n_jobs>1 且 backend=threading，但 "
-        f"{coverage_msg}，worker 仍可能回退到 MySQL 实时读取。"
-        "当前 data/mysql_support 将 SQLAlchemy engine 固定为 "
-        "pool_size=1, max_overflow=0，多线程会共享单连接池并导致读取近似串行；"
-        "已显式回退串行模式。建议保留 loky，或预加载完整 SharedPriceFrameCache/price_cache，"
-        "或将 n_jobs=1。"
-    )
+    return _format_thread_backend_mysql_guard_message(coverage_msg)
 
 
 def _resolve_parallel_backend(
