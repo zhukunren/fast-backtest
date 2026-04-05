@@ -1484,3 +1484,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对批量回测股票代码规范化边界的一次低风险收口；没有增加系统复杂度，却减少了重复字符串处理和分散实现
+
+- 2026-04-05 Batch DF completed
+  - `data/market_data.py` 已把 daily/THS 两条 MySQL 读取路径共用的时间窗 SQL 条件拼装收口到 `_build_trade_date_where_clause()`，避免继续分别内联维护 `start_date>=` / `end_date<next_day` 规则
+  - `tests/test_read_daily_aliases.py` 已补守卫：helper 会稳定生成“起始日含当日、结束日按次日排他”的 SQL 条件与参数，固定 `20240131 -> end_excl=20240201` 的边界
+  - 本轮没有改变 MySQL 查询路径、没有新增 query builder 层，也没有修改现有时间过滤语义；只是把已有 where 条件构造逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `5 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `5 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.086s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 时间窗查询边界的一次低风险收口；没有增加系统复杂度，却把时间过滤参数的生成规则固定下来了

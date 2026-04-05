@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from data import market_data
 from data.market_data import DataSourceError, read_daily_from_mysql
 
 
@@ -114,3 +115,13 @@ def test_read_daily_mysql_normalizes_unsorted_trade_dates_and_resets_index() -> 
     assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
     assert df["close"].tolist() == [10.0, 10.5]
     assert isinstance(df.index, pd.RangeIndex)
+
+
+def test_build_trade_date_where_clause_uses_inclusive_start_and_exclusive_end() -> None:
+    where, params = market_data._build_trade_date_where_clause(
+        pd.Timestamp("2024-01-02"),
+        pd.Timestamp("2024-01-31"),
+    )
+
+    assert where == ["`trade_date` >= :start_date", "`trade_date` < :end_excl"]
+    assert params == {"start_date": "20240102", "end_excl": "20240201"}

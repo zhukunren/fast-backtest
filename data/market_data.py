@@ -173,6 +173,21 @@ def _normalize_mysql_trade_date_frame(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _build_trade_date_where_clause(
+    start_ts: pd.Timestamp | None,
+    end_ts: pd.Timestamp | None,
+) -> tuple[list[str], dict[str, str]]:
+    where: list[str] = []
+    params: dict[str, str] = {}
+    if start_ts is not None:
+        where.append("`trade_date` >= :start_date")
+        params["start_date"] = start_ts.strftime("%Y%m%d")
+    if end_ts is not None:
+        where.append("`trade_date` < :end_excl")
+        params["end_excl"] = (end_ts + pd.Timedelta(days=1)).strftime("%Y%m%d")
+    return where, params
+
+
 def read_daily_from_mysql(
     symbol_code: str,
     symbol_type: str = "stock",
@@ -214,15 +229,7 @@ def read_daily_from_mysql(
         cols_sql = ", ".join([_quote_sql_identifier(c, kind="column") for c in wanted_cols])
 
     query = f"SELECT {cols_sql} FROM {table_ident}"
-    where: list[str] = []
-    params: dict[str, str] = {}
-    if start_ts is not None:
-        where.append("`trade_date` >= :start_date")
-        params["start_date"] = start_ts.strftime("%Y%m%d")
-    if end_ts is not None:
-        end_excl = (end_ts + pd.Timedelta(days=1)).strftime("%Y%m%d")
-        where.append("`trade_date` < :end_excl")
-        params["end_excl"] = end_excl
+    where, params = _build_trade_date_where_clause(start_ts, end_ts)
     if where:
         query += " WHERE " + " AND ".join(where)
 
@@ -303,15 +310,7 @@ def read_thsindex_daily_from_mysql(
 
     col_candidates = _build_ths_index_mysql_column_candidates(columns)
 
-    where: list[str] = []
-    params: dict[str, str] = {}
-    if start_ts is not None:
-        where.append("`trade_date` >= :start_date")
-        params["start_date"] = start_ts.strftime("%Y%m%d")
-    if end_ts is not None:
-        end_excl = (end_ts + pd.Timedelta(days=1)).strftime("%Y%m%d")
-        where.append("`trade_date` < :end_excl")
-        params["end_excl"] = end_excl
+    where, params = _build_trade_date_where_clause(start_ts, end_ts)
 
     def _build_query(tname: str, cols_sql: str) -> str:
         table_ident = _quote_sql_identifier(tname, kind="table", allow_dot=True)
