@@ -7,6 +7,12 @@
 1. 把 2026-04-04 这轮“技术债清单”先做一遍审计，区分“真实存在 / 部分成立 / 已过时”。
 2. 在“**不增加系统复杂度**、**默认性能余量紧张**”前提下，给出可以逐步落地的低风险执行顺序。
 
+当前状态（2026-04-06）：
+
+- 本轮低风险清债主线已完成尾扫并归档。
+- 本文现同时承担两类角色：审计结论记录，以及这条低风险执行线的归档/延期清单。
+- 后续若继续处理剩余大债，应另开新执行线，不再沿用本文继续做边际收益很低的微型提炼。
+
 ---
 
 ## 1. 本轮硬约束
@@ -803,4 +809,31 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 111` 已完成：
   - `tests/test_preload_ohlcv_frames.py` 与 `tests/test_read_ohlcv_fallback.py` 已复用 `tests_support.local_data.build_price_frame()`，把预加载与 OHLCV fallback 测试里残余的重复价格夹具统一到既有 helper。
   - `tests/test_preload_ohlcv_frames.py`、`tests/test_read_ohlcv_fallback.py` 与 `tests/test_tests_support_helpers.py` 已继续补守卫：既验证共享 helper 的日期/列顺序契约，也覆盖预加载缺失跳过与 OHLCV 列候选回退行为不变。
-- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` / `Batch CQ` / `Batch CR` / `Batch CS` / `Batch CT` / `Batch CU` / `Batch CV` / `Batch CW` / `Batch CX` / `Batch CY` / `Batch CZ` / `Batch DA` / `Batch DB` / `Batch DC` / `Batch DD` / `Batch DE` / `Batch DF` / `Batch DG` / `Batch DH` / `Batch DI` / `Batch DJ` / `Batch DK` / `Batch DL` / `Batch DM` / `Batch DN` / `Batch DO` / `Batch DP` / `Batch DQ` / `Batch DR` / `Batch DS` / `Batch DT` / `Batch DU` / `Batch DV` / `Batch DW` / `Batch DX` / `Batch DY` / `Batch DZ` / `Batch EA` / `Batch EB` / `Batch EC` / `Batch ED` / `Batch EE` / `Batch EF` / `Batch EG` / `Batch EH` / `Batch EI` / `Batch EJ` / `Batch EK` / `Batch EL` / `Batch EM` / `Batch EN` / `Batch EO` / `Batch EP` / `Batch EQ` / `Batch ER` / `Batch ES` / `Batch ET` / `Batch EU` / `Batch EV` / `Batch EW` / `Batch EX` / `Batch EY` / `Batch EZ` / `Batch FA` / `Batch FB` / `Batch FC` / `Batch FD` / `Batch FE` / `Batch FG` / `Batch FH` / `Batch FI` / `Batch FJ` / `Batch FK` / `Batch FL` / `Batch FM` / `Batch FN` / `Batch FO` / `Batch FP` / `Batch FQ` / `Batch FR` / `Batch FS` / `Batch FT` 记录为准。
+- `Batch 112` 已完成：
+  - 已对这条低风险清债主线做归档盘点：把已完成范围、明确延期范围和停线原因收口为文档结论，避免后续继续把零散 tail-sweep helper 提炼误当成“仍有一整条低风险主线待做”。
+  - 本批次只改文档，不再触碰运行时代码；验证缩小为 `python -m pytest tests/test_documentation_contracts.py -q`。
+
+## 10. 低风险清债主线归档（2026-04-06）
+
+### 10.1 已完成范围
+
+- 测试与文档债已经完成首轮系统性收口：`tests_support` 环境变量 helper、本地样本写盘 helper、离线 smoke 支撑、文档索引/契约守卫都已补齐。
+- 运行时边界守卫已经补到“可控但不重构”的程度：`runtime_reset`、strategy loader 安全边界、Web progress state、若干缓存/reset 行为都已有明确说明和 targeted tests。
+- 低风险单文件 helper 收口已经覆盖本轮最值得做的重复点：`config`、`data`、`engine_batch_support`、`engine_one_stock_data`、测试夹具和若干错误/提示拼装逻辑都已完成小步整理并逐批验证。
+- 测试侧残余的 OHLCV 样板代码已经完成尾扫：`build_price_frame()` 现已覆盖本轮仍值得统一的主要价格夹具入口。
+
+### 10.2 明确延期范围
+
+- 不在本线继续处理运行时全局状态与缓存框架替换；`config/app_config.py`、`core/reset_registry.py`、`core/market_timing.py`、`backtest/signal/board_cache.py`、`web/library.py` 相关问题继续保留在计划中，但不做统一框架化改造。
+- 不在本线继续处理 `backtest/engine_batch.py`、`backtest/engine_batch_worker.py` 的并发主链重整，也不在本线合并 `core/shared_price_cache.py` 与 `core/price_cache.py`。
+- 不在本线继续深拆 `backtest/allocation/allocator.py`、`backtest/netvalue/positions.py`、`backtest/signal/processor.py` 这类热路径大文件；后续若推进，必须以新主线单独立项。
+- 不在本线继续重编排 `ai/iteration_engine.py`、LLM client/provider 边界、`_fallback_direct_code` 或 `<editable>` 模板版本化；这些都属于中高风险结构债。
+- 不在本线继续做 diagnostics 自动清理、配置默认值中心化、JIT 收益量化、`.copy()`/CSV I/O 的系统性性能专项；这些仍保留在 backlog，但超出本轮“低风险 + 不增复杂度”的边界。
+
+### 10.3 停线原因
+
+- 到 `Batch 111` 为止，剩余还能继续做的提炼多数已经变成非常局部、非常细碎的重复点；继续抽 helper 的收益开始明显低于新增跳转和认知成本。
+- 本轮约束始终是“默认性能余量紧张、不能增加系统复杂度”；在这个前提下，继续推进大文件拆分或统一抽象的风险已经超过收益。
+- 因此本轮最合理的结束方式不是“把所有债都做完”，而是把低风险可验证部分收干净，然后把剩余大债明确留在计划里等待新主线处理。
+
+- 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` / `Batch CQ` / `Batch CR` / `Batch CS` / `Batch CT` / `Batch CU` / `Batch CV` / `Batch CW` / `Batch CX` / `Batch CY` / `Batch CZ` / `Batch DA` / `Batch DB` / `Batch DC` / `Batch DD` / `Batch DE` / `Batch DF` / `Batch DG` / `Batch DH` / `Batch DI` / `Batch DJ` / `Batch DK` / `Batch DL` / `Batch DM` / `Batch DN` / `Batch DO` / `Batch DP` / `Batch DQ` / `Batch DR` / `Batch DS` / `Batch DT` / `Batch DU` / `Batch DV` / `Batch DW` / `Batch DX` / `Batch DY` / `Batch DZ` / `Batch EA` / `Batch EB` / `Batch EC` / `Batch ED` / `Batch EE` / `Batch EF` / `Batch EG` / `Batch EH` / `Batch EI` / `Batch EJ` / `Batch EK` / `Batch EL` / `Batch EM` / `Batch EN` / `Batch EO` / `Batch EP` / `Batch EQ` / `Batch ER` / `Batch ES` / `Batch ET` / `Batch EU` / `Batch EV` / `Batch EW` / `Batch EX` / `Batch EY` / `Batch EZ` / `Batch FA` / `Batch FB` / `Batch FC` / `Batch FD` / `Batch FE` / `Batch FG` / `Batch FH` / `Batch FI` / `Batch FJ` / `Batch FK` / `Batch FL` / `Batch FM` / `Batch FN` / `Batch FO` / `Batch FP` / `Batch FQ` / `Batch FR` / `Batch FS` / `Batch FT` / `Batch FU` 记录为准。

@@ -11,6 +11,7 @@
 - 保留低风险、可验证、能直接改善代码理解成本的改造。
 - 延期高抽象、高框架化、会明显增加复杂度的改造。
 - 热路径与主执行链优先保持稳定，不为“看起来更分层”而新增层级。
+- 截至 2026-04-06，本轮低风险技术债清扫已完成尾扫并归档；后续只保留计划跟踪，不再继续做边际收益很低的微型提炼。
 
 ---
 
@@ -2144,3 +2145,10 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对测试侧 OHLCV 价格夹具重复代码的最后一轮低风险尾扫；没有增加系统复杂度，也避免把进一步提炼推进到过度设计
+
+- 2026-04-06 Batch FU completed
+  - 已在 `docs/architecture/TECH_DEBT_REMEDIATION_PLAN_2026-04-04.md` 内补充本轮低风险清债主线的归档结论，集中盘点“已完成范围 / 明确延期范围 / 停线原因”，把执行文档从进行中 checklist 收口为可追溯执行记录
+  - 本轮明确确认停线条件已触发：继续往下做只剩零散、局部、边际收益很低的微型 helper 提炼，再推进会开始增加跳转成本并逼近过度设计
+  - 本轮继续保留在计划内但不在本线处理的大债包括：运行时全局状态与缓存框架替换、`engine_batch`/worker 并发主链整理、`allocator`/`netvalue`/`signal` 热路径深拆、`ai/iteration_engine.py` 重编排、策略模板版本化、diagnostics 自动清理，以及配置默认值/性能遗留的一次性中心化改造
+  - 本轮只变更文档，不触碰运行时代码；验证按文档批次缩小为 `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 结论：这条低风险清债线到此归档收线；后续如要继续推进，应另开新主线处理中高风险但收益明确的问题，而不是继续在当前主线里做碎片化提炼
