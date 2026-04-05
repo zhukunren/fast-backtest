@@ -217,6 +217,15 @@ def _build_trade_date_where_clause(
     return where, params
 
 
+def _build_trade_date_query_window(
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> tuple[list[str], dict[str, str]]:
+    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
+    return _build_trade_date_where_clause(start_ts, end_ts)
+
+
 def _build_mysql_select_query(
     *,
     table_ident: str,
@@ -443,9 +452,6 @@ def read_daily_from_mysql(
         code_value=symbol_code,
     )
 
-    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
-    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
-
     wanted_cols: list[str] | None = None
     cols_sql = "*"
     if columns is not None:
@@ -453,7 +459,7 @@ def read_daily_from_mysql(
             _normalize_daily_requested_columns(columns)
         )
 
-    where, params = _build_trade_date_where_clause(start_ts, end_ts)
+    where, params = _build_trade_date_query_window(start_date, end_date)
     query = _build_mysql_select_query(
         table_ident=table_ident,
         cols_sql=cols_sql,
@@ -523,12 +529,9 @@ def read_thsindex_daily_from_mysql(
         code_value=ths_index_code,
     )
 
-    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
-    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
-
     col_candidates = _build_ths_index_mysql_column_candidates(columns)
 
-    where, params = _build_trade_date_where_clause(start_ts, end_ts)
+    where, params = _build_trade_date_query_window(start_date, end_date)
 
     def _build_query(tname: str, cols_sql: str) -> str:
         table_ident = _quote_sql_identifier(tname, kind="table", allow_dot=True)

@@ -1964,3 +1964,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.091s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 `select_time()` 的 DatetimeIndex 路径的一次低风险收口；没有增加系统复杂度，却把索引过滤入口固定下来了
+
+- 2026-04-05 Batch FB completed
+  - `data/market_data.py` 已把字符串起止日期解析与 SQL `WHERE` 片段构造收口到 `_build_trade_date_query_window()`，避免 `read_daily_from_mysql()` 与 `read_thsindex_daily_from_mysql()` 继续分别内联维护“解析 `start_date/end_date` 后再构造 `trade_date` 查询条件”的同一边界
+  - `tests/test_read_daily_aliases.py` 已补守卫：helper 会稳定兼容 `YYYY-MM-DD` 与 `YYYYMMDD` 两种输入，并产出一致的 `start_date/end_excl` 查询参数
+  - 本轮没有改变 SQL 条件语义、没有修改 `trade_date` 的闭开区间规则、没有新增新的查询层；只是把既有时间窗解析边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `23 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `7 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.063s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对行情 SQL 时间窗入口的一次低风险收口；没有增加系统复杂度，却把查询参数构造入口固定下来了

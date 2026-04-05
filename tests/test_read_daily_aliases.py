@@ -197,6 +197,13 @@ def test_build_trade_date_where_clause_uses_inclusive_start_and_exclusive_end() 
     assert params == {"start_date": "20240102", "end_excl": "20240201"}
 
 
+def test_build_trade_date_query_window_parses_supported_date_strings() -> None:
+    where, params = market_data._build_trade_date_query_window("2024-01-02", "20240131")
+
+    assert where == ["`trade_date` >= :start_date", "`trade_date` < :end_excl"]
+    assert params == {"start_date": "20240102", "end_excl": "20240201"}
+
+
 def test_ensure_trade_date_requested_prepends_only_when_missing() -> None:
     assert market_data._ensure_trade_date_requested(["close", "ts_code"]) == [
         "trade_date",
