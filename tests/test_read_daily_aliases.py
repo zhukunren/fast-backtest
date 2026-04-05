@@ -117,6 +117,27 @@ def test_read_daily_mysql_normalizes_unsorted_trade_dates_and_resets_index() -> 
     assert isinstance(df.index, pd.RangeIndex)
 
 
+def test_read_daily_mysql_promotes_vol_alias_to_volume() -> None:
+    cfg = _make_cfg()
+
+    def _fake_read_sql(query, con=None, params=None):
+        return pd.DataFrame(
+            {
+                "trade_date": ["2024-01-02"],
+                "vol": [1234],
+                "close": [10.5],
+            }
+        )
+
+    with patch("data.market_data._get_mysql_engine", return_value=object()), patch(
+        "data.market_data.pd.read_sql", side_effect=_fake_read_sql
+    ):
+        df = read_daily_from_mysql("AAA.SZ", columns=["close", "vol"], cfg=cfg)
+
+    assert df["volume"].tolist() == [1234]
+    assert df["vol"].tolist() == [1234]
+
+
 def test_build_trade_date_where_clause_uses_inclusive_start_and_exclusive_end() -> None:
     where, params = market_data._build_trade_date_where_clause(
         pd.Timestamp("2024-01-02"),

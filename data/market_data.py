@@ -148,14 +148,19 @@ def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[list[str]]) ->
 
 
 def _finalize_ohlcv_frame(df: pd.DataFrame, base_cols: list[str]) -> pd.DataFrame:
-    if "volume" not in df.columns and "vol" in df.columns:
-        df["volume"] = df["vol"]
+    df = _promote_volume_alias_column(df)
 
     keep_cols = [c for c in base_cols if c in df.columns]
     for name in ("stock_name", "volume", "vol"):
         if name in df.columns and name not in keep_cols:
             keep_cols.append(name)
     return df.loc[:, keep_cols]
+
+
+def _promote_volume_alias_column(df: pd.DataFrame) -> pd.DataFrame:
+    if "volume" not in df.columns and "vol" in df.columns:
+        df["volume"] = df["vol"]
+    return df
 
 
 def _normalize_mysql_trade_date_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -262,8 +267,7 @@ def read_daily_from_mysql(
 
     if "ts_code" in df.columns:
         df.rename(columns={"ts_code": "stock_code"}, inplace=True)
-    if "vol" in df.columns and "volume" not in df.columns:
-        df["volume"] = df["vol"]
+    df = _promote_volume_alias_column(df)
     return df
 
 
@@ -397,8 +401,7 @@ def read_thsindex_daily_from_mysql(
     df = _normalize_mysql_trade_date_frame(df)
 
     df = _normalize_ths_index_code_column(df)
-    if "vol" in df.columns and "volume" not in df.columns:
-        df["volume"] = df["vol"]
+    df = _promote_volume_alias_column(df)
     return _select_ths_index_columns(df, used_columns)
 
 
