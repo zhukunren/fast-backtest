@@ -2014,3 +2014,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.062s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 OHLCV MySQL 列探测边界的一次低风险收口；没有增加系统复杂度，却把缺列回退入口固定下来了
+
+- 2026-04-05 Batch FH completed
+  - `data/universe_utils.py` 已把 Tushare `stock_basic` 远端读取收口到 `_read_tushare_stock_basic()`，避免 `get_all_stocks()` 继续内联维护“导入 tushare、按 token 选择 `pro_api()`、请求 `stock_basic`、debug 打印、别名收口”的整段远端路径
+  - `tests/test_stock_basic_local.py` 已补守卫：当 `cfg.tushare.token` 为空时，远端读取会稳定调用无参 `ts.pro_api()`，同时继续把 `ts_code/name` 收口为 `stock_code/stock_name`
+  - 本轮没有改变本地 `stock_basic.csv` 优先级、没有修改 Tushare 请求字段、没有新增新的股票池抽象层；只是把既有远端读取边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_stock_basic_local.py -q` -> `6 passed`；`python -m pytest tests/test_engine_batch_support.py -q` -> `21 passed`；`python -m pytest tests/test_select_time_contract.py -q` -> `6 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.073s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 `stock_basic` 远端读取入口的一次低风险收口；没有增加系统复杂度，却把 token 选择与远端别名收口边界固定下来了

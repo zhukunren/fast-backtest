@@ -111,3 +111,40 @@ def test_get_all_stocks_tushare_reuses_stock_basic_alias_promotion() -> None:
     assert df.columns.tolist() == ["stock_code", "stock_name", "industry"]
     assert df["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ"]
     assert df["stock_name"].tolist() == ["AAA", "BBB"]
+
+
+def test_get_all_stocks_tushare_without_token_uses_default_client() -> None:
+    seen_token: list[object] = []
+
+    class _FakePro:
+        def stock_basic(self, **kwargs):
+            assert kwargs["fields"] == "ts_code,symbol,name,area,industry,list_date"
+            return pd.DataFrame(
+                {
+                    "ts_code": ["AAA.SZ"],
+                    "name": ["AAA"],
+                    "industry": ["计算机"],
+                }
+            )
+
+    fake_tushare = ModuleType("tushare")
+
+    def _fake_pro_api(token=None):
+        seen_token.append(token)
+        return _FakePro()
+
+    fake_tushare.pro_api = _fake_pro_api
+    cfg = SimpleNamespace(
+        tushare=SimpleNamespace(token=""),
+        performance=SimpleNamespace(debug_stock_list=False),
+    )
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("data.universe_utils._get_local_data_dir", lambda: None)
+        mp.setitem(sys.modules, "tushare", fake_tushare)
+        df = get_all_stocks(cfg=cfg)
+
+    assert seen_token == [None]
+    assert df.columns.tolist() == ["stock_code", "stock_name", "industry"]
+    assert df["stock_code"].tolist() == ["AAA.SZ"]
+    assert df["stock_name"].tolist() == ["AAA"]

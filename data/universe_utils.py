@@ -95,18 +95,7 @@ def _select_time_from_datetime_index(
     return df.loc[(idx >= start) & (idx <= end)]
 
 
-def get_all_stocks(*, cfg=None) -> pd.DataFrame:
-    """
-    Get all A-share stocks from local source or Tushare.
-    """
-    local_dir = _get_local_data_dir()
-    if local_dir is not None:
-        path = local_dir / "stock_basic.csv"
-        if not path.exists():
-            raise DataSourceError(f"本地 stock_basic.csv 不存在: {path}")
-        return _normalize_local_stock_basic_frame(pd.read_csv(path), path=path)
-
-    cfg = cfg or get_config()
+def _read_tushare_stock_basic(*, cfg) -> pd.DataFrame:
     token = cfg.tushare.token
     try:
         import tushare as ts
@@ -129,6 +118,21 @@ def get_all_stocks(*, cfg=None) -> pd.DataFrame:
         print(data)
 
     return _finalize_stock_basic_aliases(data)
+
+
+def get_all_stocks(*, cfg=None) -> pd.DataFrame:
+    """
+    Get all A-share stocks from local source or Tushare.
+    """
+    local_dir = _get_local_data_dir()
+    if local_dir is not None:
+        path = local_dir / "stock_basic.csv"
+        if not path.exists():
+            raise DataSourceError(f"本地 stock_basic.csv 不存在: {path}")
+        return _normalize_local_stock_basic_frame(pd.read_csv(path), path=path)
+
+    cfg = cfg or get_config()
+    return _read_tushare_stock_basic(cfg=cfg)
 
 
 def select_time(
