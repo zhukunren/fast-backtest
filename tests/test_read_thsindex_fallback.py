@@ -65,6 +65,24 @@ def test_thsindex_daily_table_candidates_preserve_primary_then_underscore_fallba
     assert market_data._ths_index_daily_table_candidates("883300_TI") == ["883300_TI"]
 
 
+def test_finalize_thsindex_daily_frame_normalizes_code_and_promotes_volume() -> None:
+    df = market_data._finalize_ths_index_daily_frame(
+        pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02"]),
+                "ts_code": ["883300.TI"],
+                "close": [10.6],
+                "vol": [1000],
+            }
+        ),
+        ["trade_date", "ths_index_code", "close", "volume"],
+    )
+
+    assert df.columns.tolist() == ["trade_date", "ths_index_code", "close", "volume"]
+    assert df["ths_index_code"].tolist() == ["883300.TI"]
+    assert df["volume"].tolist() == [1000]
+
+
 def test_read_thsindex_mysql_fallback_promotes_vol_to_canonical_volume() -> None:
     cfg = SimpleNamespace(mysql=SimpleNamespace(ths_index_db="ths_index_daily"))
     queries: list[str] = []

@@ -147,6 +147,15 @@ def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[list[str]]) ->
     return df.loc[:, wanted].copy()
 
 
+def _finalize_ths_index_daily_frame(
+    df: pd.DataFrame,
+    columns: Optional[list[str]],
+) -> pd.DataFrame:
+    df = _normalize_ths_index_code_column(df)
+    df = _promote_volume_alias_column(df)
+    return _select_ths_index_columns(df, columns)
+
+
 def _finalize_ohlcv_frame(df: pd.DataFrame, base_cols: list[str]) -> pd.DataFrame:
     df = _promote_volume_alias_column(df)
 
@@ -335,8 +344,7 @@ def read_thsindex_daily_from_mysql(
             end_date=end_date,
             columns=None,
         )
-        df = _normalize_ths_index_code_column(df)
-        return _select_ths_index_columns(df, columns)
+        return _finalize_ths_index_daily_frame(df, columns)
 
     table_candidates = _ths_index_daily_table_candidates(ths_index_code)
     table_name = table_candidates[0]
@@ -438,9 +446,7 @@ def read_thsindex_daily_from_mysql(
 
     df = _normalize_mysql_trade_date_frame(df)
 
-    df = _normalize_ths_index_code_column(df)
-    df = _promote_volume_alias_column(df)
-    return _select_ths_index_columns(df, used_columns)
+    return _finalize_ths_index_daily_frame(df, used_columns)
 
 
 def read_thsindex_member_from_mysql(ths_index_code: str, *, cfg=None) -> pd.DataFrame:

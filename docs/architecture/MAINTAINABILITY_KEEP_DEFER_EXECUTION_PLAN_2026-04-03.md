@@ -1564,3 +1564,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.124s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 MySQL 错误识别边界的一次低风险收口；没有增加系统复杂度，却把缺表/缺列/列缺失校验的判定规则固定下来了
+
+- 2026-04-05 Batch DN completed
+  - `data/market_data.py` 已把 THS 指数日线读取完成前的收尾逻辑收口到 `_finalize_ths_index_daily_frame()`，统一 `ts_code/stock_code -> ths_index_code` 归一化、`vol -> volume` 提升与最终列选择
+  - `tests/test_read_thsindex_fallback.py` 已补守卫：helper 会稳定把 `ts_code + vol` 输入收口成 `ths_index_code + volume` 输出；`tests/test_thsindex_local_source.py` 回归继续覆盖本地数据源路径不变
+  - 本轮没有改变 THS 日线读取主流程、没有新增数据源 facade，也没有修改本地/MySQL fallback 语义；只是把已有收尾逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `6 passed`；`python -m pytest tests/test_thsindex_local_source.py -q` -> `2 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 THS 日线收尾边界的一次低风险收口；没有增加系统复杂度，却把 code/volume 归一化和最终列选择规则固定下来了
