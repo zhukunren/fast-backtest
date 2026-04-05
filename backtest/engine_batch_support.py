@@ -201,6 +201,13 @@ def _missing_price_cache_codes(
     )
 
 
+def _format_missing_price_cache_coverage_message(missing_codes: list[str]) -> str | None:
+    if not missing_codes:
+        return None
+    sample = ", ".join(missing_codes[:5])
+    return f"price_cache 未覆盖全部股票（缺失 {len(missing_codes)} 支，sample={sample}）"
+
+
 def _thread_backend_coverage_message(
     *,
     price_cache: object | None,
@@ -212,10 +219,7 @@ def _thread_backend_coverage_message(
 
     if available_codes is not None:
         missing_codes = _missing_price_cache_codes(stock_code_list, available_codes)
-        if not missing_codes:
-            return None
-        sample = ", ".join(missing_codes[:5])
-        return f"price_cache 未覆盖全部股票（缺失 {len(missing_codes)} 支，sample={sample}）"
+        return _format_missing_price_cache_coverage_message(missing_codes)
     if price_cache is None:
         return "未提供 price_cache"
     return f"无法证明 {type(price_cache).__name__} 已覆盖全部股票"

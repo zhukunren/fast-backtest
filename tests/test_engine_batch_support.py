@@ -17,6 +17,7 @@ from backtest.engine_batch_support import (
     _backtest_stock_code_list,
     _filter_stock_industry_frame_by_codes,
     _build_stock_industry_map_from_df,
+    _format_missing_price_cache_coverage_message,
     _load_stock_industry_map,
     _mapping_price_cache_codes,
     _missing_price_cache_codes,
@@ -279,6 +280,13 @@ def test_thread_backend_coverage_message_reports_missing_cache_coverage_sample()
     )
 
     assert coverage_msg == "price_cache 未覆盖全部股票（缺失 2 支，sample=BBB.SZ, CCC.SZ）"
+
+
+def test_format_missing_price_cache_coverage_message_caps_sample_to_first_five_codes() -> None:
+    assert _format_missing_price_cache_coverage_message([]) is None
+    assert _format_missing_price_cache_coverage_message(
+        ["AAA.SZ", "BBB.SZ", "CCC.SZ", "DDD.SZ", "EEE.SZ", "FFF.SZ"]
+    ) == "price_cache 未覆盖全部股票（缺失 6 支，sample=AAA.SZ, BBB.SZ, CCC.SZ, DDD.SZ, EEE.SZ）"
 
 
 def test_thread_backend_coverage_message_handles_missing_or_unprovable_cache() -> None:

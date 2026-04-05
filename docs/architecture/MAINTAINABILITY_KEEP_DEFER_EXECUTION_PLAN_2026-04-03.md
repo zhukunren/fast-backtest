@@ -2054,3 +2054,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.079s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 `select_time()` 时间窗入口的一次低风险收口；没有增加系统复杂度，却把日期窗口解析边界固定下来了
+
+- 2026-04-05 Batch FL completed
+  - `backtest/engine_batch_support.py` 已把 price cache 缺口文案收口到 `_format_missing_price_cache_coverage_message()`，避免 `_thread_backend_coverage_message()` 继续内联维护“空缺失列表直接返回、sample 截断前 5 个代码、拼装固定告警文案”的边界
+  - `tests/test_engine_batch_support.py` 已补守卫：helper 会在无缺失代码时返回 `None`，并在缺失超过 5 支时稳定只截取前 5 个样本代码
+  - 本轮没有改变 backend 降级规则、没有修改缺失代码排序逻辑、没有新增新的并发策略层；只是把既有告警格式化边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `22 passed`；`python -m pytest tests/test_stock_basic_local.py -q` -> `7 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.085s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 threading 覆盖告警文案的一次低风险收口；没有增加系统复杂度，却把缺口提示边界固定下来了
