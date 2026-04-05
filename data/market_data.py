@@ -280,6 +280,25 @@ def _missing_mysql_engine_message(
     return f"MySQL engine 为空: db={db_name!r} {code_label}={code_value!r}"
 
 
+def _require_mysql_engine(
+    db_name: str,
+    *,
+    cfg,
+    code_label: str,
+    code_value: str,
+):
+    engine = _get_mysql_engine(db_name, cfg=cfg)
+    if engine is None:
+        raise DataSourceError(
+            _missing_mysql_engine_message(
+                db_name=db_name,
+                code_label=code_label,
+                code_value=code_value,
+            )
+        )
+    return engine
+
+
 def _empty_mysql_result_message(
     *,
     db_name: str,
@@ -331,15 +350,12 @@ def read_daily_from_mysql(
     cfg = cfg or get_config()
     db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
 
-    engine = _get_mysql_engine(db_name, cfg=cfg)
-    if engine is None:
-        raise DataSourceError(
-            _missing_mysql_engine_message(
-                db_name=db_name,
-                code_label="symbol_code",
-                code_value=symbol_code,
-            )
-        )
+    engine = _require_mysql_engine(
+        db_name,
+        cfg=cfg,
+        code_label="symbol_code",
+        code_value=symbol_code,
+    )
 
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
@@ -428,15 +444,12 @@ def read_thsindex_daily_from_mysql(
     cfg = cfg or get_config()
     db_name = cfg.mysql.ths_index_db
 
-    engine = _get_mysql_engine(db_name, cfg=cfg)
-    if engine is None:
-        raise DataSourceError(
-            _missing_mysql_engine_message(
-                db_name=db_name,
-                code_label="ths_index_code",
-                code_value=ths_index_code,
-            )
-        )
+    engine = _require_mysql_engine(
+        db_name,
+        cfg=cfg,
+        code_label="ths_index_code",
+        code_value=ths_index_code,
+    )
 
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
@@ -539,15 +552,12 @@ def read_thsindex_member_from_mysql(ths_index_code: str, *, cfg=None) -> pd.Data
 
     cfg = cfg or get_config()
     db_name = cfg.mysql.ths_index_member_db
-    engine = _get_mysql_engine(db_name, cfg=cfg)
-    if engine is None:
-        raise DataSourceError(
-            _missing_mysql_engine_message(
-                db_name=db_name,
-                code_label="ths_index_code",
-                code_value=ths_index_code,
-            )
-        )
+    engine = _require_mysql_engine(
+        db_name,
+        cfg=cfg,
+        code_label="ths_index_code",
+        code_value=ths_index_code,
+    )
 
     with engine.connect() as conn:
         from sqlalchemy import text

@@ -103,6 +103,30 @@ def test_read_daily_mysql_missing_engine_message_preserves_symbol_label() -> Non
             read_daily_from_mysql("AAA.SZ", columns=["close"], cfg=cfg)
 
 
+def test_require_mysql_engine_returns_engine_and_preserves_context_on_missing_engine() -> None:
+    cfg = _make_cfg()
+
+    with patch("data.market_data._get_mysql_engine", return_value=object()) as engine_mock:
+        engine = market_data._require_mysql_engine(
+            "stock_data",
+            cfg=cfg,
+            code_label="symbol_code",
+            code_value="AAA.SZ",
+        )
+
+    assert engine is not None
+    engine_mock.assert_called_once_with("stock_data", cfg=cfg)
+
+    with patch("data.market_data._get_mysql_engine", return_value=None):
+        with pytest.raises(DataSourceError, match=r"MySQL engine 为空: db='stock_data' symbol_code='AAA\.SZ'"):
+            market_data._require_mysql_engine(
+                "stock_data",
+                cfg=cfg,
+                code_label="symbol_code",
+                code_value="AAA.SZ",
+            )
+
+
 def test_read_daily_mysql_normalizes_unsorted_trade_dates_and_resets_index() -> None:
     cfg = _make_cfg()
 
