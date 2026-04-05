@@ -1824,3 +1824,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.075s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对股票池代码列表边界的一次低风险收口；没有增加系统复杂度，却把代码列表转换入口固定下来了
+
+- 2026-04-05 Batch EN completed
+  - `data/market_data.py` 已把 THS 指数列候选链中的 volume 回退生成逻辑收口到 `_build_ths_index_volume_fallback_candidates()`，避免 `_build_ths_index_mysql_column_candidates()` 继续内联维护“`volume -> vol -> 去掉成交量`”的候选拼装规则
+  - `tests/test_read_thsindex_fallback.py` 已补守卫：helper 会稳定保持“先替换为 `vol`，再删除成交量列”的回退顺序
+  - 本轮没有改变 THS 指数 MySQL fallback 语义、没有新增读取抽象层，也没有修改表名探测或最终列收尾规则；只是把已有 volume 回退候选逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `7 passed`；`python -m pytest tests/test_read_daily_aliases.py -q` -> `22 passed`；`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `6 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.084s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 THS 指数列候选回退边界的一次低风险收口；没有增加系统复杂度，却把 volume 回退候选入口固定下来了

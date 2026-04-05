@@ -56,6 +56,15 @@ def test_build_thsindex_mysql_column_candidates_preserves_order_and_volume_fallb
     ]
 
 
+def test_build_thsindex_volume_fallback_candidates_preserves_replace_then_drop_order() -> None:
+    assert market_data._build_ths_index_volume_fallback_candidates(
+        ["trade_date", "ts_code", "close", "volume"]
+    ) == [
+        ["trade_date", "ts_code", "close", "vol"],
+        ["trade_date", "ts_code", "close"],
+    ]
+
+
 def test_build_thsindex_mysql_column_candidates_returns_single_none_for_full_row_reads() -> None:
     assert market_data._build_ths_index_mysql_column_candidates(None) == [None]
 

@@ -111,18 +111,7 @@ def _build_ths_index_mysql_column_candidates(
         return [None]
 
     raw_cols = _normalize_ths_index_requested_columns(columns, code_column="ts_code")
-    candidates: list[list[str]] = [raw_cols]
-
-    has_volume = any(str(c).lower() == "volume" for c in raw_cols)
-    has_vol = any(str(c).lower() == "vol" for c in raw_cols)
-    if has_volume and not has_vol:
-        candidates.append(
-            ["vol" if str(c).lower() == "volume" else c for c in raw_cols]
-        )
-    if has_volume:
-        candidates.append([c for c in raw_cols if str(c).lower() != "volume"])
-    if has_vol:
-        candidates.append([c for c in raw_cols if str(c).lower() != "vol"])
+    candidates: list[list[str]] = [raw_cols, *_build_ths_index_volume_fallback_candidates(raw_cols)]
 
     seen_candidates: set[tuple[str, ...]] = set()
     out: list[list[str]] = []
@@ -134,6 +123,22 @@ def _build_ths_index_mysql_column_candidates(
         seen_candidates.add(key)
         out.append(deduped_cols)
     return out
+
+
+def _build_ths_index_volume_fallback_candidates(raw_cols: list[str]) -> list[list[str]]:
+    has_volume = any(str(c).lower() == "volume" for c in raw_cols)
+    has_vol = any(str(c).lower() == "vol" for c in raw_cols)
+
+    candidates: list[list[str]] = []
+    if has_volume and not has_vol:
+        candidates.append(
+            ["vol" if str(c).lower() == "volume" else c for c in raw_cols]
+        )
+    if has_volume:
+        candidates.append([c for c in raw_cols if str(c).lower() != "volume"])
+    if has_vol:
+        candidates.append([c for c in raw_cols if str(c).lower() != "vol"])
+    return candidates
 
 
 def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[list[str]]) -> pd.DataFrame:
