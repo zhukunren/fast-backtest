@@ -51,17 +51,23 @@ def _resolve_local_price_path(local_dir: Path, symbol_code: str) -> Path | None:
     return None
 
 
+def _clean_local_requested_columns(columns: Optional[list[str]]) -> list[str]:
+    raw_cols: list[str] = []
+    for raw_col in columns or []:
+        if raw_col is None:
+            continue
+        col = str(raw_col).strip()
+        if col:
+            raw_cols.append(col)
+    return raw_cols
+
+
 def _normalize_local_requested_columns(columns: Optional[list[str]]) -> list[str]:
     if columns is None:
         return []
 
     raw_cols: list[str] = []
-    for raw_col in columns:
-        if raw_col is None:
-            continue
-        col = str(raw_col).strip()
-        if not col:
-            continue
+    for col in _clean_local_requested_columns(columns):
         lower_col = col.lower()
         if lower_col in {"stock_code", "ts_code"}:
             col = "stock_code"

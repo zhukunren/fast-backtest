@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from data.local_source import _read_local_daily, _resolve_local_price_path
+from data.local_source import _clean_local_requested_columns, _read_local_daily, _resolve_local_price_path
 
 
 pytestmark = pytest.mark.unit
@@ -41,6 +41,13 @@ def test_resolve_local_price_path_falls_back_to_underscore_alias_when_needed(tmp
     path = _resolve_local_price_path(local_dir, "AAA.SZ")
 
     assert path == alias_path
+
+
+def test_clean_local_requested_columns_strips_and_filters_blank_entries() -> None:
+    assert _clean_local_requested_columns([" close ", "", None, " ts_code "]) == [
+        "close",
+        "ts_code",
+    ]
 
 
 def test_read_local_daily_supports_alias_columns_and_date_window(tmp_path: Path) -> None:
