@@ -89,6 +89,15 @@ def _normalize_local_requested_columns(columns: Optional[list[str]]) -> list[str
     return wanted
 
 
+def _build_local_read_usecols_folded(wanted_cols: list[str]) -> set[str]:
+    selected_folded = {str(col).casefold() for col in wanted_cols}
+    if "stock_code" in selected_folded:
+        selected_folded.add("ts_code")
+    if "volume" in selected_folded:
+        selected_folded.add("vol")
+    return selected_folded
+
+
 def _read_local_daily(
     local_dir: Path,
     symbol_code: str,
@@ -104,12 +113,7 @@ def _read_local_daily(
     wanted_cols = _normalize_local_requested_columns(columns)
     read_kwargs: dict[str, object] = {"memory_map": True}
     if wanted_cols:
-        selected_cols: set[str] = set(wanted_cols)
-        if "stock_code" in selected_cols:
-            selected_cols.add("ts_code")
-        if "volume" in selected_cols:
-            selected_cols.add("vol")
-        selected_folded = {col.casefold() for col in selected_cols}
+        selected_folded = _build_local_read_usecols_folded(wanted_cols)
         read_kwargs["usecols"] = lambda col: str(col).casefold() in selected_folded
 
     df = pd.read_csv(path, **read_kwargs)

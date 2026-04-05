@@ -1714,3 +1714,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.088s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地行情列预清洗边界的一次低风险收口；没有增加系统复杂度，却把本地列清洗入口固定下来了
+
+- 2026-04-05 Batch EC completed
+  - `data/local_source.py` 已把本地 CSV 读取路径里 `usecols` 所需的 alias 扩展收口到 `_build_local_read_usecols_folded()`，避免 `_read_local_daily()` 继续内联维护 `stock_code -> ts_code` 与 `volume -> vol` 的读取列补充规则
+  - `tests/test_local_source.py` 已补守卫：helper 会稳定为 `stock_code/volume` 请求补入 `ts_code/vol`，并保持大小写无关的列匹配集合
+  - 本轮没有改变本地 CSV 列选择语义、没有新增读取抽象层，也没有修改 `trade_date` 过滤、排序或最终输出列规则；只是把已有读取列扩展逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_local_source.py -q` -> `6 passed`；`python -m pytest tests/test_read_daily_aliases.py -q` -> `21 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对本地 CSV 读取列扩展边界的一次低风险收口；没有增加系统复杂度，却把 alias 列补入规则固定下来了
