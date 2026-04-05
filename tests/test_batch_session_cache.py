@@ -26,6 +26,7 @@ from backtest.engine_batch import (
 )
 from backtest.engine_batch_support import _normalize_parallel_backend_name
 from backtest.engine_one_stock_data import _read_price_df
+from backtest.engine_one_stock_data import _read_cached_price_frame
 from backtest.engine_one_stock_data import _slice_mapping_price_cache_frame
 from config import get_config
 from core.execution_policy import get_execution_policy
@@ -111,6 +112,33 @@ def test_slice_mapping_price_cache_frame_filters_inclusive_window_and_resets_ind
 
     assert out["trade_date"].tolist() == ["2024-01-02 09:35:00", "2024-01-04 00:00:00"]
     assert out["close"].tolist() == [2.0, 4.0]
+    assert isinstance(out.index, pd.RangeIndex)
+
+
+def test_read_cached_price_frame_normalizes_slice_cache_lookup_key() -> None:
+    calls: list[tuple[str, str, str]] = []
+
+    class _FakeSliceCache:
+        def slice_df(self, stock_code, start_date, end_date):
+            calls.append((stock_code, start_date, end_date))
+            return pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                    "close": [2.0, 3.0],
+                },
+                index=[5, 6],
+            )
+
+    out = _read_cached_price_frame(
+        price_cache=_FakeSliceCache(),
+        stock_code=" AAA.SZ ",
+        start_time_read="20240102",
+        end_time_read="20240103",
+    )
+
+    assert calls == [("AAA.SZ", "20240102", "20240103")]
+    assert out is not None
+    assert out["close"].tolist() == [2.0, 3.0]
     assert isinstance(out.index, pd.RangeIndex)
 
 

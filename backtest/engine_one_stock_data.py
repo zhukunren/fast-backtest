@@ -216,6 +216,39 @@ def _slice_mapping_price_cache_frame(
     return cached_df.loc[mask].reset_index(drop=True)
 
 
+def _read_cached_price_frame(
+    *,
+    price_cache: Any | None,
+    stock_code: str,
+    start_time_read: str,
+    end_time_read: str,
+) -> pd.DataFrame | None:
+    if price_cache is None:
+        return None
+
+    cache_stock_code = str(stock_code).strip()
+    has_slice_df = hasattr(price_cache, "slice_df")
+    if has_slice_df:
+        cached_df = price_cache.slice_df(cache_stock_code, start_time_read, end_time_read)
+    elif isinstance(price_cache, Mapping):
+        cached_df = price_cache.get(cache_stock_code)
+    else:
+        return None
+
+    if cached_df is None:
+        return None
+    if COL_TRADE_DATE not in cached_df.columns:
+        raise DataValidationError(f"{stock_code}: price_cache 缺少 trade_date 列。")
+    if has_slice_df:
+        return cached_df.reset_index(drop=True)
+    return _slice_mapping_price_cache_frame(
+        cached_df,
+        stock_code=stock_code,
+        start_time_read=start_time_read,
+        end_time_read=end_time_read,
+    )
+
+
 def _read_price_df(
     *,
     stock_code: str,
@@ -225,28 +258,13 @@ def _read_price_df(
     price_cache: Any | None = None,
 ) -> tuple[pd.DataFrame, float]:
     t_read_start = time.perf_counter()
-    cached_df = None
-    if price_cache is not None:
-        if hasattr(price_cache, "slice_df"):
-            cached_df = price_cache.slice_df(
-                str(stock_code).strip(),
-                start_time_read,
-                end_time_read,
-            )
-        elif isinstance(price_cache, Mapping):
-            cached_df = price_cache.get(str(stock_code).strip())
-    if cached_df is not None:
-        if COL_TRADE_DATE not in cached_df.columns:
-            raise DataValidationError(f"{stock_code}: price_cache 缺少 trade_date 列。")
-        if hasattr(price_cache, "slice_df"):
-            df = cached_df.reset_index(drop=True)
-        else:
-            df = _slice_mapping_price_cache_frame(
-                cached_df,
-                stock_code=stock_code,
-                start_time_read=start_time_read,
-                end_time_read=end_time_read,
-            )
+    df = _read_cached_price_frame(
+        price_cache=price_cache,
+        stock_code=stock_code,
+        start_time_read=start_time_read,
+        end_time_read=end_time_read,
+    )
+    if df is not None:
         if df.empty:
             raise PriceDataError(
                 f"price_cache 查询结果为空: symbol_code={stock_code!r} "
@@ -281,8 +299,10 @@ __all__ = [
     "_check_trade_calendar",
     "_collect_warmup_shortfall",
     "_is_expected_missing_data_error",
+    "_read_cached_price_frame",
     "_read_price_df",
     "_resolve_trade_calendar_warn_ratio",
     "_resolve_trade_window",
+    "_slice_mapping_price_cache_frame",
     "_write_signal_and_price_outputs",
 ]

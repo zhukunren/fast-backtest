@@ -1884,3 +1884,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对映射型价格缓存切片边界的一次低风险收口；没有增加系统复杂度，却把窗口过滤规则固定下来了
+
+- 2026-04-05 Batch ET completed
+  - `backtest/engine_one_stock_data.py` 已把 `price_cache` 读取分支收口到 `_read_cached_price_frame()`，避免 `_read_price_df()` 继续内联维护“标准化 cache key、区分 `slice_df`/mapping、校验 `trade_date` 并保持 reset_index`”这一组缓存读取边界
+  - `tests/test_batch_session_cache.py` 已补守卫：helper 会稳定把带空白的 `stock_code` 规整后传给 `slice_df()`，并在返回结果上保持 `RangeIndex`
+  - 本轮没有改变缓存缺失时的 MySQL 回退逻辑、没有修改 `price_cache` 空结果报错语义、没有新增新的缓存层；只是把已有缓存读取分支提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q` -> `36 passed`；`python -m pytest tests/test_engine_one_stock_data_contract.py -q` -> `11 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.068s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对价格缓存读取边界的一次低风险收口；没有增加系统复杂度，却把缓存入口规则固定下来了
