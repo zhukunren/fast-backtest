@@ -1834,3 +1834,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.084s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 THS 指数列候选回退边界的一次低风险收口；没有增加系统复杂度，却把 volume 回退候选入口固定下来了
+
+- 2026-04-05 Batch EO completed
+  - `data/local_source.py` 已把本地行情文件候选路径构造收口到 `_local_price_path_candidates()`，避免 `_resolve_local_price_path()` 继续内联维护“`prices/<symbol>.csv` -> 根目录 -> 下划线别名”的固定优先级
+  - `tests/test_local_source.py` 已补守卫：helper 会稳定返回四段候选路径顺序，保持 `prices` 目录优先于根目录、原始文件名优先于下划线别名
+  - 本轮没有改变本地行情文件解析语义、没有新增文件系统抽象层，也没有修改实际命中的优先级规则；只是把已有候选路径拼装逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_local_source.py -q` -> `9 passed`；`python -m pytest tests/test_read_daily_aliases.py -q` -> `22 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对本地行情文件候选路径边界的一次低风险收口；没有增加系统复杂度，却把路径优先级入口固定下来了

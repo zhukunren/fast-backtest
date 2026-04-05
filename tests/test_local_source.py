@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
 from data.local_source import (
     _build_local_read_usecols_folded,
     _clean_local_requested_columns,
+    _local_price_path_candidates,
     _normalize_local_trade_date_order,
     _promote_local_alias_columns,
     _read_local_daily,
@@ -21,6 +22,17 @@ from data.local_source import (
 
 
 pytestmark = pytest.mark.unit
+
+
+def test_local_price_path_candidates_preserve_preferred_resolution_order(tmp_path: Path) -> None:
+    local_dir = tmp_path / "sample"
+
+    assert _local_price_path_candidates(local_dir, "AAA.SZ") == [
+        local_dir / "prices" / "AAA.SZ.csv",
+        local_dir / "AAA.SZ.csv",
+        local_dir / "prices" / "AAA_SZ.csv",
+        local_dir / "AAA_SZ.csv",
+    ]
 
 
 def test_resolve_local_price_path_prefers_prices_dir_over_root_and_aliases(tmp_path: Path) -> None:

@@ -32,6 +32,16 @@ def _get_local_data_dir() -> Path | None:
     return None
 
 
+def _local_price_path_candidates(local_dir: Path, symbol_code: str) -> list[Path]:
+    symbol_alias = symbol_code.replace(".", "_")
+    return [
+        local_dir / "prices" / f"{symbol_code}.csv",
+        local_dir / f"{symbol_code}.csv",
+        local_dir / "prices" / f"{symbol_alias}.csv",
+        local_dir / f"{symbol_alias}.csv",
+    ]
+
+
 def _resolve_local_price_path(local_dir: Path, symbol_code: str) -> Path | None:
     """
     Resolve the first supported local price file for `symbol_code`.
@@ -39,13 +49,7 @@ def _resolve_local_price_path(local_dir: Path, symbol_code: str) -> Path | None:
     Preference stays deterministic: `prices/<symbol>.csv` first, then the local
     root, then underscore-normalized aliases for historical sample layouts.
     """
-    candidates = [
-        local_dir / "prices" / f"{symbol_code}.csv",
-        local_dir / f"{symbol_code}.csv",
-        local_dir / "prices" / f"{symbol_code.replace('.', '_')}.csv",
-        local_dir / f"{symbol_code.replace('.', '_')}.csv",
-    ]
-    for path in candidates:
+    for path in _local_price_path_candidates(local_dir, symbol_code):
         if path.exists():
             return path
     return None
