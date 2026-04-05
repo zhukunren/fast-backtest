@@ -118,6 +118,34 @@ def test_build_backtest_universe_df_reuses_st_mask_when_stock_name_exists() -> N
     assert result["stock_code"].tolist() == ["300001.SZ"]
 
 
+def test_build_backtest_universe_df_reuses_stock_code_string_series_across_filters() -> None:
+    all_stocks = pd.DataFrame(
+        {
+            "stock_code": ["000001.SZ", "430001.BJ", "300001.SZ", "688001.SH"],
+            "stock_name": ["普通股", "普通北交", "成长股", "科创股"],
+        }
+    )
+    original_astype = pd.Series.astype
+    stock_code_astype_calls = 0
+
+    def _count_astype(self, *args, **kwargs):
+        nonlocal stock_code_astype_calls
+        dtype = args[0] if args else kwargs.get("dtype")
+        if getattr(self, "name", None) == "stock_code" and dtype is str:
+            stock_code_astype_calls += 1
+        return original_astype(self, *args, **kwargs)
+
+    with patch("backtest.engine_batch_support.get_all_stocks", return_value=all_stocks), patch(
+        "backtest.engine_batch_support.register_st_codes"
+    ), patch.object(pd.Series, "astype", new=_count_astype):
+        result = build_backtest_universe_df(
+            cfg=_make_cfg(exclude_bj=True, prefixes=("300", "688"))
+        )
+
+    assert stock_code_astype_calls == 1
+    assert result["stock_code"].tolist() == ["300001.SZ", "688001.SH"]
+
+
 def test_available_price_cache_codes_normalizes_mapping_and_signature_codes() -> None:
     class _FakeSignatureCache:
         def signature(self):

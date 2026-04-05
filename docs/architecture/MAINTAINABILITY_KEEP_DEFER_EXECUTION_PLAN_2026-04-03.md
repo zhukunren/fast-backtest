@@ -1584,3 +1584,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.105s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对批量股票池 ST 过滤边界的一次低风险收口；没有增加系统复杂度，却减少了重复正则匹配
+
+- 2026-04-05 Batch DP completed
+  - `backtest/engine_batch_support.py` 已在 `build_backtest_universe_df()` 中复用同一份 `stock_code` 字符串序列，避免 `exclude_bj` 与 `universe_prefixes` 两个过滤分支在热路径里重复执行 `astype(str)`
+  - `tests/test_engine_batch_support.py` 已补守卫：当同时启用北交所过滤与前缀过滤时，`stock_code` 列只做一次字符串转换，同时过滤结果保持不变
+  - 本轮没有改变股票池过滤语义、没有新增缓存或中间 DataFrame，也没有修改 ST 注册逻辑；只是把已有 `stock_code` 字符串视图复用到两个过滤分支，减少重复转换并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `15 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.075s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对批量股票池过滤热路径的一次低风险收口；没有增加系统复杂度，却减少了重复字符串转换
