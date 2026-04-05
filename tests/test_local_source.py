@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
 from data.local_source import (
     _build_local_read_usecols_folded,
     _clean_local_requested_columns,
+    _dedupe_local_requested_columns,
     _local_price_path_candidates,
     _normalize_local_trade_date_order,
     _promote_local_alias_columns,
@@ -66,6 +67,14 @@ def test_clean_local_requested_columns_strips_and_filters_blank_entries() -> Non
     assert _clean_local_requested_columns([" close ", "", None, " ts_code "]) == [
         "close",
         "ts_code",
+    ]
+
+
+def test_dedupe_local_requested_columns_preserves_first_casefolded_occurrence() -> None:
+    assert _dedupe_local_requested_columns(["trade_date", "close", "CLOSE", "Volume", "volume"]) == [
+        "trade_date",
+        "close",
+        "Volume",
     ]
 
 

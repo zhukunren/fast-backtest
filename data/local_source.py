@@ -66,6 +66,18 @@ def _clean_local_requested_columns(columns: Optional[list[str]]) -> list[str]:
     return raw_cols
 
 
+def _dedupe_local_requested_columns(raw_cols: list[str]) -> list[str]:
+    seen = set()
+    wanted: list[str] = []
+    for col in raw_cols:
+        folded = str(col).lower()
+        if folded in seen:
+            continue
+        seen.add(folded)
+        wanted.append(col)
+    return wanted
+
+
 def _normalize_local_requested_columns(columns: Optional[list[str]]) -> list[str]:
     if columns is None:
         return []
@@ -81,16 +93,7 @@ def _normalize_local_requested_columns(columns: Optional[list[str]]) -> list[str
 
     if not any(str(col).lower() == "trade_date" for col in raw_cols):
         raw_cols.insert(0, "trade_date")
-
-    seen = set()
-    wanted: list[str] = []
-    for col in raw_cols:
-        folded = str(col).lower()
-        if folded in seen:
-            continue
-        seen.add(folded)
-        wanted.append(col)
-    return wanted
+    return _dedupe_local_requested_columns(raw_cols)
 
 
 def _build_local_read_usecols_folded(wanted_cols: list[str]) -> set[str]:
