@@ -197,6 +197,25 @@ def _resolve_trade_window(
     return start_time_read, end_time_read, start_eval, end_eval
 
 
+def _slice_mapping_price_cache_frame(
+    cached_df: pd.DataFrame,
+    *,
+    stock_code: str,
+    start_time_read: str,
+    end_time_read: str,
+) -> pd.DataFrame:
+    if COL_TRADE_DATE not in cached_df.columns:
+        raise DataValidationError(f"{stock_code}: price_cache 缺少 trade_date 列。")
+
+    start_ts = pd.to_datetime(start_time_read, format="%Y%m%d", errors="raise").normalize()
+    end_ts = pd.to_datetime(end_time_read, format="%Y%m%d", errors="raise").normalize()
+    trade_dates = cached_df[COL_TRADE_DATE]
+    if not pd.api.types.is_datetime64_any_dtype(trade_dates):
+        trade_dates = pd.to_datetime(trade_dates, errors="raise").dt.normalize()
+    mask = (trade_dates >= start_ts) & (trade_dates <= end_ts)
+    return cached_df.loc[mask].reset_index(drop=True)
+
+
 def _read_price_df(
     *,
     stock_code: str,
@@ -222,13 +241,12 @@ def _read_price_df(
         if hasattr(price_cache, "slice_df"):
             df = cached_df.reset_index(drop=True)
         else:
-            start_ts = pd.to_datetime(start_time_read, format="%Y%m%d", errors="raise").normalize()
-            end_ts = pd.to_datetime(end_time_read, format="%Y%m%d", errors="raise").normalize()
-            trade_dates = cached_df[COL_TRADE_DATE]
-            if not pd.api.types.is_datetime64_any_dtype(trade_dates):
-                trade_dates = pd.to_datetime(trade_dates, errors="raise").dt.normalize()
-            mask = (trade_dates >= start_ts) & (trade_dates <= end_ts)
-            df = cached_df.loc[mask].reset_index(drop=True)
+            df = _slice_mapping_price_cache_frame(
+                cached_df,
+                stock_code=stock_code,
+                start_time_read=start_time_read,
+                end_time_read=end_time_read,
+            )
         if df.empty:
             raise PriceDataError(
                 f"price_cache 查询结果为空: symbol_code={stock_code!r} "

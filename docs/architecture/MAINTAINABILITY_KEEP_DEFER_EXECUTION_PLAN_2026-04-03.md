@@ -1874,3 +1874,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.071s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 warmup 诊断汇总边界的一次低风险收口；没有增加系统复杂度，却把去重规则固定下来了
+
+- 2026-04-05 Batch ES completed
+  - `backtest/engine_one_stock_data.py` 已把映射型 `price_cache` 的窗口裁剪收口到 `_slice_mapping_price_cache_frame()`，避免 `_read_price_df()` 继续内联维护“校验 `trade_date`、按 `YYYYMMDD` 边界做闭区间过滤并重置索引”的规则
+  - `tests/test_batch_session_cache.py` 已补守卫：helper 会稳定按起止日期闭区间过滤字符串 `trade_date`，并在返回结果上重置为 `RangeIndex`
+  - 本轮没有改变共享缓存 `slice_df` 路径、没有修改缺失缓存报错语义、没有增加新的缓存抽象；只是把映射缓存窗口切片边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q` -> `35 passed`；`python -m pytest tests/test_engine_one_stock_data_contract.py -q` -> `11 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对映射型价格缓存切片边界的一次低风险收口；没有增加系统复杂度，却把窗口过滤规则固定下来了

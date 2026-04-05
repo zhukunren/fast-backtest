@@ -26,6 +26,7 @@ from backtest.engine_batch import (
 )
 from backtest.engine_batch_support import _normalize_parallel_backend_name
 from backtest.engine_one_stock_data import _read_price_df
+from backtest.engine_one_stock_data import _slice_mapping_price_cache_frame
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_risk_config, get_strategy_runtime_specs, get_strategy_spec
@@ -90,6 +91,27 @@ def test_read_price_df_uses_price_cache_slice_without_mysql():
 
     assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103", "20240104"]
     assert df["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ", "AAA.SZ"]
+
+
+def test_slice_mapping_price_cache_frame_filters_inclusive_window_and_resets_index() -> None:
+    cached_df = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-01 15:00:00", "2024-01-02 09:35:00", "2024-01-04 00:00:00"],
+            "close": [1.0, 2.0, 4.0],
+        },
+        index=[9, 3, 7],
+    )
+
+    out = _slice_mapping_price_cache_frame(
+        cached_df,
+        stock_code="AAA.SZ",
+        start_time_read="20240102",
+        end_time_read="20240104",
+    )
+
+    assert out["trade_date"].tolist() == ["2024-01-02 09:35:00", "2024-01-04 00:00:00"]
+    assert out["close"].tolist() == [2.0, 4.0]
+    assert isinstance(out.index, pd.RangeIndex)
 
 
 def test_read_price_df_retries_index_source_for_probable_index_code():
