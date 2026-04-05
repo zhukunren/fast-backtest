@@ -1994,3 +1994,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.082s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 MySQL 空结果边界的一次低风险收口；没有增加系统复杂度，却把报错入口固定下来了
+
+- 2026-04-05 Batch FE completed
+  - `data/market_data.py` 已把 THS 指数 MySQL 候选探测收口到 `_probe_ths_index_mysql_candidates()`，避免 `read_thsindex_daily_from_mysql()` 继续内联维护“主表/下划线别名表切换、列候选回退、缺表/缺列错误优先级”的整段探测逻辑
+  - `tests/test_read_thsindex_fallback.py` 已补守卫：当主表 `883300.TI` 不存在时，读取会稳定回退到下划线别名表 `883300_TI`，并继续保持 `vol -> volume` 的既有收口结果
+  - 本轮没有改变 THS 指数查询顺序、没有修改 `volume -> vol -> 删除成交量列` 的列回退规则、没有新增新的 MySQL 抽象层；只是把既有候选探测边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `8 passed`；`python -m pytest tests/test_read_daily_aliases.py -q` -> `24 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.065s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 THS 指数 MySQL 候选探测边界的一次低风险收口；没有增加系统复杂度，却把表/列回退入口固定下来了

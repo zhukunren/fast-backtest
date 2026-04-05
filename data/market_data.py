@@ -431,6 +431,69 @@ def _read_mysql_query_frame(
         )
 
 
+def _probe_ths_index_mysql_candidates(
+    *,
+    engine,
+    db_name: str,
+    ths_index_code: str,
+    table_candidates: list[str],
+    col_candidates: list[list[str] | None],
+    where: list[str],
+    params: dict[str, str],
+) -> tuple[pd.DataFrame, str, list[str] | None]:
+    last_key_error: KeyError | None = None
+    last_col_error: DataValidationError | None = None
+    last_table_not_found: FileNotFoundError | None = None
+
+    for table_name in table_candidates:
+        table_ident = _quote_sql_identifier(table_name, kind="table", allow_dot=True)
+        for raw_cols in col_candidates:
+            wanted_cols, cols_sql = _resolve_mysql_select_columns(raw_cols)
+            query = _build_mysql_select_query(
+                table_ident=table_ident,
+                cols_sql=cols_sql,
+                where=where,
+            )
+            try:
+                df = _read_mysql_query_frame(
+                    query=query,
+                    engine=engine,
+                    params=params,
+                    db_name=db_name,
+                    table_name=table_name,
+                    code_label="ths_index_code",
+                    code_value=ths_index_code,
+                    wanted_cols=wanted_cols,
+                )
+                return df, table_name, raw_cols
+            except KeyError as exc:
+                last_key_error = exc
+                continue
+            except DataValidationError as exc:
+                if not _is_missing_column_validation_error(exc):
+                    raise
+                last_col_error = exc
+                continue
+            except FileNotFoundError as exc:
+                last_table_not_found = exc
+                break
+
+    if last_key_error is not None:
+        raise last_key_error
+    if last_col_error is not None:
+        raise last_col_error
+    if last_table_not_found is not None:
+        primary_name = table_candidates[0] if table_candidates else str(ths_index_code)
+        alt_table_name = table_candidates[1] if len(table_candidates) > 1 else None
+        if alt_table_name and alt_table_name != primary_name:
+            raise FileNotFoundError(
+                f"MySQL 表不存在: db={db_name!r} table={primary_name!r} or {alt_table_name!r} "
+                f"ths_index_code={ths_index_code!r}"
+            ) from last_table_not_found
+        raise last_table_not_found
+    raise DataSourceError(f"MySQL 查询失败: db={db_name!r} ths_index_code={ths_index_code!r} 未知原因")
+
+
 def _iter_unique_nonempty_symbol_codes(symbol_codes: Iterable[object]) -> Iterable[str]:
     seen: set[str] = set()
     for raw_code in symbol_codes:
@@ -538,8 +601,6 @@ def read_thsindex_daily_from_mysql(
         return _finalize_ths_index_daily_frame(local_df, columns)
 
     table_candidates = _ths_index_daily_table_candidates(ths_index_code)
-    table_name = table_candidates[0]
-    alt_table_name = table_candidates[1] if len(table_candidates) > 1 else None
     cfg = cfg or get_config()
     db_name = cfg.mysql.ths_index_db
 
@@ -553,74 +614,20 @@ def read_thsindex_daily_from_mysql(
     col_candidates = _build_ths_index_mysql_column_candidates(columns)
 
     where, params = _build_trade_date_query_window(start_date, end_date)
-
-    def _build_query(tname: str, cols_sql: str) -> str:
-        table_ident = _quote_sql_identifier(tname, kind="table", allow_dot=True)
-        return _build_mysql_select_query(
-            table_ident=table_ident,
-            cols_sql=cols_sql,
-            where=where,
-        )
-
-    def _read_table(tname: str, cols_sql: str, wanted_cols: list[str] | None) -> pd.DataFrame:
-        query = _build_query(tname, cols_sql)
-        return _read_mysql_query_frame(
-            query=query,
-            engine=engine,
-            params=params,
-            db_name=db_name,
-            table_name=tname,
-            code_label="ths_index_code",
-            code_value=ths_index_code,
-            wanted_cols=wanted_cols,
-        )
-
-    df = None
-    used_table_name: str | None = None
-    used_columns: list[str] | None = None
-    last_key_error: KeyError | None = None
-    last_col_error: DataValidationError | None = None
-    last_table_not_found: FileNotFoundError | None = None
-    for tname in table_candidates:
-        for raw_cols in col_candidates:
-            wanted_cols, cols_sql = _resolve_mysql_select_columns(raw_cols)
-            try:
-                df = _read_table(tname, cols_sql, wanted_cols)
-                used_table_name = tname
-                used_columns = raw_cols
-                break
-            except KeyError as exc:
-                last_key_error = exc
-                continue
-            except DataValidationError as exc:
-                if not _is_missing_column_validation_error(exc):
-                    raise
-                last_col_error = exc
-                continue
-            except FileNotFoundError as exc:
-                last_table_not_found = exc
-                break
-        if df is not None:
-            break
-
-    if df is None:
-        if last_key_error is not None:
-            raise last_key_error
-        if last_col_error is not None:
-            raise last_col_error
-        if last_table_not_found is not None:
-            if alt_table_name and alt_table_name != table_name:
-                raise FileNotFoundError(
-                    f"MySQL 表不存在: db={db_name!r} table={table_name!r} or {alt_table_name!r} "
-                    f"ths_index_code={ths_index_code!r}"
-                ) from last_table_not_found
-            raise last_table_not_found
-        raise DataSourceError(f"MySQL 查询失败: db={db_name!r} ths_index_code={ths_index_code!r} 未知原因")
+    df, used_table_name, used_columns = _probe_ths_index_mysql_candidates(
+        engine=engine,
+        db_name=db_name,
+        ths_index_code=ths_index_code,
+        table_candidates=table_candidates,
+        col_candidates=col_candidates,
+        where=where,
+        params=params,
+    )
 
     df = _ensure_nonempty_mysql_result(
         df,
         db_name=db_name,
-        table_name=str(used_table_name),
+        table_name=used_table_name,
         code_label="ths_index_code",
         code_value=ths_index_code,
         start_date=start_date,

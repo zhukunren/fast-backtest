@@ -74,6 +74,32 @@ def test_thsindex_daily_table_candidates_preserve_primary_then_underscore_fallba
     assert market_data._ths_index_daily_table_candidates("883300_TI") == ["883300_TI"]
 
 
+def test_read_thsindex_mysql_retries_underscore_table_after_primary_table_missing() -> None:
+    cfg = SimpleNamespace(mysql=SimpleNamespace(ths_index_db="ths_index_daily"))
+    table_names: list[str] = []
+
+    def _fake_read_query_frame(*, table_name, **kwargs):
+        table_names.append(table_name)
+        if table_name == "883300.TI":
+            raise FileNotFoundError("missing primary table")
+        return _make_df(with_code=True, volume_col="vol")
+
+    with patch("data.market_data._try_read_local_market_daily", return_value=None), patch(
+        "data.market_data.get_config", return_value=cfg
+    ), patch("data.market_data._get_mysql_engine", return_value=object()), patch(
+        "data.market_data._read_mysql_query_frame", side_effect=_fake_read_query_frame
+    ):
+        df = market_data.read_thsindex_daily_from_mysql(
+            "883300.TI",
+            columns=["ths_index_code", "close", "volume"],
+        )
+
+    assert table_names == ["883300.TI", "883300_TI"]
+    assert df.columns.tolist() == ["trade_date", "ths_index_code", "close", "volume"]
+    assert df["ths_index_code"].tolist() == ["883300.TI", "883300.TI"]
+    assert df["volume"].tolist() == [1000, 1200]
+
+
 def test_finalize_thsindex_daily_frame_normalizes_code_and_promotes_volume() -> None:
     df = market_data._finalize_ths_index_daily_frame(
         pd.DataFrame(
