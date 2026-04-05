@@ -60,6 +60,11 @@ def test_build_thsindex_mysql_column_candidates_returns_single_none_for_full_row
     assert market_data._build_ths_index_mysql_column_candidates(None) == [None]
 
 
+def test_thsindex_daily_table_candidates_preserve_primary_then_underscore_fallback() -> None:
+    assert market_data._ths_index_daily_table_candidates("883300.TI") == ["883300.TI", "883300_TI"]
+    assert market_data._ths_index_daily_table_candidates("883300_TI") == ["883300_TI"]
+
+
 def test_read_thsindex_mysql_fallback_promotes_vol_to_canonical_volume() -> None:
     cfg = SimpleNamespace(mysql=SimpleNamespace(ths_index_db="ths_index_daily"))
     queries: list[str] = []

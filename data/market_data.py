@@ -33,6 +33,15 @@ def _thsindex_member_table_name(ths_index_code: str) -> str:
     return str(ths_index_code or "").strip().lower().replace(".", "_")
 
 
+def _ths_index_daily_table_candidates(ths_index_code: str) -> list[str]:
+    primary_name = str(ths_index_code)
+    candidates = [primary_name]
+    alt_name = primary_name.replace(".", "_")
+    if alt_name != primary_name:
+        candidates.append(alt_name)
+    return candidates
+
+
 def _dedupe_requested_columns(raw_cols: list[str]) -> list[str]:
     seen = set()
     wanted_cols: list[str] = []
@@ -274,10 +283,9 @@ def read_thsindex_daily_from_mysql(
         df = _normalize_ths_index_code_column(df)
         return _select_ths_index_columns(df, columns)
 
-    table_name = ths_index_code
-    alt_table_name = None
-    if "." in ths_index_code:
-        alt_table_name = ths_index_code.replace(".", "_")
+    table_candidates = _ths_index_daily_table_candidates(ths_index_code)
+    table_name = table_candidates[0]
+    alt_table_name = table_candidates[1] if len(table_candidates) > 1 else None
     cfg = cfg or get_config()
     db_name = cfg.mysql.ths_index_db
 
@@ -327,10 +335,6 @@ def read_thsindex_daily_from_mysql(
             raise DataSourceError(
                 f"MySQL 查询失败: db={db_name!r} table={tname!r} ths_index_code={ths_index_code!r} err={err_msg}"
             ) from exc
-
-    table_candidates = [table_name]
-    if alt_table_name and alt_table_name != table_name:
-        table_candidates.append(alt_table_name)
 
     df = None
     used_table_name: str | None = None
