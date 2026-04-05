@@ -174,23 +174,34 @@ def _available_price_cache_codes(price_cache: object | None) -> set[str] | None:
     return None
 
 
+def _missing_price_cache_codes(
+    stock_code_list: list[str],
+    available_codes: set[str],
+) -> list[str]:
+    normalized_codes = _normalized_nonempty_stock_codes(stock_code_list)
+    if not normalized_codes:
+        return []
+    return sorted(
+        {code for code in normalized_codes if code not in available_codes},
+        key=str.casefold,
+    )
+
+
 def _thread_backend_coverage_message(
     *,
     price_cache: object | None,
     stock_code_list: list[str],
 ) -> str | None:
     available_codes = _available_price_cache_codes(price_cache)
-    normalized_codes = _normalized_nonempty_stock_codes(stock_code_list)
-    if not normalized_codes:
+    if not stock_code_list:
         return None
 
     if available_codes is not None:
-        missing_codes = [code for code in normalized_codes if code not in available_codes]
+        missing_codes = _missing_price_cache_codes(stock_code_list, available_codes)
         if not missing_codes:
             return None
-        unique_missing = sorted(set(missing_codes), key=str.casefold)
-        sample = ", ".join(unique_missing[:5])
-        return f"price_cache 未覆盖全部股票（缺失 {len(unique_missing)} 支，sample={sample}）"
+        sample = ", ".join(missing_codes[:5])
+        return f"price_cache 未覆盖全部股票（缺失 {len(missing_codes)} 支，sample={sample}）"
     if price_cache is None:
         return "未提供 price_cache"
     return f"无法证明 {type(price_cache).__name__} 已覆盖全部股票"

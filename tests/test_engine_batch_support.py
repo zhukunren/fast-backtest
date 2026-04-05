@@ -17,6 +17,7 @@ from backtest.engine_batch_support import (
     _build_stock_industry_map_from_df,
     _load_stock_industry_map,
     _mapping_price_cache_codes,
+    _missing_price_cache_codes,
     _normalize_stock_industry_frame,
     _normalized_nonempty_stock_codes,
     _requires_thread_backend,
@@ -227,6 +228,13 @@ def test_thread_backend_guard_treats_stock_codes_case_insensitively() -> None:
     )
 
     assert guard_msg is None
+
+
+def test_missing_price_cache_codes_dedupes_and_sorts_missing_codes() -> None:
+    assert _missing_price_cache_codes(
+        ["AAA.SZ", "bbb.sz", "CCC.SZ", "BBB.SZ", "", None],
+        {"AAA.SZ"},
+    ) == ["BBB.SZ", "CCC.SZ"]
 
 
 def test_thread_backend_coverage_message_reports_missing_cache_coverage_sample() -> None:

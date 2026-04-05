@@ -1794,3 +1794,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.080s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对股票行业映射预清洗边界的一次低风险收口；没有增加系统复杂度，却把行业映射入口的数据整理规则固定下来了
+
+- 2026-04-05 Batch EK completed
+  - `backtest/engine_batch_support.py` 已把 threading 覆盖检查中的缺失股票代码整理收口到 `_missing_price_cache_codes()`，避免 `_thread_backend_coverage_message()` 继续内联维护“标准化、去重、排序缺失代码”的规则
+  - `tests/test_engine_batch_support.py` 已补守卫：helper 会稳定过滤空白、统一大小写、去重并按字母序返回缺失股票代码
+  - 本轮没有改变 threading 安全降级语义、没有新增并发抽象层，也没有修改 coverage/guard 文案规则；只是把已有缺失代码整理逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `18 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.079s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 threading 覆盖检查边界的一次低风险收口；没有增加系统复杂度，却把缺失代码整理入口固定下来了
