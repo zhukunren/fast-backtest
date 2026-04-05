@@ -95,6 +95,14 @@ def test_read_daily_mysql_preserves_exception_text_when_sqlalchemy_error_has_no_
     assert "err=None" not in text
 
 
+def test_read_daily_mysql_missing_engine_message_preserves_symbol_label() -> None:
+    cfg = _make_cfg()
+
+    with patch("data.market_data._get_mysql_engine", return_value=None):
+        with pytest.raises(DataSourceError, match=r"MySQL engine 为空: db='stock_data' symbol_code='AAA\.SZ'"):
+            read_daily_from_mysql("AAA.SZ", columns=["close"], cfg=cfg)
+
+
 def test_read_daily_mysql_normalizes_unsorted_trade_dates_and_resets_index() -> None:
     cfg = _make_cfg()
 
@@ -173,3 +181,22 @@ def test_missing_column_validation_error_helper_accepts_query_and_frame_messages
     assert market_data._is_missing_column_validation_error(
         market_data.DataValidationError("trade_date 存在 NaT")
     ) is False
+
+
+def test_mysql_result_message_helpers_preserve_context_labels_and_time_window() -> None:
+    assert market_data._missing_mysql_engine_message(
+        db_name="stock_data",
+        code_label="symbol_code",
+        code_value="AAA.SZ",
+    ) == "MySQL engine 为空: db='stock_data' symbol_code='AAA.SZ'"
+    assert market_data._empty_mysql_result_message(
+        db_name="ths_index_daily",
+        table_name="883300_TI",
+        code_label="ths_index_code",
+        code_value="883300.TI",
+        start_date="20240101",
+        end_date="20240131",
+    ) == (
+        "MySQL 查询结果为空: db='ths_index_daily' table='883300_TI' "
+        "ths_index_code='883300.TI' start_date='20240101' end_date='20240131'"
+    )

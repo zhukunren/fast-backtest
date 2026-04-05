@@ -231,6 +231,30 @@ def _is_missing_column_validation_error(exc: Exception) -> bool:
     return ("查询列不存在" in msg) or ("缺少列" in msg)
 
 
+def _missing_mysql_engine_message(
+    *,
+    db_name: str,
+    code_label: str,
+    code_value: str,
+) -> str:
+    return f"MySQL engine 为空: db={db_name!r} {code_label}={code_value!r}"
+
+
+def _empty_mysql_result_message(
+    *,
+    db_name: str,
+    table_name: str,
+    code_label: str,
+    code_value: str,
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> str:
+    return (
+        f"MySQL 查询结果为空: db={db_name!r} table={table_name!r} {code_label}={code_value!r} "
+        f"start_date={start_date!r} end_date={end_date!r}"
+    )
+
+
 def _iter_unique_nonempty_symbol_codes(symbol_codes: Iterable[object]) -> Iterable[str]:
     seen: set[str] = set()
     for raw_code in symbol_codes:
@@ -270,7 +294,13 @@ def read_daily_from_mysql(
 
     engine = _get_mysql_engine(db_name, cfg=cfg)
     if engine is None:
-        raise DataSourceError(f"MySQL engine 为空: db={db_name!r} symbol_code={symbol_code!r}")
+        raise DataSourceError(
+            _missing_mysql_engine_message(
+                db_name=db_name,
+                code_label="symbol_code",
+                code_value=symbol_code,
+            )
+        )
 
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
@@ -307,8 +337,14 @@ def read_daily_from_mysql(
 
     if df.empty:
         raise PriceDataError(
-            f"MySQL 查询结果为空: db={db_name!r} table={table_name!r} symbol_code={symbol_code!r} "
-            f"start_date={start_date!r} end_date={end_date!r}"
+            _empty_mysql_result_message(
+                db_name=db_name,
+                table_name=table_name,
+                code_label="symbol_code",
+                code_value=symbol_code,
+                start_date=start_date,
+                end_date=end_date,
+            )
         )
 
     df = _normalize_mysql_trade_date_frame(df)
@@ -354,7 +390,13 @@ def read_thsindex_daily_from_mysql(
 
     engine = _get_mysql_engine(db_name, cfg=cfg)
     if engine is None:
-        raise DataSourceError(f"MySQL engine 为空: db={db_name!r} ths_index_code={ths_index_code!r}")
+        raise DataSourceError(
+            _missing_mysql_engine_message(
+                db_name=db_name,
+                code_label="ths_index_code",
+                code_value=ths_index_code,
+            )
+        )
 
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
@@ -440,8 +482,14 @@ def read_thsindex_daily_from_mysql(
 
     if df.empty:
         raise PriceDataError(
-            f"MySQL 查询结果为空: db={db_name!r} table={used_table_name!r} ths_index_code={ths_index_code!r} "
-            f"start_date={start_date!r} end_date={end_date!r}"
+            _empty_mysql_result_message(
+                db_name=db_name,
+                table_name=str(used_table_name),
+                code_label="ths_index_code",
+                code_value=ths_index_code,
+                start_date=start_date,
+                end_date=end_date,
+            )
         )
 
     df = _normalize_mysql_trade_date_frame(df)
@@ -458,7 +506,11 @@ def read_thsindex_member_from_mysql(ths_index_code: str, *, cfg=None) -> pd.Data
     engine = _get_mysql_engine(db_name, cfg=cfg)
     if engine is None:
         raise DataSourceError(
-            f"MySQL engine 为空: db={db_name!r} ths_index_code={ths_index_code!r}"
+            _missing_mysql_engine_message(
+                db_name=db_name,
+                code_label="ths_index_code",
+                code_value=ths_index_code,
+            )
         )
 
     with engine.connect() as conn:
