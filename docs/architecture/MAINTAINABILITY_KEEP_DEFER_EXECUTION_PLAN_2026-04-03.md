@@ -1814,3 +1814,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.088s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 ST 注册代码整理边界的一次低风险收口；没有增加系统复杂度，却把 ST 代码提取入口固定下来了
+
+- 2026-04-05 Batch EM completed
+  - `backtest/engine_batch_support.py` 已把股票池 DataFrame 转代码列表的边界收口到 `_backtest_stock_code_list()`，避免 `resolve_backtest_stock_codes()` 继续内联维护 `stock_code.astype(str).tolist()` 这段转换逻辑
+  - `tests/test_engine_batch_support.py` 已补守卫：helper 会稳定保持股票池顺序，并把非字符串 `stock_code` 值转成字符串输出
+  - 本轮没有改变股票池筛选语义、没有新增缓存或抽象层，也没有修改并发/backend 判定规则；只是把已有代码列表转换逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `20 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.075s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对股票池代码列表边界的一次低风险收口；没有增加系统复杂度，却把代码列表转换入口固定下来了

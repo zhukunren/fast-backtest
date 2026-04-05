@@ -123,9 +123,13 @@ def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
     return all_stocks.loc[cond].reset_index(drop=True)
 
 
+def _backtest_stock_code_list(universe_df: pd.DataFrame) -> list[str]:
+    return universe_df["stock_code"].astype(str).tolist()
+
+
 def resolve_backtest_stock_codes(*, cfg) -> list[str]:
     universe_df = build_backtest_universe_df(cfg=cfg)
-    return universe_df["stock_code"].astype(str).tolist()
+    return _backtest_stock_code_list(universe_df)
 
 
 def _requires_thread_backend(price_cache: object | None) -> bool:

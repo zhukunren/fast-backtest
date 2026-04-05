@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.engine_batch_support import (
     _available_price_cache_codes,
+    _backtest_stock_code_list,
     _build_stock_industry_map_from_df,
     _load_stock_industry_map,
     _mapping_price_cache_codes,
@@ -202,6 +203,12 @@ def test_build_backtest_universe_df_registers_st_codes_without_materializing_lis
     assert isinstance(normalized_input, pd.Series)
     assert normalized_input.tolist() == ["000001.SZ", "688001.SH"]
     register_mock.assert_called_once_with({"000001.SZ", "688001.SH"})
+
+
+def test_backtest_stock_code_list_coerces_values_to_strings_in_order() -> None:
+    universe_df = pd.DataFrame({"stock_code": ["000001.SZ", 300001, None]})
+
+    assert _backtest_stock_code_list(universe_df) == ["000001.SZ", "300001", "None"]
 
 
 def test_available_price_cache_codes_normalizes_mapping_and_signature_codes() -> None:
