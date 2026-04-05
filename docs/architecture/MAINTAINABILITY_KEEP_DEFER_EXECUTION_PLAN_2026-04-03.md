@@ -1904,3 +1904,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.069s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对交易日解析边界的一次低风险收口；没有增加系统复杂度，却把 `YYYYMMDD` 解析入口固定下来了
+
+- 2026-04-05 Batch EV completed
+  - `backtest/engine_one_stock_data.py` 已把运行期 `trade_date` 序列规整收口到 `_coerce_runtime_trade_dates()`，避免 `_check_trade_calendar()`、`_collect_warmup_shortfall()` 与 `_slice_mapping_price_cache_frame()` 继续分别内联维护“datetime 直接保留，字符串按 `to_datetime(...).normalize()` 解析”的同一规则
+  - `tests/test_engine_one_stock_data_contract.py` 已补守卫：helper 会稳定保留已有 datetime 序列，同时把字符串日期规整到归一化日频时间戳
+  - 本轮没有改变交易日历告警阈值、没有修改 warmup 统计逻辑、没有改变缓存切片语义；只是把既有 `trade_date` 规整边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q` -> `36 passed`；`python -m pytest tests/test_engine_one_stock_data_contract.py -q` -> `13 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.095s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对运行期 `trade_date` 规整边界的一次低风险收口；没有增加系统复杂度，却把解析入口固定下来了

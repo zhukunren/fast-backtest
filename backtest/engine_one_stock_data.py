@@ -71,9 +71,7 @@ def _check_trade_calendar(
     try:
         if COL_TRADE_DATE not in df.columns:
             raise DataValidationError(f"缺少 {COL_TRADE_DATE} 列")
-        df_days = df[COL_TRADE_DATE]
-        if not pd.api.types.is_datetime64_any_dtype(df_days):
-            df_days = pd.to_datetime(df_days, errors="raise").dt.normalize()
+        df_days = _coerce_runtime_trade_dates(df[COL_TRADE_DATE])
         if df_days.isna().any():
             raise DataValidationError(f"{COL_TRADE_DATE} 存在 NaT")
 
@@ -118,9 +116,7 @@ def _collect_warmup_shortfall(
 ) -> dict | None:
     if offset_days <= 0 or COL_TRADE_DATE not in df.columns or start_eval is None:
         return None
-    td_series = df[COL_TRADE_DATE]
-    if not pd.api.types.is_datetime64_any_dtype(td_series):
-        td_series = pd.to_datetime(td_series, errors="raise").dt.normalize()
+    td_series = _coerce_runtime_trade_dates(df[COL_TRADE_DATE])
     if td_series.isna().any():
         bad = df.loc[td_series.isna()].head(5).to_dict(orient="records")
         raise DataValidationError(f"{stock_code}: {COL_TRADE_DATE} 存在 NaT（示例：{bad}）")
@@ -165,6 +161,12 @@ def _write_signal_and_price_outputs(
 
 def _parse_trade_day_yyyymmdd(value: str) -> pd.Timestamp:
     return pd.to_datetime(value, format="%Y%m%d", errors="raise").normalize()
+
+
+def _coerce_runtime_trade_dates(td: pd.Series) -> pd.Series:
+    if pd.api.types.is_datetime64_any_dtype(td):
+        return td
+    return pd.to_datetime(td, errors="raise").dt.normalize()
 
 
 def _resolve_trade_window(
@@ -213,9 +215,7 @@ def _slice_mapping_price_cache_frame(
 
     start_ts = _parse_trade_day_yyyymmdd(start_time_read)
     end_ts = _parse_trade_day_yyyymmdd(end_time_read)
-    trade_dates = cached_df[COL_TRADE_DATE]
-    if not pd.api.types.is_datetime64_any_dtype(trade_dates):
-        trade_dates = pd.to_datetime(trade_dates, errors="raise").dt.normalize()
+    trade_dates = _coerce_runtime_trade_dates(cached_df[COL_TRADE_DATE])
     mask = (trade_dates >= start_ts) & (trade_dates <= end_ts)
     return cached_df.loc[mask].reset_index(drop=True)
 
@@ -302,6 +302,7 @@ __all__ = [
     "_candidate_symbol_types",
     "_check_trade_calendar",
     "_collect_warmup_shortfall",
+    "_coerce_runtime_trade_dates",
     "_is_expected_missing_data_error",
     "_parse_trade_day_yyyymmdd",
     "_read_cached_price_frame",

@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.engine_one_stock_data import (
     _candidate_symbol_types,
+    _coerce_runtime_trade_dates,
     _is_expected_missing_data_error,
     _is_probable_index_code,
     _parse_trade_day_yyyymmdd,
@@ -43,6 +44,14 @@ def test_candidate_symbol_types_adds_index_only_for_probable_index_codes() -> No
 
 def test_parse_trade_day_yyyymmdd_normalizes_to_midnight_timestamp() -> None:
     assert _parse_trade_day_yyyymmdd("20240102") == pd.Timestamp("2024-01-02")
+
+
+def test_coerce_runtime_trade_dates_preserves_datetime_series_and_normalizes_strings() -> None:
+    dt_series = pd.Series(pd.to_datetime(["2024-01-02 09:30:00"]))
+    str_series = pd.Series(["2024-01-02 09:30:00"])
+
+    assert _coerce_runtime_trade_dates(dt_series).equals(dt_series)
+    assert _coerce_runtime_trade_dates(str_series).equals(pd.Series(pd.to_datetime(["2024-01-02"])))
 
 
 @pytest.mark.parametrize(
