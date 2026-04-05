@@ -98,6 +98,16 @@ def _build_local_read_usecols_folded(wanted_cols: list[str]) -> set[str]:
     return selected_folded
 
 
+def _promote_local_alias_columns(df: pd.DataFrame, *, symbol_code: str) -> None:
+    if "stock_code" not in df.columns:
+        if "ts_code" in df.columns:
+            df["stock_code"] = df["ts_code"]
+        else:
+            df["stock_code"] = symbol_code
+    if "volume" not in df.columns and "vol" in df.columns:
+        df["volume"] = df["vol"]
+
+
 def _read_local_daily(
     local_dir: Path,
     symbol_code: str,
@@ -156,13 +166,7 @@ def _read_local_daily(
         raise DataValidationError(f"本地行情 trade_date 存在 NaT: {bad}")
     df["trade_date"] = trade_dates
 
-    if "stock_code" not in df.columns:
-        if "ts_code" in df.columns:
-            df["stock_code"] = df["ts_code"]
-        else:
-            df["stock_code"] = symbol_code
-    if "volume" not in df.columns and "vol" in df.columns:
-        df["volume"] = df["vol"]
+    _promote_local_alias_columns(df, symbol_code=symbol_code)
 
     if wanted_cols:
         missing = [c for c in wanted_cols if c not in df.columns]

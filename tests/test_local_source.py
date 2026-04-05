@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
 from data.local_source import (
     _build_local_read_usecols_folded,
     _clean_local_requested_columns,
+    _promote_local_alias_columns,
     _read_local_daily,
     _resolve_local_price_path,
 )
@@ -66,6 +67,22 @@ def test_build_local_read_usecols_folded_expands_alias_columns_for_csv_reads() -
         "volume",
         "vol",
     }
+
+
+def test_promote_local_alias_columns_backfills_from_aliases_or_symbol_code() -> None:
+    df = pd.DataFrame({"ts_code": ["AAA.SZ"], "vol": [1000]})
+
+    _promote_local_alias_columns(df, symbol_code="IGNORED.SZ")
+
+    assert df["stock_code"].tolist() == ["AAA.SZ"]
+    assert df["volume"].tolist() == [1000]
+
+    fallback_df = pd.DataFrame({"close": [10.0]})
+
+    _promote_local_alias_columns(fallback_df, symbol_code="BBB.SZ")
+
+    assert fallback_df["stock_code"].tolist() == ["BBB.SZ"]
+    assert "volume" not in fallback_df.columns
 
 
 def test_read_local_daily_supports_alias_columns_and_date_window(tmp_path: Path) -> None:
