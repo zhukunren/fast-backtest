@@ -148,6 +148,12 @@ def _select_ths_index_columns(df: pd.DataFrame, columns: Optional[list[str]]) ->
     return df.loc[:, wanted].copy()
 
 
+def _finalize_daily_frame(df: pd.DataFrame) -> pd.DataFrame:
+    if "ts_code" in df.columns:
+        df.rename(columns={"ts_code": "stock_code"}, inplace=True)
+    return _promote_volume_alias_column(df)
+
+
 def _finalize_ths_index_daily_frame(
     df: pd.DataFrame,
     columns: Optional[list[str]],
@@ -468,11 +474,7 @@ def read_daily_from_mysql(
         )
 
     df = _normalize_mysql_trade_date_frame(df)
-
-    if "ts_code" in df.columns:
-        df.rename(columns={"ts_code": "stock_code"}, inplace=True)
-    df = _promote_volume_alias_column(df)
-    return df
+    return _finalize_daily_frame(df)
 
 
 def read_thsindex_daily_from_mysql(

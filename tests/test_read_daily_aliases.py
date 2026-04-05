@@ -170,6 +170,23 @@ def test_read_daily_mysql_promotes_vol_alias_to_volume() -> None:
     assert df["vol"].tolist() == [1234]
 
 
+def test_finalize_daily_frame_normalizes_ts_code_and_promotes_volume() -> None:
+    df = market_data._finalize_daily_frame(
+        pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02"]),
+                "ts_code": ["AAA.SZ"],
+                "close": [10.5],
+                "vol": [1234],
+            }
+        )
+    )
+
+    assert df.columns.tolist() == ["trade_date", "stock_code", "close", "vol", "volume"]
+    assert df["stock_code"].tolist() == ["AAA.SZ"]
+    assert df["volume"].tolist() == [1234]
+
+
 def test_build_trade_date_where_clause_uses_inclusive_start_and_exclusive_end() -> None:
     where, params = market_data._build_trade_date_where_clause(
         pd.Timestamp("2024-01-02"),

@@ -1744,3 +1744,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对时间切片日期解析边界的一次低风险收口；没有增加系统复杂度，却把 `trade_date` 序列解析入口固定下来了
+
+- 2026-04-05 Batch EF completed
+  - `data/market_data.py` 已把日线 MySQL 结果里的 `ts_code -> stock_code` 归一化与 `vol -> volume` 提升收口到 `_finalize_daily_frame()`，避免 `read_daily_from_mysql()` 继续内联维护同一段收尾规则
+  - `tests/test_read_daily_aliases.py` 已补守卫：helper 会稳定把 `ts_code` 输出收口为 `stock_code`，并在存在 `vol` 时补出 `volume`
+  - 本轮没有改变日线 MySQL 查询语义、没有新增数据访问抽象层，也没有修改时间窗、排序或空结果报错规则；只是把已有结果收尾逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `22 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.088s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对日线结果收尾边界的一次低风险收口；没有增加系统复杂度，却把列归一化与成交量别名提升入口固定下来了
