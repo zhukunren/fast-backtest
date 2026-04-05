@@ -146,6 +146,32 @@ def test_build_backtest_universe_df_reuses_stock_code_string_series_across_filte
     assert result["stock_code"].tolist() == ["300001.SZ", "688001.SH"]
 
 
+def test_build_backtest_universe_df_registers_st_codes_without_materializing_list() -> None:
+    all_stocks = pd.DataFrame(
+        {
+            "stock_code": ["000001.SZ", "300001.SZ", "688001.SH"],
+            "stock_name": ["*ST Alpha", "普通股", "ST Beta"],
+        }
+    )
+    normalized_input = None
+    original_normalizer = _normalized_nonempty_stock_codes
+
+    def _capture(values):
+        nonlocal normalized_input
+        normalized_input = values
+        return original_normalizer(values)
+
+    with patch("backtest.engine_batch_support.get_all_stocks", return_value=all_stocks), patch(
+        "backtest.engine_batch_support._normalized_nonempty_stock_codes",
+        side_effect=_capture,
+    ), patch("backtest.engine_batch_support.register_st_codes") as register_mock:
+        build_backtest_universe_df(cfg=_make_cfg())
+
+    assert isinstance(normalized_input, pd.Series)
+    assert normalized_input.tolist() == ["000001.SZ", "688001.SH"]
+    register_mock.assert_called_once_with({"000001.SZ", "688001.SH"})
+
+
 def test_available_price_cache_codes_normalizes_mapping_and_signature_codes() -> None:
     class _FakeSignatureCache:
         def signature(self):

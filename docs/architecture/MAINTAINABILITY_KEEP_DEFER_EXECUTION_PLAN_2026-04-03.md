@@ -1624,3 +1624,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.083s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地行情读取入口边界的一次低风险收口；没有增加系统复杂度，却减少了重复的本地目录判定与参数转发
+
+- 2026-04-05 Batch DT completed
+  - `backtest/engine_batch_support.py` 已让 `build_backtest_universe_df()` 在注册 ST 股票代码时直接把 `stock_code` 列切片传给 `_normalized_nonempty_stock_codes()`，避免热路径先 `.tolist()` 再二次遍历的中间列表分配
+  - `tests/test_engine_batch_support.py` 已补守卫：ST 注册路径会直接接收 `pd.Series` 输入，注册结果保持不变
+  - 本轮没有改变 ST 判定规则、没有新增缓存结构，也没有修改股票池过滤行为；只是去掉了注册前的多余列表物化并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `16 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.092s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对批量股票池 ST 注册热路径的一次低风险收口；没有增加系统复杂度，却去掉了一次不必要的中间列表分配

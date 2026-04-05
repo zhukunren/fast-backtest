@@ -95,7 +95,7 @@ def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
 
     if "stock_name" in all_stocks.columns:
         st_mask = _st_stock_mask(all_stocks["stock_name"])
-        st_codes = set(_normalized_nonempty_stock_codes(all_stocks.loc[st_mask, "stock_code"].tolist()))
+        st_codes = set(_normalized_nonempty_stock_codes(all_stocks.loc[st_mask, "stock_code"]))
         register_st_codes(st_codes)
 
     cond = pd.Series(True, index=all_stocks.index)
