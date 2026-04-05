@@ -14,6 +14,7 @@ from core.output_utils import is_fast_pipeline, should_write_outputs
 from data import compute_trade_date_offset
 
 from .engine_batch_support import (
+    _backtest_stock_code_list,
     _load_stock_industry_map,
     _normalize_parallel_backend_name,
     _requires_thread_backend,
@@ -78,7 +79,7 @@ def run_backtest_all_stocks(
         stock_code_list = list(ctx.stock_code_list)
     else:
         universe_df = build_backtest_universe_df(cfg=cfg)
-        stock_code_list = universe_df["stock_code"].astype(str).tolist()
+        stock_code_list = _backtest_stock_code_list(universe_df)
     price_cache = getattr(ctx, "price_cache", None)
     stock_industry_map = None
     if _should_attach_industry_to_signals(cfg):

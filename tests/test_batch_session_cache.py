@@ -158,6 +158,42 @@ def test_run_backtest_all_stocks_uses_ctx_cache_and_stock_list():
     assert seen == [("AAA.SZ", price_cache), ("BBB.SZ", price_cache)]
 
 
+def test_run_backtest_all_stocks_reuses_shared_stock_code_list_helper_for_universe_df():
+    cfg = _make_cfg()
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+    )
+    universe_df = pd.DataFrame({"stock_code": ["AAA.SZ", "BBB.SZ"]})
+    seen_codes: list[str] = []
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        seen_codes.append(stock_code)
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    with patch("backtest.engine_batch.build_backtest_universe_df", return_value=universe_df), patch(
+        "backtest.engine_batch._backtest_stock_code_list",
+        return_value=["ZETA.SZ"],
+    ) as stock_code_list_mock, patch(
+        "backtest.engine_batch_worker.backtest_one_stock",
+        side_effect=_fake_backtest_one_stock,
+    ):
+        results = run_backtest_all_stocks(
+            "20240101",
+            "20240131",
+            trade_func=lambda df: df,
+            execution_policy=ctx.execution_policy,
+            compute_metrics_override=False,
+            ctx=ctx,
+        )
+
+    stock_code_list_mock.assert_called_once_with(universe_df)
+    assert [row["stock_code"] for row in results.summaries] == ["ZETA.SZ"]
+    assert seen_codes == ["ZETA.SZ"]
+
+
 def test_run_backtest_all_stocks_attaches_stock_basic_industry_when_requested():
     cfg = _make_cfg()
     cfg.portfolio = SimpleNamespace(

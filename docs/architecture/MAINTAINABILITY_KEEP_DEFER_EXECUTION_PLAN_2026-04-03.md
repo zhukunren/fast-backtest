@@ -1844,3 +1844,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地行情文件候选路径边界的一次低风险收口；没有增加系统复杂度，却把路径优先级入口固定下来了
+
+- 2026-04-05 Batch EP completed
+  - `backtest/engine_batch.py` 已在 `run_backtest_all_stocks()` 中复用 `_backtest_stock_code_list()`，避免主调度路径继续内联维护 `universe_df["stock_code"].astype(str).tolist()` 这一段 DataFrame -> 股票列表转换
+  - `tests/test_batch_session_cache.py` 已补守卫：当上下文未预置 `stock_code_list` 时，主流程会稳定调用共享 helper，并按 helper 输出顺序驱动批量回测
+  - 本轮没有改变股票池来源、没有修改过滤规则、没有新增新的调度抽象；只是把已存在的“股票池 DataFrame 转代码列表”边界复用到主流程
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q` -> `33 passed`；`python -m pytest tests/test_engine_batch_support.py -q` -> `20 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.079s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对批量回测股票代码列表边界的一次低风险收口；没有增加系统复杂度，却减少了主流程与 support helper 之间的重复转换逻辑
