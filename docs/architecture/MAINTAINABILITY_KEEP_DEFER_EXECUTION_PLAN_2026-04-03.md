@@ -2114,3 +2114,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.082s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对批量预加载进度包装边界的一次低风险收口；没有增加系统复杂度，却把 `tqdm` 包装入口固定下来了
+
+- 2026-04-06 Batch FR completed
+  - `tests_support/local_data.py` 已新增 `build_price_frame()`，把测试侧反复出现的 OHLCV DataFrame 装配收口到单点 helper，避免 `tests/test_basic.py`、`tests/test_e2e_smoke_single_mode.py`、`tests/test_factor_runner_offline.py` 和 `tests/test_tests_support_helpers.py` 继续分别内联维护同一组 `trade_date/stock_code/open/high/low/close/volume` 列构造
+  - `tests_support/__init__.py` 已导出该 helper，`tests/test_tests_support_helpers.py` 已补守卫：helper 会稳定输出 `YYYYMMDD` 格式的 `trade_date`，并在传入 `stock_name` 时保持既有列顺序
+  - 本轮没有改变任何生产代码路径、没有修改离线样本数据的数值模式、没有新增新的运行时抽象层；只是把测试夹具里的重复 DataFrame 装配边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_tests_support_helpers.py -q` -> `4 passed`；`python -m pytest tests/test_basic.py -q` -> `6 passed`；`python -m pytest tests/test_e2e_smoke_single_mode.py -q` -> `1 passed`；`python -m pytest tests/test_factor_runner_offline.py -q` -> `1 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.082s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对测试数据装配重复代码的一次低风险收口；没有增加系统复杂度，却把测试夹具边界统一下来了

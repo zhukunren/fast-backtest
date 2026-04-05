@@ -6,6 +6,36 @@ from pathlib import Path
 import pandas as pd
 
 
+def build_price_frame(
+    trade_days: Iterable[object],
+    *,
+    stock_code: str,
+    open_: Iterable[object],
+    high: Iterable[object],
+    low: Iterable[object],
+    close: Iterable[object],
+    volume: Iterable[object],
+    stock_name: str | None = None,
+) -> pd.DataFrame:
+    trade_days_idx = pd.DatetimeIndex(pd.to_datetime(list(trade_days), errors="raise"))
+    data: dict[str, object] = {
+        "trade_date": trade_days_idx.strftime("%Y%m%d"),
+        "stock_code": stock_code,
+    }
+    if stock_name is not None:
+        data["stock_name"] = stock_name
+    data.update(
+        {
+            "open": open_,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": volume,
+        }
+    )
+    return pd.DataFrame(data)
+
+
 def write_local_market_dataset(
     sample_dir: Path,
     *,
@@ -33,4 +63,4 @@ def write_local_market_dataset(
     )
 
 
-__all__ = ["write_local_market_dataset"]
+__all__ = ["build_price_frame", "write_local_market_dataset"]

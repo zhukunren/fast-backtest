@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support import temporary_env, write_local_market_dataset
+from tests_support import build_price_frame, temporary_env, write_local_market_dataset
 from tests_support import env as env_helpers
 
 
@@ -57,27 +57,23 @@ def test_temporary_env_can_skip_config_reload(monkeypatch: pytest.MonkeyPatch) -
 
 def test_write_local_market_dataset_writes_expected_fixture_files() -> None:
     trade_days = pd.to_datetime(["2024-01-02", "2024-01-03"])
-    price_a = pd.DataFrame(
-        {
-            "trade_date": trade_days.strftime("%Y%m%d"),
-            "stock_code": ["300001.SZ", "300001.SZ"],
-            "open": [10.0, 10.5],
-            "high": [10.2, 10.7],
-            "low": [9.8, 10.3],
-            "close": [10.1, 10.6],
-            "volume": [1000, 1200],
-        }
+    price_a = build_price_frame(
+        trade_days,
+        stock_code="300001.SZ",
+        open_=[10.0, 10.5],
+        high=[10.2, 10.7],
+        low=[9.8, 10.3],
+        close=[10.1, 10.6],
+        volume=[1000, 1200],
     )
-    price_b = pd.DataFrame(
-        {
-            "trade_date": trade_days.strftime("%Y%m%d"),
-            "stock_code": ["300002.SZ", "300002.SZ"],
-            "open": [20.0, 20.5],
-            "high": [20.2, 20.8],
-            "low": [19.7, 20.3],
-            "close": [20.1, 20.6],
-            "volume": [2000, 2200],
-        }
+    price_b = build_price_frame(
+        trade_days,
+        stock_code="300002.SZ",
+        open_=[20.0, 20.5],
+        high=[20.2, 20.8],
+        low=[19.7, 20.3],
+        close=[20.1, 20.6],
+        volume=[2000, 2200],
     )
 
     sample_dir = Path.home() / ".codex" / "memories" / "tests_support_local_data"
@@ -109,3 +105,31 @@ def test_write_local_market_dataset_writes_expected_fixture_files() -> None:
         assert trade_calendar["cal_date"].astype(str).tolist() == ["20240102", "20240103"]
     finally:
         shutil.rmtree(sample_dir, ignore_errors=True)
+
+
+def test_build_price_frame_preserves_trade_date_format_and_optional_stock_name() -> None:
+    trade_days = pd.to_datetime(["2024-01-02", "2024-01-03"])
+
+    df = build_price_frame(
+        trade_days,
+        stock_code="300001.SZ",
+        stock_name="ALPHA",
+        open_=[10.0, 10.5],
+        high=[10.2, 10.7],
+        low=[9.8, 10.3],
+        close=[10.1, 10.6],
+        volume=[1000, 1200],
+    )
+
+    assert df.columns.tolist() == [
+        "trade_date",
+        "stock_code",
+        "stock_name",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+    ]
+    assert df["trade_date"].tolist() == ["20240102", "20240103"]
+    assert df["stock_name"].tolist() == ["ALPHA", "ALPHA"]

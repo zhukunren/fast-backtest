@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from tests_support import temporary_env, write_local_market_dataset
+from tests_support import build_price_frame, temporary_env, write_local_market_dataset
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -29,16 +29,14 @@ def _prepare_sample_data(sample_dir: Path) -> None:
     low = np.minimum(open_, close) * 0.99
     volume = 1_000_000 + (x.astype(int) % 10) * 10_000
 
-    price_df = pd.DataFrame(
-        {
-            "trade_date": trade_days.strftime("%Y%m%d"),
-            "stock_code": stock_code,
-            "open": open_.round(4),
-            "high": high.round(4),
-            "low": low.round(4),
-            "close": close.round(4),
-            "volume": volume.astype(int),
-        }
+    price_df = build_price_frame(
+        trade_days,
+        stock_code=stock_code,
+        open_=open_.round(4),
+        high=high.round(4),
+        low=low.round(4),
+        close=close.round(4),
+        volume=volume.astype(int),
     )
     write_local_market_dataset(
         sample_dir,

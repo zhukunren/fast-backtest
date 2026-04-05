@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from tests_support import temporary_env, write_local_market_dataset
+from tests_support import build_price_frame, temporary_env, write_local_market_dataset
 
 # 确保项目根路径在 sys.path（兼容直接运行 python tests/test_basic.py）
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,17 +29,15 @@ def _prepare_sample_data(sample_dir: Path) -> None:
     low = np.minimum(open_, close) * 0.99
     volume = 800_000 + (x.astype(int) % 15) * 10_000
 
-    price_df = pd.DataFrame(
-        {
-            "trade_date": trade_days.strftime("%Y%m%d"),
-            "stock_code": stock_code,
-            "stock_name": "BASIC_TEST",
-            "open": open_.round(4),
-            "high": high.round(4),
-            "low": low.round(4),
-            "close": close.round(4),
-            "volume": volume.astype(int),
-        }
+    price_df = build_price_frame(
+        trade_days,
+        stock_code=stock_code,
+        stock_name="BASIC_TEST",
+        open_=open_.round(4),
+        high=high.round(4),
+        low=low.round(4),
+        close=close.round(4),
+        volume=volume.astype(int),
     )
     write_local_market_dataset(
         sample_dir,
