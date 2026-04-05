@@ -1774,3 +1774,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地行情顺序归一化边界的一次低风险收口；没有增加系统复杂度，却把排序与索引重置入口固定下来了
+
+- 2026-04-05 Batch EI completed
+  - `data/universe_utils.py` 已把本地 `stock_basic.csv` 的 `ts_code/name -> stock_code/stock_name` 别名提升收口到 `_promote_local_stock_basic_aliases()`，避免 `_normalize_local_stock_basic_frame()` 继续内联维护同一段历史列名兼容逻辑
+  - `tests/test_stock_basic_local.py` 已补守卫：helper 会稳定把历史列名收口到 `stock_code/stock_name`，并保持其他列顺序不变
+  - 本轮没有改变本地股票列表读取语义、没有新增数据源抽象层，也没有修改缺列报错规则；只是把已有别名提升逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_stock_basic_local.py -q` -> `3 passed`；`python -m pytest tests/test_select_time_contract.py -q` -> `4 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对本地股票列表别名兼容边界的一次低风险收口；没有增加系统复杂度，却把本地列名提升入口固定下来了

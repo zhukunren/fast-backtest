@@ -15,13 +15,18 @@ from config import get_config
 from .local_source import _get_local_data_dir
 
 
-def _normalize_local_stock_basic_frame(data: pd.DataFrame, *, path) -> pd.DataFrame:
-    data = data.copy()
-    data.columns = data.columns.astype(str)
+def _promote_local_stock_basic_aliases(data: pd.DataFrame) -> pd.DataFrame:
     if "ts_code" in data.columns and "stock_code" not in data.columns:
         data.rename(columns={"ts_code": "stock_code"}, inplace=True)
     if "name" in data.columns and "stock_name" not in data.columns:
         data.rename(columns={"name": "stock_name"}, inplace=True)
+    return data
+
+
+def _normalize_local_stock_basic_frame(data: pd.DataFrame, *, path) -> pd.DataFrame:
+    data = data.copy()
+    data.columns = data.columns.astype(str)
+    data = _promote_local_stock_basic_aliases(data)
     missing = [c for c in ["stock_code", "stock_name"] if c not in data.columns]
     if missing:
         raise DataValidationError(f"本地 stock_basic.csv 缺少列: {missing} file={path}")
