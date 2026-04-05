@@ -314,6 +314,27 @@ def _empty_mysql_result_message(
     )
 
 
+def _raise_empty_mysql_result(
+    *,
+    db_name: str,
+    table_name: str,
+    code_label: str,
+    code_value: str,
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> None:
+    raise PriceDataError(
+        _empty_mysql_result_message(
+            db_name=db_name,
+            table_name=table_name,
+            code_label=code_label,
+            code_value=code_value,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    )
+
+
 def _raise_mysql_query_error(
     *,
     exc: Exception,
@@ -436,15 +457,13 @@ def read_daily_from_mysql(
     )
 
     if df.empty:
-        raise PriceDataError(
-            _empty_mysql_result_message(
-                db_name=db_name,
-                table_name=table_name,
-                code_label="symbol_code",
-                code_value=symbol_code,
-                start_date=start_date,
-                end_date=end_date,
-            )
+        _raise_empty_mysql_result(
+            db_name=db_name,
+            table_name=table_name,
+            code_label="symbol_code",
+            code_value=symbol_code,
+            start_date=start_date,
+            end_date=end_date,
         )
 
     df = _normalize_mysql_trade_date_frame(df)
@@ -564,15 +583,13 @@ def read_thsindex_daily_from_mysql(
         raise DataSourceError(f"MySQL 查询失败: db={db_name!r} ths_index_code={ths_index_code!r} 未知原因")
 
     if df.empty:
-        raise PriceDataError(
-            _empty_mysql_result_message(
-                db_name=db_name,
-                table_name=str(used_table_name),
-                code_label="ths_index_code",
-                code_value=ths_index_code,
-                start_date=start_date,
-                end_date=end_date,
-            )
+        _raise_empty_mysql_result(
+            db_name=db_name,
+            table_name=str(used_table_name),
+            code_label="ths_index_code",
+            code_value=ths_index_code,
+            start_date=start_date,
+            end_date=end_date,
         )
 
     df = _normalize_mysql_trade_date_frame(df)

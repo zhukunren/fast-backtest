@@ -353,6 +353,24 @@ def test_read_mysql_query_frame_forwards_query_engine_and_params() -> None:
     }
 
 
+def test_raise_empty_mysql_result_preserves_context_labels_and_time_window() -> None:
+    with pytest.raises(
+        market_data.PriceDataError,
+        match=(
+            r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' "
+            r"symbol_code='AAA\.SZ' start_date='20240101' end_date='20240131'"
+        ),
+    ):
+        market_data._raise_empty_mysql_result(
+            db_name="stock_data",
+            table_name="AAA_SZ",
+            code_label="symbol_code",
+            code_value="AAA.SZ",
+            start_date="20240101",
+            end_date="20240131",
+        )
+
+
 def test_mysql_result_message_helpers_preserve_context_labels_and_time_window() -> None:
     assert market_data._missing_mysql_engine_message(
         db_name="stock_data",

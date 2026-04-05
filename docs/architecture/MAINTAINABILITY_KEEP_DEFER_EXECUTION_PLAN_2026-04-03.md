@@ -1684,3 +1684,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 MySQL 查询执行入口边界的一次低风险收口；没有增加系统复杂度，却把查询执行与错误捕获的入口固定下来了
+
+- 2026-04-05 Batch DZ completed
+  - `data/market_data.py` 已把 daily / THS daily 两条 MySQL 读取路径共用的“空结果 -> `PriceDataError`”上抛逻辑收口到 `_raise_empty_mysql_result()`，避免继续在两处重复维护同一段报错构造分支
+  - `tests/test_read_daily_aliases.py` 已补守卫：helper 会稳定保留 `db/table/code_label/start_date/end_date` 上下文
+  - 本轮没有改变空结果报错语义、没有新增异常层级，也没有修改 MySQL 查询路径；只是把已有空结果上抛逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `20 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `6 passed`；`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `5 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.075s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 空结果边界的一次低风险收口；没有增加系统复杂度，却把空结果失败入口固定下来了
