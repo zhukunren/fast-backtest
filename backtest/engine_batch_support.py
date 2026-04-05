@@ -62,6 +62,16 @@ def _registered_st_stock_codes(all_stocks: pd.DataFrame, st_mask: pd.Series) -> 
     return set(_normalized_nonempty_stock_codes(all_stocks.loc[st_mask, "stock_code"]))
 
 
+def _filter_stock_industry_frame_by_codes(
+    work_df: pd.DataFrame,
+    stock_code_list: list[str] | None,
+) -> pd.DataFrame:
+    if not stock_code_list:
+        return work_df
+    keep_codes = set(_normalized_nonempty_stock_codes(stock_code_list))
+    return work_df.loc[work_df["stock_code"].isin(keep_codes)]
+
+
 def _build_stock_industry_map_from_df(
     universe_df: pd.DataFrame,
     *,
@@ -71,10 +81,7 @@ def _build_stock_industry_map_from_df(
     if work_df is None:
         return {}
 
-    if stock_code_list:
-        keep_codes = set(_normalized_nonempty_stock_codes(stock_code_list))
-        work_df = work_df.loc[work_df["stock_code"].isin(keep_codes)]
-
+    work_df = _filter_stock_industry_frame_by_codes(work_df, stock_code_list)
     if work_df.empty:
         return {}
 

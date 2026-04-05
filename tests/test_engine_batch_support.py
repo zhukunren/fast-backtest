@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 from backtest.engine_batch_support import (
     _available_price_cache_codes,
     _backtest_stock_code_list,
+    _filter_stock_industry_frame_by_codes,
     _build_stock_industry_map_from_df,
     _load_stock_industry_map,
     _mapping_price_cache_codes,
@@ -78,6 +79,20 @@ def test_normalize_stock_industry_frame_keeps_required_columns_and_drops_blank_c
     assert normalized.columns.tolist() == ["stock_code", "industry"]
     assert normalized["stock_code"].tolist() == ["AAA.SZ"]
     assert normalized["industry"].tolist() == ["计算机"]
+
+
+def test_filter_stock_industry_frame_by_codes_normalizes_requested_codes_and_keeps_order() -> None:
+    work_df = pd.DataFrame(
+        {
+            "stock_code": ["AAA.SZ", "BBB.SZ", "CCC.SZ"],
+            "industry": ["计算机", "电子", "医药"],
+        }
+    )
+
+    filtered = _filter_stock_industry_frame_by_codes(work_df, [" ccc.sz ", None, "", "AAA.SZ"])
+
+    assert filtered["stock_code"].tolist() == ["AAA.SZ", "CCC.SZ"]
+    assert filtered["industry"].tolist() == ["计算机", "医药"]
 
 
 def test_load_stock_industry_map_skips_source_load_for_empty_stock_code_list() -> None:

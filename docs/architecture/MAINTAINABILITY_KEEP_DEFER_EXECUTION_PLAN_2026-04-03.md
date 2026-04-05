@@ -1914,3 +1914,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.095s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对运行期 `trade_date` 规整边界的一次低风险收口；没有增加系统复杂度，却把解析入口固定下来了
+
+- 2026-04-05 Batch EW completed
+  - `backtest/engine_batch_support.py` 已把行业表按股票池过滤的边界收口到 `_filter_stock_industry_frame_by_codes()`，避免 `_build_stock_industry_map_from_df()` 继续内联维护“标准化 `stock_code_list` 后再按 `isin` 过滤”的规则
+  - `tests/test_engine_batch_support.py` 已补守卫：helper 会稳定规整带空白和空值的股票代码，同时保持原始行业表顺序不变
+  - 本轮没有改变行业映射去重逻辑、没有修改股票池来源、没有新增新的 universe 抽象；只是把行业表过滤边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `21 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `36 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.073s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对行业表过滤边界的一次低风险收口；没有增加系统复杂度，却把代码过滤入口固定下来了
