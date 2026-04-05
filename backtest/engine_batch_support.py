@@ -160,15 +160,11 @@ def _available_price_cache_codes(price_cache: object | None) -> set[str] | None:
     return None
 
 
-def _thread_backend_mysql_guard_message(
+def _thread_backend_coverage_message(
     *,
     price_cache: object | None,
     stock_code_list: list[str],
-    n_jobs: int,
 ) -> str | None:
-    if max(1, int(n_jobs or 1)) <= 1:
-        return None
-
     available_codes = _available_price_cache_codes(price_cache)
     normalized_codes = _normalized_nonempty_stock_codes(stock_code_list)
     if not normalized_codes:
@@ -180,13 +176,27 @@ def _thread_backend_mysql_guard_message(
             return None
         unique_missing = sorted(set(missing_codes), key=str.casefold)
         sample = ", ".join(unique_missing[:5])
-        coverage_msg = (
-            f"price_cache 未覆盖全部股票（缺失 {len(unique_missing)} 支，sample={sample}）"
-        )
-    elif price_cache is None:
-        coverage_msg = "未提供 price_cache"
-    else:
-        coverage_msg = f"无法证明 {type(price_cache).__name__} 已覆盖全部股票"
+        return f"price_cache 未覆盖全部股票（缺失 {len(unique_missing)} 支，sample={sample}）"
+    if price_cache is None:
+        return "未提供 price_cache"
+    return f"无法证明 {type(price_cache).__name__} 已覆盖全部股票"
+
+
+def _thread_backend_mysql_guard_message(
+    *,
+    price_cache: object | None,
+    stock_code_list: list[str],
+    n_jobs: int,
+) -> str | None:
+    if max(1, int(n_jobs or 1)) <= 1:
+        return None
+
+    coverage_msg = _thread_backend_coverage_message(
+        price_cache=price_cache,
+        stock_code_list=stock_code_list,
+    )
+    if coverage_msg is None:
+        return None
 
     return (
         "检测到 n_jobs>1 且 backend=threading，但 "

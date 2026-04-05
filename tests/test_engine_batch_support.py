@@ -21,6 +21,7 @@ from backtest.engine_batch_support import (
     _requires_thread_backend,
     _resolve_parallel_backend,
     _signature_price_cache_codes,
+    _thread_backend_coverage_message,
     _thread_backend_mysql_guard_message,
     build_backtest_universe_df,
 )
@@ -135,6 +136,26 @@ def test_thread_backend_guard_treats_stock_codes_case_insensitively() -> None:
     )
 
     assert guard_msg is None
+
+
+def test_thread_backend_coverage_message_reports_missing_cache_coverage_sample() -> None:
+    coverage_msg = _thread_backend_coverage_message(
+        price_cache={"aaa.sz": object()},
+        stock_code_list=["AAA.SZ", "bbb.sz", "CCC.SZ", "BBB.SZ"],
+    )
+
+    assert coverage_msg == "price_cache 未覆盖全部股票（缺失 2 支，sample=BBB.SZ, CCC.SZ）"
+
+
+def test_thread_backend_coverage_message_handles_missing_or_unprovable_cache() -> None:
+    class _UnknownCache:
+        pass
+
+    assert _thread_backend_coverage_message(price_cache=None, stock_code_list=["AAA.SZ"]) == "未提供 price_cache"
+    assert (
+        _thread_backend_coverage_message(price_cache=_UnknownCache(), stock_code_list=["AAA.SZ"])
+        == "无法证明 _UnknownCache 已覆盖全部股票"
+    )
 
 
 def test_requires_thread_backend_only_for_caches_without_slice_df() -> None:

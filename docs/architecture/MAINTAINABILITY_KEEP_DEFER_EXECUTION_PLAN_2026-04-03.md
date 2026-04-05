@@ -1544,3 +1544,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.073s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 MySQL 列 SQL 拼装边界的一次低风险收口；没有增加系统复杂度，却把列顺序与 quoting 规则固定下来了
+
+- 2026-04-05 Batch DL completed
+  - `backtest/engine_batch_support.py` 已把 threading backend 的覆盖提示正文收口到 `_thread_backend_coverage_message()`，避免 `_thread_backend_mysql_guard_message()` 继续同时维护“缺缓存 / 覆盖不足 / 无法证明覆盖”三类分支文案
+  - `tests/test_engine_batch_support.py` 已补守卫：部分覆盖时会稳定输出去重排序后的 sample；缺少 `price_cache` 或缓存类型不可证明时会返回固定提示文案
+  - 本轮没有改变 threading guard 的触发条件、没有新增 backend policy 层，也没有修改最终串行回退语义；只是把已有覆盖提示分支收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `13 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.098s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 threading 覆盖提示边界的一次低风险收口；没有增加系统复杂度，却把覆盖提示文案的分支规则固定下来了
