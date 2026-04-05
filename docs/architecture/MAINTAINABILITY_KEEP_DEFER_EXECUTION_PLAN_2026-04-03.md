@@ -1764,3 +1764,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.076s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 OHLCV 输出列顺序边界的一次低风险收口；没有增加系统复杂度，却把列保留规则固定下来了
+
+- 2026-04-05 Batch EH completed
+  - `data/local_source.py` 已把本地 CSV 读取末尾的 `trade_date` 排序与索引重置收口到 `_normalize_local_trade_date_order()`，避免 `_read_local_daily()` 继续内联维护同一段顺序归一化逻辑
+  - `tests/test_local_source.py` 已补守卫：helper 会在本地行情日期乱序且索引非 `RangeIndex` 时稳定按 `trade_date` 升序重排并重置索引
+  - 本轮没有改变本地 CSV 过滤语义、没有新增读取抽象层，也没有修改列别名回填或缺列报错规则；只是把已有顺序归一化逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_local_source.py -q` -> `8 passed`；`python -m pytest tests/test_read_daily_aliases.py -q` -> `22 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对本地行情顺序归一化边界的一次低风险收口；没有增加系统复杂度，却把排序与索引重置入口固定下来了

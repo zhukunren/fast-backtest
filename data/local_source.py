@@ -108,6 +108,14 @@ def _promote_local_alias_columns(df: pd.DataFrame, *, symbol_code: str) -> None:
         df["volume"] = df["vol"]
 
 
+def _normalize_local_trade_date_order(df: pd.DataFrame) -> pd.DataFrame:
+    if not df["trade_date"].is_monotonic_increasing:
+        return df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
+    if not isinstance(df.index, pd.RangeIndex):
+        return df.reset_index(drop=True)
+    return df
+
+
 def _read_local_daily(
     local_dir: Path,
     symbol_code: str,
@@ -174,12 +182,7 @@ def _read_local_daily(
             raise DataValidationError(f"本地行情缺少列: {missing} file={path}")
         df = df.loc[:, wanted_cols].copy()
 
-    if not df["trade_date"].is_monotonic_increasing:
-        df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
-    elif not isinstance(df.index, pd.RangeIndex):
-        df = df.reset_index(drop=True)
-
-    return df
+    return _normalize_local_trade_date_order(df)
 
 
 def _coerce_trade_date_series(td: pd.Series) -> pd.Series:

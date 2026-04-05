@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
 from data.local_source import (
     _build_local_read_usecols_folded,
     _clean_local_requested_columns,
+    _normalize_local_trade_date_order,
     _promote_local_alias_columns,
     _read_local_daily,
     _resolve_local_price_path,
@@ -83,6 +84,22 @@ def test_promote_local_alias_columns_backfills_from_aliases_or_symbol_code() -> 
 
     assert fallback_df["stock_code"].tolist() == ["BBB.SZ"]
     assert "volume" not in fallback_df.columns
+
+
+def test_normalize_local_trade_date_order_sorts_and_resets_index() -> None:
+    df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-03", "2024-01-02"]),
+            "close": [10.6, 10.5],
+        },
+        index=[9, 3],
+    )
+
+    normalized = _normalize_local_trade_date_order(df)
+
+    assert normalized["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
+    assert normalized["close"].tolist() == [10.5, 10.6]
+    assert isinstance(normalized.index, pd.RangeIndex)
 
 
 def test_read_local_daily_supports_alias_columns_and_date_window(tmp_path: Path) -> None:
