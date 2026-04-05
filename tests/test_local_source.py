@@ -14,6 +14,7 @@ from data.local_source import (
     _build_local_read_usecols_folded,
     _clean_local_requested_columns,
     _dedupe_local_requested_columns,
+    _filter_local_trade_date_window,
     _local_price_path_candidates,
     _normalize_local_trade_date_order,
     _promote_local_alias_columns,
@@ -121,6 +122,29 @@ def test_normalize_local_trade_date_order_sorts_and_resets_index() -> None:
     assert normalized["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
     assert normalized["close"].tolist() == [10.5, 10.6]
     assert isinstance(normalized.index, pd.RangeIndex)
+
+
+def test_filter_local_trade_date_window_applies_inclusive_bounds_and_keeps_alignment() -> None:
+    df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-04"]),
+            "close": [1.0, 2.0, 4.0],
+        },
+        index=[9, 3, 7],
+    )
+    trade_dates = df["trade_date"]
+
+    filtered_df, filtered_dates = _filter_local_trade_date_window(
+        df,
+        trade_dates,
+        start_ts=pd.Timestamp("2024-01-02"),
+        end_ts=pd.Timestamp("2024-01-03"),
+    )
+
+    assert filtered_df["close"].tolist() == [2.0]
+    assert filtered_dates.dt.strftime("%Y%m%d").tolist() == ["20240102"]
+    assert filtered_df.index.tolist() == [3]
+    assert filtered_dates.index.tolist() == [3]
 
 
 def test_read_local_daily_supports_alias_columns_and_date_window(tmp_path: Path) -> None:

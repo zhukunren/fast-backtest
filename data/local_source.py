@@ -123,6 +123,26 @@ def _normalize_local_trade_date_order(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _filter_local_trade_date_window(
+    df: pd.DataFrame,
+    trade_dates: pd.Series,
+    *,
+    start_ts: pd.Timestamp | None,
+    end_ts: pd.Timestamp | None,
+) -> tuple[pd.DataFrame, pd.Series]:
+    if start_ts is not None:
+        mask = trade_dates.ge(start_ts)
+        if not bool(mask.all()):
+            df = df.loc[mask].copy()
+            trade_dates = trade_dates.loc[mask]
+    if end_ts is not None:
+        mask = trade_dates.le(end_ts)
+        if not bool(mask.all()):
+            df = df.loc[mask].copy()
+            trade_dates = trade_dates.loc[mask]
+    return df, trade_dates
+
+
 def _read_local_daily(
     local_dir: Path,
     symbol_code: str,
@@ -164,18 +184,20 @@ def _read_local_daily(
             df = df.loc[mask].copy()
             td_raw = td_raw.loc[mask]
         trade_dates = pd.to_datetime(td_raw, format="%Y%m%d", errors="raise")
+        df, trade_dates = _filter_local_trade_date_window(
+            df,
+            trade_dates,
+            start_ts=start_ts,
+            end_ts=end_ts,
+        )
     else:
         trade_dates = pd.to_datetime(td_raw, errors="raise")
-        if start_ts is not None:
-            mask = trade_dates.ge(start_ts)
-            if not bool(mask.all()):
-                df = df.loc[mask].copy()
-                trade_dates = trade_dates.loc[mask]
-        if end_ts is not None:
-            mask = trade_dates.le(end_ts)
-            if not bool(mask.all()):
-                df = df.loc[mask].copy()
-                trade_dates = trade_dates.loc[mask]
+        df, trade_dates = _filter_local_trade_date_window(
+            df,
+            trade_dates,
+            start_ts=start_ts,
+            end_ts=end_ts,
+        )
     if trade_dates.isna().any():
         bad = df.loc[trade_dates.isna()].head(5).to_dict(orient="records")
         raise DataValidationError(f"本地行情 trade_date 存在 NaT: {bad}")

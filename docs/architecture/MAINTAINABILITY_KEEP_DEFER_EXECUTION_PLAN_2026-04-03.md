@@ -1924,3 +1924,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.073s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对行业表过滤边界的一次低风险收口；没有增加系统复杂度，却把代码过滤入口固定下来了
+
+- 2026-04-05 Batch EX completed
+  - `data/local_source.py` 已把本地行情日期窗口过滤收口到 `_filter_local_trade_date_window()`，避免 `_read_local_daily()` 在字符串日期与通用日期两条分支里继续分别内联维护相同的起止日期闭区间过滤逻辑
+  - `tests/test_local_source.py` 已补守卫：helper 会稳定按闭区间保留命中行，并保持 `DataFrame` 与 `trade_dates` 的索引对齐
+  - 本轮没有改变 `YYYYMMDD` 快路径筛选语义、没有修改本地 CSV 解析规则、没有新增新的日期层；只是把已有窗口过滤边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_local_source.py -q` -> `11 passed`；`python -m pytest tests/test_read_daily_aliases.py -q` -> `22 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.073s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对本地行情日期窗口边界的一次低风险收口；没有增加系统复杂度，却把过滤入口固定下来了
