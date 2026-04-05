@@ -202,6 +202,18 @@ def _build_trade_date_where_clause(
     return where, params
 
 
+def _build_mysql_select_query(
+    *,
+    table_ident: str,
+    cols_sql: str,
+    where: list[str],
+) -> str:
+    query = f"SELECT {cols_sql} FROM {table_ident}"
+    if where:
+        query += " WHERE " + " AND ".join(where)
+    return query
+
+
 def _build_ohlcv_mysql_probe_columns(base_cols: list[str]) -> list[list[str]]:
     candidates: list[list[str]] = []
     for name_col in ["stock_name", None]:
@@ -311,10 +323,12 @@ def read_daily_from_mysql(
         wanted_cols = _normalize_daily_requested_columns(columns)
         cols_sql = _quoted_column_list_sql(wanted_cols)
 
-    query = f"SELECT {cols_sql} FROM {table_ident}"
     where, params = _build_trade_date_where_clause(start_ts, end_ts)
-    if where:
-        query += " WHERE " + " AND ".join(where)
+    query = _build_mysql_select_query(
+        table_ident=table_ident,
+        cols_sql=cols_sql,
+        where=where,
+    )
 
     try:
         from sqlalchemy import text
@@ -407,10 +421,11 @@ def read_thsindex_daily_from_mysql(
 
     def _build_query(tname: str, cols_sql: str) -> str:
         table_ident = _quote_sql_identifier(tname, kind="table", allow_dot=True)
-        q = f"SELECT {cols_sql} FROM {table_ident}"
-        if where:
-            q += " WHERE " + " AND ".join(where)
-        return q
+        return _build_mysql_select_query(
+            table_ident=table_ident,
+            cols_sql=cols_sql,
+            where=where,
+        )
 
     def _read_table(tname: str, cols_sql: str, wanted_cols: list[str] | None) -> pd.DataFrame:
         query = _build_query(tname, cols_sql)

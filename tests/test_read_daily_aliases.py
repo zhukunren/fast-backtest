@@ -156,6 +156,19 @@ def test_build_trade_date_where_clause_uses_inclusive_start_and_exclusive_end() 
     assert params == {"start_date": "20240102", "end_excl": "20240201"}
 
 
+def test_build_mysql_select_query_appends_where_clause_only_when_present() -> None:
+    assert market_data._build_mysql_select_query(
+        table_ident="`AAA_SZ`",
+        cols_sql="`trade_date`, `close`",
+        where=[],
+    ) == "SELECT `trade_date`, `close` FROM `AAA_SZ`"
+    assert market_data._build_mysql_select_query(
+        table_ident="`AAA_SZ`",
+        cols_sql="*",
+        where=["`trade_date` >= :start_date", "`trade_date` < :end_excl"],
+    ) == "SELECT * FROM `AAA_SZ` WHERE `trade_date` >= :start_date AND `trade_date` < :end_excl"
+
+
 def test_quoted_column_list_sql_preserves_requested_column_order() -> None:
     assert market_data._quoted_column_list_sql(["trade_date", "close", "ts_code"]) == (
         "`trade_date`, `close`, `ts_code`"
