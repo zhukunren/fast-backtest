@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.exceptions import DataValidationError
+from core.exceptions import DataSourceError, DataValidationError
 from data.universe_utils import _finalize_stock_basic_aliases, _promote_local_stock_basic_aliases, get_all_stocks
 from tests_support import temporary_env
 
@@ -74,6 +74,17 @@ def test_get_all_stocks_local_rejects_missing_normalized_columns(tmp_path: Path)
     with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
         with pytest.raises(DataValidationError, match="stock_basic.csv 缺少列"):
             get_all_stocks()
+
+
+def test_get_all_stocks_local_requires_stock_basic_csv_path(tmp_path: Path) -> None:
+    local_dir = tmp_path / "sample"
+    local_dir.mkdir(parents=True)
+
+    with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
+        with pytest.raises(DataSourceError, match="stock_basic.csv 不存在") as exc_info:
+            get_all_stocks()
+
+    assert str(local_dir / "stock_basic.csv") in str(exc_info.value)
 
 
 def test_get_all_stocks_tushare_reuses_stock_basic_alias_promotion() -> None:
