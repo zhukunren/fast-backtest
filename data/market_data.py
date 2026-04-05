@@ -359,6 +359,28 @@ def _raise_empty_mysql_result(
     )
 
 
+def _ensure_nonempty_mysql_result(
+    df: pd.DataFrame,
+    *,
+    db_name: str,
+    table_name: str,
+    code_label: str,
+    code_value: str,
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> pd.DataFrame:
+    if df.empty:
+        _raise_empty_mysql_result(
+            db_name=db_name,
+            table_name=table_name,
+            code_label=code_label,
+            code_value=code_value,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    return df
+
+
 def _raise_mysql_query_error(
     *,
     exc: Exception,
@@ -477,16 +499,15 @@ def read_daily_from_mysql(
         wanted_cols=wanted_cols,
     )
 
-    if df.empty:
-        _raise_empty_mysql_result(
-            db_name=db_name,
-            table_name=table_name,
-            code_label="symbol_code",
-            code_value=symbol_code,
-            start_date=start_date,
-            end_date=end_date,
-        )
-
+    df = _ensure_nonempty_mysql_result(
+        df,
+        db_name=db_name,
+        table_name=table_name,
+        code_label="symbol_code",
+        code_value=symbol_code,
+        start_date=start_date,
+        end_date=end_date,
+    )
     df = _normalize_mysql_trade_date_frame(df)
     return _finalize_daily_frame(df)
 
@@ -596,16 +617,15 @@ def read_thsindex_daily_from_mysql(
             raise last_table_not_found
         raise DataSourceError(f"MySQL 查询失败: db={db_name!r} ths_index_code={ths_index_code!r} 未知原因")
 
-    if df.empty:
-        _raise_empty_mysql_result(
-            db_name=db_name,
-            table_name=str(used_table_name),
-            code_label="ths_index_code",
-            code_value=ths_index_code,
-            start_date=start_date,
-            end_date=end_date,
-        )
-
+    df = _ensure_nonempty_mysql_result(
+        df,
+        db_name=db_name,
+        table_name=str(used_table_name),
+        code_label="ths_index_code",
+        code_value=ths_index_code,
+        start_date=start_date,
+        end_date=end_date,
+    )
     df = _normalize_mysql_trade_date_frame(df)
 
     return _finalize_ths_index_daily_frame(df, used_columns)

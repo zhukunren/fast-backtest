@@ -127,6 +127,31 @@ def test_require_mysql_engine_returns_engine_and_preserves_context_on_missing_en
             )
 
 
+def test_ensure_nonempty_mysql_result_returns_frame_or_raises_with_context() -> None:
+    nonempty = pd.DataFrame({"trade_date": ["20240102"]})
+
+    assert market_data._ensure_nonempty_mysql_result(
+        nonempty,
+        db_name="stock_data",
+        table_name="AAA_SZ",
+        code_label="symbol_code",
+        code_value="AAA.SZ",
+        start_date="20240101",
+        end_date="20240131",
+    ) is nonempty
+
+    with pytest.raises(market_data.PriceDataError, match=r"MySQL 查询结果为空: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
+        market_data._ensure_nonempty_mysql_result(
+            pd.DataFrame(),
+            db_name="stock_data",
+            table_name="AAA_SZ",
+            code_label="symbol_code",
+            code_value="AAA.SZ",
+            start_date="20240101",
+            end_date="20240131",
+        )
+
+
 def test_read_daily_mysql_normalizes_unsorted_trade_dates_and_resets_index() -> None:
     cfg = _make_cfg()
 
