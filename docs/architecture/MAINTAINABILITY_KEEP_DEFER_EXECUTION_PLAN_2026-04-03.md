@@ -1974,3 +1974,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.063s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对行情 SQL 时间窗入口的一次低风险收口；没有增加系统复杂度，却把查询参数构造入口固定下来了
+
+- 2026-04-05 Batch FC completed
+  - `data/universe_utils.py` 已把 `stock_basic` 别名收口前的列名字符串化与 alias 提升收口到 `_finalize_stock_basic_aliases()`，避免本地 CSV 与 Tushare 两条路径继续分别维护“`columns.astype(str)` + alias promotion”的同一小段逻辑
+  - `tests/test_stock_basic_local.py` 已补守卫：helper 会先把非字符串列名规范成字符串，再稳定把 `ts_code/name` 收口成 `stock_code/stock_name`
+  - 本轮没有改变 `stock_basic` 缺列校验规则、没有修改 Tushare 字段列表、没有新增新的 stock_basic 管理层；只是把已有 alias 前处理边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_stock_basic_local.py -q` -> `5 passed`；`python -m pytest tests/test_select_time_contract.py -q` -> `6 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 `stock_basic` 别名前处理入口的一次低风险收口；没有增加系统复杂度，却把本地与远端的列规范化入口固定下来了

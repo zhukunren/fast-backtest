@@ -23,10 +23,14 @@ def _promote_local_stock_basic_aliases(data: pd.DataFrame) -> pd.DataFrame:
     return data
 
 
+def _finalize_stock_basic_aliases(data: pd.DataFrame) -> pd.DataFrame:
+    data.columns = data.columns.astype(str)
+    return _promote_local_stock_basic_aliases(data)
+
+
 def _normalize_local_stock_basic_frame(data: pd.DataFrame, *, path) -> pd.DataFrame:
     data = data.copy()
-    data.columns = data.columns.astype(str)
-    data = _promote_local_stock_basic_aliases(data)
+    data = _finalize_stock_basic_aliases(data)
     missing = [c for c in ["stock_code", "stock_name"] if c not in data.columns]
     if missing:
         raise DataValidationError(f"本地 stock_basic.csv 缺少列: {missing} file={path}")
@@ -124,8 +128,7 @@ def get_all_stocks(*, cfg=None) -> pd.DataFrame:
     if cfg.performance.debug_stock_list:
         print(data)
 
-    data.columns = data.columns.astype(str)
-    return _promote_local_stock_basic_aliases(data)
+    return _finalize_stock_basic_aliases(data)
 
 
 def select_time(
