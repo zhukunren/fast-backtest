@@ -16,6 +16,7 @@ from backtest.engine_batch_support import (
     _available_price_cache_codes,
     _build_stock_industry_map_from_df,
     _load_stock_industry_map,
+    _normalized_nonempty_stock_codes,
     _requires_thread_backend,
     _resolve_parallel_backend,
     _thread_backend_mysql_guard_message,
@@ -65,6 +66,14 @@ def test_load_stock_industry_map_skips_source_load_for_empty_stock_code_list() -
 
     assert result == {}
     get_all_stocks_mock.assert_not_called()
+
+
+def test_normalized_nonempty_stock_codes_preserves_order_and_filters_blanks() -> None:
+    assert _normalized_nonempty_stock_codes([" aaa.sz ", "", None, "BBB.SZ", "aaa.sz"]) == [
+        "AAA.SZ",
+        "BBB.SZ",
+        "AAA.SZ",
+    ]
 
 
 def test_build_backtest_universe_df_registers_st_codes_and_applies_filters() -> None:

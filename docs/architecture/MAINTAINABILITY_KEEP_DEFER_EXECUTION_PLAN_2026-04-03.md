@@ -1474,3 +1474,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.083s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 MySQL 日线结果规范化边界的一次低风险收口；没有增加系统复杂度，却把日期排序与索引修复规则固定下来了
+
+- 2026-04-05 Batch DE completed
+  - `backtest/engine_batch_support.py` 已把“股票代码规范化并过滤空值”的重复循环收口到 `_normalized_nonempty_stock_codes()`，复用到行业映射过滤、ST 注册和 threading 覆盖检查三条路径，减少重复归一化调用
+  - `tests/test_engine_batch_support.py` 已补守卫：helper 会保持顺序、过滤空白并统一大写；现有批量 backend 与缓存边界回归继续覆盖不变
+  - 本轮没有改变股票代码匹配规则、没有新增缓存结构，也没有修改 backend guard 语义；只是把已有代码规范化逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `9 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对批量回测股票代码规范化边界的一次低风险收口；没有增加系统复杂度，却减少了重复字符串处理和分散实现

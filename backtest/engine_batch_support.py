@@ -4,6 +4,7 @@ Universe/industry/backend helpers for batch backtest orchestration.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Iterable
 
 import pandas as pd
 
@@ -13,6 +14,15 @@ from data import get_all_stocks
 
 def _normalize_stock_code_key(value: object) -> str:
     return str(value or "").strip().upper()
+
+
+def _normalized_nonempty_stock_codes(values: Iterable[object]) -> list[str]:
+    out: list[str] = []
+    for value in values:
+        code = _normalize_stock_code_key(value)
+        if code:
+            out.append(code)
+    return out
 
 
 def _st_stock_mask(stock_name_series: pd.Series) -> pd.Series:
@@ -49,11 +59,7 @@ def _build_stock_industry_map_from_df(
     work_df = work_df.loc[work_df["stock_code"].ne("")]
 
     if stock_code_list:
-        keep_codes = {
-            _normalize_stock_code_key(code)
-            for code in stock_code_list
-            if _normalize_stock_code_key(code)
-        }
+        keep_codes = set(_normalized_nonempty_stock_codes(stock_code_list))
         work_df = work_df.loc[work_df["stock_code"].isin(keep_codes)]
 
     if work_df.empty:
@@ -87,11 +93,7 @@ def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
 
     if "stock_name" in all_stocks.columns:
         st_mask = _st_stock_mask(all_stocks["stock_name"])
-        st_codes = {
-            _normalize_stock_code_key(code)
-            for code in all_stocks.loc[st_mask, "stock_code"].tolist()
-            if _normalize_stock_code_key(code)
-        }
+        st_codes = set(_normalized_nonempty_stock_codes(all_stocks.loc[st_mask, "stock_code"].tolist()))
         register_st_codes(st_codes)
 
     cond = pd.Series(True, index=all_stocks.index)
@@ -160,7 +162,7 @@ def _thread_backend_mysql_guard_message(
         return None
 
     available_codes = _available_price_cache_codes(price_cache)
-    normalized_codes = [_normalize_stock_code_key(code) for code in stock_code_list if _normalize_stock_code_key(code)]
+    normalized_codes = _normalized_nonempty_stock_codes(stock_code_list)
     if not normalized_codes:
         return None
 
