@@ -1554,3 +1554,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.098s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 threading 覆盖提示边界的一次低风险收口；没有增加系统复杂度，却把覆盖提示文案的分支规则固定下来了
+
+- 2026-04-05 Batch DM completed
+  - `data/market_data.py` 已把 MySQL 缺表/缺列匹配和“是否属于列缺失校验错误”的判断收口到 `_is_mysql_table_missing_error()`、`_is_mysql_unknown_column_error()`、`_is_missing_column_validation_error()`，避免 daily/THS/OHLCV 三条路径继续重复维护同一组字符串匹配规则
+  - `tests/test_read_daily_aliases.py` 已补守卫：缺表/缺列错误会稳定命中大小写兼容的匹配规则；列缺失校验 helper 会接受“查询列不存在”和“行情缺少列”两类文案，但不会误吞其他校验错误
+  - 本轮没有改变 MySQL 报错语义、没有新增异常包装层，也没有修改 fallback 触发条件；只是把已有错误识别逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `9 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `5 passed`；`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `5 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.124s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 错误识别边界的一次低风险收口；没有增加系统复杂度，却把缺表/缺列/列缺失校验的判定规则固定下来了

@@ -152,3 +152,24 @@ def test_quoted_column_list_sql_preserves_requested_column_order() -> None:
     assert market_data._quoted_column_list_sql(["trade_date", "close", "ts_code"]) == (
         "`trade_date`, `close`, `ts_code`"
     )
+
+
+def test_mysql_error_helpers_match_missing_table_and_column_patterns() -> None:
+    assert market_data._is_mysql_table_missing_error("Table 'x' doesn't exist") is True
+    assert market_data._is_mysql_table_missing_error("Unknown table 'daily'") is True
+    assert market_data._is_mysql_table_missing_error("unknown database") is False
+    assert market_data._is_mysql_unknown_column_error("Unknown column 'volume' in field list") is True
+    assert market_data._is_mysql_unknown_column_error("unknown column 'volume' in field list") is True
+    assert market_data._is_mysql_unknown_column_error("Unknown table 'daily'") is False
+
+
+def test_missing_column_validation_error_helper_accepts_query_and_frame_messages() -> None:
+    assert market_data._is_missing_column_validation_error(
+        market_data.DataValidationError("MySQL 查询列不存在: wanted_cols=['volume']")
+    ) is True
+    assert market_data._is_missing_column_validation_error(
+        market_data.DataValidationError("行情缺少列: ['volume']")
+    ) is True
+    assert market_data._is_missing_column_validation_error(
+        market_data.DataValidationError("trade_date 存在 NaT")
+    ) is False

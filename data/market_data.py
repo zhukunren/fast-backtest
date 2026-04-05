@@ -209,6 +209,19 @@ def _quoted_column_list_sql(wanted_cols: list[str]) -> str:
     return ", ".join(_quote_sql_identifier(c, kind="column") for c in wanted_cols)
 
 
+def _is_mysql_table_missing_error(err_msg: str) -> bool:
+    return "doesn't exist" in err_msg or "Unknown table" in err_msg
+
+
+def _is_mysql_unknown_column_error(err_msg: str) -> bool:
+    return "Unknown column" in err_msg or "unknown column" in err_msg
+
+
+def _is_missing_column_validation_error(exc: Exception) -> bool:
+    msg = str(exc)
+    return ("查询列不存在" in msg) or ("缺少列" in msg)
+
+
 def _iter_unique_nonempty_symbol_codes(symbol_codes: Iterable[object]) -> Iterable[str]:
     seen: set[str] = set()
     for raw_code in symbol_codes:
@@ -271,11 +284,11 @@ def read_daily_from_mysql(
         df = pd.read_sql(text(query), con=engine, params=params or None)
     except SQLAlchemyError as exc:
         err_msg = _format_sa_error(exc)
-        if "doesn't exist" in err_msg or "Unknown table" in err_msg:
+        if _is_mysql_table_missing_error(err_msg):
             raise FileNotFoundError(
                 f"MySQL 表不存在: db={db_name!r} table={table_name!r} symbol_code={symbol_code!r}"
             ) from exc
-        if wanted_cols is not None and ("Unknown column" in err_msg or "unknown column" in err_msg):
+        if wanted_cols is not None and _is_mysql_unknown_column_error(err_msg):
             raise DataValidationError(
                 f"MySQL 查询列不存在: db={db_name!r} table={table_name!r} wanted_cols={wanted_cols}"
             ) from exc
@@ -358,11 +371,11 @@ def read_thsindex_daily_from_mysql(
             return pd.read_sql(text(query), con=engine, params=params or None)
         except SQLAlchemyError as exc:
             err_msg = _format_sa_error(exc)
-            if "doesn't exist" in err_msg or "Unknown table" in err_msg:
+            if _is_mysql_table_missing_error(err_msg):
                 raise FileNotFoundError(
                     f"MySQL 表不存在: db={db_name!r} table={tname!r} ths_index_code={ths_index_code!r}"
                 ) from exc
-            if wanted_cols is not None and ("Unknown column" in err_msg or "unknown column" in err_msg):
+            if wanted_cols is not None and _is_mysql_unknown_column_error(err_msg):
                 raise DataValidationError(
                     f"MySQL 查询列不存在: db={db_name!r} table={tname!r} wanted_cols={wanted_cols}"
                 ) from exc
@@ -393,8 +406,7 @@ def read_thsindex_daily_from_mysql(
                 last_key_error = exc
                 continue
             except DataValidationError as exc:
-                msg = str(exc)
-                if ("查询列不存在" not in msg) and ("缺少列" not in msg):
+                if not _is_missing_column_validation_error(exc):
                     raise
                 last_col_error = exc
                 continue
@@ -512,8 +524,7 @@ def read_ohlcv_from_mysql(
             last_key_error = exc
             continue
         except DataValidationError as exc:
-            msg = str(exc)
-            if ("查询列不存在" not in msg) and ("缺少列" not in msg):
+            if not _is_missing_column_validation_error(exc):
                 raise
             last_col_error = exc
             continue
