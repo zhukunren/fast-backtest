@@ -14,6 +14,7 @@ from core.exceptions import DataValidationError
 from data.universe_utils import (
     _coerce_select_time_trade_dates,
     _parse_select_time_boundary,
+    _select_time_by_frame_structure,
     _resolve_select_time_window,
     _select_time_from_datetime_index,
     _select_time_from_trade_date_column,
@@ -79,6 +80,25 @@ def test_select_time_from_datetime_index_filters_inclusive_window() -> None:
 
     assert result.index.tolist() == [pd.Timestamp("2024-01-03")]
     assert result["close"].tolist() == [10.5]
+
+
+def test_select_time_by_frame_structure_prefers_trade_date_column_over_datetime_index() -> None:
+    df = pd.DataFrame(
+        {
+            "trade_date": ["20240102", "20240104"],
+            "close": [10.0, 10.5],
+        },
+        index=pd.to_datetime(["2024-01-03", "2024-01-04"]),
+    )
+
+    result = _select_time_by_frame_structure(
+        df,
+        start=pd.Timestamp("2024-01-02"),
+        end=pd.Timestamp("2024-01-03"),
+    )
+
+    assert result["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102"]
+    assert result["close"].tolist() == [10.0]
 
 
 def test_select_time_supports_yy_mm_dd_trade_date_strings() -> None:

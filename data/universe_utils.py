@@ -138,6 +138,22 @@ def _read_tushare_stock_basic(*, cfg) -> pd.DataFrame:
     return _finalize_stock_basic_aliases(data)
 
 
+def _select_time_by_frame_structure(
+    df: pd.DataFrame,
+    *,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+) -> pd.DataFrame:
+    if "trade_date" in df.columns:
+        return _select_time_from_trade_date_column(df, start=start, end=end)
+
+    idx = df.index
+    if pd.api.types.is_datetime64_any_dtype(idx):
+        return _select_time_from_datetime_index(df, start=start, end=end)
+
+    raise DataValidationError("既不存在 'trade_date' 列，且索引不是 DatetimeIndex，无法按时间筛选。")
+
+
 def get_all_stocks(*, cfg=None) -> pd.DataFrame:
     """
     Get all A-share stocks from local source or Tushare.
@@ -159,15 +175,7 @@ def select_time(
     Filter dataframe rows by [start_time, end_time].
     """
     start, end = _resolve_select_time_window(start_time, end_time)
-
-    if "trade_date" in df.columns:
-        return _select_time_from_trade_date_column(df, start=start, end=end)
-
-    idx = df.index
-    if pd.api.types.is_datetime64_any_dtype(idx):
-        return _select_time_from_datetime_index(df, start=start, end=end)
-
-    raise DataValidationError("既不存在 'trade_date' 列，且索引不是 DatetimeIndex，无法按时间筛选。")
+    return _select_time_by_frame_structure(df, start=start, end=end)
 
 
 __all__ = [
