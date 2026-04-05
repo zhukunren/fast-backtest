@@ -2034,3 +2034,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.063s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 `stock_basic` 本地读取入口的一次低风险收口；没有增加系统复杂度，却把本地文件存在性守卫固定下来了
+
+- 2026-04-05 Batch FJ completed
+  - `data/market_data.py` 已把 THS 成分表存在性检查收口到 `_ensure_thsindex_member_mysql_table_exists()`，避免 `read_thsindex_member_from_mysql()` 继续内联维护“连库、查询 `information_schema.tables`、按映射表名抛出 `TableNotFoundError`”的整段守卫逻辑
+  - `tests/test_thsindex_member_contract.py` 已补守卫：当映射后的成分表不存在时，流程会在存在性检查阶段直接失败，不再继续调用 `pd.read_sql()` 读取数据表
+  - 本轮没有改变 THS 成分表名映射规则、没有修改存在性查询 SQL、没有新增新的 MySQL 访问层；只是把既有存在性守卫边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_thsindex_member_contract.py -q` -> `4 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `8 passed`；`python -m pytest tests/test_read_daily_aliases.py -q` -> `24 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.073s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 THS 成分表存在性守卫的一次低风险收口；没有增加系统复杂度，却把缺表失败边界固定下来了

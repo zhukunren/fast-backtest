@@ -638,19 +638,13 @@ def read_thsindex_daily_from_mysql(
     return _finalize_ths_index_daily_frame(df, used_columns)
 
 
-def read_thsindex_member_from_mysql(ths_index_code: str, *, cfg=None) -> pd.DataFrame:
-    table_name = _thsindex_member_table_name(ths_index_code)
-    table_ident = _quote_sql_identifier(table_name, kind="table")
-
-    cfg = cfg or get_config()
-    db_name = cfg.mysql.ths_index_member_db
-    engine = _require_mysql_engine(
-        db_name,
-        cfg=cfg,
-        code_label="ths_index_code",
-        code_value=ths_index_code,
-    )
-
+def _ensure_thsindex_member_mysql_table_exists(
+    *,
+    engine,
+    db_name: str,
+    table_name: str,
+    ths_index_code: str,
+) -> None:
     with engine.connect() as conn:
         from sqlalchemy import text
 
@@ -669,6 +663,26 @@ def read_thsindex_member_from_mysql(ths_index_code: str, *, cfg=None) -> pd.Data
             raise TableNotFoundError(
                 f"表不存在: {db_name}.{table_name} (由 {ths_index_code} 映射)"
             )
+
+
+def read_thsindex_member_from_mysql(ths_index_code: str, *, cfg=None) -> pd.DataFrame:
+    table_name = _thsindex_member_table_name(ths_index_code)
+    table_ident = _quote_sql_identifier(table_name, kind="table")
+
+    cfg = cfg or get_config()
+    db_name = cfg.mysql.ths_index_member_db
+    engine = _require_mysql_engine(
+        db_name,
+        cfg=cfg,
+        code_label="ths_index_code",
+        code_value=ths_index_code,
+    )
+    _ensure_thsindex_member_mysql_table_exists(
+        engine=engine,
+        db_name=db_name,
+        table_name=table_name,
+        ths_index_code=ths_index_code,
+    )
 
     query = f"SELECT * FROM {table_ident}"
     return pd.read_sql(query, con=engine)

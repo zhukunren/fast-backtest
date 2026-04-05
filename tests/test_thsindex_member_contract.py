@@ -101,3 +101,36 @@ def test_read_thsindex_member_from_mysql_raises_table_not_found_with_mapped_name
             read_thsindex_member_from_mysql("880001.TI", cfg=cfg)
 
     assert "由 880001.TI 映射" in str(exc_info.value)
+
+
+def test_read_thsindex_member_from_mysql_skips_data_query_when_table_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fake_sqlalchemy(monkeypatch)
+    cfg = SimpleNamespace(mysql=SimpleNamespace(ths_index_member_db="ths_index_member"))
+
+    class _FakeResult:
+        def fetchone(self):
+            return None
+
+    class _FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            return False
+
+        def execute(self, query, params):
+            return _FakeResult()
+
+    class _FakeEngine:
+        def connect(self):
+            return _FakeConnection()
+
+    with patch("data.market_data._get_mysql_engine", return_value=_FakeEngine()), patch(
+        "data.market_data.pd.read_sql"
+    ) as read_sql_mock:
+        with pytest.raises(TableNotFoundError):
+            read_thsindex_member_from_mysql("880001.TI", cfg=cfg)
+
+    read_sql_mock.assert_not_called()
