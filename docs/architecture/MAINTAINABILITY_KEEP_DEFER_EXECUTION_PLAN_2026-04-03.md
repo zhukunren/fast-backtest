@@ -2134,3 +2134,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对测试侧残余重复价格夹具的一次低风险收尾；没有增加系统复杂度，却把共享测试数据装配入口进一步统一了
+
+- 2026-04-06 Batch FT completed
+  - `tests/test_preload_ohlcv_frames.py` 与 `tests/test_read_ohlcv_fallback.py` 已复用 `tests_support.local_data.build_price_frame()`，把这两条 OHLCV 读取测试里残余的手工 DataFrame 装配收口到共享 helper，避免继续分别维护相同的 `trade_date/stock_code/open/high/low/close/volume` 夹具
+  - `tests/test_preload_ohlcv_frames.py`、`tests/test_read_ohlcv_fallback.py` 与 `tests/test_tests_support_helpers.py` 继续形成守卫：前两者分别覆盖预加载去重/缺失回退与 OHLCV 列回退行为，后者继续约束共享 helper 的日期格式和列顺序
+  - 本轮没有改变任何生产代码路径、没有修改 OHLCV fallback 顺序、没有新增新的测试抽象层；只是把测试侧最后一批明显重复的价格夹具切换为既有 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_preload_ohlcv_frames.py -q` -> `5 passed`；`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `7 passed`；`python -m pytest tests/test_tests_support_helpers.py -q` -> `4 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对测试侧 OHLCV 价格夹具重复代码的最后一轮低风险尾扫；没有增加系统复杂度，也避免把进一步提炼推进到过度设计

@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tests_support import build_price_frame
 from core.exceptions import PriceDataError
 from data.market_data import (
     _build_preload_ohlcv_iterator,
@@ -20,16 +21,14 @@ from data.market_data import (
 
 
 def _make_df(code: str) -> pd.DataFrame:
-    return pd.DataFrame(
-        {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "stock_code": [code, code],
-            "open": [10.0, 10.5],
-            "high": [10.2, 10.7],
-            "low": [9.8, 10.1],
-            "close": [10.1, 10.6],
-            "volume": [1000, 1200],
-        }
+    return build_price_frame(
+        ["2024-01-02", "2024-01-03"],
+        stock_code=code,
+        open_=[10.0, 10.5],
+        high=[10.2, 10.7],
+        low=[9.8, 10.1],
+        close=[10.1, 10.6],
+        volume=[1000, 1200],
     )
 
 

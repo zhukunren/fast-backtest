@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tests_support import build_price_frame
 from core.exceptions import DataValidationError
 from data import market_data
 
@@ -157,16 +158,14 @@ def test_read_ohlcv_mysql_fallback_reraises_last_missing_column_error() -> None:
 
 
 def _make_df() -> pd.DataFrame:
-    return pd.DataFrame(
-        {
-            "trade_date": ["2024-01-02", "2024-01-03"],
-            "stock_code": ["AAA.SZ", "AAA.SZ"],
-            "open": [10.0, 11.0],
-            "high": [10.5, 11.5],
-            "low": [9.8, 10.8],
-            "close": [10.2, 11.2],
-            "volume": [1000, 1200],
-        }
+    return build_price_frame(
+        ["2024-01-02", "2024-01-03"],
+        stock_code="AAA.SZ",
+        open_=[10.0, 11.0],
+        high=[10.5, 11.5],
+        low=[9.8, 10.8],
+        close=[10.2, 11.2],
+        volume=[1000, 1200],
     )
 
 
