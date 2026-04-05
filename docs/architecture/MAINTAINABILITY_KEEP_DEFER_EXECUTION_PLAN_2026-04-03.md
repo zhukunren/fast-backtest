@@ -1534,3 +1534,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.089s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对批量预加载输入规范化边界的一次低风险收口；没有增加系统复杂度，却把去重与顺序规则固定下来了
+
+- 2026-04-05 Batch DK completed
+  - `data/market_data.py` 已把 daily/THS 两条 MySQL 读取路径共用的列 SQL 拼装收口到 `_quoted_column_list_sql()`，避免继续在两处重复维护列顺序与 SQL identifier quoting 的 join 逻辑
+  - `tests/test_read_daily_aliases.py` 已补守卫：helper 会稳定保留请求列顺序并生成 `` `trade_date`, `close`, `ts_code` `` 这种规范 SQL 片段；现有 daily/THS/OHLCV 回归继续覆盖不变
+  - 本轮没有改变 MySQL 查询语义、没有新增 query abstraction 层，也没有修改列别名与 fallback 行为；只是把已有列 SQL 拼装逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `7 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `5 passed`；`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `5 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.073s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 列 SQL 拼装边界的一次低风险收口；没有增加系统复杂度，却把列顺序与 quoting 规则固定下来了

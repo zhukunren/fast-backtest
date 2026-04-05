@@ -146,3 +146,9 @@ def test_build_trade_date_where_clause_uses_inclusive_start_and_exclusive_end() 
 
     assert where == ["`trade_date` >= :start_date", "`trade_date` < :end_excl"]
     assert params == {"start_date": "20240102", "end_excl": "20240201"}
+
+
+def test_quoted_column_list_sql_preserves_requested_column_order() -> None:
+    assert market_data._quoted_column_list_sql(["trade_date", "close", "ts_code"]) == (
+        "`trade_date`, `close`, `ts_code`"
+    )

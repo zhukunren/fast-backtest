@@ -205,6 +205,10 @@ def _build_ohlcv_mysql_probe_columns(base_cols: list[str]) -> list[list[str]]:
     return candidates
 
 
+def _quoted_column_list_sql(wanted_cols: list[str]) -> str:
+    return ", ".join(_quote_sql_identifier(c, kind="column") for c in wanted_cols)
+
+
 def _iter_unique_nonempty_symbol_codes(symbol_codes: Iterable[object]) -> Iterable[str]:
     seen: set[str] = set()
     for raw_code in symbol_codes:
@@ -253,7 +257,7 @@ def read_daily_from_mysql(
     wanted_cols: list[str] | None = None
     if columns is not None:
         wanted_cols = _normalize_daily_requested_columns(columns)
-        cols_sql = ", ".join([_quote_sql_identifier(c, kind="column") for c in wanted_cols])
+        cols_sql = _quoted_column_list_sql(wanted_cols)
 
     query = f"SELECT {cols_sql} FROM {table_ident}"
     where, params = _build_trade_date_where_clause(start_ts, end_ts)
@@ -379,7 +383,7 @@ def read_thsindex_daily_from_mysql(
                 cols_sql = "*"
             else:
                 wanted_cols = _dedupe_requested_columns(raw_cols)
-                cols_sql = ", ".join([_quote_sql_identifier(c, kind="column") for c in wanted_cols])
+                cols_sql = _quoted_column_list_sql(wanted_cols)
             try:
                 df = _read_table(tname, cols_sql, wanted_cols)
                 used_table_name = tname
