@@ -2124,3 +2124,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.082s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对测试数据装配重复代码的一次低风险收口；没有增加系统复杂度，却把测试夹具边界统一下来了
+
+- 2026-04-06 Batch FS completed
+  - `tests/test_factor_bridge.py` 已复用 `tests_support.local_data.build_price_frame()`，把这条测试里最后一处重复的 OHLCV DataFrame 装配收口到共享 helper，避免因字段顺序或日期格式漂移而继续单独维护一份构造逻辑
+  - `tests/test_factor_bridge.py` 与 `tests/test_tests_support_helpers.py` 已补回归守卫：前者继续验证因子桥接输出不打乱 `trade_date` 顺序，后者继续约束共享 helper 的列顺序和日期格式
+  - 本轮没有改变因子桥接逻辑、没有修改价格序列数值模式、没有新增新的测试抽象层；只是把测试侧残余的一处重复 DataFrame 装配切换为既有 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_factor_bridge.py -q` -> `3 passed`；`python -m pytest tests/test_tests_support_helpers.py -q` -> `4 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.066s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对测试侧残余重复价格夹具的一次低风险收尾；没有增加系统复杂度，却把共享测试数据装配入口进一步统一了
