@@ -56,6 +56,37 @@ def test_build_ohlcv_mysql_probe_columns_preserves_stock_name_then_volume_fallba
     ]
 
 
+def test_build_ohlcv_keep_columns_preserves_base_then_optional_output_columns() -> None:
+    df = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02"],
+            "stock_code": ["AAA.SZ"],
+            "open": [10.0],
+            "high": [10.5],
+            "low": [9.8],
+            "close": [10.2],
+            "stock_name": ["AAA"],
+            "volume": [1000],
+            "vol": [1000],
+        }
+    )
+
+    assert market_data._build_ohlcv_keep_columns(
+        df,
+        ["trade_date", "stock_code", "open", "high", "low", "close"],
+    ) == [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "stock_name",
+        "volume",
+        "vol",
+    ]
+
+
 def test_read_ohlcv_mysql_fallback_promotes_vol_alias_to_volume() -> None:
     calls: list[list[str]] = []
 

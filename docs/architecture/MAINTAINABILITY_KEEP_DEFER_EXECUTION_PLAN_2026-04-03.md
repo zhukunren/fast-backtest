@@ -1754,3 +1754,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.088s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对日线结果收尾边界的一次低风险收口；没有增加系统复杂度，却把列归一化与成交量别名提升入口固定下来了
+
+- 2026-04-05 Batch EG completed
+  - `data/market_data.py` 已把 OHLCV 收尾中的列保留顺序收口到 `_build_ohlcv_keep_columns()`，避免 `_finalize_ohlcv_frame()` 继续内联维护“基础列 + 可选 `stock_name/volume/vol`”的拼接规则
+  - `tests/test_read_ohlcv_fallback.py` 已补守卫：helper 会稳定保留基础 OHLCV 列顺序，并在存在时按固定顺序追加 `stock_name`、`volume`、`vol`
+  - 本轮没有改变 OHLCV fallback 语义、没有新增读取抽象层，也没有修改本地/MySQL 回退链；只是把已有列保留规则收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `6 passed`；`python -m pytest tests/test_read_daily_aliases.py -q` -> `22 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.076s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 OHLCV 输出列顺序边界的一次低风险收口；没有增加系统复杂度，却把列保留规则固定下来了

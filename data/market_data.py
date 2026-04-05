@@ -163,14 +163,17 @@ def _finalize_ths_index_daily_frame(
     return _select_ths_index_columns(df, columns)
 
 
-def _finalize_ohlcv_frame(df: pd.DataFrame, base_cols: list[str]) -> pd.DataFrame:
-    df = _promote_volume_alias_column(df)
-
+def _build_ohlcv_keep_columns(df: pd.DataFrame, base_cols: list[str]) -> list[str]:
     keep_cols = [c for c in base_cols if c in df.columns]
     for name in ("stock_name", "volume", "vol"):
         if name in df.columns and name not in keep_cols:
             keep_cols.append(name)
-    return df.loc[:, keep_cols]
+    return keep_cols
+
+
+def _finalize_ohlcv_frame(df: pd.DataFrame, base_cols: list[str]) -> pd.DataFrame:
+    df = _promote_volume_alias_column(df)
+    return df.loc[:, _build_ohlcv_keep_columns(df, base_cols)]
 
 
 def _promote_volume_alias_column(df: pd.DataFrame) -> pd.DataFrame:
