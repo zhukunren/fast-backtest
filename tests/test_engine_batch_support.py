@@ -17,6 +17,7 @@ from backtest.engine_batch_support import (
     _build_stock_industry_map_from_df,
     _load_stock_industry_map,
     _mapping_price_cache_codes,
+    _normalize_stock_industry_frame,
     _normalized_nonempty_stock_codes,
     _requires_thread_backend,
     _resolve_parallel_backend,
@@ -57,6 +58,23 @@ def test_build_stock_industry_map_normalizes_codes_filters_blanks_and_keeps_firs
         "AAA.SZ": "计算机",
         "CCC.SZ": "医药",
     }
+
+
+def test_normalize_stock_industry_frame_keeps_required_columns_and_drops_blank_codes() -> None:
+    normalized = _normalize_stock_industry_frame(
+        pd.DataFrame(
+            {
+                "stock_code": [" aaa.sz ", "", None],
+                "industry": ["计算机", "空白", "电子"],
+                "other": [1, 2, 3],
+            }
+        )
+    )
+
+    assert normalized is not None
+    assert normalized.columns.tolist() == ["stock_code", "industry"]
+    assert normalized["stock_code"].tolist() == ["AAA.SZ"]
+    assert normalized["industry"].tolist() == ["计算机"]
 
 
 def test_load_stock_industry_map_skips_source_load_for_empty_stock_code_list() -> None:

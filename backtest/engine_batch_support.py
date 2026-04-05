@@ -44,19 +44,28 @@ def _should_attach_industry_to_signals(cfg) -> bool:
     return group_by == "industry"
 
 
+def _normalize_stock_industry_frame(universe_df: pd.DataFrame) -> pd.DataFrame | None:
+    if universe_df is None or universe_df.empty:
+        return None
+    if "stock_code" not in universe_df.columns or "industry" not in universe_df.columns:
+        return None
+
+    work_df = universe_df.loc[:, ["stock_code", "industry"]].copy()
+    work_df["stock_code"] = work_df["stock_code"].map(_normalize_stock_code_key)
+    work_df = work_df.loc[work_df["stock_code"].ne("")]
+    if work_df.empty:
+        return None
+    return work_df
+
+
 def _build_stock_industry_map_from_df(
     universe_df: pd.DataFrame,
     *,
     stock_code_list: list[str] | None = None,
 ) -> dict[str, object]:
-    if universe_df is None or universe_df.empty:
+    work_df = _normalize_stock_industry_frame(universe_df)
+    if work_df is None:
         return {}
-    if "stock_code" not in universe_df.columns or "industry" not in universe_df.columns:
-        return {}
-
-    work_df = universe_df.loc[:, ["stock_code", "industry"]].copy()
-    work_df["stock_code"] = work_df["stock_code"].map(_normalize_stock_code_key)
-    work_df = work_df.loc[work_df["stock_code"].ne("")]
 
     if stock_code_list:
         keep_codes = set(_normalized_nonempty_stock_codes(stock_code_list))

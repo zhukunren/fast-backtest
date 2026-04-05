@@ -1784,3 +1784,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地股票列表别名兼容边界的一次低风险收口；没有增加系统复杂度，却把本地列名提升入口固定下来了
+
+- 2026-04-05 Batch EJ completed
+  - `backtest/engine_batch_support.py` 已把股票行业映射构建前的 `stock_code/industry` 预清洗收口到 `_normalize_stock_industry_frame()`，避免 `_build_stock_industry_map_from_df()` 继续内联维护必需列检查、代码归一化与空白过滤逻辑
+  - `tests/test_engine_batch_support.py` 已补守卫：helper 会稳定只保留 `stock_code/industry` 两列，统一大写股票代码，并过滤空白代码
+  - 本轮没有改变行业映射过滤语义、没有新增缓存或抽象层，也没有修改保留首个重复值的规则；只是把已有预清洗逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `17 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.080s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对股票行业映射预清洗边界的一次低风险收口；没有增加系统复杂度，却把行业映射入口的数据整理规则固定下来了
