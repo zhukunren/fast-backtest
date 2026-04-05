@@ -35,6 +35,22 @@ from .engine_batch_worker import (
 from .results import BatchBacktestResult
 
 
+def _unique_warmup_shortfalls(*groups: list[object]) -> list[dict]:
+    uniq: dict[str, dict] = {}
+    for group in groups:
+        for item in group:
+            if not isinstance(item, dict):
+                continue
+            info = item.get("_warmup_shortfall")
+            if not info:
+                continue
+            code = str(info.get("stock_code") or "")
+            if not code:
+                code = f"UNKNOWN_{len(uniq)}"
+            uniq[code] = info
+    return list(uniq.values())
+
+
 def run_backtest_all_stocks(
     start_time: str,
     end_time: str,
@@ -304,29 +320,15 @@ def run_backtest_all_stocks(
         )
 
     if offset_days > 0 and (not bool(cfg.run.quiet)):
-        warmup_shortfalls = []
-        for item in all_results:
-            if isinstance(item, dict) and item.get("_warmup_shortfall"):
-                warmup_shortfalls.append(item["_warmup_shortfall"])
-        for item in skip_items:
-            if isinstance(item, dict) and item.get("_warmup_shortfall"):
-                warmup_shortfalls.append(item["_warmup_shortfall"])
-
+        warmup_shortfalls = _unique_warmup_shortfalls(all_results, skip_items)
         if warmup_shortfalls:
-            uniq = {}
-            for info in warmup_shortfalls:
-                code = str(info.get("stock_code") or "")
-                if not code:
-                    code = f"UNKNOWN_{len(uniq)}"
-                uniq[code] = info
-            items = list(uniq.values())
-            pre_counts = [int(i.get("pre_count", 0) or 0) for i in items]
+            pre_counts = [int(i.get("pre_count", 0) or 0) for i in warmup_shortfalls]
             min_pre = min(pre_counts)
             max_pre = max(pre_counts)
             avg_pre = sum(pre_counts) / len(pre_counts)
-            items_sorted = sorted(items, key=lambda x: int(x.get("pre_count", 0) or 0))
+            items_sorted = sorted(warmup_shortfalls, key=lambda x: int(x.get("pre_count", 0) or 0))
             log_warn(
-                f"[WARN] 预热不足汇总：{len(items)}只股票 pre_count<offset_days={offset_days} "
+                f"[WARN] 预热不足汇总：{len(warmup_shortfalls)}只股票 pre_count<offset_days={offset_days} "
                 f"(min/mean/max={min_pre}/{avg_pre:.1f}/{max_pre})"
             )
             for info in items_sorted[:5]:

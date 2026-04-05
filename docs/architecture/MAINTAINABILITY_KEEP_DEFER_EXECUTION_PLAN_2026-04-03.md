@@ -1864,3 +1864,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.082s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地列请求去重边界的一次低风险收口；没有增加系统复杂度，却把首个列名保留规则固定下来了
+
+- 2026-04-05 Batch ER completed
+  - `backtest/engine_batch.py` 已把批量回测中的预热不足诊断收口到 `_unique_warmup_shortfalls()`，避免主流程继续分两段扫描 `all_results/skip_items` 并内联维护“按 `stock_code` 去重、空代码保持独立项”的规则
+  - `tests/test_batch_session_cache.py` 已补守卫：helper 会稳定让同一 `stock_code` 使用最后一次预热信息，同时保留空 `stock_code` 项的独立记录
+  - 本轮没有改变预热阈值判断、没有修改日志排序规则、没有新增新的诊断层；只是把现有 warmup 诊断去重边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q` -> `34 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.071s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 warmup 诊断汇总边界的一次低风险收口；没有增加系统复杂度，却把去重规则固定下来了

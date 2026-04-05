@@ -20,6 +20,7 @@ from backtest.engine_batch import (
     _build_parallel_worker_cfg,
     _ensure_batch_worker_runtime,
     _init_batch_worker,
+    _unique_warmup_shortfalls,
     _worker_df_cache_limit,
     run_backtest_all_stocks,
 )
@@ -192,6 +193,28 @@ def test_run_backtest_all_stocks_reuses_shared_stock_code_list_helper_for_univer
     stock_code_list_mock.assert_called_once_with(universe_df)
     assert [row["stock_code"] for row in results.summaries] == ["ZETA.SZ"]
     assert seen_codes == ["ZETA.SZ"]
+
+
+def test_unique_warmup_shortfalls_keeps_latest_per_code_and_preserves_blank_entries() -> None:
+    result = _unique_warmup_shortfalls(
+        [
+            {"_warmup_shortfall": {"stock_code": "AAA.SZ", "pre_count": 1}},
+            {"_warmup_shortfall": {"stock_code": "", "pre_count": 2}},
+            {"_warmup_shortfall": {"stock_code": "BBB.SZ", "pre_count": 3}},
+        ],
+        [
+            {"_warmup_shortfall": {"stock_code": "AAA.SZ", "pre_count": 4}},
+            {"_warmup_shortfall": {"stock_code": "", "pre_count": 5}},
+            {"other": "ignored"},
+        ],
+    )
+
+    assert result == [
+        {"stock_code": "AAA.SZ", "pre_count": 4},
+        {"stock_code": "", "pre_count": 2},
+        {"stock_code": "BBB.SZ", "pre_count": 3},
+        {"stock_code": "", "pre_count": 5},
+    ]
 
 
 def test_run_backtest_all_stocks_attaches_stock_basic_industry_when_requested():
