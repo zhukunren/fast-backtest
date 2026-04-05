@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 from backtest.engine_batch_support import (
     _available_price_cache_codes,
     _build_stock_industry_map_from_df,
+    _load_stock_industry_map,
     _requires_thread_backend,
     _resolve_parallel_backend,
     _thread_backend_mysql_guard_message,
@@ -52,6 +53,18 @@ def test_build_stock_industry_map_normalizes_codes_filters_blanks_and_keeps_firs
         "AAA.SZ": "计算机",
         "CCC.SZ": "医药",
     }
+
+
+def test_load_stock_industry_map_skips_source_load_for_empty_stock_code_list() -> None:
+    with patch("backtest.engine_batch_support.get_all_stocks") as get_all_stocks_mock:
+        result = _load_stock_industry_map(
+            cfg=SimpleNamespace(),
+            stock_code_list=[],
+            universe_df=None,
+        )
+
+    assert result == {}
+    get_all_stocks_mock.assert_not_called()
 
 
 def test_build_backtest_universe_df_registers_st_codes_and_applies_filters() -> None:

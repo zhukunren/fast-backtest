@@ -72,6 +72,8 @@ def _load_stock_industry_map(
     stock_code_list: list[str],
     universe_df: pd.DataFrame | None = None,
 ) -> dict[str, object]:
+    if not stock_code_list:
+        return {}
     if universe_df is None:
         universe_df = get_all_stocks(cfg=cfg)
     return _build_stock_industry_map_from_df(

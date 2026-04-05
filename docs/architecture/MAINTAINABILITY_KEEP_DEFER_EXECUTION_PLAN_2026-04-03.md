@@ -1454,3 +1454,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.067s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 THS 日线表名回退边界的一次低风险收口；没有增加系统复杂度，却把表名候选顺序固定下来了
+
+- 2026-04-05 Batch DC completed
+  - `backtest/engine_batch_support.py` 已让 `_load_stock_industry_map()` 在 `stock_code_list` 为空时直接返回空映射，避免行业分组已开启但股票池为空时仍然触发一次 `get_all_stocks()` 全量加载
+  - `tests/test_engine_batch_support.py` 已补守卫：空股票池 + `universe_df=None` 的场景下不会访问数据源，直接返回 `{}`；同时保留现有批量 backend 回归覆盖
+  - 本轮没有改变行业映射规则、没有新增缓存层，也没有修改非空股票池的行为；只是补齐一个空输入短路边界，减少无意义 I/O
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `8 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.068s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对行业映射加载边界的一次低风险收口；没有增加系统复杂度，却减少了空股票池场景下的无效数据读取
