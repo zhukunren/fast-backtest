@@ -192,6 +192,13 @@ def test_ensure_trade_date_requested_prepends_only_when_missing() -> None:
     ]
 
 
+def test_clean_requested_columns_strips_and_filters_blank_entries() -> None:
+    assert market_data._clean_requested_columns([" close ", "", None, " ts_code "]) == [
+        "close",
+        "ts_code",
+    ]
+
+
 def test_build_mysql_select_query_appends_where_clause_only_when_present() -> None:
     assert market_data._build_mysql_select_query(
         table_ident="`AAA_SZ`",

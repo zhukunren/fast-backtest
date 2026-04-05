@@ -1694,3 +1694,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.075s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 MySQL 空结果边界的一次低风险收口；没有增加系统复杂度，却把空结果失败入口固定下来了
+
+- 2026-04-05 Batch EA completed
+  - `data/market_data.py` 已把 daily / THS 请求列规范化共用的“去空白 + 去 None + strip”预清洗逻辑收口到 `_clean_requested_columns()`，避免两条列规范化路径继续分别维护同一段基础清洗循环
+  - `tests/test_read_daily_aliases.py` 已补守卫：helper 会稳定去掉空字符串与 `None`，并保留去空白后的原始列顺序
+  - 本轮没有改变列别名映射语义、没有新增列 schema 抽象，也没有修改 `trade_date`/`volume` 补入规则；只是把已有列预清洗逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `21 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `6 passed`；`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `5 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.072s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对请求列预清洗边界的一次低风险收口；没有增加系统复杂度，却把基础列清洗入口固定下来了

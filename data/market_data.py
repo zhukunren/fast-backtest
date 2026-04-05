@@ -60,17 +60,23 @@ def _ensure_trade_date_requested(raw_cols: list[str]) -> list[str]:
     return ["trade_date", *raw_cols]
 
 
+def _clean_requested_columns(columns: Optional[list[str]]) -> list[str]:
+    raw_cols: list[str] = []
+    for c in columns or []:
+        if c is None:
+            continue
+        cs = str(c).strip()
+        if cs:
+            raw_cols.append(cs)
+    return raw_cols
+
+
 def _normalize_daily_requested_columns(columns: Optional[list[str]]) -> list[str]:
     if columns is None:
         return []
 
     raw_cols: list[str] = []
-    for c in columns:
-        if c is None:
-            continue
-        cs = str(c).strip()
-        if cs == "":
-            continue
+    for cs in _clean_requested_columns(columns):
         if cs.lower() == "stock_code":
             cs = "ts_code"
         raw_cols.append(cs)
@@ -87,12 +93,7 @@ def _normalize_ths_index_requested_columns(
         return []
 
     raw_cols: list[str] = []
-    for c in columns:
-        if c is None:
-            continue
-        cs = str(c).strip()
-        if not cs:
-            continue
+    for cs in _clean_requested_columns(columns):
         cl = cs.lower()
         if cl in {"index_code", "ths_index_code", "ts_code", "stock_code"}:
             cs = code_column
