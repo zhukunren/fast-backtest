@@ -1574,3 +1574,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 THS 日线收尾边界的一次低风险收口；没有增加系统复杂度，却把 code/volume 归一化和最终列选择规则固定下来了
+
+- 2026-04-05 Batch DO completed
+  - `backtest/engine_batch_support.py` 已在 `build_backtest_universe_df()` 中复用同一份 `st_mask`，避免股票池同时需要 ST 注册与 `exclude_st` 过滤时重复执行一次相同的 ST 正则匹配
+  - `tests/test_engine_batch_support.py` 已补守卫：当 `stock_name` 存在且开启 `exclude_st` 时，`_st_stock_mask()` 只调用一次，同时过滤结果保持不变
+  - 本轮没有改变 ST 判定规则、没有新增缓存层，也没有修改缺少 `stock_name` 时的现有行为；只是把已有 mask 复用到第二个分支，减少重复计算并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `14 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.105s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对批量股票池 ST 过滤边界的一次低风险收口；没有增加系统复杂度，却减少了重复正则匹配

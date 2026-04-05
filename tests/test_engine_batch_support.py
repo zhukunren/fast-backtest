@@ -99,6 +99,25 @@ def test_build_backtest_universe_df_registers_st_codes_and_applies_filters() -> 
     assert result["stock_name"].tolist() == ["成长股"]
 
 
+def test_build_backtest_universe_df_reuses_st_mask_when_stock_name_exists() -> None:
+    all_stocks = pd.DataFrame(
+        {
+            "stock_code": ["000001.SZ", "300001.SZ", "688001.SH"],
+            "stock_name": ["*ST Alpha", "普通股", "ST Beta"],
+        }
+    )
+    fake_st_mask = pd.Series([True, False, True], index=all_stocks.index)
+
+    with patch("backtest.engine_batch_support.get_all_stocks", return_value=all_stocks), patch(
+        "backtest.engine_batch_support._st_stock_mask",
+        return_value=fake_st_mask,
+    ) as st_mask_mock, patch("backtest.engine_batch_support.register_st_codes"):
+        result = build_backtest_universe_df(cfg=_make_cfg(exclude_st=True))
+
+    st_mask_mock.assert_called_once()
+    assert result["stock_code"].tolist() == ["300001.SZ"]
+
+
 def test_available_price_cache_codes_normalizes_mapping_and_signature_codes() -> None:
     class _FakeSignatureCache:
         def signature(self):

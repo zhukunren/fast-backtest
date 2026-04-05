@@ -90,6 +90,7 @@ def _load_stock_industry_map(
 
 def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
     all_stocks = get_all_stocks(cfg=cfg)
+    st_mask: pd.Series | None = None
 
     if "stock_name" in all_stocks.columns:
         st_mask = _st_stock_mask(all_stocks["stock_name"])
@@ -100,7 +101,10 @@ def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
     if cfg.backtest.exclude_bj:
         cond &= ~(all_stocks["stock_code"].astype(str).str.contains("BJ", na=False))
     if cfg.backtest.exclude_st:
-        cond &= ~_st_stock_mask(all_stocks["stock_name"])
+        if st_mask is None:
+            cond &= ~_st_stock_mask(all_stocks["stock_name"])
+        else:
+            cond &= ~st_mask
     if cfg.backtest.universe_prefixes:
         cond &= all_stocks["stock_code"].astype(str).str.startswith(cfg.backtest.universe_prefixes)
     return all_stocks.loc[cond].reset_index(drop=True)
