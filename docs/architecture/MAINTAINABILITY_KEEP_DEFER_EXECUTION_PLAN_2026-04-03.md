@@ -2064,3 +2064,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.085s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 threading 覆盖告警文案的一次低风险收口；没有增加系统复杂度，却把缺口提示边界固定下来了
+
+- 2026-04-05 Batch FM completed
+  - `data/market_data.py` 已把批量预加载中的单票读取/缺失跳过边界收口到 `_read_preload_ohlcv_frame()`，避免 `preload_ohlcv_frames()` 继续内联维护“调用 `read_ohlcv_from_mysql()`、按 `allow_missing` 决定跳过还是重抛”的逻辑
+  - `tests/test_preload_ohlcv_frames.py` 已补守卫：helper 会在 `allow_missing=True` 且读到 `PriceDataError` 时返回 `None`，并在 `allow_missing=False` 且缺文件时继续重抛 `FileNotFoundError`
+  - 本轮没有改变去重后的股票遍历顺序、没有修改 `allow_missing` 默认值、没有新增新的批量预加载层；只是把既有缺失处理边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_preload_ohlcv_frames.py -q` -> `4 passed`；`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `7 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.082s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对批量预加载缺失处理入口的一次低风险收口；没有增加系统复杂度，却把跳过/重抛边界固定下来了

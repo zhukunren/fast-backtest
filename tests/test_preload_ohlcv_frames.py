@@ -10,7 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.exceptions import PriceDataError
-from data.market_data import _iter_unique_nonempty_symbol_codes, preload_ohlcv_frames
+from data.market_data import _iter_unique_nonempty_symbol_codes, _read_preload_ohlcv_frame, preload_ohlcv_frames
 
 
 def _make_df(code: str) -> pd.DataFrame:
@@ -62,3 +62,29 @@ def test_preload_ohlcv_frames_raises_missing_symbol_when_allow_missing_disabled(
             preload_ohlcv_frames(["AAA.SZ", "BBB.SZ", "CCC.SZ"], allow_missing=False)
 
     assert calls == ["AAA.SZ", "BBB.SZ"]
+
+
+def test_read_preload_ohlcv_frame_skips_or_reraises_missing_reads_by_flag() -> None:
+    with patch("data.market_data.read_ohlcv_from_mysql", side_effect=PriceDataError("missing")):
+        assert (
+            _read_preload_ohlcv_frame(
+                "AAA.SZ",
+                symbol_type="stock",
+                start_date="20240101",
+                end_date="20240131",
+                cfg=None,
+                allow_missing=True,
+            )
+            is None
+        )
+
+    with patch("data.market_data.read_ohlcv_from_mysql", side_effect=FileNotFoundError("missing")):
+        with pytest.raises(FileNotFoundError):
+            _read_preload_ohlcv_frame(
+                "AAA.SZ",
+                symbol_type="stock",
+                start_date="20240101",
+                end_date="20240131",
+                cfg=None,
+                allow_missing=False,
+            )

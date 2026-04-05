@@ -794,18 +794,40 @@ def preload_ohlcv_frames(
             dynamic_ncols=True,
         )
     for code in _iter_unique_nonempty_symbol_codes(iterator):
-        try:
-            cache[code] = read_ohlcv_from_mysql(
-                code,
-                symbol_type=symbol_type,
-                start_date=start_date,
-                end_date=end_date,
-                cfg=cfg,
-            )
-        except (FileNotFoundError, PriceDataError):
-            if not allow_missing:
-                raise
+        frame = _read_preload_ohlcv_frame(
+            code,
+            symbol_type=symbol_type,
+            start_date=start_date,
+            end_date=end_date,
+            cfg=cfg,
+            allow_missing=allow_missing,
+        )
+        if frame is not None:
+            cache[code] = frame
     return cache
+
+
+def _read_preload_ohlcv_frame(
+    symbol_code: str,
+    *,
+    symbol_type: str,
+    start_date: Optional[str],
+    end_date: Optional[str],
+    cfg,
+    allow_missing: bool,
+) -> pd.DataFrame | None:
+    try:
+        return read_ohlcv_from_mysql(
+            symbol_code,
+            symbol_type=symbol_type,
+            start_date=start_date,
+            end_date=end_date,
+            cfg=cfg,
+        )
+    except (FileNotFoundError, PriceDataError):
+        if not allow_missing:
+            raise
+        return None
 
 
 __all__ = [
