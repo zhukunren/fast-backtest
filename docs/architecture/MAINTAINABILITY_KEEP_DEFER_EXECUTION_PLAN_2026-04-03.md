@@ -1804,3 +1804,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.079s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 threading 覆盖检查边界的一次低风险收口；没有增加系统复杂度，却把缺失代码整理入口固定下来了
+
+- 2026-04-05 Batch EL completed
+  - `backtest/engine_batch_support.py` 已把股票池 ST 注册所需的代码集合整理收口到 `_registered_st_stock_codes()`，避免 `build_backtest_universe_df()` 继续内联维护“按 `st_mask` 切片 + 代码标准化 + set 去重”的组合逻辑
+  - `tests/test_engine_batch_support.py` 已补守卫：helper 会稳定只从命中的 ST 行提取股票代码、过滤空白值并统一成大写集合
+  - 本轮没有改变 ST 识别语义、没有新增缓存或抽象层，也没有修改股票池过滤规则；只是把已有 ST 注册代码整理逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `19 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.088s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 ST 注册代码整理边界的一次低风险收口；没有增加系统复杂度，却把 ST 代码提取入口固定下来了

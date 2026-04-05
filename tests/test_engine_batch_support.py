@@ -20,6 +20,7 @@ from backtest.engine_batch_support import (
     _missing_price_cache_codes,
     _normalize_stock_industry_frame,
     _normalized_nonempty_stock_codes,
+    _registered_st_stock_codes,
     _requires_thread_backend,
     _resolve_parallel_backend,
     _signature_price_cache_codes,
@@ -116,6 +117,18 @@ def test_build_backtest_universe_df_registers_st_codes_and_applies_filters() -> 
     register_mock.assert_called_once_with({"000001.SZ", "300001.SZ"})
     assert result["stock_code"].tolist() == ["688001.SH"]
     assert result["stock_name"].tolist() == ["成长股"]
+
+
+def test_registered_st_stock_codes_normalizes_and_filters_selected_codes() -> None:
+    all_stocks = pd.DataFrame(
+        {
+            "stock_code": [" 000001.sz ", "", None, "300001.SZ", "000001.SZ"],
+            "stock_name": ["*ST Alpha", "普通股", "ST Beta", "普通股", "ST Gamma"],
+        }
+    )
+    st_mask = pd.Series([True, False, True, False, True], index=all_stocks.index)
+
+    assert _registered_st_stock_codes(all_stocks, st_mask) == {"000001.SZ"}
 
 
 def test_build_backtest_universe_df_reuses_st_mask_when_stock_name_exists() -> None:

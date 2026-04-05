@@ -58,6 +58,10 @@ def _normalize_stock_industry_frame(universe_df: pd.DataFrame) -> pd.DataFrame |
     return work_df
 
 
+def _registered_st_stock_codes(all_stocks: pd.DataFrame, st_mask: pd.Series) -> set[str]:
+    return set(_normalized_nonempty_stock_codes(all_stocks.loc[st_mask, "stock_code"]))
+
+
 def _build_stock_industry_map_from_df(
     universe_df: pd.DataFrame,
     *,
@@ -104,8 +108,7 @@ def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
 
     if "stock_name" in all_stocks.columns:
         st_mask = _st_stock_mask(all_stocks["stock_name"])
-        st_codes = set(_normalized_nonempty_stock_codes(all_stocks.loc[st_mask, "stock_code"]))
-        register_st_codes(st_codes)
+        register_st_codes(_registered_st_stock_codes(all_stocks, st_mask))
 
     cond = pd.Series(True, index=all_stocks.index)
     if cfg.backtest.exclude_bj:
