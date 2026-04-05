@@ -193,8 +193,9 @@ def _resolve_parallel_backend(
     stock_code_list: list[str],
     n_jobs: int,
 ) -> tuple[str, str | None]:
-    if str(backend_name).strip().lower() != "threading":
-        return backend_name, None
+    normalized_backend = _normalize_parallel_backend_name(backend_name)
+    if normalized_backend != "threading":
+        return normalized_backend, None
     guard_msg = _thread_backend_mysql_guard_message(
         price_cache=price_cache,
         stock_code_list=stock_code_list,

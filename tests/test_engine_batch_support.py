@@ -15,6 +15,8 @@ if str(ROOT) not in sys.path:
 from backtest.engine_batch_support import (
     _available_price_cache_codes,
     _build_stock_industry_map_from_df,
+    _requires_thread_backend,
+    _resolve_parallel_backend,
     _thread_backend_mysql_guard_message,
     build_backtest_universe_df,
 )
@@ -92,3 +94,41 @@ def test_thread_backend_guard_treats_stock_codes_case_insensitively() -> None:
     )
 
     assert guard_msg is None
+
+
+def test_requires_thread_backend_only_for_caches_without_slice_df() -> None:
+    class _SliceableCache:
+        def slice_df(self):
+            return None
+
+    class _ProxyCache:
+        pass
+
+    assert _requires_thread_backend(None) is False
+    assert _requires_thread_backend(_SliceableCache()) is False
+    assert _requires_thread_backend(_ProxyCache()) is True
+
+
+def test_resolve_parallel_backend_normalizes_invalid_name_to_loky() -> None:
+    backend, guard_msg = _resolve_parallel_backend(
+        " weird-backend ",
+        price_cache=None,
+        stock_code_list=["AAA.SZ"],
+        n_jobs=2,
+    )
+
+    assert backend == "loky"
+    assert guard_msg is None
+
+
+def test_resolve_parallel_backend_downgrades_unsafe_threading_to_serial() -> None:
+    backend, guard_msg = _resolve_parallel_backend(
+        " THREADING ",
+        price_cache=None,
+        stock_code_list=["AAA.SZ"],
+        n_jobs=2,
+    )
+
+    assert backend == "serial"
+    assert guard_msg is not None
+    assert "未提供 price_cache" in guard_msg

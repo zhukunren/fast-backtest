@@ -1434,3 +1434,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.100s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 MySQL 读取错误文案一致性的一次低风险收口；没有增加系统复杂度，却把 daily/THS 两条路径的异常上下文保真规则固定下来了
+
+- 2026-04-05 Batch DA completed
+  - `backtest/engine_batch_support.py` 已把 `_resolve_parallel_backend()` 对非法 backend 名称的归一化收口到 helper 内部，避免调用方必须先手动执行 `_normalize_parallel_backend_name()` 才能得到稳定结果
+  - `tests/test_engine_batch_support.py` 已补三类守卫：只有不支持 `slice_df()` 的缓存对象才强制 thread backend；非法 backend 名称会稳定回退到 `loky`；`threading` 且未提供完整 `price_cache` 时会显式降级为 `serial`
+  - 本轮没有改变 Joblib 执行链、没有新增 backend manager，也没有修改 MySQL 单连接池保护文案；只是把 backend 归一化边界内聚到单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `7 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.088s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对批量回测 backend 选择边界的一次低风险收口；没有增加系统复杂度，却把 helper 自身的归一化与保护行为固定下来了
