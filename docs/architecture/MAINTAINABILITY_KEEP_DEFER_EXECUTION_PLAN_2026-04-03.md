@@ -1944,3 +1944,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.075s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 stock_basic 列名收口边界的一次低风险复用；没有增加系统复杂度，却把远端与本地的输出规则重新对齐了
+
+- 2026-04-05 Batch EZ completed
+  - `data/universe_utils.py` 已把 `trade_date` 列驱动的时间窗口筛选收口到 `_select_time_from_trade_date_column()`，避免 `select_time()` 继续内联维护“复制 DataFrame、解析 `trade_date`、构造闭区间 mask、保留原列结构”的整段逻辑
+  - `tests/test_select_time_contract.py` 已补守卫：helper 会稳定对 `yy/mm/dd` 字符串日期做解析，并按闭区间 `[start, end]` 过滤结果
+  - 本轮没有改变 DatetimeIndex 路径、没有修改边界日期解析规则、没有新增新的时间筛选抽象；只是把 `trade_date` 列路径提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_select_time_contract.py -q` -> `5 passed`；`python -m pytest tests/test_stock_basic_local.py -q` -> `4 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 `select_time()` 的列筛选边界的一次低风险收口；没有增加系统复杂度，却把 `trade_date` 列路径固定下来了

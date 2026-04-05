@@ -60,6 +60,25 @@ def _coerce_select_time_trade_dates(td: pd.Series) -> pd.Series:
     return pd.to_datetime(td_str, errors="raise")
 
 
+def _select_time_from_trade_date_column(
+    df: pd.DataFrame,
+    *,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+) -> pd.DataFrame:
+    df2 = df.copy()
+    td_dt = _coerce_select_time_trade_dates(df2["trade_date"])
+
+    if pd.isna(td_dt).any():
+        bad = df2.loc[pd.isna(td_dt)].head(5)
+        sample = bad.to_dict(orient="records")
+        raise DataValidationError(f"trade_date 存在无法解析的日期: {sample}")
+
+    df2["trade_date"] = td_dt
+    mask = (df2["trade_date"] >= start) & (df2["trade_date"] <= end)
+    return df2.loc[mask]
+
+
 def get_all_stocks(*, cfg=None) -> pd.DataFrame:
     """
     Get all A-share stocks from local source or Tushare.
@@ -111,17 +130,7 @@ def select_time(
         raise DataValidationError(f"start_time 不能晚于 end_time: start_time={start_time!r} end_time={end_time!r}")
 
     if "trade_date" in df.columns:
-        df2 = df.copy()
-        td_dt = _coerce_select_time_trade_dates(df2["trade_date"])
-
-        if pd.isna(td_dt).any():
-            bad = df2.loc[pd.isna(td_dt)].head(5)
-            sample = bad.to_dict(orient="records")
-            raise DataValidationError(f"trade_date 存在无法解析的日期: {sample}")
-
-        df2["trade_date"] = td_dt
-        mask = (df2["trade_date"] >= start) & (df2["trade_date"] <= end)
-        return df2.loc[mask]
+        return _select_time_from_trade_date_column(df, start=start, end=end)
 
     idx = df.index
     if pd.api.types.is_datetime64_any_dtype(idx):
@@ -135,6 +144,7 @@ def select_time(
 __all__ = [
     "_coerce_select_time_trade_dates",
     "_parse_select_time_boundary",
+    "_select_time_from_trade_date_column",
     "get_all_stocks",
     "_normalize_local_stock_basic_frame",
     "select_time",
