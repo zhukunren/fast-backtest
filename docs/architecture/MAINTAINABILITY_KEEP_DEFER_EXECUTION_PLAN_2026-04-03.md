@@ -1504,3 +1504,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.091s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对成交量列别名边界的一次低风险收口；没有增加系统复杂度，却把 `vol/volume` 的提升规则固定下来了
+
+- 2026-04-05 Batch DH completed
+  - `backtest/engine_batch_support.py` 已把 price cache 覆盖检查里“映射缓存键收集”和“signature 条目收集”分别收口到 `_mapping_price_cache_codes()` 与 `_signature_price_cache_codes()`，避免 `_available_price_cache_codes()` 继续内联维护两段不同的遍历容错逻辑
+  - `tests/test_engine_batch_support.py` 已补守卫：映射缓存会跳过 `None` value 并在 `items()` 异常时返回 `None`；signature 缓存会接受 tuple 条目并在遇到畸形条目时稳定返回 `None`
+  - 本轮没有改变 price cache 覆盖判定语义、没有新增 cache 抽象层，也没有修改 threading guard 的最终文案；只是把已有代码路径拆成两个单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_engine_batch_support.py -q` -> `11 passed`；`python -m pytest tests/test_batch_session_cache.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.076s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 price cache 覆盖检查边界的一次低风险收口；没有增加系统复杂度，却把映射缓存与 signature 缓存的容错规则固定下来了

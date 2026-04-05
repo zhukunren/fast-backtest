@@ -122,33 +122,41 @@ def _normalize_parallel_backend_name(backend_name: object | None) -> str:
     return "loky"
 
 
+def _mapping_price_cache_codes(price_cache: Mapping[object, object]) -> set[str] | None:
+    out: set[str] = set()
+    try:
+        for raw_code, value in price_cache.items():
+            code = _normalize_stock_code_key(raw_code)
+            if code == "" or value is None:
+                continue
+            out.add(code)
+    except Exception:
+        return None
+    return out
+
+
+def _signature_price_cache_codes(entries: object) -> set[str] | None:
+    out: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, tuple) or not entry:
+            return None
+        code = _normalize_stock_code_key(entry[0])
+        if code:
+            out.add(code)
+    return out
+
+
 def _available_price_cache_codes(price_cache: object | None) -> set[str] | None:
     if price_cache is None:
         return None
     if isinstance(price_cache, Mapping):
-        out: set[str] = set()
-        try:
-            for raw_code, value in price_cache.items():
-                code = _normalize_stock_code_key(raw_code)
-                if code == "" or value is None:
-                    continue
-                out.add(code)
-        except Exception:
-            return None
-        return out
+        return _mapping_price_cache_codes(price_cache)
     if hasattr(price_cache, "signature"):
         try:
             entries = price_cache.signature()
         except Exception:
             return None
-        out: set[str] = set()
-        for entry in entries:
-            if not isinstance(entry, tuple) or not entry:
-                return None
-            code = _normalize_stock_code_key(entry[0])
-            if code:
-                out.add(code)
-        return out
+        return _signature_price_cache_codes(entries)
     return None
 
 

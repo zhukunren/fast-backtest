@@ -16,9 +16,11 @@ from backtest.engine_batch_support import (
     _available_price_cache_codes,
     _build_stock_industry_map_from_df,
     _load_stock_industry_map,
+    _mapping_price_cache_codes,
     _normalized_nonempty_stock_codes,
     _requires_thread_backend,
     _resolve_parallel_backend,
+    _signature_price_cache_codes,
     _thread_backend_mysql_guard_message,
     build_backtest_universe_df,
 )
@@ -106,6 +108,23 @@ def test_available_price_cache_codes_normalizes_mapping_and_signature_codes() ->
 
     assert mapping_codes == {"AAA.SZ"}
     assert signature_codes == {"AAA.SZ", "BBB.SZ"}
+
+
+def test_mapping_price_cache_codes_skips_none_values_and_handles_iteration_errors() -> None:
+    class _BrokenMapping(dict):
+        def items(self):
+            raise RuntimeError("boom")
+
+    assert _mapping_price_cache_codes({" aaa.sz ": object(), "bbb.sz": None}) == {"AAA.SZ"}
+    assert _mapping_price_cache_codes(_BrokenMapping()) is None
+
+
+def test_signature_price_cache_codes_rejects_malformed_entries() -> None:
+    assert _signature_price_cache_codes((("aaa.sz", "sig-a"), ("BBB.SZ", "sig-b"))) == {
+        "AAA.SZ",
+        "BBB.SZ",
+    }
+    assert _signature_price_cache_codes(("AAA.SZ",)) is None
 
 
 def test_thread_backend_guard_treats_stock_codes_case_insensitively() -> None:
