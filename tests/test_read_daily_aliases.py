@@ -169,6 +169,45 @@ def test_build_mysql_select_query_appends_where_clause_only_when_present() -> No
     ) == "SELECT * FROM `AAA_SZ` WHERE `trade_date` >= :start_date AND `trade_date` < :end_excl"
 
 
+def test_try_read_local_market_daily_returns_none_without_local_dir() -> None:
+    with patch("data.market_data._get_local_data_dir", return_value=None), patch(
+        "data.market_data._read_local_daily"
+    ) as read_local_mock:
+        df = market_data._try_read_local_market_daily(
+            "AAA.SZ",
+            start_date="20240101",
+            end_date="20240131",
+            columns=["close"],
+        )
+
+    assert df is None
+    read_local_mock.assert_not_called()
+
+
+def test_try_read_local_market_daily_forwards_symbol_window_and_columns() -> None:
+    expected = pd.DataFrame({"trade_date": ["20240102"], "close": [10.5]})
+
+    with patch("data.market_data._get_local_data_dir", return_value=Path("D:/sample")), patch(
+        "data.market_data._read_local_daily",
+        return_value=expected,
+    ) as read_local_mock:
+        df = market_data._try_read_local_market_daily(
+            "AAA.SZ",
+            start_date="20240101",
+            end_date="20240131",
+            columns=["close"],
+        )
+
+    assert df is expected
+    read_local_mock.assert_called_once_with(
+        Path("D:/sample"),
+        "AAA.SZ",
+        start_date="20240101",
+        end_date="20240131",
+        columns=["close"],
+    )
+
+
 def test_quoted_column_list_sql_preserves_requested_column_order() -> None:
     assert market_data._quoted_column_list_sql(["trade_date", "close", "ts_code"]) == (
         "`trade_date`, `close`, `ts_code`"

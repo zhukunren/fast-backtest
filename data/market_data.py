@@ -214,6 +214,25 @@ def _build_mysql_select_query(
     return query
 
 
+def _try_read_local_market_daily(
+    symbol_code: str,
+    *,
+    start_date: Optional[str],
+    end_date: Optional[str],
+    columns: Optional[list[str]],
+) -> pd.DataFrame | None:
+    local_dir = _get_local_data_dir()
+    if local_dir is None:
+        return None
+    return _read_local_daily(
+        local_dir,
+        symbol_code,
+        start_date=start_date,
+        end_date=end_date,
+        columns=columns,
+    )
+
+
 def _build_ohlcv_mysql_probe_columns(base_cols: list[str]) -> list[list[str]]:
     candidates: list[list[str]] = []
     for name_col in ["stock_name", None]:
@@ -289,15 +308,14 @@ def read_daily_from_mysql(
     """
     Read daily bars from MySQL/local source for stock/index symbol.
     """
-    local_dir = _get_local_data_dir()
-    if local_dir is not None:
-        return _read_local_daily(
-            local_dir,
-            symbol_code,
-            start_date=start_date,
-            end_date=end_date,
-            columns=columns,
-        )
+    local_df = _try_read_local_market_daily(
+        symbol_code,
+        start_date=start_date,
+        end_date=end_date,
+        columns=columns,
+    )
+    if local_df is not None:
+        return local_df
 
     table_name = symbol_code.replace(".", "_")
     table_ident = _quote_sql_identifier(table_name, kind="table")
@@ -385,16 +403,14 @@ def read_thsindex_daily_from_mysql(
     canonical `volume` output when available and only dropped after all volume
     aliases are exhausted.
     """
-    local_dir = _get_local_data_dir()
-    if local_dir is not None:
-        df = _read_local_daily(
-            local_dir,
-            ths_index_code,
-            start_date=start_date,
-            end_date=end_date,
-            columns=None,
-        )
-        return _finalize_ths_index_daily_frame(df, columns)
+    local_df = _try_read_local_market_daily(
+        ths_index_code,
+        start_date=start_date,
+        end_date=end_date,
+        columns=None,
+    )
+    if local_df is not None:
+        return _finalize_ths_index_daily_frame(local_df, columns)
 
     table_candidates = _ths_index_daily_table_candidates(ths_index_code)
     table_name = table_candidates[0]
@@ -569,16 +585,14 @@ def read_ohlcv_from_mysql(
     """
     base_cols = ["trade_date", "stock_code", "open", "high", "low", "close"]
 
-    local_dir = _get_local_data_dir()
-    if local_dir is not None:
-        df = _read_local_daily(
-            local_dir,
-            symbol_code,
-            start_date=start_date,
-            end_date=end_date,
-            columns=None,
-        )
-        return _finalize_ohlcv_frame(df, base_cols)
+    local_df = _try_read_local_market_daily(
+        symbol_code,
+        start_date=start_date,
+        end_date=end_date,
+        columns=None,
+    )
+    if local_df is not None:
+        return _finalize_ohlcv_frame(local_df, base_cols)
 
     last_key_error = None
     last_col_error: DataValidationError | None = None
