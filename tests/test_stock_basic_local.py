@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -59,3 +60,40 @@ def test_get_all_stocks_local_rejects_missing_normalized_columns(tmp_path: Path)
     with temporary_env({"LOCAL_DATA_DIR": str(local_dir)}, reload_config=False):
         with pytest.raises(DataValidationError, match="stock_basic.csv 缺少列"):
             get_all_stocks()
+
+
+def test_get_all_stocks_tushare_reuses_stock_basic_alias_promotion() -> None:
+    seen_token: list[object] = []
+
+    class _FakePro:
+        def stock_basic(self, **kwargs):
+            assert kwargs["fields"] == "ts_code,symbol,name,area,industry,list_date"
+            return pd.DataFrame(
+                {
+                    "ts_code": ["AAA.SZ", "BBB.SZ"],
+                    "name": ["AAA", "BBB"],
+                    "industry": ["计算机", "电子"],
+                }
+            )
+
+    fake_tushare = ModuleType("tushare")
+
+    def _fake_pro_api(token=None):
+        seen_token.append(token)
+        return _FakePro()
+
+    fake_tushare.pro_api = _fake_pro_api
+    cfg = SimpleNamespace(
+        tushare=SimpleNamespace(token="fake-token"),
+        performance=SimpleNamespace(debug_stock_list=False),
+    )
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("data.universe_utils._get_local_data_dir", lambda: None)
+        mp.setitem(sys.modules, "tushare", fake_tushare)
+        df = get_all_stocks(cfg=cfg)
+
+    assert seen_token == ["fake-token"]
+    assert df.columns.tolist() == ["stock_code", "stock_name", "industry"]
+    assert df["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ"]
+    assert df["stock_name"].tolist() == ["AAA", "BBB"]

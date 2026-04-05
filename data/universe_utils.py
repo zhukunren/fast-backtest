@@ -93,8 +93,8 @@ def get_all_stocks(*, cfg=None) -> pd.DataFrame:
     if cfg.performance.debug_stock_list:
         print(data)
 
-    data.rename(columns={"ts_code": "stock_code", "name": "stock_name"}, inplace=True)
-    return data
+    data.columns = data.columns.astype(str)
+    return _promote_local_stock_basic_aliases(data)
 
 
 def select_time(

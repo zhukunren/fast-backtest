@@ -1934,3 +1934,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.073s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对本地行情日期窗口边界的一次低风险收口；没有增加系统复杂度，却把过滤入口固定下来了
+
+- 2026-04-05 Batch EY completed
+  - `data/universe_utils.py` 已在 `get_all_stocks()` 的 Tushare 路径复用 `_promote_local_stock_basic_aliases()`，避免远端 `stock_basic` 输出继续单独内联维护 `ts_code/name -> stock_code/stock_name` 的列名收口规则
+  - `tests/test_stock_basic_local.py` 已补守卫：在不走本地 CSV 时，fake Tushare `stock_basic` 返回的 `ts_code/name` 会稳定收口为 `stock_code/stock_name`，且 token 仍按原样传递给 `pro_api()`
+  - 本轮没有改变本地 `stock_basic.csv` 校验规则、没有修改 Tushare 请求字段、没有新增新的 stock_basic 抽象；只是把已有 alias 收口规则复用到远端读取路径
+  - 本轮 targeted regression：`python -m pytest tests/test_stock_basic_local.py -q` -> `4 passed`；`python -m pytest tests/test_engine_batch_support.py -q` -> `21 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.075s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 stock_basic 列名收口边界的一次低风险复用；没有增加系统复杂度，却把远端与本地的输出规则重新对齐了
