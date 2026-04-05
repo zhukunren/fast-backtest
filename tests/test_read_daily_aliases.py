@@ -208,6 +208,18 @@ def test_try_read_local_market_daily_forwards_symbol_window_and_columns() -> Non
     )
 
 
+def test_resolve_mysql_select_columns_handles_full_row_and_preserves_column_order() -> None:
+    wanted_cols, cols_sql = market_data._resolve_mysql_select_columns(None)
+    assert wanted_cols is None
+    assert cols_sql == "*"
+
+    wanted_cols, cols_sql = market_data._resolve_mysql_select_columns(
+        ["trade_date", "close", "close", "ts_code"]
+    )
+    assert wanted_cols == ["trade_date", "close", "ts_code"]
+    assert cols_sql == "`trade_date`, `close`, `ts_code`"
+
+
 def test_quoted_column_list_sql_preserves_requested_column_order() -> None:
     assert market_data._quoted_column_list_sql(["trade_date", "close", "ts_code"]) == (
         "`trade_date`, `close`, `ts_code`"

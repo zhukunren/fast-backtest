@@ -233,6 +233,15 @@ def _try_read_local_market_daily(
     )
 
 
+def _resolve_mysql_select_columns(
+    columns: Optional[list[str]],
+) -> tuple[list[str] | None, str]:
+    if columns is None:
+        return None, "*"
+    wanted_cols = _dedupe_requested_columns(columns)
+    return wanted_cols, _quoted_column_list_sql(wanted_cols)
+
+
 def _build_ohlcv_mysql_probe_columns(base_cols: list[str]) -> list[list[str]]:
     candidates: list[list[str]] = []
     for name_col in ["stock_name", None]:
@@ -335,11 +344,12 @@ def read_daily_from_mysql(
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
 
-    cols_sql = "*"
     wanted_cols: list[str] | None = None
+    cols_sql = "*"
     if columns is not None:
-        wanted_cols = _normalize_daily_requested_columns(columns)
-        cols_sql = _quoted_column_list_sql(wanted_cols)
+        wanted_cols, cols_sql = _resolve_mysql_select_columns(
+            _normalize_daily_requested_columns(columns)
+        )
 
     where, params = _build_trade_date_where_clause(start_ts, end_ts)
     query = _build_mysql_select_query(
@@ -472,12 +482,7 @@ def read_thsindex_daily_from_mysql(
     last_table_not_found: FileNotFoundError | None = None
     for tname in table_candidates:
         for raw_cols in col_candidates:
-            if raw_cols is None:
-                wanted_cols = None
-                cols_sql = "*"
-            else:
-                wanted_cols = _dedupe_requested_columns(raw_cols)
-                cols_sql = _quoted_column_list_sql(wanted_cols)
+            wanted_cols, cols_sql = _resolve_mysql_select_columns(raw_cols)
             try:
                 df = _read_table(tname, cols_sql, wanted_cols)
                 used_table_name = tname

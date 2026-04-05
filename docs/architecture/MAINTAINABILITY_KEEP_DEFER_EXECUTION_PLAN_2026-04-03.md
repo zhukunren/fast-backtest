@@ -1634,3 +1634,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.092s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对批量股票池 ST 注册热路径的一次低风险收口；没有增加系统复杂度，却去掉了一次不必要的中间列表分配
+
+- 2026-04-05 Batch DU completed
+  - `data/market_data.py` 已把 daily / THS daily 两条 MySQL 读取路径共用的“请求列 -> `wanted_cols + cols_sql`”解析收口到 `_resolve_mysql_select_columns()`，避免继续在主流程和 THS 内部回退循环里重复维护同一段列解析逻辑
+  - `tests/test_read_daily_aliases.py` 已补守卫：helper 对 `None` 会稳定回退到 `*`，对显式列列表会保持去重后的列顺序并生成一致的 SQL 片段
+  - 本轮没有改变 MySQL 列请求语义、没有新增 query abstraction 层，也没有修改 THS 的列回退链；只是把已有列解析逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `15 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `6 passed`；`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `5 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.093s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 请求列解析边界的一次低风险收口；没有增加系统复杂度，却把 `wanted_cols` 与 SQL 列片段的生成规则固定下来了
