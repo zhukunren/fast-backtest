@@ -2004,3 +2004,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.065s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对 THS 指数 MySQL 候选探测边界的一次低风险收口；没有增加系统复杂度，却把表/列回退入口固定下来了
+
+- 2026-04-05 Batch FG completed
+  - `data/market_data.py` 已把 OHLCV MySQL 列候选探测收口到 `_probe_ohlcv_mysql_candidates()`，避免 `read_ohlcv_from_mysql()` 继续内联维护“依次探测 `stock_name/volume/vol` 候选、保留最后一个缺列错误、最终回退报错”的整段逻辑
+  - `tests/test_read_ohlcv_fallback.py` 已补守卫：当四组 OHLCV 列候选全部缺失时，读取会稳定重抛最后一条缺列 `DataValidationError`，并保持原有候选探测顺序不变
+  - 本轮没有改变 OHLCV 列探测顺序、没有修改本地优先逻辑、没有新增新的行情读取层；只是把既有列候选探测边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_read_ohlcv_fallback.py -q` -> `7 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `8 passed`；`python -m pytest tests/test_read_daily_aliases.py -q` -> `24 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.062s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 OHLCV MySQL 列探测边界的一次低风险收口；没有增加系统复杂度，却把缺列回退入口固定下来了

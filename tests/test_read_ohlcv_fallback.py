@@ -4,6 +4,7 @@ import sys
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,6 +118,42 @@ def test_read_ohlcv_mysql_fallback_promotes_vol_alias_to_volume() -> None:
     assert df.columns.tolist() == ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "vol"]
     assert df["volume"].tolist() == [1000, 1200]
     assert df["vol"].tolist() == [1000, 1200]
+
+
+def test_read_ohlcv_mysql_fallback_reraises_last_missing_column_error() -> None:
+    calls: list[list[str]] = []
+
+    def fake_read_daily(
+        symbol_code: str,
+        symbol_type: str = "stock",
+        start_date: str | None = None,
+        end_date: str | None = None,
+        columns: list[str] | None = None,
+        *,
+        cfg=None,
+    ) -> pd.DataFrame:
+        calls.append(list(columns or []))
+        raise DataValidationError(
+            f"MySQL 查询列不存在: db='stock_data' table='AAA_SZ' wanted_cols={list(columns or [])!r}"
+        )
+
+    with patch("data.market_data.read_daily_from_mysql", side_effect=fake_read_daily):
+        with pytest.raises(
+            DataValidationError,
+            match=r"wanted_cols=\['trade_date', 'stock_code', 'open', 'high', 'low', 'close', 'vol'\]",
+        ):
+            market_data.read_ohlcv_from_mysql(
+                "AAA.SZ",
+                start_date="20240101",
+                end_date="20240131",
+            )
+
+    assert calls == [
+        ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "volume"],
+        ["trade_date", "stock_code", "open", "high", "low", "close", "stock_name", "vol"],
+        ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
+        ["trade_date", "stock_code", "open", "high", "low", "close", "vol"],
+    ]
 
 
 def _make_df() -> pd.DataFrame:

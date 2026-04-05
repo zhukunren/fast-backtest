@@ -674,6 +674,44 @@ def read_thsindex_member_from_mysql(ths_index_code: str, *, cfg=None) -> pd.Data
     return pd.read_sql(query, con=engine)
 
 
+def _probe_ohlcv_mysql_candidates(
+    *,
+    symbol_code: str,
+    symbol_type: str,
+    start_date: Optional[str],
+    end_date: Optional[str],
+    base_cols: list[str],
+    cfg,
+) -> pd.DataFrame:
+    last_key_error: KeyError | None = None
+    last_col_error: DataValidationError | None = None
+
+    for req_cols in _build_ohlcv_mysql_probe_columns(base_cols):
+        try:
+            return read_daily_from_mysql(
+                symbol_code,
+                symbol_type=symbol_type,
+                start_date=start_date,
+                end_date=end_date,
+                columns=req_cols,
+                cfg=cfg,
+            )
+        except KeyError as exc:
+            last_key_error = exc
+            continue
+        except DataValidationError as exc:
+            if not _is_missing_column_validation_error(exc):
+                raise
+            last_col_error = exc
+            continue
+
+    if last_key_error is not None:
+        raise last_key_error
+    if last_col_error is not None:
+        raise last_col_error
+    raise PriceDataError(f"读取行情失败: symbol_code={symbol_code!r}")
+
+
 def read_ohlcv_from_mysql(
     symbol_code: str,
     symbol_type: str = "stock",
@@ -701,33 +739,15 @@ def read_ohlcv_from_mysql(
     if local_df is not None:
         return _finalize_ohlcv_frame(local_df, base_cols)
 
-    last_key_error = None
-    last_col_error: DataValidationError | None = None
-    for req_cols in _build_ohlcv_mysql_probe_columns(base_cols):
-        try:
-            df = read_daily_from_mysql(
-                symbol_code,
-                symbol_type=symbol_type,
-                start_date=start_date,
-                end_date=end_date,
-                columns=req_cols,
-                cfg=cfg,
-            )
-            return _finalize_ohlcv_frame(df, base_cols)
-        except KeyError as exc:
-            last_key_error = exc
-            continue
-        except DataValidationError as exc:
-            if not _is_missing_column_validation_error(exc):
-                raise
-            last_col_error = exc
-            continue
-
-    if last_key_error is not None:
-        raise last_key_error
-    if last_col_error is not None:
-        raise last_col_error
-    raise PriceDataError(f"读取行情失败: symbol_code={symbol_code!r}")
+    df = _probe_ohlcv_mysql_candidates(
+        symbol_code=symbol_code,
+        symbol_type=symbol_type,
+        start_date=start_date,
+        end_date=end_date,
+        base_cols=base_cols,
+        cfg=cfg,
+    )
+    return _finalize_ohlcv_frame(df, base_cols)
 
 
 def preload_ohlcv_frames(
