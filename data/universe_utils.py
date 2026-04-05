@@ -43,6 +43,18 @@ def _parse_select_time_boundary(value):
     return ts_val
 
 
+def _coerce_select_time_trade_dates(td: pd.Series) -> pd.Series:
+    if pd.api.types.is_datetime64_any_dtype(td):
+        return pd.to_datetime(td, errors="raise")
+
+    td_str = td.astype(str).str.strip()
+    if td_str.str.fullmatch(r"\d{8}").all():
+        return pd.to_datetime(td_str, format="%Y%m%d", errors="raise")
+    if td_str.str.fullmatch(r"\d{2}/\d{2}/\d{2}").all():
+        return pd.to_datetime(td_str, format="%y/%m/%d", errors="raise")
+    return pd.to_datetime(td_str, errors="raise")
+
+
 def get_all_stocks(*, cfg=None) -> pd.DataFrame:
     """
     Get all A-share stocks from local source or Tushare.
@@ -95,18 +107,7 @@ def select_time(
 
     if "trade_date" in df.columns:
         df2 = df.copy()
-        td = df2["trade_date"]
-
-        if pd.api.types.is_datetime64_any_dtype(td):
-            td_dt = pd.to_datetime(td, errors="raise")
-        else:
-            td_str = td.astype(str).str.strip()
-            if td_str.str.fullmatch(r"\d{8}").all():
-                td_dt = pd.to_datetime(td_str, format="%Y%m%d", errors="raise")
-            elif td_str.str.fullmatch(r"\d{2}/\d{2}/\d{2}").all():
-                td_dt = pd.to_datetime(td_str, format="%y/%m/%d", errors="raise")
-            else:
-                td_dt = pd.to_datetime(td_str, errors="raise")
+        td_dt = _coerce_select_time_trade_dates(df2["trade_date"])
 
         if pd.isna(td_dt).any():
             bad = df2.loc[pd.isna(td_dt)].head(5)
@@ -127,6 +128,7 @@ def select_time(
 
 
 __all__ = [
+    "_coerce_select_time_trade_dates",
     "_parse_select_time_boundary",
     "get_all_stocks",
     "_normalize_local_stock_basic_frame",
