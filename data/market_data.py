@@ -314,6 +314,29 @@ def _empty_mysql_result_message(
     )
 
 
+def _raise_mysql_query_error(
+    *,
+    exc: Exception,
+    db_name: str,
+    table_name: str,
+    code_label: str,
+    code_value: str,
+    wanted_cols: list[str] | None,
+) -> None:
+    err_msg = _format_sa_error(exc)
+    if _is_mysql_table_missing_error(err_msg):
+        raise FileNotFoundError(
+            f"MySQL 表不存在: db={db_name!r} table={table_name!r} {code_label}={code_value!r}"
+        ) from exc
+    if wanted_cols is not None and _is_mysql_unknown_column_error(err_msg):
+        raise DataValidationError(
+            f"MySQL 查询列不存在: db={db_name!r} table={table_name!r} wanted_cols={wanted_cols}"
+        ) from exc
+    raise DataSourceError(
+        f"MySQL 查询失败: db={db_name!r} table={table_name!r} {code_label}={code_value!r} err={err_msg}"
+    ) from exc
+
+
 def _iter_unique_nonempty_symbol_codes(symbol_codes: Iterable[object]) -> Iterable[str]:
     seen: set[str] = set()
     for raw_code in symbol_codes:
@@ -380,18 +403,14 @@ def read_daily_from_mysql(
 
         df = pd.read_sql(text(query), con=engine, params=params or None)
     except SQLAlchemyError as exc:
-        err_msg = _format_sa_error(exc)
-        if _is_mysql_table_missing_error(err_msg):
-            raise FileNotFoundError(
-                f"MySQL 表不存在: db={db_name!r} table={table_name!r} symbol_code={symbol_code!r}"
-            ) from exc
-        if wanted_cols is not None and _is_mysql_unknown_column_error(err_msg):
-            raise DataValidationError(
-                f"MySQL 查询列不存在: db={db_name!r} table={table_name!r} wanted_cols={wanted_cols}"
-            ) from exc
-        raise DataSourceError(
-            f"MySQL 查询失败: db={db_name!r} table={table_name!r} symbol_code={symbol_code!r} err={err_msg}"
-        ) from exc
+        _raise_mysql_query_error(
+            exc=exc,
+            db_name=db_name,
+            table_name=table_name,
+            code_label="symbol_code",
+            code_value=symbol_code,
+            wanted_cols=wanted_cols,
+        )
 
     if df.empty:
         raise PriceDataError(
@@ -474,18 +493,14 @@ def read_thsindex_daily_from_mysql(
 
             return pd.read_sql(text(query), con=engine, params=params or None)
         except SQLAlchemyError as exc:
-            err_msg = _format_sa_error(exc)
-            if _is_mysql_table_missing_error(err_msg):
-                raise FileNotFoundError(
-                    f"MySQL 表不存在: db={db_name!r} table={tname!r} ths_index_code={ths_index_code!r}"
-                ) from exc
-            if wanted_cols is not None and _is_mysql_unknown_column_error(err_msg):
-                raise DataValidationError(
-                    f"MySQL 查询列不存在: db={db_name!r} table={tname!r} wanted_cols={wanted_cols}"
-                ) from exc
-            raise DataSourceError(
-                f"MySQL 查询失败: db={db_name!r} table={tname!r} ths_index_code={ths_index_code!r} err={err_msg}"
-            ) from exc
+            _raise_mysql_query_error(
+                exc=exc,
+                db_name=db_name,
+                table_name=tname,
+                code_label="ths_index_code",
+                code_value=ths_index_code,
+                wanted_cols=wanted_cols,
+            )
 
     df = None
     used_table_name: str | None = None

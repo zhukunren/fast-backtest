@@ -271,6 +271,45 @@ def test_missing_column_validation_error_helper_accepts_query_and_frame_messages
     ) is False
 
 
+def test_raise_mysql_query_error_translates_missing_table_and_column_and_generic_failures() -> None:
+    missing_table_exc = SQLAlchemyError()
+    missing_table_exc.orig = Exception("Table 'stock_data.AAA_SZ' doesn't exist")
+    with pytest.raises(FileNotFoundError, match=r"MySQL 表不存在: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ'"):
+        market_data._raise_mysql_query_error(
+            exc=missing_table_exc,
+            db_name="stock_data",
+            table_name="AAA_SZ",
+            code_label="symbol_code",
+            code_value="AAA.SZ",
+            wanted_cols=["trade_date", "close"],
+        )
+
+    missing_col_exc = SQLAlchemyError()
+    missing_col_exc.orig = Exception("Unknown column 'volume' in 'field list'")
+    with pytest.raises(market_data.DataValidationError, match=r"wanted_cols=\['trade_date', 'volume'\]"):
+        market_data._raise_mysql_query_error(
+            exc=missing_col_exc,
+            db_name="ths_index_daily",
+            table_name="883300_TI",
+            code_label="ths_index_code",
+            code_value="883300.TI",
+            wanted_cols=["trade_date", "volume"],
+        )
+
+    class _PlainSQLAlchemyError(SQLAlchemyError):
+        pass
+
+    with pytest.raises(DataSourceError, match=r"MySQL 查询失败: db='stock_data' table='AAA_SZ' symbol_code='AAA\.SZ' err=plain db failure"):
+        market_data._raise_mysql_query_error(
+            exc=_PlainSQLAlchemyError("plain db failure"),
+            db_name="stock_data",
+            table_name="AAA_SZ",
+            code_label="symbol_code",
+            code_value="AAA.SZ",
+            wanted_cols=None,
+        )
+
+
 def test_mysql_result_message_helpers_preserve_context_labels_and_time_window() -> None:
     assert market_data._missing_mysql_engine_message(
         db_name="stock_data",
