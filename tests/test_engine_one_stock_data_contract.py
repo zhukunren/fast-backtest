@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +14,7 @@ from backtest.engine_one_stock_data import (
     _candidate_symbol_types,
     _is_expected_missing_data_error,
     _is_probable_index_code,
+    _parse_trade_day_yyyymmdd,
 )
 from core.exceptions import PriceDataError
 
@@ -37,6 +39,10 @@ def test_is_probable_index_code_matches_current_heuristic(stock_code: str, expec
 def test_candidate_symbol_types_adds_index_only_for_probable_index_codes() -> None:
     assert _candidate_symbol_types("000300.SH") == ["stock", "index"]
     assert _candidate_symbol_types("300001.SZ") == ["stock"]
+
+
+def test_parse_trade_day_yyyymmdd_normalizes_to_midnight_timestamp() -> None:
+    assert _parse_trade_day_yyyymmdd("20240102") == pd.Timestamp("2024-01-02")
 
 
 @pytest.mark.parametrize(

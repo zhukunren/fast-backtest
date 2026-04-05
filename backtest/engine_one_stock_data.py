@@ -163,6 +163,10 @@ def _write_signal_and_price_outputs(
         )
 
 
+def _parse_trade_day_yyyymmdd(value: str) -> pd.Timestamp:
+    return pd.to_datetime(value, format="%Y%m%d", errors="raise").normalize()
+
+
 def _resolve_trade_window(
     *,
     cfg,
@@ -175,8 +179,8 @@ def _resolve_trade_window(
     start_eval = None
     end_eval = None
     if offset_days > 0:
-        start_eval = pd.to_datetime(start_time, format="%Y%m%d", errors="raise").normalize()
-        end_eval = pd.to_datetime(end_time, format="%Y%m%d", errors="raise").normalize()
+        start_eval = _parse_trade_day_yyyymmdd(start_time)
+        end_eval = _parse_trade_day_yyyymmdd(end_time)
 
     start_time_read = start_time
     end_time_read = end_time
@@ -207,8 +211,8 @@ def _slice_mapping_price_cache_frame(
     if COL_TRADE_DATE not in cached_df.columns:
         raise DataValidationError(f"{stock_code}: price_cache 缺少 trade_date 列。")
 
-    start_ts = pd.to_datetime(start_time_read, format="%Y%m%d", errors="raise").normalize()
-    end_ts = pd.to_datetime(end_time_read, format="%Y%m%d", errors="raise").normalize()
+    start_ts = _parse_trade_day_yyyymmdd(start_time_read)
+    end_ts = _parse_trade_day_yyyymmdd(end_time_read)
     trade_dates = cached_df[COL_TRADE_DATE]
     if not pd.api.types.is_datetime64_any_dtype(trade_dates):
         trade_dates = pd.to_datetime(trade_dates, errors="raise").dt.normalize()
@@ -299,6 +303,7 @@ __all__ = [
     "_check_trade_calendar",
     "_collect_warmup_shortfall",
     "_is_expected_missing_data_error",
+    "_parse_trade_day_yyyymmdd",
     "_read_cached_price_frame",
     "_read_price_df",
     "_resolve_trade_calendar_warn_ratio",
