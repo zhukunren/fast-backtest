@@ -92,3 +92,25 @@ def test_read_daily_mysql_preserves_exception_text_when_sqlalchemy_error_has_no_
     text = str(exc_info.value)
     assert "plain db failure" in text
     assert "err=None" not in text
+
+
+def test_read_daily_mysql_normalizes_unsorted_trade_dates_and_resets_index() -> None:
+    cfg = _make_cfg()
+
+    def _fake_read_sql(query, con=None, params=None):
+        return pd.DataFrame(
+            {
+                "trade_date": ["2024-01-03", "2024-01-02"],
+                "close": [10.5, 10.0],
+            },
+            index=[9, 3],
+        )
+
+    with patch("data.market_data._get_mysql_engine", return_value=object()), patch(
+        "data.market_data.pd.read_sql", side_effect=_fake_read_sql
+    ):
+        df = read_daily_from_mysql("AAA.SZ", columns=["close"], cfg=cfg)
+
+    assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
+    assert df["close"].tolist() == [10.0, 10.5]
+    assert isinstance(df.index, pd.RangeIndex)

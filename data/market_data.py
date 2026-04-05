@@ -158,6 +158,21 @@ def _finalize_ohlcv_frame(df: pd.DataFrame, base_cols: list[str]) -> pd.DataFram
     return df.loc[:, keep_cols]
 
 
+def _normalize_mysql_trade_date_frame(df: pd.DataFrame) -> pd.DataFrame:
+    trade_date = _coerce_trade_date_series(df["trade_date"])
+    df["trade_date"] = trade_date
+    if trade_date.isna().any():
+        bad = df.loc[trade_date.isna()].head(5).to_dict(orient="records")
+        raise DataValidationError(f"MySQL 返回的 trade_date 存在 NaT: 示例={bad}")
+
+    if not trade_date.is_monotonic_increasing:
+        df.sort_values(by="trade_date", kind="mergesort", inplace=True)
+        df.reset_index(drop=True, inplace=True)
+    elif not isinstance(df.index, pd.RangeIndex):
+        df.reset_index(drop=True, inplace=True)
+    return df
+
+
 def read_daily_from_mysql(
     symbol_code: str,
     symbol_type: str = "stock",
@@ -236,17 +251,7 @@ def read_daily_from_mysql(
             f"start_date={start_date!r} end_date={end_date!r}"
         )
 
-    trade_date = _coerce_trade_date_series(df["trade_date"])
-    df["trade_date"] = trade_date
-    if trade_date.isna().any():
-        bad = df.loc[trade_date.isna()].head(5).to_dict(orient="records")
-        raise DataValidationError(f"MySQL 返回的 trade_date 存在 NaT: 示例={bad}")
-
-    if not trade_date.is_monotonic_increasing:
-        df.sort_values(by="trade_date", kind="mergesort", inplace=True)
-        df.reset_index(drop=True, inplace=True)
-    elif not isinstance(df.index, pd.RangeIndex):
-        df.reset_index(drop=True, inplace=True)
+    df = _normalize_mysql_trade_date_frame(df)
 
     if "ts_code" in df.columns:
         df.rename(columns={"ts_code": "stock_code"}, inplace=True)
@@ -390,17 +395,7 @@ def read_thsindex_daily_from_mysql(
             f"start_date={start_date!r} end_date={end_date!r}"
         )
 
-    trade_date = _coerce_trade_date_series(df["trade_date"])
-    df["trade_date"] = trade_date
-    if trade_date.isna().any():
-        bad = df.loc[trade_date.isna()].head(5).to_dict(orient="records")
-        raise DataValidationError(f"MySQL 返回的 trade_date 存在 NaT: 示例={bad}")
-
-    if not trade_date.is_monotonic_increasing:
-        df.sort_values(by="trade_date", kind="mergesort", inplace=True)
-        df.reset_index(drop=True, inplace=True)
-    elif not isinstance(df.index, pd.RangeIndex):
-        df.reset_index(drop=True, inplace=True)
+    df = _normalize_mysql_trade_date_frame(df)
 
     df = _normalize_ths_index_code_column(df)
     if "vol" in df.columns and "volume" not in df.columns:

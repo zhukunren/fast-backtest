@@ -1464,3 +1464,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.068s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是对行业映射加载边界的一次低风险收口；没有增加系统复杂度，却减少了空股票池场景下的无效数据读取
+
+- 2026-04-05 Batch DD completed
+  - `data/market_data.py` 已把 MySQL 日线结果的 `trade_date` 解析、NaT 校验、稳定排序与索引重置收口到 `_normalize_mysql_trade_date_frame()`，避免 daily/THS 两条读取路径继续维护同一段重复逻辑
+  - `tests/test_read_daily_aliases.py` 已补守卫：当 MySQL 返回乱序日期且索引不是 `RangeIndex` 时，`read_daily_from_mysql()` 会稳定按 `trade_date` 升序重排并重置索引
+  - 本轮没有改变 MySQL 查询 SQL、没有新增 DataFrame 包装层，也没有修改 NaT 报错语义；只是把已有结果规范化逻辑收口成单点 helper 并补了显式测试
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py -q` -> `4 passed`；`python -m pytest tests/test_read_thsindex_fallback.py -q` -> `5 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp`、`PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.083s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是对 MySQL 日线结果规范化边界的一次低风险收口；没有增加系统复杂度，却把日期排序与索引修复规则固定下来了
