@@ -257,6 +257,42 @@ def _try_read_local_market_daily(
     )
 
 
+def _try_read_local_thsindex_daily(
+    ths_index_code: str,
+    *,
+    start_date: Optional[str],
+    end_date: Optional[str],
+    columns: Optional[list[str]],
+) -> pd.DataFrame | None:
+    local_df = _try_read_local_market_daily(
+        ths_index_code,
+        start_date=start_date,
+        end_date=end_date,
+        columns=None,
+    )
+    if local_df is None:
+        return None
+    return _finalize_ths_index_daily_frame(local_df, columns)
+
+
+def _try_read_local_ohlcv_frame(
+    symbol_code: str,
+    *,
+    start_date: Optional[str],
+    end_date: Optional[str],
+    base_cols: list[str],
+) -> pd.DataFrame | None:
+    local_df = _try_read_local_market_daily(
+        symbol_code,
+        start_date=start_date,
+        end_date=end_date,
+        columns=None,
+    )
+    if local_df is None:
+        return None
+    return _finalize_ohlcv_frame(local_df, base_cols)
+
+
 def _resolve_mysql_select_columns(
     columns: Optional[list[str]],
 ) -> tuple[list[str] | None, str]:
@@ -647,14 +683,14 @@ def read_thsindex_daily_from_mysql(
     canonical `volume` output when available and only dropped after all volume
     aliases are exhausted.
     """
-    local_df = _try_read_local_market_daily(
+    local_df = _try_read_local_thsindex_daily(
         ths_index_code,
         start_date=start_date,
         end_date=end_date,
-        columns=None,
+        columns=columns,
     )
     if local_df is not None:
-        return _finalize_ths_index_daily_frame(local_df, columns)
+        return local_df
 
     table_candidates = _ths_index_daily_table_candidates(ths_index_code)
     cfg = cfg or get_config()
@@ -800,14 +836,14 @@ def read_ohlcv_from_mysql(
     """
     base_cols = ["trade_date", "stock_code", "open", "high", "low", "close"]
 
-    local_df = _try_read_local_market_daily(
+    local_df = _try_read_local_ohlcv_frame(
         symbol_code,
         start_date=start_date,
         end_date=end_date,
-        columns=None,
+        base_cols=base_cols,
     )
     if local_df is not None:
-        return _finalize_ohlcv_frame(local_df, base_cols)
+        return local_df
 
     df = _probe_ohlcv_mysql_candidates(
         symbol_code=symbol_code,

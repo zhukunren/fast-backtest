@@ -157,6 +157,32 @@ def test_read_ohlcv_mysql_fallback_reraises_last_missing_column_error() -> None:
     ]
 
 
+def test_try_read_local_ohlcv_frame_reads_full_local_frame_then_applies_finalizer() -> None:
+    local_df = pd.DataFrame({"trade_date": ["2024-01-02"], "stock_code": ["AAA.SZ"]})
+    finalized = pd.DataFrame({"trade_date": ["2024-01-02"], "stock_code": ["AAA.SZ"], "close": [10.2]})
+    base_cols = ["trade_date", "stock_code", "open", "high", "low", "close"]
+
+    with patch("data.market_data._try_read_local_market_daily", return_value=local_df) as local_mock, patch(
+        "data.market_data._finalize_ohlcv_frame",
+        return_value=finalized,
+    ) as finalize_mock:
+        df = market_data._try_read_local_ohlcv_frame(
+            "AAA.SZ",
+            start_date="20240101",
+            end_date="20240131",
+            base_cols=base_cols,
+        )
+
+    assert df is finalized
+    local_mock.assert_called_once_with(
+        "AAA.SZ",
+        start_date="20240101",
+        end_date="20240131",
+        columns=None,
+    )
+    finalize_mock.assert_called_once_with(local_df, base_cols)
+
+
 def _make_df() -> pd.DataFrame:
     return build_price_frame(
         ["2024-01-02", "2024-01-03"],

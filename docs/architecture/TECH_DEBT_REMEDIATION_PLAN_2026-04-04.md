@@ -869,6 +869,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `data/market_data.py` 已把 `read_daily_from_mysql()` 里的表名映射、请求列规范化与 `SELECT ... WHERE ...` 拼装收口到 `_build_daily_mysql_query_context()`，避免主流程继续把 query context 装配与查询执行/结果收尾混在一起维护。
   - `tests/test_read_daily_aliases.py` 已补 focused guard：helper 会稳定把 `AAA.SZ` 映射到 `AAA_SZ`，继续保留 `stock_code -> ts_code` 的列别名收口，并生成带 `trade_date` 过滤条件的既有 SQL 形状。
   - 本批次继续只瘦身日线 MySQL 读路径里的 query context 装配边界，不修改本地 CSV 优先级、不改变 query 执行入口、不触碰 THS index fallback 顺序、OHLCV fallback 链或最终 DataFrame 规范化结果。
+- `Batch 127` 已完成：
+  - `data/market_data.py` 已把两条本地 fallback 入口边界同时收口到 `_try_read_local_thsindex_daily()` 与 `_try_read_local_ohlcv_frame()`，避免 `read_thsindex_daily_from_mysql()` 与 `read_ohlcv_from_mysql()` 继续在主流程里散落维护“先全量读取本地 CSV，再做别名归一化/列投影”的同类契约。
+  - `tests/test_read_thsindex_fallback.py` 与 `tests/test_read_ohlcv_fallback.py` 已补 focused guard：两个 helper 都会继续以 `columns=None` 调用底层本地读取入口，并在拿到本地结果后分别复用 `_finalize_ths_index_daily_frame()`、`_finalize_ohlcv_frame()` 做既有输出收口。
+  - 本批次继续只瘦身 THS index / OHLCV 的本地 fallback 入口边界，不修改本地 CSV 优先级、不改变 MySQL probe/探测顺序、不触碰 volume 回退链或最终 DataFrame 规范化结果。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

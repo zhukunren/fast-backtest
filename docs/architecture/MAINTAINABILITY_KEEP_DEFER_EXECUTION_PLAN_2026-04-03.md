@@ -2293,3 +2293,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.090s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这批仍然处在“收益明显大于复杂度”的区间；目前 MySQL 读路径里 runtime 与 daily query context 两个边界都已单点化，接下来若继续应只看同级 query context / local fallback 小切口，不应引入统一 repository 或额外转发层
+
+- 2026-04-06 Batch GK completed
+  - `data/market_data.py` 已把两条本地 fallback 入口边界同时收口到 `_try_read_local_thsindex_daily()` 与 `_try_read_local_ohlcv_frame()`，避免 `read_thsindex_daily_from_mysql()` 与 `read_ohlcv_from_mysql()` 继续在主流程里散落维护“先全量读取本地 CSV，再做别名归一化/列投影”的同类契约
+  - `tests/test_read_thsindex_fallback.py` 与 `tests/test_read_ohlcv_fallback.py` 已补 focused guard：两个 helper 都会继续以 `columns=None` 调用底层本地读取入口，并在拿到本地结果后分别复用 `_finalize_ths_index_daily_frame()`、`_finalize_ohlcv_frame()` 做既有输出收口；`tests/test_read_daily_aliases.py` 与 `tests/test_thsindex_local_source.py` 回归继续覆盖同主线契约不变
+  - 本轮没有改变本地 CSV 优先级、没有修改 MySQL probe/探测顺序、没有触碰 `stock_name/volume/vol` 回退链或最终 DataFrame 规范化结果；只是把 THS index / OHLCV 的本地 fallback 入口边界一起提炼成单点 helper，作为这条主线最后一个仍然明显有收益的对称收口
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py tests/test_read_thsindex_fallback.py tests/test_read_ohlcv_fallback.py tests/test_thsindex_local_source.py -q` -> `46 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.094s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这条“数据源入口 / local-MySQL 回退契约”主线在低风险范围内已接近收口完成；继续往下大多只剩更细碎的样板提取，已经逼近过度设计区，应在这里停线，把更大的数据层债务继续留在计划里而不是继续打散成噪音提交
