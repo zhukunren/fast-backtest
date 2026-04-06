@@ -901,6 +901,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/engine_batch_worker.py` 已把全局 `_BATCH_WORKER_PARAMS` 的读取守卫收口到 `_require_batch_worker_params()`，并把 `_run_batch_single_stock_worker()` 的参数转发边界收口到 `_build_batch_worker_run_kwargs()`，避免 worker runtime 判定与单票执行继续直接散落读取同一份全局 params 映射。
   - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会在 worker params 缺失时稳定抛出初始化错误，并继续完整转发 `strategy_module_name/spec/price_cache/stock_industry_map` 等既有 worker 调用参数。
   - 本批次继续只瘦身 `engine_batch_worker` 里的全局状态访问与参数转发边界，不新增并发框架层、不改变 shared proxy 复用、strategy reset 规则或单票回测执行语义。
+- `Batch 135` 已完成：
+  - `backtest/engine_batch_worker.py` 已把 worker runtime 切换中的 strategy reset/load/writeback 收口到 `_resolve_batch_worker_strategy_state()` 与 `_apply_batch_worker_runtime_state()`，避免 `_ensure_batch_worker_runtime()` 继续同时内联维护旧 runtime 清理、策略加载与 `_BATCH_WORKER_STRATEGY_KEY` 写回。
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会在无模块场景下继续复用既有 `trade_func`，并在 runtime 切换时稳定先 reset 旧 strategy、再加载新 strategy 且写回新的 runtime key。
+  - 本批次继续只瘦身 `engine_batch_worker` 里的 runtime 状态切换边界，不新增并发框架层、不改变 shared proxy 复用、strategy reset 契约或单票回测执行语义。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

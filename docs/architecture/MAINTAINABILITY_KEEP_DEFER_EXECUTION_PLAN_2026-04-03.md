@@ -2373,3 +2373,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.077s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是 `engine_batch_worker` 高风险线的起始批次；当前收益来自先冻结全局 worker params 的读取与参数转发契约，同时严格不碰单票执行语义，后续如继续应只沿剩余全局状态访问片段小步收口
+
+- 2026-04-06 Batch GS completed
+  - `backtest/engine_batch_worker.py` 已把 worker runtime 切换中的 strategy reset/load/writeback 收口到 `_resolve_batch_worker_strategy_state()` 与 `_apply_batch_worker_runtime_state()`，避免 `_ensure_batch_worker_runtime()` 继续同时内联维护旧 runtime 清理、策略加载与 `_BATCH_WORKER_STRATEGY_KEY` 写回
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会在无模块场景下继续复用既有 `trade_func`，并在 runtime 切换时稳定先 reset 旧 strategy、再加载新 strategy 且写回新的 runtime key；`tests/test_engine_batch_support.py` 回归继续覆盖并发 guard 契约不变
+  - 本轮没有改变 shared proxy 复用、没有修改 strategy reset 契约、没有触碰单票回测执行语义；只是把 `engine_batch_worker` 里剩余最集中的 runtime 状态切换片段继续提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q -k "resolve_batch_worker_strategy_state or apply_batch_worker_runtime_state or require_batch_worker_params or build_batch_worker_run_kwargs or build_batch_worker_params or build_batch_worker_runtime_key or resolve_worker_price_cache_state or init_batch_worker or ensure_batch_worker_runtime or worker_shared_price_cache_proxy_reuses_slice or worker_df_cache_limit_scales_with_universe_size or build_parallel_worker_cfg_normalizes_strategy_specific_paths"` -> `17 passed, 35 deselected`；`python -m pytest tests/test_engine_batch_support.py -q` -> `23 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.083s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是 `engine_batch_worker` 高风险线的第二批；当前收益来自把 runtime 切换契约继续单点化，同时仍然严格不碰并发框架层与单票执行语义

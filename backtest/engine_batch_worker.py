@@ -218,6 +218,44 @@ def _build_batch_worker_run_kwargs(params: Mapping[str, object]) -> dict[str, ob
     }
 
 
+def _resolve_batch_worker_strategy_state(
+    params: Mapping[str, object],
+    *,
+    strategy_module_name: str | None,
+) -> tuple[object | None, object | None]:
+    module_key = str(strategy_module_name or "").strip() or None
+    strategy = None
+    trade_func = params.get("trade_func")
+    if module_key:
+        strategy = load_strategy_cached(module_key)
+        trade_func = getattr(strategy, "trade_function", None)
+        if not callable(trade_func):
+            raise ConfigurationError(f"策略缺少可调用的 trade_function: {module_key}")
+    return strategy, trade_func
+
+
+def _apply_batch_worker_runtime_state(
+    params: dict[str, object],
+    *,
+    runtime_key: tuple[str | None, str, str, int],
+    strategy_module_name: str | None,
+) -> None:
+    global _BATCH_WORKER_STRATEGY_KEY
+    if _BATCH_WORKER_STRATEGY_KEY is not None:
+        reset_all(
+            strategy=params.get("strategy"),
+            clear_strategy_cache=True,
+        )
+    strategy, trade_func = _resolve_batch_worker_strategy_state(
+        params,
+        strategy_module_name=strategy_module_name,
+    )
+    params["strategy"] = strategy
+    params["trade_func"] = trade_func
+    params["strategy_module_name"] = strategy_module_name
+    _BATCH_WORKER_STRATEGY_KEY = runtime_key
+
+
 def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None:
     """
     Ensure worker strategy/runtime state matches the current batch runtime key.
@@ -229,25 +267,13 @@ def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None
     global _BATCH_WORKER_STRATEGY_KEY
     params = _require_batch_worker_params()
 
-    module_key = str(strategy_module_name or "").strip() or None
     runtime_key = _build_batch_worker_runtime_key(params, strategy_module_name)
     if _BATCH_WORKER_STRATEGY_KEY != runtime_key:
-        if _BATCH_WORKER_STRATEGY_KEY is not None:
-            reset_all(
-                strategy=params.get("strategy"),
-                clear_strategy_cache=True,
-            )
-        strategy = None
-        trade_func = params.get("trade_func")
-        if module_key:
-            strategy = load_strategy_cached(module_key)
-            trade_func = getattr(strategy, "trade_function", None)
-            if not callable(trade_func):
-                raise ConfigurationError(f"策略缺少可调用的 trade_function: {module_key}")
-        params["strategy"] = strategy
-        params["trade_func"] = trade_func
-        params["strategy_module_name"] = strategy_module_name
-        _BATCH_WORKER_STRATEGY_KEY = runtime_key
+        _apply_batch_worker_runtime_state(
+            params,
+            runtime_key=runtime_key,
+            strategy_module_name=strategy_module_name,
+        )
     params["spec"] = spec
 
 
@@ -378,9 +404,11 @@ __all__ = [
     "_build_batch_worker_run_kwargs",
     "_build_batch_worker_runtime_key",
     "_build_parallel_worker_cfg",
+    "_apply_batch_worker_runtime_state",
     "_ensure_batch_worker_runtime",
     "_init_batch_worker",
     "_require_batch_worker_params",
+    "_resolve_batch_worker_strategy_state",
     "_resolve_worker_price_cache_state",
     "_run_batch_single_stock",
     "_run_batch_single_stock_worker",
