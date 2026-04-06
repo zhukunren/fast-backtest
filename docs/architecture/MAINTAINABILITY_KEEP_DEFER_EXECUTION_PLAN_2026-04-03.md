@@ -2433,3 +2433,12 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：`python tools/perf_smoke.py` 首次受噪声影响超线，复跑后 `compare=0.087s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是 `netvalue/positions` 高风险线的起始批次；当前收益来自把成本收尾契约单点化，同时继续保持净值主链与成本汇总结果稳定
+
+- 2026-04-06 Batch GY completed
+  - `backtest/netvalue/positions.py` 已把 `cost_summary` attrs 写回边界收口到 `_attach_cost_summary()`，避免 `add_position_and_returns_cash()` 与 `add_position_and_returns_close_auto()` 继续重复维护“取末值净值 + 组装 summary dict + 写回 attrs”这段成本汇总收尾逻辑
+  - `tests/test_trade_return_consistency.py` 已补 focused guard：helper 会稳定记录 `buy_cnt/sell_cnt`、pre/post net value、cost_drag 与 `cost_rate_sum`，保持既有成本汇总口径不变；既有 next-open / close-jit / window-end / merge 回归继续覆盖净值与成本汇总契约不变
+  - 本轮没有改变净值曲线语义、没有新增 facade/pipeline 层、没有修改 trade_return 口径、JIT/非 JIT 路径或成本汇总规则；只是把 netvalue 主链里下一段重复的成本 summary 收尾片段提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_trade_return_consistency.py tests/test_net_value_positions_next_open.py tests/test_net_value_positions_close_jit.py tests/test_window_end_next_open.py tests/test_segment_order.py tests/test_net_value_merge.py -q` -> `21 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：`python tools/perf_smoke.py` 首次受噪声影响超线，复跑后 `compare=0.096s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是 `netvalue/positions` 高风险线的第二批；当前收益来自把成本 summary 契约继续单点化，但 perf 噪声已提醒后续只应继续做同级、非热循环内部的小边界收口

@@ -925,6 +925,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/netvalue/positions.py` 已把 next-open / signal-close 两条收益链共用的“成本率写回 + trade_return 成本近似修正”收口到 `_apply_position_costs()`，避免 `add_position_and_returns()`、`add_position_and_returns_close()` 与 `add_position_and_returns_close_auto()` 继续分别维护同一段成本收尾逻辑。
   - `tests/test_trade_return_consistency.py` 已补 focused guard：helper 在成本关闭时会稳定 short-circuit 且不生成 `cost_rate`，在成本开启时会继续一致地重算 `daily_return/net_value/trade_return`。
   - 本批次继续只瘦身 `netvalue/positions` 里的成本收尾边界，不新增 facade/pipeline 层、不改变净值曲线、trade_return 口径、JIT/非 JIT 路径或成本汇总语义。
+- `Batch 141` 已完成：
+  - `backtest/netvalue/positions.py` 已把 `cost_summary` attrs 写回边界收口到 `_attach_cost_summary()`，避免 `add_position_and_returns_cash()` 与 `add_position_and_returns_close_auto()` 继续重复维护“取末值净值 + 组装 summary dict + 写回 attrs”这段成本汇总收尾逻辑。
+  - `tests/test_trade_return_consistency.py` 已补 focused guard：helper 会稳定记录 `buy_cnt/sell_cnt`、pre/post net value、cost_drag 与 `cost_rate_sum`，保持既有成本汇总口径不变。
+  - 本批次继续只瘦身 `netvalue/positions` 里的成本汇总收尾边界，不新增 facade/pipeline 层、不改变净值曲线、trade_return 口径、JIT/非 JIT 路径或成本汇总语义。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

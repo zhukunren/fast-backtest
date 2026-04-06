@@ -11,7 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.netvalue.positions import _apply_position_costs, add_position_and_returns, add_position_and_returns_cash
+from backtest.netvalue.positions import (
+    _apply_position_costs,
+    _attach_cost_summary,
+    add_position_and_returns,
+    add_position_and_returns_cash,
+)
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
 
 
@@ -141,6 +146,33 @@ def test_apply_position_costs_updates_daily_return_net_value_and_trade_return():
     )
     assert np.isnan(out["trade_return"].iloc[0])
     assert np.isclose(out["trade_return"].iloc[1], 0.17612, rtol=1e-12, atol=1e-12)
+
+
+def test_attach_cost_summary_records_counts_and_cost_drag():
+    df = pd.DataFrame(
+        {
+            "net_value": [1.00, 0.96],
+            "cost_rate": [0.01, 0.03],
+        }
+    )
+    buy_exec = pd.Series([True, False], dtype=bool)
+    sell_exec = pd.Series([False, True], dtype=bool)
+
+    out = _attach_cost_summary(
+        df,
+        buy_exec=buy_exec,
+        sell_exec=sell_exec,
+        pre_net_value=1.00,
+    )
+
+    assert out is df
+    summary = out.attrs["cost_summary"]
+    assert summary["buy_cnt"] == 1
+    assert summary["sell_cnt"] == 1
+    assert np.isclose(summary["net_value_pre_cost"], 1.00, rtol=1e-12, atol=1e-12)
+    assert np.isclose(summary["net_value_post_cost"], 0.96, rtol=1e-12, atol=1e-12)
+    assert np.isclose(summary["cost_drag"], 0.04, rtol=1e-12, atol=1e-12)
+    assert np.isclose(summary["cost_rate_sum"], 0.04, rtol=1e-12, atol=1e-12)
 
 
 def main():

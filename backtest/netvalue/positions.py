@@ -816,6 +816,23 @@ def _build_cost_summary(
     }
 
 
+def _attach_cost_summary(
+    df: pd.DataFrame,
+    *,
+    buy_exec: pd.Series,
+    sell_exec: pd.Series,
+    pre_net_value: float,
+) -> pd.DataFrame:
+    df.attrs["cost_summary"] = _build_cost_summary(
+        df,
+        buy_exec=buy_exec,
+        sell_exec=sell_exec,
+        pre_net_value=pre_net_value,
+        post_net_value=_safe_last_value(df["net_value"]) if "net_value" in df.columns else np.nan,
+    )
+    return df
+
+
 def _build_trade_return(
     buy_price: pd.Series,
     sell_price: pd.Series,
@@ -1013,13 +1030,11 @@ def add_position_and_returns_cash(
             collect_arrays=False,
         )
         pre_nv = float(pre_run.get("final_equity", 0.0)) / init_cap if init_cap else np.nan
-        post_nv = _safe_last_value(df["net_value"])
-        df.attrs["cost_summary"] = _build_cost_summary(
+        df = _attach_cost_summary(
             df,
             buy_exec=buy_exec,
             sell_exec=sell_exec,
             pre_net_value=pre_nv,
-            post_net_value=post_nv,
         )
     return df
 
@@ -1090,13 +1105,11 @@ def add_position_and_returns_close_auto(
             sell_exec=sell_exec,
             cfg=cfg,
         )
-        post_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
-        out.attrs["cost_summary"] = _build_cost_summary(
+        out = _attach_cost_summary(
             out,
             buy_exec=buy_exec,
             sell_exec=sell_exec,
             pre_net_value=pre_nv,
-            post_net_value=post_nv,
         )
         return out
 
@@ -1129,13 +1142,11 @@ def add_position_and_returns_close_auto(
         sell_exec=sell_exec,
         cfg=cfg,
     )
-    post_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
-    out.attrs["cost_summary"] = _build_cost_summary(
+    out = _attach_cost_summary(
         out,
         buy_exec=buy_exec,
         sell_exec=sell_exec,
         pre_net_value=pre_nv,
-        post_net_value=post_nv,
     )
 
     return out
