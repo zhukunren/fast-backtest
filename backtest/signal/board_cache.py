@@ -14,20 +14,11 @@ from core.constants import COL_TRADE_DATE
 _BOARD_TIME_CACHE: dict[tuple[int, str], pd.Series] = {}
 
 
-def get_board_time_series_cached(build_board_time_ok, board_code: str) -> pd.Series:
-    """
-    Cache board timing series by (callable identity, board code).
+def _build_board_time_cache_key(build_board_time_ok, board_code: str) -> tuple[int, str]:
+    return (id(build_board_time_ok), str(board_code))
 
-    The cache is intentionally scoped to the exact builder callable instead of
-    only `board_code`, so different strategies can reuse their own board timing
-    results without accidentally sharing precomputed frames across strategies.
-    """
-    key = (id(build_board_time_ok), str(board_code))
-    cached = _BOARD_TIME_CACHE.get(key)
-    if cached is not None:
-        return cached
 
-    board_df = build_board_time_ok(board_code)
+def _build_board_time_series(board_df: pd.DataFrame, *, board_code: str) -> pd.Series:
     if board_df is None or board_df.empty:
         raise DataValidationError(f"板块指数数据为空: {board_code}")
     if COL_TRADE_DATE not in board_df.columns:
@@ -45,7 +36,23 @@ def get_board_time_series_cached(build_board_time_ok, board_code: str) -> pd.Ser
         ).to_numpy(dtype=bool),
         index=pd.to_datetime(board_df[COL_TRADE_DATE], errors="raise").dt.normalize(),
     )
-    out = out[~out.index.duplicated(keep="last")]
+    return out[~out.index.duplicated(keep="last")]
+
+
+def get_board_time_series_cached(build_board_time_ok, board_code: str) -> pd.Series:
+    """
+    Cache board timing series by (callable identity, board code).
+
+    The cache is intentionally scoped to the exact builder callable instead of
+    only `board_code`, so different strategies can reuse their own board timing
+    results without accidentally sharing precomputed frames across strategies.
+    """
+    key = _build_board_time_cache_key(build_board_time_ok, board_code)
+    cached = _BOARD_TIME_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    out = _build_board_time_series(build_board_time_ok(board_code), board_code=board_code)
     _BOARD_TIME_CACHE[key] = out
     return out
 

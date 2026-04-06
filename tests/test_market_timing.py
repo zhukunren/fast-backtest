@@ -10,7 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.signal.board_cache import clear_board_time_cache, get_board_time_series_cached
+from backtest.signal.board_cache import (
+    _build_board_time_series,
+    clear_board_time_cache,
+    get_board_time_series_cached,
+)
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.exceptions import DataValidationError
 from core.market_timing import (
@@ -251,6 +255,23 @@ def test_get_board_time_series_cached_coerces_string_flags() -> None:
     series = get_board_time_series_cached(build_board_time_ok, "BK001")
 
     assert series.tolist() == [False, True]
+
+
+def test_build_board_time_series_accepts_time_ok_alias_and_keeps_last_duplicate() -> None:
+    board_df = pd.DataFrame(
+        {
+            COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-02", "2024-01-03"]),
+            "time_ok": ["false", "true", "0"],
+        }
+    )
+
+    series = _build_board_time_series(board_df, board_code="BK001")
+
+    assert series.index.tolist() == [
+        pd.Timestamp("2024-01-02"),
+        pd.Timestamp("2024-01-03"),
+    ]
+    assert series.tolist() == [True, False]
 
 
 def test_get_board_time_series_cached_rejects_invalid_flag_value() -> None:

@@ -2263,3 +2263,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.086s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是这条全局缓存 / reset 主线里仍然收益明确的一批 registry 边界收口；当前 reset 与 cache 契约已明显更集中，后续若继续应只考虑 `board_cache` 这类同级小切口，而不应转向状态容器化
+
+- 2026-04-06 Batch GH completed
+  - `backtest/signal/board_cache.py` 已把板块 timing cache 的 key 构造与 Series 规范化边界收口到 `_build_board_time_cache_key()` 与 `_build_board_time_series()`，避免 `get_board_time_series_cached()` 继续同时维护缓存作用域与 board timing DataFrame 归一化逻辑
+  - `tests/test_market_timing.py` 已补 focused guard：helper 会继续接受 `time_ok` 作为 `board_time_ok` 别名，并在重复 `trade_date` 场景下保留最后一条记录；`tests/test_runtime_reset.py` 与 `tests/test_reset_registry.py` 回归继续覆盖 board cache 清理链不变
+  - 本轮没有改变 cache 复用范围、没有修改 reset 清理路径、没有触碰 timing 对齐输出或 board timing 的最终布尔结果；只是把 board cache 访问边界提炼成单点 helper，作为这条主线的尾扫批次
+  - 本轮 targeted regression：`python -m pytest tests/test_market_timing.py tests/test_runtime_reset.py tests/test_reset_registry.py -q` -> `24 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.070s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是这条全局缓存 / reset 主线的最后一批尾扫；`market_timing` / `reset_registry` / `board_cache` 三处核心边界已完成单点化，再往下继续收益会明显低于复杂度，应在这里停线
