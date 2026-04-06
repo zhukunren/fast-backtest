@@ -81,6 +81,27 @@ def _run_parallel_results_with_fallback(
         return run_serial_results()
 
 
+def _resolve_joblib_backend(
+    *,
+    n_jobs: int,
+    price_cache: object | None,
+    stock_code_list: list[str],
+) -> tuple[str, str | None]:
+    if max(1, int(n_jobs or 1)) <= 1:
+        return "serial", None
+
+    backend_env_raw = os.environ.get("JOBLIB_BACKEND")
+    joblib_backend = _normalize_parallel_backend_name(backend_env_raw)
+    if _requires_thread_backend(price_cache) and joblib_backend == "loky":
+        joblib_backend = "threading"
+    return _resolve_parallel_backend(
+        joblib_backend,
+        price_cache=price_cache,
+        stock_code_list=stock_code_list,
+        n_jobs=n_jobs,
+    )
+
+
 def run_backtest_all_stocks(
     start_time: str,
     end_time: str,
@@ -252,20 +273,13 @@ def run_backtest_all_stocks(
             for code in _iter_stock_codes()
         )
 
-    joblib_backend = "serial"
-    if n_jobs > 1:
-        backend_env_raw = os.environ.get("JOBLIB_BACKEND")
-        joblib_backend = _normalize_parallel_backend_name(backend_env_raw)
-        if _requires_thread_backend(price_cache) and joblib_backend == "loky":
-            joblib_backend = "threading"
-        joblib_backend, thread_guard_msg = _resolve_parallel_backend(
-            joblib_backend,
-            price_cache=price_cache,
-            stock_code_list=stock_code_list,
-            n_jobs=n_jobs,
-        )
-        if thread_guard_msg:
-            log_warn(thread_guard_msg)
+    joblib_backend, thread_guard_msg = _resolve_joblib_backend(
+        n_jobs=n_jobs,
+        price_cache=price_cache,
+        stock_code_list=stock_code_list,
+    )
+    if thread_guard_msg:
+        log_warn(thread_guard_msg)
 
     log_info(
         f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs} backend={joblib_backend}"
@@ -407,6 +421,7 @@ __all__ = [
     "_build_parallel_worker_cfg",
     "_ensure_batch_worker_runtime",
     "_init_batch_worker",
+    "_resolve_joblib_backend",
     "_run_parallel_results_with_fallback",
     "_worker_df_cache_limit",
     "build_backtest_universe_df",

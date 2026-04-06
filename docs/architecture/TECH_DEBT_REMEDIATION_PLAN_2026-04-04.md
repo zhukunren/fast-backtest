@@ -817,6 +817,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/engine_batch.py` 已把 Joblib 并发启动中的 `loky -> threading -> serial` `PermissionError` 回退链收口到 `_run_parallel_results_with_fallback()`，避免 `run_backtest_all_stocks()` 继续把并发降级逻辑混在主 orchestration 里。
   - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会稳定保留三类既有行为——`loky` 失败后优先重试 `threading`、线程后端被 guard 禁止时直接串行、非 `loky` backend 初始化失败时告警后串行。
   - 本批次作为新中风险主线的第一批，只收口并发启动/降级分支，不改变 backend 决策规则，不触碰交易/净值/结果聚合语义。
+- `Batch 114` 已完成：
+  - `backtest/engine_batch.py` 已把批量回测启动前的 backend 选择与 threading guard 收口到 `_resolve_joblib_backend()`，避免主 orchestration 再内联维护环境变量读取、默认 backend 归一化、非 `slice_df` cache 的 threading 强制切换，以及 guard 回退判定。
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会稳定保留三类既有行为——`n_jobs<=1` 直接串行、mapping `price_cache` 触发默认 `loky -> threading`、显式 `threading` 且缺少可证明覆盖的 `price_cache` 时继续交由 guard 串行回退。
+  - 本批次继续只收口 batch 并发前置判定链，不触碰 worker initargs、不修改 backend/guard 的既有语义，也不改变交易/净值/结果聚合行为。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

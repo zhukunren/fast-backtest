@@ -20,6 +20,7 @@ from backtest.engine_batch import (
     _build_parallel_worker_cfg,
     _ensure_batch_worker_runtime,
     _init_batch_worker,
+    _resolve_joblib_backend,
     _run_parallel_results_with_fallback,
     _unique_warmup_shortfalls,
     _worker_df_cache_limit,
@@ -451,6 +452,43 @@ def test_run_parallel_results_with_fallback_downgrades_non_loky_permission_error
     assert seen == ["threading"]
     warn_mock.assert_called_once()
     assert "已回退串行模式" in str(warn_mock.call_args[0][0])
+
+
+def test_resolve_joblib_backend_keeps_serial_for_single_job() -> None:
+    with patch.dict("os.environ", {"JOBLIB_BACKEND": "threading"}, clear=False):
+        backend, guard_msg = _resolve_joblib_backend(
+            n_jobs=1,
+            price_cache=None,
+            stock_code_list=["AAA.SZ"],
+        )
+
+    assert backend == "serial"
+    assert guard_msg is None
+
+
+def test_resolve_joblib_backend_switches_loky_to_threading_for_mapping_cache() -> None:
+    with patch.dict("os.environ", {}, clear=False):
+        backend, guard_msg = _resolve_joblib_backend(
+            n_jobs=2,
+            price_cache={"AAA.SZ": object()},
+            stock_code_list=["AAA.SZ"],
+        )
+
+    assert backend == "threading"
+    assert guard_msg is None
+
+
+def test_resolve_joblib_backend_returns_guard_for_unsafe_threading_mysql_reads() -> None:
+    with patch.dict("os.environ", {"JOBLIB_BACKEND": "threading"}, clear=False):
+        backend, guard_msg = _resolve_joblib_backend(
+            n_jobs=2,
+            price_cache=None,
+            stock_code_list=["AAA.SZ"],
+        )
+
+    assert backend == "serial"
+    assert guard_msg is not None
+    assert "pool_size=1" in guard_msg
 
 
 def test_normalize_parallel_backend_name_defaults_invalid_values_to_loky():

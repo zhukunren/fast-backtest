@@ -2163,3 +2163,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.123s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是新中风险主线的起始批次；先冻结并发启动/降级语义，再继续评估 `engine_batch` 与 worker 状态链中下一处值得收口的复杂分支
+
+- 2026-04-06 Batch FW completed
+  - `backtest/engine_batch.py` 已把批量回测启动前的 backend 选择与 threading guard 收口到 `_resolve_joblib_backend()`，避免 `run_backtest_all_stocks()` 继续把“读 `JOBLIB_BACKEND`、非法值归一化、非 `slice_df` cache 强制切到 threading、再交给 guard 判定是否串行”的整段前置逻辑混在主 orchestration 里
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会在 `n_jobs<=1` 时稳定直接返回 `serial`，在 mapping `price_cache` 场景下把默认 `loky` 切到 `threading`，并在显式 `threading` 但缺少可证明完整 `price_cache` 时继续返回 guard 驱动的串行回退
+  - 本轮没有改变环境变量优先级、没有修改 `_resolve_parallel_backend()` / `_requires_thread_backend()` 的既有语义、没有触碰任何 worker initargs 或结果聚合；只是把初始 backend 决策链收口成单点 helper，继续压缩 `engine_batch` 主流程的并发分支噪音
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q -k "resolve_joblib_backend or run_parallel_results_with_fallback or switches_to_threading_when_price_cache_present or blocks_unsafe_threading_mysql_reads or invalid_backend_env_falls_back_to_loky or falls_back_to_threading_when_loky_init_denied or falls_back_to_serial_when_joblib_backends_denied or normalize_parallel_backend_name_defaults_invalid_values_to_loky"` -> `12 passed`；`python -m pytest tests/test_engine_batch_support.py -q` -> `23 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.069s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是新中风险主线中“backend 选择 + guard 告警”分支的收口批次；下一步再继续评估 worker 参数装配与共享 proxy 复用边界
