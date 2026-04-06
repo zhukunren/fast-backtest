@@ -342,6 +342,46 @@ def _log_constraint_summary(
     log_info("滚动分配约束结果：" + "，".join(parts) + "。")
 
 
+def _resolve_assignable_price_meta(
+    code: str,
+    *,
+    date_np: np.datetime64,
+    buy_timing: str,
+    allow_missing_stock_data: bool,
+    load_price_df,
+    get_price_meta,
+) -> tuple[Dict[str, Any] | None, int | None, int | None, str | None]:
+    try:
+        price_df = load_price_df(code)
+    except PriceDataError:
+        if not allow_missing_stock_data:
+            raise
+        return None, None, None, "missing_price"
+
+    if price_df is None:
+        if not allow_missing_stock_data:
+            raise PriceDataError(f"{code}: stock_data 缺失")
+        return None, None, None, "missing_price"
+
+    meta = get_price_meta(code, price_df)
+    last_allowed_idx = meta["window_last_idx"]
+    if last_allowed_idx < 0:
+        return None, None, None, "missing_price"
+
+    dates_arr = meta["dates"]
+    idx = int(np.searchsorted(dates_arr, date_np, side="left"))
+    if idx >= len(dates_arr) or dates_arr[idx] != date_np:
+        return None, None, None, "missing_price"
+
+    if buy_timing == "next_open":
+        if idx >= meta["last_idx"] or idx + 1 > last_allowed_idx:
+            return None, None, None, "no_next_bar"
+    elif idx > last_allowed_idx:
+        return None, None, None, "missing_price"
+
+    return meta, idx, last_allowed_idx, None
+
+
 def _log_group_cap_summary(
     *,
     diversify_group_by: str,
@@ -717,6 +757,7 @@ def build_trade_segments(
     check_group = div_cons.check_group if div_cons is not None else None
     load_price_df = _load_price_df
     get_price_meta = _get_price_meta
+    resolve_assignable_price_meta = _resolve_assignable_price_meta
     append_segment_rows = _append_segment_rows
     append_empty_slot_row = _append_empty_slot_row
     advance_round_robin_cursor = _advance_round_robin_cursor
@@ -775,35 +816,21 @@ def build_trade_segments(
                 return False, sig_idx, deferred_idx
 
             code, group_key = candidate
-            try:
-                price_df = load_price_df(code)
-            except PriceDataError:
-                if not allow_missing_stock_data:
-                    raise
+            meta, idx, last_allowed_idx, skip_reason = resolve_assignable_price_meta(
+                code,
+                date_np=date_np,
+                buy_timing=buy_timing,
+                allow_missing_stock_data=allow_missing_stock_data,
+                load_price_df=load_price_df,
+                get_price_meta=get_price_meta,
+            )
+            if skip_reason == "missing_price":
                 skip_missing_price += 1
                 continue
-            if price_df is None:
-                if not allow_missing_stock_data:
-                    raise PriceDataError(f"{code}: stock_data 缺失")
-                skip_missing_price += 1
+            if skip_reason == "no_next_bar":
+                skip_no_next_bar += 1
                 continue
-
-            meta = get_price_meta(code, price_df)
-            dates_arr = meta["dates"]
-            last_allowed_idx = meta["window_last_idx"]
-            if last_allowed_idx < 0:
-                skip_missing_price += 1
-                continue
-
-            idx = int(np.searchsorted(dates_arr, date_np, side="left"))
-            if idx >= len(dates_arr) or dates_arr[idx] != date_np:
-                skip_missing_price += 1
-                continue
-            if buy_timing == "next_open":
-                if idx >= meta["last_idx"] or idx + 1 > last_allowed_idx:
-                    skip_no_next_bar += 1
-                    continue
-            elif idx > last_allowed_idx:
+            if meta is None or idx is None or last_allowed_idx is None:
                 skip_missing_price += 1
                 continue
 

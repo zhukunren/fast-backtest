@@ -2213,3 +2213,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.071s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是本条 `engine_batch` 中风险清债线里仍然“收益大于复杂度”的最后一类明显重复参数转发收口；若再继续，剩余候选更接近抽象噪音而非真实维护收益，应优先停线
+
+- 2026-04-06 Batch GB completed
+  - 已开启新的 `allocator` 中风险清债线；`backtest/allocation/allocator.py` 把候选股票在热路径里的 `price_df -> price_meta -> trade_date/window` 可分配判定收口到 `_resolve_assignable_price_meta()`，避免 `_try_assign_slot_from_signals()` 继续直接维护缺行情、窗口越界与 `next_open` 无 next_bar 的整段前置检查
+  - `tests/test_allocator_progress.py` 已补 focused guard：helper 会在合法 `next_open` 候选上稳定返回 `meta/idx/window_last_idx`，在末根 bar 的 `next_open` 场景继续返回 `no_next_bar`，并保持“缺行情禁放行时 fail-fast、允许缺行情时降级为 missing_price skip”的既有契约
+  - 本轮没有改变 group-cap strict/relax 语义、没有修改 `check_meta()` / `check_group()` fast path、没有触碰 slot assignment 顺序或 segment 写回行为；只是把 allocator 热路径里仍然混杂的一段候选可分配判定边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_progress.py tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `32 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.086s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是新的 `allocator` 中风险主线的第一批；当前收益来自把热路径候选预检边界单点化，同时 perf 仍在安全区，后续若继续可再评估剩余局部判定链是否还有类似收益

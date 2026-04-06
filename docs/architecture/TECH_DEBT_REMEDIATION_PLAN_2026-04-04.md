@@ -837,6 +837,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/engine_batch.py` 已把 serial/threading 直调 `_run_batch_single_stock()` 共享的 keyword 参数装配收口到 `_build_single_stock_run_kwargs()`，避免 `run_backtest_all_stocks()` 继续在两个分支重复维护同一组单票回测调用参数。
   - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会继续固定 `return_payload/return_status/aggregate_t1_stats` 等既有开关，并稳定保留 `strategy_module_name`、`spec`、`price_cache`、`stock_industry_map` 的直传契约。
   - 本批次继续只瘦身单票回测公共参数转发边界，不修改 serial/threading 路径语义、策略对象注入方式或结果聚合行为。
+- `Batch 119` 已完成：
+  - `backtest/allocation/allocator.py` 已把候选股票在热路径中的 `price_df -> price_meta -> trade_date/window` 可分配判定收口到 `_resolve_assignable_price_meta()`，避免 `_try_assign_slot_from_signals()` 继续直接维护缺行情、窗口越界与 `next_open` 无 next_bar 的整段前置检查。
+  - `tests/test_allocator_progress.py` 已补 focused guard：helper 会在合法 `next_open` 候选上稳定返回 `meta/idx/window_last_idx`，在末根 bar 的 `next_open` 场景继续返回 `no_next_bar`，并保持“缺行情禁放行时 fail-fast、允许缺行情时降级为 missing_price skip”的既有契约。
+  - 本批次继续只瘦身 allocator 热路径里的候选可分配判定边界，不修改 group-cap 语义、`check_meta()` / `check_group()` fast path、slot assignment 顺序或 segment 写回行为。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 
