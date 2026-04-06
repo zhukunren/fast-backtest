@@ -382,6 +382,45 @@ def _resolve_assignable_price_meta(
     return meta, idx, last_allowed_idx, None
 
 
+def _resolve_assignable_segment(
+    code: str,
+    *,
+    date_np: np.datetime64,
+    buy_timing: str,
+    allow_missing_stock_data: bool,
+    cons_cfg,
+    load_price_df,
+    get_price_meta,
+    check_meta,
+    resolve_segment_end,
+) -> tuple[Dict[str, Any] | None, int | None, int | None, bool, str | None, str | None]:
+    meta, idx, last_allowed_idx, skip_reason = _resolve_assignable_price_meta(
+        code,
+        date_np=date_np,
+        buy_timing=buy_timing,
+        allow_missing_stock_data=allow_missing_stock_data,
+        load_price_df=load_price_df,
+        get_price_meta=get_price_meta,
+    )
+    if skip_reason is not None:
+        return None, None, None, False, skip_reason, None
+    if meta is None or idx is None or last_allowed_idx is None:
+        return None, None, None, False, "missing_price", None
+
+    ok, reason = check_meta(meta=meta, idx=idx, cons_cfg=cons_cfg)
+    if not ok:
+        return None, None, None, False, reason, None
+
+    seg_end, force_sell_end = resolve_segment_end(
+        meta,
+        idx=idx,
+        last_allowed_idx=last_allowed_idx,
+    )
+    if seg_end < idx:
+        return None, None, None, False, "missing_price", None
+    return meta, idx, seg_end, force_sell_end, None, reason
+
+
 def _build_trade_day_runtime(
     *,
     trade_days: list[pd.Timestamp],
@@ -801,7 +840,7 @@ def build_trade_segments(
     check_group = div_cons.check_group if div_cons is not None else None
     load_price_df = _load_price_df
     get_price_meta = _get_price_meta
-    resolve_assignable_price_meta = _resolve_assignable_price_meta
+    resolve_assignable_segment = _resolve_assignable_segment
     append_segment_rows = _append_segment_rows
     append_empty_slot_row = _append_empty_slot_row
     advance_round_robin_cursor = _advance_round_robin_cursor
@@ -860,13 +899,16 @@ def build_trade_segments(
                 return False, sig_idx, deferred_idx
 
             code, group_key = candidate
-            meta, idx, last_allowed_idx, skip_reason = resolve_assignable_price_meta(
+            meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = resolve_assignable_segment(
                 code,
                 date_np=date_np,
                 buy_timing=buy_timing,
                 allow_missing_stock_data=allow_missing_stock_data,
+                cons_cfg=cons,
                 load_price_df=load_price_df,
                 get_price_meta=get_price_meta,
+                check_meta=check_meta,
+                resolve_segment_end=resolve_segment_end,
             )
             if skip_reason == "missing_price":
                 skip_missing_price += 1
@@ -874,25 +916,14 @@ def build_trade_segments(
             if skip_reason == "no_next_bar":
                 skip_no_next_bar += 1
                 continue
-            if meta is None or idx is None or last_allowed_idx is None:
+            if skip_reason is not None:
+                _record_constraint_skip(skip_reason)
+                continue
+            if meta is None or idx is None or seg_end is None:
                 skip_missing_price += 1
                 continue
-
-            ok, reason = check_meta(meta=meta, idx=idx, cons_cfg=cons)
-            if not ok:
-                _record_constraint_skip(reason)
-                continue
-            if reason == "missing_price":
+            if warn_reason == "missing_price":
                 warn_missing_price += 1
-
-            seg_end, force_sell_end = resolve_segment_end(
-                meta,
-                idx=idx,
-                last_allowed_idx=last_allowed_idx,
-            )
-            if seg_end < idx:
-                skip_missing_price += 1
-                continue
 
             write_assigned_segment(
                 rows=rows,

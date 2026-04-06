@@ -12,7 +12,7 @@
 - 本轮低风险清债主线已完成尾扫并归档。
 - 本文现同时承担两类角色：审计结论记录，以及这条低风险执行线的归档/延期清单。
 - 后续若继续处理剩余大债，应另开新执行线，不再沿用本文继续做边际收益很低的微型提炼。
-- 当前新开启的高风险主线为 `backtest/engine_batch_worker.py` 全局 worker 状态面收口；原则仍然是不新增并发框架层、不触碰单票回测语义、每批都要有 targeted regression + smoke。
+- 当前高风险主线已切换为 `backtest/allocation/allocator.py` 热路径约束收口；原则仍然是不新增约束 pipeline/manager 层、不触碰 slot assignment 语义、每批都要有 targeted regression + smoke。
 
 ---
 
@@ -905,6 +905,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/engine_batch_worker.py` 已把 worker runtime 切换中的 strategy reset/load/writeback 收口到 `_resolve_batch_worker_strategy_state()` 与 `_apply_batch_worker_runtime_state()`，避免 `_ensure_batch_worker_runtime()` 继续同时内联维护旧 runtime 清理、策略加载与 `_BATCH_WORKER_STRATEGY_KEY` 写回。
   - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会在无模块场景下继续复用既有 `trade_func`，并在 runtime 切换时稳定先 reset 旧 strategy、再加载新 strategy 且写回新的 runtime key。
   - 本批次继续只瘦身 `engine_batch_worker` 里的 runtime 状态切换边界，不新增并发框架层、不改变 shared proxy 复用、strategy reset 契约或单票回测执行语义。
+- `Batch 136` 已完成：
+  - `backtest/allocation/allocator.py` 已把候选股票的 `price_meta + hard-rule + segment_end` 预检链收口到 `_resolve_assignable_segment()`，避免 `_try_assign_slot_from_signals()` 继续直接串写缺行情、`no_next_bar`、`check_meta()` 与 `seg_end < idx` 这整段候选预检分支。
+  - `tests/test_allocator_progress.py` 已补 focused guard：helper 会在成功场景下稳定返回 `seg_end/warn_reason`，在 hard-rule 拒绝时透传 `limit_locked`，并继续把非法 segment end 降级为 `missing_price` skip。
+  - 本批次继续只瘦身 `allocator` 热路径里的候选预检边界，不新增约束层、不改变 `check_meta()` / `check_group()` fast path、group-cap 语义、slot assignment 顺序或 segment 写回行为。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

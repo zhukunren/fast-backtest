@@ -9,6 +9,7 @@ import pandas as pd
 from backtest.allocation.allocator import (
     _build_trade_day_runtime,
     _prepare_allocator_signal_runtime,
+    _resolve_assignable_segment,
     _resolve_assignable_price_meta,
     _should_show_progress,
 )
@@ -106,6 +107,78 @@ def test_resolve_assignable_price_meta_downgrades_price_errors_when_missing_data
     assert idx is None
     assert last_allowed_idx is None
     assert skip_reason == "missing_price"
+
+
+def test_resolve_assignable_segment_returns_segment_bounds_and_warning_reason() -> None:
+    dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
+    meta = {"dates": dates, "window_last_idx": 1, "last_idx": 1}
+
+    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = _resolve_assignable_segment(
+        "AAA.SZ",
+        date_np=dates[0],
+        buy_timing="next_open",
+        allow_missing_stock_data=True,
+        cons_cfg=SimpleNamespace(),
+        load_price_df=lambda _code: object(),
+        get_price_meta=lambda _code, _price_df: meta,
+        check_meta=lambda **_kwargs: (True, "missing_price"),
+        resolve_segment_end=lambda _meta, *, idx, last_allowed_idx: (last_allowed_idx, idx >= last_allowed_idx),
+    )
+
+    assert resolved_meta is meta
+    assert idx == 0
+    assert seg_end == 1
+    assert force_sell_end is False
+    assert skip_reason is None
+    assert warn_reason == "missing_price"
+
+
+def test_resolve_assignable_segment_surfaces_constraint_skip_reason() -> None:
+    dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
+    meta = {"dates": dates, "window_last_idx": 1, "last_idx": 1}
+
+    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = _resolve_assignable_segment(
+        "AAA.SZ",
+        date_np=dates[0],
+        buy_timing="next_open",
+        allow_missing_stock_data=True,
+        cons_cfg=SimpleNamespace(),
+        load_price_df=lambda _code: object(),
+        get_price_meta=lambda _code, _price_df: meta,
+        check_meta=lambda **_kwargs: (False, "limit_locked"),
+        resolve_segment_end=lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("should not resolve segment")),
+    )
+
+    assert resolved_meta is None
+    assert idx is None
+    assert seg_end is None
+    assert force_sell_end is False
+    assert skip_reason == "limit_locked"
+    assert warn_reason is None
+
+
+def test_resolve_assignable_segment_downgrades_invalid_segment_end_to_missing_price() -> None:
+    dates = np.array(["2024-01-02", "2024-01-03"], dtype="datetime64[ns]")
+    meta = {"dates": dates, "window_last_idx": 1, "last_idx": 1}
+
+    resolved_meta, idx, seg_end, force_sell_end, skip_reason, warn_reason = _resolve_assignable_segment(
+        "AAA.SZ",
+        date_np=dates[0],
+        buy_timing="next_open",
+        allow_missing_stock_data=True,
+        cons_cfg=SimpleNamespace(),
+        load_price_df=lambda _code: object(),
+        get_price_meta=lambda _code, _price_df: meta,
+        check_meta=lambda **_kwargs: (True, "ok"),
+        resolve_segment_end=lambda _meta, *, idx, last_allowed_idx: (idx - 1, False),
+    )
+
+    assert resolved_meta is None
+    assert idx is None
+    assert seg_end is None
+    assert force_sell_end is False
+    assert skip_reason == "missing_price"
+    assert warn_reason is None
 
 
 def test_build_trade_day_runtime_preserves_next_date_map_and_normalized_end_marker() -> None:

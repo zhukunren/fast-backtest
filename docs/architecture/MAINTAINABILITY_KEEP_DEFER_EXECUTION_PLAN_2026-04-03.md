@@ -12,7 +12,7 @@
 - 延期高抽象、高框架化、会明显增加复杂度的改造。
 - 热路径与主执行链优先保持稳定，不为“看起来更分层”而新增层级。
 - 截至 2026-04-06，本轮低风险技术债清扫已完成尾扫并归档；后续只保留计划跟踪，不再继续做边际收益很低的微型提炼。
-- 新开启的高风险主线优先处理 `backtest/engine_batch_worker.py` 全局 worker 状态面；目标是继续瘦身 batch worker 生命周期编排，但不新增新的并发框架层，不改单票回测语义，也不牺牲默认性能边界。
+- 当前高风险主线已切换为 `backtest/allocation/allocator.py` 热路径约束收口；目标是继续缩短 slot 分配主循环里的候选预检链，但不新增新的约束层/管线层，不改变 `check_meta()` / `check_group()` fast path，也不牺牲默认性能边界。
 
 ---
 
@@ -2383,3 +2383,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.083s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是 `engine_batch_worker` 高风险线的第二批；当前收益来自把 runtime 切换契约继续单点化，同时仍然严格不碰并发框架层与单票执行语义
+
+- 2026-04-06 Batch GT completed
+  - 已切换到新的高风险主线：`backtest/allocation/allocator.py` 热路径约束收口；allocator 模块已把候选股票的 `price_meta + hard-rule + segment_end` 预检链收口到 `_resolve_assignable_segment()`，避免 `_try_assign_slot_from_signals()` 继续直接串写缺行情、`no_next_bar`、`check_meta()` 与 `seg_end < idx` 这整段候选预检分支
+  - `tests/test_allocator_progress.py` 已补 focused guard：helper 会在成功场景下稳定返回 `seg_end/warn_reason`，在 hard-rule 拒绝时透传 `limit_locked`，并继续把非法 segment end 降级为 `missing_price` skip；allocator 集成回归继续覆盖 group-cap、slot assignment、window end 与 cash contract 不变
+  - 本轮没有改变 `check_meta()` / `check_group()` fast path、没有新增约束层/manager 层、没有修改 group-cap 语义、slot assignment 顺序或 segment 写回行为；只是把 allocator 主循环里仍然偏长的一段候选预检链继续提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_progress.py tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `37 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.097s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是 allocator 高风险线的第一批；当前收益来自把热路径候选预检链单点化，同时 perf 仍在安全区，但后续继续推进时必须保持“小步、只收口明显重复边界”的节奏
