@@ -2470,3 +2470,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.127s`，相对 baseline `0.108s` 仍在 `20%` 容差内通过
   - 结论：这是 `strategy_loader` 高风险线的起始批次；当前收益来自把路径安全与静态 meta 契约固定下来，同时继续保持 loader 轻量、不回流行为级验证
+
+- 2026-04-06 Batch HC completed
+  - `strategies/strategy_loader.py` 已把 `use_index_timing` / `use_board_timing` 的静态导出契约前移到加载期：当 `STRATEGY_META` 显式启用 timing 开关时，loader 现在会立刻要求策略提供可调用的 `build_time_ok` / `build_board_time_ok`，避免缺失 builder 的策略拖到 signal processor 阶段才以运行时错误暴露
+  - `tests/test_strategy_loader_contract.py` 已补 focused guard：缺少 `build_time_ok` 的 index timing 策略、以及缺少 `build_board_time_ok` 的 board timing 策略，都会在 `load_strategy()` 阶段稳定失败并给出直接指向缺失导出的错误信息；import-boundary 与 tool entrypoint 回归继续覆盖 loader 周边轻量边界不变
+  - 本轮没有改变动态加载入口、没有新增 facade/plugin 层、没有修改路径 opt-in 语义，也没有执行 builder 或把行为级验证塞回 loader；只是把 timing 相关的静态导出契约继续冻结到加载期
+  - 本轮 targeted regression：`python -m pytest tests/test_strategy_loader_contract.py tests/test_import_boundaries.py tests/test_tool_entrypoints.py -q` -> `49 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：`python tools/perf_smoke.py` 首次受冷启动噪声影响超线，复跑后 `compare=0.104s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是 `strategy_loader` 高风险线的一次小返扫；收益在于把“缺 builder 但启用了 timing”的明显坏模块更早失败，同时仍保持 loader 轻量

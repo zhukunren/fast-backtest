@@ -943,6 +943,11 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `tests/test_strategy_loader_contract.py` 已补 focused guard：共享前缀但仓库外的 sibling 路径在未 opt-in 时会继续被拒绝；`STRATEGY_META=None` 会稳定报出静态契约错误而不是落入后续类型异常。
   - 本批次继续只瘦身 `strategy_loader` 的安全与静态校验边界，不新增 facade/plugin 层、不改变动态加载入口、行为级验证分工或外部路径 opt-in 语义。
 
+- `Batch 145` 已完成：
+  - `strategies/strategy_loader.py` 已把 `use_index_timing` / `use_board_timing` 的静态导出契约前移到加载期：当 `STRATEGY_META` 显式启用这两类 timing 开关时，loader 现在会立刻要求策略提供可调用的 `build_time_ok` / `build_board_time_ok`，避免缺失 builder 的策略拖到信号处理阶段才以运行时错误暴露。
+  - `tests/test_strategy_loader_contract.py` 已补 focused guard：缺少 `build_time_ok` 的 index timing 策略、以及缺少 `build_board_time_ok` 的 board timing 策略，都会在 `load_strategy()` 阶段稳定失败，并给出直接指向缺失导出的错误信息。
+  - 本批次继续只收紧 `strategy_loader` 的静态 contract 边界，不执行 builder、不回流行为级验证，也不改变动态加载入口、路径 opt-in 语义或既有 timing 运行逻辑。
+
 ## 10. 低风险清债主线归档（2026-04-06）
 
 ### 10.1 已完成范围

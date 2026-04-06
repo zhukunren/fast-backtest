@@ -156,6 +156,50 @@ def test_load_strategy_rejects_non_dict_strategy_meta(tmp_path: Path) -> None:
         load_strategy(str(strategy_path))
 
 
+def test_load_strategy_rejects_index_timing_without_build_time_ok(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "missing_build_time_ok.py"
+    strategy_path.write_text(
+        "from __future__ import annotations\n\n"
+        "import pandas as pd\n\n"
+        "from strategies.base import BaseStrategy\n\n"
+        "class Strategy(BaseStrategy):\n"
+        "    STRATEGY_META = {\n"
+        "        'sort_spec': ['-score'],\n"
+        "        'portfolio_num_j': 1,\n"
+        "        'portfolio_num_i': 1,\n"
+        "        'use_index_timing': True,\n"
+        "    }\n\n"
+        "    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:\n"
+        "        return df.assign(score=1.0)\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="build_time_ok"):
+        load_strategy(str(strategy_path))
+
+
+def test_load_strategy_rejects_board_timing_without_build_board_time_ok(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "missing_build_board_time_ok.py"
+    strategy_path.write_text(
+        "from __future__ import annotations\n\n"
+        "import pandas as pd\n\n"
+        "from strategies.base import BaseStrategy\n\n"
+        "class Strategy(BaseStrategy):\n"
+        "    STRATEGY_META = {\n"
+        "        'sort_spec': ['-score'],\n"
+        "        'portfolio_num_j': 1,\n"
+        "        'portfolio_num_i': 1,\n"
+        "        'use_board_timing': True,\n"
+        "    }\n\n"
+        "    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:\n"
+        "        return df.assign(score=1.0)\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="build_board_time_ok"):
+        load_strategy(str(strategy_path))
+
+
 def test_load_strategy_does_not_execute_trade_function_during_contract_validation(tmp_path: Path) -> None:
     strategy_path = tmp_path / "no_behavior_validation_during_load.py"
     strategy_path.write_text(

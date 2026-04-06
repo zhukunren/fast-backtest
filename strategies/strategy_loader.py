@@ -50,6 +50,20 @@ def _is_repo_scoped_strategy_path(path: Path, *, root: Path, strategies_dir: Pat
     return _is_path_within_root(path, root) or _is_path_within_root(path, strategies_dir)
 
 
+def _require_strategy_callable(
+    strategy: BaseStrategy,
+    *,
+    attr_name: str,
+    meta_flag: str,
+) -> None:
+    candidate = getattr(strategy, attr_name, None)
+    if callable(candidate):
+        return
+    raise ValueError(
+        f"STRATEGY_META[{meta_flag!r}] 启用时，策略必须提供可调用的 {attr_name}。"
+    )
+
+
 def import_strategy_module(module_path: str) -> ModuleType:
     """
     Import strategy from Python module path or file path.
@@ -153,8 +167,25 @@ def validate_strategy(strategy: BaseStrategy) -> None:
     from core.strategy_spec import parse_sort_spec, _require_bool
 
     parse_sort_spec(meta.get("sort_spec"))
+    use_index_timing = False
     if "use_index_timing" in meta:
-        _require_bool(meta.get("use_index_timing"), field="use_index_timing")
+        use_index_timing = _require_bool(meta.get("use_index_timing"), field="use_index_timing")
+    use_board_timing = False
+    if "use_board_timing" in meta:
+        use_board_timing = _require_bool(meta.get("use_board_timing"), field="use_board_timing")
+
+    if use_index_timing:
+        _require_strategy_callable(
+            strategy,
+            attr_name="build_time_ok",
+            meta_flag="use_index_timing",
+        )
+    if use_board_timing:
+        _require_strategy_callable(
+            strategy,
+            attr_name="build_board_time_ok",
+            meta_flag="use_board_timing",
+        )
 
     if 'top_n' in meta:
         top_n = meta['top_n']
