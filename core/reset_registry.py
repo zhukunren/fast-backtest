@@ -34,6 +34,27 @@ def _normalize_reset_callback_names(
     return tuple(str(name or "").strip() for name in raw_names if str(name or "").strip())
 
 
+def _list_sorted_reset_callback_names() -> tuple[str, ...]:
+    return tuple(sorted(_RESET_CALLBACKS, key=str.casefold))
+
+
+def _list_sorted_reset_callback_items() -> tuple[tuple[str, ResetCallback], ...]:
+    return tuple(sorted(_RESET_CALLBACKS.items(), key=lambda item: item[0].casefold()))
+
+
+def _resolve_registered_reset_callback_items(
+    normalized_names: tuple[str, ...],
+) -> tuple[tuple[str, ResetCallback], ...]:
+    items: list[tuple[str, ResetCallback]] = []
+    for name in normalized_names:
+        callback = _RESET_CALLBACKS.get(name)
+        if callback is None:
+            available = _list_sorted_reset_callback_names()
+            raise KeyError(f"reset callback not registered: {name}; available={available}")
+        items.append((name, callback))
+    return tuple(items)
+
+
 def register_reset_callback(name: str, callback: ResetCallback) -> None:
     key = str(name or "").strip()
     if not key:
@@ -66,14 +87,14 @@ def list_reset_callbacks(*, load_defaults: bool = True) -> tuple[str, ...]:
     if load_defaults:
         _ensure_default_reset_callbacks_loaded()
     with _RESET_LOCK:
-        return tuple(sorted(_RESET_CALLBACKS, key=str.casefold))
+        return _list_sorted_reset_callback_names()
 
 
 def reset_all(*, load_defaults: bool = True) -> tuple[str, ...]:
     if load_defaults:
         _ensure_default_reset_callbacks_loaded()
     with _RESET_LOCK:
-        items = tuple(sorted(_RESET_CALLBACKS.items(), key=lambda item: item[0].casefold()))
+        items = _list_sorted_reset_callback_items()
     for _name, callback in items:
         callback()
     return tuple(name for name, _callback in items)
@@ -90,13 +111,7 @@ def run_reset_callbacks(
     if load_defaults:
         _ensure_default_reset_callbacks_loaded()
     with _RESET_LOCK:
-        items: list[tuple[str, ResetCallback]] = []
-        for name in normalized:
-            callback = _RESET_CALLBACKS.get(name)
-            if callback is None:
-                available = tuple(sorted(_RESET_CALLBACKS, key=str.casefold))
-                raise KeyError(f"reset callback not registered: {name}; available={available}")
-            items.append((name, callback))
+        items = _resolve_registered_reset_callback_items(normalized)
     for _name, callback in items:
         callback()
     return tuple(name for name, _callback in items)

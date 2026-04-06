@@ -853,6 +853,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `core/market_timing.py` 已把 `_INDEX_TIMING_CACHE` 的读取 / miss 构建 / copy 返回边界收口到 `_resolve_cached_timing_index_frame()`，避免 `apply_timing_filter()` 继续直接维护全局 timing cache 的 key 解析、规范化与副本隔离逻辑。
   - `tests/test_market_timing.py` 已补 focused guard：helper 会继续在默认模式下跨股票复用同一 cache entry、返回与缓存隔离的 DataFrame 副本，并支持 `_timing_cache_by_stock=True` 的逐股票隔离契约。
   - 本批次继续只瘦身 timing 全局缓存访问边界，不修改 timing 对齐语义、reset 路径、board cache 行为或 `apply_timing_filter()` 的最终输出。
+- `Batch 123` 已完成：
+  - `core/reset_registry.py` 已把全局 reset 回调表的排序与按名解析边界收口到 `_list_sorted_reset_callback_names()`、`_list_sorted_reset_callback_items()` 与 `_resolve_registered_reset_callback_items()`，避免 `list_reset_callbacks()`、`reset_all()` 与 `run_reset_callbacks()` 继续分别内联维护同类 registry 访问逻辑。
+  - `tests/test_reset_registry.py` 已补 focused guard：helper 会继续按 `casefold` 顺序列出已注册回调，并保持按调用方给定顺序解析/执行具名 callback 列表。
+  - 本批次继续只瘦身 reset registry 访问边界，不修改默认 callback 装载策略、reset 执行顺序契约、runtime reset 行为或 market/board cache 的清理结果。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

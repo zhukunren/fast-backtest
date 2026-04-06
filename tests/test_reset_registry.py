@@ -5,6 +5,8 @@ from unittest.mock import patch
 import pytest
 
 from core.reset_registry import (
+    _list_sorted_reset_callback_names,
+    _resolve_registered_reset_callback_items,
     get_reset_callback,
     list_reset_callbacks,
     register_reset_callback,
@@ -77,3 +79,37 @@ def test_run_reset_callbacks_accepts_single_name_string():
 
     assert executed == ("test_reset_registry.single",)
     assert seen == ["single"]
+
+
+def test_list_sorted_reset_callback_names_uses_casefold_order():
+    register_reset_callback("z_test_reset_registry.casefold", lambda: None)
+    register_reset_callback("A_test_reset_registry.casefold", lambda: None)
+    try:
+        names = _list_sorted_reset_callback_names()
+    finally:
+        unregister_reset_callback("A_test_reset_registry.casefold")
+        unregister_reset_callback("z_test_reset_registry.casefold")
+
+    assert names.index("A_test_reset_registry.casefold") < names.index("z_test_reset_registry.casefold")
+
+
+def test_resolve_registered_reset_callback_items_preserves_requested_order():
+    seen: list[str] = []
+
+    register_reset_callback("test_reset_registry.first", lambda: seen.append("first"))
+    register_reset_callback("test_reset_registry.second", lambda: seen.append("second"))
+    try:
+        items = _resolve_registered_reset_callback_items(
+            ("test_reset_registry.second", "test_reset_registry.first")
+        )
+        for _name, callback in items:
+            callback()
+    finally:
+        unregister_reset_callback("test_reset_registry.first")
+        unregister_reset_callback("test_reset_registry.second")
+
+    assert tuple(name for name, _callback in items) == (
+        "test_reset_registry.second",
+        "test_reset_registry.first",
+    )
+    assert seen == ["second", "first"]

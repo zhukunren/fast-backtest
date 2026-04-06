@@ -2253,3 +2253,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.084s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是这条全局缓存 / reset 新主线的第一批；当前收益来自冻结 `_INDEX_TIMING_CACHE` 的访问契约，同时保持 reset 语义与 perf 基线稳定，后续如继续可再评估 `reset_registry` 或 `board_cache` 是否还有同类小切口
+
+- 2026-04-06 Batch GF completed
+  - `core/reset_registry.py` 已把全局 reset 回调表的排序与按名解析边界收口到 `_list_sorted_reset_callback_names()`、`_list_sorted_reset_callback_items()` 与 `_resolve_registered_reset_callback_items()`，避免 `list_reset_callbacks()`、`reset_all()` 与 `run_reset_callbacks()` 继续分别内联维护同类 registry 访问逻辑
+  - `tests/test_reset_registry.py` 已补 focused guard：helper 会继续按 `casefold` 顺序列出已注册回调，并保持按调用方给定顺序解析/执行具名 callback 列表；`tests/test_runtime_reset.py` 与 `tests/test_market_timing.py` 回归继续覆盖 reset 链与缓存清理边界不变
+  - 本轮没有改变默认 callback 装载策略、没有修改 reset 执行顺序契约、没有触碰 runtime reset 行为或 market/board cache 的清理结果；只是把 reset registry 访问边界提炼成单点 helper，继续缩小全局状态访问逻辑的分散度
+  - 本轮 targeted regression：`python -m pytest tests/test_reset_registry.py tests/test_runtime_reset.py tests/test_market_timing.py -q` -> `23 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.086s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是这条全局缓存 / reset 主线里仍然收益明确的一批 registry 边界收口；当前 reset 与 cache 契约已明显更集中，后续若继续应只考虑 `board_cache` 这类同级小切口，而不应转向状态容器化
