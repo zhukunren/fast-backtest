@@ -6,6 +6,7 @@
 
 - 当前执行约束仍以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 为准。
 - 技术债真假审计与既有批次记录仍以 `docs/architecture/TECH_DEBT_REMEDIATION_PLAN_2026-04-04.md` 为准。
+- 若讨论“替换窗口如何真正落地”，应进一步阅读 `docs/architecture/REPLACEMENT_WINDOW_IMPLEMENTATION_GUIDELINES_2026-04-07.md`。
 
 本文件只回答一件事：
 
@@ -173,6 +174,11 @@
 - 只保留计划与前置研究；
 - 不在当前主线中动手重构；
 - 等业务/产品/模式边界允许时，按独立替换项目推进。
+
+实施方式补充：
+
+- “替换窗口”不是一句口号，而是需要 V1 baseline、V2 独立孵化、薄 adapter、shadow run、差异归因与单开关回滚共同成立的机制；
+- 正式落地方式见 `docs/architecture/REPLACEMENT_WINDOW_IMPLEMENTATION_GUIDELINES_2026-04-07.md`。
 
 当前代表对象：
 

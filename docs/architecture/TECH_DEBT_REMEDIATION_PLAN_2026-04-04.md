@@ -15,6 +15,7 @@
 - `strategies/strategy_loader.py` 这条高风险小批次清债线已在静态 contract 边界处停线归档。
 - 当前高风险主线已切换到 `ai/iteration_engine.py`，继续只做单文件内的候选校验/落盘/诊断编排收口，不新增 AI orchestration 层，不改变生成、回测、质量门槛或成功策略落盘语义。
 - 剩余结构性技术债的正式处置方式，现统一收口到 `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md`。
+- 对于其中“必须等待替换窗口”的大债，具体实施方式见 `docs/architecture/REPLACEMENT_WINDOW_IMPLEMENTATION_GUIDELINES_2026-04-07.md`。
 - 后续剩余更大债继续保留在计划里，但不再沿着 loader 继续扩职责，避免把静态校验、运行期行为与模板/验证流程重新耦合。
 
 ---
