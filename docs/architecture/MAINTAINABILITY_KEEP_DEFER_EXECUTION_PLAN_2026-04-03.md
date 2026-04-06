@@ -12,7 +12,7 @@
 - 延期高抽象、高框架化、会明显增加复杂度的改造。
 - 热路径与主执行链优先保持稳定，不为“看起来更分层”而新增层级。
 - 截至 2026-04-06，本轮低风险技术债清扫已完成尾扫并归档；后续只保留计划跟踪，不再继续做边际收益很低的微型提炼。
-- 当前高风险主线已切换为 `strategies/strategy_loader.py` 安全与静态校验边界收口；目标是继续缩短策略加载链里的路径安全判定与静态契约守卫，但不新增新的 façade / plugin 层，不改变既有动态加载入口与行为级验证分工，也不牺牲默认性能边界。
+- 截至 2026-04-07，`strategies/strategy_loader.py` 这条高风险小批次清债线也已在静态 contract 边界处停线；后续剩余更大债继续保留在计划里，不再沿着 loader 扩职责。
 
 ---
 
@@ -2480,3 +2480,7 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：`python tools/perf_smoke.py` 首次受冷启动噪声影响超线，复跑后 `compare=0.104s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是 `strategy_loader` 高风险线的一次小返扫；收益在于把“缺 builder 但启用了 timing”的明显坏模块更早失败，同时仍保持 loader 轻量
+
+- 2026-04-07 strategy_loader line archived
+  - 到 `Batch HB` / `Batch HC` 为止，这条线已经把路径安全、`STRATEGY_META` 类型守卫和 timing builder 静态契约收口到当前最合适的位置；再继续提炼，大概率会把 loader 推向更重的验证职责
+  - 因此本线在这里停住：后续不再继续沿着 `strategy_loader` 扩静态规则、helper 或 façade；剩余更大的策略模板、行为验证和生成链耦合问题继续保留在计划中，等待新的主线单独处理

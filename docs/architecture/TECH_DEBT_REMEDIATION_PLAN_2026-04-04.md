@@ -7,12 +7,13 @@
 1. 把 2026-04-04 这轮“技术债清单”先做一遍审计，区分“真实存在 / 部分成立 / 已过时”。
 2. 在“**不增加系统复杂度**、**默认性能余量紧张**”前提下，给出可以逐步落地的低风险执行顺序。
 
-当前状态（2026-04-06）：
+当前状态（2026-04-07）：
 
 - 本轮低风险清债主线已完成尾扫并归档。
 - 本文现同时承担两类角色：审计结论记录，以及这条低风险执行线的归档/延期清单。
 - 后续若继续处理剩余大债，应另开新执行线，不再沿用本文继续做边际收益很低的微型提炼。
-- 当前高风险主线已切换为 `strategies/strategy_loader.py` 安全与静态校验边界收口；原则仍然是不新增 facade/plugin 层、不触碰既有动态加载入口与行为级验证分工、每批都要有 targeted regression + smoke。
+- `strategies/strategy_loader.py` 这条高风险小批次清债线已在静态 contract 边界处停线归档。
+- 后续剩余更大债继续保留在计划里，但不再沿着 loader 继续扩职责，避免把静态校验、运行期行为与模板/验证流程重新耦合。
 
 ---
 
@@ -947,6 +948,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `strategies/strategy_loader.py` 已把 `use_index_timing` / `use_board_timing` 的静态导出契约前移到加载期：当 `STRATEGY_META` 显式启用这两类 timing 开关时，loader 现在会立刻要求策略提供可调用的 `build_time_ok` / `build_board_time_ok`，避免缺失 builder 的策略拖到信号处理阶段才以运行时错误暴露。
   - `tests/test_strategy_loader_contract.py` 已补 focused guard：缺少 `build_time_ok` 的 index timing 策略、以及缺少 `build_board_time_ok` 的 board timing 策略，都会在 `load_strategy()` 阶段稳定失败，并给出直接指向缺失导出的错误信息。
   - 本批次继续只收紧 `strategy_loader` 的静态 contract 边界，不执行 builder、不回流行为级验证，也不改变动态加载入口、路径 opt-in 语义或既有 timing 运行逻辑。
+
+- `strategy_loader` 线停线结论（2026-04-07）：
+  - 到 `Batch 145` 为止，这条线已经把最值得前移的静态坏模块失败点收干净；继续往下做，大概率会开始把 loader 变成更重的策略验证入口，收益低于复杂度与性能风险。
+  - 因此后续不再继续沿着 `strategy_loader` 提炼 helper 或扩充静态规则；剩余更大的策略模板、行为级验证与生成链耦合问题继续保留在计划里，等待新的主线单独处理。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 
