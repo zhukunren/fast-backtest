@@ -909,6 +909,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/allocation/allocator.py` 已把候选股票的 `price_meta + hard-rule + segment_end` 预检链收口到 `_resolve_assignable_segment()`，避免 `_try_assign_slot_from_signals()` 继续直接串写缺行情、`no_next_bar`、`check_meta()` 与 `seg_end < idx` 这整段候选预检分支。
   - `tests/test_allocator_progress.py` 已补 focused guard：helper 会在成功场景下稳定返回 `seg_end/warn_reason`，在 hard-rule 拒绝时透传 `limit_locked`，并继续把非法 segment end 降级为 `missing_price` skip。
   - 本批次继续只瘦身 `allocator` 热路径里的候选预检边界，不新增约束层、不改变 `check_meta()` / `check_group()` fast path、group-cap 语义、slot assignment 顺序或 segment 写回行为。
+- `Batch 137` 已完成：
+  - `backtest/allocation/allocator.py` 已把候选成功写回后的 group-cap 状态更新收口到 `_apply_assigned_candidate()`，避免 `_try_assign_slot_from_signals()` 继续同时维护 segment 写回、`group_assign_count` 递增与 relax 回补计数这组成功路径副作用。
+  - `tests/test_allocator_progress.py` 已补 focused guard：helper 会在 group-cap 开启时稳定更新 `group_assign_count` 并返回 relax 计数增量，在 group-cap 关闭时继续只写 segment、不污染分组计数。
+  - 本批次继续只瘦身 `allocator` 热路径里的成功写回边界，不新增约束层、不改变 `check_meta()` / `check_group()` fast path、strict/relax 语义、slot assignment 顺序或 segment 写回结果。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

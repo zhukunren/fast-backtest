@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.allocation.allocator import (
+    _apply_assigned_candidate,
     _build_trade_day_runtime,
     _prepare_allocator_signal_runtime,
     _resolve_assignable_segment,
@@ -179,6 +180,60 @@ def test_resolve_assignable_segment_downgrades_invalid_segment_end_to_missing_pr
     assert force_sell_end is False
     assert skip_reason == "missing_price"
     assert warn_reason is None
+
+
+def test_apply_assigned_candidate_updates_group_count_and_relax_counter() -> None:
+    rows = []
+    group_assign_count = {"cluster-a": 1}
+    observed = {}
+
+    relax_inc = _apply_assigned_candidate(
+        rows=rows,
+        last_row={"seed": True},
+        meta={"code": "AAA.SZ"},
+        idx=2,
+        seg_end=4,
+        force_sell_end=True,
+        row_is_empty=False,
+        group_key="cluster-a",
+        relax_phase=True,
+        check_group=lambda **_kwargs: (True, "ok"),
+        group_assign_count=group_assign_count,
+        append_segment_rows=lambda *_args, **_kwargs: None,
+        write_assigned_segment=lambda **kwargs: observed.update(kwargs),
+    )
+
+    assert relax_inc == 1
+    assert group_assign_count == {"cluster-a": 2}
+    assert observed["force_sell_at_end"] is True
+    assert observed["seg_end"] == 4
+
+
+def test_apply_assigned_candidate_skips_group_updates_when_group_cap_disabled() -> None:
+    rows = []
+    group_assign_count = {"cluster-a": 1}
+    calls = []
+
+    relax_inc = _apply_assigned_candidate(
+        rows=rows,
+        last_row={"seed": True},
+        meta={"code": "AAA.SZ"},
+        idx=1,
+        seg_end=1,
+        force_sell_end=False,
+        row_is_empty=True,
+        group_key="cluster-a",
+        relax_phase=True,
+        check_group=None,
+        group_assign_count=group_assign_count,
+        append_segment_rows=lambda *_args, **_kwargs: None,
+        write_assigned_segment=lambda **kwargs: calls.append(kwargs),
+    )
+
+    assert relax_inc == 0
+    assert group_assign_count == {"cluster-a": 1}
+    assert len(calls) == 1
+    assert calls[0]["row_is_empty"] is True
 
 
 def test_build_trade_day_runtime_preserves_next_date_map_and_normalized_end_marker() -> None:

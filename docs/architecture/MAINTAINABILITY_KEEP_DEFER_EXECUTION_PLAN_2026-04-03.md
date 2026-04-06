@@ -2393,3 +2393,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.097s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是 allocator 高风险线的第一批；当前收益来自把热路径候选预检链单点化，同时 perf 仍在安全区，但后续继续推进时必须保持“小步、只收口明显重复边界”的节奏
+
+- 2026-04-06 Batch GU completed
+  - `backtest/allocation/allocator.py` 已把候选成功写回后的 group-cap 状态更新收口到 `_apply_assigned_candidate()`，避免 `_try_assign_slot_from_signals()` 继续同时维护 segment 写回、`group_assign_count` 递增与 relax 回补计数这组成功路径副作用
+  - `tests/test_allocator_progress.py` 已补 focused guard：helper 会在 group-cap 开启时稳定更新 `group_assign_count` 并返回 relax 计数增量，在 group-cap 关闭时继续只写 segment、不污染分组计数；allocator 集成回归继续覆盖 strict/relax 行为与 slot/cash/window contract 不变
+  - 本轮没有改变 `check_meta()` / `check_group()` fast path、没有新增约束层/manager 层、没有修改 group-cap strict/relax 语义、slot assignment 顺序或 segment 写回结果；只是把 allocator 成功路径里剩余的一段副作用写回继续提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_progress.py tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `39 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：`python tools/perf_smoke.py` 复跑后 `compare=0.081s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是 allocator 高风险线的第二批；当前收益来自把成功写回与 group-cap 计数契约继续单点化，但 perf 波动已提醒后续必须避免再把更细碎的热路径片段拆成过多 helper

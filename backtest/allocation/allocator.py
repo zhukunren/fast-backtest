@@ -267,6 +267,38 @@ def _write_assigned_segment(
     )
 
 
+def _apply_assigned_candidate(
+    *,
+    rows: list[dict],
+    last_row: dict,
+    meta: Dict[str, Any],
+    idx: int,
+    seg_end: int,
+    force_sell_end: bool,
+    row_is_empty: bool,
+    group_key: str,
+    relax_phase: bool,
+    check_group,
+    group_assign_count: dict[str, int],
+    append_segment_rows,
+    write_assigned_segment,
+) -> int:
+    write_assigned_segment(
+        rows=rows,
+        last_row=last_row,
+        meta=meta,
+        idx=idx,
+        seg_end=seg_end,
+        force_sell_at_end=force_sell_end,
+        row_is_empty=row_is_empty,
+        append_segment_rows=append_segment_rows,
+    )
+    if check_group is None:
+        return 0
+    group_assign_count[group_key] = group_assign_count.get(group_key, 0) + 1
+    return int(relax_phase)
+
+
 def _append_segment_rows(
     rows: list[dict],
     meta: Dict[str, Any],
@@ -850,6 +882,7 @@ def build_trade_segments(
     resolve_segment_end = _resolve_segment_end
     resolve_slot_open_attempt = _resolve_slot_open_attempt
     select_next_candidate_signal = _select_next_candidate_signal
+    apply_assigned_candidate = _apply_assigned_candidate
     write_assigned_segment = _write_assigned_segment
 
     def _record_constraint_skip(reason: str) -> None:
@@ -925,21 +958,21 @@ def build_trade_segments(
             if warn_reason == "missing_price":
                 warn_missing_price += 1
 
-            write_assigned_segment(
+            group_cap_relax_assign += apply_assigned_candidate(
                 rows=rows,
                 last_row=last_row,
                 meta=meta,
                 idx=idx,
                 seg_end=seg_end,
-                force_sell_at_end=force_sell_end,
+                force_sell_end=force_sell_end,
                 row_is_empty=row_is_empty,
+                group_key=group_key,
+                relax_phase=relax_phase,
+                check_group=check_group,
+                group_assign_count=group_assign_count,
                 append_segment_rows=append_segment_rows,
+                write_assigned_segment=write_assigned_segment,
             )
-
-            if check_group is not None:
-                group_assign_count[group_key] = group_assign_count.get(group_key, 0) + 1
-                if relax_phase:
-                    group_cap_relax_assign += 1
             return True, sig_idx, deferred_idx
 
     with _make_progress_bar(cfg=cfg, total=total, desc="处理中") as pbar:
