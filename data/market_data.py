@@ -323,6 +323,25 @@ def _require_mysql_engine(
     return engine
 
 
+def _build_mysql_read_runtime(
+    *,
+    cfg,
+    db_name: str,
+    code_label: str,
+    code_value: str,
+    start_date: Optional[str],
+    end_date: Optional[str],
+):
+    engine = _require_mysql_engine(
+        db_name,
+        cfg=cfg,
+        code_label=code_label,
+        code_value=code_value,
+    )
+    where, params = _build_trade_date_query_window(start_date, end_date)
+    return engine, where, params
+
+
 def _empty_mysql_result_message(
     *,
     db_name: str,
@@ -552,11 +571,13 @@ def read_daily_from_mysql(
     cfg = cfg or get_config()
     db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
 
-    engine = _require_mysql_engine(
-        db_name,
+    engine, where, params = _build_mysql_read_runtime(
         cfg=cfg,
+        db_name=db_name,
         code_label="symbol_code",
         code_value=symbol_code,
+        start_date=start_date,
+        end_date=end_date,
     )
 
     wanted_cols: list[str] | None = None
@@ -566,7 +587,6 @@ def read_daily_from_mysql(
             _normalize_daily_requested_columns(columns)
         )
 
-    where, params = _build_trade_date_query_window(start_date, end_date)
     query = _build_mysql_select_query(
         table_ident=table_ident,
         cols_sql=cols_sql,
@@ -625,16 +645,17 @@ def read_thsindex_daily_from_mysql(
     cfg = cfg or get_config()
     db_name = cfg.mysql.ths_index_db
 
-    engine = _require_mysql_engine(
-        db_name,
+    engine, where, params = _build_mysql_read_runtime(
         cfg=cfg,
+        db_name=db_name,
         code_label="ths_index_code",
         code_value=ths_index_code,
+        start_date=start_date,
+        end_date=end_date,
     )
 
     col_candidates = _build_ths_index_mysql_column_candidates(columns)
 
-    where, params = _build_trade_date_query_window(start_date, end_date)
     df, used_table_name, used_columns = _probe_ths_index_mysql_candidates(
         engine=engine,
         db_name=db_name,

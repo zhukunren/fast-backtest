@@ -127,6 +127,36 @@ def test_require_mysql_engine_returns_engine_and_preserves_context_on_missing_en
             )
 
 
+def test_build_mysql_read_runtime_reuses_engine_guard_and_trade_window_parser() -> None:
+    cfg = _make_cfg()
+    where = ["`trade_date` >= :start_date"]
+    params = {"start_date": "20240102"}
+
+    with patch("data.market_data._require_mysql_engine", return_value=object()) as engine_mock, patch(
+        "data.market_data._build_trade_date_query_window",
+        return_value=(where, params),
+    ) as window_mock:
+        engine, resolved_where, resolved_params = market_data._build_mysql_read_runtime(
+            cfg=cfg,
+            db_name="stock_data",
+            code_label="symbol_code",
+            code_value="AAA.SZ",
+            start_date="20240102",
+            end_date="20240131",
+        )
+
+    assert engine is not None
+    assert resolved_where == where
+    assert resolved_params == params
+    engine_mock.assert_called_once_with(
+        "stock_data",
+        cfg=cfg,
+        code_label="symbol_code",
+        code_value="AAA.SZ",
+    )
+    window_mock.assert_called_once_with("20240102", "20240131")
+
+
 def test_ensure_nonempty_mysql_result_returns_frame_or_raises_with_context() -> None:
     nonempty = pd.DataFrame({"trade_date": ["20240102"]})
 

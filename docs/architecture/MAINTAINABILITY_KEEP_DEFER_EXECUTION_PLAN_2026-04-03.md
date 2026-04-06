@@ -2273,3 +2273,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.070s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是这条全局缓存 / reset 主线的最后一批尾扫；`market_timing` / `reset_registry` / `board_cache` 三处核心边界已完成单点化，再往下继续收益会明显低于复杂度，应在这里停线
+
+- 2026-04-06 Batch GI completed
+  - 已切换到新的“数据源入口 / local-MySQL 回退契约”主线；`data/market_data.py` 已把 MySQL 读取路径里的 engine + trade window 装配收口到 `_build_mysql_read_runtime()`，避免 `read_daily_from_mysql()` 与 `read_thsindex_daily_from_mysql()` 继续分别内联维护 `_require_mysql_engine()` + `_build_trade_date_query_window()` 的同类读路径样板
+  - `tests/test_read_daily_aliases.py` 已补 focused guard：helper 会继续透传 `db_name/code_label/code_value` 到 engine guard，并稳定保留 `start_date/end_date` 解析后的 where/params 结果；`tests/test_read_thsindex_fallback.py`、`tests/test_read_ohlcv_fallback.py` 与 `tests/test_thsindex_local_source.py` 回归继续覆盖 local/MySQL fallback 契约不变
+  - 本轮没有改变本地 CSV 优先级、没有修改 query 生成、没有触碰 THS index fallback 顺序、OHLCV fallback 链或最终 DataFrame 规范化结果；只是把 MySQL runtime 装配边界提炼成单点 helper，作为这条新主线的第一批
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py tests/test_read_thsindex_fallback.py tests/test_read_ohlcv_fallback.py tests/test_thsindex_local_source.py -q` -> `43 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.089s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是新的数据源入口主线的第一批；当前收益来自把 local/MySQL 读路径的 MySQL runtime 契约单点化，同时 perf 仍在安全区，后续可继续评估 query context 或 local fallback 边界里是否还有同级小切口
