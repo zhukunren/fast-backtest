@@ -2233,3 +2233,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.105s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是新的 `allocator` 中风险主线里仍然收益明确的一批前置 runtime 收口；当前 perf 仍在容差内，但余量已收窄，后续如继续应更谨慎优先选择“主循环外”的剩余重复边界
+
+- 2026-04-06 Batch GD completed
+  - `backtest/allocation/allocator.py` 已把 `prepare_portfolio_signals()` 调用结果的解包与窗口末日过滤告警收口到 `_prepare_allocator_signal_runtime()`，避免 `build_trade_segments()` 继续直接维护 `signal_df/trade_days/full_window_end_ts` 解包和两段 end-day warning 文案
+  - `tests/test_allocator_progress.py` 已补 focused guard：helper 会继续透传 `prepare_portfolio_signals()` 返回的 `signal_df` 与 `trade_days_idx`，并稳定输出窗口末日 `trade_date=YYYY-MM-DD` 的 topn/candidate 告警；已有 day-runtime 与 assignable-meta helper 守卫继续覆盖不变
+  - 本轮没有改变窗口末日过滤语义、没有修改 signal queue 构造、没有触碰 group-cap 行为、slot revisit 规则或主日循环分配结果；只是把 allocator 前置信号运行时装配边界继续提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_progress.py tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `34 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.123s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是新的 `allocator` 中风险主线里仍属“主循环外、收益明确”的最后一类前置装配收口；perf 已逼近容差边缘，后续若再继续必须非常克制，避免进入抽象噪音区

@@ -845,6 +845,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/allocation/allocator.py` 已把 trade-day 派生运行时结构装配收口到 `_build_trade_day_runtime()`，统一生成 `next_date_map`、`trade_days_np`、`trade_day_index`、`full_window_end_np` 与 `avail_by_day_idx`，避免 `build_trade_segments()` 继续直接维护这段日历运行时初始化样板。
   - `tests/test_allocator_progress.py` 已补 focused guard：helper 会继续保留稳定的 next-date 映射与 numpy day-index，并把 `full_window_end_ts` 归一到日期粒度的 `ns` 时间戳。
   - 本批次继续只瘦身 allocator 前置 runtime 装配边界，不修改日循环调度、slot revisit 规则、group-cap 语义或热路径分配结果。
+- `Batch 121` 已完成：
+  - `backtest/allocation/allocator.py` 已把 `prepare_portfolio_signals()` 调用结果的解包与窗口末日过滤告警收口到 `_prepare_allocator_signal_runtime()`，避免 `build_trade_segments()` 继续直接维护 `signal_df/trade_days/full_window_end_ts` 解包和两段 end-day warning 文案。
+  - `tests/test_allocator_progress.py` 已补 focused guard：helper 会继续透传 `prepare_portfolio_signals()` 返回的 `signal_df` 与 `trade_days_idx`，并稳定输出窗口末日 `trade_date=YYYY-MM-DD` 的 topn/candidate 告警。
+  - 本批次继续只瘦身 allocator 前置信号运行时装配边界，不修改窗口末日过滤语义、signal queue 构造、group-cap 行为或主日循环分配结果。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

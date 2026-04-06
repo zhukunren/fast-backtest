@@ -401,6 +401,42 @@ def _build_trade_day_runtime(
     return next_date_map, trade_days_np, trade_day_index, full_window_end_np, avail_by_day_idx
 
 
+def _prepare_allocator_signal_runtime(
+    signal_df: pd.DataFrame,
+    trade_days,
+    *,
+    spec,
+    cfg,
+    candidate_df: Optional[pd.DataFrame],
+    fast_pipeline: bool,
+    buy_timing: str,
+) -> tuple[pd.DataFrame, list[pd.Timestamp], pd.Timestamp]:
+    prepared_signals = prepare_portfolio_signals(
+        signal_df,
+        trade_days,
+        spec=spec,
+        cfg=cfg,
+        candidate_df=candidate_df,
+        fast_pipeline=fast_pipeline,
+        buy_timing=buy_timing,
+    )
+    stock_df = prepared_signals.signal_df
+    trade_days_list = prepared_signals.trade_days_idx.to_list()
+    full_window_end_ts = pd.Timestamp(prepared_signals.trade_days_idx[-1]).normalize()
+    end_day_label = trade_days_list[-1].strftime("%Y-%m-%d")
+    if prepared_signals.end_day_filtered_topn:
+        log_warn(
+            "窗口末日信号无法 next_open 执行："
+            f"已过滤 {prepared_signals.end_day_filtered_topn} 条 trade_date={end_day_label}。"
+        )
+    if prepared_signals.end_day_filtered_candidate:
+        log_warn(
+            "窗口末日候补信号无法 next_open 执行："
+            f"已过滤 {prepared_signals.end_day_filtered_candidate} 条 trade_date={end_day_label}。"
+        )
+    return stock_df, trade_days_list, full_window_end_ts
+
+
 def _log_group_cap_summary(
     *,
     diversify_group_by: str,
@@ -661,7 +697,7 @@ def build_trade_segments(
     if spec is None:
         raise DataValidationError("build_trade_segments 需要显式传入 spec（或提供包含 spec 的 ctx）。")
     buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() or "next_open"
-    prepared_signals = prepare_portfolio_signals(
+    stock_df, trade_days, full_window_end_ts = _prepare_allocator_signal_runtime(
         signal_df,
         trade_days,
         spec=spec,
@@ -670,20 +706,6 @@ def build_trade_segments(
         fast_pipeline=fast_pipeline,
         buy_timing=buy_timing,
     )
-    stock_df = prepared_signals.signal_df
-    trade_days_idx = prepared_signals.trade_days_idx
-    trade_days = trade_days_idx.to_list()
-    full_window_end_ts = pd.Timestamp(trade_days_idx[-1]).normalize()
-    if prepared_signals.end_day_filtered_topn:
-        log_warn(
-            "窗口末日信号无法 next_open 执行："
-            f"已过滤 {prepared_signals.end_day_filtered_topn} 条 trade_date={trade_days[-1].strftime('%Y-%m-%d')}。"
-        )
-    if prepared_signals.end_day_filtered_candidate:
-        log_warn(
-            "窗口末日候补信号无法 next_open 执行："
-            f"已过滤 {prepared_signals.end_day_filtered_candidate} 条 trade_date={trade_days[-1].strftime('%Y-%m-%d')}。"
-        )
 
     (
         diversify_group_by,

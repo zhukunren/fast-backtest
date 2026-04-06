@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
 from backtest.allocation.allocator import (
     _build_trade_day_runtime,
+    _prepare_allocator_signal_runtime,
     _resolve_assignable_price_meta,
     _should_show_progress,
 )
@@ -123,3 +125,35 @@ def test_build_trade_day_runtime_preserves_next_date_map_and_normalized_end_mark
     assert full_window_end_np == np.datetime64("2024-01-05", "ns")
     assert len(avail_by_day_idx) == 3
     assert avail_by_day_idx == [[], [], []]
+
+
+def test_prepare_allocator_signal_runtime_warns_about_filtered_end_day_signals() -> None:
+    prepared_signals = SimpleNamespace(
+        signal_df="prepared-signal-df",
+        trade_days_idx=pd.DatetimeIndex([pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-05")]),
+        end_day_filtered_topn=2,
+        end_day_filtered_candidate=1,
+    )
+
+    with patch(
+        "backtest.allocation.allocator.prepare_portfolio_signals",
+        return_value=prepared_signals,
+    ) as prepare_mock:
+        with patch("backtest.allocation.allocator.log_warn") as warn_mock:
+            stock_df, trade_days, full_window_end_ts = _prepare_allocator_signal_runtime(
+                signal_df=pd.DataFrame(),
+                trade_days=None,
+                spec=object(),
+                cfg=object(),
+                candidate_df=None,
+                fast_pipeline=True,
+                buy_timing="next_open",
+            )
+
+    assert prepare_mock.call_count == 1
+    assert stock_df == "prepared-signal-df"
+    assert trade_days == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-05")]
+    assert full_window_end_ts == pd.Timestamp("2024-01-05")
+    assert warn_mock.call_count == 2
+    assert "trade_date=2024-01-05" in str(warn_mock.call_args_list[0].args[0])
+    assert "trade_date=2024-01-05" in str(warn_mock.call_args_list[1].args[0])
