@@ -13,7 +13,12 @@ if str(ROOT) not in sys.path:
 from backtest.signal.board_cache import clear_board_time_cache, get_board_time_series_cached
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.exceptions import DataValidationError
-from core.market_timing import align_timing_signal, apply_timing_filter, clear_timing_cache
+from core.market_timing import (
+    _resolve_cached_timing_index_frame,
+    align_timing_signal,
+    apply_timing_filter,
+    clear_timing_cache,
+)
 
 
 pytestmark = pytest.mark.unit
@@ -190,6 +195,46 @@ def test_apply_timing_filter_can_opt_into_per_stock_cache() -> None:
         use_index_timing=True,
         apply_filter=True,
     )
+
+    assert seen_stock_codes == ["AAA.SZ", "BBB.SZ"]
+
+
+def test_resolve_cached_timing_index_frame_returns_detached_copy() -> None:
+    seen_stock_codes: list[str] = []
+
+    def build_time_ok(stock_code: str) -> pd.DataFrame:
+        seen_stock_codes.append(stock_code)
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "time_ok": [True, False],
+            }
+        )
+
+    first = _resolve_cached_timing_index_frame(build_time_ok, "AAA.SZ")
+    first.loc[:, "time_ok"] = [False, False]
+    second = _resolve_cached_timing_index_frame(build_time_ok, "BBB.SZ")
+
+    assert seen_stock_codes == ["AAA.SZ"]
+    assert second["time_ok"].tolist() == [True, False]
+
+
+def test_resolve_cached_timing_index_frame_can_opt_into_per_stock_cache() -> None:
+    seen_stock_codes: list[str] = []
+
+    def build_time_ok(stock_code: str) -> pd.DataFrame:
+        seen_stock_codes.append(stock_code)
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "time_ok": [True, False],
+            }
+        )
+
+    build_time_ok._timing_cache_by_stock = True  # type: ignore[attr-defined]
+
+    _resolve_cached_timing_index_frame(build_time_ok, "AAA.SZ")
+    _resolve_cached_timing_index_frame(build_time_ok, "BBB.SZ")
 
     assert seen_stock_codes == ["AAA.SZ", "BBB.SZ"]
 

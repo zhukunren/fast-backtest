@@ -2243,3 +2243,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.123s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是新的 `allocator` 中风险主线里仍属“主循环外、收益明确”的最后一类前置装配收口；perf 已逼近容差边缘，后续若再继续必须非常克制，避免进入抽象噪音区
+
+- 2026-04-06 Batch GE completed
+  - 已开启新的“全局缓存 / reset 契约”主线；`core/market_timing.py` 已把 `_INDEX_TIMING_CACHE` 的读取 / miss 构建 / copy 返回边界收口到 `_resolve_cached_timing_index_frame()`，避免 `apply_timing_filter()` 继续直接维护 timing cache 的 key 解析、规范化与副本隔离逻辑
+  - `tests/test_market_timing.py` 已补 focused guard：helper 会继续在默认模式下跨股票复用同一 cache entry、返回与缓存隔离的 DataFrame 副本，并支持 `_timing_cache_by_stock=True` 的逐股票隔离契约；`tests/test_runtime_reset.py` 与 `tests/test_reset_registry.py` 回归继续覆盖 reset 链不变
+  - 本轮没有改变 timing 对齐语义、没有修改 reset 路径、没有触碰 board cache 行为或 `apply_timing_filter()` 的最终输出；只是把 timing 全局缓存访问边界提炼成单点 helper，降低进程级缓存逻辑在主流程中的分散度
+  - 本轮 targeted regression：`python -m pytest tests/test_market_timing.py tests/test_runtime_reset.py tests/test_reset_registry.py -q` -> `21 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.084s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是这条全局缓存 / reset 新主线的第一批；当前收益来自冻结 `_INDEX_TIMING_CACHE` 的访问契约，同时保持 reset 语义与 perf 基线稳定，后续如继续可再评估 `reset_registry` 或 `board_cache` 是否还有同类小切口

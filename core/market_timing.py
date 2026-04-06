@@ -122,6 +122,18 @@ def _should_apply_timing_in_trade_func() -> bool:
     return False
 
 
+def _resolve_cached_timing_index_frame(
+    build_time_ok: Callable[[str], pd.DataFrame],
+    stock_code: str,
+) -> pd.DataFrame:
+    cache_key = _build_timing_cache_key(build_time_ok, stock_code)
+    cached = _INDEX_TIMING_CACHE.get(cache_key)
+    if cached is None:
+        cached = _normalize_timing_frame(build_time_ok(stock_code))
+        _INDEX_TIMING_CACHE[cache_key] = cached
+    return _normalize_timing_frame(cached.copy())
+
+
 @lru_cache(maxsize=1)
 def _load_board_member_dict() -> dict:
     repo_root = Path(__file__).resolve().parent.parent
@@ -209,15 +221,7 @@ def apply_timing_filter(
             if len(codes) == 1:
                 stock_code = codes[0]
 
-        cache_key = _build_timing_cache_key(build_time_ok, stock_code)
-        cached = _INDEX_TIMING_CACHE.get(cache_key)
-        if cached is None:
-            cache_df = _normalize_timing_frame(build_time_ok(stock_code))
-            _INDEX_TIMING_CACHE[cache_key] = cache_df
-            index_df = cache_df.copy()
-        else:
-            index_df = cached.copy()
-        index_df = _normalize_timing_frame(index_df)
+        index_df = _resolve_cached_timing_index_frame(build_time_ok, stock_code)
 
         idx_series = pd.Series(
             index_df["time_ok"].to_numpy(dtype=bool),

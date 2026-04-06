@@ -849,6 +849,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/allocation/allocator.py` 已把 `prepare_portfolio_signals()` 调用结果的解包与窗口末日过滤告警收口到 `_prepare_allocator_signal_runtime()`，避免 `build_trade_segments()` 继续直接维护 `signal_df/trade_days/full_window_end_ts` 解包和两段 end-day warning 文案。
   - `tests/test_allocator_progress.py` 已补 focused guard：helper 会继续透传 `prepare_portfolio_signals()` 返回的 `signal_df` 与 `trade_days_idx`，并稳定输出窗口末日 `trade_date=YYYY-MM-DD` 的 topn/candidate 告警。
   - 本批次继续只瘦身 allocator 前置信号运行时装配边界，不修改窗口末日过滤语义、signal queue 构造、group-cap 行为或主日循环分配结果。
+- `Batch 122` 已完成：
+  - `core/market_timing.py` 已把 `_INDEX_TIMING_CACHE` 的读取 / miss 构建 / copy 返回边界收口到 `_resolve_cached_timing_index_frame()`，避免 `apply_timing_filter()` 继续直接维护全局 timing cache 的 key 解析、规范化与副本隔离逻辑。
+  - `tests/test_market_timing.py` 已补 focused guard：helper 会继续在默认模式下跨股票复用同一 cache entry、返回与缓存隔离的 DataFrame 副本，并支持 `_timing_cache_by_stock=True` 的逐股票隔离契约。
+  - 本批次继续只瘦身 timing 全局缓存访问边界，不修改 timing 对齐语义、reset 路径、board cache 行为或 `apply_timing_filter()` 的最终输出。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 
