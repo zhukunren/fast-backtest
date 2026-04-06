@@ -102,6 +102,41 @@ def _resolve_joblib_backend(
     )
 
 
+def _build_loky_parallel_kwargs(
+    *,
+    start_time: str,
+    end_time: str,
+    compute_metrics: bool,
+    fast_pipeline: bool,
+    execution_policy,
+    resolved_window,
+    worker_cfg,
+    price_cache: object | None,
+    shared_worker_df_cache_limit: int | None,
+    stock_industry_map,
+) -> dict[str, object]:
+    return {
+        "inner_max_num_threads": 1,
+        "initializer": _init_batch_worker,
+        "initargs": (
+            start_time,
+            end_time,
+            None,
+            compute_metrics,
+            fast_pipeline,
+            True,
+            execution_policy,
+            resolved_window,
+            True,
+            False,
+            worker_cfg,
+            price_cache,
+            shared_worker_df_cache_limit,
+            stock_industry_map,
+        ),
+    }
+
+
 def run_backtest_all_stocks(
     start_time: str,
     end_time: str,
@@ -228,23 +263,19 @@ def run_backtest_all_stocks(
             return_as="generator",
         )
         if backend_name == "loky":
-            parallel_kwargs["inner_max_num_threads"] = 1
-            parallel_kwargs["initializer"] = _init_batch_worker
-            parallel_kwargs["initargs"] = (
-                start_time,
-                end_time,
-                None,
-                compute_metrics,
-                fast_pipeline,
-                True,
-                execution_policy,
-                resolved_window,
-                True,
-                False,
-                worker_cfg,
-                price_cache,
-                shared_worker_df_cache_limit,
-                stock_industry_map,
+            parallel_kwargs.update(
+                _build_loky_parallel_kwargs(
+                    start_time=start_time,
+                    end_time=end_time,
+                    compute_metrics=compute_metrics,
+                    fast_pipeline=fast_pipeline,
+                    execution_policy=execution_policy,
+                    resolved_window=resolved_window,
+                    worker_cfg=worker_cfg,
+                    price_cache=price_cache,
+                    shared_worker_df_cache_limit=shared_worker_df_cache_limit,
+                    stock_industry_map=stock_industry_map,
+                )
             )
             return Parallel(**parallel_kwargs)(
                 delayed(_run_batch_single_stock_worker)(code, strategy_module_name, worker_spec)
@@ -421,6 +452,7 @@ __all__ = [
     "_build_parallel_worker_cfg",
     "_ensure_batch_worker_runtime",
     "_init_batch_worker",
+    "_build_loky_parallel_kwargs",
     "_resolve_joblib_backend",
     "_run_parallel_results_with_fallback",
     "_worker_df_cache_limit",

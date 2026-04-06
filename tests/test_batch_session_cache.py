@@ -17,6 +17,7 @@ import backtest.engine_batch_worker as engine_batch_worker_module
 from backtest.context import create_backtest_context
 from backtest.engine_batch import (
     _WorkerSharedPriceCacheProxy,
+    _build_loky_parallel_kwargs,
     _build_parallel_worker_cfg,
     _ensure_batch_worker_runtime,
     _init_batch_worker,
@@ -489,6 +490,45 @@ def test_resolve_joblib_backend_returns_guard_for_unsafe_threading_mysql_reads()
     assert backend == "serial"
     assert guard_msg is not None
     assert "pool_size=1" in guard_msg
+
+
+def test_build_loky_parallel_kwargs_preserves_worker_init_contract() -> None:
+    policy = _make_policy()
+    cfg = _make_cfg()
+    price_cache = {"AAA.SZ": object()}
+    stock_industry_map = {"AAA.SZ": "计算机"}
+    resolved_window = ("20231225", "20240131", pd.Timestamp("2024-01-01"), pd.Timestamp("2024-01-31"))
+    kwargs = _build_loky_parallel_kwargs(
+        start_time="20240101",
+        end_time="20240131",
+        compute_metrics=False,
+        fast_pipeline=True,
+        execution_policy=policy,
+        resolved_window=resolved_window,
+        worker_cfg=cfg,
+        price_cache=price_cache,
+        shared_worker_df_cache_limit=7,
+        stock_industry_map=stock_industry_map,
+    )
+
+    assert kwargs["inner_max_num_threads"] == 1
+    assert kwargs["initializer"] is _init_batch_worker
+    assert kwargs["initargs"] == (
+        "20240101",
+        "20240131",
+        None,
+        False,
+        True,
+        True,
+        policy,
+        resolved_window,
+        True,
+        False,
+        cfg,
+        price_cache,
+        7,
+        stock_industry_map,
+    )
 
 
 def test_normalize_parallel_backend_name_defaults_invalid_values_to_loky():

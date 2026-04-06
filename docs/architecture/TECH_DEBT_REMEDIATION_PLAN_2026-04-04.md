@@ -829,6 +829,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/engine_batch_worker.py` 已把 worker runtime key 计算收口到 `_build_batch_worker_runtime_key()`，避免 `_ensure_batch_worker_runtime()` 继续内联维护模块名归一化、回测窗口与 `offset_days` 拼装逻辑。
   - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会把空白模块名归一成 `None`，并继续把 `offset_days` 纳入 runtime key，保持“同模块但预热窗口变化也要 reset runtime”的既有语义。
   - 本批次继续只瘦身 worker runtime 判定边界，不修改 reset 时机、strategy load 规则或运行期缓存行为。
+- `Batch 117` 已完成：
+  - `backtest/engine_batch.py` 已把 loky 并发启动所需的 `initializer/initargs` 装配收口到 `_build_loky_parallel_kwargs()`，避免 `_run_parallel_results()` 继续直接维护长 tuple 形态的 worker 初始化参数。
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会继续固定 `_init_batch_worker` initializer 和既有 initargs 顺序，同时保持“不同策略但 loky initargs 稳定一致”的回归契约不变。
+  - 本批次继续只瘦身 loky 启动参数装配边界，不修改 worker init 语义、backend 选择逻辑或运行结果行为。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 
