@@ -14,6 +14,7 @@
 - 截至 2026-04-06，本轮低风险技术债清扫已完成尾扫并归档；后续只保留计划跟踪，不再继续做边际收益很低的微型提炼。
 - 截至 2026-04-07，`strategies/strategy_loader.py` 这条高风险小批次清债线也已在静态 contract 边界处停线；后续剩余更大债继续保留在计划里，不再沿着 loader 扩职责。
 - 当前新的高风险主线已切到 `ai/iteration_engine.py`；继续只做单文件内的候选校验、落盘与诊断编排收口，不新增 AI orchestration 层，也不改变生成/回测/质量门槛语义。
+- 剩余结构性技术债的正式处置准则已单独收口到 `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md`；后续任何停线项/延期项若要重开，先以该文档为准。
 
 ---
 
@@ -334,6 +335,10 @@ python tools/run_curated_regression.py --group e2e
 5. 回滚路径和最小验证命令是什么？
 
 没有这五项，不立项。
+
+补充说明：
+
+- 对于“继续小步收口 / 冻结边界 / 明确停线 / 等待替换窗口”的正式分类，见 `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md`。
 
 ---
 
