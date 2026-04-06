@@ -881,6 +881,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `ai/iteration_engine.py` 已把“本轮候选全部失败时的失败反馈归并 + 首个可复用代码回填”收口到 `_resolve_failed_iteration_state()`，并把“成功候选里挑选下一轮基准与已满足约束 winner”的边界收口到 `_select_iteration_records()`，避免 `run()` 继续内联维护两段结果选择逻辑。
   - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续优先收集有文本的失败原因、回填首个可用生成代码，并在成功候选中稳定按 `cum_return` 选出下一轮基准与约束 winner。
   - 本批次继续只瘦身 `IterationEngine.run()` 里的失败回填/候选选择 orchestration 边界，不新增 AI 框架层、不改变失败反馈顺序、winner 语义、best-metrics 更新或成功策略落盘行为。
+- `Batch 130` 已完成：
+  - `ai/iteration_engine.py` 已把成功候选的结果落盘与 metadata 更新收口到 `_persist_success_candidate()`，避免 `run()` 继续直接维护 success 目录创建、策略/metrics/diagnostics 写盘和 `run_meta.json` 更新的整段成功收尾逻辑。
+  - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续写出最终策略文件、复用候选 diagnostics 文件内容，并稳定更新 `meta.extra.status/best_iteration/best_metrics/best_candidate` 后调用 `write_run_metadata()`。
+  - 本批次继续只瘦身 `IterationEngine.run()` 里的成功收尾 orchestration 边界，不新增 AI 框架层、不改变成功候选选择语义、diagnostics 优先级或最终 `IterationResult` 返回结构。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

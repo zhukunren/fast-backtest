@@ -223,6 +223,43 @@ class IterationEngine:
                     winner = rec
         return selected, winner
 
+    def _persist_success_candidate(
+        self,
+        *,
+        run_dir: Path,
+        name_hint: str,
+        winner: dict[str, Any],
+        meta: Dict[str, Any],
+        iteration: int,
+    ) -> Path:
+        success_dir = run_dir / "success"
+        success_dir.mkdir(exist_ok=True)
+        final_path = success_dir / f"{name_hint}.py"
+        final_path.write_text(winner["code"], encoding="utf-8")
+        (success_dir / "metrics.json").write_text(
+            json.dumps(winner["metrics"], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+        winner_diagnostics_file = str(winner.get("diagnostics_file") or "").strip()
+        if winner_diagnostics_file and Path(winner_diagnostics_file).exists():
+            (success_dir / "diagnostics.json").write_text(
+                Path(winner_diagnostics_file).read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+        elif winner.get("diagnostics"):
+            (success_dir / "diagnostics.json").write_text(
+                json.dumps(winner["diagnostics"], ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+
+        meta["extra"]["status"] = "success"
+        meta["extra"]["best_iteration"] = iteration
+        meta["extra"]["best_metrics"] = winner["metrics"]
+        meta["extra"]["best_candidate"] = winner["candidate"]
+        write_run_metadata(run_dir, meta, filename="run_meta.json")
+        return final_path
+
     def run(
         self,
         request: str,
@@ -557,31 +594,13 @@ class IterationEngine:
                     i,
                     winner["candidate"],
                 )
-                success_dir = run_dir / "success"
-                success_dir.mkdir(exist_ok=True)
-                final_path = success_dir / f"{name_hint}.py"
-                final_path.write_text(winner["code"], encoding="utf-8")
-                (success_dir / "metrics.json").write_text(
-                    json.dumps(winner["metrics"], ensure_ascii=False, indent=2),
-                    encoding="utf-8",
+                final_path = self._persist_success_candidate(
+                    run_dir=run_dir,
+                    name_hint=name_hint,
+                    winner=winner,
+                    meta=meta,
+                    iteration=i,
                 )
-                winner_diagnostics_file = str(winner.get("diagnostics_file") or "").strip()
-                if winner_diagnostics_file and Path(winner_diagnostics_file).exists():
-                    (success_dir / "diagnostics.json").write_text(
-                        Path(winner_diagnostics_file).read_text(encoding="utf-8"),
-                        encoding="utf-8",
-                    )
-                elif winner.get("diagnostics"):
-                    (success_dir / "diagnostics.json").write_text(
-                        json.dumps(winner["diagnostics"], ensure_ascii=False, indent=2),
-                        encoding="utf-8",
-                    )
-
-                meta["extra"]["status"] = "success"
-                meta["extra"]["best_iteration"] = i
-                meta["extra"]["best_metrics"] = winner["metrics"]
-                meta["extra"]["best_candidate"] = winner["candidate"]
-                write_run_metadata(run_dir, meta, filename="run_meta.json")
 
                 return IterationResult(
                     success=True,

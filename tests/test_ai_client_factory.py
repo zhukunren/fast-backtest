@@ -165,3 +165,38 @@ def test_iteration_engine_select_iteration_records_prefers_best_candidate_and_co
     assert selected["candidate"] == 2
     assert winner is not None
     assert winner["candidate"] == 2
+
+
+def test_iteration_engine_persist_success_candidate_writes_outputs_and_updates_meta(tmp_path):
+    engine = object.__new__(IterationEngine)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    diagnostics_src = tmp_path / "winner_diagnostics.json"
+    diagnostics_src.write_text('{"ok": true}', encoding="utf-8")
+    winner = {
+        "candidate": 2,
+        "code": "def trade_function(df):\n    return df\n",
+        "metrics": {"cum_return": 0.3},
+        "diagnostics_file": str(diagnostics_src),
+        "diagnostics": {"fallback": True},
+    }
+    meta = {"extra": {"status": "running"}}
+
+    with patch("ai.iteration_engine.write_run_metadata") as write_meta_mock:
+        final_path = engine._persist_success_candidate(
+            run_dir=run_dir,
+            name_hint="vip_strategy",
+            winner=winner,
+            meta=meta,
+            iteration=4,
+        )
+
+    assert final_path == run_dir / "success" / "vip_strategy.py"
+    assert final_path.read_text(encoding="utf-8") == winner["code"]
+    assert (run_dir / "success" / "metrics.json").read_text(encoding="utf-8").strip()
+    assert (run_dir / "success" / "diagnostics.json").read_text(encoding="utf-8") == '{"ok": true}'
+    assert meta["extra"]["status"] == "success"
+    assert meta["extra"]["best_iteration"] == 4
+    assert meta["extra"]["best_metrics"] == {"cum_return": 0.3}
+    assert meta["extra"]["best_candidate"] == 2
+    write_meta_mock.assert_called_once_with(run_dir, meta, filename="run_meta.json")

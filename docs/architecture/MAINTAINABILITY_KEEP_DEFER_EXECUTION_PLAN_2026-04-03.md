@@ -2323,3 +2323,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.077s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这批仍然保持在“同文件内 orchestration 收口、未触碰 AI 主循环语义”的安全边界内；后续如继续，应优先看成功产物落盘或 iteration history 组装这类仍明显重复的片段，而不是跨文件拆层
+
+- 2026-04-06 Batch GN completed
+  - `ai/iteration_engine.py` 已把成功候选的结果落盘与 metadata 更新收口到 `_persist_success_candidate()`，避免 `run()` 继续直接维护 success 目录创建、策略/metrics/diagnostics 写盘和 `run_meta.json` 更新的整段成功收尾逻辑
+  - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续写出最终策略文件、复用候选 diagnostics 文件内容，并稳定更新 `meta.extra.status/best_iteration/best_metrics/best_candidate` 后调用 `write_run_metadata()`；`tests/test_iteration_engine_quality_gates.py` 与 `tests/test_ai_web_jobs.py` 回归继续覆盖质量门槛和 Web job 编排契约不变
+  - 本轮没有改变成功候选选择语义、没有修改 diagnostics 优先级、没有触碰最终 `IterationResult` 返回结构；只是把 `run()` 里的成功收尾 orchestration 边界提炼成单点 helper，继续沿同一高风险主线小步收口
+  - 本轮 targeted regression：`python -m pytest tests/test_ai_client_factory.py tests/test_iteration_engine_quality_gates.py tests/test_ai_web_jobs.py -q` -> `19 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.118s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这批仍然属于“同文件内收尾边界单点化”的高风险安全推进方式；后续如继续，应优先看 iteration history 组装或最终失败收尾这种剩余收尾片段，避免开始跨文件拆分 `IterationEngine`
