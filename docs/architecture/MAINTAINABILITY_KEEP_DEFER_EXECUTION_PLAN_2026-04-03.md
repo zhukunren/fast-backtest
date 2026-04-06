@@ -2183,3 +2183,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.068s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是新中风险主线中 worker 初始化边界的收口批次；下一步如继续推进，可评估 `engine_batch` / `engine_batch_worker` 之间剩余最重的参数转发与 runtime key 计算分支
+
+- 2026-04-06 Batch FY completed
+  - `backtest/engine_batch_worker.py` 已把 worker runtime key 计算收口到 `_build_batch_worker_runtime_key()`，避免 `_ensure_batch_worker_runtime()` 继续内联维护“模块名 strip/空串归一化 + start/end 时间串 + `cfg.backtest.offset_days`”这组 runtime 切换判定字段
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会把空白策略模块名稳定归一成 `None`，并把 `offset_days` 纳入 runtime key，继续冻结“同模块但预热窗口变化也必须 reset runtime”的既有语义
+  - 本轮没有改变 runtime key 结构、没有修改 reset 时机、没有触碰策略缓存加载链；只是把 runtime 切换判定边界提炼成单点 helper，继续降低 `_ensure_batch_worker_runtime()` 的阅读成本
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q -k "build_batch_worker_runtime_key or build_batch_worker_params or resolve_worker_price_cache_state or init_batch_worker or ensure_batch_worker_runtime or worker_shared_price_cache_proxy_reuses_slice or worker_df_cache_limit_scales_with_universe_size or build_parallel_worker_cfg_normalizes_strategy_specific_paths or uses_stable_loky_initargs_across_strategies"` -> `14 passed`；`python -m pytest tests/test_engine_batch_support.py -q` -> `23 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.070s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是新中风险主线中 runtime key 判定边界的收口批次；下一步如继续推进，可重点评估 `engine_batch.py` loky initargs/单票参数转发链是否还值得继续收口

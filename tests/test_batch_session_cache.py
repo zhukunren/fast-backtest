@@ -910,6 +910,30 @@ def test_build_batch_worker_params_copies_industry_map_and_resets_runtime_fields
     assert params["stock_industry_map"] == {"AAA.SZ": "计算机"}
 
 
+def test_build_batch_worker_runtime_key_normalizes_blank_module_and_uses_offset_days():
+    cfg = _make_cfg()
+    cfg.backtest.offset_days = 5
+    params = engine_batch_worker_module._build_batch_worker_params(
+        start_time="20240101",
+        end_time="20240131",
+        trade_func=None,
+        compute_metrics=False,
+        return_payload=False,
+        return_status=True,
+        execution_policy=_make_policy(),
+        resolved_window=None,
+        aggregate_t1_stats=True,
+        offset_clamp_log=False,
+        cfg=cfg,
+        price_cache=None,
+        stock_industry_map=None,
+    )
+
+    runtime_key = engine_batch_worker_module._build_batch_worker_runtime_key(params, "  ")
+
+    assert runtime_key == (None, "20240101", "20240131", 5)
+
+
 def test_init_batch_worker_sets_only_static_worker_state():
     old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
     old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY

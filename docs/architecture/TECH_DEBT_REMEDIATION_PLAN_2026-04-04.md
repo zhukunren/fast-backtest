@@ -825,6 +825,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/engine_batch_worker.py` 已把 `_init_batch_worker()` 里的共享 cache proxy 复用/清空逻辑收口到 `_resolve_worker_price_cache_state()`，并把静态 worker 参数字典装配收口到 `_build_batch_worker_params()`。
   - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会稳定保留三类既有行为——signature 不变时复用 shared proxy、非共享 cache 时清空 proxy 状态、worker 参数装配会复制 `stock_industry_map` 且继续把 runtime 相关字段初始化为 `None`。
   - 本批次继续只瘦身 worker 初始化的静态状态装配边界，不修改 worker runtime reset、shared proxy signature 判定或单票回测调用语义。
+- `Batch 116` 已完成：
+  - `backtest/engine_batch_worker.py` 已把 worker runtime key 计算收口到 `_build_batch_worker_runtime_key()`，避免 `_ensure_batch_worker_runtime()` 继续内联维护模块名归一化、回测窗口与 `offset_days` 拼装逻辑。
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会把空白模块名归一成 `None`，并继续把 `offset_days` 纳入 runtime key，保持“同模块但预热窗口变化也要 reset runtime”的既有语义。
+  - 本批次继续只瘦身 worker runtime 判定边界，不修改 reset 时机、strategy load 规则或运行期缓存行为。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

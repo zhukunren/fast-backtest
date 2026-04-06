@@ -179,6 +179,20 @@ def _build_batch_worker_params(
     }
 
 
+def _build_batch_worker_runtime_key(
+    params: Mapping[str, object],
+    strategy_module_name: str | None,
+) -> tuple[str | None, str, str, int]:
+    module_key = str(strategy_module_name or "").strip() or None
+    cfg = params.get("cfg")
+    return (
+        module_key,
+        str(params.get("start_time") or ""),
+        str(params.get("end_time") or ""),
+        int(getattr(getattr(cfg, "backtest", None), "offset_days", 0) or 0),
+    )
+
+
 def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None:
     """
     Ensure worker strategy/runtime state matches the current batch runtime key.
@@ -193,13 +207,7 @@ def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None
         raise RuntimeError("batch worker params not initialized")
 
     module_key = str(strategy_module_name or "").strip() or None
-    cfg = params.get("cfg")
-    runtime_key = (
-        module_key,
-        str(params.get("start_time") or ""),
-        str(params.get("end_time") or ""),
-        int(getattr(getattr(cfg, "backtest", None), "offset_days", 0) or 0),
-    )
+    runtime_key = _build_batch_worker_runtime_key(params, strategy_module_name)
     if _BATCH_WORKER_STRATEGY_KEY != runtime_key:
         if _BATCH_WORKER_STRATEGY_KEY is not None:
             reset_all(
@@ -356,6 +364,7 @@ __all__ = [
     "_BATCH_WORKER_STRATEGY_KEY",
     "_WorkerSharedPriceCacheProxy",
     "_build_batch_worker_params",
+    "_build_batch_worker_runtime_key",
     "_build_parallel_worker_cfg",
     "_ensure_batch_worker_runtime",
     "_init_batch_worker",
