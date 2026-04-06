@@ -2283,3 +2283,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.089s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是新的数据源入口主线的第一批；当前收益来自把 local/MySQL 读路径的 MySQL runtime 契约单点化，同时 perf 仍在安全区，后续可继续评估 query context 或 local fallback 边界里是否还有同级小切口
+
+- 2026-04-06 Batch GJ completed
+  - `data/market_data.py` 已把 `read_daily_from_mysql()` 里的表名映射、请求列规范化与 `SELECT ... WHERE ...` 拼装收口到 `_build_daily_mysql_query_context()`，避免主流程继续把 query context 装配与查询执行/结果收尾混在一起维护
+  - `tests/test_read_daily_aliases.py` 已补 focused guard：helper 会稳定把 `AAA.SZ` 映射到 `AAA_SZ`，继续保留 `stock_code -> ts_code` 的别名收口，并生成带 `trade_date` 过滤条件的既有 SQL 形状；`tests/test_read_thsindex_fallback.py`、`tests/test_read_ohlcv_fallback.py` 与 `tests/test_thsindex_local_source.py` 回归继续覆盖 local/MySQL fallback 契约不变
+  - 本轮没有改变本地 CSV 优先级、没有修改 query 执行入口、没有触碰 THS index fallback 顺序、OHLCV fallback 链或最终 DataFrame 规范化结果；只是把 daily MySQL query context 装配边界提炼成单点 helper，继续沿着这条主线做同级收口
+  - 本轮 targeted regression：`python -m pytest tests/test_read_daily_aliases.py tests/test_read_thsindex_fallback.py tests/test_read_ohlcv_fallback.py tests/test_thsindex_local_source.py -q` -> `44 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.090s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这批仍然处在“收益明显大于复杂度”的区间；目前 MySQL 读路径里 runtime 与 daily query context 两个边界都已单点化，接下来若继续应只看同级 query context / local fallback 小切口，不应引入统一 repository 或额外转发层

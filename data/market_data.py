@@ -342,6 +342,30 @@ def _build_mysql_read_runtime(
     return engine, where, params
 
 
+def _build_daily_mysql_query_context(
+    symbol_code: str,
+    *,
+    columns: Optional[list[str]],
+    where: list[str],
+) -> tuple[str, list[str] | None, str]:
+    table_name = symbol_code.replace(".", "_")
+    table_ident = _quote_sql_identifier(table_name, kind="table")
+
+    wanted_cols: list[str] | None = None
+    cols_sql = "*"
+    if columns is not None:
+        wanted_cols, cols_sql = _resolve_mysql_select_columns(
+            _normalize_daily_requested_columns(columns)
+        )
+
+    query = _build_mysql_select_query(
+        table_ident=table_ident,
+        cols_sql=cols_sql,
+        where=where,
+    )
+    return table_name, wanted_cols, query
+
+
 def _empty_mysql_result_message(
     *,
     db_name: str,
@@ -566,8 +590,6 @@ def read_daily_from_mysql(
     if local_df is not None:
         return local_df
 
-    table_name = symbol_code.replace(".", "_")
-    table_ident = _quote_sql_identifier(table_name, kind="table")
     cfg = cfg or get_config()
     db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
 
@@ -580,16 +602,9 @@ def read_daily_from_mysql(
         end_date=end_date,
     )
 
-    wanted_cols: list[str] | None = None
-    cols_sql = "*"
-    if columns is not None:
-        wanted_cols, cols_sql = _resolve_mysql_select_columns(
-            _normalize_daily_requested_columns(columns)
-        )
-
-    query = _build_mysql_select_query(
-        table_ident=table_ident,
-        cols_sql=cols_sql,
+    table_name, wanted_cols, query = _build_daily_mysql_query_context(
+        symbol_code,
+        columns=columns,
         where=where,
     )
 

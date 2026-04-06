@@ -157,6 +157,21 @@ def test_build_mysql_read_runtime_reuses_engine_guard_and_trade_window_parser() 
     window_mock.assert_called_once_with("20240102", "20240131")
 
 
+def test_build_daily_mysql_query_context_normalizes_columns_and_preserves_query_shape() -> None:
+    table_name, wanted_cols, query = market_data._build_daily_mysql_query_context(
+        "AAA.SZ",
+        columns=["close", "stock_code", "close"],
+        where=["`trade_date` >= :start_date"],
+    )
+
+    assert table_name == "AAA_SZ"
+    assert wanted_cols == ["trade_date", "close", "ts_code"]
+    assert query == (
+        "SELECT `trade_date`, `close`, `ts_code` FROM `AAA_SZ` "
+        "WHERE `trade_date` >= :start_date"
+    )
+
+
 def test_ensure_nonempty_mysql_result_returns_frame_or_raises_with_context() -> None:
     nonempty = pd.DataFrame({"trade_date": ["20240102"]})
 
