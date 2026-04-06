@@ -316,3 +316,90 @@ def test_iteration_engine_build_candidate_record_omits_unset_fields_and_preserve
         "strategy_path": "winner.py",
         "code": "print('ok')",
     }
+
+
+def test_iteration_engine_validate_generated_strategy_code_applies_static_structure_guard() -> None:
+    engine = object.__new__(IterationEngine)
+    cfg = SimpleNamespace(ai=SimpleNamespace(static_validate=True))
+
+    with (
+        patch("ai.iteration_engine.validate_strategy_code_security") as security_mock,
+        patch("ai.iteration_engine.validate_strategy_structure", return_value=["missing Strategy"]) as structure_mock,
+    ):
+        with pytest.raises(ValueError, match="missing Strategy"):
+            engine._validate_generated_strategy_code(
+                code="def helper():\n    return 1\n",
+                cfg=cfg,
+                source="run_001:iter_001:cand_001",
+            )
+
+    security_mock.assert_called_once_with(
+        "def helper():\n    return 1\n",
+        source="run_001:iter_001:cand_001",
+    )
+    structure_mock.assert_called_once()
+
+
+def test_iteration_engine_validate_generated_strategy_code_skips_structure_when_disabled() -> None:
+    engine = object.__new__(IterationEngine)
+    cfg = SimpleNamespace(ai=SimpleNamespace(static_validate=False))
+
+    with (
+        patch("ai.iteration_engine.validate_strategy_code_security") as security_mock,
+        patch("ai.iteration_engine.validate_strategy_structure") as structure_mock,
+    ):
+        engine._validate_generated_strategy_code(
+            code="def helper():\n    return 1\n",
+            cfg=cfg,
+            source="run_001:iter_001:cand_002",
+        )
+
+    security_mock.assert_called_once()
+    structure_mock.assert_not_called()
+
+
+def test_iteration_engine_persist_candidate_backtest_artifacts_writes_metrics_and_optional_diagnostics(tmp_path: Path) -> None:
+    engine = object.__new__(IterationEngine)
+    cand_dir = tmp_path / "cand_001"
+    cand_dir.mkdir()
+
+    diagnostics_path = engine._persist_candidate_backtest_artifacts(
+        cand_dir=cand_dir,
+        metrics={"cum_return": 0.25},
+        diagnostic_report={"feedback_lines": ["ok"]},
+    )
+
+    assert (cand_dir / "metrics.json").read_text(encoding="utf-8").strip()
+    assert diagnostics_path == cand_dir / "diagnostics.json"
+    assert diagnostics_path.read_text(encoding="utf-8").strip()
+
+    second_dir = tmp_path / "cand_002"
+    second_dir.mkdir()
+    no_diag_path = engine._persist_candidate_backtest_artifacts(
+        cand_dir=second_dir,
+        metrics={"cum_return": 0.10},
+        diagnostic_report=None,
+    )
+
+    assert (second_dir / "metrics.json").read_text(encoding="utf-8").strip()
+    assert no_diag_path is None
+    assert not (second_dir / "diagnostics.json").exists()
+
+
+def test_iteration_engine_collect_diagnostic_feedback_filters_blank_entries() -> None:
+    engine = object.__new__(IterationEngine)
+
+    feedback = engine._collect_diagnostic_feedback(
+        {
+            "feedback_lines": [
+                "first",
+                "  ",
+                None,
+                123,
+                "second",
+            ]
+        }
+    )
+
+    assert feedback == ["first", "123", "second"]
+    assert engine._collect_diagnostic_feedback(None) == []

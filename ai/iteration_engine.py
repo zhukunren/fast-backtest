@@ -351,6 +351,55 @@ class IterationEngine:
             record["code"] = code
         return record
 
+    def _validate_generated_strategy_code(
+        self,
+        *,
+        code: str,
+        cfg,
+        source: str,
+    ) -> None:
+        validate_strategy_code_security(code, source=source)
+        compile(code, "<strategy>", "exec")
+        if bool(getattr(cfg.ai, "static_validate", True)):
+            struct_errors = validate_strategy_structure(code)
+            if struct_errors:
+                raise ValueError("; ".join(struct_errors))
+
+    def _persist_candidate_backtest_artifacts(
+        self,
+        *,
+        cand_dir: Path,
+        metrics: Dict[str, Any],
+        diagnostic_report: Dict[str, Any] | None,
+    ) -> Optional[Path]:
+        (cand_dir / "metrics.json").write_text(
+            json.dumps(metrics, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        diagnostics_path = None
+        if diagnostic_report is not None:
+            diagnostics_path = cand_dir / "diagnostics.json"
+            diagnostics_path.write_text(
+                json.dumps(diagnostic_report, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        return diagnostics_path
+
+    def _collect_diagnostic_feedback(
+        self,
+        diagnostic_report: Dict[str, Any] | None,
+    ) -> list[str]:
+        if not isinstance(diagnostic_report, dict):
+            return []
+        feedback: list[str] = []
+        for item in diagnostic_report.get("feedback_lines") or []:
+            if item is None:
+                continue
+            text = str(item).strip()
+            if text:
+                feedback.append(text)
+        return feedback
+
     def run(
         self,
         request: str,
@@ -505,12 +554,11 @@ class IterationEngine:
                 self.iter_logger.log_code_generated(i, len(code.splitlines()))
 
                 try:
-                    validate_strategy_code_security(code, source=f"{run_id}:iter_{i:03d}:cand_{cand_idx:03d}")
-                    compile(code, "<strategy>", "exec")
-                    if bool(getattr(cfg.ai, "static_validate", True)):
-                        struct_errors = validate_strategy_structure(code)
-                        if struct_errors:
-                            raise ValueError("; ".join(struct_errors))
+                    self._validate_generated_strategy_code(
+                        code=code,
+                        cfg=cfg,
+                        source=f"{run_id}:iter_{i:03d}:cand_{cand_idx:03d}",
+                    )
                     self.iter_logger.log_syntax_validated(i)
                 except (SyntaxError, ValueError) as e:
                     err = str(e)
@@ -555,17 +603,11 @@ class IterationEngine:
                     )
                     continue
 
-                (cand_dir / "metrics.json").write_text(
-                    json.dumps(metrics, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
+                diagnostics_path = self._persist_candidate_backtest_artifacts(
+                    cand_dir=cand_dir,
+                    metrics=metrics,
+                    diagnostic_report=diagnostic_report,
                 )
-                diagnostics_path = None
-                if diagnostic_report is not None:
-                    diagnostics_path = cand_dir / "diagnostics.json"
-                    diagnostics_path.write_text(
-                        json.dumps(diagnostic_report, ensure_ascii=False, indent=2),
-                        encoding="utf-8",
-                    )
 
                 qc_ok, qc_failures = self._check_quality_gates(
                     metrics,
@@ -591,13 +633,7 @@ class IterationEngine:
                     continue
 
                 ok, constraint_failures = self._check_constraints(metrics, constraints)
-                diagnostic_feedback = []
-                if isinstance(diagnostic_report, dict):
-                    diagnostic_feedback = [
-                        str(item)
-                        for item in diagnostic_report.get("feedback_lines") or []
-                        if str(item).strip()
-                    ]
+                diagnostic_feedback = self._collect_diagnostic_feedback(diagnostic_report)
                 failures_list = self._merge_failure_lines(constraint_failures, diagnostic_feedback)
                 self.iter_logger.log_constraints_check(i, ok, failures_list)
 

@@ -13,6 +13,7 @@
 - 本文现同时承担两类角色：审计结论记录，以及这条低风险执行线的归档/延期清单。
 - 后续若继续处理剩余大债，应另开新执行线，不再沿用本文继续做边际收益很低的微型提炼。
 - `strategies/strategy_loader.py` 这条高风险小批次清债线已在静态 contract 边界处停线归档。
+- 当前高风险主线已切换到 `ai/iteration_engine.py`，继续只做单文件内的候选校验/落盘/诊断编排收口，不新增 AI orchestration 层，不改变生成、回测、质量门槛或成功策略落盘语义。
 - 后续剩余更大债继续保留在计划里，但不再沿着 loader 继续扩职责，避免把静态校验、运行期行为与模板/验证流程重新耦合。
 
 ---
@@ -952,6 +953,12 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `strategy_loader` 线停线结论（2026-04-07）：
   - 到 `Batch 145` 为止，这条线已经把最值得前移的静态坏模块失败点收干净；继续往下做，大概率会开始把 loader 变成更重的策略验证入口，收益低于复杂度与性能风险。
   - 因此后续不再继续沿着 `strategy_loader` 提炼 helper 或扩充静态规则；剩余更大的策略模板、行为级验证与生成链耦合问题继续保留在计划里，等待新的主线单独处理。
+
+- `Batch 146` 已完成：
+  - 已切换到新的高风险主线：`ai/iteration_engine.py` 单文件编排债；本批先把“候选代码静态校验”“候选回测产物落盘”“诊断 feedback 提取”三段边界收口到 `_validate_generated_strategy_code()`、`_persist_candidate_backtest_artifacts()` 与 `_collect_diagnostic_feedback()`，避免 `run()` 继续同时内联维护安全校验、结构校验、metrics/diagnostics 写盘和 feedback_lines 过滤。
+  - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续透传 strategy security 的 `source`、在 `static_validate=0` 时跳过结构校验、稳定写出 `metrics.json/diagnostics.json`，并过滤空白诊断反馈条目。
+  - 本批次继续只瘦身 `IterationEngine.run()` 里的候选静态校验与产物收尾边界，不新增 AI 框架层、不改变候选生成、回测执行、质量门槛、约束判断、history 结构或最终成功策略落盘语义。
+  - 验证结果：`python -m pytest tests/test_ai_client_factory.py tests/test_iteration_engine_quality_gates.py tests/test_ai_web_jobs.py -q` -> `27 passed`；`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`；`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`；`python tools/perf_smoke.py` 首次受冷启动噪声影响超线，复跑后 `compare=0.114s`，相对 baseline `0.108s` 在 `20%` 容差内通过。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 
