@@ -20,6 +20,7 @@ from backtest.engine_batch import (
     _build_parallel_worker_cfg,
     _ensure_batch_worker_runtime,
     _init_batch_worker,
+    _run_parallel_results_with_fallback,
     _unique_warmup_shortfalls,
     _worker_df_cache_limit,
     run_backtest_all_stocks,
@@ -385,6 +386,71 @@ def test_run_backtest_all_stocks_switches_to_threading_when_price_cache_present(
             )
 
     assert captured["backend"] == "threading"
+
+
+def test_run_parallel_results_with_fallback_retries_threading_after_loky_permission_error():
+    seen: list[str] = []
+
+    def _run_parallel(backend_name: str):
+        seen.append(backend_name)
+        if backend_name == "loky":
+            raise PermissionError(13, "拒绝访问。")
+        return f"{backend_name}-result"
+
+    with patch("backtest.engine_batch.log_warn") as warn_mock:
+        out = _run_parallel_results_with_fallback(
+            "loky",
+            run_parallel_results=_run_parallel,
+            run_serial_results=lambda: "serial-result",
+            resolve_threading_backend=lambda: ("threading", None),
+        )
+
+    assert out == "threading-result"
+    assert seen == ["loky", "threading"]
+    warn_mock.assert_called_once()
+    assert "threading backend" in str(warn_mock.call_args[0][0])
+
+
+def test_run_parallel_results_with_fallback_downgrades_to_serial_when_threading_guard_blocks():
+    seen: list[str] = []
+
+    def _run_parallel(backend_name: str):
+        seen.append(backend_name)
+        raise PermissionError(13, "拒绝访问。")
+
+    with patch("backtest.engine_batch.log_warn") as warn_mock:
+        out = _run_parallel_results_with_fallback(
+            "loky",
+            run_parallel_results=_run_parallel,
+            run_serial_results=lambda: "serial-result",
+            resolve_threading_backend=lambda: ("serial", "guard-message"),
+        )
+
+    assert out == "serial-result"
+    assert seen == ["loky"]
+    assert warn_mock.call_count == 2
+    assert "guard-message" in str(warn_mock.call_args_list[-1][0][0])
+
+
+def test_run_parallel_results_with_fallback_downgrades_non_loky_permission_error_to_serial():
+    seen: list[str] = []
+
+    def _run_parallel(backend_name: str):
+        seen.append(backend_name)
+        raise PermissionError(13, "拒绝访问。")
+
+    with patch("backtest.engine_batch.log_warn") as warn_mock:
+        out = _run_parallel_results_with_fallback(
+            "threading",
+            run_parallel_results=_run_parallel,
+            run_serial_results=lambda: "serial-result",
+            resolve_threading_backend=lambda: ("threading", None),
+        )
+
+    assert out == "serial-result"
+    assert seen == ["threading"]
+    warn_mock.assert_called_once()
+    assert "已回退串行模式" in str(warn_mock.call_args[0][0])
 
 
 def test_normalize_parallel_backend_name_defaults_invalid_values_to_loky():

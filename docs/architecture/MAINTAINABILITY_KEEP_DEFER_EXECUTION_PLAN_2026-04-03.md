@@ -12,6 +12,7 @@
 - 延期高抽象、高框架化、会明显增加复杂度的改造。
 - 热路径与主执行链优先保持稳定，不为“看起来更分层”而新增层级。
 - 截至 2026-04-06，本轮低风险技术债清扫已完成尾扫并归档；后续只保留计划跟踪，不再继续做边际收益很低的微型提炼。
+- 新开启的中风险主线优先处理 `backtest/engine_batch.py` / `backtest/engine_batch_worker.py` 并发回退链；目标是继续瘦身 batch orchestration，但不触碰交易/净值语义，也不新增新的并发框架层。
 
 ---
 
@@ -2152,3 +2153,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 本轮继续保留在计划内但不在本线处理的大债包括：运行时全局状态与缓存框架替换、`engine_batch`/worker 并发主链整理、`allocator`/`netvalue`/`signal` 热路径深拆、`ai/iteration_engine.py` 重编排、策略模板版本化、diagnostics 自动清理，以及配置默认值/性能遗留的一次性中心化改造
   - 本轮只变更文档，不触碰运行时代码；验证按文档批次缩小为 `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
   - 结论：这条低风险清债线到此归档收线；后续如要继续推进，应另开新主线处理中高风险但收益明确的问题，而不是继续在当前主线里做碎片化提炼
+
+- 2026-04-06 Batch FV completed
+  - `backtest/engine_batch.py` 已把 Joblib 并发启动中的 `loky -> threading -> serial` `PermissionError` 回退链收口到 `_run_parallel_results_with_fallback()`，避免 `run_backtest_all_stocks()` 继续内联维护多层嵌套的 backend 启动/降级分支
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会在 `loky` 初始化失败后按既有语义优先重试 `threading`，在线程后端被 guard 禁止时直接回退 `serial`，并在非 `loky` backend 初始化失败时继续保留“告警后串行”的旧行为
+  - 本轮没有改变 backend 选择策略、没有修改 `_resolve_parallel_backend()` 的 guard 语义、没有触碰交易窗口或回测结果聚合；只是把批量并发回退链收口成单点 helper，作为新中风险主线的第一批
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q -k "run_parallel_results_with_fallback or switches_to_threading_when_price_cache_present or blocks_unsafe_threading_mysql_reads or invalid_backend_env_falls_back_to_loky or falls_back_to_threading_when_loky_init_denied or falls_back_to_serial_when_joblib_backends_denied or normalize_parallel_backend_name_defaults_invalid_values_to_loky"` -> `9 passed`；`python -m pytest tests/test_engine_batch_support.py -q` -> `23 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.123s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是新中风险主线的起始批次；先冻结并发启动/降级语义，再继续评估 `engine_batch` 与 worker 状态链中下一处值得收口的复杂分支

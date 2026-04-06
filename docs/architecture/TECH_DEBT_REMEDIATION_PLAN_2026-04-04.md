@@ -12,6 +12,7 @@
 - 本轮低风险清债主线已完成尾扫并归档。
 - 本文现同时承担两类角色：审计结论记录，以及这条低风险执行线的归档/延期清单。
 - 后续若继续处理剩余大债，应另开新执行线，不再沿用本文继续做边际收益很低的微型提炼。
+- 当前新开启的中风险主线为 `engine_batch` / worker 并发回退链收口；原则仍然是不新增并发框架层、不触碰交易/净值语义、每批都要有 targeted regression + smoke。
 
 ---
 
@@ -812,6 +813,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `Batch 112` 已完成：
   - 已对这条低风险清债主线做归档盘点：把已完成范围、明确延期范围和停线原因收口为文档结论，避免后续继续把零散 tail-sweep helper 提炼误当成“仍有一整条低风险主线待做”。
   - 本批次只改文档，不再触碰运行时代码；验证缩小为 `python -m pytest tests/test_documentation_contracts.py -q`。
+- `Batch 113` 已完成：
+  - `backtest/engine_batch.py` 已把 Joblib 并发启动中的 `loky -> threading -> serial` `PermissionError` 回退链收口到 `_run_parallel_results_with_fallback()`，避免 `run_backtest_all_stocks()` 继续把并发降级逻辑混在主 orchestration 里。
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会稳定保留三类既有行为——`loky` 失败后优先重试 `threading`、线程后端被 guard 禁止时直接串行、非 `loky` backend 初始化失败时告警后串行。
+  - 本批次作为新中风险主线的第一批，只收口并发启动/降级分支，不改变 backend 决策规则，不触碰交易/净值/结果聚合语义。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

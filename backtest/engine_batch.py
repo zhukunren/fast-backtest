@@ -51,6 +51,36 @@ def _unique_warmup_shortfalls(*groups: list[object]) -> list[dict]:
     return list(uniq.values())
 
 
+def _run_parallel_results_with_fallback(
+    joblib_backend: str,
+    *,
+    run_parallel_results,
+    run_serial_results,
+    resolve_threading_backend,
+):
+    if joblib_backend == "loky":
+        try:
+            return run_parallel_results("loky")
+        except PermissionError as exc:
+            log_warn(f"Joblib loky 初始化失败，尝试回退 threading backend: {exc}")
+            fallback_backend, fallback_guard_msg = resolve_threading_backend()
+            if fallback_backend != "threading":
+                if fallback_guard_msg:
+                    log_warn(f"Joblib loky 初始化失败后禁止回退 threading: {fallback_guard_msg}")
+                return run_serial_results()
+            try:
+                return run_parallel_results("threading")
+            except PermissionError as thread_exc:
+                log_warn(f"Joblib threading 初始化失败，已回退串行模式: {thread_exc}")
+                return run_serial_results()
+
+    try:
+        return run_parallel_results(joblib_backend)
+    except PermissionError as exc:
+        log_warn(f"Joblib {joblib_backend} 初始化失败，已回退串行模式: {exc}")
+        return run_serial_results()
+
+
 def run_backtest_all_stocks(
     start_time: str,
     end_time: str,
@@ -249,32 +279,17 @@ def run_backtest_all_stocks(
             stock_count=len(stock_code_list),
             n_jobs=n_jobs,
         )
-        if joblib_backend == "loky":
-            try:
-                results_iter = _run_parallel_results("loky")
-            except PermissionError as exc:
-                log_warn(f"Joblib loky 初始化失败，尝试回退 threading backend: {exc}")
-                fallback_backend, fallback_guard_msg = _resolve_parallel_backend(
-                    "threading",
-                    price_cache=price_cache,
-                    stock_code_list=stock_code_list,
-                    n_jobs=n_jobs,
-                )
-                if fallback_guard_msg:
-                    log_warn(f"Joblib loky 初始化失败后禁止回退 threading: {fallback_guard_msg}")
-                    results_iter = _run_serial_results()
-                else:
-                    try:
-                        results_iter = _run_parallel_results("threading")
-                    except PermissionError as thread_exc:
-                        log_warn(f"Joblib threading 初始化失败，已回退串行模式: {thread_exc}")
-                        results_iter = _run_serial_results()
-        else:
-            try:
-                results_iter = _run_parallel_results(joblib_backend)
-            except PermissionError as exc:
-                log_warn(f"Joblib {joblib_backend} 初始化失败，已回退串行模式: {exc}")
-                results_iter = _run_serial_results()
+        results_iter = _run_parallel_results_with_fallback(
+            joblib_backend,
+            run_parallel_results=_run_parallel_results,
+            run_serial_results=_run_serial_results,
+            resolve_threading_backend=lambda: _resolve_parallel_backend(
+                "threading",
+                price_cache=price_cache,
+                stock_code_list=stock_code_list,
+                n_jobs=n_jobs,
+            ),
+        )
 
     for item in results_iter:
         if isinstance(item, dict) and item.get("_skip_reason"):
@@ -392,6 +407,7 @@ __all__ = [
     "_build_parallel_worker_cfg",
     "_ensure_batch_worker_runtime",
     "_init_batch_worker",
+    "_run_parallel_results_with_fallback",
     "_worker_df_cache_limit",
     "build_backtest_universe_df",
     "resolve_backtest_stock_codes",
