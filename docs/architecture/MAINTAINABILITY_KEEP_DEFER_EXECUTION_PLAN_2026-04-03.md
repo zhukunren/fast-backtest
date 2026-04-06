@@ -2353,3 +2353,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.076s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这批仍然属于“同文件内失败收尾单点化”的安全推进方式；后续若继续，应重点评估候选执行记录构造是否还有足够收益，若只剩更细碎的 record 拼装，就要警惕开始逼近抽象噪音区
+
+- 2026-04-06 Batch GQ completed
+  - `ai/iteration_engine.py` 已把候选执行阶段各类 record 字典装配收口到 `_build_candidate_record()`，避免 `run()` 继续分别内联维护 generation/validation/backtest/quality-gate/ok 五类候选记录的 payload 形状
+  - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续在最小错误场景下只保留必要字段，并在完整成功场景下稳定保留 `temperature/metrics/diagnostics/constraints_met/failures/strategy_path/code` 等既有字段；`tests/test_iteration_engine_quality_gates.py` 与 `tests/test_ai_web_jobs.py` 回归继续覆盖质量门槛和 Web job 编排契约不变
+  - 本轮没有改变各类候选状态名、没有修改 payload 字段语义、没有触碰 history 序列化结果；只是把 `run()` 里的候选 record 构造边界提炼成单点 helper，继续沿同一高风险主线小步收口
+  - 本轮 targeted regression：`python -m pytest tests/test_ai_client_factory.py tests/test_iteration_engine_quality_gates.py tests/test_ai_web_jobs.py -q` -> `23 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.077s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这批仍然处在“同文件内 payload 单点化”的可控区间；但再往下若只剩更零碎的 record/print 样板，收益会迅速下降，后续需要比前几批更谨慎判断是否值得继续

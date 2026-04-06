@@ -893,6 +893,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `ai/iteration_engine.py` 已把最终失败收尾里的 metadata 更新、`run_meta.json` 写盘与 `IterationResult` 构造收口到 `_build_failed_run_result()`，避免 `run()` 继续直接维护这段失败终态收尾逻辑。
   - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续把 `meta.extra.status/best_iteration/best_metrics` 更新为失败终态，并稳定返回 `success=False`、`final_strategy_path=None` 的 `IterationResult`。
   - 本批次继续只瘦身 `IterationEngine.run()` 里的最终失败收尾边界，不新增 AI 框架层、不改变失败打印顺序、best-metrics 口径或最终失败返回结构。
+- `Batch 133` 已完成：
+  - `ai/iteration_engine.py` 已把候选执行阶段各类 record 字典装配收口到 `_build_candidate_record()`，避免 `run()` 继续分别内联维护 generation/validation/backtest/quality-gate/ok 五类候选记录的 payload 形状。
+  - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续在最小错误场景下只保留必要字段，并在完整成功场景下稳定保留 `temperature/metrics/diagnostics/constraints_met/failures/strategy_path/code` 等既有字段。
+  - 本批次继续只瘦身 `IterationEngine.run()` 里的候选 record 构造边界，不新增 AI 框架层、不改变各类候选状态名、payload 字段语义或 history 序列化结果。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

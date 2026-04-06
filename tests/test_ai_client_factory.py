@@ -276,3 +276,43 @@ def test_iteration_engine_build_failed_run_result_updates_meta_and_returns_itera
     assert meta["extra"]["best_iteration"] == 2
     assert meta["extra"]["best_metrics"] == {"cum_return": 0.2}
     write_meta_mock.assert_called_once_with(run_dir, meta, filename="run_meta.json")
+
+
+def test_iteration_engine_build_candidate_record_omits_unset_fields_and_preserves_optional_values():
+    engine = object.__new__(IterationEngine)
+
+    minimal = engine._build_candidate_record(
+        candidate=1,
+        status="generation_error",
+        error="boom",
+    )
+    full = engine._build_candidate_record(
+        candidate=2,
+        status="ok",
+        temperature=0.2,
+        metrics={"cum_return": 0.3},
+        diagnostics={"issue_count": 0},
+        diagnostics_file="diag.json",
+        constraints_met=True,
+        failures=["none"],
+        strategy_path="winner.py",
+        code="print('ok')",
+    )
+
+    assert minimal == {
+        "candidate": 1,
+        "status": "generation_error",
+        "error": "boom",
+    }
+    assert full == {
+        "candidate": 2,
+        "status": "ok",
+        "temperature": 0.2,
+        "metrics": {"cum_return": 0.3},
+        "diagnostics": {"issue_count": 0},
+        "diagnostics_file": "diag.json",
+        "constraints_met": True,
+        "failures": ["none"],
+        "strategy_path": "winner.py",
+        "code": "print('ok')",
+    }

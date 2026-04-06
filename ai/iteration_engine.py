@@ -312,6 +312,45 @@ class IterationEngine:
             run_dir=run_dir,
         )
 
+    def _build_candidate_record(
+        self,
+        *,
+        candidate: int,
+        status: str,
+        temperature: Optional[float] = None,
+        error: Optional[str] = None,
+        metrics: Optional[Dict[str, Any]] = None,
+        diagnostics: Optional[Dict[str, Any]] = None,
+        diagnostics_file: Optional[str] = None,
+        constraints_met: Optional[bool] = None,
+        failures: Optional[list[str]] = None,
+        strategy_path: Optional[str] = None,
+        code: Optional[str] = None,
+    ) -> dict[str, Any]:
+        record: dict[str, Any] = {
+            "candidate": candidate,
+            "status": status,
+        }
+        if temperature is not None:
+            record["temperature"] = temperature
+        if error is not None:
+            record["error"] = error
+        if metrics is not None:
+            record["metrics"] = metrics
+        if diagnostics is not None:
+            record["diagnostics"] = diagnostics
+        if diagnostics_file is not None:
+            record["diagnostics_file"] = diagnostics_file
+        if constraints_met is not None:
+            record["constraints_met"] = constraints_met
+        if failures is not None:
+            record["failures"] = failures
+        if strategy_path is not None:
+            record["strategy_path"] = strategy_path
+        if code is not None:
+            record["code"] = code
+        return record
+
     def run(
         self,
         request: str,
@@ -453,11 +492,11 @@ class IterationEngine:
                     (cand_dir / "generation_error.txt").write_text(err, encoding="utf-8")
                     self.logger.error("迭代 %s 候选 %s 代码生成失败: %s", i, cand_idx, err)
                     candidate_records.append(
-                        {
-                            "candidate": cand_idx,
-                            "status": "generation_error",
-                            "error": err,
-                        }
+                        self._build_candidate_record(
+                            candidate=cand_idx,
+                            status="generation_error",
+                            error=err,
+                        )
                     )
                     continue
 
@@ -479,12 +518,12 @@ class IterationEngine:
                     (cand_dir / "compile_error.txt").write_text(err, encoding="utf-8")
                     self.logger.exception("迭代 %s 候选 %s 代码校验失败: %s", i, cand_idx, err)
                     candidate_records.append(
-                        {
-                            "candidate": cand_idx,
-                            "status": "validation_error",
-                            "temperature": temperature,
-                            "error": err,
-                        }
+                        self._build_candidate_record(
+                            candidate=cand_idx,
+                            status="validation_error",
+                            temperature=temperature,
+                            error=err,
+                        )
                     )
                     continue
 
@@ -507,12 +546,12 @@ class IterationEngine:
                     (cand_dir / "backtest_error.txt").write_text(err, encoding="utf-8")
                     self.logger.exception("迭代 %s 候选 %s 回测失败: %s", i, cand_idx, err)
                     candidate_records.append(
-                        {
-                            "candidate": cand_idx,
-                            "status": "backtest_error",
-                            "temperature": temperature,
-                            "error": err,
-                        }
+                        self._build_candidate_record(
+                            candidate=cand_idx,
+                            status="backtest_error",
+                            temperature=temperature,
+                            error=err,
+                        )
                     )
                     continue
 
@@ -539,15 +578,15 @@ class IterationEngine:
                     print(f"  [候选{cand_idx}] 质量门槛未通过: {msg}")
                     (cand_dir / "quality_gate_error.txt").write_text(msg, encoding="utf-8")
                     candidate_records.append(
-                        {
-                            "candidate": cand_idx,
-                            "status": "quality_gate_failed",
-                            "temperature": temperature,
-                            "metrics": metrics,
-                            "diagnostics": self._diagnostic_snapshot(diagnostic_report),
-                            "diagnostics_file": str(diagnostics_path) if diagnostics_path is not None else None,
-                            "error": msg,
-                        }
+                        self._build_candidate_record(
+                            candidate=cand_idx,
+                            status="quality_gate_failed",
+                            temperature=temperature,
+                            metrics=metrics,
+                            diagnostics=self._diagnostic_snapshot(diagnostic_report),
+                            diagnostics_file=str(diagnostics_path) if diagnostics_path is not None else None,
+                            error=msg,
+                        )
                     )
                     continue
 
@@ -571,18 +610,18 @@ class IterationEngine:
                         else:
                             print(f"    {key}: {val:.2f}")
 
-                record = {
-                    "candidate": cand_idx,
-                    "status": "ok",
-                    "temperature": temperature,
-                    "metrics": metrics,
-                    "constraints_met": ok,
-                    "failures": failures_list,
-                    "diagnostics": self._diagnostic_snapshot(diagnostic_report),
-                    "diagnostics_file": str(diagnostics_path) if diagnostics_path is not None else None,
-                    "strategy_path": str(strategy_path),
-                    "code": code,
-                }
+                record = self._build_candidate_record(
+                    candidate=cand_idx,
+                    status="ok",
+                    temperature=temperature,
+                    metrics=metrics,
+                    constraints_met=ok,
+                    failures=failures_list,
+                    diagnostics=self._diagnostic_snapshot(diagnostic_report),
+                    diagnostics_file=str(diagnostics_path) if diagnostics_path is not None else None,
+                    strategy_path=str(strategy_path),
+                    code=code,
+                )
                 candidate_records.append(record)
                 successful_candidates.append(record)
 
