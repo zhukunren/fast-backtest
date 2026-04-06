@@ -929,6 +929,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/netvalue/positions.py` 已把 `cost_summary` attrs 写回边界收口到 `_attach_cost_summary()`，避免 `add_position_and_returns_cash()` 与 `add_position_and_returns_close_auto()` 继续重复维护“取末值净值 + 组装 summary dict + 写回 attrs”这段成本汇总收尾逻辑。
   - `tests/test_trade_return_consistency.py` 已补 focused guard：helper 会稳定记录 `buy_cnt/sell_cnt`、pre/post net value、cost_drag 与 `cost_rate_sum`，保持既有成本汇总口径不变。
   - 本批次继续只瘦身 `netvalue/positions` 里的成本汇总收尾边界，不新增 facade/pipeline 层、不改变净值曲线、trade_return 口径、JIT/非 JIT 路径或成本汇总语义。
+- `Batch 142` 已完成：
+  - `backtest/netvalue/positions.py` 已把从 `buy_price/sell_price` 反推执行标记的共享边界收口到 `_infer_exec_flags_from_trade_prices()`，避免 `_infer_exec_flags_close()` 与 `_infer_exec_flags_next_open()` 继续分别维护同一段价格列存在性与 `notna()` 推断逻辑。
+  - `tests/test_trade_return_consistency.py` 已补 focused guard：helper 会稳定从价格列返回布尔执行标记，并在缺少价格列时返回 `None`，保持后续方向/持仓回退分支契约不变。
+  - 本批次继续只瘦身 `netvalue/positions` 里的执行标记共享边界，不新增 facade/pipeline 层、不改变净值曲线、trade_return 口径、JIT/非 JIT 路径或成本汇总语义。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

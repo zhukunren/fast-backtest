@@ -2442,3 +2442,12 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：`python tools/perf_smoke.py` 首次受噪声影响超线，复跑后 `compare=0.096s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是 `netvalue/positions` 高风险线的第二批；当前收益来自把成本 summary 契约继续单点化，但 perf 噪声已提醒后续只应继续做同级、非热循环内部的小边界收口
+
+- 2026-04-06 Batch GZ completed
+  - `backtest/netvalue/positions.py` 已把从 `buy_price/sell_price` 反推执行标记的共享边界收口到 `_infer_exec_flags_from_trade_prices()`，避免 `_infer_exec_flags_close()` 与 `_infer_exec_flags_next_open()` 继续分别维护同一段价格列存在性与 `notna()` 推断逻辑
+  - `tests/test_trade_return_consistency.py` 已补 focused guard：helper 会稳定从价格列返回布尔执行标记，并在缺少价格列时返回 `None`；既有 next-open / close-jit / window-end / merge 回归继续覆盖后续方向/持仓回退契约不变
+  - 本轮没有改变净值曲线语义、没有新增 facade/pipeline 层、没有修改 trade_return 口径、JIT/非 JIT 路径或成本汇总规则；只是把 netvalue 主链里下一段重复的执行标记边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_trade_return_consistency.py tests/test_net_value_positions_next_open.py tests/test_net_value_positions_close_jit.py tests/test_window_end_next_open.py tests/test_segment_order.py tests/test_net_value_merge.py -q` -> `23 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.118s`，相对 baseline `0.108s` 仍在 `20%` 容差内通过
+  - 结论：这是 `netvalue/positions` 高风险线的第三批；当前收益仍然清晰，但继续往下如果只剩更细碎的推断样板，就已经逼近过度设计边界

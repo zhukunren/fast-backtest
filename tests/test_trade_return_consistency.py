@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 from backtest.netvalue.positions import (
     _apply_position_costs,
     _attach_cost_summary,
+    _infer_exec_flags_from_trade_prices,
     add_position_and_returns,
     add_position_and_returns_cash,
 )
@@ -173,6 +174,27 @@ def test_attach_cost_summary_records_counts_and_cost_drag():
     assert np.isclose(summary["net_value_post_cost"], 0.96, rtol=1e-12, atol=1e-12)
     assert np.isclose(summary["cost_drag"], 0.04, rtol=1e-12, atol=1e-12)
     assert np.isclose(summary["cost_rate_sum"], 0.04, rtol=1e-12, atol=1e-12)
+
+
+def test_infer_exec_flags_from_trade_prices_returns_boolean_masks():
+    df = pd.DataFrame(
+        {
+            "buy_price": [np.nan, 10.0, np.nan],
+            "sell_price": [np.nan, np.nan, 11.0],
+        }
+    )
+
+    inferred = _infer_exec_flags_from_trade_prices(df)
+
+    assert inferred is not None
+    buy_exec, sell_exec = inferred
+    assert buy_exec.tolist() == [False, True, False]
+    assert sell_exec.tolist() == [False, False, True]
+
+
+def test_infer_exec_flags_from_trade_prices_returns_none_without_price_columns():
+    inferred = _infer_exec_flags_from_trade_prices(pd.DataFrame({"close": [10.0]}))
+    assert inferred is None
 
 
 def main():

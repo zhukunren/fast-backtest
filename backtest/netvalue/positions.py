@@ -848,15 +848,22 @@ def _build_trade_return(
     return trade_return
 
 
+def _infer_exec_flags_from_trade_prices(df: pd.DataFrame) -> tuple[pd.Series, pd.Series] | None:
+    if "buy_price" not in df.columns or "sell_price" not in df.columns:
+        return None
+    buy_exec = pd.to_numeric(df["buy_price"], errors="coerce").notna()
+    sell_exec = pd.to_numeric(df["sell_price"], errors="coerce").notna()
+    return buy_exec, sell_exec
+
+
 def _infer_exec_flags_close(
     df: pd.DataFrame,
     *,
     allow_intraday: bool,
 ) -> tuple[pd.Series, pd.Series]:
-    if "buy_price" in df.columns and "sell_price" in df.columns:
-        buy_exec = pd.to_numeric(df["buy_price"], errors="coerce").notna()
-        sell_exec = pd.to_numeric(df["sell_price"], errors="coerce").notna()
-        return buy_exec, sell_exec
+    inferred = _infer_exec_flags_from_trade_prices(df)
+    if inferred is not None:
+        return inferred
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     entry = direction.shift(1).eq(DIRECTION_BUY)
     exit_ = direction.eq(DIRECTION_SELL)
@@ -870,10 +877,9 @@ def _infer_exec_flags_close(
 
 
 def _infer_exec_flags_next_open(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
-    if "buy_price" in df.columns and "sell_price" in df.columns:
-        buy_exec = pd.to_numeric(df["buy_price"], errors="coerce").notna()
-        sell_exec = pd.to_numeric(df["sell_price"], errors="coerce").notna()
-        return buy_exec, sell_exec
+    inferred = _infer_exec_flags_from_trade_prices(df)
+    if inferred is not None:
+        return inferred
     direction = normalize_direction_series(df[SIGNAL_COL_DIRECTION])
     prev_pos = df["position"].shift(1).fillna(0).astype(int)
     buy_exec = direction.shift(1).eq(DIRECTION_BUY) & (prev_pos == 0)
