@@ -849,6 +849,67 @@ def test_build_parallel_worker_cfg_normalizes_strategy_specific_paths():
     assert worker_cfg_a.paths.signal_data == worker_cfg_b.paths.signal_data
 
 
+def test_resolve_worker_price_cache_state_reuses_existing_proxy_for_same_signature():
+    class _FakeSharedCache:
+        def signature(self):
+            return (("AAA.SZ", "sig-a"),)
+
+        def slice_df(self, stock_code, start_date, end_date):
+            return None
+
+    cache = _FakeSharedCache()
+    existing_proxy = engine_batch_worker_module._WorkerSharedPriceCacheProxy(cache, max_entries=4)
+
+    worker_price_cache, next_proxy, next_key = engine_batch_worker_module._resolve_worker_price_cache_state(
+        cache,
+        worker_df_cache_limit=7,
+        shared_proxy=existing_proxy,
+        shared_proxy_key=(("AAA.SZ", "sig-a"),),
+    )
+
+    assert worker_price_cache is existing_proxy
+    assert next_proxy is existing_proxy
+    assert next_key == (("AAA.SZ", "sig-a"),)
+
+
+def test_resolve_worker_price_cache_state_clears_proxy_for_non_shared_cache():
+    worker_price_cache, next_proxy, next_key = engine_batch_worker_module._resolve_worker_price_cache_state(
+        {"AAA.SZ": object()},
+        worker_df_cache_limit=7,
+        shared_proxy=object(),
+        shared_proxy_key=(("AAA.SZ", "sig-a"),),
+    )
+
+    assert isinstance(worker_price_cache, dict)
+    assert next_proxy is None
+    assert next_key is None
+
+
+def test_build_batch_worker_params_copies_industry_map_and_resets_runtime_fields():
+    stock_industry_map = {"AAA.SZ": "计算机"}
+    params = engine_batch_worker_module._build_batch_worker_params(
+        start_time="20240101",
+        end_time="20240131",
+        trade_func=None,
+        compute_metrics=False,
+        return_payload=False,
+        return_status=True,
+        execution_policy=_make_policy(),
+        resolved_window=None,
+        aggregate_t1_stats=True,
+        offset_clamp_log=False,
+        cfg=_make_cfg(),
+        price_cache=None,
+        stock_industry_map=stock_industry_map,
+    )
+    stock_industry_map["BBB.SZ"] = "银行"
+
+    assert params["strategy"] is None
+    assert params["strategy_module_name"] is None
+    assert params["spec"] is None
+    assert params["stock_industry_map"] == {"AAA.SZ": "计算机"}
+
+
 def test_init_batch_worker_sets_only_static_worker_state():
     old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
     old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY

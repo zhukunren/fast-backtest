@@ -120,6 +120,65 @@ def _build_parallel_worker_cfg(cfg, *, fast_pipeline: bool, write_outputs: bool)
         return cfg
 
 
+def _resolve_worker_price_cache_state(
+    price_cache: object | None,
+    *,
+    worker_df_cache_limit: int | None,
+    shared_proxy: object | None,
+    shared_proxy_key: tuple[tuple[str, str], ...] | None,
+) -> tuple[object | None, object | None, tuple[tuple[str, str], ...] | None]:
+    worker_price_cache = price_cache
+    next_shared_proxy = None
+    next_shared_proxy_key = None
+    if hasattr(price_cache, "slice_df") and hasattr(price_cache, "signature"):
+        cache_key = price_cache.signature()
+        if shared_proxy is None or shared_proxy_key != cache_key:
+            shared_proxy = _WorkerSharedPriceCacheProxy(
+                price_cache,
+                max_entries=int(worker_df_cache_limit or 128),
+            )
+        next_shared_proxy = shared_proxy
+        next_shared_proxy_key = cache_key
+        worker_price_cache = shared_proxy
+    return worker_price_cache, next_shared_proxy, next_shared_proxy_key
+
+
+def _build_batch_worker_params(
+    *,
+    start_time: str,
+    end_time: str,
+    trade_func: callable | None,
+    compute_metrics: bool,
+    return_payload: bool,
+    return_status: bool,
+    execution_policy,
+    resolved_window,
+    aggregate_t1_stats: bool,
+    offset_clamp_log: bool,
+    cfg,
+    price_cache: object | None,
+    stock_industry_map: Mapping[str, object] | None,
+) -> dict[str, object]:
+    return {
+        "start_time": start_time,
+        "end_time": end_time,
+        "trade_func": trade_func,
+        "compute_metrics": compute_metrics,
+        "return_payload": return_payload,
+        "return_status": return_status,
+        "execution_policy": execution_policy,
+        "resolved_window": resolved_window,
+        "strategy_module_name": None,
+        "aggregate_t1_stats": aggregate_t1_stats,
+        "offset_clamp_log": offset_clamp_log,
+        "cfg": cfg,
+        "spec": None,
+        "price_cache": price_cache,
+        "stock_industry_map": dict(stock_industry_map or {}),
+        "strategy": None,
+    }
+
+
 def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None:
     """
     Ensure worker strategy/runtime state matches the current batch runtime key.
@@ -185,41 +244,35 @@ def _init_batch_worker(
     state is reset to be re-resolved by `_ensure_batch_worker_runtime()`.
     """
     global _BATCH_WORKER_PARAMS, _BATCH_WORKER_SHARED_PROXY, _BATCH_WORKER_SHARED_PROXY_KEY, _BATCH_WORKER_STRATEGY_KEY
-    worker_price_cache = price_cache
     if hasattr(pd.options.mode, "copy_on_write"):
         pd.options.mode.copy_on_write = True
-    if hasattr(price_cache, "slice_df") and hasattr(price_cache, "signature"):
-        cache_key = price_cache.signature()
-        if _BATCH_WORKER_SHARED_PROXY is None or _BATCH_WORKER_SHARED_PROXY_KEY != cache_key:
-            _BATCH_WORKER_SHARED_PROXY = _WorkerSharedPriceCacheProxy(
-                price_cache,
-                max_entries=int(worker_df_cache_limit or 128),
-            )
-            _BATCH_WORKER_SHARED_PROXY_KEY = cache_key
-        worker_price_cache = _BATCH_WORKER_SHARED_PROXY
-    else:
-        _BATCH_WORKER_SHARED_PROXY = None
-        _BATCH_WORKER_SHARED_PROXY_KEY = None
+    (
+        worker_price_cache,
+        _BATCH_WORKER_SHARED_PROXY,
+        _BATCH_WORKER_SHARED_PROXY_KEY,
+    ) = _resolve_worker_price_cache_state(
+        price_cache,
+        worker_df_cache_limit=worker_df_cache_limit,
+        shared_proxy=_BATCH_WORKER_SHARED_PROXY,
+        shared_proxy_key=_BATCH_WORKER_SHARED_PROXY_KEY,
+    )
 
     _BATCH_WORKER_STRATEGY_KEY = None
-    _BATCH_WORKER_PARAMS = {
-        "start_time": start_time,
-        "end_time": end_time,
-        "trade_func": trade_func,
-        "compute_metrics": compute_metrics,
-        "return_payload": return_payload,
-        "return_status": return_status,
-        "execution_policy": execution_policy,
-        "resolved_window": resolved_window,
-        "strategy_module_name": None,
-        "aggregate_t1_stats": aggregate_t1_stats,
-        "offset_clamp_log": offset_clamp_log,
-        "cfg": cfg,
-        "spec": None,
-        "price_cache": worker_price_cache,
-        "stock_industry_map": dict(stock_industry_map or {}),
-        "strategy": None,
-    }
+    _BATCH_WORKER_PARAMS = _build_batch_worker_params(
+        start_time=start_time,
+        end_time=end_time,
+        trade_func=trade_func,
+        compute_metrics=compute_metrics,
+        return_payload=return_payload,
+        return_status=return_status,
+        execution_policy=execution_policy,
+        resolved_window=resolved_window,
+        aggregate_t1_stats=aggregate_t1_stats,
+        offset_clamp_log=offset_clamp_log,
+        cfg=cfg,
+        price_cache=worker_price_cache,
+        stock_industry_map=stock_industry_map,
+    )
 
 
 def _run_batch_single_stock(
@@ -302,9 +355,11 @@ __all__ = [
     "_BATCH_WORKER_SHARED_PROXY_KEY",
     "_BATCH_WORKER_STRATEGY_KEY",
     "_WorkerSharedPriceCacheProxy",
+    "_build_batch_worker_params",
     "_build_parallel_worker_cfg",
     "_ensure_batch_worker_runtime",
     "_init_batch_worker",
+    "_resolve_worker_price_cache_state",
     "_run_batch_single_stock",
     "_run_batch_single_stock_worker",
     "_worker_df_cache_limit",

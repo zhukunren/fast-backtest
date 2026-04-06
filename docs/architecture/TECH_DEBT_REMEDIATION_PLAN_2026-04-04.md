@@ -821,6 +821,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/engine_batch.py` 已把批量回测启动前的 backend 选择与 threading guard 收口到 `_resolve_joblib_backend()`，避免主 orchestration 再内联维护环境变量读取、默认 backend 归一化、非 `slice_df` cache 的 threading 强制切换，以及 guard 回退判定。
   - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会稳定保留三类既有行为——`n_jobs<=1` 直接串行、mapping `price_cache` 触发默认 `loky -> threading`、显式 `threading` 且缺少可证明覆盖的 `price_cache` 时继续交由 guard 串行回退。
   - 本批次继续只收口 batch 并发前置判定链，不触碰 worker initargs、不修改 backend/guard 的既有语义，也不改变交易/净值/结果聚合行为。
+- `Batch 115` 已完成：
+  - `backtest/engine_batch_worker.py` 已把 `_init_batch_worker()` 里的共享 cache proxy 复用/清空逻辑收口到 `_resolve_worker_price_cache_state()`，并把静态 worker 参数字典装配收口到 `_build_batch_worker_params()`。
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会稳定保留三类既有行为——signature 不变时复用 shared proxy、非共享 cache 时清空 proxy 状态、worker 参数装配会复制 `stock_industry_map` 且继续把 runtime 相关字段初始化为 `None`。
+  - 本批次继续只瘦身 worker 初始化的静态状态装配边界，不修改 worker runtime reset、shared proxy signature 判定或单票回测调用语义。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

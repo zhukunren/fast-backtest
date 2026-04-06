@@ -2173,3 +2173,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.069s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是新中风险主线中“backend 选择 + guard 告警”分支的收口批次；下一步再继续评估 worker 参数装配与共享 proxy 复用边界
+
+- 2026-04-06 Batch FX completed
+  - `backtest/engine_batch_worker.py` 已把 `_init_batch_worker()` 里的共享 price cache proxy 复用/清空逻辑收口到 `_resolve_worker_price_cache_state()`，并把静态 worker 参数字典装配收口到 `_build_batch_worker_params()`，避免 worker 初始化继续把“共享代理复用边界 + 参数骨架构造”混在同一段全局状态赋值代码里
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会在 shared-cache signature 不变时复用既有 proxy，在非共享 cache 场景下清空 proxy 状态，并保证 worker 参数装配会复制 `stock_industry_map` 且继续把 `strategy/spec/strategy_module_name` 初始化为空
+  - 本轮没有改变 worker runtime reset 规则、没有修改 shared proxy 的 signature 判定、没有触碰 `backtest_one_stock()` 调用链；只是把 worker 初始化里的静态状态装配边界提炼成单点 helper，继续缩小 `_init_batch_worker()` 的职责面
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q -k "resolve_worker_price_cache_state or build_batch_worker_params or init_batch_worker or ensure_batch_worker_runtime or worker_shared_price_cache_proxy_reuses_slice or worker_df_cache_limit_scales_with_universe_size or build_parallel_worker_cfg_normalizes_strategy_specific_paths or uses_stable_loky_initargs_across_strategies"` -> `13 passed`；`python -m pytest tests/test_engine_batch_support.py -q` -> `23 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.068s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是新中风险主线中 worker 初始化边界的收口批次；下一步如继续推进，可评估 `engine_batch` / `engine_batch_worker` 之间剩余最重的参数转发与 runtime key 计算分支
