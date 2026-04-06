@@ -247,3 +247,32 @@ def test_iteration_engine_build_iteration_history_entry_preserves_selected_state
             {"candidate": 2, "status": "generation_error", "error": "boom"},
         ],
     }
+
+
+def test_iteration_engine_build_failed_run_result_updates_meta_and_returns_iteration_result(tmp_path):
+    engine = object.__new__(IterationEngine)
+    engine.logger = SimpleNamespace(warning=lambda *args, **kwargs: None)
+    run_dir = tmp_path / "run_001"
+    run_dir.mkdir()
+    meta = {"extra": {"status": "running"}}
+    iterations = [{"iteration": 1, "metrics": {"cum_return": 0.1}}]
+
+    with patch("ai.iteration_engine.write_run_metadata") as write_meta_mock:
+        result = engine._build_failed_run_result(
+            run_dir=run_dir,
+            meta=meta,
+            iterations=iterations,
+            best_iteration=2,
+            best_metrics={"cum_return": 0.2},
+        )
+
+    assert result.success is False
+    assert result.iterations == iterations
+    assert result.best_metrics == {"cum_return": 0.2}
+    assert result.best_iteration == 2
+    assert result.final_strategy_path is None
+    assert result.run_dir == run_dir
+    assert meta["extra"]["status"] == "failed"
+    assert meta["extra"]["best_iteration"] == 2
+    assert meta["extra"]["best_metrics"] == {"cum_return": 0.2}
+    write_meta_mock.assert_called_once_with(run_dir, meta, filename="run_meta.json")

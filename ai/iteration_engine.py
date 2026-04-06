@@ -287,6 +287,31 @@ class IterationEngine:
             "candidates": self._serialize_iteration_candidates(candidate_records),
         }
 
+    def _build_failed_run_result(
+        self,
+        *,
+        run_dir: Path,
+        meta: Dict[str, Any],
+        iterations: List[dict[str, Any]],
+        best_iteration: int,
+        best_metrics: Optional[dict[str, Any]],
+    ) -> IterationResult:
+        meta["extra"]["status"] = "failed"
+        meta["extra"]["best_iteration"] = best_iteration
+        meta["extra"]["best_metrics"] = best_metrics or {}
+        write_run_metadata(run_dir, meta, filename="run_meta.json")
+
+        self.logger.warning("迭代失败: run_id=%s best_iter=%s", run_dir.name, best_iteration)
+
+        return IterationResult(
+            success=False,
+            iterations=iterations,
+            best_metrics=best_metrics or {},
+            best_iteration=best_iteration,
+            final_strategy_path=None,
+            run_dir=run_dir,
+        )
+
     def run(
         self,
         request: str,
@@ -649,20 +674,12 @@ class IterationEngine:
                     elif isinstance(val, float):
                         print(f"  {key}: {val:.2f}")
 
-        meta["extra"]["status"] = "failed"
-        meta["extra"]["best_iteration"] = best_iteration
-        meta["extra"]["best_metrics"] = best_metrics or {}
-        write_run_metadata(run_dir, meta, filename="run_meta.json")
-
-        self.logger.warning("迭代失败: run_id=%s best_iter=%s", run_id, best_iteration)
-
-        return IterationResult(
-            success=False,
-            iterations=iterations,
-            best_metrics=best_metrics or {},
-            best_iteration=best_iteration,
-            final_strategy_path=None,
+        return self._build_failed_run_result(
             run_dir=run_dir,
+            meta=meta,
+            iterations=iterations,
+            best_iteration=best_iteration,
+            best_metrics=best_metrics,
         )
 
     def _candidate_temperature(
