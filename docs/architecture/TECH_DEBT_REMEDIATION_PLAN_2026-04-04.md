@@ -913,6 +913,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/allocation/allocator.py` 已把候选成功写回后的 group-cap 状态更新收口到 `_apply_assigned_candidate()`，避免 `_try_assign_slot_from_signals()` 继续同时维护 segment 写回、`group_assign_count` 递增与 relax 回补计数这组成功路径副作用。
   - `tests/test_allocator_progress.py` 已补 focused guard：helper 会在 group-cap 开启时稳定更新 `group_assign_count` 并返回 relax 计数增量，在 group-cap 关闭时继续只写 segment、不污染分组计数。
   - 本批次继续只瘦身 `allocator` 热路径里的成功写回边界，不新增约束层、不改变 `check_meta()` / `check_group()` fast path、strict/relax 语义、slot assignment 顺序或 segment 写回结果。
+- `Batch 138` 已完成：
+  - `backtest/engine_batch_worker.py` 已把 direct worker 模式下的基础 `trade_func` 固定到 `base_trade_func`，并让 `_resolve_batch_worker_strategy_state()` 在策略模块清空时恢复这条基线函数，避免 runtime 先加载策略后再回退 direct mode 时误复用上一次策略的 `trade_function`。
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会优先恢复 `base_trade_func` 而不是当前 `trade_func`，并在 runtime key 从模块态切回 direct mode 时继续 reset 旧 strategy 且写回 `strategy=None/trade_func=base_trade_func`。
+  - 本批次继续只瘦身 `engine_batch_worker` 里的 runtime fallback 状态边界，不新增并发框架层、不改变 shared proxy 复用、strategy reset 契约或单票回测执行语义。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

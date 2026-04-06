@@ -2403,3 +2403,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：`python tools/perf_smoke.py` 复跑后 `compare=0.081s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是 allocator 高风险线的第二批；当前收益来自把成功写回与 group-cap 计数契约继续单点化，但 perf 波动已提醒后续必须避免再把更细碎的热路径片段拆成过多 helper
+
+- 2026-04-06 Batch GV completed
+  - `backtest/engine_batch_worker.py` 已把 direct worker 模式下的基础 `trade_func` 固定到 `base_trade_func`，并让 `_resolve_batch_worker_strategy_state()` 在策略模块清空时恢复这条基线函数，避免 runtime 先加载策略后再回退 direct mode 时误复用上一次策略的 `trade_function`
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会优先恢复 `base_trade_func` 而不是当前 `trade_func`，并在 runtime key 从模块态切回 direct mode 时继续 reset 旧 strategy 且写回 `strategy=None/trade_func=base_trade_func`；`tests/test_engine_batch_support.py` 回归继续覆盖并发 guard 契约不变
+  - 本轮没有改变 shared proxy 复用、没有修改 strategy reset 契约、没有触碰单票回测执行语义；只是把 `engine_batch_worker` 里 direct-mode fallback 的基线函数边界继续冻结成单点状态契约
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q -k "base_trade_func or resolve_batch_worker_strategy_state or apply_batch_worker_runtime_state or require_batch_worker_params or build_batch_worker_run_kwargs or build_batch_worker_params or build_batch_worker_runtime_key or resolve_worker_price_cache_state or init_batch_worker or ensure_batch_worker_runtime or worker_shared_price_cache_proxy_reuses_slice or worker_df_cache_limit_scales_with_universe_size or build_parallel_worker_cfg_normalizes_strategy_specific_paths"` -> `18 passed, 35 deselected`；`python -m pytest tests/test_engine_batch_support.py -q` -> `23 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.090s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是本轮 `engine_batch_worker` 返扫批次；收益集中在冻结“策略态 -> direct mode”回退时的正确基线函数，不再继续扩展并发状态抽象

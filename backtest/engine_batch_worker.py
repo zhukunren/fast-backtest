@@ -162,6 +162,7 @@ def _build_batch_worker_params(
     return {
         "start_time": start_time,
         "end_time": end_time,
+        "base_trade_func": trade_func,
         "trade_func": trade_func,
         "compute_metrics": compute_metrics,
         "return_payload": return_payload,
@@ -225,7 +226,7 @@ def _resolve_batch_worker_strategy_state(
 ) -> tuple[object | None, object | None]:
     module_key = str(strategy_module_name or "").strip() or None
     strategy = None
-    trade_func = params.get("trade_func")
+    trade_func = params.get("base_trade_func", params.get("trade_func"))
     if module_key:
         strategy = load_strategy_cached(module_key)
         trade_func = getattr(strategy, "trade_function", None)

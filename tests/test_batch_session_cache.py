@@ -981,6 +981,7 @@ def test_build_batch_worker_params_copies_industry_map_and_resets_runtime_fields
     )
     stock_industry_map["BBB.SZ"] = "银行"
 
+    assert params["base_trade_func"] is None
     assert params["strategy"] is None
     assert params["strategy_module_name"] is None
     assert params["spec"] is None
@@ -1072,7 +1073,7 @@ def test_build_batch_worker_run_kwargs_preserves_worker_forwarding_contract():
 def test_resolve_batch_worker_strategy_state_reuses_existing_trade_func_without_module():
     base_trade_func = lambda df: df
     strategy, trade_func = engine_batch_worker_module._resolve_batch_worker_strategy_state(
-        {"trade_func": base_trade_func},
+        {"base_trade_func": base_trade_func, "trade_func": lambda df: "stale"},
         strategy_module_name=None,
     )
 
@@ -1112,6 +1113,42 @@ def test_apply_batch_worker_runtime_state_resets_previous_strategy_and_updates_r
     assert params["trade_func"] is next_strategy.trade_function
     assert params["strategy_module_name"] == "strategies.generated.alpha"
     assert observed_strategy_key == runtime_key
+
+
+def test_apply_batch_worker_runtime_state_restores_base_trade_func_when_module_clears():
+    base_trade_func = lambda df: ("base", df)
+    previous_strategy = SimpleNamespace(trade_function=lambda df: ("strategy", df))
+    runtime_key = (None, "20240101", "20240131", 0)
+    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    try:
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = ("strategies.generated.alpha", "20240101", "20240131", 0)
+        params = {
+            "base_trade_func": base_trade_func,
+            "strategy": previous_strategy,
+            "trade_func": previous_strategy.trade_function,
+        }
+        with patch("backtest.engine_batch_worker.reset_all") as reset_mock:
+            strategy, trade_func = engine_batch_worker_module._resolve_batch_worker_strategy_state(
+                params,
+                strategy_module_name=None,
+            )
+            engine_batch_worker_module._apply_batch_worker_runtime_state(
+                params,
+                runtime_key=runtime_key,
+                strategy_module_name=None,
+            )
+    finally:
+        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+
+    assert strategy is None
+    assert trade_func is base_trade_func
+    reset_mock.assert_called_once_with(
+        strategy=previous_strategy,
+        clear_strategy_cache=True,
+    )
+    assert params["strategy"] is None
+    assert params["trade_func"] is base_trade_func
+    assert params["strategy_module_name"] is None
 
 
 def test_init_batch_worker_sets_only_static_worker_state():
