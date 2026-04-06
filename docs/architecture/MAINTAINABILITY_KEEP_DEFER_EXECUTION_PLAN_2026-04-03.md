@@ -2451,3 +2451,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.118s`，相对 baseline `0.108s` 仍在 `20%` 容差内通过
   - 结论：这是 `netvalue/positions` 高风险线的第三批；当前收益仍然清晰，但继续往下如果只剩更细碎的推断样板，就已经逼近过度设计边界
+
+- 2026-04-06 Batch HA completed
+  - `backtest/signal/processor.py` 已把 `board_time_ok` 的“单板块预计算复用 / 多板块 strategy fallback / 缺少 `build_board_time_ok` 时回退并告警”边界收口到 `_resolve_board_timing_runtime()`，避免 `_apply_board_filters()` 继续直接维护这段板块时序兼容分支
+  - `tests/test_signal_processor_topn.py` 已补 focused guard：helper 会在单板块预计算场景下继续跳过 `resolve_strategy()`，并在多板块但策略缺少 builder 时稳定解析 strategy、输出告警并回退到预计算 `board_time_ok`；既有 signal processor 集成回归继续覆盖 TopN、precheck 与额外列契约不变
+  - 本轮没有改变 `board_time_ok` 复用语义、没有新增 facade/pipeline 层、没有修改 TopN 排序口径、信号预检或板块过滤结果；只是把 signal processor 里下一段 board timing fallback 分支提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_signal_processor_topn.py tests/test_signal_precheck.py tests/test_signal_payload_extra_columns.py tests/test_topn_signal_segments.py tests/test_no_signals.py -q` -> `23 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.128s`，相对 baseline `0.108s` 仍在 `20%` 容差内通过
+  - 结论：这是 `signal/processor` 的返扫批次；当前收益集中在冻结 board timing 兼容边界，同时继续不触碰 TopN 主排序与板块过滤语义

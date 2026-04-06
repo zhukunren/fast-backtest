@@ -933,6 +933,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/netvalue/positions.py` 已把从 `buy_price/sell_price` 反推执行标记的共享边界收口到 `_infer_exec_flags_from_trade_prices()`，避免 `_infer_exec_flags_close()` 与 `_infer_exec_flags_next_open()` 继续分别维护同一段价格列存在性与 `notna()` 推断逻辑。
   - `tests/test_trade_return_consistency.py` 已补 focused guard：helper 会稳定从价格列返回布尔执行标记，并在缺少价格列时返回 `None`，保持后续方向/持仓回退分支契约不变。
   - 本批次继续只瘦身 `netvalue/positions` 里的执行标记共享边界，不新增 facade/pipeline 层、不改变净值曲线、trade_return 口径、JIT/非 JIT 路径或成本汇总语义。
+- `Batch 143` 已完成：
+  - `backtest/signal/processor.py` 已把 `board_time_ok` 的“单板块预计算复用 / 多板块 strategy fallback / 缺少 `build_board_time_ok` 时回退并告警”边界收口到 `_resolve_board_timing_runtime()`，避免 `_apply_board_filters()` 继续直接维护这段板块时序兼容分支。
+  - `tests/test_signal_processor_topn.py` 已补 focused guard：helper 会在单板块预计算场景下继续跳过 `resolve_strategy()`，并在多板块但策略缺少 builder 时稳定解析 strategy、输出告警并回退到预计算 `board_time_ok`。
+  - 本批次继续只瘦身 `signal/processor` 里的 board timing 兼容边界，不新增 facade/pipeline 层、不改变 `board_time_ok` 复用语义、TopN 排序口径或板块过滤结果。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

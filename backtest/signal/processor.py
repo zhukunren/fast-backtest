@@ -139,6 +139,33 @@ def _resolve_index_timing_mask(
     )
 
 
+def _resolve_board_timing_runtime(
+    df_temp: pd.DataFrame,
+    *,
+    board_codes: list[str],
+    spec,
+    strategy=None,
+    trade_func=None,
+    cfg=None,
+    logger=None,
+) -> tuple[bool, object | None, object | None]:
+    has_precomputed_board_time = "board_time_ok" in df_temp.columns
+    reuse_precomputed_board_time = has_precomputed_board_time and len(board_codes) <= 1
+    strategy_obj = strategy
+    build_board_time_ok = None
+    if spec.use_board_timing and not reuse_precomputed_board_time:
+        strategy_obj = _resolve_strategy_for_signal_filters(
+            strategy=strategy,
+            trade_func=trade_func,
+            cfg=cfg,
+        )
+        build_board_time_ok = getattr(strategy_obj, "build_board_time_ok", None)
+        if has_precomputed_board_time and build_board_time_ok is None:
+            log_warn("检测到多板块且仅有单列 board_time_ok，将按单列回退处理，建议策略提供 build_board_time_ok。", logger)
+            reuse_precomputed_board_time = True
+    return reuse_precomputed_board_time, strategy_obj, build_board_time_ok
+
+
 def _apply_board_filters(
     df_temp: pd.DataFrame,
     *,
@@ -160,22 +187,15 @@ def _apply_board_filters(
         return df_temp
 
     date_series = df_temp[COL_TRADE_DATE]
-    # 单列 board_time_ok 仅能表达单板块时序；多板块场景优先逐板块重算并做 OR 聚合。
-    # 若策略未提供 build_board_time_ok，为兼容历史策略仍复用单列并给出告警。
-    has_precomputed_board_time = "board_time_ok" in df_temp.columns
-    reuse_precomputed_board_time = has_precomputed_board_time and len(board_codes) <= 1
-
-    build_board_time_ok = None
-    if spec.use_board_timing and not reuse_precomputed_board_time:
-        strategy_obj = _resolve_strategy_for_signal_filters(
-            strategy=strategy,
-            trade_func=trade_func,
-            cfg=cfg,
-        )
-        build_board_time_ok = getattr(strategy_obj, "build_board_time_ok", None)
-        if has_precomputed_board_time and build_board_time_ok is None:
-            log_warn("检测到多板块且仅有单列 board_time_ok，将按单列回退处理，建议策略提供 build_board_time_ok。", logger)
-            reuse_precomputed_board_time = True
+    reuse_precomputed_board_time, strategy_obj, build_board_time_ok = _resolve_board_timing_runtime(
+        df_temp,
+        board_codes=board_codes,
+        spec=spec,
+        strategy=strategy,
+        trade_func=trade_func,
+        cfg=cfg,
+        logger=logger,
+    )
 
     # require_board_member=False 时，最终过滤只与“日期是否至少一个板块 time_ok=True”有关。
     # 先在日维度聚合可显著降低 395*行数 的布尔运算。

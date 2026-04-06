@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.signal.processor import _resolve_index_timing_mask, run_signal_pipeline
+from backtest.signal.processor import _resolve_board_timing_runtime, _resolve_index_timing_mask, run_signal_pipeline
 from core.exceptions import DataValidationError
 
 
@@ -264,6 +264,55 @@ def test_resolve_index_timing_mask_builds_time_ok_and_returns_resolved_strategy(
     assert timing_ok.tolist() == [True]
     assert isinstance(strategy_obj, _TimingStrategy)
     assert apply_mock.call_count == 1
+
+
+def test_resolve_board_timing_runtime_reuses_single_board_precomputed_flag_without_strategy_resolution():
+    df_temp = pd.DataFrame({"board_time_ok": ["1"]})
+    spec = _make_spec(use_board_timing=True, board_index_codes=("BK001",))
+
+    with patch(
+        "backtest.signal.processor.resolve_strategy",
+        side_effect=AssertionError("resolve_strategy should not be called"),
+    ):
+        reuse_precomputed, strategy_obj, build_board_time_ok = _resolve_board_timing_runtime(
+            df_temp,
+            board_codes=["BK001"],
+            spec=spec,
+            strategy="existing-strategy",
+            trade_func=None,
+            cfg=_make_cfg(),
+        )
+
+    assert reuse_precomputed is True
+    assert strategy_obj == "existing-strategy"
+    assert build_board_time_ok is None
+
+
+def test_resolve_board_timing_runtime_warns_and_falls_back_to_precomputed_for_multi_board_without_builder():
+    df_temp = pd.DataFrame({"board_time_ok": [True]})
+    spec = _make_spec(use_board_timing=True, board_index_codes=("BK001", "BK002"))
+    resolve_calls: list[str] = []
+    strategy_obj = SimpleNamespace()
+
+    with patch(
+        "backtest.signal.processor.resolve_strategy",
+        side_effect=lambda **kwargs: resolve_calls.append("resolve") or strategy_obj,
+    ):
+        with patch("backtest.signal.processor.log_warn") as warn_mock:
+            reuse_precomputed, resolved_strategy, build_board_time_ok = _resolve_board_timing_runtime(
+                df_temp,
+                board_codes=["BK001", "BK002"],
+                spec=spec,
+                strategy=None,
+                trade_func=None,
+                cfg=_make_cfg(),
+            )
+
+    assert resolve_calls == ["resolve"]
+    assert reuse_precomputed is True
+    assert resolved_strategy is strategy_obj
+    assert build_board_time_ok is None
+    assert "board_time_ok" in str(warn_mock.call_args.args[0])
 
 
 def test_run_signal_pipeline_resolves_strategy_when_index_timing_needs_build_time_ok():
