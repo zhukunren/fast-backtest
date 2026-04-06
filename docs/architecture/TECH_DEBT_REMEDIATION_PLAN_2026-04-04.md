@@ -12,7 +12,7 @@
 - 本轮低风险清债主线已完成尾扫并归档。
 - 本文现同时承担两类角色：审计结论记录，以及这条低风险执行线的归档/延期清单。
 - 后续若继续处理剩余大债，应另开新执行线，不再沿用本文继续做边际收益很低的微型提炼。
-- 当前高风险主线已切换为 `backtest/netvalue/positions.py` 净值/成本收尾边界收口；原则仍然是不新增 facade/pipeline 层、不触碰既有净值、trade_return 与成本汇总语义、每批都要有 targeted regression + smoke。
+- 当前高风险主线已切换为 `strategies/strategy_loader.py` 安全与静态校验边界收口；原则仍然是不新增 facade/plugin 层、不触碰既有动态加载入口与行为级验证分工、每批都要有 targeted regression + smoke。
 
 ---
 
@@ -937,6 +937,11 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/signal/processor.py` 已把 `board_time_ok` 的“单板块预计算复用 / 多板块 strategy fallback / 缺少 `build_board_time_ok` 时回退并告警”边界收口到 `_resolve_board_timing_runtime()`，避免 `_apply_board_filters()` 继续直接维护这段板块时序兼容分支。
   - `tests/test_signal_processor_topn.py` 已补 focused guard：helper 会在单板块预计算场景下继续跳过 `resolve_strategy()`，并在多板块但策略缺少 builder 时稳定解析 strategy、输出告警并回退到预计算 `board_time_ok`。
   - 本批次继续只瘦身 `signal/processor` 里的 board timing 兼容边界，不新增 facade/pipeline 层、不改变 `board_time_ok` 复用语义、TopN 排序口径或板块过滤结果。
+- `Batch 144` 已完成：
+  - `strategies/strategy_loader.py` 已把 `ALLOW_UNSAFE_STRATEGY_PATH` 解析收口到 `_allow_unsafe_strategy_path_enabled()`，并把仓库内路径判定收口到 `_is_repo_scoped_strategy_path()` / `_is_path_within_root()`；路径安全检查不再依赖脆弱的字符串前缀匹配，避免 sibling 目录仅因共享前缀而被误判为仓库内路径。
+  - `validate_strategy()` 现已补显式 `STRATEGY_META` 类型守卫：静态契约校验会先要求 `STRATEGY_META` 为 `dict`，避免损坏策略模块把 `None`/其他类型带进后续字段校验时报出不稳定异常。
+  - `tests/test_strategy_loader_contract.py` 已补 focused guard：共享前缀但仓库外的 sibling 路径在未 opt-in 时会继续被拒绝；`STRATEGY_META=None` 会稳定报出静态契约错误而不是落入后续类型异常。
+  - 本批次继续只瘦身 `strategy_loader` 的安全与静态校验边界，不新增 facade/plugin 层、不改变动态加载入口、行为级验证分工或外部路径 opt-in 语义。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

@@ -12,7 +12,7 @@
 - 延期高抽象、高框架化、会明显增加复杂度的改造。
 - 热路径与主执行链优先保持稳定，不为“看起来更分层”而新增层级。
 - 截至 2026-04-06，本轮低风险技术债清扫已完成尾扫并归档；后续只保留计划跟踪，不再继续做边际收益很低的微型提炼。
-- 当前高风险主线已切换为 `backtest/netvalue/positions.py` 净值/成本收尾边界收口；目标是继续缩短头寸收益链里的成本应用与收尾分支，但不新增新的 façade / pipeline 层，不改变既有净值、trade_return 与成本汇总语义，也不牺牲默认性能边界。
+- 当前高风险主线已切换为 `strategies/strategy_loader.py` 安全与静态校验边界收口；目标是继续缩短策略加载链里的路径安全判定与静态契约守卫，但不新增新的 façade / plugin 层，不改变既有动态加载入口与行为级验证分工，也不牺牲默认性能边界。
 
 ---
 
@@ -2461,3 +2461,12 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.128s`，相对 baseline `0.108s` 仍在 `20%` 容差内通过
   - 结论：这是 `signal/processor` 的返扫批次；当前收益集中在冻结 board timing 兼容边界，同时继续不触碰 TopN 主排序与板块过滤语义
+
+- 2026-04-06 Batch HB completed
+  - 已切换到新的高风险主线：`strategies/strategy_loader.py` 安全与静态校验边界收口；`strategy_loader.py` 已把 `ALLOW_UNSAFE_STRATEGY_PATH` 解析收口到 `_allow_unsafe_strategy_path_enabled()`，并把仓库内路径判定收口到 `_is_repo_scoped_strategy_path()` / `_is_path_within_root()`；路径安全检查不再依赖脆弱的字符串前缀匹配，避免 sibling 目录仅因共享前缀而被误判为仓库内路径
+  - `validate_strategy()` 现已补显式 `STRATEGY_META` 类型守卫：静态契约校验会先要求 `STRATEGY_META` 为 `dict`，避免损坏策略模块把 `None`/其他类型带进后续字段校验时报出不稳定异常；`tests/test_strategy_loader_contract.py` 已补 focused guard 覆盖 sibling 路径拒绝与非 dict meta 报错
+  - 本轮没有改变动态加载入口、没有新增 facade/plugin 层、没有修改外部路径 opt-in 语义，也没有把行为级验证塞回 loader；只是把 strategy loader 里安全判定与静态 meta 守卫边界提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_strategy_loader_contract.py tests/test_import_boundaries.py tests/test_tool_entrypoints.py -q` -> `47 passed`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.127s`，相对 baseline `0.108s` 仍在 `20%` 容差内通过
+  - 结论：这是 `strategy_loader` 高风险线的起始批次；当前收益来自把路径安全与静态 meta 契约固定下来，同时继续保持 loader 轻量、不回流行为级验证

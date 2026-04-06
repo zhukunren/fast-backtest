@@ -124,6 +124,38 @@ def test_load_strategy_allows_external_path_with_explicit_opt_in(caplog: pytest.
     assert "loading_strategy_outside_repo" in caplog.text
 
 
+def test_load_strategy_rejects_sibling_path_that_only_shares_string_prefix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_root = tmp_path / "repo"
+    fake_root.mkdir()
+    sibling_dir = tmp_path / "repo_clone"
+    sibling_dir.mkdir()
+    strategy_path = sibling_dir / "external_strategy.py"
+    _write_base_strategy_file(strategy_path)
+
+    monkeypatch.chdir(fake_root)
+
+    with temporary_env({"ALLOW_UNSAFE_STRATEGY_PATH": None}, reload_config=False):
+        with pytest.raises(PermissionError, match="ALLOW_UNSAFE_STRATEGY_PATH=1"):
+            load_strategy(str(strategy_path))
+
+
+def test_load_strategy_rejects_non_dict_strategy_meta(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "invalid_meta_strategy.py"
+    strategy_path.write_text(
+        "from __future__ import annotations\n\n"
+        "import pandas as pd\n\n"
+        "from strategies.base import BaseStrategy\n\n"
+        "class Strategy(BaseStrategy):\n"
+        "    STRATEGY_META = None\n\n"
+        "    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:\n"
+        "        return df.assign(score=1.0)\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="STRATEGY_META 必须为 dict"):
+        load_strategy(str(strategy_path))
+
+
 def test_load_strategy_does_not_execute_trade_function_during_contract_validation(tmp_path: Path) -> None:
     strategy_path = tmp_path / "no_behavior_validation_during_load.py"
     strategy_path.write_text(
