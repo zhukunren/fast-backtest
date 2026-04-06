@@ -12,7 +12,7 @@
 - 本轮低风险清债主线已完成尾扫并归档。
 - 本文现同时承担两类角色：审计结论记录，以及这条低风险执行线的归档/延期清单。
 - 后续若继续处理剩余大债，应另开新执行线，不再沿用本文继续做边际收益很低的微型提炼。
-- 当前新开启的中风险主线为 `engine_batch` / worker 并发回退链收口；原则仍然是不新增并发框架层、不触碰交易/净值语义、每批都要有 targeted regression + smoke。
+- 当前新开启的高风险主线为 `ai/iteration_engine.py` 单文件编排收口；原则仍然是不新增 AI 框架层、不触碰回测/约束/诊断语义、每批都要有 targeted regression + smoke。
 
 ---
 
@@ -873,6 +873,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `data/market_data.py` 已把两条本地 fallback 入口边界同时收口到 `_try_read_local_thsindex_daily()` 与 `_try_read_local_ohlcv_frame()`，避免 `read_thsindex_daily_from_mysql()` 与 `read_ohlcv_from_mysql()` 继续在主流程里散落维护“先全量读取本地 CSV，再做别名归一化/列投影”的同类契约。
   - `tests/test_read_thsindex_fallback.py` 与 `tests/test_read_ohlcv_fallback.py` 已补 focused guard：两个 helper 都会继续以 `columns=None` 调用底层本地读取入口，并在拿到本地结果后分别复用 `_finalize_ths_index_daily_frame()`、`_finalize_ohlcv_frame()` 做既有输出收口。
   - 本批次继续只瘦身 THS index / OHLCV 的本地 fallback 入口边界，不修改本地 CSV 优先级、不改变 MySQL probe/探测顺序、不触碰 volume 回退链或最终 DataFrame 规范化结果。
+- `Batch 128` 已完成：
+  - `ai/iteration_engine.py` 已把候选生成运行时解析收口到 `_resolve_candidate_generation_runtime()`，并把“串行/线程池生成候选代码并收集错误”的编排边界收口到 `_generate_iteration_candidates()`，避免 `run()` 继续同时内联维护候选数封顶、worker 归一化和线程池生成分支。
+  - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续把请求值裁剪到 `MAX_ALLOWED_CANDIDATES`，稳定约束生成 worker 上界，并在候选生成阶段按 candidate 索引保留成功结果与异常文本。
+  - 本批次继续只瘦身 `IterationEngine.run()` 里的候选生成 orchestration 边界，不新增 AI 框架层、不改变温度分布、回测执行、质量门槛、约束判断或成功策略落盘语义。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

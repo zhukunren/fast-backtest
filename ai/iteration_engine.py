@@ -109,6 +109,83 @@ class IterationEngine:
         self.logger = get_logger("ai_iteration")
         self.iter_logger = IterationLogger(self.logger)
 
+    def _resolve_candidate_generation_runtime(
+        self,
+        cfg,
+        *,
+        candidate_count: Optional[int],
+        candidate_gen_workers: Optional[int],
+    ) -> Tuple[int, int]:
+        cfg_candidate_count = max(1, int(getattr(cfg.ai, "candidates_per_iter", 1)))
+        resolved_candidate_count = max(1, int(candidate_count or cfg_candidate_count))
+        if resolved_candidate_count > MAX_ALLOWED_CANDIDATES:
+            self.logger.warning(
+                "candidate_count capped: requested=%s capped=%s",
+                resolved_candidate_count,
+                MAX_ALLOWED_CANDIDATES,
+            )
+            resolved_candidate_count = MAX_ALLOWED_CANDIDATES
+
+        cfg_workers = max(0, int(getattr(cfg.ai, "candidate_gen_workers", 0)))
+        if candidate_gen_workers is None:
+            resolved_workers = cfg_workers
+        else:
+            resolved_workers = max(0, int(candidate_gen_workers))
+        if resolved_workers <= 0:
+            resolved_workers = min(resolved_candidate_count, 4)
+        else:
+            resolved_workers = min(resolved_workers, resolved_candidate_count)
+        return resolved_candidate_count, resolved_workers
+
+    def _generate_iteration_candidates(
+        self,
+        *,
+        request: str,
+        constraints: List[Constraint],
+        prev_code: Optional[str],
+        prev_metrics: Optional[dict],
+        failures: Optional[list[str]],
+        iteration: int,
+        base_temp: float,
+        candidate_count: int,
+        candidate_gen_workers: int,
+    ) -> dict[int, dict[str, Any]]:
+        generated: dict[int, dict[str, Any]] = {}
+
+        def _generate_one(candidate_idx: int) -> dict[str, Any]:
+            temp = self._candidate_temperature(base_temp, candidate_idx, candidate_count)
+            code = self.generator.generate(
+                request,
+                constraints,
+                prev_code=prev_code,
+                prev_metrics=prev_metrics,
+                failures=failures,
+                iteration=iteration,
+                temperature=temp,
+            )
+            return {"code": code, "temperature": temp}
+
+        if candidate_count <= 1 or candidate_gen_workers <= 1:
+            for cand_idx in range(1, candidate_count + 1):
+                try:
+                    generated[cand_idx] = _generate_one(cand_idx)
+                except Exception as e:
+                    generated[cand_idx] = {"error": str(e)}
+            return generated
+
+        with ThreadPoolExecutor(max_workers=candidate_gen_workers) as pool:
+            future_map = {
+                pool.submit(_generate_one, cand_idx): cand_idx
+                for cand_idx in range(1, candidate_count + 1)
+            }
+            for fut in as_completed(future_map):
+                cand_idx = future_map[fut]
+                try:
+                    generated[cand_idx] = fut.result()
+                except Exception as e:
+                    generated[cand_idx] = {"error": str(e)}
+        return generated
+
     def run(
         self,
         request: str,
@@ -155,24 +232,11 @@ class IterationEngine:
 
         cfg = get_config()
         run_fast_pipeline = bool(cfg.run.fast_pipeline)
-        cfg_candidate_count = max(1, int(getattr(cfg.ai, "candidates_per_iter", 1)))
-        candidate_count = max(1, int(candidate_count or cfg_candidate_count))
-        if candidate_count > MAX_ALLOWED_CANDIDATES:
-            self.logger.warning(
-                "candidate_count capped: requested=%s capped=%s",
-                candidate_count,
-                MAX_ALLOWED_CANDIDATES,
-            )
-            candidate_count = MAX_ALLOWED_CANDIDATES
-
-        cfg_workers = max(0, int(getattr(cfg.ai, "candidate_gen_workers", 0)))
-        if candidate_gen_workers is None:
-            candidate_gen_workers = cfg_workers
-        candidate_gen_workers = max(0, int(candidate_gen_workers))
-        if candidate_gen_workers <= 0:
-            candidate_gen_workers = min(candidate_count, 4)
-        else:
-            candidate_gen_workers = min(candidate_gen_workers, candidate_count)
+        candidate_count, candidate_gen_workers = self._resolve_candidate_generation_runtime(
+            cfg,
+            candidate_count=candidate_count,
+            candidate_gen_workers=candidate_gen_workers,
+        )
 
         meta = build_run_metadata(
             cfg,
@@ -237,39 +301,17 @@ class IterationEngine:
             cand_root.mkdir(parents=True, exist_ok=True)
 
             base_temp = float(getattr(self.generator, "temperature", 0.2))
-            generated: dict[int, dict[str, Any]] = {}
-
-            def _generate_one(candidate_idx: int) -> dict[str, Any]:
-                temp = self._candidate_temperature(base_temp, candidate_idx, candidate_count)
-                code = self.generator.generate(
-                    request,
-                    constraints,
-                    prev_code=prev_code,
-                    prev_metrics=prev_metrics,
-                    failures=failures,
-                    iteration=i,
-                    temperature=temp,
-                )
-                return {"code": code, "temperature": temp}
-
-            if candidate_count <= 1 or candidate_gen_workers <= 1:
-                for cand_idx in range(1, candidate_count + 1):
-                    try:
-                        generated[cand_idx] = _generate_one(cand_idx)
-                    except Exception as e:
-                        generated[cand_idx] = {"error": str(e)}
-            else:
-                with ThreadPoolExecutor(max_workers=candidate_gen_workers) as pool:
-                    future_map = {
-                        pool.submit(_generate_one, cand_idx): cand_idx
-                        for cand_idx in range(1, candidate_count + 1)
-                    }
-                    for fut in as_completed(future_map):
-                        cand_idx = future_map[fut]
-                        try:
-                            generated[cand_idx] = fut.result()
-                        except Exception as e:
-                            generated[cand_idx] = {"error": str(e)}
+            generated = self._generate_iteration_candidates(
+                request=request,
+                constraints=constraints,
+                prev_code=prev_code,
+                prev_metrics=prev_metrics,
+                failures=failures,
+                iteration=i,
+                base_temp=base_temp,
+                candidate_count=candidate_count,
+                candidate_gen_workers=candidate_gen_workers,
+            )
 
             candidate_records: list[dict[str, Any]] = []
             successful_candidates: list[dict[str, Any]] = []

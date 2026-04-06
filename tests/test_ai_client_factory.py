@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from ai.client_factory import build_llm_client
-from ai.iteration_engine import IterationEngine
+from ai.iteration_engine import IterationEngine, MAX_ALLOWED_CANDIDATES
 from ai.openai_client import OpenAIClient
 from ai.qwen_client import QwenClient
 from config import AIConfig
@@ -70,3 +72,60 @@ def test_iteration_engine_candidate_temperature_spread(tmp_path):
     assert 0.0 <= t1 <= 0.95
     assert 0.0 <= t2 <= 0.95
     assert 0.0 <= t3 <= 0.95
+
+
+def test_iteration_engine_resolve_candidate_generation_runtime_caps_and_bounds(tmp_path):
+    engine = IterationEngine(
+        _DummyClient(),
+        template_path=Path("strategies/templates/template.py"),
+        output_base_dir=tmp_path / "ai_runs",
+    )
+    cfg = SimpleNamespace(
+        ai=SimpleNamespace(
+            candidates_per_iter=MAX_ALLOWED_CANDIDATES + 5,
+            candidate_gen_workers=0,
+        )
+    )
+
+    with patch.object(engine.logger, "warning") as warning_mock:
+        candidate_count, candidate_gen_workers = engine._resolve_candidate_generation_runtime(
+            cfg,
+            candidate_count=None,
+            candidate_gen_workers=MAX_ALLOWED_CANDIDATES + 3,
+        )
+
+    assert candidate_count == MAX_ALLOWED_CANDIDATES
+    assert candidate_gen_workers == MAX_ALLOWED_CANDIDATES
+    warning_mock.assert_called_once()
+
+
+def test_iteration_engine_generate_iteration_candidates_collects_errors_by_candidate(tmp_path):
+    engine = IterationEngine(
+        _DummyClient(),
+        template_path=Path("strategies/templates/template.py"),
+        output_base_dir=tmp_path / "ai_runs",
+    )
+
+    def _fake_generate(request, constraints, **kwargs):
+        _ = request, constraints
+        temperature = float(kwargs["temperature"])
+        if temperature > 0.25:
+            raise RuntimeError("boom")
+        return f"code@{temperature:.2f}"
+
+    engine.generator = SimpleNamespace(generate=_fake_generate)
+    generated = engine._generate_iteration_candidates(
+        request="make strategy",
+        constraints=[],
+        prev_code=None,
+        prev_metrics=None,
+        failures=None,
+        iteration=2,
+        base_temp=0.2,
+        candidate_count=3,
+        candidate_gen_workers=2,
+    )
+
+    assert generated[1]["code"] == "code@0.12"
+    assert generated[2]["code"] == "code@0.20"
+    assert generated[3]["error"] == "boom"

@@ -12,7 +12,7 @@
 - 延期高抽象、高框架化、会明显增加复杂度的改造。
 - 热路径与主执行链优先保持稳定，不为“看起来更分层”而新增层级。
 - 截至 2026-04-06，本轮低风险技术债清扫已完成尾扫并归档；后续只保留计划跟踪，不再继续做边际收益很低的微型提炼。
-- 新开启的中风险主线优先处理 `backtest/engine_batch.py` / `backtest/engine_batch_worker.py` 并发回退链；目标是继续瘦身 batch orchestration，但不触碰交易/净值语义，也不新增新的并发框架层。
+- 新开启的高风险主线优先处理 `ai/iteration_engine.py` 单文件编排债；目标是继续瘦身 AI 迭代 orchestration，但不新增新的 AI 框架层，不改回测/约束/诊断语义，也不牺牲默认性能边界。
 
 ---
 
@@ -2303,3 +2303,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.094s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这条“数据源入口 / local-MySQL 回退契约”主线在低风险范围内已接近收口完成；继续往下大多只剩更细碎的样板提取，已经逼近过度设计区，应在这里停线，把更大的数据层债务继续留在计划里而不是继续打散成噪音提交
+
+- 2026-04-06 Batch GL completed
+  - 已切换到新的高风险主线：`ai/iteration_engine.py` 单文件编排债；`IterationEngine` 已把候选生成运行时解析收口到 `_resolve_candidate_generation_runtime()`，并把“串行/线程池生成候选代码并收集错误”的编排边界收口到 `_generate_iteration_candidates()`，避免 `run()` 继续同时内联维护候选数封顶、worker 归一化和线程池生成分支
+  - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续把请求值裁剪到 `MAX_ALLOWED_CANDIDATES`，稳定约束生成 worker 上界，并在候选生成阶段按 candidate 索引保留成功结果与异常文本；`tests/test_iteration_engine_quality_gates.py` 与 `tests/test_ai_web_jobs.py` 回归继续覆盖质量门槛和 Web job 编排契约不变
+  - 本轮没有改变温度分布、没有修改回测执行或质量门槛判断、没有触碰成功策略落盘/失败反馈语义；只是把 `run()` 里最外层的一段候选生成 orchestration 边界提炼成单点 helper，作为高风险主线的第一批
+  - 本轮 targeted regression：`python -m pytest tests/test_ai_client_factory.py tests/test_iteration_engine_quality_gates.py tests/test_ai_web_jobs.py -q` -> `16 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.094s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是高风险清债线的起始批次；当前收益来自先把 `IterationEngine.run()` 的候选生成边界单点化，同时严格不碰 AI 主循环语义，后续如继续应只沿同一文件内的 orchestration 片段小步收口
