@@ -841,6 +841,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/allocation/allocator.py` 已把候选股票在热路径中的 `price_df -> price_meta -> trade_date/window` 可分配判定收口到 `_resolve_assignable_price_meta()`，避免 `_try_assign_slot_from_signals()` 继续直接维护缺行情、窗口越界与 `next_open` 无 next_bar 的整段前置检查。
   - `tests/test_allocator_progress.py` 已补 focused guard：helper 会在合法 `next_open` 候选上稳定返回 `meta/idx/window_last_idx`，在末根 bar 的 `next_open` 场景继续返回 `no_next_bar`，并保持“缺行情禁放行时 fail-fast、允许缺行情时降级为 missing_price skip”的既有契约。
   - 本批次继续只瘦身 allocator 热路径里的候选可分配判定边界，不修改 group-cap 语义、`check_meta()` / `check_group()` fast path、slot assignment 顺序或 segment 写回行为。
+- `Batch 120` 已完成：
+  - `backtest/allocation/allocator.py` 已把 trade-day 派生运行时结构装配收口到 `_build_trade_day_runtime()`，统一生成 `next_date_map`、`trade_days_np`、`trade_day_index`、`full_window_end_np` 与 `avail_by_day_idx`，避免 `build_trade_segments()` 继续直接维护这段日历运行时初始化样板。
+  - `tests/test_allocator_progress.py` 已补 focused guard：helper 会继续保留稳定的 next-date 映射与 numpy day-index，并把 `full_window_end_ts` 归一到日期粒度的 `ns` 时间戳。
+  - 本批次继续只瘦身 allocator 前置 runtime 装配边界，不修改日循环调度、slot revisit 规则、group-cap 语义或热路径分配结果。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

@@ -2223,3 +2223,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.086s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是新的 `allocator` 中风险主线的第一批；当前收益来自把热路径候选预检边界单点化，同时 perf 仍在安全区，后续若继续可再评估剩余局部判定链是否还有类似收益
+
+- 2026-04-06 Batch GC completed
+  - `backtest/allocation/allocator.py` 已把 trade-day 派生运行时结构装配收口到 `_build_trade_day_runtime()`，统一生成 `next_date_map`、`trade_days_np`、`trade_day_index`、`full_window_end_np` 与 `avail_by_day_idx`，避免 `build_trade_segments()` 继续直接维护这段日历运行时初始化样板
+  - `tests/test_allocator_progress.py` 已补 focused guard：helper 会继续保留稳定的 next-date 映射与 numpy day-index，并把 `full_window_end_ts` 归一到日期粒度的 `ns` 时间戳；已有 `_resolve_assignable_price_meta()` 守卫与 allocator 集成回归继续覆盖不变
+  - 本轮没有改变日循环调度、没有修改 slot revisit 规则、没有触碰 group-cap strict/relax、`check_meta()` / `check_group()` fast path 或 segment 写回行为；只是把 allocator 前置 runtime 装配边界继续提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_allocator_progress.py tests/test_allocator_group_cap.py tests/test_allocator_empty_reentry_mode.py tests/test_allocator_slot_assignment_mode.py tests/test_trading_allocator_basic.py tests/test_window_end_next_open.py tests/test_slot_cash_regressions.py -q` -> `33 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.105s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是新的 `allocator` 中风险主线里仍然收益明确的一批前置 runtime 收口；当前 perf 仍在容差内，但余量已收窄，后续如继续应更谨慎优先选择“主循环外”的剩余重复边界

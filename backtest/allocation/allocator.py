@@ -382,6 +382,25 @@ def _resolve_assignable_price_meta(
     return meta, idx, last_allowed_idx, None
 
 
+def _build_trade_day_runtime(
+    *,
+    trade_days: list[pd.Timestamp],
+    full_window_end_ts: pd.Timestamp,
+) -> tuple[
+    dict[pd.Timestamp, pd.Timestamp],
+    np.ndarray,
+    dict[np.datetime64, int],
+    np.datetime64,
+    list[list[int]],
+]:
+    next_date_map = {trade_days[i]: trade_days[i + 1] for i in range(len(trade_days) - 1)}
+    trade_days_np = np.array(trade_days, dtype="datetime64[ns]")
+    trade_day_index = {trade_days_np[i]: i for i in range(len(trade_days_np))}
+    full_window_end_np = np.datetime64(pd.Timestamp(full_window_end_ts).normalize(), "ns")
+    avail_by_day_idx: list[list[int]] = [[] for _ in range(len(trade_days_np))]
+    return next_date_map, trade_days_np, trade_day_index, full_window_end_np, avail_by_day_idx
+
+
 def _log_group_cap_summary(
     *,
     diversify_group_by: str,
@@ -682,12 +701,16 @@ def build_trade_segments(
     else:
         signals_by_date = _build_signal_records_by_date(stock_df)
 
-    next_date_map = {trade_days[i]: trade_days[i + 1] for i in range(len(trade_days) - 1)}
-
-    # Pre-convert trade_days to numpy datetime64 for fast comparison in main loop
-    trade_days_np = np.array(trade_days, dtype="datetime64[ns]")
-    trade_day_index = {trade_days_np[i]: i for i in range(len(trade_days_np))}
-    full_window_end_np = np.datetime64(full_window_end_ts, "ns")
+    (
+        next_date_map,
+        trade_days_np,
+        trade_day_index,
+        full_window_end_np,
+        avail_by_day_idx,
+    ) = _build_trade_day_runtime(
+        trade_days=trade_days,
+        full_window_end_ts=full_window_end_ts,
+    )
 
     num_j = int(spec.portfolio_num_j)
     num_i = int(spec.portfolio_num_i)
@@ -733,7 +756,6 @@ def build_trade_segments(
         price_meta_cache[code] = meta
         return meta
 
-    avail_by_day_idx: list[list[int]] = [[] for _ in range(len(trade_days_np))]
     _prime_slot_schedule(
         rows_list=rows_list,
         trade_day_index=trade_day_index,

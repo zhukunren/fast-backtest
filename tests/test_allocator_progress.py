@@ -3,8 +3,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 
-from backtest.allocation.allocator import _resolve_assignable_price_meta, _should_show_progress
+from backtest.allocation.allocator import (
+    _build_trade_day_runtime,
+    _resolve_assignable_price_meta,
+    _should_show_progress,
+)
 from core.exceptions import PriceDataError
 
 
@@ -99,3 +104,22 @@ def test_resolve_assignable_price_meta_downgrades_price_errors_when_missing_data
     assert idx is None
     assert last_allowed_idx is None
     assert skip_reason == "missing_price"
+
+
+def test_build_trade_day_runtime_preserves_next_date_map_and_normalized_end_marker() -> None:
+    trade_days = [
+        pd.Timestamp("2024-01-02"),
+        pd.Timestamp("2024-01-03"),
+        pd.Timestamp("2024-01-05"),
+    ]
+
+    next_date_map, trade_days_np, trade_day_index, full_window_end_np, avail_by_day_idx = _build_trade_day_runtime(
+        trade_days=trade_days,
+        full_window_end_ts=pd.Timestamp("2024-01-05 15:00:00"),
+    )
+
+    assert next_date_map[trade_days[0]] == trade_days[1]
+    assert trade_day_index[np.datetime64("2024-01-03", "ns")] == 1
+    assert full_window_end_np == np.datetime64("2024-01-05", "ns")
+    assert len(avail_by_day_idx) == 3
+    assert avail_by_day_idx == [[], [], []]
