@@ -102,6 +102,43 @@ def _coerce_precomputed_flag_mask(
     )
 
 
+def _resolve_index_timing_mask(
+    df_temp: pd.DataFrame,
+    *,
+    strategy=None,
+    trade_func=None,
+    cfg=None,
+) -> tuple[pd.Series, object | None]:
+    if "time_ok" in df_temp.columns:
+        return (
+            _coerce_precomputed_flag_mask(
+                df_temp["time_ok"],
+                column_name="time_ok",
+            ),
+            strategy,
+        )
+
+    strategy_obj = _resolve_strategy_for_signal_filters(
+        strategy=strategy,
+        trade_func=trade_func,
+        cfg=cfg,
+    )
+    build_time_ok = getattr(strategy_obj, "build_time_ok", None)
+    if build_time_ok is None:
+        raise AttributeError("策略模块缺少 build_time_ok，无法在汇总后应用择时过滤。")
+    from core.market_timing import apply_timing_filter
+
+    return (
+        apply_timing_filter(
+            df_temp,
+            build_time_ok=build_time_ok,
+            use_index_timing=True,
+            apply_filter=True,
+        ),
+        strategy_obj,
+    )
+
+
 def _apply_board_filters(
     df_temp: pd.DataFrame,
     *,
@@ -312,28 +349,12 @@ def _prepare_buy_signal_pool(
 
     strategy_obj = strategy
     if spec.use_index_timing:
-        if "time_ok" in df_temp.columns:
-            timing_ok = _coerce_precomputed_flag_mask(
-                df_temp["time_ok"],
-                column_name="time_ok",
-            )
-        else:
-            strategy_obj = _resolve_strategy_for_signal_filters(
-                strategy=strategy,
-                trade_func=trade_func,
-                cfg=cfg,
-            )
-            build_time_ok = getattr(strategy_obj, "build_time_ok", None)
-            if build_time_ok is None:
-                raise AttributeError("策略模块缺少 build_time_ok，无法在汇总后应用择时过滤。")
-            from core.market_timing import apply_timing_filter
-
-            timing_ok = apply_timing_filter(
-                df_temp,
-                build_time_ok=build_time_ok,
-                use_index_timing=True,
-                apply_filter=True,
-            )
+        timing_ok, strategy_obj = _resolve_index_timing_mask(
+            df_temp,
+            strategy=strategy_obj,
+            trade_func=trade_func,
+            cfg=cfg,
+        )
         removed = len(df_temp) - int(timing_ok.sum())
         df_temp = df_temp.loc[timing_ok]
         log_info(f"指数择时过滤：移除 {removed} 条 time_ok=False 的买入信号，剩余 {len(df_temp)} 条。", logger)

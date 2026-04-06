@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.signal.processor import run_signal_pipeline
+from backtest.signal.processor import _resolve_index_timing_mask, run_signal_pipeline
 from core.exceptions import DataValidationError
 
 
@@ -217,6 +217,53 @@ def test_run_signal_pipeline_skips_strategy_resolution_when_filters_do_not_need_
 
     assert result.topn_df is not None
     assert result.topn_df["stock_code"].tolist() == ["AAA.SZ"]
+
+
+def test_resolve_index_timing_mask_reuses_precomputed_column_without_strategy_resolution():
+    df_temp = pd.DataFrame({"time_ok": ["false"]})
+
+    with patch(
+        "backtest.signal.processor.resolve_strategy",
+        side_effect=AssertionError("resolve_strategy should not be called"),
+    ):
+        timing_ok, strategy_obj = _resolve_index_timing_mask(
+            df_temp,
+            strategy="existing-strategy",
+            trade_func=None,
+            cfg=_make_cfg(),
+        )
+
+    assert timing_ok.tolist() == [False]
+    assert strategy_obj == "existing-strategy"
+
+
+def test_resolve_index_timing_mask_builds_time_ok_and_returns_resolved_strategy():
+    df_temp = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")]})
+    resolve_calls: list[str] = []
+
+    class _TimingStrategy:
+        def build_time_ok(self, _code=None):
+            return True
+
+    with patch(
+        "backtest.signal.processor.resolve_strategy",
+        side_effect=lambda **kwargs: resolve_calls.append("resolve") or _TimingStrategy(),
+    ):
+        with patch(
+            "core.market_timing.apply_timing_filter",
+            side_effect=lambda payload, **kwargs: pd.Series(True, index=payload.index),
+        ) as apply_mock:
+            timing_ok, strategy_obj = _resolve_index_timing_mask(
+                df_temp,
+                strategy=None,
+                trade_func=None,
+                cfg=_make_cfg(),
+            )
+
+    assert resolve_calls == ["resolve"]
+    assert timing_ok.tolist() == [True]
+    assert isinstance(strategy_obj, _TimingStrategy)
+    assert apply_mock.call_count == 1
 
 
 def test_run_signal_pipeline_resolves_strategy_when_index_timing_needs_build_time_ok():

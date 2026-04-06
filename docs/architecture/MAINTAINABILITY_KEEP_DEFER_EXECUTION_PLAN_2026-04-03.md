@@ -12,7 +12,7 @@
 - 延期高抽象、高框架化、会明显增加复杂度的改造。
 - 热路径与主执行链优先保持稳定，不为“看起来更分层”而新增层级。
 - 截至 2026-04-06，本轮低风险技术债清扫已完成尾扫并归档；后续只保留计划跟踪，不再继续做边际收益很低的微型提炼。
-- 当前高风险主线已切换为 `backtest/allocation/allocator.py` 热路径约束收口；目标是继续缩短 slot 分配主循环里的候选预检链，但不新增新的约束层/管线层，不改变 `check_meta()` / `check_group()` fast path，也不牺牲默认性能边界。
+- 当前高风险主线已切换为 `backtest/signal/processor.py` 时序过滤兼容边界收口；目标是继续缩短汇总后 TopN 过滤链里的 strategy fallback 分支，但不新增新的 façade / pipeline 层，不改变既有 `time_ok` / `board_time_ok` 复用语义，也不牺牲默认性能边界。
 
 ---
 
@@ -2413,3 +2413,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.090s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是本轮 `engine_batch_worker` 返扫批次；收益集中在冻结“策略态 -> direct mode”回退时的正确基线函数，不再继续扩展并发状态抽象
+
+- 2026-04-06 Batch GW completed
+  - 已切换到新的高风险主线：`backtest/signal/processor.py` 时序过滤兼容边界收口；signal processor 已把指数择时的“预计算 `time_ok` 复用 / strategy fallback 解析 / `apply_timing_filter()` 调用”收口到 `_resolve_index_timing_mask()`，避免 `_prepare_buy_signal_pool()` 继续直接串写这段时序过滤兼容分支
+  - `tests/test_signal_processor_topn.py` 已补 focused guard：helper 会在已有 `time_ok` 列时继续跳过 `resolve_strategy()`，并在缺少 `time_ok` 时稳定解析策略、调用 `apply_timing_filter()` 且把解析出的 strategy 对象回传给后续板块过滤链复用；既有 signal processor 集成回归继续覆盖 TopN、precheck 与额外列契约不变
+  - 本轮没有改变 `time_ok` 复用语义、没有新增 facade/pipeline 层、没有修改 TopN 排序口径、信号预检或后续 `board_time_ok` 过滤行为；只是把 signal processor 里最直接的一段 index timing fallback 分支提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_signal_processor_topn.py tests/test_signal_precheck.py tests/test_signal_payload_extra_columns.py tests/test_topn_signal_segments.py tests/test_no_signals.py -q` -> `21 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.089s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是 `signal/processor` 高风险线的起始批次；当前收益来自把 index timing 兼容路径单点化，同时仍然严格不碰 TopN 主排序与板块过滤语义

@@ -12,7 +12,7 @@
 - 本轮低风险清债主线已完成尾扫并归档。
 - 本文现同时承担两类角色：审计结论记录，以及这条低风险执行线的归档/延期清单。
 - 后续若继续处理剩余大债，应另开新执行线，不再沿用本文继续做边际收益很低的微型提炼。
-- 当前高风险主线已切换为 `backtest/allocation/allocator.py` 热路径约束收口；原则仍然是不新增约束 pipeline/manager 层、不触碰 slot assignment 语义、每批都要有 targeted regression + smoke。
+- 当前高风险主线已切换为 `backtest/signal/processor.py` 时序过滤兼容边界收口；原则仍然是不新增 facade/pipeline 层、不触碰既有 `time_ok` / `board_time_ok` 复用语义、每批都要有 targeted regression + smoke。
 
 ---
 
@@ -917,6 +917,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/engine_batch_worker.py` 已把 direct worker 模式下的基础 `trade_func` 固定到 `base_trade_func`，并让 `_resolve_batch_worker_strategy_state()` 在策略模块清空时恢复这条基线函数，避免 runtime 先加载策略后再回退 direct mode 时误复用上一次策略的 `trade_function`。
   - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会优先恢复 `base_trade_func` 而不是当前 `trade_func`，并在 runtime key 从模块态切回 direct mode 时继续 reset 旧 strategy 且写回 `strategy=None/trade_func=base_trade_func`。
   - 本批次继续只瘦身 `engine_batch_worker` 里的 runtime fallback 状态边界，不新增并发框架层、不改变 shared proxy 复用、strategy reset 契约或单票回测执行语义。
+- `Batch 139` 已完成：
+  - `backtest/signal/processor.py` 已把指数择时的“预计算 `time_ok` 复用 / strategy fallback 解析 / `apply_timing_filter` 调用”收口到 `_resolve_index_timing_mask()`，避免 `_prepare_buy_signal_pool()` 继续直接串写这段时序过滤兼容分支。
+  - `tests/test_signal_processor_topn.py` 已补 focused guard：helper 会在已有 `time_ok` 列时继续跳过 `resolve_strategy()`，并在缺少 `time_ok` 时稳定解析策略、调用 `apply_timing_filter()` 且把解析出的 strategy 对象回传给后续板块过滤链复用。
+  - 本批次继续只瘦身 `signal/processor` 里的 index timing 兼容边界，不新增 facade/pipeline 层、不改变 `time_ok` 复用语义、TopN 排序口径或后续 `board_time_ok` 过滤行为。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 
