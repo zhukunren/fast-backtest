@@ -885,6 +885,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `ai/iteration_engine.py` 已把成功候选的结果落盘与 metadata 更新收口到 `_persist_success_candidate()`，避免 `run()` 继续直接维护 success 目录创建、策略/metrics/diagnostics 写盘和 `run_meta.json` 更新的整段成功收尾逻辑。
   - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续写出最终策略文件、复用候选 diagnostics 文件内容，并稳定更新 `meta.extra.status/best_iteration/best_metrics/best_candidate` 后调用 `write_run_metadata()`。
   - 本批次继续只瘦身 `IterationEngine.run()` 里的成功收尾 orchestration 边界，不新增 AI 框架层、不改变成功候选选择语义、diagnostics 优先级或最终 `IterationResult` 返回结构。
+- `Batch 131` 已完成：
+  - `ai/iteration_engine.py` 已把 iteration history 条目组装与候选记录序列化收口到 `_build_iteration_history_entry()` 与 `_serialize_iteration_candidates()`，避免 `run()` 继续在“成功/失败两条分支”里重复内联维护同一份 history payload 结构。
+  - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续只去掉候选记录里的 `code` 字段，并稳定保留 iteration、selected candidate、failures 与 metrics 的既有 history 形状。
+  - 本批次继续只瘦身 `IterationEngine.run()` 里的 history 组装边界，不新增 AI 框架层、不改变 iteration 记录结构、失败分支 payload 或成功分支 history 选择语义。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

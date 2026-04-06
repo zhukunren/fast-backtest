@@ -260,6 +260,33 @@ class IterationEngine:
         write_run_metadata(run_dir, meta, filename="run_meta.json")
         return final_path
 
+    def _serialize_iteration_candidates(
+        self,
+        candidate_records: List[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        return [{k: v for k, v in rec.items() if k not in {"code"}} for rec in candidate_records]
+
+    def _build_iteration_history_entry(
+        self,
+        *,
+        iteration: int,
+        candidate_count: int,
+        selected_candidate: Optional[int],
+        metrics: Dict[str, Any],
+        constraints_met: bool,
+        failures: list[str],
+        candidate_records: List[dict[str, Any]],
+    ) -> dict[str, Any]:
+        return {
+            "iteration": iteration,
+            "candidate_count": candidate_count,
+            "selected_candidate": selected_candidate,
+            "metrics": metrics,
+            "constraints_met": constraints_met,
+            "failures": failures,
+            "candidates": self._serialize_iteration_candidates(candidate_records),
+        }
+
     def run(
         self,
         request: str,
@@ -549,18 +576,15 @@ class IterationEngine:
                 prev_metrics = None
                 failures = fallback_failures
                 iterations.append(
-                    {
-                        "iteration": i,
-                        "candidate_count": candidate_count,
-                        "selected_candidate": None,
-                        "metrics": {},
-                        "constraints_met": False,
-                        "failures": fallback_failures,
-                        "candidates": [
-                            {k: v for k, v in rec.items() if k not in {"code"}}
-                            for rec in candidate_records
-                        ],
-                    }
+                    self._build_iteration_history_entry(
+                        iteration=i,
+                        candidate_count=candidate_count,
+                        selected_candidate=None,
+                        metrics={},
+                        constraints_met=False,
+                        failures=fallback_failures,
+                        candidate_records=candidate_records,
+                    )
                 )
                 continue
 
@@ -572,18 +596,15 @@ class IterationEngine:
 
             history_rec = winner or selected
             iterations.append(
-                {
-                    "iteration": i,
-                    "candidate_count": candidate_count,
-                    "selected_candidate": history_rec["candidate"],
-                    "metrics": history_rec["metrics"],
-                    "constraints_met": history_rec["constraints_met"],
-                    "failures": history_rec["failures"],
-                    "candidates": [
-                        {k: v for k, v in rec.items() if k not in {"code"}}
-                        for rec in candidate_records
-                    ],
-                }
+                self._build_iteration_history_entry(
+                    iteration=i,
+                    candidate_count=candidate_count,
+                    selected_candidate=history_rec["candidate"],
+                    metrics=history_rec["metrics"],
+                    constraints_met=history_rec["constraints_met"],
+                    failures=history_rec["failures"],
+                    candidate_records=candidate_records,
+                )
             )
 
             if winner is not None:

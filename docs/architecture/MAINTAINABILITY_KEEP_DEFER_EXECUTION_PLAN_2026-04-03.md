@@ -2333,3 +2333,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.118s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这批仍然属于“同文件内收尾边界单点化”的高风险安全推进方式；后续如继续，应优先看 iteration history 组装或最终失败收尾这种剩余收尾片段，避免开始跨文件拆分 `IterationEngine`
+
+- 2026-04-06 Batch GO completed
+  - `ai/iteration_engine.py` 已把 iteration history 条目组装与候选记录序列化收口到 `_build_iteration_history_entry()` 与 `_serialize_iteration_candidates()`，避免 `run()` 继续在“成功/失败两条分支”里重复内联维护同一份 history payload 结构
+  - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续只去掉候选记录里的 `code` 字段，并稳定保留 iteration、selected candidate、failures 与 metrics 的既有 history 形状；`tests/test_iteration_engine_quality_gates.py` 与 `tests/test_ai_web_jobs.py` 回归继续覆盖质量门槛和 Web job 编排契约不变
+  - 本轮没有改变 iteration 记录结构、没有修改失败分支 payload、没有触碰成功分支 history 选择语义；只是把 `run()` 里的 history 组装边界提炼成单点 helper，继续沿同一高风险主线小步收口
+  - 本轮 targeted regression：`python -m pytest tests/test_ai_client_factory.py tests/test_iteration_engine_quality_gates.py tests/test_ai_web_jobs.py -q` -> `21 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.074s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这批仍然属于“同文件内 history 收口”的安全推进方式；后续若继续，应优先看最终失败收尾或候选执行记录构造这类剩余片段，避免抽象扩散到 `IterationEngine` 之外
