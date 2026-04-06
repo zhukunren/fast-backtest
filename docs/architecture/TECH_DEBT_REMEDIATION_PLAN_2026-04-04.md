@@ -12,7 +12,7 @@
 - 本轮低风险清债主线已完成尾扫并归档。
 - 本文现同时承担两类角色：审计结论记录，以及这条低风险执行线的归档/延期清单。
 - 后续若继续处理剩余大债，应另开新执行线，不再沿用本文继续做边际收益很低的微型提炼。
-- 当前高风险主线已切换为 `backtest/signal/processor.py` 时序过滤兼容边界收口；原则仍然是不新增 facade/pipeline 层、不触碰既有 `time_ok` / `board_time_ok` 复用语义、每批都要有 targeted regression + smoke。
+- 当前高风险主线已切换为 `backtest/netvalue/positions.py` 净值/成本收尾边界收口；原则仍然是不新增 facade/pipeline 层、不触碰既有净值、trade_return 与成本汇总语义、每批都要有 targeted regression + smoke。
 
 ---
 
@@ -921,6 +921,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/signal/processor.py` 已把指数择时的“预计算 `time_ok` 复用 / strategy fallback 解析 / `apply_timing_filter` 调用”收口到 `_resolve_index_timing_mask()`，避免 `_prepare_buy_signal_pool()` 继续直接串写这段时序过滤兼容分支。
   - `tests/test_signal_processor_topn.py` 已补 focused guard：helper 会在已有 `time_ok` 列时继续跳过 `resolve_strategy()`，并在缺少 `time_ok` 时稳定解析策略、调用 `apply_timing_filter()` 且把解析出的 strategy 对象回传给后续板块过滤链复用。
   - 本批次继续只瘦身 `signal/processor` 里的 index timing 兼容边界，不新增 facade/pipeline 层、不改变 `time_ok` 复用语义、TopN 排序口径或后续 `board_time_ok` 过滤行为。
+- `Batch 140` 已完成：
+  - `backtest/netvalue/positions.py` 已把 next-open / signal-close 两条收益链共用的“成本率写回 + trade_return 成本近似修正”收口到 `_apply_position_costs()`，避免 `add_position_and_returns()`、`add_position_and_returns_close()` 与 `add_position_and_returns_close_auto()` 继续分别维护同一段成本收尾逻辑。
+  - `tests/test_trade_return_consistency.py` 已补 focused guard：helper 在成本关闭时会稳定 short-circuit 且不生成 `cost_rate`，在成本开启时会继续一致地重算 `daily_return/net_value/trade_return`。
+  - 本批次继续只瘦身 `netvalue/positions` 里的成本收尾边界，不新增 facade/pipeline 层、不改变净值曲线、trade_return 口径、JIT/非 JIT 路径或成本汇总语义。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

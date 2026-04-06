@@ -248,6 +248,30 @@ def _apply_trade_return_cost_approx(
     return out
 
 
+def _apply_position_costs(
+    df: pd.DataFrame,
+    *,
+    buy_exec: pd.Series,
+    sell_exec: pd.Series,
+    cfg,
+) -> pd.DataFrame:
+    if not is_cost_enabled(cfg):
+        return df
+    df = _apply_costs_rate(
+        df,
+        buy_exec=buy_exec,
+        sell_exec=sell_exec,
+        cfg=cfg,
+    )
+    df["trade_return"] = _apply_trade_return_cost_approx(
+        df["trade_return"],
+        buy_exec=buy_exec,
+        sell_exec=sell_exec,
+        cfg=cfg,
+    )
+    return df
+
+
 def _calc_order_costs(
     *,
     qty: int,
@@ -695,14 +719,8 @@ def add_position_and_returns(
     if apply_costs:
         if cfg is None:
             raise ConfigurationError("add_position_and_returns 需要显式传入 cfg（当 apply_costs=True）。")
-        df = _apply_costs_rate(
+        df = _apply_position_costs(
             df,
-            buy_exec=buy_exec_ser,
-            sell_exec=sell_exec_ser,
-            cfg=cfg,
-        )
-        df["trade_return"] = _apply_trade_return_cost_approx(
-            df["trade_return"],
             buy_exec=buy_exec_ser,
             sell_exec=sell_exec_ser,
             cfg=cfg,
@@ -1066,14 +1084,12 @@ def add_position_and_returns_close_auto(
         out = add_position_and_returns(df, execution_policy=policy, apply_costs=False, cfg=cfg)
         buy_exec, sell_exec = _infer_exec_flags_next_open(out)
         pre_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
-        if is_cost_enabled(cfg):
-            out = _apply_costs_rate(out, buy_exec=buy_exec, sell_exec=sell_exec, cfg=cfg)
-            out["trade_return"] = _apply_trade_return_cost_approx(
-                out["trade_return"],
-                buy_exec=buy_exec,
-                sell_exec=sell_exec,
-                cfg=cfg,
-            )
+        out = _apply_position_costs(
+            out,
+            buy_exec=buy_exec,
+            sell_exec=sell_exec,
+            cfg=cfg,
+        )
         post_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
         out.attrs["cost_summary"] = _build_cost_summary(
             out,
@@ -1107,14 +1123,12 @@ def add_position_and_returns_close_auto(
 
     buy_exec, sell_exec = _infer_exec_flags_close(out, allow_intraday=allow_intraday)
     pre_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
-    if is_cost_enabled(cfg):
-        out = _apply_costs_rate(out, buy_exec=buy_exec, sell_exec=sell_exec, cfg=cfg)
-        out["trade_return"] = _apply_trade_return_cost_approx(
-            out["trade_return"],
-            buy_exec=buy_exec,
-            sell_exec=sell_exec,
-            cfg=cfg,
-        )
+    out = _apply_position_costs(
+        out,
+        buy_exec=buy_exec,
+        sell_exec=sell_exec,
+        cfg=cfg,
+    )
     post_nv = _safe_last_value(out["net_value"]) if "net_value" in out.columns else np.nan
     out.attrs["cost_summary"] = _build_cost_summary(
         out,
@@ -1185,9 +1199,8 @@ def add_position_and_returns_close(
     )
 
     if apply_costs:
-        df = _apply_costs_rate(df, buy_exec=buy_exec_ser, sell_exec=sell_exec_ser, cfg=cfg)
-        df["trade_return"] = _apply_trade_return_cost_approx(
-            df["trade_return"],
+        df = _apply_position_costs(
+            df,
             buy_exec=buy_exec_ser,
             sell_exec=sell_exec_ser,
             cfg=cfg,

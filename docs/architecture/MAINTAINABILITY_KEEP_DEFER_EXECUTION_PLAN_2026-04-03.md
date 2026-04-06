@@ -12,7 +12,7 @@
 - 延期高抽象、高框架化、会明显增加复杂度的改造。
 - 热路径与主执行链优先保持稳定，不为“看起来更分层”而新增层级。
 - 截至 2026-04-06，本轮低风险技术债清扫已完成尾扫并归档；后续只保留计划跟踪，不再继续做边际收益很低的微型提炼。
-- 当前高风险主线已切换为 `backtest/signal/processor.py` 时序过滤兼容边界收口；目标是继续缩短汇总后 TopN 过滤链里的 strategy fallback 分支，但不新增新的 façade / pipeline 层，不改变既有 `time_ok` / `board_time_ok` 复用语义，也不牺牲默认性能边界。
+- 当前高风险主线已切换为 `backtest/netvalue/positions.py` 净值/成本收尾边界收口；目标是继续缩短头寸收益链里的成本应用与收尾分支，但不新增新的 façade / pipeline 层，不改变既有净值、trade_return 与成本汇总语义，也不牺牲默认性能边界。
 
 ---
 
@@ -2423,3 +2423,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：`python tools/perf_smoke.py` -> `compare=0.089s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是 `signal/processor` 高风险线的起始批次；当前收益来自把 index timing 兼容路径单点化，同时仍然严格不碰 TopN 主排序与板块过滤语义
+
+- 2026-04-06 Batch GX completed
+  - 已切换到新的高风险主线：`backtest/netvalue/positions.py` 净值/成本收尾边界收口；`positions.py` 已把 next-open / signal-close 两条收益链共用的“成本率写回 + trade_return 成本近似修正”收口到 `_apply_position_costs()`，避免 `add_position_and_returns()`、`add_position_and_returns_close()` 与 `add_position_and_returns_close_auto()` 继续分别维护同一段成本收尾逻辑
+  - `tests/test_trade_return_consistency.py` 已补 focused guard：helper 在成本关闭时会稳定 short-circuit 且不生成 `cost_rate`，在成本开启时会继续一致地重算 `daily_return/net_value/trade_return`；既有 next-open / close-jit / window-end / merge 回归继续覆盖净值与成本汇总契约不变
+  - 本轮没有改变净值曲线语义、没有新增 facade/pipeline 层、没有修改 trade_return 口径、JIT/非 JIT 路径或成本汇总规则；只是把 netvalue 主链里重复的成本收尾片段提炼成单点 helper
+  - 本轮 targeted regression：`python -m pytest tests/test_trade_return_consistency.py tests/test_net_value_positions_next_open.py tests/test_net_value_positions_close_jit.py tests/test_window_end_next_open.py tests/test_segment_order.py tests/test_net_value_merge.py -q` -> `20 passed`
+  - 固定切片核验：`python tools/check_topn_slice.py --date 2025-05-16 --top 10` -> `Rows for 2025-05-16: 9`
+  - 必跑验证：`python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：`python tools/perf_smoke.py` 首次受噪声影响超线，复跑后 `compare=0.087s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是 `netvalue/positions` 高风险线的起始批次；当前收益来自把成本收尾契约单点化，同时继续保持净值主链与成本汇总结果稳定

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.netvalue.positions import add_position_and_returns, add_position_and_returns_cash
+from backtest.netvalue.positions import _apply_position_costs, add_position_and_returns, add_position_and_returns_cash
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
 
 
@@ -69,6 +69,78 @@ def _fake_cfg():
         performance=performance,
         run=run,
     )
+
+
+def _cost_cfg():
+    cfg = _fake_cfg()
+    cfg.transaction_cost = SimpleNamespace(
+        enable=True,
+        commission_rate=0.01,
+        stamp_duty_rate=0.0,
+        slippage_bps=0.0,
+        min_commission=0.0,
+        include_buy_commission=True,
+        include_sell_commission=True,
+    )
+    return cfg
+
+
+def test_apply_position_costs_short_circuits_when_disabled():
+    df = pd.DataFrame(
+        {
+            "daily_return": [0.1],
+            "net_value": [1.1],
+            "trade_return": [0.2],
+        }
+    )
+    buy_exec = pd.Series([True], dtype=bool)
+    sell_exec = pd.Series([False], dtype=bool)
+
+    out = _apply_position_costs(
+        df,
+        buy_exec=buy_exec,
+        sell_exec=sell_exec,
+        cfg=_fake_cfg(),
+    )
+
+    assert out is df
+    assert "cost_rate" not in out.columns
+    assert out["trade_return"].tolist() == [0.2]
+
+
+def test_apply_position_costs_updates_daily_return_net_value_and_trade_return():
+    df = pd.DataFrame(
+        {
+            "daily_return": [0.10, 0.05],
+            "net_value": [1.10, 1.155],
+            "trade_return": [np.nan, 0.20],
+        }
+    )
+    buy_exec = pd.Series([True, False], dtype=bool)
+    sell_exec = pd.Series([False, True], dtype=bool)
+
+    out = _apply_position_costs(
+        df.copy(),
+        buy_exec=buy_exec,
+        sell_exec=sell_exec,
+        cfg=_cost_cfg(),
+    )
+
+    assert np.allclose(out["cost_rate"].to_numpy(dtype="float64"), np.array([0.01, 0.01]))
+    assert np.allclose(
+        out["daily_return"].to_numpy(dtype="float64"),
+        np.array([0.089, 0.0395], dtype="float64"),
+        rtol=1e-12,
+        atol=1e-12,
+    )
+    assert np.allclose(
+        out["net_value"].to_numpy(dtype="float64"),
+        np.array([1.089, 1.1320155], dtype="float64"),
+        rtol=1e-12,
+        atol=1e-12,
+    )
+    assert np.isnan(out["trade_return"].iloc[0])
+    assert np.isclose(out["trade_return"].iloc[1], 0.17612, rtol=1e-12, atol=1e-12)
 
 
 def main():
