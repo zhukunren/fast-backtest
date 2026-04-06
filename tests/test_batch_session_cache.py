@@ -1011,6 +1011,64 @@ def test_build_batch_worker_runtime_key_normalizes_blank_module_and_uses_offset_
     assert runtime_key == (None, "20240101", "20240131", 5)
 
 
+def test_require_batch_worker_params_returns_mapping_or_raises():
+    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
+    try:
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = {"start_time": "20240101"}
+        assert engine_batch_worker_module._require_batch_worker_params() == {
+            "start_time": "20240101"
+        }
+
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
+        try:
+            engine_batch_worker_module._require_batch_worker_params()
+        except RuntimeError as exc:
+            assert "batch worker params not initialized" in str(exc)
+        else:
+            raise AssertionError("expected RuntimeError when worker params are missing")
+    finally:
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
+
+
+def test_build_batch_worker_run_kwargs_preserves_worker_forwarding_contract():
+    params = engine_batch_worker_module._build_batch_worker_params(
+        start_time="20240101",
+        end_time="20240131",
+        trade_func=lambda df: df,
+        compute_metrics=False,
+        return_payload=True,
+        return_status=True,
+        execution_policy=_make_policy(),
+        resolved_window=("warm", "trade"),
+        aggregate_t1_stats=False,
+        offset_clamp_log=True,
+        cfg=_make_cfg(),
+        price_cache={"AAA.SZ": object()},
+        stock_industry_map={"AAA.SZ": "计算机"},
+    )
+    params["strategy"] = "strategy-object"
+    params["strategy_module_name"] = "strategies.generated.alpha"
+    params["spec"] = _make_spec()
+
+    kwargs = engine_batch_worker_module._build_batch_worker_run_kwargs(params)
+
+    assert kwargs == {
+        "strategy": "strategy-object",
+        "compute_metrics": False,
+        "return_payload": True,
+        "return_status": True,
+        "execution_policy": params["execution_policy"],
+        "resolved_window": ("warm", "trade"),
+        "strategy_module_name": "strategies.generated.alpha",
+        "aggregate_t1_stats": False,
+        "offset_clamp_log": True,
+        "cfg": params["cfg"],
+        "spec": params["spec"],
+        "price_cache": {"AAA.SZ": params["price_cache"]["AAA.SZ"]},
+        "stock_industry_map": {"AAA.SZ": "计算机"},
+    }
+
+
 def test_init_batch_worker_sets_only_static_worker_state():
     old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
     old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY

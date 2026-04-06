@@ -12,7 +12,7 @@
 - 延期高抽象、高框架化、会明显增加复杂度的改造。
 - 热路径与主执行链优先保持稳定，不为“看起来更分层”而新增层级。
 - 截至 2026-04-06，本轮低风险技术债清扫已完成尾扫并归档；后续只保留计划跟踪，不再继续做边际收益很低的微型提炼。
-- 新开启的高风险主线优先处理 `ai/iteration_engine.py` 单文件编排债；目标是继续瘦身 AI 迭代 orchestration，但不新增新的 AI 框架层，不改回测/约束/诊断语义，也不牺牲默认性能边界。
+- 新开启的高风险主线优先处理 `backtest/engine_batch_worker.py` 全局 worker 状态面；目标是继续瘦身 batch worker 生命周期编排，但不新增新的并发框架层，不改单票回测语义，也不牺牲默认性能边界。
 
 ---
 
@@ -2363,3 +2363,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.077s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这批仍然处在“同文件内 payload 单点化”的可控区间；但再往下若只剩更零碎的 record/print 样板，收益会迅速下降，后续需要比前几批更谨慎判断是否值得继续
+
+- 2026-04-06 Batch GR completed
+  - 已切换到新的高风险主线：`backtest/engine_batch_worker.py` 全局 worker 状态面；worker 模块已把全局 `_BATCH_WORKER_PARAMS` 的读取守卫收口到 `_require_batch_worker_params()`，并把 `_run_batch_single_stock_worker()` 的参数转发边界收口到 `_build_batch_worker_run_kwargs()`，避免 worker runtime 判定与单票执行继续直接散落读取同一份全局 params 映射
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会在 worker params 缺失时稳定抛出初始化错误，并继续完整转发 `strategy_module_name/spec/price_cache/stock_industry_map` 等既有 worker 调用参数；`tests/test_engine_batch_support.py` 回归继续覆盖并发 guard 契约不变
+  - 本轮没有改变 shared proxy 复用、没有修改 strategy reset 规则、没有触碰单票回测执行语义；只是把 `engine_batch_worker` 里的全局状态访问与参数转发边界提炼成单点 helper，作为这条高风险主线的第一批
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q -k "require_batch_worker_params or build_batch_worker_run_kwargs or build_batch_worker_params or build_batch_worker_runtime_key or resolve_worker_price_cache_state or init_batch_worker or ensure_batch_worker_runtime or worker_shared_price_cache_proxy_reuses_slice or worker_df_cache_limit_scales_with_universe_size or build_parallel_worker_cfg_normalizes_strategy_specific_paths"` -> `15 passed, 35 deselected`；`python -m pytest tests/test_engine_batch_support.py -q` -> `23 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.077s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是 `engine_batch_worker` 高风险线的起始批次；当前收益来自先冻结全局 worker params 的读取与参数转发契约，同时严格不碰单票执行语义，后续如继续应只沿剩余全局状态访问片段小步收口

@@ -12,7 +12,7 @@
 - 本轮低风险清债主线已完成尾扫并归档。
 - 本文现同时承担两类角色：审计结论记录，以及这条低风险执行线的归档/延期清单。
 - 后续若继续处理剩余大债，应另开新执行线，不再沿用本文继续做边际收益很低的微型提炼。
-- 当前新开启的高风险主线为 `ai/iteration_engine.py` 单文件编排收口；原则仍然是不新增 AI 框架层、不触碰回测/约束/诊断语义、每批都要有 targeted regression + smoke。
+- 当前新开启的高风险主线为 `backtest/engine_batch_worker.py` 全局 worker 状态面收口；原则仍然是不新增并发框架层、不触碰单票回测语义、每批都要有 targeted regression + smoke。
 
 ---
 
@@ -897,6 +897,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `ai/iteration_engine.py` 已把候选执行阶段各类 record 字典装配收口到 `_build_candidate_record()`，避免 `run()` 继续分别内联维护 generation/validation/backtest/quality-gate/ok 五类候选记录的 payload 形状。
   - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续在最小错误场景下只保留必要字段，并在完整成功场景下稳定保留 `temperature/metrics/diagnostics/constraints_met/failures/strategy_path/code` 等既有字段。
   - 本批次继续只瘦身 `IterationEngine.run()` 里的候选 record 构造边界，不新增 AI 框架层、不改变各类候选状态名、payload 字段语义或 history 序列化结果。
+- `Batch 134` 已完成：
+  - `backtest/engine_batch_worker.py` 已把全局 `_BATCH_WORKER_PARAMS` 的读取守卫收口到 `_require_batch_worker_params()`，并把 `_run_batch_single_stock_worker()` 的参数转发边界收口到 `_build_batch_worker_run_kwargs()`，避免 worker runtime 判定与单票执行继续直接散落读取同一份全局 params 映射。
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会在 worker params 缺失时稳定抛出初始化错误，并继续完整转发 `strategy_module_name/spec/price_cache/stock_industry_map` 等既有 worker 调用参数。
+  - 本批次继续只瘦身 `engine_batch_worker` 里的全局状态访问与参数转发边界，不新增并发框架层、不改变 shared proxy 复用、strategy reset 规则或单票回测执行语义。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 

@@ -193,6 +193,31 @@ def _build_batch_worker_runtime_key(
     )
 
 
+def _require_batch_worker_params() -> dict[str, object]:
+    params = _BATCH_WORKER_PARAMS
+    if not params:
+        raise RuntimeError("batch worker params not initialized")
+    return params
+
+
+def _build_batch_worker_run_kwargs(params: Mapping[str, object]) -> dict[str, object]:
+    return {
+        "strategy": params.get("strategy"),
+        "compute_metrics": bool(params["compute_metrics"]),
+        "return_payload": bool(params["return_payload"]),
+        "return_status": bool(params["return_status"]),
+        "execution_policy": params["execution_policy"],
+        "resolved_window": params["resolved_window"],
+        "strategy_module_name": params["strategy_module_name"],
+        "aggregate_t1_stats": bool(params["aggregate_t1_stats"]),
+        "offset_clamp_log": bool(params["offset_clamp_log"]),
+        "cfg": params["cfg"],
+        "spec": params["spec"],
+        "price_cache": params["price_cache"],
+        "stock_industry_map": params.get("stock_industry_map"),
+    }
+
+
 def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None:
     """
     Ensure worker strategy/runtime state matches the current batch runtime key.
@@ -202,9 +227,7 @@ def _ensure_batch_worker_runtime(strategy_module_name: str | None, spec) -> None
     do not leak across logically separate batch runs.
     """
     global _BATCH_WORKER_STRATEGY_KEY
-    params = _BATCH_WORKER_PARAMS
-    if not params:
-        raise RuntimeError("batch worker params not initialized")
+    params = _require_batch_worker_params()
 
     module_key = str(strategy_module_name or "").strip() or None
     runtime_key = _build_batch_worker_runtime_key(params, strategy_module_name)
@@ -335,25 +358,13 @@ def _run_batch_single_stock(
 
 def _run_batch_single_stock_worker(stock_code: str, strategy_module_name: str | None, spec):
     _ensure_batch_worker_runtime(strategy_module_name, spec)
-    params = _BATCH_WORKER_PARAMS
+    params = _require_batch_worker_params()
     return _run_batch_single_stock(
         stock_code,
         params["start_time"],
         params["end_time"],
         params["trade_func"],
-        strategy=params.get("strategy"),
-        compute_metrics=bool(params["compute_metrics"]),
-        return_payload=bool(params["return_payload"]),
-        return_status=bool(params["return_status"]),
-        execution_policy=params["execution_policy"],
-        resolved_window=params["resolved_window"],
-        strategy_module_name=params["strategy_module_name"],
-        aggregate_t1_stats=bool(params["aggregate_t1_stats"]),
-        offset_clamp_log=bool(params["offset_clamp_log"]),
-        cfg=params["cfg"],
-        spec=params["spec"],
-        price_cache=params["price_cache"],
-        stock_industry_map=params.get("stock_industry_map"),
+        **_build_batch_worker_run_kwargs(params),
     )
 
 
@@ -364,10 +375,12 @@ __all__ = [
     "_BATCH_WORKER_STRATEGY_KEY",
     "_WorkerSharedPriceCacheProxy",
     "_build_batch_worker_params",
+    "_build_batch_worker_run_kwargs",
     "_build_batch_worker_runtime_key",
     "_build_parallel_worker_cfg",
     "_ensure_batch_worker_runtime",
     "_init_batch_worker",
+    "_require_batch_worker_params",
     "_resolve_worker_price_cache_state",
     "_run_batch_single_stock",
     "_run_batch_single_stock_worker",
