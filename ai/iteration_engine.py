@@ -186,6 +186,43 @@ class IterationEngine:
                     generated[cand_idx] = {"error": str(e)}
         return generated
 
+    def _resolve_failed_iteration_state(
+        self,
+        *,
+        candidate_count: int,
+        candidate_records: List[dict[str, Any]],
+        generated: dict[int, dict[str, Any]],
+    ) -> Tuple[list[str], Optional[str]]:
+        reasons = [str(x.get("error") or "") for x in candidate_records if x.get("error")]
+        fallback_failures = [r for r in reasons if r][:5] or ["本轮候选全部失败"]
+
+        last_generated_code = None
+        for cand_idx in range(1, candidate_count + 1):
+            entry = generated.get(cand_idx) or {}
+            code_val = entry.get("code")
+            if isinstance(code_val, str) and code_val.strip():
+                last_generated_code = code_val
+                break
+        return fallback_failures, last_generated_code
+
+    def _select_iteration_records(
+        self,
+        successful_candidates: List[dict[str, Any]],
+    ) -> Tuple[dict[str, Any], Optional[dict[str, Any]]]:
+        selected = successful_candidates[0]
+        for rec in successful_candidates[1:]:
+            if self._is_better(rec["metrics"], selected["metrics"]):
+                selected = rec
+
+        met_records = [rec for rec in successful_candidates if rec["constraints_met"]]
+        winner = None
+        if met_records:
+            winner = met_records[0]
+            for rec in met_records[1:]:
+                if self._is_better(rec["metrics"], winner["metrics"]):
+                    winner = rec
+        return selected, winner
+
     def run(
         self,
         request: str,
@@ -461,19 +498,14 @@ class IterationEngine:
                 successful_candidates.append(record)
 
             if not successful_candidates:
-                reasons = [str(x.get("error") or "") for x in candidate_records if x.get("error")]
-                fallback_failures = [r for r in reasons if r][:5] or ["本轮候选全部失败"]
+                fallback_failures, last_generated_code = self._resolve_failed_iteration_state(
+                    candidate_count=candidate_count,
+                    candidate_records=candidate_records,
+                    generated=generated,
+                )
                 print("  [未满足] 本轮候选全部失败")
                 for reason in fallback_failures:
                     print(f"    - {reason}")
-
-                last_generated_code = None
-                for cand_idx in range(1, candidate_count + 1):
-                    entry = generated.get(cand_idx) or {}
-                    code_val = entry.get("code")
-                    if isinstance(code_val, str) and code_val.strip():
-                        last_generated_code = code_val
-                        break
 
                 if last_generated_code:
                     prev_code = last_generated_code
@@ -495,22 +527,11 @@ class IterationEngine:
                 )
                 continue
 
-            selected = successful_candidates[0]
-            for rec in successful_candidates[1:]:
-                if self._is_better(rec["metrics"], selected["metrics"]):
-                    selected = rec
+            selected, winner = self._select_iteration_records(successful_candidates)
 
             if best_metrics is None or self._is_better(selected["metrics"], best_metrics):
                 best_metrics = selected["metrics"]
                 best_iteration = i
-
-            met_records = [rec for rec in successful_candidates if rec["constraints_met"]]
-            winner = None
-            if met_records:
-                winner = met_records[0]
-                for rec in met_records[1:]:
-                    if self._is_better(rec["metrics"], winner["metrics"]):
-                        winner = rec
 
             history_rec = winner or selected
             iterations.append(

@@ -129,3 +129,39 @@ def test_iteration_engine_generate_iteration_candidates_collects_errors_by_candi
     assert generated[1]["code"] == "code@0.12"
     assert generated[2]["code"] == "code@0.20"
     assert generated[3]["error"] == "boom"
+
+
+def test_iteration_engine_resolve_failed_iteration_state_uses_record_errors_and_first_generated_code():
+    engine = object.__new__(IterationEngine)
+
+    failures, prev_code = engine._resolve_failed_iteration_state(
+        candidate_count=3,
+        candidate_records=[
+            {"candidate": 1, "error": "syntax"},
+            {"candidate": 2, "error": ""},
+            {"candidate": 3, "error": "backtest"},
+        ],
+        generated={
+            1: {"error": "syntax"},
+            2: {"code": "first usable code"},
+            3: {"code": "later code"},
+        },
+    )
+
+    assert failures == ["syntax", "backtest"]
+    assert prev_code == "first usable code"
+
+
+def test_iteration_engine_select_iteration_records_prefers_best_candidate_and_constraint_winner():
+    engine = object.__new__(IterationEngine)
+    successful_candidates = [
+        {"candidate": 1, "metrics": {"cum_return": 0.10}, "constraints_met": False},
+        {"candidate": 2, "metrics": {"cum_return": 0.30}, "constraints_met": True},
+        {"candidate": 3, "metrics": {"cum_return": 0.20}, "constraints_met": True},
+    ]
+
+    selected, winner = engine._select_iteration_records(successful_candidates)
+
+    assert selected["candidate"] == 2
+    assert winner is not None
+    assert winner["candidate"] == 2

@@ -877,6 +877,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `ai/iteration_engine.py` 已把候选生成运行时解析收口到 `_resolve_candidate_generation_runtime()`，并把“串行/线程池生成候选代码并收集错误”的编排边界收口到 `_generate_iteration_candidates()`，避免 `run()` 继续同时内联维护候选数封顶、worker 归一化和线程池生成分支。
   - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续把请求值裁剪到 `MAX_ALLOWED_CANDIDATES`，稳定约束生成 worker 上界，并在候选生成阶段按 candidate 索引保留成功结果与异常文本。
   - 本批次继续只瘦身 `IterationEngine.run()` 里的候选生成 orchestration 边界，不新增 AI 框架层、不改变温度分布、回测执行、质量门槛、约束判断或成功策略落盘语义。
+- `Batch 129` 已完成：
+  - `ai/iteration_engine.py` 已把“本轮候选全部失败时的失败反馈归并 + 首个可复用代码回填”收口到 `_resolve_failed_iteration_state()`，并把“成功候选里挑选下一轮基准与已满足约束 winner”的边界收口到 `_select_iteration_records()`，避免 `run()` 继续内联维护两段结果选择逻辑。
+  - `tests/test_ai_client_factory.py` 已补 focused guard：helper 会继续优先收集有文本的失败原因、回填首个可用生成代码，并在成功候选中稳定按 `cum_return` 选出下一轮基准与约束 winner。
+  - 本批次继续只瘦身 `IterationEngine.run()` 里的失败回填/候选选择 orchestration 边界，不新增 AI 框架层、不改变失败反馈顺序、winner 语义、best-metrics 更新或成功策略落盘行为。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 
