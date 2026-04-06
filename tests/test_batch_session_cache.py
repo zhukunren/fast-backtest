@@ -18,6 +18,7 @@ from backtest.context import create_backtest_context
 from backtest.engine_batch import (
     _WorkerSharedPriceCacheProxy,
     _build_loky_parallel_kwargs,
+    _build_single_stock_run_kwargs,
     _build_parallel_worker_cfg,
     _ensure_batch_worker_runtime,
     _init_batch_worker,
@@ -529,6 +530,42 @@ def test_build_loky_parallel_kwargs_preserves_worker_init_contract() -> None:
         7,
         stock_industry_map,
     )
+
+
+def test_build_single_stock_run_kwargs_preserves_direct_runner_contract() -> None:
+    policy = _make_policy()
+    cfg = _make_cfg()
+    spec = _make_spec()
+    price_cache = {"AAA.SZ": object()}
+    stock_industry_map = {"AAA.SZ": "计算机"}
+    resolved_window = ("20231225", "20240131", pd.Timestamp("2024-01-01"), pd.Timestamp("2024-01-31"))
+
+    kwargs = _build_single_stock_run_kwargs(
+        compute_metrics=False,
+        fast_pipeline=True,
+        execution_policy=policy,
+        resolved_window=resolved_window,
+        strategy_module_name="strategies.generated.alpha",
+        cfg=cfg,
+        worker_spec=spec,
+        price_cache=price_cache,
+        stock_industry_map=stock_industry_map,
+    )
+
+    assert kwargs == {
+        "compute_metrics": False,
+        "return_payload": True,
+        "return_status": True,
+        "execution_policy": policy,
+        "resolved_window": resolved_window,
+        "strategy_module_name": "strategies.generated.alpha",
+        "aggregate_t1_stats": True,
+        "offset_clamp_log": False,
+        "cfg": cfg,
+        "spec": spec,
+        "price_cache": price_cache,
+        "stock_industry_map": stock_industry_map,
+    }
 
 
 def test_normalize_parallel_backend_name_defaults_invalid_values_to_loky():

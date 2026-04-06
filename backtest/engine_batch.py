@@ -137,6 +137,34 @@ def _build_loky_parallel_kwargs(
     }
 
 
+def _build_single_stock_run_kwargs(
+    *,
+    compute_metrics: bool,
+    fast_pipeline: bool,
+    execution_policy,
+    resolved_window,
+    strategy_module_name: str | None,
+    cfg,
+    worker_spec,
+    price_cache: object | None,
+    stock_industry_map,
+) -> dict[str, object]:
+    return {
+        "compute_metrics": compute_metrics,
+        "return_payload": fast_pipeline,
+        "return_status": True,
+        "execution_policy": execution_policy,
+        "resolved_window": resolved_window,
+        "strategy_module_name": strategy_module_name,
+        "aggregate_t1_stats": True,
+        "offset_clamp_log": False,
+        "cfg": cfg,
+        "spec": worker_spec,
+        "price_cache": price_cache,
+        "stock_industry_map": stock_industry_map,
+    }
+
+
 def run_backtest_all_stocks(
     start_time: str,
     end_time: str,
@@ -199,6 +227,17 @@ def run_backtest_all_stocks(
     strategy_module_name = str(cfg.strategy.module)
     worker_spec = ctx.spec
     serial_strategy = getattr(ctx, "strategy", None)
+    single_stock_run_kwargs = _build_single_stock_run_kwargs(
+        compute_metrics=compute_metrics,
+        fast_pipeline=fast_pipeline,
+        execution_policy=execution_policy,
+        resolved_window=resolved_window,
+        strategy_module_name=strategy_module_name,
+        cfg=cfg,
+        worker_spec=worker_spec,
+        price_cache=price_cache,
+        stock_industry_map=stock_industry_map,
+    )
 
     skip_items = []
     all_results = []
@@ -236,18 +275,7 @@ def run_backtest_all_stocks(
                 end_time,
                 trade_func,
                 strategy=serial_strategy,
-                compute_metrics=compute_metrics,
-                return_payload=fast_pipeline,
-                return_status=True,
-                execution_policy=execution_policy,
-                resolved_window=resolved_window,
-                strategy_module_name=strategy_module_name,
-                aggregate_t1_stats=True,
-                offset_clamp_log=False,
-                cfg=cfg,
-                spec=worker_spec,
-                price_cache=price_cache,
-                stock_industry_map=stock_industry_map,
+                **single_stock_run_kwargs,
             )
             for code in _iter_stock_codes()
         )
@@ -288,18 +316,7 @@ def run_backtest_all_stocks(
                 end_time,
                 trade_func,
                 strategy=None,
-                compute_metrics=compute_metrics,
-                return_payload=fast_pipeline,
-                return_status=True,
-                execution_policy=execution_policy,
-                resolved_window=resolved_window,
-                strategy_module_name=strategy_module_name,
-                aggregate_t1_stats=True,
-                offset_clamp_log=False,
-                cfg=cfg,
-                spec=worker_spec,
-                price_cache=price_cache,
-                stock_industry_map=stock_industry_map,
+                **single_stock_run_kwargs,
             )
             for code in _iter_stock_codes()
         )
@@ -453,6 +470,7 @@ __all__ = [
     "_ensure_batch_worker_runtime",
     "_init_batch_worker",
     "_build_loky_parallel_kwargs",
+    "_build_single_stock_run_kwargs",
     "_resolve_joblib_backend",
     "_run_parallel_results_with_fallback",
     "_worker_df_cache_limit",

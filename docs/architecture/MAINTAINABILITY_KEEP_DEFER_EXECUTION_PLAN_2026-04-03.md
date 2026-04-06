@@ -2203,3 +2203,13 @@ python -m pytest tests/test_documentation_contracts.py tests/test_import_boundar
   - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
   - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.069s`，相对 baseline `0.108s` 在 `20%` 容差内通过
   - 结论：这是新中风险主线中 loky initargs 装配边界的收口批次；如果还要继续，应优先评估单票回测公共参数转发链是否仍有足够收益
+
+- 2026-04-06 Batch GA completed
+  - `backtest/engine_batch.py` 已把 serial/threading 直调 `_run_batch_single_stock()` 共用的 keyword 参数装配收口到 `_build_single_stock_run_kwargs()`，避免 `run_backtest_all_stocks()` 继续在两个分支重复维护同一组必须保持一致的单票回测调用参数
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会稳定保留 `return_payload` / `return_status` / `aggregate_t1_stats` / `offset_clamp_log` 的既有开关，并继续直传 `strategy_module_name` / `spec` / `price_cache` / `stock_industry_map`
+  - 本轮没有改变 serial/threading 路径的调用顺序、没有修改策略对象注入方式、没有触碰 loky worker init 链；只是把公共单票参数转发链收口成单点 helper，继续压缩 `engine_batch` 主 orchestration 的重复样板
+  - 本轮 targeted regression：`python -m pytest tests/test_batch_session_cache.py -q -k "build_single_stock_run_kwargs or build_loky_parallel_kwargs or uses_stable_loky_initargs_across_strategies or resolve_joblib_backend or run_parallel_results_with_fallback or switches_to_threading_when_price_cache_present or blocks_unsafe_threading_mysql_reads or invalid_backend_env_falls_back_to_loky or falls_back_to_threading_when_loky_init_denied or falls_back_to_serial_when_joblib_backends_denied or normalize_parallel_backend_name_defaults_invalid_values_to_loky or run_backtest_all_stocks_serial_path_does_not_import_joblib"` -> `16 passed`；`python -m pytest tests/test_engine_batch_support.py -q` -> `23 passed`
+  - 文档守卫：`python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - 必跑验证：在设置 `OFFLINE_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\offline_smoke_tmp` 后执行 `python tests/test_offline_smoke.py` -> `[OK] offline smoke passed`
+  - 性能 smoke：在设置 `PERF_SMOKE_TMP_ROOT=C:\Users\11705\.codex\memories\perf_smoke_tmp`、`PERF_SMOKE_OUTPUT_ROOT=C:\Users\11705\.codex\memories\perf_smoke_output` 后执行 `python tools/perf_smoke.py` -> `compare=0.071s`，相对 baseline `0.108s` 在 `20%` 容差内通过
+  - 结论：这是本条 `engine_batch` 中风险清债线里仍然“收益大于复杂度”的最后一类明显重复参数转发收口；若再继续，剩余候选更接近抽象噪音而非真实维护收益，应优先停线

@@ -833,6 +833,10 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `backtest/engine_batch.py` 已把 loky 并发启动所需的 `initializer/initargs` 装配收口到 `_build_loky_parallel_kwargs()`，避免 `_run_parallel_results()` 继续直接维护长 tuple 形态的 worker 初始化参数。
   - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会继续固定 `_init_batch_worker` initializer 和既有 initargs 顺序，同时保持“不同策略但 loky initargs 稳定一致”的回归契约不变。
   - 本批次继续只瘦身 loky 启动参数装配边界，不修改 worker init 语义、backend 选择逻辑或运行结果行为。
+- `Batch 118` 已完成：
+  - `backtest/engine_batch.py` 已把 serial/threading 直调 `_run_batch_single_stock()` 共享的 keyword 参数装配收口到 `_build_single_stock_run_kwargs()`，避免 `run_backtest_all_stocks()` 继续在两个分支重复维护同一组单票回测调用参数。
+  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会继续固定 `return_payload/return_status/aggregate_t1_stats` 等既有开关，并稳定保留 `strategy_module_name`、`spec`、`price_cache`、`stock_industry_map` 的直传契约。
+  - 本批次继续只瘦身单票回测公共参数转发边界，不修改 serial/threading 路径语义、策略对象注入方式或结果聚合行为。
 
 ## 10. 低风险清债主线归档（2026-04-06）
 
