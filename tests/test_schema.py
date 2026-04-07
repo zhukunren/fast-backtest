@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -86,6 +87,51 @@ def main() -> int:
 
     print("[OK] schema checks passed")
     return 0
+
+
+def test_normalize_trade_output_coerces_board_time_ok_when_apply_now() -> None:
+    df = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02", "2024-01-03"],
+            "stock_code": ["000001.SZ", "000001.SZ"],
+            "direction": ["buy", "buy"],
+            "score": [1.0, 2.0],
+            "buy_signal_raw": [True, False],
+            "sell_signal_raw": [False, True],
+            "board_time_ok": ["0", "true"],
+        }
+    )
+
+    norm = normalize_trade_output(
+        df,
+        sort_spec=["-score"],
+        apply_timing_in_trade_function=True,
+        use_board_timing=True,
+    )
+
+    assert norm["board_time_ok"].tolist() == [False, True]
+
+
+def test_normalize_trade_output_rejects_invalid_board_time_ok_when_apply_now() -> None:
+    df = pd.DataFrame(
+        {
+            "trade_date": ["2024-01-02"],
+            "stock_code": ["000001.SZ"],
+            "direction": ["buy"],
+            "score": [1.0],
+            "buy_signal_raw": [True],
+            "sell_signal_raw": [False],
+            "board_time_ok": ["maybe"],
+        }
+    )
+
+    with pytest.raises(Exception, match="board_time_ok"):
+        normalize_trade_output(
+            df,
+            sort_spec=["-score"],
+            apply_timing_in_trade_function=True,
+            use_board_timing=True,
+        )
 
 
 if __name__ == "__main__":

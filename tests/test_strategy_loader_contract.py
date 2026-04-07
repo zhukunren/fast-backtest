@@ -190,6 +190,7 @@ def test_load_strategy_rejects_board_timing_without_build_board_time_ok(tmp_path
         "        'portfolio_num_j': 1,\n"
         "        'portfolio_num_i': 1,\n"
         "        'use_board_timing': True,\n"
+        "        'require_board_member': True,\n"
         "    }\n\n"
         "    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:\n"
         "        return df.assign(score=1.0)\n",
@@ -197,6 +198,32 @@ def test_load_strategy_rejects_board_timing_without_build_board_time_ok(tmp_path
     )
 
     with pytest.raises(ValueError, match="build_board_time_ok"):
+        load_strategy(str(strategy_path))
+
+
+def test_load_strategy_rejects_all_board_timing_without_member_filter(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "unsafe_all_board_timing.py"
+    strategy_path.write_text(
+        "from __future__ import annotations\n\n"
+        "import pandas as pd\n\n"
+        "from strategies.base import BaseStrategy\n\n"
+        "class Strategy(BaseStrategy):\n"
+        "    STRATEGY_META = {\n"
+        "        'sort_spec': ['-score'],\n"
+        "        'portfolio_num_j': 1,\n"
+        "        'portfolio_num_i': 1,\n"
+        "        'use_board_timing': True,\n"
+        "        'board_index_codes': [],\n"
+        "        'require_board_member': False,\n"
+        "    }\n\n"
+        "    def build_board_time_ok(self, board_code: str) -> pd.DataFrame:\n"
+        "        return pd.DataFrame({'trade_date': pd.to_datetime(['2024-01-02']), 'board_time_ok': [True]})\n\n"
+        "    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:\n"
+        "        return df.assign(score=1.0)\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="board_index_codes"):
         load_strategy(str(strategy_path))
 
 

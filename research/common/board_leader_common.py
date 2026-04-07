@@ -21,6 +21,7 @@ from core.market_timing import (
     read_board_index_cached,
     read_index_cached,
 )
+from core.timing_flags import coerce_timing_flag_series
 from strategies.templates.guardrails import apply_guardrails
 
 
@@ -276,7 +277,10 @@ def run_board_leader_strategy(
             if use_board_timing:
                 board_df = build_board_time_ok(code)
                 idx_series = pd.Series(
-                    board_df["board_time_ok"].astype(bool).to_numpy(),
+                    coerce_timing_flag_series(
+                        board_df["board_time_ok"],
+                        column_name="board_time_ok",
+                    ).to_numpy(dtype=bool),
                     index=board_df["trade_date"],
                 )
                 time_mask = align_timing_signal(idx_series, df)

@@ -164,7 +164,7 @@ def validate_strategy(strategy: BaseStrategy) -> None:
     if not isinstance(meta['portfolio_num_i'], int) or meta['portfolio_num_i'] < 1:
         raise ValueError("portfolio_num_i 必须为正整数")
 
-    from core.strategy_spec import parse_sort_spec, _require_bool
+    from core.strategy_spec import parse_sort_spec, _require_bool, validate_board_timing_config
 
     parse_sort_spec(meta.get("sort_spec"))
     use_index_timing = False
@@ -173,6 +173,23 @@ def validate_strategy(strategy: BaseStrategy) -> None:
     use_board_timing = False
     if "use_board_timing" in meta:
         use_board_timing = _require_bool(meta.get("use_board_timing"), field="use_board_timing")
+    board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
+    if isinstance(board_raw, str):
+        board_tokens = tuple(s.strip() for s in board_raw.split(",") if s.strip())
+    elif isinstance(board_raw, (list, tuple)):
+        board_tokens = tuple(str(s).strip() for s in board_raw if str(s).strip())
+    else:
+        board_tokens = ()
+    board_tokens = tuple(dict.fromkeys(board_tokens))
+    require_board_member = _require_bool(
+        meta.get("require_board_member", bool(board_tokens)),
+        field="require_board_member",
+    )
+    validate_board_timing_config(
+        use_board_timing=use_board_timing,
+        board_index_codes=board_tokens,
+        require_board_member=require_board_member,
+    )
 
     if use_index_timing:
         _require_strategy_callable(

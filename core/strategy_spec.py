@@ -317,6 +317,20 @@ def get_strategy_risk_config(*, module: Any) -> RiskControlSpec:
     return _build_risk_config_from_meta(_collect_strategy_meta(module))
 
 
+def validate_board_timing_config(
+    *,
+    use_board_timing: bool,
+    board_index_codes: tuple[str, ...],
+    require_board_member: bool,
+) -> None:
+    if use_board_timing and (not require_board_member) and (not board_index_codes):
+        raise ConfigurationError(
+            "use_board_timing=True 且 require_board_member=False 时，"
+            "必须显式配置 board_index_codes；"
+            "否则会退化为“任一板块放行即全市场放行”的日级总开关。"
+        )
+
+
 def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
     if not meta:
         raise StrategyError(
@@ -355,6 +369,11 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         board_tokens = []
     board_tokens = tuple(dict.fromkeys(board_tokens))  # 去重保持顺序
     require_board_member = _require_bool(meta.get("require_board_member", bool(board_tokens)), field="require_board_member")
+    validate_board_timing_config(
+        use_board_timing=use_board_timing,
+        board_index_codes=board_tokens,
+        require_board_member=require_board_member,
+    )
 
     return StrategySpec(
         top_n=top_n,

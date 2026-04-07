@@ -19,6 +19,7 @@ from core.invariants import assert_sorted_unique, ensure_trade_date_normalized
 from core.logging import log_warn
 from core.normalizers import normalize_direction_series
 from core.schema import PRICE_NORMALIZED_ATTR, SIGNAL_NORMALIZED_ATTR, _extract_sort_columns
+from core.timing_flags import coerce_timing_flag_series
 
 
 @lru_cache(maxsize=1)
@@ -137,6 +138,7 @@ def normalize_trade_output(
     assume_signal_normalized: bool = False,
     apply_timing_in_trade_function: bool = False,
     use_index_timing: bool = False,
+    use_board_timing: bool = False,
 ) -> pd.DataFrame:
     """Normalize trade_function output and validate required columns."""
     out = df if assume_signal_normalized else normalize_signal_frame(df)
@@ -168,6 +170,13 @@ def normalize_trade_output(
 
         warnings.warn(msg)
         log_warn(msg)
+    if bool(apply_timing_in_trade_function) and bool(use_board_timing) and "board_time_ok" in out.columns:
+        out = out.copy()
+        out["board_time_ok"] = coerce_timing_flag_series(
+            out["board_time_ok"],
+            column_name="board_time_ok",
+            error_cls=DataValidationError,
+        ).to_numpy(dtype=bool)
 
     out.attrs[SIGNAL_NORMALIZED_ATTR] = True
     return out

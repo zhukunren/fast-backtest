@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -11,6 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.signal.board_cache import (
+    _build_board_time_cache_key,
     _build_board_time_series,
     clear_board_time_cache,
     get_board_time_series_cached,
@@ -333,3 +335,109 @@ def test_get_board_time_series_cached_does_not_share_across_builder_functions() 
     assert seen == [("a", "BK001"), ("b", "BK001")]
     assert series_a.tolist() == [True]
     assert series_b.tolist() == [False]
+
+
+def test_build_board_time_cache_key_separates_backtest_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    import backtest.signal.board_cache as board_cache_module
+
+    def build_board_time_ok(_board_code: str) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
+                "board_time_ok": [True],
+            }
+        )
+
+    monkeypatch.setattr(
+        board_cache_module,
+        "_load_get_config",
+        lambda: (
+            lambda: SimpleNamespace(
+                backtest=SimpleNamespace(start_time="20240101", end_time="20240131", offset_days=5)
+            )
+        ),
+    )
+    first = _build_board_time_cache_key(build_board_time_ok, "BK001")
+
+    monkeypatch.setattr(
+        board_cache_module,
+        "_load_get_config",
+        lambda: (
+            lambda: SimpleNamespace(
+                backtest=SimpleNamespace(start_time="20240201", end_time="20240228", offset_days=5)
+            )
+        ),
+    )
+    second = _build_board_time_cache_key(build_board_time_ok, "BK001")
+
+    assert first != second
+
+
+def test_get_board_time_series_cached_reuses_same_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    import backtest.signal.board_cache as board_cache_module
+
+    seen_board_codes: list[str] = []
+
+    def build_board_time_ok(board_code: str) -> pd.DataFrame:
+        seen_board_codes.append(board_code)
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "board_time_ok": [True, False],
+            }
+        )
+
+    monkeypatch.setattr(
+        board_cache_module,
+        "_load_get_config",
+        lambda: (
+            lambda: SimpleNamespace(
+                backtest=SimpleNamespace(start_time="20240101", end_time="20240131", offset_days=5)
+            )
+        ),
+    )
+
+    first = get_board_time_series_cached(build_board_time_ok, "BK001")
+    second = get_board_time_series_cached(build_board_time_ok, "BK001")
+
+    assert seen_board_codes == ["BK001"]
+    assert first is second
+
+
+def test_get_board_time_series_cached_separates_backtest_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    import backtest.signal.board_cache as board_cache_module
+
+    seen_board_codes: list[str] = []
+
+    def build_board_time_ok(board_code: str) -> pd.DataFrame:
+        seen_board_codes.append(board_code)
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "board_time_ok": [True, False],
+            }
+        )
+
+    monkeypatch.setattr(
+        board_cache_module,
+        "_load_get_config",
+        lambda: (
+            lambda: SimpleNamespace(
+                backtest=SimpleNamespace(start_time="20240101", end_time="20240131", offset_days=5)
+            )
+        ),
+    )
+    get_board_time_series_cached(build_board_time_ok, "BK001")
+
+    monkeypatch.setattr(
+        board_cache_module,
+        "_load_get_config",
+        lambda: (
+            lambda: SimpleNamespace(
+                backtest=SimpleNamespace(start_time="20240201", end_time="20240228", offset_days=5)
+            )
+        ),
+    )
+    get_board_time_series_cached(build_board_time_ok, "BK001")
+
+    assert seen_board_codes == ["BK001", "BK001"]

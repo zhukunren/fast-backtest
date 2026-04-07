@@ -20,6 +20,7 @@ from core.logging import log_info, log_warn
 from core.normalizers import dedup_by_date_code
 from core.output_utils import is_fast_pipeline
 from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR, normalize_sort_spec
+from core.strategy_spec import validate_board_timing_config
 from core.strategy_runtime import resolve_strategy
 from core.timing_flags import coerce_timing_flag_series
 
@@ -161,9 +162,19 @@ def _resolve_board_timing_runtime(
         )
         build_board_time_ok = getattr(strategy_obj, "build_board_time_ok", None)
         if has_precomputed_board_time and build_board_time_ok is None:
-            log_warn("检测到多板块且仅有单列 board_time_ok，将按单列回退处理，建议策略提供 build_board_time_ok。", logger)
-            reuse_precomputed_board_time = True
+            raise DataValidationError(
+                "检测到多板块配置但输入信号仅提供单列 board_time_ok，且策略缺少 build_board_time_ok；"
+                "该列无法表达各板块独立时序，请显式提供 build_board_time_ok。"
+            )
     return reuse_precomputed_board_time, strategy_obj, build_board_time_ok
+
+
+def _validate_board_timing_runtime_contract(spec) -> None:
+    validate_board_timing_config(
+        use_board_timing=bool(getattr(spec, "use_board_timing", False)),
+        board_index_codes=tuple(getattr(spec, "board_index_codes", ()) or ()),
+        require_board_member=bool(getattr(spec, "require_board_member", False)),
+    )
 
 
 def _apply_board_filters(
@@ -175,9 +186,11 @@ def _apply_board_filters(
     cfg=None,
     logger=None,
 ) -> pd.DataFrame:
+    _validate_board_timing_runtime_contract(spec)
     # 多板块择时 & 成分过滤（按日 OR：当日通过的板块，其成分股保留；未通过的板块成分剔除）
     board_keep_mask = pd.Series(False, index=df_temp.index)
     board_filter_succeeded = False
+    board_failures: list[str] = []
     board_codes = list(spec.board_index_codes)
     if not board_codes and (spec.use_board_timing or spec.require_board_member):
         from core.market_timing import get_all_board_codes
@@ -215,6 +228,7 @@ def _apply_board_filters(
                 try:
                     board_series = get_board_time_series_cached(build_board_time_ok, code)
                 except Exception as _e:
+                    board_failures.append(f"{code}: {_e}")
                     log_warn(f"board_timing_skip: {code}: {_e}", logger)
                     continue
                 board_filter_succeeded = True
@@ -261,14 +275,22 @@ def _apply_board_filters(
                 if bool(board_keep_mask.all()):
                     break
             except Exception as _e:
+                board_failures.append(f"{code}: {_e}")
                 log_warn(f"board_filter_skip: {code}: {_e}", logger)
                 continue
 
-    # If no board code succeeded at all (all failed with exceptions),
-    # skip board filtering entirely to avoid removing all signals.
     if not board_filter_succeeded:
-        log_warn("所有板块代码均无法获取数据，跳过板块过滤。", logger)
-        return df_temp
+        sample = board_failures[:3]
+        raise DataValidationError(
+            "所有板块代码均无法生成有效的板块择时/成分过滤结果；"
+            f"共尝试 {len(board_codes)} 个板块，失败示例：{sample}"
+        )
+    if board_failures:
+        log_warn(
+            f"板块过滤部分失败：成功 {len(board_codes) - len(board_failures)} / {len(board_codes)}；"
+            f"失败示例：{board_failures[:3]}",
+            logger,
+        )
 
     df_temp["board_time_ok"] = board_keep_mask
     if not board_keep_mask.all():

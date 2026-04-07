@@ -298,8 +298,8 @@ def test_resolve_board_timing_runtime_warns_and_falls_back_to_precomputed_for_mu
         "backtest.signal.processor.resolve_strategy",
         side_effect=lambda **kwargs: resolve_calls.append("resolve") or strategy_obj,
     ):
-        with patch("backtest.signal.processor.log_warn") as warn_mock:
-            reuse_precomputed, resolved_strategy, build_board_time_ok = _resolve_board_timing_runtime(
+        with pytest.raises(DataValidationError, match="build_board_time_ok"):
+            _resolve_board_timing_runtime(
                 df_temp,
                 board_codes=["BK001", "BK002"],
                 spec=spec,
@@ -309,10 +309,6 @@ def test_resolve_board_timing_runtime_warns_and_falls_back_to_precomputed_for_mu
             )
 
     assert resolve_calls == ["resolve"]
-    assert reuse_precomputed is True
-    assert resolved_strategy is strategy_obj
-    assert build_board_time_ok is None
-    assert "board_time_ok" in str(warn_mock.call_args.args[0])
 
 
 def test_run_signal_pipeline_resolves_strategy_when_index_timing_needs_build_time_ok():
@@ -413,6 +409,89 @@ def test_run_signal_pipeline_parses_string_board_time_ok_without_strategy_resolu
 
     assert result.topn_df is not None
     assert result.topn_df.empty
+
+
+def test_run_signal_pipeline_rejects_all_board_mode_without_member_filter():
+    trade_days = [pd.Timestamp("2024-01-02")]
+    cfg = _make_cfg()
+    spec = _make_spec(
+        use_board_timing=True,
+        require_board_member=False,
+        board_index_codes=(),
+    )
+
+    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
+        with pytest.raises(ValueError, match="board_index_codes"):
+            run_signal_pipeline(
+                signal_frames=_single_signal_frames(),
+                return_data=True,
+                cfg=cfg,
+                spec=spec,
+            )
+
+
+def test_run_signal_pipeline_raises_when_all_board_filters_fail():
+    trade_days = [pd.Timestamp("2024-01-02")]
+    cfg = _make_cfg()
+    spec = _make_spec(
+        use_board_timing=True,
+        require_board_member=True,
+        board_index_codes=("BK001", "BK002"),
+    )
+
+    class _TimingStrategy:
+        def build_board_time_ok(self, board_code: str):
+            raise RuntimeError(f"boom:{board_code}")
+
+    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
+        with patch(
+            "backtest.signal.processor.resolve_strategy",
+            return_value=_TimingStrategy(),
+        ):
+            with pytest.raises(DataValidationError, match="所有板块代码均无法生成有效的板块择时"):
+                run_signal_pipeline(
+                    signal_frames=_single_signal_frames(),
+                    return_data=True,
+                    cfg=cfg,
+                    spec=spec,
+                )
+
+
+def test_run_signal_pipeline_keeps_running_when_some_boards_fail_but_some_succeed():
+    trade_days = [pd.Timestamp("2024-01-02")]
+    cfg = _make_cfg()
+    spec = _make_spec(
+        use_board_timing=True,
+        require_board_member=True,
+        board_index_codes=("BK001", "BK002"),
+    )
+
+    class _TimingStrategy:
+        def build_board_time_ok(self, board_code: str):
+            if board_code == "BK001":
+                raise RuntimeError("boom")
+            return pd.DataFrame(
+                {
+                    "trade_date": [pd.Timestamp("2024-01-02")],
+                    "board_time_ok": [True],
+                }
+            )
+
+    with patch("backtest.signal.processor.get_trade_days", return_value=trade_days):
+        with patch(
+            "backtest.signal.processor.resolve_strategy",
+            return_value=_TimingStrategy(),
+        ):
+            with patch("core.market_timing.get_board_members", return_value={"AAA.SZ"}):
+                result = run_signal_pipeline(
+                    signal_frames=_single_signal_frames(),
+                    return_data=True,
+                    cfg=cfg,
+                    spec=spec,
+                )
+
+    assert result.topn_df is not None
+    assert result.topn_df["stock_code"].tolist() == ["AAA.SZ"]
 
 
 def test_run_signal_pipeline_rejects_invalid_precomputed_time_ok_value():

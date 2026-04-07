@@ -37,7 +37,7 @@ STRATEGY_META = {
     "use_index_timing": True,  # 是否启用择时
     "use_board_timing": True,  # 是否启用板块指数择时
     "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
-    "require_board_member": False,  # 是否仅允许板块成分股参与买入
+    "require_board_member": True,  # 是否仅允许板块成分股参与买入
     "portfolio_num_j": 5,  # 滚动仓位，资金分为N个仓位
     "portfolio_num_i": 2,  # 每个仓位分平均分N个子仓位
     "risk_control": {

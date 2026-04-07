@@ -3,6 +3,8 @@ Signal processing shared helpers.
 """
 from __future__ import annotations
 
+import importlib
+
 import pandas as pd
 
 from core.exceptions import DataValidationError
@@ -11,11 +13,28 @@ from core.timing_flags import coerce_timing_flag_series
 
 from core.constants import COL_TRADE_DATE
 
-_BOARD_TIME_CACHE: dict[tuple[int, str], pd.Series] = {}
+_BOARD_TIME_CACHE: dict[tuple[int, str, str, str, int], pd.Series] = {}
 
 
-def _build_board_time_cache_key(build_board_time_ok, board_code: str) -> tuple[int, str]:
-    return (id(build_board_time_ok), str(board_code))
+def _load_get_config():
+    config_module = importlib.import_module("config")
+    get_config = getattr(config_module, "get_config", None)
+    if not callable(get_config):
+        raise RuntimeError("config.get_config 不可用。")
+    return get_config
+
+
+def _build_board_time_cache_key(build_board_time_ok, board_code: str) -> tuple[int, str, str, str, int]:
+    try:
+        cfg = _load_get_config()()
+        start_time = str(cfg.backtest.start_time)
+        end_time = str(cfg.backtest.end_time)
+        offset_days = int(getattr(cfg.backtest, "offset_days", 0) or 0)
+    except Exception:
+        start_time = ""
+        end_time = ""
+        offset_days = 0
+    return (id(build_board_time_ok), str(board_code), start_time, end_time, offset_days)
 
 
 def _build_board_time_series(board_df: pd.DataFrame, *, board_code: str) -> pd.Series:

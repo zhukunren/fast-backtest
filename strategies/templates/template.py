@@ -20,6 +20,7 @@ from core.market_timing import (
     read_index_cached,
     read_board_index_cached,
 )
+from core.timing_flags import coerce_timing_flag_series
 from strategies.templates.guardrails import apply_guardrails
 
 # ==========================================================
@@ -39,7 +40,7 @@ STRATEGY_META = {
     "use_index_timing": True,  # 是否启用择时
     "use_board_timing": True,  # 是否启用板块指数择时
     "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
-    "require_board_member": False,  # 是否仅允许板块成分股参与买入
+    "require_board_member": True,  # True=仅放行目标板块成分股；False=仅做显式板块集合的日级开关
     "portfolio_num_j": 5,  # 滚动仓位，资金分为j个仓位
     "portfolio_num_i": 2,  # 每个仓位分平均分i个子仓位
     "risk_control": {
@@ -80,7 +81,9 @@ STRATEGY_META = {
 # AI 指数择时函数（固定名称，AI 决策择时逻辑）
 # - 仅修改 build_time_ok中的<editable> 区域
 # - 约定：返回带 time_ok 列的指数 df,示例供参考，AI 可根据策略需要修改指标、指数和逻辑，禁止使用未来数据。
-# - 板块代码通过 STRATEGY_META["board_index_codes"] 配置，支持多个板块，逗号分隔或列表；若未显式指定 require_board_member，则随板块配置自动开启
+# - 板块代码通过 STRATEGY_META["board_index_codes"] 配置，支持多个板块，逗号分隔或列表
+# - require_board_member=False 仅表示“显式板块集合的日级择时开关”，不会校验个股是否属于该板块
+# - 若 use_board_timing=True 且 require_board_member=False，则必须显式配置 board_index_codes，不能留空后回退到全部板块
 # - 以下是指数择时的示例
 # ==========================================================
 def build_time_ok(stock_code: str) -> pd.DataFrame:
@@ -311,7 +314,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
 
     if not board_codes and (use_board_timing or require_board_member):
         board_codes = list(get_all_board_codes())
-    # 若未显式指定 require_board_member，则随板块配置自动开启
+    # 若未显式指定 require_board_member，则随板块配置自动开启成分约束
     if "require_board_member" not in STRATEGY_META:
         require_board_member = bool(board_codes)
     # </editable>
@@ -341,7 +344,10 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
             if use_board_timing:
                 board_df = build_board_time_ok(code)
                 idx_series = pd.Series(
-                    board_df["board_time_ok"].astype(bool).to_numpy(),
+                    coerce_timing_flag_series(
+                        board_df["board_time_ok"],
+                        column_name="board_time_ok",
+                    ).to_numpy(dtype=bool),
                     index=board_df["trade_date"],
                 )
                 time_mask = align_timing_signal(idx_series, df)

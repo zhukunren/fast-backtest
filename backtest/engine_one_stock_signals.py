@@ -243,6 +243,7 @@ def _apply_trade_func_and_state_machine(
         assume_signal_normalized=True,
         apply_timing_in_trade_function=bool(getattr(getattr(cfg, "run", None), "apply_timing_in_trade_function", False)),
         use_index_timing=bool(getattr(spec, "use_index_timing", False)),
+        use_board_timing=bool(getattr(spec, "use_board_timing", False)),
     )
 
     sort_cols = [col for col, _asc in spec.sort_spec if col and str(col).lower() not in {COL_TRADE_DATE}]
