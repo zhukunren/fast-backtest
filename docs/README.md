@@ -27,9 +27,10 @@ This folder keeps the active project documentation. Historical reviews, reports,
 - `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` - Future-looking destructive redesign target; not the active execution plan.
 - `projects/engine_v2/docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 change-control rule: document first, implement against the document, update progress continuously, then commit before the next mainline.
 - `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md` - Latest completed V2 mainline record: active-leaf-only replacement-lineage control semantics and queue interaction freeze.
+- `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md` - Latest completed V2 mainline record: queue-priority provenance across replacement lineages and broker-report exposure.
 - `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` - Standalone V2 subproject plan rooted at `projects/engine_v2/`.
 - `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` - V1/V2 baseline registry and difference-attribution note.
-- V2 当前已补 bid/ask price reference、多档 orderbook depth、`Order.limit_price` + `LIMIT/IOC/FOK/GTC`、pending GTC cancel/replace/modify、same-day modify->replace crossover、replacement lineage active-leaf-only cancel/replace/modify 语义、显式 `OrderEvent` cancel/replace/modify ack、跨 bar priority / replace lineage 审计、maintenance-burden 排序与 mixed long/short forced-closeout chain 诊断、execution replay flatten payload、带 lineage/liquidity/closeout gap 扁平字段的 `broker_report` 视图，以及 47 个 baseline cases。
+- V2 当前已补 bid/ask price reference、多档 orderbook depth、`Order.limit_price` + `LIMIT/IOC/FOK/GTC`、pending GTC cancel/replace/modify、same-day modify->replace crossover、replacement lineage active-leaf-only cancel/replace/modify 语义、显式 `OrderEvent` cancel/replace/modify ack、跨 bar priority / replace lineage 审计、replacement / modify priority provenance 投影、maintenance-burden 排序与 mixed long/short forced-closeout chain 诊断、execution replay flatten payload、带 lineage/liquidity/closeout gap 与 priority provenance 扁平字段的 `broker_report` 视图，以及 49 个 baseline cases。
 
 Recommended reading order:
 

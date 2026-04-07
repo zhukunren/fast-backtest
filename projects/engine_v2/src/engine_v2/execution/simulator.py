@@ -991,6 +991,12 @@ class LongOnlyNextOpenExecutionPolicy:
             metadata["initial_order_requested_quantity"] = float(order.quantity)
             metadata["priority_trade_date"] = order.trade_date
             metadata["priority_sequence"] = queue_sequence
+            metadata["priority_origin_order_id"] = order.order_id
+            metadata["priority_origin_kind"] = (
+                "replacement_submission"
+                if order.replace_target_order_id is not None and not self._is_control_only_order(order=order)
+                else "order_submission"
+            )
             lineage_path = lineage_path_for_order(order.order_id)
             metadata["lineage_root_order_id"] = lineage_path[0]
             metadata["lineage_path"] = lineage_path
@@ -1203,6 +1209,7 @@ class LongOnlyNextOpenExecutionPolicy:
         events: list[OrderEvent] = []
         for target_order_id in sorted(modify_actions_by_target, key=str.casefold):
             target_order = order_by_id[target_order_id]
+            target_priority_metadata = self._priority_metadata_from_order(order=target_order)
             previous_quantity = float(target_order.quantity)
             previous_limit_price = target_order.limit_price
             actions = modify_actions_by_target[target_order_id]
@@ -1219,12 +1226,14 @@ class LongOnlyNextOpenExecutionPolicy:
                     "control_action_sequence": int(action.sequence),
                     "control_action_kind": "modify",
                     "control_scope": "pending_gtc",
-                    "priority_trade_date": str(target_order.metadata.get("priority_trade_date", target_order.trade_date))
-                    if target_order.metadata
-                    else target_order.trade_date,
-                    "priority_sequence": int(target_order.metadata.get("priority_sequence", 0))
-                    if target_order.metadata
-                    else 0,
+                    "priority_trade_date": target_priority_metadata["priority_trade_date"],
+                    "priority_sequence": target_priority_metadata["priority_sequence"],
+                    "priority_origin_order_id": target_priority_metadata["priority_origin_order_id"],
+                    "priority_origin_kind": target_priority_metadata["priority_origin_kind"],
+                    "target_priority_trade_date": target_priority_metadata["priority_trade_date"],
+                    "target_priority_sequence": target_priority_metadata["priority_sequence"],
+                    "target_priority_origin_order_id": target_priority_metadata["priority_origin_order_id"],
+                    "target_priority_origin_kind": target_priority_metadata["priority_origin_kind"],
                     "modify_revision_index": int(revision_index),
                     "modify_revision_count": int(len(actions)),
                     "modify_priority_preserved": True,
@@ -1525,8 +1534,7 @@ class LongOnlyNextOpenExecutionPolicy:
         attempt_quantity: float,
     ) -> dict[str, object]:
         queue_sequence = int(order.metadata.get("order_sequence", 0)) if order.metadata else 0
-        priority_trade_date = str(order.metadata.get("priority_trade_date", order.trade_date)) if order.metadata else order.trade_date
-        priority_sequence = int(order.metadata.get("priority_sequence", queue_sequence)) if order.metadata else queue_sequence
+        priority_metadata = self._priority_metadata_from_order(order=order)
         attempted_dates = tuple(attempt.candidate_trade_dates[: attempt.attempt_index])
         metadata: dict[str, object] = {
             "order_type": order.order_type.value,
@@ -1534,8 +1542,10 @@ class LongOnlyNextOpenExecutionPolicy:
             "order_requested_quantity": float(order.quantity),
             "attempt_requested_quantity": float(attempt_quantity),
             "queue_sequence": queue_sequence,
-            "priority_trade_date": priority_trade_date,
-            "priority_sequence": priority_sequence,
+            "priority_trade_date": priority_metadata["priority_trade_date"],
+            "priority_sequence": priority_metadata["priority_sequence"],
+            "priority_origin_order_id": priority_metadata["priority_origin_order_id"],
+            "priority_origin_kind": priority_metadata["priority_origin_kind"],
             "resting_bar_count_before_attempt": max(0, int(attempt.attempt_index) - 1),
             "is_resting_order": bool(int(attempt.attempt_index) > 1),
             "execution_attempt_index": int(attempt.attempt_index),
@@ -1648,6 +1658,22 @@ class LongOnlyNextOpenExecutionPolicy:
             metadata=payload,
         )
 
+    def _priority_metadata_from_order(self, *, order: Order) -> dict[str, object]:
+        queue_sequence = int(order.metadata.get("order_sequence", 0)) if order.metadata else 0
+        if not order.metadata:
+            return {
+                "priority_trade_date": order.trade_date,
+                "priority_sequence": queue_sequence,
+                "priority_origin_order_id": order.order_id,
+                "priority_origin_kind": "order_submission",
+            }
+        return {
+            "priority_trade_date": str(order.metadata.get("priority_trade_date", order.trade_date)),
+            "priority_sequence": int(order.metadata.get("priority_sequence", queue_sequence)),
+            "priority_origin_order_id": str(order.metadata.get("priority_origin_order_id", order.order_id)),
+            "priority_origin_kind": str(order.metadata.get("priority_origin_kind", "order_submission")),
+        }
+
     def _build_control_terminal_rejection(
         self,
         *,
@@ -1657,6 +1683,7 @@ class LongOnlyNextOpenExecutionPolicy:
         remaining_quantity: float,
     ) -> OrderRejection:
         filled_quantity_total = max(0.0, float(order.quantity - remaining_quantity))
+        target_priority_metadata = self._priority_metadata_from_order(order=order)
         metadata: dict[str, object] = {
             "order_type": order.order_type.value,
             "time_in_force": order.tif.value,
@@ -1668,10 +1695,14 @@ class LongOnlyNextOpenExecutionPolicy:
             "control_action_sequence": int(action.sequence),
             "control_action_kind": action.action_kind,
             "queue_sequence": int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
-            "priority_trade_date": str(order.metadata.get("priority_trade_date", order.trade_date))
-            if order.metadata
-            else order.trade_date,
-            "priority_sequence": int(order.metadata.get("priority_sequence", 0)) if order.metadata else 0,
+            "priority_trade_date": target_priority_metadata["priority_trade_date"],
+            "priority_sequence": target_priority_metadata["priority_sequence"],
+            "priority_origin_order_id": target_priority_metadata["priority_origin_order_id"],
+            "priority_origin_kind": target_priority_metadata["priority_origin_kind"],
+            "target_priority_trade_date": target_priority_metadata["priority_trade_date"],
+            "target_priority_sequence": target_priority_metadata["priority_sequence"],
+            "target_priority_origin_order_id": target_priority_metadata["priority_origin_order_id"],
+            "target_priority_origin_kind": target_priority_metadata["priority_origin_kind"],
         }
         if order.metadata:
             if order.metadata.get("lineage_root_order_id") is not None:
@@ -1680,11 +1711,17 @@ class LongOnlyNextOpenExecutionPolicy:
                 metadata["lineage_path"] = tuple(str(item) for item in order.metadata["lineage_path"])
         if action.replacement_order_id is not None:
             metadata["replacement_order_id"] = action.replacement_order_id
-        if action_order is not None and action_order.metadata:
-            if action_order.metadata.get("lineage_root_order_id") is not None:
-                metadata["control_lineage_root_order_id"] = str(action_order.metadata["lineage_root_order_id"])
-            if action_order.metadata.get("lineage_path") is not None:
-                metadata["control_lineage_path"] = tuple(str(item) for item in action_order.metadata["lineage_path"])
+        if action_order is not None:
+            control_priority_metadata = self._priority_metadata_from_order(order=action_order)
+            metadata["control_priority_trade_date"] = control_priority_metadata["priority_trade_date"]
+            metadata["control_priority_sequence"] = control_priority_metadata["priority_sequence"]
+            metadata["control_priority_origin_order_id"] = control_priority_metadata["priority_origin_order_id"]
+            metadata["control_priority_origin_kind"] = control_priority_metadata["priority_origin_kind"]
+            if action_order.metadata:
+                if action_order.metadata.get("lineage_root_order_id") is not None:
+                    metadata["control_lineage_root_order_id"] = str(action_order.metadata["lineage_root_order_id"])
+                if action_order.metadata.get("lineage_path") is not None:
+                    metadata["control_lineage_path"] = tuple(str(item) for item in action_order.metadata["lineage_path"])
         reason_code = "order_replaced" if action.action_kind == "replace" else "order_cancelled"
         message = (
             "Pending GTC order was replaced before later execution bars."
@@ -1708,6 +1745,8 @@ class LongOnlyNextOpenExecutionPolicy:
     ) -> OrderEvent:
         event_type = "replace_acknowledged" if action.action_kind == "replace" else "cancel_acknowledged"
         filled_quantity_total = max(0.0, float(target_order.quantity - remaining_quantity))
+        target_priority_metadata = self._priority_metadata_from_order(order=target_order)
+        control_priority_metadata = self._priority_metadata_from_order(order=action_order)
         metadata: dict[str, object] = {
             "target_order_id": target_order.order_id,
             "target_trade_date": target_order.trade_date,
@@ -1722,10 +1761,18 @@ class LongOnlyNextOpenExecutionPolicy:
             "queue_sequence": int(action_order.metadata.get("order_sequence", action.sequence))
             if action_order.metadata
             else int(action.sequence),
-            "priority_trade_date": str(target_order.metadata.get("priority_trade_date", target_order.trade_date))
-            if target_order.metadata
-            else target_order.trade_date,
-            "priority_sequence": int(target_order.metadata.get("priority_sequence", 0)) if target_order.metadata else 0,
+            "priority_trade_date": target_priority_metadata["priority_trade_date"],
+            "priority_sequence": target_priority_metadata["priority_sequence"],
+            "priority_origin_order_id": target_priority_metadata["priority_origin_order_id"],
+            "priority_origin_kind": target_priority_metadata["priority_origin_kind"],
+            "target_priority_trade_date": target_priority_metadata["priority_trade_date"],
+            "target_priority_sequence": target_priority_metadata["priority_sequence"],
+            "target_priority_origin_order_id": target_priority_metadata["priority_origin_order_id"],
+            "target_priority_origin_kind": target_priority_metadata["priority_origin_kind"],
+            "control_priority_trade_date": control_priority_metadata["priority_trade_date"],
+            "control_priority_sequence": control_priority_metadata["priority_sequence"],
+            "control_priority_origin_order_id": control_priority_metadata["priority_origin_order_id"],
+            "control_priority_origin_kind": control_priority_metadata["priority_origin_kind"],
             "lineage_root_order_id": str(action_order.metadata.get("lineage_root_order_id", action_order.order_id))
             if action_order.metadata
             else action_order.order_id,

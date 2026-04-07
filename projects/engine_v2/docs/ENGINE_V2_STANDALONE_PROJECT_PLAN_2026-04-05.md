@@ -319,6 +319,8 @@ projects/engine_v2/
 123. `broker_report` 继续补齐 `attempted_execution_dates` / `lineage_path` / `target_lineage_path` / `control_lineage_path` / `bar_liquidity_before` / `bar_liquidity_after` / `closeout_executable_quantity_before` / `closeout_liquidity_gap_before` / `closeout_cash_gap_before` / `depth_levels_consumed`，baseline cases 从 43 个扩展到 45 个，新增 `baseline_gtc_modify_then_replace_same_day` 与 `baseline_mixed_long_short_forced_closeout_chain`
 124. replacement lineage 上的 `cancel / replace / modify` 现统一冻结为 active-leaf-only：stale ancestor 与 stale competing replacement target 的 control request 会被忽略，非选中的 stale competing replacement order 也不再误落成可执行订单
 125. baseline cases 从 45 个扩展到 47 个，新增 `baseline_gtc_stale_competing_replace_ignored` 与 `baseline_gtc_replace_then_cancel_new_leaf_same_day`
+126. execution 现显式输出 replacement lineage 的 priority provenance：replace 会把 active leaf priority 重置到 replacement submission，自后续 modify 只保留当前 leaf priority，不会回退到 root queue age
+127. analytics `execution_replay` / `broker_report` 现平铺 `priority_origin_*`、`target_priority_*` 与 `control_priority_*` 字段，baseline cases 从 47 个扩展到 49 个，新增 `baseline_gtc_replacement_leaf_resets_queue_priority` 与 `baseline_gtc_modify_preserves_leaf_priority`
 
 ---
 
@@ -1346,3 +1348,48 @@ python -m pytest tests/test_documentation_contracts.py -q
 - V2 的 replacement lineage 已不再是“modify 是 active-leaf-only，但 cancel/replace 还存在 stale 命中漏洞”的不一致状态
 - execution queue 现在会先决定“谁是本轮真正 active 的叶子”，再决定谁可以被控制、谁可以继续进入执行，边界已经明显更硬
 - 这轮补完后，下一步更值得继续推进的是 multi-leaf residual priority、更细的 orderbook / broker report 细节，以及更复杂的 forced-closeout 组合
+
+### 2026-04-08 - priority provenance / multi-leaf queue priority
+
+**完成内容**
+
+- replacement lineage 的 queue priority provenance 现已显式冻结：
+  - replacement leaf 会以自身 submission 重新开始 priority
+  - modify 只保留当前 active leaf priority，不会把 queue age 回退到 root
+- execution metadata 现新增：
+  - `priority_origin_order_id`
+  - `priority_origin_kind`
+  - `target_priority_*`
+  - `control_priority_*`
+- analytics 现把上述字段继续平铺到：
+  - `execution_replay`
+  - `broker_report`
+- regression / baseline 已补 multi-leaf queue priority slice：
+  - older resting GTC 会优先于后来的 replacement leaf 消耗 shared bar liquidity
+  - modified replacement leaf 继续保留 leaf priority，而不是借 root priority 反超
+- baseline cases 从 47 个扩展到 49 个，新增覆盖：
+  - `baseline_gtc_replacement_leaf_resets_queue_priority`
+  - `baseline_gtc_modify_preserves_leaf_priority`
+- 单测新增 / 更新：
+  - `projects/engine_v2/src/engine_v2/execution/simulator.py`
+  - `projects/engine_v2/src/engine_v2/analytics/replay.py`
+  - `projects/engine_v2/src/engine_v2/analytics/broker_report.py`
+  - `projects/engine_v2/tests/test_execution_policy.py`
+  - `projects/engine_v2/tests/test_analytics_policy.py`
+  - `projects/engine_v2/tests/baseline_cases.py`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_execution_policy.py -q
+python -m pytest projects/engine_v2/tests/test_analytics_policy.py -q
+python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+```
+
+**当前判断**
+
+- V2 现在不只是在行为上“看起来有 queue priority”，而是已经能明确回答“这个优先级来自哪次提交、为什么是这条 leaf”
+- replace / modify 在 queue provenance 上的边界已经从隐含行为推进到显式 contract，可直接被 replay / broker report 消费
+- 这轮补完后，下一步更值得继续推进的是 multi-leaf residual quantity policy、更细的 orderbook payload，以及更复杂的 forced-closeout / house-rule 组合

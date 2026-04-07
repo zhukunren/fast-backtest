@@ -11,7 +11,7 @@
 当前结论很明确：
 
 1. V2 已经具备最小可运行链，可以开始做小型 V1/V2 对照
-2. V2 已经完成新一轮 broker 级资金语义硬化：execution-aware sizing、reserved cash 元数据、账本可见的 frozen cash / release、pending proceeds / buying power / intraday_credit_headroom / margin_loan / margin_headroom / maintenance_margin_requirement / maintenance_margin_excess、公共 settlement lag / max_margin_loan / margin_interest_daily_rate / intraday_credit_limit / margin_buffer_ratio / long_maintenance_margin_ratio / short_maintenance_margin_ratio / house_maintenance_margin_buffer_ratio / short_borrow_daily_rate / short_borrow_rate_tiers、shared bar liquidity queue、side-specific bid/ask orderbook pools、cash/volume/position-limit partial fill、maintenance-margin checks、house maintenance buffer、later-date forced liquidation、forced-closeout residual rejection、explicit `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` cases、short-side house maintenance buffer、minimal short borrow/collateral 语义、cross-day locate lifecycle、locate recall、borrow pricing tiers、trade-log / diagnostics metadata passthrough、显式 `OrderEvent` lifecycle 事件、`Order.limit_price` + `LIMIT/IOC/FOK/GTC` 最小语义、pending GTC cancel/replace/modify、`ask_price` / `bid_price` 价位引用、多档 price-level depth、execution attempt / queue metadata、跨 bar priority / replace lineage / modify 审计、depth replay / execution replay metadata、maintenance-burden-ranked closeout diagnostics、short maintenance closeout residual branches、depth-aware forced-closeout cash/liquidity-gap diagnostics、replacement lineage active-leaf-only cancel/replace/modify control 语义、stale lineage target ignore，以及结构化 rejection
+2. V2 已经完成新一轮 broker 级资金语义硬化：execution-aware sizing、reserved cash 元数据、账本可见的 frozen cash / release、pending proceeds / buying power / intraday_credit_headroom / margin_loan / margin_headroom / maintenance_margin_requirement / maintenance_margin_excess、公共 settlement lag / max_margin_loan / margin_interest_daily_rate / intraday_credit_limit / margin_buffer_ratio / long_maintenance_margin_ratio / short_maintenance_margin_ratio / house_maintenance_margin_buffer_ratio / short_borrow_daily_rate / short_borrow_rate_tiers、shared bar liquidity queue、side-specific bid/ask orderbook pools、cash/volume/position-limit partial fill、maintenance-margin checks、house maintenance buffer、later-date forced liquidation、forced-closeout residual rejection、explicit `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` cases、short-side house maintenance buffer、minimal short borrow/collateral 语义、cross-day locate lifecycle、locate recall、borrow pricing tiers、trade-log / diagnostics metadata passthrough、显式 `OrderEvent` lifecycle 事件、`Order.limit_price` + `LIMIT/IOC/FOK/GTC` 最小语义、pending GTC cancel/replace/modify、`ask_price` / `bid_price` 价位引用、多档 price-level depth、execution attempt / queue metadata、跨 bar priority / replace lineage / modify 审计、priority provenance projection、depth replay / execution replay metadata、maintenance-burden-ranked closeout diagnostics、short maintenance closeout residual branches、depth-aware forced-closeout cash/liquidity-gap diagnostics、replacement lineage active-leaf-only cancel/replace/modify control 语义、stale lineage target ignore，以及结构化 rejection
 3. 现阶段最有价值的下一步，不是主项目 adapter 接入，而是继续补 **更完整的 broker 级资金语义**
 4. 原因不是“接口还不够多”，而是“钱和成交语义还不够硬”
 
@@ -29,7 +29,7 @@
 
 ## 2. 已落盘的 baseline cases
 
-基线用例已落盘在（当前共 47 个）：
+基线用例已落盘在（当前共 49 个）：
 
 - `projects/engine_v2/tests/baseline_cases.py`
 - `projects/engine_v2/tests/test_v1_v2_baselines.py`
@@ -1021,8 +1021,8 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - accounting 现按 short lot 固化的 `borrow_daily_rate` 逐 lot 计提 borrow fee
 
 14. **额外 baseline cases**
-   - 已从 3 个增加到 47 个 baseline cases
-   - 新增覆盖：同日卖出待回款复用、期末 pending proceeds 保留、多订单顺序耗尽 buying power、两日 settlement lag carry、共享 bar 流动性队列、sell position-limit partial fill、margin-loan buying power、financing accrual、intraday credit、margin-buffered leverage、maintenance-margin-gated leverage、house-maintenance-buffer leverage、house-buffer-triggered forced closeout、house-maintenance-buffer short leverage、forced maintenance liquidation、maintenance-burden-ranked liquidation、short sell + borrow fee + cover、short borrow capacity queue、short locate lifecycle queue、short locate recall closeout、short locate recall partial closeout / unresolved residual、short locate recall insufficient cash、short locate recall unresolved、side-specific bid/ask orderbook pools、bid/ask price reference、多档 depth VWAP、FOK insufficient depth、limit GTC later-bar cross、GTC replace later order、resting GTC priority、cancel acknowledgment、in-place GTC modify、multi-revision GTC modify + cancel、replace lineage chain、stale competing replacement ignore、same-day replace->cancel(new leaf)、short maintenance closeout insufficient cash、short maintenance closeout unresolved、short maintenance depth cash gap、short borrow pricing tiers
+   - 已从 3 个增加到 49 个 baseline cases
+   - 新增覆盖：同日卖出待回款复用、期末 pending proceeds 保留、多订单顺序耗尽 buying power、两日 settlement lag carry、共享 bar 流动性队列、sell position-limit partial fill、margin-loan buying power、financing accrual、intraday credit、margin-buffered leverage、maintenance-margin-gated leverage、house-maintenance-buffer leverage、house-buffer-triggered forced closeout、house-maintenance-buffer short leverage、forced maintenance liquidation、maintenance-burden-ranked liquidation、short sell + borrow fee + cover、short borrow capacity queue、short locate lifecycle queue、short locate recall closeout、short locate recall partial closeout / unresolved residual、short locate recall insufficient cash、short locate recall unresolved、side-specific bid/ask orderbook pools、bid/ask price reference、多档 depth VWAP、FOK insufficient depth、limit GTC later-bar cross、GTC replace later order、resting GTC priority、cancel acknowledgment、in-place GTC modify、multi-revision GTC modify + cancel、replace lineage chain、stale competing replacement ignore、same-day replace->cancel(new leaf)、replacement-leaf priority reset、modify-preserved leaf priority、short maintenance closeout insufficient cash、short maintenance closeout unresolved、short maintenance depth cash gap、short borrow pricing tiers
 
 ---
 
@@ -1097,6 +1097,16 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - 新增 baseline：
      - `baseline_gtc_stale_competing_replace_ignored`
      - `baseline_gtc_replace_then_cancel_new_leaf_same_day`
+
+---
+
+24. **priority provenance / multi-leaf queue priority（本轮完成）**
+   - replacement leaf 现显式以自身 submission 重新开始 queue priority，不再只是从 fill 顺序里间接推断
+   - modify 现显式保留当前 active leaf priority，不会把 queue age 回退到 root
+   - `execution_replay` / `broker_report` 现已平铺 `priority_origin_*`、`target_priority_*` 与 `control_priority_*`
+   - 新增 baseline：
+     - `baseline_gtc_replacement_leaf_resets_queue_priority`
+     - `baseline_gtc_modify_preserves_leaf_priority`
 
 ---
 

@@ -1184,9 +1184,17 @@ def test_long_only_next_open_execution_policy_applies_same_day_modify_before_rep
     assert replace_event.metadata["target_requested_quantity"] == pytest.approx(8.0)
     assert replace_event.metadata["remaining_target_quantity"] == pytest.approx(8.0)
     assert replace_event.metadata["control_action_sequence"] == 3
+    assert replace_event.metadata["target_priority_trade_date"] == "2024-01-02"
+    assert replace_event.metadata["target_priority_sequence"] == 1
+    assert replace_event.metadata["control_priority_trade_date"] == "2024-01-04"
+    assert replace_event.metadata["control_priority_sequence"] == 3
+    assert replace_event.metadata["control_priority_origin_order_id"] == "buy-gtc-replacement"
+    assert replace_event.metadata["control_priority_origin_kind"] == "replacement_submission"
     assert [item.reason_code for item in result.rejections] == ["order_replaced"]
     assert result.rejections[0].metadata["order_requested_quantity"] == pytest.approx(8.0)
     assert result.rejections[0].metadata["remaining_order_quantity"] == pytest.approx(8.0)
+    assert result.rejections[0].metadata["target_priority_trade_date"] == "2024-01-02"
+    assert result.rejections[0].metadata["control_priority_trade_date"] == "2024-01-04"
     assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
         ("buy-gtc-replacement", "2024-01-05", 7.0),
     ]
@@ -1269,6 +1277,10 @@ def test_long_only_next_open_execution_policy_modifies_replacement_leaf_with_roo
     assert result.events[1].metadata["target_lineage_path"] == ("buy-gtc-root", "buy-gtc-leaf")
     assert result.events[1].metadata["priority_trade_date"] == "2024-01-03"
     assert result.events[1].metadata["priority_sequence"] == 2
+    assert result.events[1].metadata["priority_origin_order_id"] == "buy-gtc-leaf"
+    assert result.events[1].metadata["priority_origin_kind"] == "replacement_submission"
+    assert result.events[1].metadata["target_priority_origin_order_id"] == "buy-gtc-leaf"
+    assert result.events[1].metadata["target_priority_origin_kind"] == "replacement_submission"
     assert [item.reason_code for item in result.rejections] == ["order_replaced"]
     assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
         ("buy-gtc-leaf", "2024-01-05", 6.0),
@@ -1276,8 +1288,95 @@ def test_long_only_next_open_execution_policy_modifies_replacement_leaf_with_roo
     assert result.fills[0].metadata["active_modify_action_order_id"] == "modify-buy-gtc-leaf"
     assert result.fills[0].metadata["modify_revision_index"] == 1
     assert result.fills[0].metadata["priority_trade_date"] == "2024-01-03"
+    assert result.fills[0].metadata["priority_origin_order_id"] == "buy-gtc-leaf"
+    assert result.fills[0].metadata["priority_origin_kind"] == "replacement_submission"
     assert result.fills[0].metadata["lineage_path"] == ("buy-gtc-root", "buy-gtc-leaf")
     assert result.fills[0].metadata["order_requested_quantity"] == pytest.approx(6.0)
+
+
+def test_long_only_next_open_execution_policy_replacement_leaf_resets_queue_priority_against_older_resting_order() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-01"),
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.6, 10.0],
+                        "bid_price": [10.0, 9.8, 9.8, 9.8],
+                        "volume": [1_000.0, 1_000.0, 1_000.0, 6.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0, 6.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0, 6.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-resting-old",
+            trade_date="2024-01-01",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=4.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-01",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=4.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 2},
+        ),
+        _make_order(
+            order_id="buy-gtc-leaf",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=4.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 1},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [event.event_type for event in result.events] == ["replace_acknowledged"]
+    assert sorted(item.reason_code for item in result.rejections) == ["gtc_expired", "order_replaced"]
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-resting-old", "2024-01-04", 4.0),
+        ("buy-gtc-leaf", "2024-01-04", 2.0),
+    ]
+    assert result.fills[1].metadata["priority_trade_date"] == "2024-01-02"
+    assert result.fills[1].metadata["priority_sequence"] == 1
+    assert result.fills[1].metadata["priority_origin_order_id"] == "buy-gtc-leaf"
+    assert result.fills[1].metadata["priority_origin_kind"] == "replacement_submission"
+    assert result.fills[1].metadata["bar_liquidity_before"] == pytest.approx(2.0)
+    leaf_expired = next(item for item in result.rejections if item.order_id == "buy-gtc-leaf")
+    assert leaf_expired.metadata["priority_trade_date"] == "2024-01-02"
+    assert leaf_expired.metadata["priority_origin_kind"] == "replacement_submission"
+    assert leaf_expired.metadata["last_attempt_reason_code"] == "partial_fill_volume_cap"
 
 
 def test_long_only_next_open_execution_policy_ignores_modify_target_on_replaced_ancestor() -> None:

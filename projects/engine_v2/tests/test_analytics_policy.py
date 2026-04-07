@@ -60,6 +60,8 @@ def _make_result() -> RunResult:
                     "system_generated": False,
                     "priority_trade_date": "2024-01-02",
                     "priority_sequence": 1,
+                    "priority_origin_order_id": "order-1",
+                    "priority_origin_kind": "order_submission",
                     "queue_sequence": 1,
                     "execution_attempt_index": 2,
                     "execution_attempt_count": 3,
@@ -90,6 +92,16 @@ def _make_result() -> RunResult:
                     "queue_sequence": 3,
                     "priority_trade_date": "2024-01-02",
                     "priority_sequence": 1,
+                    "priority_origin_order_id": "order-1",
+                    "priority_origin_kind": "order_submission",
+                    "target_priority_trade_date": "2024-01-02",
+                    "target_priority_sequence": 1,
+                    "target_priority_origin_order_id": "order-1",
+                    "target_priority_origin_kind": "order_submission",
+                    "control_priority_trade_date": "2024-01-03",
+                    "control_priority_sequence": 3,
+                    "control_priority_origin_order_id": "order-3",
+                    "control_priority_origin_kind": "order_submission",
                     "lineage_root_order_id": "order-1",
                     "control_action_kind": "cancel",
                     "control_action_order_id": "order-3",
@@ -200,6 +212,8 @@ def test_default_analytics_policy_builds_curve_assess_and_trade_log() -> None:
     fill_row = next(row for row in diagnostics["execution_replay"] if row["record_type"] == "fill")
     assert fill_row["stage"] == "execution"
     assert fill_row["priority_trade_date"] == "2024-01-02"
+    assert fill_row["priority_origin_order_id"] == "order-1"
+    assert fill_row["priority_origin_kind"] == "order_submission"
     assert fill_row["execution_attempt_index"] == 2
     assert fill_row["lineage_root_order_id"] == "order-1"
     rejection_row = next(row for row in diagnostics["execution_replay"] if row["record_type"] == "rejection")
@@ -222,6 +236,9 @@ def test_default_analytics_policy_builds_curve_assess_and_trade_log() -> None:
     assert broker_event_row["requested_quantity"] == pytest.approx(120.0)
     assert broker_event_row["remaining_quantity"] == pytest.approx(20.0)
     assert broker_event_row["control_action_sequence"] == 3
+    assert broker_event_row["target_priority_trade_date"] == "2024-01-02"
+    assert broker_event_row["control_priority_trade_date"] == "2024-01-03"
+    assert broker_event_row["control_priority_origin_order_id"] == "order-3"
     assert broker_event_row["target_lineage_path"] == ("order-1",)
     assert broker_event_row["control_lineage_path"] == ("order-1", "order-3")
     broker_rejection_row = next(row for row in diagnostics["broker_report"] if row["record_type"] == "rejection")
