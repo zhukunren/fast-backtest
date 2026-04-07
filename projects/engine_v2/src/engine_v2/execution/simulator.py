@@ -82,6 +82,13 @@ class _OrderModifyAction:
 
 
 @dataclass(frozen=True, slots=True)
+class _SelectedOrderInteractions:
+    executable_order_ids: frozenset[str]
+    control_actions: dict[str, _OrderControlAction]
+    modify_actions_by_target: dict[str, tuple[_OrderModifyAction, ...]]
+
+
+@dataclass(frozen=True, slots=True)
 class _DepthLevel:
     level_index: int
     price: float
@@ -206,11 +213,24 @@ class LongOnlyNextOpenExecutionPolicy:
         events: list[OrderEvent] = []
         rejections = []
         prepared_orders = self._prepare_orders_for_execution(orders=orders)
+        selected_interactions = self._select_order_interactions(orders=prepared_orders)
         order_by_id = {order.order_id: order for order in prepared_orders}
-        control_actions = self._select_order_control_actions(orders=prepared_orders)
-        modify_actions_by_target = self._select_order_modify_actions(orders=prepared_orders)
-        events.extend(self._build_modify_ack_events(orders=prepared_orders))
-        executable_orders = tuple(order for order in prepared_orders if not self._is_control_only_order(order=order))
+        control_actions = selected_interactions.control_actions
+        modify_actions_by_target = selected_interactions.modify_actions_by_target
+        events.extend(
+            self._build_modify_ack_events(
+                orders=prepared_orders,
+                modify_actions_by_target=modify_actions_by_target,
+            )
+        )
+        executable_orders = tuple(
+            order
+            for order in prepared_orders
+            if self._is_executable_order(
+                order=order,
+                executable_order_ids=selected_interactions.executable_order_ids,
+            )
+        )
         settled_cash = float(run_spec.initial_cash)
         pending_proceeds: tuple[PendingCashBucket, ...] = ()
         intraday_credit_used = 0.0
@@ -237,7 +257,11 @@ class LongOnlyNextOpenExecutionPolicy:
         remaining_quantity_by_order = {order.order_id: float(order.quantity) for order in executable_orders}
         last_modify_action_by_order: dict[str, str] = {}
 
-        for attempt in self._resolve_order_attempts(orders=prepared_orders, market_data=market_data):
+        for attempt in self._resolve_order_attempts(
+            orders=prepared_orders,
+            market_data=market_data,
+            selected_interactions=selected_interactions,
+        ):
             original_order = attempt.order
             control_action = control_actions.get(original_order.order_id)
             active_modify_action_order_id = (
@@ -826,12 +850,23 @@ class LongOnlyNextOpenExecutionPolicy:
             rejections=tuple(rejections),
         )
 
-    def _resolve_order_attempts(self, *, orders: Sequence[Order], market_data) -> tuple[_ResolvedOrderAttempt, ...]:
+    def _resolve_order_attempts(
+        self,
+        *,
+        orders: Sequence[Order],
+        market_data,
+        selected_interactions: _SelectedOrderInteractions | None = None,
+    ) -> tuple[_ResolvedOrderAttempt, ...]:
         resolved: list[_ResolvedOrderAttempt] = []
-        control_actions = self._select_order_control_actions(orders=orders)
-        modify_actions_by_target = self._select_order_modify_actions(orders=orders)
+        if selected_interactions is None:
+            selected_interactions = self._select_order_interactions(orders=orders)
+        control_actions = selected_interactions.control_actions
+        modify_actions_by_target = selected_interactions.modify_actions_by_target
         for order in sorted(orders, key=self._order_sort_key):
-            if self._is_control_only_order(order=order):
+            if not self._is_executable_order(
+                order=order,
+                executable_order_ids=selected_interactions.executable_order_ids,
+            ):
                 continue
             all_candidate_bars = self._lookup_candidate_bars(
                 symbol=order.symbol,
@@ -919,6 +954,9 @@ class LongOnlyNextOpenExecutionPolicy:
     def _is_control_only_order(self, *, order: Order) -> bool:
         return self._is_cancel_only_order(order=order) or self._is_modify_only_order(order=order)
 
+    def _is_executable_order(self, *, order: Order, executable_order_ids: frozenset[str]) -> bool:
+        return not self._is_control_only_order(order=order) and order.order_id in executable_order_ids
+
     def _supports_pending_control(self, *, order: Order) -> bool:
         return order.order_type is OrderType.LIMIT and order.tif is TimeInForce.GTC
 
@@ -967,45 +1005,98 @@ class LongOnlyNextOpenExecutionPolicy:
             prepared.append(replace(order, metadata=metadata))
         return tuple(prepared)
 
-    def _select_order_modify_actions(self, *, orders: Sequence[Order]) -> dict[str, tuple[_OrderModifyAction, ...]]:
+    def _select_order_interactions(self, *, orders: Sequence[Order]) -> _SelectedOrderInteractions:
         executable_orders = {
             order.order_id: order
             for order in orders
             if not self._is_control_only_order(order=order)
         }
-        control_actions = self._select_order_control_actions(orders=orders)
-        selected: dict[str, list[_OrderModifyAction]] = {}
+        active_pending_order_ids: set[str] = set()
+        selected_executable_order_ids: set[str] = set()
+        control_actions: dict[str, _OrderControlAction] = {}
+        selected_modify_actions: dict[str, list[_OrderModifyAction]] = {}
         for order in sorted(orders, key=self._order_sort_key):
-            target_order_id = order.modify_target_order_id
-            if target_order_id is None:
-                continue
-            target_order = executable_orders.get(target_order_id)
-            if target_order is None or not self._supports_pending_control(order=target_order):
-                continue
-            if target_order.symbol != order.symbol or target_order.side is not order.side:
-                continue
-            terminal_action = control_actions.get(target_order_id)
-            action_sort_key = (
-                order.trade_date,
-                int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
-                order.order_id,
-            )
-            if terminal_action is not None and action_sort_key >= self._order_control_sort_key(action=terminal_action):
-                continue
-            selected.setdefault(target_order_id, []).append(
-                _OrderModifyAction(
+            if self._is_cancel_only_order(order=order):
+                target_order_id = order.cancel_target_order_id
+                if target_order_id is None:
+                    continue
+                target_order = executable_orders.get(target_order_id)
+                if target_order is None or not self._supports_pending_control(order=target_order):
+                    continue
+                if target_order_id not in active_pending_order_ids:
+                    continue
+                control_actions[target_order_id] = _OrderControlAction(
                     action_order_id=order.order_id,
                     target_order_id=target_order_id,
                     trade_date=order.trade_date,
+                    action_kind="cancel",
                     sequence=int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
-                    quantity=float(order.quantity),
-                    limit_price=float(order.limit_price or 0.0),
+                    replacement_order_id=None,
                 )
+                active_pending_order_ids.discard(target_order_id)
+                continue
+
+            if self._is_modify_only_order(order=order):
+                target_order_id = order.modify_target_order_id
+                if target_order_id is None:
+                    continue
+                target_order = executable_orders.get(target_order_id)
+                if target_order is None or not self._supports_pending_control(order=target_order):
+                    continue
+                if target_order_id not in active_pending_order_ids:
+                    continue
+                if target_order.symbol != order.symbol or target_order.side is not order.side:
+                    continue
+                selected_modify_actions.setdefault(target_order_id, []).append(
+                    _OrderModifyAction(
+                        action_order_id=order.order_id,
+                        target_order_id=target_order_id,
+                        trade_date=order.trade_date,
+                        sequence=int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
+                        quantity=float(order.quantity),
+                        limit_price=float(order.limit_price or 0.0),
+                    )
+                )
+                continue
+
+            selected_executable_order_ids.add(order.order_id)
+            if order.replace_target_order_id is None:
+                if self._supports_pending_control(order=order):
+                    active_pending_order_ids.add(order.order_id)
+                continue
+
+            target_order_id = order.replace_target_order_id
+            target_order = executable_orders.get(target_order_id)
+            if target_order is None or not self._supports_pending_control(order=target_order):
+                selected_executable_order_ids.discard(order.order_id)
+                continue
+            if target_order_id not in active_pending_order_ids:
+                selected_executable_order_ids.discard(order.order_id)
+                continue
+            control_actions[target_order_id] = _OrderControlAction(
+                action_order_id=order.order_id,
+                target_order_id=target_order_id,
+                trade_date=order.trade_date,
+                action_kind="replace",
+                sequence=int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
+                replacement_order_id=order.order_id,
             )
-        return {
+            active_pending_order_ids.discard(target_order_id)
+            if self._supports_pending_control(order=order):
+                active_pending_order_ids.add(order.order_id)
+
+        modify_actions_by_target = {
             target_order_id: tuple(sorted(actions, key=self._order_modify_sort_key))
-            for target_order_id, actions in selected.items()
+            for target_order_id, actions in selected_modify_actions.items()
         }
+        return _SelectedOrderInteractions(
+            executable_order_ids=frozenset(selected_executable_order_ids),
+            control_actions=control_actions,
+            modify_actions_by_target=modify_actions_by_target,
+        )
+
+    def _select_order_modify_actions(self, *, orders: Sequence[Order]) -> dict[str, tuple[_OrderModifyAction, ...]]:
+        return self._select_order_interactions(orders=orders).modify_actions_by_target
 
     def _order_modify_sort_key(self, action: _OrderModifyAction) -> tuple[str, int, str]:
         return (
@@ -1100,9 +1191,15 @@ class LongOnlyNextOpenExecutionPolicy:
             metadata=metadata,
         )
 
-    def _build_modify_ack_events(self, *, orders: Sequence[Order]) -> tuple[OrderEvent, ...]:
+    def _build_modify_ack_events(
+        self,
+        *,
+        orders: Sequence[Order],
+        modify_actions_by_target: dict[str, tuple[_OrderModifyAction, ...]] | None = None,
+    ) -> tuple[OrderEvent, ...]:
         order_by_id = {order.order_id: order for order in orders}
-        modify_actions_by_target = self._select_order_modify_actions(orders=orders)
+        if modify_actions_by_target is None:
+            modify_actions_by_target = self._select_order_modify_actions(orders=orders)
         events: list[OrderEvent] = []
         for target_order_id in sorted(modify_actions_by_target, key=str.casefold):
             target_order = order_by_id[target_order_id]
@@ -1170,28 +1267,7 @@ class LongOnlyNextOpenExecutionPolicy:
         return tuple(events)
 
     def _select_order_control_actions(self, *, orders: Sequence[Order]) -> dict[str, _OrderControlAction]:
-        executable_order_ids = {
-            order.order_id
-            for order in orders
-            if not self._is_control_only_order(order=order)
-        }
-        selected: dict[str, _OrderControlAction] = {}
-        for order in sorted(orders, key=self._order_sort_key):
-            target_order_id = order.cancel_target_order_id or order.replace_target_order_id
-            if target_order_id is None or target_order_id not in executable_order_ids:
-                continue
-            action = _OrderControlAction(
-                action_order_id=order.order_id,
-                target_order_id=target_order_id,
-                trade_date=order.trade_date,
-                action_kind="replace" if order.replace_target_order_id is not None else "cancel",
-                sequence=int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
-                replacement_order_id=order.order_id if order.replace_target_order_id is not None else None,
-            )
-            current = selected.get(target_order_id)
-            if current is None or self._order_control_sort_key(action=action) < self._order_control_sort_key(action=current):
-                selected[target_order_id] = action
-        return selected
+        return self._select_order_interactions(orders=orders).control_actions
 
     def _order_control_sort_key(self, *, action: _OrderControlAction) -> tuple[str, int, str]:
         return (

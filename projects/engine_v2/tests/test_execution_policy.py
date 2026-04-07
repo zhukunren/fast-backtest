@@ -1356,6 +1356,241 @@ def test_long_only_next_open_execution_policy_ignores_modify_target_on_replaced_
     assert result.fills[0].metadata.get("active_modify_action_order_id") is None
 
 
+def test_long_only_next_open_execution_policy_ignores_cancel_target_on_replaced_ancestor() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0, 10.4],
+                        "ask_price": [10.0, 10.6, 10.6, 10.4],
+                        "bid_price": [10.0, 9.8, 9.9, 10.1],
+                        "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="buy-gtc-leaf",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=9.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+        _make_order(
+            order_id="cancel-stale-root",
+            trade_date="2024-01-04",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=0.0,
+            order_type=OrderType.MARKET,
+            tif=TimeInForce.DAY,
+            cancel_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 3},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [event.event_type for event in result.events] == ["replace_acknowledged"]
+    assert [item.reason_code for item in result.rejections] == ["order_replaced"]
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-leaf", "2024-01-05", 9.0),
+    ]
+
+
+def test_long_only_next_open_execution_policy_ignores_competing_stale_replace_target() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0, 10.3],
+                        "ask_price": [10.0, 10.6, 10.35, 10.25],
+                        "bid_price": [10.0, 9.8, 9.9, 10.1],
+                        "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="buy-gtc-mid",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=9.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.3,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+        _make_order(
+            order_id="buy-gtc-stale-competitor",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=8.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.4,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 3},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [event.event_type for event in result.events] == ["replace_acknowledged"]
+    assert [event.order_id for event in result.events] == ["buy-gtc-mid"]
+    assert [item.reason_code for item in result.rejections] == ["order_replaced"]
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-mid", "2024-01-05", 9.0),
+    ]
+
+
+def test_long_only_next_open_execution_policy_can_cancel_new_leaf_after_same_day_replace() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.4],
+                        "bid_price": [10.0, 9.8, 10.0],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="buy-gtc-leaf",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=9.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+        _make_order(
+            order_id="cancel-buy-gtc-leaf",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=0.0,
+            order_type=OrderType.MARKET,
+            tif=TimeInForce.DAY,
+            cancel_target_order_id="buy-gtc-leaf",
+            metadata={"order_sequence": 3},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert result.fills == ()
+    assert [event.event_type for event in result.events] == [
+        "replace_acknowledged",
+        "cancel_acknowledged",
+    ]
+    assert [event.order_id for event in result.events] == [
+        "buy-gtc-leaf",
+        "cancel-buy-gtc-leaf",
+    ]
+    assert [item.reason_code for item in result.rejections] == [
+        "order_replaced",
+        "order_cancelled",
+    ]
+    assert result.rejections[1].order_id == "buy-gtc-leaf"
+
+
 def test_long_only_next_open_execution_policy_cancels_pending_gtc_limit() -> None:
     market_data = MarketDataBundle(
         prices=PricePanel(

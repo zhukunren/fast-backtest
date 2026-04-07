@@ -6,10 +6,11 @@
 
 1. `projects/engine_v2/README.md` - V2 子项目总览、当前能力与快速检查命令
 2. `projects/engine_v2/docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则：先文档、按文档实施、回写进度、完成后提交
-3. `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` - 当前 V2 独立项目实施计划与进度更新单点
-4. `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` - V1/V2 baseline cases 与差异归因
-5. `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` - 面向破坏性替换的目标终局方案（不是当前生效计划）
-6. `projects/engine_v2/docs/PLUGGABLE_ENGINE_REFACTOR_PLAN_2026-04-05.md` - 更早的“插件化引擎”替代草案，保留供比较，不是当前推荐路线
+3. `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md` - 当前已完成主线记录：replacement lineage 的 active-leaf-only cancel/replace/modify 语义、stale target ignore 与新增 baseline
+4. `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` - 当前 V2 独立项目实施计划与进度更新单点
+5. `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` - V1/V2 baseline cases 与差异归因
+6. `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` - 面向破坏性替换的目标终局方案（不是当前生效计划）
+7. `projects/engine_v2/docs/PLUGGABLE_ENGINE_REFACTOR_PLAN_2026-04-05.md` - 更早的“插件化引擎”替代草案，保留供比较，不是当前推荐路线
 
 说明：
 
@@ -17,3 +18,4 @@
 - 替换窗口正式实施准则仍在主项目文档：`docs/architecture/REPLACEMENT_WINDOW_IMPLEMENTATION_GUIDELINES_2026-04-07.md`。
 - 本目录只收 V2 / future-engine 相关文档，避免继续占用主项目 `docs/architecture/` 主入口。
 - V2 从 2026-04-07 起新增强制流程：任何新一轮主线修改都必须先写实施文档、依照文档推进、随进度回写，并在完成后提交保存；规则单点见 `projects/engine_v2/docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md`。
+- 当前 baseline 已扩展到 47 个 case；最近一轮新增的是 replacement lineage active-leaf-only stale-target 语义冻结。

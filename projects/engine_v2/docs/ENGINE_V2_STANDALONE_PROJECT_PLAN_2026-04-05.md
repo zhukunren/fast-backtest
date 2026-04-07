@@ -317,6 +317,8 @@ projects/engine_v2/
 121. replacement lineage 上的 modify 现冻结为“只允许当前 active leaf 生效”；对已被 replace 覆盖的 stale ancestor 发出的 modify 会被忽略，不会自动追随 leaf
 122. mixed long/short forced-closeout 现补跨资产 closeout chain regression，且 long-short accounting 改为保留 execution 的同日 fill 顺序，避免 forced `BUY_TO_COVER` / `SELL` 链在 ledger 重放时被 symbol 排序打乱
 123. `broker_report` 继续补齐 `attempted_execution_dates` / `lineage_path` / `target_lineage_path` / `control_lineage_path` / `bar_liquidity_before` / `bar_liquidity_after` / `closeout_executable_quantity_before` / `closeout_liquidity_gap_before` / `closeout_cash_gap_before` / `depth_levels_consumed`，baseline cases 从 43 个扩展到 45 个，新增 `baseline_gtc_modify_then_replace_same_day` 与 `baseline_mixed_long_short_forced_closeout_chain`
+124. replacement lineage 上的 `cancel / replace / modify` 现统一冻结为 active-leaf-only：stale ancestor 与 stale competing replacement target 的 control request 会被忽略，非选中的 stale competing replacement order 也不再误落成可执行订单
+125. baseline cases 从 45 个扩展到 47 个，新增 `baseline_gtc_stale_competing_replace_ignored` 与 `baseline_gtc_replace_then_cancel_new_leaf_same_day`
 
 ---
 
@@ -1302,3 +1304,45 @@ python -m pytest tests/test_documentation_contracts.py -q
 - forced closeout 已不再只说明“发生了强平”，还开始覆盖 mixed long/short cross-asset closeout chain 与 ledger 级同日顺序保真
 - diagnostics 已从 trade-log / replay 继续推进到更接近 broker blotter 的标准化 report 视图，并开始平铺 lineage/liquidity/closeout gap 细节
 - 下一步更值得补的是更复杂的 residual / queue priority / orderbook 回报细节，而不是主项目 adapter
+
+### 2026-04-07 - active-leaf-only control semantics / stale lineage target ignore
+
+**完成内容**
+
+- replacement lineage 上的 control 语义现已统一：
+  - `cancel`
+  - `replace`
+  - `modify`
+  都只能命中**当前 active leaf**
+- execution 内部新增统一的 interaction selection，按提交顺序收敛：
+  - 哪些 order 真正进入 executable set
+  - 哪些 cancel/replace 会成为 terminal control
+  - 哪些 modify revision 会成为有效 in-place 修订
+- stale 目标现统一按 ignore 处理：
+  - 对已被 earlier replace 覆盖的 stale ancestor 发出的 cancel / modify / replace，不再错误生效
+  - 对同一 target 的 stale competing replacement order，不再作为普通新单继续进入撮合
+  - 对从未成为 active leaf 的 stale competing node 发出的后续 control，也不会生成错误 ack
+- same-day control chain 继续保持可用：
+  - `replace(root) -> cancel(new leaf)` 现有显式 regression，冻结为合法链路
+- baseline cases 从 45 个扩展到 47 个，新增覆盖：
+  - `baseline_gtc_stale_competing_replace_ignored`
+  - `baseline_gtc_replace_then_cancel_new_leaf_same_day`
+- 单测新增 / 更新：
+  - `projects/engine_v2/src/engine_v2/execution/simulator.py`
+  - `projects/engine_v2/tests/test_execution_policy.py`
+  - `projects/engine_v2/tests/baseline_cases.py`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_execution_policy.py -q
+python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+```
+
+**当前判断**
+
+- V2 的 replacement lineage 已不再是“modify 是 active-leaf-only，但 cancel/replace 还存在 stale 命中漏洞”的不一致状态
+- execution queue 现在会先决定“谁是本轮真正 active 的叶子”，再决定谁可以被控制、谁可以继续进入执行，边界已经明显更硬
+- 这轮补完后，下一步更值得继续推进的是 multi-leaf residual priority、更细的 orderbook / broker report 细节，以及更复杂的 forced-closeout 组合

@@ -79,6 +79,8 @@ def build_baseline_cases() -> tuple[BaselineCase, ...]:
         _case_gtc_resting_priority_wins(),
         _case_gtc_cancel_acknowledged(),
         _case_gtc_replace_lineage_chain(),
+        _case_gtc_stale_competing_replace_ignored(),
+        _case_gtc_replace_then_cancel_new_leaf_same_day(),
         _case_mixed_long_short_forced_closeout_chain(),
         _case_short_maintenance_closeout_insufficient_cash(),
         _case_short_maintenance_closeout_unresolved(),
@@ -3302,6 +3304,215 @@ def _case_gtc_replace_lineage_chain() -> BaselineCase:
         expected_end_margin_loan=0.0,
         expected_end_maintenance_margin_requirement=0.0,
         expected_end_maintenance_margin_excess=1_000.0,
+    )
+
+
+def _case_gtc_stale_competing_replace_ignored() -> BaselineCase:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0, 10.3],
+                        "ask_price": [10.0, 10.6, 10.35, 10.25],
+                        "bid_price": [10.0, 9.8, 9.9, 10.1],
+                        "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05")),
+    )
+    request = EngineRequest(
+        run_spec=RunSpec(
+            start_date="2024-01-02",
+            end_date="2024-01-05",
+            universe=("AAA.SZ",),
+            benchmark=None,
+            frequency=Frequency.DAILY,
+            execution_timing=ExecutionTiming.NEXT_OPEN,
+            initial_cash=200.0,
+        ),
+        strategy=EmptyStrategy(),
+        market_data=market_data,
+        portfolio_policy=FixedOrdersPortfolioPolicy(
+            orders=(
+                Order(
+                    order_id="buy-gtc-root",
+                    trade_date="2024-01-02",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.BUY,
+                    quantity=10.0,
+                    order_type=OrderType.LIMIT,
+                    tif=TimeInForce.GTC,
+                    limit_price=10.0,
+                    reason="baseline_gtc_stale_root",
+                    metadata={"order_sequence": 1},
+                ),
+                Order(
+                    order_id="buy-gtc-mid",
+                    trade_date="2024-01-03",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.BUY,
+                    quantity=9.0,
+                    order_type=OrderType.LIMIT,
+                    tif=TimeInForce.GTC,
+                    limit_price=10.3,
+                    replace_target_order_id="buy-gtc-root",
+                    reason="baseline_gtc_stale_mid",
+                    metadata={"order_sequence": 2},
+                ),
+                Order(
+                    order_id="buy-gtc-stale-competitor",
+                    trade_date="2024-01-03",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.BUY,
+                    quantity=8.0,
+                    order_type=OrderType.LIMIT,
+                    tif=TimeInForce.GTC,
+                    limit_price=10.4,
+                    replace_target_order_id="buy-gtc-root",
+                    reason="baseline_gtc_stale_competitor",
+                    metadata={"order_sequence": 3},
+                ),
+            )
+        ),
+        execution_policy=LongOnlyNextOpenExecutionPolicy(lot_size=1),
+        accounting_policy=LongOnlyAccountingPolicy(),
+        analytics_policy=DefaultAnalyticsPolicy(),
+    )
+    return BaselineCase(
+        case_id="baseline_gtc_stale_competing_replace_ignored",
+        title="competing stale replacement never becomes executable or targetable",
+        comparison_type="intentional_divergence",
+        v1_references=("projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md",),
+        request=request,
+        expected_order_count=3,
+        expected_fill_count=1,
+        expected_event_types=("replace_acknowledged",),
+        expected_rejection_codes=("order_replaced",),
+        expected_end_equity=200.45,
+        expected_fill_quantities=(9.0,),
+        expected_end_pending_proceeds=0.0,
+        expected_end_buying_power=107.75,
+        expected_end_available_cash=107.75,
+        expected_end_intraday_credit_used=0.0,
+        expected_end_intraday_credit_headroom=0.0,
+        expected_end_margin_loan=0.0,
+        expected_end_maintenance_margin_requirement=0.0,
+        expected_end_maintenance_margin_excess=200.45,
+    )
+
+
+def _case_gtc_replace_then_cancel_new_leaf_same_day() -> BaselineCase:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.4],
+                        "bid_price": [10.0, 9.8, 10.0],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    request = EngineRequest(
+        run_spec=RunSpec(
+            start_date="2024-01-02",
+            end_date="2024-01-04",
+            universe=("AAA.SZ",),
+            benchmark=None,
+            frequency=Frequency.DAILY,
+            execution_timing=ExecutionTiming.NEXT_OPEN,
+            initial_cash=200.0,
+        ),
+        strategy=EmptyStrategy(),
+        market_data=market_data,
+        portfolio_policy=FixedOrdersPortfolioPolicy(
+            orders=(
+                Order(
+                    order_id="buy-gtc-root",
+                    trade_date="2024-01-02",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.BUY,
+                    quantity=10.0,
+                    order_type=OrderType.LIMIT,
+                    tif=TimeInForce.GTC,
+                    limit_price=10.0,
+                    reason="baseline_gtc_cancel_leaf_root",
+                    metadata={"order_sequence": 1},
+                ),
+                Order(
+                    order_id="buy-gtc-leaf",
+                    trade_date="2024-01-03",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.BUY,
+                    quantity=9.0,
+                    order_type=OrderType.LIMIT,
+                    tif=TimeInForce.GTC,
+                    limit_price=10.5,
+                    replace_target_order_id="buy-gtc-root",
+                    reason="baseline_gtc_cancel_leaf_replace",
+                    metadata={"order_sequence": 2},
+                ),
+                Order(
+                    order_id="cancel-buy-gtc-leaf",
+                    trade_date="2024-01-03",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.BUY,
+                    quantity=0.0,
+                    order_type=OrderType.MARKET,
+                    tif=TimeInForce.DAY,
+                    cancel_target_order_id="buy-gtc-leaf",
+                    reason="baseline_gtc_cancel_leaf_request",
+                    metadata={"order_sequence": 3},
+                ),
+            )
+        ),
+        execution_policy=LongOnlyNextOpenExecutionPolicy(lot_size=1),
+        accounting_policy=LongOnlyAccountingPolicy(),
+        analytics_policy=DefaultAnalyticsPolicy(),
+    )
+    return BaselineCase(
+        case_id="baseline_gtc_replace_then_cancel_new_leaf_same_day",
+        title="same-day replace then cancel can target the newly active leaf",
+        comparison_type="intentional_divergence",
+        v1_references=("projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md",),
+        request=request,
+        expected_order_count=3,
+        expected_fill_count=0,
+        expected_event_types=("replace_acknowledged", "cancel_acknowledged"),
+        expected_rejection_codes=("order_replaced", "order_cancelled"),
+        expected_end_equity=200.0,
+        expected_end_pending_proceeds=0.0,
+        expected_end_buying_power=200.0,
+        expected_end_available_cash=200.0,
+        expected_end_intraday_credit_used=0.0,
+        expected_end_intraday_credit_headroom=0.0,
+        expected_end_margin_loan=0.0,
+        expected_end_maintenance_margin_requirement=0.0,
+        expected_end_maintenance_margin_excess=200.0,
     )
 
 
