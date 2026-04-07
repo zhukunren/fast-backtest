@@ -100,11 +100,25 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
         events: list[OrderEvent] = []
         rejections = []
         prepared_orders = self._prepare_orders_for_execution(orders=orders)
+        selected_interactions = self._select_order_interactions(orders=prepared_orders)
         order_by_id = {order.order_id: order for order in prepared_orders}
-        control_actions = self._select_order_control_actions(orders=prepared_orders)
-        modify_actions_by_target = self._select_order_modify_actions(orders=prepared_orders)
-        events.extend(self._build_modify_ack_events(orders=prepared_orders))
-        executable_orders = tuple(order for order in prepared_orders if not self._is_control_only_order(order=order))
+        control_actions = selected_interactions.control_actions
+        modify_actions_by_target = selected_interactions.modify_actions_by_target
+        events.extend(
+            self._build_modify_ack_events(
+                orders=prepared_orders,
+                modify_actions_by_target=modify_actions_by_target,
+            )
+        )
+        rejections.extend(selected_interactions.control_rejections)
+        executable_orders = tuple(
+            order
+            for order in prepared_orders
+            if self._is_executable_order(
+                order=order,
+                executable_order_ids=selected_interactions.executable_order_ids,
+            )
+        )
         free_cash = float(run_spec.initial_cash)
         held_short_proceeds = 0.0
         pending_proceeds: tuple[PendingCashBucket, ...] = ()
@@ -140,7 +154,11 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
         remaining_quantity_by_order = {order.order_id: float(order.quantity) for order in executable_orders}
         last_modify_action_by_order: dict[str, str] = {}
 
-        for attempt in self._resolve_order_attempts(orders=prepared_orders, market_data=market_data):
+        for attempt in self._resolve_order_attempts(
+            orders=prepared_orders,
+            market_data=market_data,
+            selected_interactions=selected_interactions,
+        ):
             original_order = attempt.order
             control_action = control_actions.get(original_order.order_id)
             active_modify_action_order_id = (

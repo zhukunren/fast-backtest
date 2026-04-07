@@ -1393,3 +1393,66 @@ python -m pytest tests/test_documentation_contracts.py -q
 - V2 现在不只是在行为上“看起来有 queue priority”，而是已经能明确回答“这个优先级来自哪次提交、为什么是这条 leaf”
 - replace / modify 在 queue provenance 上的边界已经从隐含行为推进到显式 contract，可直接被 replay / broker report 消费
 - 这轮补完后，下一步更值得继续推进的是 multi-leaf residual quantity policy、更细的 orderbook payload，以及更复杂的 forced-closeout / house-rule 组合
+
+### 2026-04-08 - 评审补充：下一步推进顺序修正
+
+**补充结论**
+
+- 上面的“下一步候选”仍然成立，但实际推进顺序需要再插入一层 correctness gate
+- 推荐顺序不再是“直接 residual -> payload -> forced-closeout”，而是：
+  1. `P0 control-order correctness hardening`
+  2. `multi-leaf residual quantity policy`
+  3. CLI-only `v2_shadow` 最小接入
+  4. diff-driven `broker_report / orderbook payload`
+  5. 更复杂的 `forced-closeout / house-rule` 组合继续延后
+
+**原因**
+
+- 当前 control-order contract 仍应优先硬化，避免 invalid target / mismatched target / stale modify ack 这类 correctness 噪声混入 residual 与 shadow diff
+- `multi-leaf residual quantity policy` 仍是最自然的下一条功能主线，因为它直接承接本轮刚冻结的 priority provenance
+- “主项目最小化接入”只允许定义成 CLI `v2_shadow`，不应提前滑向 `app/ / web/ / ai/` 主链接入
+- `broker_report / orderbook payload` 应由 residual / shadow diff 反推，而不是先独立膨胀
+- `forced-closeout / house-rule` 组合继续保留到更靠后的真实需求阶段
+
+**文档单点**
+
+- 后续推进顺序与 gate 定义，统一见 `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md`
+
+### 2026-04-08 - Phase 0 control-order correctness hardening
+
+**完成内容**
+
+- `cancel / replace / modify` 的 control selection 现已显式区分：
+  - valid control action
+  - stale-lineage target ignore
+  - invalid / incompatible target rejection
+- truly invalid target 不再 silent no-op：
+  - missing target -> `invalid_control_target`
+  - future / inactive-invalid / unsupported pending-control target -> `invalid_control_target`
+  - `symbol` / `side` mismatch -> `incompatible_control_target`
+- invalid replace request 不再误伤 target，也不会再进入 executable attempts
+- stale ancestor / stale competing replacement target 继续保持 intentional ignore，不回退 active-leaf-only contract
+- long-only / long-short simulator 已对齐到同一 control-order contract
+- baseline cases 从 49 个扩展到 51 个，新增：
+  - `baseline_gtc_invalid_modify_target_rejected`
+  - `baseline_gtc_incompatible_replace_target_rejected`
+- targeted regression 新增 / 更新：
+  - `projects/engine_v2/tests/test_execution_policy.py`
+  - `projects/engine_v2/tests/baseline_cases.py`
+  - `projects/engine_v2/src/engine_v2/execution/simulator.py`
+  - `projects/engine_v2/src/engine_v2/execution/long_short_simulator.py`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_execution_policy.py -q
+python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+```
+
+**当前判断**
+
+- control-order correctness gate 已完成，原先会污染后续 residual / shadow diff 的 invalid-target 噪声已先收口
+- 当前已完成的 V2 主线顺序变为：active-leaf-only control semantics -> priority provenance -> Phase 0 correctness hardening
+- 下一条可进入的新主线，现明确收敛为 `Phase 1 - multi-leaf residual quantity policy`

@@ -1690,6 +1690,326 @@ def test_long_only_next_open_execution_policy_can_cancel_new_leaf_after_same_day
     assert result.rejections[1].order_id == "buy-gtc-leaf"
 
 
+def test_long_only_next_open_execution_policy_rejects_missing_modify_target() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.0],
+                        "bid_price": [10.0, 9.8, 9.9],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="modify-missing-target",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=9.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.1,
+            modify_target_order_id="missing-target",
+            metadata={"order_sequence": 2},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert result.events == ()
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-root", "2024-01-04", 10.0),
+    ]
+    assert [item.reason_code for item in result.rejections] == ["invalid_control_target"]
+    rejection = result.rejections[0]
+    assert rejection.order_id == "modify-missing-target"
+    assert rejection.metadata["control_action_kind"] == "modify"
+    assert rejection.metadata["target_order_id"] == "missing-target"
+    assert rejection.metadata["target_lookup_status"] == "missing_target"
+
+
+def test_long_only_next_open_execution_policy_rejects_incompatible_cancel_target() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.0],
+                        "bid_price": [10.0, 9.8, 9.9],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+                "BBB.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [20.0, 20.0, 20.0],
+                        "close": [20.0, 20.0, 20.0],
+                        "ask_price": [20.0, 20.2, 20.1],
+                        "bid_price": [20.0, 19.8, 19.9],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="cancel-wrong-symbol",
+            trade_date="2024-01-03",
+            symbol="BBB.SZ",
+            side=ExecutionSide.BUY,
+            quantity=0.0,
+            order_type=OrderType.MARKET,
+            tif=TimeInForce.DAY,
+            cancel_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert result.events == ()
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-root", "2024-01-04", 10.0),
+    ]
+    assert [item.reason_code for item in result.rejections] == ["incompatible_control_target"]
+    rejection = result.rejections[0]
+    assert rejection.order_id == "cancel-wrong-symbol"
+    assert rejection.metadata["control_action_kind"] == "cancel"
+    assert rejection.metadata["target_order_id"] == "buy-gtc-root"
+    assert rejection.metadata["target_lookup_status"] == "incompatible_target"
+
+
+def test_long_only_next_open_execution_policy_rejects_inactive_cancel_target_after_prior_cancel() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.5],
+                        "bid_price": [10.0, 9.8, 9.9],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="cancel-buy-gtc-1",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=0.0,
+            order_type=OrderType.MARKET,
+            tif=TimeInForce.DAY,
+            cancel_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+        _make_order(
+            order_id="cancel-buy-gtc-2",
+            trade_date="2024-01-04",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=0.0,
+            order_type=OrderType.MARKET,
+            tif=TimeInForce.DAY,
+            cancel_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 3},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert result.fills == ()
+    assert [event.event_type for event in result.events] == ["cancel_acknowledged"]
+    assert [item.reason_code for item in result.rejections] == [
+        "invalid_control_target",
+        "order_cancelled",
+    ]
+    assert result.rejections[0].order_id == "cancel-buy-gtc-2"
+    assert result.rejections[0].metadata["target_lookup_status"] == "inactive_target"
+    assert result.rejections[1].order_id == "buy-gtc-root"
+
+
+@pytest.mark.parametrize(
+    ("policy", "initial_cash"),
+    (
+        (LongOnlyNextOpenExecutionPolicy(lot_size=1), 200.0),
+        (LongShortNextOpenExecutionPolicy(lot_size=1), 200.0),
+    ),
+    ids=("long_only", "long_short"),
+)
+def test_pending_gtc_replace_request_rejects_incompatible_target_without_touching_target(policy, initial_cash: float) -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.0],
+                        "bid_price": [10.0, 9.8, 9.9],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+                "BBB.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [20.0, 20.0, 20.0],
+                        "close": [20.0, 20.0, 20.0],
+                        "ask_price": [20.0, 20.2, 20.1],
+                        "bid_price": [20.0, 19.8, 19.9],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="replace-wrong-side",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.SELL,
+            quantity=8.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.1,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+    )
+
+    result = policy.simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=initial_cash),
+    )
+
+    assert result.events == ()
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-root", "2024-01-04", 10.0),
+    ]
+    assert [item.reason_code for item in result.rejections] == ["incompatible_control_target"]
+    rejection = result.rejections[0]
+    assert rejection.order_id == "replace-wrong-side"
+    assert rejection.metadata["control_action_kind"] == "replace"
+    assert rejection.metadata["target_order_id"] == "buy-gtc-root"
+    assert rejection.metadata["target_lookup_status"] == "incompatible_target"
+
+
 def test_long_only_next_open_execution_policy_cancels_pending_gtc_limit() -> None:
     market_data = MarketDataBundle(
         prices=PricePanel(

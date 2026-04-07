@@ -29,7 +29,7 @@
 
 ## 2. 已落盘的 baseline cases
 
-基线用例已落盘在（当前共 49 个）：
+基线用例已落盘在（当前共 51 个）：
 
 - `projects/engine_v2/tests/baseline_cases.py`
 - `projects/engine_v2/tests/test_v1_v2_baselines.py`
@@ -1021,8 +1021,8 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - accounting 现按 short lot 固化的 `borrow_daily_rate` 逐 lot 计提 borrow fee
 
 14. **额外 baseline cases**
-   - 已从 3 个增加到 49 个 baseline cases
-   - 新增覆盖：同日卖出待回款复用、期末 pending proceeds 保留、多订单顺序耗尽 buying power、两日 settlement lag carry、共享 bar 流动性队列、sell position-limit partial fill、margin-loan buying power、financing accrual、intraday credit、margin-buffered leverage、maintenance-margin-gated leverage、house-maintenance-buffer leverage、house-buffer-triggered forced closeout、house-maintenance-buffer short leverage、forced maintenance liquidation、maintenance-burden-ranked liquidation、short sell + borrow fee + cover、short borrow capacity queue、short locate lifecycle queue、short locate recall closeout、short locate recall partial closeout / unresolved residual、short locate recall insufficient cash、short locate recall unresolved、side-specific bid/ask orderbook pools、bid/ask price reference、多档 depth VWAP、FOK insufficient depth、limit GTC later-bar cross、GTC replace later order、resting GTC priority、cancel acknowledgment、in-place GTC modify、multi-revision GTC modify + cancel、replace lineage chain、stale competing replacement ignore、same-day replace->cancel(new leaf)、replacement-leaf priority reset、modify-preserved leaf priority、short maintenance closeout insufficient cash、short maintenance closeout unresolved、short maintenance depth cash gap、short borrow pricing tiers
+   - 已从 3 个增加到 51 个 baseline cases
+   - 新增覆盖：同日卖出待回款复用、期末 pending proceeds 保留、多订单顺序耗尽 buying power、两日 settlement lag carry、共享 bar 流动性队列、sell position-limit partial fill、margin-loan buying power、financing accrual、intraday credit、margin-buffered leverage、maintenance-margin-gated leverage、house-maintenance-buffer leverage、house-buffer-triggered forced closeout、house-maintenance-buffer short leverage、forced maintenance liquidation、maintenance-burden-ranked liquidation、short sell + borrow fee + cover、short borrow capacity queue、short locate lifecycle queue、short locate recall closeout、short locate recall partial closeout / unresolved residual、short locate recall insufficient cash、short locate recall unresolved、side-specific bid/ask orderbook pools、bid/ask price reference、多档 depth VWAP、FOK insufficient depth、limit GTC later-bar cross、GTC replace later order、resting GTC priority、cancel acknowledgment、in-place GTC modify、multi-revision GTC modify + cancel、replace lineage chain、stale competing replacement ignore、invalid modify target rejection、incompatible replace target rejection、same-day replace->cancel(new leaf)、replacement-leaf priority reset、modify-preserved leaf priority、short maintenance closeout insufficient cash、short maintenance closeout unresolved、short maintenance depth cash gap、short borrow pricing tiers
 
 ---
 

@@ -86,6 +86,7 @@ class _SelectedOrderInteractions:
     executable_order_ids: frozenset[str]
     control_actions: dict[str, _OrderControlAction]
     modify_actions_by_target: dict[str, tuple[_OrderModifyAction, ...]]
+    control_rejections: tuple[OrderRejection, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +224,7 @@ class LongOnlyNextOpenExecutionPolicy:
                 modify_actions_by_target=modify_actions_by_target,
             )
         )
+        rejections.extend(selected_interactions.control_rejections)
         executable_orders = tuple(
             order
             for order in prepared_orders
@@ -1011,6 +1013,138 @@ class LongOnlyNextOpenExecutionPolicy:
             prepared.append(replace(order, metadata=metadata))
         return tuple(prepared)
 
+    def _control_action_kind(self, *, order: Order) -> str | None:
+        if self._is_cancel_only_order(order=order):
+            return "cancel"
+        if self._is_modify_only_order(order=order):
+            return "modify"
+        if order.replace_target_order_id is not None:
+            return "replace"
+        return None
+
+    def _control_target_order_id(self, *, order: Order) -> str | None:
+        if order.cancel_target_order_id is not None:
+            return order.cancel_target_order_id
+        if order.modify_target_order_id is not None:
+            return order.modify_target_order_id
+        if order.replace_target_order_id is not None:
+            return order.replace_target_order_id
+        return None
+
+    def _lineage_root_order_id(self, *, order: Order) -> str:
+        if order.metadata and order.metadata.get("lineage_root_order_id") is not None:
+            return str(order.metadata["lineage_root_order_id"])
+        return order.order_id
+
+    def _mark_active_pending_order(
+        self,
+        *,
+        order: Order,
+        active_pending_order_ids: set[str],
+        active_pending_order_id_by_root: dict[str, str],
+    ) -> None:
+        active_pending_order_ids.add(order.order_id)
+        active_pending_order_id_by_root[self._lineage_root_order_id(order=order)] = order.order_id
+
+    def _clear_active_pending_order(
+        self,
+        *,
+        order: Order,
+        active_pending_order_ids: set[str],
+        active_pending_order_id_by_root: dict[str, str],
+    ) -> None:
+        active_pending_order_ids.discard(order.order_id)
+        lineage_root_order_id = self._lineage_root_order_id(order=order)
+        if active_pending_order_id_by_root.get(lineage_root_order_id) == order.order_id:
+            active_pending_order_id_by_root.pop(lineage_root_order_id, None)
+
+    def _control_target_is_compatible(self, *, order: Order, target_order: Order) -> bool:
+        return target_order.symbol == order.symbol and target_order.side is order.side
+
+    def _is_stale_lineage_target(
+        self,
+        *,
+        target_order: Order,
+        active_pending_order_id_by_root: dict[str, str],
+    ) -> bool:
+        active_order_id = active_pending_order_id_by_root.get(self._lineage_root_order_id(order=target_order))
+        return active_order_id is not None and active_order_id != target_order.order_id
+
+    def _build_invalid_control_rejection(
+        self,
+        *,
+        order: Order,
+        action_kind: str,
+        target_order_id: str,
+        reason_code: str,
+        target_lookup_status: str,
+        target_order: Order | None,
+    ) -> OrderRejection:
+        action_label = {
+            "cancel": "Cancel",
+            "replace": "Replace",
+            "modify": "Modify",
+        }[action_kind]
+        if reason_code == "incompatible_control_target":
+            message = f"{action_label} request targeted a pending GTC order with incompatible symbol/side."
+        elif target_lookup_status == "missing_target":
+            message = f"{action_label} request referenced a target order that does not exist."
+        elif target_lookup_status == "unsupported_target":
+            message = f"{action_label} request targeted an order that does not support pending GTC control."
+        elif target_lookup_status == "future_target":
+            message = f"{action_label} request targeted an order that was not yet active at the action timestamp."
+        else:
+            message = f"{action_label} request targeted an inactive pending GTC order."
+        queue_sequence = int(order.metadata.get("order_sequence", 0)) if order.metadata else 0
+        priority_metadata = self._priority_metadata_from_order(order=order)
+        metadata: dict[str, object] = {
+            "control_action_kind": action_kind,
+            "control_scope": "pending_gtc",
+            "control_action_order_id": order.order_id,
+            "control_action_trade_date": order.trade_date,
+            "control_action_sequence": queue_sequence,
+            "queue_sequence": queue_sequence,
+            "target_order_id": target_order_id,
+            "target_lookup_status": target_lookup_status,
+            "priority_trade_date": priority_metadata["priority_trade_date"],
+            "priority_sequence": priority_metadata["priority_sequence"],
+            "priority_origin_order_id": priority_metadata["priority_origin_order_id"],
+            "priority_origin_kind": priority_metadata["priority_origin_kind"],
+        }
+        if order.metadata:
+            if order.metadata.get("lineage_root_order_id") is not None:
+                metadata["lineage_root_order_id"] = str(order.metadata["lineage_root_order_id"])
+            if order.metadata.get("lineage_path") is not None:
+                metadata["lineage_path"] = tuple(str(item) for item in order.metadata["lineage_path"])
+        if order.replace_target_order_id is not None:
+            metadata["replace_target_order_id"] = order.replace_target_order_id
+        if order.cancel_target_order_id is not None:
+            metadata["cancel_target_order_id"] = order.cancel_target_order_id
+        if order.modify_target_order_id is not None:
+            metadata["modify_target_order_id"] = order.modify_target_order_id
+        if target_order is not None:
+            target_priority_metadata = self._priority_metadata_from_order(order=target_order)
+            metadata["target_trade_date"] = target_order.trade_date
+            metadata["target_symbol"] = target_order.symbol
+            metadata["target_side"] = target_order.side.value
+            metadata["target_order_type"] = target_order.order_type.value
+            metadata["target_time_in_force"] = target_order.tif.value
+            metadata["target_priority_trade_date"] = target_priority_metadata["priority_trade_date"]
+            metadata["target_priority_sequence"] = target_priority_metadata["priority_sequence"]
+            metadata["target_priority_origin_order_id"] = target_priority_metadata["priority_origin_order_id"]
+            metadata["target_priority_origin_kind"] = target_priority_metadata["priority_origin_kind"]
+            if target_order.metadata:
+                if target_order.metadata.get("lineage_root_order_id") is not None:
+                    metadata["target_lineage_root_order_id"] = str(target_order.metadata["lineage_root_order_id"])
+                if target_order.metadata.get("lineage_path") is not None:
+                    metadata["target_lineage_path"] = tuple(str(item) for item in target_order.metadata["lineage_path"])
+        return build_execution_rejection(
+            order=order,
+            reason_code=reason_code,
+            message=message,
+            metadata=metadata,
+        )
+
     def _select_order_interactions(self, *, orders: Sequence[Order]) -> _SelectedOrderInteractions:
         executable_orders = {
             order.order_id: order
@@ -1018,41 +1152,104 @@ class LongOnlyNextOpenExecutionPolicy:
             if not self._is_control_only_order(order=order)
         }
         active_pending_order_ids: set[str] = set()
+        active_pending_order_id_by_root: dict[str, str] = {}
         selected_executable_order_ids: set[str] = set()
         control_actions: dict[str, _OrderControlAction] = {}
         selected_modify_actions: dict[str, list[_OrderModifyAction]] = {}
+        control_rejections: list[OrderRejection] = []
         for order in sorted(orders, key=self._order_sort_key):
-            if self._is_cancel_only_order(order=order):
-                target_order_id = order.cancel_target_order_id
-                if target_order_id is None:
-                    continue
-                target_order = executable_orders.get(target_order_id)
-                if target_order is None or not self._supports_pending_control(order=target_order):
-                    continue
-                if target_order_id not in active_pending_order_ids:
-                    continue
-                control_actions[target_order_id] = _OrderControlAction(
-                    action_order_id=order.order_id,
-                    target_order_id=target_order_id,
-                    trade_date=order.trade_date,
-                    action_kind="cancel",
-                    sequence=int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
-                    replacement_order_id=None,
-                )
-                active_pending_order_ids.discard(target_order_id)
+            action_kind = self._control_action_kind(order=order)
+            if action_kind is None:
+                selected_executable_order_ids.add(order.order_id)
+                if self._supports_pending_control(order=order):
+                    self._mark_active_pending_order(
+                        order=order,
+                        active_pending_order_ids=active_pending_order_ids,
+                        active_pending_order_id_by_root=active_pending_order_id_by_root,
+                    )
                 continue
 
-            if self._is_modify_only_order(order=order):
-                target_order_id = order.modify_target_order_id
-                if target_order_id is None:
+            if action_kind == "replace":
+                selected_executable_order_ids.add(order.order_id)
+
+            target_order_id = self._control_target_order_id(order=order)
+            if target_order_id is None:
+                if action_kind == "replace":
+                    selected_executable_order_ids.discard(order.order_id)
+                continue
+            target_order = executable_orders.get(target_order_id)
+            if target_order is None:
+                control_rejections.append(
+                    self._build_invalid_control_rejection(
+                        order=order,
+                        action_kind=action_kind,
+                        target_order_id=target_order_id,
+                        reason_code="invalid_control_target",
+                        target_lookup_status="missing_target",
+                        target_order=None,
+                    )
+                )
+                selected_executable_order_ids.discard(order.order_id)
+                continue
+            if not self._supports_pending_control(order=target_order):
+                control_rejections.append(
+                    self._build_invalid_control_rejection(
+                        order=order,
+                        action_kind=action_kind,
+                        target_order_id=target_order_id,
+                        reason_code="invalid_control_target",
+                        target_lookup_status="unsupported_target",
+                        target_order=target_order,
+                    )
+                )
+                selected_executable_order_ids.discard(order.order_id)
+                continue
+            if self._order_sort_key(target_order) > self._order_sort_key(order):
+                control_rejections.append(
+                    self._build_invalid_control_rejection(
+                        order=order,
+                        action_kind=action_kind,
+                        target_order_id=target_order_id,
+                        reason_code="invalid_control_target",
+                        target_lookup_status="future_target",
+                        target_order=target_order,
+                    )
+                )
+                selected_executable_order_ids.discard(order.order_id)
+                continue
+            if not self._control_target_is_compatible(order=order, target_order=target_order):
+                control_rejections.append(
+                    self._build_invalid_control_rejection(
+                        order=order,
+                        action_kind=action_kind,
+                        target_order_id=target_order_id,
+                        reason_code="incompatible_control_target",
+                        target_lookup_status="incompatible_target",
+                        target_order=target_order,
+                    )
+                )
+                selected_executable_order_ids.discard(order.order_id)
+                continue
+            if target_order_id not in active_pending_order_ids:
+                if self._is_stale_lineage_target(
+                    target_order=target_order,
+                    active_pending_order_id_by_root=active_pending_order_id_by_root,
+                ):
+                    selected_executable_order_ids.discard(order.order_id)
                     continue
-                target_order = executable_orders.get(target_order_id)
-                if target_order is None or not self._supports_pending_control(order=target_order):
-                    continue
-                if target_order_id not in active_pending_order_ids:
-                    continue
-                if target_order.symbol != order.symbol or target_order.side is not order.side:
-                    continue
+                control_rejections.append(
+                    self._build_invalid_control_rejection(
+                        order=order,
+                        action_kind=action_kind,
+                        target_order_id=target_order_id,
+                        reason_code="invalid_control_target",
+                        target_lookup_status="inactive_target",
+                        target_order=target_order,
+                    )
+                )
+                selected_executable_order_ids.discard(order.order_id)
+                continue
+            if action_kind == "modify":
                 selected_modify_actions.setdefault(target_order_id, []).append(
                     _OrderModifyAction(
                         action_order_id=order.order_id,
@@ -1064,32 +1261,25 @@ class LongOnlyNextOpenExecutionPolicy:
                     )
                 )
                 continue
-
-            selected_executable_order_ids.add(order.order_id)
-            if order.replace_target_order_id is None:
-                if self._supports_pending_control(order=order):
-                    active_pending_order_ids.add(order.order_id)
-                continue
-
-            target_order_id = order.replace_target_order_id
-            target_order = executable_orders.get(target_order_id)
-            if target_order is None or not self._supports_pending_control(order=target_order):
-                selected_executable_order_ids.discard(order.order_id)
-                continue
-            if target_order_id not in active_pending_order_ids:
-                selected_executable_order_ids.discard(order.order_id)
-                continue
             control_actions[target_order_id] = _OrderControlAction(
                 action_order_id=order.order_id,
                 target_order_id=target_order_id,
                 trade_date=order.trade_date,
-                action_kind="replace",
+                action_kind=action_kind,
                 sequence=int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
-                replacement_order_id=order.order_id,
+                replacement_order_id=order.order_id if action_kind == "replace" else None,
             )
-            active_pending_order_ids.discard(target_order_id)
-            if self._supports_pending_control(order=order):
-                active_pending_order_ids.add(order.order_id)
+            self._clear_active_pending_order(
+                order=target_order,
+                active_pending_order_ids=active_pending_order_ids,
+                active_pending_order_id_by_root=active_pending_order_id_by_root,
+            )
+            if action_kind == "replace" and self._supports_pending_control(order=order):
+                self._mark_active_pending_order(
+                    order=order,
+                    active_pending_order_ids=active_pending_order_ids,
+                    active_pending_order_id_by_root=active_pending_order_id_by_root,
+                )
 
         modify_actions_by_target = {
             target_order_id: tuple(sorted(actions, key=self._order_modify_sort_key))
@@ -1099,6 +1289,7 @@ class LongOnlyNextOpenExecutionPolicy:
             executable_order_ids=frozenset(selected_executable_order_ids),
             control_actions=control_actions,
             modify_actions_by_target=modify_actions_by_target,
+            control_rejections=tuple(control_rejections),
         )
 
     def _select_order_modify_actions(self, *, orders: Sequence[Order]) -> dict[str, tuple[_OrderModifyAction, ...]]:

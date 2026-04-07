@@ -1,0 +1,247 @@
+# Engine V2 下一步推进顺序计划
+
+**文档状态**: active planning note
+**创建日期**: 2026-04-08
+**适用范围**: `projects/engine_v2/` 独立子项目
+**用途**: 统一记录 priority provenance 主线完成后的下一步推荐顺序
+
+---
+
+## 1. 背景
+
+截至 `priority provenance / multi-leaf queue priority` 这一轮完成后，V2 已经把：
+
+- replacement lineage 的 active-leaf-only control 语义冻结；
+- replacement leaf / modify leaf 的 queue priority provenance 显式落到 execution metadata、replay 与 `broker_report`；
+- baseline 扩展到 49 个 case。
+
+但“下一步候选”如果直接按“multi-leaf residual -> 更细 payload -> forced-closeout 组合”推进，仍有一个顺序问题：
+
+- 当前 execution / control-order 还有 correctness hardening 缺口；
+- 如果不先补这些基础 contract，就会把原本属于 correctness 的噪声带进 residual 语义和后续 shadow diff；
+- “主项目最小化接入”也必须严格收缩成 CLI `v2_shadow`，不能提前演变成 `app/ / web/ / ai/` 主链接入。
+
+因此需要先把“候选事项列表”整理成一份更严格的推进顺序文档。
+
+---
+
+## 2. 目标
+
+本文件只回答一件事：
+
+- 在当前 V2 能力基础上，下一轮到后续几轮主线，最合理的推进顺序是什么。
+
+本文件不代表这些主线已经开始实施；它只定义顺序、门槛和非目标。
+
+---
+
+## 3. 本轮范围
+
+### 3.1 要做
+
+1. 明确把 `P0 control-order correctness hardening` 提到所有新语义扩展之前
+2. 明确 `multi-leaf residual quantity policy` 仍是第一条功能主线
+3. 明确“主项目最小化接入”只允许定义成 CLI `v2_shadow`
+4. 明确 `broker_report / orderbook payload` 走 diff-driven 增量，而不是独立膨胀
+5. 明确 `forced-closeout / house-rule` 组合继续延后
+
+### 3.2 不做
+
+本轮明确不做：
+
+- 不启动新的 execution / analytics 主线实现
+- 不把 V2 接入 `app/ / web/ / ai/` 主链
+- 不新增默认引擎切换
+- 不为了“统一规划”再拆新的长期路线图
+
+---
+
+## 4. 顺序总览
+
+推荐顺序固定为：
+
+1. `Phase 0` - `P0 control-order correctness hardening`
+2. `Phase 1` - `multi-leaf residual quantity policy`
+3. `Phase 2` - CLI-only `v2_shadow` 最小接入
+4. `Phase 3` - diff-driven `broker_report / orderbook payload`
+5. `Phase 4` - 更复杂的 `forced-closeout / house-rule` 组合（延后）
+
+---
+
+## 5. 各阶段定义
+
+### Phase 0 - P0 control-order correctness hardening
+
+**目标**
+
+- 先补 execution/control-order 的基础合同，让后续 residual / shadow diff 建立在更干净的语义上。
+
+**范围**
+
+- truly invalid / incompatible `cancel/replace/modify target` 不再 silent no-op，必须显式输出 rejection
+- stale lineage target 继续保持 intentional ignore，不回退已经冻结的 active-leaf-only 语义
+- `cancel/replace/modify` 统一冻结 target compatibility 守卫，至少覆盖 `symbol` / `side`
+- `modify_acknowledged` 只在 target 仍是有效 pending GTC 时输出
+- long-only / long-short simulator 保持同一 contract
+
+**不做**
+
+- 不在这一步扩 orderbook payload
+- 不在这一步扩 forced-closeout 组合
+- 不在这一步做 shadow 接入
+
+**完成门槛**
+
+- targeted regression 覆盖 invalid target / mismatched target / stale modify ack 三类场景
+- stale ancestor / stale competing replacement target ignore 语义无回归
+- `projects/engine_v2/tests/test_execution_policy.py`
+- `projects/engine_v2/tests/test_v1_v2_baselines.py`
+- `projects/engine_v2/tests -q`
+
+### Phase 1 - multi-leaf residual quantity policy
+
+**目标**
+
+- 把刚冻结的 lineage priority provenance 延伸到 residual quantity 归属规则。
+
+**范围**
+
+- 冻结 multi-leaf lineage 在 partial fill / replace / modify / cancel 后的 remaining quantity 所属关系
+- 冻结 active leaf、inactive leaf 与 residual consumption 的行为边界
+- baseline 新增 multi-leaf residual slice
+
+**不做**
+
+- 不顺手开启 forced-closeout 新主线
+- 不顺手扩主项目入口
+
+**完成门槛**
+
+- 新增 baseline / regression 后，无 unexplained 旧 case 回归
+- residual 行为可被 replay / broker report 最小解释
+
+### Phase 2 - CLI-only `v2_shadow` 最小接入
+
+**目标**
+
+- 开始替换窗口所需的最小并行消费能力，但仅限 CLI shadow，不触碰默认主链。
+
+**范围**
+
+- 新增 CLI 可用的 `v2_shadow` 入口
+- 同一输入由 V1 产正式结果，由 V2 做 shadow run
+- 对 orders / fills / rejections / ledger / curve 做最小差异落盘
+- 保留单开关回退到 V1
+- 当前阶段所有实现物仍限定在 `projects/engine_v2/` 内，不触碰主项目默认入口
+
+**不做**
+
+- 不接入 Web
+- 不接入 AI
+- 不设为默认引擎
+- adapter 不承担领域语义
+
+**完成门槛**
+
+- 固定切片可稳定生成 V1 正式结果 + V2 shadow 结果
+- 差异能被按类别记录和归因
+- 回退是配置切换，不是代码回滚
+
+### Phase 3 - diff-driven `broker_report / orderbook payload`
+
+**目标**
+
+- 只在 shadow diff 或 residual 解释确实不够时，补最小必需的可见性字段。
+
+**范围**
+
+- 按 diff 归因缺口补 `broker_report` / `execution_replay` / orderbook payload
+- 新字段必须直接服务于 residual / queue / closeout 的解释
+
+**不做**
+
+- 不做独立的“报表做厚”主线
+- 不以 payload 扩张代替语义冻结
+
+**完成门槛**
+
+- 每个新增字段都能对应一个已知 diff / 诊断盲区
+- 文档与测试能解释“为什么需要这个字段”
+
+### Phase 4 - 更复杂的 `forced-closeout / house-rule` 组合
+
+**目标**
+
+- 仅在真实 shadow diff 或明确业务需求出现时，再继续扩大 forced-closeout / house-rule 状态空间。
+
+**当前结论**
+
+- 这条线继续保留为延后项；
+- 当前不适合作为下一轮主线；
+- 只有在前 3 阶段已经给出明确触发证据时才重开。
+
+---
+
+## 6. 为什么这样排序
+
+1. correctness 优先级高于新语义扩展  
+   如果 truly invalid control target、cancel target compatibility、modify ack 时机这类问题还未硬化，后续 residual / shadow diff 会混入本不该存在的噪声；但 stale lineage target ignore 语义本身已经冻结，不应在这一步被误伤。
+
+2. residual 是 priority provenance 的自然下一跳  
+   现在已经能回答“为什么是这条 leaf 拥有 queue priority”，下一步最自然就是回答“为什么剩余数量属于这条 leaf”。
+
+3. 接入必须晚于 correctness / residual  
+   如果过早接 shadow，很多 diff 只是在暴露已知 contract 缺口，而不是在验证新语义。
+
+4. payload 应由 diff 反推，而不是先行膨胀  
+   更细字段应该服务于解释，而不是先把 report 做厚再寻找用途。
+
+5. forced-closeout 组合最容易放大状态空间  
+   因此应等真实触发证据出现后再重开。
+
+---
+
+## 7. 验证建议
+
+仅文档更新时：
+
+```powershell
+python -m pytest tests/test_documentation_contracts.py -q
+```
+
+后续真正实施各阶段时，至少应补：
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_execution_policy.py -q
+python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
+python -m pytest projects/engine_v2/tests -q
+```
+
+如进入 `v2_shadow` 阶段，再追加固定切片对照命令。
+
+---
+
+## 8. 风险与约束
+
+1. `主项目最小化接入` 必须严格解释为 CLI `v2_shadow`，且当前阶段实现物应留在 `projects/engine_v2/` 内，不能在文义或代码边界上滑向 Web/AI/default cutover
+2. 文档里出现的“下一步候选”不再等于“下一轮直接开工项”，仍要先过 correctness gate
+3. 任何后续新主线都仍需先落实施文档，再编码推进
+
+---
+
+## 9. 完成状态
+
+- [x] 已把原始候选事项重排为更严格的推进顺序
+- [x] 已明确 `v2_shadow` 是唯一允许插入的“最小化接入”形态
+- [x] 已明确 `broker_report / orderbook payload` 走 diff-driven 增量
+- [x] 已明确 `forced-closeout / house-rule` 继续延后
+
+---
+
+## 10. 阶段进度快照
+
+- [x] `Phase 0` 已按 `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` 完成：truly invalid / incompatible target 显式 rejection，stale lineage target 继续 intentional ignore，baseline 增至 51 个 case
+- [ ] `Phase 1` `multi-leaf residual quantity policy` 尚未开始
+- [ ] `Phase 2` CLI-only `v2_shadow` 尚未开始
+- [ ] `Phase 3` diff-driven `broker_report / orderbook payload` 尚未开始
+- [ ] `Phase 4` `forced-closeout / house-rule` 组合继续延后

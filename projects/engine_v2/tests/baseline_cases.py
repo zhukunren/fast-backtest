@@ -78,6 +78,8 @@ def build_baseline_cases() -> tuple[BaselineCase, ...]:
         _case_gtc_modify_then_replace_same_day(),
         _case_gtc_resting_priority_wins(),
         _case_gtc_cancel_acknowledged(),
+        _case_gtc_invalid_modify_target_rejected(),
+        _case_gtc_incompatible_replace_target_rejected(),
         _case_gtc_replace_lineage_chain(),
         _case_gtc_stale_competing_replace_ignored(),
         _case_gtc_replace_then_cancel_new_leaf_same_day(),
@@ -3202,6 +3204,190 @@ def _case_gtc_cancel_acknowledged() -> BaselineCase:
         expected_end_intraday_credit_used=0.0,
         expected_end_intraday_credit_headroom=0.0,
         expected_end_margin_loan=0.0,
+    )
+
+
+def _case_gtc_invalid_modify_target_rejected() -> BaselineCase:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.0],
+                        "bid_price": [10.0, 9.8, 9.9],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    request = EngineRequest(
+        run_spec=RunSpec(
+            start_date="2024-01-02",
+            end_date="2024-01-04",
+            universe=("AAA.SZ",),
+            benchmark=None,
+            frequency=Frequency.DAILY,
+            execution_timing=ExecutionTiming.NEXT_OPEN,
+            initial_cash=200.0,
+        ),
+        strategy=EmptyStrategy(),
+        market_data=market_data,
+        portfolio_policy=FixedOrdersPortfolioPolicy(
+            orders=(
+                Order(
+                    order_id="buy-gtc-root",
+                    trade_date="2024-01-02",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.BUY,
+                    quantity=10.0,
+                    order_type=OrderType.LIMIT,
+                    tif=TimeInForce.GTC,
+                    limit_price=10.0,
+                    reason="baseline_gtc_invalid_modify_root",
+                    metadata={"order_sequence": 1},
+                ),
+                Order(
+                    order_id="modify-missing-target",
+                    trade_date="2024-01-03",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.BUY,
+                    quantity=9.0,
+                    order_type=OrderType.LIMIT,
+                    tif=TimeInForce.GTC,
+                    limit_price=10.1,
+                    modify_target_order_id="missing-target",
+                    reason="baseline_gtc_invalid_modify_request",
+                    metadata={"order_sequence": 2},
+                ),
+            )
+        ),
+        execution_policy=LongOnlyNextOpenExecutionPolicy(lot_size=1),
+        accounting_policy=LongOnlyAccountingPolicy(),
+        analytics_policy=DefaultAnalyticsPolicy(),
+    )
+    return BaselineCase(
+        case_id="baseline_gtc_invalid_modify_target_rejected",
+        title="invalid modify target rejects explicitly without mutating the active gtc order",
+        comparison_type="intentional_divergence",
+        v1_references=("projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md",),
+        request=request,
+        expected_order_count=2,
+        expected_fill_count=1,
+        expected_event_types=(),
+        expected_rejection_codes=("invalid_control_target",),
+        expected_end_equity=200.0,
+        expected_fill_quantities=(10.0,),
+        expected_end_pending_proceeds=0.0,
+        expected_end_buying_power=100.0,
+        expected_end_available_cash=100.0,
+        expected_end_intraday_credit_used=0.0,
+        expected_end_intraday_credit_headroom=0.0,
+        expected_end_margin_loan=0.0,
+        expected_end_maintenance_margin_requirement=0.0,
+        expected_end_maintenance_margin_excess=200.0,
+    )
+
+
+def _case_gtc_incompatible_replace_target_rejected() -> BaselineCase:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.0],
+                        "bid_price": [10.0, 9.8, 9.9],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    request = EngineRequest(
+        run_spec=RunSpec(
+            start_date="2024-01-02",
+            end_date="2024-01-04",
+            universe=("AAA.SZ",),
+            benchmark=None,
+            frequency=Frequency.DAILY,
+            execution_timing=ExecutionTiming.NEXT_OPEN,
+            initial_cash=200.0,
+        ),
+        strategy=EmptyStrategy(),
+        market_data=market_data,
+        portfolio_policy=FixedOrdersPortfolioPolicy(
+            orders=(
+                Order(
+                    order_id="buy-gtc-root",
+                    trade_date="2024-01-02",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.BUY,
+                    quantity=10.0,
+                    order_type=OrderType.LIMIT,
+                    tif=TimeInForce.GTC,
+                    limit_price=10.0,
+                    reason="baseline_gtc_incompatible_replace_root",
+                    metadata={"order_sequence": 1},
+                ),
+                Order(
+                    order_id="replace-wrong-side",
+                    trade_date="2024-01-03",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.SELL,
+                    quantity=8.0,
+                    order_type=OrderType.LIMIT,
+                    tif=TimeInForce.GTC,
+                    limit_price=10.1,
+                    replace_target_order_id="buy-gtc-root",
+                    reason="baseline_gtc_incompatible_replace_request",
+                    metadata={"order_sequence": 2},
+                ),
+            )
+        ),
+        execution_policy=LongOnlyNextOpenExecutionPolicy(lot_size=1),
+        accounting_policy=LongOnlyAccountingPolicy(),
+        analytics_policy=DefaultAnalyticsPolicy(),
+    )
+    return BaselineCase(
+        case_id="baseline_gtc_incompatible_replace_target_rejected",
+        title="incompatible replace target rejects without replacing the active gtc order",
+        comparison_type="intentional_divergence",
+        v1_references=("projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md",),
+        request=request,
+        expected_order_count=2,
+        expected_fill_count=1,
+        expected_event_types=(),
+        expected_rejection_codes=("incompatible_control_target",),
+        expected_end_equity=200.0,
+        expected_fill_quantities=(10.0,),
+        expected_end_pending_proceeds=0.0,
+        expected_end_buying_power=100.0,
+        expected_end_available_cash=100.0,
+        expected_end_intraday_credit_used=0.0,
+        expected_end_intraday_credit_headroom=0.0,
+        expected_end_margin_loan=0.0,
+        expected_end_maintenance_margin_requirement=0.0,
+        expected_end_maintenance_margin_excess=200.0,
     )
 
 
