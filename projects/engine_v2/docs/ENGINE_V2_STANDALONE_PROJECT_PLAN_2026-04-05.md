@@ -1456,3 +1456,52 @@ python -m pytest tests/test_documentation_contracts.py -q
 - control-order correctness gate 已完成，原先会污染后续 residual / shadow diff 的 invalid-target 噪声已先收口
 - 当前已完成的 V2 主线顺序变为：active-leaf-only control semantics -> priority provenance -> Phase 0 correctness hardening
 - 下一条可进入的新主线，现明确收敛为 `Phase 1 - multi-leaf residual quantity policy`
+
+### 2026-04-08 - Phase 1 multi-leaf residual quantity policy
+
+**完成内容**
+
+- replacement lineage 的 quantity contract 现已统一：
+  - `replace.quantity` 按 lineage-total desired quantity 解释
+  - `modify.quantity` 继续按 lineage-total desired quantity 解释
+- active leaf 的 executable residual 现会扣除 target `lineage_path` 上 ancestor + leaf 已成交数量，不再把 replacement leaf 当成全新的 open residual
+- cancel / replace terminal fact 现按 action 时点 lineage residual 输出：
+  - `remaining_target_quantity`
+  - `remaining_order_quantity`
+  - `replacement_remaining_quantity`
+  都不再退化成 leaf-local residual
+- execution metadata / replay / `broker_report` 现补最小 residual explanation 字段：
+  - `lineage_requested_quantity`
+  - `lineage_filled_quantity_before/after`
+  - `lineage_remaining_quantity_before/after`
+  - `lineage_filled_quantity_total`
+  - `lineage_remaining_quantity`
+- long-only / long-short simulator 已对齐到同一 residual contract
+- baseline cases 从 51 个扩展到 53 个，新增：
+  - `baseline_gtc_replace_residual_uses_lineage_total`
+  - `baseline_gtc_replace_modify_residual_uses_lineage_total`
+- targeted regression 新增 / 更新：
+  - `projects/engine_v2/src/engine_v2/execution/simulator.py`
+  - `projects/engine_v2/src/engine_v2/execution/long_short_simulator.py`
+  - `projects/engine_v2/src/engine_v2/analytics/replay.py`
+  - `projects/engine_v2/src/engine_v2/analytics/broker_report.py`
+  - `projects/engine_v2/tests/test_execution_policy.py`
+  - `projects/engine_v2/tests/test_analytics_policy.py`
+  - `projects/engine_v2/tests/baseline_cases.py`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_execution_policy.py -q
+python -m pytest projects/engine_v2/tests/test_analytics_policy.py -q
+python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+```
+
+**当前判断**
+
+- replacement lineage 现已不再分裂成“modify 按 total desired quantity、replace 按 leaf-local residual”的不一致状态
+- residual 归属边界已经从隐式 fill 结果推进到显式 contract，可直接被 control terminal fact、replay 与 `broker_report` 消费
+- 当前已完成的 V2 主线顺序变为：active-leaf-only control semantics -> priority provenance -> Phase 0 correctness hardening -> Phase 1 residual quantity policy
+- 下一条可进入的新主线，现明确收敛为 `Phase 2 - CLI-only v2_shadow`

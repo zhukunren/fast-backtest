@@ -68,6 +68,11 @@ def _make_result() -> RunResult:
                     "attempted_execution_dates": ("2024-01-02", "2024-01-03"),
                     "lineage_root_order_id": "order-1",
                     "lineage_path": ("order-1",),
+                    "lineage_requested_quantity": 120.0,
+                    "lineage_filled_quantity_before": 20.0,
+                    "lineage_remaining_quantity_before": 100.0,
+                    "lineage_filled_quantity_after": 100.0,
+                    "lineage_remaining_quantity_after": 20.0,
                     "reference_price_source": "ask_price",
                     "order_type": "limit",
                     "time_in_force": "gtc",
@@ -108,7 +113,10 @@ def _make_result() -> RunResult:
                     "control_action_trade_date": "2024-01-03",
                     "control_action_sequence": 3,
                     "target_requested_quantity": 120.0,
+                    "lineage_requested_quantity": 120.0,
                     "remaining_target_quantity": 20.0,
+                    "lineage_filled_quantity_total": 100.0,
+                    "lineage_remaining_quantity": 20.0,
                     "target_lineage_root_order_id": "order-1",
                     "target_lineage_path": ("order-1",),
                     "control_lineage_path": ("order-1", "order-3"),
@@ -216,6 +224,9 @@ def test_default_analytics_policy_builds_curve_assess_and_trade_log() -> None:
     assert fill_row["priority_origin_kind"] == "order_submission"
     assert fill_row["execution_attempt_index"] == 2
     assert fill_row["lineage_root_order_id"] == "order-1"
+    assert fill_row["lineage_requested_quantity"] == pytest.approx(120.0)
+    assert fill_row["lineage_filled_quantity_before"] == pytest.approx(20.0)
+    assert fill_row["lineage_remaining_quantity_after"] == pytest.approx(20.0)
     rejection_row = next(row for row in diagnostics["execution_replay"] if row["record_type"] == "rejection")
     assert rejection_row["forced_closeout"] is True
     assert rejection_row["closeout_reason"] == "maintenance_margin_call"
@@ -228,6 +239,9 @@ def test_default_analytics_policy_builds_curve_assess_and_trade_log() -> None:
     assert broker_fill_row["time_in_force"] == "gtc"
     assert broker_fill_row["attempted_execution_dates"] == ("2024-01-02", "2024-01-03")
     assert broker_fill_row["lineage_path"] == ("order-1",)
+    assert broker_fill_row["lineage_requested_quantity"] == pytest.approx(120.0)
+    assert broker_fill_row["lineage_filled_quantity_after"] == pytest.approx(100.0)
+    assert broker_fill_row["lineage_remaining_quantity_after"] == pytest.approx(20.0)
     assert broker_fill_row["bar_liquidity_before"] == pytest.approx(120.0)
     assert broker_fill_row["bar_liquidity_after"] == pytest.approx(20.0)
     assert broker_fill_row["depth_levels_consumed"][0]["price_source"] == "ask_price_1"
@@ -241,6 +255,9 @@ def test_default_analytics_policy_builds_curve_assess_and_trade_log() -> None:
     assert broker_event_row["control_priority_origin_order_id"] == "order-3"
     assert broker_event_row["target_lineage_path"] == ("order-1",)
     assert broker_event_row["control_lineage_path"] == ("order-1", "order-3")
+    assert broker_event_row["lineage_requested_quantity"] == pytest.approx(120.0)
+    assert broker_event_row["lineage_filled_quantity_total"] == pytest.approx(100.0)
+    assert broker_event_row["lineage_remaining_quantity"] == pytest.approx(20.0)
     broker_rejection_row = next(row for row in diagnostics["broker_report"] if row["record_type"] == "rejection")
     assert broker_rejection_row["status"] == "rejected"
     assert broker_rejection_row["closeout_trigger_kind"] == "house_maintenance_buffer"

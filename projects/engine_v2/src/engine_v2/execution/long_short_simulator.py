@@ -150,8 +150,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
         remaining_liquidity_by_bar: dict[tuple[str, str, str], float] = {}
         remaining_borrow_by_bar: dict[tuple[str, str], float] = {}
         active_execution_date: str | None = None
-        active_requested_quantity_by_order = {order.order_id: float(order.quantity) for order in executable_orders}
         remaining_quantity_by_order = {order.order_id: float(order.quantity) for order in executable_orders}
+        filled_quantity_by_order_id = {order.order_id: 0.0 for order in executable_orders}
         last_modify_action_by_order: dict[str, str] = {}
 
         for attempt in self._resolve_order_attempts(
@@ -167,21 +167,20 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 else None
             )
             if active_modify_action_order_id is not None:
-                previous_requested_quantity = float(
-                    active_requested_quantity_by_order.get(original_order.order_id, original_order.quantity)
-                )
                 if last_modify_action_by_order.get(original_order.order_id) != active_modify_action_order_id:
-                    filled_quantity_total = max(
-                        0.0,
-                        float(previous_requested_quantity - remaining_quantity_by_order.get(original_order.order_id, previous_requested_quantity)),
-                    )
-                    active_requested_quantity_by_order[original_order.order_id] = float(original_order.quantity)
-                    remaining_quantity_by_order[original_order.order_id] = max(
-                        0.0,
-                        float(original_order.quantity - filled_quantity_total),
+                    remaining_quantity_by_order[original_order.order_id] = self._lineage_remaining_quantity(
+                        order=original_order,
+                        filled_quantity_by_order_id=filled_quantity_by_order_id,
                     )
                     last_modify_action_by_order[original_order.order_id] = active_modify_action_order_id
-            remaining_quantity = float(remaining_quantity_by_order.get(original_order.order_id, original_order.quantity))
+            lineage_filled_quantity_before = self._lineage_filled_quantity_total(
+                order=original_order,
+                filled_quantity_by_order_id=filled_quantity_by_order_id,
+            )
+            remaining_quantity = min(
+                float(remaining_quantity_by_order.get(original_order.order_id, original_order.quantity)),
+                max(0.0, float(original_order.quantity - lineage_filled_quantity_before)),
+            )
             if remaining_quantity <= 0:
                 continue
             order = self._build_attempt_order(order=original_order, quantity=remaining_quantity)
@@ -199,6 +198,9 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 attempt=attempt,
                 attempt_quantity=remaining_quantity,
             )
+            attempt_metadata["lineage_requested_quantity"] = float(original_order.quantity)
+            attempt_metadata["lineage_filled_quantity_before"] = float(lineage_filled_quantity_before)
+            attempt_metadata["lineage_remaining_quantity_before"] = float(remaining_quantity)
 
             if attempt.execution_date is not None and attempt.execution_date != active_execution_date:
                 (
@@ -671,6 +673,16 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 fill_metadata["borrow_rate_tier_allocations"] = borrow_rate_tier_allocations
                 fill_metadata["short_borrow_daily_rate"] = float(short_borrow_daily_rate)
                 fill_metadata["short_borrow_daily_rate_effective"] = float(short_borrow_daily_rate_effective)
+            filled_quantity_by_order_id[original_order.order_id] = float(
+                filled_quantity_by_order_id.get(original_order.order_id, 0.0) + fill_quantity
+            )
+            lineage_filled_quantity_after = self._lineage_filled_quantity_total(
+                order=original_order,
+                filled_quantity_by_order_id=filled_quantity_by_order_id,
+            )
+            lineage_remaining_quantity_after = max(0.0, float(original_order.quantity - lineage_filled_quantity_after))
+            fill_metadata["lineage_filled_quantity_after"] = float(lineage_filled_quantity_after)
+            fill_metadata["lineage_remaining_quantity_after"] = float(lineage_remaining_quantity_after)
             provisional_fill = build_fill(
                 order=order,
                 quantity=fill_quantity,
@@ -799,9 +811,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                     metadata=fill_metadata,
                 )
             )
-            remaining_quantity_after = max(0.0, float(order.quantity - fill_quantity))
+            remaining_quantity_after = float(lineage_remaining_quantity_after)
             remaining_quantity_by_order[original_order.order_id] = remaining_quantity_after
-            active_requested_quantity_by_order[original_order.order_id] = float(original_order.quantity)
             if remaining_quantity_after > 1e-9:
                 if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
                     continue
@@ -821,8 +832,10 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                     )
                     partial_metadata = dict(partial_rejection.metadata)
                     partial_metadata.update(attempt_metadata)
-                    partial_metadata["filled_quantity_total"] = float(original_order.quantity - remaining_quantity_after)
-                    partial_metadata["remaining_order_quantity"] = remaining_quantity_after
+                    partial_metadata["filled_quantity_total"] = float(lineage_filled_quantity_after)
+                    partial_metadata["remaining_order_quantity"] = float(lineage_remaining_quantity_after)
+                    partial_metadata["lineage_filled_quantity_after"] = float(lineage_filled_quantity_after)
+                    partial_metadata["lineage_remaining_quantity_after"] = float(lineage_remaining_quantity_after)
                     rejections.append(
                         self._build_gtc_expired_rejection(
                             order=order,
@@ -948,14 +961,13 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 action=action,
                 modify_actions=modify_actions_by_target.get(order.order_id, ()),
             )
-            filled_quantity_total = max(
-                0.0,
-                float(
-                    active_requested_quantity_by_order.get(order.order_id, order.quantity)
-                    - remaining_quantity_by_order.get(order.order_id, 0.0)
+            remaining_quantity = min(
+                float(remaining_quantity_by_order.get(order.order_id, current_order.quantity)),
+                self._lineage_remaining_quantity(
+                    order=current_order,
+                    filled_quantity_by_order_id=filled_quantity_by_order_id,
                 ),
             )
-            remaining_quantity = max(0.0, float(current_order.quantity - filled_quantity_total))
             if remaining_quantity <= 1e-9:
                 continue
             action_order = order_by_id.get(action.action_order_id)

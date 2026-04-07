@@ -241,7 +241,7 @@ python -m pytest projects/engine_v2/tests -q
 ## 10. 阶段进度快照
 
 - [x] `Phase 0` 已按 `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` 完成：truly invalid / incompatible target 显式 rejection，stale lineage target 继续 intentional ignore，baseline 增至 51 个 case
-- [ ] `Phase 1` `multi-leaf residual quantity policy` 尚未开始
+- [x] `Phase 1` 已按 `projects/engine_v2/docs/ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md` 完成：replace / modify quantity 统一到 lineage-total 口径，control terminal residual 与 replay / `broker_report` explanation 字段同步对齐，baseline 增至 53 个 case
 - [ ] `Phase 2` CLI-only `v2_shadow` 尚未开始
 - [ ] `Phase 3` diff-driven `broker_report / orderbook payload` 尚未开始
 - [ ] `Phase 4` `forced-closeout / house-rule` 组合继续延后

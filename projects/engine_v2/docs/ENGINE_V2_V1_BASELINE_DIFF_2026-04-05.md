@@ -29,7 +29,7 @@
 
 ## 2. 已落盘的 baseline cases
 
-基线用例已落盘在（当前共 51 个）：
+基线用例已落盘在（当前共 53 个）：
 
 - `projects/engine_v2/tests/baseline_cases.py`
 - `projects/engine_v2/tests/test_v1_v2_baselines.py`
@@ -1021,7 +1021,7 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - accounting 现按 short lot 固化的 `borrow_daily_rate` 逐 lot 计提 borrow fee
 
 14. **额外 baseline cases**
-   - 已从 3 个增加到 51 个 baseline cases
+   - 已从 3 个增加到 53 个 baseline cases
    - 新增覆盖：同日卖出待回款复用、期末 pending proceeds 保留、多订单顺序耗尽 buying power、两日 settlement lag carry、共享 bar 流动性队列、sell position-limit partial fill、margin-loan buying power、financing accrual、intraday credit、margin-buffered leverage、maintenance-margin-gated leverage、house-maintenance-buffer leverage、house-buffer-triggered forced closeout、house-maintenance-buffer short leverage、forced maintenance liquidation、maintenance-burden-ranked liquidation、short sell + borrow fee + cover、short borrow capacity queue、short locate lifecycle queue、short locate recall closeout、short locate recall partial closeout / unresolved residual、short locate recall insufficient cash、short locate recall unresolved、side-specific bid/ask orderbook pools、bid/ask price reference、多档 depth VWAP、FOK insufficient depth、limit GTC later-bar cross、GTC replace later order、resting GTC priority、cancel acknowledgment、in-place GTC modify、multi-revision GTC modify + cancel、replace lineage chain、stale competing replacement ignore、invalid modify target rejection、incompatible replace target rejection、same-day replace->cancel(new leaf)、replacement-leaf priority reset、modify-preserved leaf priority、short maintenance closeout insufficient cash、short maintenance closeout unresolved、short maintenance depth cash gap、short borrow pricing tiers
 
 ---
@@ -1110,10 +1110,20 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 
 ---
 
+25. **lineage-total residual quantity policy（本轮完成）**
+   - `replace.quantity` 与 `modify.quantity` 现统一解释为 lineage total desired quantity，不再在 replacement leaf 上退化成“新的 open residual”
+   - active leaf 的 executable residual 现会扣除 `lineage_path` 上 ancestor + leaf 已成交数量
+   - `cancel` / `replace` terminal fact、`execution_replay` 与 `broker_report` 现已平铺最小 residual explanation 字段
+   - 新增 baseline：
+     - `baseline_gtc_replace_residual_uses_lineage_total`
+     - `baseline_gtc_replace_modify_residual_uses_lineage_total`
+
+---
+
 ## 7. 建议的后续顺序
 
-1. 补 **更复杂的 modify-replace residual / multi-leaf lineage / queue priority 语义**
-2. 补 **更复杂的 maintenance / house-rule / locate-recall / forced-closeout 组合语义**
-3. 补 **更细的 broker report / replay payload / orderbook 回报细节**
-4. 再追加 2-3 个 V1/V2 baseline cases，优先覆盖更复杂 mixed long/short forced-closeout、multi-leaf lineage 与 orderbook 组合
-5. 最后再写主项目 adapter gate 文档
+1. 进入 `Phase 2`：补 **CLI-only `v2_shadow` 最小接入**
+2. 仅在 shadow diff 解释不够时，再补 **diff-driven broker report / replay / orderbook payload**
+3. 继续延后 **更复杂的 maintenance / house-rule / locate-recall / forced-closeout 组合语义**
+4. 再追加 2-3 个 V1/V2 baseline cases，优先覆盖 shadow diff 暴露出的 multi-leaf lineage、mixed long/short forced-closeout 与 orderbook 组合
+5. 最后再评估主项目 adapter gate 文档

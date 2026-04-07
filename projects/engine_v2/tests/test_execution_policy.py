@@ -1201,6 +1201,289 @@ def test_long_only_next_open_execution_policy_applies_same_day_modify_before_rep
     assert result.fills[0].metadata["lineage_path"] == ("buy-gtc-root", "buy-gtc-replacement")
 
 
+@pytest.mark.parametrize(
+    ("policy", "initial_cash"),
+    (
+        (LongOnlyNextOpenExecutionPolicy(lot_size=1), 200.0),
+        (LongShortNextOpenExecutionPolicy(lot_size=1), 200.0),
+    ),
+    ids=("long_only", "long_short"),
+)
+def test_pending_gtc_replace_uses_lineage_total_residual_quantity(policy, initial_cash: float) -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                            pd.Timestamp("2024-01-06"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.0, 10.6, 10.0, 10.0],
+                        "bid_price": [10.0, 9.8, 9.8, 9.8, 9.8],
+                        "volume": [1_000.0, 3.0, 1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 3.0, 1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 3.0, 1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="buy-gtc-leaf",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=8.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+    )
+
+    result = policy.simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=initial_cash),
+    )
+
+    assert [event.event_type for event in result.events] == ["replace_acknowledged"]
+    replace_event = result.events[0]
+    assert replace_event.order_id == "buy-gtc-leaf"
+    assert replace_event.metadata["target_requested_quantity"] == pytest.approx(10.0)
+    assert replace_event.metadata["lineage_requested_quantity"] == pytest.approx(10.0)
+    assert replace_event.metadata["filled_quantity_total"] == pytest.approx(3.0)
+    assert replace_event.metadata["remaining_target_quantity"] == pytest.approx(7.0)
+    assert replace_event.metadata["lineage_filled_quantity_total"] == pytest.approx(3.0)
+    assert replace_event.metadata["lineage_remaining_quantity"] == pytest.approx(7.0)
+    assert replace_event.metadata["replacement_requested_quantity"] == pytest.approx(8.0)
+    assert replace_event.metadata["replacement_remaining_quantity"] == pytest.approx(5.0)
+
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-root", "2024-01-03", 3.0),
+        ("buy-gtc-leaf", "2024-01-05", 5.0),
+    ]
+    assert result.fills[0].metadata["lineage_filled_quantity_after"] == pytest.approx(3.0)
+    assert result.fills[0].metadata["lineage_remaining_quantity_after"] == pytest.approx(7.0)
+    assert result.fills[1].metadata["lineage_filled_quantity_before"] == pytest.approx(3.0)
+    assert result.fills[1].metadata["lineage_remaining_quantity_before"] == pytest.approx(5.0)
+    assert result.fills[1].metadata["lineage_filled_quantity_after"] == pytest.approx(8.0)
+    assert result.fills[1].metadata["lineage_remaining_quantity_after"] == pytest.approx(0.0)
+
+    assert [item.reason_code for item in result.rejections] == ["order_replaced"]
+    replace_rejection = result.rejections[0]
+    assert replace_rejection.metadata["remaining_order_quantity"] == pytest.approx(7.0)
+    assert replace_rejection.metadata["lineage_remaining_quantity"] == pytest.approx(7.0)
+    assert replace_rejection.metadata["replacement_requested_quantity"] == pytest.approx(8.0)
+    assert replace_rejection.metadata["replacement_remaining_quantity"] == pytest.approx(5.0)
+
+
+def test_long_only_next_open_execution_policy_modifies_replacement_leaf_against_lineage_total_residual() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                            pd.Timestamp("2024-01-06"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.0, 10.0, 10.6, 10.0],
+                        "bid_price": [10.0, 9.8, 9.8, 9.8, 9.8],
+                        "volume": [1_000.0, 3.0, 2.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 3.0, 2.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 3.0, 2.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="buy-gtc-leaf",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=9.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+        _make_order(
+            order_id="modify-buy-gtc-leaf",
+            trade_date="2024-01-04",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=8.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            modify_target_order_id="buy-gtc-leaf",
+            metadata={"order_sequence": 3},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [event.event_type for event in result.events] == [
+        "replace_acknowledged",
+        "modify_acknowledged",
+    ]
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-root", "2024-01-03", 3.0),
+        ("buy-gtc-leaf", "2024-01-04", 2.0),
+        ("buy-gtc-leaf", "2024-01-06", 3.0),
+    ]
+    assert result.fills[1].metadata["lineage_filled_quantity_before"] == pytest.approx(3.0)
+    assert result.fills[1].metadata["lineage_remaining_quantity_before"] == pytest.approx(6.0)
+    assert result.fills[1].metadata["lineage_filled_quantity_after"] == pytest.approx(5.0)
+    assert result.fills[1].metadata["lineage_remaining_quantity_after"] == pytest.approx(4.0)
+    assert result.fills[2].metadata["active_modify_action_order_id"] == "modify-buy-gtc-leaf"
+    assert result.fills[2].metadata["order_requested_quantity"] == pytest.approx(8.0)
+    assert result.fills[2].metadata["lineage_filled_quantity_before"] == pytest.approx(5.0)
+    assert result.fills[2].metadata["lineage_remaining_quantity_before"] == pytest.approx(3.0)
+    assert result.fills[2].metadata["lineage_filled_quantity_after"] == pytest.approx(8.0)
+    assert result.fills[2].metadata["lineage_remaining_quantity_after"] == pytest.approx(0.0)
+    assert [item.reason_code for item in result.rejections] == ["order_replaced"]
+    assert result.rejections[0].metadata["replacement_remaining_quantity"] == pytest.approx(6.0)
+
+
+def test_long_only_next_open_execution_policy_cancels_replacement_leaf_against_lineage_total_residual() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.0, 10.6, 10.6],
+                        "bid_price": [10.0, 9.8, 9.8, 9.8],
+                        "volume": [1_000.0, 3.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 3.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 3.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="buy-gtc-leaf",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=9.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+        _make_order(
+            order_id="cancel-buy-gtc-leaf",
+            trade_date="2024-01-05",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=0.0,
+            order_type=OrderType.MARKET,
+            tif=TimeInForce.DAY,
+            cancel_target_order_id="buy-gtc-leaf",
+            metadata={"order_sequence": 3},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-root", "2024-01-03", 3.0),
+    ]
+    assert [event.event_type for event in result.events] == [
+        "replace_acknowledged",
+        "cancel_acknowledged",
+    ]
+    cancel_event = result.events[1]
+    assert cancel_event.metadata["target_requested_quantity"] == pytest.approx(9.0)
+    assert cancel_event.metadata["lineage_requested_quantity"] == pytest.approx(9.0)
+    assert cancel_event.metadata["filled_quantity_total"] == pytest.approx(3.0)
+    assert cancel_event.metadata["remaining_target_quantity"] == pytest.approx(6.0)
+    assert cancel_event.metadata["lineage_filled_quantity_total"] == pytest.approx(3.0)
+    assert cancel_event.metadata["lineage_remaining_quantity"] == pytest.approx(6.0)
+    assert cancel_event.metadata["target_lineage_path"] == ("buy-gtc-root", "buy-gtc-leaf")
+
+    assert [item.reason_code for item in result.rejections] == ["order_replaced", "order_cancelled"]
+    cancel_rejection = result.rejections[1]
+    assert cancel_rejection.order_id == "buy-gtc-leaf"
+    assert cancel_rejection.metadata["filled_quantity_total"] == pytest.approx(3.0)
+    assert cancel_rejection.metadata["remaining_order_quantity"] == pytest.approx(6.0)
+    assert cancel_rejection.metadata["lineage_filled_quantity_total"] == pytest.approx(3.0)
+    assert cancel_rejection.metadata["lineage_remaining_quantity"] == pytest.approx(6.0)
+
+
 def test_long_only_next_open_execution_policy_modifies_replacement_leaf_with_root_priority() -> None:
     market_data = MarketDataBundle(
         prices=PricePanel(
