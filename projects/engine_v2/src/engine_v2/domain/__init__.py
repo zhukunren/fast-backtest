@@ -10,6 +10,7 @@ from .enums import (
     PositionSide,
     TimeInForce,
 )
+from .events import OrderEvent
 from .fills import Fill
 from .instruments import InstrumentId, InstrumentMeta
 from .intents import IntentLike, SignalIntent, TargetIntent
@@ -22,6 +23,7 @@ from .snapshots import DailyLedgerSnapshot
 __all__ = [
     "CashLedger",
     "DailyLedgerSnapshot",
+    "OrderEvent",
     "ExecutionSide",
     "ExecutionTiming",
     "Fill",

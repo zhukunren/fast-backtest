@@ -18,6 +18,7 @@ V2 不再作为当前 `backtest/` 目录下的渐进重构分支实现，而是�
 - V2 先建立稳定领域契约，再逐步补 execution / accounting / analytics
 - 当前主项目继续维持 V1 主线；V2 在成熟前不替换现有运行入口
 - 所有 V2 进度都回写到本文档，避免“代码和计划脱节”
+- 自 2026-04-07 起，V2 每一轮新主线修改都必须先落盘实施文档、按文档推进、随进度回写，并在完成后提交保存；流程规则单点见 `projects/engine_v2/docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md`
 
 ---
 
@@ -293,6 +294,29 @@ projects/engine_v2/
 98. execution 支持按 side 读取 `ask_volume` / `bid_volume`，并在列存在时把 same-bar liquidity 拆成独立 bid/ask pools
 99. 扩展单测覆盖 short-side house maintenance buffer、`forced_closeout_insufficient_cash`、`forced_closeout_unresolved` 与 side-specific orderbook pools
 100. 扩展单测与 baseline case 到 28 个，覆盖 short-side house maintenance buffer、显式 residual closeout branches 与 bid/ask side pools
+101. 为 `Order` 公共合同补 `limit_price`，并冻结 `LIMIT` / `IOC` / `GTC` 的最小执行语义
+102. execution 支持按 side 读取 `ask_price` / `bid_price` 作为价位引用，并把 `reference_price_source` 透出到 fill / rejection metadata
+103. `LIMIT + GTC` 支持跨后续 execution bars 继续尝试，并把 `execution_attempt_index` / `execution_attempt_count` / `attempted_execution_dates` / `queue_sequence` 写入诊断元数据
+104. 扩展单测与 baseline case 到 32 个，覆盖 bid/ask price reference、later-bar GTC cross，以及 short maintenance closeout 的 `forced_closeout_insufficient_cash` / `forced_closeout_unresolved`
+105. execution 新增多档 orderbook depth（`ask_price_1..n` / `ask_volume_1..n`、`bid_price_1..n` / `bid_volume_1..n`）与 depth-aware VWAP 聚合 fill
+106. 公共 TIF 语义扩展到 `FOK`，并冻结 FOK 在资金/流动性不足时的整单拒绝行为
+107. `Order` 公共合同新增 `cancel_target_order_id` / `replace_target_order_id`，最小支持 pending `LIMIT + GTC` 的 cancel/replace 语义
+108. maintenance / house-rule forced closeout 新增 depth-aware cash-gap / liquidity-gap 诊断，并把 baseline 扩展到 36 个
+109. 公共合同新增 `OrderEvent`，把 cancel/replace acknowledgment 与 rejection 边界拆开
+110. execution 为 resting `LIMIT + GTC` order 输出跨 bar priority / replace lineage / cancel ack 审计元数据
+111. analytics 新增 `order_events` / `execution_replay` 视图，并把 lifecycle evidence 透传到 diagnostics
+112. baseline case 从 36 个扩展到 39 个，覆盖 resting priority、cancel ack 与 replace lineage chain
+113. 公共合同新增 `Order.modify_target_order_id`，最小支持 pending `LIMIT + GTC` 的 in-place modify 语义
+114. execution 对 modify request 输出 `modify_acknowledged`，并在后续 attempt 上保留 target `order_id` / priority、仅修正 active quantity / limit
+115. maintenance forced closeout 现按 `maintenance_burden` 排序候选，并在 fill / rejection / replay 中显式输出 `closeout_candidate_rank` / `closeout_candidate_count` / `closeout_maintenance_burden_before`
+116. analytics / baseline 继续扩展：`execution_replay` 补 stage/control/priority/forced-closeout/modify 扁平字段，baseline cases 从 39 个扩展到 41 个，新增 `baseline_long_maintenance_prefers_largest_burden` 与 `baseline_gtc_modify_in_place`
+117. control event / replay 排序继续硬化：ack event 显式补 `control_action_order_id` / `control_action_trade_date` / `control_action_sequence`，多 revision modify 不再在 replay 中按字符串 `record_id` 偶然排序
+118. forced closeout 现额外显式区分 `closeout_trigger_kind` 与 `closeout_target_shortfall_before`，可以识别“raw maintenance 已满足但 house buffer 仍要求继续减仓”的场景
+119. analytics 新增标准化 `broker_report`，并把 baseline cases 从 41 个扩展到 43 个，新增 `baseline_house_buffer_forced_closeout_long` 与 `baseline_gtc_multi_modify_then_cancel`
+120. modify-replace crossover 现落地 same-day `modify -> replace` 语义：replace ack / terminal rejection 会冻结 modify 后的 active requested quantity，而不是回退到 root requested quantity
+121. replacement lineage 上的 modify 现冻结为“只允许当前 active leaf 生效”；对已被 replace 覆盖的 stale ancestor 发出的 modify 会被忽略，不会自动追随 leaf
+122. mixed long/short forced-closeout 现补跨资产 closeout chain regression，且 long-short accounting 改为保留 execution 的同日 fill 顺序，避免 forced `BUY_TO_COVER` / `SELL` 链在 ledger 重放时被 symbol 排序打乱
+123. `broker_report` 继续补齐 `attempted_execution_dates` / `lineage_path` / `target_lineage_path` / `control_lineage_path` / `bar_liquidity_before` / `bar_liquidity_after` / `closeout_executable_quantity_before` / `closeout_liquidity_gap_before` / `closeout_cash_gap_before` / `depth_levels_consumed`，baseline cases 从 43 个扩展到 45 个，新增 `baseline_gtc_modify_then_replace_same_day` 与 `baseline_mixed_long_short_forced_closeout_chain`
 
 ---
 
@@ -302,7 +326,7 @@ projects/engine_v2/
 
 - 主项目接入 adapter
 - 更完整的 broker 级资金语义（更完整的 locate/borrow recall、partial/unfunded closeout、更复杂的 house rules、corporate action）
-- partial fill / queue 的更复杂 broker 语义（撤单、跨 bar 优先级、price-level depth、更细成交回报与更真实订单簿）
+- partial fill / queue 的更复杂 broker 语义（跨更多场景的 modify-replace residual policy、多 leaf lineage queue priority、更细成交回报与更真实订单簿）
 
 也就是说，当前独立项目已经具备“**独立项目骨架 + 最小可运行链**”，但还不具备“可直接替换主项目”的成熟度。
 
@@ -1029,3 +1053,252 @@ python -m pytest tests/test_documentation_contracts.py -q
 - V2 已从“只有 shared bar liquidity queue”推进到“存在 bid/ask depth 时可切成 side-specific orderbook pools”的阶段
 - closeout residual branches 已从“代码分支存在”推进到“有 explicit regression / baseline 覆盖”的阶段
 - 下一步更值得补的是 maintenance-margin forced closeout 的 short-side `insufficient_cash` / `unresolved` 分支、price-level depth / order-type / tif 语义，以及更细的 queue / orderbook 语义，而不是主项目 adapter
+
+---
+
+### 2026-04-07 - limit orders / bid-ask price levels / GTC queue carry / short maintenance residual branches
+
+**完成内容**
+
+- `Order` 公共合同新增 `limit_price`：
+  - `OrderType.LIMIT` 必须显式提供 `limit_price`
+  - 当前 `TimeInForce.GTC` 仅对 `LIMIT` order 开放，避免把“永续市场单”误包装成已建模能力
+- execution 现支持 side-aware 价位引用：
+  - `BUY` / `BUY_TO_COVER` 优先读取 `ask_price`
+  - `SELL` / `SHORT_SELL` 优先读取 `bid_price`
+  - 若 side-specific 价位列缺失，则回退到 `open`
+- `LIMIT` / `IOC` / `GTC` 现已有最小可回放语义：
+  - `DAY` / `IOC` 只看首个 execution bar；limit 未触发时分别输出 `limit_not_reached` / `ioc_expired`
+  - `LIMIT + GTC` 会跨后续 execution bars 继续尝试，直到价格触发并成交，或在 run-end 前输出 `gtc_expired`
+  - 同一笔 GTC order 的 residual quantity 可跨多个 bars 继续撮合，不再被第一根 bar 的 liquidity cap 直接截断
+- fill / rejection metadata 现新增：
+  - `reference_price_source`
+  - `order_type` / `time_in_force` / `limit_price`
+  - `execution_attempt_index` / `execution_attempt_count` / `attempted_execution_dates`
+  - `queue_sequence`
+- forced maintenance closeout 语义继续硬化：
+  - maintenance closeout target 现先按经济上需要的 closeout quantity 计算，再与最小 lot / liquidity / cash 约束组合
+  - short-side maintenance margin call 现已有显式 `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` regression + baseline 覆盖
+- baseline cases 从 28 个扩展到 32 个，新增覆盖：
+  - `baseline_bid_ask_price_reference`
+  - `baseline_limit_gtc_cross_later_bar`
+  - `baseline_short_maintenance_closeout_insufficient_cash`
+  - `baseline_short_maintenance_closeout_unresolved`
+- 单测新增 / 更新：
+  - `projects/engine_v2/tests/test_contracts.py`
+  - `projects/engine_v2/tests/test_execution_policy.py`
+  - `projects/engine_v2/tests/baseline_cases.py`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_contracts.py -q
+python -m pytest projects/engine_v2/tests/test_execution_policy.py -q
+python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+```
+
+**当前判断**
+
+- V2 已从“只有 shared liquidity + side pool”推进到“有最小 price-level / order-type / TIF / queue carry-over 语义”的阶段
+- queue / orderbook 诊断现在不再只停留在单 bar：同一笔 GTC order 的尝试次数、尝试日期与 residual carry 已能回放
+- short maintenance forced closeout 的 `insufficient_cash` / `unresolved` 已不再只是待补清单，而是有显式 case 冻结的已实现行为
+- 下一步更值得补的是 price-level depth 的更细层级、cancel / modify / richer TIF 语义，以及更完整的 forced-closeout / house-rule 组合，而不是主项目 adapter
+
+
+### 2026-04-07 - multi-level depth / FOK / cancel-replace / forced-closeout depth diagnostics
+
+**完成内容**
+
+- execution 现支持多档 depth：
+  - `BUY` / `BUY_TO_COVER` 可读取 `ask_price_1..n` / `ask_volume_1..n`
+  - `SELL` / `SHORT_SELL` 可读取 `bid_price_1..n` / `bid_volume_1..n`
+  - 若不存在多档列，则继续兼容单档 `ask_price` / `bid_price` / `ask_volume` / `bid_volume` 或回退 `open` / `volume`
+- 实际成交价不再只按单一 reference price 估算：
+  - 同一笔 fill 会按 depth level 顺序吃量，并聚合成 VWAP 风格的 `Fill.price`
+  - fill metadata 现补 `depth_levels_consumed` / `depth_level_count_consumed`
+  - 同 execution bar 的后续订单会看到被前序订单吃掉后的剩余 depth，`reference_price_source` 会随 best level 移动
+- TIF 继续扩展：
+  - `TimeInForce.FOK` 已进入公共合同
+  - 当 full size 无法在首个 execution bar 完整成交时，整单输出 `fok_expired`，不再留下 partial fill
+- 最小 cancel/replace 语义已进入 V2 合同：
+  - `Order.cancel_target_order_id` 支持 quantity=0 的 cancel request
+  - `Order.replace_target_order_id` 支持新单替换旧的 pending `LIMIT + GTC` order
+  - 被替换 / 撤销的旧单会输出 `order_replaced` / `order_cancelled`，不再错误落成 `gtc_expired`
+- forced closeout 继续硬化：
+  - locate recall 与 maintenance liquidation 现都能按 depth level 计算真实 cover / liquidation 成本
+  - fill metadata 现补 `closeout_executable_quantity_before`、`closeout_liquidity_gap_before`、`closeout_cash_gap_before`
+  - short-side house buffer + depth + covering cash gap 现已有显式 regression / baseline 覆盖
+- baseline cases 从 32 个扩展到 36 个，新增覆盖：
+  - `baseline_multilevel_depth_vwap`
+  - `baseline_fok_rejects_insufficient_depth`
+  - `baseline_gtc_replace_later_order`
+  - `baseline_short_maintenance_depth_cash_gap`
+- 单测新增 / 更新：
+  - `projects/engine_v2/tests/test_contracts.py`
+  - `projects/engine_v2/tests/test_execution_policy.py`
+  - `projects/engine_v2/tests/baseline_cases.py`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_contracts.py -q
+python -m pytest projects/engine_v2/tests/test_execution_policy.py -q
+python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+```
+
+**当前判断**
+
+- V2 已从“只有 side pool + 最小 LIMIT/IOC/GTC”推进到“有多档 depth、FOK、pending cancel/replace 与 depth-aware forced-closeout diagnostics”的阶段
+- 目前的 queue replay 已不再只回放数量，还能回放 price level 被谁吃掉、后手订单看到的 best level 如何变化
+- maintenance / house-rule closeout 已不再只是静态数量约束，而是开始显式解释 `liquidity gap` / `cash gap` 与 residual 为什么残留
+- 下一步更值得补的是跨 bar priority / cancel ack / modify audit trail、更复杂的 house-rule 组合与 replay payload，而不是主项目 adapter
+
+### 2026-04-07 - priority / cancel-ack / lineage replay
+
+**完成内容**
+
+- 新增公共 `OrderEvent` 合同，并把 execution 输出从“fills + rejections”升级为“fills + order-events + rejections”
+- `RunResult` 现显式携带 `events`，`DefaultAnalyticsPolicy` 新增：
+  - `order_events`
+  - `execution_replay`
+- pending `LIMIT + GTC` control 语义继续硬化：
+  - cancel request 现会产生 `cancel_acknowledged`
+  - replace request 现会产生 `replace_acknowledged`
+  - target order 仍保留 `order_cancelled` / `order_replaced`，不再把 ack 和 terminal reason 混成一个边界
+- execution attempt metadata 现新增：
+  - `priority_trade_date`
+  - `priority_sequence`
+  - `resting_bar_count_before_attempt`
+  - `lineage_root_order_id`
+  - `lineage_parent_order_id`
+  - `lineage_path`
+- 跨 bar queue priority 现有 explicit regression：
+  - resting GTC 在 later execution bar 与新订单争抢同一 bar liquidity 时，会按原始 `trade_date + order_sequence + order_id` 保持优先级
+- baseline cases 从 36 个扩展到 39 个，新增覆盖：
+  - `baseline_gtc_resting_priority_wins`
+  - `baseline_gtc_cancel_acknowledged`
+  - `baseline_gtc_replace_lineage_chain`
+- 单测新增 / 更新：
+  - `projects/engine_v2/tests/test_contracts.py`
+  - `projects/engine_v2/tests/test_execution_policy.py`
+  - `projects/engine_v2/tests/test_analytics_policy.py`
+  - `projects/engine_v2/tests/baseline_cases.py`
+  - `projects/engine_v2/tests/test_v1_v2_baselines.py`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_contracts.py -q
+python -m pytest projects/engine_v2/tests/test_execution_policy.py -q
+python -m pytest projects/engine_v2/tests/test_analytics_policy.py -q
+python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+```
+
+**当前判断**
+
+- V2 的“订单事实”边界已经从只看 fill/rejection，推进到显式保留 lifecycle event
+- cancel ack / replace lineage / target terminal reason 现已拆成三类不同事实，不再挤在 rejection 这一个盒子里
+- queue 语义也不再只剩 `queue_sequence` 这个单点字段，而是开始显式记录 resting priority 与 lineage
+- 下一步更值得补的是更复杂的 maintenance / house-rule / forced-closeout 组合、modify 语义，以及更细的成交回报，而不是主项目 adapter
+
+### 2026-04-07 - true modify / maintenance-burden closeout / richer replay payload
+
+**完成内容**
+
+- 公共 `Order` 合同新增 `modify_target_order_id`，并冻结最小 modify 形状：
+  - 仅允许 pending `LIMIT + GTC`
+  - modify request 本身是 control-only order，不再伪装成 replacement lineage
+- execution 现支持真正的 in-place modify：
+  - target order 后续 fill 仍保留原 `order_id`
+  - target order 保留原始 `priority_trade_date` / `priority_sequence`
+  - active requested quantity / limit price 会按最新 modify revision 生效
+  - control request 会输出显式 `modify_acknowledged`
+- maintenance / house-rule forced closeout 继续硬化：
+  - long-only / long-short closeout 候选现按 `maintenance_burden` 排序，而不是按 symbol 顺序
+  - fill / rejection / replay 已补 `closeout_candidate_rank` / `closeout_candidate_count` / `closeout_maintenance_burden_before`
+  - forced closeout fill payload 的 `requested_quantity` / `unfilled_quantity` 已按最小 lot 语义对齐，不再出现负 residual
+- analytics `execution_replay` 现补扁平字段：
+  - `stage`
+  - `lineage_root_order_id`
+  - `priority_trade_date`
+  - `priority_sequence`
+  - `queue_sequence`
+  - `execution_attempt_index`
+  - `execution_attempt_count`
+  - `control_action_kind`
+  - `active_modify_action_order_id`
+  - `modify_revision_index`
+  - `modify_revision_count`
+  - `system_generated`
+  - `forced_closeout`
+  - `closeout_reason`
+  - `closeout_candidate_rank`
+  - `closeout_candidate_count`
+- baseline cases 从 39 个扩展到 41 个，新增覆盖：
+  - `baseline_long_maintenance_prefers_largest_burden`
+  - `baseline_gtc_modify_in_place`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_contracts.py -q
+python -m pytest projects/engine_v2/tests/test_execution_policy.py -q
+python -m pytest projects/engine_v2/tests/test_analytics_policy.py -q
+python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+```
+
+**当前判断**
+
+- V2 已从“有 control lineage”推进到“有真正 modify 事实”的阶段；replace 与 modify 不再混成同一个语义
+- forced closeout 也不再只是“找到一个能卖的 symbol”，而是开始显式冻结“为什么先动这一腿持仓”的优先级规则
+- replay payload 已足够支撑 lifecycle / queue / closeout 的统一回放，而不是再让 reporter 拼装隐式上下文
+- 下一步更值得补的是 multi-revision modify、更多 forced-closeout / house-rule 组合，以及更真实的 broker report 细节，而不是主项目 adapter
+
+### 2026-04-07 - multi-revision modify / house-buffer trigger / broker report
+
+**完成内容**
+
+- multi-revision modify 继续硬化：
+  - pending GTC target 现已补 explicit regression，覆盖 `modify -> modify -> cancel`
+  - control lifecycle event / terminal rejection 现都会保留 `control_action_sequence`
+  - target order 的 `target_requested_quantity` / `remaining_target_quantity` 现按最新 active modify total 口径输出，不再错误退化成“最后一次 attempt residual”
+- forced-closeout / house-rule 组合继续硬化：
+  - long-only / long-short forced closeout 现额外输出 `closeout_trigger_kind`
+  - 当 raw maintenance 仍满足，但 broker house buffer target excess 不满足时，会显式标记 `house_maintenance_buffer`
+  - 同时补 `closeout_target_shortfall_before`，把“离 target excess 还差多少”冻结到 fill / rejection / replay / broker report
+- analytics 继续扩展：
+  - 新增 `broker_report` 视图，统一平铺 fill / order_event / rejection
+  - `broker_report` 会显式输出 `status`、`requested_quantity`、`filled_quantity`、`remaining_quantity`
+  - 同时补 `order_type` / `time_in_force` / `reference_price_source` / `control_action_sequence` / `closeout_trigger_kind`
+- baseline cases 从 43 个扩展到 45 个，新增覆盖：
+  - `baseline_gtc_modify_then_replace_same_day`
+  - `baseline_mixed_long_short_forced_closeout_chain`
+- 单测新增 / 更新：
+  - `projects/engine_v2/tests/test_execution_policy.py`
+  - `projects/engine_v2/tests/test_analytics_policy.py`
+  - `projects/engine_v2/tests/baseline_cases.py`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_execution_policy.py -q
+python -m pytest projects/engine_v2/tests/test_analytics_policy.py -q
+python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+```
+
+**当前判断**
+
+- modify 已不再只是“单次改数量”，而是开始支持 same-day modify-replace crossover 与 active-leaf-only replacement-lineage 语义
+- forced closeout 已不再只说明“发生了强平”，还开始覆盖 mixed long/short cross-asset closeout chain 与 ledger 级同日顺序保真
+- diagnostics 已从 trade-log / replay 继续推进到更接近 broker blotter 的标准化 report 视图，并开始平铺 lineage/liquidity/closeout gap 细节
+- 下一步更值得补的是更复杂的 residual / queue priority / orderbook 回报细节，而不是主项目 adapter

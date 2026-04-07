@@ -37,6 +37,7 @@ class OrderType(str, Enum):
 class TimeInForce(str, Enum):
     DAY = "day"
     IOC = "ioc"
+    FOK = "fok"
     GTC = "gtc"
 
 

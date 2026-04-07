@@ -9,7 +9,7 @@ from engine_v2 import EngineRequest, RunResult, RunSpec, ShortBorrowRateTier, ru
 from engine_v2.accounting import AccountingPolicy
 from engine_v2.analytics import AnalyticsPolicy
 from engine_v2.data import MarketDataBundle, PricePanel, TradingCalendar
-from engine_v2.domain import ExecutionTiming, Frequency, IntentSide, SignalIntent
+from engine_v2.domain import ExecutionSide, ExecutionTiming, Frequency, IntentSide, Order, OrderType, SignalIntent, TimeInForce
 from engine_v2.execution import ExecutionPolicy
 from engine_v2.portfolio import PortfolioContext, PortfolioPolicy
 
@@ -89,6 +89,7 @@ def test_run_result_empty_factory_keeps_contract_constructible() -> None:
     assert result.request is request
     assert result.orders == ()
     assert result.fills == ()
+    assert result.events == ()
     assert result.ledger == ()
     assert result.positions_end == ()
     assert result.rejections == ()
@@ -105,6 +106,7 @@ def test_run_backtest_v2_returns_constructed_result() -> None:
     assert result.run_id.startswith("engine_v2:")
     assert result.orders == ()
     assert result.fills == ()
+    assert result.events == ()
     assert result.ledger == ()
     assert result.positions_end == ()
     assert result.rejections == ()
@@ -247,4 +249,128 @@ def test_run_spec_rejects_non_increasing_short_borrow_rate_tiers() -> None:
                 ShortBorrowRateTier(up_to_quantity=10.0, daily_rate=0.02),
                 ShortBorrowRateTier(up_to_quantity=10.0, daily_rate=0.03),
             ),
+        )
+
+
+def test_order_requires_limit_price_for_limit_orders() -> None:
+    with pytest.raises(ValueError, match="limit_price"):
+        Order(
+            order_id="limit-missing",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.DAY,
+            reason="unit_test",
+        )
+
+
+def test_order_rejects_gtc_market_orders() -> None:
+    with pytest.raises(ValueError, match="GTC"):
+        Order(
+            order_id="gtc-market",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.MARKET,
+            tif=TimeInForce.GTC,
+            reason="unit_test",
+        )
+
+
+def test_order_accepts_cancel_request_with_zero_quantity() -> None:
+    order = Order(
+        order_id="cancel-gtc",
+        trade_date="2024-01-03",
+        symbol="AAA.SZ",
+        side=ExecutionSide.BUY,
+        quantity=0.0,
+        order_type=OrderType.MARKET,
+        tif=TimeInForce.DAY,
+        cancel_target_order_id="buy-gtc-old",
+        reason="unit_test",
+    )
+
+    assert order.cancel_target_order_id == "buy-gtc-old"
+    assert order.quantity == 0.0
+
+
+def test_order_rejects_invalid_cancel_quantity() -> None:
+    with pytest.raises(ValueError, match="quantity=0"):
+        Order(
+            order_id="cancel-invalid",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=1.0,
+            order_type=OrderType.MARKET,
+            tif=TimeInForce.DAY,
+            cancel_target_order_id="buy-gtc-old",
+            reason="unit_test",
+        )
+
+
+def test_order_rejects_mixed_cancel_and_replace_targets() -> None:
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        Order(
+            order_id="replace-invalid",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            cancel_target_order_id="buy-gtc-old",
+            replace_target_order_id="buy-gtc-old",
+            reason="unit_test",
+        )
+
+
+def test_order_accepts_modify_request_for_pending_gtc_limit() -> None:
+    order = Order(
+        order_id="modify-gtc",
+        trade_date="2024-01-03",
+        symbol="AAA.SZ",
+        side=ExecutionSide.BUY,
+        quantity=8.0,
+        order_type=OrderType.LIMIT,
+        tif=TimeInForce.GTC,
+        limit_price=10.2,
+        modify_target_order_id="buy-gtc-old",
+        reason="unit_test",
+    )
+
+    assert order.modify_target_order_id == "buy-gtc-old"
+    assert order.limit_price == pytest.approx(10.2)
+
+
+def test_order_rejects_modify_request_without_gtc_limit_shape() -> None:
+    with pytest.raises(ValueError, match="order_type=LIMIT"):
+        Order(
+            order_id="modify-invalid-type",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=8.0,
+            order_type=OrderType.MARKET,
+            tif=TimeInForce.GTC,
+            modify_target_order_id="buy-gtc-old",
+            reason="unit_test",
+        )
+
+    with pytest.raises(ValueError, match="tif=GTC"):
+        Order(
+            order_id="modify-invalid-tif",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=8.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.DAY,
+            limit_price=10.2,
+            modify_target_order_id="buy-gtc-old",
+            reason="unit_test",
         )

@@ -300,11 +300,10 @@ class LongOnlyAccountingPolicy:
 
 
 def _group_fills_by_date(fills: Sequence[Fill]) -> dict[str, tuple[Fill, ...]]:
-    ordered = sorted(fills, key=lambda item: (item.trade_date, item.symbol, item.fill_id))
-    groups: dict[str, tuple[Fill, ...]] = {}
-    for trade_date, grouped in groupby(ordered, key=lambda item: item.trade_date):
-        groups[trade_date] = tuple(grouped)
-    return groups
+    grouped_rows: dict[str, list[Fill]] = {}
+    for fill in fills:
+        grouped_rows.setdefault(fill.trade_date, []).append(fill)
+    return {trade_date: tuple(items) for trade_date, items in grouped_rows.items()}
 
 
 def _group_fills_by_order_id(fills: Sequence[Fill]) -> dict[str, tuple[Fill, ...]]:

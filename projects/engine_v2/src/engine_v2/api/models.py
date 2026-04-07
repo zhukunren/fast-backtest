@@ -8,6 +8,7 @@ from engine_v2.accounting.protocols import AccountingPolicy
 from engine_v2.analytics.protocols import AnalyticsPolicy
 from engine_v2.data.bundle import MarketDataBundle
 from engine_v2.domain.enums import ExecutionTiming, Frequency
+from engine_v2.domain.events import OrderEvent
 from engine_v2.domain.fills import Fill
 from engine_v2.domain.orders import Order
 from engine_v2.domain.positions import PositionLot
@@ -131,6 +132,7 @@ class RunResult:
     request: EngineRequest
     orders: tuple[Order, ...] = ()
     fills: tuple[Fill, ...] = ()
+    events: tuple[OrderEvent, ...] = ()
     ledger: tuple[DailyLedgerSnapshot, ...] = ()
     positions_end: tuple[PositionLot, ...] = ()
     rejections: tuple[OrderRejection, ...] = ()
@@ -154,4 +156,4 @@ class RunResult:
         return cls(run_id=run_id, request=request, diagnostics=payload)
 
     def has_activity(self) -> bool:
-        return bool(self.orders or self.fills or self.ledger or self.positions_end or self.rejections)
+        return bool(self.orders or self.fills or self.events or self.ledger or self.positions_end or self.rejections)

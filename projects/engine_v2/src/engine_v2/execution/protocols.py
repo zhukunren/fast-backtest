@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol, Sequence, TYPE_CHECKING
 
+from engine_v2.domain.events import OrderEvent
 from engine_v2.domain.fills import Fill
 from engine_v2.domain.orders import Order
 from engine_v2.domain.rejections import OrderRejection
@@ -18,6 +19,7 @@ class ExecutionResult:
     """Normalized output of the execution stage."""
 
     fills: tuple[Fill, ...] = ()
+    events: tuple[OrderEvent, ...] = ()
     rejections: tuple[OrderRejection, ...] = ()
 
 

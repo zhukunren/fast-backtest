@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .broker_report import build_broker_report
+from .order_events import build_order_events
+from .replay import build_execution_replay
 from .assess import build_assess_summary
 from .curve import build_curve_view
 from .trade_log import build_trade_log
@@ -20,6 +23,7 @@ def build_diagnostics_payload(*, result: RunResult) -> dict[str, object]:
         rejection_count=len(result.rejections),
     )
     trade_log = build_trade_log(result.fills)
+    order_events = build_order_events(result.events)
     rejections = tuple(
         {
             "rejection_id": rejection.rejection_id,
@@ -35,6 +39,16 @@ def build_diagnostics_payload(*, result: RunResult) -> dict[str, object]:
         }
         for rejection in result.rejections
     )
+    execution_replay = build_execution_replay(
+        fills=result.fills,
+        events=result.events,
+        rejections=result.rejections,
+    )
+    broker_report = build_broker_report(
+        fills=result.fills,
+        events=result.events,
+        rejections=result.rejections,
+    )
     return {
         "status": "ok",
         "run_id": result.run_id,
@@ -42,7 +56,10 @@ def build_diagnostics_payload(*, result: RunResult) -> dict[str, object]:
         "curve": curve,
         "assess": assess,
         "trade_log": trade_log,
+        "order_events": order_events,
         "rejections": rejections,
+        "execution_replay": execution_replay,
+        "broker_report": broker_report,
     }
 
 

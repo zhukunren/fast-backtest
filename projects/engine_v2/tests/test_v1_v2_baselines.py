@@ -16,6 +16,7 @@ def test_v2_baseline_cases_are_stable(case) -> None:
 
     assert len(result.orders) == case.expected_order_count
     assert len(result.fills) == case.expected_fill_count
+    assert tuple(event.event_type for event in result.events) == case.expected_event_types
     assert tuple(item.reason_code for item in result.rejections) == case.expected_rejection_codes
     if case.expected_fill_quantities:
         assert tuple(float(fill.quantity) for fill in result.fills) == pytest.approx(case.expected_fill_quantities)

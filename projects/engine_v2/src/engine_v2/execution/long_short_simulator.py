@@ -1,7 +1,7 @@
 """Long-short next-open execution simulator for Engine V2."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Sequence
 
 from engine_v2.accounting.lot_matcher import consume_short_lots, open_short_lot
@@ -9,6 +9,7 @@ from engine_v2.accounting.valuation import ClosePriceValuation
 from engine_v2.api.errors import InvalidEngineRequestError
 from engine_v2.domain.cashflow import PendingCashBucket, add_pending_cash, pending_cash_total
 from engine_v2.domain.enums import ExecutionSide, ExecutionTiming, OrderType, TimeInForce
+from engine_v2.domain.events import OrderEvent
 from engine_v2.domain.fills import Fill
 from engine_v2.domain.orders import Order
 from engine_v2.domain.positions import PositionLot
@@ -49,6 +50,8 @@ from .protocols import ExecutionResult
 from .rejections import build_execution_rejection
 from .simulator import (
     LongOnlyNextOpenExecutionPolicy,
+    _ForcedLiquidationCandidate,
+    _ResolvedOrderAttempt,
     _resolve_calendar_trade_dates,
     _resolve_cash_settlement_date,
     _trade_dates_after,
@@ -94,7 +97,14 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
             )
 
         fills: list[Fill] = []
+        events: list[OrderEvent] = []
         rejections = []
+        prepared_orders = self._prepare_orders_for_execution(orders=orders)
+        order_by_id = {order.order_id: order for order in prepared_orders}
+        control_actions = self._select_order_control_actions(orders=prepared_orders)
+        modify_actions_by_target = self._select_order_modify_actions(orders=prepared_orders)
+        events.extend(self._build_modify_ack_events(orders=prepared_orders))
+        executable_orders = tuple(order for order in prepared_orders if not self._is_control_only_order(order=order))
         free_cash = float(run_spec.initial_cash)
         held_short_proceeds = 0.0
         pending_proceeds: tuple[PendingCashBucket, ...] = ()
@@ -126,10 +136,38 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
         remaining_liquidity_by_bar: dict[tuple[str, str, str], float] = {}
         remaining_borrow_by_bar: dict[tuple[str, str], float] = {}
         active_execution_date: str | None = None
+        active_requested_quantity_by_order = {order.order_id: float(order.quantity) for order in executable_orders}
+        remaining_quantity_by_order = {order.order_id: float(order.quantity) for order in executable_orders}
+        last_modify_action_by_order: dict[str, str] = {}
 
-        for attempt in self._resolve_order_attempts(orders=orders, market_data=market_data):
-            order = attempt.order
-            if order.side not in {
+        for attempt in self._resolve_order_attempts(orders=prepared_orders, market_data=market_data):
+            original_order = attempt.order
+            control_action = control_actions.get(original_order.order_id)
+            active_modify_action_order_id = (
+                str(original_order.metadata.get("active_modify_action_order_id"))
+                if original_order.metadata and original_order.metadata.get("active_modify_action_order_id") is not None
+                else None
+            )
+            if active_modify_action_order_id is not None:
+                previous_requested_quantity = float(
+                    active_requested_quantity_by_order.get(original_order.order_id, original_order.quantity)
+                )
+                if last_modify_action_by_order.get(original_order.order_id) != active_modify_action_order_id:
+                    filled_quantity_total = max(
+                        0.0,
+                        float(previous_requested_quantity - remaining_quantity_by_order.get(original_order.order_id, previous_requested_quantity)),
+                    )
+                    active_requested_quantity_by_order[original_order.order_id] = float(original_order.quantity)
+                    remaining_quantity_by_order[original_order.order_id] = max(
+                        0.0,
+                        float(original_order.quantity - filled_quantity_total),
+                    )
+                    last_modify_action_by_order[original_order.order_id] = active_modify_action_order_id
+            remaining_quantity = float(remaining_quantity_by_order.get(original_order.order_id, original_order.quantity))
+            if remaining_quantity <= 0:
+                continue
+            order = self._build_attempt_order(order=original_order, quantity=remaining_quantity)
+            if original_order.side not in {
                 ExecutionSide.BUY,
                 ExecutionSide.SELL,
                 ExecutionSide.SHORT_SELL,
@@ -138,6 +176,11 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 raise InvalidEngineRequestError(
                     "LongShortNextOpenExecutionPolicy only supports BUY/SELL/SHORT_SELL/BUY_TO_COVER orders."
                 )
+            attempt_metadata = self._build_order_attempt_metadata(
+                order=original_order,
+                attempt=attempt,
+                attempt_quantity=remaining_quantity,
+            )
 
             if attempt.execution_date is not None and attempt.execution_date != active_execution_date:
                 (
@@ -226,24 +269,95 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
             next_bar = attempt.next_bar
             if next_bar is None:
                 rejections.append(
-                    build_execution_rejection(
+                    self._build_attempt_rejection(
                         order=order,
+                        attempt=attempt,
                         reason_code="no_next_bar",
                         message="No tradable next bar was available after the signal date.",
+                        metadata=attempt_metadata,
                     )
                 )
+                remaining_quantity_by_order[original_order.order_id] = 0.0
+                continue
+
+            liquidity_key = self._liquidity_key(
+                symbol=order.symbol,
+                trade_date=str(next_bar["trade_date"]),
+                side=order.side,
+                bar=next_bar,
+            )
+            remaining_liquidity_before = remaining_liquidity_by_bar.get(
+                liquidity_key,
+                self._bar_liquidity_capacity(side=order.side, bar=next_bar),
+            )
+            reference_price, reference_price_source = self._current_reference_price(
+                symbol=order.symbol,
+                side=order.side,
+                bar=next_bar,
+                remaining_liquidity=remaining_liquidity_before,
+            )
+            attempt_metadata["reference_price"] = reference_price
+            attempt_metadata["reference_price_source"] = reference_price_source
+            attempt_metadata["next_bar_trade_date"] = str(next_bar["trade_date"])
+            if order.order_type is OrderType.LIMIT and not self._limit_order_is_marketable(
+                side=order.side,
+                limit_price=order.limit_price,
+                reference_price=reference_price,
+            ):
+                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
+                    continue
+                limit_metadata = dict(attempt_metadata)
+                limit_metadata["observed_price"] = reference_price
+                if order.tif is TimeInForce.GTC:
+                    rejections.append(
+                        self._build_gtc_expired_rejection(
+                            order=order,
+                            attempt=attempt,
+                            message="Limit order did not become marketable before the run ended.",
+                            last_reason_code="limit_not_reached",
+                            metadata=limit_metadata,
+                        )
+                    )
+                else:
+                    rejections.append(
+                        self._build_attempt_rejection(
+                            order=order,
+                            attempt=attempt,
+                            reason_code=self._limit_expiration_reason_code(order=order),
+                            message=self._limit_expiration_message(order=order),
+                            metadata=limit_metadata,
+                        )
+                    )
+                remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
 
             rejection_reason = self.tradability_guard.rejection_reason(side=order.side, bar=next_bar)
             if rejection_reason:
-                rejections.append(
-                    build_execution_rejection(
-                        order=order,
-                        reason_code=rejection_reason,
-                        message=f"Order was rejected by tradability guard: {rejection_reason}.",
-                        metadata={"next_bar_trade_date": str(next_bar["trade_date"])},
+                rejection_metadata = dict(attempt_metadata)
+                rejection_metadata["blocking_reason_code"] = rejection_reason
+                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
+                    continue
+                if order.tif is TimeInForce.GTC:
+                    rejections.append(
+                        self._build_gtc_expired_rejection(
+                            order=order,
+                            attempt=attempt,
+                            message="Limit order expired while the execution bar remained untradable.",
+                            last_reason_code=rejection_reason,
+                            metadata=rejection_metadata,
+                        )
                     )
-                )
+                else:
+                    rejections.append(
+                        self._build_attempt_rejection(
+                            order=order,
+                            attempt=attempt,
+                            reason_code=rejection_reason,
+                            message=f"Order was rejected by tradability guard: {rejection_reason}.",
+                            metadata=rejection_metadata,
+                        )
+                    )
+                remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
 
             total_cash_before = float(free_cash + held_short_proceeds)
@@ -292,25 +406,12 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 maintenance_requirement=maintenance_requirement_before,
                 buffer_ratio=house_maintenance_margin_buffer_ratio,
             )
-            reference_price = self._coerce_reference_price(symbol=order.symbol, bar=next_bar)
-            fill_price, per_order_slippage = self.slippage_model.apply(
-                side=order.side,
-                reference_price=reference_price,
-                quantity=1.0,
-            )
-            liquidity_key = self._liquidity_key(
-                symbol=order.symbol,
-                trade_date=str(next_bar["trade_date"]),
+            max_liquidity_qty = self._max_liquidity_quantity(
                 side=order.side,
                 bar=next_bar,
-            )
-            remaining_liquidity_before = remaining_liquidity_by_bar.get(
-                liquidity_key,
-                self._bar_liquidity_capacity(side=order.side, bar=next_bar),
-            )
-            max_liquidity_qty = min(
-                self._max_liquidity_quantity(side=order.side, bar=next_bar, requested_quantity=order.quantity),
-                float(remaining_liquidity_before),
+                requested_quantity=order.quantity,
+                remaining_liquidity=remaining_liquidity_before,
+                limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
             )
             borrow_capacity_before = self._borrow_capacity_before_order(
                 order=order,
@@ -326,14 +427,22 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
             )
             max_locate_qty = float(order.quantity) if locate_capacity_before == float("inf") else float(locate_capacity_before)
             if order.side is ExecutionSide.BUY:
-                max_cash_qty = self._max_affordable_buy_quantity(
+                max_cash_qty = self._max_affordable_quantity_from_depth(
+                    side=order.side,
+                    symbol=order.symbol,
+                    bar=next_bar,
+                    remaining_liquidity=remaining_liquidity_before,
                     buying_power=buying_power_before,
-                    fill_price=fill_price,
+                    limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
                 )
             elif order.side is ExecutionSide.BUY_TO_COVER:
-                max_cash_qty = self._max_affordable_buy_quantity(
+                max_cash_qty = self._max_affordable_quantity_from_depth(
+                    side=order.side,
+                    symbol=order.symbol,
+                    bar=next_bar,
+                    remaining_liquidity=remaining_liquidity_before,
                     buying_power=covering_power_before,
-                    fill_price=fill_price,
+                    limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
                 )
             else:
                 max_cash_qty = float(order.quantity)
@@ -347,6 +456,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 order=order,
                 execution_date=str(next_bar["trade_date"]),
                 market_data=market_data,
+                bar=next_bar,
+                remaining_liquidity=remaining_liquidity_before,
                 upper_bound=min(
                     float(order.quantity),
                     max_liquidity_qty,
@@ -381,8 +492,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 max_maintenance_qty,
             )
             fill_quantity = self._normalize_fill_quantity(fill_quantity)
-            if fill_quantity <= 0:
-                rejections.append(
+            if order.tif is TimeInForce.FOK and fill_quantity + 1e-9 < float(order.quantity):
+                blocker_rejection = (
                     self._zero_fill_rejection(
                         order=order,
                         next_bar=next_bar,
@@ -406,13 +517,89 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                         max_maintenance_qty=max_maintenance_qty,
                         house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
                     )
+                    if fill_quantity <= 0
+                    else self._partial_fill_rejection(
+                        order=order,
+                        next_bar=next_bar,
+                        filled_quantity=fill_quantity,
+                        max_liquidity_qty=max_liquidity_qty,
+                        max_cash_qty=max_cash_qty,
+                        max_position_qty=max_position_qty,
+                        max_borrow_qty=max_borrow_qty,
+                        max_locate_qty=max_locate_qty,
+                        max_maintenance_qty=max_maintenance_qty,
+                        house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+                        maintenance_target_excess=maintenance_target_excess_before,
+                    )
                 )
+                fok_metadata = dict(blocker_rejection.metadata)
+                fok_metadata.update(attempt_metadata)
+                rejections.append(
+                    self._build_fok_rejection(
+                        order=order,
+                        message="Fill-or-kill order could not be fully executed on the next execution bar.",
+                        max_fillable_quantity=fill_quantity,
+                        metadata=fok_metadata,
+                    )
+                )
+                remaining_quantity_by_order[original_order.order_id] = 0.0
+                continue
+            if fill_quantity <= 0:
+                zero_fill_rejection = self._zero_fill_rejection(
+                    order=order,
+                    next_bar=next_bar,
+                    max_liquidity_qty=max_liquidity_qty,
+                    max_cash_qty=max_cash_qty,
+                    max_position_qty=max_position_qty,
+                    free_cash=free_cash_before,
+                    held_short_proceeds=held_short_proceeds_before,
+                    pending_proceeds=pending_proceeds_before,
+                    intraday_credit_used=intraday_credit_used_before,
+                    intraday_credit_headroom=intraday_credit_headroom_before,
+                    margin_loan=margin_loan_before,
+                    margin_headroom=margin_headroom_before,
+                    buying_power=buying_power_before,
+                    covering_power=covering_power_before,
+                    borrow_capacity=borrow_capacity_before,
+                    locate_capacity=locate_capacity_before,
+                    maintenance_requirement=maintenance_requirement_before,
+                    maintenance_excess=maintenance_excess_before,
+                    maintenance_target_excess=maintenance_target_excess_before,
+                    max_maintenance_qty=max_maintenance_qty,
+                    house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+                )
+                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
+                    continue
+                if order.tif is TimeInForce.GTC:
+                    zero_metadata = dict(zero_fill_rejection.metadata)
+                    zero_metadata.update(attempt_metadata)
+                    rejections.append(
+                        self._build_gtc_expired_rejection(
+                            order=order,
+                            attempt=attempt,
+                            message="Limit order expired without any executable quantity before the run ended.",
+                            last_reason_code=zero_fill_rejection.reason_code,
+                            metadata=zero_metadata,
+                        )
+                    )
+                else:
+                    rejections.append(zero_fill_rejection)
+                remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
 
-            gross_amount = float(fill_quantity * fill_price)
-            fees = self.fee_model.estimate(notional=gross_amount)
-            taxes = self.tax_model.estimate(side=order.side, notional=gross_amount)
-            slippage = float(per_order_slippage * fill_quantity)
+            priced_execution = self._price_execution_from_depth(
+                symbol=order.symbol,
+                side=order.side,
+                bar=next_bar,
+                requested_quantity=fill_quantity,
+                remaining_liquidity=remaining_liquidity_before,
+                limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
+            )
+            fill_price = priced_execution.average_fill_price
+            gross_amount = priced_execution.gross_amount
+            fees = priced_execution.fees
+            taxes = priced_execution.taxes
+            slippage = priced_execution.slippage
             borrow_rate_tier_allocations = None
             short_borrow_daily_rate_effective = None
             if order.side is ExecutionSide.SHORT_SELL:
@@ -424,11 +611,12 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 )
                 short_borrow_daily_rate_effective = _effective_short_borrow_daily_rate(borrow_rate_tier_allocations)
             fill_metadata = {
+                **attempt_metadata,
                 "requested_quantity": float(order.quantity),
                 "filled_quantity": float(fill_quantity),
                 "unfilled_quantity": float(order.quantity - fill_quantity),
                 "partial_fill": bool(fill_quantity < float(order.quantity)),
-                "reference_open": reference_price,
+                "reference_open": priced_execution.reference_price,
                 "execution_timing": run_spec.execution_timing.value,
                 "cash_before": total_cash_before,
                 "available_cash_before": free_cash_before,
@@ -457,6 +645,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 ),
                 "position_quantity_before": float(open_long_positions.get(order.symbol, 0.0)),
                 "short_position_quantity_before": float(_short_position_quantity(open_short_lots.get(order.symbol, ()))),
+                "depth_levels_consumed": priced_execution.consumed_levels,
+                "depth_level_count_consumed": int(len(priced_execution.consumed_levels)),
                 "source": "long_short_next_open_execution",
             }
             if borrow_rate_tier_allocations is not None:
@@ -467,6 +657,7 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 order=order,
                 quantity=fill_quantity,
                 fill_date=str(next_bar["trade_date"]),
+                fill_id=self._build_fill_id(order=original_order, attempt=attempt),
                 fill_price=fill_price,
                 gross_amount=gross_amount,
                 fees=fees,
@@ -581,6 +772,7 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                     order=order,
                     quantity=fill_quantity,
                     fill_date=str(next_bar["trade_date"]),
+                    fill_id=self._build_fill_id(order=original_order, attempt=attempt),
                     fill_price=fill_price,
                     gross_amount=gross_amount,
                     fees=fees,
@@ -589,9 +781,14 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                     metadata=fill_metadata,
                 )
             )
-            if fill_quantity + 1e-9 < float(order.quantity):
-                rejections.append(
-                    self._partial_fill_rejection(
+            remaining_quantity_after = max(0.0, float(order.quantity - fill_quantity))
+            remaining_quantity_by_order[original_order.order_id] = remaining_quantity_after
+            active_requested_quantity_by_order[original_order.order_id] = float(original_order.quantity)
+            if remaining_quantity_after > 1e-9:
+                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
+                    continue
+                if order.tif is TimeInForce.GTC:
+                    partial_rejection = self._partial_fill_rejection(
                         order=order,
                         next_bar=next_bar,
                         filled_quantity=fill_quantity,
@@ -604,7 +801,36 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                         house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
                         maintenance_target_excess=maintenance_target_excess_before,
                     )
-                )
+                    partial_metadata = dict(partial_rejection.metadata)
+                    partial_metadata.update(attempt_metadata)
+                    partial_metadata["filled_quantity_total"] = float(original_order.quantity - remaining_quantity_after)
+                    partial_metadata["remaining_order_quantity"] = remaining_quantity_after
+                    rejections.append(
+                        self._build_gtc_expired_rejection(
+                            order=order,
+                            attempt=attempt,
+                            message="Limit order expired with unfilled residual quantity before the run ended.",
+                            last_reason_code=partial_rejection.reason_code,
+                            metadata=partial_metadata,
+                        )
+                    )
+                else:
+                    rejections.append(
+                        self._partial_fill_rejection(
+                            order=order,
+                            next_bar=next_bar,
+                            filled_quantity=fill_quantity,
+                            max_liquidity_qty=max_liquidity_qty,
+                            max_cash_qty=max_cash_qty,
+                            max_position_qty=max_position_qty,
+                            max_borrow_qty=max_borrow_qty,
+                            max_locate_qty=max_locate_qty,
+                            max_maintenance_qty=max_maintenance_qty,
+                            house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+                            maintenance_target_excess=maintenance_target_excess_before,
+                        )
+                    )
+                remaining_quantity_by_order[original_order.order_id] = 0.0
 
         if active_execution_date is not None and run_trade_dates and active_execution_date in run_trade_dates:
             for trade_date in _trade_dates_after(
@@ -695,7 +921,49 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 fills.extend(forced_liquidation_fills)
                 rejections.extend(forced_liquidation_rejections)
 
-        return ExecutionResult(fills=tuple(fills), rejections=tuple(rejections))
+        for order in sorted(executable_orders, key=self._order_sort_key):
+            action = control_actions.get(order.order_id)
+            if action is None or not self._supports_pending_control(order=order):
+                continue
+            current_order = self._effective_order_for_control_action(
+                order=order,
+                action=action,
+                modify_actions=modify_actions_by_target.get(order.order_id, ()),
+            )
+            filled_quantity_total = max(
+                0.0,
+                float(
+                    active_requested_quantity_by_order.get(order.order_id, order.quantity)
+                    - remaining_quantity_by_order.get(order.order_id, 0.0)
+                ),
+            )
+            remaining_quantity = max(0.0, float(current_order.quantity - filled_quantity_total))
+            if remaining_quantity <= 1e-9:
+                continue
+            action_order = order_by_id.get(action.action_order_id)
+            rejections.append(
+                self._build_control_terminal_rejection(
+                    order=current_order,
+                    action=action,
+                    action_order=action_order,
+                    remaining_quantity=remaining_quantity,
+                )
+            )
+            if action_order is not None:
+                events.append(
+                    self._build_control_ack_event(
+                        action=action,
+                        action_order=action_order,
+                        target_order=current_order,
+                        remaining_quantity=remaining_quantity,
+                    )
+                )
+            remaining_quantity_by_order[order.order_id] = 0.0
+        return ExecutionResult(
+            fills=tuple(fills),
+            events=tuple(sorted(events, key=self._order_event_sort_key)),
+            rejections=tuple(rejections),
+        )
 
     def _apply_fill_to_state(
         self,
@@ -926,12 +1194,6 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                     },
                 )
                 blocking_reason_code = self.tradability_guard.rejection_reason(side=ExecutionSide.BUY_TO_COVER, bar=bar)
-                reference_price = self._coerce_reference_price(symbol=symbol, bar=bar)
-                fill_price, per_share_slippage = self.slippage_model.apply(
-                    side=ExecutionSide.BUY_TO_COVER,
-                    reference_price=reference_price,
-                    quantity=1.0,
-                )
                 liquidity_key = self._liquidity_key(
                     symbol=symbol,
                     trade_date=trade_date,
@@ -942,13 +1204,17 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                     liquidity_key,
                     self._bar_liquidity_capacity(side=ExecutionSide.BUY_TO_COVER, bar=bar),
                 )
-                max_liquidity_qty = min(
-                    self._max_liquidity_quantity(
-                        side=ExecutionSide.BUY_TO_COVER,
-                        bar=bar,
-                        requested_quantity=required_closeout_quantity,
-                    ),
-                    float(remaining_liquidity_before),
+                reference_price, _ = self._current_reference_price(
+                    symbol=symbol,
+                    side=ExecutionSide.BUY_TO_COVER,
+                    bar=bar,
+                    remaining_liquidity=remaining_liquidity_before,
+                )
+                max_liquidity_qty = self._max_liquidity_quantity(
+                    side=ExecutionSide.BUY_TO_COVER,
+                    bar=bar,
+                    requested_quantity=required_closeout_quantity,
+                    remaining_liquidity=remaining_liquidity_before,
                 )
                 covering_power_before = total_covering_power(
                     free_cash=next_free_cash,
@@ -959,9 +1225,12 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                     margin_loan=next_margin_loan,
                     max_margin_loan=max_margin_loan,
                 )
-                max_cash_qty = self._max_affordable_buy_quantity(
+                max_cash_qty = self._max_affordable_quantity_from_depth(
+                    side=ExecutionSide.BUY_TO_COVER,
+                    symbol=symbol,
+                    bar=bar,
+                    remaining_liquidity=remaining_liquidity_before,
                     buying_power=covering_power_before,
-                    fill_price=fill_price,
                 )
                 if blocking_reason_code:
                     if unresolved_rejection is None:
@@ -1108,16 +1377,24 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                         )
                     continue
 
-                gross_amount = float(fill_quantity * fill_price)
-                fees = self.fee_model.estimate(notional=gross_amount)
-                taxes = self.tax_model.estimate(side=ExecutionSide.BUY_TO_COVER, notional=gross_amount)
-                slippage = float(per_share_slippage * fill_quantity)
+                priced_execution = self._price_execution_from_depth(
+                    symbol=symbol,
+                    side=ExecutionSide.BUY_TO_COVER,
+                    bar=bar,
+                    requested_quantity=fill_quantity,
+                    remaining_liquidity=remaining_liquidity_before,
+                )
+                fill_price = priced_execution.average_fill_price
+                gross_amount = priced_execution.gross_amount
+                fees = priced_execution.fees
+                taxes = priced_execution.taxes
+                slippage = priced_execution.slippage
                 fill_metadata = {
                     "requested_quantity": required_closeout_quantity,
                     "filled_quantity": fill_quantity,
                     "unfilled_quantity": float(required_closeout_quantity - fill_quantity),
                     "partial_fill": bool(fill_quantity + 1e-9 < required_closeout_quantity),
-                    "reference_open": reference_price,
+                    "reference_open": priced_execution.reference_price,
                     "execution_timing": "locate_recall_closeout",
                     "system_generated": True,
                     "forced_closeout": True,
@@ -1151,6 +1428,11 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                     "closeout_target_quantity_before": required_closeout_quantity,
                     "position_quantity_before": float(next_open_long_positions.get(symbol, 0.0)),
                     "short_position_quantity_before": short_quantity,
+                    "closeout_executable_quantity_before": float(min(max_liquidity_qty, max_cash_qty)),
+                    "closeout_liquidity_gap_before": float(max(0.0, required_closeout_quantity - max_liquidity_qty)),
+                    "closeout_cash_gap_before": float(max(0.0, required_closeout_quantity - max_cash_qty)),
+                    "depth_levels_consumed": priced_execution.consumed_levels,
+                    "depth_level_count_consumed": int(len(priced_execution.consumed_levels)),
                     "source": "locate_recall_closeout",
                 }
                 provisional_fill = build_fill(
@@ -1345,6 +1627,15 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 buffer_ratio=house_maintenance_margin_buffer_ratio,
             ):
                 break
+            closeout_trigger_kind = self._maintenance_closeout_trigger_kind(
+                maintenance_excess=maintenance_excess_before,
+                maintenance_target_excess=maintenance_target_excess_before,
+                house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+            )
+            closeout_target_shortfall_before = self._closeout_target_shortfall(
+                maintenance_excess=maintenance_excess_before,
+                maintenance_target_excess=maintenance_target_excess_before,
+            )
 
             liquidation_executed = False
             unresolved_rejection = None
@@ -1366,7 +1657,7 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 max_margin_loan=max_margin_loan,
             )
 
-            for side, symbol, position_quantity in self._forced_liquidation_candidates(
+            for candidate in self._forced_liquidation_candidates(
                 trade_date=trade_date,
                 market_data=market_data,
                 open_long_positions=next_open_long_positions,
@@ -1374,6 +1665,9 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 long_maintenance_margin_ratio=long_maintenance_margin_ratio,
                 short_maintenance_margin_ratio=short_maintenance_margin_ratio,
             ):
+                side = candidate.side
+                symbol = candidate.symbol
+                position_quantity = float(candidate.quantity)
                 bar = self._lookup_bar_on_date(symbol=symbol, trade_date=trade_date, market_data=market_data)
                 liquidity_key = self._liquidity_key(
                     symbol=symbol,
@@ -1385,15 +1679,11 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                     liquidity_key,
                     self._bar_liquidity_capacity(side=side, bar=bar),
                 )
-                max_liquidity_qty = min(
-                    self._max_liquidity_quantity(side=side, bar=bar, requested_quantity=position_quantity),
-                    float(remaining_liquidity_before),
-                )
-                reference_price = self._coerce_reference_price(symbol=symbol, bar=bar)
-                fill_price, per_share_slippage = self.slippage_model.apply(
+                max_liquidity_qty = self._max_liquidity_quantity(
                     side=side,
-                    reference_price=reference_price,
-                    quantity=1.0,
+                    bar=bar,
+                    requested_quantity=position_quantity,
+                    remaining_liquidity=remaining_liquidity_before,
                 )
                 liquidation_order = Order(
                     order_id=f"forced-maintenance:{trade_date}:{symbol}:{side.value}:{len(generated_fills) + 1}",
@@ -1409,21 +1699,27 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                         "forced_closeout": True,
                         "forced_liquidation": True,
                         "closeout_reason": "maintenance_margin_call",
+                        "closeout_trigger_kind": closeout_trigger_kind,
                         "liquidation_reason": "maintenance_margin_call",
                     },
                 )
                 max_cash_qty = (
-                    self._max_affordable_buy_quantity(
+                    self._max_affordable_quantity_from_depth(
+                        side=side,
+                        symbol=symbol,
+                        bar=bar,
+                        remaining_liquidity=remaining_liquidity_before,
                         buying_power=covering_power_before,
-                        fill_price=fill_price,
                     )
                     if side is ExecutionSide.BUY_TO_COVER
                     else position_quantity
                 )
-                required_closeout_quantity = self._minimum_liquidation_quantity(
+                required_closeout_quantity = self._required_maintenance_closeout_quantity(
                     order=liquidation_order,
                     execution_date=trade_date,
                     market_data=market_data,
+                    bar=bar,
+                    remaining_liquidity=remaining_liquidity_before,
                     upper_bound=position_quantity,
                     free_cash=next_free_cash,
                     held_short_proceeds=next_held_short_proceeds,
@@ -1440,10 +1736,16 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                     short_maintenance_margin_ratio=short_maintenance_margin_ratio,
                     house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
                 )
+                liquidation_order = replace(liquidation_order, quantity=float(required_closeout_quantity))
                 extra_metadata = {
                     "position_quantity_before": float(next_open_long_positions.get(symbol, 0.0)),
                     "short_position_quantity_before": float(_short_position_quantity(next_open_short_lots.get(symbol, ()))),
                     "liquidity_pool": self._liquidity_pool_name(side=side, bar=bar),
+                    "closeout_trigger_kind": closeout_trigger_kind,
+                    "closeout_target_shortfall_before": closeout_target_shortfall_before,
+                    "closeout_candidate_rank": int(candidate.candidate_rank),
+                    "closeout_candidate_count": int(candidate.candidate_count),
+                    "closeout_maintenance_burden_before": float(candidate.maintenance_burden),
                 }
                 blocking_reason_code = self.tradability_guard.rejection_reason(side=side, bar=bar)
                 if blocking_reason_code:
@@ -1553,27 +1855,10 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                         )
                     continue
 
-                liquidation_quantity = self._minimum_liquidation_quantity(
-                    order=liquidation_order,
-                    execution_date=trade_date,
-                    market_data=market_data,
-                    upper_bound=min(position_quantity, max_liquidity_qty, max_cash_qty),
-                    free_cash=next_free_cash,
-                    held_short_proceeds=next_held_short_proceeds,
-                    pending_proceeds=next_pending,
-                    open_long_positions=next_open_long_positions,
-                    open_short_lots=next_open_short_lots,
-                    intraday_credit_used=next_intraday_credit_used,
-                    intraday_credit_limit=intraday_credit_limit,
-                    margin_loan=next_margin_loan,
-                    max_margin_loan=max_margin_loan,
-                    trade_dates=trade_dates,
-                    settlement_lag=settlement_lag,
-                    long_maintenance_margin_ratio=long_maintenance_margin_ratio,
-                    short_maintenance_margin_ratio=short_maintenance_margin_ratio,
-                    house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+                liquidation_quantity = self._required_closeout_execution_quantity(
+                    required_quantity=required_closeout_quantity,
+                    max_executable_quantity=min(max_liquidity_qty, max_cash_qty),
                 )
-                liquidation_quantity = self._normalize_fill_quantity(liquidation_quantity)
                 if liquidation_quantity <= 0:
                     if unresolved_rejection is None:
                         unresolved_rejection = self._build_forced_closeout_rejection(
@@ -1610,21 +1895,31 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                         )
                     continue
 
-                gross_amount = float(liquidation_quantity * fill_price)
-                fees = self.fee_model.estimate(notional=gross_amount)
-                taxes = self.tax_model.estimate(side=side, notional=gross_amount)
-                slippage = float(per_share_slippage * liquidation_quantity)
+                priced_execution = self._price_execution_from_depth(
+                    symbol=symbol,
+                    side=side,
+                    bar=bar,
+                    requested_quantity=liquidation_quantity,
+                    remaining_liquidity=remaining_liquidity_before,
+                )
+                fill_price = priced_execution.average_fill_price
+                gross_amount = priced_execution.gross_amount
+                fees = priced_execution.fees
+                taxes = priced_execution.taxes
+                slippage = priced_execution.slippage
+                requested_closeout_quantity = float(max(liquidation_order.quantity, liquidation_quantity))
                 fill_metadata = {
-                    "requested_quantity": position_quantity,
+                    "requested_quantity": requested_closeout_quantity,
                     "filled_quantity": liquidation_quantity,
-                    "unfilled_quantity": float(position_quantity - liquidation_quantity),
-                    "partial_fill": bool(liquidation_quantity + 1e-9 < position_quantity),
-                    "reference_open": reference_price,
+                    "unfilled_quantity": float(max(0.0, requested_closeout_quantity - liquidation_quantity)),
+                    "partial_fill": bool(liquidation_quantity + 1e-9 < requested_closeout_quantity),
+                    "reference_open": priced_execution.reference_price,
                     "execution_timing": "forced_maintenance_liquidation",
                     "system_generated": True,
                     "forced_closeout": True,
                     "forced_liquidation": True,
                     "closeout_reason": "maintenance_margin_call",
+                    "closeout_trigger_kind": closeout_trigger_kind,
                     "liquidation_reason": "maintenance_margin_call",
                     "cash_before": float(next_free_cash + next_held_short_proceeds),
                     "available_cash_before": float(next_free_cash),
@@ -1651,10 +1946,23 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                         None if remaining_liquidity_before == float("inf") else float(remaining_liquidity_before)
                     ),
                     "liquidity_pool": self._liquidity_pool_name(side=side, bar=bar),
+                    "closeout_target_shortfall_before": closeout_target_shortfall_before,
+                    "closeout_candidate_rank": int(candidate.candidate_rank),
+                    "closeout_candidate_count": int(candidate.candidate_count),
+                    "closeout_maintenance_burden_before": float(candidate.maintenance_burden),
                     "borrow_capacity_before": None,
                     "position_quantity_before": float(next_open_long_positions.get(symbol, 0.0)),
                     "short_position_quantity_before": float(_short_position_quantity(next_open_short_lots.get(symbol, ()))),
                     "closeout_target_quantity_before": required_closeout_quantity,
+                    "closeout_executable_quantity_before": float(min(max_liquidity_qty, max_cash_qty)),
+                    "closeout_liquidity_gap_before": float(max(0.0, required_closeout_quantity - max_liquidity_qty)),
+                    "closeout_cash_gap_before": (
+                        float(max(0.0, required_closeout_quantity - max_cash_qty))
+                        if side is ExecutionSide.BUY_TO_COVER
+                        else 0.0
+                    ),
+                    "depth_levels_consumed": priced_execution.consumed_levels,
+                    "depth_level_count_consumed": int(len(priced_execution.consumed_levels)),
                     "source": "forced_maintenance_liquidation",
                 }
                 provisional_fill = build_fill(
@@ -1809,7 +2117,7 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
         open_short_lots: dict[str, tuple[PositionLot, ...]],
         long_maintenance_margin_ratio: float,
         short_maintenance_margin_ratio: float,
-    ) -> tuple[tuple[ExecutionSide, str, float], ...]:
+    ) -> tuple[_ForcedLiquidationCandidate, ...]:
         candidates: list[tuple[float, int, str, ExecutionSide, float]] = []
         if long_maintenance_margin_ratio > 0:
             for symbol in sorted(open_long_positions, key=str.casefold):
@@ -1835,9 +2143,18 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 )
                 burden = float(quantity * reference_price * short_maintenance_margin_ratio)
                 candidates.append((-burden, 0, symbol, ExecutionSide.BUY_TO_COVER, quantity))
+        ordered = sorted(candidates, key=lambda item: (item[0], item[1], item[2]))
+        candidate_count = len(ordered)
         return tuple(
-            (side, symbol, quantity)
-            for _, _, symbol, side, quantity in sorted(candidates, key=lambda item: (item[0], item[1], item[2]))
+            _ForcedLiquidationCandidate(
+                side=side,
+                symbol=symbol,
+                quantity=float(quantity),
+                maintenance_burden=float(-burden),
+                candidate_rank=index,
+                candidate_count=candidate_count,
+            )
+            for index, (burden, _, symbol, side, quantity) in enumerate(ordered, start=1)
         )
 
     def _minimum_liquidation_quantity(
@@ -1846,6 +2163,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
         order: Order,
         execution_date: str,
         market_data,
+        bar: dict[str, object] | None = None,
+        remaining_liquidity: float | None = None,
         upper_bound: float,
         free_cash: float,
         held_short_proceeds: float,
@@ -1870,6 +2189,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
             execution_date=execution_date,
             quantity=normalized_upper_bound,
             market_data=market_data,
+            bar=bar,
+            remaining_liquidity=remaining_liquidity,
             free_cash=free_cash,
             held_short_proceeds=held_short_proceeds,
             pending_proceeds=pending_proceeds,
@@ -1898,6 +2219,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 execution_date=execution_date,
                 quantity=candidate,
                 market_data=market_data,
+                bar=bar,
+                remaining_liquidity=remaining_liquidity,
                 free_cash=free_cash,
                 held_short_proceeds=held_short_proceeds,
                 pending_proceeds=pending_proceeds,
@@ -1925,6 +2248,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
         order: Order,
         execution_date: str,
         market_data,
+        bar: dict[str, object] | None = None,
+        remaining_liquidity: float | None = None,
         upper_bound: float,
         free_cash: float,
         held_short_proceeds: float,
@@ -1955,6 +2280,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
             execution_date=execution_date,
             quantity=normalized_upper_bound,
             market_data=market_data,
+            bar=bar,
+            remaining_liquidity=remaining_liquidity,
             free_cash=free_cash,
             held_short_proceeds=held_short_proceeds,
             pending_proceeds=pending_proceeds,
@@ -1983,6 +2310,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 execution_date=execution_date,
                 quantity=candidate,
                 market_data=market_data,
+                bar=bar,
+                remaining_liquidity=remaining_liquidity,
                 free_cash=free_cash,
                 held_short_proceeds=held_short_proceeds,
                 pending_proceeds=pending_proceeds,
@@ -2004,6 +2333,87 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 high = mid - 1
         return float(best * self.lot_size)
 
+    def _required_maintenance_closeout_quantity(
+        self,
+        *,
+        order: Order,
+        execution_date: str,
+        market_data,
+        bar: dict[str, object] | None = None,
+        remaining_liquidity: float | None = None,
+        upper_bound: float,
+        free_cash: float,
+        held_short_proceeds: float,
+        pending_proceeds: Sequence[PendingCashBucket],
+        open_long_positions: dict[str, float],
+        open_short_lots: dict[str, tuple[PositionLot, ...]],
+        intraday_credit_used: float,
+        intraday_credit_limit: float,
+        margin_loan: float,
+        max_margin_loan: float,
+        trade_dates: Sequence[str],
+        settlement_lag: int,
+        long_maintenance_margin_ratio: float,
+        short_maintenance_margin_ratio: float,
+        house_maintenance_margin_buffer_ratio: float,
+    ) -> float:
+        if upper_bound <= 0:
+            return 0.0
+        if not self._passes_maintenance_check_for_quantity(
+            order=order,
+            execution_date=execution_date,
+            quantity=float(upper_bound),
+            market_data=market_data,
+            bar=bar,
+            remaining_liquidity=remaining_liquidity,
+            free_cash=free_cash,
+            held_short_proceeds=held_short_proceeds,
+            pending_proceeds=pending_proceeds,
+            open_long_positions=open_long_positions,
+            open_short_lots=open_short_lots,
+            intraday_credit_used=intraday_credit_used,
+            intraday_credit_limit=intraday_credit_limit,
+            margin_loan=margin_loan,
+            max_margin_loan=max_margin_loan,
+            trade_dates=trade_dates,
+            settlement_lag=settlement_lag,
+            long_maintenance_margin_ratio=long_maintenance_margin_ratio,
+            short_maintenance_margin_ratio=short_maintenance_margin_ratio,
+            house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+        ):
+            return float(upper_bound)
+
+        low = 0.0
+        high = float(upper_bound)
+        for _ in range(40):
+            candidate = (low + high) / 2.0
+            if self._passes_maintenance_check_for_quantity(
+                order=order,
+                execution_date=execution_date,
+                quantity=candidate,
+                market_data=market_data,
+                bar=bar,
+                remaining_liquidity=remaining_liquidity,
+                free_cash=free_cash,
+                held_short_proceeds=held_short_proceeds,
+                pending_proceeds=pending_proceeds,
+                open_long_positions=open_long_positions,
+                open_short_lots=open_short_lots,
+                intraday_credit_used=intraday_credit_used,
+                intraday_credit_limit=intraday_credit_limit,
+                margin_loan=margin_loan,
+                max_margin_loan=max_margin_loan,
+                trade_dates=trade_dates,
+                settlement_lag=settlement_lag,
+                long_maintenance_margin_ratio=long_maintenance_margin_ratio,
+                short_maintenance_margin_ratio=short_maintenance_margin_ratio,
+                house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+            ):
+                high = candidate
+            else:
+                low = candidate
+        return float(high)
+
     def _passes_maintenance_check_for_quantity(
         self,
         *,
@@ -2011,6 +2421,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
         execution_date: str,
         quantity: float,
         market_data,
+        bar: dict[str, object] | None = None,
+        remaining_liquidity: float | None = None,
         free_cash: float,
         held_short_proceeds: float,
         pending_proceeds: Sequence[PendingCashBucket],
@@ -2042,6 +2454,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 execution_date=execution_date,
                 quantity=quantity,
                 market_data=market_data,
+                bar=bar,
+                remaining_liquidity=remaining_liquidity,
                 free_cash=free_cash,
                 held_short_proceeds=held_short_proceeds,
                 pending_proceeds=pending_proceeds,
@@ -2080,6 +2494,8 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
         execution_date: str,
         quantity: float,
         market_data,
+        bar: dict[str, object] | None = None,
+        remaining_liquidity: float | None = None,
         free_cash: float,
         held_short_proceeds: float,
         pending_proceeds: Sequence[PendingCashBucket],
@@ -2100,27 +2516,29 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
         float,
         float,
     ]:
-        reference_price = self._coerce_reference_price(
+        execution_bar = (
+            bar
+            if bar is not None
+            else self._lookup_bar_on_date(symbol=order.symbol, trade_date=execution_date, market_data=market_data)
+        )
+        priced_execution = self._price_execution_from_depth(
             symbol=order.symbol,
-            bar=self._lookup_bar_on_date(symbol=order.symbol, trade_date=execution_date, market_data=market_data),
-        )
-        fill_price, _ = self.slippage_model.apply(
             side=order.side,
-            reference_price=reference_price,
-            quantity=1.0,
+            bar=execution_bar,
+            requested_quantity=quantity,
+            remaining_liquidity=remaining_liquidity,
+            limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
+            enforce_lot_size=False,
         )
-        gross_amount = float(quantity * fill_price)
-        fees = self.fee_model.estimate(notional=gross_amount)
-        taxes = self.tax_model.estimate(side=order.side, notional=gross_amount)
         preview_fill = build_fill(
             order=order,
             quantity=quantity,
             fill_date=execution_date,
-            fill_price=fill_price,
-            gross_amount=gross_amount,
-            fees=fees,
+            fill_price=priced_execution.average_fill_price,
+            gross_amount=priced_execution.gross_amount,
+            fees=priced_execution.fees,
             slippage=0.0,
-            taxes=taxes,
+            taxes=priced_execution.taxes,
             metadata={"source": "maintenance_preview"},
         )
         return self._apply_fill_to_state(
@@ -2208,47 +2626,57 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
         max_maintenance_qty: float,
         house_maintenance_margin_buffer_ratio: float,
     ):
+        common_metadata = self._build_order_attempt_metadata(
+            order=order,
+            attempt=_ResolvedOrderAttempt(
+                order=order,
+                next_bar=next_bar,
+                execution_date=str(next_bar["trade_date"]),
+            ),
+            attempt_quantity=float(order.quantity),
+        )
+        common_metadata["next_bar_trade_date"] = str(next_bar["trade_date"])
         if order.side is ExecutionSide.SELL and max_position_qty <= 0:
             return build_execution_rejection(
                 order=order,
                 reason_code="no_position",
                 message="Sell order had no executable long position.",
-                metadata={"next_bar_trade_date": str(next_bar["trade_date"])},
+                metadata=common_metadata,
             )
         if order.side is ExecutionSide.BUY_TO_COVER and max_position_qty <= 0:
             return build_execution_rejection(
                 order=order,
                 reason_code="no_position",
                 message="Buy-to-cover order had no executable short position.",
-                metadata={"next_bar_trade_date": str(next_bar["trade_date"])},
+                metadata=common_metadata,
             )
         if order.side is ExecutionSide.SHORT_SELL and borrow_capacity <= 0:
             return build_execution_rejection(
                 order=order,
                 reason_code="insufficient_borrow",
                 message="Short-sell order had no borrow availability on the execution bar.",
-                metadata={"next_bar_trade_date": str(next_bar["trade_date"])},
+                metadata=common_metadata,
             )
         if order.side is ExecutionSide.SHORT_SELL and locate_capacity <= 0:
             return build_execution_rejection(
                 order=order,
                 reason_code="insufficient_locate",
                 message="Short-sell order had no locate headroom on the execution bar.",
-                metadata={"next_bar_trade_date": str(next_bar["trade_date"])},
+                metadata=common_metadata,
             )
         if max_liquidity_qty <= 0:
             return build_execution_rejection(
                 order=order,
                 reason_code="insufficient_liquidity",
                 message="Next bar liquidity could not satisfy the minimum lot.",
-                metadata={"next_bar_trade_date": str(next_bar["trade_date"])},
+                metadata=common_metadata,
             )
         if order.side is ExecutionSide.SHORT_SELL:
             return build_execution_rejection(
                 order=order,
                 reason_code="insufficient_liquidity",
                 message="Short-sell order could not satisfy the minimum executable lot.",
-                metadata={"next_bar_trade_date": str(next_bar["trade_date"])},
+                metadata=common_metadata,
             )
         if order.side in {ExecutionSide.BUY, ExecutionSide.SHORT_SELL} and max_maintenance_qty <= 0:
             return build_execution_rejection(
@@ -2256,7 +2684,7 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
                 reason_code="insufficient_maintenance_margin",
                 message="Order would breach the configured maintenance margin requirement.",
                 metadata={
-                    "next_bar_trade_date": str(next_bar["trade_date"]),
+                    **common_metadata,
                     "maintenance_margin_requirement": maintenance_requirement,
                     "maintenance_margin_excess": maintenance_excess,
                     "maintenance_margin_target_excess": maintenance_target_excess,
@@ -2268,7 +2696,7 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
             reason_code="insufficient_cash",
             message="Account funding could not support the minimum executable lot.",
             metadata={
-                "next_bar_trade_date": str(next_bar["trade_date"]),
+                **common_metadata,
                 "available_cash": free_cash,
                 "settled_cash": free_cash,
                 "held_short_proceeds": held_short_proceeds,
@@ -2338,6 +2766,15 @@ class LongShortNextOpenExecutionPolicy(LongOnlyNextOpenExecutionPolicy):
             reason_code=reason_code,
             message=message,
             metadata={
+                **self._build_order_attempt_metadata(
+                    order=order,
+                    attempt=_ResolvedOrderAttempt(
+                        order=order,
+                        next_bar=next_bar,
+                        execution_date=str(next_bar["trade_date"]),
+                    ),
+                    attempt_quantity=float(order.quantity),
+                ),
                 "next_bar_trade_date": str(next_bar["trade_date"]),
                 "filled_quantity": float(filled_quantity),
                 "unfilled_quantity": float(order.quantity - filled_quantity),

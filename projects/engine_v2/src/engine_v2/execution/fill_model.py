@@ -10,6 +10,7 @@ def build_fill(
     order: Order,
     quantity: float,
     fill_date: str,
+    fill_id: str | None = None,
     fill_price: float,
     gross_amount: float,
     fees: float,
@@ -18,7 +19,7 @@ def build_fill(
     metadata: dict[str, object] | None = None,
 ) -> Fill:
     return Fill(
-        fill_id=f"{order.order_id}:fill",
+        fill_id=fill_id or f"{order.order_id}:fill",
         order_id=order.order_id,
         trade_date=fill_date,
         symbol=order.symbol,

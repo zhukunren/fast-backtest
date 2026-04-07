@@ -9,6 +9,7 @@ from engine_v2.data import MarketDataBundle, PricePanel, TradingCalendar
 from engine_v2.domain import (
     DailyLedgerSnapshot,
     ExecutionTiming,
+    OrderEvent,
     OrderRejection,
     Fill,
     Frequency,
@@ -54,7 +55,52 @@ def _make_result() -> RunResult:
                 quantity=100.0,
                 price=10.0,
                 gross_amount=1000.0,
-                metadata={"source": "unit_fill", "system_generated": False},
+                metadata={
+                    "source": "unit_fill",
+                    "system_generated": False,
+                    "priority_trade_date": "2024-01-02",
+                    "priority_sequence": 1,
+                    "queue_sequence": 1,
+                    "execution_attempt_index": 2,
+                    "execution_attempt_count": 3,
+                    "attempted_execution_dates": ("2024-01-02", "2024-01-03"),
+                    "lineage_root_order_id": "order-1",
+                    "lineage_path": ("order-1",),
+                    "reference_price_source": "ask_price",
+                    "order_type": "limit",
+                    "time_in_force": "gtc",
+                    "bar_liquidity_before": 120.0,
+                    "bar_liquidity_after": 20.0,
+                    "depth_levels_consumed": ({"price_source": "ask_price_1", "quantity": 100.0},),
+                    "depth_level_count_consumed": 1,
+                },
+            ),
+        ),
+        events=(
+            OrderEvent(
+                event_id="event-1",
+                order_id="order-3",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                event_type="cancel_acknowledged",
+                message="unit event",
+                metadata={
+                    "detail": "unit_event",
+                    "queue_sequence": 3,
+                    "priority_trade_date": "2024-01-02",
+                    "priority_sequence": 1,
+                    "lineage_root_order_id": "order-1",
+                    "control_action_kind": "cancel",
+                    "control_action_order_id": "order-3",
+                    "control_action_trade_date": "2024-01-03",
+                    "control_action_sequence": 3,
+                    "target_requested_quantity": 120.0,
+                    "remaining_target_quantity": 20.0,
+                    "target_lineage_root_order_id": "order-1",
+                    "target_lineage_path": ("order-1",),
+                    "control_lineage_path": ("order-1", "order-3"),
+                },
             ),
         ),
         ledger=(
@@ -100,7 +146,19 @@ def _make_result() -> RunResult:
                 requested_quantity=100.0,
                 reason_code="limit_up",
                 message="unit test",
-                metadata={"detail": "unit_rejection", "system_generated": True},
+                metadata={
+                    "detail": "unit_rejection",
+                    "system_generated": True,
+                    "forced_closeout": True,
+                    "closeout_reason": "maintenance_margin_call",
+                    "closeout_trigger_kind": "house_maintenance_buffer",
+                    "closeout_target_shortfall_before": 60.0,
+                    "closeout_candidate_rank": 1,
+                    "closeout_candidate_count": 2,
+                    "closeout_executable_quantity_before": 40.0,
+                    "closeout_liquidity_gap_before": 20.0,
+                    "closeout_cash_gap_before": 10.0,
+                },
             ),
         ),
         diagnostics={},
@@ -129,5 +187,92 @@ def test_default_analytics_policy_builds_curve_assess_and_trade_log() -> None:
     assert diagnostics["curve"][1]["buying_power"] == pytest.approx(9_065.0)
     assert diagnostics["trade_log"][0]["symbol"] == "AAA.SZ"
     assert diagnostics["trade_log"][0]["metadata"]["source"] == "unit_fill"
+    assert diagnostics["order_events"][0]["event_type"] == "cancel_acknowledged"
+    assert diagnostics["order_events"][0]["metadata"]["detail"] == "unit_event"
     assert diagnostics["rejections"][0]["reason_code"] == "limit_up"
     assert diagnostics["rejections"][0]["metadata"]["detail"] == "unit_rejection"
+    assert {row["record_type"] for row in diagnostics["execution_replay"]} == {
+        "fill",
+        "order_event",
+        "rejection",
+    }
+    assert any(row["event_code"] == "cancel_acknowledged" for row in diagnostics["execution_replay"])
+    fill_row = next(row for row in diagnostics["execution_replay"] if row["record_type"] == "fill")
+    assert fill_row["stage"] == "execution"
+    assert fill_row["priority_trade_date"] == "2024-01-02"
+    assert fill_row["execution_attempt_index"] == 2
+    assert fill_row["lineage_root_order_id"] == "order-1"
+    rejection_row = next(row for row in diagnostics["execution_replay"] if row["record_type"] == "rejection")
+    assert rejection_row["forced_closeout"] is True
+    assert rejection_row["closeout_reason"] == "maintenance_margin_call"
+    assert rejection_row["closeout_trigger_kind"] == "house_maintenance_buffer"
+    assert rejection_row["closeout_candidate_rank"] == 1
+    broker_fill_row = next(row for row in diagnostics["broker_report"] if row["record_type"] == "fill")
+    assert broker_fill_row["status"] == "filled"
+    assert broker_fill_row["reference_price_source"] == "ask_price"
+    assert broker_fill_row["order_type"] == "limit"
+    assert broker_fill_row["time_in_force"] == "gtc"
+    assert broker_fill_row["attempted_execution_dates"] == ("2024-01-02", "2024-01-03")
+    assert broker_fill_row["lineage_path"] == ("order-1",)
+    assert broker_fill_row["bar_liquidity_before"] == pytest.approx(120.0)
+    assert broker_fill_row["bar_liquidity_after"] == pytest.approx(20.0)
+    assert broker_fill_row["depth_levels_consumed"][0]["price_source"] == "ask_price_1"
+    broker_event_row = next(row for row in diagnostics["broker_report"] if row["record_type"] == "order_event")
+    assert broker_event_row["status"] == "acknowledged"
+    assert broker_event_row["requested_quantity"] == pytest.approx(120.0)
+    assert broker_event_row["remaining_quantity"] == pytest.approx(20.0)
+    assert broker_event_row["control_action_sequence"] == 3
+    assert broker_event_row["target_lineage_path"] == ("order-1",)
+    assert broker_event_row["control_lineage_path"] == ("order-1", "order-3")
+    broker_rejection_row = next(row for row in diagnostics["broker_report"] if row["record_type"] == "rejection")
+    assert broker_rejection_row["status"] == "rejected"
+    assert broker_rejection_row["closeout_trigger_kind"] == "house_maintenance_buffer"
+    assert broker_rejection_row["closeout_target_shortfall_before"] == pytest.approx(60.0)
+    assert broker_rejection_row["closeout_executable_quantity_before"] == pytest.approx(40.0)
+    assert broker_rejection_row["closeout_liquidity_gap_before"] == pytest.approx(20.0)
+    assert broker_rejection_row["closeout_cash_gap_before"] == pytest.approx(10.0)
+
+
+def test_execution_replay_sorts_control_events_by_queue_sequence() -> None:
+    diagnostics = DefaultAnalyticsPolicy().build_diagnostics(
+        result=RunResult(
+            run_id="engine_v2:sort",
+            request=_make_result().request,
+            events=(
+                OrderEvent(
+                    event_id="event-2",
+                    order_id="modify-2",
+                    trade_date="2024-01-04",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.BUY,
+                    event_type="modify_acknowledged",
+                    metadata={
+                        "queue_sequence": 5,
+                        "priority_trade_date": "2024-01-02",
+                        "priority_sequence": 1,
+                        "control_action_kind": "modify",
+                        "control_action_sequence": 5,
+                    },
+                ),
+                OrderEvent(
+                    event_id="event-1",
+                    order_id="modify-1",
+                    trade_date="2024-01-04",
+                    symbol="AAA.SZ",
+                    side=ExecutionSide.BUY,
+                    event_type="modify_acknowledged",
+                    metadata={
+                        "queue_sequence": 2,
+                        "priority_trade_date": "2024-01-02",
+                        "priority_sequence": 1,
+                        "control_action_kind": "modify",
+                        "control_action_sequence": 2,
+                    },
+                ),
+            ),
+            diagnostics={},
+        )
+    )
+
+    replay_events = [row for row in diagnostics["execution_replay"] if row["record_type"] == "order_event"]
+    assert [row["order_id"] for row in replay_events] == ["modify-1", "modify-2"]

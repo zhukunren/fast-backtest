@@ -11,7 +11,7 @@
 当前结论很明确：
 
 1. V2 已经具备最小可运行链，可以开始做小型 V1/V2 对照
-2. V2 已经完成新一轮 broker 级资金语义硬化：execution-aware sizing、reserved cash 元数据、账本可见的 frozen cash / release、pending proceeds / buying power / intraday_credit_headroom / margin_loan / margin_headroom / maintenance_margin_requirement / maintenance_margin_excess、公共 settlement lag / max_margin_loan / margin_interest_daily_rate / intraday_credit_limit / margin_buffer_ratio / long_maintenance_margin_ratio / short_maintenance_margin_ratio / house_maintenance_margin_buffer_ratio / short_borrow_daily_rate / short_borrow_rate_tiers、shared bar liquidity queue、side-specific bid/ask orderbook pools、cash/volume/position-limit partial fill、maintenance-margin checks、house maintenance buffer、later-date forced liquidation、forced-closeout residual rejection、explicit `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` cases、short-side house maintenance buffer、minimal short borrow/collateral 语义、cross-day locate lifecycle、locate recall、borrow pricing tiers、trade-log / diagnostics metadata passthrough、结构化 rejection
+2. V2 已经完成新一轮 broker 级资金语义硬化：execution-aware sizing、reserved cash 元数据、账本可见的 frozen cash / release、pending proceeds / buying power / intraday_credit_headroom / margin_loan / margin_headroom / maintenance_margin_requirement / maintenance_margin_excess、公共 settlement lag / max_margin_loan / margin_interest_daily_rate / intraday_credit_limit / margin_buffer_ratio / long_maintenance_margin_ratio / short_maintenance_margin_ratio / house_maintenance_margin_buffer_ratio / short_borrow_daily_rate / short_borrow_rate_tiers、shared bar liquidity queue、side-specific bid/ask orderbook pools、cash/volume/position-limit partial fill、maintenance-margin checks、house maintenance buffer、later-date forced liquidation、forced-closeout residual rejection、explicit `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` cases、short-side house maintenance buffer、minimal short borrow/collateral 语义、cross-day locate lifecycle、locate recall、borrow pricing tiers、trade-log / diagnostics metadata passthrough、显式 `OrderEvent` lifecycle 事件、`Order.limit_price` + `LIMIT/IOC/FOK/GTC` 最小语义、pending GTC cancel/replace/modify、`ask_price` / `bid_price` 价位引用、多档 price-level depth、execution attempt / queue metadata、跨 bar priority / replace lineage / modify 审计、depth replay / execution replay metadata、maintenance-burden-ranked closeout diagnostics、short maintenance closeout residual branches、depth-aware forced-closeout cash/liquidity-gap diagnostics、结构化 rejection
 3. 现阶段最有价值的下一步，不是主项目 adapter 接入，而是继续补 **更完整的 broker 级资金语义**
 4. 原因不是“接口还不够多”，而是“钱和成交语义还不够硬”
 
@@ -29,7 +29,7 @@
 
 ## 2. 已落盘的 baseline cases
 
-基线用例已落盘在（当前共 28 个）：
+基线用例已落盘在（当前共 45 个）：
 
 - `projects/engine_v2/tests/baseline_cases.py`
 - `projects/engine_v2/tests/test_v1_v2_baselines.py`
@@ -894,7 +894,7 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 1. **richer borrow / locate / house-rule 一致性**
    - 当前 `DailyLedgerSnapshot` 已经显式输出 `blocked_cash / available_cash / pending_proceeds / buying_power`，也已补 `maintenance_margin_requirement` / `maintenance_margin_excess`
    - `sell_cash_settlement_lag`、`max_margin_loan`、`margin_interest_daily_rate`、`intraday_credit_limit`、`margin_buffer_ratio`、`long_maintenance_margin_ratio`、`short_maintenance_margin_ratio`、`house_maintenance_margin_buffer_ratio`、`short_borrow_daily_rate` 与 `short_borrow_rate_tiers` 也已进入公共合同并有 baseline 覆盖
-   - `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` 已有 explicit baseline 覆盖，但 maintenance-margin forced closeout 的 short-side 残余分支、更复杂 borrow recall / partial closeout、更复杂 borrow 规则与更复杂 house rules 还没有全部进入账本
+   - `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` 已有 explicit baseline 覆盖，maintenance-margin forced closeout 的 short-side 残余分支也已补齐；但更复杂 borrow recall / partial closeout、更复杂 borrow 规则与更复杂 house rules 还没有全部进入账本
 
 2. **partial fill 的剩余细节**
    - 当前已支持现金不足、流动性上限与持仓上限导致的 partial fill
@@ -1021,15 +1021,79 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - accounting 现按 short lot 固化的 `borrow_daily_rate` 逐 lot 计提 borrow fee
 
 14. **额外 baseline cases**
-   - 已从 3 个增加到 28 个 baseline cases
-   - 新增覆盖：同日卖出待回款复用、期末 pending proceeds 保留、多订单顺序耗尽 buying power、两日 settlement lag carry、共享 bar 流动性队列、sell position-limit partial fill、margin-loan buying power、financing accrual、intraday credit、margin-buffered leverage、maintenance-margin-gated leverage、house-maintenance-buffer leverage、house-maintenance-buffer short leverage、forced maintenance liquidation、short sell + borrow fee + cover、short borrow capacity queue、short locate lifecycle queue、short locate recall closeout、short locate recall partial closeout / unresolved residual、short locate recall insufficient cash、short locate recall unresolved、side-specific bid/ask orderbook pools、short borrow pricing tiers
+   - 已从 3 个增加到 45 个 baseline cases
+   - 新增覆盖：同日卖出待回款复用、期末 pending proceeds 保留、多订单顺序耗尽 buying power、两日 settlement lag carry、共享 bar 流动性队列、sell position-limit partial fill、margin-loan buying power、financing accrual、intraday credit、margin-buffered leverage、maintenance-margin-gated leverage、house-maintenance-buffer leverage、house-buffer-triggered forced closeout、house-maintenance-buffer short leverage、forced maintenance liquidation、maintenance-burden-ranked liquidation、short sell + borrow fee + cover、short borrow capacity queue、short locate lifecycle queue、short locate recall closeout、short locate recall partial closeout / unresolved residual、short locate recall insufficient cash、short locate recall unresolved、side-specific bid/ask orderbook pools、bid/ask price reference、多档 depth VWAP、FOK insufficient depth、limit GTC later-bar cross、GTC replace later order、resting GTC priority、cancel acknowledgment、in-place GTC modify、multi-revision GTC modify + cancel、replace lineage chain、short maintenance closeout insufficient cash、short maintenance closeout unresolved、short maintenance depth cash gap、short borrow pricing tiers
+
+---
+
+15. **bid/ask price reference + order-type / TIF（本轮继续）**
+   - execution 现会优先读取 `ask_price` / `bid_price`，在 side-specific 价位缺失时再回退到 `open`
+   - 多档 `ask_price_1..n` / `ask_volume_1..n`、`bid_price_1..n` / `bid_volume_1..n` 已可直接驱动 depth-aware VWAP fill
+   - `Order.limit_price` 已进入公共合同，`LIMIT + DAY/IOC/FOK/GTC` 现已有最小可回放语义
+   - fill / rejection metadata 现会显式输出 `reference_price_source`、`execution_attempt_index`、`execution_attempt_count`、`attempted_execution_dates`、`queue_sequence` 与 `depth_levels_consumed`
+
+16. **short maintenance closeout residual branches（本轮继续）**
+   - maintenance-margin forced closeout 现会先计算经济上需要的 closeout target，再与最小 lot / liquidity / cash 约束组合
+   - short-side `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` 现已补 explicit regression / baseline 覆盖
+   - 这让 maintenance-margin forced closeout 不再只验证“能不能强平”，还开始验证“为什么这次没法把 residual 清干净”
+
+---
+
+17. **cancel/replace + richer TIF（本轮继续）**
+   - `Order.cancel_target_order_id` / `replace_target_order_id` 已进入公共合同，最小支持 pending `LIMIT + GTC` 的 cancel / replace
+   - `TimeInForce.FOK` 已进入合同：当 full size 无法在首个 execution bar 完整成交时，会整单输出 `fok_expired`
+   - 被替换 / 撤销的旧单现会输出 `order_replaced` / `order_cancelled`，不再误判成 `gtc_expired`
+   - control request 本身现会输出显式 `replace_acknowledged` / `cancel_acknowledged` lifecycle event，不再把 ack 和 rejection 混在一起
+
+18. **forced closeout / house-rule 组合（本轮继续）**
+   - locate recall 与 maintenance liquidation 已支持按 depth level 计算真实 cover / liquidation 成本
+   - fill metadata 现会显式输出 `closeout_executable_quantity_before`、`closeout_liquidity_gap_before`、`closeout_cash_gap_before`
+   - 已新增 short-side house buffer + depth + covering cash gap 的 explicit baseline case
+
+---
+
+19. **priority / lineage / replay（本轮继续）**
+   - execution metadata 现会显式输出 `priority_trade_date` / `priority_sequence` / `resting_bar_count_before_attempt`
+   - replacement order 现会保留 `lineage_root_order_id` / `lineage_parent_order_id` / `lineage_path`
+   - analytics 现已补 `order_events` / `execution_replay`，用于回放 cancel ack、replace lineage 与 target terminal reason
+
+20. **true modify / richer closeout report / replay flatten（本轮完成）**
+   - 公共 `Order` 合同新增 `modify_target_order_id`，最小支持 pending `LIMIT + GTC` 的 in-place modify
+   - modify request 会输出 `modify_acknowledged`，target order 后续 fill 继续保留原 `order_id` / priority，只更新 active quantity / limit
+   - maintenance forced closeout 现按 `maintenance_burden` 排序候选，而不再只是按 symbol 顺序扫描
+   - fill / rejection / replay 现已补 `closeout_candidate_rank` / `closeout_candidate_count` / `closeout_maintenance_burden_before`
+   - `execution_replay` 现额外补 `stage`、`control_action_kind`、`active_modify_action_order_id`、`modify_revision_index` / `modify_revision_count`、`system_generated`、`forced_closeout`、`closeout_reason` 等扁平字段
+   - 新增 baseline：
+     - `baseline_long_maintenance_prefers_largest_burden`
+     - `baseline_gtc_modify_in_place`
+
+21. **multi-revision modify / house-buffer trigger / broker report（本轮完成）**
+   - multi-revision modify 现已补 explicit regression，覆盖 `modify -> modify -> cancel`
+   - control event / terminal rejection 现补 `control_action_sequence`，replay 不再依赖 `record_id` 偶然排序
+   - maintenance forced closeout 现补 `closeout_trigger_kind` / `closeout_target_shortfall_before`，可区分 raw maintenance 与 house-buffer target 触发
+   - analytics 现新增 `broker_report`，统一输出 fill / order_event / rejection 的 broker-style 平铺记录
+   - 新增 baseline：
+     - `baseline_house_buffer_forced_closeout_long`
+     - `baseline_gtc_multi_modify_then_cancel`
+
+---
+
+22. **modify-replace crossover / mixed closeout chain / richer broker payload（本轮完成）**
+   - same-day `modify -> replace` 现会把 modify 后的 active requested quantity 冻结到 `replace_acknowledged` 与 target terminal rejection
+   - replacement lineage 上的 modify 现显式冻结为“只允许当前 active leaf 生效”；stale ancestor target 会被忽略，不会错误追随到 leaf
+   - mixed long/short maintenance closeout 现已补 explicit regression / baseline，覆盖 `BUY_TO_COVER -> SELL -> BUY_TO_COVER` 的跨资产 closeout chain
+   - long-short accounting 现保留 execution 返回的同日 fill 顺序，不再因按 symbol 重排而打乱 forced-closeout cash/proceeds 传递
+   - `broker_report` 现继续补齐 `attempted_execution_dates`、`lineage_path`、`target_lineage_path`、`control_lineage_path`、`bar_liquidity_before` / `after`、`closeout_executable_quantity_before`、`closeout_liquidity_gap_before`、`closeout_cash_gap_before`、`depth_levels_consumed`
+   - 新增 baseline：
+     - `baseline_gtc_modify_then_replace_same_day`
+     - `baseline_mixed_long_short_forced_closeout_chain`
 
 ---
 
 ## 7. 建议的后续顺序
 
-1. 补 **maintenance-margin forced closeout 的 short-side residual branches / 更复杂 house-rule 模型**
-2. 补 **price-level depth / queue carry-over / order-type + TIF 语义**
-3. 补 **更细的 rejection/fill report**
-4. 再追加 2-3 个 V1/V2 baseline cases
+1. 补 **更复杂的 modify-replace residual / multi-leaf lineage / queue priority 语义**
+2. 补 **更复杂的 maintenance / house-rule / locate-recall / forced-closeout 组合语义**
+3. 补 **更细的 broker report / replay payload / orderbook 回报细节**
+4. 再追加 2-3 个 V1/V2 baseline cases，优先覆盖更复杂 mixed long/short forced-closeout 与 orderbook 组合
 5. 最后再写主项目 adapter gate 文档

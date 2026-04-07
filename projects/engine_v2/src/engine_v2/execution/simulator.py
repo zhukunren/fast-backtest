@@ -1,7 +1,8 @@
 """Minimal long-only execution simulator for Phase 5."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import math
+from dataclasses import dataclass, field, replace
 from typing import Sequence
 
 import pandas as pd
@@ -13,6 +14,7 @@ from engine_v2.domain.cashflow import (
     pending_cash_total,
 )
 from engine_v2.domain.enums import ExecutionSide, ExecutionTiming, OrderType, TimeInForce
+from engine_v2.domain.events import OrderEvent
 from engine_v2.domain.fills import Fill
 from engine_v2.domain.orders import Order
 from engine_v2.domain.rejections import OrderRejection
@@ -53,6 +55,62 @@ class _ResolvedOrderAttempt:
     order: Order
     next_bar: dict[str, object] | None
     execution_date: str | None
+    attempt_index: int = 1
+    attempt_count: int = 1
+    candidate_trade_dates: tuple[str, ...] = ()
+    is_final_attempt: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class _OrderControlAction:
+    action_order_id: str
+    target_order_id: str
+    trade_date: str
+    action_kind: str
+    sequence: int
+    replacement_order_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _OrderModifyAction:
+    action_order_id: str
+    target_order_id: str
+    trade_date: str
+    sequence: int
+    quantity: float
+    limit_price: float
+
+
+@dataclass(frozen=True, slots=True)
+class _DepthLevel:
+    level_index: int
+    price: float
+    quantity: float
+    price_col: str
+    volume_col: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _PricedExecution:
+    quantity: float
+    reference_price: float
+    reference_price_source: str
+    average_fill_price: float
+    gross_amount: float
+    fees: float
+    taxes: float
+    slippage: float
+    consumed_levels: tuple[dict[str, object], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _ForcedLiquidationCandidate:
+    side: ExecutionSide
+    symbol: str
+    quantity: float
+    maintenance_burden: float
+    candidate_rank: int
+    candidate_count: int
 
 
 @dataclass(slots=True)
@@ -65,6 +123,8 @@ class LongOnlyNextOpenExecutionPolicy:
     lot_size: int = 1
     max_volume_fraction: float = 1.0
     open_col: str = "open"
+    buy_price_col: str | None = "ask_price"
+    sell_price_col: str | None = "bid_price"
     buy_volume_col: str | None = "ask_volume"
     sell_volume_col: str | None = "bid_volume"
     sell_settlement_lag: int | None = None
@@ -85,6 +145,14 @@ class LongOnlyNextOpenExecutionPolicy:
             raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy.lot_size must be positive.")
         if self.max_volume_fraction <= 0:
             raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy.max_volume_fraction must be positive.")
+        if self.buy_price_col is not None and not self.buy_price_col.strip():
+            raise InvalidEngineRequestError(
+                "LongOnlyNextOpenExecutionPolicy.buy_price_col must be non-empty when provided."
+            )
+        if self.sell_price_col is not None and not self.sell_price_col.strip():
+            raise InvalidEngineRequestError(
+                "LongOnlyNextOpenExecutionPolicy.sell_price_col must be non-empty when provided."
+            )
         if self.buy_volume_col is not None and not self.buy_volume_col.strip():
             raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy.buy_volume_col must be non-empty when provided.")
         if self.sell_volume_col is not None and not self.sell_volume_col.strip():
@@ -135,7 +203,14 @@ class LongOnlyNextOpenExecutionPolicy:
             raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy only supports execution_timing=NEXT_OPEN.")
 
         fills: list[Fill] = []
+        events: list[OrderEvent] = []
         rejections = []
+        prepared_orders = self._prepare_orders_for_execution(orders=orders)
+        order_by_id = {order.order_id: order for order in prepared_orders}
+        control_actions = self._select_order_control_actions(orders=prepared_orders)
+        modify_actions_by_target = self._select_order_modify_actions(orders=prepared_orders)
+        events.extend(self._build_modify_ack_events(orders=prepared_orders))
+        executable_orders = tuple(order for order in prepared_orders if not self._is_control_only_order(order=order))
         settled_cash = float(run_spec.initial_cash)
         pending_proceeds: tuple[PendingCashBucket, ...] = ()
         intraday_credit_used = 0.0
@@ -158,11 +233,44 @@ class LongOnlyNextOpenExecutionPolicy:
         )
         remaining_liquidity_by_bar: dict[tuple[str, str, str], float] = {}
         active_execution_date: str | None = None
+        active_requested_quantity_by_order = {order.order_id: float(order.quantity) for order in executable_orders}
+        remaining_quantity_by_order = {order.order_id: float(order.quantity) for order in executable_orders}
+        last_modify_action_by_order: dict[str, str] = {}
 
-        for attempt in self._resolve_order_attempts(orders=orders, market_data=market_data):
-            order = attempt.order
-            if order.side not in {ExecutionSide.BUY, ExecutionSide.SELL}:
+        for attempt in self._resolve_order_attempts(orders=prepared_orders, market_data=market_data):
+            original_order = attempt.order
+            control_action = control_actions.get(original_order.order_id)
+            active_modify_action_order_id = (
+                str(original_order.metadata.get("active_modify_action_order_id"))
+                if original_order.metadata and original_order.metadata.get("active_modify_action_order_id") is not None
+                else None
+            )
+            if active_modify_action_order_id is not None:
+                previous_requested_quantity = float(
+                    active_requested_quantity_by_order.get(original_order.order_id, original_order.quantity)
+                )
+                if last_modify_action_by_order.get(original_order.order_id) != active_modify_action_order_id:
+                    filled_quantity_total = max(
+                        0.0,
+                        float(previous_requested_quantity - remaining_quantity_by_order.get(original_order.order_id, previous_requested_quantity)),
+                    )
+                    active_requested_quantity_by_order[original_order.order_id] = float(original_order.quantity)
+                    remaining_quantity_by_order[original_order.order_id] = max(
+                        0.0,
+                        float(original_order.quantity - filled_quantity_total),
+                    )
+                    last_modify_action_by_order[original_order.order_id] = active_modify_action_order_id
+            remaining_quantity = float(remaining_quantity_by_order.get(original_order.order_id, original_order.quantity))
+            if remaining_quantity <= 0:
+                continue
+            order = self._build_attempt_order(order=original_order, quantity=remaining_quantity)
+            if original_order.side not in {ExecutionSide.BUY, ExecutionSide.SELL}:
                 raise InvalidEngineRequestError("Phase 5 execution policy only supports BUY/SELL orders.")
+            attempt_metadata = self._build_order_attempt_metadata(
+                order=original_order,
+                attempt=attempt,
+                attempt_quantity=remaining_quantity,
+            )
 
             if attempt.execution_date is not None and attempt.execution_date != active_execution_date:
                 settled_cash, pending_proceeds, intraday_credit_used, margin_loan = self._roll_cash_state_to_execution_date(
@@ -208,24 +316,95 @@ class LongOnlyNextOpenExecutionPolicy:
             next_bar = attempt.next_bar
             if next_bar is None:
                 rejections.append(
-                    build_execution_rejection(
+                    self._build_attempt_rejection(
                         order=order,
+                        attempt=attempt,
                         reason_code="no_next_bar",
                         message="No tradable next bar was available after the signal date.",
+                        metadata=attempt_metadata,
                     )
                 )
+                remaining_quantity_by_order[original_order.order_id] = 0.0
+                continue
+
+            liquidity_key = self._liquidity_key(
+                symbol=order.symbol,
+                trade_date=str(next_bar["trade_date"]),
+                side=order.side,
+                bar=next_bar,
+            )
+            remaining_liquidity_before = remaining_liquidity_by_bar.get(
+                liquidity_key,
+                self._bar_liquidity_capacity(side=order.side, bar=next_bar),
+            )
+            reference_price, reference_price_source = self._current_reference_price(
+                symbol=order.symbol,
+                side=order.side,
+                bar=next_bar,
+                remaining_liquidity=remaining_liquidity_before,
+            )
+            attempt_metadata["reference_price"] = reference_price
+            attempt_metadata["reference_price_source"] = reference_price_source
+            attempt_metadata["next_bar_trade_date"] = str(next_bar["trade_date"])
+            if order.order_type is OrderType.LIMIT and not self._limit_order_is_marketable(
+                side=order.side,
+                limit_price=order.limit_price,
+                reference_price=reference_price,
+            ):
+                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
+                    continue
+                limit_metadata = dict(attempt_metadata)
+                limit_metadata["observed_price"] = reference_price
+                if order.tif is TimeInForce.GTC:
+                    rejections.append(
+                        self._build_gtc_expired_rejection(
+                            order=order,
+                            attempt=attempt,
+                            message="Limit order did not become marketable before the run ended.",
+                            last_reason_code="limit_not_reached",
+                            metadata=limit_metadata,
+                        )
+                    )
+                else:
+                    rejections.append(
+                        self._build_attempt_rejection(
+                            order=order,
+                            attempt=attempt,
+                            reason_code=self._limit_expiration_reason_code(order=order),
+                            message=self._limit_expiration_message(order=order),
+                            metadata=limit_metadata,
+                        )
+                    )
+                remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
 
             rejection_reason = self.tradability_guard.rejection_reason(side=order.side, bar=next_bar)
             if rejection_reason:
-                rejections.append(
-                    build_execution_rejection(
-                        order=order,
-                        reason_code=rejection_reason,
-                        message=f"Order was rejected by tradability guard: {rejection_reason}.",
-                        metadata={"next_bar_trade_date": str(next_bar["trade_date"])},
+                rejection_metadata = dict(attempt_metadata)
+                rejection_metadata["blocking_reason_code"] = rejection_reason
+                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
+                    continue
+                if order.tif is TimeInForce.GTC:
+                    rejections.append(
+                        self._build_gtc_expired_rejection(
+                            order=order,
+                            attempt=attempt,
+                            message="Limit order expired while the execution bar remained untradable.",
+                            last_reason_code=rejection_reason,
+                            metadata=rejection_metadata,
+                        )
                     )
-                )
+                else:
+                    rejections.append(
+                        self._build_attempt_rejection(
+                            order=order,
+                            attempt=attempt,
+                            reason_code=rejection_reason,
+                            message=f"Order was rejected by tradability guard: {rejection_reason}.",
+                            metadata=rejection_metadata,
+                        )
+                    )
+                remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
 
             settled_cash_before = float(settled_cash)
@@ -263,35 +442,32 @@ class LongOnlyNextOpenExecutionPolicy:
                 maintenance_requirement=maintenance_requirement_before,
                 buffer_ratio=house_maintenance_margin_buffer_ratio,
             )
-            reference_price = self._coerce_reference_price(symbol=order.symbol, bar=next_bar)
-            fill_price, per_order_slippage = self.slippage_model.apply(
-                side=order.side,
-                reference_price=reference_price,
-                quantity=1.0,
-            )
-            liquidity_key = self._liquidity_key(
-                symbol=order.symbol,
-                trade_date=str(next_bar["trade_date"]),
+            max_liquidity_qty = self._max_liquidity_quantity(
                 side=order.side,
                 bar=next_bar,
+                requested_quantity=order.quantity,
+                remaining_liquidity=remaining_liquidity_before,
+                limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
             )
-            remaining_liquidity_before = remaining_liquidity_by_bar.get(
-                liquidity_key,
-                self._bar_liquidity_capacity(side=order.side, bar=next_bar),
+            max_cash_qty = (
+                self._max_affordable_quantity_from_depth(
+                    side=order.side,
+                    symbol=order.symbol,
+                    bar=next_bar,
+                    remaining_liquidity=remaining_liquidity_before,
+                    buying_power=buying_power_before,
+                    limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
+                )
+                if order.side is ExecutionSide.BUY
+                else float(order.quantity)
             )
-            max_liquidity_qty = min(
-                self._max_liquidity_quantity(side=order.side, bar=next_bar, requested_quantity=order.quantity),
-                float(remaining_liquidity_before),
-            )
-            max_cash_qty = self._max_affordable_buy_quantity(
-                buying_power=buying_power_before,
-                fill_price=fill_price,
-            ) if order.side is ExecutionSide.BUY else float(order.quantity)
             max_position_qty = float(open_positions.get(order.symbol, 0.0)) if order.side is ExecutionSide.SELL else float(order.quantity)
             max_maintenance_qty = self._max_maintenance_quantity(
                 order=order,
                 execution_date=str(next_bar["trade_date"]),
                 market_data=market_data,
+                bar=next_bar,
+                remaining_liquidity=remaining_liquidity_before,
                 upper_bound=min(float(order.quantity), max_liquidity_qty, max_cash_qty, max_position_qty),
                 settled_cash=settled_cash,
                 pending_proceeds=pending_proceeds,
@@ -308,8 +484,8 @@ class LongOnlyNextOpenExecutionPolicy:
 
             fill_quantity = min(float(order.quantity), max_liquidity_qty, max_cash_qty, max_position_qty, max_maintenance_qty)
             fill_quantity = self._normalize_fill_quantity(fill_quantity)
-            if fill_quantity <= 0:
-                rejections.append(
+            if order.tif is TimeInForce.FOK and fill_quantity + 1e-9 < float(order.quantity):
+                blocker_rejection = (
                     self._zero_fill_rejection(
                         order=order,
                         next_bar=next_bar,
@@ -329,19 +505,90 @@ class LongOnlyNextOpenExecutionPolicy:
                         max_maintenance_qty=max_maintenance_qty,
                         house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
                     )
+                    if fill_quantity <= 0
+                    else self._partial_fill_rejection(
+                        order=order,
+                        next_bar=next_bar,
+                        filled_quantity=fill_quantity,
+                        max_liquidity_qty=max_liquidity_qty,
+                        max_cash_qty=max_cash_qty,
+                        max_position_qty=max_position_qty,
+                        max_maintenance_qty=max_maintenance_qty,
+                        house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+                        maintenance_target_excess=maintenance_target_excess_before,
+                    )
                 )
+                fok_metadata = dict(blocker_rejection.metadata)
+                fok_metadata.update(attempt_metadata)
+                rejections.append(
+                    self._build_fok_rejection(
+                        order=order,
+                        message="Fill-or-kill order could not be fully executed on the next execution bar.",
+                        max_fillable_quantity=fill_quantity,
+                        metadata=fok_metadata,
+                    )
+                )
+                remaining_quantity_by_order[original_order.order_id] = 0.0
+                continue
+            if fill_quantity <= 0:
+                zero_fill_rejection = self._zero_fill_rejection(
+                    order=order,
+                    next_bar=next_bar,
+                    max_liquidity_qty=max_liquidity_qty,
+                    max_cash_qty=max_cash_qty,
+                    max_position_qty=max_position_qty,
+                    settled_cash=settled_cash_before,
+                    pending_proceeds=pending_proceeds_before,
+                    intraday_credit_used=intraday_credit_used_before,
+                    intraday_credit_headroom=intraday_credit_headroom_before,
+                    margin_loan=margin_loan_before,
+                    margin_headroom=margin_headroom_before,
+                    buying_power=buying_power_before,
+                    maintenance_requirement=maintenance_requirement_before,
+                    maintenance_excess=maintenance_excess_before,
+                    maintenance_target_excess=maintenance_target_excess_before,
+                    max_maintenance_qty=max_maintenance_qty,
+                    house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+                )
+                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
+                    continue
+                if order.tif is TimeInForce.GTC:
+                    zero_metadata = dict(zero_fill_rejection.metadata)
+                    zero_metadata.update(attempt_metadata)
+                    rejections.append(
+                        self._build_gtc_expired_rejection(
+                            order=order,
+                            attempt=attempt,
+                            message="Limit order expired without any executable quantity before the run ended.",
+                            last_reason_code=zero_fill_rejection.reason_code,
+                            metadata=zero_metadata,
+                        )
+                    )
+                else:
+                    rejections.append(zero_fill_rejection)
+                remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
 
-            gross_amount = float(fill_quantity * fill_price)
-            fees = self.fee_model.estimate(notional=gross_amount)
-            taxes = self.tax_model.estimate(side=order.side, notional=gross_amount)
-            slippage = float(per_order_slippage * fill_quantity)
+            priced_execution = self._price_execution_from_depth(
+                symbol=order.symbol,
+                side=order.side,
+                bar=next_bar,
+                requested_quantity=fill_quantity,
+                remaining_liquidity=remaining_liquidity_before,
+                limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
+            )
+            fill_price = priced_execution.average_fill_price
+            gross_amount = priced_execution.gross_amount
+            fees = priced_execution.fees
+            taxes = priced_execution.taxes
+            slippage = priced_execution.slippage
             fill_metadata = {
+                **attempt_metadata,
                 "requested_quantity": float(order.quantity),
                 "filled_quantity": float(fill_quantity),
                 "unfilled_quantity": float(order.quantity - fill_quantity),
                 "partial_fill": bool(fill_quantity < float(order.quantity)),
-                "reference_open": reference_price,
+                "reference_open": priced_execution.reference_price,
                 "execution_timing": run_spec.execution_timing.value,
                 "available_cash_before": settled_cash_before,
                 "settled_cash_before": settled_cash_before,
@@ -360,6 +607,8 @@ class LongOnlyNextOpenExecutionPolicy:
                 ),
                 "liquidity_pool": self._liquidity_pool_name(side=order.side, bar=next_bar),
                 "position_quantity_before": float(open_positions.get(order.symbol, 0.0)),
+                "depth_levels_consumed": priced_execution.consumed_levels,
+                "depth_level_count_consumed": int(len(priced_execution.consumed_levels)),
                 "source": "long_only_next_open_execution",
             }
 
@@ -433,6 +682,7 @@ class LongOnlyNextOpenExecutionPolicy:
                     order=order,
                     quantity=fill_quantity,
                     fill_date=str(next_bar["trade_date"]),
+                    fill_id=self._build_fill_id(order=original_order, attempt=attempt),
                     fill_price=fill_price,
                     gross_amount=gross_amount,
                     fees=fees,
@@ -441,9 +691,14 @@ class LongOnlyNextOpenExecutionPolicy:
                     metadata=fill_metadata,
                 )
             )
-            if fill_quantity + 1e-9 < float(order.quantity):
-                rejections.append(
-                    self._partial_fill_rejection(
+            remaining_quantity_after = max(0.0, float(order.quantity - fill_quantity))
+            remaining_quantity_by_order[original_order.order_id] = remaining_quantity_after
+            active_requested_quantity_by_order[original_order.order_id] = float(original_order.quantity)
+            if remaining_quantity_after > 1e-9:
+                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
+                    continue
+                if order.tif is TimeInForce.GTC:
+                    partial_rejection = self._partial_fill_rejection(
                         order=order,
                         next_bar=next_bar,
                         filled_quantity=fill_quantity,
@@ -454,7 +709,34 @@ class LongOnlyNextOpenExecutionPolicy:
                         house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
                         maintenance_target_excess=maintenance_target_excess_before,
                     )
-                )
+                    partial_metadata = dict(partial_rejection.metadata)
+                    partial_metadata.update(attempt_metadata)
+                    partial_metadata["filled_quantity_total"] = float(original_order.quantity - remaining_quantity_after)
+                    partial_metadata["remaining_order_quantity"] = remaining_quantity_after
+                    rejections.append(
+                        self._build_gtc_expired_rejection(
+                            order=order,
+                            attempt=attempt,
+                            message="Limit order expired with unfilled residual quantity before the run ended.",
+                            last_reason_code=partial_rejection.reason_code,
+                            metadata=partial_metadata,
+                        )
+                    )
+                else:
+                    rejections.append(
+                        self._partial_fill_rejection(
+                            order=order,
+                            next_bar=next_bar,
+                            filled_quantity=fill_quantity,
+                            max_liquidity_qty=max_liquidity_qty,
+                            max_cash_qty=max_cash_qty,
+                            max_position_qty=max_position_qty,
+                            max_maintenance_qty=max_maintenance_qty,
+                            house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+                            maintenance_target_excess=maintenance_target_excess_before,
+                        )
+                    )
+                remaining_quantity_by_order[original_order.order_id] = 0.0
         if active_execution_date is not None and run_trade_dates and active_execution_date in run_trade_dates:
             for trade_date in _trade_dates_after(
                 trade_dates=run_trade_dates,
@@ -500,23 +782,425 @@ class LongOnlyNextOpenExecutionPolicy:
                 )
                 fills.extend(forced_liquidation_fills)
                 rejections.extend(forced_liquidation_rejections)
-        return ExecutionResult(fills=tuple(fills), rejections=tuple(rejections))
+        for order in sorted(executable_orders, key=self._order_sort_key):
+            action = control_actions.get(order.order_id)
+            if action is None or not self._supports_pending_control(order=order):
+                continue
+            current_order = self._effective_order_for_control_action(
+                order=order,
+                action=action,
+                modify_actions=modify_actions_by_target.get(order.order_id, ()),
+            )
+            filled_quantity_total = max(
+                0.0,
+                float(
+                    active_requested_quantity_by_order.get(order.order_id, order.quantity)
+                    - remaining_quantity_by_order.get(order.order_id, 0.0)
+                ),
+            )
+            remaining_quantity = max(0.0, float(current_order.quantity - filled_quantity_total))
+            if remaining_quantity <= 1e-9:
+                continue
+            action_order = order_by_id.get(action.action_order_id)
+            rejections.append(
+                self._build_control_terminal_rejection(
+                    order=current_order,
+                    action=action,
+                    action_order=action_order,
+                    remaining_quantity=remaining_quantity,
+                )
+            )
+            if action_order is not None:
+                events.append(
+                    self._build_control_ack_event(
+                        action=action,
+                        action_order=action_order,
+                        target_order=current_order,
+                        remaining_quantity=remaining_quantity,
+                    )
+                )
+            remaining_quantity_by_order[order.order_id] = 0.0
+        return ExecutionResult(
+            fills=tuple(fills),
+            events=tuple(sorted(events, key=self._order_event_sort_key)),
+            rejections=tuple(rejections),
+        )
 
     def _resolve_order_attempts(self, *, orders: Sequence[Order], market_data) -> tuple[_ResolvedOrderAttempt, ...]:
         resolved: list[_ResolvedOrderAttempt] = []
+        control_actions = self._select_order_control_actions(orders=orders)
+        modify_actions_by_target = self._select_order_modify_actions(orders=orders)
         for order in sorted(orders, key=self._order_sort_key):
-            next_bar = self._lookup_next_bar(symbol=order.symbol, trade_date=order.trade_date, market_data=market_data)
-            execution_date = str(next_bar["trade_date"]) if next_bar is not None else None
+            if self._is_control_only_order(order=order):
+                continue
+            all_candidate_bars = self._lookup_candidate_bars(
+                symbol=order.symbol,
+                trade_date=order.trade_date,
+                market_data=market_data,
+            )
+            if not all_candidate_bars:
+                resolved.append(
+                    _ResolvedOrderAttempt(
+                        order=order,
+                        next_bar=None,
+                        execution_date=None,
+                        attempt_index=1,
+                        attempt_count=1,
+                        candidate_trade_dates=(),
+                        is_final_attempt=True,
+                    )
+                )
+                continue
+            candidate_bars = all_candidate_bars
+            control_action = control_actions.get(order.order_id)
+            if control_action is not None and self._supports_pending_control(order=order):
+                candidate_bars = tuple(
+                    bar
+                    for bar in all_candidate_bars
+                    if str(bar["trade_date"]) <= str(control_action.trade_date)
+                )
+                if not candidate_bars:
+                    continue
+            candidate_trade_dates = tuple(str(bar["trade_date"]) for bar in candidate_bars)
+            modify_actions = modify_actions_by_target.get(order.order_id, ())
+            if order.order_type is OrderType.LIMIT and order.tif is TimeInForce.GTC:
+                for index, next_bar in enumerate(candidate_bars, start=1):
+                    effective_order = self._effective_order_for_attempt(
+                        order=order,
+                        execution_date=str(next_bar["trade_date"]),
+                        modify_actions=modify_actions,
+                    )
+                    resolved.append(
+                        _ResolvedOrderAttempt(
+                            order=effective_order,
+                            next_bar=next_bar,
+                            execution_date=str(next_bar["trade_date"]),
+                            attempt_index=index,
+                            attempt_count=len(candidate_bars),
+                            candidate_trade_dates=candidate_trade_dates,
+                            is_final_attempt=index == len(candidate_bars),
+                        )
+                    )
+                continue
+            next_bar = candidate_bars[0]
+            effective_order = self._effective_order_for_attempt(
+                order=order,
+                execution_date=str(next_bar["trade_date"]),
+                modify_actions=modify_actions,
+            )
             resolved.append(
                 _ResolvedOrderAttempt(
-                    order=order,
+                    order=effective_order,
                     next_bar=next_bar,
-                    execution_date=execution_date,
+                    execution_date=str(next_bar["trade_date"]),
+                    attempt_index=1,
+                    attempt_count=1,
+                    candidate_trade_dates=(str(next_bar["trade_date"]),),
+                    is_final_attempt=True,
                 )
             )
         return tuple(sorted(resolved, key=self._attempt_sort_key))
 
-    def _lookup_next_bar(self, *, symbol: str, trade_date: str, market_data) -> dict[str, object] | None:
+    def _is_cancel_only_order(self, *, order: Order) -> bool:
+        return (
+            order.cancel_target_order_id is not None
+            and order.replace_target_order_id is None
+            and order.modify_target_order_id is None
+            and float(order.quantity) <= 0
+        )
+
+    def _is_modify_only_order(self, *, order: Order) -> bool:
+        return (
+            order.modify_target_order_id is not None
+            and order.cancel_target_order_id is None
+            and order.replace_target_order_id is None
+        )
+
+    def _is_control_only_order(self, *, order: Order) -> bool:
+        return self._is_cancel_only_order(order=order) or self._is_modify_only_order(order=order)
+
+    def _supports_pending_control(self, *, order: Order) -> bool:
+        return order.order_type is OrderType.LIMIT and order.tif is TimeInForce.GTC
+
+    def _prepare_orders_for_execution(self, *, orders: Sequence[Order]) -> tuple[Order, ...]:
+        order_by_id = {order.order_id: order for order in orders}
+        lineage_cache: dict[str, tuple[str, ...]] = {}
+        active_stack: set[str] = set()
+
+        def lineage_path_for_order(order_id: str) -> tuple[str, ...]:
+            cached = lineage_cache.get(order_id)
+            if cached is not None:
+                return cached
+            order = order_by_id.get(order_id)
+            if order is None:
+                return (order_id,)
+            if order_id in active_stack:
+                return (order_id,)
+            parent_order_id = order.replace_target_order_id
+            if parent_order_id is None or parent_order_id not in order_by_id:
+                path = (order_id,)
+            else:
+                active_stack.add(order_id)
+                path = lineage_path_for_order(parent_order_id) + (order_id,)
+                active_stack.discard(order_id)
+            lineage_cache[order_id] = path
+            return path
+
+        prepared: list[Order] = []
+        for order in orders:
+            queue_sequence = int(order.metadata.get("order_sequence", 0)) if order.metadata else 0
+            metadata = dict(order.metadata or {})
+            metadata["initial_order_requested_quantity"] = float(order.quantity)
+            metadata["priority_trade_date"] = order.trade_date
+            metadata["priority_sequence"] = queue_sequence
+            lineage_path = lineage_path_for_order(order.order_id)
+            metadata["lineage_root_order_id"] = lineage_path[0]
+            metadata["lineage_path"] = lineage_path
+            metadata["lineage_depth"] = len(lineage_path) - 1
+            if order.replace_target_order_id is not None:
+                metadata["lineage_parent_order_id"] = order.replace_target_order_id
+                metadata["replace_target_order_id"] = order.replace_target_order_id
+            if order.cancel_target_order_id is not None:
+                metadata["cancel_target_order_id"] = order.cancel_target_order_id
+            if order.modify_target_order_id is not None:
+                metadata["modify_target_order_id"] = order.modify_target_order_id
+            prepared.append(replace(order, metadata=metadata))
+        return tuple(prepared)
+
+    def _select_order_modify_actions(self, *, orders: Sequence[Order]) -> dict[str, tuple[_OrderModifyAction, ...]]:
+        executable_orders = {
+            order.order_id: order
+            for order in orders
+            if not self._is_control_only_order(order=order)
+        }
+        control_actions = self._select_order_control_actions(orders=orders)
+        selected: dict[str, list[_OrderModifyAction]] = {}
+        for order in sorted(orders, key=self._order_sort_key):
+            target_order_id = order.modify_target_order_id
+            if target_order_id is None:
+                continue
+            target_order = executable_orders.get(target_order_id)
+            if target_order is None or not self._supports_pending_control(order=target_order):
+                continue
+            if target_order.symbol != order.symbol or target_order.side is not order.side:
+                continue
+            terminal_action = control_actions.get(target_order_id)
+            action_sort_key = (
+                order.trade_date,
+                int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
+                order.order_id,
+            )
+            if terminal_action is not None and action_sort_key >= self._order_control_sort_key(action=terminal_action):
+                continue
+            selected.setdefault(target_order_id, []).append(
+                _OrderModifyAction(
+                    action_order_id=order.order_id,
+                    target_order_id=target_order_id,
+                    trade_date=order.trade_date,
+                    sequence=int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
+                    quantity=float(order.quantity),
+                    limit_price=float(order.limit_price or 0.0),
+                )
+            )
+        return {
+            target_order_id: tuple(sorted(actions, key=self._order_modify_sort_key))
+            for target_order_id, actions in selected.items()
+        }
+
+    def _order_modify_sort_key(self, action: _OrderModifyAction) -> tuple[str, int, str]:
+        return (
+            action.trade_date,
+            int(action.sequence),
+            action.action_order_id,
+        )
+
+    def _effective_order_for_attempt(
+        self,
+        *,
+        order: Order,
+        execution_date: str,
+        modify_actions: Sequence[_OrderModifyAction],
+    ) -> Order:
+        return self._effective_order_for_modify_cutoff(
+            order=order,
+            modify_actions=modify_actions,
+            cutoff_trade_date=execution_date,
+        )
+
+    def _effective_order_for_control_action(
+        self,
+        *,
+        order: Order,
+        action: _OrderControlAction,
+        modify_actions: Sequence[_OrderModifyAction],
+    ) -> Order:
+        return self._effective_order_for_modify_cutoff(
+            order=order,
+            modify_actions=modify_actions,
+            cutoff_trade_date=action.trade_date,
+            cutoff_sequence=int(action.sequence),
+            cutoff_order_id=action.action_order_id,
+        )
+
+    def _effective_order_for_modify_cutoff(
+        self,
+        *,
+        order: Order,
+        modify_actions: Sequence[_OrderModifyAction],
+        cutoff_trade_date: str,
+        cutoff_sequence: int | None = None,
+        cutoff_order_id: str = "",
+    ) -> Order:
+        active_action: _OrderModifyAction | None = None
+        active_index = 0
+        for index, action in enumerate(modify_actions, start=1):
+            action_sort_key = self._order_modify_sort_key(action)
+            if action.trade_date < cutoff_trade_date:
+                active_action = action
+                active_index = index
+                continue
+            if cutoff_sequence is not None and action_sort_key < (
+                cutoff_trade_date,
+                int(cutoff_sequence),
+                cutoff_order_id,
+            ):
+                active_action = action
+                active_index = index
+                continue
+            break
+        if active_action is None:
+            return order
+        return self._apply_modify_action_to_order(
+            order=order,
+            action=active_action,
+            action_index=active_index,
+            action_count=len(modify_actions),
+        )
+
+    def _apply_modify_action_to_order(
+        self,
+        *,
+        order: Order,
+        action: _OrderModifyAction,
+        action_index: int,
+        action_count: int,
+    ) -> Order:
+        metadata = dict(order.metadata or {})
+        metadata["active_modify_action_order_id"] = action.action_order_id
+        metadata["active_modify_trade_date"] = action.trade_date
+        metadata["active_modify_requested_quantity"] = float(action.quantity)
+        metadata["modify_revision_index"] = int(action_index)
+        metadata["modify_revision_count"] = int(action_count)
+        metadata["modify_priority_preserved"] = True
+        metadata["modified_limit_price"] = float(action.limit_price)
+        return replace(
+            order,
+            quantity=float(action.quantity),
+            limit_price=float(action.limit_price),
+            metadata=metadata,
+        )
+
+    def _build_modify_ack_events(self, *, orders: Sequence[Order]) -> tuple[OrderEvent, ...]:
+        order_by_id = {order.order_id: order for order in orders}
+        modify_actions_by_target = self._select_order_modify_actions(orders=orders)
+        events: list[OrderEvent] = []
+        for target_order_id in sorted(modify_actions_by_target, key=str.casefold):
+            target_order = order_by_id[target_order_id]
+            previous_quantity = float(target_order.quantity)
+            previous_limit_price = target_order.limit_price
+            actions = modify_actions_by_target[target_order_id]
+            for revision_index, action in enumerate(actions, start=1):
+                action_order = order_by_id[action.action_order_id]
+                metadata: dict[str, object] = {
+                    "target_order_id": target_order_id,
+                    "target_trade_date": target_order.trade_date,
+                    "previous_requested_quantity": float(previous_quantity),
+                    "new_requested_quantity": float(action.quantity),
+                    "queue_sequence": int(action.sequence),
+                    "control_action_order_id": action.action_order_id,
+                    "control_action_trade_date": action.trade_date,
+                    "control_action_sequence": int(action.sequence),
+                    "control_action_kind": "modify",
+                    "control_scope": "pending_gtc",
+                    "priority_trade_date": str(target_order.metadata.get("priority_trade_date", target_order.trade_date))
+                    if target_order.metadata
+                    else target_order.trade_date,
+                    "priority_sequence": int(target_order.metadata.get("priority_sequence", 0))
+                    if target_order.metadata
+                    else 0,
+                    "modify_revision_index": int(revision_index),
+                    "modify_revision_count": int(len(actions)),
+                    "modify_priority_preserved": True,
+                    "lineage_root_order_id": str(target_order.metadata.get("lineage_root_order_id", target_order.order_id))
+                    if target_order.metadata
+                    else target_order.order_id,
+                    "lineage_path": tuple(str(item) for item in target_order.metadata.get("lineage_path", (target_order.order_id,)))
+                    if target_order.metadata
+                    else (target_order.order_id,),
+                    "target_lineage_root_order_id": str(
+                        target_order.metadata.get("lineage_root_order_id", target_order.order_id)
+                    )
+                    if target_order.metadata
+                    else target_order.order_id,
+                    "target_lineage_path": tuple(
+                        str(item) for item in target_order.metadata.get("lineage_path", (target_order.order_id,))
+                    )
+                    if target_order.metadata
+                    else (target_order.order_id,),
+                }
+                metadata["modify_quantity_delta"] = float(action.quantity - previous_quantity)
+                if previous_limit_price is not None:
+                    metadata["previous_limit_price"] = float(previous_limit_price)
+                    metadata["modify_limit_price_delta"] = float(action.limit_price - float(previous_limit_price))
+                metadata["new_limit_price"] = float(action.limit_price)
+                events.append(
+                    OrderEvent(
+                        event_id=f"{action.action_order_id}:event:modify_acknowledged",
+                        order_id=action.action_order_id,
+                        trade_date=action.trade_date,
+                        symbol=action_order.symbol,
+                        side=action_order.side,
+                        event_type="modify_acknowledged",
+                        message="Modify request acknowledged for the pending GTC order.",
+                        metadata=metadata,
+                    )
+                )
+                previous_quantity = float(action.quantity)
+                previous_limit_price = float(action.limit_price)
+        return tuple(events)
+
+    def _select_order_control_actions(self, *, orders: Sequence[Order]) -> dict[str, _OrderControlAction]:
+        executable_order_ids = {
+            order.order_id
+            for order in orders
+            if not self._is_control_only_order(order=order)
+        }
+        selected: dict[str, _OrderControlAction] = {}
+        for order in sorted(orders, key=self._order_sort_key):
+            target_order_id = order.cancel_target_order_id or order.replace_target_order_id
+            if target_order_id is None or target_order_id not in executable_order_ids:
+                continue
+            action = _OrderControlAction(
+                action_order_id=order.order_id,
+                target_order_id=target_order_id,
+                trade_date=order.trade_date,
+                action_kind="replace" if order.replace_target_order_id is not None else "cancel",
+                sequence=int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
+                replacement_order_id=order.order_id if order.replace_target_order_id is not None else None,
+            )
+            current = selected.get(target_order_id)
+            if current is None or self._order_control_sort_key(action=action) < self._order_control_sort_key(action=current):
+                selected[target_order_id] = action
+        return selected
+
+    def _order_control_sort_key(self, *, action: _OrderControlAction) -> tuple[str, int, str]:
+        return (
+            action.trade_date,
+            int(action.sequence),
+            action.action_order_id,
+        )
+
+    def _lookup_candidate_bars(self, *, symbol: str, trade_date: str, market_data) -> tuple[dict[str, object], ...]:
         frame = market_data.prices.frames.get(symbol)
         if not isinstance(frame, pd.DataFrame):
             raise InvalidEngineRequestError(f"Missing price frame for symbol={symbol!r}.")
@@ -529,42 +1213,78 @@ class LongOnlyNextOpenExecutionPolicy:
 
         later = normalized.loc[normalized["trade_date"] > pd.Timestamp(trade_date)]
         if later.empty:
-            return None
+            return ()
 
-        row = later.iloc[0].to_dict()
-        row["trade_date"] = pd.Timestamp(row["trade_date"]).strftime("%Y-%m-%d")
-        return row
+        rows: list[dict[str, object]] = []
+        for _, row in later.iterrows():
+            payload = row.to_dict()
+            payload["trade_date"] = pd.Timestamp(payload["trade_date"]).strftime("%Y-%m-%d")
+            rows.append(payload)
+        return tuple(rows)
 
-    def _coerce_reference_price(self, *, symbol: str, bar: dict[str, object]) -> float:
-        if self.open_col not in bar:
+    def _depth_bases_for_side(self, *, side: ExecutionSide) -> tuple[str | None, str | None, str]:
+        if side in {ExecutionSide.BUY, ExecutionSide.BUY_TO_COVER}:
+            return self.buy_price_col, self.buy_volume_col, "ask"
+        return self.sell_price_col, self.sell_volume_col, "bid"
+
+    def _price_column_for_side(
+        self,
+        *,
+        side: ExecutionSide,
+        bar: dict[str, object],
+        remaining_liquidity: float | None = None,
+    ) -> str:
+        levels = self._remaining_depth_levels(side=side, bar=bar, remaining_liquidity=remaining_liquidity)
+        for level in levels:
+            if level.quantity > 1e-9:
+                return level.price_col
+        if levels:
+            return levels[0].price_col
+        price_base, _, _ = self._depth_bases_for_side(side=side)
+        if price_base is not None and price_base in bar and bar.get(price_base) is not None:
+            return price_base
+        return self.open_col
+
+    def _coerce_reference_price(self, *, symbol: str, side: ExecutionSide, bar: dict[str, object]) -> float:
+        price_col = self._price_column_for_side(side=side, bar=bar, remaining_liquidity=None)
+        if price_col not in bar:
             raise InvalidEngineRequestError(
-                f"Price frame for symbol={symbol!r} missing {self.open_col!r} required for next_open execution."
+                f"Price frame for symbol={symbol!r} missing {price_col!r} required for next_open execution."
             )
+        return self._coerce_price_from_column(symbol=symbol, column=price_col, bar=bar)
+
+    def _coerce_price_from_column(self, *, symbol: str, column: str, bar: dict[str, object]) -> float:
         try:
-            price = float(bar[self.open_col])
+            price = float(bar[column])
         except (TypeError, ValueError) as exc:
             raise InvalidEngineRequestError(
-                f"Open price for symbol={symbol!r} must be numeric."
+                f"Reference price {column!r} for symbol={symbol!r} must be numeric."
             ) from exc
         if pd.isna(price) or price <= 0:
-            raise InvalidEngineRequestError(f"Open price for symbol={symbol!r} must be positive.")
+            raise InvalidEngineRequestError(f"Reference price {column!r} for symbol={symbol!r} must be positive.")
         return price
 
-    def _order_sort_key(self, order: Order) -> tuple[str, int, str]:
-        sequence = int(order.metadata.get("order_sequence", 0)) if order.metadata else 0
-        return (order.trade_date, sequence, order.order_id)
+    def _coerce_liquidity_from_column(self, *, column: str, bar: dict[str, object]) -> float:
+        try:
+            quantity = float(bar[column]) * float(self.max_volume_fraction)
+        except (TypeError, ValueError) as exc:
+            raise InvalidEngineRequestError(
+                f"Execution bar liquidity column {column!r} must be numeric when present."
+            ) from exc
+        if pd.isna(quantity) or quantity < 0:
+            raise InvalidEngineRequestError(
+                f"Execution bar liquidity column {column!r} must be non-negative when present."
+            )
+        return float(quantity)
 
-    def _attempt_sort_key(self, attempt: _ResolvedOrderAttempt) -> tuple[int, str, str, int, str]:
-        sequence = int(attempt.order.metadata.get("order_sequence", 0)) if attempt.order.metadata else 0
-        execution_date = attempt.execution_date or "9999-12-31"
-        no_execution_flag = 1 if attempt.execution_date is None else 0
-        return (no_execution_flag, execution_date, attempt.order.trade_date, sequence, attempt.order.order_id)
+    def _has_multi_level_depth(self, *, side: ExecutionSide, bar: dict[str, object]) -> bool:
+        price_base, volume_base, _ = self._depth_bases_for_side(side=side)
+        if price_base is None or volume_base is None:
+            return False
+        return f"{price_base}_1" in bar or f"{volume_base}_1" in bar
 
-    def _liquidity_column_for_side(self, *, side: ExecutionSide, bar: dict[str, object]) -> str | None:
-        if side in {ExecutionSide.BUY, ExecutionSide.BUY_TO_COVER}:
-            preferred = self.buy_volume_col
-        else:
-            preferred = self.sell_volume_col
+    def _single_level_liquidity_column_for_side(self, *, side: ExecutionSide, bar: dict[str, object]) -> str | None:
+        _, preferred, _ = self._depth_bases_for_side(side=side)
         if preferred is not None and preferred in bar and bar.get(preferred) is not None:
             return preferred
         volume_col = self.tradability_guard.volume_col
@@ -572,7 +1292,464 @@ class LongOnlyNextOpenExecutionPolicy:
             return volume_col
         return None
 
+    def _depth_levels_for_side(
+        self,
+        *,
+        symbol: str,
+        side: ExecutionSide,
+        bar: dict[str, object],
+    ) -> tuple[_DepthLevel, ...]:
+        price_base, volume_base, _ = self._depth_bases_for_side(side=side)
+        levels: list[_DepthLevel] = []
+        if self._has_multi_level_depth(side=side, bar=bar):
+            if price_base is None or volume_base is None:
+                raise InvalidEngineRequestError("Multi-level depth requires side-specific price and volume columns.")
+            level_index = 1
+            while True:
+                price_column = f"{price_base}_{level_index}"
+                volume_column = f"{volume_base}_{level_index}"
+                if price_column not in bar and volume_column not in bar:
+                    break
+                if price_column not in bar or volume_column not in bar:
+                    raise InvalidEngineRequestError(
+                        f"Depth columns for symbol={symbol!r} must provide both {price_column!r} and {volume_column!r}."
+                    )
+                levels.append(
+                    _DepthLevel(
+                        level_index=level_index,
+                        price=self._coerce_price_from_column(symbol=symbol, column=price_column, bar=bar),
+                        quantity=self._coerce_liquidity_from_column(column=volume_column, bar=bar),
+                        price_col=price_column,
+                        volume_col=volume_column,
+                    )
+                )
+                level_index += 1
+        if levels:
+            return self._effective_depth_levels(levels=tuple(levels))
+
+        if price_base is not None and price_base in bar and bar.get(price_base) is not None:
+            price_column = price_base
+        else:
+            price_column = self.open_col
+        liquidity_column = self._single_level_liquidity_column_for_side(side=side, bar=bar)
+        if liquidity_column is None:
+            return (
+                _DepthLevel(
+                    level_index=1,
+                    price=self._coerce_price_from_column(symbol=symbol, column=price_column, bar=bar),
+                    quantity=float("inf"),
+                    price_col=price_column,
+                    volume_col=None,
+                ),
+            )
+        return self._effective_depth_levels(
+            levels=(
+                _DepthLevel(
+                    level_index=1,
+                    price=self._coerce_price_from_column(symbol=symbol, column=price_column, bar=bar),
+                    quantity=self._coerce_liquidity_from_column(column=liquidity_column, bar=bar),
+                    price_col=price_column,
+                    volume_col=liquidity_column,
+                ),
+            ),
+        )
+
+    def _effective_depth_levels(self, *, levels: tuple[_DepthLevel, ...]) -> tuple[_DepthLevel, ...]:
+        if not levels:
+            return ()
+        if any(level.quantity == float("inf") for level in levels):
+            return levels
+        executable_total = self._normalize_fill_quantity(sum(float(level.quantity) for level in levels))
+        remaining = float(executable_total)
+        trimmed: list[_DepthLevel] = []
+        for level in levels:
+            level_quantity = min(float(level.quantity), remaining)
+            trimmed.append(
+                _DepthLevel(
+                    level_index=level.level_index,
+                    price=level.price,
+                    quantity=float(level_quantity),
+                    price_col=level.price_col,
+                    volume_col=level.volume_col,
+                )
+            )
+            remaining = max(0.0, float(remaining - level_quantity))
+        return tuple(trimmed)
+
+    def _remaining_depth_levels(
+        self,
+        *,
+        side: ExecutionSide,
+        bar: dict[str, object],
+        remaining_liquidity: float | None,
+        symbol: str | None = None,
+    ) -> tuple[_DepthLevel, ...]:
+        symbol_name = symbol or str(bar.get("symbol") or "unknown")
+        base_levels = self._depth_levels_for_side(symbol=symbol_name, side=side, bar=bar)
+        if not base_levels or remaining_liquidity is None or remaining_liquidity == float("inf"):
+            return base_levels
+        if any(level.quantity == float("inf") for level in base_levels):
+            return base_levels
+        base_total = sum(float(level.quantity) for level in base_levels)
+        effective_remaining = max(0.0, min(float(base_total), float(remaining_liquidity)))
+        consumed = max(0.0, float(base_total - effective_remaining))
+        remaining_levels: list[_DepthLevel] = []
+        for level in base_levels:
+            level_quantity = float(level.quantity)
+            consumed_here = min(level_quantity, consumed)
+            remaining_levels.append(
+                _DepthLevel(
+                    level_index=level.level_index,
+                    price=level.price,
+                    quantity=float(level_quantity - consumed_here),
+                    price_col=level.price_col,
+                    volume_col=level.volume_col,
+                )
+            )
+            consumed = max(0.0, float(consumed - consumed_here))
+        return tuple(remaining_levels)
+
+    def _current_reference_price(
+        self,
+        *,
+        symbol: str,
+        side: ExecutionSide,
+        bar: dict[str, object],
+        remaining_liquidity: float | None,
+    ) -> tuple[float, str]:
+        levels = self._remaining_depth_levels(
+            side=side,
+            bar=bar,
+            remaining_liquidity=remaining_liquidity,
+            symbol=symbol,
+        )
+        for level in levels:
+            if level.quantity > 1e-9:
+                return float(level.price), level.price_col
+        if levels:
+            return float(levels[0].price), levels[0].price_col
+        price_col = self._price_column_for_side(side=side, bar=bar, remaining_liquidity=remaining_liquidity)
+        return self._coerce_price_from_column(symbol=symbol, column=price_col, bar=bar), price_col
+
+    def _build_attempt_order(self, *, order: Order, quantity: float) -> Order:
+        if abs(float(order.quantity) - float(quantity)) <= 1e-9:
+            return order
+        return replace(order, quantity=float(quantity))
+
+    def _build_fill_id(self, *, order: Order, attempt: _ResolvedOrderAttempt) -> str | None:
+        if attempt.attempt_count <= 1:
+            return None
+        return f"{order.order_id}:fill:{attempt.attempt_index}"
+
+    def _build_order_attempt_metadata(
+        self,
+        *,
+        order: Order,
+        attempt: _ResolvedOrderAttempt,
+        attempt_quantity: float,
+    ) -> dict[str, object]:
+        queue_sequence = int(order.metadata.get("order_sequence", 0)) if order.metadata else 0
+        priority_trade_date = str(order.metadata.get("priority_trade_date", order.trade_date)) if order.metadata else order.trade_date
+        priority_sequence = int(order.metadata.get("priority_sequence", queue_sequence)) if order.metadata else queue_sequence
+        attempted_dates = tuple(attempt.candidate_trade_dates[: attempt.attempt_index])
+        metadata: dict[str, object] = {
+            "order_type": order.order_type.value,
+            "time_in_force": order.tif.value,
+            "order_requested_quantity": float(order.quantity),
+            "attempt_requested_quantity": float(attempt_quantity),
+            "queue_sequence": queue_sequence,
+            "priority_trade_date": priority_trade_date,
+            "priority_sequence": priority_sequence,
+            "resting_bar_count_before_attempt": max(0, int(attempt.attempt_index) - 1),
+            "is_resting_order": bool(int(attempt.attempt_index) > 1),
+            "execution_attempt_index": int(attempt.attempt_index),
+            "execution_attempt_count": int(attempt.attempt_count),
+            "attempted_execution_dates": attempted_dates,
+        }
+        if order.limit_price is not None:
+            metadata["limit_price"] = float(order.limit_price)
+        if order.metadata:
+            initial_order_requested_quantity = order.metadata.get("initial_order_requested_quantity")
+            if initial_order_requested_quantity is not None:
+                metadata["initial_order_requested_quantity"] = float(initial_order_requested_quantity)
+            lineage_root_order_id = order.metadata.get("lineage_root_order_id")
+            if lineage_root_order_id is not None:
+                metadata["lineage_root_order_id"] = str(lineage_root_order_id)
+            lineage_parent_order_id = order.metadata.get("lineage_parent_order_id")
+            if lineage_parent_order_id is not None:
+                metadata["lineage_parent_order_id"] = str(lineage_parent_order_id)
+            lineage_path = order.metadata.get("lineage_path")
+            if lineage_path is not None:
+                metadata["lineage_path"] = tuple(str(item) for item in lineage_path)
+            lineage_depth = order.metadata.get("lineage_depth")
+            if lineage_depth is not None:
+                metadata["lineage_depth"] = int(lineage_depth)
+            active_modify_action_order_id = order.metadata.get("active_modify_action_order_id")
+            if active_modify_action_order_id is not None:
+                metadata["active_modify_action_order_id"] = str(active_modify_action_order_id)
+            active_modify_trade_date = order.metadata.get("active_modify_trade_date")
+            if active_modify_trade_date is not None:
+                metadata["active_modify_trade_date"] = str(active_modify_trade_date)
+            active_modify_requested_quantity = order.metadata.get("active_modify_requested_quantity")
+            if active_modify_requested_quantity is not None:
+                metadata["active_modify_requested_quantity"] = float(active_modify_requested_quantity)
+            modify_revision_index = order.metadata.get("modify_revision_index")
+            if modify_revision_index is not None:
+                metadata["modify_revision_index"] = int(modify_revision_index)
+            modify_revision_count = order.metadata.get("modify_revision_count")
+            if modify_revision_count is not None:
+                metadata["modify_revision_count"] = int(modify_revision_count)
+            modify_priority_preserved = order.metadata.get("modify_priority_preserved")
+            if modify_priority_preserved is not None:
+                metadata["modify_priority_preserved"] = bool(modify_priority_preserved)
+            modified_limit_price = order.metadata.get("modified_limit_price")
+            if modified_limit_price is not None:
+                metadata["modified_limit_price"] = float(modified_limit_price)
+        if order.replace_target_order_id is not None:
+            metadata["replace_target_order_id"] = order.replace_target_order_id
+        if order.cancel_target_order_id is not None:
+            metadata["cancel_target_order_id"] = order.cancel_target_order_id
+        if order.modify_target_order_id is not None:
+            metadata["modify_target_order_id"] = order.modify_target_order_id
+        return metadata
+
+    def _build_attempt_rejection(
+        self,
+        *,
+        order: Order,
+        attempt: _ResolvedOrderAttempt,
+        reason_code: str,
+        message: str,
+        metadata: dict[str, object] | None = None,
+    ) -> OrderRejection:
+        payload = dict(metadata or {})
+        payload.setdefault("execution_attempt_index", int(attempt.attempt_index))
+        payload.setdefault("execution_attempt_count", int(attempt.attempt_count))
+        payload.setdefault("attempted_execution_dates", tuple(attempt.candidate_trade_dates[: attempt.attempt_index]))
+        return build_execution_rejection(
+            order=order,
+            reason_code=reason_code,
+            message=message,
+            metadata=payload,
+        )
+
+    def _build_gtc_expired_rejection(
+        self,
+        *,
+        order: Order,
+        attempt: _ResolvedOrderAttempt,
+        message: str,
+        last_reason_code: str | None = None,
+        metadata: dict[str, object] | None = None,
+    ) -> OrderRejection:
+        payload = dict(metadata or {})
+        payload["time_in_force"] = TimeInForce.GTC.value
+        if last_reason_code is not None:
+            payload["last_attempt_reason_code"] = last_reason_code
+        return self._build_attempt_rejection(
+            order=order,
+            attempt=attempt,
+            reason_code="gtc_expired",
+            message=message,
+            metadata=payload,
+        )
+
+    def _build_fok_rejection(
+        self,
+        *,
+        order: Order,
+        message: str,
+        max_fillable_quantity: float,
+        metadata: dict[str, object] | None = None,
+    ) -> OrderRejection:
+        payload = dict(metadata or {})
+        payload["time_in_force"] = TimeInForce.FOK.value
+        payload["max_fillable_quantity"] = float(max_fillable_quantity)
+        return build_execution_rejection(
+            order=order,
+            reason_code="fok_expired",
+            message=message,
+            metadata=payload,
+        )
+
+    def _build_control_terminal_rejection(
+        self,
+        *,
+        order: Order,
+        action: _OrderControlAction,
+        action_order: Order | None,
+        remaining_quantity: float,
+    ) -> OrderRejection:
+        filled_quantity_total = max(0.0, float(order.quantity - remaining_quantity))
+        metadata: dict[str, object] = {
+            "order_type": order.order_type.value,
+            "time_in_force": order.tif.value,
+            "order_requested_quantity": float(order.quantity),
+            "filled_quantity_total": float(filled_quantity_total),
+            "remaining_order_quantity": float(remaining_quantity),
+            "control_action_order_id": action.action_order_id,
+            "control_action_trade_date": action.trade_date,
+            "control_action_sequence": int(action.sequence),
+            "control_action_kind": action.action_kind,
+            "queue_sequence": int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
+            "priority_trade_date": str(order.metadata.get("priority_trade_date", order.trade_date))
+            if order.metadata
+            else order.trade_date,
+            "priority_sequence": int(order.metadata.get("priority_sequence", 0)) if order.metadata else 0,
+        }
+        if order.metadata:
+            if order.metadata.get("lineage_root_order_id") is not None:
+                metadata["lineage_root_order_id"] = str(order.metadata["lineage_root_order_id"])
+            if order.metadata.get("lineage_path") is not None:
+                metadata["lineage_path"] = tuple(str(item) for item in order.metadata["lineage_path"])
+        if action.replacement_order_id is not None:
+            metadata["replacement_order_id"] = action.replacement_order_id
+        if action_order is not None and action_order.metadata:
+            if action_order.metadata.get("lineage_root_order_id") is not None:
+                metadata["control_lineage_root_order_id"] = str(action_order.metadata["lineage_root_order_id"])
+            if action_order.metadata.get("lineage_path") is not None:
+                metadata["control_lineage_path"] = tuple(str(item) for item in action_order.metadata["lineage_path"])
+        reason_code = "order_replaced" if action.action_kind == "replace" else "order_cancelled"
+        message = (
+            "Pending GTC order was replaced before later execution bars."
+            if action.action_kind == "replace"
+            else "Pending GTC order was cancelled before later execution bars."
+        )
+        return build_execution_rejection(
+            order=order,
+            reason_code=reason_code,
+            message=message,
+            metadata=metadata,
+        )
+
+    def _build_control_ack_event(
+        self,
+        *,
+        action: _OrderControlAction,
+        action_order: Order,
+        target_order: Order,
+        remaining_quantity: float,
+    ) -> OrderEvent:
+        event_type = "replace_acknowledged" if action.action_kind == "replace" else "cancel_acknowledged"
+        filled_quantity_total = max(0.0, float(target_order.quantity - remaining_quantity))
+        metadata: dict[str, object] = {
+            "target_order_id": target_order.order_id,
+            "target_trade_date": target_order.trade_date,
+            "target_requested_quantity": float(target_order.quantity),
+            "filled_quantity_total": float(filled_quantity_total),
+            "remaining_target_quantity": float(remaining_quantity),
+            "control_action_kind": action.action_kind,
+            "control_action_order_id": action.action_order_id,
+            "control_action_trade_date": action.trade_date,
+            "control_action_sequence": int(action.sequence),
+            "control_scope": "pending_gtc",
+            "queue_sequence": int(action_order.metadata.get("order_sequence", action.sequence))
+            if action_order.metadata
+            else int(action.sequence),
+            "priority_trade_date": str(target_order.metadata.get("priority_trade_date", target_order.trade_date))
+            if target_order.metadata
+            else target_order.trade_date,
+            "priority_sequence": int(target_order.metadata.get("priority_sequence", 0)) if target_order.metadata else 0,
+            "lineage_root_order_id": str(action_order.metadata.get("lineage_root_order_id", action_order.order_id))
+            if action_order.metadata
+            else action_order.order_id,
+            "lineage_path": tuple(str(item) for item in action_order.metadata.get("lineage_path", (action_order.order_id,)))
+            if action_order.metadata
+            else (action_order.order_id,),
+            "target_lineage_root_order_id": str(target_order.metadata.get("lineage_root_order_id", target_order.order_id))
+            if target_order.metadata
+            else target_order.order_id,
+            "target_lineage_path": tuple(str(item) for item in target_order.metadata.get("lineage_path", (target_order.order_id,)))
+            if target_order.metadata
+            else (target_order.order_id,),
+        }
+        if action.replacement_order_id is not None:
+            metadata["replacement_order_id"] = action.replacement_order_id
+        message = (
+            "Replacement request acknowledged for the pending GTC order."
+            if action.action_kind == "replace"
+            else "Cancel request acknowledged for the pending GTC order."
+        )
+        return OrderEvent(
+            event_id=f"{action_order.order_id}:event:{event_type}",
+            order_id=action_order.order_id,
+            trade_date=action.trade_date,
+            symbol=action_order.symbol,
+            side=action_order.side,
+            event_type=event_type,
+            message=message,
+            metadata=metadata,
+        )
+
+    def _limit_order_is_marketable(
+        self,
+        *,
+        side: ExecutionSide,
+        limit_price: float | None,
+        reference_price: float,
+    ) -> bool:
+        if limit_price is None:
+            raise InvalidEngineRequestError("Limit orders must provide limit_price.")
+        if side in {ExecutionSide.BUY, ExecutionSide.BUY_TO_COVER}:
+            return float(reference_price) <= float(limit_price) + 1e-9
+        return float(reference_price) + 1e-9 >= float(limit_price)
+
+    def _limit_expiration_reason_code(self, *, order: Order) -> str:
+        if order.tif is TimeInForce.IOC:
+            return "ioc_expired"
+        if order.tif is TimeInForce.FOK:
+            return "fok_expired"
+        return "limit_not_reached"
+
+    def _limit_expiration_message(self, *, order: Order) -> str:
+        if order.tif is TimeInForce.IOC:
+            return "Immediate-or-cancel limit order did not become marketable on the next execution bar."
+        if order.tif is TimeInForce.FOK:
+            return "Fill-or-kill order could not be fully executed on the next execution bar."
+        return "Limit order did not become marketable on the next execution bar."
+
+    def _order_sort_key(self, order: Order) -> tuple[str, int, str]:
+        sequence = int(order.metadata.get("order_sequence", 0)) if order.metadata else 0
+        return (order.trade_date, sequence, order.order_id)
+
+    def _order_event_sort_key(self, event: OrderEvent) -> tuple[str, str, int, int, str]:
+        metadata = event.metadata
+        queue_sequence = int(metadata.get("queue_sequence", metadata.get("control_action_sequence", 0))) if metadata else 0
+        priority_trade_date = str(metadata.get("priority_trade_date", event.trade_date)) if metadata else event.trade_date
+        priority_sequence = int(metadata.get("priority_sequence", queue_sequence)) if metadata else queue_sequence
+        return (
+            event.trade_date,
+            priority_trade_date,
+            priority_sequence,
+            queue_sequence,
+            event.event_id,
+        )
+
+    def _attempt_sort_key(self, attempt: _ResolvedOrderAttempt) -> tuple[int, str, str, int, str, int]:
+        sequence = int(attempt.order.metadata.get("order_sequence", 0)) if attempt.order.metadata else 0
+        execution_date = attempt.execution_date or "9999-12-31"
+        no_execution_flag = 1 if attempt.execution_date is None else 0
+        return (
+            no_execution_flag,
+            execution_date,
+            attempt.order.trade_date,
+            sequence,
+            attempt.order.order_id,
+            int(attempt.attempt_index),
+        )
+
+    def _liquidity_column_for_side(self, *, side: ExecutionSide, bar: dict[str, object]) -> str | None:
+        levels = self._remaining_depth_levels(side=side, bar=bar, remaining_liquidity=None)
+        if len(levels) > 1:
+            return None
+        if levels and levels[0].volume_col is not None:
+            return levels[0].volume_col
+        return self._single_level_liquidity_column_for_side(side=side, bar=bar)
+
     def _liquidity_pool_name(self, *, side: ExecutionSide, bar: dict[str, object]) -> str:
+        if self._has_multi_level_depth(side=side, bar=bar):
+            _, _, pool_side = self._depth_bases_for_side(side=side)
+            return f"{pool_side}_depth"
         liquidity_column = self._liquidity_column_for_side(side=side, bar=bar)
         return liquidity_column if liquidity_column is not None else "unbounded"
 
@@ -592,23 +1769,187 @@ class LongOnlyNextOpenExecutionPolicy:
         side: ExecutionSide,
         bar: dict[str, object],
         requested_quantity: float,
+        remaining_liquidity: float | None = None,
+        limit_price: float | None = None,
     ) -> float:
-        capacity = self._bar_liquidity_capacity(side=side, bar=bar)
-        if capacity == float("inf"):
-            return float(requested_quantity)
+        capacity = self._executable_liquidity_quantity(
+            side=side,
+            bar=bar,
+            remaining_liquidity=remaining_liquidity,
+            limit_price=limit_price,
+        )
         return min(float(requested_quantity), float(capacity))
 
     def _bar_liquidity_capacity(self, *, side: ExecutionSide, bar: dict[str, object]) -> float:
-        liquidity_column = self._liquidity_column_for_side(side=side, bar=bar)
-        if liquidity_column is None:
+        levels = self._remaining_depth_levels(side=side, bar=bar, remaining_liquidity=float("inf"))
+        if not levels:
             return float("inf")
-        try:
-            raw_capacity = float(bar[liquidity_column]) * float(self.max_volume_fraction)
-        except (TypeError, ValueError) as exc:
-            raise InvalidEngineRequestError(
-                f"Execution bar liquidity column {liquidity_column!r} must be numeric when present."
-            ) from exc
-        return self._normalize_fill_quantity(raw_capacity)
+        if any(level.quantity == float("inf") for level in levels):
+            return float("inf")
+        return float(sum(float(level.quantity) for level in levels))
+
+    def _executable_liquidity_quantity(
+        self,
+        *,
+        side: ExecutionSide,
+        bar: dict[str, object],
+        remaining_liquidity: float | None,
+        limit_price: float | None,
+    ) -> float:
+        levels = self._remaining_depth_levels(side=side, bar=bar, remaining_liquidity=remaining_liquidity)
+        total = 0.0
+        for level in levels:
+            if level.quantity <= 1e-9:
+                continue
+            if limit_price is not None and not self._limit_order_is_marketable(
+                side=side,
+                limit_price=limit_price,
+                reference_price=level.price,
+            ):
+                break
+            total += float(level.quantity)
+        return self._normalize_fill_quantity(total)
+
+    def _price_execution_from_depth(
+        self,
+        *,
+        symbol: str,
+        side: ExecutionSide,
+        bar: dict[str, object],
+        requested_quantity: float,
+        remaining_liquidity: float | None,
+        limit_price: float | None = None,
+        enforce_lot_size: bool = True,
+    ) -> _PricedExecution:
+        levels = self._remaining_depth_levels(
+            side=side,
+            bar=bar,
+            remaining_liquidity=remaining_liquidity,
+            symbol=symbol,
+        )
+        reference_price, reference_source = self._current_reference_price(
+            symbol=symbol,
+            side=side,
+            bar=bar,
+            remaining_liquidity=remaining_liquidity,
+        )
+        remaining_quantity = float(requested_quantity)
+        filled_quantity = 0.0
+        gross_amount = 0.0
+        slippage_total = 0.0
+        consumed_levels: list[dict[str, object]] = []
+        for level in levels:
+            if remaining_quantity <= 1e-9:
+                break
+            if level.quantity <= 1e-9:
+                continue
+            if limit_price is not None and not self._limit_order_is_marketable(
+                side=side,
+                limit_price=limit_price,
+                reference_price=level.price,
+            ):
+                break
+            take_quantity = min(float(level.quantity), remaining_quantity)
+            executed_price, per_share_slippage = self.slippage_model.apply(
+                side=side,
+                reference_price=level.price,
+                quantity=1.0,
+            )
+            gross_amount += float(take_quantity * executed_price)
+            slippage_total += float(take_quantity * per_share_slippage)
+            filled_quantity += float(take_quantity)
+            consumed_levels.append(
+                {
+                    "level_index": int(level.level_index),
+                    "price_source": level.price_col,
+                    "volume_source": level.volume_col,
+                    "reference_price": float(level.price),
+                    "executed_price": float(executed_price),
+                    "quantity": float(take_quantity),
+                    "level_liquidity_before": None if level.quantity == float("inf") else float(level.quantity),
+                    "level_liquidity_after": (
+                        None
+                        if level.quantity == float("inf")
+                        else float(max(0.0, float(level.quantity - take_quantity)))
+                    ),
+                }
+            )
+            remaining_quantity = max(0.0, float(remaining_quantity - take_quantity))
+        executed_quantity = (
+            self._normalize_fill_quantity(filled_quantity)
+            if enforce_lot_size
+            else float(filled_quantity)
+        )
+        if executed_quantity + 1e-9 < float(requested_quantity):
+            raise InvalidEngineRequestError("Depth execution could not satisfy the requested quantity.")
+        if executed_quantity <= 0:
+            raise InvalidEngineRequestError("Depth execution produced zero quantity.")
+        average_fill_price = float(gross_amount / float(filled_quantity))
+        return _PricedExecution(
+            quantity=float(executed_quantity),
+            reference_price=float(reference_price),
+            reference_price_source=reference_source,
+            average_fill_price=average_fill_price,
+            gross_amount=float(gross_amount),
+            fees=self.fee_model.estimate(notional=float(gross_amount)),
+            taxes=self.tax_model.estimate(side=side, notional=float(gross_amount)),
+            slippage=float(slippage_total),
+            consumed_levels=tuple(consumed_levels),
+        )
+
+    def _max_affordable_quantity_from_depth(
+        self,
+        *,
+        side: ExecutionSide,
+        symbol: str,
+        bar: dict[str, object],
+        remaining_liquidity: float | None,
+        buying_power: float,
+        limit_price: float | None = None,
+    ) -> float:
+        if buying_power == float("inf"):
+            return self._max_liquidity_quantity(
+                side=side,
+                bar=bar,
+                requested_quantity=float("inf"),
+                remaining_liquidity=remaining_liquidity,
+                limit_price=limit_price,
+            )
+        levels = self._remaining_depth_levels(
+            side=side,
+            bar=bar,
+            remaining_liquidity=remaining_liquidity,
+            symbol=symbol,
+        )
+        remaining_power = float(max(0.0, buying_power))
+        total_quantity = 0.0
+        for level in levels:
+            if remaining_power <= 1e-9:
+                break
+            if level.quantity <= 1e-9:
+                continue
+            if limit_price is not None and not self._limit_order_is_marketable(
+                side=side,
+                limit_price=limit_price,
+                reference_price=level.price,
+            ):
+                break
+            executed_price, _ = self.slippage_model.apply(
+                side=side,
+                reference_price=level.price,
+                quantity=1.0,
+            )
+            per_share_total = float(
+                executed_price
+                + self.fee_model.estimate(notional=float(executed_price))
+                + self.tax_model.estimate(side=side, notional=float(executed_price))
+            )
+            if per_share_total <= 0:
+                raise InvalidEngineRequestError("per_share_total must be positive.")
+            affordable_here = min(float(level.quantity), float(remaining_power / per_share_total))
+            total_quantity += float(affordable_here)
+            remaining_power = max(0.0, float(remaining_power - affordable_here * per_share_total))
+        return self._normalize_fill_quantity(total_quantity)
 
     def _max_affordable_buy_quantity(self, *, buying_power: float, fill_price: float) -> float:
         per_share_total = fill_price * (1.0 + self.commission_rate)
@@ -621,6 +1962,55 @@ class LongOnlyNextOpenExecutionPolicy:
             return 0.0
         lots = int(float(quantity) // self.lot_size)
         return float(lots * self.lot_size)
+
+    def _forced_liquidation_candidates(
+        self,
+        *,
+        trade_date: str,
+        market_data,
+        open_positions: dict[str, float],
+        long_maintenance_margin_ratio: float,
+    ) -> tuple[_ForcedLiquidationCandidate, ...]:
+        candidates: list[tuple[float, str, float]] = []
+        for symbol in sorted(open_positions, key=str.casefold):
+            quantity = float(open_positions[symbol])
+            if quantity <= 0:
+                continue
+            reference_price = self._margin_reference_price(
+                symbol=symbol,
+                trade_date=trade_date,
+                market_data=market_data,
+            )
+            maintenance_burden = float(quantity * reference_price * long_maintenance_margin_ratio)
+            candidates.append((-maintenance_burden, symbol, quantity))
+        ordered = sorted(candidates, key=lambda item: (item[0], item[1]))
+        candidate_count = len(ordered)
+        return tuple(
+            _ForcedLiquidationCandidate(
+                side=ExecutionSide.SELL,
+                symbol=symbol,
+                quantity=float(quantity),
+                maintenance_burden=float(-burden),
+                candidate_rank=index,
+                candidate_count=candidate_count,
+            )
+            for index, (burden, symbol, quantity) in enumerate(ordered, start=1)
+        )
+
+    def _required_closeout_execution_quantity(
+        self,
+        *,
+        required_quantity: float,
+        max_executable_quantity: float,
+    ) -> float:
+        normalized_max_executable = self._normalize_fill_quantity(max_executable_quantity)
+        if normalized_max_executable <= 0 or required_quantity <= 0:
+            return 0.0
+        if float(required_quantity) + 1e-9 < float(self.lot_size):
+            return 0.0
+        desired_lots = max(1, int(math.ceil(float(required_quantity) / float(self.lot_size) - 1e-12)))
+        desired_quantity = float(desired_lots * self.lot_size)
+        return min(desired_quantity, normalized_max_executable)
 
     def _apply_fill_to_state(
         self,
@@ -757,11 +2147,26 @@ class LongOnlyNextOpenExecutionPolicy:
                 buffer_ratio=house_maintenance_margin_buffer_ratio,
             ):
                 break
+            closeout_trigger_kind = self._maintenance_closeout_trigger_kind(
+                maintenance_excess=maintenance_excess_before,
+                maintenance_target_excess=maintenance_target_excess_before,
+                house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+            )
+            closeout_target_shortfall_before = self._closeout_target_shortfall(
+                maintenance_excess=maintenance_excess_before,
+                maintenance_target_excess=maintenance_target_excess_before,
+            )
 
             liquidation_executed = False
             unresolved_rejection = None
-            for symbol in sorted(next_positions, key=str.casefold):
-                position_quantity = float(next_positions.get(symbol, 0.0))
+            for candidate in self._forced_liquidation_candidates(
+                trade_date=trade_date,
+                market_data=market_data,
+                open_positions=next_positions,
+                long_maintenance_margin_ratio=long_maintenance_margin_ratio,
+            ):
+                symbol = candidate.symbol
+                position_quantity = float(candidate.quantity)
                 if position_quantity <= 0:
                     continue
                 bar = self._lookup_bar_on_date(symbol=symbol, trade_date=trade_date, market_data=market_data)
@@ -775,13 +2180,11 @@ class LongOnlyNextOpenExecutionPolicy:
                     liquidity_key,
                     self._bar_liquidity_capacity(side=ExecutionSide.SELL, bar=bar),
                 )
-                max_liquidity_qty = min(
-                    self._max_liquidity_quantity(
-                        side=ExecutionSide.SELL,
-                        bar=bar,
-                        requested_quantity=position_quantity,
-                    ),
-                    float(remaining_liquidity_before),
+                max_liquidity_qty = self._max_liquidity_quantity(
+                    side=ExecutionSide.SELL,
+                    bar=bar,
+                    requested_quantity=position_quantity,
+                    remaining_liquidity=remaining_liquidity_before,
                 )
                 liquidation_order = Order(
                     order_id=f"forced-maintenance:{trade_date}:{symbol}:sell:{len(generated_fills) + 1}",
@@ -795,13 +2198,17 @@ class LongOnlyNextOpenExecutionPolicy:
                     metadata={
                         "system_generated": True,
                         "forced_liquidation": True,
+                        "closeout_reason": "maintenance_margin_call",
+                        "closeout_trigger_kind": closeout_trigger_kind,
                         "liquidation_reason": "maintenance_margin_call",
                     },
                 )
-                required_closeout_quantity = self._minimum_liquidation_quantity(
+                required_closeout_quantity = self._required_maintenance_closeout_quantity(
                     order=liquidation_order,
                     execution_date=trade_date,
                     market_data=market_data,
+                    bar=bar,
+                    remaining_liquidity=remaining_liquidity_before,
                     upper_bound=position_quantity,
                     settled_cash=next_settled_cash,
                     pending_proceeds=next_pending,
@@ -815,6 +2222,7 @@ class LongOnlyNextOpenExecutionPolicy:
                     long_maintenance_margin_ratio=long_maintenance_margin_ratio,
                     house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
                 )
+                liquidation_order = replace(liquidation_order, quantity=float(required_closeout_quantity))
                 blocking_reason_code = self.tradability_guard.rejection_reason(side=ExecutionSide.SELL, bar=bar)
                 if blocking_reason_code:
                     if unresolved_rejection is None:
@@ -857,6 +2265,11 @@ class LongOnlyNextOpenExecutionPolicy:
                             extra_metadata={
                                 "position_quantity_before": position_quantity,
                                 "liquidity_pool": self._liquidity_pool_name(side=ExecutionSide.SELL, bar=bar),
+                                "closeout_trigger_kind": closeout_trigger_kind,
+                                "closeout_target_shortfall_before": closeout_target_shortfall_before,
+                                "closeout_candidate_rank": int(candidate.candidate_rank),
+                                "closeout_candidate_count": int(candidate.candidate_count),
+                                "closeout_maintenance_burden_before": float(candidate.maintenance_burden),
                             },
                         )
                     continue
@@ -900,27 +2313,18 @@ class LongOnlyNextOpenExecutionPolicy:
                             extra_metadata={
                                 "position_quantity_before": position_quantity,
                                 "liquidity_pool": self._liquidity_pool_name(side=ExecutionSide.SELL, bar=bar),
+                                "closeout_trigger_kind": closeout_trigger_kind,
+                                "closeout_target_shortfall_before": closeout_target_shortfall_before,
+                                "closeout_candidate_rank": int(candidate.candidate_rank),
+                                "closeout_candidate_count": int(candidate.candidate_count),
+                                "closeout_maintenance_burden_before": float(candidate.maintenance_burden),
                             },
                         )
                     continue
-                liquidation_quantity = self._minimum_liquidation_quantity(
-                    order=liquidation_order,
-                    execution_date=trade_date,
-                    market_data=market_data,
-                    upper_bound=min(position_quantity, max_liquidity_qty),
-                    settled_cash=next_settled_cash,
-                    pending_proceeds=next_pending,
-                    open_positions=next_positions,
-                    intraday_credit_used=next_intraday_credit_used,
-                    intraday_credit_limit=intraday_credit_limit,
-                    margin_loan=next_margin_loan,
-                    max_margin_loan=max_margin_loan,
-                    trade_dates=trade_dates,
-                    settlement_lag=settlement_lag,
-                    long_maintenance_margin_ratio=long_maintenance_margin_ratio,
-                    house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+                liquidation_quantity = self._required_closeout_execution_quantity(
+                    required_quantity=required_closeout_quantity,
+                    max_executable_quantity=max_liquidity_qty,
                 )
-                liquidation_quantity = self._normalize_fill_quantity(liquidation_quantity)
                 if liquidation_quantity <= 0:
                     if unresolved_rejection is None:
                         unresolved_rejection = self._build_forced_closeout_rejection(
@@ -961,31 +2365,40 @@ class LongOnlyNextOpenExecutionPolicy:
                             extra_metadata={
                                 "position_quantity_before": position_quantity,
                                 "liquidity_pool": self._liquidity_pool_name(side=ExecutionSide.SELL, bar=bar),
+                                "closeout_trigger_kind": closeout_trigger_kind,
+                                "closeout_target_shortfall_before": closeout_target_shortfall_before,
+                                "closeout_candidate_rank": int(candidate.candidate_rank),
+                                "closeout_candidate_count": int(candidate.candidate_count),
+                                "closeout_maintenance_burden_before": float(candidate.maintenance_burden),
                             },
                         )
                     continue
 
-                reference_price = self._coerce_reference_price(symbol=symbol, bar=bar)
-                fill_price, per_share_slippage = self.slippage_model.apply(
+                priced_execution = self._price_execution_from_depth(
+                    symbol=symbol,
                     side=ExecutionSide.SELL,
-                    reference_price=reference_price,
-                    quantity=1.0,
+                    bar=bar,
+                    requested_quantity=liquidation_quantity,
+                    remaining_liquidity=remaining_liquidity_before,
                 )
-                gross_amount = float(liquidation_quantity * fill_price)
-                fees = self.fee_model.estimate(notional=gross_amount)
-                taxes = self.tax_model.estimate(side=ExecutionSide.SELL, notional=gross_amount)
-                slippage = float(per_share_slippage * liquidation_quantity)
+                fill_price = priced_execution.average_fill_price
+                gross_amount = priced_execution.gross_amount
+                fees = priced_execution.fees
+                taxes = priced_execution.taxes
+                slippage = priced_execution.slippage
+                requested_closeout_quantity = float(max(liquidation_order.quantity, liquidation_quantity))
                 fill_metadata = {
-                    "requested_quantity": position_quantity,
+                    "requested_quantity": requested_closeout_quantity,
                     "filled_quantity": liquidation_quantity,
-                    "unfilled_quantity": float(position_quantity - liquidation_quantity),
-                    "partial_fill": bool(liquidation_quantity + 1e-9 < position_quantity),
-                    "reference_open": reference_price,
+                    "unfilled_quantity": float(max(0.0, requested_closeout_quantity - liquidation_quantity)),
+                    "partial_fill": bool(liquidation_quantity + 1e-9 < requested_closeout_quantity),
+                    "reference_open": priced_execution.reference_price,
                     "execution_timing": "forced_maintenance_liquidation",
                     "system_generated": True,
                     "forced_closeout": True,
                     "forced_liquidation": True,
                     "closeout_reason": "maintenance_margin_call",
+                    "closeout_trigger_kind": closeout_trigger_kind,
                     "liquidation_reason": "maintenance_margin_call",
                     "settled_cash_before": float(next_settled_cash),
                     "pending_proceeds_before": float(pending_cash_total(next_pending)),
@@ -999,8 +2412,16 @@ class LongOnlyNextOpenExecutionPolicy:
                         None if remaining_liquidity_before == float("inf") else float(remaining_liquidity_before)
                     ),
                     "liquidity_pool": self._liquidity_pool_name(side=ExecutionSide.SELL, bar=bar),
+                    "closeout_target_shortfall_before": closeout_target_shortfall_before,
+                    "closeout_candidate_rank": int(candidate.candidate_rank),
+                    "closeout_candidate_count": int(candidate.candidate_count),
+                    "closeout_maintenance_burden_before": float(candidate.maintenance_burden),
                     "position_quantity_before": position_quantity,
                     "closeout_target_quantity_before": required_closeout_quantity,
+                    "closeout_executable_quantity_before": float(max_liquidity_qty),
+                    "closeout_liquidity_gap_before": float(max(0.0, required_closeout_quantity - max_liquidity_qty)),
+                    "depth_levels_consumed": priced_execution.consumed_levels,
+                    "depth_level_count_consumed": int(len(priced_execution.consumed_levels)),
                     "source": "forced_maintenance_liquidation",
                 }
                 (
@@ -1107,6 +2528,8 @@ class LongOnlyNextOpenExecutionPolicy:
         order: Order,
         execution_date: str,
         market_data,
+        bar: dict[str, object] | None = None,
+        remaining_liquidity: float | None = None,
         upper_bound: float,
         settled_cash: float,
         pending_proceeds: Sequence[PendingCashBucket],
@@ -1128,6 +2551,8 @@ class LongOnlyNextOpenExecutionPolicy:
             execution_date=execution_date,
             quantity=normalized_upper_bound,
             market_data=market_data,
+            bar=bar,
+            remaining_liquidity=remaining_liquidity,
             settled_cash=settled_cash,
             pending_proceeds=pending_proceeds,
             open_positions=open_positions,
@@ -1153,6 +2578,8 @@ class LongOnlyNextOpenExecutionPolicy:
                 execution_date=execution_date,
                 quantity=candidate,
                 market_data=market_data,
+                bar=bar,
+                remaining_liquidity=remaining_liquidity,
                 settled_cash=settled_cash,
                 pending_proceeds=pending_proceeds,
                 open_positions=open_positions,
@@ -1177,6 +2604,8 @@ class LongOnlyNextOpenExecutionPolicy:
         order: Order,
         execution_date: str,
         market_data,
+        bar: dict[str, object] | None = None,
+        remaining_liquidity: float | None = None,
         upper_bound: float,
         settled_cash: float,
         pending_proceeds: Sequence[PendingCashBucket],
@@ -1198,6 +2627,8 @@ class LongOnlyNextOpenExecutionPolicy:
             execution_date=execution_date,
             quantity=normalized_upper_bound,
             market_data=market_data,
+            bar=bar,
+            remaining_liquidity=remaining_liquidity,
             settled_cash=settled_cash,
             pending_proceeds=pending_proceeds,
             open_positions=open_positions,
@@ -1223,6 +2654,8 @@ class LongOnlyNextOpenExecutionPolicy:
                 execution_date=execution_date,
                 quantity=candidate,
                 market_data=market_data,
+                bar=bar,
+                remaining_liquidity=remaining_liquidity,
                 settled_cash=settled_cash,
                 pending_proceeds=pending_proceeds,
                 open_positions=open_positions,
@@ -1241,6 +2674,78 @@ class LongOnlyNextOpenExecutionPolicy:
                 high = mid - 1
         return float(best * self.lot_size)
 
+    def _required_maintenance_closeout_quantity(
+        self,
+        *,
+        order: Order,
+        execution_date: str,
+        market_data,
+        bar: dict[str, object] | None = None,
+        remaining_liquidity: float | None = None,
+        upper_bound: float,
+        settled_cash: float,
+        pending_proceeds: Sequence[PendingCashBucket],
+        open_positions: dict[str, float],
+        intraday_credit_used: float,
+        intraday_credit_limit: float,
+        margin_loan: float,
+        max_margin_loan: float,
+        trade_dates: Sequence[str],
+        settlement_lag: int,
+        long_maintenance_margin_ratio: float,
+        house_maintenance_margin_buffer_ratio: float,
+    ) -> float:
+        if upper_bound <= 0:
+            return 0.0
+        if not self._passes_maintenance_check_for_quantity(
+            order=order,
+            execution_date=execution_date,
+            quantity=float(upper_bound),
+            market_data=market_data,
+            bar=bar,
+            remaining_liquidity=remaining_liquidity,
+            settled_cash=settled_cash,
+            pending_proceeds=pending_proceeds,
+            open_positions=open_positions,
+            intraday_credit_used=intraday_credit_used,
+            intraday_credit_limit=intraday_credit_limit,
+            margin_loan=margin_loan,
+            max_margin_loan=max_margin_loan,
+            trade_dates=trade_dates,
+            settlement_lag=settlement_lag,
+            long_maintenance_margin_ratio=long_maintenance_margin_ratio,
+            house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+        ):
+            return float(upper_bound)
+
+        low = 0.0
+        high = float(upper_bound)
+        for _ in range(40):
+            candidate = (low + high) / 2.0
+            if self._passes_maintenance_check_for_quantity(
+                order=order,
+                execution_date=execution_date,
+                quantity=candidate,
+                market_data=market_data,
+                bar=bar,
+                remaining_liquidity=remaining_liquidity,
+                settled_cash=settled_cash,
+                pending_proceeds=pending_proceeds,
+                open_positions=open_positions,
+                intraday_credit_used=intraday_credit_used,
+                intraday_credit_limit=intraday_credit_limit,
+                margin_loan=margin_loan,
+                max_margin_loan=max_margin_loan,
+                trade_dates=trade_dates,
+                settlement_lag=settlement_lag,
+                long_maintenance_margin_ratio=long_maintenance_margin_ratio,
+                house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+            ):
+                high = candidate
+            else:
+                low = candidate
+        return float(high)
+
     def _passes_maintenance_check_for_quantity(
         self,
         *,
@@ -1248,6 +2753,8 @@ class LongOnlyNextOpenExecutionPolicy:
         execution_date: str,
         quantity: float,
         market_data,
+        bar: dict[str, object] | None = None,
+        remaining_liquidity: float | None = None,
         settled_cash: float,
         pending_proceeds: Sequence[PendingCashBucket],
         open_positions: dict[str, float],
@@ -1268,6 +2775,8 @@ class LongOnlyNextOpenExecutionPolicy:
                 execution_date=execution_date,
                 quantity=quantity,
                 market_data=market_data,
+                bar=bar,
+                remaining_liquidity=remaining_liquidity,
                 settled_cash=settled_cash,
                 pending_proceeds=pending_proceeds,
                 open_positions=open_positions,
@@ -1304,6 +2813,8 @@ class LongOnlyNextOpenExecutionPolicy:
         execution_date: str,
         quantity: float,
         market_data,
+        bar: dict[str, object] | None = None,
+        remaining_liquidity: float | None = None,
         settled_cash: float,
         pending_proceeds: Sequence[PendingCashBucket],
         open_positions: dict[str, float],
@@ -1314,26 +2825,28 @@ class LongOnlyNextOpenExecutionPolicy:
         trade_dates: Sequence[str],
         settlement_lag: int,
     ) -> tuple[float, tuple[PendingCashBucket, ...], dict[str, float], float, float]:
-        reference_price = self._coerce_reference_price(
+        execution_bar = (
+            bar
+            if bar is not None
+            else self._lookup_bar_on_date(symbol=order.symbol, trade_date=execution_date, market_data=market_data)
+        )
+        priced_execution = self._price_execution_from_depth(
             symbol=order.symbol,
-            bar=self._lookup_bar_on_date(symbol=order.symbol, trade_date=execution_date, market_data=market_data),
-        )
-        fill_price, _ = self.slippage_model.apply(
             side=order.side,
-            reference_price=reference_price,
-            quantity=1.0,
+            bar=execution_bar,
+            requested_quantity=quantity,
+            remaining_liquidity=remaining_liquidity,
+            limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
+            enforce_lot_size=False,
         )
-        gross_amount = float(quantity * fill_price)
-        fees = self.fee_model.estimate(notional=gross_amount)
-        taxes = self.tax_model.estimate(side=order.side, notional=gross_amount)
         return self._apply_fill_to_state(
             side=order.side,
             symbol=order.symbol,
             execution_date=execution_date,
             fill_quantity=quantity,
-            gross_amount=gross_amount,
-            fees=fees,
-            taxes=taxes,
+            gross_amount=priced_execution.gross_amount,
+            fees=priced_execution.fees,
+            taxes=priced_execution.taxes,
             settled_cash=settled_cash,
             pending_proceeds=pending_proceeds,
             open_positions=open_positions,
@@ -1478,19 +2991,29 @@ class LongOnlyNextOpenExecutionPolicy:
         max_maintenance_qty: float,
         house_maintenance_margin_buffer_ratio: float,
     ):
+        common_metadata = self._build_order_attempt_metadata(
+            order=order,
+            attempt=_ResolvedOrderAttempt(
+                order=order,
+                next_bar=next_bar,
+                execution_date=str(next_bar["trade_date"]),
+            ),
+            attempt_quantity=float(order.quantity),
+        )
+        common_metadata["next_bar_trade_date"] = str(next_bar["trade_date"])
         if order.side is ExecutionSide.SELL and max_position_qty <= 0:
             return build_execution_rejection(
                 order=order,
                 reason_code="no_position",
                 message="Sell order had no executable long position.",
-                metadata={"next_bar_trade_date": str(next_bar["trade_date"])},
+                metadata=common_metadata,
             )
         if max_liquidity_qty <= 0:
             return build_execution_rejection(
                 order=order,
                 reason_code="insufficient_liquidity",
                 message="Next bar liquidity could not satisfy the minimum lot.",
-                metadata={"next_bar_trade_date": str(next_bar["trade_date"])},
+                metadata=common_metadata,
             )
         if order.side is ExecutionSide.BUY and max_maintenance_qty <= 0:
             return build_execution_rejection(
@@ -1498,7 +3021,7 @@ class LongOnlyNextOpenExecutionPolicy:
                 reason_code="insufficient_maintenance_margin",
                 message="Order would breach the configured maintenance margin requirement.",
                 metadata={
-                    "next_bar_trade_date": str(next_bar["trade_date"]),
+                    **common_metadata,
                     "maintenance_margin_requirement": maintenance_requirement,
                     "maintenance_margin_excess": maintenance_excess,
                     "maintenance_margin_target_excess": maintenance_target_excess,
@@ -1510,7 +3033,7 @@ class LongOnlyNextOpenExecutionPolicy:
             reason_code="insufficient_cash",
             message="Buying power could not fund the minimum executable lot.",
             metadata={
-                "next_bar_trade_date": str(next_bar["trade_date"]),
+                **common_metadata,
                 "available_cash": settled_cash,
                 "settled_cash": settled_cash,
                 "pending_proceeds": pending_proceeds,
@@ -1557,6 +3080,15 @@ class LongOnlyNextOpenExecutionPolicy:
             reason_code=reason_code,
             message=message,
             metadata={
+                **self._build_order_attempt_metadata(
+                    order=order,
+                    attempt=_ResolvedOrderAttempt(
+                        order=order,
+                        next_bar=next_bar,
+                        execution_date=str(next_bar["trade_date"]),
+                    ),
+                    attempt_quantity=float(order.quantity),
+                ),
                 "next_bar_trade_date": str(next_bar["trade_date"]),
                 "filled_quantity": float(filled_quantity),
                 "unfilled_quantity": float(order.quantity - filled_quantity),
@@ -1599,6 +3131,30 @@ class LongOnlyNextOpenExecutionPolicy:
             run_spec=run_spec,
             override=self.house_maintenance_margin_buffer_ratio,
         )
+
+    def _maintenance_closeout_trigger_kind(
+        self,
+        *,
+        maintenance_excess: float,
+        maintenance_target_excess: float,
+        house_maintenance_margin_buffer_ratio: float,
+    ) -> str:
+        if (
+            house_maintenance_margin_buffer_ratio > 0
+            and maintenance_target_excess > 1e-9
+            and maintenance_excess >= -1e-9
+            and maintenance_excess + 1e-9 < maintenance_target_excess
+        ):
+            return "house_maintenance_buffer"
+        return "maintenance_margin_call"
+
+    def _closeout_target_shortfall(
+        self,
+        *,
+        maintenance_excess: float,
+        maintenance_target_excess: float,
+    ) -> float:
+        return float(max(0.0, maintenance_target_excess - maintenance_excess))
 
     def _build_forced_closeout_rejection(
         self,

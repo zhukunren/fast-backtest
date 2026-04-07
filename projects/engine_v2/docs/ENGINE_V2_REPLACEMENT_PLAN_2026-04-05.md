@@ -147,8 +147,10 @@ intent
 
 **正确边界**应是：
 
-- 核心结果只保存事实：orders、fills、ledger、positions_end、diagnostics
-- DataFrame、CSV、UI payload 全部从事实派生
+- 核心结果先保存事实：orders、fills、order_events、rejections、ledger、positions_end
+- diagnostics / DataFrame / CSV / UI payload 全部从事实派生
+
+这条边界在 `projects/engine_v2/` 独立子项目里已经有了最小落地证明：`RunResult` 现显式携带 `orders / fills / events / rejections / ledger / positions_end`，而 `execution_replay`、modify acknowledgment、forced-closeout 解释字段都只是这些事实的派生视图。
 
 ### 3.6 app/backtest/web/export 的边界仍然是在为核心缺少稳定领域事实擦屁股
 
@@ -560,8 +562,10 @@ class RunResult:
     request: EngineRequest
     orders: tuple[Order, ...]
     fills: tuple[Fill, ...]
+    events: tuple[OrderEvent, ...]
     ledger: tuple[DailyLedgerSnapshot, ...]
     positions_end: tuple[PositionLot, ...]
+    rejections: tuple[OrderRejection, ...]
     diagnostics: Mapping[str, Any]
 ```
 

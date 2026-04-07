@@ -53,6 +53,12 @@ def _make_order(
     symbol: str,
     side: ExecutionSide,
     quantity: float,
+    order_type: OrderType = OrderType.MARKET,
+    tif: TimeInForce = TimeInForce.DAY,
+    limit_price: float | None = None,
+    cancel_target_order_id: str | None = None,
+    replace_target_order_id: str | None = None,
+    modify_target_order_id: str | None = None,
     metadata: dict[str, object] | None = None,
 ) -> Order:
     return Order(
@@ -61,8 +67,12 @@ def _make_order(
         symbol=symbol,
         side=side,
         quantity=quantity,
-        order_type=OrderType.MARKET,
-        tif=TimeInForce.DAY,
+        order_type=order_type,
+        tif=tif,
+        limit_price=limit_price,
+        cancel_target_order_id=cancel_target_order_id,
+        replace_target_order_id=replace_target_order_id,
+        modify_target_order_id=modify_target_order_id,
         reason="unit_test",
         metadata=metadata or {},
     )
@@ -365,6 +375,1048 @@ def test_long_only_next_open_execution_policy_uses_side_specific_orderbook_pools
     assert result.fills[2].metadata["liquidity_pool"] == "ask_volume"
     assert result.fills[1].metadata["bar_liquidity_before"] == pytest.approx(3.0)
     assert result.fills[2].metadata["bar_liquidity_before"] == pytest.approx(3.0)
+
+
+def test_long_only_next_open_execution_policy_uses_bid_ask_prices_for_execution_reference() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.2, 10.4],
+                        "bid_price": [10.0, 9.8, 10.1],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(order_id="buy-book-price", trade_date="2024-01-02", symbol="AAA.SZ", side=ExecutionSide.BUY, quantity=10.0),
+        _make_order(order_id="sell-book-price", trade_date="2024-01-03", symbol="AAA.SZ", side=ExecutionSide.SELL, quantity=10.0),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [(fill.order_id, fill.price) for fill in result.fills] == [
+        ("buy-book-price", pytest.approx(10.2)),
+        ("sell-book-price", pytest.approx(10.1)),
+    ]
+    assert result.fills[0].metadata["reference_price_source"] == "ask_price"
+    assert result.fills[1].metadata["reference_price_source"] == "bid_price"
+
+
+def test_long_only_next_open_execution_policy_rolls_gtc_limit_until_price_crosses() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.5, 9.5],
+                        "bid_price": [10.0, 9.9, 9.3],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-cross",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [(fill.order_id, fill.trade_date, fill.quantity, fill.price, fill.fill_id) for fill in result.fills] == [
+        ("buy-gtc-cross", "2024-01-04", 10.0, pytest.approx(9.5), "buy-gtc-cross:fill:2"),
+    ]
+    assert result.rejections == ()
+    assert result.fills[0].metadata["execution_attempt_index"] == 2
+    assert result.fills[0].metadata["execution_attempt_count"] == 2
+    assert result.fills[0].metadata["attempted_execution_dates"] == ("2024-01-03", "2024-01-04")
+    assert result.fills[0].metadata["limit_price"] == pytest.approx(10.0)
+
+
+def test_long_only_next_open_execution_policy_rolls_gtc_limit_residual_across_bars() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 9.8, 9.7],
+                        "bid_price": [10.0, 9.6, 9.5],
+                        "volume": [1_000.0, 3.0, 3.0],
+                        "ask_volume": [1_000.0, 3.0, 3.0],
+                        "bid_volume": [1_000.0, 3.0, 3.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-queue",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=5.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [(fill.fill_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-queue:fill:1", "2024-01-03", 3.0),
+        ("buy-gtc-queue:fill:2", "2024-01-04", 2.0),
+    ]
+    assert result.rejections == ()
+    assert result.fills[0].metadata["attempted_execution_dates"] == ("2024-01-03",)
+    assert result.fills[1].metadata["attempted_execution_dates"] == ("2024-01-03", "2024-01-04")
+    assert result.fills[1].metadata["execution_attempt_index"] == 2
+    assert result.fills[1].metadata["bar_liquidity_before"] == pytest.approx(3.0)
+    assert result.fills[1].metadata["bar_liquidity_after"] == pytest.approx(1.0)
+
+
+def test_long_only_next_open_execution_policy_preserves_resting_gtc_priority_on_later_bar() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.8, 10.0],
+                        "bid_price": [10.0, 9.8, 9.8],
+                        "volume": [1_000.0, 10.0, 5.0],
+                        "ask_volume": [1_000.0, 10.0, 5.0],
+                        "bid_volume": [1_000.0, 10.0, 5.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-resting",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=4.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+        ),
+        _make_order(
+            order_id="buy-day-new",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=4.0,
+            metadata={"order_sequence": 0},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-resting", "2024-01-04", 4.0),
+        ("buy-day-new", "2024-01-04", 1.0),
+    ]
+    assert [item.reason_code for item in result.rejections] == ["partial_fill_volume_cap"]
+    assert result.fills[0].metadata["execution_attempt_index"] == 2
+    assert result.fills[0].metadata["priority_trade_date"] == "2024-01-02"
+    assert result.fills[0].metadata["resting_bar_count_before_attempt"] == 1
+    assert result.fills[1].metadata["priority_trade_date"] == "2024-01-03"
+    assert result.fills[1].metadata["bar_liquidity_before"] == pytest.approx(1.0)
+
+
+def test_long_only_next_open_execution_policy_expires_ioc_limit_when_not_marketable() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")],
+                        "open": [10.0, 10.0],
+                        "ask_price": [10.0, 10.5],
+                        "bid_price": [10.0, 9.5],
+                        "volume": [1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-ioc-expire",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.IOC,
+            limit_price=10.0,
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert result.fills == ()
+    assert [item.reason_code for item in result.rejections] == ["ioc_expired"]
+    assert result.rejections[0].metadata["observed_price"] == pytest.approx(10.5)
+    assert result.rejections[0].metadata["reference_price_source"] == "ask_price"
+
+
+def test_long_only_next_open_execution_policy_consumes_multi_level_depth_with_vwap_fill() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")],
+                        "open": [10.0, 10.0],
+                        "ask_price_1": [10.0, 10.0],
+                        "ask_volume_1": [1_000.0, 3.0],
+                        "ask_price_2": [10.0, 10.5],
+                        "ask_volume_2": [1_000.0, 3.0],
+                        "bid_price_1": [10.0, 9.8],
+                        "bid_volume_1": [1_000.0, 10.0],
+                        "volume": [1_000.0, 10.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03")),
+    )
+    orders = (
+        _make_order(order_id="buy-depth-vwap", trade_date="2024-01-02", symbol="AAA.SZ", side=ExecutionSide.BUY, quantity=5.0),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=1_000.0),
+    )
+
+    assert result.rejections == ()
+    assert [(fill.order_id, fill.quantity, fill.price) for fill in result.fills] == [
+        ("buy-depth-vwap", 5.0, pytest.approx(10.2)),
+    ]
+    assert result.fills[0].metadata["liquidity_pool"] == "ask_depth"
+    assert result.fills[0].metadata["reference_price_source"] == "ask_price_1"
+    assert result.fills[0].metadata["bar_liquidity_before"] == pytest.approx(6.0)
+    assert result.fills[0].metadata["bar_liquidity_after"] == pytest.approx(1.0)
+    assert len(result.fills[0].metadata["depth_levels_consumed"]) == 2
+
+
+def test_long_only_next_open_execution_policy_reprices_same_bar_queue_across_depth_levels() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")],
+                        "open": [10.0, 10.0],
+                        "ask_price_1": [10.0, 10.0],
+                        "ask_volume_1": [1_000.0, 2.0],
+                        "ask_price_2": [10.0, 10.5],
+                        "ask_volume_2": [1_000.0, 4.0],
+                        "bid_price_1": [10.0, 9.8],
+                        "bid_volume_1": [1_000.0, 10.0],
+                        "volume": [1_000.0, 10.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-depth-q1",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=3.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="buy-depth-q2",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=3.0,
+            metadata={"order_sequence": 2},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=1_000.0),
+    )
+
+    assert result.rejections == ()
+    assert [(fill.order_id, fill.quantity, fill.price) for fill in result.fills] == [
+        ("buy-depth-q1", 3.0, pytest.approx((2.0 * 10.0 + 1.0 * 10.5) / 3.0)),
+        ("buy-depth-q2", 3.0, pytest.approx(10.5)),
+    ]
+    assert result.fills[0].metadata["bar_liquidity_before"] == pytest.approx(6.0)
+    assert result.fills[0].metadata["bar_liquidity_after"] == pytest.approx(3.0)
+    assert result.fills[1].metadata["bar_liquidity_before"] == pytest.approx(3.0)
+    assert result.fills[1].metadata["reference_price_source"] == "ask_price_2"
+    assert result.fills[1].metadata["bar_liquidity_after"] == pytest.approx(0.0)
+
+
+def test_long_only_next_open_execution_policy_rejects_fok_when_full_size_is_unavailable() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")],
+                        "open": [10.0, 10.0],
+                        "ask_price_1": [10.0, 10.0],
+                        "ask_volume_1": [1_000.0, 3.0],
+                        "ask_price_2": [10.0, 10.1],
+                        "ask_volume_2": [1_000.0, 1.0],
+                        "bid_price_1": [10.0, 9.8],
+                        "bid_volume_1": [1_000.0, 10.0],
+                        "volume": [1_000.0, 10.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-fok-depth",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=5.0,
+            tif=TimeInForce.FOK,
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=1_000.0),
+    )
+
+    assert result.fills == ()
+    assert [item.reason_code for item in result.rejections] == ["fok_expired"]
+    assert result.rejections[0].metadata["max_fillable_quantity"] == pytest.approx(4.0)
+
+
+def test_long_only_next_open_execution_policy_replaces_pending_gtc_limit() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.5, 10.6, 10.4],
+                        "bid_price": [10.0, 9.8, 9.8, 10.2],
+                        "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-old",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+        ),
+        _make_order(
+            order_id="buy-gtc-new",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+            replace_target_order_id="buy-gtc-old",
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=1_000.0),
+    )
+
+    assert [(fill.order_id, fill.trade_date, fill.quantity, fill.fill_id) for fill in result.fills] == [
+        ("buy-gtc-new", "2024-01-05", 10.0, "buy-gtc-new:fill:2"),
+    ]
+    assert [event.event_type for event in result.events] == ["replace_acknowledged"]
+    assert result.events[0].order_id == "buy-gtc-new"
+    assert result.events[0].metadata["target_order_id"] == "buy-gtc-old"
+    assert result.events[0].metadata["lineage_path"] == ("buy-gtc-old", "buy-gtc-new")
+    assert [item.reason_code for item in result.rejections] == ["order_replaced"]
+    assert result.rejections[0].order_id == "buy-gtc-old"
+    assert result.rejections[0].metadata["replacement_order_id"] == "buy-gtc-new"
+    assert result.rejections[0].metadata["remaining_order_quantity"] == pytest.approx(10.0)
+    assert result.rejections[0].metadata["control_lineage_path"] == ("buy-gtc-old", "buy-gtc-new")
+    assert result.fills[0].metadata["lineage_root_order_id"] == "buy-gtc-old"
+    assert result.fills[0].metadata["lineage_parent_order_id"] == "buy-gtc-old"
+    assert result.fills[0].metadata["lineage_path"] == ("buy-gtc-old", "buy-gtc-new")
+
+
+def test_long_only_next_open_execution_policy_keeps_replace_lineage_chain() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                            pd.Timestamp("2024-01-06"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.7, 10.6, 10.4],
+                        "bid_price": [10.0, 9.8, 9.8, 9.8, 10.2],
+                        "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+        ),
+        _make_order(
+            order_id="buy-gtc-mid",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.2,
+            replace_target_order_id="buy-gtc-root",
+        ),
+        _make_order(
+            order_id="buy-gtc-leaf",
+            trade_date="2024-01-04",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+            replace_target_order_id="buy-gtc-mid",
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=1_000.0),
+    )
+
+    assert [event.order_id for event in result.events] == ["buy-gtc-mid", "buy-gtc-leaf"]
+    assert [event.event_type for event in result.events] == ["replace_acknowledged", "replace_acknowledged"]
+    assert result.events[1].metadata["lineage_path"] == ("buy-gtc-root", "buy-gtc-mid", "buy-gtc-leaf")
+    assert [item.order_id for item in result.rejections] == ["buy-gtc-root", "buy-gtc-mid"]
+    assert result.rejections[1].metadata["control_lineage_path"] == ("buy-gtc-root", "buy-gtc-mid", "buy-gtc-leaf")
+    assert result.fills[0].order_id == "buy-gtc-leaf"
+    assert result.fills[0].metadata["lineage_root_order_id"] == "buy-gtc-root"
+    assert result.fills[0].metadata["lineage_parent_order_id"] == "buy-gtc-mid"
+    assert result.fills[0].metadata["lineage_path"] == ("buy-gtc-root", "buy-gtc-mid", "buy-gtc-leaf")
+
+
+def test_long_only_next_open_execution_policy_modifies_pending_gtc_in_place() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 9.8, 10.1],
+                        "bid_price": [10.0, 9.6, 9.9],
+                        "volume": [1_000.0, 3.0, 10.0],
+                        "ask_volume": [1_000.0, 3.0, 10.0],
+                        "bid_volume": [1_000.0, 3.0, 10.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-target",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+        ),
+        _make_order(
+            order_id="modify-buy-gtc",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=8.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.2,
+            modify_target_order_id="buy-gtc-target",
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [(fill.order_id, fill.fill_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-target", "buy-gtc-target:fill:1", "2024-01-03", 3.0),
+        ("buy-gtc-target", "buy-gtc-target:fill:2", "2024-01-04", 5.0),
+    ]
+    assert [event.event_type for event in result.events] == ["modify_acknowledged"]
+    assert result.events[0].order_id == "modify-buy-gtc"
+    assert result.events[0].metadata["target_order_id"] == "buy-gtc-target"
+    assert result.events[0].metadata["previous_requested_quantity"] == pytest.approx(10.0)
+    assert result.events[0].metadata["new_requested_quantity"] == pytest.approx(8.0)
+    assert result.events[0].metadata["modify_priority_preserved"] is True
+    assert result.rejections == ()
+    assert result.fills[1].metadata["active_modify_action_order_id"] == "modify-buy-gtc"
+    assert result.fills[1].metadata["modify_revision_index"] == 1
+    assert result.fills[1].metadata["modify_revision_count"] == 1
+    assert result.fills[1].metadata["priority_trade_date"] == "2024-01-02"
+    assert result.fills[1].metadata["initial_order_requested_quantity"] == pytest.approx(10.0)
+    assert result.fills[1].metadata["order_requested_quantity"] == pytest.approx(8.0)
+    assert result.fills[1].metadata["filled_quantity"] == pytest.approx(5.0)
+
+
+def test_long_only_next_open_execution_policy_tracks_multiple_modify_revisions_before_cancel() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                            pd.Timestamp("2024-01-06"),
+                        ],
+                        "open": [10.0, 10.0, 10.15, 10.25, 10.4],
+                        "ask_price": [10.0, 10.0, 10.15, 10.25, 10.4],
+                        "bid_price": [10.0, 9.9, 10.0, 10.1, 10.2],
+                        "volume": [1_000.0, 4.0, 3.0, 1.0, 10.0],
+                        "ask_volume": [1_000.0, 4.0, 3.0, 1.0, 10.0],
+                        "bid_volume": [1_000.0, 4.0, 3.0, 1.0, 10.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-target",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=12.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="modify-buy-gtc-1",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=11.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.2,
+            modify_target_order_id="buy-gtc-target",
+            metadata={"order_sequence": 2},
+        ),
+        _make_order(
+            order_id="modify-buy-gtc-2",
+            trade_date="2024-01-04",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=9.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.3,
+            modify_target_order_id="buy-gtc-target",
+            metadata={"order_sequence": 3},
+        ),
+        _make_order(
+            order_id="cancel-buy-gtc",
+            trade_date="2024-01-05",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=0.0,
+            cancel_target_order_id="buy-gtc-target",
+            metadata={"order_sequence": 4},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-target", "2024-01-03", 4.0),
+        ("buy-gtc-target", "2024-01-04", 3.0),
+        ("buy-gtc-target", "2024-01-05", 1.0),
+    ]
+    assert [event.event_type for event in result.events] == [
+        "modify_acknowledged",
+        "modify_acknowledged",
+        "cancel_acknowledged",
+    ]
+    assert [item.reason_code for item in result.rejections] == ["order_cancelled"]
+    assert result.events[0].metadata["queue_sequence"] == 2
+    assert result.events[0].metadata["modify_revision_index"] == 1
+    assert result.events[0].metadata["modify_quantity_delta"] == pytest.approx(-1.0)
+    assert result.events[1].metadata["queue_sequence"] == 3
+    assert result.events[1].metadata["modify_revision_index"] == 2
+    assert result.events[1].metadata["modify_limit_price_delta"] == pytest.approx(0.1)
+    assert result.fills[1].metadata["active_modify_action_order_id"] == "modify-buy-gtc-1"
+    assert result.fills[1].metadata["modify_revision_index"] == 1
+    assert result.fills[2].metadata["active_modify_action_order_id"] == "modify-buy-gtc-2"
+    assert result.fills[2].metadata["modify_revision_index"] == 2
+    assert result.fills[2].metadata["order_requested_quantity"] == pytest.approx(9.0)
+    cancel_event = result.events[2]
+    assert cancel_event.metadata["queue_sequence"] == 4
+    assert cancel_event.metadata["control_action_sequence"] == 4
+    assert cancel_event.metadata["target_requested_quantity"] == pytest.approx(9.0)
+    assert cancel_event.metadata["remaining_target_quantity"] == pytest.approx(1.0)
+    cancel_rejection = result.rejections[0]
+    assert cancel_rejection.metadata["control_action_sequence"] == 4
+    assert cancel_rejection.metadata["order_requested_quantity"] == pytest.approx(9.0)
+    assert cancel_rejection.metadata["remaining_order_quantity"] == pytest.approx(1.0)
+
+
+def test_long_only_next_open_execution_policy_applies_same_day_modify_before_replace_terminal_state() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.2, 10.4],
+                        "bid_price": [10.0, 9.8, 10.0, 10.1],
+                        "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="modify-buy-gtc-root",
+            trade_date="2024-01-04",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=8.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.25,
+            modify_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+        _make_order(
+            order_id="buy-gtc-replacement",
+            trade_date="2024-01-04",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=7.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 3},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [event.event_type for event in result.events] == [
+        "modify_acknowledged",
+        "replace_acknowledged",
+    ]
+    modify_event, replace_event = result.events
+    assert modify_event.metadata["target_lineage_path"] == ("buy-gtc-root",)
+    assert replace_event.order_id == "buy-gtc-replacement"
+    assert replace_event.metadata["target_requested_quantity"] == pytest.approx(8.0)
+    assert replace_event.metadata["remaining_target_quantity"] == pytest.approx(8.0)
+    assert replace_event.metadata["control_action_sequence"] == 3
+    assert [item.reason_code for item in result.rejections] == ["order_replaced"]
+    assert result.rejections[0].metadata["order_requested_quantity"] == pytest.approx(8.0)
+    assert result.rejections[0].metadata["remaining_order_quantity"] == pytest.approx(8.0)
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-replacement", "2024-01-05", 7.0),
+    ]
+    assert result.fills[0].metadata["lineage_path"] == ("buy-gtc-root", "buy-gtc-replacement")
+
+
+def test_long_only_next_open_execution_policy_modifies_replacement_leaf_with_root_priority() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.6, 10.4],
+                        "bid_price": [10.0, 9.8, 9.9, 10.1],
+                        "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="buy-gtc-leaf",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=9.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.3,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+        _make_order(
+            order_id="modify-buy-gtc-leaf",
+            trade_date="2024-01-04",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=6.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+            modify_target_order_id="buy-gtc-leaf",
+            metadata={"order_sequence": 3},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [event.event_type for event in result.events] == [
+        "replace_acknowledged",
+        "modify_acknowledged",
+    ]
+    assert result.events[1].metadata["target_order_id"] == "buy-gtc-leaf"
+    assert result.events[1].metadata["target_lineage_path"] == ("buy-gtc-root", "buy-gtc-leaf")
+    assert result.events[1].metadata["priority_trade_date"] == "2024-01-03"
+    assert result.events[1].metadata["priority_sequence"] == 2
+    assert [item.reason_code for item in result.rejections] == ["order_replaced"]
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-leaf", "2024-01-05", 6.0),
+    ]
+    assert result.fills[0].metadata["active_modify_action_order_id"] == "modify-buy-gtc-leaf"
+    assert result.fills[0].metadata["modify_revision_index"] == 1
+    assert result.fills[0].metadata["priority_trade_date"] == "2024-01-03"
+    assert result.fills[0].metadata["lineage_path"] == ("buy-gtc-root", "buy-gtc-leaf")
+    assert result.fills[0].metadata["order_requested_quantity"] == pytest.approx(6.0)
+
+
+def test_long_only_next_open_execution_policy_ignores_modify_target_on_replaced_ancestor() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                            pd.Timestamp("2024-01-05"),
+                        ],
+                        "open": [10.0, 10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.6, 10.6, 10.4],
+                        "bid_price": [10.0, 9.8, 9.9, 10.1],
+                        "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-root",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="buy-gtc-leaf",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=9.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.5,
+            replace_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 2},
+        ),
+        _make_order(
+            order_id="modify-stale-root",
+            trade_date="2024-01-04",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=8.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.6,
+            modify_target_order_id="buy-gtc-root",
+            metadata={"order_sequence": 3},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert [event.event_type for event in result.events] == ["replace_acknowledged"]
+    assert [item.reason_code for item in result.rejections] == ["order_replaced"]
+    assert [(fill.order_id, fill.trade_date, fill.quantity) for fill in result.fills] == [
+        ("buy-gtc-leaf", "2024-01-05", 9.0),
+    ]
+    assert result.fills[0].metadata.get("active_modify_action_order_id") is None
+
+
+def test_long_only_next_open_execution_policy_cancels_pending_gtc_limit() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.5, 9.5],
+                        "bid_price": [10.0, 9.8, 9.3],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-gtc-cancelled",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            order_type=OrderType.LIMIT,
+            tif=TimeInForce.GTC,
+            limit_price=10.0,
+        ),
+        _make_order(
+            order_id="cancel-buy-gtc",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=0.0,
+            order_type=OrderType.MARKET,
+            tif=TimeInForce.DAY,
+            cancel_target_order_id="buy-gtc-cancelled",
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=1_000.0),
+    )
+
+    assert result.fills == ()
+    assert [event.event_type for event in result.events] == ["cancel_acknowledged"]
+    assert result.events[0].order_id == "cancel-buy-gtc"
+    assert result.events[0].metadata["target_order_id"] == "buy-gtc-cancelled"
+    assert result.events[0].metadata["remaining_target_quantity"] == pytest.approx(10.0)
+    assert [item.reason_code for item in result.rejections] == ["order_cancelled"]
+    assert result.rejections[0].order_id == "buy-gtc-cancelled"
+    assert result.rejections[0].metadata["control_action_order_id"] == "cancel-buy-gtc"
+    assert result.rejections[0].metadata["remaining_order_quantity"] == pytest.approx(10.0)
 
 
 def test_long_only_next_open_execution_policy_uses_pending_sell_proceeds_as_buying_power() -> None:
@@ -918,6 +1970,63 @@ def test_long_only_next_open_execution_policy_forces_maintenance_liquidation_on_
     assert forced_fill.metadata["pending_proceeds_after"] == pytest.approx(40.0)
 
 
+def test_long_only_next_open_execution_policy_distinguishes_house_buffer_closeout_trigger() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 7.5],
+                        "close": [10.0, 10.0, 7.5],
+                        "volume": [10_000.0, 10_000.0, 10_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-house-buffer-closeout",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=20.0,
+            metadata={"order_sequence": 1},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(
+            initial_cash=125.0,
+            max_margin_loan=75.0,
+            long_maintenance_margin_ratio=0.5,
+            house_maintenance_margin_buffer_ratio=0.25,
+        ),
+    )
+
+    assert [(fill.order_id, fill.quantity) for fill in result.fills] == [
+        ("buy-house-buffer-closeout", 20.0),
+        ("forced-maintenance:2024-01-04:AAA.SZ:sell:1", 4.0),
+    ]
+    assert result.rejections == ()
+    forced_fill = result.fills[1]
+    assert forced_fill.metadata["closeout_reason"] == "maintenance_margin_call"
+    assert forced_fill.metadata["closeout_trigger_kind"] == "house_maintenance_buffer"
+    assert forced_fill.metadata["closeout_target_shortfall_before"] == pytest.approx(18.75)
+    assert forced_fill.metadata["maintenance_margin_excess_before"] == pytest.approx(0.0)
+    assert forced_fill.metadata["maintenance_margin_target_excess_before"] == pytest.approx(18.75)
+    assert forced_fill.metadata["maintenance_margin_excess_after"] == pytest.approx(15.0)
+    assert forced_fill.metadata["maintenance_margin_target_excess_after"] == pytest.approx(15.0)
+
+
 def test_long_only_next_open_execution_policy_emits_rejection_when_forced_maintenance_closeout_is_untradable() -> None:
     market_data = MarketDataBundle(
         prices=PricePanel(
@@ -964,6 +2073,83 @@ def test_long_only_next_open_execution_policy_emits_rejection_when_forced_mainte
     assert rejection.metadata["remaining_closeout_quantity"] == pytest.approx(5.0)
     assert rejection.metadata["maintenance_margin_requirement_before"] == pytest.approx(80.0)
     assert rejection.metadata["maintenance_margin_excess_before"] == pytest.approx(-20.0)
+
+
+def test_long_only_next_open_execution_policy_prioritizes_largest_maintenance_burden_closeout() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [5.0, 5.0, 4.0],
+                        "close": [5.0, 5.0, 4.0],
+                        "volume": [10_000.0, 10_000.0, 10_000.0],
+                    }
+                ),
+                "ZZZ.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [20.0, 20.0, 18.0],
+                        "close": [20.0, 20.0, 18.0],
+                        "volume": [10_000.0, 10_000.0, 10_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="buy-small-burden",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=20.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="buy-large-burden",
+            trade_date="2024-01-02",
+            symbol="ZZZ.SZ",
+            side=ExecutionSide.BUY,
+            quantity=20.0,
+            metadata={"order_sequence": 2},
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(
+            initial_cash=100.0,
+            max_margin_loan=400.0,
+            long_maintenance_margin_ratio=0.2,
+        ),
+    )
+
+    assert [(fill.order_id, fill.quantity) for fill in result.fills] == [
+        ("buy-small-burden", 20.0),
+        ("buy-large-burden", 20.0),
+        ("forced-maintenance:2024-01-04:ZZZ.SZ:sell:1", 14.0),
+    ]
+    assert result.rejections == ()
+    forced_fill = result.fills[2]
+    assert forced_fill.metadata["closeout_candidate_rank"] == 1
+    assert forced_fill.metadata["closeout_candidate_count"] == 2
+    assert forced_fill.metadata["closeout_maintenance_burden_before"] == pytest.approx(72.0)
+    assert forced_fill.metadata["position_quantity_before"] == pytest.approx(20.0)
+    assert forced_fill.metadata["unfilled_quantity"] == pytest.approx(0.0)
+    assert forced_fill.metadata["maintenance_margin_requirement_after"] == pytest.approx(37.6)
+    assert forced_fill.metadata["maintenance_margin_excess_after"] == pytest.approx(2.4)
 
 
 def test_long_short_next_open_execution_policy_blocks_short_proceeds_from_buying_power() -> None:
@@ -1190,6 +2376,267 @@ def test_long_short_next_open_execution_policy_forces_buy_to_cover_on_margin_cal
     assert forced_fill.metadata["short_position_quantity_after"] == pytest.approx(10.0)
     assert forced_fill.metadata["held_short_proceeds_after"] == pytest.approx(100.0)
     assert forced_fill.metadata["available_cash_after"] == pytest.approx(80.0)
+
+
+def test_long_short_next_open_execution_policy_emits_short_maintenance_closeout_insufficient_cash() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 100.0],
+                        "close": [10.0, 10.0, 100.0],
+                        "volume": [10_000.0, 10_000.0, 10_000.0],
+                        "short_borrow_available": [100.0, 100.0, 100.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="short-maint-insufficient-cash",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.SHORT_SELL,
+            quantity=1.0,
+        ),
+    )
+
+    result = LongShortNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(
+            initial_cash=10.0,
+            short_maintenance_margin_ratio=0.9,
+        ),
+    )
+
+    assert [(fill.order_id, fill.quantity) for fill in result.fills] == [("short-maint-insufficient-cash", 1.0)]
+    assert [item.reason_code for item in result.rejections] == ["forced_closeout_insufficient_cash"]
+    rejection = result.rejections[0]
+    assert rejection.metadata["closeout_reason"] == "maintenance_margin_call"
+    assert rejection.metadata["required_closeout_quantity"] == pytest.approx(1.0)
+    assert rejection.metadata["remaining_closeout_quantity"] == pytest.approx(1.0)
+    assert rejection.metadata["covering_power_before"] == pytest.approx(20.0)
+
+
+def test_long_short_next_open_execution_policy_emits_short_maintenance_closeout_unresolved() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 11.0],
+                        "close": [10.0, 10.0, 11.0],
+                        "volume": [10_000.0, 10_000.0, 10_000.0],
+                        "short_borrow_available": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="short-maint-unresolved",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.SHORT_SELL,
+            quantity=200.0,
+        ),
+    )
+
+    result = LongShortNextOpenExecutionPolicy(lot_size=100).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(
+            initial_cash=1050.0,
+            short_maintenance_margin_ratio=0.5,
+        ),
+    )
+
+    assert [(fill.order_id, fill.quantity) for fill in result.fills] == [("short-maint-unresolved", 200.0)]
+    assert [item.reason_code for item in result.rejections] == ["forced_closeout_unresolved"]
+    rejection = result.rejections[0]
+    assert rejection.metadata["closeout_reason"] == "maintenance_margin_call"
+    assert rejection.metadata["required_closeout_quantity"] == pytest.approx(45.4545454544)
+    assert rejection.metadata["remaining_closeout_quantity"] == pytest.approx(45.4545454544)
+    assert rejection.metadata["short_position_quantity_before"] == pytest.approx(200.0)
+
+
+def test_long_short_next_open_execution_policy_tracks_depth_and_house_buffer_during_forced_closeout() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 20.0],
+                        "close": [10.0, 10.0, 20.0],
+                        "ask_price_1": [10.0, 10.0, 20.0],
+                        "ask_volume_1": [1_000.0, 1_000.0, 100.0],
+                        "ask_price_2": [10.0, 10.0, 25.0],
+                        "ask_volume_2": [1_000.0, 1_000.0, 100.0],
+                        "bid_price_1": [10.0, 10.0, 19.5],
+                        "bid_volume_1": [1_000.0, 1_000.0, 1_000.0],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "short_borrow_available": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="short-maint-depth",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.SHORT_SELL,
+            quantity=200.0,
+        ),
+    )
+
+    result = LongShortNextOpenExecutionPolicy(lot_size=100).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(
+            initial_cash=1_600.0,
+            short_maintenance_margin_ratio=0.5,
+            house_maintenance_margin_buffer_ratio=0.25,
+        ),
+    )
+
+    assert [(fill.order_id, fill.quantity) for fill in result.fills] == [
+        ("short-maint-depth", 200.0),
+        ("forced-maintenance:2024-01-04:AAA.SZ:buy_to_cover:1", 100.0),
+    ]
+    assert [item.reason_code for item in result.rejections] == ["forced_closeout_insufficient_cash"]
+    forced_fill = result.fills[1]
+    assert forced_fill.metadata["liquidity_pool"] == "ask_depth"
+    assert forced_fill.metadata["house_maintenance_margin_buffer_ratio"] == pytest.approx(0.25)
+    assert forced_fill.metadata["closeout_executable_quantity_before"] == pytest.approx(100.0)
+    assert forced_fill.metadata["closeout_cash_gap_before"] == pytest.approx(100.0)
+    assert forced_fill.metadata["closeout_status_after"] == "partial"
+    assert len(forced_fill.metadata["depth_levels_consumed"]) == 1
+    assert forced_fill.metadata["depth_levels_consumed"][0]["price_source"] == "ask_price_1"
+
+
+def test_long_short_next_open_execution_policy_mixes_short_cover_and_long_liquidation_during_margin_call() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 30.0],
+                        "close": [10.0, 10.0, 30.0],
+                        "ask_price": [10.0, 10.0, 30.0],
+                        "bid_price": [10.0, 10.0, 29.5],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "short_borrow_available": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+                "BBB.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 10.0, 10.0],
+                        "close": [10.0, 10.0, 10.0],
+                        "ask_price": [10.0, 10.0, 10.5],
+                        "bid_price": [10.0, 10.0, 10.0],
+                        "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+                        "volume": [1_000.0, 1_000.0, 1_000.0],
+                        "short_borrow_available": [1_000.0, 1_000.0, 1_000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(
+            order_id="mixed-long",
+            trade_date="2024-01-02",
+            symbol="BBB.SZ",
+            side=ExecutionSide.BUY,
+            quantity=1.0,
+            metadata={"order_sequence": 1},
+        ),
+        _make_order(
+            order_id="mixed-short",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.SHORT_SELL,
+            quantity=5.0,
+            metadata={"order_sequence": 2},
+        ),
+    )
+
+    result = LongShortNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(
+            initial_cash=100.0,
+            long_maintenance_margin_ratio=0.5,
+            short_maintenance_margin_ratio=0.5,
+            house_maintenance_margin_buffer_ratio=0.25,
+        ),
+    )
+
+    assert [(fill.order_id, fill.symbol, fill.side, fill.quantity) for fill in result.fills] == [
+        ("mixed-long", "BBB.SZ", ExecutionSide.BUY, 1.0),
+        ("mixed-short", "AAA.SZ", ExecutionSide.SHORT_SELL, 5.0),
+        ("forced-maintenance:2024-01-04:AAA.SZ:buy_to_cover:1", "AAA.SZ", ExecutionSide.BUY_TO_COVER, 4.0),
+        ("forced-maintenance:2024-01-04:BBB.SZ:sell:2", "BBB.SZ", ExecutionSide.SELL, 1.0),
+        ("forced-maintenance:2024-01-04:AAA.SZ:buy_to_cover:3", "AAA.SZ", ExecutionSide.BUY_TO_COVER, 1.0),
+    ]
+    assert result.rejections == ()
+    first_cover = result.fills[2]
+    long_closeout = result.fills[3]
+    final_cover = result.fills[4]
+    assert first_cover.metadata["closeout_candidate_rank"] == 1
+    assert first_cover.metadata["closeout_candidate_count"] == 2
+    assert first_cover.metadata["closeout_trigger_kind"] == "maintenance_margin_call"
+    assert first_cover.metadata["closeout_target_shortfall_before"] == pytest.approx(100.0)
+    assert first_cover.metadata["closeout_executable_quantity_before"] == pytest.approx(4.0)
+    assert first_cover.metadata["closeout_cash_gap_before"] == pytest.approx(1.0)
+    assert first_cover.metadata["closeout_status_after"] == "partial"
+    assert long_closeout.metadata["closeout_candidate_rank"] == 2
+    assert long_closeout.metadata["closeout_candidate_count"] == 2
+    assert long_closeout.metadata["pending_proceeds_after"] == pytest.approx(10.0)
+    assert long_closeout.metadata["closeout_target_shortfall_before"] == pytest.approx(25.0)
+    assert long_closeout.metadata["closeout_status_after"] == "partial"
+    assert final_cover.metadata["closeout_candidate_rank"] == 1
+    assert final_cover.metadata["closeout_candidate_count"] == 1
+    assert final_cover.metadata["closeout_target_shortfall_before"] == pytest.approx(18.75)
+    assert final_cover.metadata["closeout_status_after"] == "resolved"
 
 
 def test_long_short_next_open_execution_policy_shares_borrow_capacity_across_same_bar_queue() -> None:
