@@ -457,7 +457,7 @@ python -m pytest tests/test_run_modes.py tests/test_web_session_exports.py web/t
 当前完成记录（Step 5 / Historical docs cleanup）：
 
 - 已清理 `CLAUDE.md`、`README.md`、`docs/README.md`、`docs/architecture/README.md`、`docs/architecture/CURRENT_ARCHITECTURE.md`、`docs/validation/pydantic.md` 中残留的旧 `MemoryStore/store` 口径，统一收敛为 `RuntimeCache` / 显式结果对象表述
-- 已同步清理 `docs/architecture/REFACTOR_SUMMARY_2026-03-09.md`、`docs/architecture/refactor_roadmap_p1_p3.md`、`docs/architecture/REFACTOR_ROADMAP_2026-03-20.md`、`docs/code_review.md`、`docs/AI驱动量化策略迭代优化系统_金工研究报告.md` 中的历史缓存命名与旧 API 表述
+- 已同步清理 `docs/architecture/REFACTOR_SUMMARY_2026-03-09.md`、`docs/architecture/refactor_roadmap_p1_p3.md`、`docs/architecture/REFACTOR_ROADMAP_2026-03-20.md`、`docs/archive/reviews/code_review.md`、`docs/archive/reports/AI驱动量化策略迭代优化系统_金工研究报告.md` 中的历史缓存命名与旧 API 表述
 - 文档侧当前仅保留 `docs/architecture/REMEDIATION_EXECUTION_PLAN_2026-04-02.md` 继续作为修复执行记录提及旧命名；其余现行/历史文档已切到新口径
 
 Step 5 验证：

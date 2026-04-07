@@ -1,0 +1,1035 @@
+# Engine V2 / V1 基线对照与差异归因
+
+**文档状态**: active  
+**创建日期**: 2026-04-05  
+**目标**: 为 `projects/engine_v2/` 选择可复现 baseline cases，明确哪些行为应与 V1 保持语义对齐，哪些行为属于 V2 的有意升级。
+
+---
+
+## 1. 结论先行
+
+当前结论很明确：
+
+1. V2 已经具备最小可运行链，可以开始做小型 V1/V2 对照
+2. V2 已经完成新一轮 broker 级资金语义硬化：execution-aware sizing、reserved cash 元数据、账本可见的 frozen cash / release、pending proceeds / buying power / intraday_credit_headroom / margin_loan / margin_headroom / maintenance_margin_requirement / maintenance_margin_excess、公共 settlement lag / max_margin_loan / margin_interest_daily_rate / intraday_credit_limit / margin_buffer_ratio / long_maintenance_margin_ratio / short_maintenance_margin_ratio / house_maintenance_margin_buffer_ratio / short_borrow_daily_rate / short_borrow_rate_tiers、shared bar liquidity queue、side-specific bid/ask orderbook pools、cash/volume/position-limit partial fill、maintenance-margin checks、house maintenance buffer、later-date forced liquidation、forced-closeout residual rejection、explicit `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` cases、short-side house maintenance buffer、minimal short borrow/collateral 语义、cross-day locate lifecycle、locate recall、borrow pricing tiers、trade-log / diagnostics metadata passthrough、结构化 rejection
+3. 现阶段最有价值的下一步，不是主项目 adapter 接入，而是继续补 **更完整的 broker 级资金语义**
+4. 原因不是“接口还不够多”，而是“钱和成交语义还不够硬”
+
+换句话说，V2 当前最大的剩余风险不在入口层，而在：
+
+- richer borrow / residual forced closeout / house-rule consistency
+- partial fill / queue / orderbook depth 的剩余细节
+- corporate action
+- 更细的拒单与成交回报
+- 更真实的 portfolio sizing 与 execution/accounting 一致性
+
+如果现在过早做主项目 adapter，会把“最小可运行链”误包装成“可替换主链内核”，收益很低，误导风险很高。
+
+---
+
+## 2. 已落盘的 baseline cases
+
+基线用例已落盘在（当前共 28 个）：
+
+- `projects/engine_v2/tests/baseline_cases.py`
+- `projects/engine_v2/tests/test_v1_v2_baselines.py`
+
+运行方式：
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
+```
+
+---
+
+## 3. Case 清单
+
+### Case A - `baseline_topn_next_open_hold`
+
+**目标**
+
+- 对齐 V1 的最小 TopN + next_open 持有语义
+
+**V1 参考**
+
+- `tests/test_signal_processor_topn.py`
+- `tests/test_net_value_positions_next_open.py`
+
+**V2 关注点**
+
+- legacy signal adapter 能否把旧 `direction/score` 流转成 intent
+- portfolio 能否给出稳定 TopN 结果
+- execution 能否按 next_open 成交
+- accounting/analytics 能否得到稳定 equity 终值
+
+**当前期望**
+
+- 这是一个 **expected_parity** case
+- V2 终值应稳定为 `12000.0`
+- 不应出现 rejection
+
+---
+
+### Case B - `baseline_buy_sell_with_costs`
+
+**目标**
+
+- 对齐 V1 在 slippage 成本口径上的最小 round-trip 语义
+
+**V1 参考**
+
+- `tests/test_broker_slippage_cost.py`
+- `tests/test_execution_semantics.py`
+
+**V2 关注点**
+
+- slippage 是否只体现在成交价中，而不是重复扣减
+- buy/sell round-trip 后的现金终值是否稳定
+
+**当前期望**
+
+- 这是一个 **expected_parity** case
+- V2 终值应稳定为 `99.0`
+- 不应出现 rejection
+
+---
+
+### Case C - `baseline_structured_rejections_upgrade`
+
+**目标**
+
+- 明确哪些行为不应追求“和 V1 一模一样”，而应该被视为 V2 的语义升级
+
+**V1 参考**
+
+- `tests/test_require_next_bar.py`
+- `tests/test_signal_processor_topn.py`
+
+**V2 关注点**
+
+- portfolio 层现金不足时是否给出显式 rejection
+- execution 层无量/无 next bar 时是否给出显式 rejection
+- diagnostics 是否能把 rejection 回传给上层
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应显式输出：
+  - `insufficient_cash`
+  - `no_volume`
+- 终值应稳定为 `1000.0`
+
+---
+
+### Case D - `baseline_partial_fill_cash_limit`
+
+**目标**
+
+- 对齐 V1 在“现金不足时按最大可负担数量 partial fill”的最小语义
+
+**V1 参考**
+
+- `tests/test_broker_slippage_cost.py`
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- execution 内部现金账本是否能限制 buy fill
+- partial fill 后是否保留正确现金余额
+- 是否显式输出 `partial_fill_cash_limit`
+
+**当前期望**
+
+- 这是一个 **expected_parity** case
+- V2 终值应稳定为 `909.1`
+- 应显式输出：
+  - `partial_fill_cash_limit`
+
+---
+
+### Case E - `baseline_partial_fill_volume_cap`
+
+**目标**
+
+- 覆盖“流动性上限导致 partial fill”的细粒度成交语义
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- next_open bar 的 volume cap 是否能限制 fill quantity
+- partial sell 后 accounting 是否能保留剩余仓位并正确估值
+- diagnostics 是否能回传 `partial_fill_volume_cap`
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 终值应稳定为 `200.0`
+- 应显式输出：
+  - `partial_fill_volume_cap`
+
+---
+
+### Case F - `baseline_pending_proceeds_same_day_reuse`
+
+**目标**
+
+- 覆盖“同日卖出待回款可供后续买单复用”的最小 buying power 语义
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+- `tests/test_execution_semantics.py`
+
+**V2 关注点**
+
+- execution 是否会把 sell fill 先记为 `pending_proceeds` 而不是立即并入 settled cash
+- 后续同 execution date 的 buy order 是否仍可复用这部分 buying power
+- accounting 是否能在次一交易日把剩余 pending proceeds 结转回 settled cash
+
+**当前期望**
+
+- 这是一个 **expected_parity** case
+- V2 应完成 3 笔 fills：`10 -> 10 -> 15`
+- 终值应稳定为 `230.0`
+
+---
+
+### Case G - `baseline_pending_proceeds_carry_at_run_end`
+
+**目标**
+
+- 覆盖“run 结束时仍存在未结转卖出待回款”的账本口径
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- final day sell fill 后，`pending_proceeds` 是否留在 ledger，而不是被错误并入 settled cash
+- equity 是否仍把这部分未结转资金计入组合权益
+- diagnostics / baseline 是否能稳定冻结这一差异
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 终值应稳定为 `120.0`
+- `ledger[-1].pending_proceeds` 应稳定为 `120.0`
+
+---
+
+### Case H - `baseline_multi_order_cash_chain_partial_fill`
+
+**目标**
+
+- 覆盖“同日多订单按顺序耗尽 buying power，后续订单发生 partial fill”的多订单互动语义
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+- `tests/test_broker_slippage_cost.py`
+
+**V2 关注点**
+
+- execution order sequence 是否决定多订单现金链
+- 第一笔买单占用 buying power 后，第二笔买单是否按剩余 buying power partial fill
+- baseline 是否能稳定冻结 `8 -> 2` 的 fill 结果
+
+**当前期望**
+
+- 这是一个 **expected_parity** case
+- V2 应显式输出：
+  - `partial_fill_cash_limit`
+- fills 应稳定为：`8.0`、`2.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case I - `baseline_settlement_lag_two_day_carry`
+
+**目标**
+
+- 覆盖公共 `RunSpec.sell_cash_settlement_lag` 对 execution/accounting 结算路径的统一约束
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- sell fill 后资金是否先保留在 `pending_proceeds`
+- 两个交易日 lag 内，ledger 是否保持 `cash` 与 `pending_proceeds` 的正确拆分
+- baseline 是否能冻结“期末仍未完成结转”的结果
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 终值应稳定为 `120.0`
+- `ledger[-1].pending_proceeds` 应稳定为 `120.0`
+
+---
+
+### Case J - `baseline_shared_bar_liquidity_queue`
+
+**目标**
+
+- 覆盖“同一 execution bar 的多个订单共享同一 symbol 流动性池”的最小 queue 语义
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- `order_sequence` 是否决定同 bar 队列顺序
+- 前序订单消耗流动性后，后序订单是否只能吃剩余 bar capacity
+- diagnostics / baseline 是否能稳定冻结 `3 -> 2` 的 fill 结果
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应显式输出：
+  - `partial_fill_volume_cap`
+- fills 应稳定为：`3.0`、`2.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case K - `baseline_partial_fill_position_limit`
+
+**目标**
+
+- 覆盖“卖单超出可卖 long position 时按持仓上限 partial fill”的最小 broker 语义
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- execution 是否会用当前 open position 限制 sell fill quantity
+- fill metadata 是否能暴露 position before/after
+- diagnostics 是否能显式输出 `partial_fill_position_limit`
+
+**当前期望**
+
+- 这是一个 **expected_parity** case
+- V2 应显式输出：
+  - `partial_fill_position_limit`
+- fills 应稳定为：`10.0`、`10.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case L - `baseline_margin_loan_buying_power`
+
+**目标**
+
+- 覆盖“初始现金不足但在配置化融资额度内仍可完成买单”的最小 margin buying-power 语义
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- `RunSpec.max_margin_loan` 是否能扩展 execution/accounting 的可用资金边界
+- ledger 是否能显式保留 `margin_loan` 与 `margin_headroom`
+- baseline 是否能冻结“持仓市值 > 现金，权益仍保持正确”的结果
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 1 笔 fill：`15.0`
+- `ledger[-1].margin_loan` 应稳定为 `50.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case M - `baseline_margin_interest_accrual`
+
+**目标**
+
+- 覆盖“融资余额会按日累计 financing cost，并压缩后续权益”的最小账本语义
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- `RunSpec.margin_interest_daily_rate` 是否能驱动日级融资成本累计
+- realized pnl / equity 是否会把这部分 financing cost 计入结果
+- baseline 是否能稳定冻结融资成本的复利累计结果
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 1 笔 fill：`15.0`
+- `ledger[-1].margin_loan` 应稳定为 `66.55`
+- 终值应稳定为 `83.45`
+
+---
+
+### Case N - `baseline_intraday_credit_same_day_chain`
+
+**目标**
+
+- 覆盖“日内信用额度支持同 execution date 资金链，但日终先与 cash/pending proceeds 净额对冲”的最小语义
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- `RunSpec.intraday_credit_limit` 是否能放宽同日执行阶段的资金上限
+- accounting 是否会在日终把这部分日内信用额度先与 pending proceeds 对冲，而不是直接留成隔夜 margin
+- baseline 是否能稳定冻结“同日放大成交、次日不留融资”的结果
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 2 笔 fills：`15.0`、`15.0`
+- `ledger[-1].intraday_credit_headroom` 应稳定为 `50.0`
+- `ledger[-1].margin_loan` 应稳定为 `0.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case O - `baseline_margin_buffer_caps_overnight_leverage`
+
+**目标**
+
+- 覆盖“house/maintenance style margin buffer 会压缩有效隔夜融资上限”的最小语义
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- `RunSpec.margin_buffer_ratio` 是否会降低 portfolio/execution/accounting 共同使用的有效 `max_margin_loan`
+- 订单是否会因此触发 partial fill，而不是继续吃满原始融资额度
+- baseline 是否能稳定冻结 buffer 后的 `17` 股成交结果
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应显式输出：
+  - `partial_fill_cash_limit`
+- fills 应稳定为：`17.0`
+- `ledger[-1].margin_loan` 应稳定为 `70.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case P - `baseline_maintenance_margin_caps_levered_buy`
+
+**目标**
+
+- 覆盖“融资 headroom 尚有余额，但 maintenance margin requirement 已阻止继续加杠杆”的最小 house-risk 语义
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- `RunSpec.long_maintenance_margin_ratio` 是否会对 `BUY` fill 形成独立于 `buying_power` 的第二层约束
+- fill / rejection / ledger 是否能稳定冻结 maintenance-margin gating 的结果
+- accounting / analytics 是否能显式输出 `maintenance_margin_requirement` 与 `maintenance_margin_excess`
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 1 笔 fill：`20.0`
+- 应显式输出：
+  - `partial_fill_maintenance_margin`
+- `ledger[-1].maintenance_margin_requirement` 应稳定为 `100.0`
+- `ledger[-1].maintenance_margin_excess` 应稳定为 `0.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case Q - `baseline_house_maintenance_buffer_caps_levered_buy`
+
+**目标**
+
+- 覆盖“raw maintenance requirement 还满足，但 broker house buffer 已要求额外 excess，因此继续加杠杆会被更早拦截”的最小 house-rule 语义
+
+**V1 参考**
+
+- `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md`
+
+**V2 关注点**
+
+- `RunSpec.house_maintenance_margin_buffer_ratio` 是否会把 maintenance target 从“刚好 >= 0”提升到“需保留额外 excess”
+- execution / accounting / analytics 是否能对同一 house-buffer 目标保持一致口径
+- fill / rejection / ledger 是否能稳定冻结 buffer 后的杠杆上限
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 1 笔 fill：`16.0`
+- 应显式输出：
+  - `partial_fill_maintenance_margin`
+- `ledger[-1].maintenance_margin_requirement` 应稳定为 `80.0`
+- `ledger[-1].maintenance_margin_excess` 应稳定为 `20.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case R - `baseline_forced_maintenance_liquidation_long`
+
+**目标**
+
+- 覆盖“后续 trade date 上价格回撤导致 maintenance excess 失守，系统会自动生成 forced `SELL` 把仓位收缩回允许区间”的最小强平语义
+
+**V1 参考**
+
+- `tests/test_slot_cash_regressions.py`
+
+**V2 关注点**
+
+- later-date maintenance margin call 是否会触发 system-generated closeout fill
+- forced fill metadata 是否能稳定冻结 `forced_liquidation` / `liquidation_reason`
+- closeout 后 ledger 是否能正确保留 `pending_proceeds`、`margin_loan` 与剩余 maintenance excess
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 2 笔 fills：`20.0`、`5.0`
+- 不应输出 rejection
+- `ledger[-1].pending_proceeds` 应稳定为 `40.0`
+- 终值应稳定为 `60.0`
+
+---
+
+### Case S - `baseline_short_sell_borrow_fee_cover`
+
+**目标**
+
+- 覆盖“short sell proceeds 被阻塞为 collateral、cover 时释放、持仓期间按日计提 borrow fee”的最小 short-side 语义
+
+**V1 参考**
+
+- `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md`
+
+**V2 关注点**
+
+- `SHORT_SELL` 后的 proceeds 是否进入 `held_short_proceeds` / `blocked_cash`，但不会直接进入普通 long buy `buying_power`
+- `BUY_TO_COVER` 是否优先释放并消费对应 short collateral
+- accounting 是否能正确输出 `market_value_short`、short-side equity、borrow fee 与 cover 后的 collateral release
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 2 笔 fills：`10.0`、`10.0`
+- `ledger[-1].market_value_short` 应稳定为 `0.0`
+- `ledger[-1].available_cash` 应稳定为 `109.0`
+- 终值应稳定为 `109.0`
+
+---
+
+### Case T - `baseline_short_borrow_capacity_queue`
+
+**目标**
+
+- 覆盖“execution bar 上 short borrow availability 有上限，且同 bar 多个 short orders 会顺序争抢同一 borrow pool”的最小 locate-cap 语义
+
+**V1 参考**
+
+- `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md`
+
+**V2 关注点**
+
+- `short_borrow_available` 是否会限制 `SHORT_SELL` 的最大可成交数量
+- 同 symbol + 同 execution bar 的多个 short orders 是否会按 `order_sequence` 共享同一 borrow pool
+- rejection / fill metadata 是否能稳定冻结 borrow-cap queue 的结果
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 2 笔 fills：`4.0`、`2.0`
+- 应显式输出：
+  - `partial_fill_borrow_limit`
+- `ledger[-1].available_cash` 应稳定为 `100.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case U - `baseline_short_locate_lifecycle_queue`
+
+**目标**
+
+- 覆盖“后续 execution date 上 open short position 会持续占用 locate headroom，而 `BUY_TO_COVER` / 已有持仓变化会影响后续 short 可开数量”的最小 locate lifecycle 语义
+
+**V1 参考**
+
+- `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md`
+
+**V2 关注点**
+
+- `short_locate_available` 是否会限制 execution date 上的总 short quantity，而不只是同 bar 新单
+- 已有 short position 是否会消耗后续 locate headroom
+- fill metadata 是否能稳定冻结 `locate_capacity_before/after`
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 2 笔 fills：`4.0`、`2.0`
+- 应显式输出：
+  - `partial_fill_locate_limit`
+- `ledger[-1].available_cash` 应稳定为 `100.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case V - `baseline_short_locate_recall_closeout`
+
+**目标**
+
+- 覆盖“后续 trade date 上 locate cap 下调后，系统会自动把 open short position 收缩回 locate 上限”的最小 locate recall / forced close-out 语义
+
+**V1 参考**
+
+- `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md`
+
+**V2 关注点**
+
+- `short_locate_available` 是否会在后续 trade date 上触发 system-generated `BUY_TO_COVER`
+- synthetic fill metadata 是否能稳定冻结 `locate_recall` / `locate_limit_before` / `locate_required_reduction_before`
+- locate recall closeout 之后，ledger 是否能稳定反映新的 short exposure 与 available cash
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 2 笔 fills：`8.0`、`3.0`
+- 不应输出 rejection
+- `ledger[-1].available_cash` 应稳定为 `100.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case W - `baseline_short_locate_recall_partial_closeout`
+
+**目标**
+
+- 覆盖“locate recall 已触发 forced closeout，但同一 closeout bar 流动性不足，只能先部分回补并留下 residual rejection”的最小 partial-closeout 语义
+
+**V1 参考**
+
+- `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md`
+
+**V2 关注点**
+
+- forced `BUY_TO_COVER` 是否会先成交可得数量，再把剩余缺口显式建模为 residual rejection
+- rejection metadata 是否能稳定冻结 `remaining_closeout_quantity` / `closeout_status_after` / `bar_liquidity_before`
+- trade-log / diagnostics 是否都能保留这类 system-generated closeout metadata
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 2 笔 fills：`8.0`、`2.0`
+- 应显式输出：
+  - `forced_closeout_insufficient_liquidity`
+- `ledger[-1].available_cash` 应稳定为 `100.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case X - `baseline_short_borrow_pricing_tiers`
+
+**目标**
+
+- 覆盖“同一 symbol 的累计 short quantity 跨 tier 递增时，不同数量区间使用不同 borrow fee rate”的最小 tiered-borrow 语义
+
+**V1 参考**
+
+- `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md`
+
+**V2 关注点**
+
+- `RunSpec.short_borrow_rate_tiers` 是否会按当前已开 short quantity 对后续 `SHORT_SELL` 做累计分层定价
+- fill metadata 是否能稳定冻结 `borrow_rate_tier_allocations`
+- accounting 是否能把同一笔 short fill 拆成多个 tier-priced lots，并按 lot 费率累计 borrow cost
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 2 笔 fills：`3.0`、`4.0`
+- 不应输出 rejection
+- `ledger[-1].available_cash` 应稳定为 `98.2`
+- 终值应稳定为 `98.2`
+
+---
+
+### Case Y - `baseline_house_maintenance_buffer_caps_short_sell`
+
+**目标**
+
+- 覆盖“short-side raw maintenance requirement 还可接受，但 broker house buffer 已要求额外 excess，因此继续放大 short exposure 会被更早拦截”的最小 house-rule 语义
+
+**V1 参考**
+
+- `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md`
+
+**V2 关注点**
+
+- `RunSpec.house_maintenance_margin_buffer_ratio` 是否会在 `SHORT_SELL` 场景下压缩允许的 short leverage 上限
+- execution / accounting / analytics 是否能对同一 short-side house-buffer target 保持一致口径
+- fill / rejection / ledger 是否能稳定冻结 buffer 后的 short position 上限
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 1 笔 fill：`16.0`
+- 应显式输出：
+  - `partial_fill_maintenance_margin`
+- `ledger[-1].maintenance_margin_requirement` 应稳定为 `80.0`
+- `ledger[-1].maintenance_margin_excess` 应稳定为 `20.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case Z - `baseline_short_locate_recall_insufficient_cash`
+
+**目标**
+
+- 覆盖“locate recall 已要求 forced `BUY_TO_COVER`，但高价回补时 covering power 连最小 lot 都付不起，因此 closeout 直接落入 insufficient-cash residual rejection”的最小 closeout 失败语义
+
+**V1 参考**
+
+- `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md`
+
+**V2 关注点**
+
+- `forced_closeout_insufficient_cash` 是否会在 locate recall 场景下稳定触发
+- rejection metadata 是否能稳定冻结 `covering_power_before` / `available_cash_before` / `remaining_closeout_quantity`
+- baseline 是否能冻结“short position 仍残留、equity 大幅恶化”的账本结果
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 1 笔 fill：`8.0`
+- 应显式输出：
+  - `forced_closeout_insufficient_cash`
+- `ledger[-1].available_cash` 应稳定为 `1.0`
+- 终值应稳定为 `-719.0`
+
+---
+
+### Case AA - `baseline_short_locate_recall_unresolved`
+
+**目标**
+
+- 覆盖“locate recall 已要求 forced `BUY_TO_COVER`，但 required closeout 小于最小 lot，系统无法执行任何最小成交单位，因此 closeout 保持 unresolved residual”的最小 min-lot 失败语义
+
+**V1 参考**
+
+- `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md`
+
+**V2 关注点**
+
+- `forced_closeout_unresolved` 是否会在 locate recall 场景下稳定触发
+- rejection metadata 是否能稳定冻结 `required_closeout_quantity` / `remaining_closeout_quantity` / `covering_power_before`
+- baseline 是否能冻结“closeout 尝试发生，但最终一个 lot 也没法成交”的结果
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 1 笔 fill：`200.0`
+- 应显式输出：
+  - `forced_closeout_unresolved`
+- `ledger[-1].available_cash` 应稳定为 `100.0`
+- 终值应稳定为 `100.0`
+
+---
+
+### Case AB - `baseline_side_specific_orderbook_pools`
+
+**目标**
+
+- 覆盖“当 bar 提供 `ask_volume` / `bid_volume` 时，同 symbol + 同 execution bar 的 opposite-side orders 应消耗不同 orderbook side pool，而不是误抢同一个 generic volume”的最小 orderbook 语义
+
+**V1 参考**
+
+- `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md`
+
+**V2 关注点**
+
+- `BUY` / `BUY_TO_COVER` 是否优先读取 `ask_volume`，`SELL` / `SHORT_SELL` 是否优先读取 `bid_volume`
+- fill metadata 是否能稳定冻结 `liquidity_pool` 与 side-specific `bar_liquidity_before/after`
+- baseline 是否能冻结 opposite-side same-bar flow 不再互相挤占流动性的结果
+
+**当前期望**
+
+- 这是一个 **intentional_divergence** case
+- V2 应完成 3 笔 fills：`5.0`、`3.0`、`3.0`
+- 不应输出 rejection
+- `ledger[-1].available_cash` 应稳定为 `100.0`
+- 终值应稳定为 `100.0`
+
+---
+
+## 4. 差异归因
+
+### 4.1 当前应保持对齐的区域
+
+这些是当前最值得维持和 V1 一致的区域：
+
+1. **TopN 排序的确定性**
+   - 同日高分优先，分数相同按稳定顺序落位
+   - 这是后续所有对照的前提
+
+2. **`next_open` 基本成交语义**
+   - 信号日不成交
+   - 下一根 bar 的 open 才是最小成交锚点
+
+3. **滑点/费用不重复计提**
+   - slippage 应反映在 exec price
+   - commission/stamp duty 作为额外费用单独记账
+
+4. **现金不足时的最大可负担 partial fill**
+   - 这在 V1 的 slot/broker 路线上已经存在
+   - V2 现在也需要保持同类方向的资金语义
+
+5. **卖出持仓上限约束**
+   - long-only 语义下，sell fill 不应超过当前可卖持仓
+   - 这属于 broker/accounting 一致性的基础约束
+
+6. **基础融资额度与融资成本**
+   - 当 `RunSpec.max_margin_loan > 0` 时，execution/accounting 应对同一融资余额口径保持一致
+   - financing cost 必须进入 ledger，而不能只停留在执行器内部
+
+7. **intraday credit / margin buffer**
+   - intraday credit 用于放宽日内链路，不应无约束地直接变成隔夜杠杆
+   - margin buffer 应同时约束 portfolio sizing、execution fill 与 accounting headroom
+
+8. **minimal short borrow / tiered pricing / collateral**
+   - `SHORT_SELL` 形成的 proceeds 应进入 collateral，而不是直接变成普通 long-side buying power
+   - `BUY_TO_COVER` 与 short-side equity / borrow fee 必须和 accounting 口径一致
+   - 当 `RunSpec.short_borrow_rate_tiers` 开启后，execution/accounting 必须对同一 symbol 的累计 short quantity 落在同一 borrow tier
+
+9. **borrow availability / locate-cap queue**
+   - 同一 execution bar 上，short borrow capacity 也应像 liquidity 一样是共享资源
+   - short-side `partial_fill_borrow_limit` 与 `insufficient_borrow` 必须可回放、可诊断
+
+10. **maintenance margin / house-risk checks**
+   - 融资 headroom 不应等同于可无限继续加杠杆
+   - `maintenance_margin_requirement` / `maintenance_margin_excess` 与 `partial_fill_maintenance_margin` 必须和 execution/accounting 口径一致
+   - 当 `RunSpec.house_maintenance_margin_buffer_ratio` 开启后，execution / accounting / analytics 还必须对同一 house-buffer target 与 forced closeout 目标数量保持一致
+
+11. **side-specific orderbook liquidity pools**
+   - 当 bar 提供 `ask_volume` / `bid_volume` 时，BUY/BUY_TO_COVER 与 SELL/SHORT_SELL 不应误共享同一个 generic volume pool
+   - side-specific pool 的选择、耗尽顺序与 remaining liquidity 轨迹必须可回放、可诊断
+
+---
+
+### 4.2 当前应接受差异的区域
+
+这些不是“偏差”，而是 V2 当前的有意升级：
+
+1. **结构化 rejection**
+   - V1 里很多“不成交”发生在预检/过滤/跳过阶段
+   - V2 明确把它们建模成 `OrderRejection`
+
+2. **execution-aware price proxy**
+   - V1 某些路径里，组合层与执行层的价格代理并不完全同构
+   - V2 现在明确在 `next_open` 场景下用 next bar open 做 sizing proxy
+
+3. **portfolio 层最小现金约束**
+   - V1 某些阶段是“先选后裁”或在 broker 层处理
+   - V2 当前选择在 portfolio 层先做最小可解释现金约束，并显式拒单
+
+4. **rejection/fill 结果更结构化**
+   - V1 更多是在 DataFrame 或日志层表达成交失败/部分成交
+   - V2 当前明确把它拆成 `Fill` + `OrderRejection`
+
+5. **shared bar liquidity queue**
+   - V1 某些路径对同 bar 多订单的流动性竞争并不稳定或不可显式回放
+   - V2 当前明确按 `order_sequence` 消耗共享 bar liquidity，并保留 metadata 以便诊断
+
+6. **margin_loan / margin_headroom 显式出账**
+   - V1 更多把融资能力混在 broker 内部现金路径里
+   - V2 当前把融资余额与剩余 headroom 显式暴露到 ledger / diagnostics
+
+7. **intraday credit 的日终净额对冲**
+   - V1 很少显式区分“日内信用额度”和“隔夜融资余额”
+   - V2 当前明确把 `intraday_credit_limit` / `intraday_credit_headroom` 与隔夜 `margin_loan` 拆开建模
+
+8. **short collateral / short exposure 显式出账**
+   - V1 主链几乎没有稳定的 short-side broker 口径
+   - V2 当前明确把 `held_short_proceeds`、`market_value_short`、`gross_exposure` 与 `net_exposure` 透出到执行元数据与 ledger
+
+9. **borrow-cap queue 显式建模**
+   - V1 主链没有稳定的“同 bar 借券容量竞争”口径
+   - V2 当前明确把 `short_borrow_available` 视为 same-bar shared resource，并保留前后容量元数据
+
+10. **maintenance margin / house maintenance buffer 显式建模**
+   - V1 主链几乎没有把“融资余额还没吃满，但权益已不允许继续扩 exposure”建成稳定契约
+   - V2 当前明确把 maintenance requirement / excess 透出到账本与 fill metadata，并把它作为独立于 `buying_power` 的第二层成交约束
+   - 当 `house_maintenance_margin_buffer_ratio` 开启后，V2 还会把 broker house rule 明确建模成“必须保留额外 excess”的更严格 target
+
+11. **forced closeout residual rejection 显式建模**
+   - V1 主链没有稳定的“系统已尝试强平/强平回补，但 closeout 仍未完全解决”的契约
+   - V2 当前会把这类 failure 显式建模为 `forced_closeout_untradable` / `forced_closeout_insufficient_liquidity` / `forced_closeout_insufficient_cash` / `forced_closeout_unresolved`
+
+12. **trade-log / diagnostics metadata 透传**
+   - V1 很多执行上下文会在报表层被扁平化或丢失
+   - V2 当前明确把 fill / rejection 的 `metadata` 原样透传到 trade-log 与 diagnostics，便于回放强平、queue 与 house-rule 语义
+
+13. **side-specific orderbook pools 显式建模**
+   - V1 主链没有稳定的 bid/ask depth pool 契约，opposite-side same-bar flow 往往混在 generic volume 里
+   - V2 当前会在 `ask_volume` / `bid_volume` 存在时拆成 side-specific liquidity pool，并把 `liquidity_pool` 透出到 fill / rejection metadata
+
+---
+
+### 4.3 当前仍未解决、因此还不能拿去接主项目的区域
+
+1. **richer borrow / locate / house-rule 一致性**
+   - 当前 `DailyLedgerSnapshot` 已经显式输出 `blocked_cash / available_cash / pending_proceeds / buying_power`，也已补 `maintenance_margin_requirement` / `maintenance_margin_excess`
+   - `sell_cash_settlement_lag`、`max_margin_loan`、`margin_interest_daily_rate`、`intraday_credit_limit`、`margin_buffer_ratio`、`long_maintenance_margin_ratio`、`short_maintenance_margin_ratio`、`house_maintenance_margin_buffer_ratio`、`short_borrow_daily_rate` 与 `short_borrow_rate_tiers` 也已进入公共合同并有 baseline 覆盖
+   - `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` 已有 explicit baseline 覆盖，但 maintenance-margin forced closeout 的 short-side 残余分支、更复杂 borrow recall / partial closeout、更复杂 borrow 规则与更复杂 house rules 还没有全部进入账本
+
+2. **partial fill 的剩余细节**
+   - 当前已支持现金不足、流动性上限与持仓上限导致的 partial fill
+   - 也已补同 bar shared-liquidity queue、borrow-cap queue、side-specific bid/ask pools 与 maintenance-margin partial fill
+   - 但还没有更完整的撤单、跨 bar priority、price-level depth、订单类型 / TIF 与成交回报语义
+
+3. **corporate action / richer borrow / richer financing**
+   - 当前只落地了 minimal short borrow/collateral slice，这些更复杂规则仍未进入 V2 的最小主链
+
+4. **真实 portfolio sizing 与 execution/accounting 一致性**
+   - 当前 price proxy 与 execution 已更贴近
+   - 但尚未覆盖 richer intraday-credit rules、partial/unfunded locate closeout 与更复杂 broker 资金口径
+
+---
+
+## 5. 决策：先补 broker 级资金语义，不先做主项目 adapter
+
+这是本轮的明确决策。
+
+### 原因 1 - 风险主轴不在入口，而在资金语义
+
+如果入口先接上，但资金语义还不完整，后续所有对比结果都会混入“接口接通了，但账不对”的噪音。
+
+### 原因 2 - 当前 V2 已经足够独立
+
+`projects/engine_v2/` 已经有自己的：
+
+- `pyproject.toml`
+- `src/engine_v2/`
+- `tests/`
+- `run_backtest_v2()`
+
+也就是说，“独立孵化”的目的已经达到了，不需要靠主项目 adapter 来证明它存在。
+
+### 原因 3 - 过早接 adapter 的收益太低
+
+现在接 adapter，能得到的只是：
+
+- 主项目可以调用 V2
+
+但得不到：
+
+- 可直接信任的资金结果
+- 可直接信任的 rejection 语义
+- 可直接信任的对照结论
+
+所以当前最优顺序应当是：
+
+1. 继续补 broker 级资金语义
+2. 再做更多 V1/V2 对照切片
+3. 最后再讨论主项目 adapter
+
+---
+
+## 6. 本轮新增结论
+
+本轮已新增完成：
+
+1. **cash reservation / frozen cash / pending proceeds（第三轮）**
+   - portfolio order metadata 已写入 `reserved_cash`
+   - accounting / ledger 已显式输出 `blocked_cash` / `available_cash` / `pending_proceeds` / `buying_power`
+   - fill / rejection 都会在账本层触发 release 还原，同日卖出待回款也可进入 buying power
+   - `sell_cash_settlement_lag` 已进入公共 `RunSpec` 合同，execution/accounting 默认跟随 run spec 结算配置
+
+2. **partial fill / queue（扩展轮）**
+   - 已支持：
+     - `partial_fill_cash_limit`
+     - `partial_fill_volume_cap`
+     - `partial_fill_position_limit`
+   - 同 symbol + 同 execution bar 的订单会按 `order_sequence` 顺序共享同一流动性池
+
+3. **basic margin buying power / financing（新一轮）**
+   - `RunSpec.max_margin_loan` / `margin_interest_daily_rate` 已进入公共合同
+   - execution/accounting 已共享 `margin_loan` 余额与 settled-proceeds repayment 规则
+   - ledger / diagnostics 已显式输出 `margin_loan` / `margin_headroom`
+
+4. **intraday credit / margin buffer（再下一轮）**
+   - `RunSpec.intraday_credit_limit` / `margin_buffer_ratio` 已进入公共合同
+   - execution/accounting 已共享 intraday-credit 日终净额对冲规则
+   - portfolio sizing 也已改用 margin-buffer 后的有效隔夜融资上限
+
+5. **minimal short borrow / collateral（最新一轮）**
+   - `RunSpec.short_borrow_daily_rate` 已进入公共合同
+   - execution/accounting 已共享 short-side collateral、`BUY_TO_COVER` 与日级 borrow fee 的最小账本口径
+   - analytics 已显式输出 `market_value_short` / `gross_exposure` / `net_exposure`
+
+6. **borrow availability / locate-cap queue（再下一轮）**
+   - execution 已支持从 `short_borrow_available` 读取 same-bar borrow capacity
+   - 同 bar 多个 short orders 会顺序消耗同一 borrow pool，并显式输出 `borrow_capacity_before/after`
+
+7. **maintenance margin / house-risk checks（本轮）**
+   - `RunSpec.long_maintenance_margin_ratio` / `short_maintenance_margin_ratio` / `house_maintenance_margin_buffer_ratio` 已进入公共合同
+   - execution 现会对 `BUY` / `SHORT_SELL` 做 maintenance-margin gating，并把 house buffer 目标同时用于准入检查与 forced closeout sizing
+   - short-side house maintenance buffer 现也已有 explicit regression / baseline 覆盖
+
+8. **forced liquidation / closeout residual rejection（本轮继续）**
+   - execution 现会在后续 execution date 与 run-end sweep 中重新检查 `maintenance_margin_excess` 与 `short_locate_available`
+   - 若账户已跌破 maintenance requirement 或 locate cap 下调，会自动生成 synthetic forced `SELL` / `BUY_TO_COVER`
+   - `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` 现已补 explicit case，不再只是代码分支存在
+
+9. **trade-log / diagnostics metadata passthrough（本轮继续）**
+   - analytics 现会完整保留 fill / rejection `metadata`
+   - forced closeout、house-rule、queue 与 tiered-borrow 诊断上下文不再在 reporter 层丢失
+
+10. **side-specific orderbook pools（本轮继续）**
+   - execution 现会在 bar 提供 `ask_volume` / `bid_volume` 时拆出独立的 bid/ask liquidity pool
+   - opposite-side same-bar flow 不再误共享一个 generic `volume` pool
+   - fill / rejection metadata 现会显式输出 `liquidity_pool`
+
+11. **richer locate lifecycle / cross-day locate headroom（本轮继续）**
+   - execution 现会把 `short_locate_available` 视为 execution date 上的总 locate cap，而不是只约束同 bar 新单
+   - open short position 会持续占用 locate headroom，`BUY_TO_COVER` 会释放 headroom
+   - fill metadata 会显式输出 `locate_capacity_before/after`
+   - rejection 现已补 `partial_fill_locate_limit` / `insufficient_locate`
+
+12. **locate recall / forced close-out（本轮继续）**
+   - execution 现会在后续 execution date 与 run-end sweep 中检查 `short_locate_available`
+   - 当 locate cap 下调后，会自动生成 synthetic `BUY_TO_COVER`
+   - fill metadata 会显式输出 `locate_recall` / `closeout_reason` / `locate_limit_before` / `locate_required_reduction_before`
+
+13. **borrow pricing tiers（本轮继续）**
+   - `RunSpec.short_borrow_rate_tiers` / `ShortBorrowRateTier` 已进入公共合同
+   - execution 现会按 symbol 当前已开 short quantity 为新 short fill 分配 `borrow_rate_tier_allocations`
+   - accounting 现按 short lot 固化的 `borrow_daily_rate` 逐 lot 计提 borrow fee
+
+14. **额外 baseline cases**
+   - 已从 3 个增加到 28 个 baseline cases
+   - 新增覆盖：同日卖出待回款复用、期末 pending proceeds 保留、多订单顺序耗尽 buying power、两日 settlement lag carry、共享 bar 流动性队列、sell position-limit partial fill、margin-loan buying power、financing accrual、intraday credit、margin-buffered leverage、maintenance-margin-gated leverage、house-maintenance-buffer leverage、house-maintenance-buffer short leverage、forced maintenance liquidation、short sell + borrow fee + cover、short borrow capacity queue、short locate lifecycle queue、short locate recall closeout、short locate recall partial closeout / unresolved residual、short locate recall insufficient cash、short locate recall unresolved、side-specific bid/ask orderbook pools、short borrow pricing tiers
+
+---
+
+## 7. 建议的后续顺序
+
+1. 补 **maintenance-margin forced closeout 的 short-side residual branches / 更复杂 house-rule 模型**
+2. 补 **price-level depth / queue carry-over / order-type + TIF 语义**
+3. 补 **更细的 rejection/fill report**
+4. 再追加 2-3 个 V1/V2 baseline cases
+5. 最后再写主项目 adapter gate 文档

@@ -18,12 +18,14 @@ DOC_CONTRACTS = {
         "active_plan": "`docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`",
         "current_architecture": "`docs/architecture/CURRENT_ARCHITECTURE.md`",
         "curated_runner": "`tools/run_curated_regression.py`",
-        "quick_regression_heading": "固定快速回归清单建议分三组执行：",
+        "archive_index": "`docs/archive/README.md`",
+        "quick_regression_heading": "当前固定快速回归入口建议分三组维护：",
     },
     ROOT / "docs" / "architecture" / "README.md": {
         "active_plan": "`docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`",
         "current_architecture": "`docs/architecture/CURRENT_ARCHITECTURE.md`",
         "curated_runner": "`tools/run_curated_regression.py`",
+        "archive_index": "`docs/archive/README.md`",
         "quick_regression_heading": "固定快速回归清单建议分三组执行：",
     },
     ROOT / "docs" / "architecture" / "MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md": {
@@ -47,12 +49,15 @@ def test_docs_indexes_keep_current_source_of_truth_links() -> None:
         active_plan = contract.get("active_plan")
         current_architecture = contract.get("current_architecture")
         curated_runner = contract.get("curated_runner")
+        archive_index = contract.get("archive_index")
         if active_plan is not None:
             assert active_plan in text, f"{path.relative_to(ROOT)} should point to the active maintainability plan"
         if current_architecture is not None:
             assert current_architecture in text, f"{path.relative_to(ROOT)} should point to CURRENT_ARCHITECTURE.md"
         if curated_runner is not None:
             assert curated_runner in text, f"{path.relative_to(ROOT)} should mention the curated regression runner"
+        if archive_index is not None:
+            assert archive_index in text, f"{path.relative_to(ROOT)} should point to the archive index"
 
 
 def test_quick_regression_blocks_stay_in_sync_across_docs() -> None:

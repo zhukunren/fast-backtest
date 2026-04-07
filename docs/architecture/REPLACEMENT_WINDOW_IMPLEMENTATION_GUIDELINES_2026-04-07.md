@@ -8,9 +8,9 @@
 
 - 当前执行约束仍以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 为准。
 - 结构债总体处置分类仍以 `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md` 为准。
-- V2 终局目标以 `docs/architecture/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` 为准。
-- V2 独立孵化进度以 `docs/architecture/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` 为准。
-- V1/V2 差异归因与 baseline 对照以 `docs/architecture/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` 为准。
+- V2 终局目标以 `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` 为准。
+- V2 独立孵化进度以 `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` 为准。
+- V1/V2 差异归因与 baseline 对照以 `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` 为准。
 
 本文件只定义：
 
@@ -171,7 +171,7 @@ V2 当前应继续作为独立子项目推进：
 
 当前主要载体：
 
-- `docs/architecture/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md`
+- `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md`
 - `projects/engine_v2/tests/test_v1_v2_baselines.py`
 
 ## 5.2 V2 独立内核
@@ -186,7 +186,7 @@ V2 当前应继续作为独立子项目推进：
 当前主要载体：
 
 - `projects/engine_v2/`
-- `docs/architecture/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md`
+- `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md`
 
 ## 5.3 薄 adapter
 
@@ -367,7 +367,7 @@ BACKTEST_ENGINE=v2
 
 1. 继续推进 `projects/engine_v2/` 内部 execution/accounting 语义；
 2. 扩充 `projects/engine_v2/tests/test_v1_v2_baselines.py`；
-3. 继续维护 `docs/architecture/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md`；
+3. 继续维护 `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md`；
 4. 先做 CLI shadow adapter；
 5. 再评估 app / web / ai adapter；
 6. 最后才讨论默认切换。

@@ -9,6 +9,7 @@
 - `docs/handbook.md`（综合使用手册）
 - `docs/architecture/CURRENT_ARCHITECTURE.md`（当前架构总览）
 - `docs/validation/pydantic.md`（数据校验）
+- `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md`（独立 V2 子项目实施计划）
 - `docs/validation/strategy_validation.md`（策略验真）
 - `docs/ai/README.md`（AI 工作流）
 - `docs/factor_subsystem_implementation_plan.md`（独立因子子系统实施记录）
@@ -35,6 +36,7 @@
 - 离线 smoke 测试（运行时自动生成本地样例数据）；AI（Qwen/OpenAI/Codex 兼容）生成策略可直接回测
 - 独立因子研究子系统：模板因子、静态/安全校验、RankIC/ICIR/分组收益评估、注册表、桥接接口与离线 CLI
 - 研究策略、参数搜索与批量扫描脚本已从 `data/` 拆出到 `research/`
+- 独立 V2 子项目位于 `projects/engine_v2/`，采用自己的 `pyproject.toml`、`src/` 与 `tests/`；当前已具备最小可运行链（legacy signal adapter -> execution-aware portfolio -> execution -> accounting -> analytics），并已补结构化拒单、reserved cash、账本可见的 `blocked_cash` / `available_cash` / `pending_proceeds` / `buying_power` / `intraday_credit_headroom` / `margin_loan` / `margin_headroom` / `maintenance_margin_requirement` / `maintenance_margin_excess`、公共 `RunSpec.sell_cash_settlement_lag` / `max_margin_loan` / `margin_interest_daily_rate` / `intraday_credit_limit` / `margin_buffer_ratio` / `long_maintenance_margin_ratio` / `short_maintenance_margin_ratio` / `house_maintenance_margin_buffer_ratio` / `short_borrow_daily_rate` / `short_borrow_rate_tiers`、同 execution bar 共享流动性队列、sell position-limit partial fill、基础 margin buying power、intraday credit、margin buffer、maintenance-margin gating、house maintenance buffer、later-date forced liquidation、forced closeout residual rejection、fill/rejection metadata 透传、minimal long-short borrow/collateral 语义、short borrow availability queue、cross-day locate headroom、locate recall closeout、borrow pricing tiers 与 28 个 V1/V2 baseline cases，以及 side-specific bid/ask orderbook pools、short-side house maintenance buffer、显式 `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` 覆盖，但仍未接入主运行链
 - 运行时策略模块统一导出 `Strategy` 类；模板通过 `strategies.factory.create_strategy_class(...)` 暴露标准类契约
 
 --- 
