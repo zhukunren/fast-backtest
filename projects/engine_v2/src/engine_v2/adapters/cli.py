@@ -1,4 +1,614 @@
-"""CLI adapter helpers will live here."""
+"""Repo-local CLI helpers for Engine V2 shadow runs."""
 from __future__ import annotations
 
-__all__: list[str] = []
+import argparse
+import json
+import math
+import sys
+from dataclasses import asdict, dataclass, is_dataclass
+from datetime import date, datetime, timezone
+from enum import Enum
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+import pandas as pd
+
+from engine_v2 import EngineRequest, RunSpec, run_backtest_v2
+from engine_v2.accounting import LongOnlyAccountingPolicy
+from engine_v2.analytics import DefaultAnalyticsPolicy
+from engine_v2.data import MarketDataBundle, PricePanel, TradingCalendar
+from engine_v2.domain import ExecutionTiming, Frequency
+from engine_v2.execution import LongOnlyNextOpenExecutionPolicy
+from engine_v2.portfolio import TopNEqualWeightPortfolioPolicy
+from engine_v2.strategy import LegacySignalAdapter
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[5]
+DEFAULT_OUTPUT_ROOT = PROJECT_ROOT / "out" / "v2_shadow"
+ENGINE_MODES = ("v1", "v2_shadow", "v2")
+DIFF_CATEGORIES = (
+    "expected_parity",
+    "intentional_divergence",
+    "bug",
+    "not_yet_supported",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ShadowCase:
+    case_id: str
+    title: str
+    description: str
+    comparison_type: str
+    frame: pd.DataFrame
+    symbol: str = "AAA.SZ"
+    initial_capital: float = 1.0
+    run_spec_start_date: str | None = None
+    run_spec_end_date: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.comparison_type not in {"expected_parity", "intentional_divergence"}:
+            raise ValueError(f"Unsupported ShadowCase.comparison_type={self.comparison_type!r}.")
+        required = {"trade_date", "stock_code", "open", "high", "low", "close", "volume", "direction", "score"}
+        missing = sorted(required - set(self.frame.columns))
+        if missing:
+            raise ValueError(f"ShadowCase.frame missing columns: {missing}")
+
+
+@dataclass(frozen=True, slots=True)
+class ShadowRunArtifacts:
+    case: ShadowCase
+    engine_mode: str
+    output_dir: Path
+    manifest: dict[str, Any]
+    v1_result: dict[str, Any] | None
+    v2_result: dict[str, Any] | None
+    shadow_diff: dict[str, Any] | None
+
+
+class _EmptyLegacyStrategy:
+    def generate_intents(self, *, run_spec, market_data):
+        del run_spec, market_data
+        return ()
+
+
+def build_shadow_case_registry() -> dict[str, ShadowCase]:
+    return {
+        "legacy_next_open_hold": _case_legacy_next_open_hold(),
+        "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
+    }
+
+
+def list_shadow_case_ids() -> tuple[str, ...]:
+    return tuple(sorted(build_shadow_case_registry(), key=str.casefold))
+
+
+def run_shadow_case(
+    *,
+    case_id: str,
+    engine_mode: str = "v2_shadow",
+    output_root: str | Path | None = None,
+) -> ShadowRunArtifacts:
+    if engine_mode not in ENGINE_MODES:
+        raise ValueError(f"Unsupported engine_mode={engine_mode!r}.")
+
+    registry = build_shadow_case_registry()
+    if case_id not in registry:
+        available = ", ".join(sorted(registry, key=str.casefold))
+        raise ValueError(f"Unknown shadow case_id={case_id!r}. Available: {available}")
+
+    case = registry[case_id]
+    root = Path(output_root) if output_root is not None else DEFAULT_OUTPUT_ROOT
+    output_dir = root / case.case_id
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    manifest = _build_case_manifest(case=case, engine_mode=engine_mode, output_dir=output_dir)
+    _write_json(output_dir / "case_manifest.json", manifest)
+
+    v1_result = _run_v1_case(case=case) if engine_mode in {"v1", "v2_shadow"} else None
+    if v1_result is not None:
+        _write_json(output_dir / "v1_result.json", v1_result)
+
+    v2_result = _run_v2_case(case=case) if engine_mode in {"v2", "v2_shadow"} else None
+    if v2_result is not None:
+        _write_json(output_dir / "v2_result.json", v2_result)
+
+    shadow_diff = None
+    if engine_mode == "v2_shadow":
+        shadow_diff = _build_shadow_diff(case=case, v1_result=v1_result, v2_result=v2_result)
+        _write_json(output_dir / "shadow_diff.json", shadow_diff)
+
+    return ShadowRunArtifacts(
+        case=case,
+        engine_mode=engine_mode,
+        output_dir=output_dir,
+        manifest=manifest,
+        v1_result=v1_result,
+        v2_result=v2_result,
+        shadow_diff=shadow_diff,
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run repo-local Engine V2 shadow cases.")
+    parser.add_argument("--case", default="all", help="Shadow case id, or 'all'.")
+    parser.add_argument(
+        "--engine",
+        choices=ENGINE_MODES,
+        default="v2_shadow",
+        help="Run V1 only, V2 only, or V1 formal + V2 shadow.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=str(DEFAULT_OUTPUT_ROOT),
+        help="Directory used to write per-case JSON artifacts.",
+    )
+    parser.add_argument(
+        "--list-cases",
+        action="store_true",
+        help="List available fixed shadow case ids and exit.",
+    )
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    registry = build_shadow_case_registry()
+    if args.list_cases:
+        for case_id in sorted(registry, key=str.casefold):
+            print(case_id)
+        return 0
+
+    case_ids = (
+        tuple(sorted(registry, key=str.casefold))
+        if args.case == "all"
+        else (args.case,)
+    )
+
+    exit_code = 0
+    for case_id in case_ids:
+        artifacts = run_shadow_case(case_id=case_id, engine_mode=args.engine, output_root=args.output_dir)
+        unexpected_diffs = (
+            int(artifacts.shadow_diff["unexpected_diff_count"])
+            if artifacts.shadow_diff is not None
+            else 0
+        )
+        print(
+            f"[v2_shadow] case={artifacts.case.case_id} mode={artifacts.engine_mode} "
+            f"output={artifacts.output_dir} unexpected_diffs={unexpected_diffs}"
+        )
+        if unexpected_diffs > 0:
+            exit_code = 1
+    return exit_code
+
+
+def _case_legacy_next_open_hold() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_hold",
+        title="Legacy next-open hold parity",
+        description="Single-symbol legacy buy-and-hold slice that should stay parity between V1 and V2.",
+        comparison_type="expected_parity",
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.0, 1.0],
+                "high": [1.0, 1.2, 1.3],
+                "low": [1.0, 1.0, 1.0],
+                "close": [1.0, 1.2, 1.3],
+                "volume": [1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "", ""],
+                "score": [1.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_round_trip() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_round_trip",
+        title="Legacy next-open round-trip parity",
+        description="Single-symbol buy-then-sell slice that should keep parity on curve and summary return.",
+        comparison_type="expected_parity",
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.0, 1.1, 1.2],
+                "high": [1.0, 1.1, 1.2, 1.2],
+                "low": [1.0, 1.0, 1.0, 1.2],
+                "close": [1.0, 1.1, 1.2, 1.2],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "", "sell", ""],
+                "score": [1.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path) -> dict[str, Any]:
+    dates = pd.to_datetime(case.frame["trade_date"], errors="raise")
+    return {
+        "case_id": case.case_id,
+        "title": case.title,
+        "description": case.description,
+        "comparison_type": case.comparison_type,
+        "engine_mode": engine_mode,
+        "output_dir": str(output_dir),
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "input_summary": {
+            "symbol": case.symbol,
+            "row_count": int(len(case.frame)),
+            "start_date": str(dates.min().date()),
+            "end_date": str(dates.max().date()),
+            "directions": tuple(str(value).strip().lower() for value in case.frame["direction"]),
+        },
+    }
+
+
+def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
+    _ensure_repo_root_on_sys_path()
+    from backtest.engine_metrics import backtest_results
+    from core.execution_policy import ExecutionPolicy
+
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+    metrics, trades_df, equity_curve = backtest_results(
+        case.frame.copy(),
+        initial_capital=case.initial_capital,
+        stock_code=case.symbol,
+        execution_policy=policy,
+        return_details=True,
+    )
+    curve_records = _serialize_v1_curve(equity_curve)
+    end_equity = float(curve_records[-1]["equity"]) if curve_records else float(case.initial_capital)
+    return {
+        "engine": "v1",
+        "summary": {
+            "total_return": _coerce_numeric(metrics.get("累计收益率")),
+            "end_equity": end_equity,
+            "max_drawdown": _coerce_numeric(metrics.get("最大回撤")),
+            "trade_count": _coerce_int(metrics.get("交易笔数")),
+            "win_rate": _coerce_numeric(metrics.get("胜率")),
+            "curve_point_count": int(len(curve_records)),
+        },
+        "metrics": _to_jsonable(metrics),
+        "trades": _frame_to_records(trades_df),
+        "curve": curve_records,
+        "orders": None,
+        "fills": None,
+        "rejections": None,
+        "ledger": None,
+    }
+
+
+def _run_v2_case(*, case: ShadowCase) -> dict[str, Any]:
+    result = run_backtest_v2(_build_v2_request(case=case))
+    curve_records = [_to_jsonable(row) for row in result.diagnostics.get("curve", ())]
+    assess = dict(result.diagnostics.get("assess", {}))
+    return {
+        "engine": "v2",
+        "summary": {
+            "total_return": _coerce_numeric(assess.get("total_return")),
+            "end_equity": _coerce_numeric(assess.get("end_equity")),
+            "max_drawdown": _coerce_numeric(assess.get("max_drawdown")),
+            "order_count": int(len(result.orders)),
+            "fill_count": int(len(result.fills)),
+            "event_count": int(len(result.events)),
+            "rejection_count": int(len(result.rejections)),
+            "curve_point_count": int(len(curve_records)),
+        },
+        "assess": _to_jsonable(assess),
+        "orders": [_to_jsonable(order) for order in result.orders],
+        "fills": [_to_jsonable(fill) for fill in result.fills],
+        "events": [_to_jsonable(event) for event in result.events],
+        "rejections": [_to_jsonable(rejection) for rejection in result.rejections],
+        "ledger": [_to_jsonable(snapshot) for snapshot in result.ledger],
+        "curve": curve_records,
+    }
+
+
+def _build_v2_request(*, case: ShadowCase) -> EngineRequest:
+    normalized = case.frame.copy()
+    normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
+    normalized = normalized.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+    normalized["stock_code"] = case.symbol
+
+    calendar_dates = tuple(normalized["trade_date"].dt.strftime("%Y-%m-%d"))
+    start_date = case.run_spec_start_date or calendar_dates[0]
+    end_date = case.run_spec_end_date or calendar_dates[-1]
+
+    return EngineRequest(
+        run_spec=RunSpec(
+            start_date=start_date,
+            end_date=end_date,
+            universe=(case.symbol,),
+            benchmark=None,
+            frequency=Frequency.DAILY,
+            execution_timing=ExecutionTiming.NEXT_OPEN,
+            initial_cash=case.initial_capital,
+        ),
+        strategy=LegacySignalAdapter(legacy_strategy=lambda frame: frame),
+        market_data=MarketDataBundle(
+            prices=PricePanel(frames={case.symbol: normalized}),
+            calendar=TradingCalendar(calendar_dates),
+        ),
+        portfolio_policy=TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1),
+        execution_policy=LongOnlyNextOpenExecutionPolicy(lot_size=1),
+        accounting_policy=LongOnlyAccountingPolicy(),
+        analytics_policy=DefaultAnalyticsPolicy(),
+    )
+
+
+def _build_shadow_diff(
+    *,
+    case: ShadowCase,
+    v1_result: Mapping[str, Any] | None,
+    v2_result: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    if v1_result is None or v2_result is None:
+        raise ValueError("v2_shadow diff requires both v1_result and v2_result.")
+
+    summary_checks = [
+        _compare_scalar(
+            field="total_return",
+            v1_value=v1_result["summary"].get("total_return"),
+            v2_value=v2_result["summary"].get("total_return"),
+            comparison_type=case.comparison_type,
+            explanation="Compare normalized total return from the shared fixed slice.",
+        ),
+        _compare_scalar(
+            field="end_equity",
+            v1_value=v1_result["summary"].get("end_equity"),
+            v2_value=v2_result["summary"].get("end_equity"),
+            comparison_type=case.comparison_type,
+            explanation="Compare final equity on the shared fixed slice.",
+        ),
+        _compare_scalar(
+            field="max_drawdown",
+            v1_value=v1_result["summary"].get("max_drawdown"),
+            v2_value=v2_result["summary"].get("max_drawdown"),
+            comparison_type=case.comparison_type,
+            explanation="Compare drawdown summary from the same input window.",
+        ),
+    ]
+    curve_section = _compare_curve_section(
+        comparison_type=case.comparison_type,
+        v1_curve=v1_result.get("curve", ()),
+        v2_curve=v2_result.get("curve", ()),
+    )
+    sections = {
+        "summary": {
+            "category": _dominant_category(summary_checks),
+            "status": _section_status(summary_checks),
+            "checks": summary_checks,
+        },
+        "orders": _unsupported_section(
+            explanation="Current fixed V1 adapter only exposes metrics/trades/curve, not broker-order lifecycle facts."
+        ),
+        "fills": _unsupported_section(
+            explanation="Current fixed V1 adapter exposes completed trades, but not broker fill lifecycle detail."
+        ),
+        "rejections": _unsupported_section(
+            explanation="Current fixed V1 adapter does not expose structured rejection facts for this slice."
+        ),
+        "ledger": _unsupported_section(
+            explanation="Current fixed V1 adapter exposes equity curve only, not broker-style daily ledger snapshots."
+        ),
+        "curve": curve_section,
+    }
+    unexpected_diff_count = sum(
+        1
+        for section in sections.values()
+        for check in section.get("checks", ())
+        if check["category"] == "bug" and check["status"] == "different"
+    )
+    return {
+        "case_id": case.case_id,
+        "comparison_type": case.comparison_type,
+        "unexpected_diff_count": int(unexpected_diff_count),
+        "sections": sections,
+    }
+
+
+def _compare_curve_section(
+    *,
+    comparison_type: str,
+    v1_curve: Sequence[Mapping[str, Any]],
+    v2_curve: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    checks: list[dict[str, Any]] = []
+    checks.append(
+        _compare_scalar(
+            field="curve_length",
+            v1_value=len(v1_curve),
+            v2_value=len(v2_curve),
+            comparison_type=comparison_type,
+            explanation="Compare the number of curve points emitted for the fixed slice.",
+        )
+    )
+    min_length = min(len(v1_curve), len(v2_curve))
+    for index in range(min_length):
+        checks.append(
+            _compare_scalar(
+                field=f"curve[{index}].trade_date",
+                v1_value=v1_curve[index].get("trade_date"),
+                v2_value=v2_curve[index].get("trade_date"),
+                comparison_type=comparison_type,
+                explanation="Compare aligned trade_date values on the equity curve.",
+            )
+        )
+        checks.append(
+            _compare_scalar(
+                field=f"curve[{index}].equity",
+                v1_value=v1_curve[index].get("equity"),
+                v2_value=v2_curve[index].get("equity"),
+                comparison_type=comparison_type,
+                explanation="Compare aligned equity values on the curve.",
+            )
+        )
+    return {
+        "category": _dominant_category(checks),
+        "status": _section_status(checks),
+        "checks": checks,
+    }
+
+
+def _compare_scalar(
+    *,
+    field: str,
+    v1_value: Any,
+    v2_value: Any,
+    comparison_type: str,
+    explanation: str,
+) -> dict[str, Any]:
+    same = _values_match(v1_value, v2_value)
+    category = comparison_type if same else ("bug" if comparison_type == "expected_parity" else "intentional_divergence")
+    return {
+        "field": field,
+        "category": category,
+        "status": "match" if same else "different",
+        "v1": _to_jsonable(v1_value),
+        "v2": _to_jsonable(v2_value),
+        "explanation": explanation,
+    }
+
+
+def _unsupported_section(*, explanation: str) -> dict[str, Any]:
+    return {
+        "category": "not_yet_supported",
+        "status": "unsupported",
+        "checks": (),
+        "explanation": explanation,
+    }
+
+
+def _dominant_category(checks: Sequence[Mapping[str, Any]]) -> str:
+    for preferred in ("bug", "intentional_divergence", "expected_parity"):
+        if any(check.get("category") == preferred for check in checks):
+            return preferred
+    return "expected_parity"
+
+
+def _section_status(checks: Sequence[Mapping[str, Any]]) -> str:
+    return "different" if any(check.get("status") == "different" for check in checks) else "match"
+
+
+def _values_match(left: Any, right: Any) -> bool:
+    if left is None or right is None:
+        return left is right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        if any(math.isnan(float(value)) for value in (left, right)):
+            return math.isnan(float(left)) and math.isnan(float(right))
+        return math.isclose(float(left), float(right), rel_tol=1e-9, abs_tol=1e-9)
+    return left == right
+
+
+def _serialize_v1_curve(equity_curve: pd.DataFrame) -> list[dict[str, Any]]:
+    if equity_curve.empty:
+        return []
+    normalized = equity_curve.copy()
+    if "trade_date" in normalized.columns:
+        normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
+    elif isinstance(normalized.index, pd.DatetimeIndex):
+        normalized = normalized.reset_index(names="trade_date")
+    else:
+        raise ValueError("V1 equity curve must expose trade_date or DatetimeIndex.")
+    records = []
+    for row in normalized.to_dict(orient="records"):
+        records.append(
+            {
+                "trade_date": _to_jsonable(row.get("trade_date")),
+                "equity": _coerce_numeric(row.get("equity")),
+                "position": _coerce_numeric(row.get("position")),
+                "daily_return": _coerce_numeric(row.get("daily_return")),
+            }
+        )
+    return records
+
+
+def _frame_to_records(frame: pd.DataFrame) -> list[dict[str, Any]]:
+    if frame.empty:
+        return []
+    return [_to_jsonable(record) for record in frame.to_dict(orient="records")]
+
+
+def _ensure_repo_root_on_sys_path() -> None:
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+
+
+def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.write_text(
+        json.dumps(_to_jsonable(payload), ensure_ascii=True, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+
+def _coerce_numeric(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(numeric) or math.isinf(numeric):
+        return None
+    return float(numeric)
+
+
+def _coerce_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _to_jsonable(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, (datetime, date, pd.Timestamp)):
+        timestamp = pd.Timestamp(value)
+        if pd.isna(timestamp):
+            return None
+        return timestamp.strftime("%Y-%m-%d")
+    if is_dataclass(value):
+        return _to_jsonable(asdict(value))
+    if isinstance(value, pd.DataFrame):
+        return [_to_jsonable(item) for item in value.to_dict(orient="records")]
+    if isinstance(value, pd.Series):
+        return _to_jsonable(value.to_dict())
+    if isinstance(value, Mapping):
+        return {str(key): _to_jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_to_jsonable(item) for item in value]
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            return None
+        return float(value)
+    return value
+
+
+__all__ = [
+    "DEFAULT_OUTPUT_ROOT",
+    "DIFF_CATEGORIES",
+    "ENGINE_MODES",
+    "ShadowCase",
+    "ShadowRunArtifacts",
+    "build_shadow_case_registry",
+    "list_shadow_case_ids",
+    "main",
+    "run_shadow_case",
+]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

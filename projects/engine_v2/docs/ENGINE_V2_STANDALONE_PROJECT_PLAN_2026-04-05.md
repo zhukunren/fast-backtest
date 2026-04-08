@@ -1505,3 +1505,48 @@ python -m pytest tests/test_documentation_contracts.py -q
 - residual 归属边界已经从隐式 fill 结果推进到显式 contract，可直接被 control terminal fact、replay 与 `broker_report` 消费
 - 当前已完成的 V2 主线顺序变为：active-leaf-only control semantics -> priority provenance -> Phase 0 correctness hardening -> Phase 1 residual quantity policy
 - 下一条可进入的新主线，现明确收敛为 `Phase 2 - CLI-only v2_shadow`
+
+### 2026-04-08 - Phase 2 CLI-only `v2_shadow`
+
+**完成内容**
+
+- 新增 repo-local CLI adapter：`projects/engine_v2/src/engine_v2/adapters/cli.py`
+- selector 固定为：
+  - `v1`
+  - `v2_shadow`
+  - `v2`
+- fixed shadow case registry 先冻结为 2 个 legacy next-open parity slices：
+  - `legacy_next_open_hold`
+  - `legacy_next_open_round_trip`
+- shadow run 现会稳定落盘最小 artifact：
+  - `case_manifest.json`
+  - `v1_result.json`
+  - `v2_result.json`
+  - `shadow_diff.json`
+- diff 分类固定为：
+  - `expected_parity`
+  - `intentional_divergence`
+  - `bug`
+  - `not_yet_supported`
+- 当前 fixed V1 bridge 还没有 broker lifecycle / ledger 事实时，shadow diff 会显式标记 `not_yet_supported`，不再静默缺失
+- packaging 现补 console entrypoint：
+  - `engine-v2-shadow = "engine_v2.adapters.cli:main"`
+- regression 新增：
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests/test_runner_pipeline.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case legacy_next_open_hold --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_smoke
+```
+
+**当前判断**
+
+- V2 现在已经具备 repo-local 的最小 shadow 消费入口，但边界仍严格限定在 `projects/engine_v2/` 内，不触碰主项目默认入口
+- Phase 2 的价值不是“开始接主链”，而是先把固定切片上的 V1 正式结果与 V2 shadow diff 机制冻结下来
+- 下一条更值得推进的主线，现收敛为 `Phase 3 - diff-driven broker_report / replay / orderbook payload`

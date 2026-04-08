@@ -8,13 +8,14 @@
 2. `projects/engine_v2/docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则：先文档、按文档实施、回写进度、完成后提交
 3. `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md` - 当前已完成主线记录：replacement lineage 的 active-leaf-only cancel/replace/modify 语义、stale target ignore 与新增 baseline
 4. `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md` - 当前已完成主线记录：replacement lineage 的 priority provenance、replace 重置 leaf priority、modify 保持 leaf priority
-5. `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md` - 当前后续推进顺序单点：Phase 0/1 已完成，下一条主线收敛到 CLI-only `v2_shadow`
-6. `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` - 已完成的 Phase 0 实施文档：invalid / incompatible control target rejection，同时保留 stale-lineage ignore
-7. `projects/engine_v2/docs/ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md` - 最新完成的 Phase 1 实施文档：把 replace / modify quantity 统一到 lineage-total residual 口径
-8. `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` - 当前 V2 独立项目实施计划与进度更新单点
-9. `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` - V1/V2 baseline cases 与差异归因
-10. `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` - 面向破坏性替换的目标终局方案（不是当前生效计划）
-11. `projects/engine_v2/docs/PLUGGABLE_ENGINE_REFACTOR_PLAN_2026-04-05.md` - 更早的“插件化引擎”替代草案，保留供比较，不是当前推荐路线
+5. `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md` - 当前后续推进顺序单点：Phase 0/1/2 已完成，下一条主线收敛到 diff-driven `broker_report / replay / orderbook payload`
+6. `projects/engine_v2/docs/ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md` - 最新完成的 Phase 2 实施文档：repo-local CLI-only `v2_shadow` 最小接入
+7. `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` - 已完成的 Phase 0 实施文档：invalid / incompatible control target rejection，同时保留 stale-lineage ignore
+8. `projects/engine_v2/docs/ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md` - 已完成的 Phase 1 实施文档：把 replace / modify quantity 统一到 lineage-total residual 口径
+9. `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` - 当前 V2 独立项目实施计划与进度更新单点
+10. `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` - V1/V2 baseline cases 与差异归因
+11. `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` - 面向破坏性替换的目标终局方案（不是当前生效计划）
+12. `projects/engine_v2/docs/PLUGGABLE_ENGINE_REFACTOR_PLAN_2026-04-05.md` - 更早的“插件化引擎”替代草案，保留供比较，不是当前推荐路线
 
 说明：
 
@@ -22,6 +23,6 @@
 - 替换窗口正式实施准则仍在主项目文档：`docs/architecture/REPLACEMENT_WINDOW_IMPLEMENTATION_GUIDELINES_2026-04-07.md`。
 - 本目录只收 V2 / future-engine 相关文档，避免继续占用主项目 `docs/architecture/` 主入口。
 - V2 从 2026-04-07 起新增强制流程：任何新一轮主线修改都必须先写实施文档、依照文档推进、随进度回写，并在完成后提交保存；规则单点见 `projects/engine_v2/docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md`。
-- 当前 baseline 已扩展到 53 个 case；最近四轮主线分别冻结了 replacement lineage active-leaf-only stale-target 语义、priority provenance / multi-leaf queue priority 语义、invalid / incompatible control-target rejection hardening，以及 lineage-total residual quantity ownership。
-- 当前推荐的下一步顺序已单点记录到 `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md`；其中 `Phase 2` 被明确收敛为 CLI-only `v2_shadow`，不等于主项目默认接入。
-- 最近完成的实现主线是 `projects/engine_v2/docs/ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md`，用于冻结 multi-leaf residual quantity ownership contract，并把 replay / `broker_report` 的最小 residual explanation 字段同步落地。
+- 当前 baseline 已扩展到 53 个 case；最近五轮主线分别冻结了 replacement lineage active-leaf-only stale-target 语义、priority provenance / multi-leaf queue priority 语义、invalid / incompatible control-target rejection hardening、lineage-total residual quantity ownership，以及 repo-local CLI-only `v2_shadow` 入口。
+- 当前推荐的下一步顺序已单点记录到 `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md`；其中 `Phase 2` 已按 CLI-only `v2_shadow` 完成，下一条主线转入 `Phase 3 - diff-driven broker_report / replay / orderbook payload`。
+- 最新完成的实现主线是 `projects/engine_v2/docs/ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md`，用于打开 repo-local CLI-only `v2_shadow` 入口，并冻结 `v1 | v2_shadow | v2` selector 与最小 diff artifact 合同。

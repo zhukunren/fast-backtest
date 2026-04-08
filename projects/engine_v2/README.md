@@ -17,6 +17,7 @@ Current status:
 - Pending GTC cancel/replace/modify semantics are in place, including multi-revision modify chains, same-day modify-then-replace crossover, active-leaf-only replacement-lineage control handling for cancel/replace/modify with stale-target ignore rules, and explicit invalid / incompatible control-target rejection hardening
 - Queue-priority provenance is now explicit across replacement lineages: replace resets leaf priority, modify preserves the active leaf priority, replay / broker-report now project both target/control priority facts, and stale-lineage ignore remains distinct from true invalid-target rejection
 - Residual quantity ownership is now frozen at lineage-total scope: replace / modify quantities share one contract, active leaves only own the lineage residual, and cancel / replace terminal facts plus replay / broker-report now expose minimal residual explanation fields
+- Repo-local CLI-only `v2_shadow` is now in place with fixed shadow cases, `v1 | v2_shadow | v2` selector modes, and JSON artifacts for `case_manifest` / `v1_result` / `v2_result` / `shadow_diff`
 - Explicit order lifecycle events, cross-bar priority audit metadata, richer execution replay payloads, and a normalized `broker_report` view with flattened lineage / liquidity / closeout / residual fields are in place
 - Depth-aware forced-closeout diagnostics plus maintenance-burden candidate ranking and house-buffer trigger classification are in place
 - Public `RunSpec.sell_cash_settlement_lag` / `max_margin_loan` / `margin_interest_daily_rate` / `intraday_credit_limit` / `margin_buffer_ratio` / `long_maintenance_margin_ratio` / `short_maintenance_margin_ratio` / `house_maintenance_margin_buffer_ratio` / `short_borrow_daily_rate` / `short_borrow_rate_tiers` controls are in place
@@ -41,6 +42,7 @@ V2 docs:
 - `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md`
 - `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md`
+- `projects/engine_v2/docs/ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md`
@@ -50,9 +52,12 @@ V2 docs:
 Quick checks:
 
 ```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
 python -m pytest projects/engine_v2/tests -q
 python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case legacy_next_open_hold --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_smoke
 ```
 
 Implemented so far:
@@ -65,4 +70,5 @@ Implemented so far:
 - `LongShortNextOpenExecutionPolicy` / `LongShortAccountingPolicy` with blocked short-sale proceeds, `BUY_TO_COVER`, short-side market value, collateral release, maintenance-margin gating, house maintenance buffer, margin-call `BUY_TO_COVER` / `SELL` liquidation, mixed long/short closeout chains, execution-order-preserving same-day accounting, house-buffer trigger diagnostics, locate-recall closeouts, daily borrow-fee accrual, same-bar borrow-availability queueing via `short_borrow_available`, cross-day locate headroom via `short_locate_available`, tiered borrow pricing via `short_borrow_rate_tiers`, and depth-aware forced-closeout cash/liquidity diagnostics
 - `LongOnlyAccountingPolicy` with FIFO lots, daily close valuation, frozen-cash release bookkeeping, pending-proceeds settlement tracking, intraday-credit netting, margin-loan repayment on settled proceeds, daily financing accrual, maintenance-margin requirement/excess snapshots, and `RunSpec`-driven cash release
 - `DefaultAnalyticsPolicy` plus a working `run_backtest_v2()` pipeline with rejection diagnostics, order-event logs, flattened execution replay payloads for stage/priority/lineage/control/residual/forced-closeout facts, and a normalized `broker_report` that now projects attempted dates, lineage paths, target/control lineage, target/control priority provenance, lineage residual explanation, bar liquidity, closeout executable gaps, and depth-consumption detail
+- Repo-local CLI-only shadow tooling in `projects/engine_v2/src/engine_v2/adapters/cli.py`, including fixed case registry, repo-local V1 runner bridge, selector modes `v1 | v2_shadow | v2`, artifact writer, and `engine-v2-shadow` console entrypoint
 - Reproducible V1/V2 baseline cases in `projects/engine_v2/tests/baseline_cases.py` (now 53 cases covering same-day sell-proceeds reuse, run-end pending proceeds, configurable settlement lag, shared-bar liquidity queueing, side-specific pools, bid/ask price reference, multi-level depth VWAP, `FOK`, later-bar `GTC`, GTC replace, multi-revision GTC modify + cancel, same-day modify->replace crossover, cross-bar resting priority, cancel acknowledgement, active-leaf replacement-lineage stale-target ignores, explicit invalid/incompatible control-target rejection, same-day replace->cancel(new leaf), replacement-leaf priority reset, modify-preserved leaf priority, lineage-total replace residual, lineage-total replace->modify residual, in-place GTC modify, replacement lineage chains, mixed long/short forced-closeout chains, house-buffer-triggered long closeouts, maintenance-burden-ranked closeouts, locate-recall residual branches, and short borrow pricing tiers)
