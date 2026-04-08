@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, is_dataclass
 from datetime import date, datetime, timezone
 from enum import Enum
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Mapping, Sequence
 
 import pandas as pd
@@ -71,6 +72,7 @@ class ShadowCase:
     frame: pd.DataFrame
     expectation: ShadowExpectation | None = None
     symbol: str = "AAA.SZ"
+    top_n: int = 1
     initial_capital: float = 1.0
     run_spec_start_date: str | None = None
     run_spec_end_date: str | None = None
@@ -85,13 +87,25 @@ class ShadowCase:
             raise ValueError(f"Unsupported ShadowCase.comparison_type={self.comparison_type!r}.")
         if self.comparison_type == "intentional_divergence" and self.expectation is None:
             raise ValueError("Intentional-divergence ShadowCase requires expectation metadata.")
+        if int(self.top_n) < 1:
+            raise ValueError("ShadowCase.top_n must be >= 1.")
         required = {"trade_date", "stock_code", "open", "high", "low", "close", "volume", "direction", "score"}
         missing = sorted(required - set(self.frame.columns))
         if missing:
             raise ValueError(f"ShadowCase.frame missing columns: {missing}")
+        if not self.symbols:
+            raise ValueError("ShadowCase.frame must expose at least one non-empty stock_code.")
         for name in COVERAGE_AXES:
             if not str(getattr(self, name, "")).strip():
                 raise ValueError(f"ShadowCase.{name} must be a non-empty string.")
+
+    @property
+    def symbols(self) -> tuple[str, ...]:
+        return _extract_shadow_symbols_from_frame(self.frame)
+
+    @property
+    def is_multi_symbol(self) -> bool:
+        return len(self.symbols) > 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +140,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_bid_ask_round_trip_divergence": _case_legacy_next_open_bid_ask_round_trip_divergence(),
         "legacy_next_open_depth_vwap_hold_divergence": _case_legacy_next_open_depth_vwap_hold_divergence(),
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
+        "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity": _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity(),
         "legacy_next_open_neutral_orderbook_round_trip_parity": _case_legacy_next_open_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
         "legacy_next_open_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_sell_bid_depth_round_trip_divergence(),
@@ -314,6 +329,56 @@ def _case_legacy_next_open_round_trip() -> ShadowCase:
                 "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
                 "direction": ["buy", "", "sell", ""],
                 "score": [1.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity",
+        title="Legacy next-open multi-symbol same-day proceeds parity",
+        description=(
+            "Two-symbol rotation slice where V2 should sell symbol A and fund a same-execution-date buy in symbol B "
+            "from pending proceeds while staying parity with the repo-local V1 broker bridge."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=1_000.0,
+        top_n=1,
+        portfolio_shape="multi_symbol_topn_rotation",
+        trade_pattern="round_trip",
+        cash_shape="same_day_proceeds_reuse",
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(
+                    [
+                        "2024-01-02",
+                        "2024-01-03",
+                        "2024-01-04",
+                        "2024-01-05",
+                        "2024-01-02",
+                        "2024-01-03",
+                        "2024-01-04",
+                        "2024-01-05",
+                    ]
+                ),
+                "stock_code": [
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                ],
+                "open": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0],
+                "high": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0],
+                "low": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0],
+                "close": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "sell", "", "", "", "buy", "sell", ""],
+                "score": [10.0, 10.0, 0.0, 0.0, 0.0, 9.0, 9.0, 0.0],
             }
         ),
     )
@@ -812,7 +877,8 @@ def _case_legacy_next_open_sell_zero_volume_round_trip_divergence() -> ShadowCas
 
 
 def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path) -> dict[str, Any]:
-    dates = pd.to_datetime(case.frame["trade_date"], errors="raise")
+    normalized = _normalize_shadow_frame(case.frame)
+    dates = normalized["trade_date"]
     return {
         "case_id": case.case_id,
         "title": case.title,
@@ -825,12 +891,58 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "coverage": _build_case_coverage_manifest(case),
         "input_summary": {
             "symbol": case.symbol,
-            "row_count": int(len(case.frame)),
+            "symbols": list(case.symbols),
+            "symbol_count": int(len(case.symbols)),
+            "top_n": int(case.top_n),
+            "row_count": int(len(normalized)),
+            "signal_count": int(normalized["direction"].astype(str).str.strip().ne("").sum()),
             "start_date": str(dates.min().date()),
             "end_date": str(dates.max().date()),
-            "directions": tuple(str(value).strip().lower() for value in case.frame["direction"]),
+            "directions": tuple(str(value).strip().lower() for value in normalized["direction"]),
         },
     }
+
+
+def _normalize_shadow_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    normalized = frame.copy()
+    normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
+    normalized["stock_code"] = normalized["stock_code"].astype(str).str.strip()
+    if normalized["stock_code"].eq("").any():
+        raise ValueError("ShadowCase.frame contains empty stock_code values.")
+    normalized = normalized.sort_values(["trade_date", "stock_code"], kind="mergesort").reset_index(drop=True)
+    return normalized
+
+
+def _extract_shadow_symbols_from_frame(frame: pd.DataFrame) -> tuple[str, ...]:
+    normalized = _normalize_shadow_frame(frame)
+    seen: list[str] = []
+    for symbol in normalized["stock_code"].astype(str).tolist():
+        if symbol in seen:
+            continue
+        seen.append(symbol)
+    return tuple(sorted(seen, key=str.casefold))
+
+
+def _build_shadow_price_frames(case: ShadowCase) -> dict[str, pd.DataFrame]:
+    normalized = _normalize_shadow_frame(case.frame)
+    frames: dict[str, pd.DataFrame] = {}
+    for symbol, group in normalized.groupby("stock_code", sort=False):
+        frames[str(symbol)] = group.reset_index(drop=True)
+    return {
+        symbol: frames[symbol]
+        for symbol in sorted(frames, key=str.casefold)
+    }
+
+
+def _build_shadow_calendar_dates(case: ShadowCase) -> tuple[str, ...]:
+    normalized = _normalize_shadow_frame(case.frame)
+    return tuple(normalized["trade_date"].dt.strftime("%Y-%m-%d").drop_duplicates().tolist())
+
+
+def _build_shadow_signal_df(case: ShadowCase) -> pd.DataFrame:
+    normalized = _normalize_shadow_frame(case.frame)
+    signals = normalized.loc[normalized["direction"].astype(str).str.strip().ne(""), ["trade_date", "stock_code", "direction", "score"]].copy()
+    return signals.reset_index(drop=True)
 
 
 def _build_v1_bridge_payload(
@@ -984,10 +1096,14 @@ def _derive_v1_ledger(curve_records: Sequence[Mapping[str, Any]]) -> list[dict[s
 
 
 def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
+    if case.is_multi_symbol:
+        return _run_v1_broker_case(case=case)
+
     _ensure_repo_root_on_sys_path()
     from backtest.engine_metrics import backtest_results
     from core.execution_policy import ExecutionPolicy
 
+    normalized = _normalize_shadow_frame(case.frame)
     policy = ExecutionPolicy(
         buy_timing="next_open",
         sell_timing="signal_close",
@@ -995,9 +1111,9 @@ def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
         allow_intraday=False,
     )
     metrics, trades_df, equity_curve = backtest_results(
-        case.frame.copy(),
+        normalized,
         initial_capital=case.initial_capital,
-        stock_code=case.symbol,
+        stock_code=case.symbols[0],
         execution_policy=policy,
         return_details=True,
     )
@@ -1029,6 +1145,191 @@ def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
     }
 
 
+def _run_v1_broker_case(*, case: ShadowCase) -> dict[str, Any]:
+    _ensure_repo_root_on_sys_path()
+    from backtest.broker.runner import run_broker_portfolio
+
+    result = run_broker_portfolio(
+        _build_shadow_signal_df(case),
+        list(pd.DatetimeIndex(_build_shadow_calendar_dates(case))),
+        price_frames=_build_shadow_price_frames(case),
+        logger=None,
+        cfg=_build_v1_broker_cfg(case),
+        spec=_build_v1_broker_spec(case),
+        execution_policy=_build_v1_broker_execution_policy(),
+    )
+    curve_records = _serialize_v1_curve(result.merged_df)
+    trade_records = _frame_to_records(result.fills_df)
+    orders = _serialize_v1_broker_orders(result.orders_df)
+    fills = _serialize_v1_broker_fills(result.fills_df)
+    ledger = _derive_v1_broker_ledger(result.merged_df)
+    end_equity = float(curve_records[-1]["equity"]) if curve_records else float(case.initial_capital)
+    return {
+        "engine": "v1",
+        "summary": {
+            "total_return": _compute_total_return(end_equity=end_equity, initial_capital=case.initial_capital),
+            "end_equity": end_equity,
+            "max_drawdown": _compute_curve_max_drawdown(curve_records),
+            "trade_count": int(len(fills)),
+            "win_rate": None,
+            "curve_point_count": int(len(curve_records)),
+        },
+        "metrics": {
+            "source": "repo_local_v1_broker_bridge",
+            "order_count": int(len(orders)),
+            "fill_count": int(len(fills)),
+        },
+        "trades": trade_records,
+        "curve": curve_records,
+        "orders": orders,
+        "fills": fills,
+        "rejections": [],
+        "ledger": ledger,
+    }
+
+
+def _build_v1_broker_cfg(case: ShadowCase) -> Any:
+    return SimpleNamespace(
+        run=SimpleNamespace(
+            fast_pipeline=True,
+            allow_missing_stock_data=False,
+            topn_candidate_factor=1.0,
+        ),
+        paths=SimpleNamespace(
+            signal_data=PROJECT_ROOT / ".tmp_shadow_signal_data",
+        ),
+        portfolio=SimpleNamespace(
+            initial_capital=float(case.initial_capital),
+            lot_size=1,
+            allow_partial_fill=True,
+            cash_buffer_pct=0.0,
+            position_size_method="equal",
+            max_positions=int(case.top_n),
+            max_single_position_pct=1.0,
+            max_gross_exposure=1.0,
+        ),
+        transaction_cost=SimpleNamespace(
+            enable=False,
+            commission_rate=0.0,
+            min_commission=0.0,
+            stamp_duty_rate=0.0,
+            slippage_bps=0.0,
+            include_buy_commission=True,
+            include_sell_commission=True,
+        ),
+        trade_constraints=SimpleNamespace(
+            enable_no_trade_day=False,
+            enable_limit=False,
+            limit_up_pct=0.098,
+            limit_down_pct=0.098,
+            enable_volume_limit=False,
+            max_participation_rate=1.0,
+            require_next_bar=False,
+        ),
+    )
+
+
+def _build_v1_broker_spec(case: ShadowCase) -> Any:
+    return SimpleNamespace(
+        sort_spec=[("score", False)],
+        portfolio_num_j=1,
+        portfolio_num_i=int(case.top_n),
+    )
+
+
+def _build_v1_broker_execution_policy() -> Any:
+    return SimpleNamespace(
+        buy_timing="next_open",
+        sell_timing="next_open",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+
+
+def _serialize_v1_broker_orders(orders_df: pd.DataFrame) -> list[dict[str, Any]]:
+    orders: list[dict[str, Any]] = []
+    for row in orders_df.to_dict(orient="records"):
+        quantity = _coerce_numeric(row.get("qty"))
+        status = str(row.get("status") or "filled").strip().lower() or "filled"
+        orders.append(
+            {
+                "order_id": row.get("order_id"),
+                "trade_date": _coerce_trade_date(row.get("trade_date")),
+                "symbol": _to_jsonable(row.get("stock_code")),
+                "side": _to_jsonable(row.get("side")),
+                "quantity": quantity,
+                "requested_quantity": quantity,
+                "filled_quantity": quantity if status == "filled" else 0.0,
+                "status": status,
+                "order_type": "market",
+                "tif": "day",
+                "reason": "repo_local_v1_broker_bridge",
+                "metadata": {
+                    "legacy_reason": _to_jsonable(row.get("reason")),
+                    "source": "repo_local_v1_broker_bridge",
+                },
+            }
+        )
+    return orders
+
+
+def _serialize_v1_broker_fills(fills_df: pd.DataFrame) -> list[dict[str, Any]]:
+    fills: list[dict[str, Any]] = []
+    for fill_index, row in enumerate(fills_df.to_dict(orient="records"), start=1):
+        fills.append(
+            {
+                "fill_id": f"v1:broker:{fill_index:04d}:fill",
+                "order_id": row.get("order_id"),
+                "trade_date": _coerce_trade_date(row.get("trade_date")),
+                "symbol": _to_jsonable(row.get("stock_code")),
+                "side": _to_jsonable(row.get("side")),
+                "quantity": _coerce_numeric(row.get("qty")),
+                "price": _coerce_numeric(row.get("price")),
+                "metadata": {
+                    "source": "repo_local_v1_broker_bridge",
+                    "legacy_note": _to_jsonable(row.get("note")),
+                },
+            }
+        )
+    return fills
+
+
+def _derive_v1_broker_ledger(merged_df: pd.DataFrame) -> list[dict[str, Any]]:
+    ledger: list[dict[str, Any]] = []
+    for row in merged_df.to_dict(orient="records"):
+        ledger.append(
+            {
+                "trade_date": _coerce_trade_date(row.get("trade_date")),
+                "equity": _coerce_numeric(row.get("equity")) or 0.0,
+                "cash": _coerce_numeric(row.get("cash")) or 0.0,
+                "market_value_long": _coerce_numeric(row.get("position_value")) or 0.0,
+                "position": None,
+            }
+        )
+    return ledger
+
+
+def _compute_curve_max_drawdown(curve_records: Sequence[Mapping[str, Any]]) -> float:
+    peak: float | None = None
+    max_drawdown = 0.0
+    for row in curve_records:
+        equity = _coerce_numeric(row.get("equity"))
+        if equity is None:
+            continue
+        peak = equity if peak is None else max(peak, equity)
+        if math.isclose(float(peak), 0.0, abs_tol=1e-12):
+            continue
+        drawdown = abs(float(equity / peak - 1.0))
+        max_drawdown = max(max_drawdown, drawdown)
+    return float(max_drawdown)
+
+
+def _compute_total_return(*, end_equity: float, initial_capital: float) -> float:
+    if math.isclose(float(initial_capital), 0.0, abs_tol=1e-12):
+        return 0.0
+    return float(float(end_equity) / float(initial_capital) - 1.0)
+
+
 def _run_v2_case(*, case: ShadowCase) -> dict[str, Any]:
     result = run_backtest_v2(_build_v2_request(case=case))
     curve_records = [_to_jsonable(row) for row in result.diagnostics.get("curve", ())]
@@ -1058,12 +1359,8 @@ def _run_v2_case(*, case: ShadowCase) -> dict[str, Any]:
 
 
 def _build_v2_request(*, case: ShadowCase) -> EngineRequest:
-    normalized = case.frame.copy()
-    normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
-    normalized = normalized.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-    normalized["stock_code"] = case.symbol
-
-    calendar_dates = tuple(normalized["trade_date"].dt.strftime("%Y-%m-%d"))
+    price_frames = _build_shadow_price_frames(case)
+    calendar_dates = _build_shadow_calendar_dates(case)
     start_date = case.run_spec_start_date or calendar_dates[0]
     end_date = case.run_spec_end_date or calendar_dates[-1]
 
@@ -1071,7 +1368,7 @@ def _build_v2_request(*, case: ShadowCase) -> EngineRequest:
         run_spec=RunSpec(
             start_date=start_date,
             end_date=end_date,
-            universe=(case.symbol,),
+            universe=case.symbols,
             benchmark=None,
             frequency=Frequency.DAILY,
             execution_timing=ExecutionTiming.NEXT_OPEN,
@@ -1079,10 +1376,10 @@ def _build_v2_request(*, case: ShadowCase) -> EngineRequest:
         ),
         strategy=LegacySignalAdapter(legacy_strategy=lambda frame: frame),
         market_data=MarketDataBundle(
-            prices=PricePanel(frames={case.symbol: normalized}),
+            prices=PricePanel(frames=price_frames),
             calendar=TradingCalendar(calendar_dates),
         ),
-        portfolio_policy=TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1),
+        portfolio_policy=TopNEqualWeightPortfolioPolicy(top_n=case.top_n, lot_size=1),
         execution_policy=LongOnlyNextOpenExecutionPolicy(lot_size=1),
         accounting_policy=LongOnlyAccountingPolicy(),
         analytics_policy=DefaultAnalyticsPolicy(),

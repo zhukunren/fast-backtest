@@ -1942,3 +1942,42 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只在 buy side 冻结 depth-driven orderbook divergence，sell side 也有了多档 bid-depth 的最小固定证据
 - replace-gate 的阶段判断现已有独立文档，不再分散在 README 与实施记录里
 - 当前仍不需要重开 `Phase 4`；继续沿 fixed shadow supporting line 小步补高信号证据仍然是最优顺序
+
+### 2026-04-08 - shadow minimal multi-symbol same-day proceeds parity
+
+**完成内容**
+
+- fixed shadow registry 现从 11 个 case 扩到 12 个 case，新增：
+  - `legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity`
+- `ShadowCase.frame` 现不再被 CLI adapter 强制压成单 symbol：
+  - `RunSpec.universe` 现从 combined frame 派生
+  - `PricePanel.frames` 现按 `stock_code` 拆分
+  - trading calendar 现按 combined frame 共享派生
+- repo-local V1 runner 对 multi-symbol fixed case 现不再复用 single-stock `backtest_results()`，而是切到最小 `run_broker_portfolio()` bridge
+- 新 case 会冻结：
+  - V1 / V2 `summary.end_equity` parity
+  - V1 / V2 `curve` equity parity
+  - V1 / V2 最小 `orders` / `fills` / `ledger` parity
+  - V2 `BBB` buy fill 上的 `pending_proceeds_before > 0`
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 12`
+  - `comparison_type_counts.expected_parity = 4`
+  - `comparison_type_counts.intentional_divergence = 8`
+  - `coverage_counts.portfolio_shape.multi_symbol_topn_rotation = 1`
+  - `coverage_counts.cash_shape.same_day_proceeds_reuse = 1`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_multi_symbol
+```
+
+**当前判断**
+
+- fixed shadow 现已不再是绝对意义上的 single-symbol；replace-gate assessment 里最明确的一个 portfolio blind spot 已开始被固定切片收口
+- 这轮新增的是最小 multi-symbol same-day proceeds parity evidence，不是通用 multi-symbol shadow framework
+- 当前仍不需要重开 `Phase 4`；supporting shadow line 继续优先补高信号 blind spot 仍然是更优顺序

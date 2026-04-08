@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 11-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 12-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -14,7 +14,7 @@
 1. V2 的 repo-local fixed shadow 已经足够成熟，可以作为 **replace-gate 诊断器** 使用
 2. 但 V2 **仍不够成熟直接替换 V1 主链**
 3. 原因不是核心执行完全不可用，而是当前 shadow 覆盖边界仍然太窄：
-   - 仍主要是 single-symbol
+   - 虽然已经有 1 个 minimal multi-symbol same-day proceeds parity slice，但仍主要是 single-symbol
    - 仍主要是 legacy next-open long-only
    - 仍主要是 fixed slices，而不是 portfolio-level runtime
 
@@ -29,8 +29,8 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 11`
-- `expected_parity = 3`
+- `case_count = 12`
+- `expected_parity = 4`
 - `intentional_divergence = 8`
 
 ### 2.1 parity 已覆盖
@@ -40,8 +40,9 @@
 - legacy next-open hold parity
 - legacy next-open round-trip parity
 - neutral orderbook round-trip parity
+- multi-symbol same-day proceeds rotation parity
 
-这说明 V2 在最基础的 next-open long-only 固定切片上，已经能和 V1 保持最小 summary / curve / structured facts 对照。
+这说明 V2 在最基础的 next-open long-only 固定切片上，已经能和 V1 保持最小 summary / curve / structured facts 对照；而且 fixed shadow 也不再是绝对意义上的 single-symbol。
 
 ### 2.2 intentional divergence 已覆盖
 
@@ -88,12 +89,13 @@
    - `no_volume`
 4. orderbook spread / depth 的价格差异是否真实存在于 V2 evidence 中
 5. V1/V2 是否已经能在最小 `orders/fills/rejections/ledger` 结构化层面对齐
+6. 一个最小 multi-symbol `sell A -> buy B` same-day proceeds 链，是否已经能保持 parity
 
 ### 3.2 还不能回答
 
 当前 fixed shadow 还不能稳定回答：
 
-1. multi-symbol portfolio 级 buying-power / pending-proceeds 链
+1. 更一般的 multi-symbol portfolio 级 buying-power / pending-proceeds 链
 2. portfolio policy 对多标的排名、竞争、现金顺序的真实替换风险
 3. margin / short / borrow / locate / house-rule 级替换风险
 4. GTC / replace / modify / lineage 这类更复杂 control-order 语义在 shadow 场景下的 replace gate
@@ -112,7 +114,7 @@
 
 当前 fixed shadow 仍然主要是：
 
-- single-symbol
+- single-symbol 为主，仅新增了 1 个 minimal multi-symbol same-day proceeds slice
 - legacy next-open long-only
 - fixed deterministic slices
 
@@ -125,6 +127,7 @@
 - spread/depth 价格差异
 - volume / zero-volume tradability
 - minimal structured broker facts
+- 1 个 multi-symbol same-day proceeds parity slice
 
 但这不代表 portfolio-level、margin-level、house-rule-level 的替换风险已经被收口。
 

@@ -25,6 +25,7 @@ def test_shadow_case_registry_is_stable() -> None:
         "legacy_next_open_bid_ask_round_trip_divergence",
         "legacy_next_open_depth_vwap_hold_divergence",
         "legacy_next_open_hold",
+        "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity",
         "legacy_next_open_neutral_orderbook_round_trip_parity",
         "legacy_next_open_round_trip",
         "legacy_next_open_sell_bid_depth_round_trip_divergence",
@@ -102,20 +103,20 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
 
     assert artifacts.case_ids == list_shadow_case_ids()
     assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
-    assert manifest["summary"]["case_count"] == 11
+    assert manifest["summary"]["case_count"] == 12
     assert manifest["summary"]["case_status_counts"] == {
-        "expected_parity_verified": 3,
+        "expected_parity_verified": 4,
         "intentional_divergence_verified": 8,
     }
     assert manifest["summary"]["comparison_status_counts"] == {
-        "verified": 11,
+        "verified": 12,
     }
     assert manifest["summary"]["comparison_type_counts"] == {
-        "expected_parity": 3,
+        "expected_parity": 4,
         "intentional_divergence": 8,
     }
     assert manifest["summary"]["intentional_divergence_status_counts"] == {
-        "not_applicable": 3,
+        "not_applicable": 4,
         "verified": 8,
     }
     assert manifest["summary"]["intentional_divergence_reason_counts"] == {
@@ -131,20 +132,25 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert manifest["summary"]["bridge_gap_reason_counts"] == {}
     assert manifest["summary"]["unexpected_diff_total"] == 0
     assert manifest["summary"]["unexpected_diff_case_count"] == 0
+    assert manifest["summary"]["coverage_counts"]["portfolio_shape"] == {
+        "multi_symbol_topn_rotation": 1,
+        "single_symbol": 11,
+    }
     assert manifest["summary"]["coverage_counts"]["trade_pattern"] == {
         "hold": 5,
-        "round_trip": 6,
+        "round_trip": 7,
     }
     assert manifest["summary"]["coverage_counts"]["cash_shape"] == {
         "cash_limit_partial_fill": 1,
         "full_fill": 10,
+        "same_day_proceeds_reuse": 1,
     }
     assert manifest["summary"]["coverage_counts"]["orderbook_shape"] == {
         "ask_spread": 1,
         "bid_ask_spread": 1,
         "multi_level_ask_depth_vwap": 1,
         "neutral_bid_ask": 1,
-        "open_only": 2,
+        "open_only": 3,
         "open_only_volume_cap": 1,
         "sell_bid_depth_vwap": 1,
         "sell_open_only_volume_cap": 1,
@@ -166,6 +172,37 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert first_case["artifacts"]["shadow_diff"] == (
         "legacy_next_open_ask_spread_cash_limit_hold_divergence/shadow_diff.json"
     )
+
+
+def test_multi_symbol_same_day_proceeds_case_freezes_portfolio_parity_and_pending_proceeds_evidence(tmp_path) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["orders"]["status"] == "match"
+    assert diff["sections"]["fills"]["status"] == "match"
+    assert manifest["coverage"]["portfolio_shape"] == "multi_symbol_topn_rotation"
+    assert manifest["coverage"]["cash_shape"] == "same_day_proceeds_reuse"
+    assert manifest["input_summary"]["symbols"] == ["AAA.SZ", "BBB.SZ"]
+    assert manifest["input_summary"]["symbol_count"] == 2
+    assert manifest["input_summary"]["top_n"] == 1
+    assert [row["symbol"] for row in v1_result["fills"]] == ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ"]
+    assert [row["side"] for row in v1_result["fills"]] == ["buy", "sell", "buy", "sell"]
+    assert [row["symbol"] for row in v2_result["fills"]] == ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ"]
+    assert [row["side"] for row in v2_result["fills"]] == ["buy", "sell", "buy", "sell"]
+    assert v2_result["fills"][2]["metadata"]["pending_proceeds_before"] == pytest.approx(1000.0)
+    assert v2_result["fills"][2]["metadata"]["buying_power_before"] == pytest.approx(1000.0)
+    assert v1_result["summary"]["end_equity"] == pytest.approx(1200.0)
+    assert v2_result["summary"]["end_equity"] == pytest.approx(1200.0)
 
 
 @pytest.mark.parametrize(

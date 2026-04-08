@@ -1156,10 +1156,18 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 
 ---
 
+30. **fixed shadow minimal multi-symbol proceeds parity（本轮完成）**
+   - fixed shadow cases 现已从 11 个扩到 12 个，新增 1 个 minimal multi-symbol same-day proceeds round-trip parity case
+   - `ShadowCase.frame` 现不再被 CLI adapter 强制压成单 symbol，V2 request 会从 combined frame 派生 `RunSpec.universe` / `PricePanel.frames` / shared trading calendar
+   - repo-local V1 bridge 对 multi-symbol fixed case 现不再复用 single-stock `backtest_results()`，而是切到最小 `run_broker_portfolio()` bridge
+   - current fixed suite 因此已不再是绝对意义上的 single-symbol；replace-gate 里最明确的一个 portfolio blind spot 已开始被固定切片收口
+
+---
+
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 11 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence 合同；后续只在真实证据不足时再继续补 1-2 个 case
+2. 当前 fixed shadow cases 已扩到 12 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / minimal multi-symbol same-day proceeds parity 合同；后续只在真实证据不足时再继续补 1-2 个 case
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档
