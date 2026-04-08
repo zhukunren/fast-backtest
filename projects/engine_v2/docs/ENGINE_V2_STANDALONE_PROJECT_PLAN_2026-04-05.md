@@ -1810,3 +1810,47 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再停留在 summary/curve-only 对照，而是具备最小 broker-fact 级别比较能力
 - 这轮没有扩大 V1 主项目边界，只是在 `projects/engine_v2/` 内把 fixed case 的最关键 replace-gate 缺口补齐
 - 当前仍不需要重开 `Phase 4`；更合理的是继续等待真实 shadow diff 暴露的新语义证据
+
+### 2026-04-08 - shadow rejection / liquidity case expansion
+
+**完成内容**
+
+- fixed shadow registry 现从 6 个 case 扩到 8 个 case，新增：
+  - `legacy_next_open_volume_cap_hold_divergence`
+  - `legacy_next_open_zero_volume_hold_divergence`
+- 新增 `open_only_volume_cap` case 会冻结：
+  - V2 `partial_fill_volume_cap`
+  - V2 buy fill 来自 `liquidity_pool = volume`
+  - V2 fill quantity 固定为 `5.0`
+- 新增 zero-volume case 会冻结：
+  - V2 `no_volume` rejection
+  - V2 `fill_count = 0`
+  - V2 `rejection_count = 1`
+- 这 2 个 case 都继续保持：
+  - repo-local CLI shadow
+  - single-symbol
+  - legacy next-open long-only
+  - `Phase 4` deferred
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 8`
+  - `comparison_type_counts.expected_parity = 3`
+  - `comparison_type_counts.intentional_divergence = 5`
+  - `intentional_divergence_reason_counts` 新增：
+    - `open_only_volume_cap`
+    - `zero_volume_rejection`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_rejection_liquidity
+```
+
+**当前判断**
+
+- fixed shadow 当前已不再只覆盖 orderbook spread/depth divergence，也开始固定覆盖最基础的 open-only rejection / liquidity divergence
+- 这轮新增的是“replace gate 需要的高信号证据”，不是更大 scope 的 shadow harness 重构
+- 当前仍不需要重开 `Phase 4`；更合理的是继续沿 fixed shadow supporting line 小步补证据

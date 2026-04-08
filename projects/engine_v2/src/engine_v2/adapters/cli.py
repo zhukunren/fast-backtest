@@ -128,6 +128,8 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
         "legacy_next_open_neutral_orderbook_round_trip_parity": _case_legacy_next_open_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
+        "legacy_next_open_volume_cap_hold_divergence": _case_legacy_next_open_volume_cap_hold_divergence(),
+        "legacy_next_open_zero_volume_hold_divergence": _case_legacy_next_open_zero_volume_hold_divergence(),
     }
 
 
@@ -520,6 +522,109 @@ def _case_legacy_next_open_neutral_orderbook_round_trip_parity() -> ShadowCase:
                 "ask_volume_1": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
                 "bid_price_1": [1.0, 1.0, 1.2, 1.2],
                 "bid_volume_1": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_volume_cap_hold_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_volume_cap_hold_divergence",
+        title="Legacy next-open volume-cap hold divergence",
+        description=(
+            "Single-symbol buy-and-hold slice where V2 partially fills against next-open bar volume, "
+            "while V1 still assumes full next-open liquidity."
+        ),
+        comparison_type="intentional_divergence",
+        trade_pattern="hold",
+        orderbook_shape="open_only_volume_cap",
+        expectation=ShadowExpectation(
+            reason_code="open_only_volume_cap",
+            summary="V2 should partial-fill against next-open bar volume while V1 still buys the full size on the legacy path.",
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="rejections[0].reason_code",
+                    comparison="equals",
+                    expected="partial_fill_volume_cap",
+                    explanation="The liquidity divergence should surface as a partial_fill_volume_cap rejection.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.liquidity_pool",
+                    comparison="equals",
+                    expected="volume",
+                    explanation="The partial fill should come from the open-bar volume pool, not bid/ask depth.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].quantity",
+                    comparison="equals",
+                    expected=5.0,
+                    explanation="The fixed divergence should cap the buy fill at 5 shares.",
+                ),
+            ),
+        ),
+        initial_capital=10.0,
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.0, 2.0],
+                "high": [1.0, 2.0, 2.0],
+                "low": [1.0, 1.0, 2.0],
+                "close": [1.0, 2.0, 2.0],
+                "volume": [1_000.0, 5.0, 1_000.0],
+                "direction": ["buy", "", ""],
+                "score": [1.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_zero_volume_hold_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_zero_volume_hold_divergence",
+        title="Legacy next-open zero-volume rejection divergence",
+        description=(
+            "Single-symbol buy-and-hold slice where V2 rejects the buy on a zero-volume execution bar, "
+            "while V1 still follows the legacy next-open fill assumption."
+        ),
+        comparison_type="intentional_divergence",
+        trade_pattern="hold",
+        orderbook_shape="zero_volume_open_only",
+        expectation=ShadowExpectation(
+            reason_code="zero_volume_rejection",
+            summary="V2 should reject the buy on a zero-volume next-open bar while V1 still records a legacy buy fill.",
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="rejections[0].reason_code",
+                    comparison="equals",
+                    expected="no_volume",
+                    explanation="The rejection-driven divergence should surface as a no_volume execution rejection.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="summary.fill_count",
+                    comparison="equals",
+                    expected=0,
+                    explanation="The zero-volume case should not produce a V2 fill.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="summary.rejection_count",
+                    comparison="equals",
+                    expected=1,
+                    explanation="The zero-volume case should emit exactly one execution rejection.",
+                ),
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.0, 1.0],
+                "high": [1.0, 1.0, 1.0],
+                "low": [1.0, 1.0, 1.0],
+                "close": [1.0, 1.0, 1.0],
+                "volume": [1_000.0, 0.0, 1_000.0],
+                "direction": ["buy", "", ""],
+                "score": [1.0, 0.0, 0.0],
             }
         ),
     )
