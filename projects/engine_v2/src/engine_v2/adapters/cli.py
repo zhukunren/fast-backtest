@@ -97,9 +97,11 @@ class _EmptyLegacyStrategy:
 
 def build_shadow_case_registry() -> dict[str, ShadowCase]:
     return {
+        "legacy_next_open_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_ask_spread_cash_limit_hold_divergence(),
         "legacy_next_open_bid_ask_round_trip_divergence": _case_legacy_next_open_bid_ask_round_trip_divergence(),
         "legacy_next_open_depth_vwap_hold_divergence": _case_legacy_next_open_depth_vwap_hold_divergence(),
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
+        "legacy_next_open_neutral_orderbook_round_trip_parity": _case_legacy_next_open_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
     }
 
@@ -362,6 +364,94 @@ def _case_legacy_next_open_bid_ask_round_trip_divergence() -> ShadowCase:
     )
 
 
+def _case_legacy_next_open_ask_spread_cash_limit_hold_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_ask_spread_cash_limit_hold_divergence",
+        title="Legacy next-open ask-spread cash-limit hold divergence",
+        description=(
+            "Single-symbol buy-and-hold slice where V2 buys from the ask and partially rejects on cash limit, "
+            "while V1 still fills the full quantity on the open-price path."
+        ),
+        comparison_type="intentional_divergence",
+        expectation=ShadowExpectation(
+            reason_code="ask_spread_cash_limit",
+            summary="V2 should buy from ask and partially reject due to cash limit while V1 still buys full size at open.",
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="rejections[0].reason_code",
+                    comparison="equals",
+                    expected="partial_fill_cash_limit",
+                    explanation="The divergence should surface as a partial_fill_cash_limit rejection on the buy leg.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.reference_price_source",
+                    comparison="equals",
+                    expected="ask_price_1",
+                    explanation="The buy leg should explicitly use ask-side pricing.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.liquidity_pool",
+                    comparison="equals",
+                    expected="ask_depth",
+                    explanation="The buy leg should consume ask-side orderbook liquidity.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].quantity",
+                    comparison="equals",
+                    expected=4.0,
+                    explanation="Cash-limited divergence should reduce the buy quantity from 5 to 4 shares.",
+                ),
+            ),
+        ),
+        initial_capital=5.0,
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.0, 1.2],
+                "high": [1.0, 1.2, 1.2],
+                "low": [1.0, 1.0, 1.2],
+                "close": [1.0, 1.2, 1.2],
+                "volume": [1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "", ""],
+                "score": [1.0, 0.0, 0.0],
+                "ask_price_1": [1.0, 1.1, 1.2],
+                "ask_volume_1": [1_000.0, 1_000.0, 1_000.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_neutral_orderbook_round_trip_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_neutral_orderbook_round_trip_parity",
+        title="Legacy next-open neutral-orderbook round-trip parity",
+        description=(
+            "Single-symbol buy-then-sell slice with explicit bid/ask columns that stay neutral to the open-price path "
+            "and should therefore keep parity between V1 and V2."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=5.0,
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.0, 1.2, 1.2],
+                "high": [1.0, 1.1, 1.2, 1.2],
+                "low": [1.0, 1.0, 1.1, 1.2],
+                "close": [1.0, 1.1, 1.2, 1.2],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "", "sell", ""],
+                "score": [1.0, 0.0, 0.0, 0.0],
+                "ask_price_1": [1.0, 1.0, 1.2, 1.2],
+                "ask_volume_1": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "bid_price_1": [1.0, 1.0, 1.2, 1.2],
+                "bid_volume_1": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+            }
+        ),
+    )
+
+
 def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path) -> dict[str, Any]:
     dates = pd.to_datetime(case.frame["trade_date"], errors="raise")
     return {
@@ -527,16 +617,32 @@ def _build_shadow_diff(
             "checks": summary_checks,
         },
         "orders": _unsupported_section(
-            explanation="Current fixed V1 adapter only exposes metrics/trades/curve, not broker-order lifecycle facts."
+            explanation="Current fixed V1 adapter only exposes metrics/trades/curve, not broker-order lifecycle facts.",
+            reason_code="v1_bridge_missing_orders",
+            required_v1_payload=("orders",),
+            available_v2_paths=("orders", "execution_replay", "broker_report"),
+            next_enablement="Extend the repo-local V1 bridge so fixed shadow cases can emit broker-order lifecycle facts.",
         ),
         "fills": _unsupported_section(
-            explanation="Current fixed V1 adapter exposes completed trades, but not broker fill lifecycle detail."
+            explanation="Current fixed V1 adapter exposes completed trades, but not broker fill lifecycle detail.",
+            reason_code="v1_bridge_missing_fills",
+            required_v1_payload=("fills",),
+            available_v2_paths=("fills", "execution_replay", "broker_report"),
+            next_enablement="Extend the repo-local V1 bridge so fixed shadow cases can emit broker-fill lifecycle facts instead of only completed trades.",
         ),
         "rejections": _unsupported_section(
-            explanation="Current fixed V1 adapter does not expose structured rejection facts for this slice."
+            explanation="Current fixed V1 adapter does not expose structured rejection facts for this slice.",
+            reason_code="v1_bridge_missing_rejections",
+            required_v1_payload=("rejections",),
+            available_v2_paths=("rejections", "execution_replay", "broker_report"),
+            next_enablement="Extend the repo-local V1 bridge so fixed shadow cases can emit structured rejection facts.",
         ),
         "ledger": _unsupported_section(
-            explanation="Current fixed V1 adapter exposes equity curve only, not broker-style daily ledger snapshots."
+            explanation="Current fixed V1 adapter exposes equity curve only, not broker-style daily ledger snapshots.",
+            reason_code="v1_bridge_missing_ledger",
+            required_v1_payload=("ledger",),
+            available_v2_paths=("ledger", "curve"),
+            next_enablement="Extend the repo-local V1 bridge so fixed shadow cases can emit broker-style daily ledger snapshots.",
         ),
         "curve": curve_section,
     }
@@ -675,12 +781,27 @@ def _evaluate_evidence_check(
     }
 
 
-def _unsupported_section(*, explanation: str) -> dict[str, Any]:
+def _unsupported_section(
+    *,
+    explanation: str,
+    reason_code: str,
+    required_v1_payload: Sequence[str],
+    available_v2_paths: Sequence[str],
+    next_enablement: str,
+) -> dict[str, Any]:
     return {
         "category": "not_yet_supported",
         "status": "unsupported",
         "checks": (),
+        "reason_code": reason_code,
         "explanation": explanation,
+        "bridge_gap": {
+            "missing_from": "v1_result",
+            "v1_current_payload": ("metrics", "trades", "curve"),
+            "required_v1_payload": tuple(required_v1_payload),
+            "available_v2_paths": tuple(available_v2_paths),
+            "next_enablement": next_enablement,
+        },
     }
 
 

@@ -12,9 +12,11 @@ pytestmark = pytest.mark.unit
 
 def test_shadow_case_registry_is_stable() -> None:
     assert list_shadow_case_ids() == (
+        "legacy_next_open_ask_spread_cash_limit_hold_divergence",
         "legacy_next_open_bid_ask_round_trip_divergence",
         "legacy_next_open_depth_vwap_hold_divergence",
         "legacy_next_open_hold",
+        "legacy_next_open_neutral_orderbook_round_trip_parity",
         "legacy_next_open_round_trip",
     )
 
@@ -23,6 +25,7 @@ def test_shadow_case_registry_is_stable() -> None:
     "case_id",
     (
         "legacy_next_open_hold",
+        "legacy_next_open_neutral_orderbook_round_trip_parity",
         "legacy_next_open_round_trip",
     ),
 )
@@ -52,6 +55,10 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
     assert diff["sections"]["fills"]["category"] == "not_yet_supported"
     assert diff["sections"]["rejections"]["category"] == "not_yet_supported"
     assert diff["sections"]["ledger"]["category"] == "not_yet_supported"
+    assert diff["sections"]["orders"]["reason_code"] == "v1_bridge_missing_orders"
+    assert diff["sections"]["orders"]["bridge_gap"]["missing_from"] == "v1_result"
+    assert "orders" in diff["sections"]["orders"]["bridge_gap"]["required_v1_payload"]
+    assert "execution_replay" in diff["sections"]["orders"]["bridge_gap"]["available_v2_paths"]
     assert diff["intentional_divergence_explanation"] is None
     assert "execution_replay" in v2_result
     assert "broker_report" in v2_result
@@ -62,6 +69,7 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
 @pytest.mark.parametrize(
     "case_id",
     (
+        "legacy_next_open_ask_spread_cash_limit_hold_divergence",
         "legacy_next_open_bid_ask_round_trip_divergence",
         "legacy_next_open_depth_vwap_hold_divergence",
     ),
@@ -96,6 +104,32 @@ def test_intentional_divergence_cases_are_not_counted_as_unexpected_diffs(tmp_pa
     assert replay_fill["liquidity_pool"] in {"ask_depth", "bid_depth"}
     assert broker_fill["depth_level_count_consumed"] >= 1
     assert broker_fill["bar_liquidity_before"] is not None
+
+
+def test_shadow_diff_unsupported_sections_expose_v1_bridge_gap_contract(tmp_path) -> None:
+    run_shadow_case(
+        case_id="legacy_next_open_hold",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    diff = json.loads(
+        (tmp_path / "legacy_next_open_hold" / "shadow_diff.json").read_text(encoding="utf-8")
+    )
+    expected = {
+        "orders": ("v1_bridge_missing_orders", ("orders",), ("orders", "execution_replay", "broker_report")),
+        "fills": ("v1_bridge_missing_fills", ("fills",), ("fills", "execution_replay", "broker_report")),
+        "rejections": ("v1_bridge_missing_rejections", ("rejections",), ("rejections", "execution_replay", "broker_report")),
+        "ledger": ("v1_bridge_missing_ledger", ("ledger",), ("ledger", "curve")),
+    }
+    for section_name, (reason_code, required_payload, available_paths) in expected.items():
+        section = diff["sections"][section_name]
+        assert section["category"] == "not_yet_supported"
+        assert section["status"] == "unsupported"
+        assert section["reason_code"] == reason_code
+        assert tuple(section["bridge_gap"]["required_v1_payload"]) == required_payload
+        assert tuple(section["bridge_gap"]["available_v2_paths"]) == available_paths
+        assert section["bridge_gap"]["v1_current_payload"] == ["metrics", "trades", "curve"]
 
 
 def test_intentional_divergence_explanation_fails_when_expected_evidence_is_missing(tmp_path) -> None:

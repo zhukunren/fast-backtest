@@ -18,9 +18,10 @@ Current status:
 - Queue-priority provenance is now explicit across replacement lineages: replace resets leaf priority, modify preserves the active leaf priority, replay / broker-report now project both target/control priority facts, and stale-lineage ignore remains distinct from true invalid-target rejection
 - Residual quantity ownership is now frozen at lineage-total scope: replace / modify quantities share one contract, active leaves only own the lineage residual, and cancel / replace terminal facts plus replay / broker-report now expose minimal residual explanation fields
 - Repo-local CLI-only `v2_shadow` is now in place with fixed shadow cases, `v1 | v2_shadow | v2` selector modes, and JSON artifacts for `case_manifest` / `v1_result` / `v2_result` / `shadow_diff`
-- Fixed shadow coverage now includes 4 repo-local cases: 2 expected-parity legacy slices plus 2 orderbook-driven intentional-divergence slices for depth VWAP and bid/ask round-trip evidence
+- Fixed shadow coverage now includes 6 repo-local cases: 3 expected-parity legacy slices plus 3 intentional-divergence slices covering depth VWAP, bid/ask round-trip spread, and ask-spread cash-limit partial-fill evidence
 - Diff-driven payload hardening is now in place: `execution_replay` and `broker_report` share the minimum queue / residual / orderbook / closeout explanation fields needed by CLI shadow diagnostics, and both are persisted in `v2_result.json`
 - Intentional-divergence shadow cases now also freeze explicit `reason_code` / `summary` / `evidence_checks` in `shadow_diff.json`, so missing evidence becomes an unexpected diff instead of silently passing
+- Unsupported shadow sections now freeze explicit V1 bridge-gap contracts, so `not_yet_supported` no longer means an unstructured placeholder
 - Explicit order lifecycle events, cross-bar priority audit metadata, richer execution replay payloads, and a normalized `broker_report` view with flattened lineage / liquidity / closeout / residual fields are in place
 - Depth-aware forced-closeout diagnostics plus maintenance-burden candidate ranking and house-buffer trigger classification are in place
 - Public `RunSpec.sell_cash_settlement_lag` / `max_margin_loan` / `margin_interest_daily_rate` / `intraday_credit_limit` / `margin_buffer_ratio` / `long_maintenance_margin_ratio` / `short_maintenance_margin_ratio` / `house_maintenance_margin_buffer_ratio` / `short_borrow_daily_rate` / `short_borrow_rate_tiers` controls are in place
@@ -45,6 +46,7 @@ V2 docs:
 - `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md`
 - `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md`
+- `projects/engine_v2/docs/ENGINE_V2_SHADOW_BRIDGE_GAP_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_REASON_EVIDENCE_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_CASE_EXPANSION_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_DIFF_DRIVEN_PAYLOAD_PLAN_2026-04-08.md`
@@ -80,4 +82,5 @@ Implemented so far:
 - Shared diff-driven payload projection in `projects/engine_v2/src/engine_v2/analytics/payload_projection.py`, keeping `execution_replay` / `broker_report` aligned on queue, residual, orderbook, and closeout explanation fields
 - Fixed intentional-divergence shadow cases for multi-level depth VWAP and bid/ask round-trip spread evidence, so CLI shadow now exercises both parity and known-divergence paths
 - Shadow reason/evidence contracts in `shadow_diff.json`, so known divergences now carry explicit rationale and machine-checkable V2 evidence paths
+- Explicit V1 bridge-gap contracts for unsupported shadow sections, plus neutral-orderbook parity and ask-spread cash-limit divergence cases to widen fixed shadow coverage
 - Reproducible V1/V2 baseline cases in `projects/engine_v2/tests/baseline_cases.py` (now 53 cases covering same-day sell-proceeds reuse, run-end pending proceeds, configurable settlement lag, shared-bar liquidity queueing, side-specific pools, bid/ask price reference, multi-level depth VWAP, `FOK`, later-bar `GTC`, GTC replace, multi-revision GTC modify + cancel, same-day modify->replace crossover, cross-bar resting priority, cancel acknowledgement, active-leaf replacement-lineage stale-target ignores, explicit invalid/incompatible control-target rejection, same-day replace->cancel(new leaf), replacement-leaf priority reset, modify-preserved leaf priority, lineage-total replace residual, lineage-total replace->modify residual, in-place GTC modify, replacement lineage chains, mixed long/short forced-closeout chains, house-buffer-triggered long closeouts, maintenance-burden-ranked closeouts, locate-recall residual branches, and short borrow pricing tiers)

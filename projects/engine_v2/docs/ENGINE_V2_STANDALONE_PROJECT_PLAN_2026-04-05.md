@@ -1651,3 +1651,38 @@ python -m engine_v2.adapters.cli --case legacy_next_open_depth_vwap_hold_diverge
 - 这轮已经把 intentional divergence 从“靠人读 artifact 才能确认”推进到“artifact 自带 machine-checkable 理由与证据”
 - supporting shadow 线当前已经具备 parity、known divergence、diff-driven payload 和 reason/evidence 四层最小合同
 - 下一步仍不需要强行重开 `Phase 4`；更合理的是继续等待真正由 shadow diff 暴露出的新证据
+
+### 2026-04-08 - shadow bridge gaps / case coverage extension
+
+**完成内容**
+
+- `shadow_diff.json` 的 unsupported section 现新增显式 bridge gap 合同：
+  - `reason_code`
+  - `bridge_gap.missing_from`
+  - `bridge_gap.v1_current_payload`
+  - `bridge_gap.required_v1_payload`
+  - `bridge_gap.available_v2_paths`
+  - `bridge_gap.next_enablement`
+- fixed shadow registry 现从 4 个 case 扩到 6 个 case，新增：
+  - `legacy_next_open_neutral_orderbook_round_trip_parity`
+  - `legacy_next_open_ask_spread_cash_limit_hold_divergence`
+- CLI regression 现同时覆盖：
+  - unsupported bridge gap 合同
+  - neutral orderbook parity
+  - ask-spread cash-limit divergence
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case legacy_next_open_ask_spread_cash_limit_hold_divergence --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_bridge_gap
+```
+
+**当前判断**
+
+- 这轮已经把 `not_yet_supported` 从“知道缺”推进到“明确知道缺口在哪、V2 证据在哪、下一步怎么补”
+- fixed shadow coverage 也不再只围绕 4 个基础 case，而是开始同时覆盖 neutral orderbook parity 与 cash-limit divergence
+- 当前仍不需要重开 `Phase 4`；shadow supporting line 继续优先把解释和 coverage 做扎实
