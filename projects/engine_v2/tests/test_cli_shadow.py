@@ -1,10 +1,19 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
-from engine_v2.adapters.cli import _build_shadow_diff, list_shadow_case_ids, main, run_shadow_case, run_shadow_suite
+from engine_v2.adapters.cli import (
+    ShadowRunArtifacts,
+    _build_shadow_diff,
+    _build_shadow_suite_manifest,
+    list_shadow_case_ids,
+    main,
+    run_shadow_case,
+    run_shadow_suite,
+)
 
 
 pytestmark = pytest.mark.unit
@@ -84,9 +93,31 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert artifacts.case_ids == list_shadow_case_ids()
     assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
     assert manifest["summary"]["case_count"] == 6
+    assert manifest["summary"]["case_status_counts"] == {
+        "expected_parity_verified": 3,
+        "intentional_divergence_verified": 3,
+    }
+    assert manifest["summary"]["comparison_status_counts"] == {
+        "verified": 6,
+    }
     assert manifest["summary"]["comparison_type_counts"] == {
         "expected_parity": 3,
         "intentional_divergence": 3,
+    }
+    assert manifest["summary"]["intentional_divergence_status_counts"] == {
+        "not_applicable": 3,
+        "verified": 3,
+    }
+    assert manifest["summary"]["intentional_divergence_reason_counts"] == {
+        "ask_spread_cash_limit": 1,
+        "bid_ask_round_trip_spread": 1,
+        "orderbook_depth_vwap": 1,
+    }
+    assert manifest["summary"]["bridge_gap_reason_counts"] == {
+        "v1_bridge_missing_fills": 6,
+        "v1_bridge_missing_ledger": 6,
+        "v1_bridge_missing_orders": 6,
+        "v1_bridge_missing_rejections": 6,
     }
     assert manifest["summary"]["unexpected_diff_total"] == 0
     assert manifest["summary"]["unexpected_diff_case_count"] == 0
@@ -113,7 +144,17 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     }
     first_case = manifest["cases"][0]
     assert first_case["case_id"] == "legacy_next_open_ask_spread_cash_limit_hold_divergence"
+    assert first_case["case_status"] == "intentional_divergence_verified"
+    assert first_case["comparison_status"] == "verified"
+    assert first_case["intentional_divergence_status"] == "verified"
     assert first_case["coverage"]["cash_shape"] == "cash_limit_partial_fill"
+    assert first_case["unsupported_reason_codes"] == {
+        "fills": "v1_bridge_missing_fills",
+        "ledger": "v1_bridge_missing_ledger",
+        "orders": "v1_bridge_missing_orders",
+        "rejections": "v1_bridge_missing_rejections",
+    }
+    assert first_case["unexpected_bug_checks"] == []
     assert first_case["artifacts"]["case_manifest"] == (
         "legacy_next_open_ask_spread_cash_limit_hold_divergence/case_manifest.json"
     )
@@ -220,6 +261,57 @@ def test_intentional_divergence_explanation_fails_when_expected_evidence_is_miss
     assert failed_check["category"] == "bug"
 
 
+def test_shadow_suite_manifest_surfaces_unexpected_bug_checks(tmp_path) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_bid_ask_round_trip_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    tampered_v2 = dict(artifacts.v2_result)
+    tampered_fills = [dict(fill) for fill in tampered_v2["fills"]]
+    tampered_fills[1] = dict(tampered_fills[1])
+    tampered_fills[1]["metadata"] = dict(tampered_fills[1]["metadata"])
+    tampered_fills[1]["metadata"]["reference_price_source"] = "ask_price_1"
+    tampered_v2["fills"] = tampered_fills
+
+    tampered_artifacts = ShadowRunArtifacts(
+        case=artifacts.case,
+        engine_mode=artifacts.engine_mode,
+        output_dir=artifacts.output_dir,
+        manifest=artifacts.manifest,
+        v1_result=artifacts.v1_result,
+        v2_result=tampered_v2,
+        shadow_diff=_build_shadow_diff(
+            case=artifacts.case,
+            v1_result=artifacts.v1_result,
+            v2_result=tampered_v2,
+        ),
+    )
+
+    manifest = _build_shadow_suite_manifest(
+        case_ids=(artifacts.case.case_id,),
+        engine_mode="v2_shadow",
+        output_root=Path(tmp_path),
+        runs=(tampered_artifacts,),
+    )
+
+    assert manifest["summary"]["case_status_counts"] == {"unexpected_diff_detected": 1}
+    assert manifest["summary"]["comparison_status_counts"] == {"unexpected_diff_detected": 1}
+    assert manifest["summary"]["intentional_divergence_status_counts"] == {"failed": 1}
+    assert manifest["summary"]["unexpected_diff_total"] >= 1
+    case_row = manifest["cases"][0]
+    assert case_row["case_status"] == "unexpected_diff_detected"
+    assert case_row["comparison_status"] == "unexpected_diff_detected"
+    assert case_row["intentional_divergence_status"] == "failed"
+    assert case_row["unexpected_bug_checks"] == [
+        {
+            "source": "intentional_divergence_explanation",
+            "path": "fills[1].metadata.reference_price_source",
+        }
+    ]
+
+
 def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:
     output_root = tmp_path / "selector"
 
@@ -244,9 +336,15 @@ def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:
     suite_manifest_v1 = json.loads((output_root / "shadow_suite_manifest.json").read_text(encoding="utf-8"))
     assert suite_manifest_v1["engine_mode"] == "v1"
     assert suite_manifest_v1["selected_case_ids"] == ["legacy_next_open_hold"]
+    assert suite_manifest_v1["summary"]["case_status_counts"] == {"v1_formal_only": 1}
+    assert suite_manifest_v1["summary"]["comparison_status_counts"] == {"not_run": 1}
+    assert suite_manifest_v1["summary"]["intentional_divergence_status_counts"] == {"not_applicable": 1}
     assert suite_manifest_v1["cases"][0]["artifacts"]["v1_result"] == "legacy_next_open_hold/v1_result.json"
     assert suite_manifest_v1["cases"][0]["artifacts"]["v2_result"] is None
     assert suite_manifest_v1["cases"][0]["artifacts"]["shadow_diff"] is None
+    assert suite_manifest_v1["cases"][0]["case_status"] == "v1_formal_only"
+    assert suite_manifest_v1["cases"][0]["comparison_status"] == "not_run"
+    assert suite_manifest_v1["cases"][0]["intentional_divergence_status"] == "not_applicable"
 
     exit_code_v2 = main(
         [
@@ -263,5 +361,9 @@ def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:
     suite_manifest_v2 = json.loads((output_root / "shadow_suite_manifest.json").read_text(encoding="utf-8"))
     assert suite_manifest_v2["engine_mode"] == "v2"
     assert suite_manifest_v2["selected_case_ids"] == ["legacy_next_open_hold"]
+    assert suite_manifest_v2["summary"]["case_status_counts"] == {"v2_only": 1}
+    assert suite_manifest_v2["summary"]["comparison_status_counts"] == {"not_run": 1}
     assert suite_manifest_v2["cases"][0]["artifacts"]["v1_result"] is None
     assert suite_manifest_v2["cases"][0]["artifacts"]["v2_result"] == "legacy_next_open_hold/v2_result.json"
+    assert suite_manifest_v2["cases"][0]["case_status"] == "v2_only"
+    assert suite_manifest_v2["cases"][0]["comparison_status"] == "not_run"

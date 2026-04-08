@@ -1730,3 +1730,46 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
   - unsupported bridge-gap 合同
   - coverage / suite summary 合同
 - 当前仍不需要重开 `Phase 4`；更合理的是继续等待真正由 shadow diff 暴露出的新语义证据
+
+### 2026-04-08 - shadow suite status / reason summary
+
+**完成内容**
+
+- `shadow_suite_manifest.json` 的 per-case row 现新增：
+  - `case_status`
+  - `comparison_status`
+  - `intentional_divergence_status`
+  - `unsupported_reason_codes`
+  - `unexpected_bug_checks`
+- suite summary 现新增：
+  - `case_status_counts`
+  - `comparison_status_counts`
+  - `intentional_divergence_status_counts`
+  - `intentional_divergence_reason_counts`
+  - `bridge_gap_reason_counts`
+- selector 跑 `v1` / `v2` / `v2_shadow` 时，suite manifest 现都会稳定落对应 status：
+  - `v1_formal_only`
+  - `v2_only`
+  - `expected_parity_verified`
+  - `intentional_divergence_verified`
+  - `unexpected_diff_detected`
+- regression 现同时覆盖：
+  - verified suite status/reason summary
+  - intentional-divergence evidence fail 时的 unexpected bug summary
+  - `v1` / `v2` selector 下 suite status 合同
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_suite_status
+```
+
+**当前判断**
+
+- suite manifest 现已不再只是 coverage 汇总，还能直接回答“这些 case 当前是 verified 还是出现 unexpected diff”
+- intentional-divergence reason coverage 与 bridge-gap reason coverage 现也已成为 machine-readable summary，而不必再手工翻每个 `shadow_diff.json`
+- 当前仍不需要重开 `Phase 4`；supporting shadow 线继续优先把 suite 诊断边界做扎实

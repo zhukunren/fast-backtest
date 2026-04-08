@@ -834,6 +834,11 @@ def _build_shadow_suite_manifest(
     output_root: Path,
     runs: Sequence[ShadowRunArtifacts],
 ) -> dict[str, Any]:
+    case_status_counts: Counter[str] = Counter()
+    comparison_status_counts: Counter[str] = Counter()
+    intentional_divergence_status_counts: Counter[str] = Counter()
+    intentional_divergence_reason_counts: Counter[str] = Counter()
+    bridge_gap_reason_counts: Counter[str] = Counter()
     comparison_type_counts: Counter[str] = Counter()
     unsupported_section_counts: Counter[str] = Counter()
     coverage_counts: dict[str, Counter[str]] = {axis: Counter() for axis in COVERAGE_AXES}
@@ -844,9 +849,20 @@ def _build_shadow_suite_manifest(
     for artifacts in runs:
         case = artifacts.case
         coverage = _build_case_coverage_manifest(case)
+        case_status = _build_suite_case_status(artifacts)
+        comparison_status = _build_suite_comparison_status(artifacts)
+        intentional_divergence_status = _build_suite_intentional_divergence_status(artifacts)
+        unsupported_reason_codes = _build_suite_unsupported_reason_codes(artifacts.shadow_diff)
+        unexpected_bug_checks = _build_suite_unexpected_bug_checks(artifacts.shadow_diff)
+
         comparison_type_counts[case.comparison_type] += 1
+        case_status_counts[case_status] += 1
+        comparison_status_counts[comparison_status] += 1
+        intentional_divergence_status_counts[intentional_divergence_status] += 1
         for axis in COVERAGE_AXES:
             coverage_counts[axis][coverage[axis]] += 1
+        if case.expectation is not None:
+            intentional_divergence_reason_counts[case.expectation.reason_code] += 1
 
         unexpected_diff_count = (
             int(artifacts.shadow_diff["unexpected_diff_count"])
@@ -868,17 +884,23 @@ def _build_shadow_suite_manifest(
                 key=str.casefold,
             )
             unsupported_section_counts.update(unsupported_sections)
+            bridge_gap_reason_counts.update(unsupported_reason_codes.values())
 
         case_rows.append(
             {
                 "case_id": case.case_id,
+                "case_status": case_status,
+                "comparison_status": comparison_status,
                 "comparison_type": case.comparison_type,
+                "intentional_divergence_status": intentional_divergence_status,
                 "coverage": coverage,
                 "unexpected_diff_count": unexpected_diff_count,
                 "intentional_divergence_reason_code": (
                     case.expectation.reason_code if case.expectation is not None else None
                 ),
                 "unsupported_sections": unsupported_sections,
+                "unsupported_reason_codes": unsupported_reason_codes,
+                "unexpected_bug_checks": unexpected_bug_checks,
                 "artifacts": {
                     "case_manifest": _relative_manifest_path(
                         artifacts.output_dir / "case_manifest.json",
@@ -910,7 +932,12 @@ def _build_shadow_suite_manifest(
         "selected_case_ids": list(case_ids),
         "summary": {
             "case_count": int(len(runs)),
+            "case_status_counts": _sorted_counter_dict(case_status_counts),
+            "comparison_status_counts": _sorted_counter_dict(comparison_status_counts),
             "comparison_type_counts": _sorted_counter_dict(comparison_type_counts),
+            "intentional_divergence_status_counts": _sorted_counter_dict(intentional_divergence_status_counts),
+            "intentional_divergence_reason_counts": _sorted_counter_dict(intentional_divergence_reason_counts),
+            "bridge_gap_reason_counts": _sorted_counter_dict(bridge_gap_reason_counts),
             "unexpected_diff_total": int(unexpected_diff_total),
             "unexpected_diff_case_count": int(unexpected_diff_case_count),
             "coverage_counts": {
@@ -921,6 +948,100 @@ def _build_shadow_suite_manifest(
         },
         "cases": case_rows,
     }
+
+
+def _build_suite_case_status(artifacts: ShadowRunArtifacts) -> str:
+    if artifacts.engine_mode == "v1":
+        return "v1_formal_only"
+    if artifacts.engine_mode == "v2":
+        return "v2_only"
+    if artifacts.shadow_diff is None:
+        return "comparison_not_run"
+    if int(artifacts.shadow_diff["unexpected_diff_count"]) > 0:
+        return "unexpected_diff_detected"
+    if artifacts.case.comparison_type == "expected_parity":
+        return "expected_parity_verified"
+    return "intentional_divergence_verified"
+
+
+def _build_suite_comparison_status(artifacts: ShadowRunArtifacts) -> str:
+    if artifacts.shadow_diff is None:
+        return "not_run"
+    if int(artifacts.shadow_diff["unexpected_diff_count"]) > 0:
+        return "unexpected_diff_detected"
+    return "verified"
+
+
+def _build_suite_intentional_divergence_status(artifacts: ShadowRunArtifacts) -> str:
+    if artifacts.case.comparison_type != "intentional_divergence":
+        return "not_applicable"
+    if artifacts.shadow_diff is None:
+        return "not_run"
+    explanation = artifacts.shadow_diff.get("intentional_divergence_explanation")
+    if not isinstance(explanation, Mapping):
+        return "missing"
+    return str(explanation.get("status") or "missing")
+
+
+def _build_suite_unsupported_reason_codes(shadow_diff: Mapping[str, Any] | None) -> dict[str, str]:
+    if shadow_diff is None:
+        return {}
+    sections = shadow_diff.get("sections", {})
+    if not isinstance(sections, Mapping):
+        return {}
+    reasons: dict[str, str] = {}
+    for section_name, section in sections.items():
+        if not isinstance(section, Mapping):
+            continue
+        if section.get("category") != "not_yet_supported":
+            continue
+        reason_code = section.get("reason_code")
+        if reason_code is None:
+            continue
+        reasons[str(section_name)] = str(reason_code)
+    return {
+        key: reasons[key]
+        for key in sorted(reasons, key=str.casefold)
+    }
+
+
+def _build_suite_unexpected_bug_checks(shadow_diff: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    if shadow_diff is None:
+        return []
+
+    bug_checks: list[dict[str, Any]] = []
+    sections = shadow_diff.get("sections", {})
+    if isinstance(sections, Mapping):
+        for section_name in sorted(sections, key=str.casefold):
+            section = sections[section_name]
+            if not isinstance(section, Mapping):
+                continue
+            for check in section.get("checks", ()):
+                if not isinstance(check, Mapping):
+                    continue
+                if check.get("category") != "bug" or check.get("status") != "different":
+                    continue
+                bug_checks.append(
+                    {
+                        "source": f"sections.{section_name}",
+                        "field": _to_jsonable(check.get("field")),
+                    }
+                )
+
+    explanation = shadow_diff.get("intentional_divergence_explanation")
+    if isinstance(explanation, Mapping):
+        for check in explanation.get("checks", ()):
+            if not isinstance(check, Mapping):
+                continue
+            if check.get("category") != "bug" or check.get("status") != "different":
+                continue
+            bug_checks.append(
+                {
+                    "source": "intentional_divergence_explanation",
+                    "path": _to_jsonable(check.get("path")),
+                }
+            )
+    return bug_checks
 
 
 def _build_intentional_divergence_explanation(

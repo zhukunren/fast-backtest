@@ -23,6 +23,7 @@ Current status:
 - Intentional-divergence shadow cases now also freeze explicit `reason_code` / `summary` / `evidence_checks` in `shadow_diff.json`, so missing evidence becomes an unexpected diff instead of silently passing
 - Unsupported shadow sections now freeze explicit V1 bridge-gap contracts, so `not_yet_supported` no longer means an unstructured placeholder
 - Shadow coverage is now machine-readable: each `case_manifest.json` freezes minimal coverage axes and CLI runs now also emit root-level `shadow_suite_manifest.json`
+- Shadow suite health is now machine-readable too: `shadow_suite_manifest.json` now freezes case-status / comparison-status / divergence-status counters, plus intentional-divergence and bridge-gap reason-code summaries
 - Explicit order lifecycle events, cross-bar priority audit metadata, richer execution replay payloads, and a normalized `broker_report` view with flattened lineage / liquidity / closeout / residual fields are in place
 - Depth-aware forced-closeout diagnostics plus maintenance-burden candidate ranking and house-buffer trigger classification are in place
 - Public `RunSpec.sell_cash_settlement_lag` / `max_margin_loan` / `margin_interest_daily_rate` / `intraday_credit_limit` / `margin_buffer_ratio` / `long_maintenance_margin_ratio` / `short_maintenance_margin_ratio` / `house_maintenance_margin_buffer_ratio` / `short_borrow_daily_rate` / `short_borrow_rate_tiers` controls are in place
@@ -47,6 +48,7 @@ V2 docs:
 - `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md`
 - `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md`
+- `projects/engine_v2/docs/ENGINE_V2_SHADOW_SUITE_STATUS_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_COVERAGE_MANIFEST_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_BRIDGE_GAP_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_REASON_EVIDENCE_PLAN_2026-04-08.md`
@@ -86,4 +88,5 @@ Implemented so far:
 - Shadow reason/evidence contracts in `shadow_diff.json`, so known divergences now carry explicit rationale and machine-checkable V2 evidence paths
 - Explicit V1 bridge-gap contracts for unsupported shadow sections, plus neutral-orderbook parity and ask-spread cash-limit divergence cases to widen fixed shadow coverage
 - Machine-readable shadow coverage contracts in `case_manifest.json` plus root-level `shadow_suite_manifest.json`, so fixed shadow coverage is no longer tracked only in README text
+- Machine-readable shadow suite health contracts in `shadow_suite_manifest.json`, including case/comparison status counts, intentional-divergence reason summaries, and bridge-gap reason summaries
 - Reproducible V1/V2 baseline cases in `projects/engine_v2/tests/baseline_cases.py` (now 53 cases covering same-day sell-proceeds reuse, run-end pending proceeds, configurable settlement lag, shared-bar liquidity queueing, side-specific pools, bid/ask price reference, multi-level depth VWAP, `FOK`, later-bar `GTC`, GTC replace, multi-revision GTC modify + cancel, same-day modify->replace crossover, cross-bar resting priority, cancel acknowledgement, active-leaf replacement-lineage stale-target ignores, explicit invalid/incompatible control-target rejection, same-day replace->cancel(new leaf), replacement-leaf priority reset, modify-preserved leaf priority, lineage-total replace residual, lineage-total replace->modify residual, in-place GTC modify, replacement lineage chains, mixed long/short forced-closeout chains, house-buffer-triggered long closeouts, maintenance-burden-ranked closeouts, locate-recall residual branches, and short borrow pricing tiers)
