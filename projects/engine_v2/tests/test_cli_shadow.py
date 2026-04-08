@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from engine_v2.adapters.cli import _build_shadow_diff, list_shadow_case_ids, main, run_shadow_case
+from engine_v2.adapters.cli import _build_shadow_diff, list_shadow_case_ids, main, run_shadow_case, run_shadow_suite
 
 
 pytestmark = pytest.mark.unit
@@ -44,8 +44,13 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
     assert (case_dir / "shadow_diff.json").exists()
 
     diff = json.loads((case_dir / "shadow_diff.json").read_text(encoding="utf-8"))
+    manifest = json.loads((case_dir / "case_manifest.json").read_text(encoding="utf-8"))
     v2_result = json.loads((case_dir / "v2_result.json").read_text(encoding="utf-8"))
     assert diff["case_id"] == case_id
+    assert manifest["coverage"]["legacy_surface"] == "legacy_next_open_long_only"
+    assert manifest["coverage"]["portfolio_shape"] == "single_symbol"
+    assert manifest["coverage"]["cash_shape"] == "full_fill"
+    assert manifest["coverage"]["trade_pattern"] in {"hold", "round_trip"}
     assert diff["unexpected_diff_count"] == 0
     assert diff["sections"]["summary"]["category"] == "expected_parity"
     assert diff["sections"]["summary"]["status"] == "match"
@@ -64,6 +69,57 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
     assert "broker_report" in v2_result
     assert len(v2_result["execution_replay"]) >= 1
     assert len(v2_result["broker_report"]) >= 1
+
+
+def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
+    artifacts = run_shadow_suite(
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest_path = tmp_path / "shadow_suite_manifest.json"
+    assert manifest_path.exists()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    assert artifacts.case_ids == list_shadow_case_ids()
+    assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
+    assert manifest["summary"]["case_count"] == 6
+    assert manifest["summary"]["comparison_type_counts"] == {
+        "expected_parity": 3,
+        "intentional_divergence": 3,
+    }
+    assert manifest["summary"]["unexpected_diff_total"] == 0
+    assert manifest["summary"]["unexpected_diff_case_count"] == 0
+    assert manifest["summary"]["coverage_counts"]["trade_pattern"] == {
+        "hold": 3,
+        "round_trip": 3,
+    }
+    assert manifest["summary"]["coverage_counts"]["cash_shape"] == {
+        "cash_limit_partial_fill": 1,
+        "full_fill": 5,
+    }
+    assert manifest["summary"]["coverage_counts"]["orderbook_shape"] == {
+        "ask_spread": 1,
+        "bid_ask_spread": 1,
+        "multi_level_ask_depth_vwap": 1,
+        "neutral_bid_ask": 1,
+        "open_only": 2,
+    }
+    assert manifest["summary"]["unsupported_section_counts"] == {
+        "fills": 6,
+        "ledger": 6,
+        "orders": 6,
+        "rejections": 6,
+    }
+    first_case = manifest["cases"][0]
+    assert first_case["case_id"] == "legacy_next_open_ask_spread_cash_limit_hold_divergence"
+    assert first_case["coverage"]["cash_shape"] == "cash_limit_partial_fill"
+    assert first_case["artifacts"]["case_manifest"] == (
+        "legacy_next_open_ask_spread_cash_limit_hold_divergence/case_manifest.json"
+    )
+    assert first_case["artifacts"]["shadow_diff"] == (
+        "legacy_next_open_ask_spread_cash_limit_hold_divergence/shadow_diff.json"
+    )
 
 
 @pytest.mark.parametrize(
@@ -180,9 +236,17 @@ def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:
     assert exit_code_v1 == 0
     case_dir = output_root / "legacy_next_open_hold"
     assert (case_dir / "case_manifest.json").exists()
+    assert (output_root / "shadow_suite_manifest.json").exists()
     assert (case_dir / "v1_result.json").exists()
     assert not (case_dir / "v2_result.json").exists()
     assert not (case_dir / "shadow_diff.json").exists()
+
+    suite_manifest_v1 = json.loads((output_root / "shadow_suite_manifest.json").read_text(encoding="utf-8"))
+    assert suite_manifest_v1["engine_mode"] == "v1"
+    assert suite_manifest_v1["selected_case_ids"] == ["legacy_next_open_hold"]
+    assert suite_manifest_v1["cases"][0]["artifacts"]["v1_result"] == "legacy_next_open_hold/v1_result.json"
+    assert suite_manifest_v1["cases"][0]["artifacts"]["v2_result"] is None
+    assert suite_manifest_v1["cases"][0]["artifacts"]["shadow_diff"] is None
 
     exit_code_v2 = main(
         [
@@ -196,3 +260,8 @@ def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:
     )
     assert exit_code_v2 == 0
     assert (case_dir / "v2_result.json").exists()
+    suite_manifest_v2 = json.loads((output_root / "shadow_suite_manifest.json").read_text(encoding="utf-8"))
+    assert suite_manifest_v2["engine_mode"] == "v2"
+    assert suite_manifest_v2["selected_case_ids"] == ["legacy_next_open_hold"]
+    assert suite_manifest_v2["cases"][0]["artifacts"]["v1_result"] is None
+    assert suite_manifest_v2["cases"][0]["artifacts"]["v2_result"] == "legacy_next_open_hold/v2_result.json"

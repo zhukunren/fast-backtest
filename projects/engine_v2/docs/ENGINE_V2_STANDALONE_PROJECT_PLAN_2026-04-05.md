@@ -1686,3 +1686,47 @@ python -m engine_v2.adapters.cli --case legacy_next_open_ask_spread_cash_limit_h
 - 这轮已经把 `not_yet_supported` 从“知道缺”推进到“明确知道缺口在哪、V2 证据在哪、下一步怎么补”
 - fixed shadow coverage 也不再只围绕 4 个基础 case，而是开始同时覆盖 neutral orderbook parity 与 cash-limit divergence
 - 当前仍不需要重开 `Phase 4`；shadow supporting line 继续优先把解释和 coverage 做扎实
+
+### 2026-04-08 - shadow coverage manifest / suite summary
+
+**完成内容**
+
+- `ShadowCase` 现新增最小 coverage contract：
+  - `legacy_surface`
+  - `portfolio_shape`
+  - `trade_pattern`
+  - `orderbook_shape`
+  - `cash_shape`
+- 每个 `case_manifest.json` 现都会稳定落 `coverage` block，不再只记录标题 / 描述 / 输入摘要
+- CLI 现新增 root-level `shadow_suite_manifest.json`，用于汇总：
+  - `selected_case_ids`
+  - `comparison_type_counts`
+  - `unexpected_diff_total`
+  - `coverage_counts`
+  - `unsupported_section_counts`
+  - per-case artifact 路径与 coverage
+- `main()` 现无论跑单 case 还是 `--case all`，都会同步写 suite manifest
+- CLI regression 现同时覆盖：
+  - case coverage contract
+  - suite manifest 聚合合同
+  - `v1` / `v2` selector 下 suite manifest 的 artifact path 合同
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_suite_manifest
+```
+
+**当前判断**
+
+- fixed shadow coverage 现已不再只存在于 README 叙述里，而是有 machine-readable case/suite contract
+- supporting shadow 线当前已经具备：
+  - parity / intentional-divergence 分类
+  - reason/evidence 合同
+  - unsupported bridge-gap 合同
+  - coverage / suite summary 合同
+- 当前仍不需要重开 `Phase 4`；更合理的是继续等待真正由 shadow diff 暴露出的新语义证据

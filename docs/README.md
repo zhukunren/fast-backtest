@@ -29,6 +29,7 @@ This folder keeps the active project documentation. Historical reviews, reports,
 - `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md` - Latest completed V2 mainline record: active-leaf-only replacement-lineage control semantics and queue interaction freeze.
 - `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md` - Latest completed V2 mainline record: queue-priority provenance across replacement lineages and broker-report exposure.
 - `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md` - Recommended next-step order after Phase 3: keep Phase 4 deferred unless shadow diff produces concrete forced-closeout evidence.
+- `projects/engine_v2/docs/ENGINE_V2_SHADOW_COVERAGE_MANIFEST_PLAN_2026-04-08.md` - Latest completed V2 supporting note: freeze fixed-shadow coverage contracts and write a root-level suite manifest.
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_BRIDGE_GAP_PLAN_2026-04-08.md` - Latest completed V2 supporting note: freeze unsupported-section V1 bridge gaps and extend fixed shadow coverage.
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_REASON_EVIDENCE_PLAN_2026-04-08.md` - Latest completed V2 supporting note: freeze reason/evidence contracts for fixed intentional-divergence shadow cases.
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_CASE_EXPANSION_PLAN_2026-04-08.md` - Latest completed V2 supporting note: expand fixed shadow cases with orderbook-driven intentional-divergence evidence while Phase 4 stays deferred.

@@ -5,6 +5,7 @@ import argparse
 import json
 import math
 import sys
+from collections import Counter
 from dataclasses import asdict, dataclass, is_dataclass
 from datetime import date, datetime, timezone
 from enum import Enum
@@ -32,6 +33,13 @@ DIFF_CATEGORIES = (
     "intentional_divergence",
     "bug",
     "not_yet_supported",
+)
+COVERAGE_AXES = (
+    "legacy_surface",
+    "portfolio_shape",
+    "trade_pattern",
+    "orderbook_shape",
+    "cash_shape",
 )
 
 
@@ -66,6 +74,11 @@ class ShadowCase:
     initial_capital: float = 1.0
     run_spec_start_date: str | None = None
     run_spec_end_date: str | None = None
+    legacy_surface: str = "legacy_next_open_long_only"
+    portfolio_shape: str = "single_symbol"
+    trade_pattern: str = "hold"
+    orderbook_shape: str = "open_only"
+    cash_shape: str = "full_fill"
 
     def __post_init__(self) -> None:
         if self.comparison_type not in {"expected_parity", "intentional_divergence"}:
@@ -76,6 +89,9 @@ class ShadowCase:
         missing = sorted(required - set(self.frame.columns))
         if missing:
             raise ValueError(f"ShadowCase.frame missing columns: {missing}")
+        for name in COVERAGE_AXES:
+            if not str(getattr(self, name, "")).strip():
+                raise ValueError(f"ShadowCase.{name} must be a non-empty string.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +103,15 @@ class ShadowRunArtifacts:
     v1_result: dict[str, Any] | None
     v2_result: dict[str, Any] | None
     shadow_diff: dict[str, Any] | None
+
+
+@dataclass(frozen=True, slots=True)
+class ShadowSuiteArtifacts:
+    case_ids: tuple[str, ...]
+    engine_mode: str
+    output_root: Path
+    runs: tuple[ShadowRunArtifacts, ...]
+    suite_manifest: dict[str, Any]
 
 
 class _EmptyLegacyStrategy:
@@ -108,6 +133,44 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
 
 def list_shadow_case_ids() -> tuple[str, ...]:
     return tuple(sorted(build_shadow_case_registry(), key=str.casefold))
+
+
+def run_shadow_suite(
+    *,
+    case_ids: Sequence[str] | None = None,
+    engine_mode: str = "v2_shadow",
+    output_root: str | Path | None = None,
+) -> ShadowSuiteArtifacts:
+    if engine_mode not in ENGINE_MODES:
+        raise ValueError(f"Unsupported engine_mode={engine_mode!r}.")
+
+    registry = build_shadow_case_registry()
+    selected_case_ids = (
+        tuple(sorted(registry, key=str.casefold))
+        if case_ids is None
+        else tuple(case_ids)
+    )
+    root = Path(output_root) if output_root is not None else DEFAULT_OUTPUT_ROOT
+    root.mkdir(parents=True, exist_ok=True)
+
+    runs = tuple(
+        run_shadow_case(case_id=case_id, engine_mode=engine_mode, output_root=root)
+        for case_id in selected_case_ids
+    )
+    suite_manifest = _build_shadow_suite_manifest(
+        case_ids=selected_case_ids,
+        engine_mode=engine_mode,
+        output_root=root,
+        runs=runs,
+    )
+    _write_json(root / "shadow_suite_manifest.json", suite_manifest)
+    return ShadowSuiteArtifacts(
+        case_ids=selected_case_ids,
+        engine_mode=engine_mode,
+        output_root=root,
+        runs=runs,
+        suite_manifest=suite_manifest,
+    )
 
 
 def run_shadow_case(
@@ -183,15 +246,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(case_id)
         return 0
 
-    case_ids = (
-        tuple(sorted(registry, key=str.casefold))
-        if args.case == "all"
-        else (args.case,)
+    suite = run_shadow_suite(
+        case_ids=None if args.case == "all" else (args.case,),
+        engine_mode=args.engine,
+        output_root=args.output_dir,
     )
 
     exit_code = 0
-    for case_id in case_ids:
-        artifacts = run_shadow_case(case_id=case_id, engine_mode=args.engine, output_root=args.output_dir)
+    for artifacts in suite.runs:
         unexpected_diffs = (
             int(artifacts.shadow_diff["unexpected_diff_count"])
             if artifacts.shadow_diff is not None
@@ -212,6 +274,7 @@ def _case_legacy_next_open_hold() -> ShadowCase:
         title="Legacy next-open hold parity",
         description="Single-symbol legacy buy-and-hold slice that should stay parity between V1 and V2.",
         comparison_type="expected_parity",
+        trade_pattern="hold",
         frame=pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
@@ -234,6 +297,7 @@ def _case_legacy_next_open_round_trip() -> ShadowCase:
         title="Legacy next-open round-trip parity",
         description="Single-symbol buy-then-sell slice that should keep parity on curve and summary return.",
         comparison_type="expected_parity",
+        trade_pattern="round_trip",
         frame=pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
@@ -259,6 +323,8 @@ def _case_legacy_next_open_depth_vwap_hold_divergence() -> ShadowCase:
             "intentionally from the V1 open-price fill."
         ),
         comparison_type="intentional_divergence",
+        trade_pattern="hold",
+        orderbook_shape="multi_level_ask_depth_vwap",
         expectation=ShadowExpectation(
             reason_code="orderbook_depth_vwap",
             summary="V2 should consume multi-level ask depth with VWAP pricing while V1 still assumes the next-open reference price.",
@@ -313,6 +379,8 @@ def _case_legacy_next_open_bid_ask_round_trip_divergence() -> ShadowCase:
             "intentionally from the V1 open-price path."
         ),
         comparison_type="intentional_divergence",
+        trade_pattern="round_trip",
+        orderbook_shape="bid_ask_spread",
         expectation=ShadowExpectation(
             reason_code="bid_ask_round_trip_spread",
             summary="V2 should buy from ask and sell into bid, while V1 still prices the round-trip on the next-open reference path.",
@@ -373,6 +441,9 @@ def _case_legacy_next_open_ask_spread_cash_limit_hold_divergence() -> ShadowCase
             "while V1 still fills the full quantity on the open-price path."
         ),
         comparison_type="intentional_divergence",
+        trade_pattern="hold",
+        orderbook_shape="ask_spread",
+        cash_shape="cash_limit_partial_fill",
         expectation=ShadowExpectation(
             reason_code="ask_spread_cash_limit",
             summary="V2 should buy from ask and partially reject due to cash limit while V1 still buys full size at open.",
@@ -431,6 +502,8 @@ def _case_legacy_next_open_neutral_orderbook_round_trip_parity() -> ShadowCase:
             "and should therefore keep parity between V1 and V2."
         ),
         comparison_type="expected_parity",
+        trade_pattern="round_trip",
+        orderbook_shape="neutral_bid_ask",
         initial_capital=5.0,
         frame=pd.DataFrame(
             {
@@ -463,6 +536,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "output_dir": str(output_dir),
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "expectation": _build_case_expectation_manifest(case),
+        "coverage": _build_case_coverage_manifest(case),
         "input_summary": {
             "symbol": case.symbol,
             "row_count": int(len(case.frame)),
@@ -743,6 +817,112 @@ def _build_case_expectation_manifest(case: ShadowCase) -> dict[str, Any] | None:
     }
 
 
+def _build_case_coverage_manifest(case: ShadowCase) -> dict[str, str]:
+    return {
+        "legacy_surface": case.legacy_surface,
+        "portfolio_shape": case.portfolio_shape,
+        "trade_pattern": case.trade_pattern,
+        "orderbook_shape": case.orderbook_shape,
+        "cash_shape": case.cash_shape,
+    }
+
+
+def _build_shadow_suite_manifest(
+    *,
+    case_ids: Sequence[str],
+    engine_mode: str,
+    output_root: Path,
+    runs: Sequence[ShadowRunArtifacts],
+) -> dict[str, Any]:
+    comparison_type_counts: Counter[str] = Counter()
+    unsupported_section_counts: Counter[str] = Counter()
+    coverage_counts: dict[str, Counter[str]] = {axis: Counter() for axis in COVERAGE_AXES}
+    unexpected_diff_total = 0
+    unexpected_diff_case_count = 0
+    case_rows: list[dict[str, Any]] = []
+
+    for artifacts in runs:
+        case = artifacts.case
+        coverage = _build_case_coverage_manifest(case)
+        comparison_type_counts[case.comparison_type] += 1
+        for axis in COVERAGE_AXES:
+            coverage_counts[axis][coverage[axis]] += 1
+
+        unexpected_diff_count = (
+            int(artifacts.shadow_diff["unexpected_diff_count"])
+            if artifacts.shadow_diff is not None
+            else 0
+        )
+        unexpected_diff_total += unexpected_diff_count
+        if unexpected_diff_count > 0:
+            unexpected_diff_case_count += 1
+
+        unsupported_sections = []
+        if artifacts.shadow_diff is not None:
+            unsupported_sections = sorted(
+                (
+                    section_name
+                    for section_name, section in artifacts.shadow_diff["sections"].items()
+                    if section.get("category") == "not_yet_supported"
+                ),
+                key=str.casefold,
+            )
+            unsupported_section_counts.update(unsupported_sections)
+
+        case_rows.append(
+            {
+                "case_id": case.case_id,
+                "comparison_type": case.comparison_type,
+                "coverage": coverage,
+                "unexpected_diff_count": unexpected_diff_count,
+                "intentional_divergence_reason_code": (
+                    case.expectation.reason_code if case.expectation is not None else None
+                ),
+                "unsupported_sections": unsupported_sections,
+                "artifacts": {
+                    "case_manifest": _relative_manifest_path(
+                        artifacts.output_dir / "case_manifest.json",
+                        root=output_root,
+                    ),
+                    "v1_result": (
+                        _relative_manifest_path(artifacts.output_dir / "v1_result.json", root=output_root)
+                        if artifacts.v1_result is not None
+                        else None
+                    ),
+                    "v2_result": (
+                        _relative_manifest_path(artifacts.output_dir / "v2_result.json", root=output_root)
+                        if artifacts.v2_result is not None
+                        else None
+                    ),
+                    "shadow_diff": (
+                        _relative_manifest_path(artifacts.output_dir / "shadow_diff.json", root=output_root)
+                        if artifacts.shadow_diff is not None
+                        else None
+                    ),
+                },
+            }
+        )
+
+    return {
+        "engine_mode": engine_mode,
+        "output_dir": str(output_root),
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "selected_case_ids": list(case_ids),
+        "summary": {
+            "case_count": int(len(runs)),
+            "comparison_type_counts": _sorted_counter_dict(comparison_type_counts),
+            "unexpected_diff_total": int(unexpected_diff_total),
+            "unexpected_diff_case_count": int(unexpected_diff_case_count),
+            "coverage_counts": {
+                axis: _sorted_counter_dict(coverage_counts[axis])
+                for axis in COVERAGE_AXES
+            },
+            "unsupported_section_counts": _sorted_counter_dict(unsupported_section_counts),
+        },
+        "cases": case_rows,
+    }
+
+
 def _build_intentional_divergence_explanation(
     *,
     case: ShadowCase,
@@ -911,6 +1091,17 @@ def _ensure_repo_root_on_sys_path() -> None:
         sys.path.insert(0, str(REPO_ROOT))
 
 
+def _sorted_counter_dict(counter: Mapping[str, int]) -> dict[str, int]:
+    return {
+        key: int(counter[key])
+        for key in sorted(counter, key=str.casefold)
+    }
+
+
+def _relative_manifest_path(path: Path, *, root: Path) -> str:
+    return path.relative_to(root).as_posix()
+
+
 def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.write_text(
         json.dumps(_to_jsonable(payload), ensure_ascii=True, indent=2, sort_keys=True),
@@ -976,10 +1167,12 @@ __all__ = [
     "ShadowEvidenceExpectation",
     "ShadowExpectation",
     "ShadowRunArtifacts",
+    "ShadowSuiteArtifacts",
     "build_shadow_case_registry",
     "list_shadow_case_ids",
     "main",
     "run_shadow_case",
+    "run_shadow_suite",
 ]
 
 
