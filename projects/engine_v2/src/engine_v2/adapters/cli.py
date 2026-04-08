@@ -547,6 +547,156 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
     }
 
 
+def _build_v1_bridge_payload(
+    *,
+    case: ShadowCase,
+    trade_records: Sequence[Mapping[str, Any]],
+    curve_records: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    fills = _derive_v1_fills(
+        case=case,
+        trade_records=trade_records,
+        curve_records=curve_records,
+    )
+    return {
+        "orders": _derive_v1_orders_from_fills(fills),
+        "fills": fills,
+        "rejections": [],
+        "ledger": _derive_v1_ledger(curve_records),
+    }
+
+
+def _derive_v1_fills(
+    *,
+    case: ShadowCase,
+    trade_records: Sequence[Mapping[str, Any]],
+    curve_records: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    fills: list[dict[str, Any]] = []
+    open_quantity: float | None = None
+    fill_sequence = 1
+    for trade_index, trade in enumerate(trade_records, start=1):
+        buy_date = _coerce_trade_date(trade.get("买入日"))
+        buy_price = _coerce_numeric(trade.get("买入价"))
+        if buy_date is not None and buy_price is not None:
+            buy_quantity = _derive_v1_buy_quantity(
+                case=case,
+                curve_records=curve_records,
+                buy_date=buy_date,
+                buy_price=buy_price,
+            )
+            open_quantity = buy_quantity
+            fills.append(
+                {
+                    "fill_id": f"v1:{case.case_id}:{fill_sequence:04d}:fill",
+                    "order_id": f"v1:{case.case_id}:{trade_index:04d}:buy_order",
+                    "trade_date": buy_date,
+                    "symbol": case.symbol,
+                    "side": "buy",
+                    "quantity": buy_quantity,
+                    "price": buy_price,
+                    "metadata": {
+                        "source": "repo_local_v1_bridge",
+                        "legacy_reason": _to_jsonable(trade.get("买入原因")),
+                    },
+                }
+            )
+            fill_sequence += 1
+
+        sell_reason = str(trade.get("卖出原因") or "").strip().lower()
+        if sell_reason == "final_exit":
+            continue
+        sell_date = _coerce_trade_date(trade.get("卖出日"))
+        sell_price = _coerce_numeric(trade.get("卖出价"))
+        if sell_date is not None and sell_price is not None and open_quantity is not None:
+            fills.append(
+                {
+                    "fill_id": f"v1:{case.case_id}:{fill_sequence:04d}:fill",
+                    "order_id": f"v1:{case.case_id}:{trade_index:04d}:sell_order",
+                    "trade_date": sell_date,
+                    "symbol": case.symbol,
+                    "side": "sell",
+                    "quantity": open_quantity,
+                    "price": sell_price,
+                    "metadata": {
+                        "source": "repo_local_v1_bridge",
+                        "legacy_reason": _to_jsonable(trade.get("卖出原因")),
+                    },
+                }
+            )
+            fill_sequence += 1
+            open_quantity = None
+    return fills
+
+
+def _derive_v1_buy_quantity(
+    *,
+    case: ShadowCase,
+    curve_records: Sequence[Mapping[str, Any]],
+    buy_date: str,
+    buy_price: float,
+) -> float:
+    if math.isclose(buy_price, 0.0, abs_tol=1e-12):
+        return 0.0
+    buy_timestamp = pd.Timestamp(buy_date)
+    previous_equity = float(case.initial_capital)
+    for row in curve_records:
+        trade_date = _coerce_trade_date(row.get("trade_date"))
+        if trade_date is None:
+            continue
+        if pd.Timestamp(trade_date) >= buy_timestamp:
+            break
+        equity = _coerce_numeric(row.get("equity"))
+        if equity is not None:
+            previous_equity = equity
+    return float(previous_equity / buy_price)
+
+
+def _derive_v1_orders_from_fills(fills: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    orders: list[dict[str, Any]] = []
+    for fill in fills:
+        quantity = _coerce_numeric(fill.get("quantity"))
+        orders.append(
+            {
+                "order_id": fill.get("order_id"),
+                "trade_date": fill.get("trade_date"),
+                "symbol": fill.get("symbol"),
+                "side": fill.get("side"),
+                "quantity": quantity,
+                "requested_quantity": quantity,
+                "filled_quantity": quantity,
+                "status": "filled",
+                "order_type": "market",
+                "tif": "day",
+                "reason": "repo_local_v1_bridge",
+                "metadata": {
+                    "source_fill_id": fill.get("fill_id"),
+                    "source": "repo_local_v1_bridge",
+                },
+            }
+        )
+    return orders
+
+
+def _derive_v1_ledger(curve_records: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    ledger: list[dict[str, Any]] = []
+    for row in curve_records:
+        trade_date = _coerce_trade_date(row.get("trade_date"))
+        equity = _coerce_numeric(row.get("equity")) or 0.0
+        position = _coerce_numeric(row.get("position")) or 0.0
+        is_invested = not math.isclose(float(position), 0.0, abs_tol=1e-12)
+        ledger.append(
+            {
+                "trade_date": trade_date,
+                "equity": equity,
+                "cash": 0.0 if is_invested else equity,
+                "market_value_long": equity if is_invested else 0.0,
+                "position": position,
+            }
+        )
+    return ledger
+
+
 def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
     _ensure_repo_root_on_sys_path()
     from backtest.engine_metrics import backtest_results
@@ -566,6 +716,12 @@ def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
         return_details=True,
     )
     curve_records = _serialize_v1_curve(equity_curve)
+    trade_records = _frame_to_records(trades_df)
+    bridge_payload = _build_v1_bridge_payload(
+        case=case,
+        trade_records=trade_records,
+        curve_records=curve_records,
+    )
     end_equity = float(curve_records[-1]["equity"]) if curve_records else float(case.initial_capital)
     return {
         "engine": "v1",
@@ -578,12 +734,12 @@ def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
             "curve_point_count": int(len(curve_records)),
         },
         "metrics": _to_jsonable(metrics),
-        "trades": _frame_to_records(trades_df),
+        "trades": trade_records,
         "curve": curve_records,
-        "orders": None,
-        "fills": None,
-        "rejections": None,
-        "ledger": None,
+        "orders": bridge_payload["orders"],
+        "fills": bridge_payload["fills"],
+        "rejections": bridge_payload["rejections"],
+        "ledger": bridge_payload["ledger"],
     }
 
 
@@ -690,33 +846,49 @@ def _build_shadow_diff(
             "status": _section_status(summary_checks),
             "checks": summary_checks,
         },
-        "orders": _unsupported_section(
-            explanation="Current fixed V1 adapter only exposes metrics/trades/curve, not broker-order lifecycle facts.",
-            reason_code="v1_bridge_missing_orders",
-            required_v1_payload=("orders",),
-            available_v2_paths=("orders", "execution_replay", "broker_report"),
-            next_enablement="Extend the repo-local V1 bridge so fixed shadow cases can emit broker-order lifecycle facts.",
+        "orders": _compare_record_sequence_section(
+            section_name="orders",
+            comparison_type=case.comparison_type,
+            v1_records=v1_result.get("orders", ()),
+            v2_records=v2_result.get("orders", ()),
+            field_paths=(
+                "side",
+                "quantity",
+                "order_type",
+                "tif",
+            ),
+            explanation="Compare the minimal repo-local broker-order facts bridged from the fixed V1 slice.",
         ),
-        "fills": _unsupported_section(
-            explanation="Current fixed V1 adapter exposes completed trades, but not broker fill lifecycle detail.",
-            reason_code="v1_bridge_missing_fills",
-            required_v1_payload=("fills",),
-            available_v2_paths=("fills", "execution_replay", "broker_report"),
-            next_enablement="Extend the repo-local V1 bridge so fixed shadow cases can emit broker-fill lifecycle facts instead of only completed trades.",
+        "fills": _compare_record_sequence_section(
+            section_name="fills",
+            comparison_type=case.comparison_type,
+            v1_records=v1_result.get("fills", ()),
+            v2_records=v2_result.get("fills", ()),
+            field_paths=(
+                "side",
+                "quantity",
+                "price",
+            ),
+            explanation="Compare the minimal bridged fill facts from V1 against V2 execution fills.",
         ),
-        "rejections": _unsupported_section(
-            explanation="Current fixed V1 adapter does not expose structured rejection facts for this slice.",
-            reason_code="v1_bridge_missing_rejections",
-            required_v1_payload=("rejections",),
-            available_v2_paths=("rejections", "execution_replay", "broker_report"),
-            next_enablement="Extend the repo-local V1 bridge so fixed shadow cases can emit structured rejection facts.",
+        "rejections": _compare_record_sequence_section(
+            section_name="rejections",
+            comparison_type=case.comparison_type,
+            v1_records=v1_result.get("rejections", ()),
+            v2_records=v2_result.get("rejections", ()),
+            field_paths=("reason_code",),
+            explanation="Compare structured rejection counts and reason codes when the fixed slice emits them.",
         ),
-        "ledger": _unsupported_section(
-            explanation="Current fixed V1 adapter exposes equity curve only, not broker-style daily ledger snapshots.",
-            reason_code="v1_bridge_missing_ledger",
-            required_v1_payload=("ledger",),
-            available_v2_paths=("ledger", "curve"),
-            next_enablement="Extend the repo-local V1 bridge so fixed shadow cases can emit broker-style daily ledger snapshots.",
+        "ledger": _compare_record_sequence_section(
+            section_name="ledger",
+            comparison_type=case.comparison_type,
+            v1_records=v1_result.get("ledger", ()),
+            v2_records=v2_result.get("ledger", ()),
+            field_paths=(
+                "trade_date",
+                "equity",
+            ),
+            explanation="Compare the minimal bridged daily ledger snapshots needed for fixed-case shadow diagnostics.",
         ),
         "curve": curve_section,
     }
@@ -780,6 +952,44 @@ def _compare_curve_section(
                 explanation="Compare aligned equity values on the curve.",
             )
         )
+    return {
+        "category": _dominant_category(checks),
+        "status": _section_status(checks),
+        "checks": checks,
+    }
+
+
+def _compare_record_sequence_section(
+    *,
+    section_name: str,
+    comparison_type: str,
+    v1_records: Sequence[Mapping[str, Any]],
+    v2_records: Sequence[Mapping[str, Any]],
+    field_paths: Sequence[str],
+    explanation: str,
+) -> dict[str, Any]:
+    checks: list[dict[str, Any]] = []
+    checks.append(
+        _compare_scalar(
+            field=f"{section_name}_length",
+            v1_value=len(v1_records),
+            v2_value=len(v2_records),
+            comparison_type=comparison_type,
+            explanation=f"{explanation} Compare record count first.",
+        )
+    )
+    min_length = min(len(v1_records), len(v2_records))
+    for index in range(min_length):
+        for field_path in field_paths:
+            checks.append(
+                _compare_scalar(
+                    field=f"{section_name}[{index}].{field_path}",
+                    v1_value=_resolve_path(v1_records[index], field_path),
+                    v2_value=_resolve_path(v2_records[index], field_path),
+                    comparison_type=comparison_type,
+                    explanation=explanation,
+                )
+            )
     return {
         "category": _dominant_category(checks),
         "status": _section_status(checks),
@@ -1240,6 +1450,15 @@ def _coerce_numeric(value: Any) -> float | None:
     if math.isnan(numeric) or math.isinf(numeric):
         return None
     return float(numeric)
+
+
+def _coerce_trade_date(value: Any) -> str | None:
+    if value is None:
+        return None
+    timestamp = pd.Timestamp(value)
+    if pd.isna(timestamp):
+        return None
+    return timestamp.strftime("%Y-%m-%d")
 
 
 def _coerce_int(value: Any) -> int | None:

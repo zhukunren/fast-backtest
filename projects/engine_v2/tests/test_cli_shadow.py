@@ -54,25 +54,30 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
 
     diff = json.loads((case_dir / "shadow_diff.json").read_text(encoding="utf-8"))
     manifest = json.loads((case_dir / "case_manifest.json").read_text(encoding="utf-8"))
+    v1_result = json.loads((case_dir / "v1_result.json").read_text(encoding="utf-8"))
     v2_result = json.loads((case_dir / "v2_result.json").read_text(encoding="utf-8"))
     assert diff["case_id"] == case_id
     assert manifest["coverage"]["legacy_surface"] == "legacy_next_open_long_only"
     assert manifest["coverage"]["portfolio_shape"] == "single_symbol"
     assert manifest["coverage"]["cash_shape"] == "full_fill"
     assert manifest["coverage"]["trade_pattern"] in {"hold", "round_trip"}
+    assert isinstance(v1_result["orders"], list)
+    assert isinstance(v1_result["fills"], list)
+    assert isinstance(v1_result["rejections"], list)
+    assert isinstance(v1_result["ledger"], list)
     assert diff["unexpected_diff_count"] == 0
     assert diff["sections"]["summary"]["category"] == "expected_parity"
     assert diff["sections"]["summary"]["status"] == "match"
     assert diff["sections"]["curve"]["category"] == "expected_parity"
     assert diff["sections"]["curve"]["status"] == "match"
-    assert diff["sections"]["orders"]["category"] == "not_yet_supported"
-    assert diff["sections"]["fills"]["category"] == "not_yet_supported"
-    assert diff["sections"]["rejections"]["category"] == "not_yet_supported"
-    assert diff["sections"]["ledger"]["category"] == "not_yet_supported"
-    assert diff["sections"]["orders"]["reason_code"] == "v1_bridge_missing_orders"
-    assert diff["sections"]["orders"]["bridge_gap"]["missing_from"] == "v1_result"
-    assert "orders" in diff["sections"]["orders"]["bridge_gap"]["required_v1_payload"]
-    assert "execution_replay" in diff["sections"]["orders"]["bridge_gap"]["available_v2_paths"]
+    assert diff["sections"]["orders"]["category"] == "expected_parity"
+    assert diff["sections"]["orders"]["status"] == "match"
+    assert diff["sections"]["fills"]["category"] == "expected_parity"
+    assert diff["sections"]["fills"]["status"] == "match"
+    assert diff["sections"]["rejections"]["category"] == "expected_parity"
+    assert diff["sections"]["rejections"]["status"] == "match"
+    assert diff["sections"]["ledger"]["category"] == "expected_parity"
+    assert diff["sections"]["ledger"]["status"] == "match"
     assert diff["intentional_divergence_explanation"] is None
     assert "execution_replay" in v2_result
     assert "broker_report" in v2_result
@@ -113,12 +118,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "bid_ask_round_trip_spread": 1,
         "orderbook_depth_vwap": 1,
     }
-    assert manifest["summary"]["bridge_gap_reason_counts"] == {
-        "v1_bridge_missing_fills": 6,
-        "v1_bridge_missing_ledger": 6,
-        "v1_bridge_missing_orders": 6,
-        "v1_bridge_missing_rejections": 6,
-    }
+    assert manifest["summary"]["bridge_gap_reason_counts"] == {}
     assert manifest["summary"]["unexpected_diff_total"] == 0
     assert manifest["summary"]["unexpected_diff_case_count"] == 0
     assert manifest["summary"]["coverage_counts"]["trade_pattern"] == {
@@ -136,24 +136,14 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "neutral_bid_ask": 1,
         "open_only": 2,
     }
-    assert manifest["summary"]["unsupported_section_counts"] == {
-        "fills": 6,
-        "ledger": 6,
-        "orders": 6,
-        "rejections": 6,
-    }
+    assert manifest["summary"]["unsupported_section_counts"] == {}
     first_case = manifest["cases"][0]
     assert first_case["case_id"] == "legacy_next_open_ask_spread_cash_limit_hold_divergence"
     assert first_case["case_status"] == "intentional_divergence_verified"
     assert first_case["comparison_status"] == "verified"
     assert first_case["intentional_divergence_status"] == "verified"
     assert first_case["coverage"]["cash_shape"] == "cash_limit_partial_fill"
-    assert first_case["unsupported_reason_codes"] == {
-        "fills": "v1_bridge_missing_fills",
-        "ledger": "v1_bridge_missing_ledger",
-        "orders": "v1_bridge_missing_orders",
-        "rejections": "v1_bridge_missing_rejections",
-    }
+    assert first_case["unsupported_reason_codes"] == {}
     assert first_case["unexpected_bug_checks"] == []
     assert first_case["artifacts"]["case_manifest"] == (
         "legacy_next_open_ask_spread_cash_limit_hold_divergence/case_manifest.json"
@@ -194,6 +184,10 @@ def test_intentional_divergence_cases_are_not_counted_as_unexpected_diffs(tmp_pa
         check["status"] == "match"
         for check in diff["intentional_divergence_explanation"]["checks"]
     )
+    assert diff["sections"]["orders"]["category"] == "intentional_divergence"
+    assert diff["sections"]["fills"]["category"] == "intentional_divergence"
+    assert diff["sections"]["rejections"]["category"] == "intentional_divergence"
+    assert diff["sections"]["ledger"]["category"] == "intentional_divergence"
 
     replay_fill = next(row for row in v2_result["execution_replay"] if row["record_type"] == "fill")
     broker_fill = next(row for row in v2_result["broker_report"] if row["record_type"] == "fill")
@@ -203,30 +197,32 @@ def test_intentional_divergence_cases_are_not_counted_as_unexpected_diffs(tmp_pa
     assert broker_fill["bar_liquidity_before"] is not None
 
 
-def test_shadow_diff_unsupported_sections_expose_v1_bridge_gap_contract(tmp_path) -> None:
-    run_shadow_case(
+def test_shadow_diff_structured_v1_bridge_replaces_unsupported_sections(tmp_path) -> None:
+    artifacts = run_shadow_case(
         case_id="legacy_next_open_hold",
         engine_mode="v2_shadow",
         output_root=tmp_path,
     )
 
-    diff = json.loads(
-        (tmp_path / "legacy_next_open_hold" / "shadow_diff.json").read_text(encoding="utf-8")
-    )
-    expected = {
-        "orders": ("v1_bridge_missing_orders", ("orders",), ("orders", "execution_replay", "broker_report")),
-        "fills": ("v1_bridge_missing_fills", ("fills",), ("fills", "execution_replay", "broker_report")),
-        "rejections": ("v1_bridge_missing_rejections", ("rejections",), ("rejections", "execution_replay", "broker_report")),
-        "ledger": ("v1_bridge_missing_ledger", ("ledger",), ("ledger", "curve")),
-    }
-    for section_name, (reason_code, required_payload, available_paths) in expected.items():
+    diff = artifacts.shadow_diff
+    v1_result = artifacts.v1_result
+
+    for section_name in ("orders", "fills", "rejections", "ledger"):
         section = diff["sections"][section_name]
-        assert section["category"] == "not_yet_supported"
-        assert section["status"] == "unsupported"
-        assert section["reason_code"] == reason_code
-        assert tuple(section["bridge_gap"]["required_v1_payload"]) == required_payload
-        assert tuple(section["bridge_gap"]["available_v2_paths"]) == available_paths
-        assert section["bridge_gap"]["v1_current_payload"] == ["metrics", "trades", "curve"]
+        assert section["category"] == "expected_parity"
+        assert section["status"] == "match"
+        assert "bridge_gap" not in section
+
+    assert len(v1_result["orders"]) == 1
+    assert len(v1_result["fills"]) == 1
+    assert v1_result["rejections"] == []
+    assert len(v1_result["ledger"]) == 3
+    assert v1_result["fills"][0]["side"] == "buy"
+    assert v1_result["fills"][0]["quantity"] == 1.0
+    assert v1_result["orders"][0]["quantity"] == 1.0
+    assert v1_result["orders"][0]["requested_quantity"] == 1.0
+    assert v1_result["orders"][0]["filled_quantity"] == 1.0
+    assert v1_result["orders"][0]["status"] == "filled"
 
 
 def test_intentional_divergence_explanation_fails_when_expected_evidence_is_missing(tmp_path) -> None:

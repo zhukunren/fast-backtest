@@ -9,19 +9,20 @@
 3. `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md` - 当前已完成主线记录：replacement lineage 的 active-leaf-only cancel/replace/modify 语义、stale target ignore 与新增 baseline
 4. `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md` - 当前已完成主线记录：replacement lineage 的 priority provenance、replace 重置 leaf priority、modify 保持 leaf priority
 5. `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md` - 当前后续推进顺序单点：Phase 0/1/2/3 已完成，`Phase 4` 继续 deferred，只有在 shadow diff 提供明确证据时才重开
-6. `projects/engine_v2/docs/ENGINE_V2_SHADOW_SUITE_STATUS_PLAN_2026-04-08.md` - 最新完成的 supporting mainline：冻结 shadow suite 的 case/comparison status 合同，并汇总 divergence / bridge-gap reason codes
-7. `projects/engine_v2/docs/ENGINE_V2_SHADOW_COVERAGE_MANIFEST_PLAN_2026-04-08.md` - 已完成的 supporting mainline：冻结 fixed shadow 的 coverage contract，并新增 root-level suite manifest
-8. `projects/engine_v2/docs/ENGINE_V2_SHADOW_BRIDGE_GAP_PLAN_2026-04-08.md` - 已完成的 supporting mainline：冻结 unsupported section 的 V1 bridge gap 合同，并把 fixed shadow coverage 扩到 6 个 case
-9. `projects/engine_v2/docs/ENGINE_V2_SHADOW_REASON_EVIDENCE_PLAN_2026-04-08.md` - 已完成的 supporting mainline：冻结 intentional-divergence shadow cases 的 reason/evidence 合同
-10. `projects/engine_v2/docs/ENGINE_V2_SHADOW_CASE_EXPANSION_PLAN_2026-04-08.md` - 已完成的 supporting mainline：扩 fixed shadow cases，补 orderbook-driven intentional-divergence 证据
-11. `projects/engine_v2/docs/ENGINE_V2_DIFF_DRIVEN_PAYLOAD_PLAN_2026-04-08.md` - 已完成的 Phase 3 实施文档：按 CLI shadow 诊断需要补最小 replay / broker_report / orderbook payload
-12. `projects/engine_v2/docs/ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md` - 已完成的 Phase 2 实施文档：repo-local CLI-only `v2_shadow` 最小接入
-13. `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` - 已完成的 Phase 0 实施文档：invalid / incompatible control target rejection，同时保留 stale-lineage ignore
-14. `projects/engine_v2/docs/ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md` - 已完成的 Phase 1 实施文档：把 replace / modify quantity 统一到 lineage-total residual 口径
-15. `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` - 当前 V2 独立项目实施计划与进度更新单点
-16. `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` - V1/V2 baseline cases 与差异归因
-17. `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` - 面向破坏性替换的目标终局方案（不是当前生效计划）
-18. `projects/engine_v2/docs/PLUGGABLE_ENGINE_REFACTOR_PLAN_2026-04-05.md` - 更早的“插件化引擎”替代草案，保留供比较，不是当前推荐路线
+6. `projects/engine_v2/docs/ENGINE_V2_SHADOW_V1_BRIDGE_PLAN_2026-04-08.md` - 最新完成的 supporting mainline：把 repo-local V1 bridge 提升为最小结构化 `orders/fills/rejections/ledger` 合同
+7. `projects/engine_v2/docs/ENGINE_V2_SHADOW_SUITE_STATUS_PLAN_2026-04-08.md` - 已完成的 supporting mainline：冻结 shadow suite 的 case/comparison status 合同，并汇总 divergence / bridge-gap reason codes
+8. `projects/engine_v2/docs/ENGINE_V2_SHADOW_COVERAGE_MANIFEST_PLAN_2026-04-08.md` - 已完成的 supporting mainline：冻结 fixed shadow 的 coverage contract，并新增 root-level suite manifest
+9. `projects/engine_v2/docs/ENGINE_V2_SHADOW_BRIDGE_GAP_PLAN_2026-04-08.md` - 已完成的 supporting mainline：冻结 unsupported section 的 V1 bridge gap 合同，并把 fixed shadow coverage 扩到 6 个 case
+10. `projects/engine_v2/docs/ENGINE_V2_SHADOW_REASON_EVIDENCE_PLAN_2026-04-08.md` - 已完成的 supporting mainline：冻结 intentional-divergence shadow cases 的 reason/evidence 合同
+11. `projects/engine_v2/docs/ENGINE_V2_SHADOW_CASE_EXPANSION_PLAN_2026-04-08.md` - 已完成的 supporting mainline：扩 fixed shadow cases，补 orderbook-driven intentional-divergence 证据
+12. `projects/engine_v2/docs/ENGINE_V2_DIFF_DRIVEN_PAYLOAD_PLAN_2026-04-08.md` - 已完成的 Phase 3 实施文档：按 CLI shadow 诊断需要补最小 replay / broker_report / orderbook payload
+13. `projects/engine_v2/docs/ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md` - 已完成的 Phase 2 实施文档：repo-local CLI-only `v2_shadow` 最小接入
+14. `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` - 已完成的 Phase 0 实施文档：invalid / incompatible control target rejection，同时保留 stale-lineage ignore
+15. `projects/engine_v2/docs/ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md` - 已完成的 Phase 1 实施文档：把 replace / modify quantity 统一到 lineage-total residual 口径
+16. `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` - 当前 V2 独立项目实施计划与进度更新单点
+17. `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` - V1/V2 baseline cases 与差异归因
+18. `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` - 面向破坏性替换的目标终局方案（不是当前生效计划）
+19. `projects/engine_v2/docs/PLUGGABLE_ENGINE_REFACTOR_PLAN_2026-04-05.md` - 更早的“插件化引擎”替代草案，保留供比较，不是当前推荐路线
 
 说明：
 
@@ -37,3 +38,5 @@
 - 最新完成的 supporting mainline 是 `projects/engine_v2/docs/ENGINE_V2_SHADOW_BRIDGE_GAP_PLAN_2026-04-08.md`，用于把 unsupported section 冻结成显式 V1 bridge gap 合同，并把 fixed shadow coverage 继续扩到 6 个 case。
 - 最新完成的 supporting mainline 是 `projects/engine_v2/docs/ENGINE_V2_SHADOW_COVERAGE_MANIFEST_PLAN_2026-04-08.md`，用于把 fixed shadow coverage 冻结成 machine-readable case manifest / suite manifest，而不再只存在于 README 文本里。
 - 最新完成的 supporting mainline 是 `projects/engine_v2/docs/ENGINE_V2_SHADOW_SUITE_STATUS_PLAN_2026-04-08.md`，用于把 suite-level health/status 与 divergence / bridge-gap reason summary 也冻结进 `shadow_suite_manifest.json`。
+- 最新完成的 supporting mainline 是 `projects/engine_v2/docs/ENGINE_V2_SHADOW_V1_BRIDGE_PLAN_2026-04-08.md`，用于把 fixed shadow 的 V1 bridge 从 `metrics/trades/curve` 推进到最小结构化 `orders/fills/rejections/ledger`，把 shadow diff 提升到 broker-fact 级别的最小对照。
+- 当前 fixed shadow suite 的 `unsupported_section_counts` / `bridge_gap_reason_counts` 已回落为空字典，说明 repo-local V1 structured bridge 已经补上了这批 case 最关键的结构化对照缺口。

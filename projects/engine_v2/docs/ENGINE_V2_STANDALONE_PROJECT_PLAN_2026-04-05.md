@@ -1773,3 +1773,40 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - suite manifest 现已不再只是 coverage 汇总，还能直接回答“这些 case 当前是 verified 还是出现 unexpected diff”
 - intentional-divergence reason coverage 与 bridge-gap reason coverage 现也已成为 machine-readable summary，而不必再手工翻每个 `shadow_diff.json`
 - 当前仍不需要重开 `Phase 4`；supporting shadow 线继续优先把 suite 诊断边界做扎实
+
+### 2026-04-08 - shadow V1 structured bridge
+
+**完成内容**
+
+- fixed shadow 的 repo-local V1 bridge 现不再只暴露 `metrics/trades/curve`
+- `_run_v1_case()` 现会额外派生并落盘最小结构化：
+  - `orders`
+  - `fills`
+  - `rejections`
+  - `ledger`
+- `fills` 现基于 V1 `trades` 派生：
+  - buy quantity = buy 前一条 `curve.equity / buy_price`
+  - sell quantity = 当前 open quantity
+  - `卖出原因 = final_exit` 会被忽略，不伪装成与 V2 等价的 broker fill
+- `orders` 现由 bridged fills 派生最小 `side/quantity/order_type/tif` 合同
+- `ledger` 现由 V1 `curve` 派生最小 `trade_date/equity/cash/market_value_long/position` 快照
+- `shadow_diff.json` 的 `orders/fills/rejections/ledger` 现不再整段标成 `not_yet_supported`，而是改为对最小结构化字段做逐项比较
+- suite manifest 聚合结果现回落到：
+  - `unsupported_section_counts = {}`
+  - `bridge_gap_reason_counts = {}`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_v1_bridge
+```
+
+**当前判断**
+
+- fixed shadow 现已不再停留在 summary/curve-only 对照，而是具备最小 broker-fact 级别比较能力
+- 这轮没有扩大 V1 主项目边界，只是在 `projects/engine_v2/` 内把 fixed case 的最关键 replace-gate 缺口补齐
+- 当前仍不需要重开 `Phase 4`；更合理的是继续等待真实 shadow diff 暴露的新语义证据

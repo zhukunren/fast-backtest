@@ -1120,10 +1120,18 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 
 ---
 
+26. **repo-local V1 structured shadow bridge（本轮完成）**
+   - fixed shadow 的 V1 result 现已补最小结构化 `orders` / `fills` / `rejections` / `ledger`，不再只剩 `metrics/trades/curve`
+   - `fills` quantity 现按 V1 `curve` + `trades` 派生，`final_exit` 会被显式忽略，避免把 run-end summary 伪装成与 V2 等价的 broker fill
+   - `shadow_diff.json` 现会直接比较最小 `orders/fills/rejections/ledger` 字段，而不是把这 4 个 section 整段记成 `not_yet_supported`
+   - `shadow_suite_manifest.json` 的 fixed suite 聚合结果现已回落到 `unsupported_section_counts = {}` / `bridge_gap_reason_counts = {}`
+
+---
+
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 6 个，并已补 `reason/evidence` / unsupported bridge-gap / coverage-suite manifest / suite-status reason summary 合同；后续只在真实证据不足时再继续补 1-2 个 case
+2. 当前 fixed shadow cases 已扩到 6 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge 合同；后续只在真实证据不足时再继续补 1-2 个 case
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档
