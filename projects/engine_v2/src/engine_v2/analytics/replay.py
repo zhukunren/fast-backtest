@@ -8,6 +8,8 @@ from engine_v2.domain.events import OrderEvent
 from engine_v2.domain.fills import Fill
 from engine_v2.domain.rejections import OrderRejection
 
+from .payload_projection import project_shared_diagnostic_payload
+
 
 def build_execution_replay(
     *,
@@ -31,7 +33,9 @@ def build_execution_replay(
                 "message": "",
                 "quantity": float(fill.quantity),
                 "price": float(fill.price),
-                **_replay_projection(metadata=metadata),
+                "reference_price_source": metadata.get("reference_price_source"),
+                "limit_price": _coerce_float(metadata.get("limit_price")),
+                **project_shared_diagnostic_payload(metadata=metadata),
                 "metadata": metadata,
                 "_sort_key": _replay_sort_key(
                     trade_date=fill.trade_date,
@@ -56,7 +60,12 @@ def build_execution_replay(
                 "message": event.message,
                 "quantity": None,
                 "price": None,
-                **_replay_projection(metadata=metadata),
+                "reference_price_source": metadata.get("reference_price_source"),
+                "limit_price": _coerce_float(
+                    metadata.get("new_limit_price"),
+                    default=_coerce_float(metadata.get("limit_price")),
+                ),
+                **project_shared_diagnostic_payload(metadata=metadata),
                 "metadata": metadata,
                 "_sort_key": _replay_sort_key(
                     trade_date=event.trade_date,
@@ -81,7 +90,9 @@ def build_execution_replay(
                 "message": rejection.message,
                 "quantity": float(rejection.requested_quantity),
                 "price": None,
-                **_replay_projection(metadata=metadata),
+                "reference_price_source": metadata.get("reference_price_source"),
+                "limit_price": _coerce_float(metadata.get("limit_price")),
+                **project_shared_diagnostic_payload(metadata=metadata),
                 "metadata": metadata,
                 "_sort_key": _replay_sort_key(
                     trade_date=rejection.trade_date,
@@ -95,50 +106,10 @@ def build_execution_replay(
     for row in ordered:
         row.pop("_sort_key", None)
     return tuple(ordered)
-
-
-def _replay_projection(*, metadata: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "lineage_root_order_id": metadata.get("lineage_root_order_id"),
-        "priority_trade_date": metadata.get("priority_trade_date"),
-        "priority_sequence": metadata.get("priority_sequence", metadata.get("queue_sequence")),
-        "priority_origin_order_id": metadata.get("priority_origin_order_id"),
-        "priority_origin_kind": metadata.get("priority_origin_kind"),
-        "target_priority_trade_date": metadata.get("target_priority_trade_date"),
-        "target_priority_sequence": metadata.get("target_priority_sequence"),
-        "target_priority_origin_order_id": metadata.get("target_priority_origin_order_id"),
-        "target_priority_origin_kind": metadata.get("target_priority_origin_kind"),
-        "control_priority_trade_date": metadata.get("control_priority_trade_date"),
-        "control_priority_sequence": metadata.get("control_priority_sequence"),
-        "control_priority_origin_order_id": metadata.get("control_priority_origin_order_id"),
-        "control_priority_origin_kind": metadata.get("control_priority_origin_kind"),
-        "queue_sequence": metadata.get("queue_sequence"),
-        "control_action_sequence": metadata.get("control_action_sequence"),
-        "control_action_order_id": metadata.get("control_action_order_id"),
-        "control_action_trade_date": metadata.get("control_action_trade_date"),
-        "execution_attempt_index": metadata.get("execution_attempt_index"),
-        "execution_attempt_count": metadata.get("execution_attempt_count"),
-        "control_action_kind": metadata.get("control_action_kind"),
-        "active_modify_action_order_id": metadata.get("active_modify_action_order_id"),
-        "modify_revision_index": metadata.get("modify_revision_index"),
-        "modify_revision_count": metadata.get("modify_revision_count"),
-        "lineage_requested_quantity": metadata.get("lineage_requested_quantity"),
-        "lineage_filled_quantity_before": metadata.get("lineage_filled_quantity_before"),
-        "lineage_remaining_quantity_before": metadata.get("lineage_remaining_quantity_before"),
-        "lineage_filled_quantity_after": metadata.get("lineage_filled_quantity_after"),
-        "lineage_remaining_quantity_after": metadata.get("lineage_remaining_quantity_after"),
-        "lineage_filled_quantity_total": metadata.get("lineage_filled_quantity_total"),
-        "lineage_remaining_quantity": metadata.get("lineage_remaining_quantity"),
-        "replacement_requested_quantity": metadata.get("replacement_requested_quantity"),
-        "replacement_remaining_quantity": metadata.get("replacement_remaining_quantity"),
-        "system_generated": bool(metadata.get("system_generated", False)),
-        "forced_closeout": bool(metadata.get("forced_closeout", False)),
-        "closeout_reason": metadata.get("closeout_reason"),
-        "closeout_trigger_kind": metadata.get("closeout_trigger_kind"),
-        "closeout_target_shortfall_before": metadata.get("closeout_target_shortfall_before"),
-        "closeout_candidate_rank": metadata.get("closeout_candidate_rank"),
-        "closeout_candidate_count": metadata.get("closeout_candidate_count"),
-    }
+def _coerce_float(value: Any, *, default: float | None = None) -> float | None:
+    if value is None:
+        return default
+    return float(value)
 
 
 def _replay_sort_key(

@@ -1550,3 +1550,41 @@ python -m engine_v2.adapters.cli --case legacy_next_open_hold --engine v2_shadow
 - V2 现在已经具备 repo-local 的最小 shadow 消费入口，但边界仍严格限定在 `projects/engine_v2/` 内，不触碰主项目默认入口
 - Phase 2 的价值不是“开始接主链”，而是先把固定切片上的 V1 正式结果与 V2 shadow diff 机制冻结下来
 - 下一条更值得推进的主线，现收敛为 `Phase 3 - diff-driven broker_report / replay / orderbook payload`
+
+### 2026-04-08 - Phase 3 diff-driven `broker_report / replay / orderbook payload`
+
+**完成内容**
+
+- 新增共享 payload projection：`projects/engine_v2/src/engine_v2/analytics/payload_projection.py`
+- `execution_replay` 现补齐最小 shadow-diff 解释字段，包括：
+  - `order_type` / `time_in_force`
+  - `attempted_execution_dates`
+  - `lineage_path` / `target_lineage_path` / `control_lineage_path`
+  - `remaining_order_quantity` / `remaining_target_quantity`
+  - `bar_liquidity_before` / `bar_liquidity_after`
+  - `depth_levels_consumed` / `depth_level_count_consumed`
+  - `closeout_executable_quantity_before` / `closeout_liquidity_gap_before` / `closeout_cash_gap_before`
+- `broker_report` / `execution_replay` 对共享解释字段现已通过同一 projection 收口，减少后续 drift
+- `v2_shadow` 输出的 `v2_result.json` 现额外稳定落盘：
+  - `execution_replay`
+  - `broker_report`
+- regression 新增 / 更新：
+  - `projects/engine_v2/tests/test_analytics_policy.py`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_analytics_policy.py -q
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case legacy_next_open_round_trip --engine v2_shadow --output-dir projects/engine_v2/.tmp_phase3_shadow
+```
+
+**当前判断**
+
+- Phase 3 的收益点已经实现：shadow diff 一旦暴露 queue / residual / orderbook / closeout 问题，不再需要回到 raw metadata 手工拼解释链
+- 这轮并没有把 V2 滑向“analytics 做厚工程”，而是只补了 CLI shadow 真正需要的最小 payload
+- 下一条主线仍然不是立即进入更复杂的 `forced-closeout / house-rule` 组合；这条线继续 deferred，直到 shadow diff 给出明确触发证据

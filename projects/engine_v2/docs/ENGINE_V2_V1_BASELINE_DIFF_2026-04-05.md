@@ -1122,8 +1122,8 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 
 ## 7. 建议的后续顺序
 
-1. 进入 `Phase 3`：按 **CLI-only `v2_shadow`** 已落出的最小差异，补 **diff-driven broker report / replay / orderbook payload**
-2. 继续延后 **更复杂的 maintenance / house-rule / locate-recall / forced-closeout 组合语义**
-3. 再追加 2-3 个 V1/V2 baseline cases，优先覆盖 shadow diff 暴露出的 multi-leaf lineage、mixed long/short forced-closeout 与 orderbook 组合
-4. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
+1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
+2. 再追加 2-3 个 V1/V2 baseline cases 或 fixed shadow cases，优先覆盖 shadow diff 真正暴露出的 multi-leaf lineage、mixed long/short forced-closeout 与 orderbook 组合
+3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
+4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档

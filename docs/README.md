@@ -28,14 +28,15 @@ This folder keeps the active project documentation. Historical reviews, reports,
 - `projects/engine_v2/docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 change-control rule: document first, implement against the document, update progress continuously, then commit before the next mainline.
 - `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md` - Latest completed V2 mainline record: active-leaf-only replacement-lineage control semantics and queue interaction freeze.
 - `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md` - Latest completed V2 mainline record: queue-priority provenance across replacement lineages and broker-report exposure.
-- `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md` - Recommended next-step order after Phase 2: diff-driven payload -> deferred forced-closeout combos.
+- `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md` - Recommended next-step order after Phase 3: keep Phase 4 deferred unless shadow diff produces concrete forced-closeout evidence.
+- `projects/engine_v2/docs/ENGINE_V2_DIFF_DRIVEN_PAYLOAD_PLAN_2026-04-08.md` - Latest completed V2 implementation note for Phase 3: diff-driven broker-report / replay / orderbook payload hardening for CLI shadow diagnostics.
 - `projects/engine_v2/docs/ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md` - Latest completed V2 implementation note for Phase 2: repo-local CLI-only `v2_shadow` adapter, selector, and diff artifacts.
 - `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` - Completed V2 implementation note for Phase 0: reject truly invalid/incompatible control targets while preserving stale-lineage ignore.
 - `projects/engine_v2/docs/ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md` - Latest completed V2 implementation note for Phase 1: freeze multi-leaf residual ownership as lineage-total quantity.
 - `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` - Standalone V2 subproject plan rooted at `projects/engine_v2/`.
 - `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` - V1/V2 baseline registry and difference-attribution note.
 - V2 当前已补 bid/ask price reference、多档 orderbook depth、`Order.limit_price` + `LIMIT/IOC/FOK/GTC`、pending GTC cancel/replace/modify、same-day modify->replace crossover、replacement lineage active-leaf-only cancel/replace/modify 语义、显式 `OrderEvent` cancel/replace/modify ack、跨 bar priority / replace lineage 审计、replacement / modify priority provenance 投影、invalid / incompatible control-target 显式 rejection hardening、lineage-total residual quantity ownership、execution replay flatten payload、带 lineage/liquidity/closeout gap / residual explanation / priority provenance 扁平字段的 `broker_report` 视图、repo-local CLI-only `v2_shadow` selector / fixed shadow cases / JSON diff artifact、maintenance-burden 排序与 mixed long/short forced-closeout chain 诊断，以及 53 个 baseline cases。
-- 当前推荐的 V2 下一条主线已推进到 `Phase 3 - diff-driven broker_report / replay / orderbook payload`；已完成的 `Phase 2` 仍严格限定在 `projects/engine_v2/` 内的 CLI shadow 形态。
+- 当前推荐的 V2 后续顺序已推进到“Phase 0/1/2/3 完成、Phase 4 deferred”；只有当 CLI shadow 提供明确的 forced-closeout / house-rule 差异证据时，才重开更复杂的状态空间。
 
 Recommended reading order:
 

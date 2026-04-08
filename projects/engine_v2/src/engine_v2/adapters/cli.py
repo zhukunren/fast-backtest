@@ -307,6 +307,8 @@ def _run_v2_case(*, case: ShadowCase) -> dict[str, Any]:
         "rejections": [_to_jsonable(rejection) for rejection in result.rejections],
         "ledger": [_to_jsonable(snapshot) for snapshot in result.ledger],
         "curve": curve_records,
+        "execution_replay": [_to_jsonable(row) for row in result.diagnostics.get("execution_replay", ())],
+        "broker_report": [_to_jsonable(row) for row in result.diagnostics.get("broker_report", ())],
     }
 
 

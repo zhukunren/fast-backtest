@@ -243,5 +243,5 @@ python -m pytest projects/engine_v2/tests -q
 - [x] `Phase 0` 已按 `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` 完成：truly invalid / incompatible target 显式 rejection，stale lineage target 继续 intentional ignore，baseline 增至 51 个 case
 - [x] `Phase 1` 已按 `projects/engine_v2/docs/ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md` 完成：replace / modify quantity 统一到 lineage-total 口径，control terminal residual 与 replay / `broker_report` explanation 字段同步对齐，baseline 增至 53 个 case
 - [x] `Phase 2` 已按 `projects/engine_v2/docs/ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md` 完成：repo-local fixed cases、`v1 | v2_shadow | v2` selector、`case_manifest.json` / `v1_result.json` / `v2_result.json` / `shadow_diff.json` artifact，以及 `not_yet_supported` diff 分类显式落盘
-- [ ] `Phase 3` diff-driven `broker_report / orderbook payload` 作为下一条主线，尚未开始
+- [x] `Phase 3` 已按 `projects/engine_v2/docs/ENGINE_V2_DIFF_DRIVEN_PAYLOAD_PLAN_2026-04-08.md` 完成：`execution_replay` 已补 queue / residual / orderbook / closeout 最小解释字段，`broker_report` / `execution_replay` 共享 payload 已收口，且 `v2_result.json` 已稳定落 `execution_replay` / `broker_report`
 - [ ] `Phase 4` `forced-closeout / house-rule` 组合继续延后

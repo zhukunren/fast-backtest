@@ -39,6 +39,7 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
     assert (case_dir / "shadow_diff.json").exists()
 
     diff = json.loads((case_dir / "shadow_diff.json").read_text(encoding="utf-8"))
+    v2_result = json.loads((case_dir / "v2_result.json").read_text(encoding="utf-8"))
     assert diff["case_id"] == case_id
     assert diff["unexpected_diff_count"] == 0
     assert diff["sections"]["summary"]["category"] == "expected_parity"
@@ -49,6 +50,10 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
     assert diff["sections"]["fills"]["category"] == "not_yet_supported"
     assert diff["sections"]["rejections"]["category"] == "not_yet_supported"
     assert diff["sections"]["ledger"]["category"] == "not_yet_supported"
+    assert "execution_replay" in v2_result
+    assert "broker_report" in v2_result
+    assert len(v2_result["execution_replay"]) >= 1
+    assert len(v2_result["broker_report"]) >= 1
 
 
 def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:
