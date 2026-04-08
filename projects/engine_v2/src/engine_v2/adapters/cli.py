@@ -19,9 +19,9 @@ from engine_v2 import EngineRequest, RunSpec, run_backtest_v2
 from engine_v2.accounting import LongOnlyAccountingPolicy
 from engine_v2.analytics import DefaultAnalyticsPolicy
 from engine_v2.data import MarketDataBundle, PricePanel, TradingCalendar
-from engine_v2.domain import ExecutionTiming, Frequency
+from engine_v2.domain import ExecutionSide, ExecutionTiming, Frequency, Order, OrderType, TimeInForce
 from engine_v2.execution import LongOnlyNextOpenExecutionPolicy
-from engine_v2.portfolio import TopNEqualWeightPortfolioPolicy
+from engine_v2.portfolio import PortfolioBuildResult, TopNEqualWeightPortfolioPolicy
 from engine_v2.strategy import LegacySignalAdapter
 
 
@@ -81,6 +81,7 @@ class ShadowCase:
     trade_pattern: str = "hold"
     orderbook_shape: str = "open_only"
     cash_shape: str = "full_fill"
+    fixed_orders: tuple[Order, ...] = ()
 
     def __post_init__(self) -> None:
         if self.comparison_type not in {"expected_parity", "intentional_divergence"}:
@@ -98,6 +99,11 @@ class ShadowCase:
         for name in COVERAGE_AXES:
             if not str(getattr(self, name, "")).strip():
                 raise ValueError(f"ShadowCase.{name} must be a non-empty string.")
+        for order in self.fixed_orders:
+            if order.symbol not in self.symbols:
+                raise ValueError(
+                    f"ShadowCase.fixed_orders contains symbol={order.symbol!r} outside frame universe={self.symbols!r}."
+                )
 
     @property
     def symbols(self) -> tuple[str, ...]:
@@ -106,6 +112,10 @@ class ShadowCase:
     @property
     def is_multi_symbol(self) -> bool:
         return len(self.symbols) > 1
+
+    @property
+    def uses_fixed_orders(self) -> bool:
+        return len(self.fixed_orders) > 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,12 +144,23 @@ class _EmptyLegacyStrategy:
         return ()
 
 
+@dataclass(frozen=True, slots=True)
+class _FixedOrdersPortfolioPolicy:
+    orders: tuple[Order, ...]
+
+    def build_orders(self, *, intents, context):
+        del intents, context
+        return PortfolioBuildResult(orders=self.orders)
+
+
 def build_shadow_case_registry() -> dict[str, ShadowCase]:
     return {
         "legacy_next_open_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_ask_spread_cash_limit_hold_divergence(),
         "legacy_next_open_bid_ask_round_trip_divergence": _case_legacy_next_open_bid_ask_round_trip_divergence(),
         "legacy_next_open_depth_vwap_hold_divergence": _case_legacy_next_open_depth_vwap_hold_divergence(),
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
+        "legacy_next_open_multi_order_cash_chain_partial_fill_parity": _case_legacy_next_open_multi_order_cash_chain_partial_fill_parity(),
+        "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
         "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity": _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity(),
         "legacy_next_open_neutral_orderbook_round_trip_parity": _case_legacy_next_open_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
@@ -329,6 +350,106 @@ def _case_legacy_next_open_round_trip() -> ShadowCase:
                 "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
                 "direction": ["buy", "", "sell", ""],
                 "score": [1.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_multi_order_cash_chain_partial_fill_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_multi_order_cash_chain_partial_fill_parity",
+        title="Legacy next-open multi-order cash-chain partial-fill parity",
+        description=(
+            "Two fixed buy orders share one execution-date cash chain. The first buy should fill in full, "
+            "the second buy should partial-fill on remaining buying power, and V1/V2 should stay parity on the "
+            "minimal portfolio-level curve and rejection fact."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=100.0,
+        portfolio_shape="multi_order_same_day_cash_chain",
+        trade_pattern="hold",
+        cash_shape="same_day_cash_chain_partial_fill",
+        fixed_orders=(
+            Order(
+                order_id="shadow-chain-buy-a",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=8.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                reason="shadow_cash_chain_buy_a",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="shadow-chain-buy-b",
+                trade_date="2024-01-02",
+                symbol="BBB.SZ",
+                side=ExecutionSide.BUY,
+                quantity=8.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                reason="shadow_cash_chain_buy_b",
+                metadata={"order_sequence": 2},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-02", "2024-01-03"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ"],
+                "open": [10.0, 10.0, 10.0, 10.0],
+                "high": [10.0, 10.0, 10.0, 10.0],
+                "low": [10.0, 10.0, 10.0, 10.0],
+                "close": [10.0, 10.0, 10.0, 10.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_multi_symbol_rank_competition_round_trip_parity",
+        title="Legacy next-open multi-symbol rank-competition parity",
+        description=(
+            "Two buy candidates compete for one top_n slot on the same signal date. Only the higher-score symbol "
+            "should open a position, later exit cleanly, and keep parity between the repo-local V1 broker bridge "
+            "and V2 shadow."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=1_000.0,
+        top_n=1,
+        portfolio_shape="multi_symbol_rank_competition",
+        trade_pattern="round_trip",
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(
+                    [
+                        "2024-01-02",
+                        "2024-01-03",
+                        "2024-01-04",
+                        "2024-01-02",
+                        "2024-01-03",
+                        "2024-01-04",
+                    ]
+                ),
+                "stock_code": [
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                ],
+                "open": [100.0, 100.0, 120.0, 100.0, 100.0, 90.0],
+                "high": [100.0, 100.0, 120.0, 100.0, 100.0, 90.0],
+                "low": [100.0, 100.0, 120.0, 100.0, 100.0, 90.0],
+                "close": [100.0, 100.0, 120.0, 100.0, 100.0, 90.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "sell", "", "buy", "", ""],
+                "score": [10.0, 10.0, 0.0, 9.0, 0.0, 0.0],
             }
         ),
     )
@@ -894,6 +1015,8 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
             "symbols": list(case.symbols),
             "symbol_count": int(len(case.symbols)),
             "top_n": int(case.top_n),
+            "uses_fixed_orders": bool(case.uses_fixed_orders),
+            "fixed_order_count": int(len(case.fixed_orders)),
             "row_count": int(len(normalized)),
             "signal_count": int(normalized["direction"].astype(str).str.strip().ne("").sum()),
             "start_date": str(dates.min().date()),
@@ -943,6 +1066,50 @@ def _build_shadow_signal_df(case: ShadowCase) -> pd.DataFrame:
     normalized = _normalize_shadow_frame(case.frame)
     signals = normalized.loc[normalized["direction"].astype(str).str.strip().ne(""), ["trade_date", "stock_code", "direction", "score"]].copy()
     return signals.reset_index(drop=True)
+
+
+def _build_shadow_bar_lookup(case: ShadowCase) -> dict[tuple[str, str], dict[str, Any]]:
+    normalized = _normalize_shadow_frame(case.frame)
+    lookup: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in normalized.to_dict(orient="records"):
+        symbol = str(row["stock_code"]).strip()
+        trade_date = _coerce_trade_date(row.get("trade_date"))
+        if trade_date is None:
+            continue
+        lookup[(symbol, trade_date)] = row
+    return lookup
+
+
+def _fixed_order_sort_key(order: Order) -> tuple[pd.Timestamp, int, str]:
+    order_sequence = _coerce_int(order.metadata.get("order_sequence")) or 0
+    return (
+        pd.Timestamp(order.trade_date),
+        int(order_sequence),
+        str(order.order_id),
+    )
+
+
+def _sorted_fixed_orders(case: ShadowCase) -> tuple[Order, ...]:
+    return tuple(sorted(case.fixed_orders, key=_fixed_order_sort_key))
+
+
+def _resolve_shadow_next_execution_date(*, order_trade_date: str, calendar_dates: Sequence[str]) -> str | None:
+    order_timestamp = pd.Timestamp(order_trade_date)
+    for trade_date in calendar_dates:
+        if pd.Timestamp(trade_date) > order_timestamp:
+            return trade_date
+    return None
+
+
+def _coerce_fixed_order_quantity(quantity: float, *, order_id: str) -> int:
+    numeric_quantity = float(quantity)
+    rounded_quantity = int(round(numeric_quantity))
+    if rounded_quantity <= 0 or not math.isclose(numeric_quantity, rounded_quantity, abs_tol=1e-12):
+        raise ValueError(
+            f"Repo-local fixed-order V1 bridge currently requires positive whole-share quantities. "
+            f"order_id={order_id!r} quantity={quantity!r}."
+        )
+    return rounded_quantity
 
 
 def _build_v1_bridge_payload(
@@ -1096,6 +1263,8 @@ def _derive_v1_ledger(curve_records: Sequence[Mapping[str, Any]]) -> list[dict[s
 
 
 def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
+    if case.uses_fixed_orders:
+        return _run_v1_fixed_order_case(case=case)
     if case.is_multi_symbol:
         return _run_v1_broker_case(case=case)
 
@@ -1142,6 +1311,233 @@ def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
         "fills": bridge_payload["fills"],
         "rejections": bridge_payload["rejections"],
         "ledger": bridge_payload["ledger"],
+    }
+
+
+def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
+    _ensure_repo_root_on_sys_path()
+    from backtest.broker.engine import BrokerConfig, SimpleBroker
+
+    calendar_dates = _build_shadow_calendar_dates(case)
+    bar_lookup = _build_shadow_bar_lookup(case)
+    broker = SimpleBroker(
+        cfg=BrokerConfig(
+            initial_cash=float(case.initial_capital),
+            lot_size=1,
+            allow_partial_fill=True,
+            cash_buffer_pct=0.0,
+        ),
+        cost_cfg=SimpleNamespace(
+            enable=False,
+            commission_rate=0.0,
+            min_commission=0.0,
+            stamp_duty_rate=0.0,
+            slippage_bps=0.0,
+            include_buy_commission=True,
+            include_sell_commission=True,
+        ),
+    )
+
+    orders_by_execution_date: dict[str, list[Order]] = {}
+    for order in _sorted_fixed_orders(case):
+        execution_date = _resolve_shadow_next_execution_date(
+            order_trade_date=order.trade_date,
+            calendar_dates=calendar_dates,
+        )
+        if execution_date is None:
+            raise ValueError(
+                f"Shadow fixed-order case {case.case_id!r} has no next-open execution date for order_id={order.order_id!r}."
+            )
+        orders_by_execution_date.setdefault(execution_date, []).append(order)
+
+    orders: list[dict[str, Any]] = []
+    fills: list[dict[str, Any]] = []
+    rejections: list[dict[str, Any]] = []
+    curve: list[dict[str, Any]] = []
+    ledger: list[dict[str, Any]] = []
+    previous_equity: float | None = None
+    fill_sequence = 1
+    rejection_sequence = 1
+
+    for trade_date in calendar_dates:
+        for order in orders_by_execution_date.get(trade_date, ()):
+            bar = bar_lookup.get((order.symbol, trade_date))
+            if bar is None:
+                raise ValueError(
+                    f"Shadow fixed-order case {case.case_id!r} is missing execution bar for "
+                    f"symbol={order.symbol!r} trade_date={trade_date!r}."
+                )
+            exec_price = _coerce_numeric(bar.get("open"))
+            if exec_price is None or exec_price <= 0:
+                raise ValueError(
+                    f"Shadow fixed-order case {case.case_id!r} requires a positive open price for "
+                    f"symbol={order.symbol!r} trade_date={trade_date!r}."
+                )
+            requested_quantity = float(order.quantity)
+            requested_qty_int = _coerce_fixed_order_quantity(requested_quantity, order_id=order.order_id)
+
+            if order.side == ExecutionSide.BUY:
+                broker_fill = broker.buy(
+                    trade_date=trade_date,
+                    stock_code=order.symbol,
+                    price=exec_price,
+                    qty=requested_qty_int,
+                )
+            elif order.side == ExecutionSide.SELL:
+                broker_fill = broker.sell(
+                    trade_date=trade_date,
+                    stock_code=order.symbol,
+                    price=exec_price,
+                    qty=requested_qty_int,
+                )
+            else:
+                raise ValueError(
+                    f"Shadow fixed-order case {case.case_id!r} does not support side={order.side!r}."
+                )
+
+            filled_quantity = float(broker_fill.qty) if broker_fill is not None else 0.0
+            order_status = (
+                "filled"
+                if math.isclose(filled_quantity, requested_quantity, abs_tol=1e-12)
+                else ("partially_filled" if filled_quantity > 0 else "rejected")
+            )
+            orders.append(
+                {
+                    "order_id": order.order_id,
+                    "trade_date": order.trade_date,
+                    "symbol": order.symbol,
+                    "side": order.side.value,
+                    "quantity": requested_quantity,
+                    "requested_quantity": requested_quantity,
+                    "filled_quantity": filled_quantity,
+                    "status": order_status,
+                    "order_type": order.order_type.value,
+                    "tif": order.tif.value,
+                    "reason": order.reason,
+                    "metadata": {
+                        "source": "repo_local_v1_fixed_order_bridge",
+                        "execution_trade_date": trade_date,
+                        "order_sequence": _coerce_int(order.metadata.get("order_sequence")) or 0,
+                    },
+                }
+            )
+
+            if broker_fill is not None and filled_quantity > 0:
+                fills.append(
+                    {
+                        "fill_id": f"v1:fixed:{fill_sequence:04d}:fill",
+                        "order_id": order.order_id,
+                        "trade_date": trade_date,
+                        "symbol": order.symbol,
+                        "side": order.side.value,
+                        "quantity": filled_quantity,
+                        "price": float(broker_fill.price),
+                        "metadata": {
+                            "source": "repo_local_v1_fixed_order_bridge",
+                            "legacy_reason": order.reason,
+                        },
+                    }
+                )
+                fill_sequence += 1
+
+            if filled_quantity < requested_quantity:
+                reason_code = (
+                    "partial_fill_cash_limit"
+                    if order.side == ExecutionSide.BUY and filled_quantity > 0
+                    else "insufficient_cash"
+                    if order.side == ExecutionSide.BUY
+                    else "partial_fill_position_limit"
+                    if filled_quantity > 0
+                    else "no_position"
+                )
+                rejections.append(
+                    {
+                        "rejection_id": f"v1:fixed:{rejection_sequence:04d}:rejection",
+                        "order_id": order.order_id,
+                        "stage": "execution",
+                        "trade_date": order.trade_date,
+                        "symbol": order.symbol,
+                        "side": order.side.value,
+                        "requested_quantity": requested_quantity,
+                        "reason_code": reason_code,
+                        "message": "Derived from repo-local fixed-order V1 bridge execution result.",
+                        "metadata": {
+                            "source": "repo_local_v1_fixed_order_bridge",
+                            "execution_trade_date": trade_date,
+                            "filled_quantity": filled_quantity,
+                            "unfilled_quantity": float(requested_quantity - filled_quantity),
+                        },
+                    }
+                )
+                rejection_sequence += 1
+
+        close_price_map: dict[str, float] = {}
+        for symbol in case.symbols:
+            bar = bar_lookup.get((symbol, trade_date))
+            if bar is None:
+                continue
+            close_price = _coerce_numeric(bar.get("close"))
+            if close_price is None:
+                close_price = _coerce_numeric(bar.get("open"))
+            if close_price is None:
+                continue
+            close_price_map[symbol] = close_price
+
+        equity = float(broker.mark_to_market(close_price_map, trade_date=trade_date))
+        market_value_long = float(
+            math.fsum(
+                float(position.qty) * float(position.last_price)
+                for position in broker.positions.values()
+                if position.qty > 0 and position.last_price is not None
+            )
+        )
+        daily_return = (
+            None
+            if previous_equity is None or math.isclose(previous_equity, 0.0, abs_tol=1e-12)
+            else float(equity / previous_equity - 1.0)
+        )
+        curve.append(
+            {
+                "trade_date": trade_date,
+                "equity": equity,
+                "position": None,
+                "daily_return": daily_return,
+            }
+        )
+        ledger.append(
+            {
+                "trade_date": trade_date,
+                "equity": equity,
+                "cash": float(broker.cash),
+                "market_value_long": market_value_long,
+                "position": None,
+            }
+        )
+        previous_equity = equity
+
+    end_equity = float(curve[-1]["equity"]) if curve else float(case.initial_capital)
+    return {
+        "engine": "v1",
+        "summary": {
+            "total_return": _compute_total_return(end_equity=end_equity, initial_capital=case.initial_capital),
+            "end_equity": end_equity,
+            "max_drawdown": _compute_curve_max_drawdown(curve),
+            "trade_count": int(len(fills)),
+            "win_rate": None,
+            "curve_point_count": int(len(curve)),
+        },
+        "metrics": {
+            "source": "repo_local_v1_fixed_order_bridge",
+            "order_count": int(len(orders)),
+            "fill_count": int(len(fills)),
+            "rejection_count": int(len(rejections)),
+        },
+        "trades": [],
+        "curve": curve,
+        "orders": orders,
+        "fills": fills,
+        "rejections": rejections,
+        "ledger": ledger,
     }
 
 
@@ -1363,6 +1759,16 @@ def _build_v2_request(*, case: ShadowCase) -> EngineRequest:
     calendar_dates = _build_shadow_calendar_dates(case)
     start_date = case.run_spec_start_date or calendar_dates[0]
     end_date = case.run_spec_end_date or calendar_dates[-1]
+    strategy = (
+        _EmptyLegacyStrategy()
+        if case.uses_fixed_orders
+        else LegacySignalAdapter(legacy_strategy=lambda frame: frame)
+    )
+    portfolio_policy = (
+        _FixedOrdersPortfolioPolicy(orders=_sorted_fixed_orders(case))
+        if case.uses_fixed_orders
+        else TopNEqualWeightPortfolioPolicy(top_n=case.top_n, lot_size=1)
+    )
 
     return EngineRequest(
         run_spec=RunSpec(
@@ -1374,12 +1780,12 @@ def _build_v2_request(*, case: ShadowCase) -> EngineRequest:
             execution_timing=ExecutionTiming.NEXT_OPEN,
             initial_cash=case.initial_capital,
         ),
-        strategy=LegacySignalAdapter(legacy_strategy=lambda frame: frame),
+        strategy=strategy,
         market_data=MarketDataBundle(
             prices=PricePanel(frames=price_frames),
             calendar=TradingCalendar(calendar_dates),
         ),
-        portfolio_policy=TopNEqualWeightPortfolioPolicy(top_n=case.top_n, lot_size=1),
+        portfolio_policy=portfolio_policy,
         execution_policy=LongOnlyNextOpenExecutionPolicy(lot_size=1),
         accounting_policy=LongOnlyAccountingPolicy(),
         analytics_policy=DefaultAnalyticsPolicy(),

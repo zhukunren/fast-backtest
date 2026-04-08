@@ -1981,3 +1981,47 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再是绝对意义上的 single-symbol；replace-gate assessment 里最明确的一个 portfolio blind spot 已开始被固定切片收口
 - 这轮新增的是最小 multi-symbol same-day proceeds parity evidence，不是通用 multi-symbol shadow framework
 - 当前仍不需要重开 `Phase 4`；supporting shadow line 继续优先补高信号 blind spot 仍然是更优顺序
+
+### 2026-04-09 - shadow portfolio blind spots follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 12 个 case 扩到 14 个 case，新增：
+  - `legacy_next_open_multi_order_cash_chain_partial_fill_parity`
+  - `legacy_next_open_multi_symbol_rank_competition_round_trip_parity`
+- `ShadowCase` 现支持最小 fixed-order contract：
+  - repo-local fixed-order V1 bridge 只服务 fixed shadow supporting helper
+  - V2 request 对 fixed-order case 改走 `_EmptyLegacyStrategy + _FixedOrdersPortfolioPolicy`
+- cash-chain partial-fill case 现冻结：
+  - `portfolio_shape = multi_order_same_day_cash_chain`
+  - `cash_shape = same_day_cash_chain_partial_fill`
+  - V1 / V2 fills 都表现为 `8 -> 2`
+  - V1 / V2 rejections 都显式输出 `partial_fill_cash_limit`
+- rank-competition case 现冻结：
+  - `portfolio_shape = multi_symbol_rank_competition`
+  - 同一 signal date 的 2 个 buy candidates 竞争 `top_n = 1`
+  - V1 / V2 都只对高分 `AAA.SZ` 产生 buy/sell fills
+  - 低分 `BBB.SZ` 不产生 fill
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 14`
+  - `comparison_type_counts.expected_parity = 6`
+  - `comparison_type_counts.intentional_divergence = 8`
+  - `coverage_counts.portfolio_shape.multi_order_same_day_cash_chain = 1`
+  - `coverage_counts.portfolio_shape.multi_symbol_rank_competition = 1`
+  - `coverage_counts.cash_shape.same_day_cash_chain_partial_fill = 1`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_portfolio_blindspots
+```
+
+**当前判断**
+
+- fixed shadow 现已不再只靠 1 个 portfolio parity slice 代表全部 portfolio blind spot，而是最少补到了 same-day proceeds、same-day cash-chain partial fill、rank competition 三类最小 portfolio evidence
+- 这轮新增的是 repo-local supporting evidence，不是通用 portfolio shadow framework，也不是 rollout gate 已打开
+- 当前仍不需要重开 `Phase 4`；更高收益的顺序仍是继续等待 shadow diff 暴露新的 blind spot，再按文档小步补证据

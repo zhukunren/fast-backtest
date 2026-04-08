@@ -1164,10 +1164,20 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 
 ---
 
+31. **fixed shadow portfolio blind spots follow-up（本轮完成）**
+   - fixed shadow cases 现已从 12 个扩到 14 个，新增：
+     - `legacy_next_open_multi_order_cash_chain_partial_fill_parity`
+     - `legacy_next_open_multi_symbol_rank_competition_round_trip_parity`
+   - repo-local fixed-order V1 bridge 现补到 same-day multi-order cash-chain partial-fill parity，对 `baseline_multi_order_cash_chain_partial_fill` 已有 shadow 对照证据
+   - top_n broker bridge 现补到 multi-symbol rank competition parity，对“同日多个 buy candidates 竞争有限 slot”已有最小 fixed-slice 对照证据
+   - current fixed suite 因此已不再只靠 1 个 portfolio parity slice 支撑 replace-gate，而是最少补到了 same-day proceeds / cash-chain partial fill / rank competition 三类 portfolio blind spot
+
+---
+
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 12 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / minimal multi-symbol same-day proceeds parity 合同；后续只在真实证据不足时再继续补 1-2 个 case
+2. 当前 fixed shadow cases 已扩到 14 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / 3 类 minimal portfolio parity slice 合同；后续只在真实证据不足时再继续补新增 blind spot case
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档
