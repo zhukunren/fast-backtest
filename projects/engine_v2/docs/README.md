@@ -9,15 +9,16 @@
 3. `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md` - 当前已完成主线记录：replacement lineage 的 active-leaf-only cancel/replace/modify 语义、stale target ignore 与新增 baseline
 4. `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md` - 当前已完成主线记录：replacement lineage 的 priority provenance、replace 重置 leaf priority、modify 保持 leaf priority
 5. `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md` - 当前后续推进顺序单点：Phase 0/1/2/3 已完成，`Phase 4` 继续 deferred，只有在 shadow diff 提供明确证据时才重开
-6. `projects/engine_v2/docs/ENGINE_V2_SHADOW_CASE_EXPANSION_PLAN_2026-04-08.md` - 最新完成的 supporting mainline：扩 fixed shadow cases，补 orderbook-driven intentional-divergence 证据
-7. `projects/engine_v2/docs/ENGINE_V2_DIFF_DRIVEN_PAYLOAD_PLAN_2026-04-08.md` - 已完成的 Phase 3 实施文档：按 CLI shadow 诊断需要补最小 replay / broker_report / orderbook payload
-8. `projects/engine_v2/docs/ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md` - 已完成的 Phase 2 实施文档：repo-local CLI-only `v2_shadow` 最小接入
-9. `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` - 已完成的 Phase 0 实施文档：invalid / incompatible control target rejection，同时保留 stale-lineage ignore
-10. `projects/engine_v2/docs/ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md` - 已完成的 Phase 1 实施文档：把 replace / modify quantity 统一到 lineage-total residual 口径
-11. `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` - 当前 V2 独立项目实施计划与进度更新单点
-12. `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` - V1/V2 baseline cases 与差异归因
-13. `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` - 面向破坏性替换的目标终局方案（不是当前生效计划）
-14. `projects/engine_v2/docs/PLUGGABLE_ENGINE_REFACTOR_PLAN_2026-04-05.md` - 更早的“插件化引擎”替代草案，保留供比较，不是当前推荐路线
+6. `projects/engine_v2/docs/ENGINE_V2_SHADOW_REASON_EVIDENCE_PLAN_2026-04-08.md` - 最新完成的 supporting mainline：冻结 intentional-divergence shadow cases 的 reason/evidence 合同
+7. `projects/engine_v2/docs/ENGINE_V2_SHADOW_CASE_EXPANSION_PLAN_2026-04-08.md` - 已完成的 supporting mainline：扩 fixed shadow cases，补 orderbook-driven intentional-divergence 证据
+8. `projects/engine_v2/docs/ENGINE_V2_DIFF_DRIVEN_PAYLOAD_PLAN_2026-04-08.md` - 已完成的 Phase 3 实施文档：按 CLI shadow 诊断需要补最小 replay / broker_report / orderbook payload
+9. `projects/engine_v2/docs/ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md` - 已完成的 Phase 2 实施文档：repo-local CLI-only `v2_shadow` 最小接入
+10. `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` - 已完成的 Phase 0 实施文档：invalid / incompatible control target rejection，同时保留 stale-lineage ignore
+11. `projects/engine_v2/docs/ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md` - 已完成的 Phase 1 实施文档：把 replace / modify quantity 统一到 lineage-total residual 口径
+12. `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` - 当前 V2 独立项目实施计划与进度更新单点
+13. `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` - V1/V2 baseline cases 与差异归因
+14. `projects/engine_v2/docs/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` - 面向破坏性替换的目标终局方案（不是当前生效计划）
+15. `projects/engine_v2/docs/PLUGGABLE_ENGINE_REFACTOR_PLAN_2026-04-05.md` - 更早的“插件化引擎”替代草案，保留供比较，不是当前推荐路线
 
 说明：
 
@@ -29,3 +30,4 @@
 - 当前推荐的后续顺序已单点记录到 `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md`；其中 Phase 0/1/2/3 已完成，`Phase 4` 继续 deferred，只有在 shadow diff 提供明确 forced-closeout / house-rule 证据时才重开。
 - 最新完成的实现主线是 `projects/engine_v2/docs/ENGINE_V2_DIFF_DRIVEN_PAYLOAD_PLAN_2026-04-08.md`，用于把 `execution_replay` / `broker_report` 与最小 orderbook payload 一起冻结进 `v2_result.json`。
 - 最新完成的 supporting mainline 是 `projects/engine_v2/docs/ENGINE_V2_SHADOW_CASE_EXPANSION_PLAN_2026-04-08.md`，已把 fixed shadow registry 扩到 4 个 case，并补齐 2 个 orderbook-driven intentional-divergence 证据。
+- 最新完成的 supporting mainline 是 `projects/engine_v2/docs/ENGINE_V2_SHADOW_REASON_EVIDENCE_PLAN_2026-04-08.md`，用于把 intentional-divergence 的理由与证据也冻结进 `shadow_diff.json`，并把 evidence failure 纳入 `unexpected_diff_count`。

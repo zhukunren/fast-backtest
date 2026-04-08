@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from engine_v2.adapters.cli import list_shadow_case_ids, main, run_shadow_case
+from engine_v2.adapters.cli import _build_shadow_diff, list_shadow_case_ids, main, run_shadow_case
 
 
 pytestmark = pytest.mark.unit
@@ -52,6 +52,7 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
     assert diff["sections"]["fills"]["category"] == "not_yet_supported"
     assert diff["sections"]["rejections"]["category"] == "not_yet_supported"
     assert diff["sections"]["ledger"]["category"] == "not_yet_supported"
+    assert diff["intentional_divergence_explanation"] is None
     assert "execution_replay" in v2_result
     assert "broker_report" in v2_result
     assert len(v2_result["execution_replay"]) >= 1
@@ -66,7 +67,7 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
     ),
 )
 def test_intentional_divergence_cases_are_not_counted_as_unexpected_diffs(tmp_path, case_id: str) -> None:
-    run_shadow_case(
+    artifacts = run_shadow_case(
         case_id=case_id,
         engine_mode="v2_shadow",
         output_root=tmp_path,
@@ -75,6 +76,7 @@ def test_intentional_divergence_cases_are_not_counted_as_unexpected_diffs(tmp_pa
     case_dir = tmp_path / case_id
     diff = json.loads((case_dir / "shadow_diff.json").read_text(encoding="utf-8"))
     v2_result = json.loads((case_dir / "v2_result.json").read_text(encoding="utf-8"))
+    assert artifacts.manifest["expectation"] is not None
 
     assert diff["unexpected_diff_count"] == 0
     assert diff["comparison_type"] == "intentional_divergence"
@@ -82,6 +84,11 @@ def test_intentional_divergence_cases_are_not_counted_as_unexpected_diffs(tmp_pa
     assert diff["sections"]["summary"]["status"] == "different"
     assert diff["sections"]["curve"]["category"] == "intentional_divergence"
     assert diff["sections"]["curve"]["status"] == "different"
+    assert diff["intentional_divergence_explanation"]["status"] == "verified"
+    assert all(
+        check["status"] == "match"
+        for check in diff["intentional_divergence_explanation"]["checks"]
+    )
 
     replay_fill = next(row for row in v2_result["execution_replay"] if row["record_type"] == "fill")
     broker_fill = next(row for row in v2_result["broker_report"] if row["record_type"] == "fill")
@@ -89,6 +96,38 @@ def test_intentional_divergence_cases_are_not_counted_as_unexpected_diffs(tmp_pa
     assert replay_fill["liquidity_pool"] in {"ask_depth", "bid_depth"}
     assert broker_fill["depth_level_count_consumed"] >= 1
     assert broker_fill["bar_liquidity_before"] is not None
+
+
+def test_intentional_divergence_explanation_fails_when_expected_evidence_is_missing(tmp_path) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_bid_ask_round_trip_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    tampered_v2 = dict(artifacts.v2_result)
+    tampered_fills = [dict(fill) for fill in tampered_v2["fills"]]
+    tampered_fills[1] = dict(tampered_fills[1])
+    tampered_fills[1]["metadata"] = dict(tampered_fills[1]["metadata"])
+    tampered_fills[1]["metadata"]["reference_price_source"] = "ask_price_1"
+    tampered_v2["fills"] = tampered_fills
+
+    diff = artifacts.shadow_diff
+    rebuilt = _build_shadow_diff(
+        case=artifacts.case,
+        v1_result=artifacts.v1_result,
+        v2_result=tampered_v2,
+    )
+
+    assert diff["unexpected_diff_count"] == 0
+    assert rebuilt["unexpected_diff_count"] >= 1
+    assert rebuilt["intentional_divergence_explanation"]["status"] == "failed"
+    failed_check = next(
+        check
+        for check in rebuilt["intentional_divergence_explanation"]["checks"]
+        if check["status"] == "different"
+    )
+    assert failed_check["category"] == "bug"
 
 
 def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:

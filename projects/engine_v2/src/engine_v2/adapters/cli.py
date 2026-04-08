@@ -36,12 +36,32 @@ DIFF_CATEGORIES = (
 
 
 @dataclass(frozen=True, slots=True)
+class ShadowEvidenceExpectation:
+    path: str
+    comparison: str
+    expected: Any
+    explanation: str
+
+    def __post_init__(self) -> None:
+        if self.comparison not in {"equals", "at_least"}:
+            raise ValueError(f"Unsupported ShadowEvidenceExpectation.comparison={self.comparison!r}.")
+
+
+@dataclass(frozen=True, slots=True)
+class ShadowExpectation:
+    reason_code: str
+    summary: str
+    evidence_checks: tuple[ShadowEvidenceExpectation, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class ShadowCase:
     case_id: str
     title: str
     description: str
     comparison_type: str
     frame: pd.DataFrame
+    expectation: ShadowExpectation | None = None
     symbol: str = "AAA.SZ"
     initial_capital: float = 1.0
     run_spec_start_date: str | None = None
@@ -50,6 +70,8 @@ class ShadowCase:
     def __post_init__(self) -> None:
         if self.comparison_type not in {"expected_parity", "intentional_divergence"}:
             raise ValueError(f"Unsupported ShadowCase.comparison_type={self.comparison_type!r}.")
+        if self.comparison_type == "intentional_divergence" and self.expectation is None:
+            raise ValueError("Intentional-divergence ShadowCase requires expectation metadata.")
         required = {"trade_date", "stock_code", "open", "high", "low", "close", "volume", "direction", "score"}
         missing = sorted(required - set(self.frame.columns))
         if missing:
@@ -235,6 +257,30 @@ def _case_legacy_next_open_depth_vwap_hold_divergence() -> ShadowCase:
             "intentionally from the V1 open-price fill."
         ),
         comparison_type="intentional_divergence",
+        expectation=ShadowExpectation(
+            reason_code="orderbook_depth_vwap",
+            summary="V2 should consume multi-level ask depth with VWAP pricing while V1 still assumes the next-open reference price.",
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.liquidity_pool",
+                    comparison="equals",
+                    expected="ask_depth",
+                    explanation="The intentional divergence should come from ask-side depth consumption, not a generic market fill.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.reference_price_source",
+                    comparison="equals",
+                    expected="ask_price_1",
+                    explanation="The first fill should still reference the top ask price source before walking depth.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.depth_level_count_consumed",
+                    comparison="at_least",
+                    expected=2,
+                    explanation="VWAP divergence only makes sense if the fill really consumed more than one ask level.",
+                ),
+            ),
+        ),
         initial_capital=6.4,
         frame=pd.DataFrame(
             {
@@ -265,6 +311,36 @@ def _case_legacy_next_open_bid_ask_round_trip_divergence() -> ShadowCase:
             "intentionally from the V1 open-price path."
         ),
         comparison_type="intentional_divergence",
+        expectation=ShadowExpectation(
+            reason_code="bid_ask_round_trip_spread",
+            summary="V2 should buy from ask and sell into bid, while V1 still prices the round-trip on the next-open reference path.",
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.reference_price_source",
+                    comparison="equals",
+                    expected="ask_price_1",
+                    explanation="The buy leg should explicitly use ask-side pricing.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[1].metadata.reference_price_source",
+                    comparison="equals",
+                    expected="bid_price_1",
+                    explanation="The sell leg should explicitly use bid-side pricing.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.liquidity_pool",
+                    comparison="equals",
+                    expected="ask_depth",
+                    explanation="The buy leg should consume ask-side liquidity.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[1].metadata.liquidity_pool",
+                    comparison="equals",
+                    expected="bid_depth",
+                    explanation="The sell leg should consume bid-side liquidity.",
+                ),
+            ),
+        ),
         initial_capital=5.0,
         frame=pd.DataFrame(
             {
@@ -296,6 +372,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "engine_mode": engine_mode,
         "output_dir": str(output_dir),
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "expectation": _build_case_expectation_manifest(case),
         "input_summary": {
             "symbol": case.symbol,
             "row_count": int(len(case.frame)),
@@ -463,16 +540,26 @@ def _build_shadow_diff(
         ),
         "curve": curve_section,
     }
+    intentional_divergence_explanation = _build_intentional_divergence_explanation(
+        case=case,
+        v2_result=v2_result,
+    )
     unexpected_diff_count = sum(
         1
         for section in sections.values()
         for check in section.get("checks", ())
         if check["category"] == "bug" and check["status"] == "different"
     )
+    unexpected_diff_count += sum(
+        1
+        for check in intentional_divergence_explanation.get("checks", ())
+        if check["category"] == "bug" and check["status"] == "different"
+    )
     return {
         "case_id": case.case_id,
         "comparison_type": case.comparison_type,
         "unexpected_diff_count": int(unexpected_diff_count),
+        "intentional_divergence_explanation": intentional_divergence_explanation or None,
         "sections": sections,
     }
 
@@ -540,6 +627,54 @@ def _compare_scalar(
     }
 
 
+def _build_case_expectation_manifest(case: ShadowCase) -> dict[str, Any] | None:
+    if case.expectation is None:
+        return None
+    return {
+        "reason_code": case.expectation.reason_code,
+        "summary": case.expectation.summary,
+        "evidence_checks": [_to_jsonable(check) for check in case.expectation.evidence_checks],
+    }
+
+
+def _build_intentional_divergence_explanation(
+    *,
+    case: ShadowCase,
+    v2_result: Mapping[str, Any],
+) -> dict[str, Any]:
+    if case.expectation is None:
+        return {}
+    checks = [
+        _evaluate_evidence_check(v2_result=v2_result, check=check)
+        for check in case.expectation.evidence_checks
+    ]
+    return {
+        "reason_code": case.expectation.reason_code,
+        "summary": case.expectation.summary,
+        "status": "verified" if all(check["status"] == "match" for check in checks) else "failed",
+        "checks": checks,
+    }
+
+
+def _evaluate_evidence_check(
+    *,
+    v2_result: Mapping[str, Any],
+    check: ShadowEvidenceExpectation,
+) -> dict[str, Any]:
+    actual = _resolve_path(v2_result, check.path)
+    same = _evidence_matches(actual=actual, expected=check.expected, comparison=check.comparison)
+    category = "intentional_divergence" if same else "bug"
+    return {
+        "path": check.path,
+        "comparison": check.comparison,
+        "expected": _to_jsonable(check.expected),
+        "actual": _to_jsonable(actual) if actual is not _MISSING else "<missing>",
+        "status": "match" if same else "different",
+        "category": category,
+        "explanation": check.explanation,
+    }
+
+
 def _unsupported_section(*, explanation: str) -> dict[str, Any]:
     return {
         "category": "not_yet_supported",
@@ -558,6 +693,57 @@ def _dominant_category(checks: Sequence[Mapping[str, Any]]) -> str:
 
 def _section_status(checks: Sequence[Mapping[str, Any]]) -> str:
     return "different" if any(check.get("status") == "different" for check in checks) else "match"
+
+
+_MISSING = object()
+
+
+def _resolve_path(root: Mapping[str, Any] | Sequence[Any] | Any, path: str) -> Any:
+    current: Any = root
+    for segment in path.split("."):
+        if not segment:
+            return _MISSING
+        name = ""
+        index_tokens: list[int] = []
+        cursor = 0
+        while cursor < len(segment):
+            char = segment[cursor]
+            if char == "[":
+                closing = segment.find("]", cursor)
+                if closing == -1:
+                    return _MISSING
+                token = segment[cursor + 1 : closing]
+                if not token.isdigit():
+                    return _MISSING
+                index_tokens.append(int(token))
+                cursor = closing + 1
+                continue
+            name += char
+            cursor += 1
+        if name:
+            if not isinstance(current, Mapping) or name not in current:
+                return _MISSING
+            current = current[name]
+        for index in index_tokens:
+            if not isinstance(current, Sequence) or isinstance(current, (str, bytes)):
+                return _MISSING
+            if index >= len(current):
+                return _MISSING
+            current = current[index]
+    return current
+
+
+def _evidence_matches(*, actual: Any, expected: Any, comparison: str) -> bool:
+    if actual is _MISSING:
+        return False
+    if comparison == "equals":
+        return _values_match(actual, expected)
+    if comparison == "at_least":
+        try:
+            return float(actual) >= float(expected)
+        except (TypeError, ValueError):
+            return False
+    return False
 
 
 def _values_match(left: Any, right: Any) -> bool:
@@ -666,6 +852,8 @@ __all__ = [
     "DIFF_CATEGORIES",
     "ENGINE_MODES",
     "ShadowCase",
+    "ShadowEvidenceExpectation",
+    "ShadowExpectation",
     "ShadowRunArtifacts",
     "build_shadow_case_registry",
     "list_shadow_case_ids",

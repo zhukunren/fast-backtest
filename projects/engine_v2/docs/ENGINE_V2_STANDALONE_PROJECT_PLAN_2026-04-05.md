@@ -1618,3 +1618,36 @@ python -m engine_v2.adapters.cli --case legacy_next_open_bid_ask_round_trip_dive
 
 - 这轮已经把“只有 parity case，没有 intentional-divergence 证据”的缺口补上
 - 继续推进时，不需要为了“有新主线”而强行重开 `forced-closeout / house-rule`；应优先等待当前 shadow case 与 future diff 给出更具体证据
+
+### 2026-04-08 - shadow reason/evidence contracts
+
+**完成内容**
+
+- fixed intentional-divergence shadow case 现新增显式 expectation 合同：
+  - `reason_code`
+  - `summary`
+  - `evidence_checks`
+- `shadow_diff.json` 现新增 `intentional_divergence_explanation` block
+- explanation check 现支持最小 path-based evidence 形状：
+  - `equals`
+  - `at_least`
+- 如果 intentional-divergence case 的关键 evidence 丢失，check 会按 `bug` 计类，并进入 `unexpected_diff_count`
+- CLI regression 现覆盖：
+  - intentional-divergence explanation 正常通过
+  - evidence 被篡改时会转成 unexpected diff
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case legacy_next_open_depth_vwap_hold_divergence --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_reason
+```
+
+**当前判断**
+
+- 这轮已经把 intentional divergence 从“靠人读 artifact 才能确认”推进到“artifact 自带 machine-checkable 理由与证据”
+- supporting shadow 线当前已经具备 parity、known divergence、diff-driven payload 和 reason/evidence 四层最小合同
+- 下一步仍不需要强行重开 `Phase 4`；更合理的是继续等待真正由 shadow diff 暴露出的新证据
