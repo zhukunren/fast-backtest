@@ -1588,3 +1588,33 @@ python -m engine_v2.adapters.cli --case legacy_next_open_round_trip --engine v2_
 - Phase 3 的收益点已经实现：shadow diff 一旦暴露 queue / residual / orderbook / closeout 问题，不再需要回到 raw metadata 手工拼解释链
 - 这轮并没有把 V2 滑向“analytics 做厚工程”，而是只补了 CLI shadow 真正需要的最小 payload
 - 下一条主线仍然不是立即进入更复杂的 `forced-closeout / house-rule` 组合；这条线继续 deferred，直到 shadow diff 给出明确触发证据
+
+### 2026-04-08 - shadow case expansion / intentional-divergence evidence
+
+**完成内容**
+
+- fixed shadow registry 现从 2 个 case 扩展到 4 个 case
+- 新增 2 个 repo-local intentional-divergence cases：
+  - `legacy_next_open_depth_vwap_hold_divergence`
+  - `legacy_next_open_bid_ask_round_trip_divergence`
+- 新 case 继续保持在 legacy next-open long-only frame 内，不扩大到 forced-closeout / short / broker lifecycle 适配
+- `shadow_diff.json` 对上述 case 已稳定把 `summary` / `curve` 归类为 `intentional_divergence`
+- `unexpected_diff_count` 继续保持为 `0`
+- CLI regression 现同时覆盖：
+  - expected parity
+  - intentional divergence
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case legacy_next_open_bid_ask_round_trip_divergence --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_expand_smoke
+```
+
+**当前判断**
+
+- 这轮已经把“只有 parity case，没有 intentional-divergence 证据”的缺口补上
+- 继续推进时，不需要为了“有新主线”而强行重开 `forced-closeout / house-rule`；应优先等待当前 shadow case 与 future diff 给出更具体证据

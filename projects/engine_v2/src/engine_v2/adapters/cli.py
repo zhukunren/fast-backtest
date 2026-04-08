@@ -75,6 +75,8 @@ class _EmptyLegacyStrategy:
 
 def build_shadow_case_registry() -> dict[str, ShadowCase]:
     return {
+        "legacy_next_open_bid_ask_round_trip_divergence": _case_legacy_next_open_bid_ask_round_trip_divergence(),
+        "legacy_next_open_depth_vwap_hold_divergence": _case_legacy_next_open_depth_vwap_hold_divergence(),
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
         "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
     }
@@ -219,6 +221,66 @@ def _case_legacy_next_open_round_trip() -> ShadowCase:
                 "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
                 "direction": ["buy", "", "sell", ""],
                 "score": [1.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_depth_vwap_hold_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_depth_vwap_hold_divergence",
+        title="Legacy next-open depth VWAP divergence",
+        description=(
+            "Single-symbol buy-and-hold slice where V2 consumes multi-level ask depth and should diverge "
+            "intentionally from the V1 open-price fill."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=6.4,
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.0, 1.2],
+                "high": [1.0, 1.2, 1.2],
+                "low": [1.0, 1.0, 1.2],
+                "close": [1.0, 1.2, 1.2],
+                "volume": [1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "", ""],
+                "score": [1.0, 0.0, 0.0],
+                "ask_price_1": [1.0, 1.0, 1.2],
+                "ask_volume_1": [1_000.0, 2.0, 1_000.0],
+                "ask_price_2": [1.0, 1.1, 1.2],
+                "ask_volume_2": [1_000.0, 4.0, 1_000.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_bid_ask_round_trip_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_bid_ask_round_trip_divergence",
+        title="Legacy next-open bid/ask round-trip divergence",
+        description=(
+            "Single-symbol buy-then-sell slice where V2 uses ask/bid references and should diverge "
+            "intentionally from the V1 open-price path."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=5.0,
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.0, 1.2, 1.2],
+                "high": [1.0, 1.1, 1.2, 1.2],
+                "low": [1.0, 1.0, 1.1, 1.2],
+                "close": [1.0, 1.1, 1.2, 1.2],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "", "sell", ""],
+                "score": [1.0, 0.0, 0.0, 0.0],
+                "ask_price_1": [1.0, 1.05, 1.2, 1.2],
+                "ask_volume_1": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "bid_price_1": [1.0, 1.0, 1.2, 1.15],
+                "bid_volume_1": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
             }
         ),
     )

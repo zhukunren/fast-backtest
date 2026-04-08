@@ -12,6 +12,8 @@ pytestmark = pytest.mark.unit
 
 def test_shadow_case_registry_is_stable() -> None:
     assert list_shadow_case_ids() == (
+        "legacy_next_open_bid_ask_round_trip_divergence",
+        "legacy_next_open_depth_vwap_hold_divergence",
         "legacy_next_open_hold",
         "legacy_next_open_round_trip",
     )
@@ -54,6 +56,39 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
     assert "broker_report" in v2_result
     assert len(v2_result["execution_replay"]) >= 1
     assert len(v2_result["broker_report"]) >= 1
+
+
+@pytest.mark.parametrize(
+    "case_id",
+    (
+        "legacy_next_open_bid_ask_round_trip_divergence",
+        "legacy_next_open_depth_vwap_hold_divergence",
+    ),
+)
+def test_intentional_divergence_cases_are_not_counted_as_unexpected_diffs(tmp_path, case_id: str) -> None:
+    run_shadow_case(
+        case_id=case_id,
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    case_dir = tmp_path / case_id
+    diff = json.loads((case_dir / "shadow_diff.json").read_text(encoding="utf-8"))
+    v2_result = json.loads((case_dir / "v2_result.json").read_text(encoding="utf-8"))
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["comparison_type"] == "intentional_divergence"
+    assert diff["sections"]["summary"]["category"] == "intentional_divergence"
+    assert diff["sections"]["summary"]["status"] == "different"
+    assert diff["sections"]["curve"]["category"] == "intentional_divergence"
+    assert diff["sections"]["curve"]["status"] == "different"
+
+    replay_fill = next(row for row in v2_result["execution_replay"] if row["record_type"] == "fill")
+    broker_fill = next(row for row in v2_result["broker_report"] if row["record_type"] == "fill")
+    assert replay_fill["reference_price_source"] is not None
+    assert replay_fill["liquidity_pool"] in {"ask_depth", "bid_depth"}
+    assert broker_fill["depth_level_count_consumed"] >= 1
+    assert broker_fill["bar_liquidity_before"] is not None
 
 
 def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:

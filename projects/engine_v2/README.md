@@ -18,6 +18,7 @@ Current status:
 - Queue-priority provenance is now explicit across replacement lineages: replace resets leaf priority, modify preserves the active leaf priority, replay / broker-report now project both target/control priority facts, and stale-lineage ignore remains distinct from true invalid-target rejection
 - Residual quantity ownership is now frozen at lineage-total scope: replace / modify quantities share one contract, active leaves only own the lineage residual, and cancel / replace terminal facts plus replay / broker-report now expose minimal residual explanation fields
 - Repo-local CLI-only `v2_shadow` is now in place with fixed shadow cases, `v1 | v2_shadow | v2` selector modes, and JSON artifacts for `case_manifest` / `v1_result` / `v2_result` / `shadow_diff`
+- Fixed shadow coverage now includes 4 repo-local cases: 2 expected-parity legacy slices plus 2 orderbook-driven intentional-divergence slices for depth VWAP and bid/ask round-trip evidence
 - Diff-driven payload hardening is now in place: `execution_replay` and `broker_report` share the minimum queue / residual / orderbook / closeout explanation fields needed by CLI shadow diagnostics, and both are persisted in `v2_result.json`
 - Explicit order lifecycle events, cross-bar priority audit metadata, richer execution replay payloads, and a normalized `broker_report` view with flattened lineage / liquidity / closeout / residual fields are in place
 - Depth-aware forced-closeout diagnostics plus maintenance-burden candidate ranking and house-buffer trigger classification are in place
@@ -43,6 +44,7 @@ V2 docs:
 - `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md`
 - `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md`
+- `projects/engine_v2/docs/ENGINE_V2_SHADOW_CASE_EXPANSION_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_DIFF_DRIVEN_PAYLOAD_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md`
@@ -74,4 +76,5 @@ Implemented so far:
 - `DefaultAnalyticsPolicy` plus a working `run_backtest_v2()` pipeline with rejection diagnostics, order-event logs, flattened execution replay payloads for stage/priority/lineage/control/residual/forced-closeout facts, and a normalized `broker_report` that now projects attempted dates, lineage paths, target/control lineage, target/control priority provenance, lineage residual explanation, bar liquidity, closeout executable gaps, and depth-consumption detail
 - Repo-local CLI-only shadow tooling in `projects/engine_v2/src/engine_v2/adapters/cli.py`, including fixed case registry, repo-local V1 runner bridge, selector modes `v1 | v2_shadow | v2`, artifact writer, and `engine-v2-shadow` console entrypoint
 - Shared diff-driven payload projection in `projects/engine_v2/src/engine_v2/analytics/payload_projection.py`, keeping `execution_replay` / `broker_report` aligned on queue, residual, orderbook, and closeout explanation fields
+- Fixed intentional-divergence shadow cases for multi-level depth VWAP and bid/ask round-trip spread evidence, so CLI shadow now exercises both parity and known-divergence paths
 - Reproducible V1/V2 baseline cases in `projects/engine_v2/tests/baseline_cases.py` (now 53 cases covering same-day sell-proceeds reuse, run-end pending proceeds, configurable settlement lag, shared-bar liquidity queueing, side-specific pools, bid/ask price reference, multi-level depth VWAP, `FOK`, later-bar `GTC`, GTC replace, multi-revision GTC modify + cancel, same-day modify->replace crossover, cross-bar resting priority, cancel acknowledgement, active-leaf replacement-lineage stale-target ignores, explicit invalid/incompatible control-target rejection, same-day replace->cancel(new leaf), replacement-leaf priority reset, modify-preserved leaf priority, lineage-total replace residual, lineage-total replace->modify residual, in-place GTC modify, replacement lineage chains, mixed long/short forced-closeout chains, house-buffer-triggered long closeouts, maintenance-burden-ranked closeouts, locate-recall residual branches, and short borrow pricing tiers)
