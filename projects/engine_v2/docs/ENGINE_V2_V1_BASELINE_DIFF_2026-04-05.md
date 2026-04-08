@@ -1148,10 +1148,18 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 
 ---
 
+29. **fixed shadow sell-side bid-depth VWAP + replace-gate assessment（本轮完成）**
+   - fixed shadow cases 现已从 10 个扩到 11 个，新增 sell-side `bid_depth` VWAP round-trip intentional-divergence case
+   - 新 case 会冻结 sell leg 的 `liquidity_pool = bid_depth`、`reference_price_source = bid_price_1`、`depth_level_count_consumed >= 2` 与 VWAP 价格证据
+   - 本轮同时新增 `projects/engine_v2/docs/ENGINE_V2_SHADOW_REPLACE_GATE_ASSESSMENT_2026-04-08.md`，把当前 fixed shadow 能证明什么、还不能证明什么，以及为什么当前仍不能替换 V1 主链单点写清
+   - current fixed suite 现不再只在 buy side 覆盖 depth-driven orderbook divergence，sell side 也已有最小固定证据
+
+---
+
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 10 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / buy-sell open-only rejection-liquidity divergence 合同；后续只在真实证据不足时再继续补 1-2 个 case
+2. 当前 fixed shadow cases 已扩到 11 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence 合同；后续只在真实证据不足时再继续补 1-2 个 case
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档

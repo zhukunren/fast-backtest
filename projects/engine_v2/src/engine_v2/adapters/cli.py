@@ -128,6 +128,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
         "legacy_next_open_neutral_orderbook_round_trip_parity": _case_legacy_next_open_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
+        "legacy_next_open_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_sell_bid_depth_round_trip_divergence(),
         "legacy_next_open_sell_volume_cap_round_trip_divergence": _case_legacy_next_open_sell_volume_cap_round_trip_divergence(),
         "legacy_next_open_sell_zero_volume_round_trip_divergence": _case_legacy_next_open_sell_zero_volume_round_trip_divergence(),
         "legacy_next_open_volume_cap_hold_divergence": _case_legacy_next_open_volume_cap_hold_divergence(),
@@ -685,6 +686,74 @@ def _case_legacy_next_open_sell_volume_cap_round_trip_divergence() -> ShadowCase
                 "volume": [1_000.0, 1_000.0, 1_000.0, 5.0, 1_000.0],
                 "direction": ["buy", "", "sell", "", ""],
                 "score": [1.0, 0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_sell_bid_depth_round_trip_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_sell_bid_depth_round_trip_divergence",
+        title="Legacy next-open sell-side bid-depth round-trip divergence",
+        description=(
+            "Single-symbol round-trip slice where V2 exits across multi-level bid depth with VWAP pricing, "
+            "while V1 still closes on the legacy signal-close path."
+        ),
+        comparison_type="intentional_divergence",
+        trade_pattern="round_trip",
+        orderbook_shape="sell_bid_depth_vwap",
+        expectation=ShadowExpectation(
+            reason_code="sell_bid_depth_vwap",
+            summary="V2 should consume multiple bid levels on the sell leg while V1 still exits on the legacy signal-close reference path.",
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="fills[1].side",
+                    comparison="equals",
+                    expected="sell",
+                    explanation="The second fill should be the sell leg driven by bid-depth divergence.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[1].metadata.liquidity_pool",
+                    comparison="equals",
+                    expected="bid_depth",
+                    explanation="The sell-side divergence should come from bid-depth liquidity, not the open-volume pool.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[1].metadata.reference_price_source",
+                    comparison="equals",
+                    expected="bid_price_1",
+                    explanation="The first sell reference should still start from the top bid before walking depth.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[1].metadata.depth_level_count_consumed",
+                    comparison="at_least",
+                    expected=2,
+                    explanation="Sell-side VWAP divergence only makes sense if at least two bid levels were consumed.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[1].price",
+                    comparison="equals",
+                    expected=1.88,
+                    explanation="The sell-side VWAP should freeze the multi-level bid average execution price.",
+                ),
+            ),
+        ),
+        initial_capital=10.0,
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "high": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "low": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "close": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "", "sell", "", ""],
+                "score": [1.0, 0.0, 0.0, 0.0, 0.0],
+                "bid_price_1": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "bid_volume_1": [1_000.0, 1_000.0, 1_000.0, 4.0, 1_000.0],
+                "bid_price_2": [1.0, 1.0, 1.5, 1.8, 2.0],
+                "bid_volume_2": [1_000.0, 1_000.0, 1_000.0, 6.0, 1_000.0],
             }
         ),
     )

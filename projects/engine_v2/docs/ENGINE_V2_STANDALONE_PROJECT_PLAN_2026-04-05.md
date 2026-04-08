@@ -1900,3 +1900,45 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只在 buy side 冻结 open-only rejection / liquidity divergence，sell side 也有了最小固定证据
 - 这轮新增的是 sell-side replace-gate 高信号切片，不是更大 scope 的 execution 状态空间扩张
 - 当前仍不需要重开 `Phase 4`；继续沿 fixed shadow supporting line 小步补证据仍是收益最高的路线
+
+### 2026-04-08 - shadow sell-side bid-depth VWAP / replace-gate assessment
+
+**完成内容**
+
+- fixed shadow registry 现从 10 个 case 扩到 11 个 case，新增：
+  - `legacy_next_open_sell_bid_depth_round_trip_divergence`
+- 新增 sell-side bid-depth case 会冻结：
+  - V2 第二笔 fill 为 `sell`
+  - sell leg `liquidity_pool = bid_depth`
+  - sell leg `reference_price_source = bid_price_1`
+  - sell leg `depth_level_count_consumed >= 2`
+  - sell leg VWAP fill price 固定为 `1.88`
+- 本轮同时新增 replace-gate 阶段判断文档：
+  - `projects/engine_v2/docs/ENGINE_V2_SHADOW_REPLACE_GATE_ASSESSMENT_2026-04-08.md`
+- assessment 文档现单点总结：
+  - 当前 fixed shadow 已覆盖的 parity / intentional-divergence 边界
+  - 当前仍未覆盖的 replace blind spots
+  - 为什么当前仍不能替换 V1
+  - 为什么 `Phase 4` 继续 deferred
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 11`
+  - `comparison_type_counts.expected_parity = 3`
+  - `comparison_type_counts.intentional_divergence = 8`
+  - `intentional_divergence_reason_counts` 新增：
+    - `sell_bid_depth_vwap`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_sell_bid_depth
+```
+
+**当前判断**
+
+- fixed shadow 现已不再只在 buy side 冻结 depth-driven orderbook divergence，sell side 也有了多档 bid-depth 的最小固定证据
+- replace-gate 的阶段判断现已有独立文档，不再分散在 README 与实施记录里
+- 当前仍不需要重开 `Phase 4`；继续沿 fixed shadow supporting line 小步补高信号证据仍然是最优顺序
