@@ -27,6 +27,8 @@ def test_shadow_case_registry_is_stable() -> None:
         "legacy_next_open_hold",
         "legacy_next_open_neutral_orderbook_round_trip_parity",
         "legacy_next_open_round_trip",
+        "legacy_next_open_sell_volume_cap_round_trip_divergence",
+        "legacy_next_open_sell_zero_volume_round_trip_divergence",
         "legacy_next_open_volume_cap_hold_divergence",
         "legacy_next_open_zero_volume_hold_divergence",
     )
@@ -99,27 +101,29 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
 
     assert artifacts.case_ids == list_shadow_case_ids()
     assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
-    assert manifest["summary"]["case_count"] == 8
+    assert manifest["summary"]["case_count"] == 10
     assert manifest["summary"]["case_status_counts"] == {
         "expected_parity_verified": 3,
-        "intentional_divergence_verified": 5,
+        "intentional_divergence_verified": 7,
     }
     assert manifest["summary"]["comparison_status_counts"] == {
-        "verified": 8,
+        "verified": 10,
     }
     assert manifest["summary"]["comparison_type_counts"] == {
         "expected_parity": 3,
-        "intentional_divergence": 5,
+        "intentional_divergence": 7,
     }
     assert manifest["summary"]["intentional_divergence_status_counts"] == {
         "not_applicable": 3,
-        "verified": 5,
+        "verified": 7,
     }
     assert manifest["summary"]["intentional_divergence_reason_counts"] == {
         "ask_spread_cash_limit": 1,
         "bid_ask_round_trip_spread": 1,
         "open_only_volume_cap": 1,
         "orderbook_depth_vwap": 1,
+        "sell_open_only_volume_cap": 1,
+        "sell_zero_volume_rejection": 1,
         "zero_volume_rejection": 1,
     }
     assert manifest["summary"]["bridge_gap_reason_counts"] == {}
@@ -127,11 +131,11 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert manifest["summary"]["unexpected_diff_case_count"] == 0
     assert manifest["summary"]["coverage_counts"]["trade_pattern"] == {
         "hold": 5,
-        "round_trip": 3,
+        "round_trip": 5,
     }
     assert manifest["summary"]["coverage_counts"]["cash_shape"] == {
         "cash_limit_partial_fill": 1,
-        "full_fill": 7,
+        "full_fill": 9,
     }
     assert manifest["summary"]["coverage_counts"]["orderbook_shape"] == {
         "ask_spread": 1,
@@ -140,6 +144,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "neutral_bid_ask": 1,
         "open_only": 2,
         "open_only_volume_cap": 1,
+        "sell_open_only_volume_cap": 1,
+        "sell_zero_volume_open_only": 1,
         "zero_volume_open_only": 1,
     }
     assert manifest["summary"]["unsupported_section_counts"] == {}
@@ -165,6 +171,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "legacy_next_open_ask_spread_cash_limit_hold_divergence",
         "legacy_next_open_bid_ask_round_trip_divergence",
         "legacy_next_open_depth_vwap_hold_divergence",
+        "legacy_next_open_sell_volume_cap_round_trip_divergence",
+        "legacy_next_open_sell_zero_volume_round_trip_divergence",
         "legacy_next_open_volume_cap_hold_divergence",
     ),
 )
@@ -224,6 +232,51 @@ def test_zero_volume_divergence_surfaces_rejection_without_v2_fill(tmp_path) -> 
     assert diff["sections"]["fills"]["category"] == "intentional_divergence"
     assert diff["sections"]["rejections"]["category"] == "intentional_divergence"
     assert diff["sections"]["rejections"]["status"] == "different"
+
+
+def test_sell_side_volume_cap_divergence_freezes_partial_exit_evidence(tmp_path) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_sell_volume_cap_round_trip_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"]["status"] == "verified"
+    assert v1_result["fills"][1]["side"] == "sell"
+    assert v1_result["fills"][1]["quantity"] == 10.0
+    assert v2_result["fills"][1]["side"] == "sell"
+    assert v2_result["fills"][1]["quantity"] == 5.0
+    assert v2_result["fills"][1]["metadata"]["liquidity_pool"] == "volume"
+    assert v2_result["rejections"][0]["reason_code"] == "partial_fill_volume_cap"
+    assert diff["sections"]["fills"]["category"] == "intentional_divergence"
+    assert diff["sections"]["rejections"]["category"] == "intentional_divergence"
+
+
+def test_sell_side_zero_volume_divergence_rejects_exit_and_keeps_buy_fill(tmp_path) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_sell_zero_volume_round_trip_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"]["status"] == "verified"
+    assert len(v1_result["fills"]) == 2
+    assert len(v2_result["fills"]) == 1
+    assert v2_result["fills"][0]["side"] == "buy"
+    assert len(v2_result["rejections"]) == 1
+    assert v2_result["rejections"][0]["reason_code"] == "no_volume"
+    assert diff["sections"]["fills"]["category"] == "intentional_divergence"
+    assert diff["sections"]["rejections"]["category"] == "intentional_divergence"
 
 
 def test_volume_cap_divergence_freezes_open_only_partial_fill_evidence(tmp_path) -> None:

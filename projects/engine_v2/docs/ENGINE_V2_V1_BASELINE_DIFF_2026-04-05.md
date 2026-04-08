@@ -1138,10 +1138,20 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 
 ---
 
+28. **fixed shadow sell-side liquidity / rejection divergence cases（本轮完成）**
+   - fixed shadow cases 现已从 8 个扩到 10 个，新增 sell-side `partial_fill_volume_cap` 与 sell-side `no_volume` 两个 round-trip intentional-divergence case
+   - 这轮新增 case 继续保持 single-symbol / legacy next-open long-only frame，不引入 forced-closeout / margin closeout 状态空间
+   - `shadow_suite_manifest.json` 现已直接汇总新增 `intentional_divergence_reason_code`：
+     - `sell_open_only_volume_cap`
+     - `sell_zero_volume_rejection`
+   - current fixed suite 现不再只在 buy side 覆盖 open-only liquidity / rejection divergence，sell side 也已有最小固定证据
+
+---
+
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 8 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / open-only rejection-liquidity divergence 合同；后续只在真实证据不足时再继续补 1-2 个 case
+2. 当前 fixed shadow cases 已扩到 10 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / buy-sell open-only rejection-liquidity divergence 合同；后续只在真实证据不足时再继续补 1-2 个 case
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档

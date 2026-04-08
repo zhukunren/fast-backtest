@@ -128,6 +128,8 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
         "legacy_next_open_neutral_orderbook_round_trip_parity": _case_legacy_next_open_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
+        "legacy_next_open_sell_volume_cap_round_trip_divergence": _case_legacy_next_open_sell_volume_cap_round_trip_divergence(),
+        "legacy_next_open_sell_zero_volume_round_trip_divergence": _case_legacy_next_open_sell_zero_volume_round_trip_divergence(),
         "legacy_next_open_volume_cap_hold_divergence": _case_legacy_next_open_volume_cap_hold_divergence(),
         "legacy_next_open_zero_volume_hold_divergence": _case_legacy_next_open_zero_volume_hold_divergence(),
     }
@@ -625,6 +627,116 @@ def _case_legacy_next_open_zero_volume_hold_divergence() -> ShadowCase:
                 "volume": [1_000.0, 0.0, 1_000.0],
                 "direction": ["buy", "", ""],
                 "score": [1.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_sell_volume_cap_round_trip_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_sell_volume_cap_round_trip_divergence",
+        title="Legacy next-open sell-side volume-cap round-trip divergence",
+        description=(
+            "Single-symbol round-trip slice where V2 partially fills the sell leg against next-open bar volume, "
+            "while V1 still closes the whole position on the legacy signal-close path."
+        ),
+        comparison_type="intentional_divergence",
+        trade_pattern="round_trip",
+        orderbook_shape="sell_open_only_volume_cap",
+        expectation=ShadowExpectation(
+            reason_code="sell_open_only_volume_cap",
+            summary="V2 should partial-fill the sell leg against next-open bar volume while V1 still exits the full position on the legacy path.",
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="rejections[0].reason_code",
+                    comparison="equals",
+                    expected="partial_fill_volume_cap",
+                    explanation="The sell-side liquidity divergence should surface as a partial_fill_volume_cap rejection.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[1].side",
+                    comparison="equals",
+                    expected="sell",
+                    explanation="The second fill should be the constrained sell leg.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[1].quantity",
+                    comparison="equals",
+                    expected=5.0,
+                    explanation="The sell leg should be capped at 5 shares by the next-open volume limit.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[1].metadata.liquidity_pool",
+                    comparison="equals",
+                    expected="volume",
+                    explanation="The sell-side partial fill should come from the open-bar volume pool.",
+                ),
+            ),
+        ),
+        initial_capital=10.0,
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "high": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "low": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "close": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 5.0, 1_000.0],
+                "direction": ["buy", "", "sell", "", ""],
+                "score": [1.0, 0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_sell_zero_volume_round_trip_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_sell_zero_volume_round_trip_divergence",
+        title="Legacy next-open sell-side zero-volume rejection divergence",
+        description=(
+            "Single-symbol round-trip slice where V2 rejects the sell leg on a zero-volume next-open bar, "
+            "while V1 still exits on the legacy signal-close path."
+        ),
+        comparison_type="intentional_divergence",
+        trade_pattern="round_trip",
+        orderbook_shape="sell_zero_volume_open_only",
+        expectation=ShadowExpectation(
+            reason_code="sell_zero_volume_rejection",
+            summary="V2 should reject the sell leg on a zero-volume next-open bar while V1 still records a legacy sell exit.",
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="rejections[0].reason_code",
+                    comparison="equals",
+                    expected="no_volume",
+                    explanation="The sell-side rejection divergence should surface as a no_volume rejection.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="summary.fill_count",
+                    comparison="equals",
+                    expected=1,
+                    explanation="The zero-volume sell case should keep only the buy fill in V2.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="summary.rejection_count",
+                    comparison="equals",
+                    expected=1,
+                    explanation="The zero-volume sell case should emit exactly one rejection.",
+                ),
+            ),
+        ),
+        initial_capital=10.0,
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "high": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "low": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "close": [1.0, 1.0, 1.5, 2.0, 2.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 0.0, 1_000.0],
+                "direction": ["buy", "", "sell", "", ""],
+                "score": [1.0, 0.0, 0.0, 0.0, 0.0],
             }
         ),
     )

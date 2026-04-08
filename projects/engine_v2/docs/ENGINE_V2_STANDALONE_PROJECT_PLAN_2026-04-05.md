@@ -1854,3 +1854,49 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 当前已不再只覆盖 orderbook spread/depth divergence，也开始固定覆盖最基础的 open-only rejection / liquidity divergence
 - 这轮新增的是“replace gate 需要的高信号证据”，不是更大 scope 的 shadow harness 重构
 - 当前仍不需要重开 `Phase 4`；更合理的是继续沿 fixed shadow supporting line 小步补证据
+
+### 2026-04-08 - shadow sell-side liquidity / rejection case expansion
+
+**完成内容**
+
+- fixed shadow registry 现从 8 个 case 扩到 10 个 case，新增：
+  - `legacy_next_open_sell_volume_cap_round_trip_divergence`
+  - `legacy_next_open_sell_zero_volume_round_trip_divergence`
+- 新增 sell-side volume-cap case 会冻结：
+  - sell leg `partial_fill_volume_cap`
+  - V2 第二笔 fill 为 `sell`
+  - V2 sell fill quantity 固定为 `5.0`
+  - V2 sell fill 来自 `liquidity_pool = volume`
+- 新增 sell-side zero-volume case 会冻结：
+  - sell leg `no_volume`
+  - V2 `fill_count = 1`
+  - V2 `rejection_count = 1`
+  - sell leg不产生 fill，持仓继续留在账本里
+- 这 2 个 case 继续保持：
+  - repo-local CLI shadow
+  - single-symbol
+  - legacy next-open long-only
+  - `Phase 4` deferred
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 10`
+  - `comparison_type_counts.expected_parity = 3`
+  - `comparison_type_counts.intentional_divergence = 7`
+  - `intentional_divergence_reason_counts` 新增：
+    - `sell_open_only_volume_cap`
+    - `sell_zero_volume_rejection`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_sell_liquidity
+```
+
+**当前判断**
+
+- fixed shadow 现已不再只在 buy side 冻结 open-only rejection / liquidity divergence，sell side 也有了最小固定证据
+- 这轮新增的是 sell-side replace-gate 高信号切片，不是更大 scope 的 execution 状态空间扩张
+- 当前仍不需要重开 `Phase 4`；继续沿 fixed shadow supporting line 小步补证据仍是收益最高的路线
