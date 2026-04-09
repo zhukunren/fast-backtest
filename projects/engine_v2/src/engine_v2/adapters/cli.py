@@ -178,8 +178,10 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_gtc_multi_modify_then_cancel_parity": _case_legacy_next_open_gtc_multi_modify_then_cancel_parity(),
         "legacy_next_open_gtc_multi_replace_chain_parity": _case_legacy_next_open_gtc_multi_replace_chain_parity(),
         "legacy_next_open_gtc_post_cancel_future_incompatible_target_replace_rejected_parity": _case_legacy_next_open_gtc_post_cancel_future_incompatible_target_replace_rejected_parity(),
+        "legacy_next_open_gtc_post_cancel_future_incompatible_target_modify_rejected_parity": _case_legacy_next_open_gtc_post_cancel_future_incompatible_target_modify_rejected_parity(),
         "legacy_next_open_gtc_post_cancel_missing_target_cancel_rejected_parity": _case_legacy_next_open_gtc_post_cancel_missing_target_cancel_rejected_parity(),
         "legacy_next_open_gtc_post_cancel_future_target_cancel_rejected_parity": _case_legacy_next_open_gtc_post_cancel_future_target_cancel_rejected_parity(),
+        "legacy_next_open_gtc_post_cancel_future_unsupported_incompatible_target_replace_rejected_parity": _case_legacy_next_open_gtc_post_cancel_future_unsupported_incompatible_target_replace_rejected_parity(),
         "legacy_next_open_gtc_post_cancel_future_unsupported_target_cancel_rejected_parity": _case_legacy_next_open_gtc_post_cancel_future_unsupported_target_cancel_rejected_parity(),
         "legacy_next_open_gtc_post_cancel_unsupported_target_cancel_rejected_parity": _case_legacy_next_open_gtc_post_cancel_unsupported_target_cancel_rejected_parity(),
         "legacy_next_open_depth_vwap_hold_divergence": _case_legacy_next_open_depth_vwap_hold_divergence(),
@@ -1658,6 +1660,100 @@ def _case_legacy_next_open_gtc_post_cancel_future_unsupported_target_cancel_reje
     )
 
 
+def _case_legacy_next_open_gtc_post_cancel_future_unsupported_incompatible_target_replace_rejected_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_post_cancel_future_unsupported_incompatible_target_replace_rejected_parity",
+        title="Legacy next-open GTC post-cancel-future-unsupported-incompatible-target-replace-rejected parity",
+        description=(
+            "After a replacement lineage is cancelled, a later replace request that points at a future order "
+            "which is both unsupported for pending GTC control and side-incompatible should still reject as "
+            "an unsupported target."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_post_cancel_future_unsupported_incompatible_target_replace_rejected",
+        trade_pattern="gtc_post_cancel_future_unsupported_incompatible_target_replace_rejected",
+        orderbook_shape="open_only",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_future_unsupported_incompatible_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=9.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.5,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_future_unsupported_incompatible_leaf",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="cancel-buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=0.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                cancel_target_order_id="buy-gtc-leaf",
+                reason="shadow_gtc_future_unsupported_incompatible_cancel_leaf",
+                metadata={"order_sequence": 3},
+            ),
+            Order(
+                order_id="replace-future-unsupported-incompatible-target",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.SELL,
+                quantity=4.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=9.8,
+                replace_target_order_id="buy-day-future-unsupported-incompatible-target",
+                reason="shadow_gtc_future_unsupported_incompatible_replace_request",
+                metadata={"order_sequence": 4},
+            ),
+            Order(
+                order_id="buy-day-future-unsupported-incompatible-target",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=4.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                reason="shadow_gtc_future_unsupported_incompatible_day_order",
+                metadata={"order_sequence": 5},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.6, 10.0, 10.0],
+                "high": [10.0, 10.6, 10.0, 10.0],
+                "low": [10.0, 10.6, 10.0, 10.0],
+                "close": [10.0, 10.6, 10.0, 10.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
 def _case_legacy_next_open_gtc_post_cancel_future_incompatible_target_replace_rejected_parity() -> ShadowCase:
     return ShadowCase(
         case_id="legacy_next_open_gtc_post_cancel_future_incompatible_target_replace_rejected_parity",
@@ -1733,6 +1829,100 @@ def _case_legacy_next_open_gtc_post_cancel_future_incompatible_target_replace_re
                 tif=TimeInForce.GTC,
                 limit_price=10.0,
                 reason="shadow_gtc_future_incompatible_target_future_order",
+                metadata={"order_sequence": 5},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.6, 10.0, 10.0],
+                "high": [10.0, 10.6, 10.0, 10.0],
+                "low": [10.0, 10.6, 10.0, 10.0],
+                "close": [10.0, 10.6, 10.0, 10.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_gtc_post_cancel_future_incompatible_target_modify_rejected_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_post_cancel_future_incompatible_target_modify_rejected_parity",
+        title="Legacy next-open GTC post-cancel-future-incompatible-target-modify-rejected parity",
+        description=(
+            "After a replacement lineage is cancelled, a later modify request that points at a future pending "
+            "GTC order with the wrong side should still reject as a future target instead of an incompatible one."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_post_cancel_future_incompatible_target_modify_rejected",
+        trade_pattern="gtc_post_cancel_future_incompatible_target_modify_rejected",
+        orderbook_shape="open_only",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_future_incompatible_modify_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=9.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.5,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_future_incompatible_modify_leaf",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="cancel-buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=0.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                cancel_target_order_id="buy-gtc-leaf",
+                reason="shadow_gtc_future_incompatible_modify_cancel_leaf",
+                metadata={"order_sequence": 3},
+            ),
+            Order(
+                order_id="modify-future-incompatible-target",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.SELL,
+                quantity=4.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=9.8,
+                modify_target_order_id="buy-gtc-future-incompatible-target",
+                reason="shadow_gtc_future_incompatible_modify_request",
+                metadata={"order_sequence": 4},
+            ),
+            Order(
+                order_id="buy-gtc-future-incompatible-target",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=4.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_future_incompatible_modify_future_order",
                 metadata={"order_sequence": 5},
             ),
         ),
