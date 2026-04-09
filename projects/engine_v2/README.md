@@ -18,7 +18,7 @@ Current status:
 - Queue-priority provenance is now explicit across replacement lineages: replace resets leaf priority, modify preserves the active leaf priority, replay / broker-report now project both target/control priority facts, and stale-lineage ignore remains distinct from true invalid-target rejection
 - Residual quantity ownership is now frozen at lineage-total scope: replace / modify quantities share one contract, active leaves only own the lineage residual, and cancel / replace terminal facts plus replay / broker-report now expose minimal residual explanation fields
 - Repo-local CLI-only `v2_shadow` is now in place with fixed shadow cases, `v1 | v2_shadow | v2` selector modes, and JSON artifacts for `case_manifest` / `v1_result` / `v2_result` / `shadow_diff`
-- Fixed shadow coverage now includes 20 repo-local cases: 12 expected-parity slices plus 8 intentional-divergence slices, and parity coverage now also includes minimal control-event evidence for GTC cancel-acknowledged and modify-in-place flows alongside the earlier portfolio-level, execution-guardrail, and control-order slices
+- Fixed shadow coverage now includes 22 repo-local cases: 14 expected-parity slices plus 8 intentional-divergence slices, and parity coverage now also includes minimal multi-step control-runtime evidence for same-day `replace -> cancel(new leaf)` and multi-revision `modify -> cancel` flows alongside the earlier portfolio-level, execution-guardrail, control-order, and control-event slices
 - Diff-driven payload hardening is now in place: `execution_replay` and `broker_report` share the minimum queue / residual / orderbook / closeout explanation fields needed by CLI shadow diagnostics, and both are persisted in `v2_result.json`
 - Intentional-divergence shadow cases now also freeze explicit `reason_code` / `summary` / `evidence_checks` in `shadow_diff.json`, so missing evidence becomes an unexpected diff instead of silently passing
 - Repo-local V1 shadow bridge now emits minimal structured `orders` / `fills` / `rejections` / `ledger` facts, so fixed shadow diff is no longer limited to summary/curve-only comparison
@@ -48,6 +48,7 @@ V2 docs:
 - `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md`
 - `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md`
 - `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md`
+- `projects/engine_v2/docs/ENGINE_V2_SHADOW_CONTROL_RUNTIME_PLAN_2026-04-09.md`
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_CONTROL_EVENT_PLAN_2026-04-09.md`
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_CONTROL_ORDER_PLAN_2026-04-09.md`
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_EXECUTION_GUARDRAILS_PLAN_2026-04-09.md`

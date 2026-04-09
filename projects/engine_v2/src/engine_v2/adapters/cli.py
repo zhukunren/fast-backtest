@@ -174,7 +174,9 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_gtc_modify_in_place_parity": _case_legacy_next_open_gtc_modify_in_place_parity(),
         "legacy_next_open_depth_vwap_hold_divergence": _case_legacy_next_open_depth_vwap_hold_divergence(),
         "legacy_next_open_gtc_replace_priority_reset_parity": _case_legacy_next_open_gtc_replace_priority_reset_parity(),
+        "legacy_next_open_gtc_replace_then_cancel_new_leaf_parity": _case_legacy_next_open_gtc_replace_then_cancel_new_leaf_parity(),
         "legacy_next_open_gtc_resting_priority_queue_parity": _case_legacy_next_open_gtc_resting_priority_queue_parity(),
+        "legacy_next_open_gtc_multi_modify_then_cancel_parity": _case_legacy_next_open_gtc_multi_modify_then_cancel_parity(),
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
         "legacy_next_open_multi_order_cash_chain_partial_fill_parity": _case_legacy_next_open_multi_order_cash_chain_partial_fill_parity(),
         "legacy_next_open_shared_bar_liquidity_queue_parity": _case_legacy_next_open_shared_bar_liquidity_queue_parity(),
@@ -720,6 +722,159 @@ def _case_legacy_next_open_gtc_modify_in_place_parity() -> ShadowCase:
                 "volume": [1_000.0, 3.0, 5.0, 1_000.0],
                 "direction": ["", "", "", ""],
                 "score": [0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_gtc_multi_modify_then_cancel_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_multi_modify_then_cancel_parity",
+        title="Legacy next-open GTC multi-modify-then-cancel parity",
+        description=(
+            "A pending GTC order receives two same-lineage modify revisions across later dates, then a later "
+            "same-day cancel after that day's attempt. V1 and V2 should keep the same multi-step fill/event/"
+            "rejection trajectory."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_multi_modify_cancel",
+        trade_pattern="gtc_multi_modify_then_cancel",
+        orderbook_shape="open_only_volume_cap",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-target",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=12.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_multi_modify_target",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="modify-buy-gtc-1",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=11.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.2,
+                modify_target_order_id="buy-gtc-target",
+                reason="shadow_gtc_multi_modify_1",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="modify-buy-gtc-2",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=9.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.3,
+                modify_target_order_id="buy-gtc-target",
+                reason="shadow_gtc_multi_modify_2",
+                metadata={"order_sequence": 3},
+            ),
+            Order(
+                order_id="cancel-buy-gtc",
+                trade_date="2024-01-05",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=0.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                cancel_target_order_id="buy-gtc-target",
+                reason="shadow_gtc_multi_modify_cancel",
+                metadata={"order_sequence": 4},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0, 10.15, 10.25, 10.4],
+                "high": [10.0, 10.0, 10.15, 10.25, 10.4],
+                "low": [10.0, 10.0, 10.15, 10.25, 10.4],
+                "close": [10.0, 10.0, 10.15, 10.25, 10.4],
+                "volume": [1_000.0, 4.0, 3.0, 1.0, 10.0],
+                "direction": ["", "", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_gtc_replace_then_cancel_new_leaf_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_replace_then_cancel_new_leaf_parity",
+        title="Legacy next-open GTC replace-then-cancel-new-leaf parity",
+        description=(
+            "A same-day replacement should activate a new pending leaf immediately, and a later same-day cancel "
+            "should target that new leaf instead of the old root. V1 and V2 should keep the same lineage/runtime "
+            "facts."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_replace_cancel_leaf",
+        trade_pattern="gtc_replace_then_cancel_new_leaf",
+        orderbook_shape="open_only",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_replace_cancel_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=9.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.5,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_replace_cancel_leaf",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="cancel-buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=0.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                cancel_target_order_id="buy-gtc-leaf",
+                reason="shadow_gtc_replace_cancel_leaf_request",
+                metadata={"order_sequence": 3},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.6, 10.4],
+                "high": [10.0, 10.6, 10.4],
+                "low": [10.0, 10.6, 10.4],
+                "close": [10.0, 10.6, 10.4],
+                "volume": [1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", ""],
+                "score": [0.0, 0.0, 0.0],
             }
         ),
     )
@@ -1786,6 +1941,31 @@ def _build_fixed_shadow_event(
     }
 
 
+def _build_fixed_shadow_pending_state(
+    *,
+    case: ShadowCase,
+    order: Order,
+    current_index: int,
+    calendar_dates: Sequence[str],
+    scheduled_execution_trade_date_by_order_id: dict[str, str | None],
+) -> _FixedShadowPendingOrder:
+    next_execution_index = _next_calendar_index(current_index, calendar_dates)
+    if next_execution_index is None:
+        raise ValueError(
+            f"Shadow fixed-order case {case.case_id!r} has no next-open execution date for order_id={order.order_id!r}."
+        )
+    scheduled_execution_trade_date_by_order_id.setdefault(order.order_id, calendar_dates[next_execution_index])
+    requested_qty_int = _coerce_fixed_order_quantity(order.quantity, order_id=order.order_id)
+    return _FixedShadowPendingOrder(
+        order=order,
+        requested_quantity=requested_qty_int,
+        remaining_quantity=requested_qty_int,
+        next_execution_index=next_execution_index,
+        priority_trade_date=order.trade_date,
+        priority_sequence=_coerce_int(order.metadata.get("order_sequence")) or 0,
+    )
+
+
 def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
     _ensure_repo_root_on_sys_path()
     from backtest.broker.engine import BrokerConfig, SimpleBroker
@@ -1831,172 +2011,6 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
 
     for trade_date in calendar_dates:
         current_index = calendar_index_by_date[trade_date]
-        control_orders = tuple(
-            order
-            for order in orders_by_trade_date.get(trade_date, ())
-            if (
-                _is_fixed_shadow_replace_request(order)
-                or _is_fixed_shadow_cancel_request(order)
-                or _is_fixed_shadow_modify_request(order)
-            )
-        )
-        for order in control_orders:
-            next_execution_index = _next_calendar_index(current_index, calendar_dates)
-            if next_execution_index is None:
-                raise ValueError(
-                    f"Shadow fixed-order case {case.case_id!r} has no next-open execution date for order_id={order.order_id!r}."
-                )
-            scheduled_execution_trade_date_by_order_id.setdefault(order.order_id, calendar_dates[next_execution_index])
-
-            if _is_fixed_shadow_modify_request(order):
-                target_order_id = str(order.modify_target_order_id)
-                target_state = active_pending_orders.get(target_order_id)
-                if target_state is None:
-                    raise ValueError(
-                        f"Shadow fixed-order case {case.case_id!r} modify target is not active in the repo-local "
-                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
-                    )
-                if target_state.order.symbol != order.symbol or target_state.order.side is not order.side:
-                    raise ValueError(
-                        f"Shadow fixed-order case {case.case_id!r} modify target is incompatible in the repo-local "
-                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
-                    )
-                filled_quantity_before_modify = int(round(filled_quantity_by_order_id.get(target_order_id, 0.0)))
-                requested_qty_int = _coerce_fixed_order_quantity(order.quantity, order_id=order.order_id)
-                if requested_qty_int < filled_quantity_before_modify:
-                    raise ValueError(
-                        f"Shadow fixed-order case {case.case_id!r} modify request reduces quantity below already "
-                        f"filled size. order_id={order.order_id!r} target={target_order_id!r}."
-                    )
-                target_state.requested_quantity = requested_qty_int
-                target_state.remaining_quantity = max(requested_qty_int - filled_quantity_before_modify, 0)
-                target_state.order = Order(
-                    order_id=target_state.order.order_id,
-                    trade_date=target_state.order.trade_date,
-                    symbol=target_state.order.symbol,
-                    side=target_state.order.side,
-                    quantity=float(requested_qty_int),
-                    order_type=target_state.order.order_type,
-                    tif=target_state.order.tif,
-                    limit_price=order.limit_price,
-                    reason=target_state.order.reason,
-                    metadata=dict(target_state.order.metadata),
-                )
-                events.append(
-                    _build_fixed_shadow_event(
-                        event_sequence=event_sequence,
-                        order=order,
-                        event_type="modify_acknowledged",
-                        target_order_id=target_order_id,
-                        extra_metadata={
-                            "new_requested_quantity": float(requested_qty_int),
-                            "new_limit_price": _coerce_numeric(order.limit_price),
-                            "modify_priority_preserved": True,
-                        },
-                    )
-                )
-                event_sequence += 1
-                continue
-
-            if _is_fixed_shadow_replace_request(order):
-                target_order_id = str(order.replace_target_order_id)
-                target_state = active_pending_orders.get(target_order_id)
-                if target_state is None:
-                    raise ValueError(
-                        f"Shadow fixed-order case {case.case_id!r} replace target is not active in the repo-local "
-                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
-                    )
-                if target_state.order.symbol != order.symbol or target_state.order.side is not order.side:
-                    raise ValueError(
-                        f"Shadow fixed-order case {case.case_id!r} replace target is incompatible in the repo-local "
-                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
-                    )
-                events.append(
-                    _build_fixed_shadow_event(
-                        event_sequence=event_sequence,
-                        order=order,
-                        event_type="replace_acknowledged",
-                        target_order_id=target_order_id,
-                    )
-                )
-                event_sequence += 1
-                rejections.append(
-                    {
-                        "rejection_id": f"v1:fixed:{rejection_sequence:04d}:rejection",
-                        "order_id": target_state.order.order_id,
-                        "stage": "execution",
-                        "trade_date": target_state.order.trade_date,
-                        "symbol": target_state.order.symbol,
-                        "side": target_state.order.side.value,
-                        "requested_quantity": float(target_state.requested_quantity),
-                        "reason_code": "order_replaced",
-                        "message": "Derived from repo-local fixed-order V1 bridge replace action.",
-                        "metadata": {
-                            "source": "repo_local_v1_fixed_order_bridge",
-                            "replacement_order_id": order.order_id,
-                            "filled_quantity": float(
-                                filled_quantity_by_order_id.get(target_state.order.order_id, 0.0)
-                            ),
-                            "unfilled_quantity": float(target_state.remaining_quantity),
-                            "remaining_order_quantity": float(target_state.remaining_quantity),
-                            "lineage_remaining_quantity": float(target_state.remaining_quantity),
-                        },
-                    }
-                )
-                rejection_sequence += 1
-                del active_pending_orders[target_order_id]
-                active_pending_orders[order.order_id] = _FixedShadowPendingOrder(
-                    order=order,
-                    requested_quantity=_coerce_fixed_order_quantity(order.quantity, order_id=order.order_id),
-                    remaining_quantity=_coerce_fixed_order_quantity(order.quantity, order_id=order.order_id),
-                    next_execution_index=next_execution_index,
-                    priority_trade_date=order.trade_date,
-                    priority_sequence=_coerce_int(order.metadata.get("order_sequence")) or 0,
-                )
-                continue
-
-            if _is_fixed_shadow_cancel_request(order):
-                target_order_id = str(order.cancel_target_order_id)
-                target_state = active_pending_orders.get(target_order_id)
-                if target_state is None:
-                    raise ValueError(
-                        f"Shadow fixed-order case {case.case_id!r} cancel target is not active in the repo-local "
-                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
-                    )
-                events.append(
-                    _build_fixed_shadow_event(
-                        event_sequence=event_sequence,
-                        order=order,
-                        event_type="cancel_acknowledged",
-                        target_order_id=target_order_id,
-                    )
-                )
-                event_sequence += 1
-                rejections.append(
-                    {
-                        "rejection_id": f"v1:fixed:{rejection_sequence:04d}:rejection",
-                        "order_id": target_state.order.order_id,
-                        "stage": "execution",
-                        "trade_date": target_state.order.trade_date,
-                        "symbol": target_state.order.symbol,
-                        "side": target_state.order.side.value,
-                        "requested_quantity": float(target_state.requested_quantity),
-                        "reason_code": "order_cancelled",
-                        "message": "Derived from repo-local fixed-order V1 bridge cancel action.",
-                        "metadata": {
-                            "source": "repo_local_v1_fixed_order_bridge",
-                            "cancel_order_id": order.order_id,
-                            "filled_quantity": float(
-                                filled_quantity_by_order_id.get(target_state.order.order_id, 0.0)
-                            ),
-                            "unfilled_quantity": float(target_state.remaining_quantity),
-                            "remaining_order_quantity": float(target_state.remaining_quantity),
-                        },
-                    }
-                )
-                rejection_sequence += 1
-                del active_pending_orders[target_order_id]
-
         executable_states = sorted(
             (
                 state
@@ -2168,6 +2182,164 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                 )
                 rejection_sequence += 1
 
+        for order in orders_by_trade_date.get(trade_date, ()):
+            if _is_fixed_shadow_modify_request(order):
+                target_order_id = str(order.modify_target_order_id)
+                target_state = active_pending_orders.get(target_order_id)
+                if target_state is None:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} modify target is not active in the repo-local "
+                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
+                    )
+                if target_state.order.symbol != order.symbol or target_state.order.side is not order.side:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} modify target is incompatible in the repo-local "
+                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
+                    )
+                filled_quantity_before_modify = int(round(filled_quantity_by_order_id.get(target_order_id, 0.0)))
+                requested_qty_int = _coerce_fixed_order_quantity(order.quantity, order_id=order.order_id)
+                if requested_qty_int < filled_quantity_before_modify:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} modify request reduces quantity below already "
+                        f"filled size. order_id={order.order_id!r} target={target_order_id!r}."
+                    )
+                target_state.requested_quantity = requested_qty_int
+                target_state.remaining_quantity = max(requested_qty_int - filled_quantity_before_modify, 0)
+                target_state.order = Order(
+                    order_id=target_state.order.order_id,
+                    trade_date=target_state.order.trade_date,
+                    symbol=target_state.order.symbol,
+                    side=target_state.order.side,
+                    quantity=float(requested_qty_int),
+                    order_type=target_state.order.order_type,
+                    tif=target_state.order.tif,
+                    limit_price=order.limit_price,
+                    reason=target_state.order.reason,
+                    metadata=dict(target_state.order.metadata),
+                )
+                events.append(
+                    _build_fixed_shadow_event(
+                        event_sequence=event_sequence,
+                        order=order,
+                        event_type="modify_acknowledged",
+                        target_order_id=target_order_id,
+                        extra_metadata={
+                            "new_requested_quantity": float(requested_qty_int),
+                            "new_limit_price": _coerce_numeric(order.limit_price),
+                            "modify_priority_preserved": True,
+                        },
+                    )
+                )
+                event_sequence += 1
+                continue
+
+            if _is_fixed_shadow_replace_request(order):
+                target_order_id = str(order.replace_target_order_id)
+                target_state = active_pending_orders.get(target_order_id)
+                if target_state is None:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} replace target is not active in the repo-local "
+                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
+                    )
+                if target_state.order.symbol != order.symbol or target_state.order.side is not order.side:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} replace target is incompatible in the repo-local "
+                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
+                    )
+                events.append(
+                    _build_fixed_shadow_event(
+                        event_sequence=event_sequence,
+                        order=order,
+                        event_type="replace_acknowledged",
+                        target_order_id=target_order_id,
+                    )
+                )
+                event_sequence += 1
+                rejections.append(
+                    {
+                        "rejection_id": f"v1:fixed:{rejection_sequence:04d}:rejection",
+                        "order_id": target_state.order.order_id,
+                        "stage": "execution",
+                        "trade_date": target_state.order.trade_date,
+                        "symbol": target_state.order.symbol,
+                        "side": target_state.order.side.value,
+                        "requested_quantity": float(target_state.requested_quantity),
+                        "reason_code": "order_replaced",
+                        "message": "Derived from repo-local fixed-order V1 bridge replace action.",
+                        "metadata": {
+                            "source": "repo_local_v1_fixed_order_bridge",
+                            "replacement_order_id": order.order_id,
+                            "filled_quantity": float(
+                                filled_quantity_by_order_id.get(target_state.order.order_id, 0.0)
+                            ),
+                            "unfilled_quantity": float(target_state.remaining_quantity),
+                            "remaining_order_quantity": float(target_state.remaining_quantity),
+                            "lineage_remaining_quantity": float(target_state.remaining_quantity),
+                        },
+                    }
+                )
+                rejection_sequence += 1
+                del active_pending_orders[target_order_id]
+                active_pending_orders[order.order_id] = _build_fixed_shadow_pending_state(
+                    case=case,
+                    order=order,
+                    current_index=current_index,
+                    calendar_dates=calendar_dates,
+                    scheduled_execution_trade_date_by_order_id=scheduled_execution_trade_date_by_order_id,
+                )
+                continue
+
+            if _is_fixed_shadow_cancel_request(order):
+                target_order_id = str(order.cancel_target_order_id)
+                target_state = active_pending_orders.get(target_order_id)
+                if target_state is None:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} cancel target is not active in the repo-local "
+                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
+                    )
+                events.append(
+                    _build_fixed_shadow_event(
+                        event_sequence=event_sequence,
+                        order=order,
+                        event_type="cancel_acknowledged",
+                        target_order_id=target_order_id,
+                    )
+                )
+                event_sequence += 1
+                rejections.append(
+                    {
+                        "rejection_id": f"v1:fixed:{rejection_sequence:04d}:rejection",
+                        "order_id": target_state.order.order_id,
+                        "stage": "execution",
+                        "trade_date": target_state.order.trade_date,
+                        "symbol": target_state.order.symbol,
+                        "side": target_state.order.side.value,
+                        "requested_quantity": float(target_state.requested_quantity),
+                        "reason_code": "order_cancelled",
+                        "message": "Derived from repo-local fixed-order V1 bridge cancel action.",
+                        "metadata": {
+                            "source": "repo_local_v1_fixed_order_bridge",
+                            "cancel_order_id": order.order_id,
+                            "filled_quantity": float(
+                                filled_quantity_by_order_id.get(target_state.order.order_id, 0.0)
+                            ),
+                            "unfilled_quantity": float(target_state.remaining_quantity),
+                            "remaining_order_quantity": float(target_state.remaining_quantity),
+                        },
+                    }
+                )
+                rejection_sequence += 1
+                del active_pending_orders[target_order_id]
+                continue
+
+            active_pending_orders[order.order_id] = _build_fixed_shadow_pending_state(
+                case=case,
+                order=order,
+                current_index=current_index,
+                calendar_dates=calendar_dates,
+                scheduled_execution_trade_date_by_order_id=scheduled_execution_trade_date_by_order_id,
+            )
+
         close_price_map: dict[str, float] = {}
         for symbol in case.symbols:
             bar = bar_lookup.get((symbol, trade_date))
@@ -2211,32 +2383,6 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
             }
         )
         previous_equity = equity
-
-        submission_orders = tuple(
-            order
-            for order in orders_by_trade_date.get(trade_date, ())
-            if not (
-                _is_fixed_shadow_replace_request(order)
-                or _is_fixed_shadow_cancel_request(order)
-                or _is_fixed_shadow_modify_request(order)
-            )
-        )
-        for order in submission_orders:
-            next_execution_index = _next_calendar_index(current_index, calendar_dates)
-            if next_execution_index is None:
-                raise ValueError(
-                    f"Shadow fixed-order case {case.case_id!r} has no next-open execution date for order_id={order.order_id!r}."
-                )
-            scheduled_execution_trade_date_by_order_id.setdefault(order.order_id, calendar_dates[next_execution_index])
-            requested_qty_int = _coerce_fixed_order_quantity(order.quantity, order_id=order.order_id)
-            active_pending_orders[order.order_id] = _FixedShadowPendingOrder(
-                order=order,
-                requested_quantity=requested_qty_int,
-                remaining_quantity=requested_qty_int,
-                next_execution_index=next_execution_index,
-                priority_trade_date=order.trade_date,
-                priority_sequence=_coerce_int(order.metadata.get("order_sequence")) or 0,
-            )
 
     for state in sorted(active_pending_orders.values(), key=_fixed_shadow_pending_sort_key):
         if state.remaining_quantity <= 0 or state.order.tif is not TimeInForce.GTC:
@@ -2682,8 +2828,8 @@ def _build_shadow_diff(
         "rejections": _compare_record_sequence_section(
             section_name="rejections",
             comparison_type=case.comparison_type,
-            v1_records=v1_result.get("rejections", ()),
-            v2_records=v2_result.get("rejections", ()),
+            v1_records=_sort_shadow_rejections_for_diff(v1_result.get("rejections", ())),
+            v2_records=_sort_shadow_rejections_for_diff(v2_result.get("rejections", ())),
             field_paths=("reason_code",),
             explanation="Compare structured rejection counts and reason codes when the fixed slice emits them.",
         ),
@@ -2765,6 +2911,20 @@ def _compare_curve_section(
         "status": _section_status(checks),
         "checks": checks,
     }
+
+
+def _sort_shadow_rejections_for_diff(records: Sequence[Mapping[str, Any]]) -> tuple[Mapping[str, Any], ...]:
+    return tuple(
+        sorted(
+            records,
+            key=lambda row: (
+                str(row.get("reason_code") or ""),
+                str(row.get("order_id") or ""),
+                str(row.get("trade_date") or ""),
+                str(row.get("rejection_id") or ""),
+            ),
+        )
+    )
 
 
 def _compare_record_sequence_section(

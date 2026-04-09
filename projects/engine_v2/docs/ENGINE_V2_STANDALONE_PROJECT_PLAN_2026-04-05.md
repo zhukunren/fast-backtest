@@ -2169,3 +2169,48 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只补 portfolio blind spot，也已开始补 execution guardrail blind spot
 - 这轮新增的是 repo-local supporting evidence，不是通用 execution replay framework，也不是 rollout gate 已打开
 - 当前仍不需要重开 `Phase 4`；更高收益的顺序仍是继续等待 shadow diff 暴露新的 blind spot，再按文档小步补证据
+
+### 2026-04-09 - shadow control-runtime blind spots follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 20 个 case 扩到 22 个 case，新增：
+  - `legacy_next_open_gtc_replace_then_cancel_new_leaf_parity`
+  - `legacy_next_open_gtc_multi_modify_then_cancel_parity`
+- repo-local fixed-order V1 bridge 的 same-day control timing 现已修正为与当前 V2 shadow runtime 边界一致：
+  - 旧 pending GTC 会先完成当日 next-open attempt
+  - 然后才按同日 `order_sequence` 处理 `modify` / `replace` / `cancel` / new submission
+  - same-day `replace` 会立刻激活新 leaf，允许更晚 sequence 的 cancel 指向新 leaf
+  - same-day `modify` 只影响后续 attempt，不回写已经发生的当日 fill
+- `shadow_diff` 对 `rejections` 现采用 canonical sorted compare，避免 V1/V2 仅因 rejection 原始顺序不同而制造假 diff
+- replace-then-cancel-new-leaf case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_replace_cancel_leaf`
+  - `trade_pattern = gtc_replace_then_cancel_new_leaf`
+  - V1 / V2 `events` 都出现 `replace_acknowledged -> cancel_acknowledged`
+  - V1 / V2 `rejections` 都显式输出 `order_replaced` + `order_cancelled`
+- multi-modify-then-cancel case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_multi_modify_cancel`
+  - `trade_pattern = gtc_multi_modify_then_cancel`
+  - V1 / V2 fills 都表现为 `4 -> 3 -> 1`
+  - V1 / V2 `events` 都出现 `modify_acknowledged -> modify_acknowledged -> cancel_acknowledged`
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 22`
+  - `comparison_type_counts.expected_parity = 14`
+  - `comparison_type_counts.intentional_divergence = 8`
+  - parity blind-spot slice 已补到 11 类：same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset / GTC cancel acknowledged / GTC modify in place / GTC replace-then-cancel-new-leaf / GTC multi-modify-then-cancel
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_control_runtime
+```
+
+**当前判断**
+
+- fixed shadow 现已不再只补最小 control-event blind spot，也开始补最小 multi-step control-runtime blind spot
+- 这轮新增的是 repo-local supporting evidence，不是通用 lineage replay framework，也不是 rollout gate 已打开
+- 当前仍不需要重开 `Phase 4`；后续更高收益的顺序应转向 stale-lineage / competing stale replacement ignore / 更长 lineage chain runtime 这类尚未冻结的 control-runtime blind spot

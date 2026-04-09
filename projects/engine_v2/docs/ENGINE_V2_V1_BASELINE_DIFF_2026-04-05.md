@@ -1201,11 +1201,21 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - current fixed suite 因此已不再只补 portfolio blind spot、execution guardrail blind spot 与 control-order queue blind spot，也开始把最基础的 cancel / modify control-event blind spot 收口成固定 parity evidence
 
 ---
+35. **fixed shadow control-runtime blind spots follow-up（本轮完成）**
+   - fixed shadow cases 现已从 20 个扩到 22 个，新增：
+     - `legacy_next_open_gtc_replace_then_cancel_new_leaf_parity`
+     - `legacy_next_open_gtc_multi_modify_then_cancel_parity`
+   - repo-local fixed-order V1 bridge 的 same-day control timing 现已修正为 post-attempt runtime：先执行当日 next-open pending attempt，再按同日 `order_sequence` 处理 `modify` / `replace` / `cancel` / new submission
+   - `replace` 现会立刻激活新 leaf，允许更晚 sequence 的同日 `cancel` 正确 target 新 leaf；`modify` 只影响后续 attempts，不回写已经发生的当日 fill
+   - `shadow_diff` 对 `rejections` 现采用 canonical sorted compare，因此 `replace -> cancel(new leaf)` 不再因 V1/V2 rejection 原始顺序不同而制造假 diff
+   - current fixed suite 因此已不再只补 control-event blind spot，也开始把最小 multi-step control-runtime blind spot 收口成固定 parity evidence
+
+---
 
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 20 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / 9 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先 richer lineage / stale-lineage / replace->cancel(new leaf) / multi-revision modify runtime
+2. 当前 fixed shadow cases 已扩到 22 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / 11 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先 stale-lineage / competing stale replacement ignore / 更长 lineage chain runtime
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档
