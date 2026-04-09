@@ -1221,11 +1221,21 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - current fixed suite 因此已不再只补 multi-step control-runtime blind spot，也开始把最小 stale-lineage ignore blind spot 收口成固定 parity evidence
 
 ---
+37. **fixed shadow lineage-runtime blind spots follow-up（本轮完成）**
+   - fixed shadow cases 现已从 24 个扩到 26 个，新增：
+     - `legacy_next_open_gtc_stale_modify_ignored_parity`
+     - `legacy_next_open_gtc_multi_replace_chain_parity`
+   - stale ancestor `modify` request 现会在 active leaf 仍存在时被 ignore，不会错误产出 `modify_acknowledged`
+   - two-step replacement lineage chain 现会稳定只保留最后一个 active leaf，earlier root / mid leaf 会被固定为 `order_replaced`
+   - repo-local fixed shadow runtime 这轮没有继续扩写新的通用 lineage helper，说明现有 lineage-root / active-leaf tracking 已足以承载 stale modify ignore 与 minimal multi-replace continuation
+   - current fixed suite 因此已不再只补 stale-lineage ignore blind spot，也开始把最小 lineage-runtime continuation blind spot 收口成固定 parity evidence
+
+---
 
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 24 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / 13 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先 stale modify ignored / 更长 lineage chain runtime
+2. 当前 fixed shadow cases 已扩到 26 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / 15 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先更深或 mixed replace+modify lineage runtime
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档

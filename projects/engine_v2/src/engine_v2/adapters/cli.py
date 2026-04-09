@@ -173,13 +173,15 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_bid_ask_round_trip_divergence": _case_legacy_next_open_bid_ask_round_trip_divergence(),
         "legacy_next_open_gtc_cancel_acknowledged_parity": _case_legacy_next_open_gtc_cancel_acknowledged_parity(),
         "legacy_next_open_gtc_modify_in_place_parity": _case_legacy_next_open_gtc_modify_in_place_parity(),
+        "legacy_next_open_gtc_multi_modify_then_cancel_parity": _case_legacy_next_open_gtc_multi_modify_then_cancel_parity(),
+        "legacy_next_open_gtc_multi_replace_chain_parity": _case_legacy_next_open_gtc_multi_replace_chain_parity(),
         "legacy_next_open_depth_vwap_hold_divergence": _case_legacy_next_open_depth_vwap_hold_divergence(),
         "legacy_next_open_gtc_replace_priority_reset_parity": _case_legacy_next_open_gtc_replace_priority_reset_parity(),
         "legacy_next_open_gtc_replace_then_cancel_new_leaf_parity": _case_legacy_next_open_gtc_replace_then_cancel_new_leaf_parity(),
         "legacy_next_open_gtc_resting_priority_queue_parity": _case_legacy_next_open_gtc_resting_priority_queue_parity(),
         "legacy_next_open_gtc_stale_cancel_ignored_parity": _case_legacy_next_open_gtc_stale_cancel_ignored_parity(),
         "legacy_next_open_gtc_stale_competing_replace_ignored_parity": _case_legacy_next_open_gtc_stale_competing_replace_ignored_parity(),
-        "legacy_next_open_gtc_multi_modify_then_cancel_parity": _case_legacy_next_open_gtc_multi_modify_then_cancel_parity(),
+        "legacy_next_open_gtc_stale_modify_ignored_parity": _case_legacy_next_open_gtc_stale_modify_ignored_parity(),
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
         "legacy_next_open_multi_order_cash_chain_partial_fill_parity": _case_legacy_next_open_multi_order_cash_chain_partial_fill_parity(),
         "legacy_next_open_shared_bar_liquidity_queue_parity": _case_legacy_next_open_shared_bar_liquidity_queue_parity(),
@@ -813,6 +815,76 @@ def _case_legacy_next_open_gtc_multi_modify_then_cancel_parity() -> ShadowCase:
     )
 
 
+def _case_legacy_next_open_gtc_multi_replace_chain_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_multi_replace_chain_parity",
+        title="Legacy next-open GTC multi-replace-chain parity",
+        description=(
+            "A pending GTC order is replaced across two later dates. V1 and V2 should keep the same lineage-root, "
+            "emit two replace acknowledgements, and only allow the final active leaf to fill."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_multi_replace_chain",
+        trade_pattern="gtc_multi_replace_chain",
+        orderbook_shape="open_only",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=12.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_multi_replace_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-mid",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.2,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_multi_replace_mid",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="buy-gtc-leaf",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=8.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.3,
+                replace_target_order_id="buy-gtc-mid",
+                reason="shadow_gtc_multi_replace_leaf",
+                metadata={"order_sequence": 3},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.4, 10.35, 10.25],
+                "high": [10.0, 10.4, 10.35, 10.25],
+                "low": [10.0, 10.4, 10.35, 10.25],
+                "close": [10.0, 10.4, 10.35, 10.25],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
 def _case_legacy_next_open_gtc_replace_then_cancel_new_leaf_parity() -> ShadowCase:
     return ShadowCase(
         case_id="legacy_next_open_gtc_replace_then_cancel_new_leaf_parity",
@@ -1016,6 +1088,77 @@ def _case_legacy_next_open_gtc_stale_competing_replace_ignored_parity() -> Shado
                 "high": [10.0, 10.6, 10.35, 10.25],
                 "low": [10.0, 10.6, 10.35, 10.25],
                 "close": [10.0, 10.6, 10.35, 10.25],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_gtc_stale_modify_ignored_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_stale_modify_ignored_parity",
+        title="Legacy next-open GTC stale-modify-ignored parity",
+        description=(
+            "A modify request that still targets a replaced ancestor should be ignored rather than acknowledged. "
+            "The active replacement leaf should keep its quantity and limit-price, then fill later on the same "
+            "minimal lineage facts in V1 shadow and V2."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_stale_modify_ignore",
+        trade_pattern="gtc_stale_modify_ignored",
+        orderbook_shape="open_only",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_stale_modify_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=9.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.5,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_stale_modify_leaf",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="modify-stale-root",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=7.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.2,
+                modify_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_stale_modify_request",
+                metadata={"order_sequence": 3},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.6, 10.6, 10.4],
+                "high": [10.0, 10.6, 10.6, 10.4],
+                "low": [10.0, 10.6, 10.6, 10.4],
+                "close": [10.0, 10.6, 10.6, 10.4],
                 "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
                 "direction": ["", "", "", ""],
                 "score": [0.0, 0.0, 0.0, 0.0],
