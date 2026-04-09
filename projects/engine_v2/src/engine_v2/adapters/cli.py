@@ -177,7 +177,9 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_gtc_modify_then_replace_same_day_parity": _case_legacy_next_open_gtc_modify_then_replace_same_day_parity(),
         "legacy_next_open_gtc_multi_modify_then_cancel_parity": _case_legacy_next_open_gtc_multi_modify_then_cancel_parity(),
         "legacy_next_open_gtc_multi_replace_chain_parity": _case_legacy_next_open_gtc_multi_replace_chain_parity(),
+        "legacy_next_open_gtc_post_cancel_future_target_cancel_rejected_parity": _case_legacy_next_open_gtc_post_cancel_future_target_cancel_rejected_parity(),
         "legacy_next_open_depth_vwap_hold_divergence": _case_legacy_next_open_depth_vwap_hold_divergence(),
+        "legacy_next_open_gtc_replace_cancel_then_incompatible_stale_root_replace_rejected_parity": _case_legacy_next_open_gtc_replace_cancel_then_incompatible_stale_root_replace_rejected_parity(),
         "legacy_next_open_gtc_replace_cancel_then_stale_root_rejected_parity": _case_legacy_next_open_gtc_replace_cancel_then_stale_root_rejected_parity(),
         "legacy_next_open_gtc_replace_cancel_then_stale_root_replace_rejected_parity": _case_legacy_next_open_gtc_replace_cancel_then_stale_root_replace_rejected_parity(),
         "legacy_next_open_gtc_replace_modify_cancel_then_inactive_leaf_rejected_parity": _case_legacy_next_open_gtc_replace_modify_cancel_then_inactive_leaf_rejected_parity(),
@@ -1128,6 +1130,89 @@ def _case_legacy_next_open_gtc_replace_cancel_then_stale_root_rejected_parity() 
     )
 
 
+def _case_legacy_next_open_gtc_replace_cancel_then_incompatible_stale_root_replace_rejected_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_replace_cancel_then_incompatible_stale_root_replace_rejected_parity",
+        title="Legacy next-open GTC replace-cancel-then-incompatible-stale-root-replace-rejected parity",
+        description=(
+            "After a replacement leaf is cancelled, a later replace request that still targets the old root but "
+            "uses an incompatible side should reject as an incompatible control target instead of collapsing into "
+            "an inactive-target rejection."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_replace_cancel_incompatible_stale_root_replace_rejected",
+        trade_pattern="gtc_replace_cancel_incompatible_stale_root_replace_rejected",
+        orderbook_shape="open_only",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_terminal_precedence_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=9.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.5,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_terminal_precedence_leaf",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="cancel-buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=0.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                cancel_target_order_id="buy-gtc-leaf",
+                reason="shadow_gtc_terminal_precedence_cancel_leaf",
+                metadata={"order_sequence": 3},
+            ),
+            Order(
+                order_id="replace-stale-root-wrong-side-after-terminal",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.SELL,
+                quantity=8.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.4,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_terminal_precedence_incompatible_replace",
+                metadata={"order_sequence": 4},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.6, 10.4],
+                "high": [10.0, 10.6, 10.4],
+                "low": [10.0, 10.6, 10.4],
+                "close": [10.0, 10.6, 10.4],
+                "volume": [1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", ""],
+                "score": [0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
 def _case_legacy_next_open_gtc_replace_cancel_then_stale_root_replace_rejected_parity() -> ShadowCase:
     return ShadowCase(
         case_id="legacy_next_open_gtc_replace_cancel_then_stale_root_replace_rejected_parity",
@@ -1202,6 +1287,100 @@ def _case_legacy_next_open_gtc_replace_cancel_then_stale_root_replace_rejected_p
                 "high": [10.0, 10.6, 10.4],
                 "low": [10.0, 10.6, 10.4],
                 "close": [10.0, 10.6, 10.4],
+                "volume": [1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", ""],
+                "score": [0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_gtc_post_cancel_future_target_cancel_rejected_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_post_cancel_future_target_cancel_rejected_parity",
+        title="Legacy next-open GTC post-cancel-future-target-cancel-rejected parity",
+        description=(
+            "After a replacement lineage is cancelled, a later cancel request that points at a same-day order that "
+            "has not been introduced yet should reject as a future control target instead of collapsing into an "
+            "inactive-target rejection."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_post_cancel_future_target_cancel_rejected",
+        trade_pattern="gtc_post_cancel_future_target_cancel_rejected",
+        orderbook_shape="open_only",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_future_target_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=9.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.5,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_future_target_leaf",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="cancel-buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=0.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                cancel_target_order_id="buy-gtc-leaf",
+                reason="shadow_gtc_future_target_cancel_leaf",
+                metadata={"order_sequence": 3},
+            ),
+            Order(
+                order_id="cancel-future-resting-order",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=0.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                cancel_target_order_id="buy-gtc-future",
+                reason="shadow_gtc_future_target_cancel_request",
+                metadata={"order_sequence": 4},
+            ),
+            Order(
+                order_id="buy-gtc-future",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=4.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_future_target_future_order",
+                metadata={"order_sequence": 5},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.6, 10.0],
+                "high": [10.0, 10.6, 10.0],
+                "low": [10.0, 10.6, 10.0],
+                "close": [10.0, 10.6, 10.0],
                 "volume": [1_000.0, 1_000.0, 1_000.0],
                 "direction": ["", "", ""],
                 "score": [0.0, 0.0, 0.0],
@@ -2912,6 +3091,7 @@ def _build_fixed_shadow_invalid_control_rejection(
     rejection_sequence: int,
     order: Order,
     target_order_id: str,
+    reason_code: str = "invalid_control_target",
     target_lookup_status: str,
     target_order: Order | None,
 ) -> dict[str, Any]:
@@ -2921,8 +3101,14 @@ def _build_fixed_shadow_invalid_control_rejection(
         "replace": "Replace",
         "modify": "Modify",
     }[action_kind]
-    if target_lookup_status == "missing_target":
+    if reason_code == "incompatible_control_target":
+        message = f"{action_label} request targeted a pending GTC order with incompatible symbol/side."
+    elif target_lookup_status == "missing_target":
         message = f"{action_label} request referenced a target order that does not exist."
+    elif target_lookup_status == "unsupported_target":
+        message = f"{action_label} request targeted an order that does not support pending GTC control."
+    elif target_lookup_status == "future_target":
+        message = f"{action_label} request targeted an order that was not yet active at the action timestamp."
     else:
         message = f"{action_label} request targeted an inactive pending GTC order."
     queue_sequence = _coerce_int(order.metadata.get("order_sequence")) or 0
@@ -2961,10 +3147,36 @@ def _build_fixed_shadow_invalid_control_rejection(
         "symbol": order.symbol,
         "side": order.side.value,
         "requested_quantity": float(order.quantity),
-        "reason_code": "invalid_control_target",
+        "reason_code": reason_code,
         "message": message,
         "metadata": metadata,
     }
+
+
+def _fixed_shadow_control_target_is_compatible(*, order: Order, target_order: Order) -> bool:
+    return target_order.symbol == order.symbol and target_order.side is order.side
+
+
+def _classify_fixed_shadow_control_target(
+    *,
+    order: Order,
+    target_order_id: str,
+    order_by_id: Mapping[str, Order],
+    active_pending_orders: Mapping[str, _FixedShadowPendingOrder],
+) -> tuple[str, Order | None, _FixedShadowPendingOrder | None]:
+    target_order = order_by_id.get(target_order_id)
+    if target_order is None:
+        return "missing_target", None, None
+    if not _is_fixed_shadow_gtc_limit_order(target_order):
+        return "unsupported_target", target_order, None
+    if _fixed_order_sort_key(target_order) > _fixed_order_sort_key(order):
+        return "future_target", target_order, None
+    if not _fixed_shadow_control_target_is_compatible(order=order, target_order=target_order):
+        return "incompatible_target", target_order, None
+    target_state = active_pending_orders.get(target_order_id)
+    if target_state is None:
+        return "inactive_target", target_order, None
+    return "active_target", target_order, target_state
 
 
 def _build_fixed_shadow_pending_state(
@@ -3286,32 +3498,47 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
         for order in orders_by_trade_date.get(trade_date, ()):
             if _is_fixed_shadow_modify_request(order):
                 target_order_id = str(order.modify_target_order_id)
-                target_state = active_pending_orders.get(target_order_id)
-                if target_state is None:
-                    if _resolve_fixed_shadow_stale_lineage_root(
-                        target_order_id=target_order_id,
-                        active_pending_orders=active_pending_orders,
-                        lineage_root_by_order_id=lineage_root_by_order_id,
-                        active_order_id_by_lineage_root=active_order_id_by_lineage_root,
-                    ) is not None:
-                        continue
+                target_lookup_status, target_order, target_state = _classify_fixed_shadow_control_target(
+                    order=order,
+                    target_order_id=target_order_id,
+                    order_by_id=order_by_id,
+                    active_pending_orders=active_pending_orders,
+                )
+                if target_lookup_status != "active_target":
+                    if target_lookup_status == "inactive_target":
+                        if _resolve_fixed_shadow_stale_lineage_root(
+                            target_order_id=target_order_id,
+                            active_pending_orders=active_pending_orders,
+                            lineage_root_by_order_id=lineage_root_by_order_id,
+                            active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                        ) is not None:
+                            continue
+                    reason_code = (
+                        "incompatible_control_target"
+                        if target_lookup_status == "incompatible_target"
+                        else "invalid_control_target"
+                    )
                     rejections.append(
                         _build_fixed_shadow_invalid_control_rejection(
                             rejection_sequence=rejection_sequence,
                             order=order,
                             target_order_id=target_order_id,
-                            target_lookup_status=(
-                                "inactive_target" if target_order_id in order_by_id else "missing_target"
-                            ),
-                            target_order=order_by_id.get(target_order_id),
+                            reason_code=reason_code,
+                            target_lookup_status=target_lookup_status,
+                            target_order=target_order,
                         )
                     )
                     rejection_sequence += 1
                     continue
-                if target_state.order.symbol != order.symbol or target_state.order.side is not order.side:
+                if target_state is None:
                     raise ValueError(
-                        f"Shadow fixed-order case {case.case_id!r} modify target is incompatible in the repo-local "
-                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
+                        f"Shadow fixed-order case {case.case_id!r} resolved modify target={target_order_id!r} "
+                        "as active but no pending state was available."
+                    )
+                if target_order is None:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} resolved modify target={target_order_id!r} "
+                        "as active but no target order was available."
                     )
                 filled_quantity_before_modify = _resolve_fixed_shadow_lineage_filled_quantity(
                     order_id=target_order_id,
@@ -3356,34 +3583,49 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
 
             if _is_fixed_shadow_replace_request(order):
                 target_order_id = str(order.replace_target_order_id)
-                target_state = active_pending_orders.get(target_order_id)
-                if target_state is None:
-                    stale_lineage_root_order_id = _resolve_fixed_shadow_stale_lineage_root(
-                        target_order_id=target_order_id,
-                        active_pending_orders=active_pending_orders,
-                        lineage_root_by_order_id=lineage_root_by_order_id,
-                        active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                target_lookup_status, target_order, target_state = _classify_fixed_shadow_control_target(
+                    order=order,
+                    target_order_id=target_order_id,
+                    order_by_id=order_by_id,
+                    active_pending_orders=active_pending_orders,
+                )
+                if target_lookup_status != "active_target":
+                    if target_lookup_status == "inactive_target":
+                        stale_lineage_root_order_id = _resolve_fixed_shadow_stale_lineage_root(
+                            target_order_id=target_order_id,
+                            active_pending_orders=active_pending_orders,
+                            lineage_root_by_order_id=lineage_root_by_order_id,
+                            active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                        )
+                        if stale_lineage_root_order_id is not None:
+                            lineage_root_by_order_id[order.order_id] = stale_lineage_root_order_id
+                            continue
+                    reason_code = (
+                        "incompatible_control_target"
+                        if target_lookup_status == "incompatible_target"
+                        else "invalid_control_target"
                     )
-                    if stale_lineage_root_order_id is not None:
-                        lineage_root_by_order_id[order.order_id] = stale_lineage_root_order_id
-                        continue
                     rejections.append(
                         _build_fixed_shadow_invalid_control_rejection(
                             rejection_sequence=rejection_sequence,
                             order=order,
                             target_order_id=target_order_id,
-                            target_lookup_status=(
-                                "inactive_target" if target_order_id in order_by_id else "missing_target"
-                            ),
-                            target_order=order_by_id.get(target_order_id),
+                            reason_code=reason_code,
+                            target_lookup_status=target_lookup_status,
+                            target_order=target_order,
                         )
                     )
                     rejection_sequence += 1
                     continue
-                if target_state.order.symbol != order.symbol or target_state.order.side is not order.side:
+                if target_state is None:
                     raise ValueError(
-                        f"Shadow fixed-order case {case.case_id!r} replace target is incompatible in the repo-local "
-                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
+                        f"Shadow fixed-order case {case.case_id!r} resolved replace target={target_order_id!r} "
+                        "as active but no pending state was available."
+                    )
+                if target_order is None:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} resolved replace target={target_order_id!r} "
+                        "as active but no target order was available."
                     )
                 events.append(
                     _build_fixed_shadow_event(
@@ -3440,28 +3682,43 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
 
             if _is_fixed_shadow_cancel_request(order):
                 target_order_id = str(order.cancel_target_order_id)
-                target_state = active_pending_orders.get(target_order_id)
-                if target_state is None:
-                    if _resolve_fixed_shadow_stale_lineage_root(
-                        target_order_id=target_order_id,
-                        active_pending_orders=active_pending_orders,
-                        lineage_root_by_order_id=lineage_root_by_order_id,
-                        active_order_id_by_lineage_root=active_order_id_by_lineage_root,
-                    ) is not None:
-                        continue
+                target_lookup_status, target_order, target_state = _classify_fixed_shadow_control_target(
+                    order=order,
+                    target_order_id=target_order_id,
+                    order_by_id=order_by_id,
+                    active_pending_orders=active_pending_orders,
+                )
+                if target_lookup_status != "active_target":
+                    if target_lookup_status == "inactive_target":
+                        if _resolve_fixed_shadow_stale_lineage_root(
+                            target_order_id=target_order_id,
+                            active_pending_orders=active_pending_orders,
+                            lineage_root_by_order_id=lineage_root_by_order_id,
+                            active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                        ) is not None:
+                            continue
+                    reason_code = (
+                        "incompatible_control_target"
+                        if target_lookup_status == "incompatible_target"
+                        else "invalid_control_target"
+                    )
                     rejections.append(
                         _build_fixed_shadow_invalid_control_rejection(
                             rejection_sequence=rejection_sequence,
                             order=order,
                             target_order_id=target_order_id,
-                            target_lookup_status=(
-                                "inactive_target" if target_order_id in order_by_id else "missing_target"
-                            ),
-                            target_order=order_by_id.get(target_order_id),
+                            reason_code=reason_code,
+                            target_lookup_status=target_lookup_status,
+                            target_order=target_order,
                         )
                     )
                     rejection_sequence += 1
                     continue
+                if target_state is None:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} resolved cancel target={target_order_id!r} "
+                        "as active but no pending state was available."
+                    )
                 events.append(
                     _build_fixed_shadow_event(
                         event_sequence=event_sequence,

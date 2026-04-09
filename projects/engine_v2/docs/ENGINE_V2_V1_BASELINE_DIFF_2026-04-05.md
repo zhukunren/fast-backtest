@@ -1271,11 +1271,21 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - current fixed suite 因此已不再让 terminal inactive-target boundary 停留在 action-centric 局部证据，而是开始按 target state 收口成固定 parity evidence
 
 ---
+42. **fixed shadow terminal target-precedence blind spots follow-up（本轮完成）**
+   - fixed shadow cases 现已从 34 个扩到 36 个，新增：
+     - `legacy_next_open_gtc_replace_cancel_then_incompatible_stale_root_replace_rejected_parity`
+     - `legacy_next_open_gtc_post_cancel_future_target_cancel_rejected_parity`
+   - `replace -> cancel(new leaf)` 之后，更晚再来的 stale-root wrong-side `replace` request 现会稳定优先落成 `incompatible_control_target`，不再被压扁成 `inactive_target`
+   - post-cancel terminal branch 之后，更晚再来的 future-order `cancel` request 现会稳定优先落成 `future_target`，不再被误归因成 `inactive_target`
+   - repo-local fixed-order V1 bridge 这轮补了最小 target classification helper，使 `missing / unsupported / future / incompatible / inactive` 的分流顺序与当前 V2 simulator 合同对齐
+   - current fixed suite 因此已不再只在 terminal branch 后冻结“有没有 rejection”，也开始冻结“为什么是这个 target status，而不是另一个 status”的 precedence evidence
+
+---
 
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 34 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / 23 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先 terminal lineage 后 missing / incompatible / future target 与已冻结 inactive-target contract 的更深 crossover
+2. 当前 fixed shadow cases 已扩到 36 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / 25 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先 terminal lineage 后 missing / unsupported target 与更深 multi-branch crossover
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档
