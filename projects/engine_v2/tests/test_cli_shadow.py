@@ -33,6 +33,8 @@ def test_shadow_case_registry_is_stable() -> None:
         "legacy_next_open_gtc_post_cancel_future_incompatible_target_modify_rejected_parity",
         "legacy_next_open_gtc_post_cancel_future_incompatible_target_replace_rejected_parity",
         "legacy_next_open_gtc_post_cancel_future_target_cancel_rejected_parity",
+        "legacy_next_open_gtc_post_cancel_future_target_modify_rejected_parity",
+        "legacy_next_open_gtc_post_cancel_future_target_replace_rejected_parity",
         "legacy_next_open_gtc_post_cancel_future_unsupported_incompatible_target_replace_rejected_parity",
         "legacy_next_open_gtc_post_cancel_future_unsupported_target_cancel_rejected_parity",
         "legacy_next_open_gtc_post_cancel_missing_target_cancel_rejected_parity",
@@ -140,20 +142,20 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
 
     assert artifacts.case_ids == list_shadow_case_ids()
     assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
-    assert manifest["summary"]["case_count"] == 46
+    assert manifest["summary"]["case_count"] == 48
     assert manifest["summary"]["case_status_counts"] == {
-        "expected_parity_verified": 38,
+        "expected_parity_verified": 40,
         "intentional_divergence_verified": 8,
     }
     assert manifest["summary"]["comparison_status_counts"] == {
-        "verified": 46,
+        "verified": 48,
     }
     assert manifest["summary"]["comparison_type_counts"] == {
-        "expected_parity": 38,
+        "expected_parity": 40,
         "intentional_divergence": 8,
     }
     assert manifest["summary"]["intentional_divergence_status_counts"] == {
-        "not_applicable": 38,
+        "not_applicable": 40,
         "verified": 8,
     }
     assert manifest["summary"]["intentional_divergence_reason_counts"] == {
@@ -184,6 +186,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "single_symbol_gtc_post_cancel_future_incompatible_target_modify_rejected": 1,
         "single_symbol_gtc_post_cancel_future_incompatible_target_replace_rejected": 1,
         "single_symbol_gtc_post_cancel_future_target_cancel_rejected": 1,
+        "single_symbol_gtc_post_cancel_future_target_modify_rejected": 1,
+        "single_symbol_gtc_post_cancel_future_target_replace_rejected": 1,
         "single_symbol_gtc_post_cancel_future_unsupported_incompatible_target_replace_rejected": 1,
         "single_symbol_gtc_post_cancel_future_unsupported_target_cancel_rejected": 1,
         "single_symbol_gtc_post_cancel_missing_target_cancel_rejected": 1,
@@ -217,6 +221,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "gtc_post_cancel_future_incompatible_target_modify_rejected": 1,
         "gtc_post_cancel_future_incompatible_target_replace_rejected": 1,
         "gtc_post_cancel_future_target_cancel_rejected": 1,
+        "gtc_post_cancel_future_target_modify_rejected": 1,
+        "gtc_post_cancel_future_target_replace_rejected": 1,
         "gtc_post_cancel_future_unsupported_incompatible_target_replace_rejected": 1,
         "gtc_post_cancel_future_unsupported_target_cancel_rejected": 1,
         "gtc_post_cancel_missing_target_cancel_rejected": 1,
@@ -243,7 +249,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     }
     assert manifest["summary"]["coverage_counts"]["cash_shape"] == {
         "cash_limit_partial_fill": 1,
-        "full_fill": 43,
+        "full_fill": 45,
         "same_day_cash_chain_partial_fill": 1,
         "same_day_proceeds_reuse": 1,
     }
@@ -252,7 +258,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "bid_ask_spread": 1,
         "multi_level_ask_depth_vwap": 1,
         "neutral_bid_ask": 1,
-        "open_only": 28,
+        "open_only": 30,
         "open_only_volume_cap": 10,
         "sell_bid_depth_vwap": 1,
         "sell_open_only_volume_cap": 1,
@@ -1342,6 +1348,138 @@ def test_gtc_post_cancel_future_target_cancel_rejected_case_freezes_terminal_pre
     assert invalid_v2["metadata"]["target_lookup_status"] == "future_target"
     assert invalid_v1["metadata"]["control_action_kind"] == "cancel"
     assert invalid_v2["metadata"]["control_action_kind"] == "cancel"
+    assert v1_result["summary"]["end_equity"] == pytest.approx(200.0)
+    assert v2_result["summary"]["end_equity"] == pytest.approx(200.0)
+
+
+def test_gtc_post_cancel_future_target_modify_rejected_case_freezes_future_action_matrix_parity(
+    tmp_path,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_gtc_post_cancel_future_target_modify_rejected_parity",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["orders"]["status"] == "match"
+    assert diff["sections"]["fills"]["status"] == "match"
+    assert diff["sections"]["events"]["status"] == "match"
+    assert diff["sections"]["rejections"]["status"] == "match"
+    assert (
+        manifest["coverage"]["portfolio_shape"]
+        == "single_symbol_gtc_post_cancel_future_target_modify_rejected"
+    )
+    assert manifest["coverage"]["trade_pattern"] == "gtc_post_cancel_future_target_modify_rejected"
+    assert manifest["input_summary"]["gtc_order_count"] == 4
+    assert manifest["input_summary"]["control_request_count"] == 3
+    assert manifest["input_summary"]["cancel_request_count"] == 1
+    assert manifest["input_summary"]["replace_request_count"] == 1
+    assert manifest["input_summary"]["modify_request_count"] == 1
+    assert [row["event_type"] for row in v1_result["events"]] == [
+        "replace_acknowledged",
+        "cancel_acknowledged",
+    ]
+    assert [row["event_type"] for row in v2_result["events"]] == [
+        "replace_acknowledged",
+        "cancel_acknowledged",
+    ]
+    assert [(row["order_id"], row["quantity"]) for row in v1_result["fills"]] == [
+        ("buy-gtc-future", 4.0),
+    ]
+    assert [(row["order_id"], row["quantity"]) for row in v2_result["fills"]] == [
+        ("buy-gtc-future", 4.0),
+    ]
+    assert sorted(row["reason_code"] for row in v1_result["rejections"]) == [
+        "invalid_control_target",
+        "order_cancelled",
+        "order_replaced",
+    ]
+    assert sorted(row["reason_code"] for row in v2_result["rejections"]) == [
+        "invalid_control_target",
+        "order_cancelled",
+        "order_replaced",
+    ]
+    invalid_v1 = next(row for row in v1_result["rejections"] if row["reason_code"] == "invalid_control_target")
+    invalid_v2 = next(row for row in v2_result["rejections"] if row["reason_code"] == "invalid_control_target")
+    assert invalid_v1["order_id"] == "modify-future-resting-order"
+    assert invalid_v2["order_id"] == "modify-future-resting-order"
+    assert invalid_v1["metadata"]["target_lookup_status"] == "future_target"
+    assert invalid_v2["metadata"]["target_lookup_status"] == "future_target"
+    assert invalid_v1["metadata"]["control_action_kind"] == "modify"
+    assert invalid_v2["metadata"]["control_action_kind"] == "modify"
+    assert v1_result["summary"]["end_equity"] == pytest.approx(200.0)
+    assert v2_result["summary"]["end_equity"] == pytest.approx(200.0)
+
+
+def test_gtc_post_cancel_future_target_replace_rejected_case_freezes_future_action_matrix_parity(
+    tmp_path,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_gtc_post_cancel_future_target_replace_rejected_parity",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["orders"]["status"] == "match"
+    assert diff["sections"]["fills"]["status"] == "match"
+    assert diff["sections"]["events"]["status"] == "match"
+    assert diff["sections"]["rejections"]["status"] == "match"
+    assert (
+        manifest["coverage"]["portfolio_shape"]
+        == "single_symbol_gtc_post_cancel_future_target_replace_rejected"
+    )
+    assert manifest["coverage"]["trade_pattern"] == "gtc_post_cancel_future_target_replace_rejected"
+    assert manifest["input_summary"]["gtc_order_count"] == 4
+    assert manifest["input_summary"]["control_request_count"] == 3
+    assert manifest["input_summary"]["cancel_request_count"] == 1
+    assert manifest["input_summary"]["replace_request_count"] == 2
+    assert manifest["input_summary"]["modify_request_count"] == 0
+    assert [row["event_type"] for row in v1_result["events"]] == [
+        "replace_acknowledged",
+        "cancel_acknowledged",
+    ]
+    assert [row["event_type"] for row in v2_result["events"]] == [
+        "replace_acknowledged",
+        "cancel_acknowledged",
+    ]
+    assert [(row["order_id"], row["quantity"]) for row in v1_result["fills"]] == [
+        ("buy-gtc-future", 4.0),
+    ]
+    assert [(row["order_id"], row["quantity"]) for row in v2_result["fills"]] == [
+        ("buy-gtc-future", 4.0),
+    ]
+    assert sorted(row["reason_code"] for row in v1_result["rejections"]) == [
+        "invalid_control_target",
+        "order_cancelled",
+        "order_replaced",
+    ]
+    assert sorted(row["reason_code"] for row in v2_result["rejections"]) == [
+        "invalid_control_target",
+        "order_cancelled",
+        "order_replaced",
+    ]
+    invalid_v1 = next(row for row in v1_result["rejections"] if row["reason_code"] == "invalid_control_target")
+    invalid_v2 = next(row for row in v2_result["rejections"] if row["reason_code"] == "invalid_control_target")
+    assert invalid_v1["order_id"] == "replace-future-resting-order"
+    assert invalid_v2["order_id"] == "replace-future-resting-order"
+    assert invalid_v1["metadata"]["target_lookup_status"] == "future_target"
+    assert invalid_v2["metadata"]["target_lookup_status"] == "future_target"
+    assert invalid_v1["metadata"]["control_action_kind"] == "replace"
+    assert invalid_v2["metadata"]["control_action_kind"] == "replace"
     assert v1_result["summary"]["end_equity"] == pytest.approx(200.0)
     assert v2_result["summary"]["end_equity"] == pytest.approx(200.0)
 
