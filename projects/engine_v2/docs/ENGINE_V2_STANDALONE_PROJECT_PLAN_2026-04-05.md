@@ -2811,3 +2811,56 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只在 `cancel` action 或 future+incompatible crossover 上冻结 `future_target`，而是把 pure `future_target` 的 `cancel / replace / modify` 最小 action matrix 收口成闭环证据
 - 这轮新增的仍是 repo-local supporting evidence，不是通用 target-matrix engine，也不是 rollout gate 已打开
 - 当前仍不需要重开 `Phase 4`；后续更高收益的顺序应转向更高阶的 multi-branch crossover，或超出当前 pure `future / missing / unsupported` 闭环之外的 target-kind × action blind spot，而不是重复补已冻结的局部 action 组合
+
+
+### 2026-04-10 - shadow terminal higher-order multi-branch action-matrix follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 48 个 case 扩到 50 个 case，新增：
+  - `legacy_next_open_gtc_post_cancel_future_unsupported_incompatible_target_cancel_rejected_parity`
+  - `legacy_next_open_gtc_post_cancel_future_unsupported_incompatible_target_modify_rejected_parity`
+- post-cancel-future-unsupported-incompatible-target-cancel-rejected case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_post_cancel_future_unsupported_incompatible_target_cancel_rejected`
+  - `trade_pattern = gtc_post_cancel_future_unsupported_incompatible_target_cancel_rejected`
+  - V1 / V2 `events` 都出现 `replace_acknowledged -> cancel_acknowledged`
+  - V1 / V2 `fills` 都表现为 `buy-day-future-unsupported-incompatible-target:4`
+  - 更晚的 higher-order multi-branch `cancel` request 都显式落成 `invalid_control_target`
+  - `target_lookup_status` 都稳定为 `unsupported_target`
+- post-cancel-future-unsupported-incompatible-target-modify-rejected case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_post_cancel_future_unsupported_incompatible_target_modify_rejected`
+  - `trade_pattern = gtc_post_cancel_future_unsupported_incompatible_target_modify_rejected`
+  - V1 / V2 `events` 都出现 `replace_acknowledged -> cancel_acknowledged`
+  - V1 / V2 `fills` 都表现为 `buy-day-future-unsupported-incompatible-target:4`
+  - 更晚的 higher-order multi-branch `modify` request 都显式落成 `invalid_control_target`
+  - `target_lookup_status` 都稳定为 `unsupported_target`
+- repo-local fixed-order V1 bridge 这轮未再新增 helper：
+  - 当前最小 target classification helper 已足以把更高阶 `future + unsupported + incompatible` 从 `replace`-only 证据推进到 `cancel / replace / modify` 闭环证据
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 50`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 8`
+  - parity blind-spot slice 已补到 39 类：same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset / GTC cancel acknowledged / GTC modify in place / GTC modify-then-replace-same-day / GTC modify-replace-cancel-same-day / GTC replace-modify-residual / GTC replace-modify-cancel-residual / GTC replace-cancel-stale-root-rejected / GTC replace-cancel-stale-root-replace-rejected / GTC replace-cancel-incompatible-stale-root-replace-rejected / GTC post-cancel-future-target-cancel-rejected / GTC post-cancel-future-target-modify-rejected / GTC post-cancel-future-target-replace-rejected / GTC post-cancel-future-unsupported-target-cancel-rejected / GTC post-cancel-future-incompatible-target-replace-rejected / GTC post-cancel-future-incompatible-target-modify-rejected / GTC post-cancel-future-unsupported-incompatible-target-cancel-rejected / GTC post-cancel-future-unsupported-incompatible-target-modify-rejected / GTC post-cancel-future-unsupported-incompatible-target-replace-rejected / GTC post-cancel-missing-target-cancel-rejected / GTC post-cancel-missing-target-modify-rejected / GTC post-cancel-missing-target-replace-rejected / GTC post-cancel-unsupported-target-cancel-rejected / GTC post-cancel-unsupported-target-modify-rejected / GTC post-cancel-unsupported-target-replace-rejected / GTC replace-modify-cancel-inactive-leaf-rejected / GTC replace-modify-cancel-inactive-leaf-replace-rejected / GTC replace-then-cancel-new-leaf / GTC multi-modify-then-cancel / GTC stale-cancel-ignored / GTC stale-competing-replace-ignored / GTC stale-modify-ignored / GTC multi-replace-chain
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "future_unsupported_incompatible or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_terminal_higher_order_multibranch_action_matrix
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "future_unsupported_incompatible or registry_is_stable or summarizes_coverage_contract"` -> `5 passed, 55 deselected, 120 warnings`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `60 passed, 120 warnings`
+- `python -m pytest projects/engine_v2/tests -q` -> `222 passed, 444 warnings`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_terminal_higher_order_multibranch_action_matrix` -> 全 50 个 case `unexpected_diffs=0`，临时输出目录已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只在 `replace` action 上冻结更高阶 `future + unsupported + incompatible` 三段式 multi-branch precedence，而是把 `cancel / replace / modify` 的最小 action matrix 收口成闭环证据
+- 这轮新增的仍是 repo-local supporting evidence，不是通用 target-resolution engine，也不是 rollout gate 已打开
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应只处理仍有独立增益的 terminal target-resolution blind spot，或开始转向更一般 runtime / portfolio surface，而不是重复补已闭环的 pure kind 与 higher-order multi-branch action 组合

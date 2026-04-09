@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 48-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 50-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -14,7 +14,7 @@
 1. V2 的 repo-local fixed shadow 已经足够成熟，可以作为 **replace-gate 诊断器** 使用
 2. 但 V2 **仍不够成熟直接替换 V1 主链**
 3. 原因不是核心执行完全不可用，而是当前 shadow 覆盖边界仍然太窄：
-   - 虽然现在已经有 37 个高信号 parity blind-spot slices，但仍只是 fixed evidence，不是 runtime surface
+   - 虽然现在已经有 39 个高信号 parity blind-spot slices，但仍只是 fixed evidence，不是 runtime surface
    - 仍主要是 legacy next-open long-only
    - 仍主要是 fixed slices，而不是 portfolio-level runtime
 
@@ -29,8 +29,8 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 48`
-- `expected_parity = 40`
+- `case_count = 50`
+- `expected_parity = 42`
 - `intentional_divergence = 8`
 
 ### 2.1 parity 已覆盖
@@ -60,6 +60,8 @@
 - GTC post-cancel-future-unsupported-target-cancel-rejected parity
 - GTC post-cancel-future-incompatible-target-replace-rejected parity
 - GTC post-cancel-future-incompatible-target-modify-rejected parity
+- GTC post-cancel-future-unsupported-incompatible-target-cancel-rejected parity
+- GTC post-cancel-future-unsupported-incompatible-target-modify-rejected parity
 - GTC post-cancel-future-unsupported-incompatible-target-replace-rejected parity
 - GTC post-cancel-missing-target-cancel-rejected parity
 - GTC post-cancel-missing-target-modify-rejected parity
@@ -78,7 +80,7 @@
 - GTC modify-then-replace-same-day parity
 - GTC replace-modify-residual parity
 
-这说明 V2 在最基础的 next-open long-only 固定切片上，已经能和 V1 保持最小 summary / curve / structured facts 对照；而且 fixed shadow 现在已经不再只靠单一 portfolio slice、单一 execution guardrail slice，或只补 queue/control-order/control-event/control-runtime/stale-lineage-ignore/lineage-runtime 而缺 post-cancel target-resolution / terminal target-boundary / terminal target-precedence / terminal target-kind / terminal crossover / terminal multi-branch / terminal action-matrix closure / pure future-target action-matrix 的状态来代表 replace risk。
+这说明 V2 在最基础的 next-open long-only 固定切片上，已经能和 V1 保持最小 summary / curve / structured facts 对照；而且 fixed shadow 现在已经不再只靠单一 portfolio slice、单一 execution guardrail slice，或只补 queue/control-order/control-event/control-runtime/stale-lineage-ignore/lineage-runtime 而缺 post-cancel target-resolution / terminal target-boundary / terminal target-precedence / terminal target-kind / terminal crossover / terminal multi-branch / terminal action-matrix closure / pure future-target action-matrix / higher-order multi-branch action-matrix 的状态来代表 replace risk。
 
 ### 2.2 intentional divergence 已覆盖
 
@@ -163,12 +165,14 @@
 40. post-cancel terminal branch 之后，更晚再来的 `replace` request 如果指向一个真实存在但不支持 pending GTC control 的 order，是否也会稳定表现为 `unsupported_target`
 41. post-cancel terminal branch 之后，更晚再来的 `replace` request 如果指向一个真实存在、同 side、且本次还未引入的 future pending GTC order，是否也会稳定表现为 `future_target`
 42. post-cancel terminal branch 之后，更晚再来的 `modify` request 如果指向一个真实存在、同 side、且本次还未引入的 future pending GTC order，是否也会稳定表现为 `future_target`
+43. post-cancel terminal branch 之后，更晚再来的 `cancel` request 如果指向一个同时满足 future / unsupported / incompatible 的 target，是否也会稳定优先表现为 `unsupported_target`
+44. post-cancel terminal branch 之后，更晚再来的 `modify` request 如果指向一个同时满足 future / unsupported / incompatible 的 target，是否也会稳定优先表现为 `unsupported_target`
 
 ### 3.2 还不能回答
 
 当前 fixed shadow 还不能稳定回答：
 
-1. 更一般的 portfolio / execution runtime，而不只是 37 个 fixed parity blind-spot slices
+1. 更一般的 portfolio / execution runtime，而不只是 39 个 fixed parity blind-spot slices
 2. margin / short / borrow / locate / house-rule 级替换风险
 3. 更深的 terminal lineage target-resolution blind spot，尤其更复杂四段式或更高阶的 `future / incompatible / missing / unsupported` crossover，或超出当前 pure `future / missing / unsupported` 闭环之外的更一般 target-kind × action matrix 在 shadow 场景下的 replace gate
 4. forced-closeout / maintenance / house-buffer 组合状态空间
@@ -184,7 +188,7 @@
 
 ### 4.1 coverage 边界仍然太窄
 
-当前 fixed shadow 虽然已经补到 37 个高信号 parity blind-spot slices，但整体仍然主要是：
+当前 fixed shadow 虽然已经补到 39 个高信号 parity blind-spot slices，但整体仍然主要是：
 
 - legacy next-open long-only
 - fixed deterministic slices
@@ -219,6 +223,8 @@
 - GTC post-cancel-future-unsupported-target-cancel-rejected parity
 - GTC post-cancel-future-incompatible-target-replace-rejected parity
 - GTC post-cancel-future-incompatible-target-modify-rejected parity
+- GTC post-cancel-future-unsupported-incompatible-target-cancel-rejected parity
+- GTC post-cancel-future-unsupported-incompatible-target-modify-rejected parity
 - GTC post-cancel-future-unsupported-incompatible-target-replace-rejected parity
 - GTC post-cancel-missing-target-cancel-rejected parity
 - GTC post-cancel-missing-target-modify-rejected parity
@@ -276,7 +282,7 @@
 
 1. 继续保持 `Phase 4` deferred
 2. fixed shadow 后续优先只补真正新增 blind spot 的 case，而不是继续机械扩 case 数量
-3. 当前最小 blind-spot parity slice 已补到 same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset / GTC cancel acknowledged / GTC modify in place / GTC modify-then-replace-same-day / GTC modify-replace-cancel-same-day / GTC replace-modify-residual / GTC replace-modify-cancel-residual / GTC replace-cancel-stale-root-rejected / GTC replace-cancel-stale-root-replace-rejected / GTC replace-cancel-incompatible-stale-root-replace-rejected / GTC post-cancel-future-target-cancel-rejected / GTC post-cancel-future-target-modify-rejected / GTC post-cancel-future-target-replace-rejected / GTC post-cancel-future-unsupported-target-cancel-rejected / GTC post-cancel-future-incompatible-target-replace-rejected / GTC post-cancel-future-incompatible-target-modify-rejected / GTC post-cancel-future-unsupported-incompatible-target-replace-rejected / GTC post-cancel-missing-target-cancel-rejected / GTC post-cancel-missing-target-modify-rejected / GTC post-cancel-missing-target-replace-rejected / GTC post-cancel-unsupported-target-cancel-rejected / GTC post-cancel-unsupported-target-modify-rejected / GTC post-cancel-unsupported-target-replace-rejected / GTC replace-modify-cancel-inactive-leaf-rejected / GTC replace-modify-cancel-inactive-leaf-replace-rejected / GTC replace-then-cancel-new-leaf / GTC multi-modify-then-cancel / GTC stale-cancel-ignored / GTC stale-competing-replace-ignored / GTC stale-modify-ignored / GTC multi-replace-chain 三十七类；后续应转向“哪些 blind spot 仍没有 fixed evidence”，优先 terminal lineage 后更高阶的 multi-branch crossover 或超出当前 pure `future / missing / unsupported` 闭环之外的 target-kind × action blind spot，而不是重复已经冻结的局部 precedence / action 组合
+3. 当前最小 blind-spot parity slice 已补到 same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset / GTC cancel acknowledged / GTC modify in place / GTC modify-then-replace-same-day / GTC modify-replace-cancel-same-day / GTC replace-modify-residual / GTC replace-modify-cancel-residual / GTC replace-cancel-stale-root-rejected / GTC replace-cancel-stale-root-replace-rejected / GTC replace-cancel-incompatible-stale-root-replace-rejected / GTC post-cancel-future-target-cancel-rejected / GTC post-cancel-future-target-modify-rejected / GTC post-cancel-future-target-replace-rejected / GTC post-cancel-future-unsupported-target-cancel-rejected / GTC post-cancel-future-incompatible-target-replace-rejected / GTC post-cancel-future-incompatible-target-modify-rejected / GTC post-cancel-future-unsupported-incompatible-target-cancel-rejected / GTC post-cancel-future-unsupported-incompatible-target-modify-rejected / GTC post-cancel-future-unsupported-incompatible-target-replace-rejected / GTC post-cancel-missing-target-cancel-rejected / GTC post-cancel-missing-target-modify-rejected / GTC post-cancel-missing-target-replace-rejected / GTC post-cancel-unsupported-target-cancel-rejected / GTC post-cancel-unsupported-target-modify-rejected / GTC post-cancel-unsupported-target-replace-rejected / GTC replace-modify-cancel-inactive-leaf-rejected / GTC replace-modify-cancel-inactive-leaf-replace-rejected / GTC replace-then-cancel-new-leaf / GTC multi-modify-then-cancel / GTC stale-cancel-ignored / GTC stale-competing-replace-ignored / GTC stale-modify-ignored / GTC multi-replace-chain 三十九类；后续应继续优先“哪些 blind spot 仍没有 fixed evidence”，并把 terminal lineage 后更高阶 multi-branch 组合的 action invariance 先收口，再评估是否还有超出当前 pure `future / missing / unsupported` 闭环之外的 target-kind × action blind spot，而不是重复已经冻结的局部 precedence / action 组合
 4. 在 fixed shadow 边界足够清晰后，再决定是否写更正式的 adapter gate / rollout gate 文档
 
 ---
