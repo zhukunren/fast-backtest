@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 22-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 24-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -14,7 +14,7 @@
 1. V2 的 repo-local fixed shadow 已经足够成熟，可以作为 **replace-gate 诊断器** 使用
 2. 但 V2 **仍不够成熟直接替换 V1 主链**
 3. 原因不是核心执行完全不可用，而是当前 shadow 覆盖边界仍然太窄：
-   - 虽然现在已经有 11 个高信号 parity blind-spot slices，但仍只是 fixed evidence，不是 runtime surface
+   - 虽然现在已经有 13 个高信号 parity blind-spot slices，但仍只是 fixed evidence，不是 runtime surface
    - 仍主要是 legacy next-open long-only
    - 仍主要是 fixed slices，而不是 portfolio-level runtime
 
@@ -29,8 +29,8 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 22`
-- `expected_parity = 14`
+- `case_count = 24`
+- `expected_parity = 16`
 - `intentional_divergence = 8`
 
 ### 2.1 parity 已覆盖
@@ -51,8 +51,10 @@
 - GTC modify-in-place parity
 - GTC replace-then-cancel-new-leaf parity
 - GTC multi-modify-then-cancel parity
+- GTC stale-cancel-ignored parity
+- GTC stale-competing-replace-ignored parity
 
-这说明 V2 在最基础的 next-open long-only 固定切片上，已经能和 V1 保持最小 summary / curve / structured facts 对照；而且 fixed shadow 现在已经不再只靠单一 portfolio slice、单一 execution guardrail slice，或只补 queue/control-order/control-event 而缺更深 control-runtime 的状态来代表 replace risk。
+这说明 V2 在最基础的 next-open long-only 固定切片上，已经能和 V1 保持最小 summary / curve / structured facts 对照；而且 fixed shadow 现在已经不再只靠单一 portfolio slice、单一 execution guardrail slice，或只补 queue/control-order/control-event/control-runtime 而缺 stale-lineage ignore 的状态来代表 replace risk。
 
 ### 2.2 intentional divergence 已覆盖
 
@@ -111,14 +113,16 @@
 14. pending GTC modify request 是否会稳定产生最小 `modify_acknowledged` event，并把新 quantity / limit-price 冻结进 `events` diff
 15. same-day replacement 是否会立刻激活新 leaf，并允许更晚 sequence 的同日 cancel 正确 target 这个新 leaf
 16. multi-revision modify 是否会保留同一 target identity，并在 later cancel 前冻结正确 fill / event / residual trail
+17. stale ancestor cancel request 是否会在 active leaf 仍存在时被稳定 ignore，而不是错误产出 `cancel_acknowledged`
+18. competing stale replacement request 是否会被稳定 ignore，而不是错误变成 executable competing leaf
 
 ### 3.2 还不能回答
 
 当前 fixed shadow 还不能稳定回答：
 
-1. 更一般的 portfolio / execution runtime，而不只是 11 个 fixed parity blind-spot slices
+1. 更一般的 portfolio / execution runtime，而不只是 13 个 fixed parity blind-spot slices
 2. margin / short / borrow / locate / house-rule 级替换风险
-3. stale-lineage / competing stale replacement ignore / 更长 replacement lineage chain 这类更复杂 control-order runtime 在 shadow 场景下的 replace gate
+3. stale modify ignored / 更长 replacement lineage chain 这类更复杂 control-order runtime 在 shadow 场景下的 replace gate
 4. forced-closeout / maintenance / house-buffer 组合状态空间
 5. corporate action / calendar edge / production IO 边界
 
@@ -132,7 +136,7 @@
 
 ### 4.1 coverage 边界仍然太窄
 
-当前 fixed shadow 虽然已经补到 11 个高信号 parity blind-spot slices，但整体仍然主要是：
+当前 fixed shadow 虽然已经补到 13 个高信号 parity blind-spot slices，但整体仍然主要是：
 
 - legacy next-open long-only
 - fixed deterministic slices
@@ -158,6 +162,8 @@
 - GTC modify-in-place parity
 - GTC replace-then-cancel-new-leaf parity
 - GTC multi-modify-then-cancel parity
+- GTC stale-cancel-ignored parity
+- GTC stale-competing-replace-ignored parity
 
 但这不代表 portfolio runtime、margin-level、house-rule-level 的替换风险已经被收口。
 
@@ -198,7 +204,7 @@
 
 1. 继续保持 `Phase 4` deferred
 2. fixed shadow 后续优先只补真正新增 blind spot 的 case，而不是继续机械扩 case 数量
-3. 当前最小 blind-spot parity slice 已补到 same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset / GTC cancel acknowledged / GTC modify in place / GTC replace-then-cancel-new-leaf / GTC multi-modify-then-cancel 十一类；后续应转向“哪些 blind spot 仍没有 fixed evidence”，尤其是 stale-lineage / competing stale replacement ignore / 更长 lineage chain runtime，而不是重复相似 case
+3. 当前最小 blind-spot parity slice 已补到 same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset / GTC cancel acknowledged / GTC modify in place / GTC replace-then-cancel-new-leaf / GTC multi-modify-then-cancel / GTC stale-cancel-ignored / GTC stale-competing-replace-ignored 十三类；后续应转向“哪些 blind spot 仍没有 fixed evidence”，尤其是 stale modify ignored / 更长 lineage chain runtime，而不是重复相似 case
 4. 在 fixed shadow 边界足够清晰后，再决定是否写更正式的 adapter gate / rollout gate 文档
 
 ---

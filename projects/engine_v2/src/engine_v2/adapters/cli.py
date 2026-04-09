@@ -164,6 +164,7 @@ class _FixedShadowPendingOrder:
     next_execution_index: int | None
     priority_trade_date: str
     priority_sequence: int
+    lineage_root_order_id: str
 
 
 def build_shadow_case_registry() -> dict[str, ShadowCase]:
@@ -176,6 +177,8 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_gtc_replace_priority_reset_parity": _case_legacy_next_open_gtc_replace_priority_reset_parity(),
         "legacy_next_open_gtc_replace_then_cancel_new_leaf_parity": _case_legacy_next_open_gtc_replace_then_cancel_new_leaf_parity(),
         "legacy_next_open_gtc_resting_priority_queue_parity": _case_legacy_next_open_gtc_resting_priority_queue_parity(),
+        "legacy_next_open_gtc_stale_cancel_ignored_parity": _case_legacy_next_open_gtc_stale_cancel_ignored_parity(),
+        "legacy_next_open_gtc_stale_competing_replace_ignored_parity": _case_legacy_next_open_gtc_stale_competing_replace_ignored_parity(),
         "legacy_next_open_gtc_multi_modify_then_cancel_parity": _case_legacy_next_open_gtc_multi_modify_then_cancel_parity(),
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
         "legacy_next_open_multi_order_cash_chain_partial_fill_parity": _case_legacy_next_open_multi_order_cash_chain_partial_fill_parity(),
@@ -875,6 +878,147 @@ def _case_legacy_next_open_gtc_replace_then_cancel_new_leaf_parity() -> ShadowCa
                 "volume": [1_000.0, 1_000.0, 1_000.0],
                 "direction": ["", "", ""],
                 "score": [0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_gtc_stale_cancel_ignored_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_stale_cancel_ignored_parity",
+        title="Legacy next-open GTC stale-cancel-ignored parity",
+        description=(
+            "A cancel request that still targets a replaced ancestor should be ignored, not acknowledged. The "
+            "active replacement leaf should remain pending and fill later with the same minimal lineage facts in "
+            "both V1 shadow and V2."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_stale_cancel_ignore",
+        trade_pattern="gtc_stale_cancel_ignored",
+        orderbook_shape="open_only",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_stale_cancel_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=9.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.5,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_stale_cancel_leaf",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="cancel-stale-root",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=0.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                cancel_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_stale_cancel_request",
+                metadata={"order_sequence": 3},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.6, 10.6, 10.4],
+                "high": [10.0, 10.6, 10.6, 10.4],
+                "low": [10.0, 10.6, 10.6, 10.4],
+                "close": [10.0, 10.6, 10.6, 10.4],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_gtc_stale_competing_replace_ignored_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_stale_competing_replace_ignored_parity",
+        title="Legacy next-open GTC stale-competing-replace-ignored parity",
+        description=(
+            "When one replacement request already claimed the active leaf, a later same-target competing replace "
+            "request should be ignored rather than becoming executable. V1 shadow and V2 should keep the same "
+            "single-leaf runtime path."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_stale_competing_replace",
+        trade_pattern="gtc_stale_competing_replace_ignored",
+        orderbook_shape="open_only",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_stale_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-mid",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=9.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.3,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_stale_mid",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="buy-gtc-stale-competitor",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=8.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.4,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_stale_competitor",
+                metadata={"order_sequence": 3},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.6, 10.35, 10.25],
+                "high": [10.0, 10.6, 10.35, 10.25],
+                "low": [10.0, 10.6, 10.35, 10.25],
+                "close": [10.0, 10.6, 10.35, 10.25],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0],
             }
         ),
     )
@@ -1948,6 +2092,7 @@ def _build_fixed_shadow_pending_state(
     current_index: int,
     calendar_dates: Sequence[str],
     scheduled_execution_trade_date_by_order_id: dict[str, str | None],
+    lineage_root_order_id: str | None = None,
 ) -> _FixedShadowPendingOrder:
     next_execution_index = _next_calendar_index(current_index, calendar_dates)
     if next_execution_index is None:
@@ -1963,7 +2108,52 @@ def _build_fixed_shadow_pending_state(
         next_execution_index=next_execution_index,
         priority_trade_date=order.trade_date,
         priority_sequence=_coerce_int(order.metadata.get("order_sequence")) or 0,
+        lineage_root_order_id=str(lineage_root_order_id or order.order_id),
     )
+
+
+def _activate_fixed_shadow_pending_state(
+    *,
+    state: _FixedShadowPendingOrder,
+    active_pending_orders: dict[str, _FixedShadowPendingOrder],
+    lineage_root_by_order_id: dict[str, str],
+    active_order_id_by_lineage_root: dict[str, str],
+) -> None:
+    active_pending_orders[state.order.order_id] = state
+    lineage_root_by_order_id[state.order.order_id] = state.lineage_root_order_id
+    active_order_id_by_lineage_root[state.lineage_root_order_id] = state.order.order_id
+
+
+def _remove_fixed_shadow_active_order(
+    *,
+    order_id: str,
+    active_pending_orders: dict[str, _FixedShadowPendingOrder],
+    active_order_id_by_lineage_root: dict[str, str],
+) -> _FixedShadowPendingOrder | None:
+    state = active_pending_orders.pop(order_id, None)
+    if state is None:
+        return None
+    if active_order_id_by_lineage_root.get(state.lineage_root_order_id) == order_id:
+        del active_order_id_by_lineage_root[state.lineage_root_order_id]
+    return state
+
+
+def _resolve_fixed_shadow_stale_lineage_root(
+    *,
+    target_order_id: str,
+    active_pending_orders: Mapping[str, _FixedShadowPendingOrder],
+    lineage_root_by_order_id: Mapping[str, str],
+    active_order_id_by_lineage_root: Mapping[str, str],
+) -> str | None:
+    lineage_root_order_id = lineage_root_by_order_id.get(target_order_id)
+    if lineage_root_order_id is None:
+        return None
+    active_order_id = active_order_id_by_lineage_root.get(lineage_root_order_id)
+    if active_order_id is None or active_order_id == target_order_id:
+        return None
+    if active_order_id not in active_pending_orders:
+        return None
+    return lineage_root_order_id
 
 
 def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
@@ -1998,6 +2188,8 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
     active_pending_orders: dict[str, _FixedShadowPendingOrder] = {}
     filled_quantity_by_order_id: dict[str, float] = {}
     scheduled_execution_trade_date_by_order_id: dict[str, str | None] = {}
+    lineage_root_by_order_id: dict[str, str] = {}
+    active_order_id_by_lineage_root: dict[str, str] = {}
     fills: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
     rejections: list[dict[str, Any]] = []
@@ -2084,7 +2276,11 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                 filled_quantity_by_order_id[order.order_id] = float(
                     filled_quantity_by_order_id.get(order.order_id, 0.0)
                 )
-                del active_pending_orders[order.order_id]
+                _remove_fixed_shadow_active_order(
+                    order_id=order.order_id,
+                    active_pending_orders=active_pending_orders,
+                    active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                )
                 continue
 
             if order.side is ExecutionSide.BUY:
@@ -2140,9 +2336,17 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                 if state.remaining_quantity > 0:
                     state.next_execution_index = _next_calendar_index(current_index, calendar_dates)
                 else:
-                    del active_pending_orders[order.order_id]
+                    _remove_fixed_shadow_active_order(
+                        order_id=order.order_id,
+                        active_pending_orders=active_pending_orders,
+                        active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                    )
             else:
-                del active_pending_orders[order.order_id]
+                _remove_fixed_shadow_active_order(
+                    order_id=order.order_id,
+                    active_pending_orders=active_pending_orders,
+                    active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                )
 
             if filled_quantity < requested_quantity and order.tif is not TimeInForce.GTC:
                 reason_code = (
@@ -2187,6 +2391,13 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                 target_order_id = str(order.modify_target_order_id)
                 target_state = active_pending_orders.get(target_order_id)
                 if target_state is None:
+                    if _resolve_fixed_shadow_stale_lineage_root(
+                        target_order_id=target_order_id,
+                        active_pending_orders=active_pending_orders,
+                        lineage_root_by_order_id=lineage_root_by_order_id,
+                        active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                    ) is not None:
+                        continue
                     raise ValueError(
                         f"Shadow fixed-order case {case.case_id!r} modify target is not active in the repo-local "
                         f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
@@ -2237,6 +2448,15 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                 target_order_id = str(order.replace_target_order_id)
                 target_state = active_pending_orders.get(target_order_id)
                 if target_state is None:
+                    stale_lineage_root_order_id = _resolve_fixed_shadow_stale_lineage_root(
+                        target_order_id=target_order_id,
+                        active_pending_orders=active_pending_orders,
+                        lineage_root_by_order_id=lineage_root_by_order_id,
+                        active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                    )
+                    if stale_lineage_root_order_id is not None:
+                        lineage_root_by_order_id[order.order_id] = stale_lineage_root_order_id
+                        continue
                     raise ValueError(
                         f"Shadow fixed-order case {case.case_id!r} replace target is not active in the repo-local "
                         f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
@@ -2279,13 +2499,23 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                     }
                 )
                 rejection_sequence += 1
-                del active_pending_orders[target_order_id]
-                active_pending_orders[order.order_id] = _build_fixed_shadow_pending_state(
-                    case=case,
-                    order=order,
-                    current_index=current_index,
-                    calendar_dates=calendar_dates,
-                    scheduled_execution_trade_date_by_order_id=scheduled_execution_trade_date_by_order_id,
+                _remove_fixed_shadow_active_order(
+                    order_id=target_order_id,
+                    active_pending_orders=active_pending_orders,
+                    active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                )
+                _activate_fixed_shadow_pending_state(
+                    state=_build_fixed_shadow_pending_state(
+                        case=case,
+                        order=order,
+                        current_index=current_index,
+                        calendar_dates=calendar_dates,
+                        scheduled_execution_trade_date_by_order_id=scheduled_execution_trade_date_by_order_id,
+                        lineage_root_order_id=target_state.lineage_root_order_id,
+                    ),
+                    active_pending_orders=active_pending_orders,
+                    lineage_root_by_order_id=lineage_root_by_order_id,
+                    active_order_id_by_lineage_root=active_order_id_by_lineage_root,
                 )
                 continue
 
@@ -2293,6 +2523,13 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                 target_order_id = str(order.cancel_target_order_id)
                 target_state = active_pending_orders.get(target_order_id)
                 if target_state is None:
+                    if _resolve_fixed_shadow_stale_lineage_root(
+                        target_order_id=target_order_id,
+                        active_pending_orders=active_pending_orders,
+                        lineage_root_by_order_id=lineage_root_by_order_id,
+                        active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                    ) is not None:
+                        continue
                     raise ValueError(
                         f"Shadow fixed-order case {case.case_id!r} cancel target is not active in the repo-local "
                         f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
@@ -2329,15 +2566,24 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                     }
                 )
                 rejection_sequence += 1
-                del active_pending_orders[target_order_id]
+                _remove_fixed_shadow_active_order(
+                    order_id=target_order_id,
+                    active_pending_orders=active_pending_orders,
+                    active_order_id_by_lineage_root=active_order_id_by_lineage_root,
+                )
                 continue
 
-            active_pending_orders[order.order_id] = _build_fixed_shadow_pending_state(
-                case=case,
-                order=order,
-                current_index=current_index,
-                calendar_dates=calendar_dates,
-                scheduled_execution_trade_date_by_order_id=scheduled_execution_trade_date_by_order_id,
+            _activate_fixed_shadow_pending_state(
+                state=_build_fixed_shadow_pending_state(
+                    case=case,
+                    order=order,
+                    current_index=current_index,
+                    calendar_dates=calendar_dates,
+                    scheduled_execution_trade_date_by_order_id=scheduled_execution_trade_date_by_order_id,
+                ),
+                active_pending_orders=active_pending_orders,
+                lineage_root_by_order_id=lineage_root_by_order_id,
+                active_order_id_by_lineage_root=active_order_id_by_lineage_root,
             )
 
         close_price_map: dict[str, float] = {}

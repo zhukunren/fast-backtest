@@ -2214,3 +2214,48 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只补最小 control-event blind spot，也开始补最小 multi-step control-runtime blind spot
 - 这轮新增的是 repo-local supporting evidence，不是通用 lineage replay framework，也不是 rollout gate 已打开
 - 当前仍不需要重开 `Phase 4`；后续更高收益的顺序应转向 stale-lineage / competing stale replacement ignore / 更长 lineage chain runtime 这类尚未冻结的 control-runtime blind spot
+
+### 2026-04-09 - shadow stale-lineage blind spots follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 22 个 case 扩到 24 个 case，新增：
+  - `legacy_next_open_gtc_stale_cancel_ignored_parity`
+  - `legacy_next_open_gtc_stale_competing_replace_ignored_parity`
+- repo-local fixed-order V1 bridge 现补最小 lineage-root / active-leaf helper：
+  - original submission 建立 lineage root
+  - acknowledged replacement leaf 继承 lineage root
+  - stale target 若同 lineage 仍有 active leaf，则 control / replacement request 统一按 ignore 处理
+- stale-cancel case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_stale_cancel_ignore`
+  - `trade_pattern = gtc_stale_cancel_ignored`
+  - V1 / V2 `events` 都只出现 `replace_acknowledged`
+  - stale cancel request 不会额外产生 `cancel_acknowledged`
+  - later fills 都只来自 active leaf `buy-gtc-leaf`
+- stale-competing-replace case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_stale_competing_replace`
+  - `trade_pattern = gtc_stale_competing_replace_ignored`
+  - V1 / V2 `events` 都只出现 1 条 `replace_acknowledged`
+  - competing stale replacement 不会成为 active / executable leaf
+  - later fills 都只来自真正 active 的 `buy-gtc-mid`
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 24`
+  - `comparison_type_counts.expected_parity = 16`
+  - `comparison_type_counts.intentional_divergence = 8`
+  - parity blind-spot slice 已补到 13 类：same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset / GTC cancel acknowledged / GTC modify in place / GTC replace-then-cancel-new-leaf / GTC multi-modify-then-cancel / GTC stale-cancel-ignored / GTC stale-competing-replace-ignored
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_stale_lineage
+```
+
+**当前判断**
+
+- fixed shadow 现已不再只补最小 control-runtime blind spot，也开始补最小 stale-lineage ignore blind spot
+- 这轮新增的是 repo-local supporting evidence，不是通用 lineage replay framework，也不是 rollout gate 已打开
+- 当前仍不需要重开 `Phase 4`；后续更高收益的顺序应转向 stale modify ignored / 更长 lineage chain runtime 这类尚未冻结的 control-runtime blind spot
