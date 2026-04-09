@@ -1311,11 +1311,21 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - current fixed suite 因此已不再只在 terminal branch 后冻结单点 kind 与两两 precedence，也开始把三段式 multi-branch + action crossover 收口成固定 parity evidence
 
 ---
+46. **fixed shadow terminal target-action-matrix blind spots follow-up（本轮完成）**
+   - fixed shadow cases 现已从 42 个扩到 44 个，新增：
+     - `legacy_next_open_gtc_post_cancel_missing_target_replace_rejected_parity`
+     - `legacy_next_open_gtc_post_cancel_unsupported_target_modify_rejected_parity`
+   - post-cancel terminal branch 之后，更晚再来的 missing-target `replace` request 现会稳定优先落成 `missing_target`，不再只在 `cancel` action 上成立
+   - post-cancel terminal branch 之后，更晚再来的 unsupported-target `modify` request 现会稳定优先落成 `unsupported_target`，不再只在 `cancel` action 或 crossover precedence 上隐式成立
+   - repo-local fixed-order V1 bridge 这轮未再新增 helper，说明当前最小 target classification helper 已足以覆盖 pure target-kind action invariance
+   - current fixed suite 因此已不再只在 terminal branch 后冻结 target kind 本身与 multi-branch precedence，也开始把 pure target-kind × action matrix 收口成固定 parity evidence
+
+---
 
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 42 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / 31 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先 terminal lineage 后更高阶的 multi-branch crossover 或更一般的 action-matrix blind spot
+2. 当前 fixed shadow cases 已扩到 44 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / 33 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先 terminal lineage 后更高阶的 multi-branch crossover 或更完整的 pure target-kind × action matrix blind spot
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档
