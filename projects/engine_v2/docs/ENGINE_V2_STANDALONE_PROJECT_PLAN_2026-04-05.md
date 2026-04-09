@@ -2074,6 +2074,58 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - 这轮新增的是 repo-local supporting evidence，不是通用 pending-order / replay framework，也不是 rollout gate 已打开
 - 当前仍不需要重开 `Phase 4`；更高收益的顺序仍是继续等待 shadow diff 暴露新的 blind spot，再按文档小步补证据
 
+### 2026-04-09 - shadow control-event blind spots follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 18 个 case 扩到 20 个 case，新增：
+  - `legacy_next_open_gtc_cancel_acknowledged_parity`
+  - `legacy_next_open_gtc_modify_in_place_parity`
+- repo-local fixed-order V1 bridge 现补最小 synthetic control-event helper：
+  - cancel request 会产出 `cancel_acknowledged`
+  - modify request 会产出 `modify_acknowledged`
+  - 既有 `replace_acknowledged` 现也进入统一 `events` diff 面
+- `shadow_diff` 现新增 `events` section，并冻结最小 control-event 对照字段：
+  - `event_type`
+  - `order_id`
+  - `metadata.target_order_id`
+  - `metadata.new_requested_quantity`
+  - `metadata.new_limit_price`
+  - `metadata.modify_priority_preserved`
+- cancel-ack case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_cancel_ack`
+  - `trade_pattern = gtc_cancel_ack`
+  - V1 / V2 `events` 都出现 `cancel_acknowledged`
+  - V1 / V2 `rejections` 都显式输出 `order_cancelled`
+  - V1 / V2 fills 都为空
+- modify-in-place case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_modify_ack`
+  - `trade_pattern = gtc_modify_in_place`
+  - V1 / V2 `events` 都出现 `modify_acknowledged`
+  - V1 / V2 fills 都表现为 `3 -> 5`
+  - V1 / V2 rejections 都为空
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 20`
+  - `comparison_type_counts.expected_parity = 12`
+  - `comparison_type_counts.intentional_divergence = 8`
+  - parity blind-spot slice 已补到 9 类：same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset / GTC cancel acknowledged / GTC modify in place
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_control_events
+```
+
+**当前判断**
+
+- fixed shadow 现已不再只补 control-order queue blind spot，也开始补最小 control-event blind spot
+- 这轮新增的是 repo-local supporting evidence，不是通用 event replay framework，也不是 rollout gate 已打开
+- 当前仍不需要重开 `Phase 4`；后续更高收益的顺序应转向 richer lineage / stale-lineage / replace->cancel(new leaf) / multi-revision modify 这类尚未冻结的 control runtime
+
 ### 2026-04-09 - shadow execution guardrails follow-up
 
 **完成内容**
