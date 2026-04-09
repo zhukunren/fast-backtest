@@ -2026,6 +2026,54 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - 这轮新增的是 repo-local supporting evidence，不是通用 portfolio shadow framework，也不是 rollout gate 已打开
 - 当前仍不需要重开 `Phase 4`；更高收益的顺序仍是继续等待 shadow diff 暴露新的 blind spot，再按文档小步补证据
 
+### 2026-04-09 - shadow control-order blind spots follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 16 个 case 扩到 18 个 case，新增：
+  - `legacy_next_open_gtc_resting_priority_queue_parity`
+  - `legacy_next_open_gtc_replace_priority_reset_parity`
+- `case_manifest.json` 的 `input_summary` 现补最小 control-order 维度：
+  - `gtc_order_count`
+  - `control_request_count`
+  - `replace_request_count`
+- repo-local V1 fixed-order bridge 现补最小 pending GTC + replace helper：
+  - pending GTC limit 订单会跨日保留并逐日尝试 next-open 执行
+  - older resting order 会先消耗 shared bar liquidity
+  - replace request 会终止旧 active leaf，并让新 leaf 以 fresh queue age 重新进入竞争
+  - run-end 会对未成交 residual 输出最小 `gtc_expired` rejection fact
+- resting-priority case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_queue_priority`
+  - `trade_pattern = gtc_resting_queue`
+  - V1 / V2 fills 都表现为 `4 -> 1`
+  - V1 / V2 rejections 都显式输出 `partial_fill_volume_cap`
+- replace-priority-reset case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_replace_priority_reset`
+  - `trade_pattern = gtc_replace_priority_reset`
+  - V1 / V2 fills 都表现为 `4 -> 2`
+  - V1 / V2 rejections 都显式输出 `gtc_expired` + `order_replaced`
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 18`
+  - `comparison_type_counts.expected_parity = 10`
+  - `comparison_type_counts.intentional_divergence = 8`
+  - parity blind-spot slice 已补到 7 类：same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_control_order
+```
+
+**当前判断**
+
+- fixed shadow 现已不再只补 portfolio blind spot 与 execution guardrail blind spot，也开始补 control-order blind spot
+- 这轮新增的是 repo-local supporting evidence，不是通用 pending-order / replay framework，也不是 rollout gate 已打开
+- 当前仍不需要重开 `Phase 4`；更高收益的顺序仍是继续等待 shadow diff 暴露新的 blind spot，再按文档小步补证据
+
 ### 2026-04-09 - shadow execution guardrails follow-up
 
 **完成内容**

@@ -156,11 +156,23 @@ class _FixedOrdersPortfolioPolicy:
         return PortfolioBuildResult(orders=self.orders)
 
 
+@dataclass(slots=True)
+class _FixedShadowPendingOrder:
+    order: Order
+    requested_quantity: int
+    remaining_quantity: int
+    next_execution_index: int | None
+    priority_trade_date: str
+    priority_sequence: int
+
+
 def build_shadow_case_registry() -> dict[str, ShadowCase]:
     return {
         "legacy_next_open_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_ask_spread_cash_limit_hold_divergence(),
         "legacy_next_open_bid_ask_round_trip_divergence": _case_legacy_next_open_bid_ask_round_trip_divergence(),
         "legacy_next_open_depth_vwap_hold_divergence": _case_legacy_next_open_depth_vwap_hold_divergence(),
+        "legacy_next_open_gtc_replace_priority_reset_parity": _case_legacy_next_open_gtc_replace_priority_reset_parity(),
+        "legacy_next_open_gtc_resting_priority_queue_parity": _case_legacy_next_open_gtc_resting_priority_queue_parity(),
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
         "legacy_next_open_multi_order_cash_chain_partial_fill_parity": _case_legacy_next_open_multi_order_cash_chain_partial_fill_parity(),
         "legacy_next_open_shared_bar_liquidity_queue_parity": _case_legacy_next_open_shared_bar_liquidity_queue_parity(),
@@ -464,6 +476,134 @@ def _case_legacy_next_open_shared_bar_liquidity_queue_parity() -> ShadowCase:
                 "volume": [1_000.0, 10.0],
                 "direction": ["", ""],
                 "score": [0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_gtc_resting_priority_queue_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_resting_priority_queue_parity",
+        title="Legacy next-open GTC resting-priority queue parity",
+        description=(
+            "An older pending GTC limit order rests through one failed next-open attempt, then competes with a "
+            "later DAY market order on the same execution bar. The older resting order should consume shared "
+            "liquidity first, and the later order should keep only the residual volume-cap partial fill."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_queue_priority",
+        trade_pattern="gtc_resting_queue",
+        orderbook_shape="open_only_volume_cap",
+        cash_shape="full_fill",
+        max_volume_fraction=0.5,
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-resting",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=4.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_resting_priority",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-day-new",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=4.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                reason="shadow_gtc_later_day_order",
+                metadata={"order_sequence": 2},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 11.0, 10.0],
+                "high": [10.0, 11.0, 10.0],
+                "low": [10.0, 11.0, 10.0],
+                "close": [10.0, 11.0, 10.0],
+                "volume": [1_000.0, 1_000.0, 10.0],
+                "direction": ["", "", ""],
+                "score": [0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_gtc_replace_priority_reset_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_replace_priority_reset_parity",
+        title="Legacy next-open GTC replace-priority-reset parity",
+        description=(
+            "A replacement GTC leaf should lose the old queue age. When the symbol finally becomes executable on a "
+            "shared-liquidity bar, the older resting demand should fill first, the replacement leaf should only take "
+            "the residual size, and the terminal facts should preserve minimal order_replaced + gtc_expired parity."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_replace_priority_reset",
+        trade_pattern="gtc_replace_priority_reset",
+        orderbook_shape="open_only_volume_cap",
+        cash_shape="full_fill",
+        max_volume_fraction=0.5,
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-resting-old",
+                trade_date="2024-01-01",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=4.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.5,
+                reason="shadow_gtc_resting_old",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-01",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=4.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_replace_root",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="buy-gtc-leaf",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=4.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.5,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_replace_leaf",
+                metadata={"order_sequence": 1},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 11.0, 11.0, 10.0],
+                "high": [10.0, 11.0, 11.0, 10.0],
+                "low": [10.0, 11.0, 11.0, 10.0],
+                "close": [10.0, 11.0, 11.0, 10.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 12.0],
+                "direction": ["", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0],
             }
         ),
     )
@@ -1113,6 +1253,17 @@ def _case_legacy_next_open_sell_zero_volume_round_trip_divergence() -> ShadowCas
 def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path) -> dict[str, Any]:
     normalized = _normalize_shadow_frame(case.frame)
     dates = normalized["trade_date"]
+    gtc_order_count = sum(1 for order in case.fixed_orders if order.tif is TimeInForce.GTC)
+    control_request_count = sum(
+        1
+        for order in case.fixed_orders
+        if (
+            order.cancel_target_order_id is not None
+            or order.replace_target_order_id is not None
+            or order.modify_target_order_id is not None
+        )
+    )
+    replace_request_count = sum(1 for order in case.fixed_orders if order.replace_target_order_id is not None)
     return {
         "case_id": case.case_id,
         "title": case.title,
@@ -1130,6 +1281,9 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
             "top_n": int(case.top_n),
             "uses_fixed_orders": bool(case.uses_fixed_orders),
             "fixed_order_count": int(len(case.fixed_orders)),
+            "gtc_order_count": int(gtc_order_count),
+            "control_request_count": int(control_request_count),
+            "replace_request_count": int(replace_request_count),
             "max_volume_fraction": float(case.max_volume_fraction),
             "row_count": int(len(normalized)),
             "signal_count": int(normalized["direction"].astype(str).str.strip().ne("").sum()),
@@ -1446,12 +1600,54 @@ def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
     }
 
 
+def _fixed_shadow_pending_sort_key(state: _FixedShadowPendingOrder) -> tuple[pd.Timestamp, int, str]:
+    return (
+        pd.Timestamp(state.priority_trade_date),
+        int(state.priority_sequence),
+        str(state.order.order_id),
+    )
+
+
+def _is_fixed_shadow_replace_request(order: Order) -> bool:
+    return order.replace_target_order_id is not None
+
+
+def _is_fixed_shadow_cancel_request(order: Order) -> bool:
+    return order.cancel_target_order_id is not None
+
+
+def _is_fixed_shadow_modify_request(order: Order) -> bool:
+    return order.modify_target_order_id is not None
+
+
+def _is_fixed_shadow_gtc_limit_order(order: Order) -> bool:
+    return order.tif is TimeInForce.GTC and order.order_type is OrderType.LIMIT
+
+
+def _can_fixed_shadow_order_execute(*, order: Order, exec_price: float) -> bool:
+    if order.order_type is OrderType.MARKET:
+        return True
+    if order.order_type is not OrderType.LIMIT or order.limit_price is None:
+        return False
+    if order.side is ExecutionSide.BUY:
+        return float(exec_price) <= float(order.limit_price)
+    if order.side is ExecutionSide.SELL:
+        return float(exec_price) >= float(order.limit_price)
+    return False
+
+
+def _next_calendar_index(current_index: int, calendar_dates: Sequence[str]) -> int | None:
+    next_index = int(current_index) + 1
+    return next_index if next_index < len(calendar_dates) else None
+
+
 def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
     _ensure_repo_root_on_sys_path()
     from backtest.broker.engine import BrokerConfig, SimpleBroker
 
     calendar_dates = _build_shadow_calendar_dates(case)
     bar_lookup = _build_shadow_bar_lookup(case)
+    calendar_index_by_date = {trade_date: index for index, trade_date in enumerate(calendar_dates)}
     broker = SimpleBroker(
         cfg=BrokerConfig(
             initial_cash=float(case.initial_capital),
@@ -1470,19 +1666,13 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
         ),
     )
 
-    orders_by_execution_date: dict[str, list[Order]] = {}
+    orders_by_trade_date: dict[str, list[Order]] = {}
     for order in _sorted_fixed_orders(case):
-        execution_date = _resolve_shadow_next_execution_date(
-            order_trade_date=order.trade_date,
-            calendar_dates=calendar_dates,
-        )
-        if execution_date is None:
-            raise ValueError(
-                f"Shadow fixed-order case {case.case_id!r} has no next-open execution date for order_id={order.order_id!r}."
-            )
-        orders_by_execution_date.setdefault(execution_date, []).append(order)
+        orders_by_trade_date.setdefault(order.trade_date, []).append(order)
 
-    orders: list[dict[str, Any]] = []
+    active_pending_orders: dict[str, _FixedShadowPendingOrder] = {}
+    filled_quantity_by_order_id: dict[str, float] = {}
+    scheduled_execution_trade_date_by_order_id: dict[str, str | None] = {}
     fills: list[dict[str, Any]] = []
     rejections: list[dict[str, Any]] = []
     curve: list[dict[str, Any]] = []
@@ -1493,7 +1683,18 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
     rejection_sequence = 1
 
     for trade_date in calendar_dates:
-        for order in orders_by_execution_date.get(trade_date, ()):
+        current_index = calendar_index_by_date[trade_date]
+        executable_states = sorted(
+            (
+                state
+                for state in active_pending_orders.values()
+                if state.next_execution_index == current_index and state.remaining_quantity > 0
+            ),
+            key=_fixed_shadow_pending_sort_key,
+        )
+
+        for state in executable_states:
+            order = state.order
             bar = bar_lookup.get((order.symbol, trade_date))
             if bar is None:
                 raise ValueError(
@@ -1506,8 +1707,8 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                     f"Shadow fixed-order case {case.case_id!r} requires a positive open price for "
                     f"symbol={order.symbol!r} trade_date={trade_date!r}."
                 )
-            requested_quantity = float(order.quantity)
-            requested_qty_int = _coerce_fixed_order_quantity(requested_quantity, order_id=order.order_id)
+            requested_quantity = float(state.remaining_quantity)
+            requested_qty_int = int(state.remaining_quantity)
             bar_key = (order.symbol, trade_date)
             if bar_key not in bar_liquidity_remaining:
                 initial_bar_liquidity = _resolve_fixed_order_bar_liquidity(
@@ -1526,14 +1727,47 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                 volume_limited = effective_qty_int < requested_qty_int
             position_qty_before = broker.position_qty(order.symbol)
 
-            if order.side == ExecutionSide.BUY:
+            if not _can_fixed_shadow_order_execute(order=order, exec_price=float(exec_price)):
+                if _is_fixed_shadow_gtc_limit_order(order):
+                    state.next_execution_index = _next_calendar_index(current_index, calendar_dates)
+                    continue
+                filled_quantity = 0.0
+                order_status = "rejected"
+                rejections.append(
+                    {
+                        "rejection_id": f"v1:fixed:{rejection_sequence:04d}:rejection",
+                        "order_id": order.order_id,
+                        "stage": "execution",
+                        "trade_date": order.trade_date,
+                        "symbol": order.symbol,
+                        "side": order.side.value,
+                        "requested_quantity": requested_quantity,
+                        "reason_code": "limit_not_reached",
+                        "message": "Derived from repo-local fixed-order V1 bridge limit check.",
+                        "metadata": {
+                            "source": "repo_local_v1_fixed_order_bridge",
+                            "execution_trade_date": trade_date,
+                            "filled_quantity": 0.0,
+                            "unfilled_quantity": float(requested_quantity),
+                            "max_volume_fraction": float(case.max_volume_fraction),
+                        },
+                    }
+                )
+                rejection_sequence += 1
+                filled_quantity_by_order_id[order.order_id] = float(
+                    filled_quantity_by_order_id.get(order.order_id, 0.0)
+                )
+                del active_pending_orders[order.order_id]
+                continue
+
+            if order.side is ExecutionSide.BUY:
                 broker_fill = broker.buy(
                     trade_date=trade_date,
                     stock_code=order.symbol,
                     price=exec_price,
                     qty=effective_qty_int,
                 )
-            elif order.side == ExecutionSide.SELL:
+            elif order.side is ExecutionSide.SELL:
                 broker_fill = broker.sell(
                     trade_date=trade_date,
                     stock_code=order.symbol,
@@ -1546,34 +1780,13 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                 )
 
             filled_quantity = float(broker_fill.qty) if broker_fill is not None else 0.0
+            if order.order_id not in scheduled_execution_trade_date_by_order_id:
+                scheduled_execution_trade_date_by_order_id[order.order_id] = trade_date
+            filled_quantity_by_order_id[order.order_id] = float(
+                filled_quantity_by_order_id.get(order.order_id, 0.0) + filled_quantity
+            )
             if remaining_bar_liquidity is not None:
                 bar_liquidity_remaining[bar_key] = max(int(remaining_bar_liquidity) - int(round(filled_quantity)), 0)
-            order_status = (
-                "filled"
-                if math.isclose(filled_quantity, requested_quantity, abs_tol=1e-12)
-                else ("partially_filled" if filled_quantity > 0 else "rejected")
-            )
-            orders.append(
-                {
-                    "order_id": order.order_id,
-                    "trade_date": order.trade_date,
-                    "symbol": order.symbol,
-                    "side": order.side.value,
-                    "quantity": requested_quantity,
-                    "requested_quantity": requested_quantity,
-                    "filled_quantity": filled_quantity,
-                    "status": order_status,
-                    "order_type": order.order_type.value,
-                    "tif": order.tif.value,
-                    "reason": order.reason,
-                    "metadata": {
-                        "source": "repo_local_v1_fixed_order_bridge",
-                        "execution_trade_date": trade_date,
-                        "order_sequence": _coerce_int(order.metadata.get("order_sequence")) or 0,
-                        "max_volume_fraction": float(case.max_volume_fraction),
-                    },
-                }
-            )
 
             if broker_fill is not None and filled_quantity > 0:
                 fills.append(
@@ -1593,18 +1806,29 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                 )
                 fill_sequence += 1
 
-            if filled_quantity < requested_quantity:
+            remaining_quantity_after = max(float(requested_quantity) - filled_quantity, 0.0)
+            state.remaining_quantity = int(round(remaining_quantity_after))
+
+            if _is_fixed_shadow_gtc_limit_order(order):
+                if state.remaining_quantity > 0:
+                    state.next_execution_index = _next_calendar_index(current_index, calendar_dates)
+                else:
+                    del active_pending_orders[order.order_id]
+            else:
+                del active_pending_orders[order.order_id]
+
+            if filled_quantity < requested_quantity and order.tif is not TimeInForce.GTC:
                 reason_code = (
                     "partial_fill_position_limit"
-                    if order.side == ExecutionSide.SELL and position_qty_before < requested_qty_int and filled_quantity > 0
+                    if order.side is ExecutionSide.SELL and position_qty_before < requested_qty_int and filled_quantity > 0
                     else "no_position"
-                    if order.side == ExecutionSide.SELL and position_qty_before < requested_qty_int
+                    if order.side is ExecutionSide.SELL and position_qty_before < requested_qty_int
                     else "partial_fill_volume_cap"
                     if volume_limited
                     else "partial_fill_cash_limit"
-                    if order.side == ExecutionSide.BUY and filled_quantity > 0
+                    if order.side is ExecutionSide.BUY and filled_quantity > 0
                     else "insufficient_cash"
-                    if order.side == ExecutionSide.BUY
+                    if order.side is ExecutionSide.BUY
                     else "partial_fill_position_limit"
                     if filled_quantity > 0
                     else "no_position"
@@ -1674,6 +1898,184 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
             }
         )
         previous_equity = equity
+
+        for order in orders_by_trade_date.get(trade_date, ()):
+            next_execution_index = _next_calendar_index(current_index, calendar_dates)
+            if next_execution_index is None:
+                raise ValueError(
+                    f"Shadow fixed-order case {case.case_id!r} has no next-open execution date for order_id={order.order_id!r}."
+                )
+            scheduled_execution_trade_date_by_order_id.setdefault(order.order_id, calendar_dates[next_execution_index])
+            if _is_fixed_shadow_modify_request(order):
+                raise ValueError(
+                    f"Shadow fixed-order case {case.case_id!r} currently does not support modify requests in the "
+                    f"repo-local V1 bridge. order_id={order.order_id!r}."
+                )
+            if _is_fixed_shadow_replace_request(order):
+                target_order_id = str(order.replace_target_order_id)
+                target_state = active_pending_orders.get(target_order_id)
+                if target_state is None:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} replace target is not active in the repo-local "
+                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
+                    )
+                if target_state.order.symbol != order.symbol or target_state.order.side is not order.side:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} replace target is incompatible in the repo-local "
+                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
+                    )
+                rejections.append(
+                    {
+                        "rejection_id": f"v1:fixed:{rejection_sequence:04d}:rejection",
+                        "order_id": target_state.order.order_id,
+                        "stage": "execution",
+                        "trade_date": target_state.order.trade_date,
+                        "symbol": target_state.order.symbol,
+                        "side": target_state.order.side.value,
+                        "requested_quantity": float(target_state.requested_quantity),
+                        "reason_code": "order_replaced",
+                        "message": "Derived from repo-local fixed-order V1 bridge replace action.",
+                        "metadata": {
+                            "source": "repo_local_v1_fixed_order_bridge",
+                            "replacement_order_id": order.order_id,
+                            "filled_quantity": float(
+                                filled_quantity_by_order_id.get(target_state.order.order_id, 0.0)
+                            ),
+                            "unfilled_quantity": float(target_state.remaining_quantity),
+                            "remaining_order_quantity": float(target_state.remaining_quantity),
+                            "lineage_remaining_quantity": float(target_state.remaining_quantity),
+                        },
+                    }
+                )
+                rejection_sequence += 1
+                del active_pending_orders[target_order_id]
+                active_pending_orders[order.order_id] = _FixedShadowPendingOrder(
+                    order=order,
+                    requested_quantity=_coerce_fixed_order_quantity(order.quantity, order_id=order.order_id),
+                    remaining_quantity=_coerce_fixed_order_quantity(order.quantity, order_id=order.order_id),
+                    next_execution_index=next_execution_index,
+                    priority_trade_date=order.trade_date,
+                    priority_sequence=_coerce_int(order.metadata.get("order_sequence")) or 0,
+                )
+                continue
+            if _is_fixed_shadow_cancel_request(order):
+                target_order_id = str(order.cancel_target_order_id)
+                target_state = active_pending_orders.get(target_order_id)
+                if target_state is None:
+                    raise ValueError(
+                        f"Shadow fixed-order case {case.case_id!r} cancel target is not active in the repo-local "
+                        f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
+                    )
+                rejections.append(
+                    {
+                        "rejection_id": f"v1:fixed:{rejection_sequence:04d}:rejection",
+                        "order_id": target_state.order.order_id,
+                        "stage": "execution",
+                        "trade_date": target_state.order.trade_date,
+                        "symbol": target_state.order.symbol,
+                        "side": target_state.order.side.value,
+                        "requested_quantity": float(target_state.requested_quantity),
+                        "reason_code": "order_cancelled",
+                        "message": "Derived from repo-local fixed-order V1 bridge cancel action.",
+                        "metadata": {
+                            "source": "repo_local_v1_fixed_order_bridge",
+                            "cancel_order_id": order.order_id,
+                            "filled_quantity": float(
+                                filled_quantity_by_order_id.get(target_state.order.order_id, 0.0)
+                            ),
+                            "unfilled_quantity": float(target_state.remaining_quantity),
+                            "remaining_order_quantity": float(target_state.remaining_quantity),
+                        },
+                    }
+                )
+                rejection_sequence += 1
+                del active_pending_orders[target_order_id]
+                continue
+
+            requested_qty_int = _coerce_fixed_order_quantity(order.quantity, order_id=order.order_id)
+            active_pending_orders[order.order_id] = _FixedShadowPendingOrder(
+                order=order,
+                requested_quantity=requested_qty_int,
+                remaining_quantity=requested_qty_int,
+                next_execution_index=next_execution_index,
+                priority_trade_date=order.trade_date,
+                priority_sequence=_coerce_int(order.metadata.get("order_sequence")) or 0,
+            )
+
+    for state in sorted(active_pending_orders.values(), key=_fixed_shadow_pending_sort_key):
+        if state.remaining_quantity <= 0 or state.order.tif is not TimeInForce.GTC:
+            continue
+        rejections.append(
+            {
+                "rejection_id": f"v1:fixed:{rejection_sequence:04d}:rejection",
+                "order_id": state.order.order_id,
+                "stage": "execution",
+                "trade_date": state.order.trade_date,
+                "symbol": state.order.symbol,
+                "side": state.order.side.value,
+                "requested_quantity": float(state.requested_quantity),
+                "reason_code": "gtc_expired",
+                "message": "Derived from repo-local fixed-order V1 bridge run-end cleanup.",
+                "metadata": {
+                    "source": "repo_local_v1_fixed_order_bridge",
+                    "filled_quantity": float(filled_quantity_by_order_id.get(state.order.order_id, 0.0)),
+                    "unfilled_quantity": float(state.remaining_quantity),
+                    "remaining_order_quantity": float(state.remaining_quantity),
+                },
+            }
+        )
+        rejection_sequence += 1
+
+    orders: list[dict[str, Any]] = []
+    rejections = sorted(
+        rejections,
+        key=lambda row: (
+            str(row.get("order_id") or ""),
+            str(row.get("trade_date") or ""),
+            str(row.get("rejection_id") or ""),
+        ),
+    )
+    rejection_reason_codes_by_order_id: dict[str, list[str]] = {}
+    for rejection in rejections:
+        order_id = str(rejection.get("order_id") or "")
+        if not order_id:
+            continue
+        rejection_reason_codes_by_order_id.setdefault(order_id, []).append(str(rejection.get("reason_code") or ""))
+
+    for order in _sorted_fixed_orders(case):
+        requested_quantity = float(order.quantity)
+        filled_quantity = float(filled_quantity_by_order_id.get(order.order_id, 0.0))
+        order_rejection_codes = rejection_reason_codes_by_order_id.get(order.order_id, ())
+        if math.isclose(filled_quantity, requested_quantity, abs_tol=1e-12):
+            order_status = "filled"
+        elif filled_quantity > 0:
+            order_status = "partially_filled"
+        elif order_rejection_codes:
+            order_status = "rejected"
+        else:
+            order_status = "pending"
+        orders.append(
+            {
+                "order_id": order.order_id,
+                "trade_date": order.trade_date,
+                "symbol": order.symbol,
+                "side": order.side.value,
+                "quantity": requested_quantity,
+                "requested_quantity": requested_quantity,
+                "filled_quantity": filled_quantity,
+                "status": order_status,
+                "order_type": order.order_type.value,
+                "tif": order.tif.value,
+                "reason": order.reason,
+                "metadata": {
+                    "source": "repo_local_v1_fixed_order_bridge",
+                    "execution_trade_date": scheduled_execution_trade_date_by_order_id.get(order.order_id),
+                    "order_sequence": _coerce_int(order.metadata.get("order_sequence")) or 0,
+                    "max_volume_fraction": float(case.max_volume_fraction),
+                    "rejection_reason_codes": tuple(order_rejection_codes),
+                },
+            }
+        )
 
     end_equity = float(curve[-1]["equity"]) if curve else float(case.initial_capital)
     return {
