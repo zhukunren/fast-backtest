@@ -173,10 +173,12 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_bid_ask_round_trip_divergence": _case_legacy_next_open_bid_ask_round_trip_divergence(),
         "legacy_next_open_gtc_cancel_acknowledged_parity": _case_legacy_next_open_gtc_cancel_acknowledged_parity(),
         "legacy_next_open_gtc_modify_in_place_parity": _case_legacy_next_open_gtc_modify_in_place_parity(),
+        "legacy_next_open_gtc_modify_replace_cancel_same_day_parity": _case_legacy_next_open_gtc_modify_replace_cancel_same_day_parity(),
         "legacy_next_open_gtc_modify_then_replace_same_day_parity": _case_legacy_next_open_gtc_modify_then_replace_same_day_parity(),
         "legacy_next_open_gtc_multi_modify_then_cancel_parity": _case_legacy_next_open_gtc_multi_modify_then_cancel_parity(),
         "legacy_next_open_gtc_multi_replace_chain_parity": _case_legacy_next_open_gtc_multi_replace_chain_parity(),
         "legacy_next_open_depth_vwap_hold_divergence": _case_legacy_next_open_depth_vwap_hold_divergence(),
+        "legacy_next_open_gtc_replace_modify_cancel_residual_parity": _case_legacy_next_open_gtc_replace_modify_cancel_residual_parity(),
         "legacy_next_open_gtc_replace_modify_residual_parity": _case_legacy_next_open_gtc_replace_modify_residual_parity(),
         "legacy_next_open_gtc_replace_priority_reset_parity": _case_legacy_next_open_gtc_replace_priority_reset_parity(),
         "legacy_next_open_gtc_replace_then_cancel_new_leaf_parity": _case_legacy_next_open_gtc_replace_then_cancel_new_leaf_parity(),
@@ -805,6 +807,89 @@ def _case_legacy_next_open_gtc_modify_then_replace_same_day_parity() -> ShadowCa
     )
 
 
+def _case_legacy_next_open_gtc_modify_replace_cancel_same_day_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_modify_replace_cancel_same_day_parity",
+        title="Legacy next-open GTC modify-replace-cancel-same-day parity",
+        description=(
+            "A pending GTC order is modified, then replaced, then the new leaf is cancelled later on the same trade "
+            "date after that day's attempt. V1 and V2 should preserve the same mixed control-event order and keep "
+            "the cancel target on the active replacement leaf."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_modify_replace_cancel_same_day",
+        trade_pattern="gtc_modify_replace_cancel_same_day",
+        orderbook_shape="open_only",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_modify_replace_cancel_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="modify-buy-gtc-root",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=8.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.25,
+                modify_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_modify_before_replace_cancel",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="buy-gtc-replacement",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=7.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.5,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_replace_before_cancel",
+                metadata={"order_sequence": 3},
+            ),
+            Order(
+                order_id="cancel-buy-gtc-replacement",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=0.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                cancel_target_order_id="buy-gtc-replacement",
+                reason="shadow_gtc_cancel_new_leaf_after_replace",
+                metadata={"order_sequence": 4},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.6, 10.2, 10.4],
+                "high": [10.0, 10.6, 10.2, 10.4],
+                "low": [10.0, 10.6, 10.2, 10.4],
+                "close": [10.0, 10.6, 10.2, 10.4],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
 def _case_legacy_next_open_gtc_multi_modify_then_cancel_parity() -> ShadowCase:
     return ShadowCase(
         case_id="legacy_next_open_gtc_multi_modify_then_cancel_parity",
@@ -1024,6 +1109,89 @@ def _case_legacy_next_open_gtc_replace_modify_residual_parity() -> ShadowCase:
                 "volume": [1_000.0, 3.0, 2.0, 1_000.0, 1_000.0],
                 "direction": ["", "", "", "", ""],
                 "score": [0.0, 0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_gtc_replace_modify_cancel_residual_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_replace_modify_cancel_residual_parity",
+        title="Legacy next-open GTC replace-modify-cancel-residual parity",
+        description=(
+            "A replacement leaf is modified after earlier lineage fills, then cancelled later on the same trade "
+            "date after that day's attempt. V1 and V2 should keep the same replace-then-modify-then-cancel path "
+            "and preserve lineage-total residual facts at the cancel terminal branch."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_replace_modify_cancel_residual",
+        trade_pattern="gtc_replace_modify_cancel_residual",
+        orderbook_shape="open_only_volume_cap",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_replace_modify_cancel_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=9.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_replace_modify_cancel_leaf",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="modify-buy-gtc-leaf",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=8.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                modify_target_order_id="buy-gtc-leaf",
+                reason="shadow_gtc_replace_modify_before_cancel",
+                metadata={"order_sequence": 3},
+            ),
+            Order(
+                order_id="cancel-buy-gtc-leaf",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=0.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                cancel_target_order_id="buy-gtc-leaf",
+                reason="shadow_gtc_replace_modify_cancel_request",
+                metadata={"order_sequence": 4},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0, 10.0, 10.0],
+                "high": [10.0, 10.0, 10.0, 10.0],
+                "low": [10.0, 10.0, 10.0, 10.0],
+                "close": [10.0, 10.0, 10.0, 10.0],
+                "volume": [1_000.0, 3.0, 2.0, 1_000.0],
+                "direction": ["", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0],
             }
         ),
     )

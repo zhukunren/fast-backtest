@@ -2347,3 +2347,46 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只补 lineage-runtime continuation blind spot，也开始补 mixed replace+modify runtime blind spot
 - 这轮新增的仍是 repo-local supporting evidence，不是通用 lineage replay framework，也不是 rollout gate 已打开
 - 当前仍不需要重开 `Phase 4`；后续更高收益的顺序应转向更深的 mixed replace+modify+cancel lineage runtime 这类尚未冻结的 control-runtime blind spot
+
+### 2026-04-09 - shadow mixed-lineage cancel-runtime blind spots follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 28 个 case 扩到 30 个 case，新增：
+  - `legacy_next_open_gtc_modify_replace_cancel_same_day_parity`
+  - `legacy_next_open_gtc_replace_modify_cancel_residual_parity`
+- modify-replace-cancel-same-day case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_modify_replace_cancel_same_day`
+  - `trade_pattern = gtc_modify_replace_cancel_same_day`
+  - V1 / V2 `events` 都出现 `modify_acknowledged -> replace_acknowledged -> cancel_acknowledged`
+  - cancel target 都稳定落在 replacement leaf `buy-gtc-replacement`
+  - V1 / V2 后续都不再出现 fill
+- replace-modify-cancel-residual case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_replace_modify_cancel_residual`
+  - `trade_pattern = gtc_replace_modify_cancel_residual`
+  - V1 / V2 `events` 都出现 `replace_acknowledged -> modify_acknowledged -> cancel_acknowledged`
+  - V1 / V2 fills 都表现为 `buy-gtc-root:3 -> buy-gtc-leaf:2`
+  - cancel terminal branch 继续按 lineage-total residual 口径结束，而不是把 modified leaf 当成 reopen size
+- repo-local fixed-order V1 bridge 这轮未再新增 lineage helper：
+  - 说明现有 active-leaf tracking、canonical rejection compare 与 lineage-total residual 合同已足以承载 mixed cancel terminal branch
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 30`
+  - `comparison_type_counts.expected_parity = 22`
+  - `comparison_type_counts.intentional_divergence = 8`
+  - parity blind-spot slice 已补到 19 类：same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset / GTC cancel acknowledged / GTC modify in place / GTC modify-then-replace-same-day / GTC modify-replace-cancel-same-day / GTC replace-modify-residual / GTC replace-modify-cancel-residual / GTC replace-then-cancel-new-leaf / GTC multi-modify-then-cancel / GTC stale-cancel-ignored / GTC stale-competing-replace-ignored / GTC stale-modify-ignored / GTC multi-replace-chain
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_mixed_cancel_runtime
+```
+
+**当前判断**
+
+- fixed shadow 现已不再只补 mixed replace+modify runtime blind spot，也开始补 mixed replace+modify+cancel cancel-terminal blind spot
+- 这轮新增的仍是 repo-local supporting evidence，不是通用 lineage replay framework，也不是 rollout gate 已打开
+- 当前仍不需要重开 `Phase 4`；后续更高收益的顺序应转向更深的 mixed lineage runtime，尤其 mixed cancel terminal branch 后再叠加 stale-target crossover 这类尚未冻结的 control-runtime blind spot
