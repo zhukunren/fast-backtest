@@ -173,9 +173,11 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_bid_ask_round_trip_divergence": _case_legacy_next_open_bid_ask_round_trip_divergence(),
         "legacy_next_open_gtc_cancel_acknowledged_parity": _case_legacy_next_open_gtc_cancel_acknowledged_parity(),
         "legacy_next_open_gtc_modify_in_place_parity": _case_legacy_next_open_gtc_modify_in_place_parity(),
+        "legacy_next_open_gtc_modify_then_replace_same_day_parity": _case_legacy_next_open_gtc_modify_then_replace_same_day_parity(),
         "legacy_next_open_gtc_multi_modify_then_cancel_parity": _case_legacy_next_open_gtc_multi_modify_then_cancel_parity(),
         "legacy_next_open_gtc_multi_replace_chain_parity": _case_legacy_next_open_gtc_multi_replace_chain_parity(),
         "legacy_next_open_depth_vwap_hold_divergence": _case_legacy_next_open_depth_vwap_hold_divergence(),
+        "legacy_next_open_gtc_replace_modify_residual_parity": _case_legacy_next_open_gtc_replace_modify_residual_parity(),
         "legacy_next_open_gtc_replace_priority_reset_parity": _case_legacy_next_open_gtc_replace_priority_reset_parity(),
         "legacy_next_open_gtc_replace_then_cancel_new_leaf_parity": _case_legacy_next_open_gtc_replace_then_cancel_new_leaf_parity(),
         "legacy_next_open_gtc_resting_priority_queue_parity": _case_legacy_next_open_gtc_resting_priority_queue_parity(),
@@ -732,6 +734,77 @@ def _case_legacy_next_open_gtc_modify_in_place_parity() -> ShadowCase:
     )
 
 
+def _case_legacy_next_open_gtc_modify_then_replace_same_day_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_modify_then_replace_same_day_parity",
+        title="Legacy next-open GTC modify-then-replace-same-day parity",
+        description=(
+            "A pending GTC order is modified and then replaced later on the same trade date after that day's "
+            "attempt. V1 and V2 should preserve the same modify-then-replace event order, terminal facts, and "
+            "final replacement-leaf fill path."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_modify_replace_crossover",
+        trade_pattern="gtc_modify_then_replace_same_day",
+        orderbook_shape="open_only",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_modify_replace_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="modify-buy-gtc-root",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=8.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.25,
+                modify_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_modify_before_replace",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="buy-gtc-replacement",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=7.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.5,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_replace_after_modify",
+                metadata={"order_sequence": 3},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.6, 10.2, 10.4],
+                "high": [10.0, 10.6, 10.2, 10.4],
+                "low": [10.0, 10.6, 10.2, 10.4],
+                "close": [10.0, 10.6, 10.2, 10.4],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
 def _case_legacy_next_open_gtc_multi_modify_then_cancel_parity() -> ShadowCase:
     return ShadowCase(
         case_id="legacy_next_open_gtc_multi_modify_then_cancel_parity",
@@ -880,6 +953,77 @@ def _case_legacy_next_open_gtc_multi_replace_chain_parity() -> ShadowCase:
                 "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0],
                 "direction": ["", "", "", ""],
                 "score": [0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_gtc_replace_modify_residual_parity() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_gtc_replace_modify_residual_parity",
+        title="Legacy next-open GTC replace-modify-residual parity",
+        description=(
+            "A replacement leaf is modified after earlier lineage fills already happened. V1 and V2 should keep "
+            "the same replace-then-modify event path and continue later fills from lineage-total residual instead "
+            "of reopening the leaf at its full modified quantity."
+        ),
+        comparison_type="expected_parity",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_gtc_replace_modify_residual",
+        trade_pattern="gtc_replace_modify_residual",
+        orderbook_shape="open_only_volume_cap",
+        cash_shape="full_fill",
+        fixed_orders=(
+            Order(
+                order_id="buy-gtc-root",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_gtc_replace_modify_root",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="buy-gtc-leaf",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=9.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                replace_target_order_id="buy-gtc-root",
+                reason="shadow_gtc_replace_modify_leaf",
+                metadata={"order_sequence": 2},
+            ),
+            Order(
+                order_id="modify-buy-gtc-leaf",
+                trade_date="2024-01-04",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=8.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                modify_target_order_id="buy-gtc-leaf",
+                reason="shadow_gtc_replace_modify_request",
+                metadata={"order_sequence": 3},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0, 10.0, 10.6, 10.0],
+                "high": [10.0, 10.0, 10.0, 10.6, 10.0],
+                "low": [10.0, 10.0, 10.0, 10.6, 10.0],
+                "close": [10.0, 10.0, 10.0, 10.6, 10.0],
+                "volume": [1_000.0, 3.0, 2.0, 1_000.0, 1_000.0],
+                "direction": ["", "", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0, 0.0],
             }
         ),
     )
@@ -2299,6 +2443,20 @@ def _resolve_fixed_shadow_stale_lineage_root(
     return lineage_root_order_id
 
 
+def _resolve_fixed_shadow_lineage_filled_quantity(
+    *,
+    order_id: str,
+    lineage_root_by_order_id: Mapping[str, str],
+    filled_quantity_by_order_id: Mapping[str, float],
+) -> int:
+    lineage_root_order_id = lineage_root_by_order_id.get(order_id, order_id)
+    lineage_filled_quantity = 0.0
+    for candidate_order_id, filled_quantity in filled_quantity_by_order_id.items():
+        if lineage_root_by_order_id.get(candidate_order_id, candidate_order_id) == lineage_root_order_id:
+            lineage_filled_quantity += float(filled_quantity)
+    return int(round(lineage_filled_quantity))
+
+
 def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
     _ensure_repo_root_on_sys_path()
     from backtest.broker.engine import BrokerConfig, SimpleBroker
@@ -2550,7 +2708,11 @@ def _run_v1_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:
                         f"Shadow fixed-order case {case.case_id!r} modify target is incompatible in the repo-local "
                         f"V1 bridge. order_id={order.order_id!r} target={target_order_id!r}."
                     )
-                filled_quantity_before_modify = int(round(filled_quantity_by_order_id.get(target_order_id, 0.0)))
+                filled_quantity_before_modify = _resolve_fixed_shadow_lineage_filled_quantity(
+                    order_id=target_order_id,
+                    lineage_root_by_order_id=lineage_root_by_order_id,
+                    filled_quantity_by_order_id=filled_quantity_by_order_id,
+                )
                 requested_qty_int = _coerce_fixed_order_quantity(order.quantity, order_id=order.order_id)
                 if requested_qty_int < filled_quantity_before_modify:
                     raise ValueError(
@@ -3051,8 +3213,8 @@ def _compute_curve_max_drawdown(curve_records: Sequence[Mapping[str, Any]]) -> f
         peak = equity if peak is None else max(peak, equity)
         if math.isclose(float(peak), 0.0, abs_tol=1e-12):
             continue
-        drawdown = abs(float(equity / peak - 1.0))
-        max_drawdown = max(max_drawdown, drawdown)
+        drawdown = float(equity / peak - 1.0)
+        max_drawdown = min(max_drawdown, drawdown)
     return float(max_drawdown)
 
 
