@@ -10,6 +10,8 @@ This folder keeps a standalone integration surface for OpenClaw. It does not cha
 - `integrations/openclaw/OPENCLAW_OPERATOR_GUIDE.md` - recommended call order, prompt protocol, override rules, and JSON fields OpenClaw should rely on
 - `integrations/openclaw/WORKED_STRATEGY_EXAMPLE.md` - concrete scaffold-edit-validate-backtest walkthrough and expectations
 - `integrations/openclaw/worked_example.py` - reproducible worked example that writes `strategies/generated/openclaw_demo_alpha.py` and runs the offline smoke fixture
+- `integrations/openclaw/BATCH_CANDIDATE_WORKFLOW.md` - concrete multi-candidate generation, ranking, and cleanup walkthrough
+- `integrations/openclaw/batch_candidate_example.py` - reproducible batch exploration example that generates several candidates, backtests them, and emits a ranked JSON payload
 - `integrations/openclaw/MCP_ADAPTER_DESIGN.md` - MCP-oriented design note and migration path
 - `integrations/openclaw/runtime.py` - shared repo-local glue around stable V1 entrypoints
 
