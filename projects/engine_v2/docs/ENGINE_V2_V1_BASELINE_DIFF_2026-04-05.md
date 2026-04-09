@@ -1261,11 +1261,21 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - current fixed suite 因此已不再只补 mixed cancel terminal branch blind spot，也开始把 post-cancel stale/inactive target-resolution blind spot 收口成固定 parity evidence
 
 ---
+41. **fixed shadow terminal target-boundary blind spots follow-up（本轮完成）**
+   - fixed shadow cases 现已从 32 个扩到 34 个，新增：
+     - `legacy_next_open_gtc_replace_cancel_then_stale_root_replace_rejected_parity`
+     - `legacy_next_open_gtc_replace_modify_cancel_then_inactive_leaf_replace_rejected_parity`
+   - `replace -> cancel(new leaf)` 之后，更晚再来的 stale-root `replace` request 现会稳定转为 `invalid_control_target`，不再退回 stale-lineage ignore
+   - `replace -> modify(active leaf) -> cancel` 之后，更晚再来的 leaf-target `replace` request 现会稳定产出 inactive-target rejection，不会只在 `modify` action 上成立
+   - repo-local fixed-order V1 bridge 这轮未再新增 helper，说明上一轮补的 invalid-control rejection helper 已足以跨 `cancel / modify / replace` action 复用
+   - current fixed suite 因此已不再让 terminal inactive-target boundary 停留在 action-centric 局部证据，而是开始按 target state 收口成固定 parity evidence
+
+---
 
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 32 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / 21 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先 terminal lineage 后的 target-resolution blind spot，尤其 inactive / missing / incompatible / future target 边界的更深 crossover
+2. 当前 fixed shadow cases 已扩到 34 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / 23 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先 terminal lineage 后 missing / incompatible / future target 与已冻结 inactive-target contract 的更深 crossover
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档

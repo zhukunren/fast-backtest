@@ -31,8 +31,10 @@ def test_shadow_case_registry_is_stable() -> None:
         "legacy_next_open_gtc_multi_modify_then_cancel_parity",
         "legacy_next_open_gtc_multi_replace_chain_parity",
         "legacy_next_open_gtc_replace_cancel_then_stale_root_rejected_parity",
+        "legacy_next_open_gtc_replace_cancel_then_stale_root_replace_rejected_parity",
         "legacy_next_open_gtc_replace_modify_cancel_residual_parity",
         "legacy_next_open_gtc_replace_modify_cancel_then_inactive_leaf_rejected_parity",
+        "legacy_next_open_gtc_replace_modify_cancel_then_inactive_leaf_replace_rejected_parity",
         "legacy_next_open_gtc_replace_modify_residual_parity",
         "legacy_next_open_gtc_replace_priority_reset_parity",
         "legacy_next_open_gtc_replace_then_cancel_new_leaf_parity",
@@ -126,20 +128,20 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
 
     assert artifacts.case_ids == list_shadow_case_ids()
     assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
-    assert manifest["summary"]["case_count"] == 32
+    assert manifest["summary"]["case_count"] == 34
     assert manifest["summary"]["case_status_counts"] == {
-        "expected_parity_verified": 24,
+        "expected_parity_verified": 26,
         "intentional_divergence_verified": 8,
     }
     assert manifest["summary"]["comparison_status_counts"] == {
-        "verified": 32,
+        "verified": 34,
     }
     assert manifest["summary"]["comparison_type_counts"] == {
-        "expected_parity": 24,
+        "expected_parity": 26,
         "intentional_divergence": 8,
     }
     assert manifest["summary"]["intentional_divergence_status_counts"] == {
-        "not_applicable": 24,
+        "not_applicable": 26,
         "verified": 8,
     }
     assert manifest["summary"]["intentional_divergence_reason_counts"] == {
@@ -168,7 +170,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "single_symbol_gtc_multi_modify_cancel": 1,
         "single_symbol_gtc_multi_replace_chain": 1,
         "single_symbol_gtc_replace_cancel_stale_root_rejected": 1,
+        "single_symbol_gtc_replace_cancel_stale_root_replace_rejected": 1,
         "single_symbol_gtc_replace_modify_cancel_inactive_leaf_rejected": 1,
+        "single_symbol_gtc_replace_modify_cancel_inactive_leaf_replace_rejected": 1,
         "single_symbol_gtc_queue_priority": 1,
         "single_symbol_gtc_replace_modify_cancel_residual": 1,
         "single_symbol_gtc_replace_modify_residual": 1,
@@ -187,7 +191,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "gtc_multi_modify_then_cancel": 1,
         "gtc_multi_replace_chain": 1,
         "gtc_replace_cancel_stale_root_rejected": 1,
+        "gtc_replace_cancel_stale_root_replace_rejected": 1,
         "gtc_replace_modify_cancel_inactive_leaf_rejected": 1,
+        "gtc_replace_modify_cancel_inactive_leaf_replace_rejected": 1,
         "gtc_replace_modify_cancel_residual": 1,
         "gtc_replace_modify_residual": 1,
         "gtc_replace_priority_reset": 1,
@@ -201,7 +207,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     }
     assert manifest["summary"]["coverage_counts"]["cash_shape"] == {
         "cash_limit_partial_fill": 1,
-        "full_fill": 29,
+        "full_fill": 31,
         "same_day_cash_chain_partial_fill": 1,
         "same_day_proceeds_reuse": 1,
     }
@@ -210,8 +216,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "bid_ask_spread": 1,
         "multi_level_ask_depth_vwap": 1,
         "neutral_bid_ask": 1,
-        "open_only": 15,
-        "open_only_volume_cap": 9,
+        "open_only": 16,
+        "open_only_volume_cap": 10,
         "sell_bid_depth_vwap": 1,
         "sell_open_only_volume_cap": 1,
         "sell_zero_volume_open_only": 1,
@@ -1112,6 +1118,73 @@ def test_gtc_replace_cancel_then_stale_root_rejected_case_freezes_post_cancel_ta
     assert v2_result["summary"]["end_equity"] == pytest.approx(200.0)
 
 
+def test_gtc_replace_cancel_then_stale_root_replace_rejected_case_freezes_terminal_target_boundary_parity(
+    tmp_path,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_gtc_replace_cancel_then_stale_root_replace_rejected_parity",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["orders"]["status"] == "match"
+    assert diff["sections"]["fills"]["status"] == "match"
+    assert diff["sections"]["events"]["status"] == "match"
+    assert diff["sections"]["rejections"]["status"] == "match"
+    assert manifest["coverage"]["portfolio_shape"] == "single_symbol_gtc_replace_cancel_stale_root_replace_rejected"
+    assert manifest["coverage"]["trade_pattern"] == "gtc_replace_cancel_stale_root_replace_rejected"
+    assert manifest["input_summary"]["gtc_order_count"] == 3
+    assert manifest["input_summary"]["control_request_count"] == 3
+    assert manifest["input_summary"]["cancel_request_count"] == 1
+    assert manifest["input_summary"]["replace_request_count"] == 2
+    assert manifest["input_summary"]["modify_request_count"] == 0
+    assert [row["event_type"] for row in v1_result["events"]] == [
+        "replace_acknowledged",
+        "cancel_acknowledged",
+    ]
+    assert [row["event_type"] for row in v2_result["events"]] == [
+        "replace_acknowledged",
+        "cancel_acknowledged",
+    ]
+    assert [row["metadata"].get("target_order_id") for row in v1_result["events"]] == [
+        "buy-gtc-root",
+        "buy-gtc-leaf",
+    ]
+    assert [row["metadata"].get("target_order_id") for row in v2_result["events"]] == [
+        "buy-gtc-root",
+        "buy-gtc-leaf",
+    ]
+    assert v1_result["fills"] == []
+    assert v2_result["fills"] == []
+    assert sorted(row["reason_code"] for row in v1_result["rejections"]) == [
+        "invalid_control_target",
+        "order_cancelled",
+        "order_replaced",
+    ]
+    assert sorted(row["reason_code"] for row in v2_result["rejections"]) == [
+        "invalid_control_target",
+        "order_cancelled",
+        "order_replaced",
+    ]
+    invalid_v1 = next(row for row in v1_result["rejections"] if row["reason_code"] == "invalid_control_target")
+    invalid_v2 = next(row for row in v2_result["rejections"] if row["reason_code"] == "invalid_control_target")
+    assert invalid_v1["order_id"] == "replace-stale-root-after-terminal"
+    assert invalid_v2["order_id"] == "replace-stale-root-after-terminal"
+    assert invalid_v1["metadata"]["target_lookup_status"] == "inactive_target"
+    assert invalid_v2["metadata"]["target_lookup_status"] == "inactive_target"
+    assert invalid_v1["metadata"]["control_action_kind"] == "replace"
+    assert invalid_v2["metadata"]["control_action_kind"] == "replace"
+    assert v1_result["summary"]["end_equity"] == pytest.approx(200.0)
+    assert v2_result["summary"]["end_equity"] == pytest.approx(200.0)
+
+
 def test_gtc_replace_modify_cancel_then_inactive_leaf_rejected_case_freezes_post_cancel_target_resolution_parity(
     tmp_path,
 ) -> None:
@@ -1186,6 +1259,87 @@ def test_gtc_replace_modify_cancel_then_inactive_leaf_rejected_case_freezes_post
     assert invalid_v2["metadata"]["target_lookup_status"] == "inactive_target"
     assert invalid_v1["metadata"]["control_action_kind"] == "modify"
     assert invalid_v2["metadata"]["control_action_kind"] == "modify"
+    assert v1_result["summary"]["end_equity"] == pytest.approx(200.0)
+    assert v2_result["summary"]["end_equity"] == pytest.approx(200.0)
+
+
+def test_gtc_replace_modify_cancel_then_inactive_leaf_replace_rejected_case_freezes_terminal_target_boundary_parity(
+    tmp_path,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_gtc_replace_modify_cancel_then_inactive_leaf_replace_rejected_parity",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["orders"]["status"] == "match"
+    assert diff["sections"]["fills"]["status"] == "match"
+    assert diff["sections"]["events"]["status"] == "match"
+    assert diff["sections"]["rejections"]["status"] == "match"
+    assert (
+        manifest["coverage"]["portfolio_shape"]
+        == "single_symbol_gtc_replace_modify_cancel_inactive_leaf_replace_rejected"
+    )
+    assert manifest["coverage"]["trade_pattern"] == "gtc_replace_modify_cancel_inactive_leaf_replace_rejected"
+    assert manifest["coverage"]["orderbook_shape"] == "open_only_volume_cap"
+    assert manifest["input_summary"]["gtc_order_count"] == 4
+    assert manifest["input_summary"]["control_request_count"] == 4
+    assert manifest["input_summary"]["cancel_request_count"] == 1
+    assert manifest["input_summary"]["replace_request_count"] == 2
+    assert manifest["input_summary"]["modify_request_count"] == 1
+    assert [row["event_type"] for row in v1_result["events"]] == [
+        "replace_acknowledged",
+        "modify_acknowledged",
+        "cancel_acknowledged",
+    ]
+    assert [row["event_type"] for row in v2_result["events"]] == [
+        "replace_acknowledged",
+        "modify_acknowledged",
+        "cancel_acknowledged",
+    ]
+    assert [row["metadata"].get("target_order_id") for row in v1_result["events"]] == [
+        "buy-gtc-root",
+        "buy-gtc-leaf",
+        "buy-gtc-leaf",
+    ]
+    assert [row["metadata"].get("target_order_id") for row in v2_result["events"]] == [
+        "buy-gtc-root",
+        "buy-gtc-leaf",
+        "buy-gtc-leaf",
+    ]
+    assert [(row["order_id"], row["quantity"]) for row in v1_result["fills"]] == [
+        ("buy-gtc-root", 3.0),
+        ("buy-gtc-leaf", 2.0),
+    ]
+    assert [(row["order_id"], row["quantity"]) for row in v2_result["fills"]] == [
+        ("buy-gtc-root", 3.0),
+        ("buy-gtc-leaf", 2.0),
+    ]
+    assert sorted(row["reason_code"] for row in v1_result["rejections"]) == [
+        "invalid_control_target",
+        "order_cancelled",
+        "order_replaced",
+    ]
+    assert sorted(row["reason_code"] for row in v2_result["rejections"]) == [
+        "invalid_control_target",
+        "order_cancelled",
+        "order_replaced",
+    ]
+    invalid_v1 = next(row for row in v1_result["rejections"] if row["reason_code"] == "invalid_control_target")
+    invalid_v2 = next(row for row in v2_result["rejections"] if row["reason_code"] == "invalid_control_target")
+    assert invalid_v1["order_id"] == "replace-cancelled-leaf"
+    assert invalid_v2["order_id"] == "replace-cancelled-leaf"
+    assert invalid_v1["metadata"]["target_lookup_status"] == "inactive_target"
+    assert invalid_v2["metadata"]["target_lookup_status"] == "inactive_target"
+    assert invalid_v1["metadata"]["control_action_kind"] == "replace"
+    assert invalid_v2["metadata"]["control_action_kind"] == "replace"
     assert v1_result["summary"]["end_equity"] == pytest.approx(200.0)
     assert v2_result["summary"]["end_equity"] == pytest.approx(200.0)
 
