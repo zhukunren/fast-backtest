@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 14-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 16-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -14,7 +14,7 @@
 1. V2 的 repo-local fixed shadow 已经足够成熟，可以作为 **replace-gate 诊断器** 使用
 2. 但 V2 **仍不够成熟直接替换 V1 主链**
 3. 原因不是核心执行完全不可用，而是当前 shadow 覆盖边界仍然太窄：
-   - 虽然现在已经有 3 个 minimal portfolio-level parity slices，但仍只是 fixed evidence，不是 portfolio runtime
+   - 虽然现在已经有 5 个高信号 parity blind-spot slices，但仍只是 fixed evidence，不是 runtime surface
    - 仍主要是 legacy next-open long-only
    - 仍主要是 fixed slices，而不是 portfolio-level runtime
 
@@ -29,8 +29,8 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 14`
-- `expected_parity = 6`
+- `case_count = 16`
+- `expected_parity = 8`
 - `intentional_divergence = 8`
 
 ### 2.1 parity 已覆盖
@@ -43,8 +43,10 @@
 - multi-symbol same-day proceeds rotation parity
 - multi-order same-day cash-chain partial-fill parity
 - multi-symbol rank-competition parity
+- shared bar liquidity queue parity
+- sell-side position-limit partial-fill parity
 
-这说明 V2 在最基础的 next-open long-only 固定切片上，已经能和 V1 保持最小 summary / curve / structured facts 对照；而且 fixed shadow 现在已经不再只靠一个 portfolio slice 代表所有 portfolio-level blind spot。
+这说明 V2 在最基础的 next-open long-only 固定切片上，已经能和 V1 保持最小 summary / curve / structured facts 对照；而且 fixed shadow 现在已经不再只靠单一 portfolio slice 或单一 execution guardrail slice 代表 replace risk。
 
 ### 2.2 intentional divergence 已覆盖
 
@@ -94,12 +96,14 @@
 6. 一个最小 multi-symbol `sell A -> buy B` same-day proceeds 链，是否已经能保持 parity
 7. 一个最小 same-day multi-order cash chain，是否会稳定表现为“前序 full fill、后序 partial fill”
 8. 同一 signal date 的多 symbol top_n slot competition，是否会只让高分候选成交、让低分候选稳定不成交
+9. 同一 execution bar 的多订单是否会按 queue sequence 顺序消耗共享流动性池
+10. 卖单请求超过 open long position 时，是否会稳定表现为 partial exit + `partial_fill_position_limit`
 
 ### 3.2 还不能回答
 
 当前 fixed shadow 还不能稳定回答：
 
-1. 更一般的 multi-symbol portfolio runtime，而不只是 3 个 fixed portfolio parity slices
+1. 更一般的 portfolio / execution runtime，而不只是 5 个 fixed parity blind-spot slices
 2. margin / short / borrow / locate / house-rule 级替换风险
 3. GTC / replace / modify / lineage 这类更复杂 control-order 语义在 shadow 场景下的 replace gate
 4. forced-closeout / maintenance / house-buffer 组合状态空间
@@ -115,7 +119,7 @@
 
 ### 4.1 coverage 边界仍然太窄
 
-当前 fixed shadow 虽然已经补到 3 个 minimal portfolio-level parity slices，但整体仍然主要是：
+当前 fixed shadow 虽然已经补到 5 个高信号 parity blind-spot slices，但整体仍然主要是：
 
 - legacy next-open long-only
 - fixed deterministic slices
@@ -133,6 +137,8 @@
 - multi-symbol same-day proceeds parity
 - same-day multi-order cash-chain partial fill parity
 - top_n rank competition parity
+- shared bar liquidity queue parity
+- sell-side position-limit partial fill parity
 
 但这不代表 portfolio runtime、margin-level、house-rule-level 的替换风险已经被收口。
 
@@ -173,7 +179,7 @@
 
 1. 继续保持 `Phase 4` deferred
 2. fixed shadow 后续优先只补真正新增 blind spot 的 case，而不是继续机械扩 case 数量
-3. 当前 portfolio-level blind spot 已补到 same-day proceeds / cash-chain partial fill / rank competition 三类最小 slice；后续应转向“哪些 blind spot 仍没有 fixed evidence”，而不是重复相似 case
+3. 当前最小 blind-spot parity slice 已补到 same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit 五类；后续应转向“哪些 blind spot 仍没有 fixed evidence”，而不是重复相似 case
 4. 在 fixed shadow 边界足够清晰后，再决定是否写更正式的 adapter gate / rollout gate 文档
 
 ---

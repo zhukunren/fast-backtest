@@ -2025,3 +2025,47 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只靠 1 个 portfolio parity slice 代表全部 portfolio blind spot，而是最少补到了 same-day proceeds、same-day cash-chain partial fill、rank competition 三类最小 portfolio evidence
 - 这轮新增的是 repo-local supporting evidence，不是通用 portfolio shadow framework，也不是 rollout gate 已打开
 - 当前仍不需要重开 `Phase 4`；更高收益的顺序仍是继续等待 shadow diff 暴露新的 blind spot，再按文档小步补证据
+
+### 2026-04-09 - shadow execution guardrails follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 14 个 case 扩到 16 个 case，新增：
+  - `legacy_next_open_shared_bar_liquidity_queue_parity`
+  - `legacy_next_open_sell_position_limit_round_trip_parity`
+- `ShadowCase` 现支持最小 `max_volume_fraction` 合同，V2 fixed-order case 可直接驱动 shared bar liquidity queue 切片
+- repo-local V1 fixed-order bridge 现补最小 volume-cap aware helper：
+  - 同 symbol + 同 execution bar 会共享剩余流动性
+  - fixed-order helper 可对 shared bar liquidity queue 产出最小 `orders/fills/rejections/ledger` parity facts
+- shared-liquidity case 现冻结：
+  - `portfolio_shape = multi_order_shared_bar_liquidity_queue`
+  - `orderbook_shape = open_only_volume_cap`
+  - `max_volume_fraction = 0.5`
+  - V1 / V2 fills 都表现为 `3 -> 2`
+  - V1 / V2 rejections 都显式输出 `partial_fill_volume_cap`
+- sell position-limit case 现冻结：
+  - `portfolio_shape = single_symbol_position_limit_guardrail`
+  - V1 / V2 fills 都表现为 `buy 10 -> sell 10`
+  - V1 / V2 rejections 都显式输出 `partial_fill_position_limit`
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 16`
+  - `comparison_type_counts.expected_parity = 8`
+  - `comparison_type_counts.intentional_divergence = 8`
+  - `coverage_counts.portfolio_shape.multi_order_shared_bar_liquidity_queue = 1`
+  - `coverage_counts.portfolio_shape.single_symbol_position_limit_guardrail = 1`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_execution_guardrails
+```
+
+**当前判断**
+
+- fixed shadow 现已不再只补 portfolio blind spot，也已开始补 execution guardrail blind spot
+- 这轮新增的是 repo-local supporting evidence，不是通用 execution replay framework，也不是 rollout gate 已打开
+- 当前仍不需要重开 `Phase 4`；更高收益的顺序仍是继续等待 shadow diff 暴露新的 blind spot，再按文档小步补证据
