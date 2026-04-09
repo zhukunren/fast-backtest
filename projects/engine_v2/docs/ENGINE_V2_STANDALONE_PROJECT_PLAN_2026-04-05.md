@@ -2569,3 +2569,49 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再把 terminal target kind 的固定证据停留在 `inactive / future / incompatible`
 - 这轮新增的仍是 repo-local supporting evidence，不是通用 target-matrix engine，也不是 rollout gate 已打开
 - 当前仍不需要重开 `Phase 4`；后续更高收益的顺序应转向更深的 multi-branch crossover，而不是重复补单点 target kind
+
+### 2026-04-10 - shadow terminal target-crossover blind spots follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 38 个 case 扩到 40 个 case，新增：
+  - `legacy_next_open_gtc_post_cancel_future_unsupported_target_cancel_rejected_parity`
+  - `legacy_next_open_gtc_post_cancel_future_incompatible_target_replace_rejected_parity`
+- post-cancel-future-unsupported-target-cancel-rejected case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_post_cancel_future_unsupported_target_cancel_rejected`
+  - `trade_pattern = gtc_post_cancel_future_unsupported_target_cancel_rejected`
+  - V1 / V2 `events` 都出现 `replace_acknowledged -> cancel_acknowledged`
+  - V1 / V2 `fills` 都表现为 `buy-day-future-unsupported-target:4`
+  - 更晚的 future+unsupported `cancel` request 都显式落成 `invalid_control_target`
+  - `target_lookup_status` 都稳定为 `unsupported_target`
+- post-cancel-future-incompatible-target-replace-rejected case 现冻结：
+  - `portfolio_shape = single_symbol_gtc_post_cancel_future_incompatible_target_replace_rejected`
+  - `trade_pattern = gtc_post_cancel_future_incompatible_target_replace_rejected`
+  - V1 / V2 `events` 都出现 `replace_acknowledged -> cancel_acknowledged`
+  - V1 / V2 `fills` 都表现为 `buy-gtc-future-incompatible-target:4`
+  - 更晚的 future+incompatible `replace` request 都显式落成 `invalid_control_target`
+  - `target_lookup_status` 都稳定为 `future_target`
+- repo-local fixed-order V1 bridge 这轮未再新增 helper：
+  - 现有 target classification helper 已足以覆盖单点 target kind 与两段 crossover precedence
+  - 说明 terminal target-resolution 已进一步从 target-kind evidence，推进到 precedence-crossover evidence
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 40`
+  - `comparison_type_counts.expected_parity = 32`
+  - `comparison_type_counts.intentional_divergence = 8`
+  - parity blind-spot slice 已补到 29 类：same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset / GTC cancel acknowledged / GTC modify in place / GTC modify-then-replace-same-day / GTC modify-replace-cancel-same-day / GTC replace-modify-residual / GTC replace-modify-cancel-residual / GTC replace-cancel-stale-root-rejected / GTC replace-cancel-stale-root-replace-rejected / GTC replace-cancel-incompatible-stale-root-replace-rejected / GTC post-cancel-future-target-cancel-rejected / GTC post-cancel-future-unsupported-target-cancel-rejected / GTC post-cancel-future-incompatible-target-replace-rejected / GTC post-cancel-missing-target-cancel-rejected / GTC post-cancel-unsupported-target-cancel-rejected / GTC replace-modify-cancel-inactive-leaf-rejected / GTC replace-modify-cancel-inactive-leaf-replace-rejected / GTC replace-then-cancel-new-leaf / GTC multi-modify-then-cancel / GTC stale-cancel-ignored / GTC stale-competing-replace-ignored / GTC stale-modify-ignored / GTC multi-replace-chain
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_terminal_target_crossover
+```
+
+**当前判断**
+
+- fixed shadow 现已不再只冻结单点 target kind，也开始冻结高收益两两 precedence crossover
+- 这轮新增的仍是 repo-local supporting evidence，不是通用 target-matrix engine，也不是 rollout gate 已打开
+- 当前仍不需要重开 `Phase 4`；后续更高收益的顺序应转向三段式或更高阶的 multi-branch crossover，而不是重复补两两 precedence
