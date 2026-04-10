@@ -61,6 +61,8 @@ def test_shadow_case_registry_is_stable() -> None:
         "legacy_next_open_gtc_stale_modify_ignored_parity",
         "legacy_next_open_hold",
         "legacy_next_open_limit_gtc_later_bar_cross_divergence",
+        "legacy_next_open_limit_ioc_buy_not_marketable_divergence",
+        "legacy_next_open_limit_ioc_sell_not_marketable_divergence",
         "legacy_next_open_multi_order_cash_chain_partial_fill_parity",
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity",
         "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity",
@@ -146,26 +148,28 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
 
     assert artifacts.case_ids == list_shadow_case_ids()
     assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
-    assert manifest["summary"]["case_count"] == 52
+    assert manifest["summary"]["case_count"] == 54
     assert manifest["summary"]["case_status_counts"] == {
         "expected_parity_verified": 42,
-        "intentional_divergence_verified": 10,
+        "intentional_divergence_verified": 12,
     }
     assert manifest["summary"]["comparison_status_counts"] == {
-        "verified": 52,
+        "verified": 54,
     }
     assert manifest["summary"]["comparison_type_counts"] == {
         "expected_parity": 42,
-        "intentional_divergence": 10,
+        "intentional_divergence": 12,
     }
     assert manifest["summary"]["intentional_divergence_status_counts"] == {
         "not_applicable": 42,
-        "verified": 10,
+        "verified": 12,
     }
     assert manifest["summary"]["intentional_divergence_reason_counts"] == {
         "ask_spread_cash_limit": 1,
         "bid_ask_round_trip_spread": 1,
         "fok_insufficient_depth": 1,
+        "ioc_buy_limit_not_marketable": 1,
+        "ioc_sell_limit_not_marketable": 1,
         "later_bar_gtc_limit_cross": 1,
         "open_only_volume_cap": 1,
         "orderbook_depth_vwap": 1,
@@ -219,6 +223,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "single_symbol_gtc_stale_competing_replace": 1,
         "single_symbol_gtc_stale_modify_ignore": 1,
         "single_symbol_limit_gtc_later_bar_cross": 1,
+        "single_symbol_limit_ioc_buy_not_marketable": 1,
+        "single_symbol_limit_ioc_sell_not_marketable": 1,
         "single_symbol_position_limit_guardrail": 1,
     }
     assert manifest["summary"]["coverage_counts"]["trade_pattern"] == {
@@ -259,12 +265,15 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "gtc_stale_modify_ignored": 1,
         "hold": 7,
         "limit_gtc_later_bar_cross": 1,
+        "limit_ioc_buy_not_marketable": 1,
+        "limit_ioc_sell_not_marketable": 1,
         "round_trip": 9,
     }
     assert manifest["summary"]["coverage_counts"]["cash_shape"] == {
         "cash_limit_partial_fill": 1,
         "fok_full_or_kill": 1,
         "full_fill": 48,
+        "ioc_immediate_cancel": 2,
         "same_day_cash_chain_partial_fill": 1,
         "same_day_proceeds_reuse": 1,
     }
@@ -272,6 +281,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "ask_spread": 1,
         "bid_ask_spread": 1,
         "fok_multi_level_ask_depth": 1,
+        "ioc_ask_above_limit": 1,
+        "ioc_bid_below_limit": 1,
         "later_bar_limit_cross": 1,
         "multi_level_ask_depth_vwap": 1,
         "neutral_bid_ask": 1,
@@ -2695,6 +2706,63 @@ def test_limit_gtc_later_bar_cross_divergence_freezes_resting_runtime_evidence(t
     assert diff["sections"]["curve"]["status"] == "different"
     assert diff["sections"]["fills"]["category"] == "intentional_divergence"
     assert diff["sections"]["orders"]["category"] == "intentional_divergence"
+
+
+def test_limit_ioc_buy_not_marketable_divergence_freezes_ask_side_expiry_without_curve_drift(tmp_path) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_limit_ioc_buy_not_marketable_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"]["status"] == "verified"
+    assert len(v1_result["fills"]) == 1
+    assert v1_result["fills"][0]["side"] == "buy"
+    assert v2_result["fills"] == []
+    assert len(v2_result["rejections"]) == 1
+    assert v2_result["rejections"][0]["reason_code"] == "ioc_expired"
+    assert v2_result["rejections"][0]["metadata"]["reference_price_source"] == "ask_price"
+    assert v2_result["rejections"][0]["metadata"]["observed_price"] == pytest.approx(10.5)
+    assert diff["sections"]["summary"]["category"] == "intentional_divergence"
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["curve"]["category"] == "intentional_divergence"
+    assert diff["sections"]["curve"]["status"] == "match"
+    assert diff["sections"]["fills"]["category"] == "intentional_divergence"
+    assert diff["sections"]["rejections"]["category"] == "intentional_divergence"
+
+
+def test_limit_ioc_sell_not_marketable_divergence_freezes_bid_side_expiry_without_curve_drift(tmp_path) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_limit_ioc_sell_not_marketable_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"]["status"] == "verified"
+    assert len(v1_result["fills"]) == 2
+    assert v1_result["fills"][1]["side"] == "sell"
+    assert len(v2_result["fills"]) == 1
+    assert v2_result["fills"][0]["side"] == "buy"
+    assert len(v2_result["rejections"]) == 1
+    assert v2_result["rejections"][0]["reason_code"] == "ioc_expired"
+    assert v2_result["rejections"][0]["metadata"]["reference_price_source"] == "bid_price"
+    assert v2_result["rejections"][0]["metadata"]["observed_price"] == pytest.approx(9.5)
+    assert diff["sections"]["summary"]["category"] == "intentional_divergence"
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["curve"]["category"] == "intentional_divergence"
+    assert diff["sections"]["curve"]["status"] == "match"
+    assert diff["sections"]["fills"]["category"] == "intentional_divergence"
+    assert diff["sections"]["rejections"]["category"] == "intentional_divergence"
 
 
 def test_shadow_diff_structured_v1_bridge_replaces_unsupported_sections(tmp_path) -> None:

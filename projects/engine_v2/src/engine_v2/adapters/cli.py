@@ -209,6 +209,8 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_fok_insufficient_depth_divergence": _case_legacy_next_open_fok_insufficient_depth_divergence(),
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
         "legacy_next_open_limit_gtc_later_bar_cross_divergence": _case_legacy_next_open_limit_gtc_later_bar_cross_divergence(),
+        "legacy_next_open_limit_ioc_buy_not_marketable_divergence": _case_legacy_next_open_limit_ioc_buy_not_marketable_divergence(),
+        "legacy_next_open_limit_ioc_sell_not_marketable_divergence": _case_legacy_next_open_limit_ioc_sell_not_marketable_divergence(),
         "legacy_next_open_multi_order_cash_chain_partial_fill_parity": _case_legacy_next_open_multi_order_cash_chain_partial_fill_parity(),
         "legacy_next_open_shared_bar_liquidity_queue_parity": _case_legacy_next_open_shared_bar_liquidity_queue_parity(),
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
@@ -4094,6 +4096,179 @@ def _case_legacy_next_open_limit_gtc_later_bar_cross_divergence() -> ShadowCase:
                 "score": [0.0, 0.0, 0.0],
                 "ask_price": [10.0, 10.5, 9.5],
                 "bid_price": [10.0, 9.9, 9.3],
+                "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_limit_ioc_buy_not_marketable_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_limit_ioc_buy_not_marketable_divergence",
+        title="Legacy next-open limit-IOC buy not-marketable divergence",
+        description=(
+            "Single-symbol fixed-order slice where V2 should expire a buy-side IOC limit order against the ask-side "
+            "reference price, while the repo-local V1 fixed bridge still follows the legacy open-price fill path."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_limit_ioc_buy_not_marketable",
+        trade_pattern="limit_ioc_buy_not_marketable",
+        orderbook_shape="ioc_ask_above_limit",
+        cash_shape="ioc_immediate_cancel",
+        expectation=ShadowExpectation(
+            reason_code="ioc_buy_limit_not_marketable",
+            summary=(
+                "V2 should reject a buy-side IOC limit order when the next-bar ask stays above the limit, while "
+                "V1 still records a legacy buy fill from the open-price path."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="rejections[0].reason_code",
+                    comparison="equals",
+                    expected="ioc_expired",
+                    explanation="The IOC divergence should surface as an immediate-or-cancel expiry rejection in V2.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.reference_price_source",
+                    comparison="equals",
+                    expected="ask_price",
+                    explanation="The buy-side IOC contract should check ask-side marketability, not the legacy open price.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.observed_price",
+                    comparison="equals",
+                    expected=10.5,
+                    explanation="The rejection should freeze the ask-side observed price that kept the limit non-marketable.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="summary.fill_count",
+                    comparison="equals",
+                    expected=0,
+                    explanation="A non-marketable buy-side IOC divergence should leave V2 with no fill at all.",
+                ),
+            ),
+        ),
+        fixed_orders=(
+            Order(
+                order_id="buy-limit-ioc-ask",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.IOC,
+                limit_price=10.0,
+                reason="shadow_limit_ioc_buy_not_marketable",
+                metadata={"order_sequence": 1},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0],
+                "high": [10.0, 10.0],
+                "low": [10.0, 10.0],
+                "close": [10.0, 10.0],
+                "volume": [1_000.0, 1_000.0],
+                "direction": ["", ""],
+                "score": [0.0, 0.0],
+                "ask_price": [10.0, 10.5],
+                "bid_price": [10.0, 9.5],
+                "ask_volume": [1_000.0, 1_000.0],
+                "bid_volume": [1_000.0, 1_000.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_limit_ioc_sell_not_marketable_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_limit_ioc_sell_not_marketable_divergence",
+        title="Legacy next-open limit-IOC sell not-marketable divergence",
+        description=(
+            "Single-symbol fixed-order slice where V2 should expire a sell-side IOC limit order against the bid-side "
+            "reference price, while the repo-local V1 fixed bridge still follows the legacy open-price exit path."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=100.0,
+        portfolio_shape="single_symbol_limit_ioc_sell_not_marketable",
+        trade_pattern="limit_ioc_sell_not_marketable",
+        orderbook_shape="ioc_bid_below_limit",
+        cash_shape="ioc_immediate_cancel",
+        expectation=ShadowExpectation(
+            reason_code="ioc_sell_limit_not_marketable",
+            summary=(
+                "V2 should reject a sell-side IOC limit order when the next-bar bid stays below the limit, while "
+                "V1 still records a legacy sell fill from the open-price path."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="rejections[0].reason_code",
+                    comparison="equals",
+                    expected="ioc_expired",
+                    explanation="The sell-side IOC divergence should surface as an immediate-or-cancel expiry rejection in V2.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.reference_price_source",
+                    comparison="equals",
+                    expected="bid_price",
+                    explanation="The sell-side IOC contract should check bid-side marketability, not the legacy open price.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.observed_price",
+                    comparison="equals",
+                    expected=9.5,
+                    explanation="The rejection should freeze the bid-side observed price that kept the limit non-marketable.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="summary.fill_count",
+                    comparison="equals",
+                    expected=1,
+                    explanation="The sell-side IOC divergence should keep only the initial inventory-building buy fill in V2.",
+                ),
+            ),
+        ),
+        fixed_orders=(
+            Order(
+                order_id="buy-seed-long",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                reason="shadow_limit_ioc_sell_seed_long",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="sell-limit-ioc-bid",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.SELL,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.IOC,
+                limit_price=10.0,
+                reason="shadow_limit_ioc_sell_not_marketable",
+                metadata={"order_sequence": 1},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0, 10.0],
+                "high": [10.0, 10.0, 10.0],
+                "low": [10.0, 10.0, 10.0],
+                "close": [10.0, 10.0, 10.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", ""],
+                "score": [0.0, 0.0, 0.0],
+                "ask_price": [10.0, 10.0, 10.5],
+                "bid_price": [10.0, 10.0, 9.5],
                 "ask_volume": [1_000.0, 1_000.0, 1_000.0],
                 "bid_volume": [1_000.0, 1_000.0, 1_000.0],
             }
