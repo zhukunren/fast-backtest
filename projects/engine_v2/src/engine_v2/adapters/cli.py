@@ -221,6 +221,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
         "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity": _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity(),
         "legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence(),
+        "legacy_next_open_multi_symbol_same_day_proceeds_settlement_lag_runtime_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_settlement_lag_runtime_divergence(),
         "legacy_next_open_neutral_orderbook_round_trip_parity": _case_legacy_next_open_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_pending_proceeds_carry_at_run_end_divergence": _case_legacy_next_open_pending_proceeds_carry_at_run_end_divergence(),
         "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
@@ -3559,6 +3560,137 @@ def _case_legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergen
                 "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0],
                 "direction": ["buy", "sell", "", "", "", "buy", "sell", ""],
                 "score": [10.0, 10.0, 0.0, 0.0, 0.0, 9.0, 9.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_multi_symbol_same_day_proceeds_settlement_lag_runtime_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_multi_symbol_same_day_proceeds_settlement_lag_runtime_divergence",
+        title="Legacy next-open multi-symbol same-day proceeds settlement-lag runtime divergence",
+        description=(
+            "Two-symbol rotation slice where V2 should still reuse pending proceeds to fund the same-execution-date "
+            "BBB entry, then carry the terminal BBB exit proceeds across later ledger rows before settlement "
+            "converges on the final date while the repo-local V1 broker bridge reports immediate settled cash "
+            "throughout the carry window."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=1_000.0,
+        top_n=1,
+        portfolio_shape="multi_symbol_topn_rotation",
+        trade_pattern="same_day_proceeds_settlement_lag_runtime",
+        cash_shape="same_day_proceeds_settlement_lag_runtime",
+        sell_cash_settlement_lag=2,
+        expectation=ShadowExpectation(
+            reason_code="same_day_proceeds_settlement_lag_runtime",
+            summary=(
+                "V2 should reuse same-day proceeds during the AAA -> BBB rotation, then carry the final BBB sell "
+                "proceeds across intermediate ledger rows before settlement converges on the final date while V1 "
+                "still reports immediate settled cash during the carry window."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="fills[2].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=1_000.0,
+                    explanation="BBB buy should still consume same-day proceeds that remain visible as pending_proceeds.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[2].metadata.buying_power_before",
+                    comparison="equals",
+                    expected=1_000.0,
+                    explanation="Buying power should expose the carried same-day proceeds before the BBB entry executes.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[3].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=1_200.0,
+                    explanation="The BBB exit should first leave its proceeds in pending_proceeds instead of settling immediately.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[3].cash",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="On the BBB exit day, settlement lag should keep V2 cash at zero.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[3].pending_proceeds",
+                    comparison="equals",
+                    expected=1_200.0,
+                    explanation="The BBB exit day should carry the proceeds in pending_proceeds instead of settled cash.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].pending_proceeds",
+                    comparison="equals",
+                    expected=1_200.0,
+                    explanation="The proceeds should still be pending on the next ledger row before settlement releases them.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].available_cash",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="Available cash should stay zero while the BBB exit proceeds are still pending.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].buying_power",
+                    comparison="equals",
+                    expected=1_200.0,
+                    explanation="Buying power should continue to recognize the carried proceeds during the lag window.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[5].cash",
+                    comparison="equals",
+                    expected=1_200.0,
+                    explanation="The final settlement day should converge the carried BBB proceeds back into settled cash.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[5].pending_proceeds",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="Pending proceeds should fully clear on the final settlement row.",
+                ),
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(
+                    [
+                        "2024-01-02",
+                        "2024-01-03",
+                        "2024-01-04",
+                        "2024-01-05",
+                        "2024-01-08",
+                        "2024-01-09",
+                        "2024-01-02",
+                        "2024-01-03",
+                        "2024-01-04",
+                        "2024-01-05",
+                        "2024-01-08",
+                        "2024-01-09",
+                    ]
+                ),
+                "stock_code": [
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                ],
+                "open": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0, 120.0, 120.0],
+                "high": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0, 120.0, 120.0],
+                "low": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0, 120.0, 120.0],
+                "close": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0, 120.0, 120.0],
+                "volume": [1_000.0] * 12,
+                "direction": ["buy", "sell", "", "", "", "", "", "buy", "sell", "", "", ""],
+                "score": [10.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.0, 9.0, 0.0, 0.0, 0.0],
             }
         ),
     )
