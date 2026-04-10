@@ -3029,3 +3029,55 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只冻结 `IOC` / `FOK` / `GTC` order-type runtime，也开始冻结 buy/sell 两侧 `DAY` side-specific ask/bid marketability contract
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 blind spot，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合
+
+
+### 2026-04-10 - shadow cash runtime blind spot follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 56 个 case 扩到 57 个 case，新增：
+  - `legacy_next_open_pending_proceeds_carry_at_run_end_divergence`
+- run-end `pending_proceeds` carry case 现冻结：
+  - `portfolio_shape = single_symbol_pending_proceeds_run_end`
+  - `trade_pattern = run_end_pending_proceeds_carry`
+  - V1 仍把 final sell proceeds 直接表现为 `cash=120.0`
+  - V2 在相同 `end_equity=120.0` 下，稳定表现为 `cash=0.0`
+  - V2 `ledger[2].pending_proceeds` 稳定为 `120.0`
+  - V2 `ledger[2].available_cash` 稳定为 `0.0`
+  - V2 `ledger[2].buying_power` 稳定为 `120.0`
+  - 该 case 现显式证明：即使 `summary/curve/fills` 仍 match，run-end cash state 也可能已经 intentional divergence
+- replace-gate assessment 这轮同步收口为：
+  - suite-wide `ledger.cash` parity 继续 deferred
+  - 因为 current same-day proceeds / round-trip parity slice 中，已有多条会在 run-end proceeds carry 上与 V2 cash state 分叉
+  - 当前更高收益的顺序，是先把最小 cash-runtime divergence 冻成 fixed evidence，而不是仓促把 `cash` 直接提升为全局 parity 合同
+- repo-local fixed shadow runner 这轮未再新增 bridge helper：
+  - 现有 structured ledger + intentional-divergence evidence contract 已足以承载这条 cash-runtime blind spot
+  - 说明 replace-gate 现已开始从 order-type runtime 继续推进到最小 broker cash runtime
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 57`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 15`
+  - intentional-divergence coverage 现已同时覆盖 run-end `pending_proceeds` carry、buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "pending_proceeds or ledger or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_cash_runtime
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "pending_proceeds or ledger or registry_is_stable or summarizes_coverage_contract"` -> `4 passed, 63 deselected, 134 warnings`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `67 passed, 134 warnings`
+- `python -m pytest projects/engine_v2/tests -q` -> `229 passed, 458 warnings`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.10s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_cash_runtime` -> 全 57 个 case `unexpected_diffs=0`，临时输出目录已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只冻结 orderbook / liquidity / order-type runtime，也开始冻结最小 run-end cash runtime divergence
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 cash-runtime / portfolio surface 或真实 shadow diff 暴露的新 blind spot，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合

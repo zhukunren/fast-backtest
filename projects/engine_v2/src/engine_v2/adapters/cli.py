@@ -218,6 +218,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
         "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity": _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity(),
         "legacy_next_open_neutral_orderbook_round_trip_parity": _case_legacy_next_open_neutral_orderbook_round_trip_parity(),
+        "legacy_next_open_pending_proceeds_carry_at_run_end_divergence": _case_legacy_next_open_pending_proceeds_carry_at_run_end_divergence(),
         "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
         "legacy_next_open_sell_position_limit_round_trip_parity": _case_legacy_next_open_sell_position_limit_round_trip_parity(),
         "legacy_next_open_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_sell_bid_depth_round_trip_divergence(),
@@ -3451,6 +3452,92 @@ def _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity() ->
                 "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0],
                 "direction": ["buy", "sell", "", "", "", "buy", "sell", ""],
                 "score": [10.0, 10.0, 0.0, 0.0, 0.0, 9.0, 9.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_pending_proceeds_carry_at_run_end_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_pending_proceeds_carry_at_run_end_divergence",
+        title="Legacy next-open pending proceeds carry at run end divergence",
+        description=(
+            "Single-symbol fixed-order round-trip where V2 should carry the terminal sell proceeds as pending_proceeds "
+            "at run end, while the repo-local V1 fixed bridge still reports the same amount as settled cash."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=100.0,
+        portfolio_shape="single_symbol_pending_proceeds_run_end",
+        trade_pattern="run_end_pending_proceeds_carry",
+        cash_shape="run_end_pending_proceeds_carry",
+        expectation=ShadowExpectation(
+            reason_code="run_end_pending_proceeds_carry",
+            summary=(
+                "V2 should keep the final sell proceeds in pending_proceeds at run end while V1 still reports "
+                "settled cash, even though both sides finish with the same equity."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="ledger[2].cash",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="Run-end pending proceeds should leave V2 cash at zero instead of immediately settling it.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[2].pending_proceeds",
+                    comparison="equals",
+                    expected=120.0,
+                    explanation="The final sell proceeds should remain visible as pending_proceeds on the last ledger row.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[2].available_cash",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="Run-end pending proceeds should not leak into available_cash before settlement.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[2].buying_power",
+                    comparison="equals",
+                    expected=120.0,
+                    explanation="Buying power should still recognize the carried pending proceeds even while cash stays zero.",
+                ),
+            ),
+        ),
+        fixed_orders=(
+            Order(
+                order_id="carry-buy-a",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                reason="shadow_pending_proceeds_buy",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="carry-sell-a",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.SELL,
+                quantity=10.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                reason="shadow_pending_proceeds_sell",
+                metadata={"order_sequence": 1},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0, 12.0],
+                "high": [10.0, 10.0, 12.0],
+                "low": [10.0, 10.0, 12.0],
+                "close": [10.0, 10.0, 12.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", ""],
+                "score": [0.0, 0.0, 0.0],
             }
         ),
     )

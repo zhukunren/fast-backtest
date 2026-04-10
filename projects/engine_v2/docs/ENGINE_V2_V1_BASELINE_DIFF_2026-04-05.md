@@ -1381,11 +1381,20 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - current fixed suite 因此已不再只覆盖 `IOC` / `FOK` / later-bar `GTC` order-type runtime，也开始把 buy/sell `DAY` single-bar expiry contract 收口成固定 intentional-divergence evidence
 
 ---
+53. **fixed shadow cash-runtime follow-up（本轮完成）**
+   - fixed shadow cases 现已从 56 个扩到 57 个，新增：
+     - `legacy_next_open_pending_proceeds_carry_at_run_end_divergence`
+   - run-end `pending_proceeds` carry case 现会稳定冻结 `ledger[2].cash=0.0`、`ledger[2].pending_proceeds=120.0`、`ledger[2].available_cash=0.0` 与 `ledger[2].buying_power=120.0`，并显式证明即使 `summary/curve/fills` 仍 match，run-end cash state 也可能已经与 V1 settled-cash 口径分叉
+   - repo-local fixed shadow runner 这轮未再新增 helper，说明当前 structured ledger + evidence-check 合同已足以承载最小 cash-runtime divergence
+   - current fixed suite 因此已不再只覆盖 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` order-type runtime，也开始把 run-end `pending_proceeds` carry 这类更一般的 cash-runtime blind spot 收口成固定 intentional-divergence evidence
+   - 本轮 assessment 同时确认：suite-wide `ledger.cash` parity 暂不宜直接提升为固定合同，因为多条 current round-trip parity slice 仍会在 run-end proceeds carry 上分叉
+
+---
 
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 56 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` order-type runtime divergence / 39 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是重复已相对密集的 pure kind 与 higher-order multi-branch action 组合
+2. 当前 fixed shadow cases 已扩到 57 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / run-end `pending_proceeds` carry cash-runtime divergence / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` order-type runtime divergence / 39 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是重复已相对密集的 pure kind 与 higher-order multi-branch action 组合
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档
