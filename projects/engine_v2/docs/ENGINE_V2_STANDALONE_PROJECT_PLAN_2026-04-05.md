@@ -3137,3 +3137,65 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只把 same-day proceeds rotation 冻结为 execution parity，也开始在同一 portfolio slice 内冻结 run-end cash-runtime divergence
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 portfolio cash-runtime / ledger-runtime blind spot，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合
+
+
+### 2026-04-10 - shadow settlement-lag ledger runtime blind spot follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 58 个 case 扩到 59 个 case，新增：
+  - `legacy_next_open_settlement_lag_two_day_carry_divergence`
+- shadow case contract 这轮补了最小 case-level settlement-lag 配置：
+  - `ShadowCase.sell_cash_settlement_lag`
+  - case manifest `input_summary.sell_cash_settlement_lag`
+  - V2 `RunSpec.sell_cash_settlement_lag` 透传
+- settlement-lag two-day carry case 现冻结：
+  - `portfolio_shape = single_symbol_settlement_lag_runtime`
+  - `trade_pattern = settlement_lag_two_day_carry`
+  - `cash_shape = settlement_lag_two_day_carry`
+  - V2 `fills[1].metadata.pending_proceeds_after = 120.0`
+  - V2 `ledger[2].cash = 0.0`
+  - V2 `ledger[2].pending_proceeds = 120.0`
+  - V2 `ledger[2].available_cash = 0.0`
+  - V2 `ledger[2].buying_power = 120.0`
+  - V2 `ledger[3].pending_proceeds = 120.0`
+  - V2 `ledger[4].cash = 120.0`
+  - V2 `ledger[4].pending_proceeds = 0.0`
+  - V1 在相同切片上仍表现为 immediate settled cash
+  - 该 case 现显式证明：同一个 execution-parity round-trip slice 可以在多个中间 ledger row 上持续 cash-state divergence，并在更晚 settlement 日重新收敛
+- replace-gate assessment 这轮同步收口为：
+  - suite-wide `ledger.cash` parity 继续 deferred
+  - 当前 fixed evidence 已不再只有 run-end split，也开始覆盖 carry + convergence 这条更一般的 ledger-runtime 路径
+  - 当前更高收益的顺序，仍是继续用 case-local fixed evidence 把 portfolio / ledger runtime split 逐条冻结，而不是仓促把 `cash` 直接提升为全局 parity 合同
+- repo-local fixed shadow runner 这轮未新增 V1 bridge helper：
+  - V1 仍保留 immediate settled-cash 口径
+  - 新增的是 shadow case-level settlement-lag 透传与 evidence-check contract
+  - 说明 current structured ledger + intentional-divergence evidence contract 已足以承载这条 carry + convergence blind spot
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 59`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 17`
+  - intentional-divergence coverage 现已同时覆盖 single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、settlement-lag two-day carry + later settlement convergence、buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "settlement_lag or pending_proceeds or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_settlement_lag_runtime
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "settlement_lag or pending_proceeds or registry_is_stable or summarizes_coverage_contract"` -> `5 passed, 64 deselected, 138 warnings`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `69 passed, 138 warnings`
+- `python -m pytest projects/engine_v2/tests -q` -> `231 passed, 462 warnings`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.13s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_settlement_lag_runtime` -> 全 59 个 case `unexpected_diffs=0`，临时输出目录已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只冻结 run-end cash split，也开始冻结 settlement-lag carry 跨多个 ledger row 持续存在、随后再 settlement convergence 的路径
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 portfolio / ledger runtime blind spot 或真实 shadow diff 暴露的新 contract gap，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合

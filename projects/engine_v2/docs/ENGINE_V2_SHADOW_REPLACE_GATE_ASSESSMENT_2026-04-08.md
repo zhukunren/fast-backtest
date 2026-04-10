@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 58-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 59-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -29,9 +29,9 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 58`
+- `case_count = 59`
 - `expected_parity = 42`
-- `intentional_divergence = 16`
+- `intentional_divergence = 17`
 
 ### 2.1 parity 已覆盖
 
@@ -100,6 +100,7 @@
 - sell-side `DAY` not-marketable expiry
 - run-end `pending_proceeds` carry
 - multi-symbol same-day proceeds run-end cash split
+- settlement-lag two-day carry + later settlement convergence
 - `FOK` insufficient-depth full-or-kill expiry
 - later-bar `GTC` resting-limit cross
 
@@ -183,13 +184,14 @@
 50. 一个 sell-side `LIMIT + DAY` 订单在 next-open bid 仍低于 limit 时，是否会稳定表现为 `limit_not_reached`，并显式固定 `reference_price_source=bid_price` / `observed_price=9.5`，而不是沿 legacy open-price 路径错误成交
 51. 一个 run-end sell 在 final equity 仍与 V1 保持一致时，V2 是否会稳定把 proceeds 留在 `pending_proceeds`，同时把 `cash` / `available_cash` 保持为 `0`，而不是像 V1 一样直接表现为 settled cash
 52. 一个 multi-symbol same-day proceeds rotation 在 `summary / orders / fills` 仍和 V1 保持 parity 时，V2 是否仍会在 run end 把最终卖出 proceeds 留在 `pending_proceeds`，从而让同一 portfolio slice 同时表现为 execution parity 与 cash-runtime divergence
+53. 一个 two-day settlement lag round-trip 在 `summary / curve / orders / fills` 仍和 V1 保持 parity 时，V2 是否仍会在多个中间 ledger row 上把 proceeds 保留在 `pending_proceeds`，并在更晚 settlement 日重新并回 `cash`
 
 ### 3.2 还不能回答
 
 当前 fixed shadow 还不能稳定回答：
 
 1. 更一般的 portfolio / execution runtime，而不只是 39 个 fixed parity blind-spot slices
-2. 更完整的 cash-runtime matrix，而不只是当前两条 fixed evidence（single-symbol run-end `pending_proceeds` carry 与 multi-symbol same-day proceeds run-end cash split）；尤其 suite-wide `ledger.cash` parity 目前仍不能直接提升为固定合同
+2. 更完整的 cash-runtime matrix，而不只是当前三条 fixed evidence（single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split，以及 settlement-lag two-day carry + later settlement convergence）；尤其 suite-wide `ledger.cash` parity 目前仍不能直接提升为固定合同
 3. margin / short / borrow / locate / house-rule 级替换风险
 4. 更深的 terminal lineage target-resolution blind spot，尤其更复杂四段式或更高阶的 `future / incompatible / missing / unsupported` crossover，或超出当前 pure `future / missing / unsupported` 闭环之外的更一般 target-kind × action matrix 在 shadow 场景下的 replace gate
 5. forced-closeout / maintenance / house-buffer 组合状态空间
@@ -307,8 +309,8 @@
 
 1. 继续保持 `Phase 4` deferred
 2. fixed shadow 后续优先只补真正新增 blind spot 的 case，而不是继续机械扩 case 数量
-3. 当前 fixed shadow 已扩到 58 个 case，parity blind-spot slice 维持 39 类，intentional-divergence 也已同时覆盖 single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime；后续应继续优先“哪些 blind spot 仍没有 fixed evidence”，但重心应逐步转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复已相对密集的 terminal target-resolution 局部组合
-4. 当前不要急着把 `ledger.cash` 提升为 suite-wide expected-parity 合同；这轮 assessment 已显示多条 round-trip parity slice 仍会在 run-end proceeds carry 上分叉，而现在 even multi-symbol same-day proceeds parity slice 也会在 run-end cash state 上分叉，更高收益的顺序仍是先把最小 cash-runtime divergence 冻成 fixed evidence，再决定哪些 cash 字段值得全局进入 parity contract
+3. 当前 fixed shadow 已扩到 59 个 case，parity blind-spot slice 维持 39 类，intentional-divergence 也已同时覆盖 single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、settlement-lag two-day carry + later settlement convergence、buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime；后续应继续优先“哪些 blind spot 仍没有 fixed evidence”，但重心应逐步转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复已相对密集的 terminal target-resolution 局部组合
+4. 当前不要急着把 `ledger.cash` 提升为 suite-wide expected-parity 合同；这轮 assessment 已显示多条 round-trip parity slice 不仅会在 run-end proceeds carry 上分叉，也会在 settlement-lag carry 的中间 ledger row 上分叉，而后续又可能在 settlement 日重新收敛，更高收益的顺序仍是先把最小 cash-runtime divergence / convergence 路径冻成 fixed evidence，再决定哪些 cash 字段值得全局进入 parity contract
 4. 在 fixed shadow 边界足够清晰后，再决定是否写更正式的 adapter gate / rollout gate 文档
 
 ---

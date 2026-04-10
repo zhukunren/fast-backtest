@@ -83,6 +83,7 @@ class ShadowCase:
     cash_shape: str = "full_fill"
     fixed_orders: tuple[Order, ...] = ()
     max_volume_fraction: float = 1.0
+    sell_cash_settlement_lag: int = 1
 
     def __post_init__(self) -> None:
         if self.comparison_type not in {"expected_parity", "intentional_divergence"}:
@@ -102,6 +103,8 @@ class ShadowCase:
                 raise ValueError(f"ShadowCase.{name} must be a non-empty string.")
         if float(self.max_volume_fraction) <= 0:
             raise ValueError("ShadowCase.max_volume_fraction must be positive.")
+        if int(self.sell_cash_settlement_lag) < 0:
+            raise ValueError("ShadowCase.sell_cash_settlement_lag must be non-negative.")
         for order in self.fixed_orders:
             if order.symbol not in self.symbols:
                 raise ValueError(
@@ -221,6 +224,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_neutral_orderbook_round_trip_parity": _case_legacy_next_open_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_pending_proceeds_carry_at_run_end_divergence": _case_legacy_next_open_pending_proceeds_carry_at_run_end_divergence(),
         "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
+        "legacy_next_open_settlement_lag_two_day_carry_divergence": _case_legacy_next_open_settlement_lag_two_day_carry_divergence(),
         "legacy_next_open_sell_position_limit_round_trip_parity": _case_legacy_next_open_sell_position_limit_round_trip_parity(),
         "legacy_next_open_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_sell_bid_depth_round_trip_divergence(),
         "legacy_next_open_sell_volume_cap_round_trip_divergence": _case_legacy_next_open_sell_volume_cap_round_trip_divergence(),
@@ -3646,6 +3650,119 @@ def _case_legacy_next_open_pending_proceeds_carry_at_run_end_divergence() -> Sha
     )
 
 
+def _case_legacy_next_open_settlement_lag_two_day_carry_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_settlement_lag_two_day_carry_divergence",
+        title="Legacy next-open settlement lag two-day carry divergence",
+        description=(
+            "Single-symbol fixed-order round-trip where V2 should carry the sell proceeds across two later ledger rows "
+            "before settling them back into cash, while the repo-local V1 fixed bridge still reports immediate settled cash."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=100.0,
+        portfolio_shape="single_symbol_settlement_lag_runtime",
+        trade_pattern="settlement_lag_two_day_carry",
+        cash_shape="settlement_lag_two_day_carry",
+        sell_cash_settlement_lag=2,
+        expectation=ShadowExpectation(
+            reason_code="settlement_lag_two_day_carry",
+            summary=(
+                "V2 should carry sell proceeds in pending_proceeds across two later ledger rows before settlement, "
+                "while V1 still reports the same amount as settled cash immediately."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="fills[1].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=120.0,
+                    explanation="The sell fill should leave its proceeds in pending_proceeds right after execution.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[2].cash",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="On the sell execution day, settlement lag should keep cash at zero.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[2].pending_proceeds",
+                    comparison="equals",
+                    expected=120.0,
+                    explanation="On the sell execution day, the proceeds should remain pending instead of settling immediately.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[2].available_cash",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="Available cash should stay zero while the proceeds are still pending.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[2].buying_power",
+                    comparison="equals",
+                    expected=120.0,
+                    explanation="Buying power should still recognize the pending proceeds on the sell execution day.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[3].pending_proceeds",
+                    comparison="equals",
+                    expected=120.0,
+                    explanation="The proceeds should still be pending on the next ledger row before settlement is released.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].cash",
+                    comparison="equals",
+                    expected=120.0,
+                    explanation="The settlement day should bring the pending proceeds back into settled cash.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].pending_proceeds",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="Pending proceeds should fully clear on the settlement day.",
+                ),
+            ),
+        ),
+        fixed_orders=(
+            Order(
+                order_id="settlement-lag-buy-a",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                reason="shadow_settlement_lag_buy",
+                metadata={"order_sequence": 1},
+            ),
+            Order(
+                order_id="settlement-lag-sell-a",
+                trade_date="2024-01-03",
+                symbol="AAA.SZ",
+                side=ExecutionSide.SELL,
+                quantity=10.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.DAY,
+                reason="shadow_settlement_lag_sell",
+                metadata={"order_sequence": 1},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(
+                    ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]
+                ),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0, 12.0, 12.0, 12.0],
+                "high": [10.0, 10.0, 12.0, 12.0, 12.0],
+                "low": [10.0, 10.0, 12.0, 12.0, 12.0],
+                "close": [10.0, 10.0, 12.0, 12.0, 12.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", "", "", ""],
+                "score": [0.0, 0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
 def _case_legacy_next_open_depth_vwap_hold_divergence() -> ShadowCase:
     return ShadowCase(
         case_id="legacy_next_open_depth_vwap_hold_divergence",
@@ -4680,6 +4797,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
             "replace_request_count": int(replace_request_count),
             "modify_request_count": int(modify_request_count),
             "max_volume_fraction": float(case.max_volume_fraction),
+            "sell_cash_settlement_lag": int(case.sell_cash_settlement_lag),
             "row_count": int(len(normalized)),
             "signal_count": int(normalized["direction"].astype(str).str.strip().ne("").sum()),
             "start_date": str(dates.min().date()),
@@ -6142,6 +6260,7 @@ def _build_v2_request(*, case: ShadowCase) -> EngineRequest:
             frequency=Frequency.DAILY,
             execution_timing=ExecutionTiming.NEXT_OPEN,
             initial_cash=case.initial_capital,
+            sell_cash_settlement_lag=int(case.sell_cash_settlement_lag),
         ),
         strategy=strategy,
         market_data=MarketDataBundle(
