@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 50-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 52-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -29,9 +29,9 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 50`
+- `case_count = 52`
 - `expected_parity = 42`
-- `intentional_divergence = 8`
+- `intentional_divergence = 10`
 
 ### 2.1 parity 已覆盖
 
@@ -94,6 +94,8 @@
 - sell-side open-only volume-cap partial fill
 - sell-side zero-volume rejection
 - sell-side bid-depth VWAP
+- `FOK` insufficient-depth full-or-kill expiry
+- later-bar `GTC` resting-limit cross
 
 这说明 V2 当前已经不再只是“可能和 V1 不一样”，而是能把一批关键差异固定为：
 
@@ -167,6 +169,8 @@
 42. post-cancel terminal branch 之后，更晚再来的 `modify` request 如果指向一个真实存在、同 side、且本次还未引入的 future pending GTC order，是否也会稳定表现为 `future_target`
 43. post-cancel terminal branch 之后，更晚再来的 `cancel` request 如果指向一个同时满足 future / unsupported / incompatible 的 target，是否也会稳定优先表现为 `unsupported_target`
 44. post-cancel terminal branch 之后，更晚再来的 `modify` request 如果指向一个同时满足 future / unsupported / incompatible 的 target，是否也会稳定优先表现为 `unsupported_target`
+45. 一个 `FOK` 买单在 next-open ask depth 不足以整单成交时，是否会稳定表现为“整单不成交 + `fok_expired` rejection”，而不是退化成 legacy partial fill
+46. 一个 `LIMIT + GTC` 买单在首个 execution bar 未触发时，是否会稳定保持 resting，直到后续 bar 真正 cross limit 才成交，并把 later-bar fill date / price / attempt count 固定到结构化 runtime evidence
 
 ### 3.2 还不能回答
 
@@ -242,6 +246,8 @@
 - GTC multi-replace-chain parity
 - GTC modify-then-replace-same-day parity
 - GTC replace-modify-residual parity
+- `FOK` full-or-kill expiry runtime divergence
+- later-bar `GTC` resting-limit cross runtime divergence
 
 但这不代表 portfolio runtime、margin-level、house-rule-level 的替换风险已经被收口。
 
@@ -282,7 +288,7 @@
 
 1. 继续保持 `Phase 4` deferred
 2. fixed shadow 后续优先只补真正新增 blind spot 的 case，而不是继续机械扩 case 数量
-3. 当前最小 blind-spot parity slice 已补到 same-day proceeds / cash-chain partial fill / rank competition / shared liquidity queue / sell-side position-limit / GTC resting priority / GTC replace priority reset / GTC cancel acknowledged / GTC modify in place / GTC modify-then-replace-same-day / GTC modify-replace-cancel-same-day / GTC replace-modify-residual / GTC replace-modify-cancel-residual / GTC replace-cancel-stale-root-rejected / GTC replace-cancel-stale-root-replace-rejected / GTC replace-cancel-incompatible-stale-root-replace-rejected / GTC post-cancel-future-target-cancel-rejected / GTC post-cancel-future-target-modify-rejected / GTC post-cancel-future-target-replace-rejected / GTC post-cancel-future-unsupported-target-cancel-rejected / GTC post-cancel-future-incompatible-target-replace-rejected / GTC post-cancel-future-incompatible-target-modify-rejected / GTC post-cancel-future-unsupported-incompatible-target-cancel-rejected / GTC post-cancel-future-unsupported-incompatible-target-modify-rejected / GTC post-cancel-future-unsupported-incompatible-target-replace-rejected / GTC post-cancel-missing-target-cancel-rejected / GTC post-cancel-missing-target-modify-rejected / GTC post-cancel-missing-target-replace-rejected / GTC post-cancel-unsupported-target-cancel-rejected / GTC post-cancel-unsupported-target-modify-rejected / GTC post-cancel-unsupported-target-replace-rejected / GTC replace-modify-cancel-inactive-leaf-rejected / GTC replace-modify-cancel-inactive-leaf-replace-rejected / GTC replace-then-cancel-new-leaf / GTC multi-modify-then-cancel / GTC stale-cancel-ignored / GTC stale-competing-replace-ignored / GTC stale-modify-ignored / GTC multi-replace-chain 三十九类；后续应继续优先“哪些 blind spot 仍没有 fixed evidence”，并把 terminal lineage 后更高阶 multi-branch 组合的 action invariance 先收口，再评估是否还有超出当前 pure `future / missing / unsupported` 闭环之外的 target-kind × action blind spot，而不是重复已经冻结的局部 precedence / action 组合
+3. 当前 fixed shadow 已扩到 52 个 case，parity blind-spot slice 维持 39 类，intentional-divergence 也已同时覆盖 buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 `FOK` / later-bar `GTC` 的 order-type / TIF runtime；后续应继续优先“哪些 blind spot 仍没有 fixed evidence”，但重心应逐步转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复已相对密集的 terminal target-resolution 局部组合
 4. 在 fixed shadow 边界足够清晰后，再决定是否写更正式的 adapter gate / rollout gate 文档
 
 ---

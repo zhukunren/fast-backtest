@@ -206,7 +206,9 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_gtc_stale_cancel_ignored_parity": _case_legacy_next_open_gtc_stale_cancel_ignored_parity(),
         "legacy_next_open_gtc_stale_competing_replace_ignored_parity": _case_legacy_next_open_gtc_stale_competing_replace_ignored_parity(),
         "legacy_next_open_gtc_stale_modify_ignored_parity": _case_legacy_next_open_gtc_stale_modify_ignored_parity(),
+        "legacy_next_open_fok_insufficient_depth_divergence": _case_legacy_next_open_fok_insufficient_depth_divergence(),
         "legacy_next_open_hold": _case_legacy_next_open_hold(),
+        "legacy_next_open_limit_gtc_later_bar_cross_divergence": _case_legacy_next_open_limit_gtc_later_bar_cross_divergence(),
         "legacy_next_open_multi_order_cash_chain_partial_fill_parity": _case_legacy_next_open_multi_order_cash_chain_partial_fill_parity(),
         "legacy_next_open_shared_bar_liquidity_queue_parity": _case_legacy_next_open_shared_bar_liquidity_queue_parity(),
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
@@ -3937,6 +3939,163 @@ def _case_legacy_next_open_sell_zero_volume_round_trip_divergence() -> ShadowCas
                 "volume": [1_000.0, 1_000.0, 1_000.0, 0.0, 1_000.0],
                 "direction": ["buy", "", "sell", "", ""],
                 "score": [1.0, 0.0, 0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_fok_insufficient_depth_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_fok_insufficient_depth_divergence",
+        title="Legacy next-open FOK insufficient-depth divergence",
+        description=(
+            "Single-symbol fixed-order slice where V2 should kill a FOK buy when full next-open ask depth is "
+            "unavailable, while the repo-local V1 fixed bridge still follows the legacy fill path."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=1_000.0,
+        portfolio_shape="single_symbol_fok_insufficient_depth",
+        trade_pattern="fok_insufficient_depth",
+        orderbook_shape="fok_multi_level_ask_depth",
+        cash_shape="fok_full_or_kill",
+        expectation=ShadowExpectation(
+            reason_code="fok_insufficient_depth",
+            summary="V2 should reject a FOK order when full ask depth is unavailable while V1 still records a legacy buy fill.",
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="rejections[0].reason_code",
+                    comparison="equals",
+                    expected="fok_expired",
+                    explanation="The runtime divergence should surface as a fill-or-kill expiry rejection in V2.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="summary.fill_count",
+                    comparison="equals",
+                    expected=0,
+                    explanation="A valid FOK divergence should leave V2 with no fill at all.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.time_in_force",
+                    comparison="equals",
+                    expected="fok",
+                    explanation="The rejection must come from FOK handling, not a generic DAY-order path.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.max_fillable_quantity",
+                    comparison="equals",
+                    expected=4.0,
+                    explanation="The failure should explicitly show that only 4 shares were fillable on the next bar.",
+                ),
+            ),
+        ),
+        fixed_orders=(
+            Order(
+                order_id="buy-fok-depth",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=5.0,
+                order_type=OrderType.MARKET,
+                tif=TimeInForce.FOK,
+                reason="shadow_fok_depth",
+                metadata={"order_sequence": 1},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0],
+                "high": [10.0, 10.1],
+                "low": [10.0, 9.8],
+                "close": [10.0, 10.0],
+                "volume": [1_000.0, 10.0],
+                "direction": ["", ""],
+                "score": [0.0, 0.0],
+                "ask_price_1": [10.0, 10.0],
+                "ask_volume_1": [1_000.0, 3.0],
+                "ask_price_2": [10.0, 10.1],
+                "ask_volume_2": [1_000.0, 1.0],
+                "bid_price_1": [10.0, 9.8],
+                "bid_volume_1": [1_000.0, 10.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_limit_gtc_later_bar_cross_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_limit_gtc_later_bar_cross_divergence",
+        title="Legacy next-open limit-GTC later-bar-cross divergence",
+        description=(
+            "Single-symbol fixed-order slice where V2 should keep a limit GTC resting until a later bar finally "
+            "crosses, while the repo-local V1 fixed bridge still follows the earlier legacy fill path."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=1_000.0,
+        portfolio_shape="single_symbol_limit_gtc_later_bar_cross",
+        trade_pattern="limit_gtc_later_bar_cross",
+        orderbook_shape="later_bar_limit_cross",
+        cash_shape="full_fill",
+        expectation=ShadowExpectation(
+            reason_code="later_bar_gtc_limit_cross",
+            summary="V2 should keep the limit GTC resting until a later bar crosses, while V1 still buys on the earlier legacy next-open path.",
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="fills[0].trade_date",
+                    comparison="equals",
+                    expected="2024-01-04",
+                    explanation="The V2 fill should only appear on the later bar that actually crosses the limit.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.is_resting_order",
+                    comparison="equals",
+                    expected=True,
+                    explanation="The later-bar fill must come from a resting GTC order rather than a same-bar DAY order.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.execution_attempt_count",
+                    comparison="equals",
+                    expected=2,
+                    explanation="The divergence only makes sense if V2 really attempted the order on two bars.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].price",
+                    comparison="equals",
+                    expected=9.5,
+                    explanation="The later cross should freeze the ask-side execution price from the bar that finally trades.",
+                ),
+            ),
+        ),
+        fixed_orders=(
+            Order(
+                order_id="buy-limit-gtc",
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=ExecutionSide.BUY,
+                quantity=10.0,
+                order_type=OrderType.LIMIT,
+                tif=TimeInForce.GTC,
+                limit_price=10.0,
+                reason="shadow_limit_gtc_later_bar",
+                metadata={"order_sequence": 1},
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0, 10.0],
+                "high": [10.0, 10.0, 10.0],
+                "low": [10.0, 10.0, 9.5],
+                "close": [10.0, 10.0, 9.5],
+                "volume": [1_000.0, 1_000.0, 1_000.0],
+                "direction": ["", "", ""],
+                "score": [0.0, 0.0, 0.0],
+                "ask_price": [10.0, 10.5, 9.5],
+                "bid_price": [10.0, 9.9, 9.3],
+                "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                "bid_volume": [1_000.0, 1_000.0, 1_000.0],
             }
         ),
     )
