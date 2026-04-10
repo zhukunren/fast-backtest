@@ -219,6 +219,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_order_cash_chain_partial_fill_parity": _case_legacy_next_open_multi_order_cash_chain_partial_fill_parity(),
         "legacy_next_open_shared_bar_liquidity_queue_parity": _case_legacy_next_open_shared_bar_liquidity_queue_parity(),
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
+        "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settlement_mix_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settlement_mix_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity": _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity(),
         "legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_settlement_lag_runtime_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_settlement_lag_runtime_divergence(),
@@ -3458,6 +3459,154 @@ def _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity() ->
                 "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0],
                 "direction": ["buy", "sell", "", "", "", "buy", "sell", ""],
                 "score": [10.0, 10.0, 0.0, 0.0, 0.0, 9.0, 9.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settlement_mix_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settlement_mix_divergence",
+        title="Legacy next-open multi-symbol same-day proceeds partial-reuse settlement-mix divergence",
+        description=(
+            "Two-symbol rotation slice where V2 should still fund the same-execution-date BBB entry from pending "
+            "proceeds, but only partially reuse the AAA sell proceeds so later settlement produces an intermediate "
+            "ledger row with both settled cash and a remaining pending_proceeds bucket before final convergence."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=1_000.0,
+        top_n=1,
+        portfolio_shape="multi_symbol_topn_rotation",
+        trade_pattern="same_day_proceeds_partial_reuse_settlement_mix",
+        cash_shape="same_day_proceeds_partial_reuse_settlement_mix",
+        sell_cash_settlement_lag=2,
+        expectation=ShadowExpectation(
+            reason_code="same_day_proceeds_partial_reuse_settlement_mix",
+            summary=(
+                "V2 should reuse same-day proceeds during the AAA -> BBB rotation, leave a 100.0 pending bucket "
+                "after the partial BBB entry, then show an intermediate mixed row with settled cash plus remaining "
+                "pending_proceeds before the final settlement date converges."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="fills[2].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=1_000.0,
+                    explanation="BBB buy should still see the full AAA sell proceeds as pending before partial reuse.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[2].metadata.buying_power_before",
+                    comparison="equals",
+                    expected=1_000.0,
+                    explanation="Buying power should expose the full same-day proceeds before the BBB entry executes.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[2].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="Partial reuse should leave 100.0 of the AAA proceeds pending after the BBB buy.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[3].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="The BBB exit should start with the leftover 100.0 pending bucket still carried forward.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[3].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=1_090.0,
+                    explanation="The BBB exit should add 990.0 of new proceeds on top of the 100.0 still pending.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[3].cash",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="On the BBB exit day, both proceeds buckets should still be fully pending.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[3].pending_proceeds",
+                    comparison="equals",
+                    expected=1_090.0,
+                    explanation="The BBB exit day should carry the combined 1090.0 in pending proceeds.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].cash",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="The older leftover bucket should settle first and reappear as cash on the mixed row.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].pending_proceeds",
+                    comparison="equals",
+                    expected=990.0,
+                    explanation="The newer BBB exit bucket should still remain pending on the mixed row.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].available_cash",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="Available cash should expose only the settled 100.0 while the rest is still pending.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].buying_power",
+                    comparison="equals",
+                    expected=1_090.0,
+                    explanation="Buying power should still see both the settled cash and the still-pending proceeds.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[5].cash",
+                    comparison="equals",
+                    expected=1_090.0,
+                    explanation="The final settlement day should converge the remaining BBB proceeds into cash.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[5].pending_proceeds",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="Pending proceeds should fully clear on the final settlement row.",
+                ),
+            ),
+        ),
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(
+                    [
+                        "2024-01-02",
+                        "2024-01-03",
+                        "2024-01-04",
+                        "2024-01-05",
+                        "2024-01-08",
+                        "2024-01-09",
+                        "2024-01-02",
+                        "2024-01-03",
+                        "2024-01-04",
+                        "2024-01-05",
+                        "2024-01-08",
+                        "2024-01-09",
+                    ]
+                ),
+                "stock_code": [
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                ],
+                "open": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 300.0, 300.0, 300.0, 330.0, 330.0, 330.0],
+                "high": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 300.0, 300.0, 300.0, 330.0, 330.0, 330.0],
+                "low": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 300.0, 300.0, 300.0, 330.0, 330.0, 330.0],
+                "close": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 300.0, 300.0, 300.0, 330.0, 330.0, 330.0],
+                "volume": [1_000.0] * 12,
+                "direction": ["buy", "sell", "", "", "", "", "", "buy", "sell", "", "", ""],
+                "score": [10.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.0, 9.0, 0.0, 0.0, 0.0],
             }
         ),
     )
