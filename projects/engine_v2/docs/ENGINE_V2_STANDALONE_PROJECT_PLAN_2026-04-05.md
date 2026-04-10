@@ -2974,3 +2974,58 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只冻结 `FOK` / `GTC` order-type runtime，也开始冻结 buy/sell 两侧 `IOC` side-specific ask/bid marketability contract
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 blind spot，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合
+
+
+### 2026-04-10 - shadow DAY limit runtime blind spots follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 54 个 case 扩到 56 个 case，新增：
+  - `legacy_next_open_limit_day_buy_not_marketable_divergence`
+  - `legacy_next_open_limit_day_sell_not_marketable_divergence`
+- buy-side `DAY` not-marketable case 现冻结：
+  - `portfolio_shape = single_symbol_limit_day_buy_not_marketable`
+  - `trade_pattern = limit_day_buy_not_marketable`
+  - V1 仍按 legacy open-price 路径记录 buy fill，而 V2 `fills` 为空
+  - V2 `rejections[0].reason_code` 稳定为 `limit_not_reached`
+  - V2 `rejections[0].metadata.reference_price_source` 稳定为 `ask_price`
+  - V2 `rejections[0].metadata.observed_price` 稳定为 `10.5`
+  - 该 case 现显式证明：buy-side `DAY` 的 marketability contract 必须看 ask，而不是 legacy `open`
+- sell-side `DAY` not-marketable case 现冻结：
+  - `portfolio_shape = single_symbol_limit_day_sell_not_marketable`
+  - `trade_pattern = limit_day_sell_not_marketable`
+  - V1 仍按 legacy open-price 路径记录 sell fill，而 V2 只保留 seed buy fill 并输出 `limit_not_reached`
+  - V2 `rejections[0].metadata.reference_price_source` 稳定为 `bid_price`
+  - V2 `rejections[0].metadata.observed_price` 稳定为 `9.5`
+  - 该 case 现显式证明：sell-side `DAY` 的 marketability contract 必须看 bid，而不是 legacy `open`
+- repo-local fixed-order V1 bridge 这轮未再新增 helper：
+  - 现有 fixed shadow runner / structured diff contract 已足以承载这两类 `DAY` runtime divergence
+  - 说明 replace-gate 的 fixed evidence 现已把最小 `DAY / IOC / FOK / GTC` order-type / TIF runtime contract 都推进到结构化冻结状态
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 56`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 14`
+  - intentional-divergence coverage 现已同时覆盖 buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "day_ or limit_day or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_day_limit_runtime
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "day_ or limit_day or registry_is_stable or summarizes_coverage_contract"` -> `7 passed, 59 deselected, 132 warnings`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `66 passed, 132 warnings`
+- `python -m pytest projects/engine_v2/tests -q` -> `228 passed, 456 warnings`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.14s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_day_limit_runtime` -> 全 56 个 case `unexpected_diffs=0`，临时输出目录已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只冻结 `IOC` / `FOK` / `GTC` order-type runtime，也开始冻结 buy/sell 两侧 `DAY` side-specific ask/bid marketability contract
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 blind spot，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合

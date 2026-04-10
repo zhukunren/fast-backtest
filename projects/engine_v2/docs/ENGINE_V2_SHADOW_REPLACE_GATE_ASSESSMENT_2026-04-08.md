@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 54-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 56-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -29,9 +29,9 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 54`
+- `case_count = 56`
 - `expected_parity = 42`
-- `intentional_divergence = 12`
+- `intentional_divergence = 14`
 
 ### 2.1 parity 已覆盖
 
@@ -96,6 +96,8 @@
 - sell-side bid-depth VWAP
 - buy-side `IOC` not-marketable expiry
 - sell-side `IOC` not-marketable expiry
+- buy-side `DAY` not-marketable expiry
+- sell-side `DAY` not-marketable expiry
 - `FOK` insufficient-depth full-or-kill expiry
 - later-bar `GTC` resting-limit cross
 
@@ -175,6 +177,8 @@
 46. 一个 sell-side `LIMIT + IOC` 订单在 next-open bid 仍低于 limit 时，是否会稳定表现为 `ioc_expired`，并显式固定 `reference_price_source=bid_price` / `observed_price`，而不是沿 legacy open-price 路径错误成交
 47. 一个 `FOK` 买单在 next-open ask depth 不足以整单成交时，是否会稳定表现为“整单不成交 + `fok_expired` rejection”，而不是退化成 legacy partial fill
 48. 一个 `LIMIT + GTC` 买单在首个 execution bar 未触发时，是否会稳定保持 resting，直到后续 bar 真正 cross limit 才成交，并把 later-bar fill date / price / attempt count 固定到结构化 runtime evidence
+49. 一个 buy-side `LIMIT + DAY` 订单在 next-open ask 仍高于 limit 时，是否会稳定表现为 `limit_not_reached`，并显式固定 `reference_price_source=ask_price` / `observed_price=10.5`，而不是沿 legacy open-price 路径错误成交
+50. 一个 sell-side `LIMIT + DAY` 订单在 next-open bid 仍低于 limit 时，是否会稳定表现为 `limit_not_reached`，并显式固定 `reference_price_source=bid_price` / `observed_price=9.5`，而不是沿 legacy open-price 路径错误成交
 
 ### 3.2 还不能回答
 
@@ -252,6 +256,8 @@
 - GTC replace-modify-residual parity
 - buy-side `IOC` immediate expiry runtime divergence
 - sell-side `IOC` immediate expiry runtime divergence
+- buy-side `DAY` immediate expiry runtime divergence
+- sell-side `DAY` immediate expiry runtime divergence
 - `FOK` full-or-kill expiry runtime divergence
 - later-bar `GTC` resting-limit cross runtime divergence
 
@@ -294,7 +300,7 @@
 
 1. 继续保持 `Phase 4` deferred
 2. fixed shadow 后续优先只补真正新增 blind spot 的 case，而不是继续机械扩 case 数量
-3. 当前 fixed shadow 已扩到 54 个 case，parity blind-spot slice 维持 39 类，intentional-divergence 也已同时覆盖 buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime；后续应继续优先“哪些 blind spot 仍没有 fixed evidence”，但重心应逐步转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复已相对密集的 terminal target-resolution 局部组合
+3. 当前 fixed shadow 已扩到 56 个 case，parity blind-spot slice 维持 39 类，intentional-divergence 也已同时覆盖 buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime；后续应继续优先“哪些 blind spot 仍没有 fixed evidence”，但重心应逐步转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复已相对密集的 terminal target-resolution 局部组合
 4. 在 fixed shadow 边界足够清晰后，再决定是否写更正式的 adapter gate / rollout gate 文档
 
 ---
