@@ -1390,11 +1390,20 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - 本轮 assessment 同时确认：suite-wide `ledger.cash` parity 暂不宜直接提升为固定合同，因为多条 current round-trip parity slice 仍会在 run-end proceeds carry 上分叉
 
 ---
+54. **fixed shadow portfolio cash-runtime follow-up（本轮完成）**
+   - fixed shadow cases 现已从 57 个扩到 58 个，新增：
+     - `legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence`
+   - multi-symbol same-day proceeds run-end carry case 现会稳定冻结 `fills[2].metadata.pending_proceeds_before=1000.0`、`fills[2].metadata.buying_power_before=1000.0`、`fills[3].metadata.pending_proceeds_after=1200.0`，以及 `ledger[3].cash=0.0`、`ledger[3].pending_proceeds=1200.0`、`ledger[3].available_cash=0.0` 与 `ledger[3].buying_power=1200.0`
+   - 同一 portfolio slice 现能显式证明：`legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity` 仍保持 execution parity，但 complementary cash-runtime case 会在相同 rotation 上冻结 run-end settled-cash vs pending-proceeds split
+   - repo-local fixed shadow runner 这轮未再新增 helper，说明当前 structured ledger + evidence-check 合同已足以承载 portfolio-level same-day proceeds cash-runtime divergence
+   - current fixed suite 因此已不再只把 same-day proceeds blind spot 冻结为“rotation parity”，也开始把该 slice 内部的 run-end cash-state split 收口成固定 intentional-divergence evidence
+
+---
 
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 57 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / run-end `pending_proceeds` carry cash-runtime divergence / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` order-type runtime divergence / 39 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是重复已相对密集的 pure kind 与 higher-order multi-branch action 组合
+2. 当前 fixed shadow cases 已扩到 58 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / single-symbol run-end `pending_proceeds` carry cash-runtime divergence / multi-symbol same-day proceeds run-end cash split / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` order-type runtime divergence / 39 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是重复已相对密集的 pure kind 与 higher-order multi-branch action 组合
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档

@@ -217,6 +217,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_shared_bar_liquidity_queue_parity": _case_legacy_next_open_shared_bar_liquidity_queue_parity(),
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
         "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity": _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity(),
+        "legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence(),
         "legacy_next_open_neutral_orderbook_round_trip_parity": _case_legacy_next_open_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_pending_proceeds_carry_at_run_end_divergence": _case_legacy_next_open_pending_proceeds_carry_at_run_end_divergence(),
         "legacy_next_open_round_trip": _case_legacy_next_open_round_trip(),
@@ -3421,6 +3422,108 @@ def _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity() ->
         portfolio_shape="multi_symbol_topn_rotation",
         trade_pattern="round_trip",
         cash_shape="same_day_proceeds_reuse",
+        frame=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(
+                    [
+                        "2024-01-02",
+                        "2024-01-03",
+                        "2024-01-04",
+                        "2024-01-05",
+                        "2024-01-02",
+                        "2024-01-03",
+                        "2024-01-04",
+                        "2024-01-05",
+                    ]
+                ),
+                "stock_code": [
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "AAA.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                    "BBB.SZ",
+                ],
+                "open": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0],
+                "high": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0],
+                "low": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0],
+                "close": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 120.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "sell", "", "", "", "buy", "sell", ""],
+                "score": [10.0, 10.0, 0.0, 0.0, 0.0, 9.0, 9.0, 0.0],
+            }
+        ),
+    )
+
+
+def _case_legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence() -> ShadowCase:
+    return ShadowCase(
+        case_id="legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence",
+        title="Legacy next-open multi-symbol same-day proceeds run-end carry divergence",
+        description=(
+            "Two-symbol rotation slice where V2 should still reuse pending proceeds to fund the same-execution-date "
+            "BBB entry, but finish with the terminal BBB exit carried as pending_proceeds at run end while the "
+            "repo-local V1 broker bridge still reports settled cash."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=1_000.0,
+        top_n=1,
+        portfolio_shape="multi_symbol_topn_rotation",
+        trade_pattern="same_day_proceeds_run_end_carry",
+        cash_shape="same_day_proceeds_run_end_carry",
+        expectation=ShadowExpectation(
+            reason_code="same_day_proceeds_run_end_carry",
+            summary=(
+                "V2 should keep same-day proceeds reusable via buying_power during the rotation, then carry the "
+                "final BBB sell proceeds as pending_proceeds at run end while V1 still reports settled cash."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="fills[2].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=1_000.0,
+                    explanation="BBB buy should consume same-day proceeds that remain visible as pending_proceeds.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[2].metadata.buying_power_before",
+                    comparison="equals",
+                    expected=1_000.0,
+                    explanation="Buying power should expose the carried same-day proceeds before the BBB entry executes.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[3].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=1_200.0,
+                    explanation="The final BBB exit should leave its proceeds in pending_proceeds instead of settled cash.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[3].cash",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="Run-end pending proceeds should keep V2 cash at zero on the final ledger row.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[3].pending_proceeds",
+                    comparison="equals",
+                    expected=1_200.0,
+                    explanation="The final ledger row should carry the BBB exit proceeds in pending_proceeds.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[3].available_cash",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="Run-end pending proceeds should not leak into available_cash before settlement.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[3].buying_power",
+                    comparison="equals",
+                    expected=1_200.0,
+                    explanation="Buying power should still recognize the carried pending proceeds at run end.",
+                ),
+            ),
+        ),
         frame=pd.DataFrame(
             {
                 "trade_date": pd.to_datetime(

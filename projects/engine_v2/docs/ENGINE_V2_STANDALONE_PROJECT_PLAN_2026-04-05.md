@@ -3081,3 +3081,59 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只冻结 orderbook / liquidity / order-type runtime，也开始冻结最小 run-end cash runtime divergence
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 cash-runtime / portfolio surface 或真实 shadow diff 暴露的新 blind spot，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合
+
+
+### 2026-04-10 - shadow portfolio cash runtime blind spot follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 57 个 case 扩到 58 个 case，新增：
+  - `legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence`
+- multi-symbol same-day proceeds run-end carry case 现冻结：
+  - `portfolio_shape = multi_symbol_topn_rotation`
+  - `trade_pattern = same_day_proceeds_run_end_carry`
+  - `cash_shape = same_day_proceeds_run_end_carry`
+  - V2 `fills[2].metadata.pending_proceeds_before` 稳定为 `1000.0`
+  - V2 `fills[2].metadata.buying_power_before` 稳定为 `1000.0`
+  - V1 仍把 final `BBB` sell proceeds 直接表现为 `cash=1200.0`
+  - V2 在相同 `end_equity=1200.0` 下，稳定表现为 `cash=0.0`
+  - V2 `fills[3].metadata.pending_proceeds_after` 稳定为 `1200.0`
+  - V2 `ledger[3].pending_proceeds` 稳定为 `1200.0`
+  - V2 `ledger[3].available_cash` 稳定为 `0.0`
+  - V2 `ledger[3].buying_power` 稳定为 `1200.0`
+  - 该 case 现显式证明：同一个 multi-symbol same-day proceeds rotation slice 可以同时表现为 execution parity 与 run-end cash-runtime divergence
+- replace-gate assessment 这轮同步收口为：
+  - suite-wide `ledger.cash` parity 继续 deferred
+  - current same-day proceeds parity case 仍不能直接推出 cash parity
+  - 当前更高收益的顺序，是继续用 case-local fixed evidence 把 portfolio cash-runtime split 逐条冻结，而不是仓促把 `cash` 直接提升为全局 parity 合同
+- repo-local fixed shadow runner 这轮未再新增 bridge helper：
+  - 现有 structured ledger + intentional-divergence evidence contract 已足以承载这条 portfolio cash-runtime blind spot
+  - 说明 replace-gate 现已不只覆盖单-symbol run-end carry，也开始在真实 portfolio rotation slice 上区分 execution parity 与 cash-runtime divergence
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 58`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 16`
+  - intentional-divergence coverage 现已同时覆盖 single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "same_day_proceeds or pending_proceeds or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_portfolio_cash_runtime
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "same_day_proceeds or pending_proceeds or registry_is_stable or summarizes_coverage_contract"` -> `5 passed, 63 deselected, 136 warnings`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `68 passed, 136 warnings`
+- `python -m pytest projects/engine_v2/tests -q` -> `230 passed, 460 warnings`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.11s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_portfolio_cash_runtime` -> 全 58 个 case `unexpected_diffs=0`，临时输出目录已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只把 same-day proceeds rotation 冻结为 execution parity，也开始在同一 portfolio slice 内冻结 run-end cash-runtime divergence
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 portfolio cash-runtime / ledger-runtime blind spot，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合
