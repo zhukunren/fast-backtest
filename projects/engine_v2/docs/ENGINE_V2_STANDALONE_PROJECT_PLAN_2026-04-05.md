@@ -3322,3 +3322,65 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只在 portfolio slice 上冻结 pure pending carry，也开始冻结 staggered settlement 下的 mixed `cash + pending_proceeds` runtime split
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 portfolio / ledger runtime blind spot 或真实 shadow diff 暴露的新 contract gap，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合
+
+
+### 2026-04-11 - shadow portfolio mixed-source reentry blind spot follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 61 个 case 扩到 62 个 case，新增：
+  - `legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence`
+- multi-symbol same-day proceeds partial-reuse mixed-source reentry case 现冻结：
+  - `portfolio_shape = multi_symbol_topn_rotation`
+  - `trade_pattern = same_day_proceeds_partial_reuse_mixed_source_reentry`
+  - `cash_shape = same_day_proceeds_partial_reuse_mixed_source_reentry`
+  - `sell_cash_settlement_lag = 2`
+  - V2 `fills[2].metadata.pending_proceeds_after = 100.0`
+  - V2 `fills[3].metadata.pending_proceeds_after = 1090.0`
+  - V2 `fills[4].metadata.settled_cash_before = 100.0`
+  - V2 `fills[4].metadata.available_cash_before = 100.0`
+  - V2 `fills[4].metadata.pending_proceeds_before = 990.0`
+  - V2 `fills[4].metadata.buying_power_before = 1090.0`
+  - V2 `fills[4].metadata.settled_cash_after = 0.0`
+  - V2 `fills[4].metadata.pending_proceeds_after = 0.0`
+  - V2 `fills[5].metadata.pending_proceeds_after = 1090.0`
+  - V2 `ledger[7].cash = 1090.0`
+  - V2 `ledger[7].pending_proceeds = 0.0`
+  - V1 在同一切片上则不会显式暴露这条 fill-time funding path，而是继续把 later re-entry 看成普通 settled-cash 再买入
+  - 该 case 现显式证明：同一个 multi-symbol same-day proceeds partial-reuse slice 即使在 post-fill end-state 上重新看起来与 V1 对齐，V2 仍会在更晚的买单前暴露 `settled_cash + pending_proceeds` 的 mixed funding source
+- replace-gate assessment 这轮同步收口为：
+  - suite-wide `ledger.cash` parity 继续 deferred
+  - current fixed evidence 已不再只覆盖 static mixed row，也开始覆盖后续买单真实消费 mixed funding source 的 fill-time path
+  - 当前更高收益的顺序，仍是继续用 case-local fixed evidence 把 portfolio / ledger runtime split 与 funding-path divergence 逐条冻结，而不是仓促把 `cash` 直接提升为全局 parity 合同
+- repo-local fixed shadow runner 这轮未新增 bridge helper：
+  - 继续沿用现有 `ShadowCase.sell_cash_settlement_lag` 透传
+  - 继续沿用 current structured fills / ledger / intentional-divergence evidence contract
+  - 说明现有 shadow contract 已足以承载这条 portfolio mixed-source reentry runtime blind spot
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 62`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 20`
+  - intentional-divergence coverage 现已同时覆盖 single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、single-symbol settlement-lag two-day carry + later settlement convergence、portfolio same-day proceeds settlement-lag runtime divergence + final convergence、portfolio partial-reuse settlement-mix divergence + final convergence、portfolio partial-reuse mixed-source reentry divergence + final convergence、buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "same_day_proceeds or settlement_lag or pending_proceeds or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_portfolio_mixed_source_reentry
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "same_day_proceeds or settlement_lag or pending_proceeds or registry_is_stable or summarizes_coverage_contract"` -> `9 passed, 63 deselected, 144 warnings`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `72 passed, 144 warnings`
+- `python -m pytest projects/engine_v2/tests -q` -> `234 passed, 468 warnings`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.21s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_portfolio_mixed_source_reentry` -> 全 62 个 case `unexpected_diffs=0`，临时输出目录已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只在 portfolio slice 上冻结 static mixed `cash + pending_proceeds` row，也开始冻结后续买单真实消费 mixed funding source 的 fill-time divergence
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 portfolio / funding-path runtime blind spot 或真实 shadow diff 暴露的新 contract gap，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合

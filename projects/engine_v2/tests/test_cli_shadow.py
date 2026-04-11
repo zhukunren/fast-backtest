@@ -67,6 +67,7 @@ def test_shadow_case_registry_is_stable() -> None:
         "legacy_next_open_limit_ioc_sell_not_marketable_divergence",
         "legacy_next_open_multi_order_cash_chain_partial_fill_parity",
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity",
+        "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence",
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settlement_mix_divergence",
         "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity",
         "legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence",
@@ -155,21 +156,21 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
 
     assert artifacts.case_ids == list_shadow_case_ids()
     assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
-    assert manifest["summary"]["case_count"] == 61
+    assert manifest["summary"]["case_count"] == 62
     assert manifest["summary"]["case_status_counts"] == {
         "expected_parity_verified": 42,
-        "intentional_divergence_verified": 19,
+        "intentional_divergence_verified": 20,
     }
     assert manifest["summary"]["comparison_status_counts"] == {
-        "verified": 61,
+        "verified": 62,
     }
     assert manifest["summary"]["comparison_type_counts"] == {
         "expected_parity": 42,
-        "intentional_divergence": 19,
+        "intentional_divergence": 20,
     }
     assert manifest["summary"]["intentional_divergence_status_counts"] == {
         "not_applicable": 42,
-        "verified": 19,
+        "verified": 20,
     }
     assert manifest["summary"]["intentional_divergence_reason_counts"] == {
         "ask_spread_cash_limit": 1,
@@ -183,6 +184,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "open_only_volume_cap": 1,
         "orderbook_depth_vwap": 1,
         "run_end_pending_proceeds_carry": 1,
+        "same_day_proceeds_partial_reuse_mixed_source_reentry": 1,
         "same_day_proceeds_partial_reuse_settlement_mix": 1,
         "same_day_proceeds_run_end_carry": 1,
         "same_day_proceeds_settlement_lag_runtime": 1,
@@ -199,7 +201,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "multi_order_same_day_cash_chain": 1,
         "multi_order_shared_bar_liquidity_queue": 1,
         "multi_symbol_rank_competition": 1,
-        "multi_symbol_topn_rotation": 4,
+        "multi_symbol_topn_rotation": 5,
         "single_symbol": 11,
         "single_symbol_fok_insufficient_depth": 1,
         "single_symbol_gtc_cancel_ack": 1,
@@ -289,6 +291,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "limit_ioc_sell_not_marketable": 1,
         "round_trip": 9,
         "run_end_pending_proceeds_carry": 1,
+        "same_day_proceeds_partial_reuse_mixed_source_reentry": 1,
         "same_day_proceeds_partial_reuse_settlement_mix": 1,
         "same_day_proceeds_run_end_carry": 1,
         "same_day_proceeds_settlement_lag_runtime": 1,
@@ -302,6 +305,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "ioc_immediate_cancel": 2,
         "run_end_pending_proceeds_carry": 1,
         "same_day_cash_chain_partial_fill": 1,
+        "same_day_proceeds_partial_reuse_mixed_source_reentry": 1,
         "same_day_proceeds_partial_reuse_settlement_mix": 1,
         "same_day_proceeds_reuse": 1,
         "same_day_proceeds_run_end_carry": 1,
@@ -319,7 +323,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "later_bar_limit_cross": 1,
         "multi_level_ask_depth_vwap": 1,
         "neutral_bid_ask": 1,
-        "open_only": 37,
+        "open_only": 38,
         "open_only_volume_cap": 10,
         "sell_bid_depth_vwap": 1,
         "sell_open_only_volume_cap": 1,
@@ -372,6 +376,62 @@ def test_multi_symbol_same_day_proceeds_case_freezes_portfolio_parity_and_pendin
     assert v2_result["fills"][2]["metadata"]["buying_power_before"] == pytest.approx(1000.0)
     assert v1_result["summary"]["end_equity"] == pytest.approx(1200.0)
     assert v2_result["summary"]["end_equity"] == pytest.approx(1200.0)
+
+
+def test_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence_freezes_hidden_funding_path_before_later_convergence(
+    tmp_path,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"]["status"] == "verified"
+    assert manifest["coverage"]["portfolio_shape"] == "multi_symbol_topn_rotation"
+    assert manifest["coverage"]["trade_pattern"] == "same_day_proceeds_partial_reuse_mixed_source_reentry"
+    assert manifest["coverage"]["cash_shape"] == "same_day_proceeds_partial_reuse_mixed_source_reentry"
+    assert manifest["input_summary"]["sell_cash_settlement_lag"] == 2
+    assert manifest["input_summary"]["symbols"] == ["AAA.SZ", "BBB.SZ", "CCC.SZ"]
+    assert manifest["input_summary"]["symbol_count"] == 3
+    assert manifest["input_summary"]["top_n"] == 1
+    assert [row["symbol"] for row in v1_result["fills"]] == ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ", "CCC.SZ", "CCC.SZ"]
+    assert [row["side"] for row in v1_result["fills"]] == ["buy", "sell", "buy", "sell", "buy", "sell"]
+    assert [row["symbol"] for row in v2_result["fills"]] == ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ", "CCC.SZ", "CCC.SZ"]
+    assert [row["side"] for row in v2_result["fills"]] == ["buy", "sell", "buy", "sell", "buy", "sell"]
+    assert v2_result["fills"][2]["metadata"]["pending_proceeds_after"] == pytest.approx(100.0)
+    assert v2_result["fills"][3]["metadata"]["pending_proceeds_after"] == pytest.approx(1090.0)
+    assert v2_result["fills"][4]["metadata"]["settled_cash_before"] == pytest.approx(100.0)
+    assert v2_result["fills"][4]["metadata"]["available_cash_before"] == pytest.approx(100.0)
+    assert v2_result["fills"][4]["metadata"]["pending_proceeds_before"] == pytest.approx(990.0)
+    assert v2_result["fills"][4]["metadata"]["buying_power_before"] == pytest.approx(1090.0)
+    assert v2_result["fills"][4]["metadata"]["settled_cash_after"] == pytest.approx(0.0)
+    assert v2_result["fills"][4]["metadata"]["pending_proceeds_after"] == pytest.approx(0.0)
+    assert v2_result["fills"][5]["metadata"]["pending_proceeds_after"] == pytest.approx(1090.0)
+    assert v1_result["summary"]["end_equity"] == pytest.approx(1090.0)
+    assert v2_result["summary"]["end_equity"] == pytest.approx(1090.0)
+    assert v1_result["ledger"][4]["cash"] == pytest.approx(0.0)
+    assert v1_result["ledger"][4]["market_value_long"] == pytest.approx(1090.0)
+    assert v2_result["ledger"][4]["cash"] == pytest.approx(0.0)
+    assert v2_result["ledger"][4]["market_value_long"] == pytest.approx(1090.0)
+    assert v2_result["ledger"][7]["cash"] == pytest.approx(1090.0)
+    assert v2_result["ledger"][7]["pending_proceeds"] == pytest.approx(0.0)
+    assert diff["sections"]["summary"]["category"] == "intentional_divergence"
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["curve"]["category"] == "intentional_divergence"
+    assert diff["sections"]["curve"]["status"] == "match"
+    assert diff["sections"]["orders"]["category"] == "intentional_divergence"
+    assert diff["sections"]["orders"]["status"] == "match"
+    assert diff["sections"]["fills"]["category"] == "intentional_divergence"
+    assert diff["sections"]["fills"]["status"] == "match"
+    assert diff["sections"]["ledger"]["category"] == "intentional_divergence"
+    assert diff["sections"]["ledger"]["status"] == "match"
 
 
 def test_multi_symbol_same_day_proceeds_partial_reuse_settlement_mix_divergence_freezes_mixed_cash_and_pending_runtime_row(
