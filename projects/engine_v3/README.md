@@ -1,0 +1,44 @@
+# Engine V3 Standalone Project
+
+`projects/engine_v3/` is the planned standalone V3 research-engine track.
+
+Status:
+- Scaffold plus Phase 1 contract skeleton; no production runtime code is wired in yet
+- Phase 0 starts with freezing a real benchmark suite before any kernel work
+- V3 is intentionally independent from the current V1 mainline and the V2 execution-engine track
+
+V3 goal:
+- Build a benchmark-first, high-throughput research engine for large-scale factor/strategy search
+- Keep AI strategy generation under template/IR constraints instead of free-form engine code generation
+- Route only shortlisted candidates into an execution-aware validator (`V2` first, `V1` only as temporary bridge where needed)
+
+Planned layout:
+
+```text
+projects/engine_v3/
+  pyproject.toml
+  README.md
+  docs/
+  benchmarks/
+  src/engine_v3/
+  tests/
+```
+
+Current implemented surface:
+- `projects/engine_v3/benchmarks/specs/` - frozen workload / dataset manifests
+- `projects/engine_v3/benchmarks/reports/` - first environment and V1 baseline reports
+- `projects/engine_v3/src/engine_v3/api/` - minimal public contracts (`StrategyIR`, `ResearchRequest`, `ResearchResult`)
+- `projects/engine_v3/tests/` - minimal contract tests
+
+Recommended reading order:
+1. `projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md`
+2. `projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md`
+3. `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md`
+4. `projects/engine_v3/docs/ENGINE_V3_STANDALONE_PROJECT_PLAN_2026-04-11.md`
+5. `projects/engine_v3/docs/README.md`
+
+Current implementation boundary:
+- Do not couple V3 to the current `main.py` / V1 run chain
+- Do not use V3 as a drop-in replacement before the benchmark suite, contract tests, and validation bridge are in place
+- Do not let free-form AI-generated Python bypass the V3 template/IR compiler path
+- Every V3 implementation round must follow `doc first -> implement -> update progress -> update indexes -> then next round`

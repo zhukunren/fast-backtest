@@ -1,0 +1,31 @@
+# Engine V3 Docs
+
+本目录存放 V3 独立子项目自己的总规划、流程规则、benchmark 规范与后续轮次实施文档。
+
+当前阅读顺序：
+
+1. `projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md` - V3 总体规划单点：目标、架构、Phase、当前边界
+2. `projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md` - V3 硬性推进规则：每轮必须先文档、按文档实施、回写进度、更新索引后才能进入下一轮
+3. `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md` - Phase 0 benchmark 冻结规范：工作负载、数据快照、指标、验收口径
+4. `projects/engine_v3/docs/ENGINE_V3_PHASE1_CONTRACTS_SKELETON_PLAN_2026-04-11.md` - 当前轮次实施文档：定义最小 `StrategyIR / ResearchRequest / ResearchResult` contract skeleton
+5. `projects/engine_v3/docs/ENGINE_V3_PHASE0_BASELINE_SAMPLING_PLAN_2026-04-11.md` - 已完成轮次记录：冻结首批正式环境信息与 W1/W3 的 V1 baseline
+6. `projects/engine_v3/docs/ENGINE_V3_PHASE0_MANIFEST_FREEZE_PLAN_2026-04-11.md` - 更早轮次记录：把 benchmark 规范落成 manifest、目录骨架与负控说明
+7. `projects/engine_v3/docs/ENGINE_V3_STANDALONE_PROJECT_PLAN_2026-04-11.md` - V3 详细项目计划与架构分层说明
+8. `projects/engine_v3/README.md` - V3 子项目总览、边界与目录结构
+
+当前生效文档：
+
+- 总规划单点：`projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md`
+- 流程规则单点：`projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md`
+- benchmark 规范单点：`projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md`
+- 当前轮次实施单点：`projects/engine_v3/docs/ENGINE_V3_PHASE1_CONTRACTS_SKELETON_PLAN_2026-04-11.md`
+
+说明：
+
+- V3 当前不是主项目默认执行链，也不是 V2 的替代品。
+- V3 的第一优先级不是写内核，而是冻结真实主战场 benchmark，避免再次在缺乏目标负载的情况下空转优化。
+- V3 研究引擎和 V2 执行引擎是分工关系：V3 负责高吞吐搜索，V2 负责执行真实性验证。
+- 在 V3 中，AI 策略默认应生成模板/DSL/IR，而不是直接生成自由回测主逻辑。
+- 从现在起，任何 V3 新一轮实施都必须先新增/更新轮次实施文档，并在结束后同步更新本索引，才允许进入下一轮。
+- 当前轮次的目标是冻结最小 contract surface，而不是提前写 data plane / compiler / kernel。
+- 上一轮已产出 `projects/engine_v3/benchmarks/reports/environment_2026-04-11.json` 与 `projects/engine_v3/benchmarks/reports/v1_baseline_2026-04-11.json`。

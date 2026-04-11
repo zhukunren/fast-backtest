@@ -1,0 +1,64 @@
+{
+  "generated_at": "2026-04-11T23:22:01+08:00",
+  "report_kind": "environment",
+  "benchmark_phase": "phase0",
+  "hostname": "\u6211\u7684ThinkBook",
+  "platform": {
+    "system": "Windows",
+    "release": "11",
+    "version": "10.0.26200",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+    "platform": "Windows-11-10.0.26200-SP0"
+  },
+  "python": {
+    "version": "3.12.5",
+    "implementation": "CPython",
+    "executable": "C:\\Users\\11705\\AppData\\Local\\Programs\\Python\\Python312\\python.exe"
+  },
+  "hardware": {
+    "cpu_count_logical": 24,
+    "memory_load_pct": 73,
+    "total_phys_bytes": 16873545728,
+    "total_phys_gib": 15.715,
+    "avail_phys_bytes": 4489310208,
+    "avail_phys_gib": 4.181
+  },
+  "packages": {
+    "numpy": "1.26.4",
+    "pandas": "2.3.1",
+    "joblib": "1.5.1",
+    "pytest": "8.4.1"
+  },
+  "git": {
+    "commit": "560063a5b12d48dd9ac37da9402a887d66a0e981",
+    "branch": "perf/p2-roadmap",
+    "describe": "560063a-dirty",
+    "dirty": true,
+    "status_line_count": 18,
+    "status_sample": [
+      " M README.md",
+      " M ai/iteration_engine.py",
+      " M app/__init__.py",
+      " M backtest/allocation/allocator.py",
+      " M backtest/portfolio_runner.py",
+      " M docs/README.md",
+      " M docs/architecture/CURRENT_ARCHITECTURE.md",
+      " M docs/architecture/README.md",
+      " M docs/handbook.md",
+      " M main.py",
+      " M tests/test_ai_client_factory.py",
+      " M tests/test_app_entrypoint.py",
+      " M tests/test_cli_entrypoints.py",
+      " M tests/test_run_modes.py",
+      " M tools/research_limitup_gene_pullback_board_top2.py",
+      "?? docs/architecture/V1_CLI_EXIT_CODE_PLAN_2026-04-08.md",
+      "?? projects/engine_v3/",
+      "?? strategies/generated/openclaw_demo_alpha.py"
+    ]
+  },
+  "notes": [
+    "Environment frozen while repo worktree is dirty; use this as an initial benchmark anchor, not a release-grade baseline.",
+    "Phase 0 baseline sampling used MULTI_STRATEGY_PRELOAD=0 after preload mode exposed instability in the current V1 path."
+  ]
+}
