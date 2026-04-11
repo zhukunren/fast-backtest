@@ -3661,3 +3661,63 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只在 portfolio slice 上冻结“later buy 会不会消费 mixed funding source”“pending buckets 会不会按 release-order 被消费”“partial mixed-source buy 会不会先消费 settled cash”“同日第二个更晚 buy 会不会继承前序 buy 已改写后的 funding state”，也开始冻结“真实 `TopNEqualWeightPortfolioPolicy` 生成路径上的第二笔同日 later buy 会不会继承前序 buy 已改写后的 funding state”
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 portfolio / execution runtime matrix blind spot 或真实 shadow diff 暴露的新 contract gap，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合
+
+
+### 2026-04-12 - shadow legacy trade_function input blind spot follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 66 个 case 扩到 67 个 case，新增：
+  - `legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence`
+- shadow harness 现补上最小 legacy `trade_function(df)` 输入支持：
+  - `ShadowCase` 新增 `legacy_trade_function`
+  - V1 broker bridge 与 V2 request 现共用 adapter-aware signal helper
+  - manifest 现显式冻结 `signal_input_mode` / `raw_signal_count` / `signal_count`
+- 新 case 现稳定冻结：
+  - `signal_input_mode = legacy_trade_function`
+  - `raw_signal_count = 0`
+  - `signal_count = 8`
+  - raw frame 不再预写 `direction/score`，而是由 per-symbol legacy `trade_function(df)` 输出信号后，经 `LegacySignalAdapter` 注入 fallback symbol 并驱动 V1/V2
+  - V2 `fills[4].metadata.settled_cash_before = 100.0`
+  - V2 `fills[4].metadata.pending_proceeds_before = 990.0`
+  - V2 `fills[4].metadata.pending_proceeds_after = 590.0`
+  - V2 `fills[5].metadata.settled_cash_before = 0.0`
+  - V2 `fills[5].metadata.pending_proceeds_before = 590.0`
+  - V2 `fills[5].metadata.buying_power_before = 590.0`
+  - V2 `fills[5].metadata.pending_proceeds_after = 90.0`
+  - V2 `ledger[4].cash = 0.0`
+  - V2 `ledger[4].pending_proceeds = 90.0`
+  - V2 `ledger[7].cash = 1090.0`
+  - V2 `ledger[7].pending_proceeds = 0.0`
+- repo-local V1 broker bridge 这轮新增最小 broker 专用 overlay helper：
+  - broker 所吃的 `price_frames` 不再依赖 raw frame 预写 `direction/score`
+  - 而是回投 adapter-generated effective signals
+  - 因此同一 funding-chain blind spot 现能在真实 legacy 输入路径下继续稳定暴露
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 67`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 25`
+  - `intentional_divergence_reason_counts.topn_same_day_multi_order_funding_chain = 2`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or topn_same_day_funding_chain or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_input
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or topn_same_day_funding_chain or registry_is_stable or summarizes_coverage_contract"` -> `4 passed, 73 deselected, 154 warnings in 22.55s`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `77 passed, 154 warnings in 44.12s`
+- `python -m pytest projects/engine_v2/tests -q` -> `239 passed, 478 warnings in 44.61s`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.12s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_input` -> 全 67 个 case `unexpected_diffs=0`，临时输出目录已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只冻结“policy-generated top_n second buy 会不会继承前序 buy 已改写后的 funding state”，也开始冻结“即使输入来自真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 路径，这条 blind spot 是否仍稳定成立”
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 portfolio / execution runtime matrix blind spot 或真实 shadow diff 暴露的新 contract gap，而不是提前滑向主项目 adapter / IO 接入

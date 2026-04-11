@@ -82,6 +82,7 @@ class ShadowCase:
     orderbook_shape: str = "open_only"
     cash_shape: str = "full_fill"
     fixed_orders: tuple[Order, ...] = ()
+    legacy_trade_function: Any | None = None
     max_volume_fraction: float = 1.0
     sell_cash_settlement_lag: int = 1
 
@@ -105,6 +106,8 @@ class ShadowCase:
             raise ValueError("ShadowCase.max_volume_fraction must be positive.")
         if int(self.sell_cash_settlement_lag) < 0:
             raise ValueError("ShadowCase.sell_cash_settlement_lag must be non-negative.")
+        if self.uses_fixed_orders and self.legacy_trade_function is not None:
+            raise ValueError("ShadowCase.legacy_trade_function is unsupported when fixed_orders are provided.")
         for order in self.fixed_orders:
             if order.symbol not in self.symbols:
                 raise ValueError(
@@ -122,6 +125,10 @@ class ShadowCase:
     @property
     def uses_fixed_orders(self) -> bool:
         return len(self.fixed_orders) > 0
+
+    @property
+    def uses_legacy_trade_function(self) -> bool:
+        return self.legacy_trade_function is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +228,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_shared_bar_liquidity_queue_parity": _case_legacy_next_open_shared_bar_liquidity_queue_parity(),
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
         "legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence(),
+        "legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence(),
@@ -3967,6 +3975,221 @@ def _case_legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence()
     )
 
 
+def _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence() -> ShadowCase:
+    trade_dates = [
+        "2024-01-02",
+        "2024-01-03",
+        "2024-01-04",
+        "2024-01-05",
+        "2024-01-08",
+        "2024-01-09",
+        "2024-01-10",
+        "2024-01-11",
+    ]
+    price_map = {
+        "AAA.SZ": [100.0] * len(trade_dates),
+        "BBB.SZ": [300.0, 300.0, 300.0, 330.0, 330.0, 330.0, 330.0, 330.0],
+        "CCC.SZ": [500.0] * len(trade_dates),
+        "DDD.SZ": [100.0] * len(trade_dates),
+    }
+    signal_map = {
+        ("AAA.SZ", "2024-01-02"): "buy",
+        ("AAA.SZ", "2024-01-03"): "sell",
+        ("BBB.SZ", "2024-01-03"): "buy",
+        ("BBB.SZ", "2024-01-04"): "sell",
+        ("CCC.SZ", "2024-01-05"): "buy",
+        ("DDD.SZ", "2024-01-05"): "buy",
+        ("CCC.SZ", "2024-01-08"): "sell",
+        ("DDD.SZ", "2024-01-08"): "sell",
+    }
+    score_map = {
+        ("AAA.SZ", "2024-01-02"): 10.0,
+        ("AAA.SZ", "2024-01-03"): 10.0,
+        ("BBB.SZ", "2024-01-03"): 9.0,
+        ("BBB.SZ", "2024-01-04"): 9.0,
+        ("CCC.SZ", "2024-01-05"): 8.0,
+        ("DDD.SZ", "2024-01-05"): 7.0,
+        ("CCC.SZ", "2024-01-08"): 8.0,
+        ("DDD.SZ", "2024-01-08"): 7.0,
+    }
+
+    def legacy_trade_function(frame: pd.DataFrame) -> pd.DataFrame:
+        signals = frame.loc[
+            frame["legacy_direction_hint"].astype(str).str.strip().ne(""),
+            ["trade_date", "legacy_direction_hint", "legacy_score_hint"],
+        ].copy()
+        signals = signals.rename(
+            columns={
+                "legacy_direction_hint": "direction",
+                "legacy_score_hint": "score",
+            }
+        )
+        return signals.reset_index(drop=True)
+
+    frame_rows: list[dict[str, Any]] = []
+    for symbol in ("AAA.SZ", "BBB.SZ", "CCC.SZ", "DDD.SZ"):
+        for trade_date, price in zip(trade_dates, price_map[symbol]):
+            frame_rows.append(
+                {
+                    "trade_date": trade_date,
+                    "stock_code": symbol,
+                    "open": price,
+                    "high": price,
+                    "low": price,
+                    "close": price,
+                    "volume": 1_000.0,
+                    "direction": "",
+                    "score": 0.0,
+                    "legacy_direction_hint": signal_map.get((symbol, trade_date), ""),
+                    "legacy_score_hint": score_map.get((symbol, trade_date), 0.0),
+                }
+            )
+    return ShadowCase(
+        case_id="legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence",
+        title="Legacy next-open multi-symbol trade-function top_n same-day funding-chain divergence",
+        description=(
+            "Four-symbol top_n=2 slice where raw shadow input no longer pre-writes direction rows; instead a real "
+            "legacy trade_function emits per-symbol signal rows and omits stock_code so LegacySignalAdapter must "
+            "inject fallback symbols before the second same-day DDD buy inherits the mutated funding state left by "
+            "the earlier CCC buy."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=1_000.0,
+        top_n=2,
+        portfolio_shape="multi_symbol_topn_same_day_funding_chain",
+        trade_pattern="topn_same_day_multi_order_funding_chain",
+        cash_shape="topn_same_day_multi_order_funding_chain",
+        sell_cash_settlement_lag=2,
+        legacy_trade_function=legacy_trade_function,
+        expectation=ShadowExpectation(
+            reason_code="topn_same_day_multi_order_funding_chain",
+            summary=(
+                "V2 should preserve same-day funding-chain continuity even when the top_n orders come from a real "
+                "legacy trade_function adapter path: after the earlier CCC buy consumes the settled-cash slice and "
+                "part of the pending bucket, the later DDD buy on the same execution date should inherit only the "
+                "residual pending state before the final settlement rows converge again."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="fills[2].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=1_000.0,
+                    explanation="BBB buy should start from the full AAA proceeds carried as pending buying power.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[2].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="BBB buy should leave 100.0 of the AAA proceeds pending after partial reuse.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[3].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="BBB exit should begin with the leftover AAA bucket still pending.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[3].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=1_090.0,
+                    explanation="BBB exit should stack 990.0 of fresh proceeds on top of the older 100.0 bucket.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.settled_cash_before",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="Before the CCC buy, the older leftover bucket should already have settled into cash.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.available_cash_before",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="Before the CCC buy, only the settled 100.0 should be available cash.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=990.0,
+                    explanation="Before the CCC buy, the newer BBB exit proceeds should still be pending.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.buying_power_before",
+                    comparison="equals",
+                    expected=1_090.0,
+                    explanation="CCC buy should see the mixed funding source as 100.0 cash plus 990.0 pending proceeds.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.settled_cash_after",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="CCC buy should fully consume the settled-cash slice first.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=590.0,
+                    explanation="CCC buy should leave only the residual pending proceeds for the later DDD buy.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[5].metadata.settled_cash_before",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="DDD buy should not regain any settled cash after the earlier CCC buy mutates the chain.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[5].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=590.0,
+                    explanation="DDD buy should inherit the residual pending state left by the earlier CCC buy.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[5].metadata.buying_power_before",
+                    comparison="equals",
+                    expected=590.0,
+                    explanation="DDD buy should see only the chain-mutated buying power, not the original 1090.0.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[5].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=90.0,
+                    explanation="DDD buy should leave 90.0 of the mixed-source chain pending after consuming 500.0.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].cash",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="The execution-day ledger row should show no settled cash left after both buys execute.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].pending_proceeds",
+                    comparison="equals",
+                    expected=90.0,
+                    explanation="The execution-day ledger row should carry only the residual 90.0 pending bucket.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].buying_power",
+                    comparison="equals",
+                    expected=90.0,
+                    explanation="Buying power should collapse to the residual pending bucket after the two same-day buys.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[7].cash",
+                    comparison="equals",
+                    expected=1_090.0,
+                    explanation="The final settlement row should converge all proceeds back into settled cash.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[7].pending_proceeds",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="Pending proceeds should fully clear on the final settlement row.",
+                ),
+            ),
+        ),
+        frame=pd.DataFrame(frame_rows),
+    )
+
+
 def _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence() -> ShadowCase:
     return ShadowCase(
         case_id="legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence",
@@ -6575,6 +6798,7 @@ def _case_legacy_next_open_limit_ioc_sell_not_marketable_divergence() -> ShadowC
 
 def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path) -> dict[str, Any]:
     normalized = _normalize_shadow_frame(case.frame)
+    effective_signal_df = _build_shadow_signal_df(case)
     dates = normalized["trade_date"]
     gtc_order_count = sum(1 for order in case.fixed_orders if order.tif is TimeInForce.GTC)
     control_request_count = sum(
@@ -6589,6 +6813,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
     cancel_request_count = sum(1 for order in case.fixed_orders if order.cancel_target_order_id is not None)
     replace_request_count = sum(1 for order in case.fixed_orders if order.replace_target_order_id is not None)
     modify_request_count = sum(1 for order in case.fixed_orders if order.modify_target_order_id is not None)
+    raw_signal_count = int(normalized["direction"].astype(str).str.strip().ne("").sum())
     return {
         "case_id": case.case_id,
         "title": case.title,
@@ -6605,6 +6830,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
             "symbol_count": int(len(case.symbols)),
             "top_n": int(case.top_n),
             "uses_fixed_orders": bool(case.uses_fixed_orders),
+            "signal_input_mode": _resolve_shadow_signal_input_mode(case),
             "fixed_order_count": int(len(case.fixed_orders)),
             "gtc_order_count": int(gtc_order_count),
             "control_request_count": int(control_request_count),
@@ -6614,10 +6840,11 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
             "max_volume_fraction": float(case.max_volume_fraction),
             "sell_cash_settlement_lag": int(case.sell_cash_settlement_lag),
             "row_count": int(len(normalized)),
-            "signal_count": int(normalized["direction"].astype(str).str.strip().ne("").sum()),
+            "raw_signal_count": int(raw_signal_count),
+            "signal_count": int(len(effective_signal_df)),
             "start_date": str(dates.min().date()),
             "end_date": str(dates.max().date()),
-            "directions": tuple(str(value).strip().lower() for value in normalized["direction"]),
+            "directions": tuple(str(value).strip().lower() for value in effective_signal_df["direction"].tolist()),
         },
     }
 
@@ -6658,10 +6885,136 @@ def _build_shadow_calendar_dates(case: ShadowCase) -> tuple[str, ...]:
     return tuple(normalized["trade_date"].dt.strftime("%Y-%m-%d").drop_duplicates().tolist())
 
 
+def _resolve_shadow_signal_input_mode(case: ShadowCase) -> str:
+    if case.uses_fixed_orders:
+        return "fixed_orders"
+    if case.uses_legacy_trade_function:
+        return "legacy_trade_function"
+    return "annotated_frame"
+
+
+def _identity_legacy_trade_function(frame: pd.DataFrame) -> pd.DataFrame:
+    return frame
+
+
+def _build_shadow_run_spec(case: ShadowCase) -> RunSpec:
+    calendar_dates = _build_shadow_calendar_dates(case)
+    start_date = case.run_spec_start_date or calendar_dates[0]
+    end_date = case.run_spec_end_date or calendar_dates[-1]
+    return RunSpec(
+        start_date=start_date,
+        end_date=end_date,
+        universe=case.symbols,
+        benchmark=None,
+        frequency=Frequency.DAILY,
+        execution_timing=ExecutionTiming.NEXT_OPEN,
+        initial_cash=case.initial_capital,
+        sell_cash_settlement_lag=int(case.sell_cash_settlement_lag),
+    )
+
+
+def _build_shadow_market_data(case: ShadowCase) -> MarketDataBundle:
+    return MarketDataBundle(
+        prices=PricePanel(frames=_build_shadow_price_frames(case)),
+        calendar=TradingCalendar(_build_shadow_calendar_dates(case)),
+    )
+
+
+def _build_shadow_signal_adapter(case: ShadowCase) -> LegacySignalAdapter:
+    return LegacySignalAdapter(
+        legacy_strategy=(
+            case.legacy_trade_function
+            if case.uses_legacy_trade_function
+            else _identity_legacy_trade_function
+        )
+    )
+
+
+def _resolve_shadow_signal_direction(intent: Any) -> str:
+    metadata = getattr(intent, "metadata", {})
+    if isinstance(metadata, Mapping):
+        legacy_direction = str(metadata.get("legacy_direction") or "").strip().lower()
+        if legacy_direction in {"buy", "sell"}:
+            return legacy_direction
+
+    side = getattr(intent, "side", None)
+    side_value = getattr(side, "value", side)
+    normalized_side = str(side_value or "").strip().lower()
+    if normalized_side == "long":
+        return "buy"
+    if normalized_side == "exit_long":
+        return "sell"
+    if normalized_side in {"buy", "sell"}:
+        return normalized_side
+    raise ValueError(f"Unsupported shadow signal intent side={side!r}.")
+
+
 def _build_shadow_signal_df(case: ShadowCase) -> pd.DataFrame:
+    if case.uses_fixed_orders:
+        return pd.DataFrame(columns=["trade_date", "stock_code", "direction", "score"])
+
+    adapter = _build_shadow_signal_adapter(case)
+    intents = adapter.generate_intents(
+        run_spec=_build_shadow_run_spec(case),
+        market_data=_build_shadow_market_data(case),
+    )
+    signal_rows = [
+        {
+            "trade_date": pd.Timestamp(intent.trade_date),
+            "stock_code": str(intent.symbol),
+            "direction": _resolve_shadow_signal_direction(intent),
+            "score": float(intent.score),
+        }
+        for intent in intents
+    ]
+    if not signal_rows:
+        return pd.DataFrame(columns=["trade_date", "stock_code", "direction", "score"])
+    return pd.DataFrame(signal_rows).sort_values(
+        ["trade_date", "stock_code"],
+        kind="mergesort",
+    ).reset_index(drop=True)
+
+
+def _build_shadow_broker_price_frames(
+    case: ShadowCase,
+    *,
+    signal_df: pd.DataFrame | None = None,
+) -> dict[str, pd.DataFrame]:
     normalized = _normalize_shadow_frame(case.frame)
-    signals = normalized.loc[normalized["direction"].astype(str).str.strip().ne(""), ["trade_date", "stock_code", "direction", "score"]].copy()
-    return signals.reset_index(drop=True)
+    if case.uses_fixed_orders:
+        return _build_shadow_price_frames(case)
+
+    effective_signal_df = signal_df if signal_df is not None else _build_shadow_signal_df(case)
+    direction_map: dict[tuple[pd.Timestamp, str], str] = {}
+    score_map: dict[tuple[pd.Timestamp, str], float] = {}
+    for row in effective_signal_df.to_dict(orient="records"):
+        key = (
+            pd.Timestamp(row["trade_date"]).normalize(),
+            str(row["stock_code"]).strip(),
+        )
+        direction_map[key] = str(row["direction"]).strip().lower()
+        score_map[key] = float(row["score"])
+
+    broker_frame = normalized.copy()
+    direction_values: list[str] = []
+    score_values: list[float] = []
+    for row in broker_frame.to_dict(orient="records"):
+        key = (
+            pd.Timestamp(row["trade_date"]).normalize(),
+            str(row["stock_code"]).strip(),
+        )
+        direction_values.append(direction_map.get(key, ""))
+        score_values.append(score_map.get(key, 0.0))
+    broker_frame["direction"] = direction_values
+    broker_frame["score"] = score_values
+
+    frames: dict[str, pd.DataFrame] = {}
+    for symbol, group in broker_frame.groupby("stock_code", sort=False):
+        frames[str(symbol)] = group.reset_index(drop=True)
+    return {
+        symbol: frames[symbol]
+        for symbol in sorted(frames, key=str.casefold)
+    }
 
 
 def _build_shadow_bar_lookup(case: ShadowCase) -> dict[tuple[str, str], dict[str, Any]]:
@@ -7840,10 +8193,12 @@ def _run_v1_broker_case(*, case: ShadowCase) -> dict[str, Any]:
     _ensure_repo_root_on_sys_path()
     from backtest.broker.runner import run_broker_portfolio
 
+    signal_df = _build_shadow_signal_df(case)
+    market_data = _build_shadow_market_data(case)
     result = run_broker_portfolio(
-        _build_shadow_signal_df(case),
-        list(pd.DatetimeIndex(_build_shadow_calendar_dates(case))),
-        price_frames=_build_shadow_price_frames(case),
+        signal_df,
+        list(pd.DatetimeIndex(market_data.calendar.trade_dates)),
+        price_frames=_build_shadow_broker_price_frames(case, signal_df=signal_df),
         logger=None,
         cfg=_build_v1_broker_cfg(case),
         spec=_build_v1_broker_spec(case),
@@ -8051,14 +8406,12 @@ def _run_v2_case(*, case: ShadowCase) -> dict[str, Any]:
 
 
 def _build_v2_request(*, case: ShadowCase) -> EngineRequest:
-    price_frames = _build_shadow_price_frames(case)
-    calendar_dates = _build_shadow_calendar_dates(case)
-    start_date = case.run_spec_start_date or calendar_dates[0]
-    end_date = case.run_spec_end_date or calendar_dates[-1]
+    run_spec = _build_shadow_run_spec(case)
+    market_data = _build_shadow_market_data(case)
     strategy = (
         _EmptyLegacyStrategy()
         if case.uses_fixed_orders
-        else LegacySignalAdapter(legacy_strategy=lambda frame: frame)
+        else _build_shadow_signal_adapter(case)
     )
     portfolio_policy = (
         _FixedOrdersPortfolioPolicy(orders=_sorted_fixed_orders(case))
@@ -8067,21 +8420,9 @@ def _build_v2_request(*, case: ShadowCase) -> EngineRequest:
     )
 
     return EngineRequest(
-        run_spec=RunSpec(
-            start_date=start_date,
-            end_date=end_date,
-            universe=case.symbols,
-            benchmark=None,
-            frequency=Frequency.DAILY,
-            execution_timing=ExecutionTiming.NEXT_OPEN,
-            initial_cash=case.initial_capital,
-            sell_cash_settlement_lag=int(case.sell_cash_settlement_lag),
-        ),
+        run_spec=run_spec,
         strategy=strategy,
-        market_data=MarketDataBundle(
-            prices=PricePanel(frames=price_frames),
-            calendar=TradingCalendar(calendar_dates),
-        ),
+        market_data=market_data,
         portfolio_policy=portfolio_policy,
         execution_policy=LongOnlyNextOpenExecutionPolicy(
             lot_size=1,
