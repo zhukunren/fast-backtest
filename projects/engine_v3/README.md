@@ -29,6 +29,7 @@ Current implemented surface:
 - `projects/engine_v3/benchmarks/reports/` - first environment and V1 baseline reports
 - `projects/engine_v3/src/engine_v3/benchmarks/` - benchmark runner skeleton for manifest-backed planning / dry-run
 - `projects/engine_v3/src/engine_v3/api/` - minimal public contracts (`StrategyIR`, `ResearchRequest`, `ResearchResult`)
+- `projects/engine_v3/src/engine_v3/template/` + `projects/engine_v3/src/engine_v3/compiler/` - minimal template-to-IR compiler placeholder
 - `projects/engine_v3/src/engine_v3/data/` - dataset catalog skeleton backed by `benchmarks/specs/datasets.json`
 - `projects/engine_v3/tests/` - minimal contract tests
 
