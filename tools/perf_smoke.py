@@ -75,6 +75,19 @@ def _resolve_perf_output_root() -> Path:
     return ROOT / "output" / "tools" / "perf_smoke"
 
 
+def _run_with_optional_warmup(
+    cmd: list[str],
+    *,
+    env: dict[str, str],
+    warmup_runs: int,
+) -> tuple[int, float]:
+    for _ in range(max(int(warmup_runs), 0)):
+        rc, _ = _run(cmd, env=env)
+        if rc != 0:
+            return rc, 0.0
+    return _run(cmd, env=env)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Performance smoke test with baseline comparison.")
     parser.add_argument(
@@ -99,6 +112,12 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional custom command to run for perf smoke.",
     )
+    parser.add_argument(
+        "--warmup-runs",
+        type=int,
+        default=int(os.environ.get("PERF_SMOKE_WARMUP_RUNS", "1") or "1"),
+        help="Number of warmup runs to discard before the measured run.",
+    )
     args = parser.parse_args(argv)
 
     env = os.environ.copy()
@@ -110,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     env.setdefault("RUN_QUIET", "1")
     env.setdefault("PROFILE_TIMING", "0")
     cmd = list(args.cmd) if args.cmd else _default_profile_command(profile_json_path=profile_json_path)
-    rc, elapsed = _run(cmd, env=env)
+    rc, elapsed = _run_with_optional_warmup(cmd, env=env, warmup_runs=args.warmup_runs)
     if rc != 0:
         print(f"[FAIL] command failed: {' '.join(cmd)}")
         return rc
@@ -123,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         "elapsed_sec": elapsed,
         "python": sys.version.split()[0],
         "platform": sys.platform,
+        "warmup_runs": max(int(args.warmup_runs), 0),
     }
     if profile_payload is not None:
         record["profile"] = profile_payload

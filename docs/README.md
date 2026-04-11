@@ -6,6 +6,7 @@ This folder keeps the active project documentation. Historical reviews, reports,
 
 - `docs/handbook.md` - Practical handbook for run flow, config, commands, and output conventions.
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - Current architecture map; treat this as the source of truth for code structure.
+- Perf note: `python tools/perf_smoke.py` now does one warmup run by default before recording the measured sample, so the baseline check is less sensitive to Windows cold-cache noise; use `--warmup-runs 0` only when you explicitly want single-shot behavior.
 - `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` - Current maintainability execution plan and active cleanup boundary.
 - `docs/architecture/TECH_DEBT_REMEDIATION_PLAN_2026-04-04.md` - Technical-debt audit and phased remediation sequence under the current no-extra-complexity constraint.
 - `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md` - Formal rulebook for handling remaining structural debt.
