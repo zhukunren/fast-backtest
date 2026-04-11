@@ -220,6 +220,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_order_same_day_funding_chain_divergence": _case_legacy_next_open_multi_order_same_day_funding_chain_divergence(),
         "legacy_next_open_shared_bar_liquidity_queue_parity": _case_legacy_next_open_shared_bar_liquidity_queue_parity(),
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
+        "legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence(),
@@ -3766,6 +3767,203 @@ def _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity() ->
                 "score": [10.0, 10.0, 0.0, 0.0, 0.0, 9.0, 9.0, 0.0],
             }
         ),
+    )
+
+
+def _case_legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence() -> ShadowCase:
+    trade_dates = [
+        "2024-01-02",
+        "2024-01-03",
+        "2024-01-04",
+        "2024-01-05",
+        "2024-01-08",
+        "2024-01-09",
+        "2024-01-10",
+        "2024-01-11",
+    ]
+    price_map = {
+        "AAA.SZ": [100.0] * len(trade_dates),
+        "BBB.SZ": [300.0, 300.0, 300.0, 330.0, 330.0, 330.0, 330.0, 330.0],
+        "CCC.SZ": [500.0] * len(trade_dates),
+        "DDD.SZ": [100.0] * len(trade_dates),
+    }
+    signal_map = {
+        ("AAA.SZ", "2024-01-02"): "buy",
+        ("AAA.SZ", "2024-01-03"): "sell",
+        ("BBB.SZ", "2024-01-03"): "buy",
+        ("BBB.SZ", "2024-01-04"): "sell",
+        ("CCC.SZ", "2024-01-05"): "buy",
+        ("DDD.SZ", "2024-01-05"): "buy",
+        ("CCC.SZ", "2024-01-08"): "sell",
+        ("DDD.SZ", "2024-01-08"): "sell",
+    }
+    score_map = {
+        ("AAA.SZ", "2024-01-02"): 10.0,
+        ("AAA.SZ", "2024-01-03"): 10.0,
+        ("BBB.SZ", "2024-01-03"): 9.0,
+        ("BBB.SZ", "2024-01-04"): 9.0,
+        ("CCC.SZ", "2024-01-05"): 8.0,
+        ("DDD.SZ", "2024-01-05"): 7.0,
+        ("CCC.SZ", "2024-01-08"): 8.0,
+        ("DDD.SZ", "2024-01-08"): 7.0,
+    }
+    frame_rows: list[dict[str, Any]] = []
+    for symbol in ("AAA.SZ", "BBB.SZ", "CCC.SZ", "DDD.SZ"):
+        for trade_date, price in zip(trade_dates, price_map[symbol]):
+            frame_rows.append(
+                {
+                    "trade_date": trade_date,
+                    "stock_code": symbol,
+                    "open": price,
+                    "high": price,
+                    "low": price,
+                    "close": price,
+                    "volume": 1_000.0,
+                    "direction": signal_map.get((symbol, trade_date), ""),
+                    "score": score_map.get((symbol, trade_date), 0.0),
+                }
+            )
+    return ShadowCase(
+        case_id="legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence",
+        title="Legacy next-open multi-symbol top_n same-day funding-chain divergence",
+        description=(
+            "Four-symbol signal-driven top_n=2 slice where real TopNEqualWeightPortfolioPolicy sizing should "
+            "generate two later same-day buys, and the second DDD buy must inherit the mutated funding state left "
+            "by the earlier CCC buy instead of replaying from a re-aggregated cash view."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=1_000.0,
+        top_n=2,
+        portfolio_shape="multi_symbol_topn_same_day_funding_chain",
+        trade_pattern="topn_same_day_multi_order_funding_chain",
+        cash_shape="topn_same_day_multi_order_funding_chain",
+        sell_cash_settlement_lag=2,
+        expectation=ShadowExpectation(
+            reason_code="topn_same_day_multi_order_funding_chain",
+            summary=(
+                "V2 should preserve same-day funding-chain continuity on the real top_n-generated order path: "
+                "after the earlier CCC buy consumes the settled-cash slice and part of the pending bucket, the "
+                "later DDD buy on the same execution date should inherit only the residual pending state before "
+                "the final settlement rows converge again."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="fills[2].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=1_000.0,
+                    explanation="BBB buy should start from the full AAA proceeds carried as pending buying power.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[2].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="BBB buy should leave 100.0 of the AAA proceeds pending after partial reuse.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[3].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="BBB exit should begin with the leftover AAA bucket still pending.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[3].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=1_090.0,
+                    explanation="BBB exit should stack 990.0 of fresh proceeds on top of the older 100.0 bucket.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.settled_cash_before",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="Before the CCC buy, the older leftover bucket should already have settled into cash.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.available_cash_before",
+                    comparison="equals",
+                    expected=100.0,
+                    explanation="Before the CCC buy, only the settled 100.0 should be available cash.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=990.0,
+                    explanation="Before the CCC buy, the newer BBB exit proceeds should still be pending.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.buying_power_before",
+                    comparison="equals",
+                    expected=1_090.0,
+                    explanation="CCC buy should see the mixed funding source as 100.0 cash plus 990.0 pending proceeds.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.settled_cash_after",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="CCC buy should fully consume the settled-cash slice first.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[4].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=590.0,
+                    explanation="CCC buy should leave only the residual pending proceeds for the later DDD buy.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[5].metadata.settled_cash_before",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="DDD buy should not regain any settled cash after the earlier CCC buy mutates the chain.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[5].metadata.pending_proceeds_before",
+                    comparison="equals",
+                    expected=590.0,
+                    explanation="DDD buy should inherit the residual pending state left by the earlier CCC buy.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[5].metadata.buying_power_before",
+                    comparison="equals",
+                    expected=590.0,
+                    explanation="DDD buy should see only the chain-mutated buying power, not the original 1090.0.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[5].metadata.pending_proceeds_after",
+                    comparison="equals",
+                    expected=90.0,
+                    explanation="DDD buy should leave 90.0 of the mixed-source chain pending after consuming 500.0.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].cash",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="The execution-day ledger row should show no settled cash left after both buys execute.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].pending_proceeds",
+                    comparison="equals",
+                    expected=90.0,
+                    explanation="The execution-day ledger row should carry only the residual 90.0 pending bucket.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[4].buying_power",
+                    comparison="equals",
+                    expected=90.0,
+                    explanation="Buying power should collapse to the residual pending bucket after the two same-day buys.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[7].cash",
+                    comparison="equals",
+                    expected=1_090.0,
+                    explanation="The final settlement row should converge all proceeds back into settled cash.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="ledger[7].pending_proceeds",
+                    comparison="equals",
+                    expected=0.0,
+                    explanation="Pending proceeds should fully clear on the final settlement row.",
+                ),
+            ),
+        ),
+        frame=pd.DataFrame(frame_rows),
     )
 
 
