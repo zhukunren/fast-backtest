@@ -1,0 +1,83 @@
+"""Local CLI for the Engine V3 incubation track."""
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from engine_v3.api import ResearchRequest
+from engine_v3.benchmarks import BenchmarkRunnerSkeleton
+from engine_v3.compiler import TemplateCompilerPlaceholder
+from engine_v3.data import DatasetCatalog
+from engine_v3.research import FixtureResearchEngine
+
+
+def _load_json_file(path: str) -> dict[str, Any]:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Engine V3 local incubation CLI")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    dry_run = subparsers.add_parser("dry-run-workload", help="Show a workload dry-run payload")
+    dry_run.add_argument("--workload-id", required=True)
+    dry_run.add_argument("--project-root", default="")
+
+    compile_template = subparsers.add_parser("compile-template", help="Compile a template JSON file to StrategyIR")
+    compile_template.add_argument("--template-file", required=True)
+
+    run_fixture = subparsers.add_parser("run-fixture", help="Run the fixture research engine")
+    run_fixture.add_argument("--dataset-manifest", required=True)
+    run_fixture.add_argument("--dataset-id", required=True)
+    run_fixture.add_argument("--template-file", required=True)
+    run_fixture.add_argument("--request-id", required=True)
+    run_fixture.add_argument("--start-date", required=True)
+    run_fixture.add_argument("--end-date", required=True)
+    run_fixture.add_argument("--benchmark-id", required=True)
+    run_fixture.add_argument("--forward-return-field", default="next_ret_1")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+
+    if args.command == "dry-run-workload":
+        project_root = Path(args.project_root) if str(args.project_root).strip() else None
+        runner = BenchmarkRunnerSkeleton.load_default(project_root=project_root)
+        print(json.dumps(runner.dry_run(args.workload_id), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "compile-template":
+        payload = _load_json_file(args.template_file)
+        ir = TemplateCompilerPlaceholder().compile_mapping(payload)
+        print(json.dumps(asdict(ir), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "run-fixture":
+        catalog = DatasetCatalog.from_manifest_path(args.dataset_manifest)
+        template_payload = _load_json_file(args.template_file)
+        ir = TemplateCompilerPlaceholder().compile_mapping(template_payload)
+        request = ResearchRequest(
+            request_id=args.request_id,
+            strategy_ir=ir,
+            dataset_id=args.dataset_id,
+            start_date=args.start_date,
+            end_date=args.end_date,
+            benchmark_id=args.benchmark_id,
+            metadata={"forward_return_field": args.forward_return_field},
+        )
+        result = FixtureResearchEngine().run(request, dataset_catalog=catalog)
+        print(json.dumps(asdict(result), ensure_ascii=True, indent=2))
+        return 0
+
+    parser.error(f"unsupported command: {args.command}")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

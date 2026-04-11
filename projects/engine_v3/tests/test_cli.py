@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from engine_v3.cli import main
+
+from .test_research_fixture_engine import _write_dataset_manifest
+
+
+def test_cli_dry_run_workload_outputs_json(capsys) -> None:
+    exit_code = main(
+        [
+            "dry-run-workload",
+            "--project-root",
+            str(Path(__file__).resolve().parents[1]),
+            "--workload-id",
+            "w4_ai_candidate_batch_screening",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+
+    assert exit_code == 0
+    assert payload["workload_id"] == "w4_ai_candidate_batch_screening"
+    assert payload["warnings"]
+
+
+def test_cli_compile_template_outputs_strategy_ir(tmp_path: Path, capsys) -> None:
+    template_file = tmp_path / "template.json"
+    template_file.write_text(
+        json.dumps(
+            {
+                "template_id": "topn_basic",
+                "template_version": "2026-04-12.v1",
+                "strategy_id": "demo_cli",
+                "universe_id": "fixture_universe",
+                "feature_fields": ["ret_5"],
+                "score_expression": "ret_5",
+                "top_k": 2,
+            },
+            ensure_ascii=True,
+        ),
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile-template", "--template-file", str(template_file)])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["strategy_id"] == "demo_cli"
+    assert payload["top_k"] == 2
+
+
+def test_cli_run_fixture_outputs_research_result(tmp_path: Path, capsys) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    manifest_path = _write_dataset_manifest(tmp_path, fixture_path)
+    template_file = tmp_path / "template.json"
+    template_file.write_text(
+        json.dumps(
+            {
+                "template_id": "topn_fixture",
+                "template_version": "2026-04-12.v1",
+                "strategy_id": "fixture_demo",
+                "universe_id": "fixture_universe",
+                "feature_fields": ["ret_5", "volume_ratio", "next_ret_1"],
+                "filter_expressions": ["ret_5 > 0", "volume_ratio >= 1.0"],
+                "score_expression": "0.7 * ret_5 + 0.3 * volume_ratio",
+                "top_k": 2,
+            },
+            ensure_ascii=True,
+        ),
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            "run-fixture",
+            "--dataset-manifest",
+            str(manifest_path),
+            "--dataset-id",
+            "fixture_panel",
+            "--template-file",
+            str(template_file),
+            "--request-id",
+            "fixture_cli_req",
+            "--start-date",
+            "20260102",
+            "--end-date",
+            "20260106",
+            "--benchmark-id",
+            "fixture_cli_benchmark",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["status"] == "completed"
+    assert payload["metrics"]["final_net_value"] == 1.082118

@@ -3,7 +3,7 @@
 `projects/engine_v3/` is the planned standalone V3 research-engine track.
 
 Status:
-- Scaffold plus Phase 1 contract skeleton; no production runtime code is wired in yet
+- Scaffold plus early Phase 2 fixture runtime, bridge payload, and local CLI
 - Phase 0 starts with freezing a real benchmark suite before any kernel work
 - V3 is intentionally independent from the current V1 mainline and the V2 execution-engine track
 
@@ -32,6 +32,8 @@ Current implemented surface:
 - `projects/engine_v3/src/engine_v3/template/` + `projects/engine_v3/src/engine_v3/compiler/` - minimal template-to-IR compiler placeholder
 - `projects/engine_v3/src/engine_v3/data/` - dataset catalog skeleton backed by `benchmarks/specs/datasets.json`
 - `projects/engine_v3/src/engine_v3/research/` - fixture-backed filter/score/top_k research execution path
+- `projects/engine_v3/src/engine_v3/bridges/` - placeholder `ResearchRequest/ResearchResult -> V2 payload` bridge surface
+- `projects/engine_v3/src/engine_v3/cli.py` - local CLI for workload dry-run, template compile, and fixture run
 - `projects/engine_v3/tests/` - minimal contract tests
 
 Recommended reading order:
