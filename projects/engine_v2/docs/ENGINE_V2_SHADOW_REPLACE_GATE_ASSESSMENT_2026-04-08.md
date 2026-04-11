@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 64-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 65-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -29,9 +29,9 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 64`
+- `case_count = 65`
 - `expected_parity = 42`
-- `intentional_divergence = 22`
+- `intentional_divergence = 23`
 
 ### 2.1 parity 已覆盖
 
@@ -105,6 +105,7 @@
 - multi-symbol same-day proceeds partial-reuse settlement-mix divergence + final convergence
 - multi-symbol same-day proceeds partial-reuse mixed-source reentry divergence + final convergence
 - multi-symbol same-day proceeds partial-reuse settled-cash precedence divergence + final convergence
+- same-day multi-order funding-chain divergence + final convergence
 - multi-symbol same-day proceeds pending-bucket-order divergence + final convergence
 - `FOK` insufficient-depth full-or-kill expiry
 - later-bar `GTC` resting-limit cross
@@ -195,13 +196,14 @@
 56. 一个 multi-symbol same-day proceeds partial-reuse rotation 在 post-fill end-state 重新看起来与 V1 对齐时，V2 是否仍会在更晚的 re-entry 买单上显式暴露 `settled_cash_before > 0`、`pending_proceeds_before > 0` 与组合 `buying_power_before`，从而证明 mixed row 不只是静态快照，而是真实驱动后续 funding path
 57. 一个 multi-symbol same-day proceeds partial-reuse rotation 在 stacked pending buckets 的总 buying power 看起来仍正确时，V2 是否仍会先消费更早 release 的 pending bucket，并把更晚 settlement 日才释放的剩余 bucket timing 稳定投影到后续 `ledger.cash / pending_proceeds` row
 58. 一个 multi-symbol same-day proceeds partial-reuse rotation 在 later buy 只部分消费 mixed funding source 时，V2 是否仍会先消费 `settled_cash`、再保留 `pending_proceeds`，从而把 source precedence 投影到后续 funding shape 与 settlement path
+59. 一个 same-day multi-order funding chain 在第一笔 later buy 已把 mixed funding source 改写成新中间态后，第二笔同日更晚 buy 是否仍会继承这条已改写的 funding state，而不是退化回 aggregate buying-power 视角
 
 ### 3.2 还不能回答
 
 当前 fixed shadow 还不能稳定回答：
 
 1. 更一般的 portfolio / execution runtime，而不只是 39 个 fixed parity blind-spot slices
-2. 更完整的 cash-runtime matrix，而不只是当前八条 fixed evidence（single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、single-symbol settlement-lag two-day carry + later settlement convergence、multi-symbol same-day proceeds settlement-lag runtime divergence + final convergence、multi-symbol same-day proceeds partial-reuse settlement-mix divergence + final convergence、multi-symbol same-day proceeds partial-reuse mixed-source reentry divergence + final convergence、multi-symbol same-day proceeds partial-reuse settled-cash precedence divergence + final convergence，以及 multi-symbol same-day proceeds partial-reuse pending-bucket-order divergence + final convergence）；尤其 suite-wide `ledger.cash` parity 目前仍不能直接提升为固定合同
+2. 更完整的 cash-runtime matrix，而不只是当前九条 fixed evidence（single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、single-symbol settlement-lag two-day carry + later settlement convergence、multi-symbol same-day proceeds settlement-lag runtime divergence + final convergence、multi-symbol same-day proceeds partial-reuse settlement-mix divergence + final convergence、multi-symbol same-day proceeds partial-reuse mixed-source reentry divergence + final convergence、multi-symbol same-day proceeds partial-reuse settled-cash precedence divergence + final convergence、same-day multi-order funding-chain divergence + final convergence，以及 multi-symbol same-day proceeds partial-reuse pending-bucket-order divergence + final convergence）；尤其 suite-wide `ledger.cash` parity 目前仍不能直接提升为固定合同
 3. margin / short / borrow / locate / house-rule 级替换风险
 4. 更深的 terminal lineage target-resolution blind spot，尤其更复杂四段式或更高阶的 `future / incompatible / missing / unsupported` crossover，或超出当前 pure `future / missing / unsupported` 闭环之外的更一般 target-kind × action matrix 在 shadow 场景下的 replace gate
 5. forced-closeout / maintenance / house-buffer 组合状态空间
@@ -282,6 +284,7 @@
 - multi-symbol same-day proceeds partial-reuse settlement-mix divergence + final convergence
 - multi-symbol same-day proceeds partial-reuse mixed-source reentry divergence + final convergence
 - multi-symbol same-day proceeds partial-reuse settled-cash precedence divergence + final convergence
+- same-day multi-order funding-chain divergence + final convergence
 - multi-symbol same-day proceeds partial-reuse pending-bucket-order divergence + final convergence
 - `FOK` full-or-kill expiry runtime divergence
 - later-bar `GTC` resting-limit cross runtime divergence
@@ -328,10 +331,10 @@
 - mixed funding source 会不会被 later buy 真实消费
 - multiple pending buckets 会不会按 `release_date` 顺序被消费
 - partial mixed-source buy 会不会先消费 `settled_cash`，再保留 `pending_proceeds`
+- 同一 execution day 上第二个更晚 order 会不会继承前序 order 已改写后的 funding state
 
 ### 仍未冻结
 
-- 更一般的 same-day multi-order funding chain
 - 更一般的 portfolio / execution runtime matrix
 - margin / short / borrow / house-rule / production IO 边界
 
@@ -339,7 +342,7 @@
 
 1. 继续保持 `Phase 4` deferred
 2. fixed shadow 后续优先只补真正新增 blind spot 的 case，而不是继续机械扩 case 数量
-3. 当前 fixed shadow 已扩到 64 个 case，parity blind-spot slice 维持 39 类，intentional-divergence 也已同时覆盖 single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、single-symbol settlement-lag two-day carry + later settlement convergence、multi-symbol same-day proceeds settlement-lag runtime divergence + final convergence、multi-symbol same-day proceeds partial-reuse settlement-mix divergence + final convergence、multi-symbol same-day proceeds partial-reuse mixed-source reentry divergence + final convergence、multi-symbol same-day proceeds partial-reuse settled-cash precedence divergence + final convergence、multi-symbol same-day proceeds partial-reuse pending-bucket-order divergence + final convergence、buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime；后续应继续优先“哪些 blind spot 仍没有 fixed evidence”，但重心应逐步转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复已相对密集的 terminal target-resolution 局部组合
+3. 当前 fixed shadow 已扩到 65 个 case，parity blind-spot slice 维持 39 类，intentional-divergence 也已同时覆盖 single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、single-symbol settlement-lag two-day carry + later settlement convergence、multi-symbol same-day proceeds settlement-lag runtime divergence + final convergence、multi-symbol same-day proceeds partial-reuse settlement-mix divergence + final convergence、multi-symbol same-day proceeds partial-reuse mixed-source reentry divergence + final convergence、multi-symbol same-day proceeds partial-reuse settled-cash precedence divergence + final convergence、same-day multi-order funding-chain divergence + final convergence、multi-symbol same-day proceeds partial-reuse pending-bucket-order divergence + final convergence、buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime；后续应继续优先“哪些 blind spot 仍没有 fixed evidence”，但重心应逐步转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复已相对密集的 terminal target-resolution 局部组合
 4. 当前不要急着把 `ledger.cash` 提升为 suite-wide expected-parity 合同；这轮 assessment 已显示多条 round-trip parity slice 不仅会在 run-end proceeds carry 上分叉，也会在 portfolio-level settlement-lag carry 的中间 ledger rows 上分叉，而后续又可能在 settlement 日重新收敛，更高收益的顺序仍是先把最小 cash-runtime divergence / convergence 路径冻成 fixed evidence，再决定哪些 cash 字段值得全局进入 parity contract
 4. 在 fixed shadow 边界足够清晰后，再决定是否写更正式的 adapter gate / rollout gate 文档
 

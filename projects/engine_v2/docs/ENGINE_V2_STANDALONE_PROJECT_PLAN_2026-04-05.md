@@ -3515,3 +3515,78 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只在 portfolio slice 上冻结“mixed funding source 会不会被 later buy 消费”与“stacked pending buckets 会不会按 release-order 被消费”，也开始冻结“partial mixed-source buy 会不会先消费 `settled_cash`，并把余下 `pending_proceeds` 留给后续 settlement path”
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 portfolio / funding-path runtime blind spot 或真实 shadow diff 暴露的新 contract gap，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合
+
+### 2026-04-11 - shadow same-day multi-order funding-chain blind spot follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 64 个 case 扩到 65 个 case，新增：
+  - `legacy_next_open_multi_order_same_day_funding_chain_divergence`
+- same-day multi-order funding-chain case 现冻结：
+  - `portfolio_shape = multi_order_same_day_funding_chain`
+  - `trade_pattern = same_day_multi_order_funding_chain`
+  - `cash_shape = same_day_multi_order_funding_chain`
+  - `sell_cash_settlement_lag = 2`
+  - V2 `fills[2].metadata.pending_proceeds_before = 1000.0`
+  - V2 `fills[2].metadata.pending_proceeds_after = 100.0`
+  - V2 `fills[3].metadata.pending_proceeds_before = 100.0`
+  - V2 `fills[3].metadata.pending_proceeds_after = 1090.0`
+  - V2 `fills[4].metadata.settled_cash_before = 100.0`
+  - V2 `fills[4].metadata.pending_proceeds_before = 990.0`
+  - V2 `fills[4].metadata.buying_power_before = 1090.0`
+  - V2 `fills[4].metadata.settled_cash_after = 0.0`
+  - V2 `fills[4].metadata.pending_proceeds_after = 490.0`
+  - V2 `fills[5].metadata.settled_cash_before = 0.0`
+  - V2 `fills[5].metadata.pending_proceeds_before = 490.0`
+  - V2 `fills[5].metadata.buying_power_before = 490.0`
+  - V2 `fills[5].metadata.pending_proceeds_after = 90.0`
+  - V2 `ledger[4].cash = 0.0`
+  - V2 `ledger[4].pending_proceeds = 90.0`
+  - V2 `ledger[4].buying_power = 90.0`
+  - V2 `fills[6].metadata.settled_cash_before = 90.0`
+  - V2 `fills[6].metadata.pending_proceeds_after = 600.0`
+  - V2 `fills[7].metadata.pending_proceeds_before = 600.0`
+  - V2 `fills[7].metadata.buying_power_before = 690.0`
+  - V2 `fills[7].metadata.pending_proceeds_after = 1000.0`
+  - V2 `ledger[5].cash = 90.0`
+  - V2 `ledger[5].pending_proceeds = 1000.0`
+  - V2 `ledger[7].cash = 1090.0`
+  - V2 `ledger[7].pending_proceeds = 0.0`
+  - 该 case 现显式证明：第一笔 later buy 已按 `settled_cash -> pending_proceeds` 改写 funding state 后，第二笔同日更晚 buy 也必须继承这个中间态；只看 aggregate `buying_power` 或最终 end-state 仍不足以判断 funding chain continuity 是否正确
+- replace-gate assessment 这轮同步收口为：
+  - current fixed evidence 已不再只覆盖 mixed funding source 会不会被 later buy 消费、multiple pending buckets 会不会按 `release_date` 被消费、partial mixed-source buy 会不会先消费 `settled_cash`
+  - 也开始覆盖同一 execution day 上第二个更晚 order 会不会继承前序 order 已改写后的 funding state
+  - 当前更高收益的后续顺序，已从“补 same-day multi-order funding chain”转向“补更一般 portfolio / execution runtime matrix 或真实 shadow diff 暴露的新 contract gap”
+- repo-local fixed shadow runner 这轮未新增 bridge helper：
+  - 继续沿用 `ShadowCase.sell_cash_settlement_lag` 透传
+  - 继续沿用 current structured fill/ledger + intentional-divergence evidence contract
+  - 说明现有 shadow contract 已足以承载这条 same-day multi-order funding-chain runtime blind spot
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 65`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 23`
+  - `intentional_divergence_reason_counts.same_day_multi_order_funding_chain = 1`
+  - intentional-divergence coverage 现已同时覆盖 single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、single-symbol settlement-lag two-day carry + later settlement convergence、portfolio same-day proceeds settlement-lag runtime divergence + final convergence、portfolio partial-reuse settlement-mix divergence + final convergence、portfolio partial-reuse mixed-source reentry divergence + final convergence、portfolio partial-reuse settled-cash-precedence divergence + final convergence、same-day multi-order funding-chain divergence + final convergence、portfolio partial-reuse pending-bucket-order divergence + final convergence、buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "same_day_proceeds or settlement_lag or pending_proceeds or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_same_day_multi_order_funding_chain
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "same_day_proceeds or settlement_lag or pending_proceeds or registry_is_stable or summarizes_coverage_contract"` -> `11 passed, 64 deselected, 150 warnings in 25.36s`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `75 passed, 150 warnings in 42.53s`
+- `python -m pytest projects/engine_v2/tests -q` -> `237 passed, 474 warnings in 40.67s`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.10s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_same_day_multi_order_funding_chain` -> 全 65 个 case `unexpected_diffs=0`，临时输出目录已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只在 portfolio slice 上冻结“later buy 会不会消费 mixed funding source”“pending buckets 会不会按 release-order 被消费”“partial mixed-source buy 会不会先消费 settled cash”，也开始冻结“同日第二个更晚 buy 会不会继承前序 buy 已改写后的 funding state”
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 portfolio / execution runtime matrix blind spot 或真实 shadow diff 暴露的新 contract gap，而不是继续机械扩写已相对密集的 terminal target-resolution 局部组合
