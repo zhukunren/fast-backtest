@@ -28,6 +28,7 @@ Current implemented surface:
 - `projects/engine_v3/benchmarks/specs/` - frozen workload / dataset manifests
 - `projects/engine_v3/benchmarks/reports/` - first environment and V1 baseline reports
 - `projects/engine_v3/src/engine_v3/api/` - minimal public contracts (`StrategyIR`, `ResearchRequest`, `ResearchResult`)
+- `projects/engine_v3/src/engine_v3/data/` - dataset catalog skeleton backed by `benchmarks/specs/datasets.json`
 - `projects/engine_v3/tests/` - minimal contract tests
 
 Recommended reading order:
