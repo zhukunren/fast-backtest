@@ -1443,12 +1443,20 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
    - repo-local fixed shadow runner 这轮未新增 bridge helper，继续沿用 `ShadowCase.sell_cash_settlement_lag` 与 current structured fill/ledger + evidence-check 合同，说明现有 shadow contract 已足以把“bucket order 影响 later cash timing”也收口成固定 intentional-divergence evidence
 
 ---
+60. **fixed shadow portfolio settled-cash-precedence runtime follow-up（本轮完成）**
+   - fixed shadow cases 现已从 63 个扩到 64 个，新增：
+     - `legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence`
+   - multi-symbol same-day proceeds partial-reuse settled-cash-precedence case 现会稳定冻结 `fills[2].metadata.pending_proceeds_after=100.0`、`fills[3].metadata.pending_proceeds_after=1090.0`、`fills[4].metadata.settled_cash_before=100.0`、`fills[4].metadata.available_cash_before=100.0`、`fills[4].metadata.pending_proceeds_before=990.0`、`fills[4].metadata.buying_power_before=1090.0`、`fills[4].metadata.settled_cash_after=0.0`、`fills[4].metadata.pending_proceeds_after=490.0`、`ledger[4].cash=0.0`、`ledger[4].pending_proceeds=490.0`、`fills[5].metadata.settled_cash_before=490.0`、`fills[5].metadata.pending_proceeds_before=0.0`、`fills[5].metadata.pending_proceeds_after=600.0`、`ledger[5].cash=490.0`、`ledger[5].pending_proceeds=600.0`，以及 `ledger[7].cash=1090.0` 与 `ledger[7].pending_proceeds=0.0`
+   - 同一 portfolio partial-reuse rotation slice 现能显式证明：即使 later buy 前的 aggregate `buying_power` 与 final end-state 重新看起来都和 V1 对齐，V2 仍必须先消费 `settled_cash`、再保留较新的 `pending_proceeds`，否则后续 funding shape 与 settlement path 都会分叉
+   - repo-local fixed shadow runner 这轮未新增 bridge helper，继续沿用 `ShadowCase.sell_cash_settlement_lag` 与 current structured fill/ledger + evidence-check 合同，说明现有 shadow contract 已足以把“partial mixed-source consumption precedence”也收口成固定 intentional-divergence evidence
+
+---
 
 
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 63 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / single-symbol run-end `pending_proceeds` carry cash-runtime divergence / multi-symbol same-day proceeds run-end cash split / single-symbol settlement-lag two-day carry + later settlement convergence / portfolio same-day proceeds settlement-lag runtime divergence + final convergence / portfolio partial-reuse settlement-mix divergence + final convergence / portfolio partial-reuse mixed-source reentry divergence + final convergence / portfolio partial-reuse pending-bucket-order divergence + final convergence / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` order-type runtime divergence / 39 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是重复已相对密集的 pure kind 与 higher-order multi-branch action 组合
+2. 当前 fixed shadow cases 已扩到 64 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / single-symbol run-end `pending_proceeds` carry cash-runtime divergence / multi-symbol same-day proceeds run-end cash split / single-symbol settlement-lag two-day carry + later settlement convergence / portfolio same-day proceeds settlement-lag runtime divergence + final convergence / portfolio partial-reuse settlement-mix divergence + final convergence / portfolio partial-reuse mixed-source reentry divergence + final convergence / portfolio partial-reuse settled-cash-precedence divergence + final convergence / portfolio partial-reuse pending-bucket-order divergence + final convergence / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` order-type runtime divergence / 39 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是重复已相对密集的 pure kind 与 higher-order multi-branch action 组合
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档
