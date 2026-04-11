@@ -31,6 +31,7 @@ Current implemented surface:
 - `projects/engine_v3/src/engine_v3/api/` - minimal public contracts (`StrategyIR`, `ResearchRequest`, `ResearchResult`)
 - `projects/engine_v3/src/engine_v3/template/` + `projects/engine_v3/src/engine_v3/compiler/` - minimal template-to-IR compiler placeholder
 - `projects/engine_v3/src/engine_v3/data/` - dataset catalog skeleton backed by `benchmarks/specs/datasets.json`
+- `projects/engine_v3/src/engine_v3/research/` - fixture-backed filter/score/top_k research execution path
 - `projects/engine_v3/tests/` - minimal contract tests
 
 Recommended reading order:
