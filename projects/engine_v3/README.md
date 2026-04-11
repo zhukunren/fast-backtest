@@ -36,12 +36,18 @@ Current implemented surface:
 - `projects/engine_v3/src/engine_v3/cli.py` - local CLI for workload dry-run, template compile, and fixture run
 - `projects/engine_v3/tests/` - minimal contract tests
 
+Current incubation milestone:
+- Initial standalone prototype is now closed at the "manifest + contracts + fixture runtime + placeholder bridge/CLI" stage
+- The latest status checkpoint is `projects/engine_v3/docs/ENGINE_V3_INCUBATION_STATUS_2026-04-12.md`
+- Deferred work remains outside this closed milestone: real columnar data plane, array kernel, real V2 adapter, and AI operator flow
+
 Recommended reading order:
 1. `projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md`
 2. `projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md`
 3. `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md`
 4. `projects/engine_v3/docs/ENGINE_V3_STANDALONE_PROJECT_PLAN_2026-04-11.md`
-5. `projects/engine_v3/docs/README.md`
+5. `projects/engine_v3/docs/ENGINE_V3_INCUBATION_STATUS_2026-04-12.md`
+6. `projects/engine_v3/docs/README.md`
 
 Current implementation boundary:
 - Do not couple V3 to the current `main.py` / V1 run chain

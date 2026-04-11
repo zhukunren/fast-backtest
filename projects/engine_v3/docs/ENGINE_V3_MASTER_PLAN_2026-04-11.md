@@ -198,19 +198,30 @@ V3 必须遵守以下硬约束：
 
 ## 9. 当前生效的执行边界
 
-当前只允许推进以下事项：
+截至 `2026-04-12`，V3 已完成以下初始孵化项：
 
-- benchmark freeze
+- benchmark freeze skeleton
 - contract design
-- data plane design
-- V3 子项目基础骨架
+- dataset catalog skeleton
+- benchmark runner dry-run skeleton
+- template compiler placeholder
+- fixture research execution
+- placeholder validation bridge
+- local CLI
 
-当前不应提前推进：
+当前尚未进入、也不应被误判为已完成的事项：
 
-- 大规模 kernel 实现
+- 真实列式数据面
+- 大规模 ranking / panel kernel
+- 真实 benchmark execution
+- 真实 V2 adapter
 - 直接替换 V1
 - 把 V2 复杂语义复制到 V3
 - 继续扩大自由 Python 策略执行面
+
+当前阶段的正式状态收口文档：
+
+- `projects/engine_v3/docs/ENGINE_V3_INCUBATION_STATUS_2026-04-12.md`
 
 ## 10. 当前必读顺序
 
