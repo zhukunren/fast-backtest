@@ -3,7 +3,7 @@
 `projects/engine_v3/` is the planned standalone V3 research-engine track.
 
 Status:
-- Scaffold plus early Phase 2 fixture runtime, bridge payload, and local CLI
+- Scaffold plus Phase 3 local batch research prototype: fixture runtime, ranking kernel, batch runner, placeholder bridge, and local CLI
 - Phase 0 starts with freezing a real benchmark suite before any kernel work
 - V3 is intentionally independent from the current V1 mainline and the V2 execution-engine track
 
@@ -31,13 +31,13 @@ Current implemented surface:
 - `projects/engine_v3/src/engine_v3/api/` - minimal public contracts (`StrategyIR`, `ResearchRequest`, `ResearchResult`)
 - `projects/engine_v3/src/engine_v3/template/` + `projects/engine_v3/src/engine_v3/compiler/` - minimal template-to-IR compiler placeholder
 - `projects/engine_v3/src/engine_v3/data/` - dataset catalog plus dataset inspection/materialization planning and tabular panel projection
-- `projects/engine_v3/src/engine_v3/research/` - fixture-backed ranking kernel plus thin engine orchestration, with request time window now enforced
+- `projects/engine_v3/src/engine_v3/research/` - fixture-backed ranking kernel plus batch research orchestration, with request time window now enforced
 - `projects/engine_v3/src/engine_v3/bridges/` - placeholder `ResearchRequest/ResearchResult -> V2 payload` bridge surface
-- `projects/engine_v3/src/engine_v3/cli.py` - local CLI for workload dry-run, dataset inspection, template compile, and fixture run
+- `projects/engine_v3/src/engine_v3/cli.py` - local CLI for workload dry-run, dataset inspection, template compile, fixture run, and fixture batch run
 - `projects/engine_v3/tests/` - minimal contract tests
 
 Current incubation milestone:
-- Initial standalone prototype is now closed at the "manifest + contracts + fixture runtime + placeholder bridge/CLI" stage
+- Local prototype is now extended to the "manifest + contracts + fixture runtime + ranking kernel + fixture batch runner + placeholder bridge/CLI" stage
 - The latest status checkpoint is `projects/engine_v3/docs/ENGINE_V3_INCUBATION_STATUS_2026-04-12.md`
 - Deferred work remains outside this closed milestone: real columnar data plane, array kernel, real V2 adapter, and AI operator flow
 
