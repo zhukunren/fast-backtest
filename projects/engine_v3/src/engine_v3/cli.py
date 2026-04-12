@@ -11,7 +11,13 @@ from engine_v3.api import ResearchRequest
 from engine_v3.benchmarks import BenchmarkRunnerSkeleton
 from engine_v3.compiler import TemplateCompilerPlaceholder
 from engine_v3.data import DatasetCatalog, inspect_dataset_entry
-from engine_v3.research import BatchTemplateInput, FixtureResearchEngine, run_fixture_batch, write_batch_report_artifacts
+from engine_v3.research import (
+    BatchTemplateInput,
+    FixtureResearchEngine,
+    run_fixture_batch,
+    write_batch_report_artifacts,
+    write_batch_run_record,
+)
 
 
 def _load_json_file(path: str) -> dict[str, Any]:
@@ -65,6 +71,8 @@ def _build_parser() -> argparse.ArgumentParser:
     run_fixture_batch_cmd.add_argument("--forward-return-field", default="next_ret_1")
     run_fixture_batch_cmd.add_argument("--top-n", type=int, default=3)
     run_fixture_batch_cmd.add_argument("--output-dir", default="")
+    run_fixture_batch_cmd.add_argument("--output-root", default="")
+    run_fixture_batch_cmd.add_argument("--run-id", default="")
 
     return parser
 
@@ -126,11 +134,26 @@ def main(argv: list[str] | None = None) -> int:
             request_id_prefix=args.request_id_prefix,
         )
         payload = report.as_dict(top_n=args.top_n)
-        if str(args.output_dir).strip():
-            artifacts = write_batch_report_artifacts(report, args.output_dir, top_n=args.top_n)
+        output_dir = str(args.output_dir).strip()
+        output_root = str(args.output_root).strip()
+        if output_dir and output_root:
+            raise ValueError("output-dir and output-root cannot be used together")
+        if output_root:
+            run_record = write_batch_run_record(
+                report,
+                output_root,
+                top_n=args.top_n,
+                run_id=str(args.run_id).strip() or None,
+            )
+            payload["artifact_paths"] = dict(run_record.artifact_paths)
+            payload["run_record"] = run_record.as_dict()
+        elif output_dir:
+            artifacts = write_batch_report_artifacts(report, output_dir, top_n=args.top_n)
             payload["artifact_paths"] = artifacts.as_dict()
+            payload["run_record"] = None
         else:
             payload["artifact_paths"] = {}
+            payload["run_record"] = None
         print(json.dumps(payload, ensure_ascii=True, indent=2))
         return 0
 
