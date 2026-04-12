@@ -180,3 +180,55 @@ def test_cli_run_fixture_batch_outputs_ranked_report(tmp_path: Path, capsys) -> 
     assert payload["failed_count"] == 0
     assert payload["top_results"][0]["strategy_id"] == "alpha_top1"
     assert len(payload["top_results"]) == 1
+    assert payload["artifact_paths"] == {}
+
+
+def test_cli_run_fixture_batch_writes_artifacts(tmp_path: Path, capsys) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    manifest_path = _write_dataset_manifest(tmp_path, fixture_path)
+    template_dir = tmp_path / "templates"
+    output_dir = tmp_path / "artifacts"
+    template_dir.mkdir()
+    _write_template(
+        template_dir / "alpha_top1.json",
+        {
+            "template_id": "top1_fixture",
+            "template_version": "2026-04-12.v1",
+            "strategy_id": "alpha_top1",
+            "universe_id": "fixture_universe",
+            "feature_fields": ["ret_5", "next_ret_1"],
+            "filter_expressions": ["ret_5 > 0"],
+            "score_expression": "ret_5",
+            "top_k": 1,
+        },
+    )
+
+    exit_code = main(
+        [
+            "run-fixture-batch",
+            "--dataset-manifest",
+            str(manifest_path),
+            "--dataset-id",
+            "fixture_panel",
+            "--template-dir",
+            str(template_dir),
+            "--request-id-prefix",
+            "fixture_batch_cli",
+            "--start-date",
+            "20260102",
+            "--end-date",
+            "20260106",
+            "--benchmark-id",
+            "fixture_batch_benchmark",
+            "--top-n",
+            "1",
+            "--output-dir",
+            str(output_dir),
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert Path(payload["artifact_paths"]["batch_report_json"]).exists()
+    assert Path(payload["artifact_paths"]["top_results_json"]).exists()
+    assert Path(payload["artifact_paths"]["summary_md"]).exists()

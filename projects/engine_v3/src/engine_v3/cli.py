@@ -11,7 +11,7 @@ from engine_v3.api import ResearchRequest
 from engine_v3.benchmarks import BenchmarkRunnerSkeleton
 from engine_v3.compiler import TemplateCompilerPlaceholder
 from engine_v3.data import DatasetCatalog, inspect_dataset_entry
-from engine_v3.research import BatchTemplateInput, FixtureResearchEngine, run_fixture_batch
+from engine_v3.research import BatchTemplateInput, FixtureResearchEngine, run_fixture_batch, write_batch_report_artifacts
 
 
 def _load_json_file(path: str) -> dict[str, Any]:
@@ -64,6 +64,7 @@ def _build_parser() -> argparse.ArgumentParser:
     run_fixture_batch_cmd.add_argument("--benchmark-id", required=True)
     run_fixture_batch_cmd.add_argument("--forward-return-field", default="next_ret_1")
     run_fixture_batch_cmd.add_argument("--top-n", type=int, default=3)
+    run_fixture_batch_cmd.add_argument("--output-dir", default="")
 
     return parser
 
@@ -124,7 +125,13 @@ def main(argv: list[str] | None = None) -> int:
             forward_return_field=args.forward_return_field,
             request_id_prefix=args.request_id_prefix,
         )
-        print(json.dumps(report.as_dict(top_n=args.top_n), ensure_ascii=True, indent=2))
+        payload = report.as_dict(top_n=args.top_n)
+        if str(args.output_dir).strip():
+            artifacts = write_batch_report_artifacts(report, args.output_dir, top_n=args.top_n)
+            payload["artifact_paths"] = artifacts.as_dict()
+        else:
+            payload["artifact_paths"] = {}
+        print(json.dumps(payload, ensure_ascii=True, indent=2))
         return 0
 
     parser.error(f"unsupported command: {args.command}")
