@@ -1464,7 +1464,7 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 69 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / single-symbol run-end `pending_proceeds` carry cash-runtime divergence / multi-symbol same-day proceeds run-end cash split / single-symbol settlement-lag two-day carry + later settlement convergence / portfolio same-day proceeds settlement-lag runtime divergence + final convergence / portfolio partial-reuse settlement-mix divergence + final convergence / portfolio partial-reuse mixed-source reentry divergence + final convergence / portfolio partial-reuse settled-cash-precedence divergence + final convergence / same-day multi-order funding-chain divergence + final convergence / multi-symbol top_n same-day funding-chain divergence + final convergence / legacy `trade_function(df)` adapter-generated top_n same-day funding-chain divergence + final convergence / portfolio partial-reuse pending-bucket-order divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds pending-bucket-order divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds partial-reuse settled-cash-precedence divergence + final convergence / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` order-type runtime divergence / 39 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是重复已相对密集的 pure kind 与 higher-order multi-branch action 组合
+2. 当前 fixed shadow cases 已扩到 70 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / single-symbol run-end `pending_proceeds` carry cash-runtime divergence / multi-symbol same-day proceeds run-end cash split / single-symbol settlement-lag two-day carry + later settlement convergence / portfolio same-day proceeds settlement-lag runtime divergence + final convergence / portfolio partial-reuse settlement-mix divergence + final convergence / portfolio partial-reuse mixed-source reentry divergence + final convergence / portfolio partial-reuse settled-cash-precedence divergence + final convergence / same-day multi-order funding-chain divergence + final convergence / multi-symbol top_n same-day funding-chain divergence + final convergence / legacy `trade_function(df)` adapter-generated top_n same-day funding-chain divergence + final convergence / portfolio partial-reuse pending-bucket-order divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds pending-bucket-order divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds partial-reuse settled-cash-precedence divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds settlement-lag runtime divergence + final convergence / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` order-type runtime divergence / 39 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是重复已相对密集的 pure kind 与 higher-order multi-branch action 组合
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档
@@ -1552,3 +1552,24 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - `ledger[7].pending_proceeds = 0.0`
    - repo-local fixed shadow harness 这轮未再新增 broker overlay helper，继续复用 `_clone_shadow_case_with_legacy_trade_function_input(...)` 与当前 structured fill/ledger + intentional-divergence evidence contract，因此 legacy adapter-generated pending-bucket-order 与 legacy adapter-generated settled-cash-precedence 两条 blind spot 现已共用同一条 adapter 输入构造路径
    - 这轮进一步说明：只冻结 legacy adapter 输入下 stacked pending buckets 的 release-order 仍然不够；如果 replace-gate 不把 partial mixed-source consumption 下的 `settled_cash -> pending_proceeds` source precedence 也冻结下来，就会把“adapter 输入路径对更一般 mixed-source funding state 也正确”误当成已经覆盖
+
+66. **fixed shadow legacy trade_function settlement-lag-runtime adapter-input follow-up（本轮完成）**
+   - fixed shadow cases 现已从 69 个扩到 70 个，新增：
+     - `legacy_next_open_multi_symbol_trade_function_same_day_proceeds_settlement_lag_runtime_divergence`
+   - 新 case 现会稳定冻结：
+     - `input_summary.signal_input_mode = legacy_trade_function`
+     - `input_summary.raw_signal_count = 0`
+     - `input_summary.signal_count = 4`
+     - `fills[2].metadata.pending_proceeds_before = 1000.0`
+     - `fills[2].metadata.buying_power_before = 1000.0`
+     - `fills[3].metadata.pending_proceeds_after = 1200.0`
+     - `ledger[3].cash = 0.0`
+     - `ledger[3].pending_proceeds = 1200.0`
+     - `ledger[4].cash = 0.0`
+     - `ledger[4].pending_proceeds = 1200.0`
+     - `ledger[4].available_cash = 0.0`
+     - `ledger[4].buying_power = 1200.0`
+     - `ledger[5].cash = 1200.0`
+     - `ledger[5].pending_proceeds = 0.0`
+   - repo-local fixed shadow harness 这轮未再新增 broker overlay helper，继续复用 `_clone_shadow_case_with_legacy_trade_function_input(...)` 与当前 structured fill/ledger + intentional-divergence evidence contract，因此 legacy adapter-generated top_n funding-chain / pending-bucket-order / settled-cash-precedence / settlement-lag-runtime 四条 blind spot 现已共用同一条 adapter 输入构造路径
+   - 这轮进一步说明：只冻结 legacy adapter 输入下 later buy 如何消费资金仍然不够；如果 replace-gate 不把 final sell proceeds 的 intermediate `pending_proceeds carry -> buying_power carry -> later settlement convergence` 也冻结下来，就会把“adapter 输入路径对更一般 portfolio cash-runtime 也正确”误当成已经覆盖
