@@ -3721,3 +3721,68 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只冻结“policy-generated top_n second buy 会不会继承前序 buy 已改写后的 funding state”，也开始冻结“即使输入来自真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 路径，这条 blind spot 是否仍稳定成立”
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理更一般 portfolio / execution runtime matrix blind spot 或真实 shadow diff 暴露的新 contract gap，而不是提前滑向主项目 adapter / IO 接入
+
+
+### 2026-04-12 - shadow legacy trade_function pending-bucket-order blind spot follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 67 个 case 扩到 68 个 case，新增：
+  - `legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence`
+- shadow harness 这轮把 legacy `trade_function(df)` 输入 clone path 收口成共享 helper：
+  - `_shadow_legacy_trade_function_from_hints(frame)`
+  - `_build_legacy_trade_function_shadow_frame(frame)`
+  - `_clone_shadow_case_with_legacy_trade_function_input(...)`
+  - 既有 `legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence` 也已改为复用同一路径
+- 新 case 现稳定冻结：
+  - `signal_input_mode = legacy_trade_function`
+  - `raw_signal_count = 0`
+  - `signal_count = 6`
+  - raw frame 不再预写 `direction/score`，而是由 per-symbol legacy `trade_function(df)` 输出信号后，经 `LegacySignalAdapter` 注入 fallback symbol 并驱动 V1/V2
+  - V2 `fills[2].metadata.pending_proceeds_before = 1000.0`
+  - V2 `fills[2].metadata.pending_proceeds_after = 100.0`
+  - V2 `fills[3].metadata.pending_proceeds_before = 100.0`
+  - V2 `fills[3].metadata.pending_proceeds_after = 1090.0`
+  - V2 `fills[4].metadata.settled_cash_before = 0.0`
+  - V2 `fills[4].metadata.pending_proceeds_before = 1090.0`
+  - V2 `fills[4].metadata.buying_power_before = 1090.0`
+  - V2 `fills[4].metadata.pending_proceeds_after = 90.0`
+  - V2 `ledger[4].cash = 0.0`
+  - V2 `ledger[4].pending_proceeds = 90.0`
+  - V2 `fills[5].metadata.settled_cash_before = 90.0`
+  - V2 `fills[5].metadata.pending_proceeds_before = 0.0`
+  - V2 `fills[5].metadata.pending_proceeds_after = 1000.0`
+  - V2 `ledger[7].cash = 1090.0`
+  - V2 `ledger[7].pending_proceeds = 0.0`
+  - 该 case 现显式证明：即使真实 legacy adapter 输入会重建 effective signals、而 later buy 面前又堆叠了多个 pending buckets，V2 仍必须先消费更早 release 的 bucket；只看 aggregate `buying_power` 或最终 end-state，仍不足以判断 release-order blind spot 是否正确
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 68`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 26`
+  - `intentional_divergence_reason_counts.same_day_proceeds_pending_bucket_order = 2`
+- repo-local fixed shadow runner 这轮未再新增 broker overlay helper：
+  - 继续复用既有 structured fill/ledger + intentional-divergence evidence contract
+  - 继续沿用 `ShadowCase.sell_cash_settlement_lag` 透传
+  - 只把 legacy trade_function input clone path 收口成共享 helper，并让 top_n funding-chain 与 pending-bucket-order 两条 legacy adapter-generated blind spot 走同一条输入构造路径
+  - 说明现有 shadow bridge contract 已足以承载更一般的 legacy adapter-generated pending-bucket-order blind spot
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path "projects/engine_v2/src").Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_pending_bucket_order
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `78 passed, 156 warnings in 59.85s`
+- `python -m pytest projects/engine_v2/tests -q` -> `240 passed, 480 warnings in 54.09s`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.13s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_pending_bucket_order` -> 全 68 个 case `unexpected_diffs=0`，临时输出目录已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只冻结“真实 legacy `trade_function(df)` 输入下的单一 top_n funding-chain blind spot 会不会成立”，也开始冻结“真实 legacy adapter 输入下 stacked pending buckets 的 release-date consumption-order blind spot 会不会仍稳定成立”
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理真实 adapter-generated 输入下尚未冻结的更一般 runtime blind spot，或真实 shadow diff 暴露的新 contract gap，而不是提前滑向主项目 adapter / IO 接入

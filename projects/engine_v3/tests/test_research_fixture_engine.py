@@ -79,7 +79,47 @@ def test_fixture_research_engine_runs_end_to_end(tmp_path: Path) -> None:
 
     assert result.status == "completed"
     assert result.metrics["num_days"] == 3
+    assert result.metrics["candidate_row_count"] == 9
+    assert result.metrics["passed_row_count"] == 6
     assert result.metrics["selected_row_count"] == 6
     assert round(result.metrics["final_net_value"], 6) == round(1.082118, 6)
     assert result.diagnostics["trade_dates"] == ["2026-01-02", "2026-01-03", "2026-01-06"]
     assert result.diagnostics["days"][0]["top_stock_codes"] == ["AAA", "BBB"]
+
+
+def test_fixture_research_engine_applies_request_window(tmp_path: Path) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    manifest_path = _write_dataset_manifest(tmp_path, fixture_path)
+    catalog = DatasetCatalog.from_manifest_path(manifest_path)
+    compiler = TemplateCompilerPlaceholder()
+    strategy_ir = compiler.compile_mapping(
+        {
+            "template_id": "topn_fixture",
+            "template_version": "2026-04-12.v1",
+            "strategy_id": "fixture_demo_windowed",
+            "universe_id": "fixture_universe",
+            "feature_fields": ["ret_5", "volume_ratio", "next_ret_1"],
+            "filter_expressions": ["ret_5 > 0", "volume_ratio >= 1.0"],
+            "score_expression": "0.7 * ret_5 + 0.3 * volume_ratio",
+            "top_k": 2,
+        }
+    )
+    request = ResearchRequest(
+        request_id="fixture_req_windowed",
+        strategy_ir=strategy_ir,
+        dataset_id="fixture_panel",
+        start_date="20260103",
+        end_date="20260103",
+        benchmark_id="fixture_benchmark",
+        metadata={"forward_return_field": "next_ret_1"},
+    )
+
+    result = FixtureResearchEngine().run(request, dataset_catalog=catalog)
+
+    assert result.metrics["num_days"] == 1
+    assert result.metrics["candidate_row_count"] == 3
+    assert result.metrics["passed_row_count"] == 2
+    assert result.metrics["selected_row_count"] == 2
+    assert round(result.metrics["final_net_value"], 6) == round(1.03, 6)
+    assert result.diagnostics["trade_dates"] == ["2026-01-03"]
+    assert result.diagnostics["days"][0]["top_stock_codes"] == ["AAA", "CCC"]

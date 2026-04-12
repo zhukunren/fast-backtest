@@ -6,7 +6,7 @@ import json
 import math
 import sys
 from collections import Counter
-from dataclasses import asdict, dataclass, is_dataclass
+from dataclasses import asdict, dataclass, is_dataclass, replace
 from datetime import date, datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -228,6 +228,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_shared_bar_liquidity_queue_parity": _case_legacy_next_open_shared_bar_liquidity_queue_parity(),
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
         "legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence(),
+        "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence(),
         "legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
@@ -3975,6 +3976,57 @@ def _case_legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence()
     )
 
 
+def _shadow_legacy_trade_function_from_hints(frame: pd.DataFrame) -> pd.DataFrame:
+    signals = frame.loc[
+        frame["legacy_direction_hint"].astype(str).str.strip().ne(""),
+        ["trade_date", "legacy_direction_hint", "legacy_score_hint"],
+    ].copy()
+    signals = signals.rename(
+        columns={
+            "legacy_direction_hint": "direction",
+            "legacy_score_hint": "score",
+        }
+    )
+    return signals.reset_index(drop=True)
+
+
+def _build_legacy_trade_function_shadow_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    trade_function_frame = frame.copy()
+    trade_function_frame["legacy_direction_hint"] = trade_function_frame["direction"]
+    trade_function_frame["legacy_score_hint"] = trade_function_frame["score"]
+    trade_function_frame["direction"] = ""
+    trade_function_frame["score"] = 0.0
+    return trade_function_frame
+
+
+def _clone_shadow_case_with_legacy_trade_function_input(
+    *,
+    base_case: ShadowCase,
+    case_id: str,
+    title: str,
+    description: str,
+    expectation_summary: str,
+) -> ShadowCase:
+    if base_case.uses_fixed_orders:
+        raise ValueError("Legacy trade_function input variant is unsupported for fixed-order shadow cases.")
+    if base_case.expectation is None:
+        raise ValueError("Legacy trade_function input variant requires expectation metadata.")
+
+    return replace(
+        base_case,
+        case_id=case_id,
+        title=title,
+        description=description,
+        frame=_build_legacy_trade_function_shadow_frame(base_case.frame),
+        legacy_trade_function=_shadow_legacy_trade_function_from_hints,
+        expectation=ShadowExpectation(
+            reason_code=base_case.expectation.reason_code,
+            summary=expectation_summary,
+            evidence_checks=base_case.expectation.evidence_checks,
+        ),
+    )
+
+
 def _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence() -> ShadowCase:
     trade_dates = [
         "2024-01-02",
@@ -4013,19 +4065,6 @@ def _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_cha
         ("DDD.SZ", "2024-01-08"): 7.0,
     }
 
-    def legacy_trade_function(frame: pd.DataFrame) -> pd.DataFrame:
-        signals = frame.loc[
-            frame["legacy_direction_hint"].astype(str).str.strip().ne(""),
-            ["trade_date", "legacy_direction_hint", "legacy_score_hint"],
-        ].copy()
-        signals = signals.rename(
-            columns={
-                "legacy_direction_hint": "direction",
-                "legacy_score_hint": "score",
-            }
-        )
-        return signals.reset_index(drop=True)
-
     frame_rows: list[dict[str, Any]] = []
     for symbol in ("AAA.SZ", "BBB.SZ", "CCC.SZ", "DDD.SZ"):
         for trade_date, price in zip(trade_dates, price_map[symbol]):
@@ -4060,7 +4099,7 @@ def _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_cha
         trade_pattern="topn_same_day_multi_order_funding_chain",
         cash_shape="topn_same_day_multi_order_funding_chain",
         sell_cash_settlement_lag=2,
-        legacy_trade_function=legacy_trade_function,
+        legacy_trade_function=_shadow_legacy_trade_function_from_hints,
         expectation=ShadowExpectation(
             reason_code="topn_same_day_multi_order_funding_chain",
             summary=(
@@ -4187,6 +4226,27 @@ def _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_cha
             ),
         ),
         frame=pd.DataFrame(frame_rows),
+    )
+
+
+def _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence()
+    return _clone_shadow_case_with_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence",
+        title="Legacy next-open multi-symbol trade-function same-day proceeds pending-bucket-order divergence",
+        description=(
+            "Three-symbol rotation slice where raw shadow input no longer pre-writes direction rows; instead a real "
+            "legacy trade_function emits per-symbol signal rows and omits stock_code so LegacySignalAdapter must "
+            "inject fallback symbols before the later CCC buy consumes stacked pending buckets in release-date "
+            "order."
+        ),
+        expectation_summary=(
+            "V2 should preserve pending-bucket release-date consumption order even when the same-day proceeds "
+            "rotation is driven by a real legacy trade_function adapter path: the later CCC buy should consume the "
+            "older bucket before the newer BBB exit bucket so settlement-day cash release timing stays visible "
+            "before final convergence."
+        ),
     )
 
 
