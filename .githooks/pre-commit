@@ -1,0 +1,14 @@
+#!/bin/sh
+
+if command -v python >/dev/null 2>&1; then
+  python tools/git_path_guard.py --hook
+  exit $?
+fi
+
+if command -v py >/dev/null 2>&1; then
+  py -3 tools/git_path_guard.py --hook
+  exit $?
+fi
+
+echo "[git_path_guard] Python interpreter not found; cannot run staged-path guard." >&2
+exit 1

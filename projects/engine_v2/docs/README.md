@@ -63,6 +63,7 @@
 说明：
 
 - 主项目当前生效计划仍以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 为准。
+- 当 V2 与 V3 并行推进时，隔离规则以 `docs/architecture/V2_V3_ISOLATION_POLICY_2026-04-12.md` 为准；正式 V2 主线应放在独立 worktree + `track/v2/...` 分支前缀下推进。
 - 替换窗口正式实施准则仍在主项目文档：`docs/architecture/REPLACEMENT_WINDOW_IMPLEMENTATION_GUIDELINES_2026-04-07.md`。
 - 本目录只收 V2 / future-engine 相关文档，避免继续占用主项目 `docs/architecture/` 主入口。
 - V2 从 2026-04-07 起新增强制流程：任何新一轮主线修改都必须先写实施文档、依照文档推进、随进度回写，并在完成后提交保存；规则单点见 `projects/engine_v2/docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md`。
