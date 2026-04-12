@@ -81,4 +81,5 @@ def test_fixture_research_engine_runs_end_to_end(tmp_path: Path) -> None:
     assert result.metrics["num_days"] == 3
     assert result.metrics["selected_row_count"] == 6
     assert round(result.metrics["final_net_value"], 6) == round(1.082118, 6)
+    assert result.diagnostics["trade_dates"] == ["2026-01-02", "2026-01-03", "2026-01-06"]
     assert result.diagnostics["days"][0]["top_stock_codes"] == ["AAA", "BBB"]

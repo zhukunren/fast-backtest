@@ -1,13 +1,12 @@
 """Minimal fixture-backed research engine for Engine V3."""
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import asdict
 from time import perf_counter
 from typing import Any
 
 from engine_v3.api import ResearchRequest, ResearchResult
-from engine_v3.data import DatasetCatalog, load_tabular_dataset
+from engine_v3.data import DatasetCatalog, build_tabular_panel, load_tabular_dataset
 
 from .expression import evaluate_expression
 
@@ -37,21 +36,16 @@ class FixtureResearchEngine:
         started = perf_counter()
         dataset_entry = dataset_catalog.require(request.dataset_id)
         dataset = load_tabular_dataset(dataset_entry, project_root=project_root)
+        panel = build_tabular_panel(dataset)
         forward_return_field = str(request.metadata.get("forward_return_field") or "next_ret_1").strip()
-        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for row in dataset.rows:
-            trade_date = str(row.get("trade_date") or "").strip()
-            if not trade_date:
-                raise ValueError("fixture row missing trade_date")
-            grouped[trade_date].append(dict(row))
 
         net_value = 1.0
         net_values: list[float] = []
         day_summaries: list[dict[str, Any]] = []
         total_selected = 0
-        for trade_date in sorted(grouped):
+        for trade_date, day_rows in panel.iter_days():
             candidates: list[dict[str, Any]] = []
-            for row in grouped[trade_date]:
+            for row in day_rows:
                 passed = True
                 for expression in request.strategy_ir.filter_expressions:
                     if not bool(evaluate_expression(expression, row)):
@@ -92,7 +86,8 @@ class FixtureResearchEngine:
             "max_drawdown": max_drawdown,
         }
         diagnostics = {
-            "dataset_fields": list(dataset.fields),
+            "dataset_fields": list(panel.fields),
+            "trade_dates": list(panel.trade_dates),
             "forward_return_field": forward_return_field,
             "days": day_summaries,
         }
@@ -111,4 +106,3 @@ class FixtureResearchEngine:
             "engine": "FixtureResearchEngine",
             "request": asdict(request),
         }
-

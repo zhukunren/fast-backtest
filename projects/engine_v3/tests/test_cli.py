@@ -27,6 +27,28 @@ def test_cli_dry_run_workload_outputs_json(capsys) -> None:
     assert payload["warnings"]
 
 
+def test_cli_inspect_dataset_outputs_json(tmp_path: Path, capsys) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    manifest_path = _write_dataset_manifest(tmp_path, fixture_path)
+
+    exit_code = main(
+        [
+            "inspect-dataset",
+            "--dataset-manifest",
+            str(manifest_path),
+            "--dataset-id",
+            "fixture_panel",
+        ]
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["dataset_id"] == "fixture_panel"
+    assert payload["ready"] is True
+    assert payload["source_type"] == "csv_fixture"
+
+
 def test_cli_compile_template_outputs_strategy_ir(tmp_path: Path, capsys) -> None:
     template_file = tmp_path / "template.json"
     template_file.write_text(

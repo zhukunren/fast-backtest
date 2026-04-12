@@ -30,10 +30,10 @@ Current implemented surface:
 - `projects/engine_v3/src/engine_v3/benchmarks/` - benchmark runner skeleton for manifest-backed planning / dry-run
 - `projects/engine_v3/src/engine_v3/api/` - minimal public contracts (`StrategyIR`, `ResearchRequest`, `ResearchResult`)
 - `projects/engine_v3/src/engine_v3/template/` + `projects/engine_v3/src/engine_v3/compiler/` - minimal template-to-IR compiler placeholder
-- `projects/engine_v3/src/engine_v3/data/` - dataset catalog skeleton backed by `benchmarks/specs/datasets.json`
-- `projects/engine_v3/src/engine_v3/research/` - fixture-backed filter/score/top_k research execution path
+- `projects/engine_v3/src/engine_v3/data/` - dataset catalog plus dataset inspection/materialization planning and tabular panel projection
+- `projects/engine_v3/src/engine_v3/research/` - fixture-backed filter/score/top_k research execution path now consuming panel projection
 - `projects/engine_v3/src/engine_v3/bridges/` - placeholder `ResearchRequest/ResearchResult -> V2 payload` bridge surface
-- `projects/engine_v3/src/engine_v3/cli.py` - local CLI for workload dry-run, template compile, and fixture run
+- `projects/engine_v3/src/engine_v3/cli.py` - local CLI for workload dry-run, dataset inspection, template compile, and fixture run
 - `projects/engine_v3/tests/` - minimal contract tests
 
 Current incubation milestone:

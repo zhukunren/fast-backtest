@@ -10,7 +10,7 @@ from typing import Any
 from engine_v3.api import ResearchRequest
 from engine_v3.benchmarks import BenchmarkRunnerSkeleton
 from engine_v3.compiler import TemplateCompilerPlaceholder
-from engine_v3.data import DatasetCatalog
+from engine_v3.data import DatasetCatalog, inspect_dataset_entry
 from engine_v3.research import FixtureResearchEngine
 
 
@@ -25,6 +25,11 @@ def _build_parser() -> argparse.ArgumentParser:
     dry_run = subparsers.add_parser("dry-run-workload", help="Show a workload dry-run payload")
     dry_run.add_argument("--workload-id", required=True)
     dry_run.add_argument("--project-root", default="")
+
+    inspect_dataset = subparsers.add_parser("inspect-dataset", help="Inspect a dataset manifest entry")
+    inspect_dataset.add_argument("--dataset-id", required=True)
+    inspect_dataset.add_argument("--dataset-manifest", default="")
+    inspect_dataset.add_argument("--project-root", default="")
 
     compile_template = subparsers.add_parser("compile-template", help="Compile a template JSON file to StrategyIR")
     compile_template.add_argument("--template-file", required=True)
@@ -50,6 +55,16 @@ def main(argv: list[str] | None = None) -> int:
         project_root = Path(args.project_root) if str(args.project_root).strip() else None
         runner = BenchmarkRunnerSkeleton.load_default(project_root=project_root)
         print(json.dumps(runner.dry_run(args.workload_id), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "inspect-dataset":
+        project_root = Path(args.project_root) if str(args.project_root).strip() else None
+        if str(args.dataset_manifest).strip():
+            catalog = DatasetCatalog.from_manifest_path(args.dataset_manifest)
+        else:
+            catalog = DatasetCatalog.load_default(project_root=project_root)
+        inspection = inspect_dataset_entry(catalog.require(args.dataset_id), project_root=project_root)
+        print(json.dumps(inspection.as_dict(), ensure_ascii=True, indent=2))
         return 0
 
     if args.command == "compile-template":
