@@ -38,6 +38,32 @@ def _write_logical_snapshot_manifest(tmp_path: Path) -> Path:
     return path
 
 
+def _write_materialized_snapshot_manifest(target_manifest_path: Path, *, dataset_id: str = "logical_panel") -> None:
+    target_manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    target_manifest_path.write_text(
+        json.dumps(
+            {
+                "dataset_id": dataset_id,
+                "status": "ready",
+                "snapshot_version": "2026-04-13.snapshot.v1",
+                "target_format": ["parquet", "arrow"],
+                "partition_fields": ["trade_date"],
+                "fields": [
+                    {"name": "trade_date", "dtype": "string"},
+                    {"name": "stock_code", "dtype": "string"},
+                    {"name": "close", "dtype": "float64"},
+                ],
+                "row_count": 1234,
+                "file_count": 7,
+                "window": {"start_time": "20240101", "end_time": "20251231"},
+            },
+            ensure_ascii=True,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+
 def test_inspect_fixture_dataset_reports_existing_path(tmp_path: Path) -> None:
     fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
     manifest_path = _write_dataset_manifest(tmp_path, fixture_path)
@@ -66,12 +92,7 @@ def test_logical_snapshot_materialization_plan_tracks_target_manifest(tmp_path: 
     plan = build_materialization_plan(entry, project_root=tmp_path)
     assert plan is not None
 
-    target_root = Path(plan.target_root)
-    target_root.mkdir(parents=True, exist_ok=True)
-    Path(plan.target_manifest_path).write_text(
-        json.dumps({"dataset_id": "logical_panel", "status": "ready"}, ensure_ascii=True),
-        encoding="utf-8",
-    )
+    _write_materialized_snapshot_manifest(Path(plan.target_manifest_path))
 
     inspection_after = inspect_dataset_entry(entry, project_root=tmp_path)
 
@@ -79,3 +100,37 @@ def test_logical_snapshot_materialization_plan_tracks_target_manifest(tmp_path: 
     assert inspection_after.source_exists is True
     assert inspection_after.materialization_plan is not None
     assert inspection_after.materialization_plan.ready is True
+    assert inspection_after.materialized_snapshot_summary is not None
+    assert inspection_after.materialized_snapshot_summary.snapshot_version == "2026-04-13.snapshot.v1"
+    assert inspection_after.materialized_snapshot_summary.partition_fields == ("trade_date",)
+    assert inspection_after.materialized_snapshot_summary.field_names == ("trade_date", "stock_code", "close")
+    assert inspection_after.materialized_snapshot_summary.row_count == 1234
+
+
+def test_logical_snapshot_ready_manifest_requires_key_fields(tmp_path: Path) -> None:
+    manifest_path = _write_logical_snapshot_manifest(tmp_path)
+    catalog = DatasetCatalog.from_manifest_path(manifest_path)
+    entry = catalog.require("logical_panel")
+    plan = build_materialization_plan(entry, project_root=tmp_path)
+    assert plan is not None
+
+    target_manifest_path = Path(plan.target_manifest_path)
+    target_manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    target_manifest_path.write_text(
+        json.dumps(
+            {
+                "dataset_id": "logical_panel",
+                "status": "ready",
+            },
+            ensure_ascii=True,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    try:
+        inspect_dataset_entry(entry, project_root=tmp_path)
+    except ValueError as exc:
+        assert "snapshot_version" in str(exc)
+    else:
+        raise AssertionError("inspect_dataset_entry should reject incomplete materialized snapshot manifests")

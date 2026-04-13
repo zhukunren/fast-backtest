@@ -5,6 +5,7 @@
 当前已覆盖：
 - contract models
 - dataset catalog / inspection / materialization planning
+- materialized snapshot manifest summary inspection
 - benchmark runner dry-run
 - local benchmark single-workload execution entry
 - local benchmark multi-workload batch execution

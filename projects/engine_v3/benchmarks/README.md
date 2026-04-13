@@ -33,4 +33,4 @@ projects/engine_v3/benchmarks/
 - `projects/engine_v3/benchmarks/reports/README.md` 说明后续报告命名与边界
 - `projects/engine_v3/benchmarks/reports/environment_2026-04-11.json` 是当前冻结的环境口径
 - `projects/engine_v3/benchmarks/reports/v1_baseline_2026-04-11.json` 是当前冻结的首批 V1 baseline
-- 市场主数据当前仍是 `logical_snapshot_pending_export`，后续轮次才允许补列式快照与 hash
+- 市场主数据当前仍以 `logical_snapshot_pending_export` 为入口；当本地 `manifest.json` 就位后，V3 已能读取其最小 summary，但还不能直接做正式列式扫描

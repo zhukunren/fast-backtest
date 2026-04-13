@@ -3,7 +3,7 @@
 `projects/engine_v3/` is the planned standalone V3 research-engine track.
 
 Status:
-- Scaffold plus Phase 3 local validation-handoff prototype: fixture runtime, ranking kernel, batch runner, artifact writer, local run record, manifest-backed local benchmark entry, multi-workload local benchmark batch, batch compare, manifest-driven workload selector, local leaderboard aggregation, batch-scoped baseline gate, promotion candidates export, validation payload export, placeholder bridge, gate/promotion rules-file support, and local CLI
+- Scaffold plus early Phase 4 data-plane manifest prototype: fixture runtime, ranking kernel, batch runner, artifact writer, local run record, manifest-backed local benchmark entry, multi-workload local benchmark batch, batch compare, manifest-driven workload selector, local leaderboard aggregation, batch-scoped baseline gate, promotion candidates export, validation payload export, placeholder bridge, gate/promotion rules-file support, materialized snapshot manifest summary inspection, and local CLI
 - Phase 0 starts with freezing a real benchmark suite before any kernel work
 - V3 is intentionally independent from the current V1 mainline and the V2 execution-engine track
 
@@ -31,22 +31,22 @@ Current implemented surface:
 - `projects/engine_v3/src/engine_v3/benchmarks/` - benchmark runner skeleton, local single-workload execution entry, local multi-workload batch orchestration, batch compare, manifest-driven workload selector, local leaderboard aggregation, batch-scoped baseline gate, promotion candidates export, and validation payload export
 - `projects/engine_v3/src/engine_v3/api/` - minimal public contracts (`StrategyIR`, `ResearchRequest`, `ResearchResult`)
 - `projects/engine_v3/src/engine_v3/template/` + `projects/engine_v3/src/engine_v3/compiler/` - minimal template-to-IR compiler placeholder
-- `projects/engine_v3/src/engine_v3/data/` - dataset catalog plus dataset inspection/materialization planning and tabular panel projection
+- `projects/engine_v3/src/engine_v3/data/` - dataset catalog plus dataset inspection/materialization planning, materialized snapshot manifest summary inspection, and tabular panel projection
 - `projects/engine_v3/src/engine_v3/research/` - fixture-backed ranking kernel plus batch research/report/run-record orchestration, with request time window now enforced
 - `projects/engine_v3/src/engine_v3/bridges/` - placeholder `ResearchRequest/ResearchResult -> V2 payload` bridge surface
 - `projects/engine_v3/src/engine_v3/cli.py` - local CLI for workload dry-run, dataset inspection, template compile, fixture run, fixture batch run, benchmark workload selection, local benchmark run, local benchmark batch run, local benchmark compare, local benchmark leaderboard aggregation, batch-scoped local benchmark gate, promotion candidates export, validation payload export, batch artifact export, stable local run records, and gate/promotion rules-file overrides
 - `projects/engine_v3/tests/` - contract, benchmark, CLI, and local integration tests
 
 Current incubation milestone:
-- Local prototype is now extended to the "manifest + contracts + fixture runtime + ranking kernel + fixture batch runner + artifact writer + local run record + local benchmark execution + local benchmark batch + local benchmark compare + manifest-driven workload selector + local leaderboard aggregation + batch-scoped baseline gate + promotion candidates export + validation payload export + placeholder bridge/CLI" stage
-- The latest execution-round record is `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_VALIDATION_PAYLOAD_AND_RULES_PLAN_2026-04-13.md`
+- Local prototype is now extended to the "manifest + contracts + fixture runtime + ranking kernel + fixture batch runner + artifact writer + local run record + local benchmark execution + local benchmark batch + local benchmark compare + manifest-driven workload selector + local leaderboard aggregation + batch-scoped baseline gate + promotion candidates export + validation payload export + placeholder bridge/CLI + materialized snapshot manifest summary inspection" stage
+- The latest execution-round record is `projects/engine_v3/docs/ENGINE_V3_PHASE4_MATERIALIZED_SNAPSHOT_MANIFEST_PLAN_2026-04-13.md`
 - Deferred work remains outside this round: real columnar data plane, array kernel, formal benchmark aggregation, real V2 adapter, and AI operator flow
 
 Recommended reading order:
 1. `projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md`
 2. `projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md`
 3. `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md`
-4. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_VALIDATION_PAYLOAD_AND_RULES_PLAN_2026-04-13.md`
+4. `projects/engine_v3/docs/ENGINE_V3_PHASE4_MATERIALIZED_SNAPSHOT_MANIFEST_PLAN_2026-04-13.md`
 5. `projects/engine_v3/docs/README.md`
 
 Current implementation boundary:
@@ -55,4 +55,5 @@ Current implementation boundary:
 - Do not let free-form AI-generated Python bypass the V3 template/IR compiler path
 - Current benchmark execution / batch / compare surfaces remain `local` / `fixture` / `lightweight`; they are not proof that frozen W1/W2/W3/W4 are already runnable on the V3 data plane
 - `validation_payload.json` 现在带有显式 `schema_version`，用于后续 placeholder handoff 的稳定演进
+- `inspect-dataset` 现在能够在 materialized snapshot ready 时返回最小 manifest summary，但这仍不是正式列式读取
 - Every V3 implementation round must follow `doc first -> implement -> update progress -> update indexes -> then next round`

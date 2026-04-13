@@ -14,6 +14,7 @@ from .test_benchmark_compare import _alpha_template, _beta_template
 from .test_benchmark_gate import _build_leaderboard, _write_baseline_report
 from .test_benchmark_promotion import _build_gate_report, _build_promotion_report
 from .test_benchmark_execution import _write_dataset_manifest as _write_benchmark_dataset_manifest, _write_workload_manifest
+from .test_dataset_materialization import _write_logical_snapshot_manifest, _write_materialized_snapshot_manifest
 from .test_research_fixture_engine import _write_dataset_manifest
 
 
@@ -60,6 +61,51 @@ def test_cli_inspect_dataset_outputs_json(tmp_path: Path, capsys) -> None:
     assert payload["dataset_id"] == "fixture_panel"
     assert payload["ready"] is True
     assert payload["source_type"] == "csv_fixture"
+
+
+def test_cli_inspect_dataset_reports_materialized_snapshot_summary(tmp_path: Path, capsys) -> None:
+    manifest_path = _write_logical_snapshot_manifest(tmp_path)
+    catalog = DatasetCatalog.from_manifest_path(manifest_path)
+    entry = catalog.require("logical_panel")
+    inspection_before = main(
+        [
+            "inspect-dataset",
+            "--dataset-manifest",
+            str(manifest_path),
+            "--dataset-id",
+            "logical_panel",
+            "--project-root",
+            str(tmp_path),
+        ]
+    )
+    before_payload = json.loads(capsys.readouterr().out)
+    assert inspection_before == 0
+    assert before_payload["ready"] is False
+    assert before_payload["materialized_snapshot_summary"] is None
+
+    target_manifest_path = Path(
+        before_payload["materialization_plan"]["target_manifest_path"]
+    )
+    _write_materialized_snapshot_manifest(target_manifest_path)
+
+    inspection_after = main(
+        [
+            "inspect-dataset",
+            "--dataset-manifest",
+            str(manifest_path),
+            "--dataset-id",
+            "logical_panel",
+            "--project-root",
+            str(tmp_path),
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert inspection_after == 0
+    assert payload["ready"] is True
+    assert payload["materialized_snapshot_summary"]["snapshot_version"] == "2026-04-13.snapshot.v1"
+    assert payload["materialized_snapshot_summary"]["partition_fields"] == ["trade_date"]
+    assert payload["materialized_snapshot_summary"]["field_names"] == ["trade_date", "stock_code", "close"]
 
 
 def test_cli_compile_template_outputs_strategy_ir(tmp_path: Path, capsys) -> None:
