@@ -552,3 +552,346 @@ def test_cli_compare_benchmark_batches_outputs_compare_artifacts(tmp_path: Path,
     assert payload["target_batch_id"] == "compare_target_batch"
     assert Path(payload["artifact_paths"]["benchmark_compare_json"]).exists()
     assert Path(payload["artifact_paths"]["summary_md"]).exists()
+
+
+def test_cli_select_benchmark_workloads_outputs_selected_ids(tmp_path: Path, capsys) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    dataset_manifest = _write_benchmark_dataset_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_panel",
+                "name": "Research fixture panel",
+                "status": "available_fixture",
+                "source_type": "csv_fixture",
+                "path": str(fixture_path),
+            }
+        ],
+    )
+    workload_manifest = _write_multi_workload_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_workload_a",
+                "name": "Workload A",
+                "priority": 1,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_a"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            },
+            {
+                "id": "fixture_workload_b",
+                "name": "Workload B",
+                "priority": 3,
+                "status": "fixture_ready",
+                "runner_status": "manual_loop_only",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_b"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            },
+        ],
+    )
+
+    exit_code = main(
+        [
+            "select-benchmark-workloads",
+            "--workload-manifest",
+            str(workload_manifest),
+            "--dataset-manifest",
+            str(dataset_manifest),
+            "--runner-status",
+            "available_now",
+            "--max-priority",
+            "2",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["selected_workload_ids"] == ["fixture_workload_a"]
+    assert payload["selected_count"] == 1
+
+
+def test_cli_run_benchmark_batch_supports_selection_filters(tmp_path: Path, capsys) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    dataset_manifest = _write_benchmark_dataset_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_panel",
+                "name": "Research fixture panel",
+                "status": "available_fixture",
+                "source_type": "csv_fixture",
+                "path": str(fixture_path),
+            }
+        ],
+    )
+    workload_manifest = _write_multi_workload_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_workload_a",
+                "name": "Workload A",
+                "priority": 1,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_a"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            },
+            {
+                "id": "fixture_workload_b",
+                "name": "Workload B",
+                "priority": 2,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_b"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            },
+            {
+                "id": "fixture_workload_c",
+                "name": "Workload C",
+                "priority": 3,
+                "status": "fixture_ready",
+                "runner_status": "manual_loop_only",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_c"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            },
+        ],
+    )
+    template_dir = tmp_path / "templates"
+    output_root = tmp_path / "local_batches_selector"
+    template_dir.mkdir()
+    _write_template(
+        template_dir / "alpha_top1.json",
+        {
+            "template_id": "top1_fixture",
+            "template_version": "2026-04-13.v1",
+            "strategy_id": "alpha_top1",
+            "universe_id": "fixture_universe",
+            "feature_fields": ["ret_5", "next_ret_1"],
+            "filter_expressions": ["ret_5 > 0"],
+            "score_expression": "ret_5",
+            "top_k": 1,
+        },
+    )
+
+    exit_code = main(
+        [
+            "run-benchmark-batch",
+            "--workload-manifest",
+            str(workload_manifest),
+            "--dataset-manifest",
+            str(dataset_manifest),
+            "--template-dir",
+            str(template_dir),
+            "--output-root",
+            str(output_root),
+            "--runner-status",
+            "available_now",
+            "--max-priority",
+            "2",
+            "--batch-id",
+            "benchmark_batch_selector_cli",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["requested_workload_ids"] == ["fixture_workload_a", "fixture_workload_b"]
+    assert payload["completed_count"] == 2
+    assert Path(payload["artifact_paths"]["runs_root"]).joinpath("fixture_workload_a", "run_record.json").exists()
+    assert Path(payload["artifact_paths"]["runs_root"]).joinpath("fixture_workload_b", "run_record.json").exists()
+
+
+def test_cli_run_benchmark_batch_rejects_mixed_ids_and_selection_filters(tmp_path: Path) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    dataset_manifest = _write_benchmark_dataset_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_panel",
+                "name": "Research fixture panel",
+                "status": "available_fixture",
+                "source_type": "csv_fixture",
+                "path": str(fixture_path),
+            }
+        ],
+    )
+    workload_manifest = _write_multi_workload_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_workload_a",
+                "name": "Workload A",
+                "priority": 1,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_a"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            }
+        ],
+    )
+    template_dir = tmp_path / "templates"
+    template_dir.mkdir()
+    _write_template(
+        template_dir / "alpha_top1.json",
+        {
+            "template_id": "top1_fixture",
+            "template_version": "2026-04-13.v1",
+            "strategy_id": "alpha_top1",
+            "universe_id": "fixture_universe",
+            "feature_fields": ["ret_5", "next_ret_1"],
+            "filter_expressions": ["ret_5 > 0"],
+            "score_expression": "ret_5",
+            "top_k": 1,
+        },
+    )
+
+    with pytest.raises(ValueError, match="workload-id cannot be combined with workload selection filters"):
+        main(
+            [
+                "run-benchmark-batch",
+                "--workload-id",
+                "fixture_workload_a",
+                "--workload-manifest",
+                str(workload_manifest),
+                "--dataset-manifest",
+                str(dataset_manifest),
+                "--template-dir",
+                str(template_dir),
+                "--output-root",
+                str(tmp_path / "local_batches_selector_mixed"),
+                "--runner-status",
+                "available_now",
+            ]
+        )
+
+
+def test_cli_run_benchmark_batch_requires_ids_or_selection_filters(tmp_path: Path) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    dataset_manifest = _write_benchmark_dataset_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_panel",
+                "name": "Research fixture panel",
+                "status": "available_fixture",
+                "source_type": "csv_fixture",
+                "path": str(fixture_path),
+            }
+        ],
+    )
+    workload_manifest = _write_multi_workload_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_workload_a",
+                "name": "Workload A",
+                "priority": 1,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_a"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            }
+        ],
+    )
+    template_dir = tmp_path / "templates"
+    template_dir.mkdir()
+    _write_template(
+        template_dir / "alpha_top1.json",
+        {
+            "template_id": "top1_fixture",
+            "template_version": "2026-04-13.v1",
+            "strategy_id": "alpha_top1",
+            "universe_id": "fixture_universe",
+            "feature_fields": ["ret_5", "next_ret_1"],
+            "filter_expressions": ["ret_5 > 0"],
+            "score_expression": "ret_5",
+            "top_k": 1,
+        },
+    )
+
+    with pytest.raises(ValueError, match="run-benchmark-batch requires workload-id or at least one workload selection filter"):
+        main(
+            [
+                "run-benchmark-batch",
+                "--workload-manifest",
+                str(workload_manifest),
+                "--dataset-manifest",
+                str(dataset_manifest),
+                "--template-dir",
+                str(template_dir),
+                "--output-root",
+                str(tmp_path / "local_batches_selector_empty"),
+            ]
+        )
+
+
+def test_cli_run_benchmark_batch_rejects_empty_selector_match(tmp_path: Path) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    dataset_manifest = _write_benchmark_dataset_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_panel",
+                "name": "Research fixture panel",
+                "status": "available_fixture",
+                "source_type": "csv_fixture",
+                "path": str(fixture_path),
+            }
+        ],
+    )
+    workload_manifest = _write_multi_workload_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_workload_a",
+                "name": "Workload A",
+                "priority": 1,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_a"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            }
+        ],
+    )
+    template_dir = tmp_path / "templates"
+    template_dir.mkdir()
+    _write_template(
+        template_dir / "alpha_top1.json",
+        {
+            "template_id": "top1_fixture",
+            "template_version": "2026-04-13.v1",
+            "strategy_id": "alpha_top1",
+            "universe_id": "fixture_universe",
+            "feature_fields": ["ret_5", "next_ret_1"],
+            "filter_expressions": ["ret_5 > 0"],
+            "score_expression": "ret_5",
+            "top_k": 1,
+        },
+    )
+
+    with pytest.raises(ValueError, match="no workloads matched the provided selection filters"):
+        main(
+            [
+                "run-benchmark-batch",
+                "--workload-manifest",
+                str(workload_manifest),
+                "--dataset-manifest",
+                str(dataset_manifest),
+                "--template-dir",
+                str(template_dir),
+                "--output-root",
+                str(tmp_path / "local_batches_selector_none"),
+                "--runner-status",
+                "manual_loop_only",
+            ]
+        )

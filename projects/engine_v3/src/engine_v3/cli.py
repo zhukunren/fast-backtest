@@ -13,6 +13,7 @@ from engine_v3.benchmarks import (
     compare_local_benchmark_batches,
     execute_local_benchmark_batch,
     execute_local_benchmark_workload,
+    select_benchmark_workloads,
 )
 from engine_v3.compiler import TemplateCompilerPlaceholder
 from engine_v3.data import DatasetCatalog, inspect_dataset_entry
@@ -63,6 +64,44 @@ def _load_benchmark_runner(
     if manifest_path:
         return BenchmarkRunnerSkeleton.from_manifest_path(manifest_path, dataset_catalog=dataset_catalog)
     return BenchmarkRunnerSkeleton.load_default(project_root=project_root)
+
+
+def _selection_kwargs(args: argparse.Namespace) -> dict[str, Any]:
+    return {
+        'runner_status': str(getattr(args, 'runner_status', '') or '').strip() or None,
+        'workload_status': str(getattr(args, 'workload_status', '') or '').strip() or None,
+        'dataset_ref': str(getattr(args, 'dataset_ref', '') or '').strip() or None,
+        'max_priority': getattr(args, 'max_priority', None),
+        'limit': getattr(args, 'limit', None),
+    }
+
+
+def _has_selection_filters(args: argparse.Namespace) -> bool:
+    values = _selection_kwargs(args)
+    return any(value is not None for value in values.values())
+
+
+def _resolve_batch_workload_ids(args: argparse.Namespace, runner: BenchmarkRunnerSkeleton) -> list[str]:
+    explicit_ids = [str(item or '').strip() for item in list(getattr(args, 'workload_id', []) or []) if str(item or '').strip()]
+    has_filters = _has_selection_filters(args)
+    if explicit_ids and has_filters:
+        raise ValueError('workload-id cannot be combined with workload selection filters')
+    if explicit_ids:
+        return explicit_ids
+    if not has_filters:
+        raise ValueError('run-benchmark-batch requires workload-id or at least one workload selection filter')
+    selection = select_benchmark_workloads(runner, **_selection_kwargs(args))
+    if not selection.selected_workload_ids:
+        raise ValueError('no workloads matched the provided selection filters')
+    return list(selection.selected_workload_ids)
+
+
+def _add_selector_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument('--runner-status', default='')
+    parser.add_argument('--workload-status', default='')
+    parser.add_argument('--dataset-ref', default='')
+    parser.add_argument('--max-priority', type=int, default=None)
+    parser.add_argument('--limit', type=int, default=None)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -125,7 +164,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "run-benchmark-batch",
         help="Run a local benchmark batch across multiple workloads",
     )
-    run_benchmark_batch.add_argument("--workload-id", action="append", required=True)
+    run_benchmark_batch.add_argument("--workload-id", action="append", default=[])
     run_benchmark_batch.add_argument("--template-dir", required=True)
     run_benchmark_batch.add_argument("--output-root", required=True)
     run_benchmark_batch.add_argument("--workload-manifest", default="")
@@ -136,6 +175,16 @@ def _build_parser() -> argparse.ArgumentParser:
     run_benchmark_batch.add_argument("--top-n", type=int, default=3)
     run_benchmark_batch.add_argument("--batch-id", default="")
     run_benchmark_batch.add_argument("--project-root", default="")
+    _add_selector_arguments(run_benchmark_batch)
+
+    select_workloads = subparsers.add_parser(
+        "select-benchmark-workloads",
+        help="Select benchmark workloads from the manifest using simple filters",
+    )
+    select_workloads.add_argument("--workload-manifest", default="")
+    select_workloads.add_argument("--dataset-manifest", default="")
+    select_workloads.add_argument("--project-root", default="")
+    _add_selector_arguments(select_workloads)
 
     compare_benchmark_batches = subparsers.add_parser(
         "compare-benchmark-batches",
@@ -260,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
         template_inputs = _load_template_inputs_from_dir(args.template_dir)
         report = execute_local_benchmark_batch(
             runner,
-            list(args.workload_id),
+            _resolve_batch_workload_ids(args, runner),
             template_inputs,
             args.output_root,
             dataset_id=str(args.dataset_id).strip() or None,
@@ -271,6 +320,18 @@ def main(argv: list[str] | None = None) -> int:
             project_root=project_root,
         )
         print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "select-benchmark-workloads":
+        project_root = _resolve_project_root(args.project_root)
+        dataset_catalog = _load_dataset_catalog(args.dataset_manifest, project_root=project_root)
+        runner = _load_benchmark_runner(
+            args.workload_manifest,
+            dataset_catalog=dataset_catalog,
+            project_root=project_root,
+        )
+        selection = select_benchmark_workloads(runner, **_selection_kwargs(args))
+        print(json.dumps(selection.as_dict(), ensure_ascii=True, indent=2))
         return 0
 
     if args.command == "compare-benchmark-batches":

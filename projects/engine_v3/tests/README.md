@@ -9,6 +9,7 @@
 - local benchmark single-workload execution entry
 - local benchmark multi-workload batch execution
 - local benchmark batch compare
+- benchmark workload selector
 - template compiler placeholder
 - fixture research execution
 - batch research / artifact / run-record orchestration

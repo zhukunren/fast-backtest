@@ -20,6 +20,12 @@ from .runner import (
     BenchmarkWorkloadEntry,
     InvalidBenchmarkManifestError,
 )
+from .selector import (
+    BenchmarkWorkloadSelectionCriteria,
+    BenchmarkWorkloadSelectionItem,
+    BenchmarkWorkloadSelectionResult,
+    select_benchmark_workloads,
+)
 
 __all__ = [
     "BenchmarkBatchCompareArtifactPaths",
@@ -28,6 +34,9 @@ __all__ = [
     "BenchmarkRunPlan",
     "BenchmarkRunnerSkeleton",
     "BenchmarkWorkloadEntry",
+    "BenchmarkWorkloadSelectionCriteria",
+    "BenchmarkWorkloadSelectionItem",
+    "BenchmarkWorkloadSelectionResult",
     "InvalidBenchmarkManifestError",
     "LocalBenchmarkBatchArtifactPaths",
     "LocalBenchmarkBatchFailure",
@@ -38,4 +47,5 @@ __all__ = [
     "compare_local_benchmark_batches",
     "execute_local_benchmark_batch",
     "execute_local_benchmark_workload",
+    "select_benchmark_workloads",
 ]
