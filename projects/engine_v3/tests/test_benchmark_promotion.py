@@ -37,14 +37,17 @@ def _build_gate_report(tmp_path: Path):
     )
 
 
-def test_export_promotion_candidates_writes_artifacts_and_applies_top_n(tmp_path: Path) -> None:
+def _build_promotion_report(tmp_path: Path, *, top_n: int | None = None):
     gate_report = _build_gate_report(tmp_path)
-
-    report = export_promotion_candidates(
+    return export_promotion_candidates(
         gate_report.artifact_paths.benchmark_gate_json,
-        tmp_path / 'promotion_output',
-        top_n=1,
+        tmp_path / 'promotion_output_for_candidates',
+        top_n=top_n,
     )
+
+
+def test_export_promotion_candidates_writes_artifacts_and_applies_top_n(tmp_path: Path) -> None:
+    report = _build_promotion_report(tmp_path, top_n=1)
 
     assert report.total_passed_in_gate == 2
     assert report.candidate_count == 1

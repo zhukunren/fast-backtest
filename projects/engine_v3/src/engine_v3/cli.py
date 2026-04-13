@@ -16,6 +16,7 @@ from engine_v3.benchmarks import (
     execute_local_benchmark_batch,
     execute_local_benchmark_workload,
     export_promotion_candidates,
+    export_validation_payload,
     select_benchmark_workloads,
 )
 from engine_v3.compiler import TemplateCompilerPlaceholder
@@ -29,8 +30,15 @@ from engine_v3.research import (
 )
 
 
-def _load_json_file(path: str) -> dict[str, Any]:
+def _load_json_file(path: str) -> Any:
     return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _load_json_object_file(path: str, *, label: str) -> dict[str, Any]:
+    payload = _load_json_file(path)
+    if not isinstance(payload, dict):
+        raise ValueError(f"{label} must contain a JSON object: {path}")
+    return dict(payload)
 
 
 def _load_template_inputs_from_dir(path: str) -> list[BatchTemplateInput]:
@@ -105,6 +113,100 @@ def _add_selector_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--dataset-ref', default='')
     parser.add_argument('--max-priority', type=int, default=None)
     parser.add_argument('--limit', type=int, default=None)
+
+
+def _load_rules_file(path: str, *, allowed_keys: set[str]) -> dict[str, Any]:
+    raw_path = str(path or "").strip()
+    if not raw_path:
+        return {}
+    payload = _load_json_object_file(raw_path, label="rules-file")
+    unknown_keys = sorted((str(key) for key in payload.keys() if str(key) not in allowed_keys), key=str.casefold)
+    if unknown_keys:
+        raise ValueError(f"rules-file has unsupported keys: {', '.join(unknown_keys)}")
+    return payload
+
+
+def _config_optional_text(payload: Mapping[str, Any], key: str) -> str | None:
+    text = str(payload.get(key) or "").strip()
+    return text or None
+
+
+def _config_optional_int(payload: Mapping[str, Any], key: str) -> int | None:
+    value = payload.get(key)
+    if value is None:
+        return None
+    return int(value)
+
+
+def _config_optional_float(payload: Mapping[str, Any], key: str) -> float | None:
+    value = payload.get(key)
+    if value is None:
+        return None
+    return float(value)
+
+
+def _config_string_list(payload: Mapping[str, Any], key: str) -> list[str] | None:
+    value = payload.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise ValueError(f"rules-file field must be a JSON array: {key}")
+    items = [str(item or "").strip() for item in value]
+    return [item for item in items if item]
+
+
+def _resolve_gate_command_options(args: argparse.Namespace) -> dict[str, Any]:
+    rules = _load_rules_file(
+        getattr(args, "rules_file", ""),
+        allowed_keys={
+            "baseline_report",
+            "min_final_net_value",
+            "max_warning_count",
+            "max_failed_template_count",
+            "min_delta_vs_baseline",
+            "batch_ids",
+            "latest_batches",
+        },
+    )
+    cli_batch_ids = [str(item or "").strip() for item in list(getattr(args, "batch_id", []) or []) if str(item or "").strip()]
+    cli_latest_batches = getattr(args, "latest_batches", None)
+    if cli_batch_ids:
+        batch_ids: list[str] | None = cli_batch_ids
+        latest_batches = cli_latest_batches
+    elif cli_latest_batches is not None:
+        batch_ids = None
+        latest_batches = cli_latest_batches
+    else:
+        batch_ids = _config_string_list(rules, "batch_ids")
+        latest_batches = _config_optional_int(rules, "latest_batches")
+
+    return {
+        "baseline_report": str(getattr(args, "baseline_report", "")).strip() or _config_optional_text(rules, "baseline_report"),
+        "min_final_net_value": getattr(args, "min_final_net_value", None)
+        if getattr(args, "min_final_net_value", None) is not None
+        else _config_optional_float(rules, "min_final_net_value"),
+        "max_warning_count": getattr(args, "max_warning_count", None)
+        if getattr(args, "max_warning_count", None) is not None
+        else _config_optional_int(rules, "max_warning_count"),
+        "max_failed_template_count": getattr(args, "max_failed_template_count", None)
+        if getattr(args, "max_failed_template_count", None) is not None
+        else _config_optional_int(rules, "max_failed_template_count"),
+        "min_delta_vs_baseline": getattr(args, "min_delta_vs_baseline", None)
+        if getattr(args, "min_delta_vs_baseline", None) is not None
+        else _config_optional_float(rules, "min_delta_vs_baseline"),
+        "batch_ids": batch_ids,
+        "latest_batches": latest_batches,
+    }
+
+
+def _resolve_promotion_command_options(args: argparse.Namespace) -> dict[str, Any]:
+    rules = _load_rules_file(
+        getattr(args, "rules_file", ""),
+        allowed_keys={"top_n"},
+    )
+    return {
+        "top_n": getattr(args, "top_n", None) if getattr(args, "top_n", None) is not None else _config_optional_int(rules, "top_n"),
+    }
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -211,6 +313,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     gate_benchmark_leaderboard.add_argument("--leaderboard", required=True)
     gate_benchmark_leaderboard.add_argument("--output-dir", required=True)
+    gate_benchmark_leaderboard.add_argument("--rules-file", default="")
     gate_benchmark_leaderboard.add_argument("--baseline-report", default="")
     gate_benchmark_leaderboard.add_argument("--batch-id", action="append", default=[])
     gate_benchmark_leaderboard.add_argument("--latest-batches", type=int, default=None)
@@ -225,7 +328,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     export_candidates.add_argument("--gate", required=True)
     export_candidates.add_argument("--output-dir", required=True)
+    export_candidates.add_argument("--rules-file", default="")
     export_candidates.add_argument("--top-n", type=int, default=None)
+
+    export_validation = subparsers.add_parser(
+        "export-validation-payload",
+        help="Export promotion candidates as a thin validation handoff payload",
+    )
+    export_validation.add_argument("--candidates", required=True)
+    export_validation.add_argument("--output-dir", required=True)
 
     return parser
 
@@ -386,25 +497,35 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "gate-benchmark-leaderboard":
+        gate_options = _resolve_gate_command_options(args)
         report = build_local_benchmark_gate(
             args.leaderboard,
             args.output_dir,
-            baseline_report=str(args.baseline_report).strip() or None,
-            min_final_net_value=args.min_final_net_value,
-            max_warning_count=args.max_warning_count,
-            max_failed_template_count=args.max_failed_template_count,
-            min_delta_vs_baseline=args.min_delta_vs_baseline,
-            batch_ids=list(args.batch_id),
-            latest_batches=args.latest_batches,
+            baseline_report=gate_options["baseline_report"],
+            min_final_net_value=gate_options["min_final_net_value"],
+            max_warning_count=gate_options["max_warning_count"],
+            max_failed_template_count=gate_options["max_failed_template_count"],
+            min_delta_vs_baseline=gate_options["min_delta_vs_baseline"],
+            batch_ids=gate_options["batch_ids"],
+            latest_batches=gate_options["latest_batches"],
         )
         print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
         return 0
 
     if args.command == "export-promotion-candidates":
+        promotion_options = _resolve_promotion_command_options(args)
         report = export_promotion_candidates(
             args.gate,
             args.output_dir,
-            top_n=args.top_n,
+            top_n=promotion_options["top_n"],
+        )
+        print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "export-validation-payload":
+        report = export_validation_payload(
+            args.candidates,
+            args.output_dir,
         )
         print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
         return 0

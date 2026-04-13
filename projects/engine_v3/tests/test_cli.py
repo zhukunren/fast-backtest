@@ -11,7 +11,8 @@ from engine_v3.cli import main
 
 from .test_benchmark_batch import _write_multi_workload_manifest
 from .test_benchmark_compare import _alpha_template, _beta_template
-from .test_benchmark_gate import _write_baseline_report
+from .test_benchmark_gate import _build_leaderboard, _write_baseline_report
+from .test_benchmark_promotion import _build_gate_report, _build_promotion_report
 from .test_benchmark_execution import _write_dataset_manifest as _write_benchmark_dataset_manifest, _write_workload_manifest
 from .test_research_fixture_engine import _write_dataset_manifest
 
@@ -1335,4 +1336,109 @@ def test_cli_export_promotion_candidates_outputs_artifacts(tmp_path: Path, capsy
     assert payload["total_passed_in_gate"] == 2
     assert payload["candidate_count"] == 1
     assert Path(payload["artifact_paths"]["promotion_candidates_json"]).exists()
+    assert Path(payload["artifact_paths"]["summary_md"]).exists()
+
+
+def test_cli_gate_benchmark_leaderboard_supports_rules_file_and_cli_override(tmp_path: Path, capsys) -> None:
+    leaderboard = _build_leaderboard(tmp_path)
+    baseline_report = _write_baseline_report(
+        tmp_path,
+        [
+            {
+                "workload_id": "fixture_workload_a",
+                "status": "completed",
+                "result": {"final_net_value": 0.5},
+            },
+            {
+                "workload_id": "fixture_workload_c",
+                "status": "completed",
+                "result": {"final_net_value": 0.5},
+            },
+        ],
+    )
+    rules_file = tmp_path / "gate_rules.json"
+    rules_file.write_text(
+        json.dumps(
+            {
+                "baseline_report": str(baseline_report),
+                "min_final_net_value": 0.5,
+                "max_warning_count": 0,
+                "max_failed_template_count": 0,
+                "min_delta_vs_baseline": 0.0,
+                "batch_ids": ["benchmark_batch_gamma"],
+            },
+            ensure_ascii=True,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            "gate-benchmark-leaderboard",
+            "--leaderboard",
+            str(leaderboard.artifact_paths.benchmark_leaderboard_json),
+            "--rules-file",
+            str(rules_file),
+            "--output-dir",
+            str(tmp_path / "gate_output_rules_cli"),
+            "--batch-id",
+            "benchmark_batch_beta",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["selected_batch_ids"] == ["benchmark_batch_beta"]
+    assert payload["total_count"] == 1
+    assert payload["items"][0]["workload_id"] == "fixture_workload_b"
+
+
+def test_cli_export_promotion_candidates_supports_rules_file_and_cli_override(tmp_path: Path, capsys) -> None:
+    gate_report = _build_gate_report(tmp_path)
+    rules_file = tmp_path / "promotion_rules.json"
+    rules_file.write_text(
+        json.dumps({"top_n": 2}, ensure_ascii=True, indent=2),
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            "export-promotion-candidates",
+            "--gate",
+            str(gate_report.artifact_paths.benchmark_gate_json),
+            "--rules-file",
+            str(rules_file),
+            "--output-dir",
+            str(tmp_path / "promotion_output_rules_cli"),
+            "--top-n",
+            "1",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["applied_top_n"] == 1
+    assert payload["candidate_count"] == 1
+
+
+def test_cli_export_validation_payload_outputs_artifacts(tmp_path: Path, capsys) -> None:
+    promotion_report = _build_promotion_report(tmp_path, top_n=1)
+
+    exit_code = main(
+        [
+            "export-validation-payload",
+            "--candidates",
+            str(promotion_report.artifact_paths.promotion_candidates_json),
+            "--output-dir",
+            str(tmp_path / "validation_output_cli"),
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["bridge"] == "engine_v3_promotion_to_validation_placeholder"
+    assert payload["candidate_count"] == 1
+    assert payload["items"][0]["workload_id"] == "fixture_workload_a"
+    assert Path(payload["artifact_paths"]["validation_payload_json"]).exists()
     assert Path(payload["artifact_paths"]["summary_md"]).exists()

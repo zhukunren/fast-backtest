@@ -12,12 +12,13 @@
 - local benchmark leaderboard aggregation
 - local benchmark baseline gate (including batch scoping)
 - promotion candidates export
+- validation payload export
 - benchmark workload selector
 - template compiler placeholder
 - fixture research execution
 - batch research / artifact / run-record orchestration
 - V2 placeholder bridge payload
-- local CLI
+- local CLI, including gate/promotion rules-file support
 
 当前定位：
 - 以 fixture / lightweight local contract 为主

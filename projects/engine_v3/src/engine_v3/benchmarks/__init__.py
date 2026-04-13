@@ -34,6 +34,14 @@ from .promotion import (
     PromotionCandidatesReport,
     export_promotion_candidates,
 )
+from .validation import (
+    ValidationArtifactPaths,
+    ValidationPayloadItem,
+    ValidationPayloadReport,
+    ValidationRunArtifactPaths,
+    ValidationTopResultSummary,
+    export_validation_payload,
+)
 from .runner import (
     BenchmarkRunPlan,
     BenchmarkRunnerSkeleton,
@@ -62,6 +70,11 @@ __all__ = [
     "PromotionCandidateArtifactPaths",
     "PromotionCandidateItem",
     "PromotionCandidatesReport",
+    "ValidationArtifactPaths",
+    "ValidationPayloadItem",
+    "ValidationPayloadReport",
+    "ValidationRunArtifactPaths",
+    "ValidationTopResultSummary",
     "BenchmarkRunPlan",
     "BenchmarkRunnerSkeleton",
     "BenchmarkWorkloadEntry",
@@ -81,5 +94,6 @@ __all__ = [
     "execute_local_benchmark_batch",
     "execute_local_benchmark_workload",
     "export_promotion_candidates",
+    "export_validation_payload",
     "select_benchmark_workloads",
 ]
