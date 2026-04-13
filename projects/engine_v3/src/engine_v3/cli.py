@@ -15,6 +15,7 @@ from engine_v3.benchmarks import (
     compare_local_benchmark_batches,
     execute_local_benchmark_batch,
     execute_local_benchmark_workload,
+    export_promotion_candidates,
     select_benchmark_workloads,
 )
 from engine_v3.compiler import TemplateCompilerPlaceholder
@@ -218,6 +219,14 @@ def _build_parser() -> argparse.ArgumentParser:
     gate_benchmark_leaderboard.add_argument("--max-failed-template-count", type=int, default=None)
     gate_benchmark_leaderboard.add_argument("--min-delta-vs-baseline", type=float, default=None)
 
+    export_candidates = subparsers.add_parser(
+        "export-promotion-candidates",
+        help="Export passed gate items as promotion candidates",
+    )
+    export_candidates.add_argument("--gate", required=True)
+    export_candidates.add_argument("--output-dir", required=True)
+    export_candidates.add_argument("--top-n", type=int, default=None)
+
     return parser
 
 
@@ -387,6 +396,15 @@ def main(argv: list[str] | None = None) -> int:
             min_delta_vs_baseline=args.min_delta_vs_baseline,
             batch_ids=list(args.batch_id),
             latest_batches=args.latest_batches,
+        )
+        print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "export-promotion-candidates":
+        report = export_promotion_candidates(
+            args.gate,
+            args.output_dir,
+            top_n=args.top_n,
         )
         print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
         return 0

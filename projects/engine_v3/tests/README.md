@@ -11,6 +11,7 @@
 - local benchmark batch compare
 - local benchmark leaderboard aggregation
 - local benchmark baseline gate (including batch scoping)
+- promotion candidates export
 - benchmark workload selector
 - template compiler placeholder
 - fixture research execution

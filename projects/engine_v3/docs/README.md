@@ -7,9 +7,9 @@
 1. `projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md` - V3 总体规划单点：目标、架构、Phase、当前边界
 2. `projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md` - V3 硬性推进规则：每轮必须先文档、按文档实施、回写进度、更新索引后才能进入下一轮
 3. `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md` - Phase 0 benchmark 冻结规范：工作负载、数据快照、指标、验收口径
-4. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_GATE_SCOPE_PLAN_2026-04-13.md` - 当前轮次实施文档：补本地 benchmark gate 的 batch 范围筛选
-5. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_BASELINE_GATE_PLAN_2026-04-13.md` - 最近完成轮次记录：补本地 benchmark leaderboard 的 baseline gate skeleton
-6. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_LEADERBOARD_PLAN_2026-04-13.md` - 更早轮次记录：补本地 benchmark batch 聚合摘要与 workload leaderboard
+4. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_PROMOTION_CANDIDATES_PLAN_2026-04-13.md` - 当前轮次实施文档：补本地 gate 之后的 promotion candidates 导出
+5. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_GATE_SCOPE_PLAN_2026-04-13.md` - 最近完成轮次记录：补本地 benchmark gate 的 batch 范围筛选
+6. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_BASELINE_GATE_PLAN_2026-04-13.md` - 更早轮次记录：补本地 benchmark leaderboard 的 baseline gate skeleton
 7. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_COMPARE_PLAN_2026-04-13.md` - 更早轮次记录：补本地 benchmark batch compare 与差异摘要
 8. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_BATCH_PLAN_2026-04-13.md` - 更早轮次记录：补多-workload 本地 benchmark 批次执行与 batch 索引/摘要
 9. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_EXECUTION_PLAN_2026-04-12.md` - 更早轮次记录：补 manifest-backed 本地 benchmark 执行入口，把 workload 定义接到 local batch runner
@@ -34,7 +34,7 @@
 - 总规划单点：`projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md`
 - 流程规则单点：`projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md`
 - benchmark 规范单点：`projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md`
-- 当前轮次实施单点：`projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_GATE_SCOPE_PLAN_2026-04-13.md`
+- 当前轮次实施单点：`projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_PROMOTION_CANDIDATES_PLAN_2026-04-13.md`
 
 说明：
 
@@ -44,5 +44,5 @@
 - V3 研究引擎和 V2 执行引擎是分工关系：V3 负责高吞吐搜索，V2 负责执行真实性验证。
 - 在 V3 中，AI 策略默认应生成模板/DSL/IR，而不是直接生成自由回测主逻辑。
 - 从现在起，任何 V3 新一轮实施都必须先新增/更新轮次实施文档，并在结束后同步更新本索引，才允许进入下一轮。
-- 当前轮次推进方向是补本地 benchmark gate 的 batch 范围筛选。
+- 当前轮次推进方向是补本地 gate 之后的 promotion candidates 导出。
 - V3 当前遵守额外约束：每轮结束后只提交 `projects/engine_v3/` 下的改动，不动其他条线。

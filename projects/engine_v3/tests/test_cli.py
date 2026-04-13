@@ -1186,3 +1186,153 @@ def test_cli_gate_benchmark_leaderboard_supports_batch_id_filter(tmp_path: Path,
     assert payload["selected_batch_ids"] == ["benchmark_batch_beta_scope"]
     assert payload["total_count"] == 1
     assert payload["items"][0]["batch_id"] == "benchmark_batch_beta_scope"
+
+
+def test_cli_export_promotion_candidates_outputs_artifacts(tmp_path: Path, capsys) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    dataset_manifest = _write_benchmark_dataset_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_panel",
+                "name": "Research fixture panel",
+                "status": "available_fixture",
+                "source_type": "csv_fixture",
+                "path": str(fixture_path),
+            }
+        ],
+    )
+    workload_manifest = _write_multi_workload_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_workload_a",
+                "name": "Workload A",
+                "priority": 1,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_a"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            },
+            {
+                "id": "fixture_workload_b",
+                "name": "Workload B",
+                "priority": 2,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_b"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            },
+            {
+                "id": "fixture_workload_c",
+                "name": "Workload C",
+                "priority": 3,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_c"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            },
+        ],
+    )
+    catalog = DatasetCatalog.from_manifest_path(dataset_manifest)
+    runner = BenchmarkRunnerSkeleton.from_manifest_path(workload_manifest, dataset_catalog=catalog)
+    output_root = tmp_path / "local_batches_candidates"
+
+    execute_local_benchmark_batch(
+        runner,
+        ["fixture_workload_a"],
+        _alpha_template(),
+        output_root,
+        batch_id="benchmark_batch_alpha_candidates",
+        top_n=1,
+    )
+    execute_local_benchmark_batch(
+        runner,
+        ["fixture_workload_b"],
+        _beta_template(),
+        output_root,
+        batch_id="benchmark_batch_beta_candidates",
+        top_n=1,
+    )
+    execute_local_benchmark_batch(
+        runner,
+        ["fixture_workload_c"],
+        _alpha_template(),
+        output_root,
+        batch_id="benchmark_batch_gamma_candidates",
+        top_n=1,
+    )
+
+    aggregate_exit_code = main(
+        [
+            "aggregate-benchmark-batches",
+            "--batch-root",
+            str(output_root),
+            "--output-dir",
+            str(tmp_path / "leaderboard_output_candidates"),
+            "--top-n",
+            "3",
+        ]
+    )
+    aggregate_payload = json.loads(capsys.readouterr().out)
+
+    baseline_report = _write_baseline_report(
+        tmp_path,
+        [
+            {
+                "workload_id": "fixture_workload_a",
+                "status": "completed",
+                "result": {"final_net_value": 0.5},
+            },
+            {
+                "workload_id": "fixture_workload_c",
+                "status": "completed",
+                "result": {"final_net_value": 0.5},
+            },
+        ],
+    )
+
+    gate_exit_code = main(
+        [
+            "gate-benchmark-leaderboard",
+            "--leaderboard",
+            str(aggregate_payload["artifact_paths"]["benchmark_leaderboard_json"]),
+            "--baseline-report",
+            str(baseline_report),
+            "--output-dir",
+            str(tmp_path / "gate_output_candidates"),
+            "--min-final-net-value",
+            "0.5",
+            "--min-delta-vs-baseline",
+            "0.0",
+            "--max-warning-count",
+            "0",
+            "--max-failed-template-count",
+            "0",
+        ]
+    )
+    gate_payload = json.loads(capsys.readouterr().out)
+
+    export_exit_code = main(
+        [
+            "export-promotion-candidates",
+            "--gate",
+            str(gate_payload["artifact_paths"]["benchmark_gate_json"]),
+            "--output-dir",
+            str(tmp_path / "promotion_output_cli"),
+            "--top-n",
+            "1",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert aggregate_exit_code == 0
+    assert gate_exit_code == 0
+    assert export_exit_code == 0
+    assert payload["total_passed_in_gate"] == 2
+    assert payload["candidate_count"] == 1
+    assert Path(payload["artifact_paths"]["promotion_candidates_json"]).exists()
+    assert Path(payload["artifact_paths"]["summary_md"]).exists()

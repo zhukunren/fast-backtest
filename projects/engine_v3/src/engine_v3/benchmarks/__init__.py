@@ -28,6 +28,12 @@ from .leaderboard import (
     BenchmarkLeaderboardReport,
     build_local_benchmark_leaderboard,
 )
+from .promotion import (
+    PromotionCandidateArtifactPaths,
+    PromotionCandidateItem,
+    PromotionCandidatesReport,
+    export_promotion_candidates,
+)
 from .runner import (
     BenchmarkRunPlan,
     BenchmarkRunnerSkeleton,
@@ -53,6 +59,9 @@ __all__ = [
     "BenchmarkLeaderboardArtifactPaths",
     "BenchmarkLeaderboardItem",
     "BenchmarkLeaderboardReport",
+    "PromotionCandidateArtifactPaths",
+    "PromotionCandidateItem",
+    "PromotionCandidatesReport",
     "BenchmarkRunPlan",
     "BenchmarkRunnerSkeleton",
     "BenchmarkWorkloadEntry",
@@ -71,5 +80,6 @@ __all__ = [
     "compare_local_benchmark_batches",
     "execute_local_benchmark_batch",
     "execute_local_benchmark_workload",
+    "export_promotion_candidates",
     "select_benchmark_workloads",
 ]
