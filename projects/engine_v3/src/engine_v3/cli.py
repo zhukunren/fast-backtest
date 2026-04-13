@@ -10,6 +10,7 @@ from typing import Any
 from engine_v3.api import ResearchRequest
 from engine_v3.benchmarks import (
     BenchmarkRunnerSkeleton,
+    build_local_benchmark_gate,
     build_local_benchmark_leaderboard,
     compare_local_benchmark_batches,
     execute_local_benchmark_batch,
@@ -203,6 +204,18 @@ def _build_parser() -> argparse.ArgumentParser:
     aggregate_benchmark_batches.add_argument("--output-dir", required=True)
     aggregate_benchmark_batches.add_argument("--top-n", type=int, default=10)
 
+    gate_benchmark_leaderboard = subparsers.add_parser(
+        "gate-benchmark-leaderboard",
+        help="Apply a minimal baseline gate to a local benchmark leaderboard artifact",
+    )
+    gate_benchmark_leaderboard.add_argument("--leaderboard", required=True)
+    gate_benchmark_leaderboard.add_argument("--output-dir", required=True)
+    gate_benchmark_leaderboard.add_argument("--baseline-report", default="")
+    gate_benchmark_leaderboard.add_argument("--min-final-net-value", type=float, default=None)
+    gate_benchmark_leaderboard.add_argument("--max-warning-count", type=int, default=None)
+    gate_benchmark_leaderboard.add_argument("--max-failed-template-count", type=int, default=None)
+    gate_benchmark_leaderboard.add_argument("--min-delta-vs-baseline", type=float, default=None)
+
     return parser
 
 
@@ -357,6 +370,19 @@ def main(argv: list[str] | None = None) -> int:
             args.batch_root,
             args.output_dir,
             top_n=args.top_n,
+        )
+        print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "gate-benchmark-leaderboard":
+        report = build_local_benchmark_gate(
+            args.leaderboard,
+            args.output_dir,
+            baseline_report=str(args.baseline_report).strip() or None,
+            min_final_net_value=args.min_final_net_value,
+            max_warning_count=args.max_warning_count,
+            max_failed_template_count=args.max_failed_template_count,
+            min_delta_vs_baseline=args.min_delta_vs_baseline,
         )
         print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
         return 0

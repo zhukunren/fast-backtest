@@ -14,6 +14,13 @@ from .compare import (
     compare_local_benchmark_batches,
 )
 from .execution import LocalBenchmarkExecution, execute_local_benchmark_workload
+from .gate import (
+    BenchmarkGateArtifactPaths,
+    BenchmarkGateItem,
+    BenchmarkGateReport,
+    BenchmarkGateRules,
+    build_local_benchmark_gate,
+)
 from .leaderboard import (
     BenchmarkBatchSummaryItem,
     BenchmarkLeaderboardArtifactPaths,
@@ -39,6 +46,10 @@ __all__ = [
     "BenchmarkBatchCompareItem",
     "BenchmarkBatchCompareReport",
     "BenchmarkBatchSummaryItem",
+    "BenchmarkGateArtifactPaths",
+    "BenchmarkGateItem",
+    "BenchmarkGateReport",
+    "BenchmarkGateRules",
     "BenchmarkLeaderboardArtifactPaths",
     "BenchmarkLeaderboardItem",
     "BenchmarkLeaderboardReport",
@@ -54,6 +65,7 @@ __all__ = [
     "LocalBenchmarkBatchItem",
     "LocalBenchmarkBatchReport",
     "LocalBenchmarkExecution",
+    "build_local_benchmark_gate",
     "build_local_benchmark_leaderboard",
     "build_default_batch_id",
     "compare_local_benchmark_batches",
