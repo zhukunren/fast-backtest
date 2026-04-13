@@ -8,7 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from engine_v3.api import ResearchRequest
-from engine_v3.benchmarks import BenchmarkRunnerSkeleton, execute_local_benchmark_workload
+from engine_v3.benchmarks import (
+    BenchmarkRunnerSkeleton,
+    execute_local_benchmark_batch,
+    execute_local_benchmark_workload,
+)
 from engine_v3.compiler import TemplateCompilerPlaceholder
 from engine_v3.data import DatasetCatalog, inspect_dataset_entry
 from engine_v3.research import (
@@ -24,6 +28,7 @@ def _load_json_file(path: str) -> dict[str, Any]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+
 def _load_template_inputs_from_dir(path: str) -> list[BatchTemplateInput]:
     root = Path(path)
     if not root.is_dir():
@@ -34,6 +39,7 @@ def _load_template_inputs_from_dir(path: str) -> list[BatchTemplateInput]:
     return [BatchTemplateInput(template_ref=item.name, payload=_load_json_file(str(item))) for item in template_paths]
 
 
+
 def _resolve_project_root(value: str) -> Path | None:
     text = str(value or "").strip()
     if not text:
@@ -41,11 +47,13 @@ def _resolve_project_root(value: str) -> Path | None:
     return Path(text)
 
 
+
 def _load_dataset_catalog(path: str, *, project_root: Path | None) -> DatasetCatalog:
     manifest_path = str(path or "").strip()
     if manifest_path:
         return DatasetCatalog.from_manifest_path(manifest_path)
     return DatasetCatalog.load_default(project_root=project_root)
+
 
 
 def _load_benchmark_runner(
@@ -58,6 +66,7 @@ def _load_benchmark_runner(
     if manifest_path:
         return BenchmarkRunnerSkeleton.from_manifest_path(manifest_path, dataset_catalog=dataset_catalog)
     return BenchmarkRunnerSkeleton.load_default(project_root=project_root)
+
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -116,7 +125,24 @@ def _build_parser() -> argparse.ArgumentParser:
     run_benchmark.add_argument("--run-id", default="")
     run_benchmark.add_argument("--project-root", default="")
 
+    run_benchmark_batch = subparsers.add_parser(
+        "run-benchmark-batch",
+        help="Run a local benchmark batch across multiple workloads",
+    )
+    run_benchmark_batch.add_argument("--workload-id", action="append", required=True)
+    run_benchmark_batch.add_argument("--template-dir", required=True)
+    run_benchmark_batch.add_argument("--output-root", required=True)
+    run_benchmark_batch.add_argument("--workload-manifest", default="")
+    run_benchmark_batch.add_argument("--dataset-manifest", default="")
+    run_benchmark_batch.add_argument("--dataset-id", default="")
+    run_benchmark_batch.add_argument("--request-id-prefix", default="")
+    run_benchmark_batch.add_argument("--forward-return-field", default="next_ret_1")
+    run_benchmark_batch.add_argument("--top-n", type=int, default=3)
+    run_benchmark_batch.add_argument("--batch-id", default="")
+    run_benchmark_batch.add_argument("--project-root", default="")
+
     return parser
+
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -218,6 +244,30 @@ def main(argv: list[str] | None = None) -> int:
             project_root=project_root,
         )
         print(json.dumps(execution.as_dict(top_n=args.top_n), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "run-benchmark-batch":
+        project_root = _resolve_project_root(args.project_root)
+        dataset_catalog = _load_dataset_catalog(args.dataset_manifest, project_root=project_root)
+        runner = _load_benchmark_runner(
+            args.workload_manifest,
+            dataset_catalog=dataset_catalog,
+            project_root=project_root,
+        )
+        template_inputs = _load_template_inputs_from_dir(args.template_dir)
+        report = execute_local_benchmark_batch(
+            runner,
+            list(args.workload_id),
+            template_inputs,
+            args.output_root,
+            dataset_id=str(args.dataset_id).strip() or None,
+            request_id_prefix=str(args.request_id_prefix).strip() or None,
+            forward_return_field=args.forward_return_field,
+            top_n=args.top_n,
+            batch_id=str(args.batch_id).strip() or None,
+            project_root=project_root,
+        )
+        print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
         return 0
 
     parser.error(f"unsupported command: {args.command}")

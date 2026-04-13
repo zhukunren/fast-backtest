@@ -6,7 +6,8 @@
 - contract models
 - dataset catalog / inspection / materialization planning
 - benchmark runner dry-run
-- local benchmark execution entry
+- local benchmark single-workload execution entry
+- local benchmark multi-workload batch execution
 - template compiler placeholder
 - fixture research execution
 - batch research / artifact / run-record orchestration
@@ -15,4 +16,4 @@
 
 当前定位：
 - 以 fixture / lightweight local contract 为主
-- 还不覆盖真实列式数据面、真实 benchmark aggregation、真实 V2 execution adapter
+- 还不覆盖真实列式数据面、正式 benchmark aggregation、真实 V2 execution adapter
