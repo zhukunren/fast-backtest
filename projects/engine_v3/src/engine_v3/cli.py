@@ -221,6 +221,10 @@ def _build_parser() -> argparse.ArgumentParser:
     inspect_dataset.add_argument("--dataset-id", required=True)
     inspect_dataset.add_argument("--dataset-manifest", default="")
     inspect_dataset.add_argument("--project-root", default="")
+    inspect_dataset.add_argument("--field", action="append", default=[])
+    inspect_dataset.add_argument("--start-date", default="")
+    inspect_dataset.add_argument("--end-date", default="")
+    inspect_dataset.add_argument("--preferred-format", action="append", default=[])
 
     compile_template = subparsers.add_parser("compile-template", help="Compile a template JSON file to StrategyIR")
     compile_template.add_argument("--template-file", required=True)
@@ -354,7 +358,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "inspect-dataset":
         project_root = _resolve_project_root(args.project_root)
         catalog = _load_dataset_catalog(args.dataset_manifest, project_root=project_root)
-        inspection = inspect_dataset_entry(catalog.require(args.dataset_id), project_root=project_root)
+        inspection = inspect_dataset_entry(
+            catalog.require(args.dataset_id),
+            project_root=project_root,
+            requested_fields=[str(item or "").strip() for item in list(args.field or []) if str(item or "").strip()],
+            start_date=str(args.start_date or "").strip() or None,
+            end_date=str(args.end_date or "").strip() or None,
+            preferred_formats=[
+                str(item or "").strip() for item in list(args.preferred_format or []) if str(item or "").strip()
+            ],
+        )
         print(json.dumps(inspection.as_dict(), ensure_ascii=True, indent=2))
         return 0
 

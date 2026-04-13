@@ -6,6 +6,7 @@
 - contract models
 - dataset catalog / inspection / materialization planning
 - materialized snapshot manifest summary inspection
+- materialized slice plan generation
 - benchmark runner dry-run
 - local benchmark single-workload execution entry
 - local benchmark multi-workload batch execution

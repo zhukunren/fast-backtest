@@ -108,6 +108,59 @@ def test_cli_inspect_dataset_reports_materialized_snapshot_summary(tmp_path: Pat
     assert payload["materialized_snapshot_summary"]["field_names"] == ["trade_date", "stock_code", "close"]
 
 
+def test_cli_inspect_dataset_reports_materialized_slice_plan(tmp_path: Path, capsys) -> None:
+    manifest_path = _write_logical_snapshot_manifest(tmp_path)
+
+    bootstrap_exit_code = main(
+        [
+            "inspect-dataset",
+            "--dataset-manifest",
+            str(manifest_path),
+            "--dataset-id",
+            "logical_panel",
+            "--project-root",
+            str(tmp_path),
+        ]
+    )
+    bootstrap_payload = json.loads(capsys.readouterr().out)
+    assert bootstrap_exit_code == 0
+
+    target_manifest_path = Path(bootstrap_payload["materialization_plan"]["target_manifest_path"])
+    _write_materialized_snapshot_manifest(target_manifest_path)
+
+    exit_code = main(
+        [
+            "inspect-dataset",
+            "--dataset-manifest",
+            str(manifest_path),
+            "--dataset-id",
+            "logical_panel",
+            "--project-root",
+            str(tmp_path),
+            "--field",
+            "close",
+            "--field",
+            "missing_factor",
+            "--start-date",
+            "20240115",
+            "--end-date",
+            "20241231",
+            "--preferred-format",
+            "arrow",
+            "--preferred-format",
+            "parquet",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["materialized_slice_plan"]["chosen_format"] == "arrow"
+    assert payload["materialized_slice_plan"]["requested_fields"] == ["close", "missing_factor"]
+    assert payload["materialized_slice_plan"]["projected_fields"] == ["close", "trade_date"]
+    assert payload["materialized_slice_plan"]["missing_fields"] == ["missing_factor"]
+    assert payload["materialized_slice_plan"]["window_within_snapshot"] is True
+
+
 def test_cli_compile_template_outputs_strategy_ir(tmp_path: Path, capsys) -> None:
     template_file = tmp_path / "template.json"
     _write_template(

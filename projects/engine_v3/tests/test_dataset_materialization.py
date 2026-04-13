@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from engine_v3.data import DatasetCatalog, build_materialization_plan, inspect_dataset_entry
+from engine_v3.data import DatasetCatalog, build_materialized_slice_plan, build_materialization_plan, inspect_dataset_entry
 
 from .test_research_fixture_engine import _write_dataset_manifest
 
@@ -134,3 +134,48 @@ def test_logical_snapshot_ready_manifest_requires_key_fields(tmp_path: Path) -> 
         assert "snapshot_version" in str(exc)
     else:
         raise AssertionError("inspect_dataset_entry should reject incomplete materialized snapshot manifests")
+
+
+def test_build_materialized_slice_plan_projects_requested_fields_and_partition_key(tmp_path: Path) -> None:
+    manifest_path = _write_logical_snapshot_manifest(tmp_path)
+    catalog = DatasetCatalog.from_manifest_path(manifest_path)
+    entry = catalog.require("logical_panel")
+    plan = build_materialization_plan(entry, project_root=tmp_path)
+    assert plan is not None
+    _write_materialized_snapshot_manifest(Path(plan.target_manifest_path))
+
+    slice_plan = build_materialized_slice_plan(
+        entry,
+        project_root=tmp_path,
+        requested_fields=["close"],
+        start_date="20240115",
+        end_date="20241231",
+        preferred_formats=["arrow", "parquet"],
+    )
+
+    assert slice_plan.chosen_format == "arrow"
+    assert slice_plan.requested_fields == ("close",)
+    assert slice_plan.projected_fields == ("close", "trade_date")
+    assert slice_plan.missing_fields == ()
+    assert slice_plan.window_requested == {"start_date": "20240115", "end_date": "20241231"}
+    assert slice_plan.window_within_snapshot is True
+
+
+def test_build_materialized_slice_plan_tracks_missing_fields_without_silence(tmp_path: Path) -> None:
+    manifest_path = _write_logical_snapshot_manifest(tmp_path)
+    catalog = DatasetCatalog.from_manifest_path(manifest_path)
+    entry = catalog.require("logical_panel")
+    plan = build_materialization_plan(entry, project_root=tmp_path)
+    assert plan is not None
+    _write_materialized_snapshot_manifest(Path(plan.target_manifest_path))
+
+    slice_plan = build_materialized_slice_plan(
+        entry,
+        project_root=tmp_path,
+        requested_fields=["missing_factor", "close"],
+    )
+
+    assert slice_plan.requested_fields == ("missing_factor", "close")
+    assert slice_plan.missing_fields == ("missing_factor",)
+    assert slice_plan.projected_fields == ("close", "trade_date")
+    assert any("missing" in note.casefold() for note in slice_plan.notes)

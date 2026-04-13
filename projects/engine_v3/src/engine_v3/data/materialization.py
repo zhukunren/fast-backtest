@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from .catalog import DatasetCatalogEntry
 
@@ -78,6 +78,35 @@ class MaterializedSnapshotSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class MaterializedSlicePlan:
+    dataset_id: str
+    snapshot_version: str
+    target_manifest_path: str
+    chosen_format: str
+    available_formats: tuple[str, ...] = ()
+    partition_fields: tuple[str, ...] = ()
+    requested_fields: tuple[str, ...] = ()
+    projected_fields: tuple[str, ...] = ()
+    missing_fields: tuple[str, ...] = ()
+    window_requested: Mapping[str, Any] = field(default_factory=dict)
+    window_available: Mapping[str, Any] = field(default_factory=dict)
+    window_within_snapshot: bool | None = None
+    notes: tuple[str, ...] = ()
+
+    def as_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["available_formats"] = list(self.available_formats)
+        payload["partition_fields"] = list(self.partition_fields)
+        payload["requested_fields"] = list(self.requested_fields)
+        payload["projected_fields"] = list(self.projected_fields)
+        payload["missing_fields"] = list(self.missing_fields)
+        payload["window_requested"] = dict(self.window_requested)
+        payload["window_available"] = dict(self.window_available)
+        payload["notes"] = list(self.notes)
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
 class DatasetInspection:
     dataset_id: str
     name: str
@@ -88,6 +117,7 @@ class DatasetInspection:
     resolved_path: str | None = None
     materialization_plan: DatasetMaterializationPlan | None = None
     materialized_snapshot_summary: MaterializedSnapshotSummary | None = None
+    materialized_slice_plan: MaterializedSlicePlan | None = None
     notes: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
@@ -103,6 +133,9 @@ class DatasetInspection:
             "materialized_snapshot_summary": None
             if self.materialized_snapshot_summary is None
             else self.materialized_snapshot_summary.as_dict(),
+            "materialized_slice_plan": None
+            if self.materialized_slice_plan is None
+            else self.materialized_slice_plan.as_dict(),
             "notes": list(self.notes),
         }
 
@@ -149,6 +182,77 @@ def _manifest_optional_int(field_name: str, value: Any) -> int | None:
         raise ValueError(f"materialized snapshot manifest {field_name} must be an integer") from exc
 
 
+def _normalize_string_sequence(values: Sequence[str] | None) -> tuple[str, ...]:
+    if not values:
+        return ()
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        text = _normalize_text(raw)
+        if not text or text in seen:
+            continue
+        result.append(text)
+        seen.add(text)
+    return tuple(result)
+
+
+def _choose_target_format(
+    available_formats: Sequence[str],
+    preferred_formats: Sequence[str] | None,
+) -> str:
+    normalized_available = _normalize_string_sequence(available_formats)
+    if not normalized_available:
+        raise ValueError("materialized snapshot summary has no available target formats")
+    normalized_preferred = _normalize_string_sequence(preferred_formats)
+    if normalized_preferred:
+        available_lookup = {item.casefold(): item for item in normalized_available}
+        for preferred in normalized_preferred:
+            matched = available_lookup.get(preferred.casefold())
+            if matched is not None:
+                return matched
+    if "parquet" in {item.casefold() for item in normalized_available}:
+        for item in normalized_available:
+            if item.casefold() == "parquet":
+                return item
+    if "arrow" in {item.casefold() for item in normalized_available}:
+        for item in normalized_available:
+            if item.casefold() == "arrow":
+                return item
+    return normalized_available[0]
+
+
+def _resolved_window(
+    available_window: Mapping[str, Any],
+    *,
+    start_date: str | None,
+    end_date: str | None,
+) -> tuple[dict[str, str], bool | None, tuple[str, ...]]:
+    notes: list[str] = []
+    available_start = _normalize_text(available_window.get("start_time"))
+    available_end = _normalize_text(available_window.get("end_time"))
+    resolved_start = _normalize_text(start_date) or available_start
+    resolved_end = _normalize_text(end_date) or available_end
+
+    if not _normalize_text(start_date) and available_start:
+        notes.append("Requested start_date omitted; using snapshot window.start_time.")
+    if not _normalize_text(end_date) and available_end:
+        notes.append("Requested end_date omitted; using snapshot window.end_time.")
+
+    requested_window = {
+        "start_date": resolved_start,
+        "end_date": resolved_end,
+    }
+    if not resolved_start or not resolved_end:
+        return requested_window, None, tuple(notes)
+
+    if available_start and available_end:
+        within_snapshot = available_start <= resolved_start <= resolved_end <= available_end
+        if not within_snapshot:
+            notes.append("Requested window extends beyond the materialized snapshot window.")
+        return requested_window, within_snapshot, tuple(notes)
+    return requested_window, None, tuple(notes)
+
+
 def load_materialized_snapshot_summary(
     entry: DatasetCatalogEntry,
     plan: DatasetMaterializationPlan,
@@ -177,6 +281,79 @@ def load_materialized_snapshot_summary(
         row_count=_manifest_optional_int("row_count", payload.get("row_count")),
         file_count=_manifest_optional_int("file_count", payload.get("file_count")),
         window=window,
+    )
+
+
+def build_materialized_slice_plan(
+    entry: DatasetCatalogEntry,
+    *,
+    project_root: Path | None = None,
+    requested_fields: Sequence[str] | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    preferred_formats: Sequence[str] | None = None,
+) -> MaterializedSlicePlan:
+    plan = build_materialization_plan(entry, project_root=project_root)
+    if plan is None or not plan.ready:
+        raise ValueError(f"dataset {entry.dataset_id} does not have a ready materialized snapshot")
+    summary = load_materialized_snapshot_summary(entry, plan)
+    normalized_requested_fields = _normalize_string_sequence(requested_fields)
+    available_field_lookup = {field.casefold(): field for field in summary.field_names}
+
+    existing_requested_fields: list[str] = []
+    missing_fields: list[str] = []
+    for field_name in normalized_requested_fields:
+        matched = available_field_lookup.get(field_name.casefold())
+        if matched is None:
+            missing_fields.append(field_name)
+        else:
+            existing_requested_fields.append(matched)
+
+    projected_fields: list[str]
+    notes: list[str] = []
+    if existing_requested_fields:
+        projected_fields = list(existing_requested_fields)
+    else:
+        projected_fields = list(summary.field_names)
+        if not normalized_requested_fields:
+            notes.append("No requested fields provided; defaulting to all manifest fields.")
+        else:
+            notes.append("No requested fields matched the manifest; projected_fields falls back to manifest fields.")
+
+    projected_seen = {field.casefold() for field in projected_fields}
+    appended_partition_fields: list[str] = []
+    for partition_field in summary.partition_fields:
+        if partition_field.casefold() in projected_seen:
+            continue
+        projected_fields.append(partition_field)
+        projected_seen.add(partition_field.casefold())
+        appended_partition_fields.append(partition_field)
+    if appended_partition_fields:
+        notes.append("Partition fields were added to projected_fields for sliceability.")
+    if missing_fields:
+        notes.append("Some requested fields are missing from the materialized snapshot manifest.")
+
+    resolved_window, window_within_snapshot, window_notes = _resolved_window(
+        summary.window,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    notes.extend(list(window_notes))
+
+    return MaterializedSlicePlan(
+        dataset_id=entry.dataset_id,
+        snapshot_version=summary.snapshot_version,
+        target_manifest_path=plan.target_manifest_path,
+        chosen_format=_choose_target_format(summary.target_format, preferred_formats),
+        available_formats=summary.target_format,
+        partition_fields=summary.partition_fields,
+        requested_fields=normalized_requested_fields,
+        projected_fields=tuple(projected_fields),
+        missing_fields=tuple(missing_fields),
+        window_requested=resolved_window,
+        window_available=summary.window,
+        window_within_snapshot=window_within_snapshot,
+        notes=tuple(notes),
     )
 
 
@@ -214,12 +391,17 @@ def inspect_dataset_entry(
     entry: DatasetCatalogEntry,
     *,
     project_root: Path | None = None,
+    requested_fields: Sequence[str] | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    preferred_formats: Sequence[str] | None = None,
 ) -> DatasetInspection:
     notes = list(_copy_notes(entry))
     resolved_path: str | None = None
     source_exists = False
     materialization_plan: DatasetMaterializationPlan | None = None
     materialized_snapshot_summary: MaterializedSnapshotSummary | None = None
+    materialized_slice_plan: MaterializedSlicePlan | None = None
 
     if entry.source_type in {"csv_fixture", "csv", "json_protocol"}:
         raw_path = _normalize_text(entry.payload.get("path"))
@@ -238,6 +420,15 @@ def inspect_dataset_entry(
         source_exists = materialization_plan.ready
         if materialization_plan.ready:
             materialized_snapshot_summary = load_materialized_snapshot_summary(entry, materialization_plan)
+            if requested_fields or _normalize_text(start_date) or _normalize_text(end_date) or preferred_formats:
+                materialized_slice_plan = build_materialized_slice_plan(
+                    entry,
+                    project_root=project_root,
+                    requested_fields=requested_fields,
+                    start_date=start_date,
+                    end_date=end_date,
+                    preferred_formats=preferred_formats,
+                )
         else:
             notes.append("Logical snapshot boundary is frozen, but the local materialized dataset is not ready yet.")
     else:
@@ -254,5 +445,6 @@ def inspect_dataset_entry(
         resolved_path=resolved_path,
         materialization_plan=materialization_plan,
         materialized_snapshot_summary=materialized_snapshot_summary,
+        materialized_slice_plan=materialized_slice_plan,
         notes=tuple(notes),
     )
