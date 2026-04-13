@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 72-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 73-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -29,9 +29,9 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 72`
+- `case_count = 73`
 - `expected_parity = 42`
-- `intentional_divergence = 30`
+- `intentional_divergence = 31`
 
 ### 2.1 parity 已覆盖
 
@@ -114,6 +114,7 @@
 - legacy trade_function adapter-generated same-day proceeds settlement-lag runtime divergence + final convergence
 - legacy trade_function adapter-generated same-day proceeds partial-reuse settlement-mix runtime divergence + final convergence
 - legacy trade_function adapter-generated same-day proceeds partial-reuse mixed-source reentry divergence + final convergence
+- legacy trade_function adapter-generated ask-spread cash-limit partial-fill hold divergence
 - `FOK` insufficient-depth full-or-kill expiry
 - later-bar `GTC` resting-limit cross
 
@@ -133,6 +134,7 @@
 - `rejections`
 - `ledger`
 - shared adapter-generated signal path：V1 broker bridge 与 V2 request 现都能复用 legacy adapter 输入，manifest 也会显式记录 `signal_input_mode`、`raw_signal_count` 与有效 `signal_count`
+- single-symbol legacy `trade_function(df)` shadow case 现也不再错误退回 raw-frame single-stock bridge；只要需要 legacy signal rebuild，V1 侧就会统一走 broker-style bridge，再对齐 shared adapter-generated effective signal path
 
 因此 current shadow diff 已经不再停留在 summary/curve-only，而是具备最小 broker-fact + control-runtime 级比较能力。
 
@@ -210,13 +212,14 @@
 62. 一个真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入驱动的 multi-symbol same-day proceeds rotation，如果 final BBB sell 已经发生且最终 equity 仍会和 V1 重新 convergence，V2 是否仍会在中间 ledger rows 上把 proceeds 保留在 `pending_proceeds`、把 `buying_power` 继续暴露出来，并只在更晚 settlement 日重新并回 `cash`
 63. 一个真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入驱动的 multi-symbol same-day proceeds partial-reuse rotation，如果 older bucket 已先 settle 成 `cash`、newer bucket 仍留在 `pending_proceeds`，V2 是否仍会在 intermediate ledger row 上稳定表现为 `cash>0 + pending_proceeds>0` 的 mixed settlement-mix runtime，而不是在 adapter-generated 输入下退化为看似 fully settled cash
 64. 一个真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入驱动的 multi-symbol same-day proceeds partial-reuse rotation，如果更晚 CCC buy 正好同时消费已 settle 的 `cash` 与仍未 settle 的 `pending_proceeds`，V2 是否仍会稳定暴露 `settled_cash_before + pending_proceeds_before + buying_power_before`，并在买后把 mixed source 一起消费为 `0 / 0`
+65. 一个真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入驱动的 single-symbol hold slice，如果 raw frame 已不再预写 `direction/score`，V2 是否仍会稳定暴露 `ask_price_1` reference-price drift、`ask_depth` liquidity pool、`4 / 1` cash-limit partial fill 与 `partial_fill_cash_limit` rejection，而 V1 是否也会经 broker-style legacy rebuild 恢复出 `buy 5 @ 1.0 -> sell 5 @ 1.2` 的比较基线
 
 ### 3.2 还不能回答
 
 当前 fixed shadow 还不能稳定回答：
 
 1. 更一般的 portfolio / execution runtime，而不只是 39 个 fixed parity blind-spot slices
-2. 更完整的 cash-runtime matrix，而不只是当前十六条 fixed evidence（single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、single-symbol settlement-lag two-day carry + later settlement convergence、multi-symbol same-day proceeds settlement-lag runtime divergence + final convergence、multi-symbol same-day proceeds partial-reuse settlement-mix divergence + final convergence、multi-symbol same-day proceeds partial-reuse mixed-source reentry divergence + final convergence、multi-symbol same-day proceeds partial-reuse settled-cash precedence divergence + final convergence、same-day multi-order funding-chain divergence + final convergence、multi-symbol top_n same-day funding-chain divergence + final convergence、legacy trade_function adapter-generated top_n same-day funding-chain divergence + final convergence、multi-symbol same-day proceeds partial-reuse pending-bucket-order divergence + final convergence、legacy trade_function adapter-generated same-day proceeds pending-bucket-order divergence + final convergence、legacy trade_function adapter-generated same-day proceeds partial-reuse settled-cash-precedence divergence + final convergence、legacy trade_function adapter-generated same-day proceeds settlement-lag runtime divergence + final convergence、legacy trade_function adapter-generated same-day proceeds partial-reuse settlement-mix runtime divergence + final convergence，以及 legacy trade_function adapter-generated same-day proceeds partial-reuse mixed-source reentry divergence + final convergence）；尤其 suite-wide `ledger.cash` parity 目前仍不能直接提升为固定合同
+2. 更完整的 cash/runtime matrix，而不只是当前十七条 fixed evidence（single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、single-symbol settlement-lag two-day carry + later settlement convergence、multi-symbol same-day proceeds settlement-lag runtime divergence + final convergence、multi-symbol same-day proceeds partial-reuse settlement-mix divergence + final convergence、multi-symbol same-day proceeds partial-reuse mixed-source reentry divergence + final convergence、multi-symbol same-day proceeds partial-reuse settled-cash precedence divergence + final convergence、same-day multi-order funding-chain divergence + final convergence、multi-symbol top_n same-day funding-chain divergence + final convergence、legacy trade_function adapter-generated top_n same-day funding-chain divergence + final convergence、multi-symbol same-day proceeds partial-reuse pending-bucket-order divergence + final convergence、legacy trade_function adapter-generated same-day proceeds pending-bucket-order divergence + final convergence、legacy trade_function adapter-generated same-day proceeds partial-reuse settled-cash-precedence divergence + final convergence、legacy trade_function adapter-generated same-day proceeds settlement-lag runtime divergence + final convergence、legacy trade_function adapter-generated same-day proceeds partial-reuse settlement-mix runtime divergence + final convergence、legacy trade_function adapter-generated same-day proceeds partial-reuse mixed-source reentry divergence + final convergence，以及 legacy trade_function adapter-generated ask-spread cash-limit partial-fill hold divergence）；尤其 suite-wide `ledger.cash` parity 目前仍不能直接提升为固定合同
 3. margin / short / borrow / locate / house-rule 级替换风险
 4. 更深的 terminal lineage target-resolution blind spot，尤其更复杂四段式或更高阶的 `future / incompatible / missing / unsupported` crossover，或超出当前 pure `future / missing / unsupported` 闭环之外的更一般 target-kind × action matrix 在 shadow 场景下的 replace gate
 5. forced-closeout / maintenance / house-buffer 组合状态空间
@@ -302,6 +305,9 @@
 - legacy trade_function adapter-generated same-day proceeds pending-bucket-order divergence + final convergence
 - legacy trade_function adapter-generated same-day proceeds partial-reuse settled-cash-precedence divergence + final convergence
 - legacy trade_function adapter-generated same-day proceeds settlement-lag runtime divergence + final convergence
+- legacy trade_function adapter-generated same-day proceeds partial-reuse settlement-mix runtime divergence + final convergence
+- legacy trade_function adapter-generated same-day proceeds partial-reuse mixed-source reentry divergence + final convergence
+- legacy trade_function adapter-generated ask-spread cash-limit partial-fill hold divergence
 - `FOK` full-or-kill expiry runtime divergence
 - later-bar `GTC` resting-limit cross runtime divergence
 
@@ -354,6 +360,7 @@
 - 真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入下，final sell proceeds 会不会仍跨中间 ledger rows 保留在 `pending_proceeds` 并在更晚 settlement 日重新 convergence
 - 真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入下，partial-reuse 后的 intermediate mixed row 会不会仍稳定表现为 `cash>0 + pending_proceeds>0`
 - 真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入下，更晚 reentry buy 会不会仍真实消费 `settled_cash + pending_proceeds` 并把 mixed-source funding path 稳定投影出来
+- 真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入下，single-symbol ask-spread cash-limit hold slice 会不会仍稳定暴露 `ask_price_1` / `ask_depth` / `partial_fill_cash_limit`，且 V1 不会因 raw frame 已清空 `direction/score` 而错误退化成 no-op
 
 ### 仍未冻结
 
@@ -364,7 +371,7 @@
 
 1. 继续保持 `Phase 4` deferred
 2. fixed shadow 后续优先只补真正新增 blind spot 的 case，而不是继续机械扩 case 数量
-3. 当前 fixed shadow 已扩到 72 个 case，parity blind-spot slice 维持 39 类，intentional-divergence 也已同时覆盖 single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、single-symbol settlement-lag two-day carry + later settlement convergence、multi-symbol same-day proceeds settlement-lag runtime divergence + final convergence、multi-symbol same-day proceeds partial-reuse settlement-mix divergence + final convergence、multi-symbol same-day proceeds partial-reuse mixed-source reentry divergence + final convergence、multi-symbol same-day proceeds partial-reuse settled-cash precedence divergence + final convergence、same-day multi-order funding-chain divergence + final convergence、multi-symbol top_n same-day funding-chain divergence + final convergence、legacy trade_function adapter-generated top_n same-day funding-chain divergence + final convergence、multi-symbol same-day proceeds partial-reuse pending-bucket-order divergence + final convergence、legacy trade_function adapter-generated same-day proceeds pending-bucket-order divergence + final convergence、legacy trade_function adapter-generated same-day proceeds partial-reuse settled-cash-precedence divergence + final convergence、legacy trade_function adapter-generated same-day proceeds settlement-lag runtime divergence + final convergence、legacy trade_function adapter-generated same-day proceeds partial-reuse settlement-mix runtime divergence + final convergence、legacy trade_function adapter-generated same-day proceeds partial-reuse mixed-source reentry divergence + final convergence、buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime；后续应继续优先“哪些 blind spot 仍没有 fixed evidence”，但重心应逐步转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复已相对密集的 terminal target-resolution 局部组合
+3. 当前 fixed shadow 已扩到 73 个 case，parity blind-spot slice 维持 39 类，intentional-divergence 也已同时覆盖 single-symbol run-end `pending_proceeds` carry、multi-symbol same-day proceeds run-end cash split、single-symbol settlement-lag two-day carry + later settlement convergence、multi-symbol same-day proceeds settlement-lag runtime divergence + final convergence、multi-symbol same-day proceeds partial-reuse settlement-mix divergence + final convergence、multi-symbol same-day proceeds partial-reuse mixed-source reentry divergence + final convergence、multi-symbol same-day proceeds partial-reuse settled-cash precedence divergence + final convergence、same-day multi-order funding-chain divergence + final convergence、multi-symbol top_n same-day funding-chain divergence + final convergence、legacy trade_function adapter-generated top_n same-day funding-chain divergence + final convergence、multi-symbol same-day proceeds partial-reuse pending-bucket-order divergence + final convergence、legacy trade_function adapter-generated same-day proceeds pending-bucket-order divergence + final convergence、legacy trade_function adapter-generated same-day proceeds partial-reuse settled-cash-precedence divergence + final convergence、legacy trade_function adapter-generated same-day proceeds settlement-lag runtime divergence + final convergence、legacy trade_function adapter-generated same-day proceeds partial-reuse settlement-mix runtime divergence + final convergence、legacy trade_function adapter-generated same-day proceeds partial-reuse mixed-source reentry divergence + final convergence、legacy trade_function adapter-generated ask-spread cash-limit partial-fill hold divergence、buy/sell-side open-only liquidity / rejection、buy/sell-side depth-driven orderbook divergence，以及 buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` 的 order-type / TIF runtime；后续应继续优先“哪些 blind spot 仍没有 fixed evidence”，但重心应逐步转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复已相对密集的 terminal target-resolution 局部组合
 4. 当前不要急着把 `ledger.cash` 提升为 suite-wide expected-parity 合同；这轮 assessment 已显示多条 round-trip parity slice 不仅会在 run-end proceeds carry 上分叉，也会在 portfolio-level settlement-lag carry 的中间 ledger rows 上分叉，而后续又可能在 settlement 日重新收敛，更高收益的顺序仍是先把最小 cash-runtime divergence / convergence 路径冻成 fixed evidence，再决定哪些 cash 字段值得全局进入 parity contract
 5. 在 fixed shadow 边界足够清晰后，再决定是否写更正式的 adapter gate / rollout gate 文档
 

@@ -234,6 +234,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settlement_mix_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settlement_mix_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_settlement_lag_runtime_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_settlement_lag_runtime_divergence(),
         "legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence(),
+        "legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence(),
@@ -4031,6 +4032,25 @@ def _clone_shadow_case_with_legacy_trade_function_input(
     )
 
 
+def _case_legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_ask_spread_cash_limit_hold_divergence()
+    return _clone_shadow_case_with_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence",
+        title="Legacy next-open trade-function ask-spread cash-limit hold divergence",
+        description=(
+            "Single-symbol hold slice where raw shadow input no longer pre-writes direction rows; instead a real "
+            "legacy trade_function emits the buy signal and LegacySignalAdapter rebuilds the effective order path "
+            "before V2 still diverges on ask-side execution price and cash-limited partial fill sizing."
+        ),
+        expectation_summary=(
+            "V2 should preserve the same ask-spread cash-limit intentional divergence even when the hold slice is "
+            "driven by a real legacy trade_function adapter path: the buy should still price off ask-side depth, "
+            "fill only four shares, and emit partial_fill_cash_limit as structured execution evidence."
+        ),
+    )
+
+
 def _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence() -> ShadowCase:
     trade_dates = [
         "2024-01-02",
@@ -7379,6 +7399,8 @@ def _derive_v1_ledger(curve_records: Sequence[Mapping[str, Any]]) -> list[dict[s
 def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
     if case.uses_fixed_orders:
         return _run_v1_fixed_order_case(case=case)
+    if case.uses_legacy_trade_function:
+        return _run_v1_broker_case(case=case)
     if case.is_multi_symbol:
         return _run_v1_broker_case(case=case)
 

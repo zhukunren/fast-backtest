@@ -4045,3 +4045,74 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只冻结“真实 legacy adapter 输入下 partial-reuse 之后的 intermediate mixed row 会不会成立”，也开始冻结“真实 legacy adapter 输入下更晚 CCC buy 是否仍会真实消费 `settled_cash + pending_proceeds` 并稳定暴露组合 `buying_power`”
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理真实 adapter-generated 输入下尚未冻结的更一般 runtime blind spot，或真实 shadow diff 暴露的新 contract gap，而不是提前滑向主项目 adapter / IO 接入
+
+### 2026-04-13 - shadow legacy trade_function ask-spread cash-limit blind spot follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 72 个 case 扩到 73 个 case，新增：
+  - `legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence`
+- shadow harness 这轮继续复用 legacy `trade_function(df)` 输入 clone path：
+  - `_shadow_legacy_trade_function_from_hints(frame)`
+  - `_build_legacy_trade_function_shadow_frame(frame)`
+  - `_clone_shadow_case_with_legacy_trade_function_input(...)`
+  - `_case_legacy_next_open_ask_spread_cash_limit_hold_divergence()`
+- 新 case 现稳定冻结：
+  - `signal_input_mode = legacy_trade_function`
+  - `raw_signal_count = 0`
+  - `signal_count = 1`
+  - V1 `fills[0] = buy 5 @ 1.0`
+  - V1 `fills[1] = sell 5 @ 1.2`
+  - V1 `summary.end_equity = 6.0`
+  - V2 `fills[0].quantity = 4.0`
+  - V2 `fills[0].price = 1.1`
+  - V2 `fills[0].metadata.reference_price_source = ask_price_1`
+  - V2 `fills[0].metadata.liquidity_pool = ask_depth`
+  - V2 `fills[0].metadata.available_cash_before = 5.0`
+  - V2 `fills[0].metadata.settled_cash_before = 5.0`
+  - V2 `fills[0].metadata.pending_proceeds_before = 0.0`
+  - V2 `fills[0].metadata.buying_power_before = 5.0`
+  - V2 `fills[0].metadata.unfilled_quantity = 1.0`
+  - V2 `rejections[0].reason_code = partial_fill_cash_limit`
+  - V2 `rejections[0].metadata.filled_quantity = 4.0`
+  - V2 `rejections[0].metadata.unfilled_quantity = 1.0`
+- repo-local V1 shadow bridge 这轮补了一个关键边界修正：
+  - `_run_v1_case()` 只要遇到 `uses_legacy_trade_function` 且非 `fixed_orders` 的 shadow case，就统一改走 `_run_v1_broker_case(...)`
+  - 这修正了 single-symbol legacy trade_function case 错误退回 raw-frame single-stock bridge 的问题；否则 raw frame 已清空 `direction/score` 时，V1 会被错误压成 no-op
+  - 也因此明确证明：single-symbol 与 multi-symbol 的真正分界不是 symbol count，而是该 case 是否必须先经过 legacy signal rebuild 才能获得有效订单路径
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 73`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 31`
+  - `intentional_divergence_reason_counts.ask_spread_cash_limit = 2`
+  - `coverage_counts.trade_pattern.hold = 8`
+  - `coverage_counts.cash_shape.cash_limit_partial_fill = 2`
+  - `coverage_counts.portfolio_shape.single_symbol = 12`
+  - `coverage_counts.orderbook_shape.ask_spread = 2`
+- repo-local fixed shadow runner 这轮没有再新增更重的 bridge overlay helper：
+  - 继续复用 `_clone_shadow_case_with_legacy_trade_function_input(...)` 与既有 base ask-spread case
+  - 只修正 V1 case routing boundary，使 adapter-generated single-symbol execution-runtime blind spot 也回到 shared legacy rebuild path 上
+  - 说明现有 shadow contract 已足以承载“legacy adapter 输入下 execution-runtime ask-side divergence”这条更一般 blind spot
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or ask_spread or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path "projects/engine_v2/src").Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_ask_spread_cash_limit
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or ask_spread or registry_is_stable or summarizes_coverage_contract"` -> `10 passed, 73 deselected, 166 warnings`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `83 passed, 166 warnings`
+- `python -m pytest projects/engine_v2/tests -q` -> `245 passed, 490 warnings`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_ask_spread_cash_limit` -> 产物 `shadow_suite_manifest.json` 已稳定落 `case_count=73`、`comparison_status_counts.verified=73`、`comparison_type_counts.intentional_divergence=31`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`，临时输出目录后续已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只冻结“真实 legacy adapter 输入下的 funding-path / settlement-path blind spot 会不会成立”，也开始冻结“真实 legacy adapter 输入下最小 single-symbol execution-runtime ask-spread cash-limit divergence 会不会成立”
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理真实 adapter-generated 输入下尚未冻结的更一般 execution/runtime blind spot，而不是重复已经相对密集的 funding-path-only 证据
