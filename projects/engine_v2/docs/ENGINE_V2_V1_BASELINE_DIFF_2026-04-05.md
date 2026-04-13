@@ -1464,7 +1464,7 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 ## 7. 建议的后续顺序
 
 1. 继续保持 `Phase 4` deferred，只有当 CLI shadow 明确暴露 forced-closeout / house-rule 差异时再重开更复杂状态空间
-2. 当前 fixed shadow cases 已扩到 73 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / single-symbol run-end `pending_proceeds` carry cash-runtime divergence / multi-symbol same-day proceeds run-end cash split / single-symbol settlement-lag two-day carry + later settlement convergence / portfolio same-day proceeds settlement-lag runtime divergence + final convergence / portfolio partial-reuse settlement-mix divergence + final convergence / portfolio partial-reuse mixed-source reentry divergence + final convergence / portfolio partial-reuse settled-cash-precedence divergence + final convergence / same-day multi-order funding-chain divergence + final convergence / multi-symbol top_n same-day funding-chain divergence + final convergence / legacy `trade_function(df)` adapter-generated top_n same-day funding-chain divergence + final convergence / portfolio partial-reuse pending-bucket-order divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds pending-bucket-order divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds partial-reuse settled-cash-precedence divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds settlement-lag runtime divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds partial-reuse settlement-mix runtime divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds partial-reuse mixed-source reentry divergence + final convergence / legacy `trade_function(df)` adapter-generated ask-spread cash-limit partial-fill hold divergence / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` order-type runtime divergence / 39 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是重复已相对密集的 pure kind 与 higher-order multi-branch action 组合
+2. 当前 fixed shadow cases 已扩到 74 个，并已补 `reason/evidence` / coverage-suite manifest / suite-status reason summary / repo-local structured V1 bridge / minimal `events` diff / single-symbol run-end `pending_proceeds` carry cash-runtime divergence / multi-symbol same-day proceeds run-end cash split / single-symbol settlement-lag two-day carry + later settlement convergence / portfolio same-day proceeds settlement-lag runtime divergence + final convergence / portfolio partial-reuse settlement-mix divergence + final convergence / portfolio partial-reuse mixed-source reentry divergence + final convergence / portfolio partial-reuse settled-cash-precedence divergence + final convergence / same-day multi-order funding-chain divergence + final convergence / multi-symbol top_n same-day funding-chain divergence + final convergence / legacy `trade_function(df)` adapter-generated top_n same-day funding-chain divergence + final convergence / portfolio partial-reuse pending-bucket-order divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds pending-bucket-order divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds partial-reuse settled-cash-precedence divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds settlement-lag runtime divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds partial-reuse settlement-mix runtime divergence + final convergence / legacy `trade_function(df)` adapter-generated same-day proceeds partial-reuse mixed-source reentry divergence + final convergence / legacy `trade_function(df)` adapter-generated ask-spread cash-limit partial-fill hold divergence / legacy `trade_function(df)` adapter-generated sell bid-depth VWAP round-trip divergence / buy-sell open-only rejection-liquidity divergence / buy-sell depth-driven orderbook divergence / buy/sell `DAY` / `IOC` / `FOK` / later-bar `GTC` order-type runtime divergence / 39 类 minimal parity blind-spot slice 合同；后续只在真实证据不足时再继续补新增 blind spot case，优先转向更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是重复已相对密集的 pure kind 与 higher-order multi-branch action 组合
 3. 继续保持主项目接入 gate 关闭，不把 CLI shadow 滑向 `app/ / web/ / ai/` 主链接入
 4. 如后续仍有解释盲区，再按 diff 继续补最小 replay / broker_report payload，而不是先扩通用报表
 5. 最后再评估主项目 adapter gate 文档
@@ -1627,7 +1627,6 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - `input_summary.raw_signal_count = 0`
      - `input_summary.signal_count = 1`
      - `v1_result.fills[0] = buy 5 @ 1.0`
-     - `v1_result.fills[1] = sell 5 @ 1.2`
      - `v1_result.summary.end_equity = 6.0`
      - `v2_result.fills[0].quantity = 4.0`
      - `v2_result.fills[0].price = 1.1`
@@ -1641,5 +1640,23 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - `v2_result.rejections[0].reason_code = partial_fill_cash_limit`
      - `v2_result.rejections[0].metadata.filled_quantity = 4.0`
      - `v2_result.rejections[0].metadata.unfilled_quantity = 1.0`
-   - repo-local fixed shadow harness 这轮继续复用 `_case_legacy_next_open_ask_spread_cash_limit_hold_divergence()` 与 `_clone_shadow_case_with_legacy_trade_function_input(...)`，但同时补了一个关键 bridge 边界修正：`_run_v1_case()` 只要遇到 `uses_legacy_trade_function` 的非 `fixed_orders` case，就统一改走 `_run_v1_broker_case(...)`，不再错误退回 raw-frame single-stock bridge
+   - repo-local fixed shadow harness 这轮继续复用 `_case_legacy_next_open_ask_spread_cash_limit_hold_divergence()` 与 `_clone_shadow_case_with_legacy_trade_function_input(...)`，而后续 sell bid-depth follow-up 又把这条 bridge 边界正式细化为：single-symbol legacy trade_function 走“effective signal rebuild + old single-stock bridge”，multi-symbol legacy trade_function 才继续走 broker bridge
    - 这轮进一步说明：只冻结 legacy adapter 输入下的 funding-path / settlement-path blind spot 仍然不够；如果 replace-gate 不把 single-symbol execution-runtime ask-side reference-price drift、cash-limit partial fill 与 structured rejection 也冻结下来，就会把“adapter 输入路径对 execution surface 也正确”误当成已经覆盖
+
+70. **fixed shadow legacy trade_function sell bid-depth adapter-input follow-up（本轮完成）**
+   - fixed shadow cases 现已从 73 个扩到 74 个，新增：
+     - `legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence`
+   - 新 case 现会稳定冻结：
+     - `input_summary.signal_input_mode = legacy_trade_function`
+     - `input_summary.raw_signal_count = 0`
+     - `input_summary.signal_count = 2`
+     - `v1_result.fills[0] = buy 10 @ 1.0`
+     - `v1_result.fills[1] = sell 10 @ 1.5`
+     - `v1_result.summary.end_equity = 15.0`
+     - `v2_result.fills[1].price = 1.88`
+     - `v2_result.fills[1].metadata.reference_price_source = bid_price_1`
+     - `v2_result.fills[1].metadata.liquidity_pool = bid_depth`
+     - `v2_result.fills[1].metadata.depth_level_count_consumed >= 2`
+     - `v2_result.summary.end_equity = 18.8`
+   - repo-local fixed shadow harness 这轮继续复用 `_case_legacy_next_open_sell_bid_depth_round_trip_divergence()` 与 `_clone_shadow_case_with_legacy_trade_function_input(...)`，但同时正式收口了 single-symbol legacy trade_function 的 bridge 语义边界：只重建 effective signal，不把旧单标的 `signal_close` 卖出语义整体替换成 broker `next_open` 语义
+   - 这轮进一步说明：只冻结 legacy adapter 输入下的 buy-side execution blind spot 仍然不够；如果 replace-gate 不把 sell-side bid reference、bid-depth walking 与 VWAP exit 也冻结下来，就会把“adapter 输入路径对更一般 execution surface 也正确”误当成已经覆盖

@@ -237,7 +237,7 @@
 - 基于现有 ask-spread cash-limit hold divergence case，新增 1 个 raw frame 自身不写 `direction/score` 的 legacy trade_function variant
 - 由 legacy `trade_function(df)` 输出真实 signal rows
 - 冻结 adapter-generated 输入下的 ask-side reference-price + cash-limit partial-fill evidence
-- 修正 single-symbol legacy trade_function case 的 V1 bridge：禁止继续走 raw-frame single-stock bridge，改为 broker-style legacy rebuild 路由
+- 修正 single-symbol legacy trade_function case 的 V1 bridge：禁止继续走 raw-frame single-stock bridge，但也不整体切到 broker 语义；改为“effective signal rebuild + old single-stock `backtest_results(...)`”路径，multi-symbol legacy trade_function 继续走 broker bridge
 
 ### Step 3 - 收口测试与 suite contract
 
@@ -248,8 +248,8 @@
   - adapter-generated ask-spread cash-limit execution evidence
 - 确认 routed V1 bridge 能给出预期基线：
   - `buy 5 @ 1.0`
-  - `sell 5 @ 1.2`
   - `end_equity = 6.0`
+  - 且不再因 raw frame 已清空 `direction/score` 而退化成 no-op
 
 ### Step 4 - 验证、回写与提交
 
@@ -262,7 +262,7 @@
 ## 8. 实施进度
 
 - [x] Step 1 已完成：72-case 审计、当前 execution-runtime 缺口与本轮选题已落盘
-- [x] Step 2 已完成：case factory / registry 已落盘，single-symbol legacy trade_function 的 V1 bridge 已改走 broker-style legacy rebuild 路由
+- [x] Step 2 已完成：case factory / registry 已落盘；后续 sell bid-depth follow-up 又进一步把 single-symbol legacy trade_function 的 V1 bridge 细化为“effective signal rebuild + old single-stock bridge”，multi-symbol legacy trade_function 继续走 broker bridge
 - [x] Step 3 已完成：registry / suite contract / dedicated test 已写入并通过 targeted 收口验证
 - [x] Step 4 已完成：全量验证、文档回写与提交准备已完成
 
@@ -312,7 +312,7 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - 是否复用已有 bridge helper：
   - 复用 `_case_legacy_next_open_ask_spread_cash_limit_hold_divergence()`
   - 复用 `_clone_shadow_case_with_legacy_trade_function_input(...)`
-  - 同时补了 `_run_v1_case()` 路由：`uses_legacy_trade_function` 且非 `fixed_orders` 的 case 统一走 `_run_v1_broker_case(...)`
+  - 后续又把 `_run_v1_case()` 细化为：single-symbol legacy trade_function 走 `_run_v1_single_symbol_case(..., signal_df=effective_signal_df)`，multi-symbol legacy trade_function 才继续走 `_run_v1_broker_case(...)`
 - suite summary 实际更新为：
   - `case_count = 73`
   - `expected_parity_verified = 42`
@@ -332,10 +332,10 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
   - `signal_input_mode = legacy_trade_function`
   - `raw_signal_count = 0`
   - `signal_count = 1`
-  - V1 现经 broker-style legacy rebuild 稳定恢复：
+  - V1 现经 effective-signal single-stock bridge 稳定恢复：
     - `2024-01-03 buy 5 @ 1.0`
-    - `2024-01-04 sell 5 @ 1.2`
     - `end_equity = 6.0`
+    - `structured fills` 保持旧单标的 bridge 合同，不再强行改成 broker-style next-open 卖出
   - V2 仍稳定暴露 execution-runtime intentional divergence：
     - `buy 4 @ 1.1`
     - `reference_price_source = ask_price_1`

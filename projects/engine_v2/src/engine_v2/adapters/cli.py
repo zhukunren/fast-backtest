@@ -235,6 +235,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_settlement_lag_runtime_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_settlement_lag_runtime_divergence(),
         "legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence(),
         "legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence(),
+        "legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence(),
@@ -4051,6 +4052,25 @@ def _case_legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence(
     )
 
 
+def _case_legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_sell_bid_depth_round_trip_divergence()
+    return _clone_shadow_case_with_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence",
+        title="Legacy next-open trade-function sell bid-depth round-trip divergence",
+        description=(
+            "Single-symbol round-trip slice where raw shadow input no longer pre-writes direction rows; instead a "
+            "real legacy trade_function emits the buy/sell signals and LegacySignalAdapter rebuilds the effective "
+            "order path before V2 still diverges on sell-side bid-depth VWAP execution."
+        ),
+        expectation_summary=(
+            "V2 should preserve the same sell-side bid-depth intentional divergence even when the round-trip is "
+            "driven by a real legacy trade_function adapter path: the exit should still walk multiple bid levels, "
+            "price off bid-side depth, and freeze the sell-side VWAP evidence."
+        ),
+    )
+
+
 def _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence() -> ShadowCase:
     trade_dates = [
         "2024-01-02",
@@ -7399,10 +7419,25 @@ def _derive_v1_ledger(curve_records: Sequence[Mapping[str, Any]]) -> list[dict[s
 def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
     if case.uses_fixed_orders:
         return _run_v1_fixed_order_case(case=case)
-    if case.uses_legacy_trade_function:
-        return _run_v1_broker_case(case=case)
     if case.is_multi_symbol:
         return _run_v1_broker_case(case=case)
+
+    signal_df: pd.DataFrame | None = None
+    if case.uses_legacy_trade_function:
+        signal_df = _build_shadow_signal_df(case)
+    return _run_v1_single_symbol_case(case=case, signal_df=signal_df)
+
+
+def _run_v1_single_symbol_case(
+    *,
+    case: ShadowCase,
+    signal_df: pd.DataFrame | None = None,
+) -> dict[str, Any]:
+    # Single-symbol legacy trade_function cases need rebuilt effective signals,
+    # but they must still preserve the old backtest_results signal-close exit semantics.
+    single_symbol_signal_df: pd.DataFrame | None = None
+    if signal_df is not None:
+        single_symbol_signal_df = signal_df.loc[:, ["trade_date", "direction"]].copy()
 
     _ensure_repo_root_on_sys_path()
     from backtest.engine_metrics import backtest_results
@@ -7419,6 +7454,7 @@ def _run_v1_case(*, case: ShadowCase) -> dict[str, Any]:
         normalized,
         initial_capital=case.initial_capital,
         stock_code=case.symbols[0],
+        signal_df=single_symbol_signal_df,
         execution_policy=policy,
         return_details=True,
     )
