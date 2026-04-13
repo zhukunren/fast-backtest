@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from engine_v3.benchmarks import export_validation_payload
+from engine_v3.benchmarks.validation import VALIDATION_PAYLOAD_SCHEMA_VERSION
 
 from .test_benchmark_promotion import _build_promotion_report
 
@@ -18,9 +19,13 @@ def test_export_validation_payload_writes_artifacts_and_enriches_provenance(tmp_
         tmp_path / "validation_output",
     )
 
+    payload = json.loads(Path(report.artifact_paths.validation_payload_json).read_text(encoding="utf-8"))
+
+    assert report.schema_version == VALIDATION_PAYLOAD_SCHEMA_VERSION
     assert report.bridge == "engine_v3_promotion_to_validation_placeholder"
     assert report.status == "not_executed"
     assert report.candidate_count == 1
+    assert payload["schema_version"] == VALIDATION_PAYLOAD_SCHEMA_VERSION
     assert report.selected_batch_ids == ("benchmark_batch_alpha", "benchmark_batch_beta", "benchmark_batch_gamma")
     item = report.items[0]
     assert item.workload_id == "fixture_workload_a"
@@ -46,3 +51,22 @@ def test_export_validation_payload_rejects_candidate_without_leaderboard_match(t
             payload_path,
             tmp_path / "validation_output_invalid",
         )
+
+
+def test_rules_example_templates_are_valid_json_objects() -> None:
+    rules_root = Path(__file__).resolve().parents[1] / "benchmarks" / "specs" / "rules"
+    gate_payload = json.loads((rules_root / "gate_rules.example.json").read_text(encoding="utf-8"))
+    promotion_payload = json.loads((rules_root / "promotion_rules.example.json").read_text(encoding="utf-8"))
+
+    assert isinstance(gate_payload, dict)
+    assert sorted(gate_payload.keys(), key=str.casefold) == [
+        "baseline_report",
+        "batch_ids",
+        "max_failed_template_count",
+        "max_warning_count",
+        "min_delta_vs_baseline",
+        "min_final_net_value",
+    ]
+    assert isinstance(gate_payload["batch_ids"], list)
+    assert isinstance(promotion_payload, dict)
+    assert promotion_payload == {"top_n": 5}

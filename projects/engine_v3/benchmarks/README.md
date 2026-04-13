@@ -15,6 +15,9 @@ projects/engine_v3/benchmarks/
   specs/
     workloads.json
     datasets.json
+    rules/
+      gate_rules.example.json
+      promotion_rules.example.json
   reports/
     README.md
     environment_<date>.json
@@ -26,6 +29,7 @@ projects/engine_v3/benchmarks/
 
 - `projects/engine_v3/benchmarks/specs/workloads.json` 是 Phase 0 的 workload 单点清单
 - `projects/engine_v3/benchmarks/specs/datasets.json` 是 Phase 0 的 dataset 单点清单
+- `projects/engine_v3/benchmarks/specs/rules/` 存放当前 gate / promotion CLI 的最小 JSON rules 示例模板
 - `projects/engine_v3/benchmarks/reports/README.md` 说明后续报告命名与边界
 - `projects/engine_v3/benchmarks/reports/environment_2026-04-11.json` 是当前冻结的环境口径
 - `projects/engine_v3/benchmarks/reports/v1_baseline_2026-04-11.json` 是当前冻结的首批 V1 baseline

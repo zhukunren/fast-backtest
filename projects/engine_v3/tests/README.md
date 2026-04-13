@@ -13,6 +13,7 @@
 - local benchmark baseline gate (including batch scoping)
 - promotion candidates export
 - validation payload export
+- validation payload schema version and rules-template parsing
 - benchmark workload selector
 - template compiler placeholder
 - fixture research execution

@@ -1,0 +1,10 @@
+{
+  "baseline_report": "projects/engine_v3/benchmarks/reports/v1_baseline_2026-04-11.json",
+  "min_final_net_value": 0.5,
+  "max_warning_count": 0,
+  "max_failed_template_count": 0,
+  "min_delta_vs_baseline": 0.0,
+  "batch_ids": [
+    "benchmark_batch_alpha"
+  ]
+}

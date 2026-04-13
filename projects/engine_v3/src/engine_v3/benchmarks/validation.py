@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+VALIDATION_PAYLOAD_SCHEMA_VERSION = "engine_v3.validation_payload.v1"
+
 
 def _as_optional_float(value: Any) -> float | None:
     if value is None:
@@ -167,6 +169,7 @@ class ValidationPayloadItem:
 
 @dataclass(frozen=True, slots=True)
 class ValidationPayloadReport:
+    schema_version: str
     bridge: str
     status: str
     candidates_path: str
@@ -184,6 +187,7 @@ class ValidationPayloadReport:
 
     def as_dict(self) -> dict[str, Any]:
         return {
+            "schema_version": self.schema_version,
             "bridge": self.bridge,
             "status": self.status,
             "candidates_path": self.candidates_path,
@@ -310,6 +314,7 @@ def _build_summary_markdown(report: ValidationPayloadReport) -> str:
     lines = [
         "# Engine V3 Validation Payload",
         "",
+        f"- schema_version: `{report.schema_version}`",
         f"- bridge: `{report.bridge}`",
         f"- status: {report.status}",
         f"- candidates_path: `{report.candidates_path}`",
@@ -380,6 +385,7 @@ def export_validation_payload(
         summary_md=str((resolved_output_dir / "summary.md").resolve()),
     )
     report = ValidationPayloadReport(
+        schema_version=VALIDATION_PAYLOAD_SCHEMA_VERSION,
         bridge="engine_v3_promotion_to_validation_placeholder",
         status="not_executed",
         candidates_path=str(candidates_payload["_candidates_path"]),

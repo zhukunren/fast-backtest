@@ -26,6 +26,7 @@ projects/engine_v3/
 
 Current implemented surface:
 - `projects/engine_v3/benchmarks/specs/` - frozen workload / dataset manifests
+- `projects/engine_v3/benchmarks/specs/rules/` - gate / promotion CLI 的最小 JSON rules 示例模板
 - `projects/engine_v3/benchmarks/reports/` - first environment and V1 baseline reports plus stable local run, local batch, and compare directories
 - `projects/engine_v3/src/engine_v3/benchmarks/` - benchmark runner skeleton, local single-workload execution entry, local multi-workload batch orchestration, batch compare, manifest-driven workload selector, local leaderboard aggregation, batch-scoped baseline gate, promotion candidates export, and validation payload export
 - `projects/engine_v3/src/engine_v3/api/` - minimal public contracts (`StrategyIR`, `ResearchRequest`, `ResearchResult`)
@@ -53,4 +54,5 @@ Current implementation boundary:
 - Do not use V3 as a drop-in replacement before the benchmark suite, contract tests, and validation bridge are in place
 - Do not let free-form AI-generated Python bypass the V3 template/IR compiler path
 - Current benchmark execution / batch / compare surfaces remain `local` / `fixture` / `lightweight`; they are not proof that frozen W1/W2/W3/W4 are already runnable on the V3 data plane
+- `validation_payload.json` 现在带有显式 `schema_version`，用于后续 placeholder handoff 的稳定演进
 - Every V3 implementation round must follow `doc first -> implement -> update progress -> update indexes -> then next round`
