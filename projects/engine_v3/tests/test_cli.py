@@ -10,7 +10,7 @@ from engine_v3.data import DatasetCatalog
 from engine_v3.cli import main
 
 from .test_benchmark_batch import _write_multi_workload_manifest
-from .test_benchmark_compare import _alpha_template
+from .test_benchmark_compare import _alpha_template, _beta_template
 from .test_benchmark_execution import _write_dataset_manifest as _write_benchmark_dataset_manifest, _write_workload_manifest
 from .test_research_fixture_engine import _write_dataset_manifest
 
@@ -895,3 +895,85 @@ def test_cli_run_benchmark_batch_rejects_empty_selector_match(tmp_path: Path) ->
                 "manual_loop_only",
             ]
         )
+
+
+def test_cli_aggregate_benchmark_batches_outputs_leaderboard_artifacts(tmp_path: Path, capsys) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    dataset_manifest = _write_benchmark_dataset_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_panel",
+                "name": "Research fixture panel",
+                "status": "available_fixture",
+                "source_type": "csv_fixture",
+                "path": str(fixture_path),
+            }
+        ],
+    )
+    workload_manifest = _write_multi_workload_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_workload_a",
+                "name": "Workload A",
+                "priority": 1,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_a"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            },
+            {
+                "id": "fixture_workload_b",
+                "name": "Workload B",
+                "priority": 2,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_b"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            },
+        ],
+    )
+    catalog = DatasetCatalog.from_manifest_path(dataset_manifest)
+    runner = BenchmarkRunnerSkeleton.from_manifest_path(workload_manifest, dataset_catalog=catalog)
+    output_root = tmp_path / "local_batches_aggregate"
+
+    execute_local_benchmark_batch(
+        runner,
+        ["fixture_workload_a"],
+        _alpha_template(),
+        output_root,
+        batch_id="benchmark_batch_alpha_cli",
+        top_n=1,
+    )
+    execute_local_benchmark_batch(
+        runner,
+        ["fixture_workload_b"],
+        _beta_template(),
+        output_root,
+        batch_id="benchmark_batch_beta_cli",
+        top_n=1,
+    )
+
+    exit_code = main(
+        [
+            "aggregate-benchmark-batches",
+            "--batch-root",
+            str(output_root),
+            "--output-dir",
+            str(tmp_path / "leaderboard_output_cli"),
+            "--top-n",
+            "1",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["batch_count"] == 2
+    assert payload["leaderboard_count"] == 2
+    assert payload["leaderboard"][0]["rank"] == 1
+    assert Path(payload["artifact_paths"]["benchmark_leaderboard_json"]).exists()
+    assert Path(payload["artifact_paths"]["leaderboard_json"]).exists()
+    assert Path(payload["artifact_paths"]["summary_md"]).exists()

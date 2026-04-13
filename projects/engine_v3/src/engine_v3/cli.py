@@ -10,6 +10,7 @@ from typing import Any
 from engine_v3.api import ResearchRequest
 from engine_v3.benchmarks import (
     BenchmarkRunnerSkeleton,
+    build_local_benchmark_leaderboard,
     compare_local_benchmark_batches,
     execute_local_benchmark_batch,
     execute_local_benchmark_workload,
@@ -194,6 +195,14 @@ def _build_parser() -> argparse.ArgumentParser:
     compare_benchmark_batches.add_argument("--target-batch", required=True)
     compare_benchmark_batches.add_argument("--output-dir", required=True)
 
+    aggregate_benchmark_batches = subparsers.add_parser(
+        "aggregate-benchmark-batches",
+        help="Aggregate local benchmark batches into a leaderboard view",
+    )
+    aggregate_benchmark_batches.add_argument("--batch-root", required=True)
+    aggregate_benchmark_batches.add_argument("--output-dir", required=True)
+    aggregate_benchmark_batches.add_argument("--top-n", type=int, default=10)
+
     return parser
 
 
@@ -339,6 +348,15 @@ def main(argv: list[str] | None = None) -> int:
             args.base_batch,
             args.target_batch,
             args.output_dir,
+        )
+        print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "aggregate-benchmark-batches":
+        report = build_local_benchmark_leaderboard(
+            args.batch_root,
+            args.output_dir,
+            top_n=args.top_n,
         )
         print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
         return 0

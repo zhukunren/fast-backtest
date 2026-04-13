@@ -9,6 +9,7 @@
 - local benchmark single-workload execution entry
 - local benchmark multi-workload batch execution
 - local benchmark batch compare
+- local benchmark leaderboard aggregation
 - benchmark workload selector
 - template compiler placeholder
 - fixture research execution
@@ -18,4 +19,4 @@
 
 当前定位：
 - 以 fixture / lightweight local contract 为主
-- 还不覆盖真实列式数据面、正式 benchmark aggregation、真实 V2 execution adapter
+- 还不覆盖真实列式数据面、正式 benchmark gate、真实 V2 execution adapter
