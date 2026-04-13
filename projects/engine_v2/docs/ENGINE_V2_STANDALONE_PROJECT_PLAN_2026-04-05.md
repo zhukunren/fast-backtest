@@ -3918,3 +3918,66 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只冻结“真实 legacy adapter 输入下 later buy 如何消费 mixed funding source”，也开始冻结“真实 legacy adapter 输入下 final sell proceeds 是否仍会跨中间 ledger rows 保留在 `pending_proceeds` 并在更晚 settlement 日重新 convergence”
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理真实 adapter-generated 输入下尚未冻结的更一般 runtime blind spot，或真实 shadow diff 暴露的新 contract gap，而不是提前滑向主项目 adapter / IO 接入
+
+
+### 2026-04-12 - shadow legacy trade_function settlement-mix-runtime blind spot follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 70 个 case 扩到 71 个 case，新增：
+  - `legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settlement_mix_divergence`
+- shadow harness 这轮继续复用 legacy `trade_function(df)` 输入 clone path：
+  - `_shadow_legacy_trade_function_from_hints(frame)`
+  - `_build_legacy_trade_function_shadow_frame(frame)`
+  - `_clone_shadow_case_with_legacy_trade_function_input(...)`
+  - 说明 top_n funding-chain / pending-bucket-order / settled-cash-precedence / settlement-lag-runtime / settlement-mix-runtime 五条 legacy adapter-generated blind spot 已共享同一条输入构造路径
+- 新 case 现稳定冻结：
+  - `signal_input_mode = legacy_trade_function`
+  - `raw_signal_count = 0`
+  - `signal_count = 4`
+  - raw frame 不再预写 `direction/score`，而是由 per-symbol legacy `trade_function(df)` 输出信号后，经 `LegacySignalAdapter` 注入 fallback symbol 并驱动 V1/V2
+  - V2 `fills[2].metadata.pending_proceeds_before = 1000.0`
+  - V2 `fills[2].metadata.buying_power_before = 1000.0`
+  - V2 `fills[2].metadata.pending_proceeds_after = 100.0`
+  - V2 `fills[3].metadata.pending_proceeds_before = 100.0`
+  - V2 `fills[3].metadata.pending_proceeds_after = 1090.0`
+  - V2 `ledger[4].cash = 100.0`
+  - V2 `ledger[4].pending_proceeds = 990.0`
+  - V2 `ledger[4].available_cash = 100.0`
+  - V2 `ledger[4].buying_power = 1090.0`
+  - V2 `ledger[5].cash = 1090.0`
+  - V2 `ledger[5].pending_proceeds = 0.0`
+  - 该 case 现显式证明：即使真实 legacy adapter 输入会重建 effective signals，V2 也仍必须在 partial-reuse 之后暴露 mixed `cash + pending_proceeds` intermediate row；只看 earlier funding-source precedence blind spot 或 later settlement convergence blind spot，仍不足以判断更一般 settlement-mix runtime blind spot 是否正确
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 71`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 29`
+  - `intentional_divergence_reason_counts.same_day_proceeds_partial_reuse_settlement_mix = 2`
+- repo-local fixed shadow runner 这轮未再新增 broker overlay helper：
+  - 继续复用既有 structured fill/ledger + intentional-divergence evidence contract
+  - 继续沿用 `ShadowCase.sell_cash_settlement_lag` 透传
+  - 只把 legacy trade_function input clone path 继续复用到 settlement-mix-runtime blind spot
+  - 说明现有 shadow bridge contract 已足以承载更一般的 legacy adapter-generated mixed `cash + pending_proceeds` intermediate runtime blind spot
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or settlement_mix or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path "projects/engine_v2/src").Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_settlement_mix_runtime
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or settlement_mix or registry_is_stable or summarizes_coverage_contract"` -> `8 passed, 73 deselected, 162 warnings in 37.24s`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `81 passed, 162 warnings in 45.66s`
+- `python -m pytest projects/engine_v2/tests -q` -> `243 passed, 486 warnings in 69.23s (0:01:09)`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.13s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_settlement_mix_runtime` -> 产物 `shadow_suite_manifest.json` 已稳定落 `case_count=71`、`comparison_status_counts.verified=71`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`，临时输出目录已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只冻结“真实 legacy adapter 输入下 final sell proceeds 是否仍会跨中间 ledger rows 保留在 `pending_proceeds` 并在更晚 settlement 日重新 convergence”，也开始冻结“真实 legacy adapter 输入下 partial-reuse 之后的 intermediate mixed row 是否仍会稳定表现为 `cash>0 + pending_proceeds>0`”
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理真实 adapter-generated 输入下尚未冻结的更一般 runtime blind spot，或真实 shadow diff 暴露的新 contract gap，而不是提前滑向主项目 adapter / IO 接入
