@@ -10,7 +10,7 @@
 - local benchmark multi-workload batch execution
 - local benchmark batch compare
 - local benchmark leaderboard aggregation
-- local benchmark baseline gate
+- local benchmark baseline gate (including batch scoping)
 - benchmark workload selector
 - template compiler placeholder
 - fixture research execution

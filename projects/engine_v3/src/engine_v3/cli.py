@@ -211,6 +211,8 @@ def _build_parser() -> argparse.ArgumentParser:
     gate_benchmark_leaderboard.add_argument("--leaderboard", required=True)
     gate_benchmark_leaderboard.add_argument("--output-dir", required=True)
     gate_benchmark_leaderboard.add_argument("--baseline-report", default="")
+    gate_benchmark_leaderboard.add_argument("--batch-id", action="append", default=[])
+    gate_benchmark_leaderboard.add_argument("--latest-batches", type=int, default=None)
     gate_benchmark_leaderboard.add_argument("--min-final-net-value", type=float, default=None)
     gate_benchmark_leaderboard.add_argument("--max-warning-count", type=int, default=None)
     gate_benchmark_leaderboard.add_argument("--max-failed-template-count", type=int, default=None)
@@ -383,6 +385,8 @@ def main(argv: list[str] | None = None) -> int:
             max_warning_count=args.max_warning_count,
             max_failed_template_count=args.max_failed_template_count,
             min_delta_vs_baseline=args.min_delta_vs_baseline,
+            batch_ids=list(args.batch_id),
+            latest_batches=args.latest_batches,
         )
         print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
         return 0
