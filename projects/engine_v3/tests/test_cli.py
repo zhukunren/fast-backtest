@@ -7,6 +7,7 @@ import pytest
 
 from engine_v3.cli import main
 
+from .test_benchmark_execution import _write_dataset_manifest as _write_benchmark_dataset_manifest, _write_workload_manifest
 from .test_research_fixture_engine import _write_dataset_manifest
 
 
@@ -332,3 +333,63 @@ def test_cli_run_fixture_batch_writes_run_record(tmp_path: Path, capsys) -> None
     assert payload["run_record"]["run_id"] == "fixture_run_001"
     assert Path(payload["run_record"]["run_dir"]).exists()
     assert Path(payload["run_record"]["run_dir"]).joinpath("run_record.json").exists()
+
+
+def test_cli_run_benchmark_workload_outputs_run_record(tmp_path: Path, capsys) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    dataset_manifest = _write_benchmark_dataset_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_panel",
+                "name": "Research fixture panel",
+                "status": "available_fixture",
+                "source_type": "csv_fixture",
+                "path": str(fixture_path),
+            }
+        ],
+    )
+    workload_manifest = _write_workload_manifest(tmp_path, ["fixture_panel"])
+    template_dir = tmp_path / "templates"
+    output_root = tmp_path / "local_runs"
+    template_dir.mkdir()
+    _write_template(
+        template_dir / "alpha_top1.json",
+        {
+            "template_id": "top1_fixture",
+            "template_version": "2026-04-12.v1",
+            "strategy_id": "alpha_top1",
+            "universe_id": "fixture_universe",
+            "feature_fields": ["ret_5", "next_ret_1"],
+            "filter_expressions": ["ret_5 > 0"],
+            "score_expression": "ret_5",
+            "top_k": 1,
+        },
+    )
+
+    exit_code = main(
+        [
+            "run-benchmark-workload",
+            "--workload-id",
+            "fixture_local_benchmark",
+            "--workload-manifest",
+            str(workload_manifest),
+            "--dataset-manifest",
+            str(dataset_manifest),
+            "--template-dir",
+            str(template_dir),
+            "--output-root",
+            str(output_root),
+            "--run-id",
+            "benchmark_cli_001",
+            "--top-n",
+            "1",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["workload_id"] == "fixture_local_benchmark"
+    assert payload["window"] == {"start_date": "20260102", "end_date": "20260106"}
+    assert payload["run_record"]["run_id"] == "benchmark_cli_001"
+    assert Path(payload["run_record"]["run_dir"]).joinpath("batch_report.json").exists()

@@ -2,6 +2,17 @@
 
 本目录保留 V3 独立子项目自己的 contract / benchmark / integration tests。
 
-当前状态：
-- 仅保留目录占位
-- 在 benchmark freeze、IR contract、bridge contract 定义完成后再逐步补测试
+当前已覆盖：
+- contract models
+- dataset catalog / inspection / materialization planning
+- benchmark runner dry-run
+- local benchmark execution entry
+- template compiler placeholder
+- fixture research execution
+- batch research / artifact / run-record orchestration
+- V2 placeholder bridge payload
+- local CLI
+
+当前定位：
+- 以 fixture / lightweight local contract 为主
+- 还不覆盖真实列式数据面、真实 benchmark aggregation、真实 V2 execution adapter

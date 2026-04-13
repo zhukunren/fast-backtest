@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from engine_v3.api import ResearchRequest
-from engine_v3.benchmarks import BenchmarkRunnerSkeleton
+from engine_v3.benchmarks import BenchmarkRunnerSkeleton, execute_local_benchmark_workload
 from engine_v3.compiler import TemplateCompilerPlaceholder
 from engine_v3.data import DatasetCatalog, inspect_dataset_entry
 from engine_v3.research import (
@@ -32,6 +32,32 @@ def _load_template_inputs_from_dir(path: str) -> list[BatchTemplateInput]:
     if not template_paths:
         raise ValueError(f"template dir has no json files: {path}")
     return [BatchTemplateInput(template_ref=item.name, payload=_load_json_file(str(item))) for item in template_paths]
+
+
+def _resolve_project_root(value: str) -> Path | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    return Path(text)
+
+
+def _load_dataset_catalog(path: str, *, project_root: Path | None) -> DatasetCatalog:
+    manifest_path = str(path or "").strip()
+    if manifest_path:
+        return DatasetCatalog.from_manifest_path(manifest_path)
+    return DatasetCatalog.load_default(project_root=project_root)
+
+
+def _load_benchmark_runner(
+    path: str,
+    *,
+    dataset_catalog: DatasetCatalog,
+    project_root: Path | None,
+) -> BenchmarkRunnerSkeleton:
+    manifest_path = str(path or "").strip()
+    if manifest_path:
+        return BenchmarkRunnerSkeleton.from_manifest_path(manifest_path, dataset_catalog=dataset_catalog)
+    return BenchmarkRunnerSkeleton.load_default(project_root=project_root)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -74,6 +100,22 @@ def _build_parser() -> argparse.ArgumentParser:
     run_fixture_batch_cmd.add_argument("--output-root", default="")
     run_fixture_batch_cmd.add_argument("--run-id", default="")
 
+    run_benchmark = subparsers.add_parser(
+        "run-benchmark-workload",
+        help="Run the local fixture-backed benchmark execution entry for one workload",
+    )
+    run_benchmark.add_argument("--workload-id", required=True)
+    run_benchmark.add_argument("--template-dir", required=True)
+    run_benchmark.add_argument("--output-root", required=True)
+    run_benchmark.add_argument("--workload-manifest", default="")
+    run_benchmark.add_argument("--dataset-manifest", default="")
+    run_benchmark.add_argument("--dataset-id", default="")
+    run_benchmark.add_argument("--request-id-prefix", default="")
+    run_benchmark.add_argument("--forward-return-field", default="next_ret_1")
+    run_benchmark.add_argument("--top-n", type=int, default=3)
+    run_benchmark.add_argument("--run-id", default="")
+    run_benchmark.add_argument("--project-root", default="")
+
     return parser
 
 
@@ -82,17 +124,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "dry-run-workload":
-        project_root = Path(args.project_root) if str(args.project_root).strip() else None
+        project_root = _resolve_project_root(args.project_root)
         runner = BenchmarkRunnerSkeleton.load_default(project_root=project_root)
         print(json.dumps(runner.dry_run(args.workload_id), ensure_ascii=True, indent=2))
         return 0
 
     if args.command == "inspect-dataset":
-        project_root = Path(args.project_root) if str(args.project_root).strip() else None
-        if str(args.dataset_manifest).strip():
-            catalog = DatasetCatalog.from_manifest_path(args.dataset_manifest)
-        else:
-            catalog = DatasetCatalog.load_default(project_root=project_root)
+        project_root = _resolve_project_root(args.project_root)
+        catalog = _load_dataset_catalog(args.dataset_manifest, project_root=project_root)
         inspection = inspect_dataset_entry(catalog.require(args.dataset_id), project_root=project_root)
         print(json.dumps(inspection.as_dict(), ensure_ascii=True, indent=2))
         return 0
@@ -155,6 +194,30 @@ def main(argv: list[str] | None = None) -> int:
             payload["artifact_paths"] = {}
             payload["run_record"] = None
         print(json.dumps(payload, ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "run-benchmark-workload":
+        project_root = _resolve_project_root(args.project_root)
+        dataset_catalog = _load_dataset_catalog(args.dataset_manifest, project_root=project_root)
+        runner = _load_benchmark_runner(
+            args.workload_manifest,
+            dataset_catalog=dataset_catalog,
+            project_root=project_root,
+        )
+        template_inputs = _load_template_inputs_from_dir(args.template_dir)
+        execution = execute_local_benchmark_workload(
+            runner,
+            args.workload_id,
+            template_inputs,
+            args.output_root,
+            dataset_id=str(args.dataset_id).strip() or None,
+            request_id_prefix=str(args.request_id_prefix).strip() or None,
+            forward_return_field=args.forward_return_field,
+            top_n=args.top_n,
+            run_id=str(args.run_id).strip() or None,
+            project_root=project_root,
+        )
+        print(json.dumps(execution.as_dict(top_n=args.top_n), ensure_ascii=True, indent=2))
         return 0
 
     parser.error(f"unsupported command: {args.command}")
