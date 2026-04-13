@@ -6,6 +6,7 @@ Status:
 - Scaffold plus early Phase 4 data-plane entry prototype: fixture runtime, ranking kernel, batch runner, artifact writer, local run record, manifest-backed local benchmark entry, multi-workload local benchmark batch, batch compare, manifest-driven workload selector, local leaderboard aggregation, batch-scoped baseline gate, promotion candidates export, validation payload export, placeholder bridge, gate/promotion rules-file support, materialized snapshot manifest summary inspection, materialized slice planning, thin columnar loader skeleton targets, and local CLI
 - Phase 0 starts with freezing a real benchmark suite before any kernel work
 - V3 is intentionally independent from the current V1 mainline and the V2 execution-engine track
+- Current formal decision: keep the prototype and pause unconditional expansion until a real snapshot, a real throughput bottleneck, or an explicit multi-round investment decision appears
 
 V3 goal:
 - Build a benchmark-first, high-throughput research engine for large-scale factor/strategy search
@@ -40,14 +41,16 @@ Current implemented surface:
 Current incubation milestone:
 - Local prototype is now extended to the "manifest + contracts + fixture runtime + ranking kernel + fixture batch runner + artifact writer + local run record + local benchmark execution + local benchmark batch + local benchmark compare + manifest-driven workload selector + local leaderboard aggregation + batch-scoped baseline gate + promotion candidates export + validation payload export + placeholder bridge/CLI + materialized snapshot manifest summary inspection + materialized slice planning + thin columnar loader skeleton targets" stage
 - The latest execution-round record is `projects/engine_v3/docs/ENGINE_V3_PHASE4_COLUMNAR_LOADER_SKELETON_PLAN_2026-04-13.md`
+- The latest decision record is `projects/engine_v3/docs/ENGINE_V3_CONTINUE_DECISION_2026-04-13.md`
 - Deferred work remains outside this round: real columnar data plane, array kernel, formal benchmark aggregation, real V2 adapter, and AI operator flow
 
 Recommended reading order:
 1. `projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md`
 2. `projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md`
 3. `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md`
-4. `projects/engine_v3/docs/ENGINE_V3_PHASE4_COLUMNAR_LOADER_SKELETON_PLAN_2026-04-13.md`
-5. `projects/engine_v3/docs/README.md`
+4. `projects/engine_v3/docs/ENGINE_V3_CONTINUE_DECISION_2026-04-13.md`
+5. `projects/engine_v3/docs/ENGINE_V3_PHASE4_COLUMNAR_LOADER_SKELETON_PLAN_2026-04-13.md`
+6. `projects/engine_v3/docs/README.md`
 
 Current implementation boundary:
 - Do not couple V3 to the current `main.py` / V1 run chain
