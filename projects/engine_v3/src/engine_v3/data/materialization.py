@@ -118,6 +118,7 @@ class DatasetInspection:
     materialization_plan: DatasetMaterializationPlan | None = None
     materialized_snapshot_summary: MaterializedSnapshotSummary | None = None
     materialized_slice_plan: MaterializedSlicePlan | None = None
+    materialized_loader_target: Mapping[str, Any] | None = None
     notes: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
@@ -136,6 +137,9 @@ class DatasetInspection:
             "materialized_slice_plan": None
             if self.materialized_slice_plan is None
             else self.materialized_slice_plan.as_dict(),
+            "materialized_loader_target": None
+            if self.materialized_loader_target is None
+            else dict(self.materialized_loader_target),
             "notes": list(self.notes),
         }
 
@@ -395,6 +399,7 @@ def inspect_dataset_entry(
     start_date: str | None = None,
     end_date: str | None = None,
     preferred_formats: Sequence[str] | None = None,
+    resolve_loader_target: bool = False,
 ) -> DatasetInspection:
     notes = list(_copy_notes(entry))
     resolved_path: str | None = None
@@ -402,6 +407,7 @@ def inspect_dataset_entry(
     materialization_plan: DatasetMaterializationPlan | None = None
     materialized_snapshot_summary: MaterializedSnapshotSummary | None = None
     materialized_slice_plan: MaterializedSlicePlan | None = None
+    materialized_loader_target: Mapping[str, Any] | None = None
 
     if entry.source_type in {"csv_fixture", "csv", "json_protocol"}:
         raw_path = _normalize_text(entry.payload.get("path"))
@@ -429,6 +435,17 @@ def inspect_dataset_entry(
                     end_date=end_date,
                     preferred_formats=preferred_formats,
                 )
+            if resolve_loader_target:
+                from .loader import resolve_materialized_columnar_loader_target
+
+                materialized_loader_target = resolve_materialized_columnar_loader_target(
+                    entry,
+                    project_root=project_root,
+                    requested_fields=requested_fields,
+                    start_date=start_date,
+                    end_date=end_date,
+                    preferred_formats=preferred_formats,
+                ).as_dict()
         else:
             notes.append("Logical snapshot boundary is frozen, but the local materialized dataset is not ready yet.")
     else:
@@ -446,5 +463,6 @@ def inspect_dataset_entry(
         materialization_plan=materialization_plan,
         materialized_snapshot_summary=materialized_snapshot_summary,
         materialized_slice_plan=materialized_slice_plan,
+        materialized_loader_target=materialized_loader_target,
         notes=tuple(notes),
     )

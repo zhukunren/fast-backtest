@@ -225,6 +225,7 @@ def _build_parser() -> argparse.ArgumentParser:
     inspect_dataset.add_argument("--start-date", default="")
     inspect_dataset.add_argument("--end-date", default="")
     inspect_dataset.add_argument("--preferred-format", action="append", default=[])
+    inspect_dataset.add_argument("--resolve-loader-target", action="store_true")
 
     compile_template = subparsers.add_parser("compile-template", help="Compile a template JSON file to StrategyIR")
     compile_template.add_argument("--template-file", required=True)
@@ -367,6 +368,7 @@ def main(argv: list[str] | None = None) -> int:
             preferred_formats=[
                 str(item or "").strip() for item in list(args.preferred_format or []) if str(item or "").strip()
             ],
+            resolve_loader_target=bool(args.resolve_loader_target),
         )
         print(json.dumps(inspection.as_dict(), ensure_ascii=True, indent=2))
         return 0

@@ -10,7 +10,13 @@ from .materialization import (
     inspect_dataset_entry,
     load_materialized_snapshot_summary,
 )
-from .loader import TabularDataset, UnsupportedDatasetSourceError, load_tabular_dataset
+from .loader import (
+    MaterializedColumnarLoaderTarget,
+    TabularDataset,
+    UnsupportedDatasetSourceError,
+    load_tabular_dataset,
+    resolve_materialized_columnar_loader_target,
+)
 from .panel import TabularPanel, build_tabular_panel
 
 __all__ = [
@@ -19,6 +25,7 @@ __all__ = [
     "DatasetInspection",
     "DatasetMaterializationPlan",
     "InvalidDatasetCatalogError",
+    "MaterializedColumnarLoaderTarget",
     "MaterializedSlicePlan",
     "MaterializedSnapshotSummary",
     "TabularPanel",
@@ -30,4 +37,5 @@ __all__ = [
     "inspect_dataset_entry",
     "load_materialized_snapshot_summary",
     "load_tabular_dataset",
+    "resolve_materialized_columnar_loader_target",
 ]

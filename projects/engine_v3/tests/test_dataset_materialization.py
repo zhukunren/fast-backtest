@@ -3,7 +3,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from engine_v3.data import DatasetCatalog, build_materialized_slice_plan, build_materialization_plan, inspect_dataset_entry
+from engine_v3.data import (
+    DatasetCatalog,
+    build_materialized_slice_plan,
+    build_materialization_plan,
+    inspect_dataset_entry,
+    resolve_materialized_columnar_loader_target,
+)
 
 from .test_research_fixture_engine import _write_dataset_manifest
 
@@ -39,6 +45,12 @@ def _write_logical_snapshot_manifest(tmp_path: Path) -> Path:
 
 
 def _write_materialized_snapshot_manifest(target_manifest_path: Path, *, dataset_id: str = "logical_panel") -> None:
+    data_dir = target_manifest_path.parent / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    parquet_path = data_dir / "panel_snapshot.parquet"
+    arrow_path = data_dir / "panel_snapshot.arrow"
+    parquet_path.write_text("", encoding="utf-8")
+    arrow_path.write_text("", encoding="utf-8")
     target_manifest_path.parent.mkdir(parents=True, exist_ok=True)
     target_manifest_path.write_text(
         json.dumps(
@@ -56,6 +68,10 @@ def _write_materialized_snapshot_manifest(target_manifest_path: Path, *, dataset
                 "row_count": 1234,
                 "file_count": 7,
                 "window": {"start_time": "20240101", "end_time": "20251231"},
+                "artifacts": [
+                    {"format": "parquet", "path": "data/panel_snapshot.parquet"},
+                    {"format": "arrow", "path": "data/panel_snapshot.arrow"},
+                ],
             },
             ensure_ascii=True,
             indent=2,
@@ -179,3 +195,47 @@ def test_build_materialized_slice_plan_tracks_missing_fields_without_silence(tmp
     assert slice_plan.missing_fields == ("missing_factor",)
     assert slice_plan.projected_fields == ("close", "trade_date")
     assert any("missing" in note.casefold() for note in slice_plan.notes)
+
+
+def test_resolve_materialized_columnar_loader_target_returns_existing_artifact(tmp_path: Path) -> None:
+    manifest_path = _write_logical_snapshot_manifest(tmp_path)
+    catalog = DatasetCatalog.from_manifest_path(manifest_path)
+    entry = catalog.require("logical_panel")
+    plan = build_materialization_plan(entry, project_root=tmp_path)
+    assert plan is not None
+    _write_materialized_snapshot_manifest(Path(plan.target_manifest_path))
+
+    target = resolve_materialized_columnar_loader_target(
+        entry,
+        project_root=tmp_path,
+        requested_fields=["close"],
+        preferred_formats=["arrow", "parquet"],
+    )
+
+    assert target.chosen_format == "arrow"
+    assert target.artifact_relative_path == "data/panel_snapshot.arrow"
+    assert Path(target.artifact_resolved_path).exists()
+    assert target.projected_fields == ("close", "trade_date")
+    assert target.missing_fields == ()
+
+
+def test_resolve_materialized_columnar_loader_target_rejects_missing_artifact_file(tmp_path: Path) -> None:
+    manifest_path = _write_logical_snapshot_manifest(tmp_path)
+    catalog = DatasetCatalog.from_manifest_path(manifest_path)
+    entry = catalog.require("logical_panel")
+    plan = build_materialization_plan(entry, project_root=tmp_path)
+    assert plan is not None
+    _write_materialized_snapshot_manifest(Path(plan.target_manifest_path))
+    artifact_path = Path(plan.target_manifest_path).parent / "data" / "panel_snapshot.arrow"
+    artifact_path.unlink()
+
+    try:
+        resolve_materialized_columnar_loader_target(
+            entry,
+            project_root=tmp_path,
+            preferred_formats=["arrow"],
+        )
+    except FileNotFoundError as exc:
+        assert "panel_snapshot.arrow" in str(exc)
+    else:
+        raise AssertionError("resolve_materialized_columnar_loader_target should fail when artifact file is missing")

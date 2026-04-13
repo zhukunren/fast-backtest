@@ -161,6 +161,51 @@ def test_cli_inspect_dataset_reports_materialized_slice_plan(tmp_path: Path, cap
     assert payload["materialized_slice_plan"]["window_within_snapshot"] is True
 
 
+def test_cli_inspect_dataset_reports_materialized_loader_target(tmp_path: Path, capsys) -> None:
+    manifest_path = _write_logical_snapshot_manifest(tmp_path)
+
+    bootstrap_exit_code = main(
+        [
+            "inspect-dataset",
+            "--dataset-manifest",
+            str(manifest_path),
+            "--dataset-id",
+            "logical_panel",
+            "--project-root",
+            str(tmp_path),
+        ]
+    )
+    bootstrap_payload = json.loads(capsys.readouterr().out)
+    assert bootstrap_exit_code == 0
+
+    target_manifest_path = Path(bootstrap_payload["materialization_plan"]["target_manifest_path"])
+    _write_materialized_snapshot_manifest(target_manifest_path)
+
+    exit_code = main(
+        [
+            "inspect-dataset",
+            "--dataset-manifest",
+            str(manifest_path),
+            "--dataset-id",
+            "logical_panel",
+            "--project-root",
+            str(tmp_path),
+            "--field",
+            "close",
+            "--preferred-format",
+            "arrow",
+            "--resolve-loader-target",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["materialized_loader_target"]["chosen_format"] == "arrow"
+    assert payload["materialized_loader_target"]["artifact_relative_path"] == "data/panel_snapshot.arrow"
+    assert Path(payload["materialized_loader_target"]["artifact_resolved_path"]).exists()
+    assert payload["materialized_loader_target"]["projected_fields"] == ["close", "trade_date"]
+
+
 def test_cli_compile_template_outputs_strategy_ir(tmp_path: Path, capsys) -> None:
     template_file = tmp_path / "template.json"
     _write_template(
