@@ -3,7 +3,7 @@
 `projects/engine_v3/` is the planned standalone V3 research-engine track.
 
 Status:
-- Scaffold plus Phase 3 local benchmark-batch prototype: fixture runtime, ranking kernel, batch runner, artifact writer, local run record, manifest-backed local benchmark entry, multi-workload local benchmark batch, placeholder bridge, and local CLI
+- Scaffold plus Phase 3 local benchmark-compare prototype: fixture runtime, ranking kernel, batch runner, artifact writer, local run record, manifest-backed local benchmark entry, multi-workload local benchmark batch, local batch compare, placeholder bridge, and local CLI
 - Phase 0 starts with freezing a real benchmark suite before any kernel work
 - V3 is intentionally independent from the current V1 mainline and the V2 execution-engine track
 
@@ -26,31 +26,31 @@ projects/engine_v3/
 
 Current implemented surface:
 - `projects/engine_v3/benchmarks/specs/` - frozen workload / dataset manifests
-- `projects/engine_v3/benchmarks/reports/` - first environment and V1 baseline reports plus stable local run and local batch directories
-- `projects/engine_v3/src/engine_v3/benchmarks/` - benchmark runner skeleton, local single-workload execution entry, and local multi-workload batch orchestration
+- `projects/engine_v3/benchmarks/reports/` - first environment and V1 baseline reports plus stable local run, local batch, and compare directories
+- `projects/engine_v3/src/engine_v3/benchmarks/` - benchmark runner skeleton, local single-workload execution entry, local multi-workload batch orchestration, and batch compare surface
 - `projects/engine_v3/src/engine_v3/api/` - minimal public contracts (`StrategyIR`, `ResearchRequest`, `ResearchResult`)
 - `projects/engine_v3/src/engine_v3/template/` + `projects/engine_v3/src/engine_v3/compiler/` - minimal template-to-IR compiler placeholder
 - `projects/engine_v3/src/engine_v3/data/` - dataset catalog plus dataset inspection/materialization planning and tabular panel projection
 - `projects/engine_v3/src/engine_v3/research/` - fixture-backed ranking kernel plus batch research/report/run-record orchestration, with request time window now enforced
 - `projects/engine_v3/src/engine_v3/bridges/` - placeholder `ResearchRequest/ResearchResult -> V2 payload` bridge surface
-- `projects/engine_v3/src/engine_v3/cli.py` - local CLI for workload dry-run, dataset inspection, template compile, fixture run, fixture batch run, local benchmark run, local benchmark batch run, batch artifact export, and stable local run records
+- `projects/engine_v3/src/engine_v3/cli.py` - local CLI for workload dry-run, dataset inspection, template compile, fixture run, fixture batch run, local benchmark run, local benchmark batch run, local benchmark compare, batch artifact export, and stable local run records
 - `projects/engine_v3/tests/` - contract, benchmark, CLI, and local integration tests
 
 Current incubation milestone:
-- Local prototype is now extended to the "manifest + contracts + fixture runtime + ranking kernel + fixture batch runner + artifact writer + local run record + local benchmark execution + local benchmark batch + placeholder bridge/CLI" stage
-- The latest execution-round record is `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_BATCH_PLAN_2026-04-13.md`
+- Local prototype is now extended to the "manifest + contracts + fixture runtime + ranking kernel + fixture batch runner + artifact writer + local run record + local benchmark execution + local benchmark batch + local benchmark compare + placeholder bridge/CLI" stage
+- The latest execution-round record is `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_COMPARE_PLAN_2026-04-13.md`
 - Deferred work remains outside this round: real columnar data plane, array kernel, formal benchmark aggregation, real V2 adapter, and AI operator flow
 
 Recommended reading order:
 1. `projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md`
 2. `projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md`
 3. `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md`
-4. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_BATCH_PLAN_2026-04-13.md`
+4. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_BENCHMARK_COMPARE_PLAN_2026-04-13.md`
 5. `projects/engine_v3/docs/README.md`
 
 Current implementation boundary:
 - Do not couple V3 to the current `main.py` / V1 run chain
 - Do not use V3 as a drop-in replacement before the benchmark suite, contract tests, and validation bridge are in place
 - Do not let free-form AI-generated Python bypass the V3 template/IR compiler path
-- Current benchmark execution entry and batch entry remain `local` / `fixture` / `lightweight`; they are not proof that frozen W1/W2/W3/W4 are already runnable on the V3 data plane
+- Current benchmark execution / batch / compare surfaces remain `local` / `fixture` / `lightweight`; they are not proof that frozen W1/W2/W3/W4 are already runnable on the V3 data plane
 - Every V3 implementation round must follow `doc first -> implement -> update progress -> update indexes -> then next round`

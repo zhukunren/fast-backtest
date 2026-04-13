@@ -10,6 +10,7 @@ from typing import Any
 from engine_v3.api import ResearchRequest
 from engine_v3.benchmarks import (
     BenchmarkRunnerSkeleton,
+    compare_local_benchmark_batches,
     execute_local_benchmark_batch,
     execute_local_benchmark_workload,
 )
@@ -28,7 +29,6 @@ def _load_json_file(path: str) -> dict[str, Any]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-
 def _load_template_inputs_from_dir(path: str) -> list[BatchTemplateInput]:
     root = Path(path)
     if not root.is_dir():
@@ -39,7 +39,6 @@ def _load_template_inputs_from_dir(path: str) -> list[BatchTemplateInput]:
     return [BatchTemplateInput(template_ref=item.name, payload=_load_json_file(str(item))) for item in template_paths]
 
 
-
 def _resolve_project_root(value: str) -> Path | None:
     text = str(value or "").strip()
     if not text:
@@ -47,13 +46,11 @@ def _resolve_project_root(value: str) -> Path | None:
     return Path(text)
 
 
-
 def _load_dataset_catalog(path: str, *, project_root: Path | None) -> DatasetCatalog:
     manifest_path = str(path or "").strip()
     if manifest_path:
         return DatasetCatalog.from_manifest_path(manifest_path)
     return DatasetCatalog.load_default(project_root=project_root)
-
 
 
 def _load_benchmark_runner(
@@ -66,7 +63,6 @@ def _load_benchmark_runner(
     if manifest_path:
         return BenchmarkRunnerSkeleton.from_manifest_path(manifest_path, dataset_catalog=dataset_catalog)
     return BenchmarkRunnerSkeleton.load_default(project_root=project_root)
-
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -141,8 +137,15 @@ def _build_parser() -> argparse.ArgumentParser:
     run_benchmark_batch.add_argument("--batch-id", default="")
     run_benchmark_batch.add_argument("--project-root", default="")
 
-    return parser
+    compare_benchmark_batches = subparsers.add_parser(
+        "compare-benchmark-batches",
+        help="Compare two local benchmark batch artifacts",
+    )
+    compare_benchmark_batches.add_argument("--base-batch", required=True)
+    compare_benchmark_batches.add_argument("--target-batch", required=True)
+    compare_benchmark_batches.add_argument("--output-dir", required=True)
 
+    return parser
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -266,6 +269,15 @@ def main(argv: list[str] | None = None) -> int:
             top_n=args.top_n,
             batch_id=str(args.batch_id).strip() or None,
             project_root=project_root,
+        )
+        print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "compare-benchmark-batches":
+        report = compare_local_benchmark_batches(
+            args.base_batch,
+            args.target_batch,
+            args.output_dir,
         )
         print(json.dumps(report.as_dict(), ensure_ascii=True, indent=2))
         return 0

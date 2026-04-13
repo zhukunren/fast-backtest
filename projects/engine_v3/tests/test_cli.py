@@ -5,9 +5,12 @@ from pathlib import Path
 
 import pytest
 
+from engine_v3.benchmarks import BenchmarkRunnerSkeleton, execute_local_benchmark_batch
+from engine_v3.data import DatasetCatalog
 from engine_v3.cli import main
 
 from .test_benchmark_batch import _write_multi_workload_manifest
+from .test_benchmark_compare import _alpha_template
 from .test_benchmark_execution import _write_dataset_manifest as _write_benchmark_dataset_manifest, _write_workload_manifest
 from .test_research_fixture_engine import _write_dataset_manifest
 
@@ -479,3 +482,73 @@ def test_cli_run_benchmark_batch_outputs_batch_index(tmp_path: Path, capsys) -> 
     assert payload["failed_count"] == 0
     assert Path(payload["artifact_paths"]["batch_index_json"]).exists()
     assert Path(payload["artifact_paths"]["runs_root"]).joinpath("fixture_workload_a", "run_record.json").exists()
+
+
+def test_cli_compare_benchmark_batches_outputs_compare_artifacts(tmp_path: Path, capsys) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    dataset_manifest = _write_benchmark_dataset_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_panel",
+                "name": "Research fixture panel",
+                "status": "available_fixture",
+                "source_type": "csv_fixture",
+                "path": str(fixture_path),
+            }
+        ],
+    )
+    workload_manifest = _write_multi_workload_manifest(
+        tmp_path,
+        [
+            {
+                "id": "fixture_workload_a",
+                "name": "Workload A",
+                "priority": 1,
+                "status": "fixture_ready",
+                "runner_status": "available_now",
+                "dataset_refs": ["fixture_panel"],
+                "repro_commands": ["python -m engine_v3.cli run-benchmark-workload --workload-id fixture_workload_a"],
+                "window": {"start_time": "20260102", "end_time": "20260106"},
+            }
+        ],
+    )
+    catalog = DatasetCatalog.from_manifest_path(dataset_manifest)
+    runner = BenchmarkRunnerSkeleton.from_manifest_path(workload_manifest, dataset_catalog=catalog)
+    output_root = tmp_path / "local_batches"
+
+    base_report = execute_local_benchmark_batch(
+        runner,
+        ["fixture_workload_a"],
+        _alpha_template(),
+        output_root,
+        batch_id="compare_base_batch",
+        top_n=1,
+    )
+    target_report = execute_local_benchmark_batch(
+        runner,
+        ["fixture_workload_a"],
+        _alpha_template(),
+        output_root,
+        batch_id="compare_target_batch",
+        top_n=1,
+    )
+
+    exit_code = main(
+        [
+            "compare-benchmark-batches",
+            "--base-batch",
+            base_report.batch_dir,
+            "--target-batch",
+            target_report.batch_dir,
+            "--output-dir",
+            str(tmp_path / "compare_output_cli"),
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["base_batch_id"] == "compare_base_batch"
+    assert payload["target_batch_id"] == "compare_target_batch"
+    assert Path(payload["artifact_paths"]["benchmark_compare_json"]).exists()
+    assert Path(payload["artifact_paths"]["summary_md"]).exists()

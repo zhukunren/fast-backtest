@@ -8,6 +8,7 @@
 - benchmark runner dry-run
 - local benchmark single-workload execution entry
 - local benchmark multi-workload batch execution
+- local benchmark batch compare
 - template compiler placeholder
 - fixture research execution
 - batch research / artifact / run-record orchestration
