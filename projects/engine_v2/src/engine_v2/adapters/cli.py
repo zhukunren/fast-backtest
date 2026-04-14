@@ -233,11 +233,14 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settlement_mix_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settlement_mix_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_run_end_carry_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_run_end_carry_divergence(),
+        "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_round_trip_parity": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_round_trip_parity(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_settlement_lag_runtime_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_settlement_lag_runtime_divergence(),
         "legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence(),
         "legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence(),
         "legacy_next_open_trade_function_bid_ask_round_trip_divergence": _case_legacy_next_open_trade_function_bid_ask_round_trip_divergence(),
         "legacy_next_open_trade_function_depth_vwap_hold_divergence": _case_legacy_next_open_trade_function_depth_vwap_hold_divergence(),
+        "legacy_next_open_trade_function_hold_parity": _case_legacy_next_open_trade_function_hold_parity(),
+        "legacy_next_open_trade_function_neutral_orderbook_round_trip_parity": _case_legacy_next_open_trade_function_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence(),
         "legacy_next_open_trade_function_sell_volume_cap_round_trip_divergence": _case_legacy_next_open_trade_function_sell_volume_cap_round_trip_divergence(),
         "legacy_next_open_trade_function_sell_zero_volume_round_trip_divergence": _case_legacy_next_open_trade_function_sell_zero_volume_round_trip_divergence(),
@@ -4018,12 +4021,20 @@ def _clone_shadow_case_with_legacy_trade_function_input(
     case_id: str,
     title: str,
     description: str,
-    expectation_summary: str,
+    expectation_summary: str | None = None,
 ) -> ShadowCase:
     if base_case.uses_fixed_orders:
         raise ValueError("Legacy trade_function input variant is unsupported for fixed-order shadow cases.")
-    if base_case.expectation is None:
-        raise ValueError("Legacy trade_function input variant requires expectation metadata.")
+
+    expectation = None
+    if base_case.expectation is not None:
+        if expectation_summary is None:
+            raise ValueError("Legacy trade_function input variant requires expectation summary metadata.")
+        expectation = ShadowExpectation(
+            reason_code=base_case.expectation.reason_code,
+            summary=expectation_summary,
+            evidence_checks=base_case.expectation.evidence_checks,
+        )
 
     return replace(
         base_case,
@@ -4032,10 +4043,20 @@ def _clone_shadow_case_with_legacy_trade_function_input(
         description=description,
         frame=_build_legacy_trade_function_shadow_frame(base_case.frame),
         legacy_trade_function=_shadow_legacy_trade_function_from_hints,
-        expectation=ShadowExpectation(
-            reason_code=base_case.expectation.reason_code,
-            summary=expectation_summary,
-            evidence_checks=base_case.expectation.evidence_checks,
+        expectation=expectation,
+    )
+
+
+def _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_round_trip_parity() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity()
+    return _clone_shadow_case_with_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_multi_symbol_trade_function_same_day_proceeds_round_trip_parity",
+        title="Legacy next-open trade-function multi-symbol same-day proceeds round-trip parity",
+        description=(
+            "Multi-symbol same-day proceeds round-trip slice where raw shadow input no longer pre-writes direction "
+            "rows; instead a real legacy trade_function emits the buy/sell signals and LegacySignalAdapter rebuilds "
+            "the effective order path before V1 and V2 still remain fully aligned."
         ),
     )
 
@@ -4055,6 +4076,34 @@ def _case_legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence(
             "V2 should preserve the same ask-spread cash-limit intentional divergence even when the hold slice is "
             "driven by a real legacy trade_function adapter path: the buy should still price off ask-side depth, "
             "fill only four shares, and emit partial_fill_cash_limit as structured execution evidence."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_hold_parity() -> ShadowCase:
+    base_case = _case_legacy_next_open_hold()
+    return _clone_shadow_case_with_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_hold_parity",
+        title="Legacy next-open trade-function hold parity",
+        description=(
+            "Single-symbol hold slice where raw shadow input no longer pre-writes direction rows; instead a real "
+            "legacy trade_function emits the buy signal and LegacySignalAdapter rebuilds the effective order path "
+            "before V1 and V2 still remain fully aligned."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_neutral_orderbook_round_trip_parity() -> ShadowCase:
+    base_case = _case_legacy_next_open_neutral_orderbook_round_trip_parity()
+    return _clone_shadow_case_with_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_neutral_orderbook_round_trip_parity",
+        title="Legacy next-open trade-function neutral orderbook round-trip parity",
+        description=(
+            "Single-symbol round-trip slice where raw shadow input no longer pre-writes direction rows; instead a "
+            "real legacy trade_function emits the buy/sell signals and LegacySignalAdapter rebuilds the effective "
+            "order path before the neutral bid/ask surface still remains fully aligned."
         ),
     )
 

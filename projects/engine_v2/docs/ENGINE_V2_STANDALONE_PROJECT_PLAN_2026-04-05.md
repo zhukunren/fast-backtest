@@ -4548,3 +4548,59 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只冻结“真实 legacy adapter 输入下 portfolio cash-runtime blind spot 会不会成立”，也开始冻结“真实 legacy adapter 输入下更纯的 buy-side ask-depth walking 与 symmetric bid/ask price-reference split blind spot 会不会成立”
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；在 adapter-generated pure orderbook price-path blind spot 已收口后，后续如继续补 fixed shadow，应优先回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续重复单标 execution 局部变体
+
+
+
+### 2026-04-15 - shadow legacy trade_function parity surface follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 81 个 case 扩到 84 个 case，新增：
+  - `legacy_next_open_trade_function_hold_parity`
+  - `legacy_next_open_trade_function_neutral_orderbook_round_trip_parity`
+  - `legacy_next_open_multi_symbol_trade_function_same_day_proceeds_round_trip_parity`
+- shadow harness 这轮继续复用 non-fixed parity base + legacy `trade_function(df)` 输入 clone path：
+  - `_case_legacy_next_open_hold()`
+  - `_case_legacy_next_open_neutral_orderbook_round_trip_parity()`
+  - `_case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity()`
+  - `_clone_shadow_case_with_legacy_trade_function_input(...)`
+- `_clone_shadow_case_with_legacy_trade_function_input(...)` 这轮最小放宽为也可承接 `expectation is None` 的 parity base case，但仍继续拒绝 `uses_fixed_orders`，避免 fixed-order line 被误接到 legacy adapter clone path
+- 新 case 现稳定冻结：
+  - hold parity: `signal_input_mode = legacy_trade_function`、`raw_signal_count = 0`、`signal_count = 1`、`v1_result.summary.end_equity = 1.3`、`v2_result.summary.end_equity = 1.3`
+  - neutral bid/ask parity: `signal_input_mode = legacy_trade_function`、`raw_signal_count = 0`、`signal_count = 2`、buy leg `reference_price_source = ask_price_1`、sell leg `reference_price_source = bid_price_1`、`v1_result.summary.end_equity = 6.0`、`v2_result.summary.end_equity = 6.0`
+  - multi-symbol same-day proceeds parity: `signal_input_mode = legacy_trade_function`、`raw_signal_count = 0`、`signal_count = 4`、`v2_result.fills[2].metadata.pending_proceeds_before = 1000.0`、`v2_result.fills[2].metadata.buying_power_before = 1000.0`、`v1_result.summary.end_equity = 1200.0`、`v2_result.summary.end_equity = 1200.0`
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 84`
+  - `comparison_type_counts.expected_parity = 45`
+  - `comparison_type_counts.intentional_divergence = 39`
+  - `coverage_counts.portfolio_shape.single_symbol = 21`
+  - `coverage_counts.portfolio_shape.multi_symbol_topn_rotation = 14`
+  - `coverage_counts.trade_pattern.hold = 12`
+  - `coverage_counts.trade_pattern.round_trip = 15`
+  - `coverage_counts.cash_shape.full_fill = 57`
+  - `coverage_counts.cash_shape.same_day_proceeds_reuse = 2`
+  - `coverage_counts.orderbook_shape.open_only = 51`
+  - `coverage_counts.orderbook_shape.neutral_bid_ask = 2`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or parity or neutral_orderbook or same_day_proceeds_round_trip or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path "projects/engine_v2/src").Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_parity_surface
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or parity or neutral_orderbook or same_day_proceeds_round_trip or registry_is_stable or summarizes_coverage_contract"` -> `64 passed, 33 deselected, 194 warnings in 51.88s`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `97 passed, 194 warnings in 62.76s`
+- `python -m pytest projects/engine_v2/tests -q` -> `259 passed, 518 warnings in 57.70s`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.10s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_parity_surface` -> 产物 `shadow_suite_manifest.json` 已稳定落 `case_count=84`、`comparison_status_counts.verified=84`、`comparison_type_counts.expected_parity=45`、`comparison_type_counts.intentional_divergence=39`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`，并确认新增三条 case 的 `signal_input_mode=legacy_trade_function`、hold `end_equity=1.3`、neutral bid/ask `ask_price_1 -> bid_price_1` 与 multi-symbol same-day proceeds `pending_proceeds_before=1000.0 / buying_power_before=1000.0` 结构化证据；临时输出目录随后已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只有“真实 legacy adapter 输入下 blind spot 会不会稳定暴露”，也开始冻结“真实 legacy adapter 输入下 benign parity surface 会不会被 shared path 误伤”
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；在 adapter-generated parity surface 已收口后，后续如继续补 fixed shadow，应回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复单标 execution 局部变体

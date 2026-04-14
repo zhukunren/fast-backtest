@@ -1790,3 +1790,33 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - bid/ask round-trip: `v2_result.summary.end_equity = 5.75`
    - repo-local fixed shadow harness 这轮继续复用 `_case_legacy_next_open_depth_vwap_hold_divergence()`、`_case_legacy_next_open_bid_ask_round_trip_divergence()` 与 `_clone_shadow_case_with_legacy_trade_function_input(...)`，且不再需要新增 bridge helper，说明 single-symbol legacy trade_function 的 V1 路由边界在 ask-spread / sell-side / buy-side liquidity follow-up 收口后已经足以承载剩余 pure orderbook price-path blind spot
    - 这轮进一步说明：只冻结 legacy adapter 输入下 ask-spread / volume-cap / zero-volume / sell bid-depth blind spot 仍然不够；如果 replace-gate 不把 buy-side pure ask-depth walking 与 symmetric `ask_price_1 -> bid_price_1` reference-price split 也冻结下来，就会把“adapter 输入路径对 pure orderbook execution surface 也正确”误当成已经覆盖
+
+
+
+77. **fixed shadow legacy trade_function parity surface follow-up（本轮完成）**
+   - fixed shadow cases 现已从 81 个扩到 84 个，新增：
+     - `legacy_next_open_trade_function_hold_parity`
+     - `legacy_next_open_trade_function_neutral_orderbook_round_trip_parity`
+     - `legacy_next_open_multi_symbol_trade_function_same_day_proceeds_round_trip_parity`
+   - 新 case 现会稳定冻结：
+     - hold parity: `input_summary.signal_input_mode = legacy_trade_function`
+     - hold parity: `input_summary.raw_signal_count = 0`
+     - hold parity: `input_summary.signal_count = 1`
+     - hold parity: `v1_result.summary.end_equity = 1.3`
+     - hold parity: `v2_result.summary.end_equity = 1.3`
+     - neutral bid/ask round-trip parity: `input_summary.signal_input_mode = legacy_trade_function`
+     - neutral bid/ask round-trip parity: `input_summary.raw_signal_count = 0`
+     - neutral bid/ask round-trip parity: `input_summary.signal_count = 2`
+     - neutral bid/ask round-trip parity: `v2_result.fills[0].metadata.reference_price_source = ask_price_1`
+     - neutral bid/ask round-trip parity: `v2_result.fills[1].metadata.reference_price_source = bid_price_1`
+     - neutral bid/ask round-trip parity: `v1_result.summary.end_equity = 6.0`
+     - neutral bid/ask round-trip parity: `v2_result.summary.end_equity = 6.0`
+     - multi-symbol same-day proceeds parity: `input_summary.signal_input_mode = legacy_trade_function`
+     - multi-symbol same-day proceeds parity: `input_summary.raw_signal_count = 0`
+     - multi-symbol same-day proceeds parity: `input_summary.signal_count = 4`
+     - multi-symbol same-day proceeds parity: `v2_result.fills[2].metadata.pending_proceeds_before = 1000.0`
+     - multi-symbol same-day proceeds parity: `v2_result.fills[2].metadata.buying_power_before = 1000.0`
+     - multi-symbol same-day proceeds parity: `v1_result.summary.end_equity = 1200.0`
+     - multi-symbol same-day proceeds parity: `v2_result.summary.end_equity = 1200.0`
+   - repo-local fixed shadow harness 这轮继续复用 `_case_legacy_next_open_hold()`、`_case_legacy_next_open_neutral_orderbook_round_trip_parity()`、`_case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity()` 与 `_clone_shadow_case_with_legacy_trade_function_input(...)`，并把 helper 最小放宽到也可承接 `expectation is None` 的 parity base case，说明 shared legacy adapter clone path 已不再只适合 blind-spot divergence，也能承接 benign parity surface
+   - 这轮进一步说明：只冻结 legacy adapter 输入下 ask-spread / volume-cap / zero-volume / sell bid-depth / pure orderbook blind spot 仍然不够；如果 replace-gate 不把 single-symbol hold、neutral bid/ask round-trip 与 multi-symbol same-day proceeds round-trip 这组 benign surface 也冻结下来，就会把“adapter 输入路径本身不会制造伪 diff”误当成已经覆盖
