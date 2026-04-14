@@ -3,7 +3,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from indicators.indicator_utils import compute_EMA, compute_ROC
 from strategies.generated._manual_support import (
     build_time_ok_factory,
     finalize_score,
@@ -11,6 +10,19 @@ from strategies.generated._manual_support import (
     run_template_strategy,
 )
 
+
+def _to_float_series(values: pd.Series) -> pd.Series:
+    if isinstance(values, pd.Series):
+        return values.astype("float64", copy=False)
+    return pd.Series(values, dtype="float64")
+
+def compute_EMA(series: pd.Series, span: int = 20) -> pd.Series:
+    series = _to_float_series(series)
+    return series.ewm(span=span, adjust=False, min_periods=span).mean()
+
+def compute_ROC(series: pd.Series, period: int = 20) -> pd.Series:
+    series = _to_float_series(series)
+    return series.pct_change(periods=period)
 
 STRATEGY_META = make_strategy_meta(
     use_index_timing=True,

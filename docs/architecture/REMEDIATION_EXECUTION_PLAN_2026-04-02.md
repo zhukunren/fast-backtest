@@ -471,7 +471,7 @@ python -m pytest tests/test_import_boundaries.py -q
 当前完成记录（Step 6 / Boundary guard tests）：
 
 - 已新增 `tests/test_runtime_cache_boundaries.py`，冻结 `BacktestContext` / `RuntimeContext` / `PriceDataCache` / `clear_output_files()` / `run_portfolio_backtest*()` 的新 API 边界，确保后续改动不能重新暴露 `store` 形参或字段
-- 已新增源码树守卫测试，覆盖 `app/`、`ai/`、`backtest/`、`config/`、`core/`、`data/`、`factorlab/`、`indicators/`、`research/`、`strategies/`、`tests_support/`、`tools/`、`web/`，防止 `MemoryStore` / `global_store` / `create_store` / `clear_memory_outputs` / `store` 标识符回流
+- 已新增源码树守卫测试，覆盖 `app/`、`ai/`、`backtest/`、`config/`、`core/`、`data/`、`factorlab/`、`research/`、`strategies/`、`tests_support/`、`tools/`、`web/`，防止 `MemoryStore` / `global_store` / `create_store` / `clear_memory_outputs` / `store` 标识符回流
 - 已将“`core/global_store.py` 必须不存在”固化为测试约束，避免旧模块被重新加回代码库
 
 Step 6 验证：

@@ -8,7 +8,6 @@ from core.dataframe_utils import (
     parse_trade_date,
     validate_no_duplicate_dates,
 )
-from indicators.indicator_utils import compute_RSI
 from core.constants import (
     SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COL_BUY, SIGNAL_COL_SELL, SIGNAL_COL_DIRECTION,
     DIRECTION_BUY, DIRECTION_SELL, DIRECTION_NONE,

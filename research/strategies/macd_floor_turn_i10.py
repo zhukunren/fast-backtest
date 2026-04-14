@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pandas as pd
 
-from indicators.indicator_utils import compute_EMA, compute_MACD
 from strategies.generated._manual_support import (
     build_time_ok_factory,
     finalize_score,
@@ -10,6 +9,39 @@ from strategies.generated._manual_support import (
     run_template_strategy,
 )
 
+
+def _to_float_series(values: pd.Series) -> pd.Series:
+    if isinstance(values, pd.Series):
+        return values.astype("float64", copy=False)
+    return pd.Series(values, dtype="float64")
+
+def compute_EMA(series: pd.Series, span: int = 20) -> pd.Series:
+    series = _to_float_series(series)
+    return series.ewm(span=span, adjust=False, min_periods=span).mean()
+
+def compute_MACD(
+    series: pd.Series,
+    fast_period: int = 12,
+    slow_period: int = 26,
+    signal_period: int = 9,
+    *,
+    fast: int | None = None,
+    slow: int | None = None,
+    signal: int | None = None,
+) -> tuple[pd.Series, pd.Series]:
+    if fast is not None:
+        fast_period = int(fast)
+    if slow is not None:
+        slow_period = int(slow)
+    if signal is not None:
+        signal_period = int(signal)
+
+    series = _to_float_series(series)
+    fast_ema = series.ewm(span=fast_period, adjust=False, min_periods=fast_period).mean()
+    slow_ema = series.ewm(span=slow_period, adjust=False, min_periods=slow_period).mean()
+    macd_line = fast_ema - slow_ema
+    signal_line = macd_line.ewm(span=signal_period, adjust=False, min_periods=signal_period).mean()
+    return macd_line, signal_line
 
 STRATEGY_META = make_strategy_meta(
     use_index_timing=True,

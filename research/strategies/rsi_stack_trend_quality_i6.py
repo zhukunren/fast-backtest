@@ -3,7 +3,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from indicators.indicator_utils import compute_EMA, compute_RSI
 from strategies.generated._manual_support import (
     build_time_ok_factory,
     finalize_score,
@@ -11,6 +10,25 @@ from strategies.generated._manual_support import (
     run_template_strategy,
 )
 
+
+def _to_float_series(values: pd.Series) -> pd.Series:
+    if isinstance(values, pd.Series):
+        return values.astype("float64", copy=False)
+    return pd.Series(values, dtype="float64")
+
+def compute_EMA(series: pd.Series, span: int = 20) -> pd.Series:
+    series = _to_float_series(series)
+    return series.ewm(span=span, adjust=False, min_periods=span).mean()
+
+def compute_RSI(series: pd.Series, period: int = 14) -> pd.Series:
+    series = _to_float_series(series)
+    delta = series.diff()
+    gain = delta.clip(lower=0.0)
+    loss = -delta.clip(upper=0.0)
+    avg_gain = gain.rolling(window=period, min_periods=period).mean()
+    avg_loss = loss.rolling(window=period, min_periods=period).mean()
+    rs = avg_gain / avg_loss.mask(avg_loss == 0.0)
+    return 100.0 - (100.0 / (1.0 + rs))
 
 STRATEGY_META = make_strategy_meta(
     use_index_timing=True,

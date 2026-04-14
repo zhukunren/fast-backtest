@@ -42,7 +42,7 @@ core/                    # 通用能力（异常、日志、执行策略、运�
   schema.py              #   轻量 schema attrs / sort contract
   dataframe_schema.py    #   DataFrame 规范化重逻辑（normalize_*）
   models.py              #   Pydantic 数据模型
-strategies/              # 策略函数与策略元信息
+strategies/              # 策略函数、策略元信息与模块内指标实现
   base.py                #   BaseStrategy 抽象类
   strategy_loader.py     #   动态加载与校验
   builtin/               #   生产策略
@@ -75,7 +75,6 @@ data/                    # 行情与交易日历读取
   market_data.py         #   行情读取
   trade_calendar.py      #   交易日历
   universe_utils.py      #   股票池辅助
-indicators/              # 技术指标函数 (RSI, MACD, Bollinger, ATR, KDJ, ADX)
 backtest/                # 回测域逻辑
   portfolio_runner.py    #   组合模式主编排（curve/assess/single 分发）
   context.py             #   回测显式上下文
@@ -329,4 +328,5 @@ python -m web
 6. 测试临时目录统一放在 `_pytest_tmp/`（已 gitignored），conftest.py 自动清理旧运行。
 7. 避免在 print 日志中使用 emoji（Windows GBK 编码兼容）。
 8. 因子域保持与主回测链解耦；若要接入策略层，优先走 `factorlab.bridge`，不要把研究逻辑塞进 `backtest/`。
+9. 指标实现保持在策略模块文件内，按策略自带所需 EMA/SMA/RSI 等计算，不再维护独立指标库。
 

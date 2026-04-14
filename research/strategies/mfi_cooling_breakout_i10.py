@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pandas as pd
 
-from indicators.indicator_utils import compute_EMA, compute_MFI
 from strategies.generated._manual_support import (
     build_time_ok_factory,
     finalize_score,
@@ -10,6 +9,36 @@ from strategies.generated._manual_support import (
     run_template_strategy,
 )
 
+
+def _to_float_series(values: pd.Series) -> pd.Series:
+    if isinstance(values, pd.Series):
+        return values.astype("float64", copy=False)
+    return pd.Series(values, dtype="float64")
+
+def compute_EMA(series: pd.Series, span: int = 20) -> pd.Series:
+    series = _to_float_series(series)
+    return series.ewm(span=span, adjust=False, min_periods=span).mean()
+
+def compute_MFI(
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    volume: pd.Series,
+    period: int = 14,
+) -> pd.Series:
+    high = _to_float_series(high)
+    low = _to_float_series(low)
+    close = _to_float_series(close)
+    volume = _to_float_series(volume)
+    typical_price = (high + low + close) / 3.0
+    money_flow = typical_price * volume
+    price_diff = typical_price.diff()
+    positive_flow = money_flow.where(price_diff > 0.0, 0.0)
+    negative_flow = money_flow.where(price_diff < 0.0, 0.0).abs()
+    positive_sum = positive_flow.rolling(window=period, min_periods=period).sum()
+    negative_sum = negative_flow.rolling(window=period, min_periods=period).sum()
+    money_ratio = positive_sum / negative_sum.mask(negative_sum == 0.0)
+    return 100.0 - (100.0 / (1.0 + money_ratio))
 
 STRATEGY_META = make_strategy_meta(
     use_index_timing=True,

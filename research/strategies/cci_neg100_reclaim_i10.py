@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pandas as pd
 
-from indicators.indicator_utils import compute_CCI, compute_EMA
 from strategies.generated._manual_support import (
     build_time_ok_factory,
     finalize_score,
@@ -10,6 +9,33 @@ from strategies.generated._manual_support import (
     run_template_strategy,
 )
 
+
+def _to_float_series(values: pd.Series) -> pd.Series:
+    if isinstance(values, pd.Series):
+        return values.astype("float64", copy=False)
+    return pd.Series(values, dtype="float64")
+
+def compute_EMA(series: pd.Series, span: int = 20) -> pd.Series:
+    series = _to_float_series(series)
+    return series.ewm(span=span, adjust=False, min_periods=span).mean()
+
+def compute_CCI(
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    period: int = 20,
+) -> pd.Series:
+    high = _to_float_series(high)
+    low = _to_float_series(low)
+    close = _to_float_series(close)
+    typical_price = (high + low + close) / 3.0
+    mean_tp = typical_price.rolling(window=period, min_periods=period).mean()
+    mean_deviation = typical_price.rolling(window=period, min_periods=period).apply(
+        lambda values: float(abs(values - values.mean()).mean()),
+        raw=True,
+    )
+    denominator = (0.015 * mean_deviation).mask(mean_deviation == 0.0)
+    return (typical_price - mean_tp) / denominator
 
 STRATEGY_META = make_strategy_meta(
     use_index_timing=True,

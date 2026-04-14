@@ -4,13 +4,15 @@ This folder keeps the active project documentation. Historical reviews, reports,
 
 ## Active Entry Points
 
-- `docs/handbook.md` - Practical handbook for run flow, config, commands, and output conventions.
+- `docs/handbook.md` - Practical handbook for run flow, config, commands, output conventions, and the strategy-local indicator rule.
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - Current architecture map; treat this as the source of truth for code structure.
+- `tools/README.md` - Tools overview and CLI quick reference for the repo-local helper scripts.
 - Perf note: `python tools/perf_smoke.py` now does one warmup run by default before recording the measured sample, so the baseline check is less sensitive to Windows cold-cache noise; use `--warmup-runs 0` only when you explicitly want single-shot behavior.
 - `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` - Current maintainability execution plan and active cleanup boundary.
 - `docs/architecture/TECH_DEBT_REMEDIATION_PLAN_2026-04-04.md` - Technical-debt audit and phased remediation sequence under the current no-extra-complexity constraint.
 - `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md` - Formal rulebook for handling remaining structural debt.
 - `docs/architecture/REPLACEMENT_WINDOW_IMPLEMENTATION_GUIDELINES_2026-04-07.md` - Replacement-window implementation guide: baseline freeze, shadow run, rollout gates, and rollback.
+- `docs/architecture/V1_CLI_EXIT_CODE_PLAN_2026-04-08.md` - V1 CLI exit-code hardening note: `python main.py` now exposes stable soft-failure exit codes while V2 CLI stays separate.
 - `docs/architecture/README.md` - Grouped architecture index for active architecture docs and closed execution records.
 - `docs/archive/README.md` - Archive index for historical reviews, reports, and superseded drafts.
 

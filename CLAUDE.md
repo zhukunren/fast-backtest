@@ -62,10 +62,7 @@ data/                        # Data access layer
   ├─ trade_calendar.py       # Trading calendar (holiday-aware)
   └─ universe_utils.py       # Stock universe filtering
 
-indicators/
-  └─ indicator_utils.py      # Technical indicators (RSI, MACD, Bollinger, ATR, KDJ, ADX)
-
-strategies/
+strategies/                  # Strategy modules own their indicator calculations
   ├─ base.py                 # BaseStrategy abstract class
   ├─ strategy_loader.py      # Dynamic import (module path or file path)
   ├─ validation.py           # Strategy contract validation helpers
@@ -271,6 +268,7 @@ class Strategy(BaseStrategy):
 
 ### Shared Utilities
 - `strategies.builtin.common`: `preprocess_ohlcv()`, `finalize_signals()`
+- Indicator calculations should stay inside each strategy module; do not add a shared indicator helper library.
 - `core.dataframe_utils`: Column normalization and OHLCV validation
 - `core.market_timing`: Timing filters, board membership, index/board data helpers
 - `strategies.validation`: `validate_sort_spec_columns()` strategy contract checks
