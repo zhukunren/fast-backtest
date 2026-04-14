@@ -1762,3 +1762,31 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - `v2_result.ledger[-1].buying_power = 1200.0`
    - repo-local fixed shadow harness 这轮继续复用 `_case_legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence()` 与 `_clone_shadow_case_with_legacy_trade_function_input(...)`，且不再需要新增 broker overlay helper，说明 multi-symbol legacy trade_function 的 broker bridge 边界在 top_n funding-chain / pending-bucket-order / settled-cash-precedence / settlement-lag-runtime / settlement-mix-runtime / mixed-source-reentry follow-up 收口后已经足以承载相邻 run-end cash split blind spot
    - 这轮进一步说明：只冻结 legacy adapter 输入下中间 ledger carry / convergence 或 single-symbol execution blind spot 仍然不够；如果 replace-gate 不把 multi-symbol final run-end `cash = 0.0 + pending_proceeds = 1200.0 + buying_power = 1200.0` 这条更一般 portfolio cash-runtime split 也冻结下来，就会把“adapter 输入路径对更一般 final cash-state contract 也正确”误当成已经覆盖
+
+
+76. **fixed shadow legacy trade_function pure orderbook price-path follow-up（本轮完成）**
+   - fixed shadow cases 现已从 79 个扩到 81 个，新增：
+     - `legacy_next_open_trade_function_depth_vwap_hold_divergence`
+     - `legacy_next_open_trade_function_bid_ask_round_trip_divergence`
+   - 新 case 现会稳定冻结：
+     - depth-VWAP hold: `input_summary.signal_input_mode = legacy_trade_function`
+     - depth-VWAP hold: `input_summary.raw_signal_count = 0`
+     - depth-VWAP hold: `input_summary.signal_count = 1`
+     - depth-VWAP hold: `v1_result.fills[0] = buy 6.4 @ 1.0`
+     - depth-VWAP hold: `v2_result.fills[0] = buy 6.0 @ 1.0666666666666667`
+     - depth-VWAP hold: `v2_result.fills[0].metadata.reference_price_source = ask_price_1`
+     - depth-VWAP hold: `v2_result.fills[0].metadata.liquidity_pool = ask_depth`
+     - depth-VWAP hold: `v2_result.fills[0].metadata.depth_level_count_consumed = 2`
+     - depth-VWAP hold: `v2_result.summary.end_equity = 7.2`
+     - bid/ask round-trip: `input_summary.signal_input_mode = legacy_trade_function`
+     - bid/ask round-trip: `input_summary.raw_signal_count = 0`
+     - bid/ask round-trip: `input_summary.signal_count = 2`
+     - bid/ask round-trip: `v1_result.fills = [buy 5.25 @ 1.0, sell 5.25 @ 1.2]`
+     - bid/ask round-trip: `v2_result.fills = [buy 5.0 @ 1.05, sell 5.0 @ 1.15]`
+     - bid/ask round-trip: `v2_result.fills[0].metadata.reference_price_source = ask_price_1`
+     - bid/ask round-trip: `v2_result.fills[1].metadata.reference_price_source = bid_price_1`
+     - bid/ask round-trip: `v2_result.fills[0].metadata.liquidity_pool = ask_depth`
+     - bid/ask round-trip: `v2_result.fills[1].metadata.liquidity_pool = bid_depth`
+     - bid/ask round-trip: `v2_result.summary.end_equity = 5.75`
+   - repo-local fixed shadow harness 这轮继续复用 `_case_legacy_next_open_depth_vwap_hold_divergence()`、`_case_legacy_next_open_bid_ask_round_trip_divergence()` 与 `_clone_shadow_case_with_legacy_trade_function_input(...)`，且不再需要新增 bridge helper，说明 single-symbol legacy trade_function 的 V1 路由边界在 ask-spread / sell-side / buy-side liquidity follow-up 收口后已经足以承载剩余 pure orderbook price-path blind spot
+   - 这轮进一步说明：只冻结 legacy adapter 输入下 ask-spread / volume-cap / zero-volume / sell bid-depth blind spot 仍然不够；如果 replace-gate 不把 buy-side pure ask-depth walking 与 symmetric `ask_price_1 -> bid_price_1` reference-price split 也冻结下来，就会把“adapter 输入路径对 pure orderbook execution surface 也正确”误当成已经覆盖

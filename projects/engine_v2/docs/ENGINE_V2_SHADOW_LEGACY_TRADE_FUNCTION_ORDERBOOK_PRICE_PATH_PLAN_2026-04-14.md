@@ -1,6 +1,6 @@
 # Engine V2 shadow legacy trade_function pure orderbook price-path blind spots 实施计划
 
-**文档状态**: active
+**文档状态**: completed
 **创建日期**: 2026-04-14
 **适用范围**: `projects/engine_v2/` 独立子项目
 **用途**: 在 fixed shadow 已冻结真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入下的 multi-symbol same-day proceeds run-end cash split blind spot 之后，继续把 replace-gate 从“adapter-generated 输入下 portfolio cash-runtime blind spot 是否稳定成立”推进到“adapter-generated 输入下剩余两条纯 orderbook price-path blind spot 是否也稳定成立”这一组更纯粹的 execution reference/liquidity blind spot
@@ -251,9 +251,9 @@
 ## 8. 实施进度
 
 - [x] Step 1 已完成：79-case 审计、当前 pure orderbook price-path 缺口与本轮选题已落盘
-- [ ] Step 2 进行中：准备新增 `legacy_next_open_trade_function_depth_vwap_hold_divergence` 与 `legacy_next_open_trade_function_bid_ask_round_trip_divergence`
-- [ ] Step 3 未开始：stable registry、suite summary、reason counts、coverage axis counts 与 dedicated CLI assertions 尚未更新
-- [ ] Step 4 未开始：验证、文档回写与提交尚未执行
+- [x] Step 2 已完成：`projects/engine_v2/src/engine_v2/adapters/cli.py` 已新增 `legacy_next_open_trade_function_depth_vwap_hold_divergence` 与 `legacy_next_open_trade_function_bid_ask_round_trip_divergence`，并注册到 fixed shadow registry
+- [x] Step 3 已完成：`projects/engine_v2/tests/test_cli_shadow.py` 已更新 stable registry tuple、suite summary、reason counts、coverage axis counts，并新增两条 dedicated CLI assertions
+- [x] Step 4 已完成：targeted shadow tests、全量 V2 tests、文档合同测试与全量 CLI shadow suite 已跑通，相关 V2 文档已同步回写
 
 ---
 
@@ -269,6 +269,14 @@ python -m pytest tests/test_documentation_contracts.py -q
 $env:PYTHONPATH=(Resolve-Path 'projects/engine_v2/src').Path
 python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_orderbook_price_path
 ```
+
+实际结果：
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or depth_vwap or bid_ask or registry_is_stable or summarizes_coverage_contract"` -> `22 passed, 72 deselected, 188 warnings in 36.19s`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `94 passed, 188 warnings in 55.50s`
+- `python -m pytest projects/engine_v2/tests -q` -> `256 passed, 512 warnings in 62.53s`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.11s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_orderbook_price_path` -> `shadow_suite_manifest.json` 已稳定落 `case_count = 81`、`comparison_status_counts.verified = 81`、`comparison_type_counts.intentional_divergence = 39`、`unexpected_diff_case_count = 0`、`unexpected_diff_total = 0`；并确认 `bid_ask_round_trip_spread = 2`、`orderbook_depth_vwap = 2`、`coverage_counts.trade_pattern.hold = 11`、`coverage_counts.trade_pattern.round_trip = 13`；临时输出目录随后已清理
 
 ---
 

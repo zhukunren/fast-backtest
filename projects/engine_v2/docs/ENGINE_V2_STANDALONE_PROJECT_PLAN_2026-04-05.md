@@ -4486,3 +4486,65 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理真实 adapter-generated 输入下尚未冻结的更一般 runtime / portfolio blind spot，而不是重新回到已经相对密集的单标 execution 局部变体
 
+
+### 2026-04-14 - shadow legacy trade_function pure orderbook price-path follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 79 个 case 扩到 81 个 case，新增：
+  - `legacy_next_open_trade_function_depth_vwap_hold_divergence`
+  - `legacy_next_open_trade_function_bid_ask_round_trip_divergence`
+- shadow harness 这轮继续复用 single-symbol non-fixed base + legacy `trade_function(df)` 输入 clone path：
+  - `_case_legacy_next_open_depth_vwap_hold_divergence()`
+  - `_case_legacy_next_open_bid_ask_round_trip_divergence()`
+  - `_clone_shadow_case_with_legacy_trade_function_input(...)`
+- 新 case 现稳定冻结：
+  - depth-VWAP hold: `signal_input_mode = legacy_trade_function`、`raw_signal_count = 0`、`signal_count = 1`
+  - depth-VWAP hold: `v2_result.fills[0].metadata.reference_price_source = ask_price_1`
+  - depth-VWAP hold: `v2_result.fills[0].metadata.liquidity_pool = ask_depth`
+  - depth-VWAP hold: `v2_result.fills[0].metadata.depth_level_count_consumed = 2`
+  - bid/ask round-trip: `signal_input_mode = legacy_trade_function`、`raw_signal_count = 0`、`signal_count = 2`
+  - bid/ask round-trip: `v2_result.fills[0].metadata.reference_price_source = ask_price_1`
+  - bid/ask round-trip: `v2_result.fills[1].metadata.reference_price_source = bid_price_1`
+  - bid/ask round-trip: `v2_result.fills[0].metadata.liquidity_pool = ask_depth`
+  - bid/ask round-trip: `v2_result.fills[1].metadata.liquidity_pool = bid_depth`
+- 这轮对 symmetric bid/ask round-trip clone 额外把 `initial_capital` 提升到 `5.25`，使 V2 侧 entry/exit 都走 full-fill 的 pure price-reference path，而不再被 cash-limit / position-limit partial fill 污染
+- 这轮说明 single-symbol legacy trade_function 的 V1 bridge 边界在 ask-spread / sell-side / buy-side liquidity follow-up 收口后已经足够稳定：
+  - 本轮未再改 `_run_v1_case()` 路由
+  - 继续沿用 `single-symbol legacy trade_function -> effective signal rebuild + old single-stock bridge`
+  - 因而新增两个 pure orderbook case 可以直接冻结真正的 adapter-generated execution reference/liquidity blind spot，而不会再被 bridge 噪声污染
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 81`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 39`
+  - `intentional_divergence_reason_counts.bid_ask_round_trip_spread = 2`
+  - `intentional_divergence_reason_counts.orderbook_depth_vwap = 2`
+  - `coverage_counts.trade_pattern.hold = 11`
+  - `coverage_counts.trade_pattern.round_trip = 13`
+  - `coverage_counts.cash_shape.full_fill = 55`
+  - `coverage_counts.portfolio_shape.single_symbol = 19`
+  - `coverage_counts.orderbook_shape.bid_ask_spread = 2`
+  - `coverage_counts.orderbook_shape.multi_level_ask_depth_vwap = 2`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or depth_vwap or bid_ask or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path "projects/engine_v2/src").Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_orderbook_price_path
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or depth_vwap or bid_ask or registry_is_stable or summarizes_coverage_contract"` -> `22 passed, 72 deselected, 188 warnings in 36.19s`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `94 passed, 188 warnings in 55.50s`
+- `python -m pytest projects/engine_v2/tests -q` -> `256 passed, 512 warnings in 62.53s`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.11s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_orderbook_price_path` -> 产物 `shadow_suite_manifest.json` 已稳定落 `case_count=81`、`comparison_status_counts.verified=81`、`comparison_type_counts.intentional_divergence=39`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`，并确认新增两条 case 的 `signal_input_mode=legacy_trade_function`、depth-VWAP `ask_depth / depth_level_count_consumed=2` 与 bid/ask round-trip `ask_price_1 -> bid_price_1` 结构化证据；临时输出目录随后已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只冻结“真实 legacy adapter 输入下 portfolio cash-runtime blind spot 会不会成立”，也开始冻结“真实 legacy adapter 输入下更纯的 buy-side ask-depth walking 与 symmetric bid/ask price-reference split blind spot 会不会成立”
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；在 adapter-generated pure orderbook price-path blind spot 已收口后，后续如继续补 fixed shadow，应优先回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续重复单标 execution 局部变体
