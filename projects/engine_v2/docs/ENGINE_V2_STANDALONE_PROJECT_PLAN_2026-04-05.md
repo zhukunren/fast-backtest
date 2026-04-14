@@ -4299,3 +4299,65 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只冻结“真实 legacy adapter 输入下的 sell-side partial-exit blind spot 会不会成立”，也开始冻结“真实 legacy adapter 输入下最小 single-symbol sell-side zero-volume hard-rejection blind spot 会不会成立”
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理真实 adapter-generated 输入下尚未冻结的更一般 execution / portfolio runtime blind spot，而不是重复已经相对密集的单标 execution 局部变体
+
+### 2026-04-14 - shadow legacy trade_function buy volume-cap blind spot follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 76 个 case 扩到 77 个 case，新增：
+  - `legacy_next_open_trade_function_volume_cap_hold_divergence`
+- shadow harness 这轮继续复用 legacy `trade_function(df)` 输入 clone path：
+  - `_shadow_legacy_trade_function_from_hints(frame)`
+  - `_build_legacy_trade_function_shadow_frame(frame)`
+  - `_clone_shadow_case_with_legacy_trade_function_input(...)`
+  - `_case_legacy_next_open_volume_cap_hold_divergence()`
+- 新 case 现稳定冻结：
+  - `signal_input_mode = legacy_trade_function`
+  - `raw_signal_count = 0`
+  - `signal_count = 1`
+  - V1 `fills[0] = buy 10 @ 1.0`
+  - V1 `summary.end_equity = 20.0`
+  - V2 `fills[0] = buy 5 @ 1.0`
+  - V2 `fills[0].metadata.reference_price_source = open`
+  - V2 `fills[0].metadata.liquidity_pool = volume`
+  - V2 `fills[0].metadata.bar_liquidity_before = 5.0`
+  - V2 `rejections[0].reason_code = partial_fill_volume_cap`
+  - V2 `rejections[0].metadata.filled_quantity = 5.0`
+  - V2 `rejections[0].metadata.unfilled_quantity = 5.0`
+  - V2 `summary.end_equity = 15.0`
+- 这轮说明 single-symbol legacy trade_function 的 V1 bridge 边界在 ask-spread / sell-side follow-up 收口后已经足够稳定：
+  - 本轮未再改 `_run_v1_case()` 路由
+  - 继续沿用“single-symbol legacy trade_function -> effective signal rebuild + old single-stock bridge”
+  - 因而新增 buy-side volume-cap case 可以直接冻结真正的 buy-side liquidity-cap blind spot，而不会再被 bridge 噪声污染
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 77`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 35`
+  - `intentional_divergence_reason_counts.open_only_volume_cap = 2`
+  - `coverage_counts.trade_pattern.hold = 9`
+  - `coverage_counts.cash_shape.full_fill = 52`
+  - `coverage_counts.portfolio_shape.single_symbol = 16`
+  - `coverage_counts.orderbook_shape.open_only_volume_cap = 11`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or volume_cap or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path "projects/engine_v2/src").Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_buy_volume_cap
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or volume_cap or registry_is_stable or summarizes_coverage_contract"` -> `18 passed, 70 deselected, 176 warnings`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `88 passed, 176 warnings`
+- `python -m pytest projects/engine_v2/tests -q` -> `250 passed, 500 warnings`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_buy_volume_cap` -> 产物 `shadow_suite_manifest.json` 已稳定落 `case_count=77`、`comparison_status_counts.verified=77`、`comparison_type_counts.intentional_divergence=35`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`，临时输出目录随后已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只冻结“真实 legacy adapter 输入下的 buy-side ask-spread cash-limit blind spot 会不会成立”，也开始冻结“真实 legacy adapter 输入下最小 single-symbol buy-side open-only volume-cap partial-fill blind spot 会不会成立”
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理真实 adapter-generated 输入下尚未冻结的 buy-side zero-volume 或更一般 runtime / portfolio blind spot，而不是重复已经相对密集的单标 execution 局部变体

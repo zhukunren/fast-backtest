@@ -238,6 +238,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence(),
         "legacy_next_open_trade_function_sell_volume_cap_round_trip_divergence": _case_legacy_next_open_trade_function_sell_volume_cap_round_trip_divergence(),
         "legacy_next_open_trade_function_sell_zero_volume_round_trip_divergence": _case_legacy_next_open_trade_function_sell_zero_volume_round_trip_divergence(),
+        "legacy_next_open_trade_function_volume_cap_hold_divergence": _case_legacy_next_open_trade_function_volume_cap_hold_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence(),
@@ -4108,6 +4109,26 @@ def _case_legacy_next_open_trade_function_sell_zero_volume_round_trip_divergence
             "V2 should preserve the same sell-side zero-volume intentional divergence even when the round-trip is "
             "driven by a real legacy trade_function adapter path: the exit should still be rejected with no fill, "
             "the buy leg should remain open, and no_volume should remain frozen as structured execution evidence."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_volume_cap_hold_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_volume_cap_hold_divergence()
+    return _clone_shadow_case_with_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_volume_cap_hold_divergence",
+        title="Legacy next-open trade-function volume-cap hold divergence",
+        description=(
+            "Single-symbol hold slice where raw shadow input no longer pre-writes direction rows; instead a real "
+            "legacy trade_function emits the buy signal and LegacySignalAdapter rebuilds the effective order path "
+            "before V2 still diverges on buy-side open-only volume-cap partial fill semantics."
+        ),
+        expectation_summary=(
+            "V2 should preserve the same buy-side open-only volume-cap intentional divergence even when the hold "
+            "slice is driven by a real legacy trade_function adapter path: the entry should still partial-fill "
+            "against bar volume, keep the residual demand unfilled, and emit partial_fill_volume_cap as structured "
+            "execution evidence."
         ),
     )
 
