@@ -236,6 +236,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence(),
         "legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence(),
         "legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence(),
+        "legacy_next_open_trade_function_sell_volume_cap_round_trip_divergence": _case_legacy_next_open_trade_function_sell_volume_cap_round_trip_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence(),
@@ -4067,6 +4068,26 @@ def _case_legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence()
             "V2 should preserve the same sell-side bid-depth intentional divergence even when the round-trip is "
             "driven by a real legacy trade_function adapter path: the exit should still walk multiple bid levels, "
             "price off bid-side depth, and freeze the sell-side VWAP evidence."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_sell_volume_cap_round_trip_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_sell_volume_cap_round_trip_divergence()
+    return _clone_shadow_case_with_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_sell_volume_cap_round_trip_divergence",
+        title="Legacy next-open trade-function sell volume-cap round-trip divergence",
+        description=(
+            "Single-symbol round-trip slice where raw shadow input no longer pre-writes direction rows; instead a "
+            "real legacy trade_function emits the buy/sell signals and LegacySignalAdapter rebuilds the effective "
+            "order path before V2 still diverges on sell-side open-only volume-cap partial exit semantics."
+        ),
+        expectation_summary=(
+            "V2 should preserve the same sell-side open-only volume-cap intentional divergence even when the "
+            "round-trip is driven by a real legacy trade_function adapter path: the exit should still partial-fill "
+            "against bar volume, keep the residual position, and emit partial_fill_volume_cap as structured "
+            "execution evidence."
         ),
     )
 
