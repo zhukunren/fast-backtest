@@ -4423,3 +4423,66 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先转向真实 adapter-generated 输入下更一般 runtime / portfolio blind spot，而不是继续重复已相对密集的单标 execution 局部变体
 
+### 2026-04-14 - shadow legacy trade_function run-end carry blind spot follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 78 个 case 扩到 79 个 case，新增：
+  - `legacy_next_open_multi_symbol_trade_function_same_day_proceeds_run_end_carry_divergence`
+- shadow harness 这轮继续复用 multi-symbol same-day proceeds run-end carry base + legacy `trade_function(df)` 输入 clone path：
+  - `_case_legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence()`
+  - `_clone_shadow_case_with_legacy_trade_function_input(...)`
+  - `_case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_run_end_carry_divergence()`
+- 新 case 现稳定冻结：
+  - `signal_input_mode = legacy_trade_function`
+  - `raw_signal_count = 0`
+  - `signal_count = 4`
+  - V1 `fills = [AAA buy 10 @ 100.0, AAA sell 10 @ 100.0, BBB buy 10 @ 100.0, BBB sell 10 @ 120.0]`
+  - V2 `fills = [AAA buy 10 @ 100.0, AAA sell 10 @ 100.0, BBB buy 10 @ 100.0, BBB sell 10 @ 120.0]`
+  - V2 `fills[2].metadata.pending_proceeds_before = 1000.0`
+  - V2 `fills[2].metadata.buying_power_before = 1000.0`
+  - V2 `fills[3].metadata.pending_proceeds_after = 1200.0`
+  - V1 `summary.end_equity = 1200.0`
+  - V2 `summary.end_equity = 1200.0`
+  - V1 `ledger[-1].cash = 1200.0`
+  - V2 `ledger[-1].cash = 0.0`
+  - V2 `ledger[-1].pending_proceeds = 1200.0`
+  - V2 `ledger[-1].available_cash = 0.0`
+  - V2 `ledger[-1].buying_power = 1200.0`
+- 这轮说明 multi-symbol legacy trade_function 的 broker bridge 边界在 top_n funding-chain / pending-bucket-order / settled-cash-precedence / settlement-lag-runtime / settlement-mix-runtime / mixed-source-reentry follow-up 收口后已经足够稳定：
+  - 本轮未再改 `_run_v1_case()` 路由
+  - 继续沿用 multi-symbol legacy trade_function -> broker bridge
+  - 因而新增 run-end carry case 可以直接冻结真正的 adapter-generated portfolio cash-runtime split，而不会再被 bridge 噪声污染
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 79`
+  - `comparison_type_counts.expected_parity = 42`
+  - `comparison_type_counts.intentional_divergence = 37`
+  - `intentional_divergence_reason_counts.same_day_proceeds_run_end_carry = 2`
+  - `coverage_counts.trade_pattern.same_day_proceeds_run_end_carry = 2`
+  - `coverage_counts.cash_shape.same_day_proceeds_run_end_carry = 2`
+  - `coverage_counts.portfolio_shape.multi_symbol_topn_rotation = 13`
+  - `coverage_counts.orderbook_shape.open_only = 49`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or run_end or carry or registry_is_stable or summarizes_coverage_contract"
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q
+python -m pytest projects/engine_v2/tests -q
+python -m pytest tests/test_documentation_contracts.py -q
+$env:PYTHONPATH=(Resolve-Path "projects/engine_v2/src").Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_run_end_carry
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "trade_function or run_end or carry or registry_is_stable or summarizes_coverage_contract"` -> `19 passed, 71 deselected, 180 warnings in 30.53s`
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q` -> `90 passed, 180 warnings in 51.45s`
+- `python -m pytest projects/engine_v2/tests -q` -> `252 passed, 504 warnings in 57.91s`
+- `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed in 0.15s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_run_end_carry` -> 产物 `shadow_suite_manifest.json` 已稳定落 `case_count=79`、`comparison_status_counts.verified=79`、`comparison_type_counts.intentional_divergence=37`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`，并确认新增 case 的 `signal_input_mode=legacy_trade_function`、`raw_signal_count=0`、`signal_count=4`、run-end `cash=0.0 / pending_proceeds=1200.0 / available_cash=0.0 / buying_power=1200.0`；临时输出目录随后已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只冻结“真实 legacy adapter 输入下 single-symbol buy-side zero-volume blind spot 会不会成立”，也开始冻结“真实 legacy adapter 输入下 multi-symbol same-day proceeds final run-end cash split blind spot 会不会成立”
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；后续如继续补 fixed shadow，应优先继续处理真实 adapter-generated 输入下尚未冻结的更一般 runtime / portfolio blind spot，而不是重新回到已经相对密集的单标 execution 局部变体
+

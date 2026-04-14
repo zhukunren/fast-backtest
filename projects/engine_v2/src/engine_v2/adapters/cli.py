@@ -232,6 +232,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settlement_mix_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settlement_mix_divergence(),
+        "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_run_end_carry_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_run_end_carry_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_settlement_lag_runtime_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_settlement_lag_runtime_divergence(),
         "legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence(),
         "legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence(),
@@ -4435,6 +4436,25 @@ def _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial
             "proceeds rotation is driven by a real legacy trade_function adapter path: the later CCC buy should "
             "still expose settled cash, pending proceeds, and combined buying power before fully consuming the mixed "
             "source ahead of final convergence."
+        ),
+    )
+
+
+def _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_run_end_carry_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence()
+    return _clone_shadow_case_with_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_multi_symbol_trade_function_same_day_proceeds_run_end_carry_divergence",
+        title="Legacy next-open multi-symbol trade-function same-day proceeds run-end carry divergence",
+        description=(
+            "Two-symbol rotation slice where raw shadow input no longer pre-writes direction rows; instead a real "
+            "legacy trade_function emits per-symbol signal rows and omits stock_code so LegacySignalAdapter must "
+            "inject fallback symbols before the final BBB sell still leaves run-end proceeds in pending_proceeds."
+        ),
+        expectation_summary=(
+            "V2 should preserve the same run-end cash split even when the same-day proceeds rotation is driven by a "
+            "real legacy trade_function adapter path: the BBB entry should still consume carried proceeds, while the "
+            "final BBB exit should finish with pending_proceeds at run end instead of settled cash."
         ),
     )
 
