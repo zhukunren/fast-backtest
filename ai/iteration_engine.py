@@ -211,7 +211,7 @@ class IterationEngine:
     ) -> Tuple[dict[str, Any], Optional[dict[str, Any]]]:
         selected = successful_candidates[0]
         for rec in successful_candidates[1:]:
-            if self._is_better(rec["metrics"], selected["metrics"]):
+            if rec["metrics"].get("cum_return", 0) > selected["metrics"].get("cum_return", 0):
                 selected = rec
 
         met_records = [rec for rec in successful_candidates if rec["constraints_met"]]
@@ -219,7 +219,7 @@ class IterationEngine:
         if met_records:
             winner = met_records[0]
             for rec in met_records[1:]:
-                if self._is_better(rec["metrics"], winner["metrics"]):
+                if rec["metrics"].get("cum_return", 0) > winner["metrics"].get("cum_return", 0):
                     winner = rec
         return selected, winner
 
@@ -260,12 +260,6 @@ class IterationEngine:
         write_run_metadata(run_dir, meta, filename="run_meta.json")
         return final_path
 
-    def _serialize_iteration_candidates(
-        self,
-        candidate_records: List[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        return [{k: v for k, v in rec.items() if k not in {"code"}} for rec in candidate_records]
-
     def _build_iteration_history_entry(
         self,
         *,
@@ -284,7 +278,7 @@ class IterationEngine:
             "metrics": metrics,
             "constraints_met": constraints_met,
             "failures": failures,
-            "candidates": self._serialize_iteration_candidates(candidate_records),
+            "candidates": [{k: v for k, v in rec.items() if k != "code"} for rec in candidate_records],
         }
 
     def _build_failed_run_result(
@@ -690,7 +684,7 @@ class IterationEngine:
 
             selected, winner = self._select_iteration_records(successful_candidates)
 
-            if best_metrics is None or self._is_better(selected["metrics"], best_metrics):
+            if best_metrics is None or selected["metrics"].get("cum_return", 0) > best_metrics.get("cum_return", 0):
                 best_metrics = selected["metrics"]
                 best_iteration = i
 
@@ -805,14 +799,6 @@ class IterationEngine:
             "worst_cum_return": multi_start.get("worst_cum_return") if isinstance(multi_start, dict) else None,
         }
 
-    def _metric_gate_value(self, source: Dict[str, Any] | None, key: str) -> float | None:
-        if not isinstance(source, dict) or key not in source:
-            return None
-        try:
-            return float(source[key])
-        except Exception:
-            return None
-
     def _check_constraints(
         self, metrics: Dict[str, float], constraints: List[Constraint]
     ) -> Tuple[bool, List[str]]:
@@ -852,6 +838,14 @@ class IterationEngine:
         min_trades = int(getattr(cfg.ai, "min_trades", 0) or 0)
         min_num_days = int(getattr(cfg.ai, "min_num_days", 0) or 0)
 
+        def metric_gate_value(source: Dict[str, Any] | None, key: str) -> float | None:
+            if not isinstance(source, dict) or key not in source:
+                return None
+            try:
+                return float(source[key])
+            except Exception:
+                return None
+
         if min_num_days > 0:
             num_days = metrics.get("num_days")
             if num_days is None or float(num_days) < float(min_num_days):
@@ -879,7 +873,7 @@ class IterationEngine:
             concentration = diagnostics.get("concentration") or {}
             max_top1_profit_share = float(getattr(diagnostics_cfg, "max_top1_profit_share", 1.0) or 1.0)
             if max_top1_profit_share < 1.0:
-                top1_share = self._metric_gate_value(concentration, "top1_slot_profit_share")
+                top1_share = metric_gate_value(concentration, "top1_slot_profit_share")
                 if top1_share is None:
                     failures.append("top1_slot_profit_share_unavailable")
                 elif top1_share > max_top1_profit_share:
@@ -889,7 +883,7 @@ class IterationEngine:
 
             max_trade_return_hhi = float(getattr(diagnostics_cfg, "max_trade_return_hhi", 1.0) or 1.0)
             if max_trade_return_hhi < 1.0:
-                trade_hhi = self._metric_gate_value(concentration, "trade_return_hhi")
+                trade_hhi = metric_gate_value(concentration, "trade_return_hhi")
                 if trade_hhi is None:
                     failures.append("trade_return_hhi_unavailable")
                 elif trade_hhi > max_trade_return_hhi:
@@ -898,7 +892,7 @@ class IterationEngine:
             if bool(getattr(diagnostics_cfg, "multi_start_enabled", False)):
                 multi_start = diagnostics.get("multi_start") or {}
                 min_robust = float(getattr(diagnostics_cfg, "min_multi_start_robust_score", -1e9) or -1e9)
-                robust_score = self._metric_gate_value(multi_start, "robust_score")
+                robust_score = metric_gate_value(multi_start, "robust_score")
                 if robust_score is None:
                     failures.append("multi_start_robust_score_unavailable")
                 elif robust_score < min_robust:
@@ -907,7 +901,3 @@ class IterationEngine:
                     )
 
         return len(failures) == 0, failures
-
-    def _is_better(self, m1: Dict, m2: Dict) -> bool:
-        """比较两组指标（简单实现：优先累计收益）"""
-        return m1.get("cum_return", 0) > m2.get("cum_return", 0)

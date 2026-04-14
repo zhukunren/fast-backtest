@@ -1,3 +1,10 @@
+"""用途:
+- 按预先整理好的分组运行回归测试，减少每次手写长串 `pytest` 命令的成本。
+- 当前支持 `unit`、`integration`、`e2e` 和 `all` 组合。
+
+用法:
+- 跑全部 curated 回归：`python tools/run_curated_regression.py --group all`
+- 仅查看底层 pytest 命令：`python tools/run_curated_regression.py --group integration --dry-run`"""
 from __future__ import annotations
 
 import argparse
@@ -72,17 +79,25 @@ def format_pytest_command(group: str) -> str:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run the curated regression groups documented in docs/.")
+    parser = argparse.ArgumentParser(
+        description="按预设分组运行固定快速回归测试。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=(
+            "示例:\n"
+            "  python tools/run_curated_regression.py --group all\n"
+            "  python tools/run_curated_regression.py --group integration --dry-run"
+        ),
+    )
     parser.add_argument(
         "--group",
         choices=(*GROUP_ORDER, "all"),
         default="all",
-        help="Which curated regression group to run.",
+        help="要运行的回归分组。",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Print the underlying pytest commands without running them.",
+        help="只打印底层 pytest 命令，不实际执行。",
     )
     return parser.parse_args()
 

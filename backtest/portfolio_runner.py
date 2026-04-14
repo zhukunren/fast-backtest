@@ -98,6 +98,13 @@ class _AssessModeDeps:
 
 
 @dataclass(frozen=True)
+class _OutputDeps:
+    write_strategy_spec: Callable[..., object]
+    write_portfolio_artifact_outputs: Callable[..., object]
+    plot_net_value: Callable[..., object]
+
+
+@dataclass(frozen=True)
 class _StageInputs:
     top10_df: pd.DataFrame | None
     trade_days: pd.DatetimeIndex | None
@@ -176,31 +183,16 @@ def _load_assess_mode_deps() -> _AssessModeDeps:
 
 
 @lru_cache(maxsize=1)
-def _load_write_strategy_spec():
+def _load_output_deps() -> _OutputDeps:
     from core.strategy_spec import write_strategy_spec
-
-    return write_strategy_spec
-
-
-@lru_cache(maxsize=1)
-def _load_artifact_output_writer():
     from .artifact_outputs import write_portfolio_artifact_outputs
-
-    return write_portfolio_artifact_outputs
-
-
-@lru_cache(maxsize=1)
-def _load_single_runner():
-    from .single_runner import run_single_stock
-
-    return run_single_stock
-
-
-@lru_cache(maxsize=1)
-def _load_net_value_plotter():
     from .netvalue.plot import plot_net_value
 
-    return plot_net_value
+    return _OutputDeps(
+        write_strategy_spec=write_strategy_spec,
+        write_portfolio_artifact_outputs=write_portfolio_artifact_outputs,
+        plot_net_value=plot_net_value,
+    )
 
 
 def _build_assess_stock_scope(top10_df: pd.DataFrame) -> tuple[set[str] | None, int]:
@@ -581,13 +573,15 @@ class PortfolioBacktestRunner:
 
     def _finalize_result(self, result: PortfolioRunResult) -> PortfolioRunResult:
         if self.write_outputs:
-            _load_artifact_output_writer()(cfg=self.cfg, artifacts=result.artifacts)
+            _load_output_deps().write_portfolio_artifact_outputs(cfg=self.cfg, artifacts=result.artifacts)
         result = replace(result, stage_timings_sec=self.timer.snapshot())
         self._print_timing_summary()
         return result
 
     def _run_single_mode_result(self, *, start_ts: float) -> PortfolioRunResult:
-        data = _load_single_runner()(
+        from .single_runner import run_single_stock
+
+        data = run_single_stock(
             cfg=self.cfg,
             spec=self.spec,
             start_time=self.start_time,
@@ -622,14 +616,6 @@ class PortfolioBacktestRunner:
             topn_trade_segments_summary_df=topn_trade_segments_summary_df,
         )
 
-    @staticmethod
-    def _resolve_start_ts(start_ts: float | None) -> float:
-        return time.time() if start_ts is None else start_ts
-
-    @staticmethod
-    def _duration_since(start_ts: float) -> float:
-        return time.time() - start_ts
-
     def _build_mode_result(
         self,
         *,
@@ -645,7 +631,7 @@ class PortfolioBacktestRunner:
             data=data,
             artifacts=artifacts,
             signal_stock_count=signal_stock_count,
-            duration_sec=self._duration_since(start_ts),
+            duration_sec=time.time() - start_ts,
             actual_trade_segments_summary_df=actual_trade_segments_summary_df,
         )
 
@@ -669,7 +655,7 @@ class PortfolioBacktestRunner:
         if not (self.plot_net_value_enabled and merged_df is not None and not merged_df.empty):
             return
         with self.timer.measure("plot_net_value"):
-            _load_net_value_plotter()(merged_df)
+            _load_output_deps().plot_net_value(merged_df)
 
     def _evaluate_assess_topn_trade_segments(
         self,
@@ -704,7 +690,7 @@ class PortfolioBacktestRunner:
         )
 
     def _run_curve_mode(self, *, start_ts: float | None = None) -> PortfolioRunResult:
-        start_ts = self._resolve_start_ts(start_ts)
+        start_ts = time.time() if start_ts is None else start_ts
         pipeline_result = self.signal_pipeline.run(
             compute_metrics_override=self.compute_metrics,
             build_topn_trade_segments=bool(self.cfg.run.build_topn_trade_segments_report),
@@ -744,7 +730,7 @@ class PortfolioBacktestRunner:
         return result
 
     def _run_assess_mode_result(self, *, start_ts: float | None = None) -> PortfolioRunResult:
-        start_ts = self._resolve_start_ts(start_ts)
+        start_ts = time.time() if start_ts is None else start_ts
         pipeline_result = self.signal_pipeline.run(
             compute_metrics_override=False,
             build_topn_trade_segments=False,
@@ -828,7 +814,7 @@ class PortfolioBacktestRunner:
         if not self.write_outputs:
             return
         Path(self.cfg.paths.signal_data).mkdir(parents=True, exist_ok=True)
-        _load_write_strategy_spec()(
+        _load_output_deps().write_strategy_spec(
             Path(self.cfg.paths.signal_data) / "strategy_spec.json",
             self.spec,
             risk_cfg=self.ctx.risk_cfg,

@@ -1,6 +1,15 @@
-"""Install repo-local hook settings for V2/V3 isolated tracks."""
+"""用途:
+- 为当前仓库安装 repo-local `core.hooksPath=.githooks`，启用轨道隔离相关 hook。
+- 同时打印推荐的 `git worktree add` 命令，便于创建 V2/V3/integration 独立工作树。
+
+用法:
+- 直接运行：`python tools/install_track_isolation.py`
+
+说明:
+- 只修改当前仓库的本地 Git 配置，不会影响全局配置。"""
 from __future__ import annotations
 
+import argparse
 import subprocess
 from pathlib import Path
 
@@ -16,7 +25,18 @@ def _run_git_config(repo_root: Path, key: str, value: str) -> None:
     )
 
 
-def main() -> int:
+def build_arg_parser() -> argparse.ArgumentParser:
+    return argparse.ArgumentParser(
+        description="安装 repo-local `.githooks` 配置，并打印推荐的隔离 worktree 命令。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog="示例:\n  python tools/install_track_isolation.py",
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_arg_parser()
+    parser.parse_args(argv)
+
     repo_root = Path(__file__).resolve().parents[1]
     hooks_path = ".githooks"
     _run_git_config(repo_root, "core.hooksPath", hooks_path)

@@ -1,3 +1,11 @@
+"""用途:
+- 面向 `strategies.custom.limitup_gene_pullback_board_top2` 的定向研究脚本，用固定参数集跑 baseline 或 sweep。
+- 输出每个变体的核心回测结果，便于快速比较参数改动对表现的影响。
+
+用法:
+- 跑参数扫描：`python tools/research_limitup_gene_pullback_board_top2.py --mode sweep`
+- 仅跑基线并导出 JSON：`python tools/research_limitup_gene_pullback_board_top2.py --mode baseline --json-out output/tools/research_limitup.json`
+"""
 from __future__ import annotations
 
 import argparse
@@ -20,7 +28,7 @@ import config.app_config as app_config_module
 from backtest.context import create_backtest_context
 from backtest.engine_batch import resolve_backtest_stock_codes
 from backtest.portfolio_runner import PortfolioBacktestRunner
-from backtest.results import build_portfolio_run_result
+from backtest.results import PortfolioRunResult
 from config import get_config
 from core.execution_policy import get_execution_policy
 from core.reset_registry import reset_all
@@ -178,9 +186,6 @@ def evaluate_variant(name: str, params: dict[str, Any]) -> dict[str, Any]:
 
     reset_all()
     clear_loaded_strategy_cache(module_name=MODULE_NAME)
-    clear_cache = getattr(strategy_module, "clear_local_strategy_cache", None)
-    if callable(clear_cache):
-        clear_cache()
 
     strategy, spec, risk_cfg, execution_policy, stock_code_list = prepare_runtime(cfg)
     ctx = create_backtest_context(
@@ -240,7 +245,7 @@ def evaluate_variant(name: str, params: dict[str, Any]) -> dict[str, Any]:
         pipeline_result=pipeline_result,
         stage_result=stage_result,
     )
-    result = build_portfolio_run_result(
+    result = PortfolioRunResult.from_data(
         mode="curve",
         data=stage_result.merged_df,
         artifacts=artifacts,
@@ -274,9 +279,17 @@ def build_variant_plan(mode: str) -> list[tuple[str, dict[str, Any]]]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["baseline", "sweep"], default="sweep")
-    parser.add_argument("--json-out", default="")
+    parser = argparse.ArgumentParser(
+        description="对 limitup_gene_pullback_board_top2 策略做基线或参数扫描研究。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=(
+            "示例:\n"
+            "  python tools/research_limitup_gene_pullback_board_top2.py --mode sweep\n"
+            "  python tools/research_limitup_gene_pullback_board_top2.py --mode baseline --json-out output/tools/research_limitup.json"
+        ),
+    )
+    parser.add_argument("--mode", choices=["baseline", "sweep"], default="sweep", help="运行模式：`baseline` 只跑基线，`sweep` 跑全部变体。")
+    parser.add_argument("--json-out", default="", help="可选：把所有结果写入 JSON 文件。")
     args = parser.parse_args()
 
     ensure_runtime_env()

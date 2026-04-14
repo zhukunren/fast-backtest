@@ -1,3 +1,10 @@
+"""用途:
+- 对结构化回测 case 做定时剖析，输出总耗时与阶段耗时 JSON。
+- 当前主要用于 `offline_smoke` 基准、性能回归排查和基线采样。
+
+用法:
+- 直接打印结果：`python tools/profile_backtest.py --case offline_smoke`
+- 输出到文件：`python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json`"""
 from __future__ import annotations
 
 import argparse
@@ -66,16 +73,24 @@ def _run_case(case: str) -> dict[str, object]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Profile structured backtest cases.")
+    parser = argparse.ArgumentParser(
+        description="对结构化回测 case 做耗时剖析，并输出 JSON 结果。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=(
+            "示例:\n"
+            "  python tools/profile_backtest.py --case offline_smoke\n"
+            "  python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json"
+        ),
+    )
     parser.add_argument(
         "--case",
         default="offline_smoke",
-        help="Profile case name. Currently supports: offline_smoke",
+        help="要剖析的 case 名称；当前支持 `offline_smoke`。",
     )
     parser.add_argument(
         "--json-out",
         default="",
-        help="Optional JSON output path.",
+        help="可选：JSON 输出路径；不传则直接打印到控制台。",
     )
     args = parser.parse_args(argv)
 

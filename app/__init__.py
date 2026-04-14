@@ -6,21 +6,51 @@ from collections.abc import Callable
 from typing import Any
 
 
-def _load_run_application_deps() -> tuple[Callable[..., Any], Callable[..., Any]]:
+def _load_run_application_deps() -> tuple[
+    Callable[..., Any],
+    Callable[..., Any],
+    Callable[..., Any],
+    Callable[..., Any],
+]:
     from config import get_config
 
     from .backtest_session_service import run_backtest_session
+    from .session_metadata import read_session_meta_reason, read_session_meta_status
 
-    return get_config, run_backtest_session
+    return get_config, run_backtest_session, read_session_meta_status, read_session_meta_reason
 
 
-def run_application() -> None:
-    get_config, run_backtest_session = _load_run_application_deps()
-    run_backtest_session(
+def _failed_reason_exit_code(reason: str) -> int:
+    reason = str(reason or "")
+    if reason.startswith("config_validation"):
+        return 2
+    if reason.startswith("load_strategy"):
+        return 3
+    return 4
+
+
+def run_application() -> int:
+    (
+        get_config,
+        run_backtest_session,
+        read_session_meta_status,
+        read_session_meta_reason,
+    ) = _load_run_application_deps()
+    outcome = run_backtest_session(
         get_config(),
         raw_print=print,
         print_summary=True,
     )
+    if outcome is None:
+        return 4
+
+    meta = getattr(getattr(outcome, "ctx", None), "meta", None)
+    status = read_session_meta_status(meta)
+    if getattr(outcome, "result", None) is not None or status == "completed":
+        return 0
+    if status == "failed":
+        return _failed_reason_exit_code(read_session_meta_reason(meta))
+    return 4
 
 __all__ = ["run_application"]
 

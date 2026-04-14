@@ -1,0 +1,125 @@
+# Tools 工具总览
+
+`tools/` 放的是面向日常开发、验证、研究与运维的小型 CLI 工具。
+大多数脚本都支持：
+
+```powershell
+python tools/<script>.py --help
+```
+
+这样可以直接查看参数说明和示例用法。
+
+## 常用入口
+
+### 回归 / 冒烟
+
+- `tools/ci_smoke.py`
+  - 用途：本地轻量 CI 冒烟，顺序执行 `compileall`、离线 smoke、`pytest -q`
+  - 常用：`python tools/ci_smoke.py`
+- `tools/run_curated_regression.py`
+  - 用途：按固定分组跑快速回归
+  - 常用：
+    ```powershell
+    python tools/run_curated_regression.py --group all
+    python tools/run_curated_regression.py --group integration --dry-run
+    ```
+- `tools/perf_smoke.py`
+  - 用途：跑性能 smoke 并和基线比较
+  - 常用：
+    ```powershell
+    python tools/perf_smoke.py
+    python tools/perf_smoke.py --update-baseline
+    ```
+- `tools/profile_backtest.py`
+  - 用途：输出结构化回测 profile JSON
+  - 常用：
+    ```powershell
+    python tools/profile_backtest.py --case offline_smoke
+    python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json
+    ```
+
+### 策略 / 信号
+
+- `tools/multi_strategy_backtest.py`
+  - 用途：批量顺序回测多个策略并汇总 `summary.csv`
+  - 常用：
+    ```powershell
+    python tools/multi_strategy_backtest.py
+    python tools/multi_strategy_backtest.py --dir strategies/custom --keep-artifacts
+    ```
+- `tools/validate_strategy.py`
+  - 用途：对策略模块执行结构化验证协议
+  - 常用：
+    ```powershell
+    python tools/validate_strategy.py
+    python tools/validate_strategy.py --module strategies.generated.demo
+    ```
+- `tools/check_topn_slice.py`
+  - 用途：查看 `merged_signals.csv` 在指定交易日的 TopN 切片
+  - 常用：
+    ```powershell
+    python tools/check_topn_slice.py --date 2025-05-16 --top 10
+    ```
+
+### AI / 研究
+
+- `tools/benchmark_ai_models.py`
+  - 用途：横向比较不同 AI 模型在策略生成任务上的成功率、耗时和指标
+  - 常用：
+    ```powershell
+    python tools/benchmark_ai_models.py --max-iters 2 --candidate-count 3
+    ```
+- `tools/evaluate_factor.py`
+  - 用途：评估单个因子模块并输出结果 JSON
+  - 常用：
+    ```powershell
+    python tools/evaluate_factor.py factors.builtin.price_volume_trend
+    ```
+- `tools/research_limitup_gene_pullback_board_top2.py`
+  - 用途：针对 `limitup_gene_pullback_board_top2` 的定向参数研究
+  - 常用：
+    ```powershell
+    python tools/research_limitup_gene_pullback_board_top2.py --mode sweep
+    ```
+
+### 运维 / 辅助
+
+- `tools/add_trade_date_indexes.py`
+  - 用途：为 MySQL 表补 `trade_date` 索引
+  - 常用：
+    ```powershell
+    python tools/add_trade_date_indexes.py --db both
+    python tools/add_trade_date_indexes.py --db stock --apply
+    ```
+- `tools/render_graphs.py`
+  - 用途：把 `docs/graphs/*.dot` 渲染成 PNG
+  - 常用：
+    ```powershell
+    python tools/render_graphs.py
+    ```
+- `tools/git_path_guard.py`
+  - 用途：限制 V2/V3/integration 轨道的 staged 路径边界
+  - 常用：
+    ```powershell
+    python tools/git_path_guard.py --track v2
+    ```
+- `tools/install_track_isolation.py`
+  - 用途：安装 `.githooks` 并打印推荐的独立 worktree 命令
+  - 常用：
+    ```powershell
+    python tools/install_track_isolation.py
+    ```
+
+## 附属数据文件
+
+- `tools/perf_baseline.json`
+  - `tools/perf_smoke.py` 的默认性能基线文件
+- `tools/benchmark_cases.sample.jsonl`
+  - `tools/benchmark_ai_models.py` 的示例 benchmark case 集
+
+## 使用建议
+
+- 改了交易/合并/执行链后，优先跑 `python tools/run_curated_regression.py --group unit`
+- 改了性能敏感路径后，跑 `python tools/perf_smoke.py`
+- 改了策略协议或策略模块后，跑 `python tools/validate_strategy.py`
+- 需要排查 TopN 排序或切片结果时，用 `python tools/check_topn_slice.py --date ...`

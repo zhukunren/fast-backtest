@@ -20,8 +20,8 @@ main.py
 
 ## 2. 显式运行时契约
 
-- `main.py:main()` 通过私有 lazy loader 在调用时解析 `app.run_application()`；纯 `import main` 不会提前装载 app/config/backtest 链。
-- `app/__init__.py:run_application()` 只负责 CLI 入口，并通过私有 lazy loader 在调用时解析 `get_config()` 与 `app/backtest_session_service.py:run_backtest_session()`，避免纯 `import app` 提前拉起 config/session 链。
+- `main.py:main()` 通过私有 lazy loader 在调用时解析 `app.run_application()`；纯 `import main` 不会提前装载 app/config/backtest 链，脚本执行时通过 `raise SystemExit(main())` 把 CLI 返回码交回进程。
+- `app/__init__.py:run_application()` 只负责 CLI 入口，并通过私有 lazy loader 在调用时解析 `get_config()`、`app/backtest_session_service.py:run_backtest_session()` 与 session metadata read helper；纯 `import app` 不会提前拉起 config/session 链，且当前会把 outcome 映射成稳定退出码：`0=completed`、`2=config_validation...`、`3=load_strategy...`、`4=other soft failure`。
 - `app/backtest_session_service.py` 负责单次回测会话编排：
   - `app/runtime_bootstrap_service.py`：运行上下文、配置校验、策略加载
   - `backtest/portfolio_runner.py:run_portfolio_backtest_result()`：主回测执行
@@ -118,7 +118,7 @@ main.py
 -> run_mode 分支（curve | assess | single）
 ```
 
-说明：`PortfolioBacktestRunner` 负责业务阶段调度、artifact 写盘与运行期观测，并把最终产物封装进 `PortfolioRunResult.artifacts`；控制台摘要、诊断、元数据更新与 web 导出由 `app/` 服务层统一负责，CLI 仅通过 `app.run_application()` 进入会话层，且纯 `import app` 不会再提前拉起 config/session 重依赖。`FAST_PIPELINE=1` 下，runner 不再写 `strategy_spec.json`，也不会触发 artifact writer。
+说明：`PortfolioBacktestRunner` 负责业务阶段调度、artifact 写盘与运行期观测，并把最终产物封装进 `PortfolioRunResult.artifacts`；控制台摘要、诊断、元数据更新与 web 导出由 `app/` 服务层统一负责，CLI 仅通过 `app.run_application()` 进入会话层，且纯 `import app` 不会再提前拉起 config/session 重依赖。当前 V1 CLI 会基于 session metadata 返回稳定退出码；V2 CLI 仍保持在 `projects/engine_v2/` 单独孵化。`FAST_PIPELINE=1` 下，runner 不再写 `strategy_spec.json`，也不会触发 artifact writer。
 
 ## 4. 三种运行模式
 

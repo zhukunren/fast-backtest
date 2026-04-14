@@ -1,3 +1,11 @@
+"""用途:
+- 运行轻量性能 smoke case，并与基线文件比较，判断是否出现明显性能回退。
+- 默认调用 `tools/profile_backtest.py` 的 `offline_smoke` case，并输出结构化 JSON 记录。
+
+用法:
+- 使用默认基线检查：`python tools/perf_smoke.py`
+- 更新基线：`python tools/perf_smoke.py --update-baseline`
+- 指定自定义命令：`python tools/perf_smoke.py --cmd python tools/profile_backtest.py --case offline_smoke`"""
 from __future__ import annotations
 
 import argparse
@@ -89,34 +97,43 @@ def _run_with_optional_warmup(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Performance smoke test with baseline comparison.")
+    parser = argparse.ArgumentParser(
+        description="运行性能 smoke case，并与基线比较是否出现明显回退。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=(
+            "示例:\n"
+            "  python tools/perf_smoke.py\n"
+            "  python tools/perf_smoke.py --update-baseline\n"
+            "  python tools/perf_smoke.py --cmd python tools/profile_backtest.py --case offline_smoke"
+        ),
+    )
     parser.add_argument(
         "--baseline",
         default=str(ROOT / "tools" / "perf_baseline.json"),
-        help="Baseline JSON path.",
+        help="性能基线 JSON 路径。",
     )
     parser.add_argument(
         "--update-baseline",
         action="store_true",
-        help="Update baseline with current run.",
+        help="用本次运行结果更新基线。",
     )
     parser.add_argument(
         "--tolerance-pct",
         type=float,
         default=float(os.environ.get("PERF_TOLERANCE_PCT", "20") or "20"),
-        help="Allowed regression percentage vs baseline.",
+        help="相对基线允许的性能回退百分比。",
     )
     parser.add_argument(
         "--cmd",
         nargs="+",
         default=None,
-        help="Optional custom command to run for perf smoke.",
+        help="可选：自定义要执行的性能命令。",
     )
     parser.add_argument(
         "--warmup-runs",
         type=int,
         default=int(os.environ.get("PERF_SMOKE_WARMUP_RUNS", "1") or "1"),
-        help="Number of warmup runs to discard before the measured run.",
+        help="正式计时前先做多少次预热运行并丢弃结果。",
     )
     args = parser.parse_args(argv)
 

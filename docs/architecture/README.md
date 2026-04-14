@@ -9,6 +9,7 @@
 - `docs/architecture/TECH_DEBT_REMEDIATION_PLAN_2026-04-04.md`（2026-04-04 技术债审计 + 细化执行方案）
 - `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md`（剩余结构性技术债正式处置准则）
 - `docs/architecture/REPLACEMENT_WINDOW_IMPLEMENTATION_GUIDELINES_2026-04-07.md`（替换窗口正式实施准则）
+- `docs/architecture/V1_CLI_EXIT_CODE_PLAN_2026-04-08.md`（V1 CLI 非零退出语义最小实施方案；V2 CLI 继续独立孵化）
 
 ## Replacement / V2 相关文档
 

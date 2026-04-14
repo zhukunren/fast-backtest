@@ -1,4 +1,10 @@
-"""Guard staged paths for isolated V2/V3/integration tracks."""
+"""用途:
+- 检查当前分支或显式轨道允许提交的路径范围，防止 V2、V3 与 integration 研发线互相串改。
+- 既可手工执行，也可给 Git hook 调用。
+
+用法:
+- 校验当前 staged 变更：`python tools/git_path_guard.py --track v2`
+- 校验指定路径：`python tools/git_path_guard.py --track integration --paths projects/engine_v3/src/foo.py`"""
 from __future__ import annotations
 
 import argparse
@@ -115,12 +121,20 @@ def get_staged_paths(repo_root: Path) -> tuple[str, ...]:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Guard staged paths for isolated V2/V3 tracks.")
-    parser.add_argument("--branch", default="", help="Override current branch name")
-    parser.add_argument("--track", default="", help="Explicit track: v2 / v3 / integration")
-    parser.add_argument("--repo-root", default="", help="Override repository root")
-    parser.add_argument("--paths", nargs="*", default=None, help="Paths to validate; defaults to staged paths")
-    parser.add_argument("--hook", action="store_true", help="Hook mode; prints concise error messages")
+    parser = argparse.ArgumentParser(
+        description="校验当前 staged 路径是否符合 V2 / V3 / integration 轨道隔离规则。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=(
+            "示例:\n"
+            "  python tools/git_path_guard.py --track v2\n"
+            "  python tools/git_path_guard.py --track integration --paths projects/engine_v3/src/foo.py"
+        ),
+    )
+    parser.add_argument("--branch", default="", help="可选：手工覆盖当前分支名。")
+    parser.add_argument("--track", default="", help="可选：显式指定轨道，支持 `v2` / `v3` / `integration`。")
+    parser.add_argument("--repo-root", default="", help="可选：覆盖仓库根目录。")
+    parser.add_argument("--paths", nargs="*", default=None, help="要校验的路径列表；默认读取 staged paths。")
+    parser.add_argument("--hook", action="store_true", help="hook 模式：只打印简洁错误信息。")
     return parser
 
 

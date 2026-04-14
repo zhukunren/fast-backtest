@@ -1,6 +1,13 @@
-"""
-为数据库创建trade_date索引的工具脚本
-"""
+"""用途:
+- 扫描配置中的 MySQL `stock`/`index` 数据库，为缺少 `trade_date` 索引的表生成 DDL。
+- 适合在数据导入或表结构迁移后统一补索引，减少按交易日过滤与排序时的全表扫描。
+
+用法:
+- 仅预览 SQL：`python tools/add_trade_date_indexes.py --db both`
+- 执行并落盘 SQL：`python tools/add_trade_date_indexes.py --db stock --apply --out output/tools/add_trade_date_indexes.sql`
+
+说明:
+- 依赖 `config` 中的 MySQL 连接配置。"""
 from __future__ import annotations
 
 import argparse
@@ -9,6 +16,8 @@ from pathlib import Path
 from typing import Iterable
 
 repo_root = Path(__file__).resolve().parent.parent
+if str(repo_root) not in sys.path:
+    sys.path.insert(0, str(repo_root))
 
 from sqlalchemy import create_engine, text
 
@@ -66,10 +75,18 @@ def _write_sql(out_path: Path, statements: list[str]) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Create trade_date indexes for MySQL tables.")
-    parser.add_argument("--db", choices=["stock", "index", "both"], default="both")
-    parser.add_argument("--apply", action="store_true", help="Execute DDL statements.")
-    parser.add_argument("--out", help="Write SQL statements to a file.")
+    parser = argparse.ArgumentParser(
+        description="扫描 MySQL 表的 `trade_date` 字段，并为缺失索引的表生成或执行建索引语句。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=(
+            "示例:\n"
+            "  python tools/add_trade_date_indexes.py --db both\n"
+            "  python tools/add_trade_date_indexes.py --db stock --apply --out output/tools/add_trade_date_indexes.sql"
+        ),
+    )
+    parser.add_argument("--db", choices=["stock", "index", "both"], default="both", help="要检查的数据库范围。")
+    parser.add_argument("--apply", action="store_true", help="直接执行生成的 DDL；不传时只预览。")
+    parser.add_argument("--out", help="可选：把 SQL 语句额外写入文件。")
     args = parser.parse_args()
 
     cfg = get_config()

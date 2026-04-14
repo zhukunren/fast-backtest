@@ -1,3 +1,10 @@
+"""用途:
+- 对指定策略模块执行结构化验证协议，生成 JSON 和 Markdown 报告。
+- 适合在策略提交、回归验证或对外同步前做统一校验。
+
+用法:
+- 使用默认协议验证当前配置策略：`python tools/validate_strategy.py`
+- 指定模块和输出目录：`python tools/validate_strategy.py --module strategies.generated.demo --output-root output/tools/strategy_validation/demo`"""
 from __future__ import annotations
 
 import argparse
@@ -19,21 +26,29 @@ def _load_validation_deps():
 def main() -> int:
     get_config, StrategyValidationService = _load_validation_deps()
     cfg = get_config(reload=True)
-    parser = argparse.ArgumentParser(description="Run structured validation cases for a strategy module.")
+    parser = argparse.ArgumentParser(
+        description="按结构化协议对策略模块执行验证，并输出 JSON / Markdown 报告。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=(
+            "示例:\n"
+            "  python tools/validate_strategy.py\n"
+            "  python tools/validate_strategy.py --module strategies.generated.demo --output-root output/tools/strategy_validation/demo"
+        ),
+    )
     parser.add_argument(
         "--module",
         default=cfg.strategy.module,
-        help="Strategy module import path. Defaults to config [strategy].module.",
+        help="策略模块 import path；默认取配置中的 `[strategy].module`。",
     )
     parser.add_argument(
         "--protocol",
         default=str(ROOT / "docs" / "validation" / "strategy_validation_protocol_template.json"),
-        help="Validation protocol JSON path.",
+        help="验证协议 JSON 路径。",
     )
     parser.add_argument(
         "--output-root",
         default="",
-        help="Optional output root. Defaults to output/strategy_validation/<run_id>_<module>/",
+        help="可选：结果输出根目录；默认写入 `output/strategy_validation/<run_id>_<module>/`。",
     )
     args = parser.parse_args()
 

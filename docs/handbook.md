@@ -100,6 +100,7 @@ backtest/                # 回测域逻辑
   evaluation/            #   评估: assess 模式、交易段汇总
   risk_control.py        #   风控
 ai/                      # AI 策略生成框架（历史路径，当前不作为因子域入口）
+integrations/            # 外部编排适配层（当前含 OpenClaw 独立集成目录）
 web/                     # 策略库浏览器与回测 Web 服务
   server.py              #   Flask 服务入口
   library.py             #   策略库管理
@@ -161,7 +162,7 @@ docs/                    # 项目文档
 - 结果对象构造：主链统一通过 `backtest/results.py` 中的显式工厂构造 `SignalPipelineResult` / `PortfolioStageResult` / `PortfolioArtifacts` / `PortfolioRunResult`
 - app/web 边界：`RunSummaryService.print_final_summary()` 只接受显式 `PortfolioRunResult`；`web.exporter.export_run()` 只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`
 
-说明：`app.run_application()` 通过 session 层依据 `run_mode` 走对应摘要打印分支。
+说明：`app.run_application()` 通过 session 层依据 `run_mode` 走对应摘要打印分支，并把 session outcome 映射成 CLI 退出码：`0=success`、`2=config_validation...`、`3=load_strategy...`、`4=other soft failure`；未捕获异常仍保持 Python 默认 traceback + 非零退出。V2 CLI 仍在 `projects/engine_v2/` 独立孵化，不混入 `main.py`。
 `PortfolioBacktestRunner` 内部返回结构化结果；最终控制台摘要和元数据由 session 层统一负责，Web JSON 导出由 Web 调用层显式触发。
 
 ## 5. backtest 关键模块
@@ -298,6 +299,8 @@ python tools/multi_strategy_backtest.py
 python main.py
 ```
 
+`python main.py` 现返回稳定退出码：`0=成功`、`2=配置校验失败`、`3=策略加载失败`、`4=其他软失败`；未捕获异常仍保留 traceback 与默认非零退出。
+
 策略验真：
 
 ```bash
@@ -316,6 +319,12 @@ Web 策略库浏览器：
 
 ```bash
 python -m web
+```
+
+OpenClaw 集成健康检查：
+
+```bash
+python integrations/openclaw/cli_adapter.py health
 ```
 
 ## 9. 维护约定

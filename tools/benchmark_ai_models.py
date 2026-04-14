@@ -1,3 +1,10 @@
+"""用途:
+- 对多个 AI 模型跑同一组策略生成 case，比较成功率、耗时和核心回测指标。
+- 输出 `benchmark_results.json`、`benchmark_summary.csv` 和 `benchmark_summary.md`，便于横向对比模型表现。
+
+用法:
+- 使用内置配置或单模型：`python tools/benchmark_ai_models.py --max-iters 2 --candidate-count 3`
+- 指定模型与 case：`python tools/benchmark_ai_models.py --model-spec qwen,qwen3-max,https://dashscope.aliyuncs.com/compatible-mode/v1,AI_API_KEY --cases-file tools/benchmark_cases.sample.jsonl --output-dir output/ai_runs/benchmarks/manual`"""
 from __future__ import annotations
 
 import argparse
@@ -230,22 +237,30 @@ def _write_summary_md(path: Path, rows: list[dict[str, Any]], details_json: Path
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Benchmark AI models for strategy optimization")
+    parser = argparse.ArgumentParser(
+        description="对多个 AI 模型跑同一批策略生成 case，并输出汇总对比结果。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=(
+            "示例:\n"
+            "  python tools/benchmark_ai_models.py --max-iters 2 --candidate-count 3\n"
+            "  python tools/benchmark_ai_models.py --model-spec qwen,qwen3-max,https://dashscope.aliyuncs.com/compatible-mode/v1,AI_API_KEY --cases-file tools/benchmark_cases.sample.jsonl"
+        ),
+    )
     parser.add_argument(
         "--model-spec",
         action="append",
         default=[],
-        help="provider,model[,base_url[,api_key_env]]; 可重复传多个",
+        help="模型规格：provider,model[,base_url[,api_key_env]]；可重复传多个。",
     )
-    parser.add_argument("--cases-file", help="JSON/JSONL benchmark cases 文件")
-    parser.add_argument("--limit-cases", type=int, help="只跑前 N 条 case")
-    parser.add_argument("--max-iters", type=int, default=2, help="每个case最大迭代次数")
-    parser.add_argument("--candidate-count", type=int, default=1, help="每轮候选数")
-    parser.add_argument("--candidate-gen-workers", type=int, default=0, help="候选并发生成线程数")
-    parser.add_argument("--start-time", help="回测开始日期 YYYYMMDD")
-    parser.add_argument("--end-time", help="回测结束日期 YYYYMMDD")
-    parser.add_argument("--name-prefix", default="bench", help="运行名提示前缀")
-    parser.add_argument("--output-dir", help="输出目录")
+    parser.add_argument("--cases-file", help="可选：JSON/JSONL benchmark case 文件。")
+    parser.add_argument("--limit-cases", type=int, help="只运行前 N 条 case。")
+    parser.add_argument("--max-iters", type=int, default=2, help="每个 case 的最大迭代次数。")
+    parser.add_argument("--candidate-count", type=int, default=1, help="每轮生成的候选策略数量。")
+    parser.add_argument("--candidate-gen-workers", type=int, default=0, help="候选并发生成线程数；0 表示使用默认策略。")
+    parser.add_argument("--start-time", help="回测开始日期，格式 `YYYYMMDD`。")
+    parser.add_argument("--end-time", help="回测结束日期，格式 `YYYYMMDD`。")
+    parser.add_argument("--name-prefix", default="bench", help="运行名的前缀。")
+    parser.add_argument("--output-dir", help="结果输出目录。")
     args = parser.parse_args()
 
     cfg = get_config()

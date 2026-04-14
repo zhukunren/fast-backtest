@@ -24,6 +24,8 @@ This folder keeps the active project documentation. Historical reviews, reports,
 - `docs/factor_research_plan.md` - Factor-oriented research direction and experiment framing.
 - `docs/factor_subsystem_implementation_plan.md` - Independent factor subsystem implementation record and status tracker.
 - `docs/factor_strategy_prompt_templates.md` - Prompt templates for Codex / Claude Code factor and strategy workflows.
+- `integrations/openclaw/README.md` - Standalone OpenClaw integration surface: CLI bridge, strategy workflow, local HTTP adapter, and MCP design note.
+- `integrations/openclaw/OPENCLAW_OPERATOR_GUIDE.md` - OpenClaw operator guide: recommended call order, prompt protocol, override rules, and trusted JSON fields.
 
 ## Replacement / V2 Track
 

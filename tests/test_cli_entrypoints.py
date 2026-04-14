@@ -19,14 +19,16 @@ pytestmark = pytest.mark.unit
 def test_main_entrypoint_loads_run_application_lazily(monkeypatch) -> None:
     seen = {"called": False}
 
-    def _fake_run_application() -> None:
+    def _fake_run_application() -> int:
         seen["called"] = True
+        return 7
 
     monkeypatch.setattr(main_module, "_load_run_application", lambda: _fake_run_application)
 
-    main_module.main()
+    rc = main_module.main()
 
     assert seen["called"] is True
+    assert rc == 7
 
 
 def test_web_module_entrypoint_loads_server_main_lazily(monkeypatch) -> None:

@@ -1,3 +1,11 @@
+"""用途:
+- 把 `docs/graphs/*.dot` 渲染成 PNG，并可同步更新 `docs/graphs/README.txt` 中的生成信息。
+- 适合在依赖图或调用图变更后重新产出文档图像。
+
+用法:
+- 使用自动发现的 `dot`：`python tools/render_graphs.py`
+- 指定 Graphviz 并跳过 README：`python tools/render_graphs.py --dot C:/Graphviz/bin/dot.exe --skip-readme`
+"""
 from __future__ import annotations
 
 import argparse
@@ -94,12 +102,20 @@ def _update_readme(dot_exe: Path) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Render docs/graphs PNGs from DOT files.")
-    parser.add_argument("--dot", help="Path to Graphviz dot executable.")
+    parser = argparse.ArgumentParser(
+        description="把 docs/graphs 下的 DOT 文件渲染成 PNG，并可同步刷新 README 说明。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=(
+            "示例:\n"
+            "  python tools/render_graphs.py\n"
+            "  python tools/render_graphs.py --dot C:/Graphviz/bin/dot.exe --skip-readme"
+        ),
+    )
+    parser.add_argument("--dot", help="可选：Graphviz `dot` 可执行文件路径。")
     parser.add_argument(
         "--skip-readme",
         action="store_true",
-        help="Render PNGs only and do not update docs/graphs/README.txt.",
+        help="仅渲染 PNG，不更新 `docs/graphs/README.txt`。",
     )
     args = parser.parse_args()
 

@@ -1,8 +1,14 @@
-"""
-多策略顺序回测入口：默认运行指定策略目录，可通过参数切换。
-"""
+"""用途:
+- 批量顺序回测多个策略模块，并把结果汇总到 `summary.csv`。
+- 默认扫描 `strategies/generated`，并尽量复用价格缓存以降低批量回测开销。
+
+用法:
+- 回测默认目录：`python tools/multi_strategy_backtest.py`
+- 指定目录并保留中间产物：`python tools/multi_strategy_backtest.py --dir strategies/custom --keep-artifacts`
+- 指定输出目录：`python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual`"""
 from __future__ import annotations
 
+import argparse
 import csv
 import os
 import shutil
@@ -568,6 +574,30 @@ def _write_summary_csv(results: List[StrategyResult], output_dir: Path) -> Path:
     return path
 
 
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="批量顺序回测多个策略模块，并把结果汇总到 `summary.csv`。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=(
+            "示例:\n"
+            "  python tools/multi_strategy_backtest.py\n"
+            "  python tools/multi_strategy_backtest.py --dir strategies/custom --keep-artifacts\n"
+            "  python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual"
+        ),
+    )
+    parser.add_argument(
+        "targets",
+        nargs="*",
+        help="可选：指定要回测的模块名或后缀；如果首个参数是现有目录且未传 `--dir`，会把它视作策略目录。",
+    )
+    parser.add_argument("--dir", "--path", dest="strategy_dir", default="", help="策略目录；默认使用 `BACKTEST_STRATEGY_DIR` 或环境变量 `STRATEGY_DIR`。")
+    parser.add_argument("--output-dir", default="", help="汇总输出目录；默认取环境变量 `MULTI_STRATEGY_OUTPUT_DIR` 或 `output/tools/multi_strategy/`。")
+    keep_group = parser.add_mutually_exclusive_group()
+    keep_group.add_argument("--keep-artifacts", action="store_true", help="保留每个策略的中间产物目录。")
+    keep_group.add_argument("--no-keep-artifacts", action="store_true", help="强制清理每个策略的中间产物目录。")
+    return parser
+
+
 def _parse_output_dir(argv: List[str]) -> tuple[Path, List[str]]:
     args = list(argv)
     output_dir: Path | None = None
@@ -620,8 +650,13 @@ def _parse_strategy_dir(argv: List[str]) -> tuple[Optional[Path], List[str]]:
     return strategy_dir, args
 
 
-def main() -> int:
-    output_dir, args = _parse_output_dir(sys.argv[1:])
+def main(argv: Optional[List[str]] = None) -> int:
+    args_in = list(sys.argv[1:] if argv is None else argv)
+    if any(arg in {"-h", "--help"} for arg in args_in):
+        build_arg_parser().print_help()
+        return 0
+
+    output_dir, args = _parse_output_dir(args_in)
     keep_artifacts, args = _parse_keep_artifacts(args)
     work_output = _default_work_output(output_dir, keep_artifacts=keep_artifacts)
     strategy_dir, rest_args = _parse_strategy_dir(args)

@@ -88,7 +88,14 @@ def _make_pipeline_result(
 
 def _common_patches():
     return [
-        patch("backtest.portfolio_runner._load_write_strategy_spec", return_value=lambda *args, **kwargs: None),
+        patch(
+            "backtest.portfolio_runner._load_output_deps",
+            return_value=SimpleNamespace(
+                write_strategy_spec=lambda *args, **kwargs: None,
+                write_portfolio_artifact_outputs=lambda *args, **kwargs: None,
+                plot_net_value=lambda df: None,
+            ),
+        ),
     ]
 
 
@@ -256,7 +263,14 @@ def test_curve_mode_surfaces_explicit_signal_artifacts_without_store():
     )
 
     patches = [
-        patch("backtest.portfolio_runner._load_write_strategy_spec", return_value=lambda *args, **kwargs: None),
+        patch(
+            "backtest.portfolio_runner._load_output_deps",
+            return_value=SimpleNamespace(
+                write_strategy_spec=lambda *args, **kwargs: None,
+                write_portfolio_artifact_outputs=lambda *args, **kwargs: None,
+                plot_net_value=lambda df: None,
+            ),
+        ),
         patch.object(
             SignalPipelineRunner,
             "run",
@@ -316,8 +330,7 @@ def test_fast_pipeline_skips_strategy_spec_and_artifact_writes():
     merged_df = pd.DataFrame({"trade_date": trade_days, "sum_net_value": [1.0, 1.1]})
 
     with (
-        patch("backtest.portfolio_runner._load_write_strategy_spec") as write_spec,
-        patch("backtest.portfolio_runner._load_artifact_output_writer") as write_artifacts,
+        patch("backtest.portfolio_runner._load_output_deps") as output_deps_loader,
         patch.object(
             SignalPipelineRunner,
             "run",
@@ -340,8 +353,7 @@ def test_fast_pipeline_skips_strategy_spec_and_artifact_writes():
         )
 
     assert isinstance(result.merged_df_or_none(), pd.DataFrame)
-    write_spec.assert_not_called()
-    write_artifacts.assert_not_called()
+    output_deps_loader.assert_not_called()
 
 
 def test_curve_mode_returns_artifacts_only_when_signal_pipeline_has_no_topn():
@@ -358,7 +370,14 @@ def test_curve_mode_returns_artifacts_only_when_signal_pipeline_has_no_topn():
     )
 
     with (
-        patch("backtest.portfolio_runner._load_write_strategy_spec", return_value=lambda *args, **kwargs: None),
+        patch(
+            "backtest.portfolio_runner._load_output_deps",
+            return_value=SimpleNamespace(
+                write_strategy_spec=lambda *args, **kwargs: None,
+                write_portfolio_artifact_outputs=lambda *args, **kwargs: None,
+                plot_net_value=lambda df: None,
+            ),
+        ),
         patch.object(SignalPipelineRunner, "run", return_value=pipeline_result),
         patch.object(
             PortfolioStageRunner,
@@ -503,7 +522,14 @@ def test_assess_mode_returns_artifacts_only_when_signal_pipeline_has_no_topn():
     )
 
     with (
-        patch("backtest.portfolio_runner._load_write_strategy_spec", return_value=lambda *args, **kwargs: None),
+        patch(
+            "backtest.portfolio_runner._load_output_deps",
+            return_value=SimpleNamespace(
+                write_strategy_spec=lambda *args, **kwargs: None,
+                write_portfolio_artifact_outputs=lambda *args, **kwargs: None,
+                plot_net_value=lambda df: None,
+            ),
+        ),
         patch.object(SignalPipelineRunner, "run", return_value=pipeline_result),
         patch.object(
             PortfolioStageRunner,
@@ -535,7 +561,15 @@ def test_assess_mode_ignores_topn_trade_segment_failures():
     top10_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["000001.SZ"], "direction": ["buy"]})
     trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
 
-    patches = _common_patches() + [
+    patches = [
+        patch(
+            "backtest.portfolio_runner._load_output_deps",
+            return_value=SimpleNamespace(
+                write_strategy_spec=lambda *args, **kwargs: None,
+                write_portfolio_artifact_outputs=lambda *args, **kwargs: None,
+                plot_net_value=lambda df: seen.__setitem__("plot_called", True),
+            ),
+        ),
         patch.object(
             SignalPipelineRunner,
             "run",
@@ -708,7 +742,15 @@ def test_curve_mode_plots_net_value_when_enabled():
     trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
     merged_df = pd.DataFrame({"trade_date": trade_days, "sum_net_value": [1.0, 1.1]})
 
-    patches = _common_patches() + [
+    patches = [
+        patch(
+            "backtest.portfolio_runner._load_output_deps",
+            return_value=SimpleNamespace(
+                write_strategy_spec=lambda *args, **kwargs: None,
+                write_portfolio_artifact_outputs=lambda *args, **kwargs: None,
+                plot_net_value=lambda df: seen.__setitem__("plot_called", True),
+            ),
+        ),
         patch.object(
             SignalPipelineRunner,
             "run",
@@ -719,7 +761,6 @@ def test_curve_mode_plots_net_value_when_enabled():
             ),
         ),
         patch.object(PortfolioStageRunner, "run", return_value=PortfolioStageResult(merged_df=merged_df)),
-        patch("backtest.portfolio_runner._load_net_value_plotter", return_value=lambda df: seen.__setitem__("plot_called", True)),
     ]
     for p in patches:
         p.start()

@@ -1,3 +1,10 @@
+"""用途:
+- 查看 `merged_signals.csv` 在指定 `trade_date` 的 TopN 切片，快速核对信号合并与排序结果。
+- 当目标日期没有记录时，会额外打印最近有数据的日期，方便排查时间窗或过滤条件。
+
+用法:
+- 自动定位输入文件：`python tools/check_topn_slice.py --date 2025-05-16 --top 10`
+- 指定输入文件：`python tools/check_topn_slice.py --date 2025-05-16 --path output/pipeline/signal_data/merged_signals.csv`"""
 from __future__ import annotations
 
 import argparse
@@ -109,13 +116,21 @@ def _build_slice(path: Path, trade_date: str) -> tuple[pd.DataFrame, pd.DataFram
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Check TopN slice by trade_date.")
-    parser.add_argument("--date", required=True, help="YYYY-MM-DD")
-    parser.add_argument("--top", type=int, default=10, help="Rows to display")
+    parser = argparse.ArgumentParser(
+        description="查看 merged_signals 在指定交易日的 TopN 切片结果。",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=(
+            "示例:\n"
+            "  python tools/check_topn_slice.py --date 2025-05-16 --top 10\n"
+            "  python tools/check_topn_slice.py --date 2025-05-16 --path output/pipeline/signal_data/merged_signals.csv"
+        ),
+    )
+    parser.add_argument("--date", required=True, help="目标交易日，格式 `YYYY-MM-DD`。")
+    parser.add_argument("--top", type=int, default=10, help="最多显示多少行。")
     parser.add_argument(
         "--path",
         default=None,
-        help="Path to merged_signals.csv (default: auto-resolve from config paths.signal_data)",
+        help="可选：手工指定 `merged_signals.csv` 路径；默认自动从配置和常见输出目录中寻找。",
     )
     args = parser.parse_args()
 

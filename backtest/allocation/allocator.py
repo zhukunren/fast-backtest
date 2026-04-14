@@ -670,36 +670,6 @@ def _prepare_day_slots_for_assignment(
     return ordered_slots, next_date, eligible_open_slots
 
 
-def _prepare_day_signal_queue(
-    *,
-    signals_by_date: Dict[pd.Timestamp, tuple[tuple[str, str], ...]],
-    date: pd.Timestamp,
-) -> tuple[tuple[tuple[str, str], ...], int, list[tuple[str, str]], int, dict[str, int]]:
-    return (
-        signals_by_date.get(date, ()),
-        0,
-        [],
-        0,
-        {},
-    )
-
-
-def _resolve_slot_open_attempt(
-    *,
-    last_row: dict,
-    slot_idx: int,
-    use_fill_all_reentry: bool,
-    eligible_open_slots: set[int] | None,
-) -> tuple[bool, bool]:
-    stock_code_val = last_row[COL_STOCK_CODE]
-    row_is_empty = stock_code_val is None or stock_code_val == ""
-    allow_reentry = (not row_is_empty) and last_row[SIGNAL_COL_DIRECTION] == DIRECTION_SELL
-    can_open_today = use_fill_all_reentry or (
-        eligible_open_slots is not None and slot_idx in eligible_open_slots
-    )
-    return row_is_empty, can_open_today and (row_is_empty or allow_reentry)
-
-
 def _finalize_slot_for_day(
     *,
     assigned: bool,
@@ -721,19 +691,6 @@ def _finalize_slot_for_day(
             trade_day_index=trade_day_index,
             avail_by_day_idx=avail_by_day_idx,
         )
-
-
-def _advance_round_robin_cursor(
-    *,
-    slot_assignment_mode: str,
-    signals: tuple[tuple[str, str], ...],
-    slots_to_process: list[int],
-    round_robin_cursor: int,
-    slot_count: int,
-) -> int:
-    if slot_assignment_mode == "round_robin" and signals and len(slots_to_process) > 1:
-        return (round_robin_cursor + 1) % slot_count
-    return round_robin_cursor
 
 
 def build_trade_segments(
@@ -875,12 +832,9 @@ def build_trade_segments(
     resolve_assignable_segment = _resolve_assignable_segment
     append_segment_rows = _append_segment_rows
     append_empty_slot_row = _append_empty_slot_row
-    advance_round_robin_cursor = _advance_round_robin_cursor
     finalize_slot_for_day = _finalize_slot_for_day
     prepare_day_slots_for_assignment = _prepare_day_slots_for_assignment
-    prepare_day_signal_queue = _prepare_day_signal_queue
     resolve_segment_end = _resolve_segment_end
-    resolve_slot_open_attempt = _resolve_slot_open_attempt
     select_next_candidate_signal = _select_next_candidate_signal
     apply_assigned_candidate = _apply_assigned_candidate
     write_assigned_segment = _write_assigned_segment
@@ -980,12 +934,11 @@ def build_trade_segments(
         for day_idx in range(len(trade_days)):
             date = trade_days[day_idx]
             date_np = trade_days_np[day_idx]
-            signals, sig_idx, deferred_signals, deferred_idx, group_assign_count = (
-                prepare_day_signal_queue(
-                    signals_by_date=signals_by_date,
-                    date=date,
-                )
-            )
+            signals = signals_by_date.get(date, ())
+            sig_idx = 0
+            deferred_signals: list[tuple[str, str]] = []
+            deferred_idx = 0
+            group_assign_count: dict[str, int] = {}
 
             slots_to_process, next_date, eligible_open_slots = prepare_day_slots_for_assignment(
                 day_idx=day_idx,
@@ -1007,12 +960,13 @@ def build_trade_segments(
                 rows = rows_list[slot_idx]
 
                 last_row = rows[-1]
-                row_is_empty, should_try_assign = resolve_slot_open_attempt(
-                    last_row=last_row,
-                    slot_idx=slot_idx,
-                    use_fill_all_reentry=use_fill_all_reentry,
-                    eligible_open_slots=eligible_open_slots,
+                stock_code_val = last_row[COL_STOCK_CODE]
+                row_is_empty = stock_code_val is None or stock_code_val == ""
+                allow_reentry = (not row_is_empty) and last_row[SIGNAL_COL_DIRECTION] == DIRECTION_SELL
+                can_open_today = use_fill_all_reentry or (
+                    eligible_open_slots is not None and slot_idx in eligible_open_slots
                 )
+                should_try_assign = can_open_today and (row_is_empty or allow_reentry)
 
                 assigned = False
                 if should_try_assign:
@@ -1039,13 +993,8 @@ def build_trade_segments(
                     avail_by_day_idx=avail_by_day_idx,
                 )
 
-            round_robin_cursor = advance_round_robin_cursor(
-                slot_assignment_mode=slot_assignment_mode,
-                signals=signals,
-                slots_to_process=slots_to_process,
-                round_robin_cursor=round_robin_cursor,
-                slot_count=slot_count,
-            )
+            if slot_assignment_mode == "round_robin" and signals and len(slots_to_process) > 1:
+                round_robin_cursor = (round_robin_cursor + 1) % slot_count
             pbar.update(slot_count)
 
     out = {name: pd.DataFrame(rows, columns=out_cols) for name, rows in dfs_rows.items()}

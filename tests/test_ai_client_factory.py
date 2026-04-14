@@ -202,22 +202,6 @@ def test_iteration_engine_persist_success_candidate_writes_outputs_and_updates_m
     write_meta_mock.assert_called_once_with(run_dir, meta, filename="run_meta.json")
 
 
-def test_iteration_engine_serialize_iteration_candidates_drops_code_only():
-    engine = object.__new__(IterationEngine)
-
-    serialized = engine._serialize_iteration_candidates(
-        [
-            {"candidate": 1, "status": "ok", "code": "print(1)", "metrics": {"cum_return": 0.1}},
-            {"candidate": 2, "status": "error", "error": "boom"},
-        ]
-    )
-
-    assert serialized == [
-        {"candidate": 1, "status": "ok", "metrics": {"cum_return": 0.1}},
-        {"candidate": 2, "status": "error", "error": "boom"},
-    ]
-
-
 def test_iteration_engine_build_iteration_history_entry_preserves_selected_state_and_serialized_candidates():
     engine = object.__new__(IterationEngine)
     candidate_records = [

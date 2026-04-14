@@ -13,6 +13,9 @@
 - `docs/validation/strategy_validation.md`（策略验真）
 - `docs/ai/README.md`（AI 工作流）
 - `docs/factor_subsystem_implementation_plan.md`（独立因子子系统实施记录）
+- `integrations/openclaw/README.md`（OpenClaw 独立集成入口：CLI 包装、策略工作流、本地 HTTP 适配层）
+- `integrations/openclaw/OPENCLAW_OPERATOR_GUIDE.md`（OpenClaw 调用顺序、Prompt 协议与 JSON 契约）
+- `tools/README.md`（常用工具脚本总览与命令速查）
 
 ---
 
@@ -55,6 +58,8 @@ pip install -r requirements.txt
 2. 选择策略：`$env:STRATEGY_MODULE="strategies.builtin.breakout_20"`
 3. 运行：`python main.py`
 
+`python main.py` 现返回稳定退出码：`0=成功`、`2=配置校验失败`、`3=策略加载失败`、`4=其他软失败`；未捕获异常仍保留默认 traceback + 非零退出。V2 CLI 仍在 `projects/engine_v2/` 单独孵化。
+
 ### 离线样例（无需 DB/Tushare）
 ```powershell
 python tests/test_offline_smoke.py
@@ -71,6 +76,13 @@ python tools/validate_strategy.py
 ```
 
 默认协议的 `promotion_target` 为 `strategies.validated`。
+
+### OpenClaw 独立集成入口
+```powershell
+python integrations/openclaw/cli_adapter.py health
+```
+
+OpenClaw 相关封装统一放在 `integrations/openclaw/`，与默认 V1 CLI 和独立孵化中的 V2 CLI 保持隔离。
 
 ### 一键冒烟 / CI
 ```powershell
