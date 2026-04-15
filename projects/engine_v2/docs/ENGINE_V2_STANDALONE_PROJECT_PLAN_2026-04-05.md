@@ -4757,3 +4757,33 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
 - fixed shadow 现已不再只是“adapter-generated 输入已能覆盖 FOK / resting GTC 这类 non-immediate branch”，也开始冻结“adapter-generated 输入是否能稳定携带 side-specific immediate-expiry marketability 语义”
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；在 representative limit marketability runtime evidence 已补通后，后续如继续补 fixed shadow，应回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是机械补齐 IOC / DAY 全矩阵
+
+
+### 2026-04-15 - shadow legacy trade_function multi-order runtime follow-up
+
+- fixed shadow registry 现从 90 个 case 扩到 92 个 case，新增：
+  - `legacy_next_open_trade_function_multi_order_cash_chain_partial_fill_parity`
+  - `legacy_next_open_trade_function_multi_order_same_day_funding_chain_divergence`
+- V2 portfolio 层现新增 `SignalPassthroughPortfolioPolicy`，可以从 `SignalIntent.metadata.requested_quantity` 直接 materialize exact order，不再强制经过 equal-weight sizing。
+- shadow CLI 现新增 `legacy_requested_quantity_hint -> requested_quantity` bridge，并可从 signal hints 反向 materialize repo-local V1 fixed orders。
+- 新增 adapter-generated multi-order runtime 证据：
+  - trade-function multi-order cash-chain parity case 现稳定保持 `fills = [(AAA buy 8), (BBB buy 2)]`、`partial_fill_cash_limit` rejection parity 与 `end_equity = 100.0`
+  - trade-function same-day funding-chain divergence case 现稳定冻结 `fills[4].metadata.pending_proceeds_before = 990.0`、`fills[5].metadata.pending_proceeds_before = 490.0` 与 `intentional_divergence_explanation.status = verified`
+- suite summary 现更新为：
+  - `case_count = 92`
+  - `comparison_type_counts.expected_parity = 48`
+  - `comparison_type_counts.intentional_divergence = 44`
+  - `intentional_divergence_reason_counts.same_day_multi_order_funding_chain = 2`
+  - `coverage_counts.portfolio_shape.multi_order_same_day_cash_chain = 2`
+  - `coverage_counts.portfolio_shape.multi_order_same_day_funding_chain = 2`
+  - `unexpected_diff_case_count = 0`
+  - `unexpected_diff_total = 0`
+- 这轮说明当前边界之前确实不对：
+  - 过去 generic same-day multi-order blind spot 只存在于 `fixed_orders`，绕过了 `LegacySignalAdapter -> portfolio policy -> order emission`
+  - `top_n` policy-generated runtime 又无法替代 exact-order continuity 本身
+  - 现在至少已有一条 real legacy trade_function exact-order runtime bridge，能把 generic multi-order cash/runtime blind spot 接回 adapter-generated 路径
+- 验证：
+  - `python -m pytest projects/engine_v2/tests/test_portfolio_policy.py -q --basetemp projects/engine_v2/manual_pytest_passthrough_portfolio -p no:cacheprovider` -> `11 passed`
+  - 直接 `run_shadow_case(...)` 验证 2 个新 case -> 均 `unexpected_diff_count = 0`
+  - `run_shadow_suite(engine_mode='v2_shadow')` -> `case_count=92`、`expected_parity=48`、`intentional_divergence=44`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+- 当前更高收益的后续顺序仍不变：继续优先寻找更一般 runtime / portfolio blind spot 或真实 shadow diff 暴露的新 contract gap，而不是机械补充 order-intent matrix。

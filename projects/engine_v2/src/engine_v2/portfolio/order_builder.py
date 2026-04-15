@@ -281,6 +281,61 @@ class TopNEqualWeightPortfolioPolicy:
         return "same_day"
 
 
+@dataclass(slots=True)
+class SignalPassthroughPortfolioPolicy:
+    """
+    Minimal portfolio policy that preserves exact order instructions from signal metadata.
+
+    This policy is intentionally narrow: it only accepts ``SignalIntent`` inputs that
+    already carry an explicit ``requested_quantity`` and simply materializes them into
+    orders without equal-weight sizing or cash preallocation.
+    """
+
+    intent_normalizer: IntentNormalizer = field(default_factory=IntentNormalizer)
+
+    def build_orders(
+        self,
+        *,
+        intents: Sequence[IntentLike],
+        context: PortfolioContext,
+    ) -> tuple[Order, ...]:
+        del context
+
+        normalized = self.intent_normalizer.normalize(intents)
+        if not normalized:
+            return PortfolioBuildResult()
+
+        orders: list[Order] = []
+        order_index = 1
+        for trade_date, grouped in groupby(normalized, key=lambda item: item.trade_date):
+            for intent in grouped:
+                order_request = _resolve_signal_order_request(intent=intent, default_reason="signal_passthrough")
+                quantity = _parse_requested_quantity(intent.metadata if isinstance(intent.metadata, Mapping) else {})
+                orders.append(
+                    Order(
+                        order_id=_make_order_id(trade_date=trade_date, symbol=intent.symbol, index=order_index),
+                        trade_date=trade_date,
+                        symbol=intent.symbol,
+                        side=_resolve_signal_execution_side(intent),
+                        quantity=quantity,
+                        order_type=order_request.order_type,
+                        tif=order_request.tif,
+                        limit_price=order_request.limit_price,
+                        reason=order_request.reason,
+                        metadata={
+                            "order_sequence": order_index,
+                            "intent_score": intent.score,
+                            "requested_quantity": quantity,
+                            "source": "signal_passthrough_policy",
+                            **order_request.metadata,
+                        },
+                    )
+                )
+                order_index += 1
+
+        return PortfolioBuildResult(orders=tuple(orders))
+
+
 def _aggregate_long_positions(context: PortfolioContext) -> dict[str, float]:
     quantities: dict[str, float] = {}
     for lot in context.existing_positions:
@@ -345,6 +400,31 @@ def _resolve_signal_order_request(*, intent: SignalIntent, default_reason: str) 
         reason=reason,
         metadata=request_metadata,
     )
+
+
+def _resolve_signal_execution_side(intent: SignalIntent) -> ExecutionSide:
+    if intent.side.value == "long":
+        return ExecutionSide.BUY
+    if intent.side.value == "exit_long":
+        return ExecutionSide.SELL
+    raise InvalidEngineRequestError(
+        "SignalPassthroughPortfolioPolicy only supports long/exit_long SignalIntent inputs."
+    )
+
+
+def _parse_requested_quantity(metadata: Mapping[str, Any]) -> float:
+    value = metadata.get("requested_quantity")
+    if value is None:
+        raise InvalidEngineRequestError(
+            "SignalIntent metadata requested_quantity is required for SignalPassthroughPortfolioPolicy."
+        )
+    try:
+        quantity = float(value)
+    except (TypeError, ValueError) as exc:
+        raise InvalidEngineRequestError("SignalIntent metadata requested_quantity must be numeric.") from exc
+    if pd.isna(quantity) or quantity <= 0:
+        raise InvalidEngineRequestError("SignalIntent metadata requested_quantity must be positive.")
+    return quantity
 
 
 def _build_portfolio_rejection(

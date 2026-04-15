@@ -1892,3 +1892,15 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - trade-function DAY sell: `input_summary.requested_limit_price_count = 1`
      - trade-function DAY sell: `v2_result.rejections[0].reason_code = limit_not_reached`
    - repo-local fixed shadow harness 这轮进一步说明：只冻结 adapter-generated FOK / resting GTC 仍然不够；如果 replace-gate 不把 buy-side ask-side immediate expiry 与 sell-side bid-side single-bar expiry 也冻结下来，就会把“shared adapter path 已具备代表性 limit marketability runtime evidence”误当成已经覆盖
+
+
+### 2026-04-15 - legacy trade_function exact-order V1 bridge note
+
+- repo-local shadow V1 bridge 现新增一条最小 signal-hint -> fixed-order materialization 路径，用于 legacy trade_function exact-order runtime case。
+- 这不是把 V1 broker path 改成新的 portfolio 语义，而是继续把 V1 对照固定在 repo-local exact-order baseline 上。
+- 目前这条桥已用于：
+  - `legacy_next_open_trade_function_multi_order_cash_chain_partial_fill_parity`
+  - `legacy_next_open_trade_function_multi_order_same_day_funding_chain_divergence`
+- 因此 V1/V2 的对照边界现更清楚：
+  - V2 侧验证 real legacy adapter-generated exact-order runtime bridge；
+  - V1 侧继续提供稳定 fixed-order baseline，而不把 legacy broker equal-weight sizing 噪声重新引入 multi-order runtime diff。

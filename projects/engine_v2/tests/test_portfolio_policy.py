@@ -12,6 +12,7 @@ from engine_v2.portfolio import (
     EqualWeightSizingPolicy,
     IntentNormalizer,
     PortfolioContext,
+    SignalPassthroughPortfolioPolicy,
     TopNEqualWeightPortfolioPolicy,
     TopNRankPolicy,
 )
@@ -303,6 +304,80 @@ def test_topn_equal_weight_portfolio_policy_rejects_limit_request_without_price(
 
     with pytest.raises(InvalidEngineRequestError, match="requested_limit_price"):
         TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1).build_orders(
+            intents=intents,
+            context=_make_context(),
+        )
+
+
+def test_signal_passthrough_portfolio_policy_builds_exact_quantity_orders_from_signal_metadata() -> None:
+    intents = (
+        SignalIntent(
+            "2024-01-02",
+            "AAA.SZ",
+            IntentSide.LONG,
+            5.0,
+            metadata={
+                "requested_quantity": 8.0,
+                "requested_reason": "shadow_buy_aaa",
+            },
+        ),
+        SignalIntent(
+            "2024-01-02",
+            "BBB.SZ",
+            IntentSide.LONG,
+            4.0,
+            metadata={
+                "requested_quantity": 3.0,
+                "requested_order_type": "limit",
+                "requested_time_in_force": "day",
+                "requested_limit_price": 20.5,
+                "requested_reason": "shadow_buy_bbb",
+            },
+        ),
+        SignalIntent(
+            "2024-01-03",
+            "AAA.SZ",
+            IntentSide.EXIT_LONG,
+            1.0,
+            metadata={
+                "requested_quantity": 8.0,
+                "requested_reason": "shadow_sell_aaa",
+            },
+        ),
+    )
+
+    result = SignalPassthroughPortfolioPolicy().build_orders(
+        intents=intents,
+        context=_make_context(),
+    )
+
+    assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", "buy", 8.0),
+        ("BBB.SZ", "buy", 3.0),
+        ("AAA.SZ", "sell", 8.0),
+    ]
+    assert result.rejections == ()
+    assert result.orders[0].reason == "shadow_buy_aaa"
+    assert result.orders[0].metadata["requested_quantity"] == pytest.approx(8.0)
+    assert result.orders[0].metadata["source"] == "signal_passthrough_policy"
+    assert result.orders[1].order_type.value == "limit"
+    assert result.orders[1].tif.value == "day"
+    assert result.orders[1].limit_price == pytest.approx(20.5)
+    assert result.orders[2].reason == "shadow_sell_aaa"
+
+
+def test_signal_passthrough_portfolio_policy_requires_requested_quantity() -> None:
+    intents = (
+        SignalIntent(
+            "2024-01-02",
+            "AAA.SZ",
+            IntentSide.LONG,
+            1.0,
+        ),
+    )
+
+    with pytest.raises(InvalidEngineRequestError, match="requested_quantity"):
+        SignalPassthroughPortfolioPolicy().build_orders(
             intents=intents,
             context=_make_context(),
         )
