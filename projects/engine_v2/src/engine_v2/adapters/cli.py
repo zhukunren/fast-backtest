@@ -240,7 +240,9 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence(),
         "legacy_next_open_trade_function_bid_ask_round_trip_divergence": _case_legacy_next_open_trade_function_bid_ask_round_trip_divergence(),
         "legacy_next_open_trade_function_depth_vwap_hold_divergence": _case_legacy_next_open_trade_function_depth_vwap_hold_divergence(),
+        "legacy_next_open_trade_function_fok_insufficient_depth_divergence": _case_legacy_next_open_trade_function_fok_insufficient_depth_divergence(),
         "legacy_next_open_trade_function_hold_parity": _case_legacy_next_open_trade_function_hold_parity(),
+        "legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence": _case_legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence(),
         "legacy_next_open_trade_function_neutral_orderbook_round_trip_parity": _case_legacy_next_open_trade_function_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_trade_function_round_trip_parity": _case_legacy_next_open_trade_function_round_trip_parity(),
         "legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence(),
@@ -3995,16 +3997,25 @@ def _case_legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence()
 
 
 def _shadow_legacy_trade_function_from_hints(frame: pd.DataFrame) -> pd.DataFrame:
+    rename_map = {
+        "legacy_direction_hint": "direction",
+        "legacy_score_hint": "score",
+        "legacy_order_type_hint": "requested_order_type",
+        "legacy_time_in_force_hint": "requested_time_in_force",
+        "legacy_limit_price_hint": "requested_limit_price",
+        "legacy_reason_hint": "requested_reason",
+    }
+    columns = [
+        "trade_date",
+        "legacy_direction_hint",
+        "legacy_score_hint",
+    ]
+    columns.extend(column for column in rename_map if column.startswith("legacy_") and column in frame.columns and column not in columns)
     signals = frame.loc[
         frame["legacy_direction_hint"].astype(str).str.strip().ne(""),
-        ["trade_date", "legacy_direction_hint", "legacy_score_hint"],
+        columns,
     ].copy()
-    signals = signals.rename(
-        columns={
-            "legacy_direction_hint": "direction",
-            "legacy_score_hint": "score",
-        }
-    )
+    signals = signals.rename(columns={key: value for key, value in rename_map.items() if key in signals.columns})
     return signals.reset_index(drop=True)
 
 
@@ -4176,6 +4187,161 @@ def _case_legacy_next_open_trade_function_depth_vwap_hold_divergence() -> Shadow
             "by a real legacy trade_function adapter path: the buy should still walk multiple ask levels, price off "
             "ask-side depth, and freeze the multi-level VWAP evidence."
         ),
+    )
+
+
+def _case_legacy_next_open_trade_function_fok_insufficient_depth_divergence() -> ShadowCase:
+    frame = _build_legacy_trade_function_shadow_frame(
+        pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0],
+                "high": [10.0, 10.1],
+                "low": [10.0, 9.8],
+                "close": [10.0, 10.0],
+                "volume": [1_000.0, 10.0],
+                "direction": ["buy", ""],
+                "score": [1.0, 0.0],
+                "legacy_order_type_hint": ["market", ""],
+                "legacy_time_in_force_hint": ["fok", ""],
+                "ask_price_1": [10.0, 10.0],
+                "ask_volume_1": [1_000.0, 3.0],
+                "ask_price_2": [10.0, 10.1],
+                "ask_volume_2": [1_000.0, 1.0],
+                "bid_price_1": [10.0, 9.8],
+                "bid_volume_1": [1_000.0, 10.0],
+            }
+        )
+    )
+    return ShadowCase(
+        case_id="legacy_next_open_trade_function_fok_insufficient_depth_divergence",
+        title="Legacy next-open trade-function FOK insufficient-depth divergence",
+        description=(
+            "Single-symbol trade-function slice where raw shadow input no longer pre-writes direction rows; instead "
+            "a real legacy trade_function emits a buy signal plus minimal FOK order-intent metadata, and "
+            "LegacySignalAdapter must carry that runtime contract into the shared V2 path before V2 kills the order "
+            "on insufficient next-open ask depth while V1 still keeps the legacy fill path."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=50.0,
+        portfolio_shape="single_symbol_fok_insufficient_depth",
+        trade_pattern="fok_insufficient_depth",
+        orderbook_shape="fok_multi_level_ask_depth",
+        cash_shape="fok_full_or_kill",
+        expectation=ShadowExpectation(
+            reason_code="fok_insufficient_depth",
+            summary=(
+                "V2 should preserve the same FOK insufficient-depth intentional divergence even when the order is "
+                "requested through real legacy trade_function metadata: the buy should still expire with "
+                "fok_expired while V1 keeps the legacy fill."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="rejections[0].reason_code",
+                    comparison="equals",
+                    expected="fok_expired",
+                    explanation="The adapter-generated runtime divergence should still surface as fok_expired in V2.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.time_in_force",
+                    comparison="equals",
+                    expected="fok",
+                    explanation="The rejection must still prove that the shared path carried FOK semantics into V2.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.max_fillable_quantity",
+                    comparison="equals",
+                    expected=4.0,
+                    explanation="The runtime evidence should still show that only four shares were fillable.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="summary.fill_count",
+                    comparison="equals",
+                    expected=0,
+                    explanation="A valid FOK divergence should leave V2 with no buy fill at all.",
+                ),
+            ),
+        ),
+        frame=frame,
+        legacy_trade_function=_shadow_legacy_trade_function_from_hints,
+    )
+
+
+def _case_legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence() -> ShadowCase:
+    frame = _build_legacy_trade_function_shadow_frame(
+        pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0, 10.0],
+                "high": [10.0, 10.0, 10.0],
+                "low": [10.0, 10.0, 9.5],
+                "close": [10.0, 10.0, 9.5],
+                "volume": [1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "", ""],
+                "score": [1.0, 0.0, 0.0],
+                "legacy_order_type_hint": ["limit", "", ""],
+                "legacy_time_in_force_hint": ["gtc", "", ""],
+                "legacy_limit_price_hint": [10.0, None, None],
+                "ask_price": [10.0, 10.5, 9.5],
+                "bid_price": [10.0, 9.9, 9.3],
+                "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+            }
+        )
+    )
+    return ShadowCase(
+        case_id="legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence",
+        title="Legacy next-open trade-function limit-GTC later-bar-cross divergence",
+        description=(
+            "Single-symbol trade-function slice where raw shadow input no longer pre-writes direction rows; instead "
+            "a real legacy trade_function emits a buy signal plus minimal limit-GTC order-intent metadata, and "
+            "LegacySignalAdapter must carry the resting-order semantics into the shared V2 path before V2 waits "
+            "for the later bar that finally crosses while V1 still follows the earlier legacy fill path."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=100.0,
+        portfolio_shape="single_symbol_limit_gtc_later_bar_cross",
+        trade_pattern="limit_gtc_later_bar_cross",
+        orderbook_shape="later_bar_limit_cross",
+        cash_shape="full_fill",
+        expectation=ShadowExpectation(
+            reason_code="later_bar_gtc_limit_cross",
+            summary=(
+                "V2 should preserve the same later-bar limit-GTC intentional divergence even when the order is "
+                "requested through real legacy trade_function metadata: the order should still rest through the "
+                "middle bar and fill only once the later bar crosses the limit."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="fills[0].trade_date",
+                    comparison="equals",
+                    expected="2024-01-04",
+                    explanation="The adapter-generated GTC order should still fill only on the later crossing bar.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.is_resting_order",
+                    comparison="equals",
+                    expected=True,
+                    explanation="The later fill must still come from a resting GTC order.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].metadata.execution_attempt_count",
+                    comparison="equals",
+                    expected=2,
+                    explanation="The shared path should still prove that the order was attempted across two bars.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="fills[0].price",
+                    comparison="equals",
+                    expected=9.5,
+                    explanation="The execution price should still come from the later bar that finally crosses.",
+                ),
+            ),
+        ),
+        frame=frame,
+        legacy_trade_function=_shadow_legacy_trade_function_from_hints,
     )
 
 
@@ -7210,6 +7376,7 @@ def _case_legacy_next_open_limit_ioc_sell_not_marketable_divergence() -> ShadowC
 
 def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path) -> dict[str, Any]:
     normalized = _normalize_shadow_frame(case.frame)
+    intents = _build_shadow_intents(case)
     effective_signal_df = _build_shadow_signal_df(case)
     dates = normalized["trade_date"]
     gtc_order_count = sum(1 for order in case.fixed_orders if order.tif is TimeInForce.GTC)
@@ -7226,6 +7393,22 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
     replace_request_count = sum(1 for order in case.fixed_orders if order.replace_target_order_id is not None)
     modify_request_count = sum(1 for order in case.fixed_orders if order.modify_target_order_id is not None)
     raw_signal_count = int(normalized["direction"].astype(str).str.strip().ne("").sum())
+    requested_order_type_counts: Counter[str] = Counter()
+    requested_time_in_force_counts: Counter[str] = Counter()
+    requested_limit_price_count = 0
+    for intent in intents:
+        metadata = getattr(intent, "metadata", {})
+        if not isinstance(metadata, Mapping):
+            continue
+        requested_order_type = str(metadata.get("requested_order_type") or "").strip().lower()
+        if requested_order_type:
+            requested_order_type_counts[requested_order_type] += 1
+        requested_time_in_force = str(metadata.get("requested_time_in_force") or "").strip().lower()
+        if requested_time_in_force:
+            requested_time_in_force_counts[requested_time_in_force] += 1
+        requested_limit_price = metadata.get("requested_limit_price")
+        if requested_limit_price is not None and not pd.isna(requested_limit_price):
+            requested_limit_price_count += 1
     return {
         "case_id": case.case_id,
         "title": case.title,
@@ -7254,6 +7437,15 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
             "row_count": int(len(normalized)),
             "raw_signal_count": int(raw_signal_count),
             "signal_count": int(len(effective_signal_df)),
+            "requested_order_type_counts": {
+                key: int(requested_order_type_counts[key])
+                for key in sorted(requested_order_type_counts, key=str.casefold)
+            },
+            "requested_time_in_force_counts": {
+                key: int(requested_time_in_force_counts[key])
+                for key in sorted(requested_time_in_force_counts, key=str.casefold)
+            },
+            "requested_limit_price_count": int(requested_limit_price_count),
             "start_date": str(dates.min().date()),
             "end_date": str(dates.max().date()),
             "directions": tuple(str(value).strip().lower() for value in effective_signal_df["direction"].tolist()),
@@ -7342,6 +7534,16 @@ def _build_shadow_signal_adapter(case: ShadowCase) -> LegacySignalAdapter:
     )
 
 
+def _build_shadow_intents(case: ShadowCase) -> tuple[Any, ...]:
+    if case.uses_fixed_orders:
+        return ()
+    adapter = _build_shadow_signal_adapter(case)
+    return adapter.generate_intents(
+        run_spec=_build_shadow_run_spec(case),
+        market_data=_build_shadow_market_data(case),
+    )
+
+
 def _resolve_shadow_signal_direction(intent: Any) -> str:
     metadata = getattr(intent, "metadata", {})
     if isinstance(metadata, Mapping):
@@ -7365,11 +7567,7 @@ def _build_shadow_signal_df(case: ShadowCase) -> pd.DataFrame:
     if case.uses_fixed_orders:
         return pd.DataFrame(columns=["trade_date", "stock_code", "direction", "score"])
 
-    adapter = _build_shadow_signal_adapter(case)
-    intents = adapter.generate_intents(
-        run_spec=_build_shadow_run_spec(case),
-        market_data=_build_shadow_market_data(case),
-    )
+    intents = _build_shadow_intents(case)
     signal_rows = [
         {
             "trade_date": pd.Timestamp(intent.trade_date),

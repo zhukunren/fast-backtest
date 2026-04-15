@@ -1842,3 +1842,30 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - rank-competition parity: `v2_result.summary.end_equity = 1200.0`
    - repo-local fixed shadow harness 这轮继续复用 `_case_legacy_next_open_round_trip()`、`_case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity()` 与 `_clone_shadow_case_with_legacy_trade_function_input(...)`，说明 shared legacy adapter clone path 现已把 remaining non-fixed open-only parity base case 一起收口到 fixed evidence
    - 这轮进一步说明：只冻结 hold / neutral bid-ask / same-day proceeds 这组 adapter-generated benign surface 仍然不够；如果 replace-gate 不把 single-symbol open-only round-trip 与 multi-symbol rank-competition round-trip 也冻结下来，就会把“remaining non-fixed open-only parity base case 都稳定”误当成已经覆盖
+
+
+
+79. **fixed shadow legacy trade_function order-intent runtime bridge follow-up（本轮完成）**
+   - fixed shadow cases 现已从 86 个扩到 88 个，新增：
+     - `legacy_next_open_trade_function_fok_insufficient_depth_divergence`
+     - `legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence`
+   - signal-driven shared path 这轮已补最小 order intent bridge：
+     - `SignalIntent.metadata["requested_order_type"]`
+     - `SignalIntent.metadata["requested_time_in_force"]`
+     - `SignalIntent.metadata["requested_limit_price"]`
+   - 新 case 现会稳定冻结：
+     - trade-function FOK: `input_summary.signal_input_mode = legacy_trade_function`
+     - trade-function FOK: `input_summary.raw_signal_count = 0`
+     - trade-function FOK: `input_summary.signal_count = 1`
+     - trade-function FOK: `input_summary.requested_order_type_counts = {"market": 1}`
+     - trade-function FOK: `input_summary.requested_time_in_force_counts = {"fok": 1}`
+     - trade-function FOK: `v2_result.rejections[0].reason_code = fok_expired`
+     - trade-function GTC: `input_summary.signal_input_mode = legacy_trade_function`
+     - trade-function GTC: `input_summary.raw_signal_count = 0`
+     - trade-function GTC: `input_summary.signal_count = 1`
+     - trade-function GTC: `input_summary.requested_order_type_counts = {"limit": 1}`
+     - trade-function GTC: `input_summary.requested_time_in_force_counts = {"gtc": 1}`
+     - trade-function GTC: `input_summary.requested_limit_price_count = 1`
+     - trade-function GTC: `v2_result.fills[0].trade_date = 2024-01-04`
+     - trade-function GTC: `v2_result.fills[0].metadata.is_resting_order = True`
+   - repo-local fixed shadow harness 这轮进一步说明：如果 shared adapter path 只能重建 `direction/score`，那 FOK / resting GTC 这类 runtime branch 仍只能退回 `fixed_orders`；只有把最小 order-intent bridge 接通，replace-gate 才开始具备“adapter-generated 输入是否也能稳定携带 `order_type / time_in_force / limit_price`”这层证据

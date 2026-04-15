@@ -4654,3 +4654,57 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只是“真实 legacy adapter 输入下已有若干 benign parity surface 稳定”，而是已经把 remaining non-fixed open-only parity base case 收口为 fixed evidence
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；在 non-fixed open-only parity closure 已完成后，后续如继续补 fixed shadow，应回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复 open-only benign 变体
+
+
+
+### 2026-04-15 - shadow legacy trade_function order-intent runtime bridge follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 86 个 case 扩到 88 个 case，新增：
+  - `legacy_next_open_trade_function_fok_insufficient_depth_divergence`
+  - `legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence`
+- signal-driven shared path 这轮已补最小 order intent bridge：
+  - `SignalIntent.metadata["requested_order_type"]`
+  - `SignalIntent.metadata["requested_time_in_force"]`
+  - `SignalIntent.metadata["requested_limit_price"]`
+- `projects/engine_v2/src/engine_v2/portfolio/order_builder.py` 现会把上述 metadata override 落到真实 `Order.order_type` / `Order.tif` / `Order.limit_price`
+- `projects/engine_v2/src/engine_v2/adapters/cli.py` 现会把 legacy hint path 的：
+  - `legacy_order_type_hint`
+  - `legacy_time_in_force_hint`
+  - `legacy_limit_price_hint`
+  映射成 shared adapter path 可消费的最小 order intent metadata
+- 新 case 现稳定冻结：
+  - adapter-generated FOK runtime：`requested_order_type_counts = {"market": 1}`、`requested_time_in_force_counts = {"fok": 1}`、V1 保留 `buy 5 @ 10.0`、V2 `fok_expired`
+  - adapter-generated resting GTC runtime：`requested_order_type_counts = {"limit": 1}`、`requested_time_in_force_counts = {"gtc": 1}`、`requested_limit_price_count = 1`、V1 于 `2024-01-03` 买入、V2 于 `2024-01-04` 以 `9.5` later-bar cross 成交
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 88`
+  - `comparison_type_counts.expected_parity = 47`
+  - `comparison_type_counts.intentional_divergence = 41`
+  - `intentional_divergence_reason_counts.fok_insufficient_depth = 2`
+  - `intentional_divergence_reason_counts.later_bar_gtc_limit_cross = 2`
+  - `coverage_counts.cash_shape.fok_full_or_kill = 2`
+  - `coverage_counts.cash_shape.full_fill = 60`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_portfolio_policy.py -q --basetemp projects/engine_v2/manual_pytest_order_intent_policy -p no:cacheprovider
+python -m pytest projects/engine_v2/tests/test_legacy_signal_adapter.py -q --basetemp projects/engine_v2/manual_pytest_order_intent_adapter -p no:cacheprovider
+python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs_order_intent -p no:cacheprovider
+$env:PYTHONPATH=(Resolve-Path "projects/engine_v2/src").Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_order_intent_runtime
+python -  # direct harness，顺序执行 registry / 新增两条 case / suite manifest 断言
+```
+
+- `python -m pytest projects/engine_v2/tests/test_portfolio_policy.py -q --basetemp projects/engine_v2/manual_pytest_order_intent_policy -p no:cacheprovider` -> `9 passed in 1.05s`
+- `python -m pytest projects/engine_v2/tests/test_legacy_signal_adapter.py -q --basetemp projects/engine_v2/manual_pytest_order_intent_adapter -p no:cacheprovider` -> `3 passed in 1.00s`
+- `python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs_order_intent -p no:cacheprovider` -> `3 passed in 0.10s`
+- `python -` direct harness -> `4 targeted validation calls passed`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_order_intent_runtime` -> `case_count=88`、`comparison_status_counts.verified=88`、`comparison_type_counts.expected_parity=47`、`comparison_type_counts.intentional_divergence=41`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+
+**当前判断**
+
+- fixed shadow 现已不再只是“真实 legacy adapter 输入下能否稳定重建 direction/score”，也开始冻结“真实 legacy adapter 输入下最小 order-intent runtime 语义能否稳定传导”
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；在 adapter-generated order-intent runtime bridge 已补通后，后续如继续补 fixed shadow，应回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是机械补 IOC / DAY 全矩阵变体

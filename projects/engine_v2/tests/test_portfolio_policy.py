@@ -225,3 +225,84 @@ def test_topn_equal_weight_portfolio_policy_applies_margin_buffer_to_initial_siz
     assert [(order.symbol, order.quantity) for order in result.orders] == [("AAA.SZ", 17.0)]
     assert result.rejections == ()
     assert result.orders[0].metadata["reserved_cash"] == pytest.approx(170.0)
+
+
+def test_topn_equal_weight_portfolio_policy_applies_limit_gtc_request_metadata() -> None:
+    intents = (
+        SignalIntent(
+            "2024-01-02",
+            "AAA.SZ",
+            IntentSide.LONG,
+            2.0,
+            metadata={
+                "requested_order_type": "limit",
+                "requested_time_in_force": "gtc",
+                "requested_limit_price": 10.5,
+                "requested_reason": "shadow_limit_gtc",
+            },
+        ),
+    )
+
+    result = TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1).build_orders(
+        intents=intents,
+        context=_make_context(),
+    )
+
+    assert len(result.orders) == 1
+    order = result.orders[0]
+    assert order.order_type.value == "limit"
+    assert order.tif.value == "gtc"
+    assert order.limit_price == pytest.approx(10.5)
+    assert order.reason == "shadow_limit_gtc"
+    assert order.metadata["requested_order_type"] == "limit"
+    assert order.metadata["requested_time_in_force"] == "gtc"
+    assert order.metadata["requested_limit_price"] == pytest.approx(10.5)
+
+
+def test_topn_equal_weight_portfolio_policy_applies_market_fok_request_metadata() -> None:
+    intents = (
+        SignalIntent(
+            "2024-01-02",
+            "AAA.SZ",
+            IntentSide.LONG,
+            2.0,
+            metadata={
+                "requested_order_type": "market",
+                "requested_time_in_force": "fok",
+            },
+        ),
+    )
+
+    result = TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1).build_orders(
+        intents=intents,
+        context=_make_context(),
+    )
+
+    assert len(result.orders) == 1
+    order = result.orders[0]
+    assert order.order_type.value == "market"
+    assert order.tif.value == "fok"
+    assert order.limit_price is None
+    assert order.metadata["requested_order_type"] == "market"
+    assert order.metadata["requested_time_in_force"] == "fok"
+
+
+def test_topn_equal_weight_portfolio_policy_rejects_limit_request_without_price() -> None:
+    intents = (
+        SignalIntent(
+            "2024-01-02",
+            "AAA.SZ",
+            IntentSide.LONG,
+            2.0,
+            metadata={
+                "requested_order_type": "limit",
+                "requested_time_in_force": "gtc",
+            },
+        ),
+    )
+
+    with pytest.raises(InvalidEngineRequestError, match="requested_limit_price"):
+        TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1).build_orders(
+            intents=intents,
+            context=_make_context(),
+        )

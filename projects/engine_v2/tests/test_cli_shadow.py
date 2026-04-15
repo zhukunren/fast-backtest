@@ -97,7 +97,9 @@ def test_shadow_case_registry_is_stable() -> None:
         "legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence",
         "legacy_next_open_trade_function_bid_ask_round_trip_divergence",
         "legacy_next_open_trade_function_depth_vwap_hold_divergence",
+        "legacy_next_open_trade_function_fok_insufficient_depth_divergence",
         "legacy_next_open_trade_function_hold_parity",
+        "legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence",
         "legacy_next_open_trade_function_neutral_orderbook_round_trip_parity",
         "legacy_next_open_trade_function_round_trip_parity",
         "legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence",
@@ -180,31 +182,31 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
 
     assert artifacts.case_ids == list_shadow_case_ids()
     assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
-    assert manifest["summary"]["case_count"] == 86
+    assert manifest["summary"]["case_count"] == 88
     assert manifest["summary"]["case_status_counts"] == {
         "expected_parity_verified": 47,
-        "intentional_divergence_verified": 39,
+        "intentional_divergence_verified": 41,
     }
     assert manifest["summary"]["comparison_status_counts"] == {
-        "verified": 86,
+        "verified": 88,
     }
     assert manifest["summary"]["comparison_type_counts"] == {
         "expected_parity": 47,
-        "intentional_divergence": 39,
+        "intentional_divergence": 41,
     }
     assert manifest["summary"]["intentional_divergence_status_counts"] == {
         "not_applicable": 47,
-        "verified": 39,
+        "verified": 41,
     }
     assert manifest["summary"]["intentional_divergence_reason_counts"] == {
         "ask_spread_cash_limit": 2,
         "bid_ask_round_trip_spread": 2,
         "day_buy_limit_not_marketable": 1,
         "day_sell_limit_not_marketable": 1,
-        "fok_insufficient_depth": 1,
+        "fok_insufficient_depth": 2,
         "ioc_buy_limit_not_marketable": 1,
         "ioc_sell_limit_not_marketable": 1,
-        "later_bar_gtc_limit_cross": 1,
+        "later_bar_gtc_limit_cross": 2,
         "open_only_volume_cap": 2,
         "orderbook_depth_vwap": 2,
         "run_end_pending_proceeds_carry": 1,
@@ -233,7 +235,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "multi_symbol_topn_rotation": 14,
         "multi_symbol_topn_same_day_funding_chain": 2,
         "single_symbol": 22,
-        "single_symbol_fok_insufficient_depth": 1,
+        "single_symbol_fok_insufficient_depth": 2,
         "single_symbol_gtc_cancel_ack": 1,
         "single_symbol_gtc_modify_ack": 1,
         "single_symbol_gtc_modify_replace_cancel_same_day": 1,
@@ -270,7 +272,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "single_symbol_gtc_stale_modify_ignore": 1,
         "single_symbol_limit_day_buy_not_marketable": 1,
         "single_symbol_limit_day_sell_not_marketable": 1,
-        "single_symbol_limit_gtc_later_bar_cross": 1,
+        "single_symbol_limit_gtc_later_bar_cross": 2,
         "single_symbol_limit_ioc_buy_not_marketable": 1,
         "single_symbol_limit_ioc_sell_not_marketable": 1,
         "single_symbol_pending_proceeds_run_end": 1,
@@ -280,7 +282,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert manifest["summary"]["coverage_counts"]["trade_pattern"] == {
         "limit_day_buy_not_marketable": 1,
         "limit_day_sell_not_marketable": 1,
-        "fok_insufficient_depth": 1,
+        "fok_insufficient_depth": 2,
         "gtc_cancel_ack": 1,
         "gtc_modify_in_place": 1,
         "gtc_modify_replace_cancel_same_day": 1,
@@ -316,7 +318,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "gtc_stale_competing_replace_ignored": 1,
         "gtc_stale_modify_ignored": 1,
         "hold": 12,
-        "limit_gtc_later_bar_cross": 1,
+        "limit_gtc_later_bar_cross": 2,
         "limit_ioc_buy_not_marketable": 1,
         "limit_ioc_sell_not_marketable": 1,
         "round_trip": 17,
@@ -334,8 +336,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert manifest["summary"]["coverage_counts"]["cash_shape"] == {
         "cash_limit_partial_fill": 2,
         "day_single_bar_expiry": 2,
-        "fok_full_or_kill": 1,
-        "full_fill": 59,
+        "fok_full_or_kill": 2,
+        "full_fill": 60,
         "ioc_immediate_cancel": 2,
         "run_end_pending_proceeds_carry": 1,
         "same_day_cash_chain_partial_fill": 1,
@@ -355,10 +357,10 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "bid_ask_spread": 2,
         "day_ask_above_limit": 1,
         "day_bid_below_limit": 1,
-        "fok_multi_level_ask_depth": 1,
+        "fok_multi_level_ask_depth": 2,
         "ioc_ask_above_limit": 1,
         "ioc_bid_below_limit": 1,
-        "later_bar_limit_cross": 1,
+        "later_bar_limit_cross": 2,
         "multi_level_ask_depth_vwap": 2,
         "neutral_bid_ask": 2,
         "open_only": 53,
@@ -4410,6 +4412,44 @@ def test_fok_insufficient_depth_divergence_freezes_runtime_rejection_without_cur
     assert diff["sections"]["rejections"]["category"] == "intentional_divergence"
 
 
+def test_trade_function_fok_insufficient_depth_divergence_freezes_adapter_generated_runtime_rejection(tmp_path) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_trade_function_fok_insufficient_depth_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"]["status"] == "verified"
+    assert manifest["input_summary"]["uses_fixed_orders"] is False
+    assert manifest["input_summary"]["signal_input_mode"] == "legacy_trade_function"
+    assert manifest["input_summary"]["raw_signal_count"] == 0
+    assert manifest["input_summary"]["signal_count"] == 1
+    assert manifest["input_summary"]["requested_order_type_counts"] == {"market": 1}
+    assert manifest["input_summary"]["requested_time_in_force_counts"] == {"fok": 1}
+    assert manifest["input_summary"]["requested_limit_price_count"] == 0
+    assert len(v1_result["fills"]) == 1
+    assert v1_result["fills"][0]["quantity"] == 5.0
+    assert v2_result["fills"] == []
+    assert len(v2_result["rejections"]) == 1
+    assert v2_result["orders"][0]["order_type"] == "market"
+    assert v2_result["orders"][0]["tif"] == "fok"
+    assert v2_result["rejections"][0]["reason_code"] == "fok_expired"
+    assert v2_result["rejections"][0]["metadata"]["time_in_force"] == "fok"
+    assert v2_result["rejections"][0]["metadata"]["max_fillable_quantity"] == pytest.approx(4.0)
+    assert diff["sections"]["summary"]["category"] == "intentional_divergence"
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["curve"]["category"] == "intentional_divergence"
+    assert diff["sections"]["curve"]["status"] == "match"
+    assert diff["sections"]["fills"]["category"] == "intentional_divergence"
+    assert diff["sections"]["rejections"]["category"] == "intentional_divergence"
+
+
 def test_limit_gtc_later_bar_cross_divergence_freezes_resting_runtime_evidence(tmp_path) -> None:
     artifacts = run_shadow_case(
         case_id="legacy_next_open_limit_gtc_later_bar_cross_divergence",
@@ -4427,6 +4467,49 @@ def test_limit_gtc_later_bar_cross_divergence_freezes_resting_runtime_evidence(t
     assert len(v2_result["fills"]) == 1
     assert v1_result["fills"][0]["trade_date"] == "2024-01-03"
     assert v2_result["fills"][0]["trade_date"] == "2024-01-04"
+    assert v1_result["fills"][0]["price"] == pytest.approx(10.0)
+    assert v2_result["fills"][0]["price"] == pytest.approx(9.5)
+    assert v2_result["fills"][0]["metadata"]["is_resting_order"] is True
+    assert v2_result["fills"][0]["metadata"]["execution_attempt_count"] == 2
+    assert v2_result["fills"][0]["metadata"]["reference_price_source"] == "ask_price"
+    assert diff["sections"]["summary"]["category"] == "intentional_divergence"
+    assert diff["sections"]["summary"]["status"] == "different"
+    assert diff["sections"]["curve"]["category"] == "intentional_divergence"
+    assert diff["sections"]["curve"]["status"] == "different"
+    assert diff["sections"]["fills"]["category"] == "intentional_divergence"
+    assert diff["sections"]["orders"]["category"] == "intentional_divergence"
+
+
+def test_trade_function_limit_gtc_later_bar_cross_divergence_freezes_adapter_generated_resting_runtime_evidence(
+    tmp_path,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"]["status"] == "verified"
+    assert manifest["input_summary"]["uses_fixed_orders"] is False
+    assert manifest["input_summary"]["signal_input_mode"] == "legacy_trade_function"
+    assert manifest["input_summary"]["raw_signal_count"] == 0
+    assert manifest["input_summary"]["signal_count"] == 1
+    assert manifest["input_summary"]["requested_order_type_counts"] == {"limit": 1}
+    assert manifest["input_summary"]["requested_time_in_force_counts"] == {"gtc": 1}
+    assert manifest["input_summary"]["requested_limit_price_count"] == 1
+    assert len(v1_result["fills"]) == 1
+    assert len(v2_result["fills"]) == 1
+    assert v1_result["fills"][0]["trade_date"] == "2024-01-03"
+    assert v2_result["fills"][0]["trade_date"] == "2024-01-04"
+    assert v2_result["orders"][0]["order_type"] == "limit"
+    assert v2_result["orders"][0]["tif"] == "gtc"
+    assert v2_result["orders"][0]["limit_price"] == pytest.approx(10.0)
     assert v1_result["fills"][0]["price"] == pytest.approx(10.0)
     assert v2_result["fills"][0]["price"] == pytest.approx(9.5)
     assert v2_result["fills"][0]["metadata"]["is_resting_order"] is True

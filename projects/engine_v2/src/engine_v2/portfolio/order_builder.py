@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from itertools import groupby
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 
 import pandas as pd
 
 from engine_v2.api.errors import InvalidEngineRequestError
-from engine_v2.domain.enums import ExecutionSide, ExecutionTiming, PositionSide
+from engine_v2.domain.enums import ExecutionSide, ExecutionTiming, OrderType, PositionSide, TimeInForce
 from engine_v2.domain.intents import IntentLike, SignalIntent
 from engine_v2.domain.orders import Order
 from engine_v2.domain.rejections import OrderRejection
@@ -82,6 +82,7 @@ class TopNEqualWeightPortfolioPolicy:
                 quantity = position_qty.get(intent.symbol, 0.0)
                 if quantity <= 0:
                     continue
+                order_request = _resolve_signal_order_request(intent=intent, default_reason="signal_exit")
                 reference_price = self._lookup_price_proxy(
                     symbol=intent.symbol,
                     trade_date=trade_date,
@@ -98,13 +99,17 @@ class TopNEqualWeightPortfolioPolicy:
                         symbol=intent.symbol,
                         side=ExecutionSide.SELL,
                         quantity=quantity,
-                        reason="signal_exit",
+                        order_type=order_request.order_type,
+                        tif=order_request.tif,
+                        limit_price=order_request.limit_price,
+                        reason=order_request.reason,
                         metadata={
                             "order_sequence": order_index,
                             "intent_score": intent.score,
                             "price_proxy": reference_price,
                             "price_proxy_timing": self._proxy_timing(context=context),
                             "source": "topn_equal_weight_policy",
+                            **order_request.metadata,
                         },
                     )
                 )
@@ -117,6 +122,7 @@ class TopNEqualWeightPortfolioPolicy:
             start_cash = available_cash
             weights = self.sizing_policy.allocate(selected)
             for intent in selected:
+                order_request = _resolve_signal_order_request(intent=intent, default_reason="top_n_entry")
                 reference_price = self._lookup_price_proxy(
                     symbol=intent.symbol,
                     trade_date=trade_date,
@@ -194,7 +200,10 @@ class TopNEqualWeightPortfolioPolicy:
                         symbol=intent.symbol,
                         side=ExecutionSide.BUY,
                         quantity=quantity,
-                        reason="top_n_entry",
+                        order_type=order_request.order_type,
+                        tif=order_request.tif,
+                        limit_price=order_request.limit_price,
+                        reason=order_request.reason,
                         metadata={
                             "order_sequence": order_index,
                             "intent_score": intent.score,
@@ -204,6 +213,7 @@ class TopNEqualWeightPortfolioPolicy:
                             "reserved_cash": estimated_cash_cost,
                             "estimated_cash_cost": estimated_cash_cost,
                             "source": "topn_equal_weight_policy",
+                            **order_request.metadata,
                         },
                     )
                 )
@@ -284,6 +294,59 @@ def _make_order_id(*, trade_date: str, symbol: str, index: int) -> str:
     return f"{trade_date}:{symbol}:{index:04d}"
 
 
+@dataclass(frozen=True, slots=True)
+class _SignalOrderRequest:
+    order_type: OrderType
+    tif: TimeInForce
+    limit_price: float | None
+    reason: str
+    metadata: Mapping[str, Any]
+
+
+def _resolve_signal_order_request(*, intent: SignalIntent, default_reason: str) -> _SignalOrderRequest:
+    metadata = intent.metadata if isinstance(intent.metadata, Mapping) else {}
+    requested_order_type = _parse_requested_order_type(metadata.get("requested_order_type"))
+    requested_tif = _parse_requested_time_in_force(metadata.get("requested_time_in_force"))
+    requested_limit_price = _parse_requested_limit_price(metadata.get("requested_limit_price"))
+    requested_reason = _parse_requested_reason(metadata.get("requested_reason"))
+
+    order_type = requested_order_type or OrderType.MARKET
+    tif = requested_tif or TimeInForce.DAY
+    limit_price = requested_limit_price
+    reason = requested_reason or default_reason
+
+    if order_type is OrderType.LIMIT and limit_price is None:
+        raise InvalidEngineRequestError(
+            "SignalIntent metadata requested_order_type=limit requires requested_limit_price."
+        )
+    if order_type is not OrderType.LIMIT and limit_price is not None:
+        raise InvalidEngineRequestError(
+            "SignalIntent metadata requested_limit_price is only valid when requested_order_type=limit."
+        )
+    if tif is TimeInForce.GTC and order_type is not OrderType.LIMIT:
+        raise InvalidEngineRequestError(
+            "SignalIntent metadata requested_time_in_force=gtc requires requested_order_type=limit."
+        )
+
+    request_metadata: dict[str, Any] = {}
+    if requested_order_type is not None:
+        request_metadata["requested_order_type"] = requested_order_type.value
+    if requested_tif is not None:
+        request_metadata["requested_time_in_force"] = requested_tif.value
+    if requested_limit_price is not None:
+        request_metadata["requested_limit_price"] = requested_limit_price
+    if requested_reason is not None:
+        request_metadata["requested_reason"] = requested_reason
+
+    return _SignalOrderRequest(
+        order_type=order_type,
+        tif=tif,
+        limit_price=limit_price,
+        reason=reason,
+        metadata=request_metadata,
+    )
+
+
 def _build_portfolio_rejection(
     *,
     order_id: str,
@@ -316,6 +379,71 @@ def _coerce_positive_price(*, price: object, symbol: str, column: str) -> float:
     if pd.isna(numeric) or numeric <= 0:
         raise InvalidEngineRequestError(f"Price proxy {column!r} for symbol={symbol!r} must be positive.")
     return numeric
+
+
+def _parse_requested_order_type(value: object) -> OrderType | None:
+    text = _optional_lower_text(value)
+    if text is None:
+        return None
+    if text == OrderType.MARKET.value:
+        return OrderType.MARKET
+    if text == OrderType.LIMIT.value:
+        return OrderType.LIMIT
+    raise InvalidEngineRequestError(
+        "SignalIntent metadata requested_order_type must be one of: market, limit."
+    )
+
+
+def _parse_requested_time_in_force(value: object) -> TimeInForce | None:
+    text = _optional_lower_text(value)
+    if text is None:
+        return None
+    for tif in TimeInForce:
+        if text == tif.value:
+            return tif
+    raise InvalidEngineRequestError(
+        "SignalIntent metadata requested_time_in_force must be one of: day, ioc, fok, gtc."
+    )
+
+
+def _parse_requested_limit_price(value: object) -> float | None:
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except TypeError:
+        pass
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError) as exc:
+        raise InvalidEngineRequestError(
+            "SignalIntent metadata requested_limit_price must be numeric."
+        ) from exc
+    if numeric <= 0:
+        raise InvalidEngineRequestError(
+            "SignalIntent metadata requested_limit_price must be positive."
+        )
+    return numeric
+
+
+def _parse_requested_reason(value: object) -> str | None:
+    text = _optional_lower_text(value, normalize_case=False)
+    return text
+
+
+def _optional_lower_text(value: object, *, normalize_case: bool = True) -> str | None:
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except TypeError:
+        pass
+    text = str(value).strip()
+    if not text:
+        return None
+    return text.lower() if normalize_case else text
 
 
 __all__ = ["TopNEqualWeightPortfolioPolicy"]

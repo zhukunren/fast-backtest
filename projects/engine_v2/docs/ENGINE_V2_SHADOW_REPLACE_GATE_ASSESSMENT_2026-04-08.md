@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 86-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 88-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -29,9 +29,9 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 86`
+- `case_count = 88`
 - `expected_parity = 47`
-- `intentional_divergence = 39`
+- `intentional_divergence = 41`
 
 ### 2.1 parity 已覆盖
 
@@ -128,6 +128,8 @@
 - legacy trade_function adapter-generated multi-symbol same-day proceeds round-trip parity
 - legacy trade_function adapter-generated single-symbol open-only round-trip parity
 - legacy trade_function adapter-generated multi-symbol rank-competition round-trip parity
+- legacy trade_function adapter-generated FOK insufficient-depth expiry
+- legacy trade_function adapter-generated later-bar GTC resting-limit cross
 - `FOK` insufficient-depth full-or-kill expiry
 - later-bar `GTC` resting-limit cross
 
@@ -150,6 +152,7 @@
 - single-symbol legacy `trade_function(df)` shadow case 现不再错误退回 raw-frame single-stock bridge，也不再被粗暴改写成 broker `next_open` 卖出语义；当前边界已收口为：single-symbol legacy trade_function 先重建 effective signal，再保留旧单标的 `backtest_results(..., sell_timing="signal_close")` 语义，而 multi-symbol legacy trade_function 继续走 broker bridge
 - shared adapter-generated signal path 现也已在 benign surface 上冻结 3 条 fixed evidence：single-symbol hold、neutral bid/ask round-trip 与 multi-symbol same-day proceeds round-trip 都能在 raw frame 不再预写 `direction/score` 时继续保持 parity
 - shared adapter-generated signal path 现也已把 remaining non-fixed open-only parity base case 收口为 fixed evidence：single-symbol open-only round-trip 与 multi-symbol rank-competition round-trip 也都能在 raw frame 不再预写 `direction/score` 时继续保持 parity
+- shared adapter-generated signal path 现也已把最小 order intent runtime bridge 接通：legacy `trade_function(df)` 输出除 `direction/score` 之外，也能把 `requested_order_type / requested_time_in_force / requested_limit_price` 带入 V2 订单层，因此 adapter-generated FOK 与 resting GTC runtime branch 不再只能靠 `fixed_orders` 覆盖
 
 因此 current shadow diff 已经不再停留在 summary/curve-only，而是具备最小 broker-fact + control-runtime 级比较能力。
 
@@ -405,7 +408,7 @@
 
 1. 继续保持 `Phase 4` deferred
 2. fixed shadow 后续优先只补真正新增 blind spot 的 case，而不是继续机械扩 case 数量
-3. 当前 fixed shadow 已扩到 86 个 case（47 expected-parity / 39 intentional-divergence）；除了既有 blind-spot divergence 与部分 benign surface 之外，suite 现也正式冻结了 legacy `trade_function(df)` adapter-generated single-symbol open-only round-trip parity 与 multi-symbol rank-competition round-trip parity，因此 non-fixed open-only parity base case 已全部具备 adapter-generated fixed evidence；后续如继续补 fixed shadow，应回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap。
+3. 当前 fixed shadow 已扩到 88 个 case（47 expected-parity / 41 intentional-divergence）；除了既有 blind-spot divergence、部分 benign surface 与 non-fixed open-only parity closure 之外，suite 现也正式冻结了 legacy `trade_function(df)` adapter-generated FOK insufficient-depth 与 later-bar GTC resting-limit cross 两条 order-intent runtime evidence，因此 adapter-generated 输入已不再只能证明 direction/score rebuild，而开始具备最小 order-intent runtime 传导证据；后续如继续补 fixed shadow，应回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap。
 4. 当前不要急着把 `ledger.cash` 提升为 suite-wide expected-parity 合同；这轮 assessment 已显示多条 round-trip parity slice 不仅会在 run-end proceeds carry 上分叉，也会在 portfolio-level settlement-lag carry 的中间 ledger rows 上分叉，而后续又可能在 settlement 日重新收敛，更高收益的顺序仍是先把最小 cash-runtime divergence / convergence 路径冻成 fixed evidence，再决定哪些 cash 字段值得全局进入 parity contract
 5. 在 fixed shadow 边界足够清晰后，再决定是否写更正式的 adapter gate / rollout gate 文档
 
