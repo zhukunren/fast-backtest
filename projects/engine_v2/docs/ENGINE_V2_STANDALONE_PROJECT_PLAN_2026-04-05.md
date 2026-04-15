@@ -4787,3 +4787,34 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - 直接 `run_shadow_case(...)` 验证 2 个新 case -> 均 `unexpected_diff_count = 0`
   - `run_shadow_suite(engine_mode='v2_shadow')` -> `case_count=92`、`expected_parity=48`、`intentional_divergence=44`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
 - 当前更高收益的后续顺序仍不变：继续优先寻找更一般 runtime / portfolio blind spot 或真实 shadow diff 暴露的新 contract gap，而不是机械补充 order-intent matrix。
+
+
+### 2026-04-15 - shadow legacy trade_function exact-order funding-source runtime follow-up
+
+- fixed shadow registry 现从 92 个 case 扩到 94 个 case，新增：
+  - `legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence`
+  - `legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence`
+- shadow CLI 现可把 policy-generated base case 先 materialize 成真实 order stream，再把 `requested_quantity / requested_order_sequence / requested_order_type / requested_time_in_force / requested_reason` 反向注入 legacy hint frame。
+- `SignalPassthroughPortfolioPolicy` 现会按 `requested_order_sequence` 排序，并把该字段保留进 order metadata，因此 exact-order adapter path 不再只证明 quantity continuity，也开始证明 order emission ordering continuity。
+- 新增 adapter-generated exact-order funding-source runtime 证据：
+  - pending-bucket-order case 现稳定冻结 `requested_quantity_count = 6`、`requested_order_sequence_count = 6`、`portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`，以及 CCC buy 前 `pending_proceeds_before = 1090.0`、买后 `pending_proceeds_after = 90.0`
+  - settled-cash-precedence case 现稳定冻结 `requested_quantity_count = 6`、`requested_order_sequence_count = 6`、`portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`，以及 CCC buy 前 `settled_cash_before = 100.0`、`pending_proceeds_before = 990.0`、买后 `pending_proceeds_after = 490.0`
+- suite summary 现更新为：
+  - `case_count = 94`
+  - `comparison_type_counts.expected_parity = 48`
+  - `comparison_type_counts.intentional_divergence = 46`
+  - `intentional_divergence_reason_counts.same_day_proceeds_pending_bucket_order = 3`
+  - `intentional_divergence_reason_counts.same_day_proceeds_partial_reuse_settled_cash_precedence = 3`
+  - `coverage_counts.portfolio_shape.multi_symbol_exact_order_rotation = 2`
+  - `unexpected_diff_case_count = 0`
+  - `unexpected_diff_total = 0`
+- 这轮进一步说明当前边界为什么不对：
+  - 如果 exact-order bridge 只覆盖 same-day continuity，就仍无法回答 blind spot 是否依赖 `top_n` sizing
+  - funding-source blind spot 的一般性并不止于“后一个同日 order 是否继承前一个 order 改写后的状态”，还包括 multi-day pending bucket release order 与 mixed-source source precedence
+  - 现在这两类 blind spot 已经能通过 real legacy trade_function exact-order path 稳定冻结，因此 supporting line 已从 symbol-level order intent bridge 与 same-day exact-order continuity，推进到更一般 multi-day funding-source runtime
+- 验证：
+  - `python -m pytest projects/engine_v2/tests/test_portfolio_policy.py -q --basetemp projects/engine_v2/manual_pytest_passthrough_portfolio -p no:cacheprovider` -> `11 passed`
+  - `python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs_exact_order_funding_source -p no:cacheprovider` -> `3 passed`
+  - 直接 `run_shadow_case(...)` 验证 2 个新 case -> 均 `unexpected_diff_count = 0`
+  - `run_shadow_suite(engine_mode='v2_shadow')` -> `case_count=94`、`expected_parity=48`、`intentional_divergence=46`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+  - `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "pending_bucket_order or settled_cash_precedence or registry_is_stable or summarizes_coverage_contract"` 在当前 Windows 环境仍会于 pytest session finish 阶段触发 `basetemp` 清理 `PermissionError [WinError 5]`；本轮因此以 direct case smoke 与 full suite manifest assertion 补足同一 contract 验证

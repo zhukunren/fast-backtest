@@ -97,6 +97,8 @@ def test_shadow_case_registry_is_stable() -> None:
         "legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence",
         "legacy_next_open_trade_function_bid_ask_round_trip_divergence",
         "legacy_next_open_trade_function_depth_vwap_hold_divergence",
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence",
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence",
         "legacy_next_open_trade_function_fok_insufficient_depth_divergence",
         "legacy_next_open_trade_function_hold_parity",
         "legacy_next_open_trade_function_limit_day_sell_not_marketable_divergence",
@@ -186,21 +188,21 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
 
     assert artifacts.case_ids == list_shadow_case_ids()
     assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
-    assert manifest["summary"]["case_count"] == 92
+    assert manifest["summary"]["case_count"] == 94
     assert manifest["summary"]["case_status_counts"] == {
         "expected_parity_verified": 48,
-        "intentional_divergence_verified": 44,
+        "intentional_divergence_verified": 46,
     }
     assert manifest["summary"]["comparison_status_counts"] == {
-        "verified": 92,
+        "verified": 94,
     }
     assert manifest["summary"]["comparison_type_counts"] == {
         "expected_parity": 48,
-        "intentional_divergence": 44,
+        "intentional_divergence": 46,
     }
     assert manifest["summary"]["intentional_divergence_status_counts"] == {
         "not_applicable": 48,
-        "verified": 44,
+        "verified": 46,
     }
     assert manifest["summary"]["intentional_divergence_reason_counts"] == {
         "ask_spread_cash_limit": 2,
@@ -216,8 +218,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "run_end_pending_proceeds_carry": 1,
         "same_day_multi_order_funding_chain": 2,
         "same_day_proceeds_partial_reuse_mixed_source_reentry": 2,
-        "same_day_proceeds_partial_reuse_settled_cash_precedence": 2,
-        "same_day_proceeds_pending_bucket_order": 2,
+        "same_day_proceeds_partial_reuse_settled_cash_precedence": 3,
+        "same_day_proceeds_pending_bucket_order": 3,
         "same_day_proceeds_partial_reuse_settlement_mix": 2,
         "same_day_proceeds_run_end_carry": 2,
         "same_day_proceeds_settlement_lag_runtime": 2,
@@ -235,6 +237,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "multi_order_same_day_cash_chain": 2,
         "multi_order_same_day_funding_chain": 2,
         "multi_order_shared_bar_liquidity_queue": 1,
+        "multi_symbol_exact_order_rotation": 2,
         "multi_symbol_rank_competition": 2,
         "multi_symbol_topn_rotation": 14,
         "multi_symbol_topn_same_day_funding_chain": 2,
@@ -329,9 +332,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "run_end_pending_proceeds_carry": 1,
         "same_day_multi_order_funding_chain": 2,
         "same_day_proceeds_partial_reuse_mixed_source_reentry": 2,
-        "same_day_proceeds_partial_reuse_settled_cash_precedence": 2,
+        "same_day_proceeds_partial_reuse_settled_cash_precedence": 3,
         "same_day_proceeds_partial_reuse_settlement_mix": 2,
-        "same_day_proceeds_pending_bucket_order": 2,
+        "same_day_proceeds_pending_bucket_order": 3,
         "same_day_proceeds_run_end_carry": 2,
         "same_day_proceeds_settlement_lag_runtime": 2,
         "settlement_lag_two_day_carry": 1,
@@ -347,9 +350,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "same_day_cash_chain_partial_fill": 2,
         "same_day_multi_order_funding_chain": 2,
         "same_day_proceeds_partial_reuse_mixed_source_reentry": 2,
-        "same_day_proceeds_partial_reuse_settled_cash_precedence": 2,
+        "same_day_proceeds_partial_reuse_settled_cash_precedence": 3,
         "same_day_proceeds_partial_reuse_settlement_mix": 2,
-        "same_day_proceeds_pending_bucket_order": 2,
+        "same_day_proceeds_pending_bucket_order": 3,
         "same_day_proceeds_reuse": 2,
         "same_day_proceeds_run_end_carry": 2,
         "same_day_proceeds_settlement_lag_runtime": 2,
@@ -367,7 +370,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "later_bar_limit_cross": 2,
         "multi_level_ask_depth_vwap": 2,
         "neutral_bid_ask": 2,
-        "open_only": 55,
+        "open_only": 57,
         "open_only_volume_cap": 11,
         "sell_bid_depth_vwap": 2,
         "sell_open_only_volume_cap": 2,
@@ -1207,6 +1210,142 @@ def test_multi_symbol_trade_function_same_day_proceeds_settlement_lag_runtime_di
     assert v2_result["ledger"][4]["buying_power"] == pytest.approx(1200.0)
     assert v2_result["ledger"][5]["cash"] == pytest.approx(1200.0)
     assert v2_result["ledger"][5]["pending_proceeds"] == pytest.approx(0.0)
+    assert diff["sections"]["summary"]["category"] == "intentional_divergence"
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["curve"]["category"] == "intentional_divergence"
+    assert diff["sections"]["curve"]["status"] == "match"
+    assert diff["sections"]["orders"]["category"] == "intentional_divergence"
+    assert diff["sections"]["orders"]["status"] == "match"
+    assert diff["sections"]["fills"]["category"] == "intentional_divergence"
+    assert diff["sections"]["fills"]["status"] == "match"
+    assert diff["sections"]["ledger"]["category"] == "intentional_divergence"
+    assert diff["sections"]["ledger"]["status"] == "match"
+
+
+def test_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence_freezes_exact_order_release_order(
+    tmp_path,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"]["status"] == "verified"
+    assert manifest["coverage"]["portfolio_shape"] == "multi_symbol_exact_order_rotation"
+    assert manifest["coverage"]["trade_pattern"] == "same_day_proceeds_pending_bucket_order"
+    assert manifest["coverage"]["cash_shape"] == "same_day_proceeds_pending_bucket_order"
+    assert manifest["input_summary"]["uses_fixed_orders"] is False
+    assert manifest["input_summary"]["portfolio_policy_mode"] == "signal_passthrough"
+    assert manifest["input_summary"]["v1_bridge_mode"] == "fixed_orders_from_signal_hints"
+    assert manifest["input_summary"]["signal_input_mode"] == "legacy_trade_function"
+    assert manifest["input_summary"]["raw_signal_count"] == 0
+    assert manifest["input_summary"]["signal_count"] == 6
+    assert manifest["input_summary"]["requested_quantity_count"] == 6
+    assert manifest["input_summary"]["requested_order_sequence_count"] == 6
+    assert manifest["input_summary"]["sell_cash_settlement_lag"] == 2
+    assert manifest["input_summary"]["symbols"] == ["AAA.SZ", "BBB.SZ", "CCC.SZ"]
+    assert manifest["input_summary"]["symbol_count"] == 3
+    assert manifest["input_summary"]["top_n"] == 1
+    assert [row["symbol"] for row in v1_result["fills"]] == ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ", "CCC.SZ", "CCC.SZ"]
+    assert [row["side"] for row in v1_result["fills"]] == ["buy", "sell", "buy", "sell", "buy", "sell"]
+    assert [row["symbol"] for row in v2_result["fills"]] == ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ", "CCC.SZ", "CCC.SZ"]
+    assert [row["side"] for row in v2_result["fills"]] == ["buy", "sell", "buy", "sell", "buy", "sell"]
+    assert v2_result["orders"][0]["metadata"]["requested_order_sequence"] == 1
+    assert v2_result["orders"][5]["metadata"]["requested_order_sequence"] == 6
+    assert v2_result["fills"][2]["metadata"]["pending_proceeds_before"] == pytest.approx(1000.0)
+    assert v2_result["fills"][2]["metadata"]["pending_proceeds_after"] == pytest.approx(100.0)
+    assert v2_result["fills"][3]["metadata"]["pending_proceeds_before"] == pytest.approx(100.0)
+    assert v2_result["fills"][3]["metadata"]["pending_proceeds_after"] == pytest.approx(1090.0)
+    assert v2_result["fills"][4]["metadata"]["settled_cash_before"] == pytest.approx(0.0)
+    assert v2_result["fills"][4]["metadata"]["pending_proceeds_before"] == pytest.approx(1090.0)
+    assert v2_result["fills"][4]["metadata"]["buying_power_before"] == pytest.approx(1090.0)
+    assert v2_result["fills"][4]["metadata"]["pending_proceeds_after"] == pytest.approx(90.0)
+    assert v2_result["ledger"][4]["cash"] == pytest.approx(0.0)
+    assert v2_result["ledger"][4]["pending_proceeds"] == pytest.approx(90.0)
+    assert v2_result["fills"][5]["metadata"]["settled_cash_before"] == pytest.approx(90.0)
+    assert v2_result["fills"][5]["metadata"]["pending_proceeds_before"] == pytest.approx(0.0)
+    assert v2_result["fills"][5]["metadata"]["pending_proceeds_after"] == pytest.approx(1000.0)
+    assert v2_result["ledger"][7]["cash"] == pytest.approx(1090.0)
+    assert v2_result["ledger"][7]["pending_proceeds"] == pytest.approx(0.0)
+    assert v1_result["summary"]["end_equity"] == pytest.approx(1090.0)
+    assert v2_result["summary"]["end_equity"] == pytest.approx(1090.0)
+    assert diff["sections"]["summary"]["category"] == "intentional_divergence"
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["curve"]["category"] == "intentional_divergence"
+    assert diff["sections"]["curve"]["status"] == "match"
+    assert diff["sections"]["orders"]["category"] == "intentional_divergence"
+    assert diff["sections"]["orders"]["status"] == "match"
+    assert diff["sections"]["fills"]["category"] == "intentional_divergence"
+    assert diff["sections"]["fills"]["status"] == "match"
+    assert diff["sections"]["ledger"]["category"] == "intentional_divergence"
+    assert diff["sections"]["ledger"]["status"] == "match"
+
+
+def test_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence_freezes_exact_order_source_priority(
+    tmp_path,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"]["status"] == "verified"
+    assert manifest["coverage"]["portfolio_shape"] == "multi_symbol_exact_order_rotation"
+    assert manifest["coverage"]["trade_pattern"] == "same_day_proceeds_partial_reuse_settled_cash_precedence"
+    assert manifest["coverage"]["cash_shape"] == "same_day_proceeds_partial_reuse_settled_cash_precedence"
+    assert manifest["input_summary"]["uses_fixed_orders"] is False
+    assert manifest["input_summary"]["portfolio_policy_mode"] == "signal_passthrough"
+    assert manifest["input_summary"]["v1_bridge_mode"] == "fixed_orders_from_signal_hints"
+    assert manifest["input_summary"]["signal_input_mode"] == "legacy_trade_function"
+    assert manifest["input_summary"]["raw_signal_count"] == 0
+    assert manifest["input_summary"]["signal_count"] == 6
+    assert manifest["input_summary"]["requested_quantity_count"] == 6
+    assert manifest["input_summary"]["requested_order_sequence_count"] == 6
+    assert manifest["input_summary"]["sell_cash_settlement_lag"] == 2
+    assert manifest["input_summary"]["symbols"] == ["AAA.SZ", "BBB.SZ", "CCC.SZ"]
+    assert manifest["input_summary"]["symbol_count"] == 3
+    assert manifest["input_summary"]["top_n"] == 1
+    assert [row["symbol"] for row in v1_result["fills"]] == ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ", "CCC.SZ", "CCC.SZ"]
+    assert [row["side"] for row in v1_result["fills"]] == ["buy", "sell", "buy", "sell", "buy", "sell"]
+    assert [row["symbol"] for row in v2_result["fills"]] == ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ", "CCC.SZ", "CCC.SZ"]
+    assert [row["side"] for row in v2_result["fills"]] == ["buy", "sell", "buy", "sell", "buy", "sell"]
+    assert v2_result["orders"][0]["metadata"]["requested_order_sequence"] == 1
+    assert v2_result["orders"][5]["metadata"]["requested_order_sequence"] == 6
+    assert v2_result["fills"][2]["metadata"]["pending_proceeds_after"] == pytest.approx(100.0)
+    assert v2_result["fills"][3]["metadata"]["pending_proceeds_after"] == pytest.approx(1090.0)
+    assert v2_result["fills"][4]["metadata"]["settled_cash_before"] == pytest.approx(100.0)
+    assert v2_result["fills"][4]["metadata"]["available_cash_before"] == pytest.approx(100.0)
+    assert v2_result["fills"][4]["metadata"]["pending_proceeds_before"] == pytest.approx(990.0)
+    assert v2_result["fills"][4]["metadata"]["buying_power_before"] == pytest.approx(1090.0)
+    assert v2_result["fills"][4]["metadata"]["settled_cash_after"] == pytest.approx(0.0)
+    assert v2_result["fills"][4]["metadata"]["pending_proceeds_after"] == pytest.approx(490.0)
+    assert v2_result["ledger"][4]["cash"] == pytest.approx(0.0)
+    assert v2_result["ledger"][4]["pending_proceeds"] == pytest.approx(490.0)
+    assert v2_result["ledger"][4]["available_cash"] == pytest.approx(0.0)
+    assert v2_result["ledger"][4]["buying_power"] == pytest.approx(490.0)
+    assert v2_result["fills"][5]["metadata"]["settled_cash_before"] == pytest.approx(490.0)
+    assert v2_result["fills"][5]["metadata"]["pending_proceeds_before"] == pytest.approx(0.0)
+    assert v2_result["fills"][5]["metadata"]["pending_proceeds_after"] == pytest.approx(600.0)
+    assert v2_result["ledger"][5]["cash"] == pytest.approx(490.0)
+    assert v2_result["ledger"][5]["pending_proceeds"] == pytest.approx(600.0)
+    assert v2_result["ledger"][7]["cash"] == pytest.approx(1090.0)
+    assert v2_result["ledger"][7]["pending_proceeds"] == pytest.approx(0.0)
+    assert v1_result["summary"]["end_equity"] == pytest.approx(1090.0)
+    assert v2_result["summary"]["end_equity"] == pytest.approx(1090.0)
     assert diff["sections"]["summary"]["category"] == "intentional_divergence"
     assert diff["sections"]["summary"]["status"] == "match"
     assert diff["sections"]["curve"]["category"] == "intentional_divergence"

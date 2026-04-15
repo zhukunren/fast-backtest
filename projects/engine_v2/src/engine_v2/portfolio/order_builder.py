@@ -305,12 +305,29 @@ class SignalPassthroughPortfolioPolicy:
         if not normalized:
             return PortfolioBuildResult()
 
+        normalized = tuple(
+            sorted(
+                normalized,
+                key=lambda item: (
+                    item.trade_date,
+                    _parse_requested_order_sequence(item.metadata if isinstance(item.metadata, Mapping) else {}) or 0,
+                    item.symbol,
+                    item.side.value,
+                ),
+            )
+        )
         orders: list[Order] = []
         order_index = 1
         for trade_date, grouped in groupby(normalized, key=lambda item: item.trade_date):
             for intent in grouped:
                 order_request = _resolve_signal_order_request(intent=intent, default_reason="signal_passthrough")
-                quantity = _parse_requested_quantity(intent.metadata if isinstance(intent.metadata, Mapping) else {})
+                metadata = intent.metadata if isinstance(intent.metadata, Mapping) else {}
+                quantity = _parse_requested_quantity(metadata)
+                requested_order_sequence = _parse_requested_order_sequence(metadata)
+                order_sequence = requested_order_sequence or order_index
+                request_metadata = dict(order_request.metadata)
+                if requested_order_sequence is not None:
+                    request_metadata["requested_order_sequence"] = requested_order_sequence
                 orders.append(
                     Order(
                         order_id=_make_order_id(trade_date=trade_date, symbol=intent.symbol, index=order_index),
@@ -323,11 +340,11 @@ class SignalPassthroughPortfolioPolicy:
                         limit_price=order_request.limit_price,
                         reason=order_request.reason,
                         metadata={
-                            "order_sequence": order_index,
+                            "order_sequence": order_sequence,
                             "intent_score": intent.score,
                             "requested_quantity": quantity,
                             "source": "signal_passthrough_policy",
-                            **order_request.metadata,
+                            **request_metadata,
                         },
                     )
                 )
@@ -425,6 +442,19 @@ def _parse_requested_quantity(metadata: Mapping[str, Any]) -> float:
     if pd.isna(quantity) or quantity <= 0:
         raise InvalidEngineRequestError("SignalIntent metadata requested_quantity must be positive.")
     return quantity
+
+
+def _parse_requested_order_sequence(metadata: Mapping[str, Any]) -> int | None:
+    value = metadata.get("requested_order_sequence")
+    if value is None:
+        return None
+    try:
+        sequence = int(value)
+    except (TypeError, ValueError) as exc:
+        raise InvalidEngineRequestError("SignalIntent metadata requested_order_sequence must be an integer.") from exc
+    if sequence <= 0:
+        raise InvalidEngineRequestError("SignalIntent metadata requested_order_sequence must be positive.")
+    return sequence
 
 
 def _build_portfolio_rejection(

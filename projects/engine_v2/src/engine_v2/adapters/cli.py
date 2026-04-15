@@ -242,6 +242,8 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
         "legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence(),
         "legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity(),
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence(),
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
@@ -4017,6 +4019,7 @@ def _shadow_legacy_trade_function_from_hints(frame: pd.DataFrame) -> pd.DataFram
     rename_map = {
         "legacy_direction_hint": "direction",
         "legacy_score_hint": "score",
+        "legacy_order_sequence_hint": "requested_order_sequence",
         "legacy_order_type_hint": "requested_order_type",
         "legacy_time_in_force_hint": "requested_time_in_force",
         "legacy_limit_price_hint": "requested_limit_price",
@@ -4046,11 +4049,38 @@ def _build_legacy_trade_function_shadow_frame(frame: pd.DataFrame) -> pd.DataFra
     return trade_function_frame
 
 
-def _build_fixed_order_legacy_trade_function_shadow_frame(base_case: ShadowCase) -> pd.DataFrame:
-    if not base_case.uses_fixed_orders:
-        raise ValueError("Fixed-order legacy trade_function frame requires base_case.fixed_orders.")
+def _build_shadow_materialized_orders(
+    case: ShadowCase,
+    *,
+    portfolio_policy_mode: str | None = None,
+) -> tuple[Order, ...]:
+    if case.uses_fixed_orders:
+        return _sorted_fixed_orders(case)
 
-    trade_function_frame = _build_legacy_trade_function_shadow_frame(base_case.frame)
+    context = PortfolioContext(
+        run_spec=_build_shadow_run_spec(case),
+        market_data=_build_shadow_market_data(case),
+        existing_positions=(),
+        cash=float(case.initial_capital),
+    )
+    intents = _build_shadow_intents(case)
+    effective_mode = portfolio_policy_mode or case.portfolio_policy_mode
+    portfolio_policy = (
+        SignalPassthroughPortfolioPolicy()
+        if effective_mode == "signal_passthrough"
+        else TopNEqualWeightPortfolioPolicy(top_n=case.top_n, lot_size=1)
+    )
+    result = portfolio_policy.build_orders(intents=intents, context=context)
+    return tuple(result.orders)
+
+
+def _inject_order_hints_into_legacy_trade_function_frame(
+    *,
+    frame: pd.DataFrame,
+    orders: Sequence[Order],
+) -> pd.DataFrame:
+    trade_function_frame = _build_legacy_trade_function_shadow_frame(frame)
+    trade_function_frame["legacy_order_sequence_hint"] = pd.NA
     trade_function_frame["legacy_requested_quantity_hint"] = pd.NA
     trade_function_frame["legacy_order_type_hint"] = pd.NA
     trade_function_frame["legacy_time_in_force_hint"] = pd.NA
@@ -4062,21 +4092,23 @@ def _build_fixed_order_legacy_trade_function_shadow_frame(base_case: ShadowCase)
         key = (pd.Timestamp(row["trade_date"]), str(row["stock_code"]).strip())
         if key in row_index_by_key:
             raise ValueError(
-                "Fixed-order legacy trade_function bridge requires unique trade_date + stock_code rows. "
+                "Legacy trade_function hint bridge requires unique trade_date + stock_code rows. "
                 f"duplicate key={key!r}."
             )
         row_index_by_key[key] = int(index)
 
-    for order in _sorted_fixed_orders(base_case):
+    for order in orders:
         key = (pd.Timestamp(order.trade_date), str(order.symbol).strip())
         if key not in row_index_by_key:
             raise ValueError(
-                "Fixed-order legacy trade_function bridge could not find a matching frame row for "
+                "Legacy trade_function hint bridge could not find a matching frame row for "
                 f"order_id={order.order_id!r} key={key!r}."
             )
         row_index = row_index_by_key[key]
+        order_sequence = int(order.metadata.get("order_sequence", 0) or 0)
         trade_function_frame.at[row_index, "legacy_direction_hint"] = "buy" if order.side is ExecutionSide.BUY else "sell"
-        trade_function_frame.at[row_index, "legacy_score_hint"] = float(order.metadata.get("order_sequence", 0) or 0) or 1.0
+        trade_function_frame.at[row_index, "legacy_score_hint"] = float(order_sequence or 1)
+        trade_function_frame.at[row_index, "legacy_order_sequence_hint"] = order_sequence or 1
         trade_function_frame.at[row_index, "legacy_requested_quantity_hint"] = float(order.quantity)
         trade_function_frame.at[row_index, "legacy_order_type_hint"] = order.order_type.value
         trade_function_frame.at[row_index, "legacy_time_in_force_hint"] = order.tif.value
@@ -4085,6 +4117,24 @@ def _build_fixed_order_legacy_trade_function_shadow_frame(base_case: ShadowCase)
             trade_function_frame.at[row_index, "legacy_limit_price_hint"] = float(order.limit_price)
 
     return trade_function_frame
+
+
+def _build_fixed_order_legacy_trade_function_shadow_frame(base_case: ShadowCase) -> pd.DataFrame:
+    if not base_case.uses_fixed_orders:
+        raise ValueError("Fixed-order legacy trade_function frame requires base_case.fixed_orders.")
+    return _inject_order_hints_into_legacy_trade_function_frame(
+        frame=base_case.frame,
+        orders=_sorted_fixed_orders(base_case),
+    )
+
+
+def _build_policy_generated_exact_order_legacy_trade_function_shadow_frame(base_case: ShadowCase) -> pd.DataFrame:
+    if base_case.uses_fixed_orders:
+        raise ValueError("Policy-generated exact-order legacy trade_function frame requires non-fixed base_case.")
+    return _inject_order_hints_into_legacy_trade_function_frame(
+        frame=base_case.frame,
+        orders=_build_shadow_materialized_orders(base_case, portfolio_policy_mode="top_n_equal_weight"),
+    )
 
 
 def _clone_shadow_case_with_legacy_trade_function_input(
@@ -4150,6 +4200,42 @@ def _clone_fixed_order_case_with_legacy_trade_function_input(
         legacy_trade_function=_shadow_legacy_trade_function_from_hints,
         portfolio_policy_mode="signal_passthrough",
         v1_bridge_mode="fixed_orders_from_signal_hints",
+        expectation=expectation,
+    )
+
+
+def _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+    *,
+    base_case: ShadowCase,
+    case_id: str,
+    title: str,
+    description: str,
+    portfolio_shape: str,
+    expectation_summary: str | None = None,
+) -> ShadowCase:
+    if base_case.uses_fixed_orders:
+        raise ValueError("Policy-generated exact-order legacy trade_function input variant requires non-fixed base_case.")
+
+    expectation = None
+    if base_case.expectation is not None:
+        if expectation_summary is None:
+            raise ValueError("Policy-generated exact-order legacy trade_function input variant requires expectation summary metadata.")
+        expectation = ShadowExpectation(
+            reason_code=base_case.expectation.reason_code,
+            summary=expectation_summary,
+            evidence_checks=base_case.expectation.evidence_checks,
+        )
+
+    return replace(
+        base_case,
+        case_id=case_id,
+        title=title,
+        description=description,
+        frame=_build_policy_generated_exact_order_legacy_trade_function_shadow_frame(base_case),
+        legacy_trade_function=_shadow_legacy_trade_function_from_hints,
+        portfolio_policy_mode="signal_passthrough",
+        v1_bridge_mode="fixed_orders_from_signal_hints",
+        portfolio_shape=portfolio_shape,
         expectation=expectation,
     )
 
@@ -4923,6 +5009,46 @@ def _case_legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_cha
             ),
         ),
         frame=pd.DataFrame(frame_rows),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence",
+        title="Legacy next-open trade-function exact-order pending-bucket-order divergence",
+        description=(
+            "A real legacy trade_function path emits the exact order stream through quantity and order-sequence hints, "
+            "so the adapter-generated runtime should preserve pending-bucket release-date consumption order without "
+            "depending on TopNEqualWeightPortfolioPolicy sizing."
+        ),
+        portfolio_shape="multi_symbol_exact_order_rotation",
+        expectation_summary=(
+            "legacy trade_function exact-order funding-source path: after partial reuse creates stacked pending "
+            "buckets, the later CCC entry should still consume them in release-date order so the older bucket does "
+            "not reappear as settled cash on the earlier settlement day."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence",
+        title="Legacy next-open trade-function exact-order settled-cash-precedence divergence",
+        description=(
+            "A real legacy trade_function path emits the exact order stream through quantity and order-sequence hints, "
+            "so the adapter-generated runtime should still consume settled cash before newer pending proceeds without "
+            "depending on TopNEqualWeightPortfolioPolicy sizing."
+        ),
+        portfolio_shape="multi_symbol_exact_order_rotation",
+        expectation_summary=(
+            "legacy trade_function exact-order funding-source path: when the later CCC entry sees both settled cash "
+            "and pending proceeds, it should still consume the settled slice first and leave only the newer pending "
+            "bucket visible before later convergence."
+        ),
     )
 
 
@@ -7678,6 +7804,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
     requested_order_type_counts: Counter[str] = Counter()
     requested_time_in_force_counts: Counter[str] = Counter()
     requested_limit_price_count = 0
+    requested_order_sequence_count = 0
     requested_quantity_count = 0
     for intent in intents:
         metadata = getattr(intent, "metadata", {})
@@ -7692,6 +7819,9 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         requested_limit_price = metadata.get("requested_limit_price")
         if requested_limit_price is not None and not pd.isna(requested_limit_price):
             requested_limit_price_count += 1
+        requested_order_sequence = metadata.get("requested_order_sequence")
+        if requested_order_sequence is not None and not pd.isna(requested_order_sequence):
+            requested_order_sequence_count += 1
         requested_quantity = metadata.get("requested_quantity")
         if requested_quantity is not None and not pd.isna(requested_quantity):
             requested_quantity_count += 1
@@ -7734,6 +7864,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
                 for key in sorted(requested_time_in_force_counts, key=str.casefold)
             },
             "requested_limit_price_count": int(requested_limit_price_count),
+            "requested_order_sequence_count": int(requested_order_sequence_count),
             "requested_quantity_count": int(requested_quantity_count),
             "start_date": str(dates.min().date()),
             "end_date": str(dates.max().date()),
@@ -8128,15 +8259,7 @@ def _derive_v1_ledger(curve_records: Sequence[Mapping[str, Any]]) -> list[dict[s
 
 
 def _build_signal_passthrough_orders(case: ShadowCase) -> tuple[Order, ...]:
-    intents = _build_shadow_intents(case)
-    context = PortfolioContext(
-        run_spec=_build_shadow_run_spec(case),
-        market_data=_build_shadow_market_data(case),
-        existing_positions=(),
-        cash=float(case.initial_capital),
-    )
-    result = SignalPassthroughPortfolioPolicy().build_orders(intents=intents, context=context)
-    return tuple(result.orders)
+    return _build_shadow_materialized_orders(case, portfolio_policy_mode="signal_passthrough")
 
 
 def _run_v1_signal_hint_fixed_order_case(*, case: ShadowCase) -> dict[str, Any]:

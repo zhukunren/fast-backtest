@@ -317,6 +317,7 @@ def test_signal_passthrough_portfolio_policy_builds_exact_quantity_orders_from_s
             IntentSide.LONG,
             5.0,
             metadata={
+                "requested_order_sequence": 2,
                 "requested_quantity": 8.0,
                 "requested_reason": "shadow_buy_aaa",
             },
@@ -327,6 +328,7 @@ def test_signal_passthrough_portfolio_policy_builds_exact_quantity_orders_from_s
             IntentSide.LONG,
             4.0,
             metadata={
+                "requested_order_sequence": 1,
                 "requested_quantity": 3.0,
                 "requested_order_type": "limit",
                 "requested_time_in_force": "day",
@@ -352,17 +354,20 @@ def test_signal_passthrough_portfolio_policy_builds_exact_quantity_orders_from_s
     )
 
     assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
-        ("AAA.SZ", "buy", 8.0),
         ("BBB.SZ", "buy", 3.0),
+        ("AAA.SZ", "buy", 8.0),
         ("AAA.SZ", "sell", 8.0),
     ]
     assert result.rejections == ()
-    assert result.orders[0].reason == "shadow_buy_aaa"
-    assert result.orders[0].metadata["requested_quantity"] == pytest.approx(8.0)
-    assert result.orders[0].metadata["source"] == "signal_passthrough_policy"
-    assert result.orders[1].order_type.value == "limit"
-    assert result.orders[1].tif.value == "day"
-    assert result.orders[1].limit_price == pytest.approx(20.5)
+    assert result.orders[0].reason == "shadow_buy_bbb"
+    assert result.orders[0].metadata["requested_order_sequence"] == 1
+    assert result.orders[0].order_type.value == "limit"
+    assert result.orders[0].tif.value == "day"
+    assert result.orders[0].limit_price == pytest.approx(20.5)
+    assert result.orders[1].reason == "shadow_buy_aaa"
+    assert result.orders[1].metadata["requested_quantity"] == pytest.approx(8.0)
+    assert result.orders[1].metadata["requested_order_sequence"] == 2
+    assert result.orders[1].metadata["source"] == "signal_passthrough_policy"
     assert result.orders[2].reason == "shadow_sell_aaa"
 
 
