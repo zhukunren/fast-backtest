@@ -4818,3 +4818,33 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - 直接 `run_shadow_case(...)` 验证 2 个新 case -> 均 `unexpected_diff_count = 0`
   - `run_shadow_suite(engine_mode='v2_shadow')` -> `case_count=94`、`expected_parity=48`、`intentional_divergence=46`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
   - `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "pending_bucket_order or settled_cash_precedence or registry_is_stable or summarizes_coverage_contract"` 在当前 Windows 环境仍会于 pytest session finish 阶段触发 `basetemp` 清理 `PermissionError [WinError 5]`；本轮因此以 direct case smoke 与 full suite manifest assertion 补足同一 contract 验证
+
+
+### 2026-04-15 - shadow legacy trade_function exact-order settlement-runtime follow-up
+
+- fixed shadow registry 现从 94 个 case 扩到 96 个 case，新增：
+  - `legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence`
+  - `legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence`
+- exact-order hint bridge 本轮继续保持不变：
+  - 继续复用上一轮 policy-generated materialize -> legacy hint injection helper
+  - 不新增新的 signal DSL，也不改默认 `TopNEqualWeightPortfolioPolicy`
+- 新增 adapter-generated exact-order settlement-runtime 证据：
+  - settlement-mix case 现稳定冻结 `requested_quantity_count = 4`、`requested_order_sequence_count = 4`、`portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`，以及 intermediate row `ledger[4].cash = 100.0`、`ledger[4].pending_proceeds = 990.0`
+  - settlement-lag-runtime case 现稳定冻结 `requested_quantity_count = 4`、`requested_order_sequence_count = 4`、`portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`，以及 carry row `ledger[3].pending_proceeds = 1200.0`、`ledger[4].pending_proceeds = 1200.0` 与 later convergence `ledger[5].cash = 1200.0`
+- suite summary 现更新为：
+  - `case_count = 96`
+  - `comparison_type_counts.expected_parity = 48`
+  - `comparison_type_counts.intentional_divergence = 48`
+  - `intentional_divergence_reason_counts.same_day_proceeds_partial_reuse_settlement_mix = 3`
+  - `intentional_divergence_reason_counts.same_day_proceeds_settlement_lag_runtime = 3`
+  - `coverage_counts.portfolio_shape.multi_symbol_exact_order_rotation = 4`
+  - `unexpected_diff_case_count = 0`
+  - `unexpected_diff_total = 0`
+- 这轮进一步说明当前边界为什么仍不对：
+  - exact-order funding-source blind spot 如果只停在 fill-time metadata，就仍无法回答 downstream ledger projection 是否正确
+  - 真正的 blind spot 一般性还包括 intermediate mixed row 与 carry-window 里的 `pending_proceeds` 投影
+  - 现在这两类 blind spot 已经能通过 real legacy trade_function exact-order path 稳定冻结，因此 supporting line 已从 fill-time funding-source blind spot，推进到 downstream settlement-runtime blind spot
+- 验证：
+  - 直接 `run_shadow_case(...)` 验证 2 个新 case -> 均 `unexpected_diff_count = 0`
+  - `run_shadow_suite(engine_mode='v2_shadow')` -> `case_count=96`、`expected_parity=48`、`intentional_divergence=48`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+  - `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "settlement_lag_runtime or settlement_mix or registry_is_stable or summarizes_coverage_contract"` 在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `basetemp` 清理 `PermissionError [WinError 5]`；本轮仍以 direct case smoke 与 full suite manifest assertion 补足同一 contract 验证

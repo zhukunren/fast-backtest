@@ -244,6 +244,8 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence(),
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
@@ -5048,6 +5050,45 @@ def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_
             "legacy trade_function exact-order funding-source path: when the later CCC entry sees both settled cash "
             "and pending proceeds, it should still consume the settled slice first and leave only the newer pending "
             "bucket visible before later convergence."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settlement_mix_divergence()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence",
+        title="Legacy next-open trade-function exact-order settlement-mix divergence",
+        description=(
+            "A real legacy trade_function path emits the exact order stream through quantity and order-sequence hints, "
+            "so the adapter-generated runtime should still project the partial-reuse blind spot into an intermediate "
+            "mixed cash-plus-pending ledger row without depending on TopNEqualWeightPortfolioPolicy sizing."
+        ),
+        portfolio_shape="multi_symbol_exact_order_rotation",
+        expectation_summary=(
+            "legacy trade_function exact-order settlement-runtime path: after partial reuse leaves an older bucket "
+            "settled and the newer bucket still pending, the intermediate ledger row should still expose "
+            "`cash > 0 + pending_proceeds > 0` before later convergence."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_settlement_lag_runtime_divergence()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence",
+        title="Legacy next-open trade-function exact-order settlement-lag-runtime divergence",
+        description=(
+            "A real legacy trade_function path emits the exact order stream through quantity and order-sequence hints, "
+            "so the adapter-generated runtime should still keep final sell proceeds in pending_proceeds across the "
+            "carry window before later settlement convergence without depending on TopNEqualWeightPortfolioPolicy sizing."
+        ),
+        portfolio_shape="multi_symbol_exact_order_rotation",
+        expectation_summary=(
+            "legacy trade_function exact-order settlement-runtime path: after the final BBB exit, proceeds should "
+            "still remain in pending_proceeds across later ledger rows before the last settlement row reconverges."
         ),
     )
 

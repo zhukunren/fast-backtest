@@ -1903,6 +1903,8 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
   - `legacy_next_open_trade_function_multi_order_same_day_funding_chain_divergence`
   - `legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence`
   - `legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence`
+  - `legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence`
+  - `legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence`
 - 因此 V1/V2 的对照边界现更清楚：
   - V2 侧验证 real legacy adapter-generated exact-order runtime bridge；
   - V1 侧继续提供稳定 fixed-order baseline，而不把 legacy broker equal-weight sizing 噪声重新引入 multi-order runtime diff。
@@ -1910,3 +1912,6 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
   - exact-order funding-source blind spot 仍由 V2 侧 real legacy adapter path 暴露
   - V1 侧只根据 signal hints materialize fixed orders，不重新引入 `top_n` sizing
   - 因此 pending-bucket release order 与 settled-cash precedence 这两类 blind spot 现在也可以在“不依赖 `top_n` policy”的 exact-order 对照边界上稳定比较
+- 同样的边界现也继续延伸到了 settlement runtime：
+  - exact-order settlement-mix 与 settlement-lag-runtime blind spot 仍由 V2 侧 real legacy adapter path 投影到 ledger row
+  - V1 侧仍只提供 fixed-order baseline，不重新引入 policy-generated 资金路径噪声
