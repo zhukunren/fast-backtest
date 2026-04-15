@@ -4604,3 +4604,53 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - fixed shadow 现已不再只有“真实 legacy adapter 输入下 blind spot 会不会稳定暴露”，也开始冻结“真实 legacy adapter 输入下 benign parity surface 会不会被 shared path 误伤”
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；在 adapter-generated parity surface 已收口后，后续如继续补 fixed shadow，应回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复单标 execution 局部变体
+
+
+
+### 2026-04-15 - shadow legacy trade_function open-only parity closure follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 84 个 case 扩到 86 个 case，新增：
+  - `legacy_next_open_trade_function_round_trip_parity`
+  - `legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity`
+- shadow harness 这轮继续复用 remaining non-fixed open-only parity base + legacy `trade_function(df)` 输入 clone path：
+  - `_case_legacy_next_open_round_trip()`
+  - `_case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity()`
+  - `_clone_shadow_case_with_legacy_trade_function_input(...)`
+- 新 case 现稳定冻结：
+  - round-trip parity: `signal_input_mode = legacy_trade_function`、`raw_signal_count = 0`、`signal_count = 2`、`v1_result.summary.end_equity = 1.2`、`v2_result.summary.end_equity = 1.2`
+  - rank-competition parity: `signal_input_mode = legacy_trade_function`、`raw_signal_count = 0`、`signal_count = 3`、只让 AAA 成交、`v1_result.summary.end_equity = 1200.0`、`v2_result.summary.end_equity = 1200.0`
+- 这轮说明 shared legacy adapter clone path 现已不再只覆盖部分 benign surface，而是把 remaining non-fixed open-only parity base case 也收口成 fixed evidence：
+  - single-symbol old bridge 继续沿用 `effective signal rebuild + old single-stock bridge`
+  - multi-symbol broker bridge 继续沿用 top_n competition / broker bridge
+  - 因而 non-fixed open-only parity closure 现已不再依赖 raw-frame 预写 `direction/score`
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 86`
+  - `comparison_type_counts.expected_parity = 47`
+  - `comparison_type_counts.intentional_divergence = 39`
+  - `coverage_counts.portfolio_shape.single_symbol = 22`
+  - `coverage_counts.portfolio_shape.multi_symbol_rank_competition = 2`
+  - `coverage_counts.trade_pattern.round_trip = 17`
+  - `coverage_counts.cash_shape.full_fill = 59`
+  - `coverage_counts.orderbook_shape.open_only = 53`
+
+**验证**
+
+```powershell
+python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q --basetemp projects/engine_v2/manual_pytest_open_only_parity -p no:cacheprovider -k "trade_function or round_trip or rank_competition or registry_is_stable or summarizes_coverage_contract"
+python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs -p no:cacheprovider
+$env:PYTHONPATH=(Resolve-Path "projects/engine_v2/src").Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_open_only_parity_closure
+```
+
+- `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q --basetemp projects/engine_v2/manual_pytest_open_only_parity -p no:cacheprovider -k "trade_function or round_trip or rank_competition or registry_is_stable or summarizes_coverage_contract"` 在当前环境下会在 pytest `tmp_path` cleanup 阶段触发 `PermissionError: [WinError 5]`，因此未采用该结果作为本轮验收依据
+- `python -` direct harness（顺序执行 registry / suite manifest / rank-competition / trade-function parity 相关断言）-> `9 targeted validation calls passed`
+- `python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs -p no:cacheprovider` -> `3 passed in 0.10s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_open_only_parity_closure` -> 产物 `shadow_suite_manifest.json` 已稳定落 `case_count=86`、`comparison_status_counts.verified=86`、`comparison_type_counts.expected_parity=47`、`comparison_type_counts.intentional_divergence=39`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`；并确认 `coverage_counts.portfolio_shape.single_symbol=22`、`coverage_counts.portfolio_shape.multi_symbol_rank_competition=2`、`coverage_counts.trade_pattern.round_trip=17`、`coverage_counts.cash_shape.full_fill=59`、`coverage_counts.orderbook_shape.open_only=53`；临时输出目录随后已清理
+
+**当前判断**
+
+- fixed shadow 现已不再只是“真实 legacy adapter 输入下已有若干 benign parity surface 稳定”，而是已经把 remaining non-fixed open-only parity base case 收口为 fixed evidence
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；在 non-fixed open-only parity closure 已完成后，后续如继续补 fixed shadow，应回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是继续机械重复 open-only benign 变体

@@ -1820,3 +1820,25 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - multi-symbol same-day proceeds parity: `v2_result.summary.end_equity = 1200.0`
    - repo-local fixed shadow harness 这轮继续复用 `_case_legacy_next_open_hold()`、`_case_legacy_next_open_neutral_orderbook_round_trip_parity()`、`_case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity()` 与 `_clone_shadow_case_with_legacy_trade_function_input(...)`，并把 helper 最小放宽到也可承接 `expectation is None` 的 parity base case，说明 shared legacy adapter clone path 已不再只适合 blind-spot divergence，也能承接 benign parity surface
    - 这轮进一步说明：只冻结 legacy adapter 输入下 ask-spread / volume-cap / zero-volume / sell bid-depth / pure orderbook blind spot 仍然不够；如果 replace-gate 不把 single-symbol hold、neutral bid/ask round-trip 与 multi-symbol same-day proceeds round-trip 这组 benign surface 也冻结下来，就会把“adapter 输入路径本身不会制造伪 diff”误当成已经覆盖
+
+
+
+78. **fixed shadow legacy trade_function open-only parity closure follow-up（本轮完成）**
+   - fixed shadow cases 现已从 84 个扩到 86 个，新增：
+     - `legacy_next_open_trade_function_round_trip_parity`
+     - `legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity`
+   - 新 case 现会稳定冻结：
+     - round-trip parity: `input_summary.signal_input_mode = legacy_trade_function`
+     - round-trip parity: `input_summary.raw_signal_count = 0`
+     - round-trip parity: `input_summary.signal_count = 2`
+     - round-trip parity: `v1_result.summary.end_equity = 1.2`
+     - round-trip parity: `v2_result.summary.end_equity = 1.2`
+     - rank-competition parity: `input_summary.signal_input_mode = legacy_trade_function`
+     - rank-competition parity: `input_summary.raw_signal_count = 0`
+     - rank-competition parity: `input_summary.signal_count = 3`
+     - rank-competition parity: `v1_result.fills = [AAA buy, AAA sell]`
+     - rank-competition parity: `v2_result.fills = [AAA buy, AAA sell]`
+     - rank-competition parity: `v1_result.summary.end_equity = 1200.0`
+     - rank-competition parity: `v2_result.summary.end_equity = 1200.0`
+   - repo-local fixed shadow harness 这轮继续复用 `_case_legacy_next_open_round_trip()`、`_case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity()` 与 `_clone_shadow_case_with_legacy_trade_function_input(...)`，说明 shared legacy adapter clone path 现已把 remaining non-fixed open-only parity base case 一起收口到 fixed evidence
+   - 这轮进一步说明：只冻结 hold / neutral bid-ask / same-day proceeds 这组 adapter-generated benign surface 仍然不够；如果 replace-gate 不把 single-symbol open-only round-trip 与 multi-symbol rank-competition round-trip 也冻结下来，就会把“remaining non-fixed open-only parity base case 都稳定”误当成已经覆盖

@@ -76,6 +76,7 @@ def test_shadow_case_registry_is_stable() -> None:
         "legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence",
         "legacy_next_open_multi_symbol_same_day_proceeds_settlement_lag_runtime_divergence",
         "legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence",
+        "legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity",
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence",
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence",
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settlement_mix_divergence",
@@ -98,6 +99,7 @@ def test_shadow_case_registry_is_stable() -> None:
         "legacy_next_open_trade_function_depth_vwap_hold_divergence",
         "legacy_next_open_trade_function_hold_parity",
         "legacy_next_open_trade_function_neutral_orderbook_round_trip_parity",
+        "legacy_next_open_trade_function_round_trip_parity",
         "legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence",
         "legacy_next_open_trade_function_sell_volume_cap_round_trip_divergence",
         "legacy_next_open_trade_function_sell_zero_volume_round_trip_divergence",
@@ -178,20 +180,20 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
 
     assert artifacts.case_ids == list_shadow_case_ids()
     assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
-    assert manifest["summary"]["case_count"] == 84
+    assert manifest["summary"]["case_count"] == 86
     assert manifest["summary"]["case_status_counts"] == {
-        "expected_parity_verified": 45,
+        "expected_parity_verified": 47,
         "intentional_divergence_verified": 39,
     }
     assert manifest["summary"]["comparison_status_counts"] == {
-        "verified": 84,
+        "verified": 86,
     }
     assert manifest["summary"]["comparison_type_counts"] == {
-        "expected_parity": 45,
+        "expected_parity": 47,
         "intentional_divergence": 39,
     }
     assert manifest["summary"]["intentional_divergence_status_counts"] == {
-        "not_applicable": 45,
+        "not_applicable": 47,
         "verified": 39,
     }
     assert manifest["summary"]["intentional_divergence_reason_counts"] == {
@@ -227,10 +229,10 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "multi_order_same_day_cash_chain": 1,
         "multi_order_same_day_funding_chain": 1,
         "multi_order_shared_bar_liquidity_queue": 1,
-        "multi_symbol_rank_competition": 1,
+        "multi_symbol_rank_competition": 2,
         "multi_symbol_topn_rotation": 14,
         "multi_symbol_topn_same_day_funding_chain": 2,
-        "single_symbol": 21,
+        "single_symbol": 22,
         "single_symbol_fok_insufficient_depth": 1,
         "single_symbol_gtc_cancel_ack": 1,
         "single_symbol_gtc_modify_ack": 1,
@@ -317,7 +319,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "limit_gtc_later_bar_cross": 1,
         "limit_ioc_buy_not_marketable": 1,
         "limit_ioc_sell_not_marketable": 1,
-        "round_trip": 15,
+        "round_trip": 17,
         "run_end_pending_proceeds_carry": 1,
         "same_day_multi_order_funding_chain": 1,
         "same_day_proceeds_partial_reuse_mixed_source_reentry": 2,
@@ -333,7 +335,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "cash_limit_partial_fill": 2,
         "day_single_bar_expiry": 2,
         "fok_full_or_kill": 1,
-        "full_fill": 57,
+        "full_fill": 59,
         "ioc_immediate_cancel": 2,
         "run_end_pending_proceeds_carry": 1,
         "same_day_cash_chain_partial_fill": 1,
@@ -359,7 +361,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "later_bar_limit_cross": 1,
         "multi_level_ask_depth_vwap": 2,
         "neutral_bid_ask": 2,
-        "open_only": 51,
+        "open_only": 53,
         "open_only_volume_cap": 11,
         "sell_bid_depth_vwap": 2,
         "sell_open_only_volume_cap": 2,
@@ -1538,6 +1540,45 @@ def test_multi_symbol_rank_competition_case_freezes_topn_slot_parity(tmp_path) -
     assert v2_result["rejections"] == []
     assert v1_result["summary"]["end_equity"] == pytest.approx(1200.0)
     assert v2_result["summary"]["end_equity"] == pytest.approx(1200.0)
+
+
+def test_multi_symbol_trade_function_rank_competition_round_trip_parity_freezes_adapter_generated_topn_slot_surface(
+    tmp_path,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"] is None
+    assert manifest["coverage"]["portfolio_shape"] == "multi_symbol_rank_competition"
+    assert manifest["coverage"]["trade_pattern"] == "round_trip"
+    assert manifest["coverage"]["cash_shape"] == "full_fill"
+    assert manifest["coverage"]["orderbook_shape"] == "open_only"
+    assert manifest["input_summary"]["uses_fixed_orders"] is False
+    assert manifest["input_summary"]["signal_input_mode"] == "legacy_trade_function"
+    assert manifest["input_summary"]["raw_signal_count"] == 0
+    assert manifest["input_summary"]["signal_count"] == 3
+    assert manifest["input_summary"]["symbols"] == ["AAA.SZ", "BBB.SZ"]
+    assert manifest["input_summary"]["symbol_count"] == 2
+    assert manifest["input_summary"]["top_n"] == 1
+    assert list(manifest["input_summary"]["directions"]) == ["buy", "buy", "sell"]
+    assert [row["symbol"] for row in v1_result["fills"]] == ["AAA.SZ", "AAA.SZ"]
+    assert [row["symbol"] for row in v2_result["fills"]] == ["AAA.SZ", "AAA.SZ"]
+    assert all(row["symbol"] != "BBB.SZ" for row in v1_result["fills"])
+    assert all(row["symbol"] != "BBB.SZ" for row in v2_result["fills"])
+    assert v1_result["summary"]["end_equity"] == pytest.approx(1200.0)
+    assert v2_result["summary"]["end_equity"] == pytest.approx(1200.0)
+    for section_name in ("summary", "curve", "orders", "fills", "events", "rejections", "ledger"):
+        assert diff["sections"][section_name]["category"] == "expected_parity"
+        assert diff["sections"][section_name]["status"] == "match"
 
 
 def test_shared_bar_liquidity_queue_case_freezes_queue_partial_fill_parity(tmp_path) -> None:
@@ -3807,6 +3848,44 @@ def test_trade_function_neutral_orderbook_round_trip_parity_freezes_adapter_gene
     assert v2_result["fills"][1]["metadata"]["reference_price_source"] == "bid_price_1"
     assert v1_result["summary"]["end_equity"] == pytest.approx(6.0)
     assert v2_result["summary"]["end_equity"] == pytest.approx(6.0)
+    for section_name in ("summary", "curve", "orders", "fills", "events", "rejections", "ledger"):
+        assert diff["sections"][section_name]["category"] == "expected_parity"
+        assert diff["sections"][section_name]["status"] == "match"
+
+
+def test_trade_function_round_trip_parity_freezes_adapter_generated_open_only_single_symbol_surface(
+    tmp_path,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_trade_function_round_trip_parity",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"] is None
+    assert manifest["coverage"]["portfolio_shape"] == "single_symbol"
+    assert manifest["coverage"]["trade_pattern"] == "round_trip"
+    assert manifest["coverage"]["cash_shape"] == "full_fill"
+    assert manifest["coverage"]["orderbook_shape"] == "open_only"
+    assert manifest["input_summary"]["uses_fixed_orders"] is False
+    assert manifest["input_summary"]["signal_input_mode"] == "legacy_trade_function"
+    assert manifest["input_summary"]["raw_signal_count"] == 0
+    assert manifest["input_summary"]["signal_count"] == 2
+    assert manifest["input_summary"]["symbols"] == ["AAA.SZ"]
+    assert manifest["input_summary"]["symbol_count"] == 1
+    assert list(manifest["input_summary"]["directions"]) == ["buy", "sell"]
+    assert len(v1_result["fills"]) == 2
+    assert len(v2_result["fills"]) == 2
+    assert [row["side"] for row in v1_result["fills"]] == ["buy", "sell"]
+    assert [row["side"] for row in v2_result["fills"]] == ["buy", "sell"]
+    assert v1_result["summary"]["end_equity"] == pytest.approx(1.2)
+    assert v2_result["summary"]["end_equity"] == pytest.approx(1.2)
     for section_name in ("summary", "curve", "orders", "fills", "events", "rejections", "ledger"):
         assert diff["sections"][section_name]["category"] == "expected_parity"
         assert diff["sections"][section_name]["status"] == "match"
