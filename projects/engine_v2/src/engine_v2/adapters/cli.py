@@ -242,6 +242,8 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_trade_function_depth_vwap_hold_divergence": _case_legacy_next_open_trade_function_depth_vwap_hold_divergence(),
         "legacy_next_open_trade_function_fok_insufficient_depth_divergence": _case_legacy_next_open_trade_function_fok_insufficient_depth_divergence(),
         "legacy_next_open_trade_function_hold_parity": _case_legacy_next_open_trade_function_hold_parity(),
+        "legacy_next_open_trade_function_limit_day_sell_not_marketable_divergence": _case_legacy_next_open_trade_function_limit_day_sell_not_marketable_divergence(),
+        "legacy_next_open_trade_function_limit_ioc_buy_not_marketable_divergence": _case_legacy_next_open_trade_function_limit_ioc_buy_not_marketable_divergence(),
         "legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence": _case_legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence(),
         "legacy_next_open_trade_function_neutral_orderbook_round_trip_parity": _case_legacy_next_open_trade_function_neutral_orderbook_round_trip_parity(),
         "legacy_next_open_trade_function_round_trip_parity": _case_legacy_next_open_trade_function_round_trip_parity(),
@@ -4337,6 +4339,161 @@ def _case_legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence()
                     comparison="equals",
                     expected=9.5,
                     explanation="The execution price should still come from the later bar that finally crosses.",
+                ),
+            ),
+        ),
+        frame=frame,
+        legacy_trade_function=_shadow_legacy_trade_function_from_hints,
+    )
+
+
+def _case_legacy_next_open_trade_function_limit_ioc_buy_not_marketable_divergence() -> ShadowCase:
+    frame = _build_legacy_trade_function_shadow_frame(
+        pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0],
+                "high": [10.0, 10.0],
+                "low": [10.0, 10.0],
+                "close": [10.0, 10.0],
+                "volume": [1_000.0, 1_000.0],
+                "direction": ["buy", ""],
+                "score": [1.0, 0.0],
+                "legacy_order_type_hint": ["limit", ""],
+                "legacy_time_in_force_hint": ["ioc", ""],
+                "legacy_limit_price_hint": [10.0, None],
+                "ask_price": [10.0, 10.5],
+                "bid_price": [10.0, 9.5],
+                "ask_volume": [1_000.0, 1_000.0],
+                "bid_volume": [1_000.0, 1_000.0],
+            }
+        )
+    )
+    return ShadowCase(
+        case_id="legacy_next_open_trade_function_limit_ioc_buy_not_marketable_divergence",
+        title="Legacy next-open trade-function limit-IOC buy not-marketable divergence",
+        description=(
+            "Single-symbol trade-function slice where raw shadow input no longer pre-writes direction rows; instead "
+            "a real legacy trade_function emits a buy signal plus minimal limit-IOC order-intent metadata, and "
+            "LegacySignalAdapter must carry the ask-side marketability contract into the shared V2 path before V2 "
+            "expires the order as ioc_expired while V1 still keeps the legacy open-price fill path."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=200.0,
+        portfolio_shape="single_symbol_limit_ioc_buy_not_marketable",
+        trade_pattern="limit_ioc_buy_not_marketable",
+        orderbook_shape="ioc_ask_above_limit",
+        cash_shape="ioc_immediate_cancel",
+        expectation=ShadowExpectation(
+            reason_code="ioc_buy_limit_not_marketable",
+            summary=(
+                "V2 should preserve the same buy-side IOC limit-not-marketable intentional divergence even when the "
+                "order is requested through real legacy trade_function metadata: the order should still expire "
+                "immediately against the ask-side reference path."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="rejections[0].reason_code",
+                    comparison="equals",
+                    expected="ioc_expired",
+                    explanation="The adapter-generated runtime divergence should still surface as ioc_expired in V2.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.reference_price_source",
+                    comparison="equals",
+                    expected="ask_price",
+                    explanation="The shared path should still enforce ask-side buy marketability.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.observed_price",
+                    comparison="equals",
+                    expected=10.5,
+                    explanation="The rejection should still freeze the ask-side observed price that blocked execution.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="summary.fill_count",
+                    comparison="equals",
+                    expected=0,
+                    explanation="A valid IOC buy divergence should leave V2 with no fill at all.",
+                ),
+            ),
+        ),
+        frame=frame,
+        legacy_trade_function=_shadow_legacy_trade_function_from_hints,
+    )
+
+
+def _case_legacy_next_open_trade_function_limit_day_sell_not_marketable_divergence() -> ShadowCase:
+    frame = _build_legacy_trade_function_shadow_frame(
+        pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 10.0, 10.0],
+                "high": [10.0, 10.0, 10.0],
+                "low": [10.0, 10.0, 10.0],
+                "close": [10.0, 10.0, 10.0],
+                "volume": [1_000.0, 1_000.0, 1_000.0],
+                "direction": ["buy", "sell", ""],
+                "score": [1.0, 0.0, 0.0],
+                "legacy_order_type_hint": ["market", "limit", ""],
+                "legacy_time_in_force_hint": ["day", "day", ""],
+                "legacy_limit_price_hint": [None, 10.0, None],
+                "ask_price": [10.0, 10.0, 10.5],
+                "bid_price": [10.0, 10.0, 9.5],
+                "ask_volume": [1_000.0, 1_000.0, 1_000.0],
+                "bid_volume": [1_000.0, 1_000.0, 1_000.0],
+            }
+        )
+    )
+    return ShadowCase(
+        case_id="legacy_next_open_trade_function_limit_day_sell_not_marketable_divergence",
+        title="Legacy next-open trade-function limit-DAY sell not-marketable divergence",
+        description=(
+            "Single-symbol trade-function slice where raw shadow input no longer pre-writes direction rows; instead "
+            "a real legacy trade_function emits a seed buy plus later sell signal and attaches minimal market/day "
+            "then limit/day order-intent metadata, and LegacySignalAdapter must carry the sell-side bid "
+            "marketability contract into the shared V2 path before V2 expires the sell as limit_not_reached while "
+            "V1 still keeps the legacy signal-close exit path."
+        ),
+        comparison_type="intentional_divergence",
+        initial_capital=100.0,
+        portfolio_shape="single_symbol_limit_day_sell_not_marketable",
+        trade_pattern="limit_day_sell_not_marketable",
+        orderbook_shape="day_bid_below_limit",
+        cash_shape="day_single_bar_expiry",
+        expectation=ShadowExpectation(
+            reason_code="day_sell_limit_not_marketable",
+            summary=(
+                "V2 should preserve the same sell-side DAY limit-not-marketable intentional divergence even when "
+                "the seed buy and later sell are requested through real legacy trade_function metadata: the exit "
+                "should still expire against the bid-side reference path."
+            ),
+            evidence_checks=(
+                ShadowEvidenceExpectation(
+                    path="rejections[0].reason_code",
+                    comparison="equals",
+                    expected="limit_not_reached",
+                    explanation="The adapter-generated sell-side DAY divergence should still surface as limit_not_reached.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.reference_price_source",
+                    comparison="equals",
+                    expected="bid_price",
+                    explanation="The shared path should still enforce bid-side sell marketability.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="rejections[0].metadata.observed_price",
+                    comparison="equals",
+                    expected=9.5,
+                    explanation="The rejection should still freeze the bid-side observed price that blocked the exit.",
+                ),
+                ShadowEvidenceExpectation(
+                    path="summary.fill_count",
+                    comparison="equals",
+                    expected=1,
+                    explanation="The sell-side DAY divergence should keep only the seed long buy fill in V2.",
                 ),
             ),
         ),

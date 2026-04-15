@@ -1866,6 +1866,29 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - trade-function GTC: `input_summary.requested_order_type_counts = {"limit": 1}`
      - trade-function GTC: `input_summary.requested_time_in_force_counts = {"gtc": 1}`
      - trade-function GTC: `input_summary.requested_limit_price_count = 1`
-     - trade-function GTC: `v2_result.fills[0].trade_date = 2024-01-04`
-     - trade-function GTC: `v2_result.fills[0].metadata.is_resting_order = True`
+   - trade-function GTC: `v2_result.fills[0].trade_date = 2024-01-04`
+   - trade-function GTC: `v2_result.fills[0].metadata.is_resting_order = True`
    - repo-local fixed shadow harness 这轮进一步说明：如果 shared adapter path 只能重建 `direction/score`，那 FOK / resting GTC 这类 runtime branch 仍只能退回 `fixed_orders`；只有把最小 order-intent bridge 接通，replace-gate 才开始具备“adapter-generated 输入是否也能稳定携带 `order_type / time_in_force / limit_price`”这层证据
+
+
+
+80. **fixed shadow legacy trade_function limit marketability runtime follow-up（本轮完成）**
+   - fixed shadow cases 现已从 88 个扩到 90 个，新增：
+     - `legacy_next_open_trade_function_limit_ioc_buy_not_marketable_divergence`
+     - `legacy_next_open_trade_function_limit_day_sell_not_marketable_divergence`
+   - 新 case 现会稳定冻结：
+     - trade-function IOC buy: `input_summary.signal_input_mode = legacy_trade_function`
+     - trade-function IOC buy: `input_summary.raw_signal_count = 0`
+     - trade-function IOC buy: `input_summary.signal_count = 1`
+     - trade-function IOC buy: `input_summary.requested_order_type_counts = {"limit": 1}`
+     - trade-function IOC buy: `input_summary.requested_time_in_force_counts = {"ioc": 1}`
+     - trade-function IOC buy: `input_summary.requested_limit_price_count = 1`
+     - trade-function IOC buy: `v2_result.rejections[0].reason_code = ioc_expired`
+     - trade-function DAY sell: `input_summary.signal_input_mode = legacy_trade_function`
+     - trade-function DAY sell: `input_summary.raw_signal_count = 0`
+     - trade-function DAY sell: `input_summary.signal_count = 2`
+     - trade-function DAY sell: `input_summary.requested_order_type_counts = {"limit": 1, "market": 1}`
+     - trade-function DAY sell: `input_summary.requested_time_in_force_counts = {"day": 2}`
+     - trade-function DAY sell: `input_summary.requested_limit_price_count = 1`
+     - trade-function DAY sell: `v2_result.rejections[0].reason_code = limit_not_reached`
+   - repo-local fixed shadow harness 这轮进一步说明：只冻结 adapter-generated FOK / resting GTC 仍然不够；如果 replace-gate 不把 buy-side ask-side immediate expiry 与 sell-side bid-side single-bar expiry 也冻结下来，就会把“shared adapter path 已具备代表性 limit marketability runtime evidence”误当成已经覆盖

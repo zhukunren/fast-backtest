@@ -4708,3 +4708,52 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
 - fixed shadow 现已不再只是“真实 legacy adapter 输入下能否稳定重建 direction/score”，也开始冻结“真实 legacy adapter 输入下最小 order-intent runtime 语义能否稳定传导”
 - 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
 - 当前仍不需要重开 `Phase 4`；在 adapter-generated order-intent runtime bridge 已补通后，后续如继续补 fixed shadow，应回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是机械补 IOC / DAY 全矩阵变体
+
+
+
+### 2026-04-15 - shadow legacy trade_function limit marketability runtime follow-up
+
+**完成内容**
+
+- fixed shadow registry 现从 88 个 case 扩到 90 个 case，新增：
+  - `legacy_next_open_trade_function_limit_ioc_buy_not_marketable_divergence`
+  - `legacy_next_open_trade_function_limit_day_sell_not_marketable_divergence`
+- shadow harness 这轮继续复用上一轮已补通的最小 order-intent runtime bridge：
+  - `requested_order_type`
+  - `requested_time_in_force`
+  - `requested_limit_price`
+- 新 case 现稳定冻结：
+  - trade-function IOC buy：`signal_count = 1`、`requested_order_type_counts = {"limit": 1}`、`requested_time_in_force_counts = {"ioc": 1}`、`requested_limit_price_count = 1`、V2 `ioc_expired`
+  - trade-function DAY sell：`signal_count = 2`、`requested_order_type_counts = {"limit": 1, "market": 1}`、`requested_time_in_force_counts = {"day": 2}`、`requested_limit_price_count = 1`、V2 `limit_not_reached`
+- 这轮说明 adapter-generated order-intent bridge 现已不再只覆盖 FOK / resting GTC 这类 non-immediate branch，也开始覆盖：
+  - buy-side ask-side marketability immediate expiry
+  - sell-side bid-side marketability single-bar expiry
+- suite manifest 聚合结果现已更新为：
+  - `case_count = 90`
+  - `comparison_type_counts.expected_parity = 47`
+  - `comparison_type_counts.intentional_divergence = 43`
+  - `intentional_divergence_reason_counts.ioc_buy_limit_not_marketable = 2`
+  - `intentional_divergence_reason_counts.day_sell_limit_not_marketable = 2`
+  - `coverage_counts.cash_shape.ioc_immediate_cancel = 3`
+  - `coverage_counts.cash_shape.day_single_bar_expiry = 3`
+
+**验证**
+
+```powershell
+python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs_limit_marketability -p no:cacheprovider
+$env:PYTHONPATH=(Resolve-Path "projects/engine_v2/src").Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_limit_marketability_runtime
+python -  # direct case smoke
+python -  # direct harness，顺序执行 registry / 新增两条 case / suite manifest 断言
+```
+
+- direct case smoke 已确认两条新增 case 的 `signal_count`、requested order-intent counts、V1 fills、V2 rejection/runtime evidence 均符合预期
+- `python -` direct harness -> `4 targeted validation calls passed`
+- `python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs_limit_marketability -p no:cacheprovider` -> `3 passed in 0.11s`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_legacy_trade_function_limit_marketability_runtime` -> `case_count=90`、`comparison_status_counts.verified=90`、`comparison_type_counts.expected_parity=47`、`comparison_type_counts.intentional_divergence=43`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+
+**当前判断**
+
+- fixed shadow 现已不再只是“adapter-generated 输入已能覆盖 FOK / resting GTC 这类 non-immediate branch”，也开始冻结“adapter-generated 输入是否能稳定携带 side-specific immediate-expiry marketability 语义”
+- 这轮新增的仍是 repo-local supporting evidence，不是 production rollout gate，也不代表 V2 已可直接替换 V1 主链
+- 当前仍不需要重开 `Phase 4`；在 representative limit marketability runtime evidence 已补通后，后续如继续补 fixed shadow，应回到更一般 runtime / portfolio surface 或真实 shadow diff 暴露的新 contract gap，而不是机械补齐 IOC / DAY 全矩阵
