@@ -206,7 +206,8 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - [x] 2026-04-15：制定本轮实施计划，明确 exact-order bridge 当前虽然已覆盖 settlement runtime，但仍未闭环到 mixed-source reentry blind spot。
 - [x] Step 1. 新增 exact-order mixed-source reentry case
 - [x] Step 2. 更新验证与文档
-- [ ] Step 3. 提交保存
+- [x] Step 3. 提交保存
+- [x] 2026-04-17：本轮文档回写已完成，并已提交保存 `bd05749`（`docs(engine_v2): finalize mixed-source reentry round`）。
 - [x] 2026-04-17：新增 `legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence`，并固定 `portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`、`requested_quantity_count = 6`、`requested_order_sequence_count = 6`。
 - [x] 2026-04-17：shadow suite summary 已更新到 `case_count = 97`、`expected_parity = 48`、`intentional_divergence = 49`、`unexpected_diff_case_count = 0`、`unexpected_diff_total = 0`。
 
@@ -215,5 +216,5 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
 - 直接 `run_shadow_case(...)` 验证新增 case -> `comparison_type = intentional_divergence`、`unexpected_diff_count = 0`
 - `run_shadow_suite(engine_mode='v2_shadow')` -> `case_count=97`、`expected_parity=48`、`intentional_divergence=49`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
-- `python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs_exact_order_mixed_source_reentry -p no:cacheprovider` -> 待本轮文档改动完成后执行
+- `python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs_exact_order_mixed_source_reentry -p no:cacheprovider` -> `3 passed`
 - `projects/engine_v2/tests/test_cli_shadow.py` 的相关目标子集在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `basetemp` 清理 `PermissionError [WinError 5]`；本轮继续以 direct case smoke、full suite manifest assertion 与语法编译共同覆盖相同 contract
