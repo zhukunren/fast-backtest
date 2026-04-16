@@ -4848,3 +4848,36 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - 直接 `run_shadow_case(...)` 验证 2 个新 case -> 均 `unexpected_diff_count = 0`
   - `run_shadow_suite(engine_mode='v2_shadow')` -> `case_count=96`、`expected_parity=48`、`intentional_divergence=48`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
   - `python -m pytest projects/engine_v2/tests/test_cli_shadow.py -q -k "settlement_lag_runtime or settlement_mix or registry_is_stable or summarizes_coverage_contract"` 在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `basetemp` 清理 `PermissionError [WinError 5]`；本轮仍以 direct case smoke 与 full suite manifest assertion 补足同一 contract 验证
+
+
+### 2026-04-15 - shadow legacy trade_function exact-order mixed-source reentry follow-up
+
+- fixed shadow registry 现从 96 个 case 扩到 97 个 case，新增：
+  - `legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence`
+- exact-order hint bridge 本轮继续保持不变：
+  - 继续复用现有 policy-generated materialize -> legacy hint injection helper
+  - 不新增新的 signal DSL，也不改默认 `TopNEqualWeightPortfolioPolicy`
+- 新增 adapter-generated exact-order mixed-source reentry 证据：
+  - mixed-source reentry case 现稳定冻结 `requested_quantity_count = 6`、`requested_order_sequence_count = 6`、`portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`
+  - later CCC buy 现稳定冻结 `fills[4].metadata.settled_cash_before = 100.0`、`pending_proceeds_before = 990.0`、`buying_power_before = 1090.0`
+  - 同一笔 CCC buy 买后也稳定冻结 `settled_cash_after = 0.0`、`pending_proceeds_after = 0.0`，说明 mixed source 不只是被看见，而是被真实消费
+  - final CCC sell 与后续 settlement 继续稳定冻结 `fills[5].metadata.pending_proceeds_after = 1090.0`、`ledger[7].cash = 1090.0` 与 `ledger[7].pending_proceeds = 0.0`
+- suite summary 现更新为：
+  - `case_count = 97`
+  - `comparison_type_counts.expected_parity = 48`
+  - `comparison_type_counts.intentional_divergence = 49`
+  - `intentional_divergence_reason_counts.same_day_proceeds_partial_reuse_mixed_source_reentry = 3`
+  - `coverage_counts.portfolio_shape.multi_symbol_exact_order_rotation = 5`
+  - `coverage_counts.trade_pattern.same_day_proceeds_partial_reuse_mixed_source_reentry = 3`
+  - `coverage_counts.cash_shape.same_day_proceeds_partial_reuse_mixed_source_reentry = 3`
+  - `unexpected_diff_case_count = 0`
+  - `unexpected_diff_total = 0`
+- 这轮进一步说明当前边界为什么仍不对：
+  - 如果 exact-order bridge 只补到 settlement-mix row 或 settlement-lag carry，就仍无法回答 later buy 会不会继续消费 mixed source
+  - mixed-source blind spot 的一般性不只是“中间 row 有没有 `cash + pending_proceeds`”，还包括“后续 reentry buy 会不会真实联合消费这两种 source”
+  - 现在这条 blind spot 已经能通过 real legacy trade_function exact-order path 稳定冻结，因此 supporting line 已从静态 settlement projection，推进到 later mixed-source consumption
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - 直接 `run_shadow_case(...)` 验证新增 case -> `comparison_type = intentional_divergence`、`unexpected_diff_count = 0`
+  - `run_shadow_suite(engine_mode='v2_shadow')` -> `case_count=97`、`expected_parity=48`、`intentional_divergence=49`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+  - `python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs_exact_order_mixed_source_reentry -p no:cacheprovider` 作为本轮文档契约验证入口；`projects/engine_v2/tests/test_cli_shadow.py` 的相关目标子集在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `basetemp` 清理 `PermissionError [WinError 5]`，因此本轮继续以 direct case smoke 与 full suite manifest assertion 补足同一 contract 验证

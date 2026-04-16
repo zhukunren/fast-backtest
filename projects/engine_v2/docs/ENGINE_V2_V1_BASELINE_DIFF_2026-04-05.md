@@ -1903,6 +1903,7 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
   - `legacy_next_open_trade_function_multi_order_same_day_funding_chain_divergence`
   - `legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence`
   - `legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence`
+  - `legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence`
   - `legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence`
   - `legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence`
 - 因此 V1/V2 的对照边界现更清楚：
@@ -1915,3 +1916,6 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 - 同样的边界现也继续延伸到了 settlement runtime：
   - exact-order settlement-mix 与 settlement-lag-runtime blind spot 仍由 V2 侧 real legacy adapter path 投影到 ledger row
   - V1 侧仍只提供 fixed-order baseline，不重新引入 policy-generated 资金路径噪声
+- 同样的边界现在也继续延伸到了 mixed-source reentry：
+  - exact-order partial-reuse mixed-source reentry blind spot 仍由 V2 侧 real legacy adapter path 暴露 later CCC buy 对 `settled_cash + pending_proceeds` 的联合消费
+  - V1 侧仍只根据 signal hints materialize fixed orders，因此不会把 `top_n` sizing 或 policy-generated 资金路径噪声重新带回 exact-order 对照
