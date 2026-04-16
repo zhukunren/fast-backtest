@@ -55,6 +55,15 @@ config.local.ini
 # 本地工具
 .local_tools/
 
+# 本地验证/运行产物
+manual_validation/
+strategy_library/
+projects/engine_v2/.tmp*/
+projects/engine_v2/tmp*/
+projects/engine_v2/manual_pytest*/
+projects/engine_v2/manual_validation*/
+projects/engine_v2/projects/engine_v2/pytest-cache-files-*/
+
 # 日志
 *.log
 
