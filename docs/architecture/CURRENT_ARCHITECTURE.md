@@ -132,7 +132,7 @@ PortfolioBacktestRunner._run_curve_mode()
    -> build_all_trade_segments()   # 可选，由 run.build_topn_trade_segments_report 控制
    -> normalize_trade_days_index() # runner 内统一规范化 trade_days
 -> PortfolioStageRunner.run()
-   -> build_trade_segments() + merge_net_value_result_from_trading_dfs()   # legacy/slot
+   -> build_trade_segments() + merge_net_value_result_from_trading_dfs()   # legacy/slot/slot_broker
    -> 或 run_broker_portfolio()                                            # broker
 -> plot_net_value()（可选）
 ```
@@ -194,7 +194,7 @@ engine_batch.backtest_all_stocks()
 
 - `portfolio_runner.py`: 组合模式编排入口（curve/assess/single 分发）。
 - `artifact_outputs.py`: run artifact 写盘总入口。
-- `stage_outputs.py`: 组合 stage 文件写盘单点。
+- `stage_outputs.py`: 组合 stage 文件写盘单点；ledger engine 的 `portfolio_orders.csv` / `portfolio_fills.csv` 也在这里统一合并 attrs 中的 risk orders/fills 后落盘。
 - `context.py`: 回测显式上下文（cfg/spec/execution_policy/risk_cfg/runtime_cache/strategy/logger/run_id）。
 - `results.py`: 结构化回测结果、组合阶段结果与运行产物对象（`BatchBacktestResult` / `SignalSelectionResult` / `SignalArtifacts` / `SignalPipelineResult` / `TradeSegmentsBuildResult` / `PortfolioRunResult` / `PortfolioStageResult` / `PortfolioArtifacts`）。
 - `single_runner.py`: single 模式执行与绘图。
@@ -229,7 +229,8 @@ engine_batch.backtest_all_stocks()
 
 ### allocation 子包
 
-- `allocation/allocator.py`: TopN 滚动持仓分配（legacy/slot）；group-cap strict/relax 候选选择继续保留在单文件热路径内，但已通过私有 helper 收口递延回补分支。
+- `allocation/allocator.py`: TopN 滚动持仓分配（legacy/slot/slot_broker）；group-cap strict/relax 候选选择继续保留在单文件热路径内，但已通过私有 helper 收口递延回补分支。
+- `slot_broker.py`: `slot_broker` 账单聚合 helper；把槽位级 cash execution fills 聚合为组合级 `orders/fills`，并补 synthetic risk fills / risk orders。
 - `allocation/segment.py`: 单交易段提取细节。
 - `allocation/candidates.py`: TopN 候补信号加载。
 - `allocation/trade_extraction.py`: 从信号提取交易段（供 signal 侧产物）。
@@ -310,7 +311,7 @@ engine_batch.backtest_all_stocks()
 - `execution.py`: Web 共享执行 helper；统一批跑/策略库单次执行的会话调用、artifacts 校验、导出触发与状态判定。
 - `backtest_runner.py`: Web 端批跑执行；聚焦批跑状态机与结果字段映射，单次执行改为委托 `web/execution.py`，结果 payload 骨架复用 `web/run_result_payloads.py`。
 - `progress_state.py`: Web 后台批跑/策略库共享 progress-state helper；统一空对象、运行中快照与完成态 elapsed 计算。
-- `exporter.py`: 数据导出与共享 payload builder；只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`；`require_explicit_artifacts()` 是 Web 侧统一 artifacts 边界校验 helper。
+- `exporter.py`: 数据导出与共享 payload builder；只接受显式 `PortfolioArtifacts`，或携带 `artifacts` 的 `PortfolioRunResult`；`require_explicit_artifacts()` 是 Web 侧统一 artifacts 边界校验 helper。`trades.json` 现同时承载 `execution_records/execution_meta` 与 `order_records/order_meta`，订单流水导出会把 `portfolio_orders_df.attrs["risk_orders_df"]` 一并合并，并在 `order_meta.risk_count` 中暴露风控订单数，便于详情页在成交记录与订单流水之间切换。
 - `library.py`: 策略库管理（扫描、注册、展示、library cache 写盘）；单次执行同样复用 `web/execution.py`，不再重复维护会话执行/状态判定逻辑，后台结果 payload 也复用 `web/run_result_payloads.py`。
 - `run_config.py`: Web 端显式配置覆盖构造，不再通过环境变量旁路驱动主运行时。
 - `output/library/`: 已注册策略的运行态输出数据（配置、源码快照、缓存）。

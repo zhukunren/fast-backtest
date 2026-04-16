@@ -5,6 +5,7 @@
 ## 当前生效文档
 
 - `docs/architecture/CURRENT_ARCHITECTURE.md`（当前真实架构，持续维护）
+- `docs/architecture/SLOT_BROKER_IMPLEMENTATION_PLAN_2026-04-16.md`（`slot_broker` 新模式实施方案：保留槽位资金语义并补券商账单产物，现已扩展到 Web risk-order 视图、真实策略验收记录，以及审查后回修的仓位上限 / 账单排序口径）
 - `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`（当前生效的可维护性保留/延期执行计划）
 - `docs/architecture/TECH_DEBT_REMEDIATION_PLAN_2026-04-04.md`（2026-04-04 技术债审计 + 细化执行方案）
 - `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md`（剩余结构性技术债正式处置准则）

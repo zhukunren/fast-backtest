@@ -5,9 +5,12 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import is_dataclass, replace
 import os
 from pathlib import Path
+import re
+import warnings
 
 import pandas as pd
 
@@ -26,6 +29,39 @@ _BATCH_WORKER_PARAMS: dict[str, object] = {}
 _BATCH_WORKER_SHARED_PROXY: object | None = None
 _BATCH_WORKER_SHARED_PROXY_KEY: tuple[tuple[str, str], ...] | None = None
 _BATCH_WORKER_STRATEGY_KEY: tuple[str | None, str, str, int] | None = None
+
+
+def _bool_env(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return str(raw).strip().lower() not in {"0", "false", "no", "off", ""}
+
+
+def _warning_module_patterns(module: str | None) -> tuple[str, ...]:
+    token = str(module or "").strip()
+    patterns: set[str] = set()
+    if token:
+        patterns.add(rf"^{re.escape(token)}(?:$|\.)")
+        if token.startswith("strategies."):
+            patterns.add(r"^strategies(?:\.|$)")
+        if token.endswith(".py") or "/" in token or "\\" in token:
+            patterns.add(r"^strategy_module_")
+    else:
+        patterns.add(r"^strategies(?:\.|$)")
+        patterns.add(r"^strategy_module_")
+    return tuple(sorted(patterns))
+
+
+@contextmanager
+def _suppress_strategy_module_warnings(module: str | None):
+    if not _bool_env("MULTI_STRATEGY_SUPPRESS_STRATEGY_WARNINGS", True):
+        yield
+        return
+    with warnings.catch_warnings():
+        for pattern in _warning_module_patterns(module):
+            warnings.filterwarnings("ignore", category=Warning, module=pattern)
+        yield
 
 
 def _compact_batch_price_payload(price_df: pd.DataFrame | None) -> pd.DataFrame | None:
@@ -384,15 +420,16 @@ def _run_batch_single_stock(
 
 
 def _run_batch_single_stock_worker(stock_code: str, strategy_module_name: str | None, spec):
-    _ensure_batch_worker_runtime(strategy_module_name, spec)
-    params = _require_batch_worker_params()
-    return _run_batch_single_stock(
-        stock_code,
-        params["start_time"],
-        params["end_time"],
-        params["trade_func"],
-        **_build_batch_worker_run_kwargs(params),
-    )
+    with _suppress_strategy_module_warnings(strategy_module_name):
+        _ensure_batch_worker_runtime(strategy_module_name, spec)
+        params = _require_batch_worker_params()
+        return _run_batch_single_stock(
+            stock_code,
+            params["start_time"],
+            params["end_time"],
+            params["trade_func"],
+            **_build_batch_worker_run_kwargs(params),
+        )
 
 
 __all__ = [
@@ -413,6 +450,7 @@ __all__ = [
     "_resolve_worker_price_cache_state",
     "_run_batch_single_stock",
     "_run_batch_single_stock_worker",
+    "_suppress_strategy_module_warnings",
     "_worker_df_cache_limit",
     "reset_all",
 ]

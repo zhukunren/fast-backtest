@@ -156,6 +156,32 @@ def _compute_daily_return(
     return daily
 
 
+def _rebuild_daily_return(
+    df: pd.DataFrame,
+    *,
+    entry: np.ndarray,
+    exit_: np.ndarray,
+    position: np.ndarray,
+    allow_intraday: bool,
+    sell_timing: str | None,
+) -> np.ndarray:
+    open_s = pd.to_numeric(df["open"], errors="raise")
+    close_s = pd.to_numeric(df["close"], errors="raise")
+    daily_returns = _compute_daily_return(
+        open_s,
+        close_s,
+        entry,
+        exit_,
+        position,
+        allow_intraday=allow_intraday,
+        sell_timing=sell_timing,
+    )
+    if "cost_rate" not in df.columns:
+        return daily_returns
+    cost_rate = pd.to_numeric(df["cost_rate"], errors="coerce").fillna(0.0).to_numpy(dtype="float64")
+    return (1.0 + daily_returns) * (1.0 - cost_rate) - 1.0
+
+
 def apply_risk_fsm(
     daily_returns: np.ndarray,
     buy_exec: np.ndarray,
@@ -360,23 +386,35 @@ def apply_risk_control(
     else:
         sell_exec = (prev_pos == 1) & exit_
 
+    rebuilt_daily_returns = None
     if "daily_return" in out.columns:
-        daily_returns = pd.to_numeric(out["daily_return"], errors="raise").to_numpy(dtype="float64")
-        if np.isnan(daily_returns).any():
-            raise DataValidationError("daily_return 存在 NaN，无法进行风控计算。")
+        daily_returns = pd.to_numeric(out["daily_return"], errors="coerce").to_numpy(dtype="float64")
+        missing_mask = np.isnan(daily_returns)
+        if missing_mask.any():
+            rebuilt_daily_returns = _rebuild_daily_return(
+                out,
+                entry=entry,
+                exit_=exit_,
+                position=position,
+                allow_intraday=allow_intraday,
+                sell_timing=sell_timing,
+            )
+            daily_returns = daily_returns.copy()
+            daily_returns[missing_mask] = rebuilt_daily_returns[missing_mask]
     else:
-        open_s = pd.to_numeric(out["open"], errors="raise")
-        close_s = pd.to_numeric(out["close"], errors="raise")
-        daily_returns = _compute_daily_return(
-            open_s,
-            close_s,
-            entry,
-            exit_,
-            position,
+        daily_returns = _rebuild_daily_return(
+            out,
+            entry=entry,
+            exit_=exit_,
+            position=position,
             allow_intraday=allow_intraday,
             sell_timing=sell_timing,
         )
-        out["daily_return"] = daily_returns
+    if np.isnan(daily_returns).any():
+        bad_cols = [COL_TRADE_DATE, "open", "close", SIGNAL_COL_DIRECTION, "position", "daily_return", "cost_rate"]
+        sample = out.loc[np.isnan(daily_returns), [c for c in bad_cols if c in out.columns]].head(5).to_dict(orient="records")
+        raise DataValidationError(f"daily_return 存在 NaN，且无法根据价格重建（示例：{sample}）。")
+    out["daily_return"] = daily_returns
 
     risk_cols = apply_risk_fsm(
         daily_returns,

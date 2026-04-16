@@ -9,6 +9,7 @@ import pandas as pd
 
 from core.logging import log_info
 from core.output_utils import should_write_outputs
+from core.portfolio_engine import is_ledger_portfolio_engine
 
 from .results import PortfolioStageResult
 
@@ -42,6 +43,60 @@ def _write_named_frames(
         _write_csv(df, output_dir / f"{name}{suffix}.csv")
         written += 1
     return written
+
+
+def _merge_broker_fills_for_output(df: pd.DataFrame | None) -> pd.DataFrame:
+    if not isinstance(df, pd.DataFrame):
+        return pd.DataFrame()
+    base_df = df.copy()
+    risk_fills_df = df.attrs.get("risk_fills_df") if hasattr(df, "attrs") else None
+    if "source" in base_df.columns and isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
+        source_series = base_df["source"].astype(str).str.strip().str.lower()
+        base_df = base_df.loc[~source_series.eq("risk")].copy()
+    frames = [base_df]
+    if isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
+        frames.append(risk_fills_df.copy())
+    if len(frames) == 1:
+        merged = frames[0]
+    else:
+        merged = pd.concat(frames, ignore_index=True)
+    if merged.empty:
+        return merged
+    merged["_seq"] = pd.Series(range(len(merged)), index=merged.index, dtype="int64")
+    if "order_id" in merged.columns:
+        order_num = merged["order_id"].astype(str).str.extract(r"(\d+)$", expand=False)
+        merged["_order_num"] = pd.to_numeric(order_num, errors="coerce")
+        merged = merged.sort_values(["trade_date", "_order_num", "_seq"], kind="mergesort")
+    elif "trade_date" in merged.columns:
+        merged = merged.sort_values(["trade_date", "_seq"], kind="mergesort")
+    return merged.drop(columns=["_seq", "_order_num"], errors="ignore").reset_index(drop=True)
+
+
+def _merge_broker_orders_for_output(df: pd.DataFrame | None) -> pd.DataFrame:
+    if not isinstance(df, pd.DataFrame):
+        return pd.DataFrame()
+    base_df = df.copy()
+    risk_orders_df = df.attrs.get("risk_orders_df") if hasattr(df, "attrs") else None
+    if "source" in base_df.columns and isinstance(risk_orders_df, pd.DataFrame) and not risk_orders_df.empty:
+        source_series = base_df["source"].astype(str).str.strip().str.lower()
+        base_df = base_df.loc[~source_series.eq("risk")].copy()
+    frames = [base_df]
+    if isinstance(risk_orders_df, pd.DataFrame) and not risk_orders_df.empty:
+        frames.append(risk_orders_df.copy())
+    if len(frames) == 1:
+        merged = frames[0]
+    else:
+        merged = pd.concat(frames, ignore_index=True)
+    if merged.empty:
+        return merged
+    merged["_seq"] = pd.Series(range(len(merged)), index=merged.index, dtype="int64")
+    if "order_id" in merged.columns:
+        order_num = merged["order_id"].astype(str).str.extract(r"(\d+)$", expand=False)
+        merged["_order_num"] = pd.to_numeric(order_num, errors="coerce")
+        merged = merged.sort_values(["trade_date", "_order_num", "_seq"], kind="mergesort")
+    elif "trade_date" in merged.columns:
+        merged = merged.sort_values(["trade_date", "_seq"], kind="mergesort")
+    return merged.drop(columns=["_seq", "_order_num"], errors="ignore").reset_index(drop=True)
 
 
 def write_portfolio_stage_outputs(*, cfg, stage_result: PortfolioStageResult | None) -> None:
@@ -82,9 +137,9 @@ def write_portfolio_stage_outputs(*, cfg, stage_result: PortfolioStageResult | N
     if isinstance(stage_result.risk_control_events_df, pd.DataFrame) and not stage_result.risk_control_events_df.empty:
         _write_csv(stage_result.risk_control_events_df, net_value_dir / "risk_control_events.csv")
 
-    if str(getattr(cfg.portfolio, "engine", "legacy")).strip().lower() == "broker":
-        _write_csv(stage_result.portfolio_orders_df, net_value_dir / "portfolio_orders.csv")
-        _write_csv(stage_result.portfolio_fills_df, net_value_dir / "portfolio_fills.csv")
+    if is_ledger_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy")):
+        _write_csv(_merge_broker_orders_for_output(stage_result.portfolio_orders_df), net_value_dir / "portfolio_orders.csv")
+        _write_csv(_merge_broker_fills_for_output(stage_result.portfolio_fills_df), net_value_dir / "portfolio_fills.csv")
 
 
 __all__ = ["write_portfolio_stage_outputs"]

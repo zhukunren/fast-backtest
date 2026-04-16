@@ -96,6 +96,72 @@ def test_shift_fail_fallback_to_same_day_sell() -> None:
     assert sell_trade[1], "shift fail should fallback to same-day sell"
 
 
+def test_signal_close_failed_sell_retries_on_next_open() -> None:
+    dates = pd.date_range("2024-01-01", periods=5, freq="D")
+    df = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "open": [10.0, 11.0, 12.0, 20.0, 21.0],
+            "high": [10.5, 11.8, 12.0, 30.0, 21.5],
+            "low": [9.8, 10.8, 12.0, 19.5, 20.5],
+            "close": [10.2, 11.6, 12.0, 30.0, 21.2],
+            "volume": [1000.0, 1200.0, 0.0, 1500.0, 1300.0],
+            "direction": ["buy", "", "sell", "", ""],
+        }
+    )
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+    out = add_position_and_returns_cash(
+        df,
+        initial_capital=100000.0,
+        allow_intraday=False,
+        execution_policy=policy,
+        cfg=get_config(),
+    )
+    assert out["shares"].iloc[2] > 0, "failed signal_close sell should keep the position on the blocked day"
+    assert out["shares"].iloc[3] == 0, "deferred sell should close on the next tradable day"
+    assert np.isclose(float(out["sell_price"].iloc[3]), 20.0, atol=1e-12, rtol=0.0)
+    assert pd.isna(out["sell_price"].iloc[2]), "blocked signal_close day should not record a close-price sell"
+
+
+def test_signal_close_limit_locked_sell_retries_on_next_open() -> None:
+    dates = pd.date_range("2024-01-01", periods=5, freq="D")
+    prev_close = 11.6
+    limit_down_close = prev_close * (1.0 - 0.098)
+    df = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "open": [10.0, 11.0, limit_down_close, 10.5, 10.8],
+            "high": [10.5, 11.8, limit_down_close, 10.9, 11.0],
+            "low": [9.8, 10.8, limit_down_close, 10.2, 10.6],
+            "close": [10.2, 11.6, limit_down_close, 10.7, 10.9],
+            "volume": [1000.0, 1200.0, 1300.0, 1500.0, 1400.0],
+            "direction": ["buy", "", "sell", "", ""],
+        }
+    )
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+    out = add_position_and_returns_cash(
+        df,
+        initial_capital=100000.0,
+        allow_intraday=False,
+        execution_policy=policy,
+        cfg=get_config(),
+    )
+    assert out["shares"].iloc[2] > 0, "limit-locked sell day should keep the position open"
+    assert out["shares"].iloc[3] == 0, "deferred limit-locked sell should close on the next open"
+    assert np.isclose(float(out["sell_price"].iloc[3]), 10.5, atol=1e-12, rtol=0.0)
+    assert pd.isna(out["sell_price"].iloc[2]), "limit-locked signal_close day should not record a close-price sell"
+
+
 def test_precheck_exception_keeps_signals() -> None:
     with temporary_env({"PRECHECK_TRADABLE_TOPN": "1", "FAST_PIPELINE": "1"}):
         dates = pd.date_range("2024-01-01", periods=2, freq="D")
@@ -126,6 +192,8 @@ def main() -> int:
         test_same_day_buy_sell_roundtrips_on_signal_close()
         test_forced_final_exit_reason_for_next_open()
         test_shift_fail_fallback_to_same_day_sell()
+        test_signal_close_failed_sell_retries_on_next_open()
+        test_signal_close_limit_locked_sell_retries_on_next_open()
         test_precheck_exception_keeps_signals()
         print("[OK] p0 regressions")
         return 0

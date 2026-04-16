@@ -317,6 +317,9 @@ def _should_collect_data_manifest(*, level: str) -> bool:
     return level == "full"
 
 
+_GIT_SNAPSHOT_UNSET = object()
+
+
 def build_run_metadata(
     cfg,
     *,
@@ -329,6 +332,7 @@ def build_run_metadata(
     execution_policy: Any | None = None,
     risk_cfg: Any | None = None,
     extra: dict[str, Any] | None = None,
+    git_snapshot: Any = _GIT_SNAPSHOT_UNSET,
 ) -> dict[str, Any]:
     meta_level = _run_meta_level()
     env_keys = [
@@ -434,8 +438,11 @@ def build_run_metadata(
         "env_overrides": _safe_env_snapshot(env_keys),
         "versions": _version_snapshot(),
     }
-    include_git = _truthy(os.environ.get("RUN_META_GIT"), default=(meta_level != "minimal"))
-    meta["git"] = _git_snapshot(Path(cfg.paths.repo_root)) if include_git else None
+    if git_snapshot is _GIT_SNAPSHOT_UNSET:
+        include_git = _truthy(os.environ.get("RUN_META_GIT"), default=(meta_level != "minimal"))
+        meta["git"] = _git_snapshot(Path(cfg.paths.repo_root)) if include_git else None
+    else:
+        meta["git"] = git_snapshot
     if _should_collect_data_manifest(level=meta_level):
         data_manifest = _build_data_manifest()
         if data_manifest is not None:

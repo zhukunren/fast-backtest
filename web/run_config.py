@@ -62,12 +62,21 @@ def build_library_run_overrides(
     strat_cfg: dict[str, str],
     *,
     output_root: Path,
+    date_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     overrides: dict[str, Any] = {}
     for key, value in sorted(strat_cfg.items(), key=lambda item: item[0].casefold()):
         mapped_key = _LIBRARY_KEY_ALIASES.get(key, key)
         if mapped_key in _LIBRARY_OVERRIDE_KEYS:
             overrides[mapped_key] = value
+
+    if isinstance(date_overrides, dict):
+        start_time = date_overrides.get("start_time")
+        end_time = date_overrides.get("end_time")
+        if start_time:
+            overrides["backtest.start_time"] = start_time
+        if end_time:
+            overrides["backtest.end_time"] = end_time
 
     overrides.setdefault("run.fast_pipeline", True)
     overrides["run.quiet"] = True

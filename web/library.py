@@ -1,32 +1,45 @@
 """
-策略库管理门面。
+策略库管理器。
 
-对外保留稳定入口:
-- list_library
-- get_library_catalog / detail / net_value / trades / daily_holdings
-- start_library_backtest / get_progress / clear_library_cache
-- compute_derived_metrics
+策略库位于 web/strategy_library/，每个子目录为一个策略：
+  strategy_name/
+    config.ini    — 策略模块 + 回测参数覆盖
+    cache/        — 回测缓存（meta.json, net_value.json, trades.json, daily_holdings.json）
+
+对外接口:
+  list_library()              → 全部策略条目（供运行器 / 内部逻辑使用）
+  get_library_catalog()       → 策略库目录页数据（overview + filters + items）
+  get_library_detail(name)    → 单策略详情
+  get_library_net_value(name) → 净值曲线 + daily_holdings
+  get_library_trades(name)    → 交易记录
+  run_library_backtest(name)  → 运行回测并缓存
 """
 from __future__ import annotations
 
+import ast
+import configparser
 import json
+import math
+import os
+import re
+import shutil
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from backtest.results import PortfolioArtifacts
 from config import get_config
-from core.runtime_layout import get_strategy_library_root
 from web.execution import execute_web_backtest
-from web import library_catalog, library_metrics
 from web.exporter import (
     build_daily_holdings_payload,
     build_net_value_payload,
+    build_positions_payload,
     build_trades_payload,
 )
-from web.progress_state import empty_progress, finish_progress, snapshot_progress, start_progress
 from web.run_config import build_library_run_overrides
 from web.run_result_payloads import apply_duration, build_library_run_result
 
@@ -34,7 +47,9 @@ _project_root = Path(__file__).resolve().parent.parent
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
-LIBRARY_ROOT = get_strategy_library_root(repo_root=_project_root)
+LIBRARY_ROOT = Path(__file__).resolve().parent / "strategy_library"
+_WEB_BACKTEST_START = "20240101"
+_WEB_BACKTEST_END = "20261231"
 
 _FAMILY_SPECS: tuple[tuple[str, str, str], ...] = (
     ("strategies.builtin", "builtin", "内置"),
@@ -42,6 +57,51 @@ _FAMILY_SPECS: tuple[tuple[str, str, str], ...] = (
     ("strategies.custom", "custom", "自定义"),
     ("strategies.validated", "validated", "已验证"),
 )
+
+_STRATEGY_DISPLAY_OVERRIDES: dict[str, dict[str, str]] = {
+    "ai_exhaustion_rsi_reversal": {
+        "title": "超跌修复反转",
+        "buy_logic": "当天下跌超过 3%、成交量比近阶段平均水平放大至少 30%、收盘重新站上短期均线、短期均线继续向上、当天高低波动超过 1%，并且下探回升幅度超过 1% 或 6 日强弱值低于 55",
+        "sell_logic": "当天重新转涨，或 5 个交易日累计涨幅超过 4%，或收盘价跌回短期均线下方",
+        "style_label": "超跌反转型",
+    },
+    "bulk_0215_rsi_reclaim": {
+        "title": "RSI回踩修复",
+        "buy_logic": "中期趋势未破、短周期 RSI 自低位上穿 32 且强于长周期 RSI，近 5 日回撤不过深，并出现下影修复或收阳确认",
+        "sell_logic": "持有满 7 天，或 RSI 升至高位，或收盘跌破中期均线，或单日跌幅超过 5%",
+        "style_label": "超跌修复型",
+    },
+    "ai_iterative_momentum": {
+        "title": "AI迭代动量",
+        "buy_logic": "当天下跌超过 3%、成交量比近阶段平均水平放大至少 30%，并且收盘重新站上短期均线",
+        "sell_logic": "当天重新转涨，或 5 个交易日累计涨幅超过 4%",
+        "style_label": "动量回撤型",
+    },
+    "ai_volatility_confirmed_reversal": {
+        "title": "波动确认反转",
+        "buy_logic": "当天下跌超过 3%、成交量比近阶段平均水平放大至少 30%、收盘重新站上短期均线、短期均线继续向上，并且当天高低波动超过 1%",
+        "sell_logic": "当天重新转涨，或 5 个交易日累计涨幅超过 4%，或收盘价跌回短期均线下方",
+        "style_label": "波动反转型",
+    },
+    "breakout_20": {
+        "title": "20日突破",
+        "buy_logic": "收盘价上穿前 20 个交易日最高价",
+        "sell_logic": "收盘价下破前 10 个交易日最低价",
+        "style_label": "趋势突破型",
+    },
+    "codex_focus_medium_frontier_ge2": {
+        "title": "中频回撤受控反转",
+        "buy_logic": "短、中、长期趋势同时向上、近 60 个交易日累计涨幅超过 5%、当天下跌在 2.8% 到 4.6% 之间、当天高低波动超过 6%、收盘前形成的实体部分至少占当天波动的 28.5%、下探回升部分不超过当天波动的 20%、冲高回落部分不超过当天波动的 26%、收盘价至少高于当天最低点 2%，并且成交量比近阶段平均水平放大至少 62.5%",
+        "sell_logic": "持有满 4 天，或当天涨幅达到 1.2%，或 3 个交易日累计涨幅达到 2.6%，或当天下跌达到 4.3%，或 3 个交易日累计跌幅达到 5.2%，或收盘价跌回短期均线下方",
+        "style_label": "趋势反转型",
+    },
+    "gen_1004": {
+        "title": "长下影确认反转",
+        "buy_logic": "下探回升部分超过当天波动的 10%、实体部分不超过当天波动的 90%、当天下跌超过 3%、6 日强弱值低于 75、成交量比近阶段平均水平放大至少 30%、短期均线继续向上、收盘重新站上短期均线，并且当天高低波动超过 1%",
+        "sell_logic": "当天重新转涨，或 5 个交易日累计涨幅超过 4%，或收盘价跌回短期均线下方",
+        "style_label": "长下影反转型",
+    },
+}
 
 _STATUS_LABELS: dict[str, str] = {
     "completed": "已完成",
@@ -53,11 +113,30 @@ _STATUS_LABELS: dict[str, str] = {
     "idle": "待回测",
 }
 
+_BENCHMARK_NAME = "创业板指"
+_BENCHMARK_DISPLAY_CODE = "399006.SH"
+_BENCHMARK_SOURCE_CODES: tuple[str, ...] = (
+    _BENCHMARK_DISPLAY_CODE,
+    "399006.SZ",
+)
+
+# ---------------------------------------------------------------------------
+# 进度跟踪
+# ---------------------------------------------------------------------------
+
 _lock = threading.Lock()
 
 
 def _empty_progress() -> dict[str, Any]:
-    return empty_progress(current_key="current")
+    return {
+        "running": False,
+        "total": 0,
+        "completed": 0,
+        "current": "",
+        "results": [],
+        "elapsed_sec": 0.0,
+        "start_time": 0.0,
+    }
 
 
 _progress: dict[str, Any] = _empty_progress()
@@ -65,7 +144,10 @@ _progress: dict[str, Any] = _empty_progress()
 
 def get_progress() -> dict[str, Any]:
     with _lock:
-        return snapshot_progress(_progress)
+        p = dict(_progress)
+        if p["running"]:
+            p["elapsed_sec"] = round(time.time() - p["start_time"], 1)
+        return p
 
 
 def is_running() -> bool:
@@ -73,72 +155,1080 @@ def is_running() -> bool:
         return _progress["running"]
 
 
-def list_library() -> list[dict[str, Any]]:
-    return library_catalog.list_library(
-        project_root=_project_root,
-        library_root=LIBRARY_ROOT,
-        family_specs=_FAMILY_SPECS,
-        status_labels=_STATUS_LABELS,
+# ---------------------------------------------------------------------------
+# 策略库扫描
+# ---------------------------------------------------------------------------
+
+def _parse_strategy_config(cfg_path: Path) -> dict[str, str]:
+    """解析策略目录下的 config.ini，返回扁平 key=value 字典。"""
+    parser = configparser.ConfigParser(
+        interpolation=None, inline_comment_prefixes=("#", ";")
     )
+    parser.read(str(cfg_path), encoding="utf-8")
+    flat: dict[str, str] = {}
+    for sec in parser.sections():
+        for key, val in parser.items(sec):
+            flat[f"{sec}.{key}"] = val
+    return flat
 
 
-def get_library_catalog() -> dict[str, Any]:
-    return library_catalog.get_library_catalog(
-        project_root=_project_root,
-        library_root=LIBRARY_ROOT,
-        family_specs=_FAMILY_SPECS,
-        status_labels=_STATUS_LABELS,
+def _parse_strategy_notes(cfg_path: Path) -> dict[str, str]:
+    """读取 config.ini 顶部注释中的标题 / 简介。"""
+    title = ""
+    summary = ""
+    try:
+        for raw_line in cfg_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            if line.startswith("["):
+                break
+            if not line.startswith("#"):
+                continue
+            note = line.lstrip("#").strip().replace("：", ":")
+            if note.startswith("策略:"):
+                title = note.split(":", 1)[1].strip()
+            elif note.startswith("说明:"):
+                summary = note.split(":", 1)[1].strip()
+    except Exception:
+        return {"title": "", "summary": ""}
+    return {"title": title, "summary": summary}
+
+
+def _split_csv_text(value: str | None) -> list[str]:
+    if value is None:
+        return []
+    return [item.strip() for item in str(value).split(",") if item.strip()]
+
+
+def _parse_bool_text(value: Any) -> bool:
+    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _parse_int_text(value: Any) -> int | None:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _normalize_yyyymmdd_text(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    for fmt in ("%Y%m%d", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%Y%m%d")
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(text).strftime("%Y%m%d")
+    except ValueError:
+        return text.replace("-", "")
+
+
+def _today_yyyymmdd() -> str:
+    return datetime.now().strftime("%Y%m%d")
+
+
+def _min_yyyymmdd_text(*values: Any) -> str:
+    normalized: list[str] = []
+    for value in values:
+        text = _normalize_yyyymmdd_text(value)
+        if text:
+            normalized.append(text)
+    return min(normalized) if normalized else ""
+
+
+def _latest_trade_calendar_day(start_date: str, end_date: str) -> str:
+    from data import get_trade_calendar
+
+    try:
+        cal = get_trade_calendar(start_date, end_date)
+    except Exception:
+        return ""
+
+    if cal is None or cal.empty or "cal_date" not in cal.columns:
+        return ""
+
+    try:
+        latest = cal["cal_date"].iloc[-1]
+        return latest.strftime("%Y%m%d")
+    except Exception:
+        return ""
+
+
+def _probe_latest_stock_data_date(start_date: str, end_date: str) -> str:
+    try:
+        from config import get_config
+        from data import read_daily_from_mysql
+    except Exception:
+        return ""
+
+    try:
+        cfg = get_config(reload=True)
+    except Exception:
+        return ""
+
+    symbol_code = str(getattr(cfg.backtest, "default_stock_code", "") or "").strip()
+    if not symbol_code:
+        return ""
+
+    try:
+        df = read_daily_from_mysql(
+            symbol_code,
+            start_date=start_date,
+            end_date=end_date,
+            columns=["trade_date", "close"],
+            cfg=cfg,
+        )
+    except Exception:
+        return ""
+
+    if df is None or df.empty or "trade_date" not in df.columns:
+        return ""
+
+    try:
+        latest = df["trade_date"].iloc[-1]
+    except Exception:
+        return ""
+
+    if hasattr(latest, "strftime"):
+        try:
+            return latest.strftime("%Y%m%d")
+        except Exception:
+            pass
+    return _normalize_yyyymmdd_text(latest)
+
+
+def _latest_cached_strategy_date(start_date: Any = "", end_date: Any = "") -> str:
+    start_text = _normalize_yyyymmdd_text(start_date)
+    end_text = _normalize_yyyymmdd_text(end_date)
+    latest = ""
+    if not LIBRARY_ROOT.is_dir():
+        return latest
+
+    for directory in sorted(LIBRARY_ROOT.iterdir(), key=lambda p: p.name.casefold()):
+        if not directory.is_dir():
+            continue
+        p = directory / "cache" / "net_value.json"
+        if not p.is_file():
+            continue
+        try:
+            payload = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(payload, dict):
+            continue
+        dates = payload.get("dates")
+        if not isinstance(dates, list) or not dates:
+            continue
+
+        date_text = _normalize_yyyymmdd_text(dates[-1])
+        if not date_text:
+            continue
+        if start_text and date_text < start_text:
+            continue
+        if end_text:
+            date_text = _min_yyyymmdd_text(date_text, end_text)
+        if date_text and (not latest or date_text > latest):
+            latest = date_text
+
+    return latest
+
+
+def _resolve_latest_backtest_end_time(start_time: Any) -> str:
+    start_date = _normalize_yyyymmdd_text(start_time)
+    today = _today_yyyymmdd()
+    if not start_date:
+        return today
+
+    trade_latest = _latest_trade_calendar_day(start_date, today) or today
+    stock_latest = _probe_latest_stock_data_date(start_date, trade_latest)
+    if stock_latest:
+        return _min_yyyymmdd_text(trade_latest, stock_latest) or trade_latest
+
+    cached_latest = _latest_cached_strategy_date(start_date, trade_latest)
+    if cached_latest:
+        return _min_yyyymmdd_text(trade_latest, cached_latest) or cached_latest
+
+    return trade_latest
+
+
+def _resolve_effective_backtest_window(
+    strat_cfg: dict[str, Any] | None = None,
+    date_overrides: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    strat_cfg = strat_cfg or {}
+    date_overrides = date_overrides or {}
+    start_time = _normalize_yyyymmdd_text(
+        date_overrides.get("start_time")
+        or strat_cfg.get("backtest.start_time")
+        or _WEB_BACKTEST_START
     )
-
-
-def get_library_detail(name: str) -> dict[str, Any] | None:
-    return library_catalog.get_library_detail(
-        name,
-        project_root=_project_root,
-        library_root=LIBRARY_ROOT,
-        family_specs=_FAMILY_SPECS,
-        status_labels=_STATUS_LABELS,
+    requested_end = _normalize_yyyymmdd_text(
+        date_overrides.get("end_time")
+        or strat_cfg.get("backtest.end_time")
+        or _WEB_BACKTEST_END
     )
+    latest_end = _resolve_latest_backtest_end_time(start_time)
+    effective_end = _min_yyyymmdd_text(requested_end, latest_end) or requested_end or latest_end
+    return {
+        "start_time": start_time,
+        "end_time": effective_end,
+    }
 
 
-def get_library_net_value(name: str) -> dict[str, Any] | None:
-    return library_catalog.read_json_cache(LIBRARY_ROOT, name, "net_value.json")
+def _save_env_override(saved: dict[str, str | None], key: str, value: str) -> None:
+    if key not in saved:
+        saved[key] = os.environ.get(key)
+    os.environ[key] = value
 
 
-def get_library_trades(name: str) -> dict[str, Any] | None:
-    return library_catalog.read_json_cache(LIBRARY_ROOT, name, "trades.json")
+def _apply_web_run_env_defaults(
+    saved: dict[str, str | None],
+    strat_cfg: dict[str, str],
+) -> None:
+    _save_env_override(saved, "RUN_QUIET", "1")
+    _save_env_override(saved, "FAST_PIPELINE", strat_cfg.get("run.fast_pipeline", "1"))
+    # Web panel already renders net value from exported JSON; do not pop a browser plot window.
+    _save_env_override(saved, "PLOT_NET_VALUE", "0")
 
 
-def get_library_daily_holdings(name: str) -> dict[str, Any] | None:
-    return library_catalog.read_json_cache(LIBRARY_ROOT, name, "daily_holdings.json")
+def _apply_web_backtest_window(
+    saved: dict[str, str | None],
+    strat_cfg: dict[str, str],
+) -> tuple[str, str]:
+    del strat_cfg
+    start_time = _WEB_BACKTEST_START
+    end_time = _WEB_BACKTEST_END
+    _save_env_override(saved, "START_TIME", start_time)
+    _save_env_override(saved, "TRADE_CAL_START", start_time)
+    _save_env_override(saved, "END_TIME", end_time)
+    _save_env_override(saved, "TRADE_CAL_END", end_time)
+    return start_time, end_time
+
+
+def _module_basename(module: str) -> str:
+    return module.rsplit(".", 1)[-1] if "." in module else module
+
+
+def _pretty_name(value: str) -> str:
+    tokens = re.split(r"[_\-\s]+", value.strip())
+    out: list[str] = []
+    for token in tokens:
+        if not token:
+            continue
+        if token.isdigit():
+            out.append(token)
+        elif token.isupper():
+            out.append(token)
+        elif len(token) <= 3 and token.isalpha():
+            out.append(token.upper())
+        else:
+            out.append(token.capitalize())
+    return " ".join(out) or value
+
+
+def _contains_cjk(value: str) -> bool:
+    return any("\u4e00" <= ch <= "\u9fff" for ch in str(value))
+
+
+def _extract_note_display_title(raw_title: str) -> str:
+    text = str(raw_title or "").strip()
+    if not text:
+        return ""
+    for sep in ("—", "–", "-", "|"):
+        if sep in text:
+            _, right = text.split(sep, 1)
+            candidate = right.strip()
+            if candidate:
+                text = candidate
+                break
+    return text
+
+
+def _family_info(module: str) -> tuple[str, str]:
+    for prefix, family, label in _FAMILY_SPECS:
+        if module.startswith(prefix):
+            return family, label
+    return "unknown", "未知"
+
+
+def _resolve_module_file(module: str) -> Path | None:
+    module = str(module or "").strip()
+    if not module:
+        return None
+    parts = module.split(".")
+    path = _project_root.joinpath(*parts).with_suffix(".py")
+    return path if path.is_file() else None
+
+
+def _eval_dict_node(node: ast.AST) -> dict[str, Any]:
+    try:
+        value = ast.literal_eval(node)
+    except Exception:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _extract_strategy_meta(source_path: Path | None) -> dict[str, Any]:
+    """静态解析策略文件中的 STRATEGY_META，避免导入执行。"""
+    if source_path is None or not source_path.is_file():
+        return {}
+    try:
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(source_path))
+    except Exception:
+        return {}
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "STRATEGY_META":
+                    return _eval_dict_node(node.value)
+        if isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if not isinstance(item, ast.Assign):
+                    continue
+                for target in item.targets:
+                    if isinstance(target, ast.Name) and target.id == "STRATEGY_META":
+                        return _eval_dict_node(item.value)
+    return {}
+
+
+def _relative_source_path(source_path: Path | None) -> str | None:
+    if source_path is None:
+        return None
+    try:
+        return str(source_path.relative_to(_project_root)).replace("\\", "/")
+    except ValueError:
+        return str(source_path)
+
+
+def _snapshot_source_path(directory: Path) -> Path:
+    return directory / "strategy.py"
+
+
+def _sync_strategy_source_snapshot(directory: Path, source_path: Path | None) -> str | None:
+    if source_path is None or not source_path.is_file():
+        return None
+    target = _snapshot_source_path(directory)
+    try:
+        if target.resolve() == source_path.resolve():
+            return target.name
+    except OSError:
+        pass
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            same_file = target.is_file() and target.read_text(encoding="utf-8") == source_path.read_text(encoding="utf-8")
+        except Exception:
+            same_file = False
+        if not same_file:
+            shutil.copyfile(source_path, target)
+        return target.name
+    except Exception:
+        return None
+
+
+def _pick_strategy_meta(
+    cached_meta: dict[str, Any] | None,
+    source_meta: dict[str, Any],
+) -> dict[str, Any]:
+    meta = dict(source_meta)
+    if cached_meta is not None:
+        cached_spec = cached_meta.get("strategy_meta")
+        if isinstance(cached_spec, dict):
+            meta.update(cached_spec)
+    return meta
+
+
+def _extract_condition_comment_profile(source_path: Path | None) -> dict[str, str]:
+    if source_path is None or not source_path.is_file():
+        return {}
+    try:
+        lines = source_path.read_text(encoding="utf-8").splitlines()
+    except Exception:
+        return {}
+
+    profile: dict[str, str] = {}
+    patterns = (
+        ("buy_logic", re.compile(r"#\s*=*\s*(?:入场|买入条件|买入)\s*[:：]\s*(.+?)\s*=*\s*$")),
+        ("sell_logic", re.compile(r"#\s*=*\s*(?:出场|卖出条件|卖出)\s*[:：]\s*(.+?)\s*=*\s*$")),
+    )
+    for line in lines:
+        text = line.strip()
+        for key, pattern in patterns:
+            if key in profile:
+                continue
+            match = pattern.search(text)
+            if match:
+                profile[key] = match.group(1).strip()
+    return profile
+
+
+def _infer_style_label(
+    module: str,
+    title: str,
+    buy_logic: str,
+    sell_logic: str,
+) -> str:
+    text = " ".join((module, title, buy_logic, sell_logic)).casefold()
+    if "突破" in text or "breakout" in text:
+        return "趋势突破型"
+    if "volatility" in text or "波动" in text:
+        return "波动反转型"
+    if "momentum" in text or "动量" in text:
+        return "动量回撤型"
+    if any(token in text for token in ("reversal", "反转", "pullback", "回撤", "exhaustion", "rsi")):
+        return "趋势反转型"
+    return "综合选股型"
+
+
+def _fallback_buy_logic(
+    spec: dict[str, Any],
+    cfg: dict[str, str],
+) -> str:
+    pj = _parse_int_text(spec.get("portfolio_num_j"))
+    pi = _parse_int_text(spec.get("portfolio_num_i"))
+    top_n = _parse_int_text(spec.get("top_n"))
+    if top_n is None and pj is not None and pi is not None:
+        top_n = pj * pi
+
+    universe = _split_csv_text(cfg.get("backtest.universe_prefixes"))
+    if top_n is not None:
+        base = f"按策略评分排序后买入前 {top_n} 名候选股"
+    elif universe:
+        base = "从股票池中筛选符合条件的候选股"
+    else:
+        base = "从候选股票中筛选符合条件的标的"
+    return base
+
+
+def _fallback_sell_logic() -> str:
+    return "出现策略卖出信号后调仓离场"
+
+
+def _build_position_text(spec: dict[str, Any]) -> str | None:
+    pj = _parse_int_text(spec.get("portfolio_num_j"))
+    pi = _parse_int_text(spec.get("portfolio_num_i"))
+    if pj is None or pi is None:
+        return None
+    return f"{pj}*{pi}"
+
+
+def _build_strategy_profile(
+    module: str,
+    notes: dict[str, str],
+    spec: dict[str, Any],
+    cfg: dict[str, str],
+    source_path: Path | None,
+    fallback_title: str,
+) -> dict[str, str]:
+    module_key = _module_basename(module)
+    override = _STRATEGY_DISPLAY_OVERRIDES.get(module_key, {})
+    comment_profile = _extract_condition_comment_profile(source_path)
+    note_title = _extract_note_display_title(notes.get("title", ""))
+    title = override.get("title") or (note_title if _contains_cjk(note_title) else "") or fallback_title
+
+    buy_logic = (
+        override.get("buy_logic")
+        or comment_profile.get("buy_logic")
+        or _fallback_buy_logic(spec, cfg)
+    )
+    sell_logic = (
+        override.get("sell_logic")
+        or comment_profile.get("sell_logic")
+        or _fallback_sell_logic()
+    )
+    position_text = _build_position_text(spec) or "-"
+    style_label = (
+        override.get("style_label")
+        or _infer_style_label(module, title, buy_logic, sell_logic)
+    )
+    summary = (
+        f"买入条件：{buy_logic}；"
+        f"卖出条件：{sell_logic}；"
+        f"仓位：{position_text}；"
+        f"风格：{style_label}"
+    )
+    return {
+        "title": title,
+        "buy_logic": buy_logic,
+        "sell_logic": sell_logic,
+        "position_text": position_text,
+        "style_label": style_label,
+        "summary": summary,
+    }
+
+
+def _build_strategy_summary(
+    family_label: str,
+    spec: dict[str, Any],
+    cfg: dict[str, str],
+) -> str:
+    return _fallback_buy_logic(spec, cfg)
+
+
+def _build_strategy_tags(
+    family_label: str,
+    spec: dict[str, Any],
+    cfg: dict[str, str],
+) -> list[str]:
+    pj = _parse_int_text(spec.get("portfolio_num_j"))
+    pi = _parse_int_text(spec.get("portfolio_num_i"))
+    top_n = _parse_int_text(spec.get("top_n"))
+    if top_n is None and pj is not None and pi is not None:
+        top_n = pj * pi
+
+    tags = [family_label]
+    if top_n not in (None, ""):
+        tags.append(f"Top {top_n}")
+
+    if pj not in (None, "") and pi not in (None, ""):
+        tags.append(f"{pj}x{pi}")
+
+    if spec.get("use_index_timing"):
+        tags.append("指数择时")
+    if spec.get("use_board_timing"):
+        tags.append("板块择时")
+    if spec.get("require_board_member"):
+        tags.append("板块成分约束")
+
+    universe = _split_csv_text(cfg.get("backtest.universe_prefixes"))
+    if universe:
+        tags.append("/".join(universe))
+
+    return tags[:6]
 
 
 def _cache_dir(name: str) -> Path:
-    return library_catalog.cache_dir(LIBRARY_ROOT, name)
-
-
-def _parse_strategy_config(cfg_path: Path) -> dict[str, str]:
-    return library_catalog.parse_strategy_config(cfg_path)
+    return LIBRARY_ROOT / name / "cache"
 
 
 def _read_cached_meta(name: str) -> dict[str, Any] | None:
-    return library_catalog.read_cached_meta(LIBRARY_ROOT, name)
+    p = _cache_dir(name) / "meta.json"
+    if not p.is_file():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _build_library_entry(directory: Path) -> dict[str, Any]:
+    cfg_path = directory / "config.ini"
+    cfg = _parse_strategy_config(cfg_path)
+    notes = _parse_strategy_notes(cfg_path)
+    module = cfg.get("strategy.module", "").strip()
+    family, family_label = _family_info(module)
+
+    source_path = _resolve_module_file(module)
+    source_snapshot = _sync_strategy_source_snapshot(directory, source_path)
+    source_meta = _extract_strategy_meta(source_path)
+    cached_meta = _read_cached_meta(directory.name)
+    strategy_meta = _pick_strategy_meta(cached_meta, source_meta)
+
+    raw_title = notes.get("title", "").strip()
+    title = raw_title
+    if not title or title.casefold() == directory.name.casefold():
+        title = _pretty_name(directory.name)
+    profile = _build_strategy_profile(
+        module=module,
+        notes=notes,
+        spec=strategy_meta,
+        cfg=cfg,
+        source_path=source_path,
+        fallback_title=title,
+    )
+    title = profile["title"]
+    summary = profile["summary"]
+
+    start = _WEB_BACKTEST_START
+    end = _WEB_BACKTEST_END
+    offset_days = _parse_int_text(cfg.get("backtest.offset_days"))
+    universe = _split_csv_text(cfg.get("backtest.universe_prefixes"))
+
+    result = cached_meta.get("result", {}) if cached_meta is not None else {}
+    status = "idle"
+    if cached_meta is not None:
+        status = str(cached_meta.get("extra", {}).get("status") or "cached")
+
+    sparkline = None
+    if cached_meta is not None and "sparkline" in cached_meta:
+        sparkline = cached_meta["sparkline"]
+    elif cached_meta is not None:
+        nv_data = get_library_net_value(directory.name)
+        if nv_data and "net_value" in nv_data:
+            arr = nv_data["net_value"]
+            step = max(1, len(arr) // 60)
+            sparkline = arr[::step]
+
+    top_n = _parse_int_text(strategy_meta.get("top_n"))
+    pj = _parse_int_text(strategy_meta.get("portfolio_num_j"))
+    pi = _parse_int_text(strategy_meta.get("portfolio_num_i"))
+    if top_n is None and pj is not None and pi is not None:
+        top_n = pj * pi
+    portfolio_label = f"{pj}x{pi}" if pj not in (None, "") and pi not in (None, "") else None
+
+    return {
+        "name": directory.name,
+        "title": title,
+        "summary": summary,
+        "buy_logic": profile["buy_logic"],
+        "sell_logic": profile["sell_logic"],
+        "position_text": profile["position_text"],
+        "style_label": profile["style_label"],
+        "module": module,
+        "module_short": _module_basename(module),
+        "family": family,
+        "family_label": family_label,
+        "source_file": _relative_source_path(source_path),
+        "local_source_file": source_snapshot,
+        "status": status,
+        "status_label": _STATUS_LABELS.get(status, status),
+        "has_cache": cached_meta is not None,
+        "run_id": cached_meta.get("run_id") if cached_meta else None,
+        "timestamp": cached_meta.get("timestamp") if cached_meta else None,
+        "duration_sec": cached_meta.get("duration_sec") if cached_meta else None,
+        "start_time": start,
+        "end_time": end,
+        "offset_days": offset_days,
+        "universe_prefixes": universe,
+        "exclude_bj": _parse_bool_text(cfg.get("backtest.exclude_bj")),
+        "exclude_st": _parse_bool_text(cfg.get("backtest.exclude_st")),
+        "top_n": top_n,
+        "portfolio_label": portfolio_label,
+        "portfolio_num_j": pj,
+        "portfolio_num_i": pi,
+        "sort_spec": strategy_meta.get("sort_spec"),
+        "use_index_timing": bool(strategy_meta.get("use_index_timing", False)),
+        "use_board_timing": bool(strategy_meta.get("use_board_timing", False)),
+        "require_board_member": bool(strategy_meta.get("require_board_member", False)),
+        "cum_return": result.get("cum_return"),
+        "max_drawdown": result.get("max_drawdown"),
+        "final_net_value": result.get("final_net_value"),
+        "trade_count": result.get("actual_segment_trade_count"),
+        "avg_trade_return": result.get("actual_segment_avg_trade_return"),
+        "win_rate": result.get("actual_segment_win_rate"),
+        "sparkline": sparkline,
+        "tags": _build_strategy_tags(family_label, strategy_meta, cfg),
+    }
 
 
 def _sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return library_catalog.sort_library_entries(entries)
+    def _sort_metric(value: Any) -> float:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return float("-inf")
+
+    status_order = {
+        "completed": 0,
+        "no_signal": 1,
+        "cached": 2,
+        "config_failed": 3,
+        "failed": 4,
+        "idle": 5,
+    }
+    entries.sort(key=lambda item: (
+        status_order.get(str(item.get("status")), 9),
+        -_sort_metric(item.get("cum_return")),
+        str(item.get("family", "")).casefold(),
+        str(item.get("name", "")).casefold(),
+    ))
+
+    rank = 0
+    for item in entries:
+        if item.get("status") == "completed" and item.get("cum_return") is not None:
+            rank += 1
+            item["rank"] = rank
+        else:
+            item["rank"] = None
+    return entries
 
 
-def _export_daily_holdings(artifacts: PortfolioArtifacts, cache_dir: Path) -> None:
-    by_date = build_daily_holdings_payload(artifacts)
-    if isinstance(by_date, dict) and by_date:
-        (cache_dir / "daily_holdings.json").write_text(
-            json.dumps(by_date, ensure_ascii=False),
-            encoding="utf-8",
+def _scan_library_entries() -> list[dict[str, Any]]:
+    if not LIBRARY_ROOT.is_dir():
+        return []
+
+    entries: list[dict[str, Any]] = []
+    for directory in sorted(LIBRARY_ROOT.iterdir(), key=lambda p: p.name.casefold()):
+        if not directory.is_dir() or directory.name.startswith(("_", ".")):
+            continue
+        cfg_path = directory / "config.ini"
+        if not cfg_path.is_file():
+            continue
+        entries.append(_build_library_entry(directory))
+    return _sort_library_entries(entries)
+
+
+def _build_catalog_filters(entries: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    families = [{"value": "all", "label": "全部来源", "count": len(entries)}]
+    for _, family, label in _FAMILY_SPECS:
+        count = sum(1 for item in entries if item.get("family") == family)
+        if count > 0:
+            families.append({"value": family, "label": label, "count": count})
+
+    status_order = ("completed", "no_signal", "config_failed", "failed", "idle")
+    statuses = [{"value": "all", "label": "全部状态", "count": len(entries)}]
+    for status in status_order:
+        count = sum(1 for item in entries if item.get("status") == status)
+        if count > 0:
+            statuses.append({
+                "value": status,
+                "label": _STATUS_LABELS.get(status, status),
+                "count": count,
+            })
+
+    return {"families": families, "statuses": statuses}
+
+
+def _build_catalog_overview(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    completed = [
+        item for item in entries
+        if item.get("status") == "completed" and item.get("cum_return") is not None
+    ]
+    cached = [item for item in entries if item.get("has_cache")]
+    positive = [item for item in completed if (item.get("cum_return") or 0) > 0]
+    high_risk = [
+        item for item in completed
+        if abs(item.get("max_drawdown") or 0) >= 0.25
+    ]
+    best = completed[0] if completed else None
+    avg_return = None
+    if completed:
+        avg_return = round(
+            sum(float(item["cum_return"]) for item in completed if item["cum_return"] is not None)
+            / len(completed),
+            6,
+        )
+    latest_ts = max(
+        (str(item["timestamp"]) for item in cached if item.get("timestamp")),
+        default=None,
+    )
+
+    return {
+        "total": len(entries),
+        "cached": len(cached),
+        "completed": len(completed),
+        "waiting": sum(1 for item in entries if item.get("status") == "idle"),
+        "positive": len(positive),
+        "high_risk": len(high_risk),
+        "completion_rate": round(len(cached) / len(entries), 4) if entries else 0.0,
+        "avg_return": avg_return,
+        "latest_timestamp": latest_ts,
+        "best": {
+            "name": best.get("name"),
+            "title": best.get("title"),
+            "cum_return": best.get("cum_return"),
+            "max_drawdown": best.get("max_drawdown"),
+        } if best else None,
+    }
+
+
+def list_library() -> list[dict[str, Any]]:
+    """扫描策略库，返回每个策略的概要信息。"""
+    return _scan_library_entries()
+
+
+def get_library_catalog() -> dict[str, Any]:
+    entries = _scan_library_entries()
+    return {
+        "overview": _build_catalog_overview(entries),
+        "filters": _build_catalog_filters(entries),
+        "items": entries,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 单策略数据读取
+# ---------------------------------------------------------------------------
+
+def get_library_detail(name: str) -> dict[str, Any] | None:
+    meta = _read_cached_meta(name)
+    if meta is None:
+        return None
+    detail = dict(meta)
+    directory = LIBRARY_ROOT / name
+    cfg_path = directory / "config.ini"
+    if directory.is_dir() and cfg_path.is_file():
+        detail["catalog_entry"] = _build_library_entry(directory)
+    return detail
+
+
+def _read_benchmark_daily(
+    symbol_code: str,
+    trade_dates: list[str],
+    *,
+    start_date: str,
+    end_date: str,
+):
+    import pandas as pd
+
+    request_df = pd.DataFrame({
+        "trade_date": pd.to_datetime(trade_dates, errors="coerce"),
+    })
+
+    try:
+        from strategies.strategy_utils import read_index_cached
+
+        return read_index_cached(
+            symbol_code,
+            request_df,
+            start_date=start_date,
+            end_date=end_date,
+            columns=["trade_date", "close"],
+        )
+    except Exception:
+        return _read_benchmark_daily_from_tushare(
+            symbol_code,
+            start_date=start_date,
+            end_date=end_date,
         )
 
 
+def _read_benchmark_daily_from_tushare(
+    symbol_code: str,
+    *,
+    start_date: str,
+    end_date: str,
+):
+    import pandas as pd
+
+    token = str(os.environ.get("TUSHARE_TOKEN") or "").strip()
+    if not token:
+        try:
+            from config.app_config import get_config
+
+            token = str(get_config().tushare.token or "").strip()
+        except Exception:
+            token = ""
+
+    try:
+        from tushare.pro.data_pro import pro_api
+    except Exception as exc:
+        raise RuntimeError(f"Tushare 导入失败: {exc}") from exc
+
+    pro = pro_api(token=token) if token else pro_api()
+    try:
+        df = pro.index_daily(
+            ts_code=str(symbol_code),
+            start_date=start_date,
+            end_date=end_date,
+            fields="ts_code,trade_date,close",
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"Tushare index_daily 获取失败: symbol_code={symbol_code!r} err={exc}"
+        ) from exc
+
+    if df is None or df.empty:
+        raise FileNotFoundError(f"Tushare index_daily 返回为空: {symbol_code!r}")
+
+    out = df.copy()
+    if "trade_date" not in out.columns or "close" not in out.columns:
+        raise ValueError(f"Tushare index_daily 返回列不完整: {list(out.columns)}")
+    out["trade_date"] = pd.to_datetime(out["trade_date"], format="%Y%m%d", errors="coerce")
+    out["close"] = pd.to_numeric(out["close"], errors="coerce")
+    out = out.dropna(subset=["trade_date", "close"])
+    out = out.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+    if out.empty:
+        raise ValueError(f"Tushare index_daily 清洗后为空: {symbol_code!r}")
+    return out.loc[:, ["trade_date", "close"]].copy()
+
+
+def _round_curve_values(values: Any) -> list[float]:
+    rounded: list[float] = []
+    for value in values:
+        num = float(value)
+        if not math.isfinite(num):
+            raise ValueError("curve contains non-finite values")
+        rounded.append(round(num, 6))
+    return rounded
+
+
+def _build_benchmark_curves(payload: dict[str, Any]) -> dict[str, Any]:
+    dates = payload.get("dates")
+    net_value = payload.get("net_value")
+    if not isinstance(dates, list) or not isinstance(net_value, list):
+        return {}
+    if not dates or len(dates) != len(net_value):
+        return {}
+
+    try:
+        import pandas as pd
+
+        strategy_dates = pd.Series(pd.to_datetime(dates, errors="coerce")).dt.normalize()
+        strategy_values = pd.to_numeric(pd.Series(net_value), errors="coerce")
+    except Exception:
+        return {}
+
+    if strategy_dates.isna().any() or strategy_values.isna().any():
+        return {}
+
+    sorted_dates = strategy_dates.sort_values(kind="mergesort").reset_index(drop=True)
+    start_date = sorted_dates.iloc[0].strftime("%Y%m%d")
+    end_date = sorted_dates.iloc[-1].strftime("%Y%m%d")
+    request_dates = sorted_dates.dt.strftime("%Y-%m-%d").tolist()
+
+    benchmark_df = None
+    benchmark_source_code = ""
+    for source_code in _BENCHMARK_SOURCE_CODES:
+        try:
+            candidate = _read_benchmark_daily(
+                source_code,
+                request_dates,
+                start_date=start_date,
+                end_date=end_date,
+            )
+        except Exception:
+            continue
+        if candidate is None or candidate.empty:
+            continue
+        if "trade_date" not in candidate.columns or "close" not in candidate.columns:
+            continue
+        benchmark_df = candidate.copy()
+        benchmark_source_code = source_code
+        break
+
+    if benchmark_df is None:
+        return {}
+
+    try:
+        benchmark_df["trade_date"] = pd.to_datetime(
+            benchmark_df["trade_date"],
+            errors="coerce",
+        ).dt.normalize()
+        benchmark_df["close"] = pd.to_numeric(benchmark_df["close"], errors="coerce")
+    except Exception:
+        return {}
+
+    benchmark_df = benchmark_df.dropna(subset=["trade_date", "close"])
+    benchmark_df = benchmark_df.loc[benchmark_df["close"] > 0]
+    benchmark_df = benchmark_df.sort_values("trade_date", kind="mergesort")
+    benchmark_df = benchmark_df.drop_duplicates(subset=["trade_date"], keep="last")
+    if benchmark_df.empty:
+        return {}
+
+    benchmark_close = benchmark_df.set_index("trade_date")["close"].reindex(strategy_dates).ffill()
+    if benchmark_close.isna().any():
+        return {}
+
+    first_close = float(benchmark_close.iloc[0])
+    if not math.isfinite(first_close) or first_close <= 0:
+        return {}
+
+    benchmark_net_value = benchmark_close / first_close
+    excess_net_value = strategy_values / benchmark_net_value.to_numpy()
+
+    try:
+        return {
+            "benchmark_name": _BENCHMARK_NAME,
+            "benchmark_code": _BENCHMARK_DISPLAY_CODE,
+            "benchmark_label": f"{_BENCHMARK_NAME} {_BENCHMARK_DISPLAY_CODE}",
+            "benchmark_source_code": benchmark_source_code,
+            "benchmark_net_value": _round_curve_values(benchmark_net_value),
+            "excess_net_value": _round_curve_values(excess_net_value),
+        }
+    except Exception:
+        return {}
+
+
+def get_library_net_value(name: str) -> dict[str, Any] | None:
+    p = _cache_dir(name) / "net_value.json"
+    if not p.is_file():
+        return None
+    try:
+        payload = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    enriched = _build_benchmark_curves(payload)
+    if enriched:
+        payload = dict(payload)
+        payload.update(enriched)
+    return payload
+
+
+def get_library_trades(name: str) -> dict[str, Any] | None:
+    p = _cache_dir(name) / "trades.json"
+    if not p.is_file():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def get_library_daily_holdings(name: str) -> dict[str, Any] | None:
+    p = _cache_dir(name) / "daily_holdings.json"
+    if not p.is_file():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def get_library_position_changes(name: str) -> list[dict[str, Any]] | None:
+    """获取策略的仓位变化事件记录。"""
+    p = _cache_dir(name) / "position_changes.json"
+    if not p.is_file():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# 回测执行 + 缓存
+# ---------------------------------------------------------------------------
+
+def _set_env_from_config(
+    cfg: dict[str, str],
+    saved: dict[str, str | None] | None = None,
+) -> dict[str, str | None]:
+    """根据 config.ini 设置环境变量覆盖，返回旧值用于恢复。"""
+    env_map = {
+        "strategy.module": "STRATEGY_MODULE",
+        "backtest.start_time": "START_TIME",
+        "backtest.end_time": "END_TIME",
+        "backtest.offset_days": "OFFSET_DAYS",
+        "backtest.universe_prefixes": "UNIVERSE_PREFIXES",
+        "backtest.exclude_bj": "EXCLUDE_BJ",
+        "backtest.exclude_st": "EXCLUDE_ST",
+        "run.fast_pipeline": "FAST_PIPELINE",
+        "run.compute_metrics": "COMPUTE_METRICS",
+        "run.build_trade_segments": "BUILD_TRADE_SEGMENTS",
+        "run.exec_buy_timing": "EXEC_BUY_TIMING",
+        "run.exec_sell_timing": "EXEC_SELL_TIMING",
+        "run.exec_shift_t1": "EXEC_SHIFT_T1",
+        "transaction_cost.enable": "TC_ENABLE",
+        "portfolio.engine": "PORTFOLIO_ENGINE",
+        "portfolio.initial_capital": "PORTFOLIO_INITIAL_CAPITAL",
+    }
+    saved = {} if saved is None else saved
+    for ini_key, env_key in env_map.items():
+        val = cfg.get(ini_key)
+        if val is not None:
+            _save_env_override(saved, env_key, val)
+    return saved
+
+
+def _restore_env(saved: dict[str, str | None]) -> None:
+    for key, old_val in saved.items():
+        if old_val is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = old_val
+
+
 def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) -> None:
+    """将回测结果导出到策略缓存目录。"""
     import pandas as pd
 
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -170,13 +1260,194 @@ def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) ->
             encoding="utf-8",
         )
 
-    _export_daily_holdings(artifacts, cache_dir)
+    daily_holdings = build_daily_holdings_payload(artifacts)
+    if isinstance(daily_holdings, dict) and daily_holdings:
+        (cache_dir / "daily_holdings.json").write_text(
+            json.dumps(daily_holdings, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    positions_data = build_positions_payload(artifacts)
+    if isinstance(positions_data, list) and positions_data:
+        (cache_dir / "positions.json").write_text(
+            json.dumps(positions_data, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    position_changes = _collect_position_changes_payload(artifacts)
+    if position_changes:
+        (cache_dir / "position_changes.json").write_text(
+            json.dumps(position_changes, ensure_ascii=False),
+            encoding="utf-8",
+        )
 
 
-def _run_single(name: str) -> dict[str, Any]:
+def _persist_library_outputs(artifacts: PortfolioArtifacts, cfg: Any | None) -> None:
+    if not isinstance(artifacts, PortfolioArtifacts) or cfg is None:
+        return
+    try:
+        from backtest.artifact_outputs import write_portfolio_artifact_outputs
+
+        output_cfg = SimpleNamespace(
+            run=SimpleNamespace(
+                fast_pipeline=False,
+                topn_candidate_factor=float(getattr(getattr(cfg, "run", None), "topn_candidate_factor", 1.0) or 1.0),
+            ),
+            portfolio=SimpleNamespace(
+                engine=str(getattr(getattr(cfg, "portfolio", None), "engine", "legacy")),
+            ),
+            paths=SimpleNamespace(
+                signal_data=Path(getattr(getattr(cfg, "paths", None), "signal_data")),
+                return_date=Path(getattr(getattr(cfg, "paths", None), "return_date")),
+                return_date_with_returns=Path(getattr(getattr(cfg, "paths", None), "return_date_with_returns")),
+                net_value_unique_date=Path(getattr(getattr(cfg, "paths", None), "net_value_unique_date")),
+            ),
+        )
+        write_portfolio_artifact_outputs(cfg=output_cfg, artifacts=artifacts)
+    except Exception:
+        return
+
+
+def _export_daily_holdings(store, cache_dir: Path) -> None:
+    """
+    将 return_date_with_returns_dict 转换为按日期索引的持仓快照（向量化）。
+
+    输出格式:
+    {
+      "2024-01-02": [
+        {"slot":"1-1","code":"688349.SH","dir":"buy","close":25.71,"nv":1.0},
+        ...
+      ],
+      ...
+    }
+    只包含有持仓（stock_code 非空）的槽位。
+    """
+    import pandas as pd
+
+    rwr = getattr(store.portfolio, "return_date_with_returns_dict", None)
+    if not isinstance(rwr, dict) or not rwr:
+        return
+
+    frames = []
+    for slot_name, df in sorted(rwr.items(), key=lambda x: str(x[0]).casefold()):
+        if not isinstance(df, pd.DataFrame) or df.empty:
+            continue
+        slot_label = slot_name.replace("df_", "").replace("_with_returns", "").replace("_", "-")
+        if "trade_date" not in df.columns or "stock_code" not in df.columns:
+            continue
+        keep_cols = [
+            col for col in ("trade_date", "stock_code", "direction", "close", "net_value")
+            if col in df.columns
+        ]
+        sub = df[keep_cols].copy()
+        if "direction" not in sub.columns:
+            sub["direction"] = ""
+        if "close" not in sub.columns:
+            sub["close"] = None
+        if "net_value" not in sub.columns:
+            sub["net_value"] = None
+        sub = sub[["trade_date", "stock_code", "direction", "close", "net_value"]]
+        sub["slot"] = slot_label
+        frames.append(sub)
+
+    if not frames:
+        return
+
+    all_df = pd.concat(frames, ignore_index=True)
+
+    # 过滤空持仓
+    all_df = all_df.dropna(subset=["stock_code"])
+    all_df = all_df[all_df["stock_code"] != ""]
+
+    if all_df.empty:
+        return
+
+    all_df["trade_date"] = pd.to_datetime(all_df["trade_date"], errors="coerce")
+    all_df = all_df.dropna(subset=["trade_date"])
+    if all_df.empty:
+        return
+    all_df = all_df.sort_values(["trade_date", "slot"], kind="mergesort").reset_index(drop=True)
+    all_df["trade_date"] = all_df["trade_date"].dt.strftime("%Y-%m-%d")
+    all_df["direction"] = all_df["direction"].fillna("")
+    all_df["close"] = pd.to_numeric(all_df["close"], errors="coerce").round(2)
+    all_df["net_value"] = pd.to_numeric(all_df["net_value"], errors="coerce").round(4)
+
+    by_date: dict[str, list[dict]] = {}
+    for date_str, group in all_df.groupby("trade_date", sort=True):
+        holdings = []
+        for _, row in group.iterrows():
+            holdings.append({
+                "slot": row["slot"],
+                "code": str(row["stock_code"]),
+                "dir": str(row["direction"]),
+                "close": None if pd.isna(row["close"]) else float(row["close"]),
+                "nv": None if pd.isna(row["net_value"]) else float(row["net_value"]),
+            })
+        by_date[str(date_str)] = holdings
+
+    if by_date:
+        (cache_dir / "daily_holdings.json").write_text(
+            json.dumps(by_date, ensure_ascii=False), encoding="utf-8"
+        )
+
+
+def _collect_position_changes_payload(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
+    changes: list[dict[str, Any]] = []
+    for portfolio_name, df in artifacts.sorted_return_date_with_returns_items():
+        position_changes = df.attrs.get("position_changes", []) if hasattr(df, "attrs") else []
+        for change in position_changes:
+            if not isinstance(change, dict):
+                continue
+            item = dict(change)
+            item["portfolio"] = portfolio_name
+            changes.append(item)
+    changes.sort(key=lambda item: (str(item.get("date", "")), str(item.get("portfolio", ""))))
+    return changes
+
+
+def _enrich_meta_with_run_result(
+    meta: dict[str, Any],
+    run_result,
+    *,
+    status: str,
+) -> dict[str, Any]:
+    if not isinstance(meta, dict):
+        meta = {}
+    extra = meta.get("extra")
+    if not isinstance(extra, dict):
+        extra = {}
+        meta["extra"] = extra
+    extra["status"] = status
+
+    if run_result is None:
+        return meta
+
+    result = meta.get("result")
+    if not isinstance(result, dict):
+        result = {}
+        meta["result"] = result
+
+    if getattr(run_result, "final_net_value", None) is not None:
+        result["final_net_value"] = float(run_result.final_net_value)
+        result["cum_return"] = float(run_result.final_net_value) - 1.0
+    if getattr(run_result, "max_drawdown", None) is not None:
+        result["max_drawdown"] = float(run_result.max_drawdown)
+
+    result["actual_segment_trade_count"] = int(getattr(run_result, "actual_segment_trade_count", 0) or 0)
+    result["actual_segment_avg_trade_return"] = float(getattr(run_result, "actual_segment_avg_trade_return", 0.0) or 0.0)
+    result["actual_segment_win_rate"] = float(getattr(run_result, "actual_segment_win_rate", 0.0) or 0.0)
+
+    if meta.get("duration_sec") in (None, "") and getattr(run_result, "duration_sec", None) is not None:
+        meta["duration_sec"] = float(run_result.duration_sec)
+
+    return meta
+
+
+def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """运行单个策略库中的策略并缓存结果。"""
     t0 = time.time()
     cfg_path = LIBRARY_ROOT / name / "config.ini"
-    strat_cfg = library_catalog.parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
+    strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
     module = strat_cfg.get("strategy.module", "")
 
     result = build_library_run_result(name, module=module)
@@ -189,9 +1460,19 @@ def _run_single(name: str) -> dict[str, Any]:
 
     try:
         base_cfg = get_config(reload=True)
+        override_kwargs: dict[str, Any] = {
+            "output_root": strat_out,
+            "date_overrides": _resolve_effective_backtest_window(
+                strat_cfg,
+                date_overrides=date_overrides,
+            ),
+        }
         execution = execute_web_backtest(
             base_cfg=base_cfg,
-            overrides=build_library_run_overrides(strat_cfg, output_root=strat_out),
+            overrides=build_library_run_overrides(
+                strat_cfg,
+                **override_kwargs,
+            ),
         )
         if execution.status in {"config_failed", "failed"}:
             result["status"] = execution.status
@@ -203,7 +1484,17 @@ def _run_single(name: str) -> dict[str, Any]:
             result["status"] = "no_signal"
 
         if execution.artifacts is not None:
-            _export_cache(execution.artifacts, execution.meta, _cache_dir(name))
+            meta = _enrich_meta_with_run_result(
+                dict(execution.meta or {}),
+                execution.run_result,
+                status=result["status"],
+            )
+            _export_cache(execution.artifacts, meta, _cache_dir(name))
+            output_cfg = getattr(getattr(execution, "outcome", None), "ctx", None)
+            _persist_library_outputs(
+                execution.artifacts,
+                getattr(output_cfg, "cfg", None),
+            )
     except Exception as exc:
         result["error"] = str(exc)
         result["status"] = "failed"
@@ -213,10 +1504,20 @@ def _run_single(name: str) -> dict[str, Any]:
     return result
 
 
-def start_library_backtest(names: list[str] | None = None) -> bool:
+# ---------------------------------------------------------------------------
+# 批量回测
+# ---------------------------------------------------------------------------
+
+def start_library_backtest(
+    names: list[str] | None = None,
+    *,
+    date_overrides: dict[str, dict[str, Any]] | None = None,
+) -> bool:
+    """在后台线程中顺序回测策略库中的策略。"""
     global _progress
     if names is None:
-        names = [entry["name"] for entry in list_library()]
+        entries = list_library()
+        names = [e["name"] for e in entries]
 
     if not names:
         return False
@@ -224,9 +1525,17 @@ def start_library_backtest(names: list[str] | None = None) -> bool:
     with _lock:
         if _progress["running"]:
             return False
-        _progress = start_progress(total=len(names), current_key="current")
+        _progress = {
+            "running": True,
+            "total": len(names),
+            "completed": 0,
+            "current": "",
+            "results": [],
+            "elapsed_sec": 0.0,
+            "start_time": time.time(),
+        }
 
-    def _worker() -> None:
+    def _worker():
         global _progress
         try:
             for name in names:
@@ -234,16 +1543,26 @@ def start_library_backtest(names: list[str] | None = None) -> bool:
                     _progress["current"] = name
 
                 try:
-                    run_result = _run_single(name)
-                except Exception as exc:
-                    run_result = build_library_run_result(name, error=str(exc))
+                    per_strategy_dates = None
+                    if isinstance(date_overrides, dict):
+                        per_strategy_dates = date_overrides.get(name)
+                    res = _run_single(name, date_overrides=per_strategy_dates)
+                except Exception as e:
+                    res = {
+                        "name": name,
+                        "status": "failed",
+                        "error": str(e),
+                        "duration_sec": 0.0,
+                    }
 
                 with _lock:
-                    _progress["results"].append(run_result)
+                    _progress["results"].append(res)
                     _progress["completed"] += 1
         finally:
             with _lock:
-                finish_progress(_progress, current_key="current")
+                _progress["running"] = False
+                _progress["current"] = ""
+                _progress["elapsed_sec"] = round(time.time() - _progress["start_time"], 1)
 
     thread = threading.Thread(target=_worker, daemon=True)
     try:
@@ -255,9 +1574,13 @@ def start_library_backtest(names: list[str] | None = None) -> bool:
     return True
 
 
-def clear_library_cache(name: str) -> bool:
-    import shutil
+# ---------------------------------------------------------------------------
+# 清除缓存
+# ---------------------------------------------------------------------------
 
+def clear_library_cache(name: str) -> bool:
+    """删除指定策略的缓存目录。"""
+    import shutil
     cache = _cache_dir(name)
     if cache.is_dir():
         shutil.rmtree(cache, ignore_errors=True)
@@ -265,7 +1588,129 @@ def clear_library_cache(name: str) -> bool:
     return False
 
 
+# ---------------------------------------------------------------------------
+# 衍生指标
+# ---------------------------------------------------------------------------
+
 def compute_derived_metrics(name: str) -> dict[str, Any] | None:
+    """
+    从缓存的 net_value.json 和 trades.json 计算衍生指标:
+    - 年化收益, 夏普比率, Calmar比率
+    - 月度收益矩阵
+    - 交易盈亏分布
+    """
     nv_data = get_library_net_value(name)
     trades_data = get_library_trades(name)
-    return library_metrics.compute_derived_metrics(nv_data, trades_data)
+    if not nv_data or "net_value" not in nv_data:
+        return None
+
+    dates = nv_data["dates"]
+    nv_arr = nv_data["net_value"]
+    dd_arr = nv_data.get("drawdown", [])
+
+    result: dict[str, Any] = {}
+
+    # --- 年化收益 & 夏普 ---
+    n_days = len(nv_arr)
+    if n_days > 1:
+        final_nv = nv_arr[-1]
+        cum_ret = final_nv - 1.0
+        ann_factor = 250.0 / n_days
+        ann_return = (final_nv ** ann_factor) - 1.0
+        result["ann_return"] = round(ann_return, 6)
+
+        # 日收益率序列
+        daily_rets = []
+        for i in range(1, len(nv_arr)):
+            if nv_arr[i - 1] > 0:
+                daily_rets.append(nv_arr[i] / nv_arr[i - 1] - 1.0)
+        if daily_rets:
+            import math
+            mean_r = sum(daily_rets) / len(daily_rets)
+            var_r = sum((r - mean_r) ** 2 for r in daily_rets) / len(daily_rets)
+            std_r = math.sqrt(var_r) if var_r > 0 else 0.001
+            sharpe = (mean_r / std_r) * math.sqrt(250) if std_r > 0 else 0.0
+            result["sharpe"] = round(sharpe, 4)
+
+        # Calmar = 年化收益 / 最大回撤
+        max_dd = min(dd_arr) if dd_arr else 0.0
+        if max_dd < 0:
+            result["calmar"] = round(ann_return / abs(max_dd), 4)
+        else:
+            result["calmar"] = None
+
+        # 最大回撤持续天数
+        if dd_arr:
+            max_dd_days = 0
+            cur_dd_days = 0
+            for d in dd_arr:
+                if d < 0:
+                    cur_dd_days += 1
+                    max_dd_days = max(max_dd_days, cur_dd_days)
+                else:
+                    cur_dd_days = 0
+            result["max_dd_days"] = max_dd_days
+
+    # --- 月度收益矩阵 ---
+    if n_days > 20:
+        monthly: dict[str, dict[str, float]] = {}
+        prev_nv = nv_arr[0]
+        prev_month = dates[0][:7]
+        for i in range(1, len(dates)):
+            cur_month = dates[i][:7]
+            if cur_month != prev_month:
+                year = prev_month[:4]
+                month = prev_month[5:7]
+                ret = (nv_arr[i - 1] / prev_nv - 1.0) if prev_nv > 0 else 0.0
+                monthly.setdefault(year, {})[month] = round(ret, 6)
+                prev_nv = nv_arr[i - 1]
+                prev_month = cur_month
+        # 最后一段
+        year = prev_month[:4]
+        month = prev_month[5:7]
+        ret = (nv_arr[-1] / prev_nv - 1.0) if prev_nv > 0 else 0.0
+        monthly.setdefault(year, {})[month] = round(ret, 6)
+        result["monthly_returns"] = monthly
+
+    # --- 交易盈亏分布 ---
+    if trades_data and "records" in trades_data:
+        pnl_values = []
+        for rec in trades_data["records"]:
+            for key in ("盈亏", "pnl", "return_pct", "profit_loss"):
+                if key in rec and rec[key] is not None:
+                    try:
+                        pnl_values.append(float(rec[key]))
+                    except (TypeError, ValueError):
+                        pass
+                    break
+
+        if pnl_values:
+            # 分桶: [-inf,-10%,-5%,-2%,0,2%,5%,10%,inf]
+            edges = [-1e9, -0.10, -0.05, -0.02, 0.0, 0.02, 0.05, 0.10, 1e9]
+            labels = ["<-10%", "-10~-5%", "-5~-2%", "-2~0%", "0~2%", "2~5%", "5~10%", ">10%"]
+            counts = [0] * len(labels)
+            for v in pnl_values:
+                for j in range(len(edges) - 1):
+                    if edges[j] <= v < edges[j + 1]:
+                        counts[j] += 1
+                        break
+            result["pnl_distribution"] = {"labels": labels, "counts": counts}
+
+            # 连续盈亏统计
+            max_win_streak = max_loss_streak = 0
+            cur_win = cur_loss = 0
+            for v in pnl_values:
+                if v > 0:
+                    cur_win += 1
+                    cur_loss = 0
+                elif v < 0:
+                    cur_loss += 1
+                    cur_win = 0
+                else:
+                    cur_win = cur_loss = 0
+                max_win_streak = max(max_win_streak, cur_win)
+                max_loss_streak = max(max_loss_streak, cur_loss)
+            result["max_win_streak"] = max_win_streak
+            result["max_loss_streak"] = max_loss_streak
+
+    return result

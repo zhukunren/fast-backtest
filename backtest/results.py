@@ -264,6 +264,8 @@ class PortfolioStageResult:
             risk_control_summary_df=merge_result.risk_control_summary_df,
             risk_control_events_df=merge_result.risk_control_events_df,
             cost_summary_df=merge_result.cost_summary_df,
+            portfolio_orders_df=merge_result.portfolio_orders_df,
+            portfolio_fills_df=merge_result.portfolio_fills_df,
         )
 
 

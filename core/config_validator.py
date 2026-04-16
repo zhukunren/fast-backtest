@@ -5,6 +5,8 @@ import os
 import re
 from typing import Tuple, List
 
+from core.portfolio_engine import VALID_PORTFOLIO_ENGINES, normalize_portfolio_engine
+
 
 def _parse_date(value: str) -> dt.date:
     s = str(value).strip()
@@ -81,7 +83,7 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
             errors.append("transaction_cost rates must be non-negative.")
         if tc.min_commission < 0:
             errors.append("transaction_cost min_commission must be non-negative.")
-        engine = str(getattr(cfg.portfolio, "engine", "legacy")).strip().lower()
+        engine = normalize_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy"))
         if tc.enable and engine == "legacy" and tc.min_commission > 0:
             warnings.append("transaction_cost enabled with engine=legacy; min_commission will be approximated.")
     except Exception as e:
@@ -89,7 +91,7 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
 
     # Portfolio config validation
     try:
-        engine = str(cfg.portfolio.engine or "").strip().lower()
+        engine = normalize_portfolio_engine(cfg.portfolio.engine)
         empty_reentry_mode = str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all") or "").strip().lower() or "fill_all"
         slot_assignment_mode = str(getattr(cfg.portfolio, "slot_assignment_mode", "fixed") or "").strip().lower() or "fixed"
         enable_group_diversify = _parse_bool(getattr(cfg.portfolio, "enable_group_diversify", False), default=False)
@@ -97,8 +99,9 @@ def validate_config(cfg) -> Tuple[List[str], List[str]]:
         diversify_group_by_norm = diversify_group_by.lower()
         group_cap_fallback = str(getattr(cfg.portfolio, "group_cap_fallback", "relax") or "").strip().lower() or "relax"
         max_per_group_per_day = int(getattr(cfg.portfolio, "max_per_group_per_day", 0) or 0)
-        if engine not in {"legacy", "slot", "broker"}:
-            errors.append(f"portfolio.engine invalid: {engine!r} (expected legacy/slot/broker)")
+        if engine not in VALID_PORTFOLIO_ENGINES:
+            expected = "/".join(VALID_PORTFOLIO_ENGINES)
+            errors.append(f"portfolio.engine invalid: {engine!r} (expected {expected})")
         if empty_reentry_mode not in {"fill_all", "staggered"}:
             errors.append(
                 "portfolio.empty_reentry_mode invalid: "

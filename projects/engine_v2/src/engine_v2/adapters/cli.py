@@ -242,6 +242,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity(),
         "legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence(),
         "legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity(),
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence(),
@@ -5030,6 +5031,26 @@ def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_
             "legacy trade_function exact-order funding-source path: after partial reuse creates stacked pending "
             "buckets, the later CCC entry should still consume them in release-date order so the older bucket does "
             "not reappear as settled cash on the earlier settlement day."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence",
+        title="Legacy next-open trade-function exact-order mixed-source reentry divergence",
+        description=(
+            "A real legacy trade_function path emits the exact order stream through quantity and order-sequence hints, "
+            "so the adapter-generated runtime should still fund the later CCC entry from both settled cash and "
+            "pending proceeds without depending on TopNEqualWeightPortfolioPolicy sizing."
+        ),
+        portfolio_shape="multi_symbol_exact_order_rotation",
+        expectation_summary=(
+            "legacy trade_function exact-order mixed-source reentry path: after partial reuse leaves an older slice "
+            "settled and the newer slice still pending, the later CCC entry should still consume both sources "
+            "together before the final CCC exit rebuilds pending proceeds and later converges."
         ),
     )
 

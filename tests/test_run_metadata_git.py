@@ -53,6 +53,49 @@ def test_build_run_metadata_respects_explicit_run_meta_git_disable():
     assert meta["git"] is None
 
 
+def test_build_run_metadata_uses_provided_git_snapshot_without_collecting_again():
+    cfg = get_config(reload=True)
+    fake_git = {
+        "commit": "batch123",
+        "branch": "main",
+        "describe": "batch123",
+        "dirty": True,
+        "status": {"staged": 1, "unstaged": 2, "untracked": 3},
+    }
+
+    with patch("core.run_metadata._git_snapshot", side_effect=AssertionError("should not collect git")):
+        meta = build_run_metadata(
+            cfg,
+            run_id="test_run",
+            start_time="20240101",
+            end_time="20241231",
+            fast_pipeline=True,
+            strategy_module="strategies.builtin.breakout_20",
+            strategy_meta=None,
+            git_snapshot=fake_git,
+        )
+
+    assert meta["git"] == fake_git
+
+
+def test_build_run_metadata_accepts_explicit_none_git_snapshot():
+    cfg = get_config(reload=True)
+
+    with patch("core.run_metadata._git_snapshot", side_effect=AssertionError("should not collect git")):
+        meta = build_run_metadata(
+            cfg,
+            run_id="test_run",
+            start_time="20240101",
+            end_time="20241231",
+            fast_pipeline=True,
+            strategy_module="strategies.builtin.breakout_20",
+            strategy_meta=None,
+            git_snapshot=None,
+        )
+
+    assert meta["git"] is None
+
+
 def test_build_run_metadata_does_not_import_joblib_for_version_snapshot():
     cfg = get_config(reload=True)
     original_import = builtins.__import__

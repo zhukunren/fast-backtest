@@ -3,2138 +3,1695 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>策略绩效</title>
+<title>策略卡片</title>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
 <style>
-/* ───── Tokens ───── */
 :root {
-  --bg: #f6f1e8;
-  --surface: rgba(255, 255, 255, 0.84);
-  --surface-strong: rgba(255, 255, 255, 0.94);
-  --surface-muted: rgba(248, 250, 252, 0.78);
-  --border: rgba(148, 163, 184, 0.24);
-  --border-h: rgba(37, 99, 235, 0.35);
-  --tx: #102239;
-  --tx2: #52627a;
-  --tx3: #8090a7;
+  --bg: #f4f7fb;
+  --surface: rgba(255, 255, 255, 0.96);
+  --surface-strong: rgba(255, 255, 255, 0.98);
+  --surface-soft: #f8fbff;
+  --border: #d9e2ec;
+  --border-strong: rgba(37, 99, 235, 0.18);
+  --text: #102238;
+  --text-soft: #586a80;
+  --text-faint: #8494a8;
+  --accent: #2563eb;
+  --accent-2: #0f766e;
+  --accent-soft: rgba(37, 99, 235, 0.1);
   --up: #c2410c;
-  --up-bg: rgba(194, 65, 12, 0.1);
-  --dn: #15803d;
-  --dn-bg: rgba(21, 128, 61, 0.1);
-  --blue: #1d4ed8;
-  --blue-2: #0f766e;
-  --blue-bg: rgba(29, 78, 216, 0.08);
-  --amber: #b45309;
-  --R: 12px;
-  --R2: 24px;
-  --shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
-  --shadow-soft: 0 8px 20px rgba(15, 23, 42, 0.06);
+  --down: #15803d;
+  --shadow: 0 18px 44px rgba(15, 23, 42, 0.08);
+  --shadow-strong: 0 28px 58px rgba(15, 23, 42, 0.12);
 }
 
-/* ───── Reset ───── */
-*, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-html, body { margin: 0; padding: 0; min-height: 100vh; }
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html,
 body {
-  font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  color: var(--tx);
-  font-size: 14px;
-  line-height: 1.5;
-  background:
-    radial-gradient(circle at top left, rgba(15, 118, 110, 0.18), transparent 34%),
-    radial-gradient(circle at top right, rgba(217, 119, 6, 0.12), transparent 28%),
-    linear-gradient(180deg, #f6f1e8 0%, #eef4fb 48%, #f8fafc 100%);
-  background-attachment: fixed;
+  margin: 0;
+  min-height: 100vh;
 }
+
+body {
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  color: var(--text);
+  background:
+    radial-gradient(circle at top left, rgba(37, 99, 235, 0.08), transparent 28%),
+    radial-gradient(circle at top right, rgba(15, 118, 110, 0.08), transparent 24%),
+    linear-gradient(180deg, #f8fbff 0%, #eef3f9 100%);
+}
+
 body::before {
   content: "";
   position: fixed;
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(rgba(15, 23, 42, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(15, 23, 42, 0.03) 1px, transparent 1px);
-  background-size: 32px 32px;
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent 82%);
+    linear-gradient(rgba(15, 23, 42, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.025) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.24), transparent 82%);
 }
-button, input, select { font: inherit; color: inherit; }
-button { border: 0; }
-a { color: var(--blue); text-decoration: none; }
 
-/* ───── Layout ───── */
+body.modal-open {
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+}
+
 .shell {
   position: relative;
   z-index: 1;
-  max-width: 1480px;
+  max-width: 1380px;
   margin: 0 auto;
-  padding: 32px 32px 72px;
+  padding: 28px 24px 42px;
 }
 
-/* ───── Top Bar ───── */
-.topbar {
+.page-head {
   display: flex;
-  align-items: center;
   justify-content: space-between;
+  align-items: flex-end;
   gap: 16px;
-  margin-bottom: 20px;
-  padding: 20px 24px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 26px;
-  backdrop-filter: blur(18px);
-  box-shadow: var(--shadow);
-}
-.brand { display: flex; align-items: center; gap: 14px; }
-.brand-copy { display: flex; flex-direction: column; gap: 4px; }
-.brand-mark {
-  width: 16px;
-  height: 16px;
-  border-radius: 5px;
-  background: linear-gradient(135deg, #1d4ed8 0%, #0891b2 100%);
-  box-shadow: 0 8px 18px rgba(29, 78, 216, 0.32);
-  flex-shrink: 0;
-}
-.brand h1 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-}
-.brand .sub { font-size: 12px; color: var(--tx3); }
-.topbar-actions { display: flex; gap: 10px; align-items: center; }
-
-/* ───── Buttons ───── */
-.btn {
-  padding: 9px 16px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.72);
-  color: var(--tx2);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: 0.18s ease;
-  white-space: nowrap;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
-}
-.btn:hover {
-  border-color: var(--border-h);
-  color: var(--tx);
-  background: rgba(255, 255, 255, 0.92);
-  transform: translateY(-1px);
-}
-.btn.primary {
-  color: #fff;
-  border-color: transparent;
-  background: linear-gradient(135deg, #1d4ed8 0%, #0f766e 100%);
-  box-shadow: 0 12px 24px rgba(29, 78, 216, 0.22);
-}
-.btn.primary:hover { background: linear-gradient(135deg, #1e40af 0%, #0f766e 100%); }
-.btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-  transform: none;
-}
-
-/* ───── Hero / Stats / Controls / Grid ───── */
-.hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 0.85fr);
-  gap: 16px;
-  margin-bottom: 20px;
-}
-.hero-main,
-.hero-side {
-  position: relative;
-  overflow: hidden;
-  border-radius: 30px;
-  box-shadow: var(--shadow);
-}
-.hero-main {
-  padding: 28px 30px 26px;
-  color: #eff6ff;
-  background:
-    radial-gradient(circle at top right, rgba(255, 255, 255, 0.18), transparent 28%),
-    linear-gradient(135deg, rgba(15, 23, 42, 0.96) 0%, rgba(29, 78, 216, 0.92) 58%, rgba(15, 118, 110, 0.88) 100%);
-}
-.hero-main::after {
-  content: "";
-  position: absolute;
-  right: -36px;
-  bottom: -44px;
-  width: 180px;
-  height: 180px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.28), transparent 68%);
-}
-.hero-side {
+  margin-bottom: 22px;
   padding: 24px 24px 22px;
-  background: var(--surface-strong);
-  border: 1px solid var(--border);
-  backdrop-filter: blur(18px);
+  border-radius: 30px;
+  background:
+    radial-gradient(circle at top right, rgba(37, 99, 235, 0.12), transparent 26%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 251, 255, 0.94));
+  border: 1px solid rgba(217, 226, 236, 0.92);
+  box-shadow: var(--shadow);
 }
-.hero-kicker {
-  position: relative;
-  z-index: 1;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
+
+.page-head-main {
+  max-width: 760px;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(239, 246, 255, 0.75);
+  color: var(--text-faint);
 }
-.hero-title {
-  position: relative;
-  z-index: 1;
-  margin: 12px 0 10px;
-  font-size: 34px;
-  line-height: 1.05;
-  letter-spacing: -0.05em;
-}
-.hero-summary {
-  position: relative;
-  z-index: 1;
-  max-width: 680px;
+
+.page-head h1 {
   margin: 0;
-  color: rgba(239, 246, 255, 0.8);
+  font-size: 32px;
+  line-height: 1.1;
+}
+
+.intro {
+  margin: 10px 0 0;
+  color: var(--text-soft);
   font-size: 14px;
 }
-.hero-meta {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px 18px;
-  margin-top: 22px;
-}
-.hero-meta-item {
-  min-width: 150px;
-  padding: 12px 14px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-.hero-meta-item .k {
-  display: block;
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  color: rgba(239, 246, 255, 0.65);
-  text-transform: uppercase;
-}
-.hero-meta-item .v {
-  display: block;
-  margin-top: 6px;
-  font-size: 16px;
-  font-weight: 700;
-}
-.hero-side-label {
-  font-size: 11px;
-  color: var(--tx3);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-weight: 700;
-}
-.hero-side-title {
-  margin-top: 10px;
-  font-size: 26px;
-  line-height: 1.08;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-}
-.hero-side-value {
-  margin-top: 14px;
-  font-size: 38px;
-  line-height: 1;
-  font-weight: 800;
-  letter-spacing: -0.06em;
-}
-.hero-side-note {
-  margin-top: 10px;
-  color: var(--tx2);
-  font-size: 13px;
-}
-.hero-side-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 18px;
-}
-.stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 18px;
-}
-.stat {
-  position: relative;
-  padding: 18px 20px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 22px;
-  box-shadow: var(--shadow-soft);
-  backdrop-filter: blur(18px);
-  overflow: hidden;
-}
-.stat::after {
-  content: "";
-  position: absolute;
-  inset: auto 18px 0 18px;
-  height: 3px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgba(29, 78, 216, 0.16), rgba(15, 118, 110, 0.3));
-}
-.stat-label {
-  font-size: 11px;
-  color: var(--tx3);
-  letter-spacing: 0.08em;
-  font-weight: 700;
-}
-.stat-value {
-  margin-top: 10px;
-  font-size: 30px;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: -0.05em;
-}
-.stat-note {
-  margin-top: 8px;
-  font-size: 11px;
-  color: var(--tx3);
-  line-height: 1.5;
-}
-.toolbar {
-  margin-bottom: 18px;
-  padding: 18px 20px 20px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 26px;
-  box-shadow: var(--shadow-soft);
-  backdrop-filter: blur(18px);
-}
-.toolbar-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: flex-end;
-}
-.searchbox,
-.select-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.searchbox {
-  flex: 1 1 320px;
-  min-width: 280px;
-}
-.toolbar label span,
-.chip-block-title,
-.toggle span {
-  font-size: 11px;
-  color: var(--tx3);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.searchbox input,
-.select-wrap select {
-  min-height: 44px;
-  border-radius: 16px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(255, 255, 255, 0.76);
-  padding: 0 14px;
-  outline: none;
-  transition: 0.18s ease;
-}
-.searchbox input:focus,
-.select-wrap select:focus {
-  border-color: var(--border-h);
-  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.1);
-}
-.select-wrap { min-width: 180px; }
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.56);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-}
-.toggle input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--blue);
-}
-.toolbar-meta {
-  margin-top: 14px;
-  color: var(--tx2);
-  font-size: 13px;
-}
-.chip-block + .chip-block { margin-top: 14px; }
-.chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-.chip {
-  padding: 7px 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  background: rgba(255, 255, 255, 0.68);
-  color: var(--tx2);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-  transition: 0.18s ease;
-}
-.chip:hover { border-color: var(--border-h); color: var(--tx); }
-.chip.active {
-  border-color: transparent;
-  color: #fff;
-  background: linear-gradient(135deg, #17345d 0%, #1d4ed8 100%);
-  box-shadow: 0 10px 20px rgba(29, 78, 216, 0.16);
-}
-.chip-count { opacity: 0.7; }
-.sec {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 12px;
-}
-.sec h2 { margin: 0 0 3px; font-size: 17px; font-weight: 700; }
-.sec p { margin: 0; font-size: 12px; color: var(--tx3); }
-.compare {
-  margin-bottom: 22px;
-  padding: 22px 22px 20px;
-  border-radius: 28px;
-  color: #e2e8f0;
-  background:
-    radial-gradient(circle at top right, rgba(59, 130, 246, 0.22), transparent 28%),
-    linear-gradient(135deg, #0f172a 0%, #11233d 56%, #163b61 100%);
-  box-shadow: var(--shadow);
-}
-.compare-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: flex-start;
-}
-.compare-head h2 { margin: 0 0 3px; font-size: 18px; }
-.compare-head p { margin: 0; color: rgba(226, 232, 240, 0.68); font-size: 12px; }
-.compare-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
-}
-.compare-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.14);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  font-size: 12px;
-  color: #f8fafc;
-}
-.compare-pill button {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: rgba(248, 250, 252, 0.14);
-  color: inherit;
-  cursor: pointer;
-}
-.compare-chart {
-  min-height: 128px;
-  margin-top: 16px;
-  border-radius: 22px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: rgba(15, 23, 42, 0.28);
-  overflow: hidden;
-}
-.compare-chart.ready { height: 330px; }
-.compare-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 128px;
-  padding: 18px;
-  color: rgba(226, 232, 240, 0.7);
-  font-size: 13px;
-  text-align: center;
-}
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 16px;
-  margin-bottom: 48px;
-}
-.card {
-  position: relative;
-  border-radius: 26px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-soft);
-  backdrop-filter: blur(18px);
-  cursor: pointer;
-  transition: 0.18s ease;
-  overflow: hidden;
-}
-.card::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: 100%;
-  height: 4px;
-  background: linear-gradient(90deg, rgba(29, 78, 216, 0.85), rgba(15, 118, 110, 0.65), rgba(217, 119, 6, 0.55));
-  opacity: 0.9;
-}
-.card:hover {
-  border-color: var(--border-h);
-  box-shadow: 0 22px 44px rgba(15, 23, 42, 0.1);
-  transform: translateY(-2px);
-}
-.card[data-selected="1"] {
-  border-color: rgba(29, 78, 216, 0.34);
-  box-shadow: 0 24px 48px rgba(29, 78, 216, 0.12);
-}
-.card-chart {
-  height: 150px;
-  margin: 18px 18px 0;
-  padding: 8px 8px 0;
-  position: relative;
-  border-radius: 18px;
-  background: linear-gradient(180deg, rgba(29, 78, 216, 0.07), rgba(255, 255, 255, 0.1));
-}
-.card-chart-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: var(--tx3);
-  font-size: 12px;
-}
-.card-body { padding: 18px 18px 20px; }
-.card[data-has-data="0"] .card-nums,
-.card[data-has-data="0"] .card-foot,
-.card[data-has-data="0"] .card-tags { opacity: 0.45; }
-.card-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-.card-status-line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-.mini-pill,
-.card-rank {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  background: rgba(226, 232, 240, 0.68);
-  color: var(--tx2);
-}
-.card-rank.top {
-  background: rgba(29, 78, 216, 0.12);
-  color: var(--blue);
-}
-.mini-pill.status-positive {
-  background: var(--up-bg);
-  color: var(--up);
-}
-.mini-pill.status-negative {
-  background: var(--dn-bg);
-  color: var(--dn);
-}
-.card-select {
-  padding: 8px 12px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  color: var(--tx2);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: 0.18s ease;
-}
-.card-select:hover { border-color: var(--border-h); color: var(--tx); }
-.card-select.active {
-  background: linear-gradient(135deg, #17345d 0%, #1d4ed8 100%);
-  border-color: transparent;
-  color: #fff;
-}
-.card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-}
-.card-name {
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.22;
-  letter-spacing: -0.03em;
-  display: block;
-  max-height: 2.44em;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.card-badge {
-  flex-shrink: 0;
-  padding: 5px 11px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-}
-.badge-up { background: var(--up-bg); color: var(--up); }
-.badge-dn { background: var(--dn-bg); color: var(--dn); }
-.badge-idle {
-  background: rgba(255, 255, 255, 0.72);
-  color: var(--tx3);
-  border: 1px solid rgba(148, 163, 184, 0.24);
-}
-.card-desc {
-  margin-top: 10px;
-  min-height: 40px;
-  font-size: 13px;
-  color: var(--tx2);
-  line-height: 1.55;
-}
-.card-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
-}
-.ctag {
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: rgba(241, 245, 249, 0.85);
-  color: var(--tx2);
-  font-size: 11px;
-  font-weight: 600;
-}
-.card-nums {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-top: 16px;
-  border-radius: 18px;
-  overflow: hidden;
-  background: rgba(241, 245, 249, 0.68);
-}
-.card-num { padding: 12px 8px; text-align: center; }
-.card-num + .card-num { border-left: 1px solid rgba(148, 163, 184, 0.18); }
-.card-num-label {
-  font-size: 10px;
-  color: var(--tx3);
-  letter-spacing: 0.08em;
-  font-weight: 700;
-}
-.card-num-value {
-  margin-top: 5px;
-  font-size: 15px;
-  font-weight: 800;
-}
-.card-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px dashed rgba(148, 163, 184, 0.28);
-  font-size: 11px;
-  color: var(--tx3);
-}
 
-/* ───── Progress / Detail / Tables / States ───── */
-.progress-wrap {
-  max-height: 0;
-  overflow: hidden;
-  transition: max-height 0.3s ease, margin 0.3s ease;
-  margin: 0;
-}
-.progress-wrap.on {
-  max-height: 92px;
-  margin-bottom: 16px;
-}
-.progress-card {
-  padding: 12px 18px;
-  border-radius: 22px;
-  background: var(--surface-strong);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-soft);
-  backdrop-filter: blur(18px);
-}
-.pbar {
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(226, 232, 240, 0.8);
-  overflow: hidden;
-}
-.pfill {
-  height: 100%;
-  width: 0;
-  background: linear-gradient(90deg, #1d4ed8 0%, #0f766e 100%);
-  border-radius: 999px;
-  transition: width 0.4s ease;
-}
-.pinfo {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 8px;
-  font-size: 11px;
-  color: var(--tx3);
-}
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: rgba(15, 23, 42, 0.36);
-  backdrop-filter: blur(10px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
-  overflow-y: auto;
-}
-.overlay.open { opacity: 1; pointer-events: auto; }
-.detail {
-  max-width: 1320px;
-  margin: 24px auto;
-  padding: 0 28px 72px;
-  opacity: 0;
-  transform: translateY(12px);
-  transition: opacity 0.25s ease 0.05s, transform 0.25s ease 0.05s;
-}
-.overlay.open .detail {
-  opacity: 1;
-  transform: translateY(0);
-}
-.detail-header {
-  position: sticky;
-  top: 16px;
-  z-index: 2;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  margin-bottom: 16px;
-  padding: 20px 22px;
-  border-radius: 26px;
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(18px);
-}
-.detail-back {
+.page-count {
   padding: 10px 14px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.76);
-  color: var(--tx2);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 700;
-  transition: 0.18s ease;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--text-soft);
+  white-space: nowrap;
+  font-weight: 600;
 }
-.detail-back:hover { border-color: var(--border-h); color: var(--tx); }
-.detail-meta { flex: 1; }
-.detail-kicker {
-  font-size: 11px;
-  color: var(--tx3);
-  letter-spacing: 0.12em;
-  font-weight: 700;
-  text-transform: uppercase;
+
+.page-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
 }
-.detail-title {
-  margin: 8px 0 4px;
-  font-size: 30px;
-  font-weight: 800;
-  letter-spacing: -0.05em;
-  line-height: 1.05;
+
+.page-hints {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
-.detail-module {
+
+.hint-pill {
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(217, 226, 236, 0.92);
+  color: var(--text-soft);
   font-size: 12px;
-  color: var(--tx3);
-  word-break: break-all;
 }
-.detail-pills {
+
+.compare-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
+  padding: 18px 20px;
+  border-radius: 24px;
+  border: 1px solid rgba(217, 226, 236, 0.9);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 251, 255, 0.96));
+  box-shadow: var(--shadow);
+}
+
+.compare-toolbar-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.compare-toolbar-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.compare-toolbar-note {
+  margin: 6px 0 0;
+  color: var(--text-faint);
+  font-size: 13px;
+}
+
+.compare-chip-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.compare-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 99, 235, 0.16);
+  background: rgba(37, 99, 235, 0.08);
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.compare-chip button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.compare-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.compare-toolbar-status {
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.compare-toolbar-status.busy {
+  color: #1d4ed8;
+}
+
+.toolbar-separator {
+  width: 1px;
+  align-self: stretch;
+  background: rgba(217, 226, 236, 0.9);
+}
+
+.compare-open-btn[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 18px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.detail-page {
+  display: none;
+}
+
+.detail-page.active {
+  display: block;
+}
+
+.compare-page-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.compare-page-head {
+  align-items: stretch;
+}
+
+.compare-head-side {
+  width: min(100%, 420px);
+}
+
+.compare-head-side .compare-chip-list {
+  margin-top: 0;
+}
+
+.compare-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.compare-summary-card {
+  border-radius: 22px;
+  border: 1px solid rgba(217, 226, 236, 0.88);
+  background: linear-gradient(180deg, #ffffff, #f7fbff);
+  padding: 16px;
+}
+
+.compare-summary-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.compare-summary-note {
+  margin-top: 6px;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.compare-summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.compare-summary-value {
+  display: block;
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.compare-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.compare-chart-card {
+  border-radius: 22px;
+  border: 1px solid rgba(217, 226, 236, 0.88);
+  background: linear-gradient(180deg, #ffffff, #f7fbff);
+  padding: 14px;
+}
+
+.compare-chart-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.compare-chart {
+  height: 360px;
+}
+
+.range-chip-group {
+  display: inline-flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.range-chip {
+  border: 1px solid rgba(217, 226, 236, 0.9);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.98);
+  color: var(--text-soft);
+  cursor: pointer;
+  padding: 8px 12px;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
+}
+
+.range-chip:hover {
+  transform: translateY(-1px);
+  border-color: rgba(37, 99, 235, 0.24);
+  box-shadow: 0 10px 18px rgba(15, 23, 42, 0.06);
+}
+
+.range-chip.active {
+  border-color: rgba(37, 99, 235, 0.24);
+  background: rgba(37, 99, 235, 0.10);
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+.detail-page-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.detail-page-nav {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.detail-back {
+  text-decoration: none;
+}
+
+.detail-page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 24px;
+  border-radius: 30px;
+  background:
+    radial-gradient(circle at top right, rgba(37, 99, 235, 0.12), transparent 26%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 251, 255, 0.94));
+  border: 1px solid rgba(217, 226, 236, 0.92);
+  box-shadow: var(--shadow);
+}
+
+.detail-page-main {
+  max-width: 760px;
+}
+
+.detail-page-title {
+  margin: 0;
+  font-size: 36px;
+  line-height: 1.08;
+}
+
+.detail-page-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.detail-logic {
+  margin-top: 0;
+}
+
+.signal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.signal-card {
+  border-radius: 20px;
+  border: 1px solid rgba(217, 226, 236, 0.88);
+  background: linear-gradient(180deg, #ffffff, #f7fbff);
+  padding: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.signal-card.buy {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(255, 247, 237, 0.98));
+}
+
+.signal-card.sell {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(240, 253, 244, 0.98));
+}
+
+.signal-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.signal-card-label {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.signal-card.buy .signal-card-label {
+  color: var(--up);
+}
+
+.signal-card.sell .signal-card-label {
+  color: var(--down);
+}
+
+.signal-card-date {
+  margin-top: 4px;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+.signal-card-note {
+  margin-top: 6px;
+  color: var(--text-faint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.signal-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.signal-pill {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.08);
+  color: #24456f;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.signal-card.buy .signal-pill {
+  background: rgba(194, 65, 12, 0.1);
+  color: #9a3412;
+}
+
+.signal-card.sell .signal-pill {
+  background: rgba(21, 128, 61, 0.1);
+  color: #166534;
+}
+
+.signal-empty {
+  margin-top: 14px;
+  color: var(--text-faint);
+  font-size: 13px;
+}
+
+.detail-empty {
+  padding: 28px;
+}
+
+.card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  background: linear-gradient(180deg, var(--surface-strong), #f8fbff);
+  box-shadow: var(--shadow);
+  padding: 20px;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  outline: none;
+  min-height: 430px;
+}
+
+.card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--accent) 0%, var(--accent-2) 100%);
+  opacity: 0.8;
+}
+
+.card:hover,
+.card:focus-visible {
+  transform: translateY(-2px);
+  border-color: rgba(37, 99, 235, 0.34);
+  box-shadow: var(--shadow-strong);
+}
+
+.card.compare-selected {
+  border-color: rgba(37, 99, 235, 0.34);
+  box-shadow: var(--shadow-strong);
+}
+
+.card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-top: 10px;
 }
-.dpill {
-  padding: 5px 10px;
+
+.backtest-date-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.backtest-window-note {
+  margin-top: 10px;
+  color: var(--text-faint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.backtest-date-field {
+  display: grid;
+  gap: 6px;
+}
+
+.backtest-date-input {
+  width: 100%;
+  border: 1px solid rgba(217, 226, 236, 0.9);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.98);
+  color: var(--text-soft);
+  padding: 8px 10px;
+  font: inherit;
+}
+
+.backtest-date-input:focus {
+  outline: 0;
+  border-color: rgba(37, 99, 235, 0.4);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.compare-toggle {
+  border: 1px solid rgba(217, 226, 236, 0.9);
   border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  background: rgba(241, 245, 249, 0.85);
-  color: var(--tx2);
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(255, 255, 255, 0.98);
+  color: var(--text-soft);
+  cursor: pointer;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
 }
-.detail-snapshot {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.95fr);
-  gap: 14px;
-  margin-bottom: 14px;
+
+.compare-toggle:hover {
+  transform: translateY(-1px);
+  border-color: rgba(37, 99, 235, 0.24);
+  box-shadow: 0 10px 18px rgba(15, 23, 42, 0.06);
 }
-.detail-summary {
+
+.compare-toggle.active {
+  border-color: rgba(37, 99, 235, 0.24);
+  background: rgba(37, 99, 235, 0.10);
+  color: #1d4ed8;
+}
+
+.card-title {
   margin: 0;
-  color: var(--tx2);
-  font-size: 14px;
-  line-height: 1.65;
+  font-size: 22px;
+  line-height: 1.18;
 }
-.info-grid {
+
+.card-head-main {
+  min-width: 0;
+}
+
+.card-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.card-pill {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.08);
+  color: #24456f;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.status-pill {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.status-pill.status-completed {
+  background: rgba(21, 128, 61, 0.1);
+  border-color: rgba(21, 128, 61, 0.16);
+  color: #166534;
+}
+
+.status-pill.status-idle,
+.status-pill.status-cached {
+  background: rgba(37, 99, 235, 0.09);
+  border-color: rgba(37, 99, 235, 0.16);
+  color: #1d4ed8;
+}
+
+.status-pill.status-failed,
+.status-pill.status-config-failed {
+  background: rgba(194, 65, 12, 0.1);
+  border-color: rgba(194, 65, 12, 0.16);
+  color: #c2410c;
+}
+
+.spark-wrap {
+  margin-top: 16px;
+  height: 74px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.07), rgba(37, 99, 235, 0.015));
+  overflow: hidden;
+  border: 1px solid #edf2f8;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.spark-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.spark-empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.metric-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.metric-card {
+  border-radius: 18px;
+  background: var(--surface-soft);
+  padding: 12px;
+  border: 1px solid rgba(217, 226, 236, 0.7);
+}
+
+.metric-label {
+  display: block;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.metric-value {
+  display: block;
+  margin-top: 6px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.up { color: var(--up); }
+.down { color: var(--down); }
+
+.logic-block {
+  margin-top: 16px;
+  border-top: 1px solid #edf2f8;
+  padding-top: 14px;
+}
+
+.logic-block.compact {
+  display: grid;
   gap: 10px;
 }
-.info-item {
-  padding: 14px 14px 12px;
-  border-radius: 16px;
-  background: rgba(241, 245, 249, 0.8);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+
+.logic-block.compact .logic-row + .logic-row {
+  margin-top: 0;
 }
-.info-item .k {
+
+.logic-row {
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(248, 251, 255, 0.88);
+  border: 1px solid rgba(217, 226, 236, 0.72);
+}
+
+.logic-row + .logic-row {
+  margin-top: 10px;
+}
+
+.logic-key {
   display: block;
-  font-size: 10px;
-  color: var(--tx3);
+  margin-bottom: 4px;
+  color: var(--text-faint);
+  font-size: 11px;
   letter-spacing: 0.08em;
-  font-weight: 700;
   text-transform: uppercase;
 }
-.info-item .v {
+
+.logic-value {
   display: block;
-  margin-top: 7px;
+  color: var(--text-soft);
   font-size: 14px;
-  font-weight: 700;
-  color: var(--tx);
-  word-break: break-word;
+  line-height: 1.6;
 }
-.detail-stats {
+
+.logic-value.compact {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.card-foot {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #edf2f8;
+  color: var(--text-faint);
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.card-foot-cta {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.empty {
+  padding: 56px 24px;
+  border-radius: 24px;
+  border: 1px dashed var(--border);
+  background: rgba(255, 255, 255, 0.72);
+  text-align: center;
+  color: var(--text-faint);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  padding: 24px;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+  z-index: 100;
+}
+
+.overlay.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.modal {
+  width: min(1180px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  border-radius: 30px;
+  background: linear-gradient(180deg, #ffffff, #f9fbff);
+  box-shadow: 0 28px 60px rgba(15, 23, 42, 0.16);
+  padding: 24px;
+}
+
+.modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  margin-bottom: 18px;
+  position: sticky;
+  top: -24px;
+  z-index: 5;
+  padding: 4px 0 16px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.98), rgba(255,255,255,0.92));
+  backdrop-filter: blur(10px);
+}
+
+.modal-status {
+  margin: 0 0 8px;
+  color: var(--text-faint);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.modal-head h2 {
+  margin: 0;
+  font-size: 30px;
+  line-height: 1.15;
+}
+
+.modal-sub {
+  margin: 10px 0 0;
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+.close-btn,
+.ghost-btn {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.close-btn {
+  padding: 10px 16px;
+}
+
+.ghost-btn {
+  padding: 8px 14px;
+}
+
+.ghost-btn[disabled],
+.compare-toggle[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.close-btn:hover,
+.ghost-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(37, 99, 235, 0.24);
+  box-shadow: 0 10px 18px rgba(15, 23, 42, 0.06);
+}
+
+.detail-metrics {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.detail-metric {
+  border-radius: 20px;
+  border: 1px solid rgba(217, 226, 236, 0.88);
+  background: linear-gradient(180deg, #ffffff, #f7fbff);
+  padding: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.detail-metric-label {
+  display: block;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.detail-metric-value {
+  display: block;
+  margin-top: 8px;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.panel {
+  border: 1px solid rgba(217, 226, 236, 0.88);
+  border-radius: 26px;
+  background: linear-gradient(180deg, #fbfdff, #f8fbff);
+  padding: 18px;
+}
+
+.panel + .panel {
+  margin-top: 18px;
+}
+
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   gap: 12px;
   margin-bottom: 14px;
 }
-.ds {
-  padding: 16px 14px;
-  text-align: center;
-  border-radius: 20px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-soft);
-  backdrop-filter: blur(18px);
+
+.panel-head h3 {
+  margin: 0;
+  font-size: 18px;
 }
-.ds-label {
-  font-size: 10px;
-  color: var(--tx3);
-  letter-spacing: 0.08em;
-  font-weight: 700;
-}
-.ds-value {
-  margin-top: 8px;
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-}
-.detail-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  margin-bottom: 14px;
-}
-.detail-panel {
-  border-radius: 24px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-soft);
-  backdrop-filter: blur(18px);
-  overflow: hidden;
-  margin-bottom: 14px;
-}
-.dp-head { padding: 18px 20px 0; }
-.dp-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
-.dp-head p { margin: 4px 0 0; font-size: 12px; color: var(--tx3); }
-.dp-body { padding: 14px 20px 20px; }
-.chart-main { height: 400px; }
-.chart-dist { height: 240px; }
-.chart-pos { height: 280px; }
-.hm { width: 100%; border-collapse: collapse; font-size: 11px; text-align: center; }
-.hm th, .hm td { padding: 7px 8px; border: 1px solid rgba(148, 163, 184, 0.18); }
-.hm th {
-  color: var(--tx3);
-  font-weight: 700;
-  background: rgba(241, 245, 249, 0.82);
-}
-.tw { overflow: auto; max-height: 520px; }
-table.dt { width: 100%; border-collapse: collapse; font-size: 12px; }
-table.dt th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 9px 12px;
-  background: rgba(241, 245, 249, 0.92);
-  color: var(--tx3);
-  text-align: left;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  cursor: pointer;
-  white-space: nowrap;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-}
-table.dt th:hover { color: var(--blue); }
-table.dt td {
-  padding: 8px 12px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
-  white-space: nowrap;
-}
-table.dt tbody tr:hover td { background: rgba(241, 245, 249, 0.56); }
-.empty {
-  padding: 40px 20px;
-  text-align: center;
-  color: var(--tx3);
+
+.panel-note {
+  color: var(--text-faint);
   font-size: 13px;
 }
-.loading { display: flex; justify-content: center; padding: 40px; }
+
+.panel-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.chart-wrap {
+  position: relative;
+  height: 440px;
+  border-radius: 22px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at top right, rgba(37, 99, 235, 0.05), transparent 22%),
+    #ffffff;
+  border: 1px solid #edf2f8;
+  cursor: crosshair;
+}
+
+.chart {
+  width: 100%;
+  height: 100%;
+}
+
+.crosshair-line {
+  position: absolute;
+  display: none;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.crosshair-line.visible {
+  display: block;
+}
+
+.crosshair-line.x {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  border-left: 1px dashed rgba(15, 23, 42, 0.42);
+  transform: translateX(-50%);
+}
+
+.crosshair-line.y {
+  left: 0;
+  right: 0;
+  height: 1px;
+  border-top: 1px dashed rgba(15, 23, 42, 0.42);
+  transform: translateY(-50%);
+}
+
+.selection-band {
+  position: absolute;
+  border: 1px dashed rgba(37, 99, 235, 0.48);
+  background: rgba(37, 99, 235, 0.12);
+  display: none;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.selection-band.visible {
+  display: block;
+}
+
+.crosshair-stats {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 228px;
+  max-width: calc(100% - 28px);
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  display: none;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.crosshair-stats.visible {
+  display: block;
+}
+
+.crosshair-stats-head {
+  margin-bottom: 10px;
+}
+
+.crosshair-stats-title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.crosshair-stats-note {
+  margin-top: 3px;
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.crosshair-stats-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+
+.crosshair-stats-row + .crosshair-stats-row {
+  margin-top: 7px;
+}
+
+.crosshair-stats-label {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.crosshair-stats-value {
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.crosshair-stats-row.strategy .crosshair-stats-value {
+  color: #2563eb;
+}
+
+.crosshair-stats-row.excess .crosshair-stats-value {
+  color: #0f766e;
+}
+
+.crosshair-stats-row.benchmark .crosshair-stats-value {
+  color: #64748b;
+}
+
+.selection-box {
+  position: absolute;
+  min-width: 220px;
+  max-width: 280px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  display: none;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.selection-box.visible {
+  display: block;
+}
+
+.selection-title {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.selection-row + .selection-row {
+  margin-top: 6px;
+}
+
+.selection-label {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.selection-value {
+  color: var(--text-soft);
+  font-size: 13px;
+  margin-left: 6px;
+}
+
+.trade-row-highlight td {
+  background: rgba(37, 99, 235, 0.08);
+}
+
+.table-wrap {
+  max-height: 420px;
+  overflow: auto;
+  border-radius: 18px;
+  border: 1px solid #edf2f8;
+  background: #ffffff;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #edf2f8;
+  text-align: left;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  background: #f8fafc;
+  color: var(--text-soft);
+  font-weight: 700;
+}
+
+tbody tr:nth-child(2n) td {
+  background: rgba(248, 251, 255, 0.66);
+}
+
+tbody tr:hover td {
+  background: rgba(37, 99, 235, 0.05);
+}
+
+.trade-profit {
+  color: #dc2626;
+  font-weight: 700;
+}
+
+.trade-loss {
+  color: #16a34a;
+  font-weight: 700;
+}
+
+.trade-neutral {
+  color: var(--text-soft);
+  font-weight: 600;
+}
+
+.trade-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(241, 245, 249, 0.95);
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.trade-tag.buy {
+  border-color: rgba(194, 65, 12, 0.18);
+  background: rgba(255, 237, 213, 0.9);
+  color: #c2410c;
+}
+
+.trade-tag.sell {
+  border-color: rgba(21, 128, 61, 0.18);
+  background: rgba(220, 252, 231, 0.92);
+  color: #15803d;
+}
+
+.trade-tag.strategy {
+  border-color: rgba(37, 99, 235, 0.16);
+  background: rgba(219, 234, 254, 0.92);
+  color: #1d4ed8;
+}
+
+.trade-tag.risk {
+  border-color: rgba(217, 119, 6, 0.2);
+  background: rgba(254, 243, 199, 0.94);
+  color: #b45309;
+}
+
+.trade-tag.risk-recover {
+  border-color: rgba(21, 128, 61, 0.18);
+  background: rgba(220, 252, 231, 0.92);
+  color: #15803d;
+}
+
+.trade-tag.risk-trigger {
+  border-color: rgba(190, 24, 93, 0.18);
+  background: rgba(252, 231, 243, 0.94);
+  color: #be185d;
+}
+
+.trade-tag.state-normal {
+  border-color: rgba(71, 85, 105, 0.18);
+  background: rgba(241, 245, 249, 0.95);
+  color: #475569;
+}
+
+.trade-tag.state-warning {
+  border-color: rgba(217, 119, 6, 0.18);
+  background: rgba(254, 243, 199, 0.94);
+  color: #b45309;
+}
+
+.trade-tag.state-danger,
+.trade-tag.state-lock {
+  border-color: rgba(185, 28, 28, 0.18);
+  background: rgba(254, 226, 226, 0.94);
+  color: #b91c1c;
+}
+
+.trade-tag.ratio {
+  border-color: rgba(14, 116, 144, 0.18);
+  background: rgba(224, 242, 254, 0.94);
+  color: #0f766e;
+  font-variant-numeric: tabular-nums;
+}
+
+.trade-tag.order-filled {
+  border-color: rgba(21, 128, 61, 0.18);
+  background: rgba(220, 252, 231, 0.92);
+  color: #15803d;
+}
+
+.trade-tag.order-rejected {
+  border-color: rgba(185, 28, 28, 0.18);
+  background: rgba(254, 226, 226, 0.94);
+  color: #b91c1c;
+}
+
+.trade-tag.order-skipped {
+  border-color: rgba(217, 119, 6, 0.18);
+  background: rgba(255, 247, 237, 0.96);
+  color: #c2410c;
+}
+
+.trade-tag.order-cancelled {
+  border-color: rgba(71, 85, 105, 0.18);
+  background: rgba(241, 245, 249, 0.95);
+  color: #475569;
+}
+
+.trade-tag.price-open {
+  border-color: rgba(37, 99, 235, 0.16);
+  background: rgba(219, 234, 254, 0.92);
+  color: #1d4ed8;
+}
+
+.trade-tag.price-close {
+  border-color: rgba(14, 116, 144, 0.18);
+  background: rgba(224, 242, 254, 0.94);
+  color: #0f766e;
+}
+
+.loading {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint);
+}
+
 .loading::after {
   content: "";
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  border: 2px solid rgba(148, 163, 184, 0.32);
-  border-top-color: var(--blue);
-  animation: spin 0.6s linear infinite;
+  border: 2px solid #d9e2ec;
+  border-top-color: var(--accent);
+  animation: spin 0.7s linear infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
-.c-up { color: var(--up); }
-.c-dn { color: var(--dn); }
-.c-blue { color: var(--blue); }
-.c-amber { color: var(--amber); }
-@media (max-width: 1180px) {
-  .hero { grid-template-columns: 1fr; }
-  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .detail-snapshot { grid-template-columns: 1fr; }
-  .detail-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .detail-row { grid-template-columns: 1fr; }
-  .info-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
-@media (max-width: 820px) {
-  .shell { padding: 16px 16px 56px; }
-  .topbar {
+
+@media (max-width: 1100px) {
+  .detail-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .compare-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .modal {
+    padding: 18px;
+  }
+
+  .detail-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .signal-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .chart-wrap {
+    height: 360px;
+  }
+
+  .compare-chart-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .shell {
+    padding: 18px 16px 28px;
+  }
+
+  .page-head {
     flex-direction: column;
     align-items: flex-start;
-    padding: 18px;
+    padding: 20px 18px;
   }
-  .topbar-actions { width: 100%; }
-  .hero-main { padding: 22px 20px 20px; }
-  .hero-title { font-size: 28px; }
-  .stats { grid-template-columns: 1fr; }
-  .grid { grid-template-columns: 1fr; }
-  .card-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .card-num:nth-child(3),
-  .card-num:nth-child(4) { border-top: 1px solid rgba(148, 163, 184, 0.18); }
-  .card-num:nth-child(3) { border-left: none; }
-  .detail { padding: 0 14px 56px; }
-  .detail-header {
-    top: 10px;
+
+  .page-side {
+    align-items: flex-start;
+  }
+
+  .page-hints {
+    justify-content: flex-start;
+  }
+
+  .page-head h1 {
+    font-size: 28px;
+  }
+
+  .card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .metric-grid,
+  .detail-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .backtest-date-group {
+    grid-template-columns: 1fr;
+  }
+
+  .detail-page-head {
     flex-direction: column;
-    padding: 18px;
+    align-items: flex-start;
+    padding: 20px 18px;
   }
-  .detail-title { font-size: 24px; }
-  .detail-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .info-grid { grid-template-columns: 1fr; }
-}
-@media (max-width: 560px) {
-  .hero-meta { flex-direction: column; }
-  .toolbar { padding: 16px; }
-  .toolbar-row { gap: 10px; }
-  .searchbox, .select-wrap { min-width: 100%; }
-  .toggle { width: 100%; }
-  .compare { padding: 18px 16px 16px; }
-  .compare-head { flex-direction: column; }
-  .detail-stats { grid-template-columns: 1fr; }
-  .sec { flex-direction: column; }
+
+  .compare-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .compare-toolbar-actions {
+    justify-content: flex-start;
+  }
+
+  .detail-page-side {
+    align-items: flex-start;
+  }
+
+  .overlay {
+    padding: 12px;
+  }
+
+  .modal-head,
+  .panel-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .selection-box {
+    min-width: 180px;
+    max-width: 220px;
+  }
+
+  .compare-summary-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
 </head>
 <body>
-
-<div class="shell">
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-mark"></div>
-      <div class="brand-copy">
-        <h1>策略绩效驾驶舱</h1>
-        <span class="sub" id="brand-sub">加载中</span>
-      </div>
-    </div>
-    <div class="topbar-actions">
-      <button class="btn primary" id="btn-run" onclick="runAll()">回测全部</button>
-    </div>
-  </header>
-
-  <section class="hero">
-    <div class="hero-main">
-      <div class="hero-kicker">Strategy Library Workbench</div>
-      <h2 class="hero-title" id="hero-title">正在加载策略工作台</h2>
-      <p class="hero-summary" id="hero-summary">读取策略目录、缓存状态与回测指标。</p>
-      <div class="hero-meta">
-        <div class="hero-meta-item">
-          <span class="k">最新回测</span>
-          <span class="v" id="hero-updated">-</span>
+  <div class="shell">
+    <section id="list-view">
+      <header class="page-head">
+        <div class="page-head-main">
+          <p class="eyebrow">Strategy Cards</p>
+          <h1>策略卡片</h1>
+          <p class="intro">卡片保留缩略净值曲线、中文策略名和非技术化的选股逻辑说明。点击卡片后，会进入完整详情页查看净值走势图、最近信号和交易记录。</p>
         </div>
-        <div class="hero-meta-item">
-          <span class="k">当前视图</span>
-          <span class="v" id="hero-focus">-</span>
+        <div class="page-side">
+          <div class="page-count" id="page-count">正在加载...</div>
+          <div class="page-hints">
+            <span class="hint-pill">点击卡片进入详情页</span>
+            <span class="hint-pill">矩形框选查看区间表现</span>
+          </div>
         </div>
-        <div class="hero-meta-item">
-          <span class="k">对比篮子</span>
-          <span class="v" id="hero-compare">0 个策略</span>
-        </div>
-      </div>
-    </div>
-    <div class="hero-side">
-      <div class="hero-side-label">当前最佳</div>
-      <div class="hero-side-title" id="hero-best-name">-</div>
-      <div class="hero-side-value" id="hero-best-return">-</div>
-      <div class="hero-side-note" id="hero-best-note">等待回测结果。</div>
-      <div class="hero-side-actions">
-        <button class="btn primary" id="hero-best-btn" onclick="openBestDetail()" disabled>查看详情</button>
-        <button class="btn" onclick="scrollToCompare()">查看对比区</button>
-      </div>
-    </div>
-  </section>
+      </header>
 
-  <div class="progress-wrap" id="pw">
-    <div class="progress-card">
-      <div class="pbar"><div class="pfill" id="pfill"></div></div>
-      <div class="pinfo"><span id="ptxt">就绪</span><span id="pelapsed"></span></div>
-    </div>
+      <section class="compare-toolbar" id="compare-toolbar">
+        <div class="compare-toolbar-main">
+          <p class="compare-toolbar-title">多策略对比</p>
+          <p class="compare-toolbar-note">列表页支持两种操作：选择 2 到 4 个策略进入对比页，或直接发起单策略与批量回测。</p>
+          <div class="compare-chip-list" id="compare-chip-list"></div>
+        </div>
+        <div class="compare-toolbar-actions">
+          <span class="compare-toolbar-status" id="compare-toolbar-status">已选 0 / 4</span>
+          <span class="toolbar-separator" aria-hidden="true"></span>
+          <span class="compare-toolbar-status" id="backtest-toolbar-status">回测空闲</span>
+          <button class="ghost-btn" id="backtest-selected-btn" type="button" onclick="runSelectedStrategies()">回测已选</button>
+          <button class="ghost-btn" id="backtest-all-btn" type="button" onclick="runAllStrategies()">回测全部</button>
+          <button class="ghost-btn" type="button" onclick="clearCompareSelection()">清空</button>
+          <button class="ghost-btn compare-open-btn" id="compare-open-btn" type="button" onclick="openComparePage()">开始对比</button>
+        </div>
+      </section>
+
+      <main class="card-grid" id="card-grid"></main>
+    </section>
+
+    <section class="detail-page" id="detail-view"></section>
+    <section class="detail-page" id="compare-view"></section>
   </div>
-
-  <section class="stats" id="stats-row">
-    <div class="stat">
-      <div class="stat-label">策略数量</div>
-      <div class="stat-value" id="st-total">-</div>
-      <div class="stat-note" id="st-total-note"></div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">最佳累计收益</div>
-      <div class="stat-value c-up" id="st-best">-</div>
-      <div class="stat-note" id="st-best-note"></div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">平均收益</div>
-      <div class="stat-value" id="st-avg">-</div>
-      <div class="stat-note" id="st-avg-note"></div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">正收益策略</div>
-      <div class="stat-value c-up" id="st-pos">-</div>
-      <div class="stat-note" id="st-pos-note"></div>
-    </div>
-  </section>
-
-  <section class="toolbar">
-    <div class="toolbar-row">
-      <label class="searchbox">
-        <span>搜索</span>
-        <input id="search-input" type="search" placeholder="搜索名称、模块、摘要、标签" oninput="updateSearch(this.value)">
-      </label>
-      <label class="select-wrap">
-        <span>排序</span>
-        <select id="sort-select" onchange="setUiState('sortBy', this.value)">
-          <option value="rank">按综合排名</option>
-          <option value="cum_return">按累计收益</option>
-          <option value="drawdown">按最大回撤</option>
-          <option value="trades">按交易次数</option>
-          <option value="recent">按最近运行</option>
-          <option value="name">按名称</option>
-        </select>
-      </label>
-      <label class="toggle">
-        <input id="only-cached" type="checkbox" onchange="toggleUiFlag('onlyCached', this.checked)">
-        <span>仅已回测</span>
-      </label>
-      <label class="toggle">
-        <input id="only-positive" type="checkbox" onchange="toggleUiFlag('onlyPositive', this.checked)">
-        <span>仅正收益</span>
-      </label>
-    </div>
-    <div class="toolbar-meta" id="toolbar-meta">加载中</div>
-    <div class="chip-block">
-      <div class="chip-block-title">来源</div>
-      <div class="chip-row" id="family-chips"></div>
-    </div>
-    <div class="chip-block">
-      <div class="chip-block-title">状态</div>
-      <div class="chip-row" id="status-chips"></div>
-    </div>
-    <div class="chip-block">
-      <div class="chip-block-title">标签</div>
-      <div class="chip-row" id="tag-chips"></div>
-    </div>
-  </section>
-
-  <section class="compare" id="compare">
-    <div class="compare-head">
-      <div>
-        <h2>横向对比</h2>
-        <p id="compare-note">从下方卡片中选择 2 到 4 个策略，比较净值曲线。</p>
-      </div>
-      <button class="btn" id="btn-compare-clear" onclick="clearCompare()" disabled>清空选择</button>
-    </div>
-    <div class="compare-pills" id="compare-pills"></div>
-    <div class="compare-chart" id="compare-chart"></div>
-  </section>
-
-  <div class="sec">
-    <div>
-      <h2>全部策略</h2>
-      <p id="grid-note">加载中</p>
-    </div>
-  </div>
-  <section class="grid" id="grid"></section>
-</div>
-
-<div class="overlay" id="overlay" onclick="if(event.target===this)closeDetail()">
-  <div class="detail" id="detail"></div>
-</div>
 
 <script>
-/* ══════════════════════════════════════════════════════════════════
-   State
-   ══════════════════════════════════════════════════════════════════ */
 let strategies = [];
-let overview = {};
-let catalogFilters = { families: [], statuses: [] };
-let currentName = '';
-let nvChart = null, distChart = null, posChart = null, compareChart = null;
-let sparkCharts = {};
-let dailyHoldings = null, metricsData = null;
-let tradeRecords = [], tradeCols = [], tradeSortCol = null, tradeSortAsc = true, tradePage = 0;
-const PAGE = 50;
-const MAX_COMPARE = 4;
-let pollTimer = null;
-let compareRequestSeq = 0;
-let compareCacheKey = '';
-let compareCachePayload = null;
-let heroBestName = '';
-let compareNames = [];
-const uiState = {
-  search: '',
-  family: 'all',
-  status: 'all',
-  tag: 'all',
-  sortBy: 'rank',
-  onlyCached: false,
-  onlyPositive: false,
-};
+let detailToken = 0;
+let nvChart = null;
+let currentChartData = null;
+let dragState = null;
 
-/* ══════════════════════════════════════════════════════════════════
-   Boot
-   ══════════════════════════════════════════════════════════════════ */
+function esc(value) {
+  const div = document.createElement('div');
+  div.textContent = value ?? '';
+  return div.innerHTML;
+}
+
+function pct(value) {
+  return `${(Number(value) * 100).toFixed(2)}%`;
+}
+
+function drawdownPct(value) {
+  return value == null ? '-' : `-${pct(Math.abs(Number(value)))}`;
+}
+
+function valueClass(value) {
+  if (value == null) return '';
+  return Number(value) >= 0 ? 'up' : 'down';
+}
+
+function fmtTs(value) {
+  return value ? String(value).replace('T', ' ').slice(0, 19) : '暂无回测数据';
+}
+
+function prettyName(value) {
+  return String(value || '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b[a-z]/g, c => c.toUpperCase());
+}
+
+function statusClass(status) {
+  const key = String(status || '')
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, '-');
+  return key ? `status-${key}` : '';
+}
+
+function formatCell(value) {
+  if (value == null) return '-';
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? String(value) : String(value);
+  }
+  if (typeof value === 'object') {
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
+function isTradePnlColumn(column) {
+  const text = String(column || '').trim().toLowerCase();
+  return /^(盈亏|收益率|收益|涨跌幅|return_pct|profit_loss|pnl)$/.test(text)
+    || text.includes('盈亏')
+    || text.includes('收益率')
+    || text.includes('profit')
+    || text.includes('return_pct');
+}
+
+function isTradeRatioColumn(column) {
+  const text = String(column || '').trim();
+  return text === '原仓位' || text === '目标仓位';
+}
+
+function tradeStateBadgeClass(value) {
+  const text = String(value || '').trim().toUpperCase();
+  if (text === 'WARNING') return 'state-warning';
+  if (text === 'DANGER') return 'state-danger';
+  if (text === 'LOCK') return 'state-lock';
+  return 'state-normal';
+}
+
+function formatTradeRatio(value) {
+  const num = Number(value);
+  return Number.isFinite(num) ? pct(num) : formatCell(value);
+}
+
+function renderTradeBadgeCell(column, value) {
+  const text = String(value || '').trim();
+  if (!text) return null;
+
+  if (column === '方向') {
+    const cls = text === '买入' ? 'buy' : (text === '卖出' ? 'sell' : '');
+    return `<td><span class="trade-tag ${cls}">${esc(text)}</span></td>`;
+  }
+  if (column === '来源') {
+    const cls = text === '风控' ? 'risk' : 'strategy';
+    return `<td><span class="trade-tag ${cls}">${esc(text)}</span></td>`;
+  }
+  if (column === '状态') {
+    let cls = 'state-normal';
+    if (text === '已成交') cls = 'order-filled';
+    else if (text === '已拒绝') cls = 'order-rejected';
+    else if (text === '已跳过') cls = 'order-skipped';
+    else if (text === '已取消') cls = 'order-cancelled';
+    return `<td><span class="trade-tag ${cls}">${esc(text)}</span></td>`;
+  }
+  if (column === '风控原因') {
+    const cls = text.includes('恢复') ? 'risk-recover' : 'risk-trigger';
+    return `<td><span class="trade-tag ${cls}">${esc(text)}</span></td>`;
+  }
+  if (column === '价格类型') {
+    const cls = text === 'open' ? 'price-open' : (text === 'close' ? 'price-close' : 'state-normal');
+    return `<td><span class="trade-tag ${cls}">${esc(text)}</span></td>`;
+  }
+  if (column === '净值风控' || column === '回撤风控') {
+    return `<td><span class="trade-tag ${tradeStateBadgeClass(text)}">${esc(text)}</span></td>`;
+  }
+  if (isTradeRatioColumn(column)) {
+    return `<td><span class="trade-tag ratio">${esc(formatTradeRatio(value))}</span></td>`;
+  }
+  return null;
+}
+
+function renderTradeCell(column, value) {
+  const badgeCell = renderTradeBadgeCell(column, value);
+  if (badgeCell) {
+    return badgeCell;
+  }
+  if (!isTradePnlColumn(column)) {
+    return `<td>${esc(formatCell(value))}</td>`;
+  }
+  if (value == null || value === '') {
+    return '<td>-</td>';
+  }
+
+  const num = Number(value);
+  if (!Number.isFinite(num)) {
+    return `<td>${esc(formatCell(value))}</td>`;
+  }
+
+  const cls = num > 0 ? 'trade-profit' : (num < 0 ? 'trade-loss' : 'trade-neutral');
+  const text = `${num >= 0 ? '+' : ''}${pct(num)}`;
+  return `<td class="${cls}">${esc(text)}</td>`;
+}
+
+async function api(url) {
+  try {
+    const response = await fetch(url);
+    return response.ok ? await response.json() : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function buildSparklineSvg(values, positive) {
+  if (!Array.isArray(values) || !values.length) {
+    return '<div class="spark-empty">暂无净值曲线</div>';
+  }
+
+  const width = 100;
+  const height = 36;
+  const min = Math.min(...values);
+  const max = Math.max(...values, 1);
+  const minBound = min >= 0.8 ? 0.8 : min;
+  const range = max - minBound || 1;
+  const coords = values.map((value, index) => {
+    const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width;
+    const y = height - ((value - minBound) / range) * (height - 8) - 4;
+    return [x, y];
+  });
+  const baselineY = height - ((1 - minBound) / range) * (height - 8) - 4;
+  const lineColor = positive ? '#c2410c' : '#15803d';
+  const points = coords.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+  const areaPoints = [`0,${height}`, ...coords.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`), `${width},${height}`].join(' ');
+
+  return `
+    <svg class="spark-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+      <line x1="0" y1="${baselineY.toFixed(2)}" x2="${width}" y2="${baselineY.toFixed(2)}" stroke="rgba(132,148,168,0.32)" stroke-dasharray="2 3"></line>
+      <polygon points="${areaPoints}" fill="${positive ? 'rgba(194,65,12,0.10)' : 'rgba(21,128,61,0.10)'}"></polygon>
+      <polyline points="${points}" fill="none" stroke="${lineColor}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"></polyline>
+    </svg>`;
+}
+
+function buildLogicRows(item) {
+  const rows = [
+    ['买入条件', item.buy_logic || '暂无'],
+    ['卖出条件', item.sell_logic || '暂无'],
+    ['仓位', item.position_text || '-'],
+    ['风格', item.style_label || '-'],
+  ];
+  return rows.map(([label, value]) => `
+    <div class="logic-row">
+      <span class="logic-key">${esc(label)}</span>
+      <span class="logic-value">${esc(value)}</span>
+    </div>`).join('');
+}
+
+function buildDetailMetrics(entry, nvData) {
+  const latestNv = Array.isArray(nvData?.net_value) && nvData.net_value.length
+    ? nvData.net_value[nvData.net_value.length - 1]
+    : entry.final_net_value;
+  const metrics = [
+    ['累计收益', entry.cum_return != null ? pct(entry.cum_return) : '-', valueClass(entry.cum_return)],
+    ['最大回撤', drawdownPct(entry.max_drawdown), ''],
+    ['胜率', entry.win_rate != null ? pct(entry.win_rate) : '-', ''],
+    ['交易笔数', entry.trade_count != null ? String(entry.trade_count) : '-', ''],
+    ['最新净值', latestNv != null ? Number(latestNv).toFixed(4) : '-', ''],
+  ];
+  return metrics.map(([label, value, cls]) => `
+    <div class="detail-metric">
+      <span class="detail-metric-label">${esc(label)}</span>
+      <span class="detail-metric-value ${cls}">${esc(value)}</span>
+    </div>`).join('');
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
-  await load();
-  checkStatus();
-  window.addEventListener('resize', () => {
-    if (nvChart) nvChart.resize();
-    if (distChart) distChart.resize();
-    if (posChart) posChart.resize();
-    if (compareChart) compareChart.resize();
-    Object.values(sparkCharts).forEach(c => c && c.resize());
+  if (typeof globalThis.load === 'function') {
+    await globalThis.load();
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && typeof globalThis.closeDetail === 'function') {
+      globalThis.closeDetail();
+    }
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
 });
-
-/* ══════════════════════════════════════════════════════════════════
-   Helpers
-   ══════════════════════════════════════════════════════════════════ */
-function esc(v) { const d = document.createElement('div'); d.textContent = v ?? ''; return d.innerHTML; }
-function pct(v) { return (Number(v) * 100).toFixed(2) + '%'; }
-function cls(v) { return v == null ? '' : v >= 0 ? 'c-up' : 'c-dn'; }
-function fmtTs(v) { return v ? String(v).replace('T', ' ').slice(0, 19) : '-'; }
-function fmtP(s, e) {
-  if (!s || !e) return '';
-  const f = t => /^\d{8}$/.test(String(t)) ? `${String(t).slice(0,4)}-${String(t).slice(4,6)}-${String(t).slice(6,8)}` : String(t).slice(0,10);
-  return f(s) + ' ~ ' + f(e);
-}
-function fmtN(v) { if (Number.isInteger(v)) return String(v); return Math.abs(v) >= 1 ? Number(v).toFixed(2) : Number(v).toFixed(4); }
-function prettyName(v) { return String(v||'').replace(/[_-]+/g,' ').replace(/\b[a-z]/g,c=>c.toUpperCase()); }
-function num(v, fallback = null) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
-function searchText(s) {
-  return [
-    s?.name,
-    s?.title,
-    s?.summary,
-    s?.module,
-    s?.family_label,
-    s?.status_label,
-    ...(Array.isArray(s?.tags) ? s.tags : []),
-  ].filter(Boolean).join(' ').toLowerCase();
-}
-function renderChipMarkup(items, key, activeValue) {
-  return items.map(item => `
-    <button
-      class="chip ${activeValue === item.value ? 'active' : ''}"
-      onclick="setUiState('${key}', decodeURIComponent('${encodeURIComponent(String(item.value ?? ''))}'))"
-    >
-      ${esc(item.label)} <span class="chip-count">${item.count ?? 0}</span>
-    </button>`).join('');
-}
-async function api(url) { try { const r = await fetch(url); return r.ok ? await r.json() : null; } catch(e) { return null; } }
-function compareFallback(a, b) {
-  const statusOrder = { completed: 0, no_signal: 1, cached: 2, config_failed: 3, failed: 4, idle: 5 };
-  return (statusOrder[a?.status] ?? 9) - (statusOrder[b?.status] ?? 9)
-    || (num(b?.cum_return, -1e9) - num(a?.cum_return, -1e9))
-    || String(a?.name || '').localeCompare(String(b?.name || ''), 'zh-CN');
-}
-function sortStrategies(items) {
-  const sorted = [...items];
-  sorted.sort((a, b) => {
-    if (uiState.sortBy === 'cum_return') {
-      return (num(b?.cum_return, -1e9) - num(a?.cum_return, -1e9)) || compareFallback(a, b);
-    }
-    if (uiState.sortBy === 'drawdown') {
-      return (Math.abs(num(a?.max_drawdown, 1e9)) - Math.abs(num(b?.max_drawdown, 1e9))) || compareFallback(a, b);
-    }
-    if (uiState.sortBy === 'trades') {
-      return (num(b?.trade_count, -1) - num(a?.trade_count, -1)) || compareFallback(a, b);
-    }
-    if (uiState.sortBy === 'recent') {
-      return ((Date.parse(b?.timestamp || '') || 0) - (Date.parse(a?.timestamp || '') || 0)) || compareFallback(a, b);
-    }
-    if (uiState.sortBy === 'name') {
-      return String(a?.title || a?.name || '').localeCompare(String(b?.title || b?.name || ''), 'zh-CN') || compareFallback(a, b);
-    }
-    return (num(a?.rank, 1e9) - num(b?.rank, 1e9)) || compareFallback(a, b);
-  });
-  return sorted;
-}
-function filterStrategies(options = {}) {
-  const ignoreTag = Boolean(options.ignoreTag);
-  let items = [...strategies];
-  if (uiState.family !== 'all') items = items.filter(s => s.family === uiState.family);
-  if (uiState.status !== 'all') items = items.filter(s => s.status === uiState.status);
-  if (uiState.onlyCached) items = items.filter(s => s.has_cache);
-  if (uiState.onlyPositive) items = items.filter(s => num(s.cum_return, -1e9) > 0);
-  if (uiState.search.trim()) {
-    const q = uiState.search.trim().toLowerCase();
-    items = items.filter(s => searchText(s).includes(q));
-  }
-  if (!ignoreTag && uiState.tag !== 'all') {
-    items = items.filter(s => (s.tags || []).includes(uiState.tag));
-  }
-  return sortStrategies(items);
-}
-function getTagCounts(items) {
-  const counts = new Map();
-  items.forEach(item => (item.tags || []).forEach(tag => counts.set(tag, (counts.get(tag) || 0) + 1)));
-  const ranked = [...counts.entries()]
-    .sort((a, b) => (b[1] - a[1]) || String(a[0]).localeCompare(String(b[0]), 'zh-CN'))
-    .slice(0, 10)
-    .map(([value, count]) => ({ value, label: value, count }));
-  return [{ value: 'all', label: '全部标签', count: items.length }, ...ranked];
-}
-function syncUiState() {
-  const families = catalogFilters.families || [];
-  const statuses = catalogFilters.statuses || [];
-  if (uiState.family !== 'all' && !families.some(item => item.value === uiState.family)) uiState.family = 'all';
-  if (uiState.status !== 'all' && !statuses.some(item => item.value === uiState.status)) uiState.status = 'all';
-  compareNames = compareNames.filter(name => strategies.some(item => item.name === name));
-  const validTags = getTagCounts(filterStrategies({ ignoreTag: true })).map(item => item.value);
-  if (uiState.tag !== 'all' && !validTags.includes(uiState.tag)) uiState.tag = 'all';
-}
-function renderDashboard() {
-  renderStats();
-  renderHero();
-  renderToolbar();
-  renderCompare();
-  renderGrid();
-}
-function updateSearch(value) {
-  uiState.search = String(value || '');
-  syncUiState();
-  renderDashboard();
-}
-function setUiState(key, value) {
-  uiState[key] = value;
-  syncUiState();
-  renderDashboard();
-}
-function toggleUiFlag(key, checked) {
-  uiState[key] = Boolean(checked);
-  syncUiState();
-  renderDashboard();
-}
-function toggleCompare(event, name) {
-  if (event) event.stopPropagation();
-  toggleCompareName(name);
-}
-function toggleCompareName(name) {
-  const idx = compareNames.indexOf(name);
-  if (idx >= 0) {
-    compareNames.splice(idx, 1);
-  } else {
-    if (compareNames.length >= MAX_COMPARE) {
-      alert(`最多同时对比 ${MAX_COMPARE} 个策略`);
-      return;
-    }
-    compareNames.push(name);
-  }
-  renderDashboard();
-}
-function clearCompare() {
-  compareNames = [];
-  renderDashboard();
-}
-function scrollToCompare() {
-  const el = document.getElementById('compare');
-  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-function openBestDetail() {
-  if (heroBestName) openDetail(heroBestName);
-}
-
-/* ══════════════════════════════════════════════════════════════════
-   Load Data
-   ══════════════════════════════════════════════════════════════════ */
-async function load() {
-  let data = { overview: {}, filters: { families: [], statuses: [] }, items: [] };
-  try { const r = await fetch('/api/library'); if (r.ok) data = await r.json(); } catch(e) {}
-  strategies = Array.isArray(data.items) ? data.items : [];
-  overview = data.overview || {};
-  catalogFilters = data.filters || { families: [], statuses: [] };
-  compareCacheKey = '';
-  compareCachePayload = null;
-  syncUiState();
-  renderDashboard();
-}
-
-/* ══════════════════════════════════════════════════════════════════
-   Stats
-   ══════════════════════════════════════════════════════════════════ */
-function renderStats() {
-  const o = overview;
-  const total = o.total ?? strategies.length;
-  const cached = o.cached ?? 0;
-  const positive = o.positive ?? 0;
-  const best = o.best;
-  const visible = filterStrategies();
-
-  document.getElementById('st-total').textContent = total;
-  document.getElementById('st-total-note').textContent = `${cached} 已回测，${total - cached} 待运行`;
-
-  if (best && best.cum_return != null) {
-    document.getElementById('st-best').textContent = pct(best.cum_return);
-    document.getElementById('st-best').className = 'stat-value ' + cls(best.cum_return);
-    document.getElementById('st-best-note').textContent = best.title || best.name || '';
-  } else {
-    document.getElementById('st-best').textContent = '-';
-    document.getElementById('st-best-note').textContent = '暂无回测结果';
-  }
-
-  if (o.avg_return != null) {
-    document.getElementById('st-avg').textContent = pct(o.avg_return);
-    document.getElementById('st-avg').className = 'stat-value ' + cls(o.avg_return);
-    document.getElementById('st-avg-note').textContent = `基于 ${o.completed || cached} 个已完成策略`;
-  } else {
-    document.getElementById('st-avg').textContent = '-';
-    document.getElementById('st-avg-note').textContent = '暂无数据';
-  }
-
-  document.getElementById('st-pos').textContent = positive;
-  document.getElementById('st-pos').className = 'stat-value ' + (positive > 0 ? 'c-up' : '');
-  document.getElementById('st-pos-note').textContent = total > 0 ? `占比 ${(positive / total * 100).toFixed(0)}%` : '';
-
-  document.getElementById('brand-sub').textContent =
-    total > 0 ? `${total} 个策略 · ${cached} 已回测 · 当前视图 ${visible.length}` : '暂无策略';
-}
-
-function renderHero() {
-  const visible = filterStrategies();
-  const completed = visible.filter(item => item.status === 'completed' && item.cum_return != null);
-  const bestVisible = completed.reduce((best, item) => {
-    if (!best) return item;
-    return num(item.cum_return, -1e9) > num(best.cum_return, -1e9) ? item : best;
-  }, null);
-  const activeLabels = [];
-  if (uiState.family !== 'all') {
-    activeLabels.push((catalogFilters.families || []).find(item => item.value === uiState.family)?.label || uiState.family);
-  }
-  if (uiState.status !== 'all') {
-    activeLabels.push((catalogFilters.statuses || []).find(item => item.value === uiState.status)?.label || uiState.status);
-  }
-  if (uiState.tag !== 'all') activeLabels.push(uiState.tag);
-  if (uiState.onlyCached) activeLabels.push('仅已回测');
-  if (uiState.onlyPositive) activeLabels.push('仅正收益');
-  if (uiState.search.trim()) activeLabels.push(`搜索: ${uiState.search.trim()}`);
-
-  document.getElementById('hero-title').textContent = visible.length
-    ? `${visible.length} 个策略进入当前工作台`
-    : '当前筛选没有命中策略';
-  document.getElementById('hero-summary').textContent = bestVisible
-    ? `${bestVisible.title || prettyName(bestVisible.name)} 当前领跑，累计收益 ${pct(bestVisible.cum_return)}，最大回撤 ${bestVisible.max_drawdown != null ? pct(-Math.abs(bestVisible.max_drawdown)) : '-'}。`
-    : (visible.length ? '当前视图下暂无已完成回测的策略，可先执行回测或调整筛选条件。' : '请放宽筛选条件，或清空搜索后重新查看。');
-  document.getElementById('hero-updated').textContent = overview.latest_timestamp ? fmtTs(overview.latest_timestamp) : '暂无';
-  document.getElementById('hero-focus').textContent = activeLabels.length ? activeLabels.join(' · ') : '全部策略';
-  document.getElementById('hero-compare').textContent = `${compareNames.length} 个策略`;
-
-  heroBestName = bestVisible?.name || '';
-  document.getElementById('hero-best-name').textContent = bestVisible ? (bestVisible.title || prettyName(bestVisible.name)) : '暂无最佳策略';
-  document.getElementById('hero-best-return').textContent = bestVisible ? pct(bestVisible.cum_return) : '-';
-  document.getElementById('hero-best-return').className = 'hero-side-value ' + cls(bestVisible?.cum_return);
-  document.getElementById('hero-best-note').textContent = bestVisible
-    ? [fmtP(bestVisible.start_time, bestVisible.end_time) || '未设置区间', bestVisible.portfolio_label || '未设置组合'].join(' · ')
-    : '等待回测结果。';
-  document.getElementById('hero-best-btn').disabled = !heroBestName;
-}
-
-function renderToolbar() {
-  const visible = filterStrategies();
-  const tags = getTagCounts(filterStrategies({ ignoreTag: true }));
-  document.getElementById('search-input').value = uiState.search;
-  document.getElementById('sort-select').value = uiState.sortBy;
-  document.getElementById('only-cached').checked = uiState.onlyCached;
-  document.getElementById('only-positive').checked = uiState.onlyPositive;
-  document.getElementById('toolbar-meta').textContent = `当前显示 ${visible.length}/${strategies.length} 个策略，已选择 ${compareNames.length} 个加入对比，最多 ${MAX_COMPARE} 个。`;
-  document.getElementById('family-chips').innerHTML = renderChipMarkup(catalogFilters.families || [{ value: 'all', label: '全部来源', count: strategies.length }], 'family', uiState.family);
-  document.getElementById('status-chips').innerHTML = renderChipMarkup(catalogFilters.statuses || [{ value: 'all', label: '全部状态', count: strategies.length }], 'status', uiState.status);
-  document.getElementById('tag-chips').innerHTML = renderChipMarkup(tags, 'tag', uiState.tag);
-}
-
-function renderComparePlaceholder(text) {
-  compareRequestSeq += 1;
-  const chartEl = document.getElementById('compare-chart');
-  chartEl.classList.remove('ready');
-  if (compareChart) {
-    compareChart.dispose();
-    compareChart = null;
-  }
-  chartEl.innerHTML = `<div class="compare-empty">${esc(text)}</div>`;
-}
-
-async function renderCompare() {
-  const selected = compareNames
-    .map(name => strategies.find(item => item.name === name))
-    .filter(Boolean);
-
-  document.getElementById('btn-compare-clear').disabled = selected.length === 0;
-  document.getElementById('compare-pills').innerHTML = selected.map(item => `
-    <span class="compare-pill">
-      <span>${esc(item.title || prettyName(item.name))}</span>
-      <button onclick="toggleCompareName('${esc(item.name)}')">×</button>
-    </span>`).join('');
-
-  if (!selected.length) {
-    document.getElementById('compare-note').textContent = '从下方卡片中选择 2 到 4 个策略，比较净值曲线。';
-    renderComparePlaceholder('先把感兴趣的策略加入对比篮子，页面会在这里显示净值曲线。');
-    return;
-  }
-
-  if (selected.length < 2) {
-    document.getElementById('compare-note').textContent = `已选择 ${selected.length} 个策略，再加入 ${2 - selected.length} 个即可生成对比图。`;
-    renderComparePlaceholder('至少选择 2 个策略后，才会展示横向对比曲线。');
-    return;
-  }
-
-  document.getElementById('compare-note').textContent = `已选择 ${selected.length} 个策略，按净值曲线进行横向对比。`;
-  const chartEl = document.getElementById('compare-chart');
-  chartEl.classList.add('ready');
-  chartEl.innerHTML = '<div class="loading"></div>';
-
-  const compareKey = compareNames.join(',');
-  let payload = compareKey === compareCacheKey ? compareCachePayload : null;
-  if (!payload) {
-    const reqId = ++compareRequestSeq;
-    payload = await api(`/api/compare?names=${compareKey}`);
-    if (reqId !== compareRequestSeq) return;
-    compareCacheKey = compareKey;
-    compareCachePayload = payload;
-  }
-  if (!payload?.dates?.length || !payload?.curves) {
-    renderComparePlaceholder('对比数据暂不可用，请确认所选策略都已生成净值缓存。');
-    return;
-  }
-
-  chartEl.innerHTML = '';
-  chartEl.classList.add('ready');
-  if (compareChart) compareChart.dispose();
-  compareChart = echarts.init(chartEl);
-  const series = selected
-    .filter(item => Array.isArray(payload.curves[item.name]))
-    .map((item, idx) => ({
-      name: item.title || prettyName(item.name),
-      type: 'line',
-      data: payload.curves[item.name],
-      showSymbol: false,
-      lineStyle: { width: 2, color: COLORS[idx % COLORS.length] },
-      itemStyle: { color: COLORS[idx % COLORS.length] },
-      emphasis: { focus: 'series' },
-    }));
-  if (!series.length) {
-    renderComparePlaceholder('对比数据暂不可用，请确认所选策略都已生成净值缓存。');
-    return;
-  }
-
-  compareChart.setOption({
-    backgroundColor: 'transparent',
-    tooltip: {
-      trigger: 'axis',
-      backgroundColor: '#0f172a',
-      borderColor: 'rgba(148,163,184,.22)',
-      textStyle: { color: '#e2e8f0', fontSize: 12 },
-    },
-    legend: {
-      top: 12,
-      textStyle: { color: '#cbd5e1', fontSize: 11 },
-    },
-    grid: { left: 48, right: 18, top: 56, bottom: 46 },
-    xAxis: {
-      type: 'category',
-      data: payload.dates,
-      boundaryGap: false,
-      axisLabel: { color: '#94a3b8', fontSize: 10, rotate: 28 },
-      axisLine: { lineStyle: { color: 'rgba(148,163,184,.18)' } },
-    },
-    yAxis: {
-      type: 'value',
-      axisLabel: { color: '#94a3b8', formatter: value => Number(value).toFixed(2) },
-      splitLine: { lineStyle: { color: 'rgba(148,163,184,.12)' } },
-    },
-    dataZoom: [
-      { type: 'inside' },
-      { type: 'slider', height: 12, bottom: 18, borderColor: 'rgba(148,163,184,.18)', fillerColor: 'rgba(59,130,246,.18)', textStyle: { color: '#94a3b8' } },
-    ],
-    series,
-  });
-}
-
-/* ══════════════════════════════════════════════════════════════════
-   Strategy Grid
-   ══════════════════════════════════════════════════════════════════ */
-function renderGrid() {
-  Object.values(sparkCharts).forEach(c => { try { c.dispose(); } catch(e) {} });
-  sparkCharts = {};
-
-  const el = document.getElementById('grid');
-  const visible = filterStrategies();
-  document.getElementById('grid-note').textContent = visible.length === strategies.length
-    ? `共 ${visible.length} 个策略`
-    : `当前显示 ${visible.length}/${strategies.length} 个策略`;
-
-  if (!strategies.length) {
-    el.innerHTML = '<div class="empty" style="grid-column:1/-1">策略库为空。在 output/library/ 下添加策略目录。</div>';
-    return;
-  }
-
-  if (!visible.length) {
-    el.innerHTML = '<div class="empty" style="grid-column:1/-1">当前筛选条件下没有策略，试试清空搜索或放宽过滤条件。</div>';
-    return;
-  }
-
-  el.innerHTML = visible.map(s => {
-    const ret = s.cum_return;
-    const badgeCls = ret == null ? 'badge-idle' : (ret >= 0 ? 'badge-up' : 'badge-dn');
-    const badgeTxt = ret == null ? '待回测' : pct(ret);
-    const selected = compareNames.includes(s.name);
-    const statusCls = ret == null ? '' : (ret >= 0 ? 'status-positive' : 'status-negative');
-    const tags = (s.tags || []).slice(0, 4);
-    const rightMeta = [s.portfolio_label, s.timestamp ? fmtTs(s.timestamp).slice(0, 16) : '未运行'].filter(Boolean).join(' · ');
-    return `
-    <div class="card" data-name="${esc(s.name)}" data-has-data="${s.has_cache?'1':'0'}" data-selected="${selected?'1':'0'}" onclick="openDetail('${esc(s.name)}')">
-      <div class="card-chart" id="spark-${esc(s.name)}"></div>
-      <div class="card-body">
-        <div class="card-toolbar">
-          <div class="card-status-line">
-            ${s.rank ? `<span class="card-rank top">#${s.rank}</span>` : `<span class="card-rank">${esc(s.status_label || '待回测')}</span>`}
-            <span class="mini-pill">${esc(s.family_label || '未分类')}</span>
-            <span class="mini-pill ${statusCls}">${esc(s.status_label || '待回测')}</span>
-          </div>
-          <button class="card-select ${selected ? 'active' : ''}" onclick="toggleCompare(event, '${esc(s.name)}')">${selected ? '已加入对比' : '加入对比'}</button>
-        </div>
-        <div class="card-head">
-          <div class="card-name">${esc(s.title || prettyName(s.name))}</div>
-          <div class="card-badge ${badgeCls}">${badgeTxt}</div>
-        </div>
-        <div class="card-desc">${esc(s.summary || '暂无策略说明')}</div>
-        <div class="card-tags">
-          ${tags.length ? tags.map(tag => `<span class="ctag">${esc(tag)}</span>`).join('') : '<span class="ctag">无标签</span>'}
-        </div>
-        <div class="card-nums">
-          <div class="card-num">
-            <div class="card-num-label">累计收益</div>
-            <div class="card-num-value ${cls(ret)}">${ret != null ? pct(ret) : '-'}</div>
-          </div>
-          <div class="card-num">
-            <div class="card-num-label">最大回撤</div>
-            <div class="card-num-value c-amber">${s.max_drawdown != null ? pct(-Math.abs(s.max_drawdown)) : '-'}</div>
-          </div>
-          <div class="card-num">
-            <div class="card-num-label">胜率</div>
-            <div class="card-num-value">${s.win_rate != null ? pct(s.win_rate) : '-'}</div>
-          </div>
-          <div class="card-num">
-            <div class="card-num-label">交易数</div>
-            <div class="card-num-value">${s.trade_count ?? '-'}</div>
-          </div>
-        </div>
-        <div class="card-foot">
-          <span>${fmtP(s.start_time, s.end_time) || '未设置区间'}</span>
-          <span>${esc(rightMeta)}</span>
-        </div>
-      </div>
-    </div>`;
-  }).join('');
-
-  visible.forEach(s => {
-    const dom = document.getElementById('spark-' + s.name);
-    if (!dom || !s.sparkline?.length) {
-      if (dom) dom.innerHTML = '<div class="card-chart-empty">暂无净值数据</div>';
-      return;
-    }
-    const color = (s.cum_return || 0) >= 0 ? '#dc2626' : '#16a34a';
-    const ch = echarts.init(dom);
-    sparkCharts[s.name] = ch;
-    ch.setOption({
-      animation: false,
-      grid: { left: 0, right: 0, top: 6, bottom: 0 },
-      xAxis: { type: 'category', show: false, data: s.sparkline.map((_, i) => i) },
-      yAxis: { type: 'value', show: false, min: 'dataMin', max: 'dataMax' },
-      tooltip: { show: false },
-      series: [{
-        type: 'line', data: s.sparkline, showSymbol: false,
-        lineStyle: { width: 1.5, color },
-        areaStyle: {
-          color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [{ offset: 0, color: color + '18' }, { offset: 1, color: color + '03' }] }
-        }
-      }]
-    });
-  });
-}
-
-/* ══════════════════════════════════════════════════════════════════
-   Detail View
-   ══════════════════════════════════════════════════════════════════ */
-async function openDetail(name) {
-  const entry = strategies.find(s => s.name === name);
-  if (!entry) return;
-  currentName = name;
-  dailyHoldings = null;
-  metricsData = null;
-
-  const el = document.getElementById('detail');
-  el.innerHTML = buildDetailShell(entry);
-  document.getElementById('overlay').classList.add('open');
-  document.body.style.overflow = 'hidden';
-
-  const [detail, nvData, tradeData, holdingsData, metrics] = await Promise.all([
-    api(`/api/library/${name}/detail`),
-    api(`/api/library/${name}/net_value`),
-    api(`/api/library/${name}/trades`),
-    api(`/api/library/${name}/holdings`),
-    api(`/api/library/${name}/metrics`),
-  ]);
-  if (currentName !== name) return;
-
-  const resolved = detail?.catalog_entry || entry;
-  dailyHoldings = holdingsData;
-  metricsData = metrics;
-
-  el.innerHTML = buildDetailFull(resolved, detail, metrics);
-  renderMainChart(nvData);
-  renderPositionChart(nvData, holdingsData);
-  renderDistChart2(metrics);
-  renderMonthly2(metrics);
-  renderTrades2(tradeData);
-}
-
-function closeDetail() {
-  document.getElementById('overlay').classList.remove('open');
-  document.body.style.overflow = '';
-  currentName = '';
-  if (nvChart) { nvChart.dispose(); nvChart = null; }
-  if (distChart) { distChart.dispose(); distChart = null; }
-  if (posChart) { posChart.dispose(); posChart = null; }
-}
-
-function buildDetailShell(e) {
-  return `
-    <div class="detail-header">
-      <button class="detail-back" onclick="closeDetail()">关闭</button>
-      <div class="detail-meta">
-        <div class="detail-kicker">${esc(e.family_label || '')} · ${esc(e.status_label || '待回测')}</div>
-        <div class="detail-title">${esc(e.title || prettyName(e.name))}</div>
-        <div class="detail-module">${esc(e.module || '')}</div>
-      </div>
-    </div>
-    <div class="loading"></div>`;
-}
-
-function buildDetailFull(e, detail, m) {
-  const statItems = [
-    ['累计收益', e.cum_return != null ? pct(e.cum_return) : '-', cls(e.cum_return)],
-    ['年化收益', m?.ann_return != null ? pct(m.ann_return) : '-', cls(m?.ann_return)],
-    ['最大回撤', e.max_drawdown != null ? pct(-Math.abs(e.max_drawdown)) : '-', 'c-amber'],
-    ['夏普比率', m?.sharpe != null ? m.sharpe.toFixed(2) : '-', ''],
-    ['胜率', e.win_rate != null ? pct(e.win_rate) : '-', ''],
-    ['交易笔数', e.trade_count != null ? String(e.trade_count) : '-', ''],
-  ];
-  const infoItems = [
-    ['回测区间', fmtP(e.start_time, e.end_time) || '未设置'],
-    ['最近运行', fmtTs(detail?.timestamp || e.timestamp)],
-    ['回测耗时', detail?.duration_sec != null ? `${Number(detail.duration_sec).toFixed(1)}s` : '-'],
-    ['组合结构', e.portfolio_label || '-'],
-    ['Top N', e.top_n != null ? String(e.top_n) : '-'],
-    ['源码位置', e.source_file || e.local_source_file || '-'],
-  ];
-  const capabilityTags = [
-    e.use_index_timing ? '指数择时' : '',
-    e.use_board_timing ? '板块择时' : '',
-    e.require_board_member ? '强制板块归属' : '',
-    e.exclude_st ? '排除 ST' : '',
-    e.exclude_bj ? '排除北交所' : '',
-  ].filter(Boolean);
-
-  return `
-    <div class="detail-header">
-      <button class="detail-back" onclick="closeDetail()">关闭</button>
-      <div class="detail-meta">
-        <div class="detail-kicker">${esc(e.family_label || '')} · ${esc(e.status_label || '待回测')}</div>
-        <div class="detail-title">${esc(e.title || prettyName(e.name))}</div>
-        <div class="detail-module">${esc(e.module || '')}</div>
-        <div class="detail-pills">
-          ${(e.tags || []).map(t => `<span class="dpill">${esc(t)}</span>`).join('')}
-        </div>
-      </div>
-      <div>
-        <button class="btn primary" onclick="runOne('${esc(e.name)}')">回测</button>
-        <button class="btn" onclick="clearCache('${esc(e.name)}')">清缓存</button>
-      </div>
-    </div>
-
-    <div class="detail-snapshot">
-      <div class="detail-panel" style="margin-bottom:0">
-        <div class="dp-head"><h3>策略画像</h3><p>摘要、标签与启用能力</p></div>
-        <div class="dp-body">
-          <p class="detail-summary">${esc(e.summary || '暂无策略说明')}</p>
-          <div class="detail-pills" style="margin-top:14px">
-            ${(capabilityTags.length ? capabilityTags : ['无附加能力标记']).map(tag => `<span class="dpill">${esc(tag)}</span>`).join('')}
-          </div>
-        </div>
-      </div>
-      <div class="detail-panel" style="margin-bottom:0">
-        <div class="dp-head"><h3>执行信息</h3><p>区间、组合和缓存快照</p></div>
-        <div class="dp-body">
-          <div class="info-grid">
-            ${infoItems.map(([k, v]) => `<div class="info-item"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="detail-stats">
-      ${statItems.map(([l, v, c]) => `<div class="ds"><div class="ds-label">${esc(l)}</div><div class="ds-value ${c}">${esc(v)}</div></div>`).join('')}
-    </div>
-
-    <div class="detail-panel">
-      <div class="dp-head"><h3>净值曲线</h3><p>组合净值与回撤走势</p></div>
-      <div class="dp-body"><div id="chart-nv" class="chart-main"></div></div>
-    </div>
-
-    <div class="detail-panel">
-      <div class="dp-head"><h3>仓位分布</h3><p>各 slot 股票持仓与现金比例</p></div>
-      <div class="dp-body"><div id="chart-pos" class="chart-pos"></div></div>
-    </div>
-
-    <div class="detail-row">
-      <div class="detail-panel" style="margin-bottom:0">
-        <div class="dp-head"><h3>盈亏分布</h3></div>
-        <div class="dp-body"><div id="chart-dist" class="chart-dist"></div></div>
-      </div>
-      <div class="detail-panel" style="margin-bottom:0">
-        <div class="dp-head"><h3>月度收益</h3></div>
-        <div class="dp-body"><div id="monthly-wrap"></div></div>
-      </div>
-    </div>
-
-    <div class="detail-panel">
-      <div class="dp-head"><h3>交易记录</h3></div>
-      <div class="dp-body"><div class="tw" id="trades-wrap"><div class="empty">暂无交易记录</div></div></div>
-    </div>
-    `;
-}
-
-/* ══════════════════════════════════════════════════════════════════
-   Charts
-   ══════════════════════════════════════════════════════════════════ */
-const COLORS = ['#2563eb','#16a34a','#d97706','#dc2626','#7c3aed','#0891b2','#fb923c'];
-
-function renderMainChart(data) {
-  const dom = document.getElementById('chart-nv');
-  if (!dom) return;
-  if (!data?.net_value?.length) { dom.innerHTML = '<div class="empty">暂无净值数据</div>'; return; }
-
-  if (nvChart) nvChart.dispose();
-  nvChart = echarts.init(dom);
-  const dates = data.dates || [], nv = data.net_value, dd = data.drawdown || [], util = data.utilization || [];
-
-  const series = [
-    { name: '净值', type: 'line', data: nv, showSymbol: false, lineStyle: { width: 2, color: '#2563eb' }, itemStyle: { color: '#2563eb' }, yAxisIndex: 0 },
-    { name: '回撤', type: 'line', data: dd, showSymbol: false, lineStyle: { width: 1, color: '#d97706' }, areaStyle: { color: 'rgba(217,119,6,.06)' }, itemStyle: { color: '#d97706' }, yAxisIndex: 1 },
-  ];
-  if (data.portfolios) {
-    let ci = 1;
-    Object.entries(data.portfolios).forEach(([k, v]) => {
-      series.push({ name: k.replace(/^df_/, '').replace(/_/g, '-'), type: 'line', data: v, showSymbol: false, lineStyle: { width: 1, opacity: .25, color: COLORS[ci % COLORS.length] }, itemStyle: { color: COLORS[ci % COLORS.length] }, yAxisIndex: 0 });
-      ci++;
-    });
-  }
-
-  nvChart.setOption({
-    backgroundColor: 'transparent',
-    tooltip: {
-      trigger: 'axis', axisPointer: { type: 'cross', lineStyle: { color: '#d1d5db' } },
-      backgroundColor: '#fff', borderColor: '#e5e7eb',
-      textStyle: { color: '#111827', fontSize: 12 },
-      extraCssText: 'max-width:400px;white-space:normal;box-shadow:0 4px 16px rgba(0,0,0,.1);border-radius:8px',
-      formatter(params) {
-        const idx = params[0].dataIndex, date = dates[idx];
-        let h = `<div style="font-weight:700;margin-bottom:4px;color:#111827">${date||'-'}</div>`;
-        h += `<div style="color:#6b7280">净值 <b style="color:#2563eb">${nv[idx]!=null?Number(nv[idx]).toFixed(4):'-'}</b></div>`;
-        h += `<div style="color:#6b7280">回撤 <b style="color:#d97706">${dd[idx]!=null?pct(dd[idx]):'-'}</b></div>`;
-        h += `<div style="color:#6b7280">仓位 <b style="color:#111827">${util[idx]!=null?pct(util[idx]):'-'}</b></div>`;
-        if (dailyHoldings?.[date]?.length) {
-          h += '<div style="margin-top:6px;padding-top:6px;border-top:1px solid #e5e7eb;font-weight:600;color:#111827">持仓</div>';
-          h += '<table style="font-size:11px;width:100%;margin-top:2px;color:#6b7280">';
-          dailyHoldings[date].forEach(i => {
-            const dir = i.dir === 'buy' ? '<span style="color:#dc2626">买</span>' : i.dir === 'sell' ? '<span style="color:#16a34a">卖</span>' : '<span style="color:#9ca3af">持</span>';
-            h += `<tr><td style="padding:1px 4px">${i.slot}</td><td style="padding:1px 4px">${i.code}</td><td style="padding:1px 4px">${dir}</td><td style="padding:1px 4px">${i.close??'-'}</td><td style="padding:1px 4px">${i.nv!=null?Number(i.nv).toFixed(4):'-'}</td></tr>`;
-          });
-          h += '</table>';
-        }
-        return h;
-      }
-    },
-    legend: { type: 'scroll', bottom: 0, textStyle: { color: '#9ca3af', fontSize: 11 } },
-    grid: { left: 52, right: 52, top: 16, bottom: 48 },
-    xAxis: { type: 'category', data: dates, boundaryGap: false, axisLabel: { rotate: 30, color: '#9ca3af', fontSize: 10 }, axisLine: { lineStyle: { color: '#e5e7eb' } } },
-    yAxis: [
-      { type: 'value', name: '净值', nameTextStyle: { color: '#9ca3af' }, axisLabel: { formatter: v => Number(v).toFixed(2), color: '#9ca3af' }, splitLine: { lineStyle: { color: '#f3f4f6' } } },
-      { type: 'value', name: '回撤', position: 'right', nameTextStyle: { color: '#9ca3af' }, axisLabel: { formatter: v => (v*100).toFixed(0)+'%', color: '#d97706' }, splitLine: { show: false } },
-    ],
-    dataZoom: [{ type: 'inside' }, { type: 'slider', height: 12, bottom: 26, borderColor: '#e5e7eb', fillerColor: 'rgba(37,99,235,.1)', textStyle: { color: '#9ca3af' } }],
-    series,
-  });
-}
-
-function renderPositionChart(nvData, holdings) {
-  const dom = document.getElementById('chart-pos');
-  if (!dom) return;
-  if (!nvData?.dates?.length || !holdings) { dom.innerHTML = '<div class="empty">暂无仓位数据</div>'; return; }
-
-  if (posChart) posChart.dispose();
-  posChart = echarts.init(dom);
-  const dates = nvData.dates;
-  const util = nvData.utilization || [];
-
-  const slotOrder = Array.from(new Set(
-    Object.values(holdings).flatMap(dayArr =>
-      dayArr.map(h => String(h?.slot || '').trim()).filter(Boolean)
-    )
-  )).sort((a, b) => {
-    const pa = a.split('-').map(v => Number.parseInt(v, 10));
-    const pb = b.split('-').map(v => Number.parseInt(v, 10));
-    const allNumeric = pa.every(Number.isFinite) && pb.every(Number.isFinite);
-    if (allNumeric) {
-      const len = Math.max(pa.length, pb.length);
-      for (let i = 0; i < len; i++) {
-        const av = pa[i] ?? -1;
-        const bv = pb[i] ?? -1;
-        if (av !== bv) return av - bv;
-      }
-    }
-    return a.localeCompare(b, 'zh-CN');
-  });
-  if (!slotOrder.length) { dom.innerHTML = '<div class="empty">暂无仓位数据</div>'; return; }
-
-  const slotData = {}, slotLabels = {};
-  slotOrder.forEach(slot => { slotData[slot] = []; slotLabels[slot] = []; });
-  const cashData = [];
-
-  dates.forEach((date, i) => {
-    const dayArr = holdings[date] || [];
-    const filled = new Set();
-    const codeMap = {};
-    dayArr.forEach(h => {
-      const slot = String(h?.slot || '').trim();
-      if (!slot) return;
-      filled.add(slot);
-      codeMap[slot] = h.code;
-    });
-
-    const u = util[i] ?? 0;
-    cashData.push(+(((1 - u) * 100).toFixed(2)));
-    const filledCount = filled.size;
-    const each = filledCount > 0 ? +((u * 100 / filledCount).toFixed(2)) : 0;
-
-    slotOrder.forEach(slot => {
-      if (filled.has(slot)) {
-        slotData[slot].push(each);
-        slotLabels[slot].push(codeMap[slot] || '');
-      } else {
-        slotData[slot].push(0);
-        slotLabels[slot].push('');
-      }
-    });
-  });
-
-  const POS_COLORS = ['#2563eb','#16a34a','#d97706','#dc2626','#7c3aed','#0891b2','#c2410c','#4f46e5','#059669','#b91c1c','#0d9488','#6d28d9'];
-  const series = [];
-  const labelMap = {};
-
-  slotOrder.forEach((slot, idx) => {
-    if (slotData[slot].some(v => v > 0)) {
-      const name = `slot ${slot}`;
-      labelMap[name] = slotLabels[slot];
-      series.push({
-        name,
-        type: 'line',
-        stack: 'position',
-        areaStyle: { opacity: 0.65 },
-        lineStyle: { width: 0 },
-        showSymbol: false,
-        emphasis: { focus: 'series' },
-        data: slotData[slot],
-        itemStyle: { color: POS_COLORS[idx % POS_COLORS.length] },
-      });
-    }
-  });
-
-  series.push({
-    name: '现金',
-    type: 'line',
-    stack: 'position',
-    areaStyle: { opacity: 0.3 },
-    lineStyle: { width: 0 },
-    showSymbol: false,
-    emphasis: { focus: 'series' },
-    data: cashData,
-    itemStyle: { color: '#d1d5db' },
-  });
-
-  posChart.setOption({
-    backgroundColor: 'transparent',
-    tooltip: {
-      trigger: 'axis',
-      backgroundColor: '#fff', borderColor: '#e5e7eb',
-      textStyle: { color: '#111827', fontSize: 12 },
-      extraCssText: 'box-shadow:0 4px 16px rgba(0,0,0,.1);border-radius:8px',
-      formatter(params) {
-        const idx = params[0].dataIndex;
-        const date = dates[idx];
-        let h = `<div style="font-weight:700;margin-bottom:4px">${date||'-'}</div>`;
-        params.forEach(p => {
-          if (p.value > 0.01) {
-            const labels = labelMap[p.seriesName];
-            const code = labels ? labels[idx] : '';
-            h += `<div style="color:#6b7280">${p.marker} ${p.seriesName}${code ? ' <b style="color:#111827">' + code + '</b>' : ''}: ${p.value.toFixed(1)}%</div>`;
-          }
-        });
-        return h;
-      }
-    },
-    legend: { type: 'scroll', bottom: 0, textStyle: { color: '#9ca3af', fontSize: 11 } },
-    grid: { left: 44, right: 16, top: 16, bottom: 48 },
-    xAxis: {
-      type: 'category', data: dates, boundaryGap: false,
-      axisLabel: { rotate: 30, color: '#9ca3af', fontSize: 10 },
-      axisLine: { lineStyle: { color: '#e5e7eb' } },
-    },
-    yAxis: {
-      type: 'value', max: 100,
-      axisLabel: { formatter: v => v + '%', color: '#9ca3af' },
-      splitLine: { lineStyle: { color: '#f3f4f6' } },
-    },
-    dataZoom: [{ type: 'inside' }, { type: 'slider', height: 12, bottom: 26, borderColor: '#e5e7eb', fillerColor: 'rgba(37,99,235,.1)', textStyle: { color: '#9ca3af' } }],
-    series,
-  });
-}
-
-function renderDistChart2(m) {
-  const dom = document.getElementById('chart-dist');
-  if (!dom) return;
-  if (!m?.pnl_distribution) { dom.innerHTML = '<div class="empty">暂无数据</div>'; return; }
-  if (distChart) distChart.dispose();
-  distChart = echarts.init(dom);
-  const d = m.pnl_distribution;
-  distChart.setOption({
-    backgroundColor: 'transparent',
-    tooltip: { trigger: 'axis', backgroundColor: '#fff', borderColor: '#e5e7eb', textStyle: { color: '#111827' }, extraCssText: 'border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.1)' },
-    grid: { left: 40, right: 16, top: 12, bottom: 28 },
-    xAxis: { type: 'category', data: d.labels, axisLabel: { fontSize: 10, color: '#9ca3af' }, axisLine: { lineStyle: { color: '#e5e7eb' } } },
-    yAxis: { type: 'value', axisLabel: { color: '#9ca3af' }, splitLine: { lineStyle: { color: '#f3f4f6' } } },
-    series: [{ type: 'bar', barWidth: '56%', data: d.counts.map((v, i) => ({ value: v, itemStyle: { color: i < 4 ? '#16a34a' : '#dc2626', borderRadius: [3, 3, 0, 0] } })), label: { show: true, position: 'top', color: '#9ca3af', fontSize: 10 } }],
-  });
-}
-
-function renderMonthly2(m) {
-  const w = document.getElementById('monthly-wrap');
-  if (!w) return;
-  if (!m?.monthly_returns) { w.innerHTML = '<div class="empty">暂无数据</div>'; return; }
-  const mr = m.monthly_returns, years = Object.keys(mr).sort();
-  const months = ['01','02','03','04','05','06','07','08','09','10','11','12'];
-  let h = '<table class="hm"><thead><tr><th>年</th>';
-  months.forEach(mm => h += `<th>${+mm}月</th>`);
-  h += '<th>全年</th></tr></thead><tbody>';
-  years.forEach(y => {
-    h += `<tr><th>${y}</th>`;
-    let total = 1;
-    months.forEach(mm => {
-      const v = mr[y]?.[mm] ?? null;
-      if (v == null) { h += '<td style="color:var(--tx3)">-</td>'; return; }
-      total *= 1 + v;
-      const op = Math.min(Math.abs(v) * 5, .35).toFixed(2);
-      const bg = v > 0 ? `rgba(220,38,38,${op})` : v < 0 ? `rgba(22,163,74,${op})` : 'transparent';
-      const c = v > 0 ? '#dc2626' : v < 0 ? '#16a34a' : 'var(--tx)';
-      h += `<td style="background:${bg};color:${c};font-weight:600">${pct(v)}</td>`;
-    });
-    const yr = total - 1;
-    h += `<td style="font-weight:700;color:${yr >= 0 ? '#dc2626' : '#16a34a'}">${pct(yr)}</td></tr>`;
-  });
-  w.innerHTML = h + '</tbody></table>';
-}
-
-/* ══════════════════════════════════════════════════════════════════
-   Trades
-   ══════════════════════════════════════════════════════════════════ */
-function renderTrades2(data) {
-  const w = document.getElementById('trades-wrap');
-  if (!w) return;
-  if (!data?.records?.length) { w.innerHTML = '<div class="empty">暂无交易记录</div>'; return; }
-  tradeCols = data.columns || Object.keys(data.records[0]);
-  tradeRecords = data.records.map(r => {
-    const rec = { ...r };
-    const bk = tradeCols.find(c => c.includes('买入日')), sk = tradeCols.find(c => c.includes('卖出日'));
-    if (bk && sk && rec[bk] && rec[sk]) { const d1 = new Date(rec[bk]), d2 = new Date(rec[sk]); if (!isNaN(d1) && !isNaN(d2)) rec['持有天数'] = Math.round((d2 - d1) / 864e5); }
-    return rec;
-  });
-  if (tradeRecords[0]['持有天数'] != null && !tradeCols.includes('持有天数')) tradeCols = [...tradeCols, '持有天数'];
-  tradeSortCol = null; tradeSortAsc = true; tradePage = 0;
-  drawTT();
-}
-
-function sortTT(col) {
-  if (tradeSortCol === col) tradeSortAsc = !tradeSortAsc;
-  else { tradeSortCol = col; tradeSortAsc = true; }
-  tradeRecords.sort((a, b) => {
-    const va = a[col], vb = b[col];
-    if (va == null) return 1; if (vb == null) return -1;
-    if (typeof va === 'number' && typeof vb === 'number') return tradeSortAsc ? va - vb : vb - va;
-    return tradeSortAsc ? String(va).localeCompare(String(vb), 'zh-CN') : String(vb).localeCompare(String(va), 'zh-CN');
-  });
-  tradePage = 0; drawTT();
-}
-
-function drawTT() {
-  const w = document.getElementById('trades-wrap'), total = tradeRecords.length, pages = Math.ceil(total / PAGE);
-  const start = tradePage * PAGE, rows = tradeRecords.slice(start, start + PAGE);
-  let h = '<table class="dt"><thead><tr>' + tradeCols.map(c => `<th onclick="sortTT('${esc(c)}')">${esc(c)}${tradeSortCol === c ? (tradeSortAsc ? ' &#9650;' : ' &#9660;') : ''}</th>`).join('') + '</tr></thead><tbody>';
-  rows.forEach(row => {
-    h += '<tr>';
-    tradeCols.forEach(c => {
-      let v = row[c], st = '';
-      if (typeof v === 'number') {
-        if (c.includes('盈亏') || c.includes('return') || c.includes('pnl')) { st = ` style="color:${v >= 0 ? '#dc2626' : '#16a34a'};font-weight:600"`; v = pct(v); }
-        else v = fmtN(v);
-      }
-      h += `<td${st}>${esc(String(v ?? ''))}</td>`;
-    });
-    h += '</tr>';
-  });
-  h += '</tbody></table>';
-  if (pages > 1) h += `<div style="display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--tx3)"><span>共 ${total} 笔 · 第 ${tradePage+1}/${pages} 页</span><div>${tradePage > 0 ? '<button class="btn" style="padding:4px 10px;font-size:11px" onclick="tradePage--;drawTT()">上页</button> ' : ''}${tradePage < pages - 1 ? '<button class="btn" style="padding:4px 10px;font-size:11px" onclick="tradePage++;drawTT()">下页</button>' : ''}</div></div>`;
-  w.innerHTML = h;
-}
-
-/* ══════════════════════════════════════════════════════════════════
-   Backtest
-   ══════════════════════════════════════════════════════════════════ */
-async function runAll() {
-  const btn = document.getElementById('btn-run');
-  if (btn.disabled) return;
-  btn.disabled = true; btn.textContent = '回测中...';
-  try {
-    const r = await fetch('/api/backtest/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    const d = await r.json();
-    if (!r.ok && !String(d.error || '').includes('running')) { alert(d.error || 'failed'); btn.disabled = false; btn.textContent = '回测全部'; return; }
-    startPoll();
-  } catch (e) { alert(e.message); btn.disabled = false; btn.textContent = '回测全部'; }
-}
-
-async function runOne(name) {
-  try {
-    const r = await fetch('/api/backtest/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: [name] }) });
-    const d = await r.json();
-    if (!r.ok && !String(d.error || '').includes('running')) { alert(d.error); return; }
-    startPoll();
-  } catch (e) { alert(e.message); }
-}
-
-async function clearCache(name) {
-  if (!confirm(`清除 ${name} 的缓存？`)) return;
-  await fetch(`/api/library/${name}/cache`, { method: 'DELETE' });
-  await load();
-  closeDetail();
-}
-
-function startPoll() {
-  if (pollTimer) return;
-  document.getElementById('pw').classList.add('on');
-  pollTimer = setInterval(pollStatus, 1500);
-}
-
-async function pollStatus() {
-  try {
-    const r = await fetch('/api/backtest/status'); const p = await r.json();
-    document.getElementById('pfill').style.width = (p.total > 0 ? p.completed / p.total * 100 : 0) + '%';
-    document.getElementById('ptxt').textContent = p.running ? `回测中 ${p.completed}/${p.total}${p.current ? ' · ' + p.current : ''}` : `完成 ${p.completed}/${p.total}`;
-    document.getElementById('pelapsed').textContent = p.elapsed_sec > 0 ? p.elapsed_sec + 's' : '';
-    if (!p.running) {
-      clearInterval(pollTimer); pollTimer = null;
-      document.getElementById('btn-run').disabled = false;
-      document.getElementById('btn-run').textContent = '回测全部';
-      await load();
-      setTimeout(() => document.getElementById('pw').classList.remove('on'), 2500);
-    }
-  } catch (e) {}
-}
-
-async function checkStatus() {
-  try {
-    const r = await fetch('/api/backtest/status'); const p = await r.json();
-    if (p.running) { document.getElementById('btn-run').disabled = true; document.getElementById('btn-run').textContent = '回测中...'; startPoll(); }
-  } catch (e) {}
-}
 </script>
+<script src="{{ url_for('static', filename='library.js') }}"></script>
 </body>
 </html>

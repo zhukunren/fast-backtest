@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request
@@ -27,6 +28,7 @@ from web.library import (
     get_library_catalog,
     get_library_detail,
     get_library_net_value,
+    get_library_position_changes,
     get_library_trades,
     get_progress,
     is_running,
@@ -46,10 +48,36 @@ def _valid_name(name: str) -> bool:
     return bool(_SAFE_NAME.match(name))
 
 
+def _normalize_backtest_date(value: object) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    for fmt in ("%Y%m%d", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%Y%m%d")
+        except ValueError:
+            continue
+    raise ValueError(f"invalid date: {text}")
+
+
 # ---- 首页 ----
 
 @app.route("/")
 def index():
+    return render_template("index.html")
+
+
+@app.route("/strategy/<name>")
+@app.route("/strategy/<name>/")
+def strategy_detail(name: str):
+    if not _valid_name(name):
+        return "invalid name", 400
+    return render_template("index.html")
+
+
+@app.route("/compare")
+@app.route("/compare/")
+def compare_page():
     return render_template("index.html")
 
 
@@ -97,6 +125,17 @@ def api_library_holdings(name: str):
     if not _valid_name(name):
         return jsonify({"error": "invalid name"}), 400
     data = get_library_daily_holdings(name)
+    if data is None:
+        return jsonify({"error": "no data"}), 404
+    return jsonify(data)
+
+
+@app.route("/api/library/<name>/position_changes")
+def api_library_position_changes(name: str):
+    """返回策略的仓位变化事件记录。"""
+    if not _valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    data = get_library_position_changes(name)
     if data is None:
         return jsonify({"error": "no data"}), 404
     return jsonify(data)
@@ -151,7 +190,34 @@ def api_backtest_run():
             if not _valid_name(n):
                 return jsonify({"error": f"invalid name: {n}"}), 400
 
-    ok = start_library_backtest(names)
+    raw_date_overrides = data.get("date_overrides")
+    date_overrides: dict[str, dict[str, str]] | None = None
+    if raw_date_overrides is not None:
+        if not isinstance(raw_date_overrides, dict):
+            return jsonify({"error": "date_overrides must be an object"}), 400
+        date_overrides = {}
+        for name, payload in raw_date_overrides.items():
+            if not _valid_name(name):
+                return jsonify({"error": f"invalid name: {name}"}), 400
+            if not isinstance(payload, dict):
+                return jsonify({"error": f"date_overrides[{name}] must be an object"}), 400
+            start_time = ""
+            end_time = ""
+            try:
+                start_time = _normalize_backtest_date(payload.get("start_time"))
+                end_time = _normalize_backtest_date(payload.get("end_time"))
+            except ValueError as exc:
+                return jsonify({"error": str(exc)}), 400
+            if start_time and end_time and start_time > end_time:
+                return jsonify({"error": f"invalid date range for {name}"}), 400
+            if start_time or end_time:
+                date_overrides[name] = {}
+                if start_time:
+                    date_overrides[name]["start_time"] = start_time
+                if end_time:
+                    date_overrides[name]["end_time"] = end_time
+
+    ok = start_library_backtest(names, date_overrides=date_overrides)
     if not ok:
         return jsonify({"error": "no strategies or already running"}), 400
     return jsonify({"status": "started", "progress": get_progress()})

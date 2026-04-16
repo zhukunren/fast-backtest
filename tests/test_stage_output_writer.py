@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -52,8 +53,9 @@ def test_stage_output_writer_persists_vectorized_stage_outputs(tmp_path: Path) -
     assert (cfg.paths.net_value_unique_date / "risk_control_events.csv").exists()
 
 
-def test_stage_output_writer_overwrites_stale_broker_fill_outputs(tmp_path: Path) -> None:
-    cfg = _make_cfg(tmp_path, engine="broker")
+@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
+def test_stage_output_writer_overwrites_stale_ledger_fill_outputs(tmp_path: Path, engine: str) -> None:
+    cfg = _make_cfg(tmp_path, engine=engine)
     fills_path = cfg.paths.net_value_unique_date / "portfolio_fills.csv"
     fills_path.parent.mkdir(parents=True, exist_ok=True)
     fills_path.write_text("stale,data\n1,2\n", encoding="utf-8")
@@ -69,6 +71,110 @@ def test_stage_output_writer_overwrites_stale_broker_fill_outputs(tmp_path: Path
     assert fills_path.exists()
     assert fills_path.stat().st_size <= 2
     assert (cfg.paths.net_value_unique_date / "portfolio_orders.csv").exists()
+
+
+@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
+def test_stage_output_writer_persists_risk_fills_into_portfolio_fills_csv(tmp_path: Path, engine: str) -> None:
+    cfg = _make_cfg(tmp_path, engine=engine)
+    fills_df = pd.DataFrame(
+        [
+            {
+                "order_id": "order_10",
+                "trade_date": "2024-01-03",
+                "stock_code": "BBB.SZ",
+                "side": "buy",
+                "qty": 100,
+                "source": "strategy",
+            },
+            {
+                "order_id": "order_2",
+                "trade_date": "2024-01-03",
+                "stock_code": "AAA.SZ",
+                "side": "buy",
+                "qty": 100,
+                "source": "strategy",
+            },
+        ]
+    )
+    fills_df.attrs["risk_fills_df"] = pd.DataFrame(
+        [
+            {
+                "order_id": "risk_1",
+                "trade_date": "2024-01-04",
+                "stock_code": "AAA.SZ",
+                "side": "sell",
+                "qty": 20,
+                "source": "risk",
+            }
+        ]
+    )
+    stage_result = PortfolioStageResult(
+        merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        portfolio_orders_df=pd.DataFrame(),
+        portfolio_fills_df=fills_df,
+    )
+
+    write_portfolio_stage_outputs(cfg=cfg, stage_result=stage_result)
+
+    out_df = pd.read_csv(cfg.paths.net_value_unique_date / "portfolio_fills.csv")
+    assert out_df["order_id"].tolist() == ["order_2", "order_10", "risk_1"]
+    assert out_df["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ", "AAA.SZ"]
+    assert out_df["source"].tolist() == ["strategy", "strategy", "risk"]
+
+
+@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
+def test_stage_output_writer_persists_risk_orders_into_portfolio_orders_csv(tmp_path: Path, engine: str) -> None:
+    cfg = _make_cfg(tmp_path, engine=engine)
+    orders_df = pd.DataFrame(
+        [
+            {
+                "order_id": "order_10",
+                "trade_date": "2024-01-03",
+                "stock_code": "BBB.SZ",
+                "side": "buy",
+                "qty": 100,
+                "filled_qty": 100,
+                "status": "filled",
+                "source": "strategy",
+            },
+            {
+                "order_id": "order_2",
+                "trade_date": "2024-01-03",
+                "stock_code": "AAA.SZ",
+                "side": "buy",
+                "qty": 100,
+                "filled_qty": 0,
+                "status": "skipped",
+                "source": "strategy",
+            },
+        ]
+    )
+    orders_df.attrs["risk_orders_df"] = pd.DataFrame(
+        [
+            {
+                "order_id": "risk_1",
+                "trade_date": "2024-01-04",
+                "stock_code": "AAA.SZ",
+                "side": "sell",
+                "qty": 20,
+                "filled_qty": 20,
+                "status": "filled",
+                "source": "risk",
+            }
+        ]
+    )
+    stage_result = PortfolioStageResult(
+        merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        portfolio_orders_df=orders_df,
+        portfolio_fills_df=pd.DataFrame(),
+    )
+
+    write_portfolio_stage_outputs(cfg=cfg, stage_result=stage_result)
+
+    out_df = pd.read_csv(cfg.paths.net_value_unique_date / "portfolio_orders.csv")
+    assert out_df["order_id"].tolist() == ["order_2", "order_10", "risk_1"]
+    assert out_df["stock_code"].tolist() == ["AAA.SZ", "BBB.SZ", "AAA.SZ"]
+    assert out_df["source"].tolist() == ["strategy", "strategy", "risk"]
 
 
 def test_artifact_output_writer_persists_signal_and_topn_outputs(tmp_path: Path) -> None:

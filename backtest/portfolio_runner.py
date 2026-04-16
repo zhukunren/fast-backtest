@@ -17,6 +17,7 @@ import pandas as pd
 
 from core.logging import log_info, log_metric, log_warn
 from core.output_utils import should_write_outputs
+from core.portfolio_engine import is_broker_portfolio_engine
 from core.strategy_protocol import StrategyLike, TradeFunction
 from core.strategy_runtime import resolve_strategy
 
@@ -501,7 +502,7 @@ class PortfolioStageRunner:
         candidate_df: pd.DataFrame | None,
         price_frames: dict[str, pd.DataFrame] | None,
     ) -> PortfolioStageResult:
-        use_broker = str(getattr(self.ctx.cfg.portfolio, "engine", "legacy")).lower() == "broker"
+        use_broker = is_broker_portfolio_engine(getattr(self.ctx.cfg.portfolio, "engine", "legacy"))
         if use_broker:
             return self._broker_adapter.run(
                 top10_df=top10_df,

@@ -7,6 +7,7 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 from core.logging import log_warn
+from core.portfolio_engine import is_slot_like_portfolio_engine, normalize_portfolio_engine
 
 from ..context import BacktestContext
 from ..netvalue.positions import add_position_and_returns_cash, add_position_and_returns_close_auto
@@ -44,10 +45,11 @@ def build_assess_weight_map_from_daily_df(daily_df: object) -> dict[pd.Timestamp
 
 
 def _build_assess_daily_df(ctx: BacktestContext, trading_df: pd.DataFrame) -> pd.DataFrame:
-    if str(getattr(ctx.cfg.portfolio, "engine", "legacy")).lower() == "slot":
+    if is_slot_like_portfolio_engine(getattr(ctx.cfg.portfolio, "engine", "legacy")):
         return add_position_and_returns_cash(
             trading_df,
             initial_capital=_slot_initial_capital(ctx),
+            portfolio_initial_capital=float(getattr(ctx.cfg.portfolio, "initial_capital", 1.0) or 1.0),
             execution_policy=ctx.execution_policy,
             cfg=ctx.cfg,
         )
@@ -272,11 +274,22 @@ def load_assess_broker_fills(
         raise DataValidationError("broker assess 需要显式 fills_df。")
     if not isinstance(fills_df, pd.DataFrame):
         raise DataValidationError("broker assess fills_df 必须是 DataFrame。")
-    return fills_df.copy()
+    base_df = fills_df.copy()
+    risk_fills_df = fills_df.attrs.get("risk_fills_df") if hasattr(fills_df, "attrs") else None
+    if "source" in base_df.columns and isinstance(risk_fills_df, pd.DataFrame) and not risk_fills_df.empty:
+        source_series = base_df["source"].astype(str).str.strip().str.lower()
+        base_df = base_df.loc[~source_series.eq("risk")].copy()
+    frames = [df for df in (base_df, risk_fills_df.copy() if isinstance(risk_fills_df, pd.DataFrame) else None) if isinstance(df, pd.DataFrame)]
+    if not frames:
+        return pd.DataFrame()
+    if len(frames) == 1:
+        return frames[0].reset_index(drop=True)
+    return pd.concat(frames, ignore_index=True)
 
 
 def build_assess_trades_from_broker_fills(fills_df: pd.DataFrame, *, logger=None) -> pd.DataFrame:
-    if fills_df is None or fills_df.empty:
+    fills_df = load_assess_broker_fills(fills_df=fills_df)
+    if fills_df.empty:
         return pd.DataFrame(columns=["stock_code", "买入日", "卖出日", "盈亏"])
 
     required_cols = {"trade_date", "stock_code", "side", "qty", "price"}
@@ -682,7 +695,7 @@ def build_assess_summary(
             trading_dfs,
             assess_stock_count=assess_stock_count,
         )
-    engine = str(getattr(ctx.cfg.portfolio, "engine", "legacy")).lower()
+    engine = normalize_portfolio_engine(getattr(ctx.cfg.portfolio, "engine", "legacy"))
     if engine == "broker":
         return build_assess_summary_from_broker(
             ctx,

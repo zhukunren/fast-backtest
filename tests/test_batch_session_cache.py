@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+import warnings
 
 import pandas as pd
 
@@ -37,14 +38,13 @@ from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_risk_config, get_strategy_runtime_specs, get_strategy_spec
 from core.shared_price_cache import SharedPriceFrameCache
 from tools.multi_strategy_backtest import (
+    SummaryCsvWriter,
     StrategyResult,
-    _append_summary_csv_row,
     _build_strategy_cfg,
     _cleanup_output_root,
-    _init_summary_csv,
     _normalize_strategy_target,
     _select_targets_in_dir,
-    _write_summary_csv,
+    _suppress_strategy_module_warnings,
     run_one,
 )
 
@@ -1594,13 +1594,12 @@ def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
     assert result.status == "completed"
     assert load_mock.call_count == 1
     assert specs_mock.call_count == 1
-    assert result.run_meta_path is not None
-    assert result.run_meta_path.exists()
+    assert result.run_meta_path is None
     assert result.engine == base_cfg.portfolio.engine
     assert result.transaction_cost_enabled == base_cfg.transaction_cost.enable
 
 
-def test_run_one_keeps_run_meta_when_cleanup_output_enabled(tmp_path):
+def test_run_one_keeps_run_meta_when_cleanup_output_disabled(tmp_path):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
@@ -1630,19 +1629,20 @@ def test_run_one_keeps_run_meta_when_cleanup_output_enabled(tmp_path):
                         base_cfg=base_cfg,
                         base_execution_policy=base_policy,
                         base_output=work_output,
-                        cleanup_output=True,
+                        cleanup_output=False,
                     )
 
     assert result.status == "completed"
     assert result.run_meta_path is not None
     assert result.run_meta_path.exists()
-    assert result.run_meta_path.parent == tmp_path / "run_meta"
+    assert result.run_meta_path.parent == work_output / "run_meta"
 
 
-def test_init_summary_csv_writes_header_only(tmp_path):
+def test_summary_csv_writer_writes_header_only(tmp_path):
     output_dir = tmp_path / "multi_strategy"
 
-    summary_path = _init_summary_csv(output_dir)
+    with SummaryCsvWriter(output_dir) as writer:
+        summary_path = writer.path
     df = pd.read_csv(summary_path)
 
     assert summary_path.name == "summary.csv"
@@ -1667,35 +1667,33 @@ def test_init_summary_csv_writes_header_only(tmp_path):
     assert df.empty
 
 
-def test_append_summary_csv_row_updates_file_incrementally(tmp_path):
+def test_summary_csv_writer_updates_file_incrementally(tmp_path):
     output_dir = tmp_path / "multi_strategy"
-    summary_path = _init_summary_csv(output_dir)
+    with SummaryCsvWriter(output_dir) as writer:
+        summary_path = writer.path
+        writer.write(
+            StrategyResult(
+                module="strategies.generated.alpha",
+                status="completed",
+                duration=1.25,
+                output_dir=output_dir / "_work" / "alpha",
+                cum_return=0.1,
+                max_drawdown=0.02,
+                win_rate=0.5,
+            )
+        )
+        df1 = pd.read_csv(summary_path)
 
-    _append_summary_csv_row(
-        summary_path,
-        StrategyResult(
-            module="strategies.generated.alpha",
-            status="completed",
-            duration=1.25,
-            output_dir=output_dir / "_work" / "alpha",
-            cum_return=0.1,
-            max_drawdown=0.02,
-            win_rate=0.5,
-        ),
-    )
-    df1 = pd.read_csv(summary_path)
-
-    _append_summary_csv_row(
-        summary_path,
-        StrategyResult(
-            module="strategies.generated.beta",
-            status="failed",
-            duration=2.5,
-            output_dir=output_dir / "_work" / "beta",
-            error="boom",
-        ),
-    )
-    df2 = pd.read_csv(summary_path)
+        writer.write(
+            StrategyResult(
+                module="strategies.generated.beta",
+                status="failed",
+                duration=2.5,
+                output_dir=output_dir / "_work" / "beta",
+                error="boom",
+            )
+        )
+        df2 = pd.read_csv(summary_path)
 
     assert df1["module"].tolist() == ["strategies.generated.alpha"]
     assert df2["module"].tolist() == ["strategies.generated.alpha", "strategies.generated.beta"]
@@ -1703,30 +1701,31 @@ def test_append_summary_csv_row_updates_file_incrementally(tmp_path):
     assert df2.loc[1, "error"] == "boom"
 
 
-def test_write_summary_csv_includes_win_rate(tmp_path):
+def test_summary_csv_writer_write_many_includes_win_rate(tmp_path):
     output_dir = tmp_path / "multi_strategy"
-    summary_path = _write_summary_csv(
-        [
-            StrategyResult(
-                module="strategies.generated.alpha",
-                status="completed",
-                duration=1.234567,
-                output_dir=output_dir / "_work" / "alpha",
-                engine="slot",
-                transaction_cost_enabled=True,
-                cum_return=0.12,
-                max_drawdown=0.05,
-                final_net_value=1.12,
-                trade_count=3,
-                win_rate=0.6,
-                git_commit="abc123",
-                git_dirty=False,
-                run_id="run_alpha",
-                run_meta_path=output_dir / "run_meta" / "run_alpha.json",
-            )
-        ],
-        output_dir,
-    )
+    with SummaryCsvWriter(output_dir) as writer:
+        summary_path = writer.path
+        writer.write_many(
+            [
+                StrategyResult(
+                    module="strategies.generated.alpha",
+                    status="completed",
+                    duration=1.234567,
+                    output_dir=output_dir / "_work" / "alpha",
+                    engine="slot",
+                    transaction_cost_enabled=True,
+                    cum_return=0.12,
+                    max_drawdown=0.05,
+                    final_net_value=1.12,
+                    trade_count=3,
+                    win_rate=0.6,
+                    git_commit="abc123",
+                    git_dirty=False,
+                    run_id="run_alpha",
+                    run_meta_path=output_dir / "run_meta" / "run_alpha.json",
+                )
+            ]
+        )
 
     df = pd.read_csv(summary_path)
 
@@ -1751,6 +1750,81 @@ def test_write_summary_csv_includes_win_rate(tmp_path):
     assert df.loc[0, "engine"] == "slot"
     assert df.loc[0, "transaction_cost_enabled"] == 1
     assert df.loc[0, "win_rate"] == 0.6
+
+
+def test_suppress_strategy_module_warnings_ignores_strategy_warning_only():
+    strategy_namespace = {"warnings": warnings, "__name__": "strategies.generated.alpha"}
+    helper_namespace = {"warnings": warnings, "__name__": "external.helper"}
+    exec("def emit_warning():\n    warnings.warn('strategy warning', FutureWarning, stacklevel=1)\n", strategy_namespace)
+    exec("def emit_warning():\n    warnings.warn('helper warning', FutureWarning, stacklevel=1)\n", helper_namespace)
+
+    strategy_emit = strategy_namespace["emit_warning"]
+    helper_emit = helper_namespace["emit_warning"]
+
+    with warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter("always")
+        with _suppress_strategy_module_warnings("strategies.generated.alpha"):
+            strategy_emit()
+            helper_emit()
+
+    messages = [str(item.message) for item in captured]
+    assert "strategy warning" not in messages
+    assert "helper warning" in messages
+
+
+def test_run_batch_single_stock_worker_suppresses_strategy_warning_only():
+    strategy_namespace = {"warnings": warnings, "__name__": "strategies.generated.alpha"}
+    helper_namespace = {"warnings": warnings, "__name__": "external.helper"}
+    exec("def emit_warning(_df=None):\n    warnings.warn('strategy warning', FutureWarning, stacklevel=1)\n", strategy_namespace)
+    exec("def emit_warning():\n    warnings.warn('helper warning', FutureWarning, stacklevel=1)\n", helper_namespace)
+
+    strategy_emit = strategy_namespace["emit_warning"]
+    helper_emit = helper_namespace["emit_warning"]
+
+    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
+    try:
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = {
+            "start_time": "20240101",
+            "end_time": "20240131",
+            "base_trade_func": strategy_emit,
+            "trade_func": strategy_emit,
+            "compute_metrics": False,
+            "return_payload": False,
+            "return_status": False,
+            "execution_policy": None,
+            "resolved_window": None,
+            "strategy_module_name": "strategies.generated.alpha",
+            "aggregate_t1_stats": True,
+            "offset_clamp_log": False,
+            "cfg": None,
+            "spec": None,
+            "price_cache": None,
+            "stock_industry_map": {},
+            "strategy": None,
+        }
+
+        def _fake_backtest_one_stock(_code, _start, _end, trade_func, **_kwargs):
+            trade_func(None)
+            helper_emit()
+            return {"status": "ok"}
+
+        with warnings.catch_warnings(record=True) as captured:
+            warnings.simplefilter("always")
+            with patch("backtest.engine_batch_worker._ensure_batch_worker_runtime") as ensure_mock:
+                with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+                    result = engine_batch_worker_module._run_batch_single_stock_worker(
+                        "000001.SZ",
+                        "strategies.generated.alpha",
+                        None,
+                    )
+
+        ensure_mock.assert_called_once_with("strategies.generated.alpha", None)
+        assert result == {"status": "ok"}
+        messages = [str(item.message) for item in captured]
+        assert "strategy warning" not in messages
+        assert "helper warning" in messages
+    finally:
+        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
 
 
 def test_cleanup_output_root_keeps_only_summary_csv(tmp_path):

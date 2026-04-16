@@ -20,7 +20,9 @@ from core.logging import get_run_logger, log_warn
 from core.output_utils import is_fast_pipeline
 
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
+from ..costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
 from ..portfolio_signals import prepare_portfolio_signals
+from ..broker.engine import _max_affordable_buy_qty
 from ..risk_control import _resolve_effective_position_ratio, apply_risk_fsm
 from .engine import BrokerConfig, SimpleBroker
 from .plan import TradePlan, build_trade_plan, load_price_df
@@ -139,6 +141,315 @@ def _assert_sorted_with_direction(
     if not np.array_equal(expected_index, df.index.to_numpy()):
         sample = df.loc[:, sort_cols].head(5).to_dict(orient="records")
         raise AssertionError(f"{name} 未按 {list(zip(sort_cols, sort_asc))} 排序，sample={sample}")
+
+
+def _snapshot_positions(
+    broker: SimpleBroker,
+    *,
+    close_map: dict[str, float],
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for code, pos in sorted(broker.positions.items(), key=lambda item: str(item[0]).casefold()):
+        qty = int(getattr(pos, "qty", 0) or 0)
+        if qty <= 0:
+            continue
+        price = close_map.get(code)
+        if price is None:
+            price = getattr(pos, "last_price", None)
+        if price is None:
+            continue
+        rows.append(
+            {
+                "stock_code": str(code),
+                "qty": qty,
+                "close": float(price),
+            }
+        )
+    return rows
+
+
+def _resolve_risk_reason(
+    *,
+    before_ratio: float,
+    after_ratio: float,
+    risk_state: str,
+    dd_state: str,
+) -> str:
+    risk_state = str(risk_state or "").strip().upper()
+    dd_state = str(dd_state or "").strip().upper()
+    if after_ratio > before_ratio + 1e-12:
+        return "风控恢复"
+    if risk_state and risk_state != "NORMAL" and dd_state and dd_state != "NORMAL":
+        return "净值/回撤风控触发"
+    if dd_state and dd_state != "NORMAL":
+        return "回撤风控触发"
+    if risk_state and risk_state != "NORMAL":
+        return "净值风控触发"
+    return "风控调仓"
+
+
+def _build_risk_fill_row(
+    *,
+    trade_date: str,
+    stock_code: str,
+    side: str,
+    qty: int,
+    raw_price: float,
+    cost_cfg,
+    note: str,
+    before_ratio: float,
+    after_ratio: float,
+    risk_reason: str,
+    risk_state: str,
+    dd_state: str,
+    order_idx: int,
+) -> dict[str, Any] | None:
+    if qty <= 0 or raw_price <= 0:
+        return None
+    slippage_bps = float(getattr(get_tc(cost_cfg), "slippage_bps", 0.0) or 0.0) if is_cost_enabled(cost_cfg) else 0.0
+    exec_price = float(apply_slippage(raw_price, side, slippage_bps))
+    notional = float(qty) * exec_price
+    if side == "buy":
+        slippage_cost = max(exec_price - float(raw_price), 0.0) * qty
+    else:
+        slippage_cost = max(float(raw_price) - exec_price, 0.0) * qty
+    breakdown = cost_from_config(cost_cfg, side=side, notional=notional, slippage_cost=0.0)
+    total_cost = float(breakdown.total)
+    cash_delta = -(notional + total_cost) if side == "buy" else (notional - total_cost)
+    return {
+        "order_id": f"risk_{order_idx}",
+        "trade_date": trade_date,
+        "stock_code": stock_code,
+        "side": side,
+        "qty": int(qty),
+        "price": exec_price,
+        "commission": float(breakdown.commission),
+        "stamp_tax": float(breakdown.stamp_tax),
+        "slippage_cost": float(slippage_cost),
+        "total_cost": total_cost,
+        "cash_delta": float(cash_delta),
+        "note": note,
+        "source": "risk",
+        "before_ratio": float(before_ratio),
+        "after_ratio": float(after_ratio),
+        "risk_reason": str(risk_reason or ""),
+        "risk_state": str(risk_state or ""),
+        "dd_state": str(dd_state or ""),
+    }
+
+
+def _build_synthetic_risk_fills_df(
+    *,
+    df_out: pd.DataFrame,
+    fills_df: pd.DataFrame,
+    daily_position_snapshots: list[dict[str, Any]],
+    initial_cash: float,
+    lot_size: int,
+    allow_partial_fill: bool,
+    cost_cfg,
+) -> pd.DataFrame:
+    if not daily_position_snapshots:
+        return pd.DataFrame()
+    if "effective_position_ratio" not in df_out.columns:
+        return pd.DataFrame()
+
+    norm = fills_df.copy() if isinstance(fills_df, pd.DataFrame) else pd.DataFrame()
+    if not norm.empty:
+        norm["trade_date"] = pd.to_datetime(norm["trade_date"], errors="coerce").dt.normalize()
+        norm["stock_code"] = norm["stock_code"].astype(str).str.strip()
+        norm["side"] = norm["side"].astype(str).str.strip().str.lower()
+        norm["qty"] = pd.to_numeric(norm["qty"], errors="coerce").fillna(0).astype(int)
+        norm["cash_delta"] = pd.to_numeric(norm.get("cash_delta"), errors="coerce")
+        norm["_seq"] = pd.Series(range(len(norm)), index=norm.index, dtype="int64")
+        order_num = norm["order_id"].astype(str).str.extract(r"(\d+)$", expand=False) if "order_id" in norm.columns else pd.Series(index=norm.index, dtype="object")
+        norm["_order_num"] = pd.to_numeric(order_num, errors="coerce")
+        if "source" in norm.columns:
+            norm = norm.loc[~norm["source"].astype(str).str.strip().str.lower().eq("risk")].copy()
+        norm = norm.sort_values(["trade_date", "_order_num", "_seq"], kind="mergesort").reset_index(drop=True)
+
+    fills_by_date: dict[pd.Timestamp, list[dict[str, Any]]] = defaultdict(list)
+    for _, row in norm.iterrows():
+        trade_date = row.get("trade_date")
+        if pd.isna(trade_date):
+            continue
+        fills_by_date[pd.Timestamp(trade_date).normalize()].append(row.to_dict())
+
+    snapshot_by_date: dict[pd.Timestamp, dict[str, dict[str, Any]]] = {}
+    for snapshot in daily_position_snapshots:
+        trade_date = pd.to_datetime(snapshot.get("trade_date"), errors="coerce")
+        if pd.isna(trade_date):
+            continue
+        positions: dict[str, dict[str, Any]] = {}
+        for item in snapshot.get("positions", []) or []:
+            code = str(item.get("stock_code", "")).strip()
+            qty = int(item.get("qty", 0) or 0)
+            price = item.get("close")
+            if not code or qty <= 0 or price is None:
+                continue
+            positions[code] = {"qty": qty, "close": float(price)}
+        snapshot_by_date[pd.Timestamp(trade_date).normalize()] = positions
+
+    shadow_qty: dict[str, int] = {}
+    shadow_cash = float(initial_cash)
+    risk_rows: list[dict[str, Any]] = []
+    risk_order_idx = 1
+    work = df_out.copy()
+    work[COL_TRADE_DATE] = pd.to_datetime(work[COL_TRADE_DATE], errors="coerce").dt.normalize()
+    raw_util_col = "utilization_rate_raw" if "utilization_rate_raw" in work.columns else "utilization_rate"
+
+    for _, row in work.iterrows():
+        trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
+        trade_date_str = trade_date.strftime("%Y-%m-%d")
+        for fill in fills_by_date.get(trade_date, []):
+            code = str(fill.get("stock_code", "")).strip()
+            qty = int(fill.get("qty", 0) or 0)
+            if not code or qty <= 0:
+                continue
+            side = str(fill.get("side", "")).strip().lower()
+            cash_delta = float(fill.get("cash_delta")) if pd.notna(fill.get("cash_delta")) else 0.0
+            current_qty = int(shadow_qty.get(code, 0) or 0)
+            if side == "buy":
+                shadow_qty[code] = current_qty + qty
+                shadow_cash += cash_delta
+            elif side == "sell":
+                sell_qty = min(current_qty, qty)
+                if sell_qty <= 0:
+                    continue
+                scale = sell_qty / qty if qty > 0 else 0.0
+                remain_qty = current_qty - sell_qty
+                if remain_qty > 0:
+                    shadow_qty[code] = remain_qty
+                else:
+                    shadow_qty.pop(code, None)
+                shadow_cash += cash_delta * scale
+
+        raw_positions = snapshot_by_date.get(trade_date, {})
+        raw_util = float(pd.to_numeric(row.get(raw_util_col), errors="coerce")) if pd.notna(row.get(raw_util_col)) else 0.0
+        effective_ratio = float(pd.to_numeric(row.get("effective_position_ratio"), errors="coerce")) if pd.notna(row.get("effective_position_ratio")) else raw_util
+        scale = 0.0
+        if raw_util > 1e-12 and effective_ratio > 0:
+            scale = min(max(effective_ratio / raw_util, 0.0), 1.0)
+
+        desired_qty: dict[str, int] = {}
+        for code, item in raw_positions.items():
+            qty = int(item["qty"])
+            target_qty = int((qty * scale) // lot_size) * lot_size if lot_size > 1 else int(qty * scale)
+            target_qty = min(target_qty, qty)
+            if target_qty > 0:
+                desired_qty[code] = target_qty
+
+        all_codes = sorted(set(shadow_qty) | set(desired_qty), key=str.casefold)
+        ratio_note = (
+            f"风控调仓 组合仓位 {raw_util:.4f} -> {effective_ratio:.4f}"
+            if raw_util > 1e-12 or effective_ratio > 1e-12
+            else "风控调仓"
+        )
+        risk_state = str(row.get("risk_state", "") or "").strip()
+        dd_state = str(row.get("dd_state", "") or "").strip()
+        risk_reason = _resolve_risk_reason(
+            before_ratio=raw_util,
+            after_ratio=effective_ratio,
+            risk_state=risk_state,
+            dd_state=dd_state,
+        )
+        state_note = "；".join(
+            part for part in (
+                f"净值风控 {risk_state}" if risk_state else "",
+                f"回撤风控 {dd_state}" if dd_state else "",
+            ) if part
+        )
+        note = f"{risk_reason}；{ratio_note}；{state_note}" if state_note else f"{risk_reason}；{ratio_note}"
+
+        for code in all_codes:
+            current_qty = int(shadow_qty.get(code, 0) or 0)
+            target_qty = int(desired_qty.get(code, 0) or 0)
+            delta = target_qty - current_qty
+            price = float(raw_positions.get(code, {}).get("close", 0.0) or 0.0)
+            if delta < 0:
+                sell_qty = min(-delta, current_qty)
+                risk_row = _build_risk_fill_row(
+                    trade_date=trade_date_str,
+                    stock_code=code,
+                    side="sell",
+                    qty=sell_qty,
+                    raw_price=price,
+                    cost_cfg=cost_cfg,
+                    note=note,
+                    before_ratio=raw_util,
+                    after_ratio=effective_ratio,
+                    risk_reason=risk_reason,
+                    risk_state=risk_state,
+                    dd_state=dd_state,
+                    order_idx=risk_order_idx,
+                )
+                if risk_row is None:
+                    continue
+                risk_rows.append(risk_row)
+                risk_order_idx += 1
+                shadow_qty[code] = current_qty - sell_qty
+                if shadow_qty[code] > 0:
+                    pass
+                else:
+                    shadow_qty.pop(code, None)
+                shadow_cash += float(risk_row["cash_delta"])
+            elif delta > 0:
+                buy_qty = delta
+                if price <= 0:
+                    continue
+                if allow_partial_fill:
+                    exec_price = float(apply_slippage(price, "buy", float(getattr(get_tc(cost_cfg), "slippage_bps", 0.0) or 0.0) if is_cost_enabled(cost_cfg) else 0.0))
+                    buy_qty, *_ = _max_affordable_buy_qty(
+                        cash=float(shadow_cash),
+                        qty_limit=buy_qty,
+                        lot_size=lot_size,
+                        exec_price=exec_price,
+                        cost_cfg=cost_cfg,
+                    )
+                else:
+                    probe = _build_risk_fill_row(
+                        trade_date=trade_date_str,
+                        stock_code=code,
+                        side="buy",
+                        qty=buy_qty,
+                        raw_price=price,
+                        cost_cfg=cost_cfg,
+                        note=note,
+                        before_ratio=raw_util,
+                        after_ratio=effective_ratio,
+                        risk_reason=risk_reason,
+                        risk_state=risk_state,
+                        dd_state=dd_state,
+                        order_idx=risk_order_idx,
+                    )
+                    if probe is None or float(probe["cash_delta"]) * -1 > float(shadow_cash) + 1e-9:
+                        buy_qty = 0
+                if buy_qty <= 0:
+                    continue
+                risk_row = _build_risk_fill_row(
+                    trade_date=trade_date_str,
+                    stock_code=code,
+                    side="buy",
+                    qty=buy_qty,
+                    raw_price=price,
+                    cost_cfg=cost_cfg,
+                    note=note,
+                    before_ratio=raw_util,
+                    after_ratio=effective_ratio,
+                    risk_reason=risk_reason,
+                    risk_state=risk_state,
+                    dd_state=dd_state,
+                    order_idx=risk_order_idx,
+                )
+                if risk_row is None:
+                    continue
+                risk_rows.append(risk_row)
+                risk_order_idx += 1
+                shadow_qty[code] = current_qty + buy_qty
+                shadow_cash += float(risk_row["cash_delta"])
+
+    if not risk_rows:
+        return pd.DataFrame()
+    return pd.DataFrame(risk_rows)
 
 
 def run_broker_portfolio(
@@ -306,6 +617,7 @@ def run_broker_portfolio(
     )
 
     daily_rows = []
+    daily_position_snapshots: list[dict[str, Any]] = []
     max_positions_cfg = int(cfg.portfolio.max_positions) if cfg.portfolio.max_positions is not None else 0
     if max_positions_cfg <= 0:
         max_positions_cfg = int(spec.portfolio_num_j) * int(spec.portfolio_num_i)
@@ -449,25 +761,35 @@ def run_broker_portfolio(
             positions_left = max_positions - len(broker.positions) if max_positions > 0 else None
             if positions_left is not None and positions_left <= 0:
                 entries = []
-            elif positions_left is not None and positions_left < len(entries):
-                entries = entries[:positions_left]
-
-            weights = allocate_weights(
-                signals_today,
-                method=cfg.portfolio.position_size_method,
-                score_col=score_col,
-                max_positions=len(entries) if entries else 0,
-            )
-            weight_map = {code: w for code, w in weights}
 
             target_total = equity_for_budget * max_gross_exposure
             remaining_target = max(target_total - invested_value, 0.0)
             available_cash = broker.cash * (1 - float(cfg.portfolio.cash_buffer_pct))
             if available_cash < 0:
                 available_cash = 0.0
-            available_cash = min(available_cash, remaining_target)
+            remaining_buy_budget = min(available_cash, remaining_target)
 
-            for plan in entries:
+            for entry_idx, plan in enumerate(entries):
+                positions_left = max_positions - len(broker.positions) if max_positions > 0 else None
+                if positions_left is not None and positions_left <= 0:
+                    break
+                if remaining_buy_budget <= 0:
+                    break
+
+                # Recompute from the remaining ranked candidates so a blocked buy
+                # can hand the open slot to the next candidate on the same day.
+                remaining_signals = signals_today.iloc[entry_idx:].reset_index(drop=True)
+                slots_for_weights = positions_left if positions_left is not None else len(remaining_signals)
+                weights = allocate_weights(
+                    remaining_signals,
+                    method=cfg.portfolio.position_size_method,
+                    score_col=score_col,
+                    max_positions=slots_for_weights if slots_for_weights > 0 else 0,
+                )
+                current_weight = float(weights[0][1]) if weights else 0.0
+                if current_weight <= 0:
+                    continue
+
                 meta = price_meta.get(plan.stock_code)
                 if meta is None:
                     continue
@@ -501,10 +823,7 @@ def run_broker_portfolio(
                 ):
                     continue
 
-                weight = weight_map.get(plan.stock_code, 0.0)
-                if weight <= 0:
-                    continue
-                budget = available_cash * weight
+                budget = remaining_buy_budget * current_weight
                 existing_value = 0.0
                 pos = broker.positions.get(plan.stock_code)
                 if pos is not None:
@@ -527,12 +846,16 @@ def run_broker_portfolio(
                         qty = min(qty, max_qty)
                 if qty <= 0:
                     continue
-                broker.buy(
+                cash_before = float(broker.cash)
+                fill = broker.buy(
                     trade_date=str(date.date()),
                     stock_code=plan.stock_code,
                     price=price,
                     qty=qty,
                 )
+                if fill is not None:
+                    spent = max(cash_before - float(broker.cash), 0.0)
+                    remaining_buy_budget = max(remaining_buy_budget - spent, 0.0)
 
         if allow_intraday:
             intraday_plans = intraday_exits_by_date.get(date, [])
@@ -591,6 +914,12 @@ def run_broker_portfolio(
                 "utilization_rate": utilization,
             }
         )
+        daily_position_snapshots.append(
+            {
+                "trade_date": str(date.date()),
+                "positions": _snapshot_positions(broker, close_map=close_map_after),
+            }
+        )
 
     df_out = pd.DataFrame(daily_rows)
     df_out[COL_TRADE_DATE] = pd.to_datetime(df_out[COL_TRADE_DATE], errors="raise").dt.normalize()
@@ -600,6 +929,8 @@ def run_broker_portfolio(
     df_out["sum_net_value"] = df_out["net_value"]
     orders_df = pd.DataFrame([o.__dict__ for o in broker.orders]) if broker.orders else pd.DataFrame()
     fills_df = pd.DataFrame([f.__dict__ for f in broker.fills]) if broker.fills else pd.DataFrame()
+    if not fills_df.empty and "source" not in fills_df.columns:
+        fills_df["source"] = "strategy"
     if risk_cfg is not None and bool(getattr(risk_cfg, "enabled", False)):
         pos_arr = (
             pd.to_numeric(df_out["position_value"], errors="coerce")
@@ -615,10 +946,16 @@ def run_broker_portfolio(
             trade_dates = pd.to_datetime(df_out[COL_TRADE_DATE], errors="raise").dt.normalize()
             buy_dates = set(fill_dates.loc[fill_side.eq("buy")].dropna().tolist())
             sell_dates = set(fill_dates.loc[fill_side.eq("sell")].dropna().tolist())
+            prev_pos_arr = np.roll(pos_arr, 1)
+            if len(prev_pos_arr) > 0:
+                prev_pos_arr[0] = 0
+            end_flat_arr = pos_arr == 0
             if buy_dates:
-                buy_exec = trade_dates.isin(buy_dates).to_numpy(dtype=bool)
+                buy_exec = trade_dates.isin(buy_dates).to_numpy(dtype=bool) & (prev_pos_arr == 0)
             if sell_dates:
-                sell_exec = trade_dates.isin(sell_dates).to_numpy(dtype=bool)
+                # Risk FSM only treats sell_exec as a full end-of-day exit.
+                # Partial减仓/换仓日仍可能保留组合持仓，不应被降维成全部清仓。
+                sell_exec = trade_dates.isin(sell_dates).to_numpy(dtype=bool) & end_flat_arr
         daily_returns = pd.to_numeric(df_out["daily_return"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
         risk_cols = apply_risk_fsm(
             daily_returns,
@@ -669,6 +1006,20 @@ def run_broker_portfolio(
         df_out["position_value"] = risk_equity * effective_ratio
         df_out["cash"] = risk_equity - df_out["position_value"]
         df_out["utilization_rate"] = effective_ratio
+        risk_fills_df = _build_synthetic_risk_fills_df(
+            df_out=df_out,
+            fills_df=fills_df,
+            daily_position_snapshots=daily_position_snapshots,
+            initial_cash=float(cfg.portfolio.initial_capital),
+            lot_size=lot_size,
+            allow_partial_fill=bool(cfg.portfolio.allow_partial_fill),
+            cost_cfg=cfg.transaction_cost,
+        )
+        if not isinstance(fills_df, pd.DataFrame):
+            fills_df = pd.DataFrame()
+        fills_df.attrs["risk_fills_df"] = risk_fills_df
+    elif isinstance(fills_df, pd.DataFrame):
+        fills_df.attrs["risk_fills_df"] = pd.DataFrame()
 
     return BrokerPortfolioResult(
         merged_df=df_out,

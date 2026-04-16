@@ -17,7 +17,7 @@ import time
 from contextlib import redirect_stdout
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Iterable, List, Optional
+from typing import Any, Iterable, List, Optional, TextIO
 
 from tqdm import tqdm
 
@@ -42,8 +42,9 @@ from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
 from core.logging import get_run_logger
 from core.runtime_cache import clear_runtime_cache, create_runtime_cache
-from core.run_metadata import build_run_metadata, create_run_id, write_run_metadata
+from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
 from core.strategy_spec import get_strategy_runtime_specs
+from backtest.engine_batch_worker import _suppress_strategy_module_warnings
 from backtest.portfolio_runner import run_portfolio_backtest_result
 from strategies import load_strategy
 from core.market_timing import clear_timing_cache
@@ -51,7 +52,7 @@ from core.market_timing import clear_timing_cache
 
 # ===== 用户配置区域 =====
 # 修改下面的目录路径来指定批量回测的策略目录
-BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "generated"
+BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "generated" / "bulk_1000"
 # 其他常用目录：
 # BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "custom"
 # ===== 配置区域结束 =====
@@ -105,6 +106,71 @@ class BatchSessionPlan:
     preload_prices: bool
 
 
+@dataclass(frozen=True)
+class BatchRuntimeOptions:
+    write_run_metadata: bool
+    write_running_metadata: bool
+    write_logs: bool
+    git_snapshot: dict[str, Any] | None
+
+
+class _NullLogger:
+    __slots__ = ()
+
+    handlers: tuple[()] = ()
+    name = "null"
+    propagate = False
+
+    @staticmethod
+    def _noop(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    debug = _noop
+    info = _noop
+    warning = _noop
+    error = _noop
+    exception = _noop
+    critical = _noop
+
+    def __getattr__(self, _name: str):
+        return self._noop
+
+
+_NULL_LOGGER = _NullLogger()
+
+
+class SummaryCsvWriter:
+    def __init__(self, output_dir: Path) -> None:
+        self.output_dir = Path(output_dir)
+        self.path = self.output_dir / "summary.csv"
+        self._handle: TextIO | None = None
+        self._writer = None
+
+    def __enter__(self) -> "SummaryCsvWriter":
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        self._handle = self.path.open("w", newline="", encoding="utf-8-sig")
+        self._writer = csv.DictWriter(self._handle, fieldnames=SUMMARY_FIELDNAMES)
+        self._writer.writeheader()
+        self._handle.flush()
+        return self
+
+    def write(self, result: StrategyResult) -> None:
+        if self._handle is None or self._writer is None:
+            raise RuntimeError("summary writer is not open")
+        self._writer.writerow(_result_to_summary_row(result))
+        self._handle.flush()
+
+    def write_many(self, results: Iterable[StrategyResult]) -> None:
+        for result in results:
+            self.write(result)
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._handle is not None:
+            self._handle.close()
+        self._handle = None
+        self._writer = None
+
+
 def _result_to_summary_row(res: StrategyResult) -> dict[str, object]:
     return {
         "module": res.module,
@@ -126,27 +192,32 @@ def _result_to_summary_row(res: StrategyResult) -> dict[str, object]:
     }
 
 
-def _init_summary_csv(output_dir: Path) -> Path:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    path = output_dir / "summary.csv"
-    with path.open("w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(f, fieldnames=SUMMARY_FIELDNAMES)
-        writer.writeheader()
-    return path
-
-
-def _append_summary_csv_row(path: Path, result: StrategyResult) -> None:
-    with path.open("a", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(f, fieldnames=SUMMARY_FIELDNAMES)
-        writer.writerow(_result_to_summary_row(result))
-
-
 def _bool_env(name: str, default: bool) -> bool:
     raw = os.environ.get(name)
     if raw is None:
         return default
     return str(raw).strip().lower() not in {"0", "false", "no", "off", ""}
 
+
+def _should_collect_batch_git_snapshot() -> bool:
+    raw = str(os.environ.get("RUN_META_LEVEL") or "").strip().lower()
+    default = raw not in {"min", "minimal", "lite"}
+    return _bool_env("RUN_META_GIT", default)
+
+
+def _build_batch_runtime_options(cfg, *, keep_artifacts: bool) -> BatchRuntimeOptions:
+    write_run_metadata = bool(keep_artifacts)
+    write_logs = bool(keep_artifacts)
+    write_running_metadata = write_run_metadata and _bool_env("MULTI_STRATEGY_WRITE_RUNNING_META", False)
+    git_snapshot = None
+    if _should_collect_batch_git_snapshot():
+        git_snapshot = _git_snapshot(Path(cfg.paths.repo_root))
+    return BatchRuntimeOptions(
+        write_run_metadata=write_run_metadata,
+        write_running_metadata=write_running_metadata,
+        write_logs=write_logs,
+        git_snapshot=git_snapshot,
+    )
 
 def _resolve_preload_window(cfg) -> tuple[str, str]:
     start_time = str(cfg.backtest.start_time)
@@ -276,9 +347,9 @@ def _metadata_output_root(base_output: Path, *, cleanup_output: bool) -> Path:
 
 
 def _batch_keep_names(*, keep_artifacts: bool) -> set[str]:
-    names = {"summary.csv", "run_meta", "logs"}
+    names = {"summary.csv"}
     if keep_artifacts:
-        names.add("artifacts")
+        names.update({"artifacts", "run_meta", "logs"})
     return names
 
 
@@ -389,11 +460,18 @@ def run_one(
     quiet_console: bool = False,
     base_output: Path | None = None,
     cleanup_output: bool = True,
+    runtime_options: BatchRuntimeOptions | None = None,
 ) -> StrategyResult:
     _ = quiet_console
     t0 = time.time()
     base_output = Path(base_output or _default_work_output(DEFAULT_BASE_OUTPUT, keep_artifacts=False))
     out_root = prepare_env(module, base_output)
+    runtime_options = runtime_options or BatchRuntimeOptions(
+        write_run_metadata=not cleanup_output,
+        write_running_metadata=False,
+        write_logs=not cleanup_output,
+        git_snapshot=None,
+    )
     stable_output = _metadata_output_root(base_output, cleanup_output=cleanup_output)
     clear_timing_cache()
 
@@ -403,6 +481,72 @@ def run_one(
     meta = None
     run_id = create_run_id()
     run_meta_path: Path | None = None
+    run_meta_dir = stable_output / "run_meta"
+    git_snapshot = runtime_options.git_snapshot
+
+    def _write_metadata(
+        *,
+        strategy_meta=None,
+        risk_cfg=None,
+        extra: dict[str, Any] | None = None,
+        result_payload: dict[str, Any] | None = None,
+        duration_sec: float | None = None,
+    ) -> dict[str, Any] | None:
+        nonlocal run_meta_path
+        if not runtime_options.write_run_metadata or cfg is None:
+            return None
+        payload = build_run_metadata(
+            cfg,
+            run_id=run_id,
+            start_time=cfg.backtest.start_time,
+            end_time=cfg.backtest.end_time,
+            fast_pipeline=cfg.run.fast_pipeline,
+            strategy_module=module,
+            strategy_meta=strategy_meta,
+            execution_policy=policy,
+            risk_cfg=risk_cfg,
+            extra=extra,
+            git_snapshot=git_snapshot,
+        )
+        if result_payload is not None:
+            payload["result"] = result_payload
+        if duration_sec is not None:
+            payload["duration_sec"] = float(duration_sec)
+        run_meta_path = write_run_metadata(run_meta_dir, payload, filename=f"{run_id}.json")
+        return payload
+
+    def _strategy_result(
+        *,
+        status: str,
+        duration: float,
+        error: str | None = None,
+        cum_return: float | None = None,
+        max_drawdown: float | None = None,
+        final_net_value: float | None = None,
+        trade_count: int | None = None,
+        win_rate: float | None = None,
+    ) -> StrategyResult:
+        git_info = (meta.get("git") if isinstance(meta, dict) else None) or git_snapshot or {}
+        git_commit = str(git_info.get("commit") or "") or None
+        return StrategyResult(
+            module=module,
+            status=status,
+            duration=duration,
+            output_dir=out_root,
+            engine=str(getattr(cfg.portfolio, "engine", "") or "") if cfg is not None else None,
+            transaction_cost_enabled=bool(getattr(cfg.transaction_cost, "enable", False)) if cfg is not None else None,
+            cum_return=cum_return,
+            max_drawdown=max_drawdown,
+            final_net_value=final_net_value,
+            trade_count=trade_count,
+            win_rate=win_rate,
+            git_commit=git_commit,
+            git_dirty=git_info.get("dirty"),
+            run_id=run_id,
+            run_meta_path=run_meta_path,
+            error=error,
+        )
+
     try:
         with open(os.devnull, "w", encoding="utf-8") as devnull, redirect_stdout(devnull):
             if base_cfg is None:
@@ -414,116 +558,70 @@ def run_one(
 
                 errors, _warnings = validate_config(cfg)
                 if errors:
-                    run_meta_dir = stable_output / "run_meta"
-                    meta = build_run_metadata(
-                        cfg,
-                        run_id=run_id,
-                        start_time=cfg.backtest.start_time,
-                        end_time=cfg.backtest.end_time,
-                        fast_pipeline=cfg.run.fast_pipeline,
-                        strategy_module=module,
-                        strategy_meta=None,
-                        execution_policy=policy,
+                    meta = _write_metadata(
                         extra={"status": "config_failed", "reason": "config_validation"},
                     )
-                    run_meta_path = write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
-                    return StrategyResult(
-                        module=module,
+                    return _strategy_result(
                         status="config_failed",
                         duration=time.time() - t0,
-                        output_dir=out_root,
-                        engine=str(getattr(cfg.portfolio, "engine", "") or ""),
-                        transaction_cost_enabled=bool(getattr(cfg.transaction_cost, "enable", False)),
-                        git_commit=str((meta.get("git") or {}).get("commit") or ""),
-                        git_dirty=(meta.get("git") or {}).get("dirty"),
-                        run_id=run_id,
-                        run_meta_path=run_meta_path,
                         error="; ".join(errors),
                     )
             else:
                 cfg = _build_strategy_cfg(base_cfg, module=module, out_root=out_root)
                 policy = base_execution_policy if base_execution_policy is not None else get_execution_policy(cfg)
 
-            run_meta_dir = stable_output / "run_meta"
-            logger = get_run_logger(run_id, stable_output / "logs")
+            logger = _NULL_LOGGER
+            if runtime_options.write_logs:
+                logger = get_run_logger(run_id, stable_output / "logs")
 
-            try:
-                strategy = load_strategy(module)
-            except Exception as e:
-                meta = build_run_metadata(
-                    cfg,
-                    run_id=run_id,
-                    start_time=cfg.backtest.start_time,
-                    end_time=cfg.backtest.end_time,
-                    fast_pipeline=cfg.run.fast_pipeline,
-                    strategy_module=module,
-                    strategy_meta=None,
-                    execution_policy=policy,
-                    extra={"status": "load_failed", "reason": f"load_strategy: {e}"},
-                )
-                run_meta_path = write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
-                return StrategyResult(
-                    module=module,
-                    status="load_failed",
-                    duration=time.time() - t0,
-                    output_dir=out_root,
-                    engine=str(getattr(cfg.portfolio, "engine", "") or ""),
-                    transaction_cost_enabled=bool(getattr(cfg.transaction_cost, "enable", False)),
-                    git_commit=str((meta.get("git") or {}).get("commit") or ""),
-                    git_dirty=(meta.get("git") or {}).get("dirty"),
-                    run_id=run_id,
-                    run_meta_path=run_meta_path,
-                    error=str(e),
-                )
+            with _suppress_strategy_module_warnings(module):
+                try:
+                    strategy = load_strategy(module)
+                except Exception as e:
+                    meta = _write_metadata(
+                        extra={"status": "load_failed", "reason": f"load_strategy: {e}"},
+                    )
+                    return _strategy_result(
+                        status="load_failed",
+                        duration=time.time() - t0,
+                        error=str(e),
+                    )
 
-            spec, risk_cfg = get_strategy_runtime_specs(module=strategy)
-            meta = build_run_metadata(
-                cfg,
-                run_id=run_id,
-                start_time=cfg.backtest.start_time,
-                end_time=cfg.backtest.end_time,
-                fast_pipeline=cfg.run.fast_pipeline,
-                strategy_module=module,
-                strategy_meta=spec,
-                execution_policy=policy,
-                risk_cfg=risk_cfg,
-                extra={"status": "running"},
-            )
-            run_meta_path = write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
+                spec, risk_cfg = get_strategy_runtime_specs(module=strategy)
+                if runtime_options.write_running_metadata:
+                    meta = _write_metadata(
+                        strategy_meta=spec,
+                        risk_cfg=risk_cfg,
+                        extra={"status": "running"},
+                    )
 
-            try:
-                result = run_portfolio_backtest_result(
-                    cfg.backtest.start_time,
-                    cfg.backtest.end_time,
-                    trade_func=strategy.trade_function,
-                    cfg=cfg,
-                    spec=spec,
-                    execution_policy=policy,
-                    risk_cfg=risk_cfg,
-                    price_cache=price_cache,
-                    stock_code_list=stock_code_list,
-                    strategy=strategy,
-                    logger=logger,
-                    run_id=run_id,
-                )
-            except Exception as e:
-                meta["extra"]["status"] = "failed"
-                meta["extra"]["reason"] = f"run_portfolio_backtest_result: {e}"
-                meta["duration_sec"] = float(time.time() - t0)
-                run_meta_path = write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
-                return StrategyResult(
-                    module=module,
-                    status="failed",
-                    duration=time.time() - t0,
-                    output_dir=out_root,
-                    engine=str(getattr(cfg.portfolio, "engine", "") or ""),
-                    transaction_cost_enabled=bool(getattr(cfg.transaction_cost, "enable", False)),
-                    git_commit=str((meta.get("git") or {}).get("commit") or ""),
-                    git_dirty=(meta.get("git") or {}).get("dirty"),
-                    run_id=run_id,
-                    run_meta_path=run_meta_path,
-                    error=str(e),
-                )
+                try:
+                    result = run_portfolio_backtest_result(
+                        cfg.backtest.start_time,
+                        cfg.backtest.end_time,
+                        trade_func=strategy.trade_function,
+                        cfg=cfg,
+                        spec=spec,
+                        execution_policy=policy,
+                        risk_cfg=risk_cfg,
+                        price_cache=price_cache,
+                        stock_code_list=stock_code_list,
+                        strategy=strategy,
+                        logger=logger,
+                        run_id=run_id,
+                    )
+                except Exception as e:
+                    meta = _write_metadata(
+                        strategy_meta=spec,
+                        risk_cfg=risk_cfg,
+                        extra={"status": "failed", "reason": f"run_portfolio_backtest_result: {e}"},
+                        duration_sec=time.time() - t0,
+                    )
+                    return _strategy_result(
+                        status="failed",
+                        duration=time.time() - t0,
+                        error=str(e),
+                    )
 
             final_net_value = None if result.final_net_value is None else float(result.final_net_value)
             cum_return = None if final_net_value is None else float(final_net_value - 1.0)
@@ -531,7 +629,7 @@ def run_one(
             trade_count = int(result.actual_segment_trade_count or 0)
             win_rate = float(result.actual_segment_win_rate) if trade_count > 0 else None
             status = "completed" if cum_return is not None else "no_signal"
-            meta["result"] = {
+            result_payload = {
                 "final_net_value": final_net_value,
                 "cum_return": cum_return,
                 "max_drawdown": max_dd,
@@ -540,38 +638,27 @@ def run_one(
                 "actual_segment_avg_trade_return": float(getattr(result, "actual_segment_avg_trade_return", 0.0) or 0.0),
                 "actual_segment_win_rate": float(getattr(result, "actual_segment_win_rate", 0.0) or 0.0),
             }
-            meta["duration_sec"] = float(time.time() - t0)
-            meta["extra"]["status"] = status
-            run_meta_path = write_run_metadata(run_meta_dir, meta, filename=f"{run_id}.json")
+            meta = _write_metadata(
+                strategy_meta=spec,
+                risk_cfg=risk_cfg,
+                extra={"status": status},
+                result_payload=result_payload,
+                duration_sec=time.time() - t0,
+            )
 
-            return StrategyResult(
-                module=module,
+            return _strategy_result(
                 status=status,
                 duration=time.time() - t0,
-                output_dir=out_root,
-                engine=str(getattr(cfg.portfolio, "engine", "") or ""),
-                transaction_cost_enabled=bool(getattr(cfg.transaction_cost, "enable", False)),
                 cum_return=cum_return,
                 max_drawdown=max_dd,
                 final_net_value=final_net_value,
                 trade_count=trade_count,
                 win_rate=win_rate,
-                git_commit=str((meta.get("git") or {}).get("commit") or ""),
-                git_dirty=(meta.get("git") or {}).get("dirty"),
-                run_id=run_id,
-                run_meta_path=run_meta_path,
             )
     finally:
         clear_runtime_cache(runtime_cache=runtime_cache)
         if cleanup_output:
             _remove_path(out_root)
-
-
-def _write_summary_csv(results: List[StrategyResult], output_dir: Path) -> Path:
-    path = _init_summary_csv(output_dir)
-    for res in results:
-        _append_summary_csv_row(path, res)
-    return path
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -681,45 +768,49 @@ def main(argv: Optional[List[str]] = None) -> int:
             base_execution_policy = get_execution_policy(base_cfg)
         except Exception as exc:
             base_errors = [str(exc)]
+    runtime_options = _build_batch_runtime_options(base_cfg, keep_artifacts=keep_artifacts)
     plan = _build_batch_session_plan(base_cfg, target_count=len(targets))
     results: List[StrategyResult] = []
     price_cache: SharedPriceFrameCache | None = None
-    summary_path = _init_summary_csv(output_dir)
+    summary_path = output_dir / "summary.csv"
     try:
-        if base_errors:
-            results = [
-                StrategyResult(
-                    module=module,
-                    status="config_failed",
-                    duration=0.0,
-                    output_dir=work_output / _module_slug(module),
-                    engine=str(getattr(base_cfg.portfolio, "engine", "") or ""),
-                    transaction_cost_enabled=bool(getattr(base_cfg.transaction_cost, "enable", False)),
-                    error="; ".join(base_errors),
-                )
-                for module in targets
-            ]
-            summary_path = _write_summary_csv(results, output_dir)
-            _cleanup_output_root(output_dir, keep_names=_batch_keep_names(keep_artifacts=keep_artifacts))
-            print(summary_path)
-            return 1
+        with SummaryCsvWriter(output_dir) as summary_writer:
+            summary_path = summary_writer.path
+            if base_errors:
+                results = [
+                    StrategyResult(
+                        module=module,
+                        status="config_failed",
+                        duration=0.0,
+                        output_dir=work_output / _module_slug(module),
+                        engine=str(getattr(base_cfg.portfolio, "engine", "") or ""),
+                        transaction_cost_enabled=bool(getattr(base_cfg.transaction_cost, "enable", False)),
+                        error="; ".join(base_errors),
+                    )
+                    for module in targets
+                ]
+                summary_writer.write_many(results)
+                _cleanup_output_root(output_dir, keep_names=_batch_keep_names(keep_artifacts=keep_artifacts))
+                print(summary_path)
+                return 1
 
-        price_cache = _load_price_cache(plan, cfg=base_cfg)
-        with tqdm(targets, desc="Strategies", unit="strategy", dynamic_ncols=True) as progress:
-            for module in progress:
-                res = run_one(
-                    module,
-                    base_cfg=base_cfg,
-                    base_execution_policy=base_execution_policy,
-                    price_cache=price_cache,
-                    stock_code_list=plan.stock_code_list,
-                    quiet_console=True,
-                    base_output=work_output,
-                    cleanup_output=not keep_artifacts,
-                )
-                results.append(res)
-                _append_summary_csv_row(summary_path, res)
-                progress.set_postfix_str(f"{_module_slug(module)}:{res.status}")
+            price_cache = _load_price_cache(plan, cfg=base_cfg)
+            with tqdm(targets, desc="Strategies", unit="strategy", dynamic_ncols=True) as progress:
+                for module in progress:
+                    res = run_one(
+                        module,
+                        base_cfg=base_cfg,
+                        base_execution_policy=base_execution_policy,
+                        price_cache=price_cache,
+                        stock_code_list=plan.stock_code_list,
+                        quiet_console=True,
+                        base_output=work_output,
+                        cleanup_output=not keep_artifacts,
+                        runtime_options=runtime_options,
+                    )
+                    results.append(res)
+                    summary_writer.write(res)
+                    progress.set_postfix_str(f"{_module_slug(module)}:{res.status}")
         _cleanup_output_root(output_dir, keep_names=_batch_keep_names(keep_artifacts=keep_artifacts))
         print(summary_path)
         return 0 if all(r.status in {"completed", "no_signal"} for r in results) else 1
@@ -732,5 +823,3 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-

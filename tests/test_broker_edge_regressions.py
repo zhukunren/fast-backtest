@@ -169,6 +169,75 @@ def test_load_candidate_signals_reads_explicit_candidate_df_in_fast_pipeline(tmp
     assert out["stock_code"].astype(str).tolist() == ["AAA.SZ"]
 
 
+def test_broker_topn_candidate_backfills_when_max_positions_one(tmp_path: Path):
+    cfg = _make_cfg(tmp_path, enable_no_trade_day=True)
+    cfg.run.topn_candidate_factor = 2.0
+    cfg.portfolio.max_positions = 1
+    spec = _make_spec()
+    policy = _make_policy()
+    d0 = pd.Timestamp("2024-01-02")
+    d1 = pd.Timestamp("2024-01-03")
+    d2 = pd.Timestamp("2024-01-04")
+    trade_days = [d0, d1, d2]
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [d0],
+            "stock_code": ["AAA.SZ"],
+            "direction": ["buy"],
+            "score": [2.0],
+        }
+    )
+    candidate_df = pd.DataFrame(
+        {
+            "trade_date": [d0],
+            "stock_code": ["BBB.SZ"],
+            "direction": ["buy"],
+            "score": [1.0],
+        }
+    )
+    price_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["AAA.SZ"] * len(trade_days),
+                "open": [10.0, 10.0, 10.0],
+                "high": [10.1, 10.0, 10.1],
+                "low": [9.9, 10.0, 9.9],
+                "close": [10.0, 10.0, 10.0],
+                "volume": [1000.0, 0.0, 1000.0],
+                "direction": ["buy", "", ""],
+            }
+        ),
+        "BBB.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["BBB.SZ"] * len(trade_days),
+                "open": [10.0, 10.0, 10.0],
+                "high": [10.2, 10.2, 10.2],
+                "low": [9.8, 9.8, 9.8],
+                "close": [10.0, 10.0, 10.0],
+                "volume": [1000.0, 1000.0, 1000.0],
+                "direction": ["buy", "", ""],
+            }
+        ),
+    }
+
+    result = run_broker_portfolio(
+        signal_df,
+        trade_days,
+        candidate_df=candidate_df,
+        price_frames=price_frames,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+    )
+
+    fills = result.fills_df
+    assert fills is not None and not fills.empty
+    buy_codes = fills.loc[fills["side"].astype(str).str.lower().eq("buy"), "stock_code"].astype(str).tolist()
+    assert buy_codes == ["BBB.SZ"]
+
+
 def test_broker_plans_but_zero_fills_still_writes_empty_frames(tmp_path: Path):
     cfg = _make_cfg(tmp_path, enable_no_trade_day=True)
     spec = _make_spec()
@@ -212,6 +281,425 @@ def test_broker_plans_but_zero_fills_still_writes_empty_frames(tmp_path: Path):
     assert result.orders_df.empty
     assert result.fills_df is not None
     assert result.fills_df.empty
+
+
+def test_broker_next_open_buy_no_trade_day_falls_back_to_next_candidate(tmp_path: Path):
+    cfg = _make_cfg(tmp_path, enable_no_trade_day=True)
+    spec = _make_spec()
+    policy = _make_policy()
+    d0 = pd.Timestamp("2024-01-02")
+    d1 = pd.Timestamp("2024-01-03")
+    d2 = pd.Timestamp("2024-01-04")
+    trade_days = [d0, d1, d2]
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [d0, d0, d0],
+            "stock_code": ["AAA.SZ", "BBB.SZ", "CCC.SZ"],
+            "direction": ["buy", "buy", "buy"],
+            "score": [3.0, 2.0, 1.0],
+        }
+    )
+    price_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["AAA.SZ"] * len(trade_days),
+                "open": [10.0, 10.0, 10.0],
+                "high": [10.2, 10.2, 10.2],
+                "low": [9.8, 9.8, 9.8],
+                "close": [10.0, 10.0, 10.0],
+                "volume": [1000.0, 1000.0, 1000.0],
+                "direction": ["buy", "", ""],
+            }
+        ),
+        "BBB.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["BBB.SZ"] * len(trade_days),
+                "open": [10.0, 10.0, 10.0],
+                "high": [10.1, 10.0, 10.1],
+                "low": [9.9, 10.0, 9.9],
+                "close": [10.0, 10.0, 10.0],
+                "volume": [1000.0, 0.0, 1000.0],
+                "direction": ["buy", "", ""],
+            }
+        ),
+        "CCC.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["CCC.SZ"] * len(trade_days),
+                "open": [10.0, 10.0, 10.0],
+                "high": [10.2, 10.2, 10.2],
+                "low": [9.8, 9.8, 9.8],
+                "close": [10.0, 10.0, 10.0],
+                "volume": [1000.0, 1000.0, 1000.0],
+                "direction": ["buy", "", ""],
+            }
+        ),
+    }
+
+    result = run_broker_portfolio(
+        signal_df,
+        trade_days,
+        price_frames=price_frames,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+    )
+
+    fills = result.fills_df
+    assert fills is not None and not fills.empty
+    buy_codes = fills.loc[fills["side"].astype(str).str.lower().eq("buy"), "stock_code"].astype(str).tolist()
+    assert buy_codes == ["AAA.SZ", "CCC.SZ"]
+
+
+def test_broker_next_open_limit_locked_buy_falls_back_to_next_candidate(tmp_path: Path):
+    cfg = _make_cfg(tmp_path)
+    cfg.portfolio.max_positions = 1
+    cfg.trade_constraints.enable_limit = True
+    spec = _make_spec()
+    policy = _make_policy()
+    d0 = pd.Timestamp("2024-01-02")
+    d1 = pd.Timestamp("2024-01-03")
+    d2 = pd.Timestamp("2024-01-04")
+    trade_days = [d0, d1, d2]
+    prev_close = 10.0
+    limit_up_close = prev_close * (1.0 + cfg.trade_constraints.limit_up_pct)
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [d0, d0],
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+            "direction": ["buy", "buy"],
+            "score": [2.0, 1.0],
+        }
+    )
+    price_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["AAA.SZ"] * len(trade_days),
+                "open": [prev_close, limit_up_close, 10.5],
+                "high": [prev_close, limit_up_close, 10.7],
+                "low": [prev_close, limit_up_close, 10.3],
+                "close": [prev_close, limit_up_close, 10.6],
+                "volume": [1000.0, 1000.0, 1000.0],
+                "direction": ["buy", "", ""],
+            }
+        ),
+        "BBB.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["BBB.SZ"] * len(trade_days),
+                "open": [10.0, 10.0, 10.0],
+                "high": [10.2, 10.2, 10.2],
+                "low": [9.8, 9.8, 9.8],
+                "close": [10.0, 10.0, 10.0],
+                "volume": [1000.0, 1000.0, 1000.0],
+                "direction": ["buy", "", ""],
+            }
+        ),
+    }
+
+    result = run_broker_portfolio(
+        signal_df,
+        trade_days,
+        price_frames=price_frames,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+    )
+
+    fills = result.fills_df
+    assert fills is not None and not fills.empty
+    buy_codes = fills.loc[fills["side"].astype(str).str.lower().eq("buy"), "stock_code"].astype(str).tolist()
+    assert buy_codes == ["BBB.SZ"]
+
+
+def test_broker_signal_close_limit_locked_sell_retries_on_next_open(tmp_path: Path):
+    cfg = _make_cfg(tmp_path)
+    cfg.trade_constraints.enable_limit = True
+    spec = _make_spec()
+    policy = _make_policy(sell_timing="signal_close")
+
+    d0 = pd.Timestamp("2024-01-02")
+    d1 = pd.Timestamp("2024-01-03")
+    d2 = pd.Timestamp("2024-01-04")
+    d3 = pd.Timestamp("2024-01-05")
+    trade_days = [d0, d1, d2, d3]
+    prev_close = 11.6
+    limit_down_close = prev_close * (1.0 - 0.098)
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [d0],
+            "stock_code": ["AAA.SZ"],
+            "direction": ["buy"],
+            "score": [1.0],
+        }
+    )
+    price_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["AAA.SZ"] * len(trade_days),
+                "open": [10.0, 11.0, limit_down_close, 10.5],
+                "high": [10.5, 11.8, limit_down_close, 10.9],
+                "low": [9.8, 10.8, limit_down_close, 10.2],
+                "close": [10.2, 11.6, limit_down_close, 10.7],
+                "volume": [1000.0, 1200.0, 1300.0, 1400.0],
+                "direction": ["buy", "", "sell", ""],
+            }
+        )
+    }
+
+    result = run_broker_portfolio(
+        signal_df,
+        trade_days,
+        price_frames=price_frames,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+    )
+
+    fills = result.fills_df
+    assert fills is not None and not fills.empty
+    sell_fills = fills.loc[fills["side"].astype(str).str.lower().eq("sell")].copy()
+    assert len(sell_fills) == 1
+    sell_row = sell_fills.iloc[0]
+    assert pd.Timestamp(sell_row["trade_date"]).normalize() == d3
+    assert float(sell_row["price"]) == 10.5
+    assert not bool(
+        pd.to_datetime(sell_fills["trade_date"], errors="coerce").dt.normalize().eq(d2).any()
+    ), "limit-locked signal_close day should not produce a same-day sell fill"
+
+
+def test_broker_signal_close_no_trade_day_sell_retries_on_next_open(tmp_path: Path):
+    cfg = _make_cfg(tmp_path, enable_no_trade_day=True)
+    spec = _make_spec()
+    policy = _make_policy(sell_timing="signal_close")
+
+    d0 = pd.Timestamp("2024-01-02")
+    d1 = pd.Timestamp("2024-01-03")
+    d2 = pd.Timestamp("2024-01-04")
+    d3 = pd.Timestamp("2024-01-05")
+    trade_days = [d0, d1, d2, d3]
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [d0],
+            "stock_code": ["AAA.SZ"],
+            "direction": ["buy"],
+            "score": [1.0],
+        }
+    )
+    price_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["AAA.SZ"] * len(trade_days),
+                "open": [10.0, 11.0, 12.0, 20.0],
+                "high": [10.5, 11.8, 12.0, 20.6],
+                "low": [9.8, 10.8, 12.0, 19.8],
+                "close": [10.2, 11.6, 12.0, 20.4],
+                "volume": [1000.0, 1200.0, 0.0, 1500.0],
+                "direction": ["buy", "", "sell", ""],
+            }
+        )
+    }
+
+    result = run_broker_portfolio(
+        signal_df,
+        trade_days,
+        price_frames=price_frames,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+    )
+
+    fills = result.fills_df
+    assert fills is not None and not fills.empty
+    sell_fills = fills.loc[fills["side"].astype(str).str.lower().eq("sell")].copy()
+    assert len(sell_fills) == 1
+    sell_row = sell_fills.iloc[0]
+    assert pd.Timestamp(sell_row["trade_date"]).normalize() == d3
+    assert float(sell_row["price"]) == 20.0
+    assert not bool(
+        pd.to_datetime(sell_fills["trade_date"], errors="coerce").dt.normalize().eq(d2).any()
+    ), "no-trade signal_close day should not produce a same-day sell fill"
+
+
+def test_broker_risk_control_exports_per_stock_risk_fills(tmp_path: Path):
+    cfg = _make_cfg(tmp_path)
+    cfg.transaction_cost.enable = True
+    cfg.transaction_cost.commission_rate = 0.001
+    cfg.transaction_cost.min_commission = 1.0
+    cfg.transaction_cost.stamp_duty_rate = 0.001
+    cfg.transaction_cost.slippage_bps = 10.0
+    spec = _make_spec()
+    policy = _make_policy()
+    risk_cfg = SimpleNamespace(
+        enabled=True,
+        enable_nv=False,
+        enable_dd=True,
+        warn_dd=-0.05,
+        danger_dd=-0.10,
+        lock_dd=-0.20,
+        nv_warn=0.9,
+        nv_danger=0.8,
+        nv_clear=0.5,
+        nv_ratios=(1.0, 0.8, 0.5, 0.3),
+        dd_ratios=(1.0, 0.8, 0.5, 0.3),
+    )
+
+    d0 = pd.Timestamp("2024-01-02")
+    d1 = pd.Timestamp("2024-01-03")
+    d2 = pd.Timestamp("2024-01-04")
+    d3 = pd.Timestamp("2024-01-05")
+    trade_days = [d0, d1, d2, d3]
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [d0],
+            "stock_code": ["AAA.SZ"],
+            "direction": ["buy"],
+            "score": [1.0],
+        }
+    )
+    price_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["AAA.SZ"] * 4,
+                "open": [10.0, 10.0, 7.0, 7.0],
+                "high": [10.2, 10.1, 7.2, 7.1],
+                "low": [9.8, 6.8, 6.9, 6.8],
+                "close": [10.0, 7.0, 7.0, 7.0],
+                "volume": [10000.0, 10000.0, 10000.0, 10000.0],
+                "direction": ["buy", "", "", "sell"],
+            }
+        )
+    }
+
+    result = run_broker_portfolio(
+        signal_df,
+        trade_days,
+        price_frames=price_frames,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+        risk_cfg=risk_cfg,
+    )
+
+    assert result.fills_df is not None
+    strategy_fills = result.fills_df.loc[result.fills_df["side"].astype(str) == "buy"].copy()
+    assert not strategy_fills.empty
+    risk_fills_df = result.fills_df.attrs.get("risk_fills_df")
+    assert isinstance(risk_fills_df, pd.DataFrame)
+    assert not risk_fills_df.empty
+    assert set(risk_fills_df["source"].astype(str)) == {"risk"}
+    assert set(risk_fills_df["side"].astype(str)) == {"sell"}
+    risk_row = risk_fills_df.iloc[0]
+    risk_qty = int(risk_row["qty"])
+    assert 60 <= risk_qty <= 70
+    assert float(risk_row["commission"]) > 0
+    assert float(risk_row["slippage_cost"]) > 0
+    assert float(risk_row["before_ratio"]) > float(risk_row["after_ratio"])
+    assert str(risk_row["risk_reason"]) == "回撤风控触发"
+    assert str(risk_row["dd_state"]) in {"WARNING", "DANGER", "LOCK"}
+    assert "风控调仓" in str(risk_row["note"])
+
+    buy_qty = int(strategy_fills.iloc[0]["qty"])
+    remaining_qty = buy_qty - risk_qty
+    merged = result.merged_df.copy()
+    risk_day = pd.Timestamp(risk_row["trade_date"]).normalize()
+    merged["trade_date"] = pd.to_datetime(merged["trade_date"], errors="coerce").dt.normalize()
+    day_row = merged.loc[merged["trade_date"].eq(risk_day)].iloc[0]
+    raw_ratio = float(day_row["utilization_rate_raw"])
+    effective_ratio = float(day_row["effective_position_ratio"])
+    expected_remaining = int(buy_qty * (effective_ratio / raw_ratio))
+    assert remaining_qty == expected_remaining
+    assert float(day_row["utilization_rate"]) == effective_ratio
+    assert effective_ratio < raw_ratio
+
+
+def test_broker_risk_control_does_not_zero_out_remaining_positions_after_partial_sell(tmp_path: Path):
+    cfg = _make_cfg(tmp_path, max_gross_exposure=1.0)
+    spec = _make_spec()
+    policy = _make_policy()
+    risk_cfg = SimpleNamespace(
+        enabled=True,
+        enable_nv=False,
+        enable_dd=False,
+        warn_dd=-0.10,
+        danger_dd=-0.20,
+        lock_dd=-0.30,
+        nv_warn=0.9,
+        nv_danger=0.8,
+        nv_clear=0.5,
+        nv_ratios=(1.0, 1.0, 1.0, 1.0),
+        dd_ratios=(1.0, 1.0, 1.0, 1.0),
+    )
+
+    d0 = pd.Timestamp("2024-01-02")
+    d1 = pd.Timestamp("2024-01-03")
+    d2 = pd.Timestamp("2024-01-04")
+    d3 = pd.Timestamp("2024-01-05")
+    trade_days = [d0, d1, d2, d3]
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [d0, d0, d1],
+            "stock_code": ["AAA.SZ", "BBB.SZ", "AAA.SZ"],
+            "direction": ["buy", "buy", "sell"],
+            "score": [2.0, 1.0, 2.0],
+        }
+    )
+    price_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["AAA.SZ"] * len(trade_days),
+                "open": [10.0, 10.0, 10.0, 10.0],
+                "high": [10.0, 10.0, 10.0, 10.0],
+                "low": [10.0, 10.0, 10.0, 10.0],
+                "close": [10.0, 10.0, 10.0, 10.0],
+                "volume": [1000.0] * len(trade_days),
+                "direction": ["buy", "sell", "", ""],
+            }
+        ),
+        "BBB.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["BBB.SZ"] * len(trade_days),
+                "open": [10.0, 10.0, 20.0, 20.0],
+                "high": [10.0, 10.0, 20.0, 30.0],
+                "low": [10.0, 10.0, 20.0, 20.0],
+                "close": [10.0, 10.0, 20.0, 30.0],
+                "volume": [1000.0] * len(trade_days),
+                "direction": ["buy", "", "", "sell"],
+            }
+        ),
+    }
+
+    baseline = run_broker_portfolio(
+        signal_df,
+        trade_days,
+        price_frames=price_frames,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+    )
+    guarded = run_broker_portfolio(
+        signal_df,
+        trade_days,
+        price_frames=price_frames,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+        risk_cfg=risk_cfg,
+    )
+
+    baseline_nv = baseline.merged_df["sum_net_value"].tolist()
+    guarded_nv = guarded.merged_df["sum_net_value"].tolist()
+    assert guarded_nv == baseline_nv
+    assert abs(float(guarded.merged_df["sum_net_value"].iloc[-1]) - 2.0) < 1e-12
+    assert abs(float(guarded.merged_df["daily_return"].iloc[-1]) - (1.0 / 3.0)) < 1e-12
 
 
 def test_broker_next_open_budget_uses_open_not_close(tmp_path: Path):

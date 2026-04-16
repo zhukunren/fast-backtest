@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import web.library as library
+import web.server as server_module
 from web.server import app
 
 
@@ -57,7 +58,7 @@ exclude_st = 1
 
 def test_library_catalog_and_api_return_structured_catalog(tmp_path, monkeypatch):
     project_root = tmp_path / "project"
-    library_root = project_root / "output" / "library"
+    library_root = project_root / "web" / "strategy_library"
 
     _write_strategy_module(
         project_root / "strategies" / "builtin" / "demo_alpha.py",
@@ -135,12 +136,22 @@ STRATEGY_META = {
     assert [item["name"] for item in items] == ["demo_alpha", "demo_beta"]
     assert items[0]["family"] == "builtin"
     assert items[0]["status"] == "completed"
+    assert items[0]["summary"] == "买入条件：按策略评分排序后买入前 8 名候选股；卖出条件：出现策略卖出信号后调仓离场；仓位：4*2；风格：综合选股型"
+    assert items[0]["buy_logic"] == "按策略评分排序后买入前 8 名候选股"
+    assert items[0]["sell_logic"] == "出现策略卖出信号后调仓离场"
+    assert items[0]["position_text"] == "4*2"
+    assert items[0]["style_label"] == "综合选股型"
     assert items[0]["portfolio_label"] == "4x2"
     assert items[0]["local_source_file"] == "strategy.py"
     assert items[0]["rank"] == 1
     assert items[1]["family"] == "validated"
     assert items[1]["status"] == "idle"
     assert items[1]["title"] == "Demo Beta"
+    assert items[1]["summary"] == "买入条件：按策略评分排序后买入前 12 名候选股；卖出条件：出现策略卖出信号后调仓离场；仓位：6*2；风格：综合选股型"
+    assert items[1]["buy_logic"] == "按策略评分排序后买入前 12 名候选股"
+    assert items[1]["sell_logic"] == "出现策略卖出信号后调仓离场"
+    assert items[1]["position_text"] == "6*2"
+    assert items[1]["style_label"] == "综合选股型"
     assert items[1]["local_source_file"] == "strategy.py"
 
     assert (library_root / "demo_alpha" / "strategy.py").read_text(encoding="utf-8").strip().startswith("class Strategy:")
@@ -155,7 +166,111 @@ STRATEGY_META = {
         response = client.get("/api/library")
         assert response.status_code == 200
         payload = response.get_json()
+        index_page = client.get("/")
+        assert index_page.status_code == 200
+        index_html = index_page.get_data(as_text=True)
+        assert 'id="backtest-selected-btn"' in index_html
+        assert 'id="backtest-all-btn"' in index_html
+        assert "await globalThis.load();" in index_html
+        assert "function renderNetValueChart(entry, nvData)" not in index_html
+        assert "async function load()" not in index_html
+        static_js = client.get("/static/library.js")
+        assert static_js.status_code == 200
+        static_text = static_js.get_data(as_text=True)
+        assert "function formatChartTooltipValue(value)" in static_text
+        assert 'id="trade-filter-controls"' in static_text
+        assert "function renderTradeFilterButtons(view)" in static_text
+        assert "['risk', '风控']" in static_text
+        assert "function setTradeFilter(value)" in static_text
+        dispose_chart_block = static_text.split("function disposeChart() {", 1)[1].split("function closeDetail()", 1)[0]
+        assert "currentTradesData = null;" not in dispose_chart_block
+        assert "valueFormatter: formatChartTooltipValue" in static_text
+        assert "alwaysShowContent: true" in static_text
+        assert "type: 'showTip'" in static_text
+        assert "pct(entry.cum_return || 0)" not in static_text
+        assert 'onclick="clearSelection()">取消框选</button>' in static_text
+        assert 'data-range-value="20" onclick="setDetailRange(20)">近20日</button>' in static_text
+        assert 'data-range-value="10" onclick="setDetailRange(10)">近10日</button>' not in static_text
+        assert "function resolveDetailAxisRange(value)" in static_text
+        assert "Math.min(...slice) - 0.1" in static_text
+        assert "Math.max(...slice) + 0.1" in static_text
+        assert "return normalized === 20 || normalized === 60;" in static_text
+        assert 'id="crosshair-stats"' not in static_text
+        assert "resetSelectionState();" in static_text
+        assert "if (activeSelection) {" in static_text
+        assert "series.push(...buildTradeMarkerSeries(tradesData));" not in static_text
+        assert "attachTradeMarkerHandlers();" not in static_text
+        detail_page = client.get("/strategy/demo_alpha")
+        assert detail_page.status_code == 200
+        assert 'id="detail-view"' in detail_page.get_data(as_text=True)
+        compare_page = client.get("/compare")
+        assert compare_page.status_code == 200
+        assert 'id="compare-view"' in compare_page.get_data(as_text=True)
 
     assert payload["overview"]["total"] == 2
     assert payload["items"][0]["name"] == "demo_alpha"
 
+
+def test_library_summary_prefers_strategy_logic_over_freeform_notes(tmp_path, monkeypatch):
+    project_root = tmp_path / "project"
+    library_root = project_root / "web" / "strategy_library"
+
+    _write_strategy_module(
+        project_root / "strategies" / "builtin" / "demo_logic.py",
+        """
+STRATEGY_META = {
+    "portfolio_num_j": 2,
+    "portfolio_num_i": 2,
+    "use_index_timing": True,
+    "use_board_timing": True,
+}
+""".strip(),
+    )
+
+    _write_library_strategy(
+        library_root,
+        name="demo_logic",
+        module="strategies.builtin.demo_logic",
+        title="Demo Logic",
+        summary="这里是一段不应该出现在卡片上的技术说明",
+        cached_meta=None,
+    )
+
+    monkeypatch.setattr(library, "_project_root", project_root)
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+
+    item = library.get_library_catalog()["items"][0]
+    assert item["summary"] == "买入条件：按策略评分排序后买入前 4 名候选股；卖出条件：出现策略卖出信号后调仓离场；仓位：2*2；风格：综合选股型"
+
+
+def test_api_backtest_run_accepts_per_strategy_date_overrides(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def fake_start_library_backtest(names=None, *, date_overrides=None):
+        captured["names"] = names
+        captured["date_overrides"] = date_overrides
+        return True
+
+    monkeypatch.setattr(server_module, "is_running", lambda: False)
+    monkeypatch.setattr(server_module, "start_library_backtest", fake_start_library_backtest)
+    monkeypatch.setattr(server_module, "get_progress", lambda: {"running": True, "total": 1, "completed": 0, "current": "demo_alpha"})
+
+    with app.test_client() as client:
+        response = client.post(
+            "/api/backtest/run",
+            json={
+                "names": ["demo_alpha"],
+                "date_overrides": {
+                    "demo_alpha": {
+                        "start_time": "2024-02-01",
+                        "end_time": "20240229",
+                    }
+                },
+            },
+        )
+
+    assert response.status_code == 200
+    assert captured == {
+        "names": ["demo_alpha"],
+        "date_overrides": {"demo_alpha": {"start_time": "20240201", "end_time": "20240229"}},
+    }

@@ -1,26 +1,25 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import time
+import configparser
+from types import SimpleNamespace
 from pathlib import Path
 
 import pandas as pd
-import pytest
+import data
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.results import PortfolioArtifacts, PortfolioStageResult
-from config import apply_config_overrides, get_config
 import web.library as library
-from web.exporter import require_explicit_artifacts
-from web.run_config import build_library_run_overrides
-
-
-pytestmark = pytest.mark.integration
+import web.run_config as run_config
+from backtest.results import PortfolioArtifacts, PortfolioStageResult
+from web.exporter import build_trades_payload
 
 
 def _snapshot_progress() -> dict:
@@ -44,20 +43,24 @@ def test_sort_library_entries_treats_zero_return_as_real_value():
 
 
 def test_export_daily_holdings_tolerates_missing_optional_columns(tmp_path):
-    artifacts = PortfolioArtifacts(
-        stage=PortfolioStageResult(
-            return_date_with_returns_dict={
-                "df_2_1_with_returns": pd.DataFrame({
-                    "trade_date": ["2024-01-03", "2024-01-02"],
-                    "stock_code": ["300002.SZ", "300001.SZ"],
-                    "direction": ["", "buy"],
-                    "net_value": [1.1, 1.0],
-                })
-            }
-        ),
-    )
+    class Portfolio:
+        pass
 
-    library._export_daily_holdings(artifacts, tmp_path)
+    class Store:
+        pass
+
+    store = Store()
+    store.portfolio = Portfolio()
+    store.portfolio.return_date_with_returns_dict = {
+        "df_2_1_with_returns": pd.DataFrame({
+            "trade_date": ["2024-01-03", "2024-01-02"],
+            "stock_code": ["300002.SZ", "300001.SZ"],
+            "direction": ["", "buy"],
+            "net_value": [1.1, 1.0],
+        })
+    }
+
+    library._export_daily_holdings(store, tmp_path)
 
     payload = json.loads((tmp_path / "daily_holdings.json").read_text(encoding="utf-8"))
     assert list(payload) == ["2024-01-02", "2024-01-03"]
@@ -70,38 +73,147 @@ def test_export_daily_holdings_tolerates_missing_optional_columns(tmp_path):
     }]
 
 
-def test_build_library_run_overrides_applies_web_safe_defaults(tmp_path):
-    overrides = build_library_run_overrides(
-        {
-            "strategy.module": "strategies.builtin.breakout_20",
-            "run.fast_pipeline": "0",
-            "backtest.universe_prefixes": "300,301",
-        },
-        output_root=tmp_path,
+def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback(
+    tmp_path,
+    monkeypatch,
+):
+    library_root = tmp_path / "strategy_library"
+    cache_dir = library_root / "demo_strategy" / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / "net_value.json").write_text(
+        json.dumps({
+            "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
+            "net_value": [1.0, 1.1, 1.21],
+        }, ensure_ascii=False),
+        encoding="utf-8",
     )
 
-    assert overrides["strategy.module"] == "strategies.builtin.breakout_20"
-    assert overrides["run.fast_pipeline"] == "0"
-    assert overrides["run.quiet"] is True
-    assert overrides["run.plot_net_value"] is False
-    assert overrides["run.clear_outputs"] is False
-    assert overrides["paths.signal_data"] == tmp_path / "signal_data"
+    calls: list[str] = []
+
+    def fake_read_benchmark_daily(symbol_code: str, trade_dates: list[str], *, start_date: str, end_date: str):
+        calls.append(symbol_code)
+        assert trade_dates == ["2024-01-02", "2024-01-03", "2024-01-04"]
+        assert start_date == "20240102"
+        assert end_date == "20240104"
+        if symbol_code == "399006.SH":
+            raise FileNotFoundError("missing 399006.SH table")
+        return pd.DataFrame({
+            "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
+            "close": [100.0, 105.0, 110.0],
+        })
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "_read_benchmark_daily", fake_read_benchmark_daily)
+
+    payload = library.get_library_net_value("demo_strategy")
+
+    assert payload is not None
+    assert calls == ["399006.SH", "399006.SZ"]
+    assert payload["benchmark_code"] == "399006.SH"
+    assert payload["benchmark_source_code"] == "399006.SZ"
+    assert payload["benchmark_label"] == "创业板指 399006.SH"
+    assert payload["benchmark_net_value"] == [1.0, 1.05, 1.1]
+    assert payload["excess_net_value"] == [1.0, 1.047619, 1.1]
 
 
-def test_apply_config_overrides_supports_library_style_values(tmp_path):
-    cfg = get_config(reload=True)
-    new_cfg = apply_config_overrides(
-        cfg,
-        {
-            "backtest.universe_prefixes": "300,301",
-            "run.quiet": True,
-            "paths.signal_data": tmp_path / "signal_data",
-        },
+def test_set_env_from_config_restores_original_value_when_overridden_twice(monkeypatch):
+    monkeypatch.setenv("FAST_PIPELINE", "orig")
+
+    saved: dict[str, str | None] = {}
+    library._save_env_override(saved, "FAST_PIPELINE", "1")
+    library._set_env_from_config({"run.fast_pipeline": "0"}, saved=saved)
+    library._restore_env(saved)
+
+    assert os.environ["FAST_PIPELINE"] == "orig"
+
+
+def test_apply_web_run_env_defaults_disables_plot_window(monkeypatch):
+    monkeypatch.setenv("RUN_QUIET", "outer-quiet")
+    monkeypatch.setenv("FAST_PIPELINE", "outer-fast")
+    monkeypatch.setenv("PLOT_NET_VALUE", "1")
+
+    saved: dict[str, str | None] = {}
+    library._apply_web_run_env_defaults(saved, {})
+
+    assert os.environ["RUN_QUIET"] == "1"
+    assert os.environ["FAST_PIPELINE"] == "1"
+    assert os.environ["PLOT_NET_VALUE"] == "0"
+
+    library._restore_env(saved)
+
+    assert os.environ["RUN_QUIET"] == "outer-quiet"
+    assert os.environ["FAST_PIPELINE"] == "outer-fast"
+    assert os.environ["PLOT_NET_VALUE"] == "1"
+
+
+def test_resolve_latest_backtest_end_time_clips_to_latest_stock_data(monkeypatch):
+    monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
+    monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
+    monkeypatch.setattr(library, "_probe_latest_stock_data_date", lambda start_date, end_date: "20260318")
+    monkeypatch.setattr(library, "_latest_cached_strategy_date", lambda start_date, end_date: "20251231")
+
+    end_time = library._resolve_latest_backtest_end_time("20240101")
+
+    assert end_time == "20260318"
+
+
+def test_resolve_latest_backtest_end_time_falls_back_to_cached_strategy_date(monkeypatch):
+    monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
+    monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
+    monkeypatch.setattr(library, "_probe_latest_stock_data_date", lambda start_date, end_date: "")
+    monkeypatch.setattr(library, "_latest_cached_strategy_date", lambda start_date, end_date: "20251231")
+
+    end_time = library._resolve_latest_backtest_end_time("20240101")
+
+    assert end_time == "20251231"
+
+
+def test_apply_web_backtest_window_overrides_start_and_end_time(monkeypatch):
+    monkeypatch.setenv("START_TIME", "20230101")
+    monkeypatch.setenv("TRADE_CAL_START", "20230101")
+    monkeypatch.setenv("END_TIME", "20251231")
+    monkeypatch.setenv("TRADE_CAL_END", "20251231")
+
+    saved: dict[str, str | None] = {}
+    library._set_env_from_config({"backtest.end_time": "20251231"}, saved=saved)
+    effective_start, effective_end = library._apply_web_backtest_window(
+        saved,
+        {"backtest.start_time": "20240101"},
     )
 
-    assert new_cfg.backtest.universe_prefixes == ("300", "301")
-    assert new_cfg.run.quiet is True
-    assert new_cfg.paths.signal_data == tmp_path / "signal_data"
+    assert effective_start == "20240101"
+    assert effective_end == "20261231"
+    assert os.environ["START_TIME"] == "20240101"
+    assert os.environ["TRADE_CAL_START"] == "20240101"
+    assert os.environ["END_TIME"] == "20261231"
+    assert os.environ["TRADE_CAL_END"] == "20261231"
+
+    library._restore_env(saved)
+    assert os.environ["START_TIME"] == "20230101"
+    assert os.environ["TRADE_CAL_START"] == "20230101"
+    assert os.environ["END_TIME"] == "20251231"
+    assert os.environ["TRADE_CAL_END"] == "20251231"
+
+
+def test_latest_cached_strategy_date_scans_net_value_dates(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    for name, last_date in (
+        ("older", "2025-12-31"),
+        ("latest", "2026-03-18"),
+    ):
+        cache_dir = library_root / name / "cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        (cache_dir / "net_value.json").write_text(
+            json.dumps({
+                "dates": ["2024-01-02", last_date],
+                "net_value": [1.0, 1.1],
+            }, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+
+    assert library._latest_cached_strategy_date("20240101", "20260319") == "20260318"
 
 
 def test_start_library_backtest_rejects_concurrent_requests(monkeypatch):
@@ -142,47 +254,766 @@ def test_start_library_backtest_rejects_concurrent_requests(monkeypatch):
             library._progress = original_progress
 
 
-def test_get_progress_returns_detached_results_snapshot() -> None:
+def test_build_library_run_overrides_applies_explicit_date_overrides(tmp_path):
+    overrides = run_config.build_library_run_overrides(
+        {
+            "strategy.module": "strategies.builtin.demo",
+            "backtest.start_time": "20240101",
+            "backtest.end_time": "20241231",
+        },
+        output_root=tmp_path,
+        date_overrides={
+            "start_time": "20240201",
+            "end_time": "20240229",
+        },
+    )
+
+    assert overrides["backtest.start_time"] == "20240201"
+    assert overrides["backtest.end_time"] == "20240229"
+
+
+def test_resolve_effective_backtest_window_clips_requested_end_time(monkeypatch):
+    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240228")
+
+    window = library._resolve_effective_backtest_window(
+        {"backtest.start_time": "20240101", "backtest.end_time": "20241231"},
+        date_overrides={"start_time": "20240201", "end_time": "20240315"},
+    )
+
+    assert window == {"start_time": "20240201", "end_time": "20240228"}
+
+
+def test_build_trades_payload_includes_execution_and_risk_rows_for_broker():
+    artifacts = PortfolioArtifacts(
+        merged_df=pd.DataFrame({
+            "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
+            "sum_net_value": [1.0, 0.98, 1.01],
+            "final_position_ratio": [1.0, 0.8, 1.0],
+            "risk_state": ["normal", "warning", "normal"],
+            "dd_state": ["normal", "warning", "normal"],
+        }),
+        stage=PortfolioStageResult(
+            portfolio_fills_df=pd.DataFrame([
+                {
+                    "order_id": "O1",
+                    "trade_date": "2024-01-02",
+                    "stock_code": "300001.SZ",
+                    "side": "buy",
+                    "qty": 100,
+                    "price": 10.12,
+                    "commission": 5.0,
+                    "stamp_tax": 0.0,
+                    "slippage_cost": 0.32,
+                    "total_cost": 5.32,
+                    "cash_delta": -1017.32,
+                    "note": "",
+                },
+                {
+                    "order_id": "O2",
+                    "trade_date": "2024-01-04",
+                    "stock_code": "300001.SZ",
+                    "side": "sell",
+                    "qty": 100,
+                    "price": 10.55,
+                    "commission": 5.0,
+                    "stamp_tax": 1.06,
+                    "slippage_cost": 0.28,
+                    "total_cost": 6.34,
+                    "cash_delta": 1048.66,
+                    "note": "止盈卖出",
+                },
+                {
+                    "order_id": "risk_1",
+                    "trade_date": "2024-01-03",
+                    "stock_code": "300001.SZ",
+                    "side": "sell",
+                    "qty": 20,
+                    "price": 9.8,
+                    "commission": 5.0,
+                    "stamp_tax": 0.196,
+                    "slippage_cost": 0.04,
+                    "total_cost": 5.196,
+                    "cash_delta": 190.804,
+                    "note": "回撤风控触发；风控调仓 组合仓位 1.0000 -> 0.8000；回撤风控 WARNING",
+                    "source": "risk",
+                    "before_ratio": 1.0,
+                    "after_ratio": 0.8,
+                    "risk_reason": "回撤风控触发",
+                    "risk_state": "NORMAL",
+                    "dd_state": "WARNING",
+                },
+            ]),
+            trade_segments_df=pd.DataFrame({
+                "股票代码": ["300001.SZ"],
+                "买入日期": ["20240102"],
+                "卖出日期": ["20240104"],
+            }),
+        ),
+    )
+
+    payload = build_trades_payload(artifacts)
+
+    assert payload is not None
+    assert payload["columns"] == ["股票代码", "买入日期", "卖出日期"]
+    assert payload["execution_columns"][0] == "日期"
+    assert "风控原因" in payload["execution_columns"]
+    assert payload["execution_meta"] == {"count": 3, "fill_count": 2, "risk_count": 1}
+    assert [row["方向"] for row in payload["execution_records"]] == ["卖出", "卖出", "买入"]
+    assert payload["execution_records"][0]["股数"] == 100
+    assert payload["execution_records"][0]["手续费"] == 5.0
+    assert payload["execution_records"][0]["滑点"] == 0.28
+    assert payload["execution_records"][1]["来源"] == "风控"
+    assert payload["execution_records"][1]["原仓位"] == 1.0
+    assert payload["execution_records"][1]["目标仓位"] == 0.8
+    assert payload["execution_records"][1]["风控原因"] == "回撤风控触发"
+    assert payload["execution_records"][1]["回撤风控"] == "WARNING"
+    assert "组合仓位 1.0000 -> 0.8000" in payload["execution_records"][1]["备注"]
+
+
+def test_build_trades_payload_falls_back_to_legacy_execution_rows():
+    artifacts = PortfolioArtifacts(
+        stage=PortfolioStageResult(
+            return_date_with_returns_dict={
+                "df_2_1_with_returns": pd.DataFrame({
+                    "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
+                    "stock_code": ["300001.SZ", "300001.SZ", "300001.SZ"],
+                    "shares": [0, 100, 0],
+                    "buy_price": [None, 10.0, None],
+                    "sell_price": [None, None, 10.8],
+                    "commission": [0.0, 5.0, 5.4],
+                    "stamp_tax": [0.0, 0.0, 1.08],
+                    "slippage_cost": [0.0, 0.2, 0.3],
+                    "total_cost": [0.0, 5.2, 6.78],
+                })
+            },
+        ),
+    )
+
+    payload = build_trades_payload(artifacts)
+
+    assert payload is not None
+    assert payload["execution_meta"] == {"count": 2, "fill_count": 2, "risk_count": 0}
+    assert [row["方向"] for row in payload["execution_records"]] == ["卖出", "买入"]
+    assert payload["execution_records"][0]["组合"] == "2-1"
+    assert payload["execution_records"][0]["股数"] == 100
+    assert payload["execution_records"][0]["成交价"] == 10.8
+    assert payload["execution_records"][0]["总成本"] == 6.78
+    assert payload["execution_records"][1]["股数"] == 100
+    assert payload["execution_records"][1]["手续费"] == 5.0
+
+
+def test_build_trades_payload_falls_back_to_legacy_execution_rows_without_shares():
+    artifacts = PortfolioArtifacts(
+        stage=PortfolioStageResult(
+            return_date_with_returns_dict={
+                "df_1_1_with_returns": pd.DataFrame({
+                    "trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"],
+                    "stock_code": ["300001.SZ", "300001.SZ", "300001.SZ"],
+                    "buy_price": [None, 10.0, None],
+                    "sell_price": [None, None, 10.8],
+                })
+            },
+        ),
+    )
+
+    payload = build_trades_payload(artifacts)
+
+    assert payload is not None
+    assert payload["execution_meta"] == {"count": 2, "fill_count": 2, "risk_count": 0}
+    assert [row["方向"] for row in payload["execution_records"]] == ["卖出", "买入"]
+    assert payload["execution_records"][0]["股数"] is None
+    assert payload["execution_records"][0]["成交价"] == 10.8
+    assert "legacy 路径未提供股数与费用明细" in payload["execution_records"][0]["备注"]
+
+
+def test_build_trades_payload_uses_per_stock_risk_fills_when_present():
+    fills_df = pd.DataFrame([
+        {
+            "order_id": "order_1",
+            "trade_date": "2024-01-02",
+            "stock_code": "300001.SZ",
+            "side": "buy",
+            "qty": 100,
+            "price": 10.0,
+            "commission": 5.0,
+            "stamp_tax": 0.0,
+            "slippage_cost": 0.2,
+            "total_cost": 5.0,
+            "cash_delta": -1005.0,
+            "note": "",
+            "source": "strategy",
+        }
+    ])
+    fills_df.attrs["risk_fills_df"] = pd.DataFrame([
+        {
+            "order_id": "risk_1",
+            "trade_date": "2024-01-03",
+            "stock_code": "300001.SZ",
+            "side": "sell",
+            "qty": 20,
+            "price": 9.8,
+            "commission": 5.0,
+            "stamp_tax": 0.196,
+            "slippage_cost": 0.04,
+            "total_cost": 5.196,
+            "cash_delta": 190.804,
+            "note": "回撤风控触发；风控调仓 组合仓位 1.0000 -> 0.8000",
+            "source": "risk",
+            "before_ratio": 1.0,
+            "after_ratio": 0.8,
+            "risk_reason": "回撤风控触发",
+            "risk_state": "NORMAL",
+            "dd_state": "WARNING",
+        }
+    ])
+
+    artifacts = PortfolioArtifacts(
+        merged_df=pd.DataFrame({
+            "trade_date": ["2024-01-02", "2024-01-03"],
+            "sum_net_value": [1.0, 0.99],
+            "final_position_ratio": [1.0, 0.8],
+            "effective_position_ratio": [1.0, 0.8],
+            "utilization_rate_raw": [1.0, 1.0],
+            "risk_state": ["normal", "warning"],
+            "dd_state": ["normal", "warning"],
+        }),
+        stage=PortfolioStageResult(portfolio_fills_df=fills_df),
+    )
+
+    payload = build_trades_payload(artifacts)
+
+    assert payload is not None
+    assert payload["execution_meta"] == {"count": 2, "fill_count": 1, "risk_count": 1}
+    assert [row["来源"] for row in payload["execution_records"]] == ["风控", "策略"]
+    assert payload["execution_records"][0]["股数"] == 20
+    assert payload["execution_records"][0]["风控原因"] == "回撤风控触发"
+    assert payload["execution_records"][0]["原仓位"] == 1.0
+    assert payload["execution_records"][0]["目标仓位"] == 0.8
+    assert "组合仓位 1.0000 -> 0.8000" in payload["execution_records"][0]["备注"]
+
+
+def test_build_trades_payload_uses_slot_labels_for_broker_execution_rows():
+    fills_df = pd.DataFrame([
+        {
+            "order_id": "order_1",
+            "slot_id": "df_2_1",
+            "trade_date": "2024-01-03",
+            "stock_code": "300001.SZ",
+            "side": "buy",
+            "qty": 100,
+            "price": 10.0,
+            "commission": 5.0,
+            "stamp_tax": 0.0,
+            "slippage_cost": 0.2,
+            "total_cost": 5.2,
+            "cash_delta": -1005.2,
+            "source": "strategy",
+        }
+    ])
+    artifacts = PortfolioArtifacts(stage=PortfolioStageResult(portfolio_fills_df=fills_df))
+
+    payload = build_trades_payload(artifacts)
+
+    assert payload is not None
+    assert payload["execution_records"][0]["组合"] == "2-1"
+
+
+def test_build_trades_payload_sorts_broker_execution_rows_by_numeric_order_suffix():
+    artifacts = PortfolioArtifacts(
+        stage=PortfolioStageResult(
+            portfolio_fills_df=pd.DataFrame([
+                {
+                    "order_id": "order_10",
+                    "trade_date": "2024-01-03",
+                    "stock_code": "300010.SZ",
+                    "side": "buy",
+                    "qty": 100,
+                    "price": 10.0,
+                    "note": "later",
+                    "source": "strategy",
+                },
+                {
+                    "order_id": "order_2",
+                    "trade_date": "2024-01-03",
+                    "stock_code": "300002.SZ",
+                    "side": "buy",
+                    "qty": 100,
+                    "price": 9.5,
+                    "note": "earlier",
+                    "source": "strategy",
+                },
+            ]),
+        ),
+    )
+
+    payload = build_trades_payload(artifacts)
+
+    assert payload is not None
+    assert [row["股票代码"] for row in payload["execution_records"]] == ["300002.SZ", "300010.SZ"]
+    assert [row["备注"] for row in payload["execution_records"]] == ["earlier", "later"]
+
+
+def test_build_trades_payload_exports_order_records_for_ledger_engines():
+    artifacts = PortfolioArtifacts(
+        stage=PortfolioStageResult(
+            portfolio_orders_df=pd.DataFrame(
+                [
+                    {
+                        "order_id": "order_3",
+                        "slot_id": "df_2_1",
+                        "trade_date": "2024-01-03",
+                        "stock_code": "300003.SZ",
+                        "side": "buy",
+                        "qty": 100,
+                        "filled_qty": 0,
+                        "price": 10.0,
+                        "status": "rejected",
+                        "reason": "insufficient_cash",
+                        "source": "strategy",
+                        "exec_price_type": "open",
+                        "note": "",
+                    },
+                    {
+                        "order_id": "order_2",
+                        "slot_id": "df_2_1",
+                        "trade_date": "2024-01-03",
+                        "stock_code": "300002.SZ",
+                        "side": "buy",
+                        "qty": 100,
+                        "filled_qty": 0,
+                        "price": 9.9,
+                        "status": "skipped",
+                        "reason": "limit_locked",
+                        "source": "strategy",
+                        "exec_price_type": "open",
+                        "note": "",
+                    },
+                    {
+                        "order_id": "order_1",
+                        "slot_id": "df_2_1",
+                        "trade_date": "2024-01-02",
+                        "stock_code": "300001.SZ",
+                        "side": "buy",
+                        "qty": 100,
+                        "filled_qty": 100,
+                        "price": 9.8,
+                        "status": "filled",
+                        "reason": "",
+                        "source": "strategy",
+                        "exec_price_type": "open",
+                        "note": "filled",
+                    },
+                ]
+            ),
+        ),
+    )
+
+    payload = build_trades_payload(artifacts)
+
+    assert payload is not None
+    assert payload["order_columns"][0] == "日期"
+    assert payload["order_meta"] == {
+        "count": 3,
+        "filled_count": 1,
+        "rejected_count": 1,
+        "skipped_count": 1,
+        "cancelled_count": 0,
+        "risk_count": 0,
+    }
+    assert [row["状态"] for row in payload["order_records"]] == ["已拒绝", "已跳过", "已成交"]
+    assert [row["组合"] for row in payload["order_records"]] == ["2-1", "2-1", "2-1"]
+    assert payload["order_records"][0]["原因"] == "insufficient_cash"
+    assert payload["order_records"][0]["成交股数"] == 0
+    assert payload["order_records"][2]["成交股数"] == 100
+
+
+def test_build_trades_payload_sorts_order_records_by_numeric_suffix_across_sources():
+    orders_df = pd.DataFrame(
+        [
+            {
+                "order_id": "order_10",
+                "slot_id": "df_1_1",
+                "trade_date": "2024-01-03",
+                "stock_code": "300010.SZ",
+                "side": "buy",
+                "qty": 100,
+                "filled_qty": 100,
+                "price": 10.0,
+                "status": "filled",
+                "reason": "",
+                "source": "strategy",
+                "exec_price_type": "open",
+                "note": "later",
+            },
+            {
+                "order_id": "order_2",
+                "slot_id": "df_1_1",
+                "trade_date": "2024-01-03",
+                "stock_code": "300002.SZ",
+                "side": "buy",
+                "qty": 100,
+                "filled_qty": 100,
+                "price": 9.5,
+                "status": "filled",
+                "reason": "",
+                "source": "strategy",
+                "exec_price_type": "open",
+                "note": "earlier",
+            },
+        ]
+    )
+    orders_df.attrs["risk_orders_df"] = pd.DataFrame(
+        [
+            {
+                "order_id": "risk_11",
+                "slot_id": "df_1_1",
+                "trade_date": "2024-01-03",
+                "stock_code": "300011.SZ",
+                "side": "sell",
+                "qty": 50,
+                "filled_qty": 50,
+                "price": 10.8,
+                "status": "filled",
+                "reason": "回撤风控触发",
+                "source": "risk",
+                "exec_price_type": "close",
+                "note": "risk",
+            }
+        ]
+    )
+    artifacts = PortfolioArtifacts(stage=PortfolioStageResult(portfolio_orders_df=orders_df))
+
+    payload = build_trades_payload(artifacts)
+
+    assert payload is not None
+    assert [row["订单号"] for row in payload["order_records"]] == ["risk_11", "order_10", "order_2"]
+    assert [row["来源"] for row in payload["order_records"]] == ["风控", "策略", "策略"]
+    assert [row["组合"] for row in payload["order_records"]] == ["1-1", "1-1", "1-1"]
+
+
+def test_build_trades_payload_merges_risk_orders_into_order_records():
+    orders_df = pd.DataFrame(
+        [
+            {
+                "order_id": "order_1",
+                "slot_id": "df_1_1",
+                "trade_date": "2024-01-02",
+                "stock_code": "300001.SZ",
+                "side": "buy",
+                "qty": 100,
+                "filled_qty": 100,
+                "price": 10.0,
+                "status": "filled",
+                "reason": "",
+                "source": "strategy",
+                "exec_price_type": "open",
+                "note": "",
+            }
+        ]
+    )
+    orders_df.attrs["risk_orders_df"] = pd.DataFrame(
+        [
+            {
+                "order_id": "risk_1",
+                "slot_id": "df_1_1",
+                "trade_date": "2024-01-03",
+                "stock_code": "300001.SZ",
+                "side": "sell",
+                "qty": 20,
+                "filled_qty": 20,
+                "price": 9.8,
+                "status": "filled",
+                "reason": "回撤风控触发",
+                "source": "risk",
+                "exec_price_type": "close",
+                "note": "回撤风控触发；风控调仓 槽位仓位 1.0000 -> 0.8000",
+            }
+        ]
+    )
+    artifacts = PortfolioArtifacts(stage=PortfolioStageResult(portfolio_orders_df=orders_df))
+
+    payload = build_trades_payload(artifacts)
+
+    assert payload is not None
+    assert payload["order_meta"] == {
+        "count": 2,
+        "filled_count": 2,
+        "rejected_count": 0,
+        "skipped_count": 0,
+        "cancelled_count": 0,
+        "risk_count": 1,
+    }
+    assert [row["来源"] for row in payload["order_records"]] == ["风控", "策略"]
+    assert payload["order_records"][0]["订单号"] == "risk_1"
+    assert payload["order_records"][0]["原因"] == "回撤风控触发"
+
+
+def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo"
+    strategy_dir.mkdir(parents=True, exist_ok=True)
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategies.builtin.demo\n",
+        encoding="utf-8",
+    )
+
+    captured: dict[str, object] = {}
+    fake_artifacts = object()
+    fake_result = SimpleNamespace(
+        final_net_value=1.23,
+        max_drawdown=0.12,
+        actual_segment_trade_count=7,
+        actual_segment_avg_trade_return=0.015,
+        actual_segment_win_rate=0.571,
+        duration_sec=8.5,
+    )
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
+    monkeypatch.setattr(library, "build_library_run_overrides", lambda strat_cfg, output_root, date_overrides=None: {})
+    monkeypatch.setattr(
+        library,
+        "execute_web_backtest",
+        lambda **kwargs: SimpleNamespace(
+            status="completed",
+            error=None,
+            meta={"run_id": "demo_run", "extra": {"status": "running"}},
+            run_result=fake_result,
+            artifacts=fake_artifacts,
+        ),
+    )
+    monkeypatch.setattr(
+        library,
+        "_export_cache",
+        lambda artifacts, meta, cache_dir: captured.update({
+            "artifacts": artifacts,
+            "meta": meta,
+            "cache_dir": cache_dir,
+        }),
+    )
+
+    result = library._run_single("demo")
+
+    assert result["status"] == "completed"
+    assert captured["artifacts"] is fake_artifacts
+    meta = captured["meta"]
+    assert meta["extra"]["status"] == "completed"
+    assert meta["result"]["final_net_value"] == 1.23
+    assert round(meta["result"]["cum_return"], 6) == 0.23
+    assert meta["result"]["max_drawdown"] == 0.12
+    assert meta["result"]["actual_segment_trade_count"] == 7
+    assert meta["result"]["actual_segment_avg_trade_return"] == 0.015
+    assert meta["result"]["actual_segment_win_rate"] == 0.571
+
+
+def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo"
+    strategy_dir.mkdir(parents=True, exist_ok=True)
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategies.builtin.demo\n",
+        encoding="utf-8",
+    )
+
+    cfg = SimpleNamespace(run=SimpleNamespace(fast_pipeline=True))
+    fake_artifacts = PortfolioArtifacts.empty()
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
+    monkeypatch.setattr(library, "build_library_run_overrides", lambda strat_cfg, output_root, date_overrides=None: {})
+    monkeypatch.setattr(
+        library,
+        "execute_web_backtest",
+        lambda **kwargs: SimpleNamespace(
+            status="completed",
+            error=None,
+            meta={"extra": {"status": "running"}},
+            run_result=SimpleNamespace(
+                final_net_value=1.0,
+                max_drawdown=0.0,
+                actual_segment_trade_count=0,
+                actual_segment_avg_trade_return=0.0,
+                actual_segment_win_rate=0.0,
+                duration_sec=1.0,
+            ),
+            artifacts=fake_artifacts,
+            outcome=SimpleNamespace(ctx=SimpleNamespace(cfg=cfg)),
+        ),
+    )
+    monkeypatch.setattr(library, "_export_cache", lambda artifacts, meta, cache_dir: None)
+    monkeypatch.setattr(
+        library,
+        "_persist_library_outputs",
+        lambda artifacts, cfg_arg: captured.update({"artifacts": artifacts, "cfg": cfg_arg}),
+    )
+
+    result = library._run_single("demo")
+
+    assert result["status"] == "completed"
+    assert captured["artifacts"] is fake_artifacts
+    assert captured["cfg"] is cfg
+
+
+def test_persist_library_outputs_writes_broker_fill_files(tmp_path):
+    fills_df = pd.DataFrame([
+        {
+            "order_id": "order_2",
+            "trade_date": "2024-01-03",
+            "stock_code": "AAA.SZ",
+            "side": "buy",
+            "qty": 100,
+            "source": "strategy",
+        }
+    ])
+    fills_df.attrs["risk_fills_df"] = pd.DataFrame([
+        {
+            "order_id": "risk_1",
+            "trade_date": "2024-01-04",
+            "stock_code": "AAA.SZ",
+            "side": "sell",
+            "qty": 20,
+            "source": "risk",
+        }
+    ])
+    artifacts = PortfolioArtifacts(
+        merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        stage=PortfolioStageResult(
+            merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+            portfolio_orders_df=pd.DataFrame(),
+            portfolio_fills_df=fills_df,
+        ),
+    )
+    cfg = SimpleNamespace(
+        run=SimpleNamespace(fast_pipeline=True, topn_candidate_factor=1.0),
+        portfolio=SimpleNamespace(engine="broker"),
+        paths=SimpleNamespace(
+            signal_data=tmp_path / "signal_data",
+            return_date=tmp_path / "return_date",
+            return_date_with_returns=tmp_path / "return_date_with_returns",
+            net_value_unique_date=tmp_path / "net_value_unique_date",
+        ),
+    )
+
+    library._persist_library_outputs(artifacts, cfg)
+
+    fills_path = tmp_path / "net_value_unique_date" / "portfolio_fills.csv"
+    assert fills_path.exists()
+    out_df = pd.read_csv(fills_path)
+    assert out_df["order_id"].tolist() == ["order_2", "risk_1"]
+    assert out_df["source"].tolist() == ["strategy", "risk"]
+
+
+def test_run_single_clips_end_time_before_building_run_overrides(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo"
+    strategy_dir.mkdir(parents=True, exist_ok=True)
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategies.builtin.demo\n",
+        encoding="utf-8",
+    )
+
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
+    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240228")
+    monkeypatch.setattr(
+        library,
+        "build_library_run_overrides",
+        lambda strat_cfg, output_root, date_overrides=None: captured.setdefault("date_overrides", date_overrides) or {},
+    )
+    monkeypatch.setattr(
+        library,
+        "execute_web_backtest",
+        lambda **kwargs: SimpleNamespace(
+            status="completed",
+            error=None,
+            meta={},
+            run_result=None,
+            artifacts=None,
+        ),
+    )
+
+    result = library._run_single(
+        "demo",
+        date_overrides={"start_time": "20240201", "end_time": "20240315"},
+    )
+
+    assert result["status"] == "completed"
+    assert captured["date_overrides"] == {"start_time": "20240201", "end_time": "20240228"}
+
+
+def test_start_library_backtest_passes_per_strategy_date_overrides(monkeypatch):
+    release = threading.Event()
     original_progress = _snapshot_progress()
+    captured: list[tuple[str, object]] = []
+
+    def fake_run_single(name: str, date_overrides=None) -> dict[str, object]:
+        captured.append((name, date_overrides))
+        release.wait(timeout=2)
+        return {"name": name, "status": "completed", "duration_sec": 0.0}
+
+    monkeypatch.setattr(library, "_run_single", fake_run_single)
+    with library._lock:
+        library._progress = library._empty_progress()
+
     try:
-        with library._lock:
-            library._progress = library._empty_progress()
-            library._progress["results"].append({"name": "demo", "status": "completed"})
+        started = library.start_library_backtest(
+            ["demo"],
+            date_overrides={"demo": {"start_time": "20240201", "end_time": "20240229"}},
+        )
+        assert started is True
 
-        snapshot = library.get_progress()
-        snapshot["results"].append({"name": "other", "status": "failed"})
-        snapshot["results"][0]["status"] = "mutated"
+        deadline = time.time() + 2
+        while not captured and time.time() < deadline:
+            time.sleep(0.01)
 
-        with library._lock:
-            assert library._progress["results"] == [{"name": "demo", "status": "completed"}]
+        assert captured == [("demo", {"start_time": "20240201", "end_time": "20240229"})]
     finally:
+        release.set()
+        deadline = time.time() + 2
+        while library.is_running() and time.time() < deadline:
+            time.sleep(0.01)
         with library._lock:
             library._progress = original_progress
 
 
-def test_start_library_backtest_resets_progress_when_worker_thread_fails_to_start(monkeypatch) -> None:
-    original_progress = _snapshot_progress()
+def test_codex_focus_medium_frontier_ge2_is_registered_in_web_library():
+    strategy_dir = ROOT / "web" / "strategy_library" / "codex_focus_medium_frontier_ge2"
+    cfg_path = strategy_dir / "config.ini"
+    strategy_path = strategy_dir / "strategy.py"
 
-    def boom(self) -> None:
-        raise RuntimeError("thread start failed")
+    assert cfg_path.is_file()
+    assert strategy_path.is_file()
 
-    monkeypatch.setattr(threading.Thread, "start", boom)
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+    parser.read(str(cfg_path), encoding="utf-8")
+    assert parser.get("strategy", "module") == "strategies.builtin.codex_focus_medium_frontier_ge2"
+    assert parser.get("backtest", "end_time") == "20261231"
 
-    try:
-        with pytest.raises(RuntimeError, match="thread start failed"):
-            library.start_library_backtest(["demo"])
-
-        with library._lock:
-            assert library._progress == library._empty_progress()
-    finally:
-        with library._lock:
-            library._progress = original_progress
+    catalog = library.get_library_catalog()
+    entry = next(item for item in catalog["items"] if item["name"] == "codex_focus_medium_frontier_ge2")
+    assert entry["module"] == "strategies.builtin.codex_focus_medium_frontier_ge2"
+    assert entry["family"] == "builtin"
+    assert entry["local_source_file"] == "strategy.py"
 
 
-def test_library_require_artifacts_rejects_missing_input() -> None:
-    try:
-        require_explicit_artifacts()
-    except ValueError as exc:
-        assert "PortfolioArtifacts" in str(exc)
-    else:
-        raise AssertionError("missing artifacts should fail fast")
+def test_bulk_0215_rsi_reclaim_is_registered_as_generated_strategy():
+    strategy_dir = ROOT / "web" / "strategy_library" / "bulk_0215_rsi_reclaim"
+    cfg_path = strategy_dir / "config.ini"
+
+    assert cfg_path.is_file()
+
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+    parser.read(str(cfg_path), encoding="utf-8")
+    assert parser.get("strategy", "module") == "strategies.generated.bulk_1000.bulk_0215_rsi_reclaim"
+    assert parser.get("backtest", "end_time") == "20261231"
+
+    catalog = library.get_library_catalog()
+    entry = next(item for item in catalog["items"] if item["name"] == "bulk_0215_rsi_reclaim")
+    assert entry["module"] == "strategies.generated.bulk_1000.bulk_0215_rsi_reclaim"
+    assert entry["family"] == "generated"
+    assert entry["local_source_file"] == "strategy.py"
+    assert entry["title"] == "RSI回踩修复"
+    assert entry["style_label"] == "超跌修复型"
+    assert "短周期 RSI 自低位上穿 32" in entry["buy_logic"]

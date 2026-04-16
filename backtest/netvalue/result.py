@@ -17,6 +17,8 @@ class NetValueMergeResult:
     risk_control_summary_df: pd.DataFrame | None = None
     risk_control_events_df: pd.DataFrame | None = None
     cost_summary_df: pd.DataFrame | None = None
+    portfolio_orders_df: pd.DataFrame | None = None
+    portfolio_fills_df: pd.DataFrame | None = None
 
 
 __all__ = ["NetValueMergeResult"]

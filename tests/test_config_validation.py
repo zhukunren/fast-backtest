@@ -131,5 +131,20 @@ def test_validate_config_rejects_removed_builtin_group_modes():
     _assert_contains(errors, "portfolio.diversify_group_by no longer supports")
 
 
+def test_validate_config_accepts_slot_broker_engine():
+    cfg = _make_cfg()
+    cfg.portfolio.engine = "slot_broker"
+    cfg.portfolio.empty_reentry_mode = "fill_all"
+    cfg.portfolio.slot_assignment_mode = "fixed"
+    cfg.portfolio.group_cap_fallback = "relax"
+    cfg.portfolio.max_per_group_per_day = 0
+    cfg.portfolio.initial_capital = 1000000
+    cfg.portfolio.cash_buffer_pct = 0.0
+    cfg.portfolio.max_gross_exposure = 1.0
+    cfg.portfolio.max_single_position_pct = 1.0
+    errors, _warnings = validate_config(cfg)
+    assert not any("portfolio.engine invalid" in str(item) for item in errors)
+
+
 if __name__ == "__main__":
     main()
