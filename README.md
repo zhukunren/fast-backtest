@@ -30,13 +30,13 @@
 - 包级 API 已切到懒加载：`backtest.allocation` / `backtest.netvalue` / `backtest.evaluation` 保留公开导出名，但纯包导入不再提前装载重子模块
 - `core` 公共边界也已瘦身：`import core` 与 `import core.schema` 都保持轻量；`core.schema` 只保留 attrs / sort contract / `SignalSchema`，DataFrame 规范化入口统一迁到 `core.dataframe_schema`
 - 单票 / 批量 / 指标热路径已拆成 orchestration + helper：`engine_one_stock_*`、`engine_batch_*`、`engine_metrics_*` 负责承接数据读取、worker 生命周期、trade/equity/stats fastpath 等细节
-- 交易成本、涨跌停/停牌/成交量约束（`legacy` / `slot` / `broker`）
+- 交易成本、涨跌停/停牌/成交量约束（`legacy` / `slot` / `slot_broker` / `broker`）
 - 策略元信息驱动：`sort_spec`、指数/板块择时、组合维度、净值/回撤风控
 - 板块择时语义已收口：`require_board_member=False` 仅表示“显式 `board_index_codes` 集合的日级开关”；`use_board_timing=True` 且 `require_board_member=False` 时必须显式配置 `board_index_codes`，且全部板块构建失败会直接中断，不再静默放行
 - 策略目录分层已固定：`strategies/builtin/` 为生产基线，`strategies/generated/` 为待验真策略，`strategies/validated/` 为已通过协议验真的策略
 - TopN 前置信号预检（涨停/停牌，板块化涨跌停幅）与候补截取（`topn_candidate_factor`）
-- 引擎语义：`legacy`=无现金账户（收益率法，成本按费率近似扣减），`slot`=槽位现金管理，`broker`=组合现金池+订单撮合
-- `legacy`/`slot` 路线同样执行停牌/涨跌停约束，并按候补顺序递补，无法成交则留空；`broker` 路线也会读取候补信号并按优先级下单
+- 引擎语义：`legacy`=无现金账户（收益率法，成本按费率近似扣减），`slot`=槽位现金管理，`slot_broker`=槽位资金语义 + 券商账单式订单/成交流水，`broker`=组合现金池+订单撮合
+- `legacy`/`slot`/`slot_broker` 路线同样执行停牌/涨跌停约束，并按候补顺序递补，无法成交则留空；`broker` 路线也会读取候补信号并按优先级下单
 - 离线 smoke 测试（运行时自动生成本地样例数据）；AI（Qwen/OpenAI/Codex 兼容）生成策略可直接回测
 - 独立因子研究子系统：模板因子、静态/安全校验、RankIC/ICIR/分组收益评估、注册表、桥接接口与离线 CLI
 - 研究策略、参数搜索与批量扫描脚本已从 `data/` 拆出到 `research/`
@@ -111,12 +111,17 @@ python tools/benchmark_ai_models.py `
 - 运行模式：`[run] run_mode=curve|assess|single`（`signal` 作为 `single` 别名）
 - `single` 模式可直接对指数代码（如 `000300.SH`）回测；若 `stock_data` 无对应表，会自动回退读取 `index_data`
 - 股票池过滤：`universe_prefixes`，`exclude_bj`，`exclude_st`
-- 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`
+- 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`。其中 `signal_close` 正常情况下按卖出信号日收盘价成交；若当日因停牌/无量/跌停封死等约束无法卖出，`legacy`/`slot`/`slot_broker` 与 `broker` 当前统一顺延为后续可成交交易日按开盘价补卖。`next_open` 买入若某只候选在执行日因停牌/无量、涨停封死或成交量约束无法成交，`broker` 会继续按当日候补顺序补下一只，和 `legacy`/`slot`/`slot_broker` 的同日补位口径保持一致；失败买单不会顺延到后续交易日重试
 - 管道：`FAST_PIPELINE`，`allow_missing_stock_data`（缺行情是否允许跳过），`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_topn_trade_segments_report`（额外生成 TopN 交易段报告），`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）；`profile_timing=1` 时阶段耗时也会挂到 `PortfolioRunResult.stage_timings_sec`
 - Pydantic 校验：默认关闭；当前默认这样设计是为了不给常规回测与批量运行增加启动/校验成本。建议只在数据接入排查、离线审计、CI 守卫或问题复现时显式打开；`core.schema` 为轻量契约层，`core.dataframe_schema` 承接 `normalize_*`；只有 `pydantic_validate=1` 且实际进入 `maybe_validate_*()` 时才会按需加载 `core.models` / `pydantic`
 - 信号预检：`precheck_tradable_topn`（默认 0），`topn_candidate_factor`（候补倍数，默认 1.0），`require_next_bar`（默认 1，缺 next_bar/行情视为不可成交并过滤）
-- 组合：`[portfolio] engine=legacy|slot|broker`，`empty_reentry_mode=fill_all|staggered`（仅 `legacy/slot`，控制全空仓后 TopN 恢复时是一次性补满还是按滚动层级逐日重启），`slot_assignment_mode=fixed|round_robin`（仅 `legacy/slot`，控制同日多个空槽位先拿 TopN 的顺序），`enable_group_diversify=0|1`（仅 `legacy/slot`，同日候选分散总开关），`diversify_group_by=<signal列名>` + `max_per_group_per_day` + `group_cap_fallback=relax|strict`（仅 `legacy/slot`，仅在总开关开启时生效，例如 `cluster_id`；当填 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动补列），`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
-- allocator 与 broker 现共享同一套组合信号预处理口径，候补合并与窗口末日 `next_open` 过滤保持一致。
+- 组合：`[portfolio] engine=legacy|slot|slot_broker|broker`，`empty_reentry_mode=fill_all|staggered`（仅 `legacy`/`slot`/`slot_broker`，控制全空仓后 TopN 恢复时是一次性补满还是按滚动层级逐日重启），`slot_assignment_mode=fixed|round_robin`（仅 `legacy`/`slot`/`slot_broker`，控制同日多个空槽位先拿 TopN 的顺序），`enable_group_diversify=0|1`（仅 `legacy`/`slot`/`slot_broker`，同日候选分散总开关），`diversify_group_by=<signal列名>` + `max_per_group_per_day` + `group_cap_fallback=relax|strict`（仅 `legacy`/`slot`/`slot_broker`，仅在总开关开启时生效，例如 `cluster_id`；当填 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动补列），`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
+- allocator 与 broker 现共享同一套组合信号预处理口径，候补合并、同日 `next_open` 补位顺序与窗口末日过滤保持一致。
+- `position_size_method=score_weighted` 当前只在 `broker` 组合账户中生效；`legacy`/`slot`/`slot_broker` 仍按等槽位资金拆分口径运行，不会按 score 动态分配组合资金。
+- `slot_broker` 复用 `slot` 的槽位分配与现金口径，但会额外输出券商账单式 `portfolio_orders.csv` / `portfolio_fills.csv`；其中 `portfolio_orders.csv` 会在写盘时合并策略订单与 attrs 中的 synthetic `risk_orders_df`，现可显式区分 `filled/skipped/rejected`，并额外暴露 `source=risk` 的风控订单；`portfolio_fills.csv` 会合并策略成交与 synthetic risk fills。
+- 资金语义区别：`legacy`/`slot`/`slot_broker` 把 `max_positions` 当作槽位数，每个槽位是独立的等资金桶/子曲线；`broker` 只有一个全局现金池，`max_positions` 表示组合最多同时持有多少只股票，所谓“空位”就是当日卖出执行后剩余的可持仓名额，而不是预先锁死给某个槽位的一笔资金。
+- `max_single_position_pct` 现已同时约束 `slot` / `slot_broker` 的实际买入预算：口径会先按隐含槽位数折算成“单槽位权益可滚动的仓位上限比例”，因此槽位盈利后可继续滚动复利，但单票仍不会超过当前槽位权益允许的比例上限。
+- 例子：初始资金 `1000000`、`max_positions=2` 时，`legacy`/`slot`/`slot_broker` 默认仍是两槽位各 `500000`；`broker` 在 `position_size_method=equal` 下通常也是近似各半，但在 `position_size_method=score_weighted` 且两只候选 score 为 `9:1` 时，会按同一个全局账户把资金分成约 `900000:100000`，因此净值结果可能明显不同于 `legacy`/`slot`/`slot_broker`。
 - 成本/约束：`[transaction_cost] enable`，`[trade_constraints] enable_no_trade_day/enable_limit/enable_volume_limit`；涨跌停幅可不填，默认主板 ±10%，科/创 ±19.8%，北交所 ±29.8%，ST ±4.9%，可用环境变量 `TC_LIMIT_UP_PCT/TC_LIMIT_DOWN_PCT` 覆写
 - 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`n_jobs` / `batch_size`
 - AI：`[ai] provider=qwen|openai|codex`，`model`，`api_key/base_url/output_dir`，`candidates_per_iter`，`candidate_gen_workers`

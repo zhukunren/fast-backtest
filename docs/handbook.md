@@ -128,7 +128,7 @@ docs/                    # 项目文档
 -> `run_signal_pipeline()`
 -> `build_all_trade_segments()`（可选；由 `run.build_topn_trade_segments_report` 控制）
 -> `_run_portfolio_stage()`
--> `build_trade_segments()` + `merge_net_value_result_from_trading_dfs()`（legacy/slot）
+-> `build_trade_segments()` + `merge_net_value_result_from_trading_dfs()`（legacy/slot/slot_broker）
 或 `broker/runner.py:run_broker_portfolio()`（broker）
 
 说明：`_run_signal_pipeline()` 会在 runner 层统一把 `trade_days` 规范化为 `pd.DatetimeIndex`，后续组合分配、broker 和评估阶段直接复用该契约。
@@ -137,7 +137,7 @@ docs/                    # 项目文档
 
 `_run_signal_pipeline(compute_metrics_override=False)`
 -> `_run_portfolio_stage()`
--> `_build_assess_summary_from_segments()`（legacy/slot）
+-> `_build_assess_summary_from_segments()`（legacy/slot/slot_broker）
 或 `_build_assess_summary_from_broker()`（broker）
 
 ### 3.3 `single`
@@ -203,12 +203,26 @@ docs/                    # 项目文档
 - AI 生成参数位于 `[ai]`
 - 回测诊断与多起始点稳健性参数位于独立的 `[diagnostics]`
 - 因子研究参数位于独立的 `[factors]`
-- `[portfolio].slot_assignment_mode` 控制 `legacy/slot` 在同日多个可开仓槽位时的 TopN 分配顺序：`fixed` 保持固定槽位顺序，`round_robin` 按有信号的交易日轮转首槽位。
-- `[portfolio].enable_group_diversify` 是 `legacy/slot` 的同日候选分散总开关：`0` 关闭，`1` 开启。
-- `[portfolio].diversify_group_by` + `max_per_group_per_day` + `group_cap_fallback` 控制 `legacy/slot` 的同日候选轻量分散，且仅在 `enable_group_diversify=1` 时生效：`diversify_group_by` 必须是 `signal_df` / `merged_signals_candidates` 中的自定义列名，例如 `cluster_id`。当配置为 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动映射补列。`strict` 表示达到组内上限后宁可留空也不放宽，`relax` 表示先按分组限额分散，不够槽位时再回补同组候选。
-- allocator 与 broker 现共享 `backtest/portfolio_signals.py` 的组合信号预处理，统一候补合并、排序与窗口末日 `next_open` 过滤口径。
+- `[portfolio].slot_assignment_mode` 控制 `legacy`/`slot`/`slot_broker` 在同日多个可开仓槽位时的 TopN 分配顺序：`fixed` 保持固定槽位顺序，`round_robin` 按有信号的交易日轮转首槽位。
+- `[portfolio].enable_group_diversify` 是 `legacy`/`slot`/`slot_broker` 的同日候选分散总开关：`0` 关闭，`1` 开启。
+- `[portfolio].diversify_group_by` + `max_per_group_per_day` + `group_cap_fallback` 控制 `legacy`/`slot`/`slot_broker` 的同日候选轻量分散，且仅在 `enable_group_diversify=1` 时生效：`diversify_group_by` 必须是 `signal_df` / `merged_signals_candidates` 中的自定义列名，例如 `cluster_id`。当配置为 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动映射补列。`strict` 表示达到组内上限后宁可留空也不放宽，`relax` 表示先按分组限额分散，不够槽位时再回补同组候选。
+- allocator 与 broker 现共享 `backtest/portfolio_signals.py` 的组合信号预处理，统一候补合并、排序、同日 `next_open` 补位顺序与窗口末日过滤口径。
+- `exec_sell_timing=signal_close` 的卖出语义现统一为：正常情况下按卖出信号日收盘价成交；若当天因停牌/无量/跌停封死或成交量约束无法卖出，`legacy`/`slot`/`slot_broker` 与 `broker` 都会保留 `signal_close` 的触发来源，但顺延为后续首个可成交交易日按开盘价补卖。
+- `exec_buy_timing=next_open` 的买入语义现补齐为：若某只候选在执行日因停牌/无量、涨停封死或成交量约束无法成交，`broker` 会继续按当日候补顺序补下一只，和 `legacy`/`slot`/`slot_broker` 的同日补位口径保持一致；失败买单不会顺延到后续交易日重试。
+- `[portfolio].position_size_method=score_weighted` 当前仅影响 `broker` 组合账户；`legacy`/`slot`/`slot_broker` 仍保持等槽位资金拆分，并在净值合并阶段按槽位等权平均，因此高分候选不会像 broker 那样自动获得更高资金占比。
+- `[portfolio].engine=slot_broker` 时，净值与仓位口径继续复用 `slot`，但会额外输出组合级 `portfolio_orders_df` / `portfolio_fills_df`；其中 `portfolio_orders_df` 现可显式区分 `filled/skipped/rejected` 与对应 `reason`，并会通过 `risk_orders_df` attrs 合并 synthetic 风控订单；fills 也会把策略成交与 synthetic risk fills 通过 `risk_fills_df` attrs 统一暴露给 stage output。
 - `core.schema` 现只保留轻量契约；`core.dataframe_schema` 承接 `normalize_*` DataFrame 规范化逻辑。
 - `pydantic_validate=1` 时才会真正按需导入 `core.models` / `pydantic` 并执行记录级抽样校验；默认关闭时不会为启动链引入这部分成本。
+
+### 组合资金语义补充
+
+- `legacy/slot/slot_broker`：`max_positions` 的核心语义是“槽位数”。每个槽位都像一个独立的等资金桶/子曲线，同日出现多个买点时，本质上是在给空槽位分配候选；因此即使某只股票分数更高，当前也不会因为 `score_weighted` 自动占用更多组合资金。
+- `broker`：`max_positions` 的核心语义是“全局账户最多可同时持有多少只股票”。账户里只有一套现金和权益，所谓“空位”指的是当日卖出执行完成后，距离 `max_positions` 还剩多少个可持仓名额，并不是给每个 symbol 预留一份固定现金。
+- `slot_broker`：在资金语义上仍属于 slot-like engine；与 `slot` 的区别只在于它会额外沉淀槽位级 `orders/fills`，并把风控减仓/加仓同时写成 synthetic risk fills / risk orders。当前 `orders` 已能表达 `filled/skipped/rejected`，Web 订单流水里也能看到 `source=risk` 的风控订单，更适合需要“像券商账单”的场景。
+- `max_single_position_pct`：`slot` / `slot_broker` 现也会在实际下单预算阶段生效，但不再冻结成“按组合总初始资金换算的固定绝对值”；系统会先按隐含槽位数折算成单槽位权益的滚动上限比例，因此盈利槽位后续仍可继续放大仓位，同时保持组合级单票约束不失效。
+- 候补顺序：四条路线现在共用同一套组合候选预处理口径；在 `exec_buy_timing=next_open` 下，如果当日某只候选因为停牌、无量、涨停封死或成交量约束买失败，`broker` 会像 `legacy`/`slot`/`slot_broker` 一样继续尝试当日后续候补，但不会把这张失败买单顺延到后续交易日。
+- 资金分配影响：这也是为什么 slot-like 路线与 `broker` 的 TopN 名单即使已经对齐，最终净值仍可能明显不同。前者看起来更像“等权槽位组合”，后者看起来更像“一个真实组合账户按预算下单”。
+- 例子：初始资金 `1000000`、`max_positions=2`、同日仅有两只候选时，`legacy`/`slot`/`slot_broker` 默认仍会理解成两个槽位各 `500000`。`broker` 在 `position_size_method=equal` 时通常也是近似各半；但如果 `position_size_method=score_weighted` 且两只股票 score 为 `9:1`，则 `broker` 会把同一账户中的预算分成约 `900000:100000`，而 slot-like 路线仍是 `500000:500000`。
 
 统一获取方式：
 

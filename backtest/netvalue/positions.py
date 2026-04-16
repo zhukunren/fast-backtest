@@ -155,10 +155,24 @@ def _prepare_trade_frame(df: pd.DataFrame, *, date_col: str = COL_TRADE_DATE) ->
             return out
         if not isinstance(out.index, pd.RangeIndex):
             return out.reset_index(drop=True)
-        return out
+        return _clip_trailing_price_nan_rows(out)
     if not isinstance(out.index, pd.RangeIndex):
-        return out.reset_index(drop=True)
-    return out
+        return _clip_trailing_price_nan_rows(out.reset_index(drop=True))
+    return _clip_trailing_price_nan_rows(out)
+
+
+def _clip_trailing_price_nan_rows(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty or "open" not in df.columns or "close" not in df.columns:
+        return df
+    open_valid = pd.to_numeric(df["open"], errors="coerce").notna()
+    close_valid = pd.to_numeric(df["close"], errors="coerce").notna()
+    price_valid = open_valid | close_valid
+    if not bool(price_valid.any()):
+        return df
+    last_valid_pos = int(np.flatnonzero(price_valid.to_numpy(dtype=bool, copy=False))[-1])
+    if last_valid_pos >= len(df) - 1:
+        return df
+    return df.iloc[: last_valid_pos + 1].reset_index(drop=True)
 
 
 def _build_entry_exit_from_direction(
@@ -224,6 +238,33 @@ def _require_portfolio_fraction(value: object, *, name: str) -> float:
     if not (0.0 < pct <= 1.0):
         raise ConfigurationError(f"{name}={pct} 非法，必须在 (0, 1] 区间内。")
     return pct
+
+
+def _resolve_slot_like_single_position_ratio(
+    *,
+    initial_capital: float,
+    portfolio_initial_capital: float | None,
+    max_single_position_pct: float,
+) -> float:
+    """Translate portfolio-level cap into a slot-level rolling cap ratio.
+
+    Slot-like engines execute each slot with its own cash bucket. To keep
+    `max_single_position_pct` aligned with legacy's rolling-slot semantics,
+    rescale the ratio by the implicit slot count so the effective position cap
+    can grow with the slot equity instead of freezing at an absolute amount.
+    """
+    slot_capital = float(initial_capital)
+    total_capital = float(portfolio_initial_capital if portfolio_initial_capital is not None else initial_capital)
+    if not np.isfinite(slot_capital) or slot_capital <= 0:
+        return float(max_single_position_pct)
+    if not np.isfinite(total_capital) or total_capital <= 0:
+        return float(max_single_position_pct)
+    slot_count = total_capital / slot_capital
+    rounded_slot_count = round(slot_count)
+    if np.isclose(slot_count, rounded_slot_count, rtol=0.0, atol=1e-9):
+        slot_count = float(rounded_slot_count)
+    slot_count = max(float(slot_count), 1.0)
+    return min(float(max_single_position_pct) * slot_count, 1.0)
 
 
 def _apply_trade_return_cost_approx(
@@ -348,6 +389,9 @@ def _simulate_cash_execution(
     low_arr: np.ndarray,
     close_arr: np.ndarray,
     vol_arr: np.ndarray | None,
+    trade_date_arr: np.ndarray | None,
+    stock_code_arr: np.ndarray | None,
+    stock_name_arr: np.ndarray | None,
     entry: np.ndarray,
     exit_: np.ndarray,
     initial_capital: float,
@@ -360,15 +404,15 @@ def _simulate_cash_execution(
     cons,
     cfg,
     tc,
-    stock_code_val: str | None,
-    stock_name_val: str | None,
     cost_enabled: bool,
+    max_single_position_ratio: float | None = None,
     collect_arrays: bool = True,
 ) -> dict:
     n = len(open_arr)
     cash = float(initial_capital)
     shares = 0
     pending_sell = False
+    pending_sell_price_type = "open" if str(sell_timing).lower() == "next_open" else "close"
 
     shares_arr = np.zeros(n, dtype=int) if collect_arrays else None
     cash_arr = np.zeros(n, dtype="float64") if collect_arrays else None
@@ -379,6 +423,8 @@ def _simulate_cash_execution(
     slippage_arr = np.zeros(n, dtype="float64") if collect_arrays else None
     total_cost_arr = np.zeros(n, dtype="float64") if collect_arrays else None
     trade_return_arr = np.full(n, np.nan, dtype="float64") if collect_arrays else None
+    fill_events: list[dict[str, object]] = [] if collect_arrays else []
+    order_events: list[dict[str, object]] = [] if collect_arrays else []
 
     prev_close_np = np.empty(n, dtype="float64")
     if n > 0:
@@ -389,14 +435,126 @@ def _simulate_cash_execution(
     buy_timing = str(buy_timing).strip().lower() or "next_open"
     cycle_buy_cash = 0.0
     cycle_sell_cash = 0.0
+    fill_event_seq = 0
+    order_event_seq = 0
     max_gross_exposure = _require_portfolio_fraction(
         getattr(cfg.portfolio, "max_gross_exposure", 1.0),
         name="portfolio.max_gross_exposure",
     )
+    single_position_cap_ratio = None if max_single_position_ratio is None else float(max_single_position_ratio)
+
+    def _cap_budget_for_single_position(*, budget: float, equity_est: float, invested: float) -> float:
+        if single_position_cap_ratio is None:
+            return budget
+        max_position_value = max(equity_est * single_position_cap_ratio, 0.0)
+        remaining_single_cap = max(max_position_value - invested, 0.0)
+        return min(budget, remaining_single_cap)
+
+    def _resolve_text(arr: np.ndarray | None, idx: int) -> str:
+        if arr is None or idx < 0 or idx >= len(arr):
+            return ""
+        val = arr[idx]
+        if val is None:
+            return ""
+        text = str(val).strip()
+        if not text or text.lower() == "nan":
+            return ""
+        return text
+
+    def _append_fill_event(
+        *,
+        idx: int,
+        side: str,
+        qty: int,
+        exec_price: float,
+        commission: float,
+        stamp_tax: float,
+        slippage_cost: float,
+        total_cost: float,
+        cash_before: float,
+        cash_after: float,
+        shares_before: int,
+        shares_after: int,
+        exec_price_type: str,
+        note: str = "",
+    ) -> None:
+        nonlocal fill_event_seq
+        if not collect_arrays or qty <= 0:
+            return
+        fill_event_seq += 1
+        cash_delta = float(cash_after) - float(cash_before)
+        fill_events.append(
+            {
+                "_slot_event_seq": int(fill_event_seq),
+                "trade_date": _resolve_text(trade_date_arr, idx),
+                "stock_code": _resolve_text(stock_code_arr, idx),
+                "stock_name": _resolve_text(stock_name_arr, idx),
+                "side": str(side),
+                "qty": int(qty),
+                "price": float(exec_price),
+                "commission": float(commission),
+                "stamp_tax": float(stamp_tax),
+                "slippage_cost": float(slippage_cost),
+                "total_cost": float(total_cost),
+                "cash_delta": float(cash_delta),
+                "cash_before": float(cash_before),
+                "cash_after": float(cash_after),
+                "shares_before": int(shares_before),
+                "shares_after": int(shares_after),
+                "exec_price_type": str(exec_price_type),
+                "source": "strategy",
+                "note": str(note or ""),
+            }
+        )
+
+    def _append_order_event(
+        *,
+        idx: int,
+        side: str,
+        qty: int,
+        filled_qty: int,
+        price: float,
+        status: str,
+        reason: str,
+        cash_before: float,
+        cash_after: float,
+        shares_before: int,
+        shares_after: int,
+        exec_price_type: str,
+        note: str = "",
+    ) -> None:
+        nonlocal order_event_seq
+        if not collect_arrays:
+            return
+        order_event_seq += 1
+        order_events.append(
+            {
+                "_slot_event_seq": int(order_event_seq),
+                "trade_date": _resolve_text(trade_date_arr, idx),
+                "stock_code": _resolve_text(stock_code_arr, idx),
+                "stock_name": _resolve_text(stock_name_arr, idx),
+                "side": str(side),
+                "qty": int(max(qty, 0)),
+                "filled_qty": int(max(filled_qty, 0)),
+                "price": float(price),
+                "status": str(status),
+                "reason": str(reason or ""),
+                "cash_before": float(cash_before),
+                "cash_after": float(cash_after),
+                "shares_before": int(shares_before),
+                "shares_after": int(shares_after),
+                "exec_price_type": str(exec_price_type),
+                "source": "strategy",
+                "note": str(note or ""),
+            }
+        )
 
     for i in range(n):
+        row_stock_code_val = _resolve_text(stock_code_arr, i) or None
+        row_stock_name_val = _resolve_text(stock_name_arr, i) or None
         if shares <= 0 and pending_sell:
             pending_sell = False
+            pending_sell_price_type = "open" if str(sell_timing).lower() == "next_open" else "close"
 
         prev_pos = 1 if shares > 0 else 0
         e = entry[i]
@@ -427,6 +585,24 @@ def _simulate_cash_execution(
             volume = vol_arr[i] if vol_arr is not None else None
             _pc = prev_close_np[i]
             prev_close = None if (np.isnan(_pc) if isinstance(_pc, float) else False) else _pc
+            buy_price_type = "close" if buy_timing == "signal_close" else "open"
+            raw_buy_price = close_price if buy_timing == "signal_close" else open_price
+            buy_exec_price = apply_slippage(raw_buy_price, "buy", tc.slippage_bps if cost_enabled else 0.0)
+            close_i = close_arr[i]
+            equity_est = cash + shares * close_i
+            target_total = equity_est * max_gross_exposure
+            invested = shares * close_i
+            remaining_target = max(target_total - invested, 0.0)
+            budget = min(cash * (1 - cash_buffer_pct), remaining_target)
+            budget = _cap_budget_for_single_position(
+                budget=budget,
+                equity_est=equity_est,
+                invested=invested,
+            )
+            requested_buy_qty = 0
+            if budget > 0 and buy_exec_price > 0:
+                requested_buy_qty = int(budget // buy_exec_price)
+                requested_buy_qty = (requested_buy_qty // lot_size) * lot_size
             if cons.enable_no_trade_day and is_no_trade_day(
                 open_price=open_price,
                 high_price=high_price,
@@ -434,6 +610,20 @@ def _simulate_cash_execution(
                 close_price=close_price,
                 volume=volume,
             ):
+                _append_order_event(
+                    idx=i,
+                    side="buy",
+                    qty=requested_buy_qty,
+                    filled_qty=0,
+                    price=buy_exec_price,
+                    status="skipped",
+                    reason="no_trade_day",
+                    cash_before=float(cash),
+                    cash_after=float(cash),
+                    shares_before=int(shares),
+                    shares_after=int(shares),
+                    exec_price_type=buy_price_type,
+                )
                 buy_exec = False
             elif cons.enable_limit and is_limit_locked(
                 open_price=open_price,
@@ -444,9 +634,23 @@ def _simulate_cash_execution(
                 limit_up_pct=cons.limit_up_pct,
                 limit_down_pct=cons.limit_down_pct,
                 side="buy",
-                stock_code=stock_code_val,
-                stock_name=stock_name_val,
+                stock_code=row_stock_code_val,
+                stock_name=row_stock_name_val,
             ):
+                _append_order_event(
+                    idx=i,
+                    side="buy",
+                    qty=requested_buy_qty,
+                    filled_qty=0,
+                    price=buy_exec_price,
+                    status="skipped",
+                    reason="limit_locked",
+                    cash_before=float(cash),
+                    cash_after=float(cash),
+                    shares_before=int(shares),
+                    shares_after=int(shares),
+                    exec_price_type=buy_price_type,
+                )
                 buy_exec = False
 
         if buy_exec:
@@ -461,11 +665,17 @@ def _simulate_cash_execution(
             invested = shares * close_i
             remaining_target = max(target_total - invested, 0.0)
             budget = min(cash * (1 - cash_buffer_pct), remaining_target)
+            budget = _cap_budget_for_single_position(
+                budget=budget,
+                equity_est=equity_est,
+                invested=invested,
+            )
             if budget > 0 and exec_price > 0:
                 qty = int(budget // exec_price)
                 qty = (qty // lot_size) * lot_size
             else:
                 qty = 0
+            requested_qty = int(max(qty, 0))
             if cons.enable_volume_limit and vol_arr is not None:
                 max_qty = max_trade_qty(
                     volume=vol_arr[i],
@@ -474,8 +684,41 @@ def _simulate_cash_execution(
                 )
                 if max_qty > 0:
                     qty = min(qty, max_qty)
+                else:
+                    qty = 0
+            if requested_qty > 0 and qty <= 0 and cons.enable_volume_limit and vol_arr is not None:
+                _append_order_event(
+                    idx=i,
+                    side="buy",
+                    qty=requested_qty,
+                    filled_qty=0,
+                    price=exec_price,
+                    status="skipped",
+                    reason="volume_limit",
+                    cash_before=float(cash),
+                    cash_after=float(cash),
+                    shares_before=int(shares),
+                    shares_after=int(shares),
+                    exec_price_type="close" if buy_timing == "signal_close" else "open",
+                )
+            elif requested_qty <= 0:
+                _append_order_event(
+                    idx=i,
+                    side="buy",
+                    qty=0,
+                    filled_qty=0,
+                    price=exec_price,
+                    status="skipped",
+                    reason="below_lot_size" if budget > 0 and exec_price > 0 else "qty<=0",
+                    cash_before=float(cash),
+                    cash_after=float(cash),
+                    shares_before=int(shares),
+                    shares_after=int(shares),
+                    exec_price_type="close" if buy_timing == "signal_close" else "open",
+                )
 
             if qty > 0:
+                requested_qty = int(qty)
                 notional, slippage_cost, commission, stamp_tax, total_cost = _calc_order_costs(
                     qty=qty,
                     exec_price=exec_price,
@@ -497,7 +740,24 @@ def _simulate_cash_execution(
                         cost_enabled=cost_enabled,
                     )
                     needed = notional + total_cost if qty > 0 else 0.0
+                elif needed > cash:
+                    _append_order_event(
+                        idx=i,
+                        side="buy",
+                        qty=requested_qty,
+                        filled_qty=0,
+                        price=exec_price,
+                        status="rejected",
+                        reason="insufficient_cash",
+                        cash_before=float(cash),
+                        cash_after=float(cash),
+                        shares_before=int(shares),
+                        shares_after=int(shares),
+                        exec_price_type="close" if buy_timing == "signal_close" else "open",
+                    )
                 if needed > 0 and needed <= cash and qty > 0:
+                    cash_before = float(cash)
+                    shares_before = int(shares)
                     if shares <= 0:
                         cycle_buy_cash = 0.0
                         cycle_sell_cash = 0.0
@@ -510,10 +770,55 @@ def _simulate_cash_execution(
                         stamp_arr[i] = stamp_tax
                         slippage_arr[i] = slippage_cost
                         total_cost_arr[i] = total_cost
+                    _append_fill_event(
+                        idx=i,
+                        side="buy",
+                        qty=qty,
+                        exec_price=exec_price,
+                        commission=commission,
+                        stamp_tax=stamp_tax,
+                        slippage_cost=slippage_cost,
+                        total_cost=total_cost,
+                        cash_before=cash_before,
+                        cash_after=float(cash),
+                        shares_before=shares_before,
+                        shares_after=int(shares),
+                        exec_price_type="close" if buy_timing == "signal_close" else "open",
+                    )
+                    _append_order_event(
+                        idx=i,
+                        side="buy",
+                        qty=requested_qty,
+                        filled_qty=int(qty),
+                        price=exec_price,
+                        status="filled",
+                        reason="partial_fill" if int(qty) < requested_qty else "",
+                        cash_before=cash_before,
+                        cash_after=float(cash),
+                        shares_before=shares_before,
+                        shares_after=int(shares),
+                        exec_price_type="close" if buy_timing == "signal_close" else "open",
+                    )
                     buy_filled = True
+                elif requested_qty > 0 and allow_partial_fill and qty <= 0:
+                    _append_order_event(
+                        idx=i,
+                        side="buy",
+                        qty=requested_qty,
+                        filled_qty=0,
+                        price=exec_price,
+                        status="rejected",
+                        reason="insufficient_cash",
+                        cash_before=float(cash),
+                        cash_after=float(cash),
+                        shares_before=int(shares),
+                        shares_after=int(shares),
+                        exec_price_type="close" if buy_timing == "signal_close" else "open",
+                    )
 
         if buy_filled and pending_sell_on_buy:
             pending_sell = True
+            pending_sell_price_type = "open"
 
         if sell_exec and shares > 0:
             open_price = open_arr[i]
@@ -523,6 +828,12 @@ def _simulate_cash_execution(
             volume = vol_arr[i] if vol_arr is not None else None
             _pc = prev_close_np[i]
             prev_close = None if (np.isnan(_pc) if isinstance(_pc, float) else False) else _pc
+            sell_price_type = (
+                pending_sell_price_type
+                if pending_sell
+                else ("open" if str(sell_timing).lower() == "next_open" else "close")
+            )
+            sell_price_raw = open_price if sell_price_type == "open" else close_price
             if cons.enable_no_trade_day and is_no_trade_day(
                 open_price=open_price,
                 high_price=high_price,
@@ -530,8 +841,23 @@ def _simulate_cash_execution(
                 close_price=close_price,
                 volume=volume,
             ):
+                _append_order_event(
+                    idx=i,
+                    side="sell",
+                    qty=int(shares),
+                    filled_qty=0,
+                    price=float(sell_price_raw),
+                    status="skipped",
+                    reason="no_trade_day",
+                    cash_before=float(cash),
+                    cash_after=float(cash),
+                    shares_before=int(shares),
+                    shares_after=int(shares),
+                    exec_price_type=sell_price_type,
+                )
                 sell_exec = False
                 pending_sell = True
+                pending_sell_price_type = "open"
             elif cons.enable_limit and is_limit_locked(
                 open_price=open_price,
                 high_price=high_price,
@@ -541,16 +867,37 @@ def _simulate_cash_execution(
                 limit_up_pct=cons.limit_up_pct,
                 limit_down_pct=cons.limit_down_pct,
                 side="sell",
-                stock_code=stock_code_val,
-                stock_name=stock_name_val,
+                stock_code=row_stock_code_val,
+                stock_name=row_stock_name_val,
             ):
+                _append_order_event(
+                    idx=i,
+                    side="sell",
+                    qty=int(shares),
+                    filled_qty=0,
+                    price=float(sell_price_raw),
+                    status="skipped",
+                    reason="limit_locked",
+                    cash_before=float(cash),
+                    cash_after=float(cash),
+                    shares_before=int(shares),
+                    shares_after=int(shares),
+                    exec_price_type=sell_price_type,
+                )
                 sell_exec = False
                 pending_sell = True
+                pending_sell_price_type = "open"
 
         if sell_exec and shares > 0:
-            exit_price_raw = open_arr[i] if str(sell_timing).lower() == "next_open" else close_arr[i]
+            exit_price_type = (
+                pending_sell_price_type
+                if pending_sell
+                else ("open" if str(sell_timing).lower() == "next_open" else "close")
+            )
+            exit_price_raw = open_arr[i] if exit_price_type == "open" else close_arr[i]
             exec_price = apply_slippage(exit_price_raw, "sell", tc.slippage_bps if cost_enabled else 0.0)
             qty_to_sell = shares
+            requested_qty = int(shares)
             if cons.enable_volume_limit and vol_arr is not None:
                 max_qty = max_trade_qty(
                     volume=vol_arr[i],
@@ -562,9 +909,26 @@ def _simulate_cash_execution(
                 else:
                     qty_to_sell = 0
             if qty_to_sell <= 0:
+                _append_order_event(
+                    idx=i,
+                    side="sell",
+                    qty=requested_qty,
+                    filled_qty=0,
+                    price=exec_price,
+                    status="skipped",
+                    reason="volume_limit",
+                    cash_before=float(cash),
+                    cash_after=float(cash),
+                    shares_before=int(shares),
+                    shares_after=int(shares),
+                    exec_price_type=exit_price_type,
+                )
                 pending_sell = True
+                pending_sell_price_type = "open"
                 sell_exec = False
             if sell_exec and qty_to_sell > 0:
+                cash_before = float(cash)
+                shares_before = int(shares)
                 notional, slippage_cost, commission, stamp_tax, total_cost = _calc_order_costs(
                     qty=qty_to_sell,
                     exec_price=exec_price,
@@ -582,7 +946,39 @@ def _simulate_cash_execution(
                     slippage_arr[i] = slippage_arr[i] + slippage_cost
                     total_cost_arr[i] = total_cost_arr[i] + total_cost
                 shares -= qty_to_sell
+                _append_fill_event(
+                    idx=i,
+                    side="sell",
+                    qty=qty_to_sell,
+                    exec_price=exec_price,
+                    commission=commission,
+                    stamp_tax=stamp_tax,
+                    slippage_cost=slippage_cost,
+                    total_cost=total_cost,
+                    cash_before=cash_before,
+                    cash_after=float(cash),
+                    shares_before=shares_before,
+                    shares_after=int(shares),
+                    exec_price_type=exit_price_type,
+                )
+                _append_order_event(
+                    idx=i,
+                    side="sell",
+                    qty=requested_qty,
+                    filled_qty=int(qty_to_sell),
+                    price=exec_price,
+                    status="filled",
+                    reason="partial_fill" if int(qty_to_sell) < requested_qty else "",
+                    cash_before=cash_before,
+                    cash_after=float(cash),
+                    shares_before=shares_before,
+                    shares_after=int(shares),
+                    exec_price_type=exit_price_type,
+                )
                 pending_sell = shares > 0
+                pending_sell_price_type = "open" if pending_sell else (
+                    "open" if str(sell_timing).lower() == "next_open" else "close"
+                )
                 if shares <= 0 and cycle_buy_cash > FLOAT_TOLERANCE:
                     if collect_arrays:
                         trade_return_arr[i] = cycle_sell_cash / cycle_buy_cash - 1.0
@@ -597,6 +993,8 @@ def _simulate_cash_execution(
         exit_price_raw = close_arr[-1]
         exec_price = apply_slippage(exit_price_raw, "sell", tc.slippage_bps if cost_enabled else 0.0)
         qty_to_sell = shares
+        cash_before = float(cash)
+        shares_before = int(shares)
         notional, slippage_cost, commission, stamp_tax, total_cost = _calc_order_costs(
             qty=qty_to_sell,
             exec_price=exec_price,
@@ -608,6 +1006,37 @@ def _simulate_cash_execution(
         cash += notional - total_cost
         cycle_sell_cash += notional - total_cost
         shares = 0
+        _append_fill_event(
+            idx=n - 1,
+            side="sell",
+            qty=qty_to_sell,
+            exec_price=exec_price,
+            commission=commission,
+            stamp_tax=stamp_tax,
+            slippage_cost=slippage_cost,
+            total_cost=total_cost,
+            cash_before=cash_before,
+            cash_after=float(cash),
+            shares_before=shares_before,
+            shares_after=0,
+            exec_price_type="close",
+            note="forced_window_close",
+        )
+        _append_order_event(
+            idx=n - 1,
+            side="sell",
+            qty=qty_to_sell,
+            filled_qty=qty_to_sell,
+            price=exec_price,
+            status="filled",
+            reason="forced_window_close",
+            cash_before=cash_before,
+            cash_after=float(cash),
+            shares_before=shares_before,
+            shares_after=0,
+            exec_price_type="close",
+            note="forced_window_close",
+        )
         if collect_arrays:
             sell_price[-1] = exec_price
             commission_arr[-1] = commission_arr[-1] + commission
@@ -633,6 +1062,8 @@ def _simulate_cash_execution(
             "slippage_cost": slippage_arr,
             "total_cost": total_cost_arr,
             "trade_return": trade_return_arr,
+            "fill_events": fill_events,
+            "order_events": order_events,
         }
 
     final_equity = cash + (shares * close_arr[-1] if n > 0 else 0.0)
@@ -891,6 +1322,7 @@ def add_position_and_returns_cash(
     df: pd.DataFrame,
     *,
     initial_capital: float,
+    portfolio_initial_capital: float | None = None,
     allow_intraday: bool | None = None,
     execution_policy=None,
     cfg=None,
@@ -902,27 +1334,37 @@ def add_position_and_returns_cash(
         raise ConfigurationError("add_position_and_returns_cash 需要显式传入 cfg。")
     tc = get_tc(cfg)
     df = _prepare_trade_frame(df, date_col="trade_date")
-    stock_code_val = None
-    stock_name_val = None
-    if "stock_code" in df.columns and not df["stock_code"].empty:
-        stock_code_val = str(df["stock_code"].iloc[0]).strip()
-    if "stock_name" in df.columns and not df["stock_name"].empty:
-        stock_name_val = str(df["stock_name"].iloc[0]).strip()
     policy = execution_policy
     if policy is None:
         raise ConfigurationError("execution_policy 不能为空：请显式传入 execution_policy。")
     if allow_intraday is None:
         allow_intraday = bool(policy.allow_intraday)
     buy_timing = _normalize_buy_timing(policy)
-    _require_portfolio_fraction(
+    max_single_position_pct = _require_portfolio_fraction(
         getattr(cfg.portfolio, "max_single_position_pct", 1.0),
         name="portfolio.max_single_position_pct",
+    )
+    max_single_position_ratio = _resolve_slot_like_single_position_ratio(
+        initial_capital=float(initial_capital),
+        portfolio_initial_capital=portfolio_initial_capital,
+        max_single_position_pct=max_single_position_pct,
     )
 
     open_arr = pd.to_numeric(df["open"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
     close_arr = pd.to_numeric(df["close"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
     high_arr = pd.to_numeric(df["high"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
     low_arr = pd.to_numeric(df["low"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
+    trade_date_arr = pd.to_datetime(df["trade_date"], errors="raise").dt.normalize().dt.strftime("%Y-%m-%d").to_numpy(copy=False)
+    stock_code_arr = (
+        df["stock_code"].astype(str).str.strip().to_numpy(copy=False)
+        if "stock_code" in df.columns
+        else None
+    )
+    stock_name_arr = (
+        df["stock_name"].astype(str).str.strip().to_numpy(copy=False)
+        if "stock_name" in df.columns
+        else None
+    )
     vol_arr = None
     if "volume" in df.columns:
         vol_arr = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
@@ -966,6 +1408,9 @@ def add_position_and_returns_cash(
         low_arr=low_arr,
         close_arr=close_arr,
         vol_arr=vol_arr,
+        trade_date_arr=trade_date_arr,
+        stock_code_arr=stock_code_arr,
+        stock_name_arr=stock_name_arr,
         entry=entry,
         exit_=exit_,
         initial_capital=initial_capital,
@@ -978,9 +1423,8 @@ def add_position_and_returns_cash(
         cons=cons,
         cfg=cfg,
         tc=tc,
-        stock_code_val=stock_code_val,
-        stock_name_val=stock_name_val,
         cost_enabled=cost_enabled,
+        max_single_position_ratio=max_single_position_ratio,
         collect_arrays=True,
     )
 
@@ -1010,6 +1454,14 @@ def add_position_and_returns_cash(
     buy_exec = pd.Series(~np.isnan(sim["buy_price"]), index=df.index)
     sell_exec = pd.Series(~np.isnan(sim["sell_price"]), index=df.index)
     df["trade_return"] = sim["trade_return"]
+    slot_fills_df = pd.DataFrame(sim.get("fill_events", []))
+    if not slot_fills_df.empty:
+        slot_fills_df["trade_date"] = pd.to_datetime(slot_fills_df["trade_date"], errors="raise").dt.normalize()
+    df.attrs["slot_fills_df"] = slot_fills_df
+    slot_orders_df = pd.DataFrame(sim.get("order_events", []))
+    if not slot_orders_df.empty:
+        slot_orders_df["trade_date"] = pd.to_datetime(slot_orders_df["trade_date"], errors="raise").dt.normalize()
+    df.attrs["slot_orders_df"] = slot_orders_df
 
     if cost_enabled:
         pre_run = _simulate_cash_execution(
@@ -1018,6 +1470,9 @@ def add_position_and_returns_cash(
             low_arr=low_arr,
             close_arr=close_arr,
             vol_arr=vol_arr,
+            trade_date_arr=trade_date_arr,
+            stock_code_arr=stock_code_arr,
+            stock_name_arr=stock_name_arr,
             entry=entry,
             exit_=exit_,
             initial_capital=initial_capital,
@@ -1030,9 +1485,8 @@ def add_position_and_returns_cash(
             cons=cons,
             cfg=cfg,
             tc=tc,
-            stock_code_val=stock_code_val,
-            stock_name_val=stock_name_val,
             cost_enabled=False,
+            max_single_position_ratio=max_single_position_ratio,
             collect_arrays=False,
         )
         pre_nv = float(pre_run.get("final_equity", 0.0)) / init_cap if init_cap else np.nan
