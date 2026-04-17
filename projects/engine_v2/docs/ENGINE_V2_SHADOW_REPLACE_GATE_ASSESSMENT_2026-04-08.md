@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 102-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 104-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -29,9 +29,9 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 102`
+- `case_count = 104`
 - `expected_parity = 50`
-- `intentional_divergence = 52`
+- `intentional_divergence = 54`
 
 ### 2.1 parity 已覆盖
 
@@ -122,6 +122,8 @@
 - legacy trade_function exact-order settlement-lag runtime divergence + final convergence
 - legacy trade_function exact-order FOK insufficient-depth expiry
 - legacy trade_function exact-order later-bar GTC resting-limit cross
+- legacy trade_function exact-order buy-side limit IOC ask-side expiry
+- legacy trade_function exact-order sell-side limit DAY bid-side expiry
 - legacy trade_function adapter-generated same-day proceeds settlement-lag runtime divergence + final convergence
 - legacy trade_function adapter-generated same-day proceeds partial-reuse settlement-mix runtime divergence + final convergence
 - legacy trade_function adapter-generated same-day proceeds partial-reuse mixed-source reentry divergence + final convergence
@@ -171,6 +173,7 @@
 - shared adapter-generated signal path 现也已开始具备 exact-order benign parity surface 证据：同一条 exact-order hint bridge 现在不只会把 pending-bucket-order / settled-cash-precedence / settlement-runtime / mixed-source reentry / run-end carry 这类 blind spot 稳定投影出来，也已能在 same-day proceeds round-trip base case 上继续保持 `expected_parity + match`，因此 exact-order bridge 不再只是“只会暴露 divergence 的桥”，也开始证明“不会把 benign surface 误伤成伪 diff 的桥”。
 - shared adapter-generated signal path 现也已进一步把 exact-order benign parity surface 推进到 rank-competition candidate-filter 边界：当 raw frame 仍保留 loser candidate rows 时，policy-generated exact-order hint bridge 现在会先清空原始 signal hints，再只注入 materialized winner order stream，因此 real legacy `trade_function(df)` exact-order rank-competition slice 也已稳定冻结为“只成交 AAA、不泄漏 BBB”的 `expected_parity + match`，这说明 exact-order bridge 已不只对 same-day proceeds benign，也对 policy-resolved candidate filtering benign。
 - shared adapter-generated signal path 现也已开始具备 exact-order minimum order-intent runtime fidelity：policy-generated exact-order case 在 materialize 后再反向注入 legacy hint frame 时，`requested_order_type / requested_time_in_force / requested_limit_price` 也会继续落回 runtime，因此 real legacy `trade_function(df)` exact-order `FOK` 与 resting `GTC` branch 已不再只证明 `requested_quantity / requested_order_sequence` continuity，也开始证明 exact-order hint bridge 不会把 order-intent runtime 降级回默认 market/DAY。
+- shared adapter-generated signal path 现也已把 exact-order minimum order-intent runtime fidelity 继续推进到 side-specific limit-marketability runtime fidelity：同一条 policy-generated exact-order hint bridge 现在不仅保留 keyword-level `limit / ioc / day` intent，也会继续把 buy-side `limit + IOC` ask-side expiry 与 sell-side `limit + DAY` bid-side expiry 投影到 runtime，因此 real legacy `trade_function(df)` exact-order path 已能稳定冻结 `ioc_expired + reference_price_source = ask_price` 与 `limit_not_reached + reference_price_source = bid_price`，而不会在 hint bridge 上退化回 legacy open-price fill。
 
 因此 current shadow diff 已经不再停留在 summary/curve-only，而是具备最小 broker-fact + control-runtime 级比较能力。
 
@@ -263,6 +266,8 @@
 77. 一个真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入驱动的 exact-order rank-competition round-trip parity slice，如果 raw frame 仍保留同日 AAA/BBB 两个 buy candidate rows、但 policy-generated exact-order hints 只 materialize winner AAA stream，V1 与 V2 是否仍都会在 `signal_count = 2`、`requested_quantity_count = 2`、`requested_order_sequence_count = 2`、`fills = [AAA.SZ, AAA.SZ]` 与 `comparison_type = expected_parity` 上继续保持一致，而不会把 loser BBB candidate 泄漏回 runtime
 78. 一个真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入驱动的 exact-order FOK insufficient-depth divergence slice，如果 policy-generated exact-order stream 不只回灌 `requested_quantity / requested_order_sequence`，也继续回灌 `requested_order_type = market` 与 `requested_time_in_force = fok`，V1 与 V2 是否仍会分别稳定落到 legacy fill 与 `fok_expired` / `max_fillable_quantity = 4.0` 的 intentional divergence，而不是在 exact-order hint bridge 上退化回普通 `DAY` 路径
 79. 一个真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入驱动的 exact-order limit GTC later-bar cross divergence slice，如果 policy-generated exact-order stream 继续回灌 `requested_order_type = limit`、`requested_time_in_force = gtc` 与 `requested_limit_price = 10.0`，V1 与 V2 是否仍会分别稳定落到 legacy same-bar fill 与 V2 `trade_date = 2024-01-04` / `is_resting_order = True` / `execution_attempt_count = 2` 的 intentional divergence，而不是在 exact-order hint bridge 上把 resting limit intent 丢失掉
+80. 一个真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入驱动的 exact-order buy-side `limit + IOC` not-marketable divergence slice，如果 policy-generated exact-order stream 继续回灌 `requested_order_type = limit`、`requested_time_in_force = ioc` 与 `requested_limit_price = 10.0`，V1 与 V2 是否仍会分别稳定落到 legacy next-open fill 与 V2 `ioc_expired` / `reference_price_source = ask_price` / `observed_price = 10.5` 的 intentional divergence，而不是在 exact-order hint bridge 上把 ask-side marketability branch 丢失掉
+81. 一个真实 legacy `trade_function(df)` -> `LegacySignalAdapter` 输入驱动的 exact-order sell-side `limit + DAY` not-marketable divergence slice，如果 policy-generated exact-order stream 继续回灌 `requested_order_type = limit`、`requested_time_in_force = day` 与 `requested_limit_price = 10.0`，V1 与 V2 是否仍会分别稳定落到 legacy same-bar exit 与 V2 `limit_not_reached` / `reference_price_source = bid_price` / `observed_price = 9.5` 的 intentional divergence，而不是在 exact-order hint bridge 上把 bid-side marketability branch 丢失掉
 
 ### 3.2 还不能回答
 
