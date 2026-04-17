@@ -244,6 +244,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence(),
+        "legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity": _case_legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence(),
@@ -4054,6 +4055,15 @@ def _build_legacy_trade_function_shadow_frame(frame: pd.DataFrame) -> pd.DataFra
     return trade_function_frame
 
 
+def _build_blank_legacy_trade_function_shadow_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    trade_function_frame = frame.copy()
+    trade_function_frame["legacy_direction_hint"] = ""
+    trade_function_frame["legacy_score_hint"] = 0.0
+    trade_function_frame["direction"] = ""
+    trade_function_frame["score"] = 0.0
+    return trade_function_frame
+
+
 def _build_shadow_materialized_orders(
     case: ShadowCase,
     *,
@@ -4083,8 +4093,13 @@ def _inject_order_hints_into_legacy_trade_function_frame(
     *,
     frame: pd.DataFrame,
     orders: Sequence[Order],
+    preserve_original_signal_hints: bool = True,
 ) -> pd.DataFrame:
-    trade_function_frame = _build_legacy_trade_function_shadow_frame(frame)
+    trade_function_frame = (
+        _build_legacy_trade_function_shadow_frame(frame)
+        if preserve_original_signal_hints
+        else _build_blank_legacy_trade_function_shadow_frame(frame)
+    )
     trade_function_frame["legacy_order_sequence_hint"] = pd.NA
     trade_function_frame["legacy_requested_quantity_hint"] = pd.NA
     trade_function_frame["legacy_order_type_hint"] = pd.NA
@@ -4139,6 +4154,7 @@ def _build_policy_generated_exact_order_legacy_trade_function_shadow_frame(base_
     return _inject_order_hints_into_legacy_trade_function_frame(
         frame=base_case.frame,
         orders=_build_shadow_materialized_orders(base_case, portfolio_policy_mode="top_n_equal_weight"),
+        preserve_original_signal_hints=False,
     )
 
 
@@ -5089,6 +5105,22 @@ def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_round_tr
             "without depending on TopNEqualWeightPortfolioPolicy sizing."
         ),
         portfolio_shape="multi_symbol_exact_order_rotation",
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_rank_competition_round_trip_parity()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity",
+        title="Legacy next-open trade-function exact-order rank-competition round-trip parity",
+        description=(
+            "A real legacy trade_function path emits the policy-resolved exact order stream through quantity and "
+            "order-sequence hints while the raw frame still retains the losing BBB candidate rows, so the shared "
+            "bridge should preserve only the winner AAA round-trip without leaking the loser candidate back into "
+            "runtime."
+        ),
+        portfolio_shape="multi_symbol_exact_order_rank_competition",
     )
 
 

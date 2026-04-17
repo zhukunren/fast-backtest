@@ -1926,6 +1926,9 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 - 同样的边界现在也继续延伸到了 exact-order benign parity surface：
   - exact-order same-day proceeds round-trip parity 仍由 V2 侧 real legacy adapter path 验证 `requested_quantity / requested_order_sequence` 注入后的 same-day proceeds reuse base case 不会漂移
   - V1 侧仍只根据 signal hints materialize fixed orders，因此 benign exact-order slice 也不会重新掺入 `top_n` sizing 或 policy-generated funding noise
+- 同样的边界现在也继续延伸到了 exact-order rank-competition candidate filtering：
+  - exact-order rank-competition round-trip parity 仍由 V2 侧 real legacy adapter path 验证 raw frame 即使保留 loser candidate rows，也只会 materialize winner AAA order stream
+  - V1 侧仍只根据 signal hints materialize fixed orders，而不会把 BBB 之类未选中 candidate 重新带回 runtime，因此 benign candidate-filter slice 也不会重新掺入 raw-frame signal leakage noise
 
 
 81. **fixed shadow legacy trade_function exact-order parity surface follow-up（本轮完成）**
@@ -1943,3 +1946,23 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - exact-order same-day proceeds parity: `v2_result.summary.end_equity = 1200.0`
    - repo-local fixed shadow harness 这轮继续复用 policy-generated materialize -> legacy hint injection helper 与 `fixed_orders_from_signal_hints` V1 bridge，说明现有 exact-order hint bridge 已不再只适合 pending-bucket-order / settled-cash-precedence / settlement-runtime / mixed-source reentry / run-end carry 这类 divergence，也能承接更贴近同一家族的 benign parity base case
    - 这轮进一步说明：只冻结 exact-order blind spot 仍然不够；如果 replace-gate 不把 exact-order same-day proceeds round-trip 这条 benign surface 也冻结下来，就会把“exact-order bridge 本身不会制造伪 diff”误当成已经覆盖
+
+
+82. **fixed shadow legacy trade_function exact-order rank-competition parity follow-up（本轮完成）**
+   - fixed shadow cases 现已从 99 个扩到 100 个，新增：
+     - `legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity`
+   - 新 case 现会稳定冻结：
+     - exact-order rank-competition parity: `input_summary.signal_input_mode = legacy_trade_function`
+     - exact-order rank-competition parity: `input_summary.raw_signal_count = 0`
+     - exact-order rank-competition parity: `input_summary.signal_count = 2`
+     - exact-order rank-competition parity: `input_summary.requested_quantity_count = 2`
+     - exact-order rank-competition parity: `input_summary.requested_order_sequence_count = 2`
+     - exact-order rank-competition parity: `input_summary.portfolio_policy_mode = signal_passthrough`
+     - exact-order rank-competition parity: `input_summary.v1_bridge_mode = fixed_orders_from_signal_hints`
+     - exact-order rank-competition parity: `v1_result.fills = [AAA buy, AAA sell]`
+     - exact-order rank-competition parity: `v2_result.fills = [AAA buy, AAA sell]`
+     - exact-order rank-competition parity: `comparison_type = expected_parity`
+   - repo-local fixed shadow harness 这轮对 exact-order hint bridge 做了一个最小但关键的边界收口：
+     - policy-generated exact-order path 现在会先清空 raw frame 原始 signal hints，再只注入 materialized winner order stream
+     - 因此 rank-competition 场景里即使 raw frame 仍残留 BBB candidate rows，也不会再被 shared hint bridge 误泄漏回 runtime
+   - 这轮进一步说明：只冻结 exact-order same-day proceeds benign parity 仍然不够；如果 replace-gate 不把 exact-order rank-competition 这条 candidate-filter benign surface 也冻结下来，就会把“exact-order bridge 不会误泄漏未选中候选行”误当成已经覆盖
