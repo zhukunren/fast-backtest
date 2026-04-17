@@ -1,6 +1,6 @@
 # Engine V2 Shadow Legacy Trade-Function Exact-Order Rank-Competition Parity Plan
 
-**文档状态**: active
+**文档状态**: completed
 **创建日期**: 2026-04-17
 **适用范围**: `projects/engine_v2/`
 **关联阶段**: `Phase 3` supporting line（fixed shadow replace-gate evidence 扩充）
@@ -205,9 +205,10 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 ## 9. 进度记录
 
 - [x] 2026-04-17：制定本轮实施计划，明确 exact-order bridge 当前虽已覆盖 one-path benign parity，但仍未证明 loser candidate rows 也不会误泄漏回 runtime。
+- [x] 2026-04-17：功能与文档主提交已保存：`9ab9478`（`feat(engine_v2): extend exact-order rank-competition shadow`）。
 - [x] Step 1. 新增 exact-order rank-competition parity case
 - [x] Step 2. 更新验证与文档
-- [ ] Step 3. 提交保存
+- [x] Step 3. 提交保存
 
 ## 10. 实际验证结果
 
