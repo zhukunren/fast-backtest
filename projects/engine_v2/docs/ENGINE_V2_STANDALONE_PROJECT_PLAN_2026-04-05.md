@@ -4981,3 +4981,46 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - 直接 `run_shadow_case(...)` 验证新增 case -> `comparison_type = expected_parity`、`unexpected_diff_count = 0`、`signal_count = 2`、`requested_quantity_count = 2`、`requested_order_sequence_count = 2`、`fills = [AAA.SZ, AAA.SZ]`
   - `run_shadow_suite(engine_mode='v2_shadow')` -> `case_count=100`、`expected_parity=50`、`intentional_divergence=50`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
   - `python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs_exact_order_rank_competition -p no:cacheprovider` -> `3 passed`
+
+
+### 2026-04-17 - shadow legacy trade_function exact-order order-intent runtime follow-up
+
+- fixed shadow registry 现从 100 个 case 扩到 102 个 case，新增：
+  - `legacy_next_open_trade_function_exact_order_fok_insufficient_depth_divergence`
+  - `legacy_next_open_trade_function_exact_order_limit_gtc_later_bar_cross_divergence`
+- exact-order policy-generated hint bridge 本轮继续复用原有 materialize -> legacy hint injection helper，但冻结边界进一步前移到了 order-intent runtime：
+  - policy-generated exact-order stream 不再只验证 `requested_quantity / requested_order_sequence`
+  - 同一条桥现在也稳定保留 `requested_order_type / requested_time_in_force / requested_limit_price`
+  - V1 仍继续走 repo-local `fixed_orders_from_signal_hints` bridge，因此 exact-order baseline 仍固定在“同一条 exact order stream + 同一组 order-intent hints”
+- 新增 adapter-generated exact-order order-intent runtime 证据：
+  - exact-order `FOK` case 现稳定冻结 `portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`、`requested_order_type_counts = {market: 1}`、`requested_time_in_force_counts = {fok: 1}`、`requested_limit_price_count = 0`
+  - 同一 `FOK` case 继续稳定冻结 `comparison_type = intentional_divergence`、`rejections[0].reason_code = fok_expired`、`rejections[0].metadata.time_in_force = fok` 与 `rejections[0].metadata.max_fillable_quantity = 4.0`
+  - exact-order limit `GTC` case 现稳定冻结 `requested_order_type_counts = {limit: 1}`、`requested_time_in_force_counts = {gtc: 1}`、`requested_limit_price_count = 1`
+  - 同一 limit `GTC` case 继续稳定冻结 `fills[0].trade_date = 2024-01-04`、`fills[0].metadata.is_resting_order = True`、`fills[0].metadata.execution_attempt_count = 2` 与 `fills[0].price = 9.5`
+- suite summary 现更新为：
+  - `case_count = 102`
+  - `comparison_type_counts.expected_parity = 50`
+  - `comparison_type_counts.intentional_divergence = 52`
+  - `intentional_divergence_reason_counts.fok_insufficient_depth = 3`
+  - `intentional_divergence_reason_counts.later_bar_gtc_limit_cross = 3`
+  - `coverage_counts.portfolio_shape.single_symbol_fok_insufficient_depth = 3`
+  - `coverage_counts.portfolio_shape.single_symbol_limit_gtc_later_bar_cross = 3`
+  - `coverage_counts.trade_pattern.fok_insufficient_depth = 3`
+  - `coverage_counts.trade_pattern.limit_gtc_later_bar_cross = 3`
+  - `coverage_counts.cash_shape.fok_full_or_kill = 3`
+  - `coverage_counts.cash_shape.full_fill = 62`
+  - `coverage_counts.orderbook_shape.fok_multi_level_ask_depth = 3`
+  - `coverage_counts.orderbook_shape.later_bar_limit_cross = 3`
+  - `unexpected_diff_case_count = 0`
+  - `unexpected_diff_total = 0`
+- 这轮进一步说明当前边界为什么仍不对：
+  - 如果 exact-order bridge 只冻结 `requested_quantity / requested_order_sequence`，就仍无法回答 policy-generated exact-order path 会不会把 runtime intent 降级回默认 market/DAY
+  - same-day proceeds benign parity 与 rank-competition candidate-filter benign parity 只能证明 selected stream 不漂移，不能替代 order-intent runtime fidelity
+  - 现在这两条 runtime divergence 已经能通过 real legacy trade_function exact-order path 稳定冻结，因此 supporting line 已从“exact-order stream continuity”推进到“exact-order minimum order-intent runtime fidelity”
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - 直接 `run_shadow_case(...)` 验证两条新增 case -> 均为 `comparison_type = intentional_divergence`、`unexpected_diff_count = 0`，且 requested order-intent counts 与预期一致
+  - direct assertion smoke -> 两条新增 case 均确认 `portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`，并确认 V2 order metadata 继续保留 `requested_order_type / requested_time_in_force / requested_limit_price`
+  - `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_order_intent_runtime` -> `case_count=102`、`expected_parity=50`、`intentional_divergence=52`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+  - `python -m pytest tests/test_documentation_contracts.py -q --basetemp C:\Users\11705\.codex\memories\engine_v2_manual_pytest_docs_exact_order_order_intent_runtime -p no:cacheprovider` -> `3 passed`
+  - `projects/engine_v2/tests/test_cli_shadow.py` 的 targeted pytest 子集在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + direct smoke + full suite + docs contracts` 作为主验收依据

@@ -1966,3 +1966,27 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - policy-generated exact-order path 现在会先清空 raw frame 原始 signal hints，再只注入 materialized winner order stream
      - 因此 rank-competition 场景里即使 raw frame 仍残留 BBB candidate rows，也不会再被 shared hint bridge 误泄漏回 runtime
    - 这轮进一步说明：只冻结 exact-order same-day proceeds benign parity 仍然不够；如果 replace-gate 不把 exact-order rank-competition 这条 candidate-filter benign surface 也冻结下来，就会把“exact-order bridge 不会误泄漏未选中候选行”误当成已经覆盖
+
+
+83. **fixed shadow legacy trade_function exact-order order-intent runtime follow-up（本轮完成）**
+   - fixed shadow cases 现已从 100 个扩到 102 个，新增：
+     - `legacy_next_open_trade_function_exact_order_fok_insufficient_depth_divergence`
+     - `legacy_next_open_trade_function_exact_order_limit_gtc_later_bar_cross_divergence`
+   - 新 case 现会稳定冻结：
+     - exact-order `FOK` runtime: `input_summary.signal_input_mode = legacy_trade_function`
+     - exact-order `FOK` runtime: `input_summary.portfolio_policy_mode = signal_passthrough`
+     - exact-order `FOK` runtime: `input_summary.v1_bridge_mode = fixed_orders_from_signal_hints`
+     - exact-order `FOK` runtime: `input_summary.requested_order_type_counts = {market: 1}`
+     - exact-order `FOK` runtime: `input_summary.requested_time_in_force_counts = {fok: 1}`
+     - exact-order `FOK` runtime: `rejections[0].reason_code = fok_expired`
+     - exact-order `FOK` runtime: `rejections[0].metadata.max_fillable_quantity = 4.0`
+     - exact-order limit `GTC` runtime: `input_summary.requested_order_type_counts = {limit: 1}`
+     - exact-order limit `GTC` runtime: `input_summary.requested_time_in_force_counts = {gtc: 1}`
+     - exact-order limit `GTC` runtime: `input_summary.requested_limit_price_count = 1`
+     - exact-order limit `GTC` runtime: `fills[0].trade_date = 2024-01-04`
+     - exact-order limit `GTC` runtime: `fills[0].metadata.is_resting_order = True`
+     - exact-order limit `GTC` runtime: `fills[0].metadata.execution_attempt_count = 2`
+   - repo-local fixed shadow harness 这轮进一步证明：
+     - policy-generated exact-order path 现在不只会把 `requested_quantity / requested_order_sequence` 回灌给 legacy hint frame，也会把 `requested_order_type / requested_time_in_force / requested_limit_price` 一起保留下来
+     - V1 侧仍继续通过 `fixed_orders_from_signal_hints` materialize 同一条 exact-order baseline，因此对照边界仍锁定在“同一条 exact order stream + 同一组 order-intent hints”
+   - 这轮进一步说明：只冻结 exact-order stream continuity 仍然不够；如果 replace-gate 不把 exact-order order-intent runtime 也冻结下来，就会把“exact-order bridge 只是 quantity/sequence 半桥”误当成已经覆盖
