@@ -246,6 +246,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence(),
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
@@ -5091,6 +5092,26 @@ def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_
             "legacy trade_function exact-order settlement-runtime path: after partial reuse leaves an older bucket "
             "settled and the newer bucket still pending, the intermediate ledger row should still expose "
             "`cash > 0 + pending_proceeds > 0` before later convergence."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence",
+        title="Legacy next-open trade-function exact-order run-end carry divergence",
+        description=(
+            "A real legacy trade_function path emits the exact order stream through quantity and order-sequence hints, "
+            "so the adapter-generated runtime should still leave the final BBB exit proceeds in pending_proceeds at "
+            "run end without depending on TopNEqualWeightPortfolioPolicy sizing."
+        ),
+        portfolio_shape="multi_symbol_exact_order_rotation",
+        expectation_summary=(
+            "legacy trade_function exact-order run-end carry path: the BBB entry should still consume same-day "
+            "proceeds, while the final BBB exit should still finish with `cash = 0`, `pending_proceeds > 0`, and "
+            "`buying_power > 0` on the terminal ledger row before any later settlement."
         ),
     )
 
