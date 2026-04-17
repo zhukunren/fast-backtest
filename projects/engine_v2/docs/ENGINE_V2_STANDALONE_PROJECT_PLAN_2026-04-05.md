@@ -4914,3 +4914,35 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - 直接 `run_shadow_case(...)` 验证新增 case -> `comparison_type = intentional_divergence`、`unexpected_diff_count = 0`
   - `run_shadow_suite(engine_mode='v2_shadow')` -> `case_count=98`、`expected_parity=48`、`intentional_divergence=50`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
   - `python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs_exact_order_run_end_carry -p no:cacheprovider` 作为本轮文档契约验证入口；`projects/engine_v2/tests/test_cli_shadow.py` 的相关目标子集在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `basetemp` 清理 `PermissionError [WinError 5]`，因此本轮继续以 direct case smoke 与 full suite manifest assertion 补足同一 contract 验证
+
+
+### 2026-04-17 - shadow legacy trade_function exact-order parity surface follow-up
+
+- fixed shadow registry 现从 98 个 case 扩到 99 个 case，新增：
+  - `legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity`
+- exact-order hint bridge 本轮继续保持不变：
+  - 继续复用现有 policy-generated materialize -> legacy hint injection helper
+  - 不新增新的 signal DSL，也不改默认 `TopNEqualWeightPortfolioPolicy`
+- 新增 adapter-generated exact-order parity surface 证据：
+  - parity case 现稳定冻结 `requested_quantity_count = 4`、`requested_order_sequence_count = 4`、`portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`
+  - same-day proceeds reuse 路径继续稳定冻结 `fills[2].metadata.pending_proceeds_before = 1000.0` 与 `buying_power_before = 1000.0`
+  - final end state 继续稳定冻结 `v1_result.summary.end_equity = 1200.0`、`v2_result.summary.end_equity = 1200.0` 与 `comparison_type = expected_parity`
+- suite summary 现更新为：
+  - `case_count = 99`
+  - `comparison_type_counts.expected_parity = 49`
+  - `comparison_type_counts.intentional_divergence = 50`
+  - `coverage_counts.portfolio_shape.multi_symbol_exact_order_rotation = 7`
+  - `coverage_counts.trade_pattern.round_trip = 18`
+  - `coverage_counts.cash_shape.same_day_proceeds_reuse = 3`
+  - `coverage_counts.orderbook_shape.open_only = 62`
+  - `unexpected_diff_case_count = 0`
+  - `unexpected_diff_total = 0`
+- 这轮进一步说明当前边界为什么仍不对：
+  - 如果 exact-order bridge 只冻结 divergence blind spot，就仍无法回答 shared hint bridge 会不会把本来 benign 的 same-day proceeds surface 误伤成伪 diff
+  - run-end carry 证据虽然已证明这条桥能把 blind spot 一直投影到 terminal row，但还不能证明它在 benign base case 上同样稳定
+  - 现在这条 benign parity surface 已经能通过 real legacy trade_function exact-order path 稳定冻结，因此 supporting line 已从“只会暴露 divergence”，推进到“也能证明 benign same-day proceeds surface 不会漂移”
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - 直接 `run_shadow_case(...)` 验证新增 case -> `comparison_type = expected_parity`、`unexpected_diff_count = 0`、`requested_quantity_count = 4`、`requested_order_sequence_count = 4`
+  - `run_shadow_suite(engine_mode='v2_shadow')` -> `case_count=99`、`expected_parity=49`、`intentional_divergence=50`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+  - `python -m pytest tests/test_documentation_contracts.py -q --basetemp projects/engine_v2/manual_pytest_docs_exact_order_parity_surface -p no:cacheprovider` 作为本轮文档契约验证入口；`projects/engine_v2/tests/test_cli_shadow.py` 的相关目标子集在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `basetemp` 清理 `PermissionError [WinError 5]`，因此本轮继续以 direct case smoke、full suite manifest assertion 与语法编译共同覆盖相同 contract

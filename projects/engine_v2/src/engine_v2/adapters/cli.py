@@ -244,6 +244,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence(),
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence(),
@@ -5073,6 +5074,21 @@ def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_
             "and pending proceeds, it should still consume the settled slice first and leave only the newer pending "
             "bucket visible before later convergence."
         ),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity",
+        title="Legacy next-open trade-function exact-order same-day proceeds round-trip parity",
+        description=(
+            "A real legacy trade_function path emits the exact order stream through quantity and order-sequence hints, "
+            "so the adapter-generated runtime should preserve the same benign same-day proceeds round-trip parity "
+            "without depending on TopNEqualWeightPortfolioPolicy sizing."
+        ),
+        portfolio_shape="multi_symbol_exact_order_rotation",
     )
 
 

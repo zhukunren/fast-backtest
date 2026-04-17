@@ -1923,3 +1923,23 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
 - 同样的边界现在也继续延伸到了 terminal run-end carry：
   - exact-order same-day proceeds run-end carry blind spot 仍由 V2 侧 real legacy adapter path 暴露 final BBB sell 之后的 `cash = 0 + pending_proceeds > 0 + buying_power > 0`
   - V1 侧仍只根据 signal hints materialize fixed orders，因此 terminal row 不会重新掺入 `top_n` sizing 或 policy-generated 资金路径噪声
+- 同样的边界现在也继续延伸到了 exact-order benign parity surface：
+  - exact-order same-day proceeds round-trip parity 仍由 V2 侧 real legacy adapter path 验证 `requested_quantity / requested_order_sequence` 注入后的 same-day proceeds reuse base case 不会漂移
+  - V1 侧仍只根据 signal hints materialize fixed orders，因此 benign exact-order slice 也不会重新掺入 `top_n` sizing 或 policy-generated funding noise
+
+
+81. **fixed shadow legacy trade_function exact-order parity surface follow-up（本轮完成）**
+   - fixed shadow cases 现已从 98 个扩到 99 个，新增：
+     - `legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity`
+   - 新 case 现会稳定冻结：
+     - exact-order same-day proceeds parity: `input_summary.signal_input_mode = legacy_trade_function`
+     - exact-order same-day proceeds parity: `input_summary.raw_signal_count = 0`
+     - exact-order same-day proceeds parity: `input_summary.signal_count = 4`
+     - exact-order same-day proceeds parity: `input_summary.requested_quantity_count = 4`
+     - exact-order same-day proceeds parity: `input_summary.requested_order_sequence_count = 4`
+     - exact-order same-day proceeds parity: `v2_result.fills[2].metadata.pending_proceeds_before = 1000.0`
+     - exact-order same-day proceeds parity: `v2_result.fills[2].metadata.buying_power_before = 1000.0`
+     - exact-order same-day proceeds parity: `v1_result.summary.end_equity = 1200.0`
+     - exact-order same-day proceeds parity: `v2_result.summary.end_equity = 1200.0`
+   - repo-local fixed shadow harness 这轮继续复用 policy-generated materialize -> legacy hint injection helper 与 `fixed_orders_from_signal_hints` V1 bridge，说明现有 exact-order hint bridge 已不再只适合 pending-bucket-order / settled-cash-precedence / settlement-runtime / mixed-source reentry / run-end carry 这类 divergence，也能承接更贴近同一家族的 benign parity base case
+   - 这轮进一步说明：只冻结 exact-order blind spot 仍然不够；如果 replace-gate 不把 exact-order same-day proceeds round-trip 这条 benign surface 也冻结下来，就会把“exact-order bridge 本身不会制造伪 diff”误当成已经覆盖
