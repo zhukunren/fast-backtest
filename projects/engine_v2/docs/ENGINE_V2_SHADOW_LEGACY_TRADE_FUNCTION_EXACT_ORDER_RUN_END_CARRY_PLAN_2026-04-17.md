@@ -206,9 +206,10 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir proj
 - [x] 2026-04-17：制定本轮实施计划，明确 exact-order bridge 当前虽然已覆盖 mixed-source reentry，但仍未闭环到 run-end carry blind spot。
 - [x] Step 1. 新增 exact-order run-end carry case
 - [x] Step 2. 更新验证与文档
-- [ ] Step 3. 提交保存
+- [x] Step 3. 提交保存
 - [x] 2026-04-17：新增 `legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence`，并固定 `portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`、`requested_quantity_count = 4`、`requested_order_sequence_count = 4`。
 - [x] 2026-04-17：shadow suite summary 已更新到 `case_count = 98`、`expected_parity = 48`、`intentional_divergence = 50`、`unexpected_diff_case_count = 0`、`unexpected_diff_total = 0`。
+- [x] 2026-04-17：本轮实现与文档已提交保存 `35a453f`（`feat(engine_v2): extend exact-order run-end carry shadow`）。
 
 ## 10. 实际验证结果
 
