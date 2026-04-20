@@ -5232,3 +5232,52 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - 如果下一步直接把 `ledger.cash` 提升成 suite-wide parity，又会把当前已知 intentional divergence 错误地提升成 bug
   - 如果下一步继续机械补单标 execution 变体，又会继续增加 case 数量，却不会实质提升 replace-gate 对 portfolio runtime 的判断力
 - 因此当前更高收益的顺序，已经明确不是“继续补 execution matrix”，而是“先把 cash-runtime blind spot 收口成更清晰的 contract surface”
+
+### 2026-04-21 - cash-runtime divergence / convergence contract closure
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_CASH_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md` 执行，不新增 V2 engine 会计语义，也不扩 fixed shadow case 数量；核心目标是把已有 cash-runtime family 从离散 evidence 收口成 machine-readable contract surface。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - 新增 `cash_runtime_contract` selector
+    - 新增 cash-runtime contract family 映射
+    - `case_manifest.json` 新增 `cash_runtime_contract.kind / focus / summary`
+    - `shadow_suite_manifest.json` 新增：
+      - `summary.cash_runtime_contract_case_count`
+      - `summary.cash_runtime_contract_counts`
+      - `summary.cash_runtime_contract_focus_counts`
+      - `cases[*].cash_runtime_contract`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 representative case-manifest contract checks
+    - 新增 suite-level contract closure summary checks
+    - 新增 `cash_runtime_contract` selector smoke
+- 本轮把 cash-runtime family 明确冻结成以下最小 closure：
+  - `cash_runtime_contract_case_count = 23`
+  - `benign_parity = 3`
+  - `divergence_only = 4`
+  - `divergence_then_convergence = 16`
+  - focus counts：
+    - `run_end_pending_proceeds_carry = 1`
+    - `same_day_proceeds_reuse = 3`
+    - `same_day_proceeds_run_end_carry = 3`
+    - `settlement_lag_two_day_carry = 1`
+    - `same_day_proceeds_settlement_lag_runtime = 3`
+    - `same_day_proceeds_partial_reuse_settlement_mix = 3`
+    - `same_day_proceeds_partial_reuse_mixed_source_reentry = 3`
+    - `same_day_proceeds_partial_reuse_settled_cash_precedence = 3`
+    - `same_day_proceeds_pending_bucket_order = 3`
+- 这轮为什么说明“现有边界本身就不对”：
+  - 之前 `coverage_counts.cash_shape` 只能说明“某类 cash case 出现了几次”，却不能直接回答它属于 benign parity、divergence-only，还是 divergence-then-convergence
+  - individual tests / docs 虽然已经有证据，但 replace-gate 仍不能直接从 manifest 层消费这些合同边界
+  - 如果此时直接把 `ledger.cash` 提升成 suite-wide parity，会把当前已知 intentional divergence 错误升级成 bug
+  - 如果继续机械补 cash/execution matrix，只会继续增加 case 数量，而不会提升 replace-gate 对 cash-runtime family 的判断力
+- 因此本轮的真正产出不是“多几个 cash case”，而是“让 replace-gate 终于能 machine-readably 区分 cash-runtime family 内的三种合同形状”。
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python tests/test_documentation_contracts.py` -> 通过
+  - manual harness validation -> 通过，已覆盖：
+    - 4 条 representative case-manifest contract checks（`not_applicable / benign_parity / divergence_only / divergence_then_convergence`）
+    - 全量 `112-case` `run_shadow_suite(engine_mode="v2_shadow")` contract summary 验证
+    - `main(["--case", "legacy_next_open_hold", "--engine", "v1|v2"])` selector smoke
+    - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` 23-case selector smoke
+  - 当前 Windows 环境下 pytest `tmp_path` / session cleanup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + manual harness + docs contracts` 作为主验收依据
+- 本轮完成后，fixed shadow 的 case 总数不变，但 cash-runtime blind spot 已从“散落的已知证据集合”推进到“manifest 可直接读取的 contract surface”；下一轮如继续推进，应优先考虑更一般的 runtime / portfolio blind spot，而不是回到机械补 execution matrix。

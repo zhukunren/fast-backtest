@@ -47,6 +47,72 @@ COVERAGE_AXES = (
     "orderbook_shape",
     "cash_shape",
 )
+SHADOW_CASE_SELECTORS = ("all", "cash_runtime_contract")
+CASH_RUNTIME_CONTRACT_BY_SHAPE: dict[str, dict[str, str]] = {
+    "run_end_pending_proceeds_carry": {
+        "kind": "divergence_only",
+        "summary": (
+            "Single-symbol run-end cash split should stay frozen as intentional divergence, without requiring "
+            "a later in-suite convergence row."
+        ),
+    },
+    "same_day_proceeds_reuse": {
+        "kind": "benign_parity",
+        "summary": (
+            "Same-day proceeds rotation is the benign parity neighbor of the cash-runtime family and should not "
+            "be promoted into a false cash bug."
+        ),
+    },
+    "same_day_proceeds_run_end_carry": {
+        "kind": "divergence_only",
+        "summary": (
+            "Portfolio same-day proceeds rotation should still end with pending_proceeds carry at run end, and "
+            "that terminal split should stay frozen as intentional divergence."
+        ),
+    },
+    "settlement_lag_two_day_carry": {
+        "kind": "divergence_then_convergence",
+        "summary": (
+            "Single-symbol settlement-lag carry should intentionally diverge on intermediate ledger rows before "
+            "the later settlement row converges again."
+        ),
+    },
+    "same_day_proceeds_settlement_lag_runtime": {
+        "kind": "divergence_then_convergence",
+        "summary": (
+            "Portfolio same-day proceeds rotation should intentionally diverge across the carry window before the "
+            "later settlement row converges again."
+        ),
+    },
+    "same_day_proceeds_partial_reuse_settlement_mix": {
+        "kind": "divergence_then_convergence",
+        "summary": (
+            "Partial-reuse settlement mix should intentionally expose mixed cash plus pending-proceeds rows before "
+            "later settlement convergence."
+        ),
+    },
+    "same_day_proceeds_partial_reuse_mixed_source_reentry": {
+        "kind": "divergence_then_convergence",
+        "summary": (
+            "Later mixed-source reentry should intentionally expose joint settled-cash plus pending-proceeds "
+            "consumption before the downstream settlement path converges."
+        ),
+    },
+    "same_day_proceeds_partial_reuse_settled_cash_precedence": {
+        "kind": "divergence_then_convergence",
+        "summary": (
+            "Partial mixed-source reuse should intentionally preserve settled-cash precedence before the remaining "
+            "pending proceeds settle and converge."
+        ),
+    },
+    "same_day_proceeds_pending_bucket_order": {
+        "kind": "divergence_then_convergence",
+        "summary": (
+            "Stacked pending buckets should intentionally preserve release-order consumption before later "
+            "settlement convergence closes the path."
+        ),
+    },
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -311,6 +377,45 @@ def list_shadow_case_ids() -> tuple[str, ...]:
     return tuple(sorted(build_shadow_case_registry(), key=str.casefold))
 
 
+def _case_belongs_to_cash_runtime_contract(case: ShadowCase) -> bool:
+    return case.cash_shape in CASH_RUNTIME_CONTRACT_BY_SHAPE
+
+
+def _build_case_cash_runtime_contract_manifest(case: ShadowCase) -> dict[str, Any]:
+    contract = CASH_RUNTIME_CONTRACT_BY_SHAPE.get(case.cash_shape)
+    if contract is None:
+        return {
+            "kind": "not_applicable",
+            "focus": "not_applicable",
+            "summary": "This case is outside the current cash-runtime contract closure family.",
+        }
+    return {
+        "kind": contract["kind"],
+        "focus": case.cash_shape,
+        "summary": contract["summary"],
+    }
+
+
+def _resolve_shadow_case_selector(
+    *,
+    selector: str,
+    registry: Mapping[str, ShadowCase],
+) -> tuple[str, ...]:
+    normalized = str(selector).strip()
+    if normalized == "all":
+        return tuple(sorted(registry, key=str.casefold))
+    if normalized == "cash_runtime_contract":
+        return tuple(
+            case_id
+            for case_id in sorted(registry, key=str.casefold)
+            if _case_belongs_to_cash_runtime_contract(registry[case_id])
+        )
+    if normalized in registry:
+        return (normalized,)
+    available = ", ".join([*SHADOW_CASE_SELECTORS, *sorted(registry, key=str.casefold)])
+    raise ValueError(f"Unknown shadow case selector={selector!r}. Available: {available}")
+
+
 def run_shadow_suite(
     *,
     case_ids: Sequence[str] | None = None,
@@ -397,7 +502,11 @@ def run_shadow_case(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run repo-local Engine V2 shadow cases.")
-    parser.add_argument("--case", default="all", help="Shadow case id, or 'all'.")
+    parser.add_argument(
+        "--case",
+        default="all",
+        help="Shadow case id, or selector: 'all', 'cash_runtime_contract'.",
+    )
     parser.add_argument(
         "--engine",
         choices=ENGINE_MODES,
@@ -423,7 +532,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     suite = run_shadow_suite(
-        case_ids=None if args.case == "all" else (args.case,),
+        case_ids=_resolve_shadow_case_selector(selector=args.case, registry=registry),
         engine_mode=args.engine,
         output_root=args.output_dir,
     )
@@ -8266,6 +8375,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "expectation": _build_case_expectation_manifest(case),
         "coverage": _build_case_coverage_manifest(case),
+        "cash_runtime_contract": _build_case_cash_runtime_contract_manifest(case),
         "input_summary": {
             "symbol": case.symbol,
             "symbols": list(case.symbols),
@@ -10211,6 +10321,9 @@ def _build_shadow_suite_manifest(
     comparison_type_counts: Counter[str] = Counter()
     unsupported_section_counts: Counter[str] = Counter()
     coverage_counts: dict[str, Counter[str]] = {axis: Counter() for axis in COVERAGE_AXES}
+    cash_runtime_contract_counts: Counter[str] = Counter()
+    cash_runtime_contract_focus_counts: Counter[str] = Counter()
+    cash_runtime_contract_case_count = 0
     unexpected_diff_total = 0
     unexpected_diff_case_count = 0
     case_rows: list[dict[str, Any]] = []
@@ -10218,6 +10331,7 @@ def _build_shadow_suite_manifest(
     for artifacts in runs:
         case = artifacts.case
         coverage = _build_case_coverage_manifest(case)
+        cash_runtime_contract = _build_case_cash_runtime_contract_manifest(case)
         case_status = _build_suite_case_status(artifacts)
         comparison_status = _build_suite_comparison_status(artifacts)
         intentional_divergence_status = _build_suite_intentional_divergence_status(artifacts)
@@ -10232,6 +10346,10 @@ def _build_shadow_suite_manifest(
             coverage_counts[axis][coverage[axis]] += 1
         if case.expectation is not None:
             intentional_divergence_reason_counts[case.expectation.reason_code] += 1
+        if cash_runtime_contract["kind"] != "not_applicable":
+            cash_runtime_contract_case_count += 1
+            cash_runtime_contract_counts[str(cash_runtime_contract["kind"])] += 1
+            cash_runtime_contract_focus_counts[str(cash_runtime_contract["focus"])] += 1
 
         unexpected_diff_count = (
             int(artifacts.shadow_diff["unexpected_diff_count"])
@@ -10263,6 +10381,7 @@ def _build_shadow_suite_manifest(
                 "comparison_type": case.comparison_type,
                 "intentional_divergence_status": intentional_divergence_status,
                 "coverage": coverage,
+                "cash_runtime_contract": cash_runtime_contract,
                 "unexpected_diff_count": unexpected_diff_count,
                 "intentional_divergence_reason_code": (
                     case.expectation.reason_code if case.expectation is not None else None
@@ -10309,6 +10428,9 @@ def _build_shadow_suite_manifest(
             "bridge_gap_reason_counts": _sorted_counter_dict(bridge_gap_reason_counts),
             "unexpected_diff_total": int(unexpected_diff_total),
             "unexpected_diff_case_count": int(unexpected_diff_case_count),
+            "cash_runtime_contract_case_count": int(cash_runtime_contract_case_count),
+            "cash_runtime_contract_counts": _sorted_counter_dict(cash_runtime_contract_counts),
+            "cash_runtime_contract_focus_counts": _sorted_counter_dict(cash_runtime_contract_focus_counts),
             "coverage_counts": {
                 axis: _sorted_counter_dict(coverage_counts[axis])
                 for axis in COVERAGE_AXES

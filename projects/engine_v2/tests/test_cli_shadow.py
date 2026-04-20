@@ -194,6 +194,48 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
     assert len(v2_result["broker_report"]) >= 1
 
 
+@pytest.mark.parametrize(
+    ("case_id", "expected_kind", "expected_focus"),
+    (
+        ("legacy_next_open_hold", "not_applicable", "not_applicable"),
+        (
+            "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity",
+            "benign_parity",
+            "same_day_proceeds_reuse",
+        ),
+        (
+            "legacy_next_open_pending_proceeds_carry_at_run_end_divergence",
+            "divergence_only",
+            "run_end_pending_proceeds_carry",
+        ),
+        (
+            "legacy_next_open_settlement_lag_two_day_carry_divergence",
+            "divergence_then_convergence",
+            "settlement_lag_two_day_carry",
+        ),
+    ),
+)
+def test_case_manifest_freezes_cash_runtime_contract_family(
+    tmp_path,
+    case_id: str,
+    expected_kind: str,
+    expected_focus: str,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id=case_id,
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = json.loads((artifacts.output_dir / "case_manifest.json").read_text(encoding="utf-8"))
+
+    assert manifest["case_id"] == case_id
+    assert manifest["cash_runtime_contract"]["kind"] == expected_kind
+    assert manifest["cash_runtime_contract"]["focus"] == expected_focus
+    assert isinstance(manifest["cash_runtime_contract"]["summary"], str)
+    assert manifest["cash_runtime_contract"]["summary"]
+
+
 def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     artifacts = run_shadow_suite(
         engine_mode="v2_shadow",
@@ -251,6 +293,23 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert manifest["summary"]["bridge_gap_reason_counts"] == {}
     assert manifest["summary"]["unexpected_diff_total"] == 0
     assert manifest["summary"]["unexpected_diff_case_count"] == 0
+    assert manifest["summary"]["cash_runtime_contract_case_count"] == 23
+    assert manifest["summary"]["cash_runtime_contract_counts"] == {
+        "benign_parity": 3,
+        "divergence_only": 4,
+        "divergence_then_convergence": 16,
+    }
+    assert manifest["summary"]["cash_runtime_contract_focus_counts"] == {
+        "run_end_pending_proceeds_carry": 1,
+        "same_day_proceeds_partial_reuse_mixed_source_reentry": 3,
+        "same_day_proceeds_partial_reuse_settled_cash_precedence": 3,
+        "same_day_proceeds_partial_reuse_settlement_mix": 3,
+        "same_day_proceeds_pending_bucket_order": 3,
+        "same_day_proceeds_reuse": 3,
+        "same_day_proceeds_run_end_carry": 3,
+        "same_day_proceeds_settlement_lag_runtime": 3,
+        "settlement_lag_two_day_carry": 1,
+    }
     assert manifest["summary"]["coverage_counts"]["portfolio_shape"] == {
         "multi_order_same_day_cash_chain": 2,
         "multi_order_same_day_funding_chain": 2,
@@ -403,6 +462,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert first_case["comparison_status"] == "verified"
     assert first_case["intentional_divergence_status"] == "verified"
     assert first_case["coverage"]["cash_shape"] == "cash_limit_partial_fill"
+    assert first_case["cash_runtime_contract"]["kind"] == "not_applicable"
+    assert first_case["cash_runtime_contract"]["focus"] == "not_applicable"
     assert first_case["unsupported_reason_codes"] == {}
     assert first_case["unexpected_bug_checks"] == []
     assert first_case["artifacts"]["case_manifest"] == (
@@ -6244,3 +6305,54 @@ def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:
     assert suite_manifest_v2["cases"][0]["artifacts"]["v2_result"] == "legacy_next_open_hold/v2_result.json"
     assert suite_manifest_v2["cases"][0]["case_status"] == "v2_only"
     assert suite_manifest_v2["cases"][0]["comparison_status"] == "not_run"
+
+
+def test_cli_selector_supports_cash_runtime_contract_group(tmp_path) -> None:
+    output_root = tmp_path / "cash_runtime_contract_selector"
+
+    exit_code = main(
+        [
+            "--case",
+            "cash_runtime_contract",
+            "--engine",
+            "v1",
+            "--output-dir",
+            str(output_root),
+        ]
+    )
+
+    assert exit_code == 0
+    suite_manifest = json.loads((output_root / "shadow_suite_manifest.json").read_text(encoding="utf-8"))
+    assert suite_manifest["engine_mode"] == "v1"
+    assert suite_manifest["selected_case_ids"] == [
+        "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence",
+        "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence",
+        "legacy_next_open_multi_symbol_same_day_proceeds_partial_reuse_settlement_mix_divergence",
+        "legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence",
+        "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity",
+        "legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence",
+        "legacy_next_open_multi_symbol_same_day_proceeds_settlement_lag_runtime_divergence",
+        "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence",
+        "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence",
+        "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settlement_mix_divergence",
+        "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence",
+        "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_round_trip_parity",
+        "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_run_end_carry_divergence",
+        "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_settlement_lag_runtime_divergence",
+        "legacy_next_open_pending_proceeds_carry_at_run_end_divergence",
+        "legacy_next_open_settlement_lag_two_day_carry_divergence",
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence",
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence",
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence",
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence",
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity",
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence",
+        "legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence",
+    ]
+    assert suite_manifest["summary"]["case_count"] == 23
+    assert suite_manifest["summary"]["cash_runtime_contract_case_count"] == 23
+    assert suite_manifest["summary"]["cash_runtime_contract_counts"] == {
+        "benign_parity": 3,
+        "divergence_only": 4,
+        "divergence_then_convergence": 16,
+    }
