@@ -5098,6 +5098,42 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
   - 直接 `run_shadow_case(...)` 验证两条新增 case -> 均为 `comparison_type = intentional_divergence`、`unexpected_diff_count = 0`
   - manual assertion smoke -> 手工调用 `test_shadow_case_registry_is_stable`、`test_shadow_suite_manifest_summarizes_coverage_contract` 与两条新增 case test，全部通过
-  - `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_orderbook_price_path_20260420` -> `case_count=106`、`expected_parity=50`、`intentional_divergence=56`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
-  - manual documentation-contract invocation -> 手工调用 `tests/test_documentation_contracts.py` 中 3 个合同测试函数，全部通过
-  - `projects/engine_v2/tests/test_cli_shadow.py` 与 `tests/test_documentation_contracts.py` 的 targeted pytest 子集在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + direct smoke + manual assertion smoke + full suite + docs contracts` 作为主验收依据
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_orderbook_price_path_20260420` -> `case_count=106`、`expected_parity=50`、`intentional_divergence=56`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+- manual documentation-contract invocation -> 手工调用 `tests/test_documentation_contracts.py` 中 3 个合同测试函数，全部通过
+- `projects/engine_v2/tests/test_cli_shadow.py` 与 `tests/test_documentation_contracts.py` 的 targeted pytest 子集在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + direct smoke + manual assertion smoke + full suite + docs contracts` 作为主验收依据
+
+### 2026-04-20 - shadow legacy trade_function exact-order open-only liquidity runtime follow-up
+
+- fixed shadow registry 现从 106 个 case 扩到 108 个 case，新增：
+  - `legacy_next_open_trade_function_exact_order_zero_volume_hold_divergence`
+  - `legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip_parity`
+- exact-order policy-generated hint bridge 本轮继续复用原有 materialize -> legacy hint injection helper，但冻结边界继续从 pure orderbook price-path runtime fidelity 前移到了 open-only liquidity-guardrail runtime surface：
+  - policy-generated exact-order stream 不再只验证 `requested_order_type / requested_time_in_force / requested_limit_price`、ask/bid marketability branch 与 ask/bid depth execution path 还在
+  - 同一条桥现在也必须继续保留 buy-side zero-volume hard rejection，并证明相邻的 sell-side volume-cap partial exit 不会在 exact-order bridge 上被误伤成伪 diff
+  - V1 仍继续走 repo-local `fixed_orders_from_signal_hints` bridge，因此 exact-order baseline 仍固定在“同一条 exact order stream + 同一组 order-intent hints + 同一条 legacy fill 基线”
+- 新增 / 修正的 runtime 证据：
+  - exact-order zero-volume runtime 现稳定冻结 `portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`、`requested_order_type_counts = {market: 1}`、`requested_time_in_force_counts = {day: 1}`、`rejections[0].reason_code = no_volume`、`rejections[0].metadata.reference_price_source = open` 与 `rejections[0].metadata.next_bar_trade_date = 2024-01-03`
+  - exact-order zero-volume runtime 同时稳定暴露 V1 fixed baseline 仍把同一 slice 压成 `partial_fill_volume_cap`，因此这条 case 仍是 `intentional_divergence + verified`
+  - exact-order sell volume-cap runtime 现稳定冻结 `requested_order_type_counts = {market: 2}`、`requested_time_in_force_counts = {day: 2}`、`fills[1].metadata.reference_price_source = open`、`fills[1].metadata.liquidity_pool = volume`、`rejections[0].reason_code = partial_fill_volume_cap` 与 `summary.end_equity = 20.0`
+  - exact-order sell volume-cap runtime 的真实结果已从原计划的 divergence 修正为 `expected_parity + match`，说明 exact-order bridge 在这条 sell-side open-only partial-exit surface 上已经 benign
+- suite summary 现更新为：
+  - `case_count = 108`
+  - `comparison_type_counts.expected_parity = 51`
+  - `comparison_type_counts.intentional_divergence = 57`
+  - `intentional_divergence_reason_counts.zero_volume_rejection = 3`
+  - `intentional_divergence_reason_counts.sell_open_only_volume_cap = 2`
+  - `coverage_counts.portfolio_shape.single_symbol = 26`
+  - `coverage_counts.trade_pattern.hold = 15`
+  - `coverage_counts.trade_pattern.round_trip = 21`
+  - `coverage_counts.cash_shape.full_fill = 65`
+  - `coverage_counts.orderbook_shape.zero_volume_open_only = 3`
+  - `coverage_counts.orderbook_shape.sell_open_only_volume_cap = 3`
+  - `unexpected_diff_case_count = 0`
+  - `unexpected_diff_total = 0`
+- 这轮进一步说明当前边界为什么仍不对：
+  - 如果 exact-order bridge 只冻结 pure orderbook price-path fidelity，就仍无法回答 policy-generated exact-order path 会不会把 buy-side open-only zero-volume hard rejection 压回默认 legacy baseline
+  - 如果 exact-order bridge 只继续补 remaining divergence、而不验证相邻 benign guardrail surface，就仍无法回答 sell-side open-only volume-cap partial exit 会不会被桥误伤成伪 diff
+  - 因此这轮要补的不是“再多两个 liquidity 变体”，而是 exact-order open-only liquidity-runtime 的 `remaining divergence + benign parity pair`
+- 验证：
+  - `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_open_only_liquidity_runtime_20260420` -> `case_count=108`、`expected_parity=51`、`intentional_divergence=57`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+  - manual documentation-contract invocation -> `tests/test_documentation_contracts.py` 中 3 个合同测试函数全部通过

@@ -2038,3 +2038,33 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - policy-generated exact-order path 现在不只会把 `requested_order_type / requested_time_in_force / requested_limit_price` 与 ask/bid marketability branch 回灌给 legacy hint frame，也会把更纯的 ask-depth / bid-depth execution path 一起保留下来
      - V1 侧仍继续通过 `fixed_orders_from_signal_hints` materialize 同一条 exact-order baseline，因此对照边界仍锁定在“同一条 exact order stream + 同一组 order-intent hints + 同一条 legacy fill 基线”
    - 这轮进一步说明：只冻结 exact-order side-specific limit-marketability runtime fidelity 仍然不够；如果 replace-gate 不把 exact-order pure orderbook price-path runtime 也冻结下来，就会把“exact-order hint bridge 只保留 keyword intent 与 marketability 分支、不会保留更纯 execution path”误当成已经覆盖
+
+86. **fixed shadow legacy trade_function exact-order open-only liquidity runtime follow-up（本轮完成）**
+   - fixed shadow cases 现已从 106 个扩到 108 个，新增：
+     - `legacy_next_open_trade_function_exact_order_zero_volume_hold_divergence`
+     - `legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip_parity`
+   - 新 case 现会稳定冻结：
+     - exact-order zero-volume runtime: `input_summary.signal_input_mode = legacy_trade_function`
+     - exact-order zero-volume runtime: `input_summary.portfolio_policy_mode = signal_passthrough`
+     - exact-order zero-volume runtime: `input_summary.v1_bridge_mode = fixed_orders_from_signal_hints`
+     - exact-order zero-volume runtime: `input_summary.requested_order_type_counts = {market: 1}`
+     - exact-order zero-volume runtime: `input_summary.requested_time_in_force_counts = {day: 1}`
+     - exact-order zero-volume runtime: `rejections[0].reason_code = no_volume`
+     - exact-order zero-volume runtime: `rejections[0].metadata.reference_price_source = open`
+     - exact-order zero-volume runtime: `rejections[0].metadata.next_bar_trade_date = 2024-01-03`
+     - exact-order zero-volume runtime: `shadow_diff.sections.rejections.checks[1].v1 = partial_fill_volume_cap`
+     - exact-order zero-volume runtime: `shadow_diff.sections.rejections.checks[1].v2 = no_volume`
+     - exact-order sell volume-cap runtime: `input_summary.signal_input_mode = legacy_trade_function`
+     - exact-order sell volume-cap runtime: `input_summary.portfolio_policy_mode = signal_passthrough`
+     - exact-order sell volume-cap runtime: `input_summary.v1_bridge_mode = fixed_orders_from_signal_hints`
+     - exact-order sell volume-cap runtime: `input_summary.requested_order_type_counts = {market: 2}`
+     - exact-order sell volume-cap runtime: `input_summary.requested_time_in_force_counts = {day: 2}`
+     - exact-order sell volume-cap runtime: `fills[1].metadata.reference_price_source = open`
+     - exact-order sell volume-cap runtime: `fills[1].metadata.liquidity_pool = volume`
+     - exact-order sell volume-cap runtime: `rejections[0].reason_code = partial_fill_volume_cap`
+     - exact-order sell volume-cap runtime: `summary.end_equity = 20.0`
+     - exact-order sell volume-cap runtime: `comparison_type = expected_parity`
+   - repo-local fixed shadow harness 这轮进一步证明：
+     - policy-generated exact-order path 现在不只会把 `requested_order_type / requested_time_in_force / requested_limit_price`、ask/bid marketability branch 与 pure orderbook price path 回灌给 legacy hint frame，也会把 open-only liquidity guardrail 一起保留下来
+     - V1 侧仍继续通过 `fixed_orders_from_signal_hints` materialize 同一条 exact-order baseline，因此对照边界仍锁定在“同一条 exact order stream + 同一组 order-intent hints + 同一条 legacy fill 基线”
+   - 这轮进一步说明：只冻结 exact-order pure orderbook price-path runtime fidelity 仍然不够；如果 replace-gate 不把 exact-order buy-side zero-volume hard rejection 与相邻 sell-side volume-cap benign parity surface 一起冻结下来，就会把“exact-order hint bridge 只会保留 execution path、不一定保留 open-only guardrail，或者会把 benign guardrail 误伤成伪 diff”误当成已经覆盖
