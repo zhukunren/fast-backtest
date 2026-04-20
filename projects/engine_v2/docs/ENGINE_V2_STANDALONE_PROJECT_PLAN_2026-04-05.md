@@ -5281,3 +5281,44 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` 23-case selector smoke
   - 当前 Windows 环境下 pytest `tmp_path` / session cleanup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + manual harness + docs contracts` 作为主验收依据
 - 本轮完成后，fixed shadow 的 case 总数不变，但 cash-runtime blind spot 已从“散落的已知证据集合”推进到“manifest 可直接读取的 contract surface”；下一轮如继续推进，应优先考虑更一般的 runtime / portfolio blind spot，而不是回到机械补 execution matrix。
+
+### 2026-04-21 - portfolio runtime contract closure
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_PORTFOLIO_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md` 执行，不新增 engine runtime 语义，也不扩 fixed shadow case 数量；目标是把已有更一般 runtime / portfolio evidence 收口成 machine-readable contract surface。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - 新增 `portfolio_runtime_contract` selector
+    - `case_manifest.json` 新增 `portfolio_runtime_contract.kind / focus / summary`
+    - `shadow_suite_manifest.json` 新增：
+      - `summary.portfolio_runtime_contract_case_count`
+      - `summary.portfolio_runtime_contract_counts`
+      - `summary.portfolio_runtime_contract_focus_counts`
+      - `cases[*].portfolio_runtime_contract`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 representative portfolio-runtime contract checks
+    - 新增 suite-level portfolio-runtime summary checks
+    - 新增 `portfolio_runtime_contract` selector smoke
+- 本轮实际收口的 portfolio-runtime family：
+  - `portfolio_runtime_contract_case_count = 9`
+  - `benign_parity = 5`
+  - `divergence_then_convergence = 4`
+  - focus counts：
+    - `same_day_cash_chain_partial_fill = 2`
+    - `rank_competition_candidate_filter = 3`
+    - `same_day_multi_order_funding_chain = 2`
+    - `topn_same_day_multi_order_funding_chain = 2`
+- 这轮为什么说明“现有边界本身就不对”：
+  - 之前更一般 portfolio evidence 虽然已经存在，但主要分散在 case id、coverage axes、tests 与 docs 文字里
+  - replace-gate 仍不能直接从 manifest 层回答哪些 portfolio cases 是 benign parity、哪些是 intermediate divergence 后再 convergence
+  - 如果此时直接跳到 exact-order generic multi-order closure，会在非 exact-order 的更一般 portfolio family 还没正式收口前继续横向扩面
+  - 所以更合理的顺序，是先把已存在的 multi-order cash-chain parity、rank-competition parity 与 same-day funding-chain continuity 这组更一般 evidence 收口成 contract surface
+- 因而本轮产出不是“新增 portfolio case”，而是“让 replace-gate 终于能 machine-readably 读取更一般 runtime / portfolio family 的合同边界”。
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python tests/test_documentation_contracts.py` -> 通过
+  - manual harness validation -> 通过，已覆盖：
+    - representative case-manifest checks（`not_applicable / benign_parity / divergence_then_convergence`）
+    - 全量 `112-case` `run_shadow_suite(engine_mode="v2_shadow")` portfolio-runtime summary 验证
+    - `main(["--case", "portfolio_runtime_contract", "--engine", "v1"])` selector smoke
+  - 当前 Windows 环境下 pytest `tmp_path` / session cleanup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + manual harness + docs contracts` 作为主验收依据
+- 本轮完成后，更一般 runtime / portfolio blind spot 已不再只是“散落的已知案例集合”，而是 manifest 可直接读取的 contract surface；下一轮如继续推进，应转向真正新增的 runtime blind spot，而不是回到机械补局部 execution matrix。

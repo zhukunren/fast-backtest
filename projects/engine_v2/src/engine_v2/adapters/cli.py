@@ -47,7 +47,7 @@ COVERAGE_AXES = (
     "orderbook_shape",
     "cash_shape",
 )
-SHADOW_CASE_SELECTORS = ("all", "cash_runtime_contract")
+SHADOW_CASE_SELECTORS = ("all", "cash_runtime_contract", "portfolio_runtime_contract")
 CASH_RUNTIME_CONTRACT_BY_SHAPE: dict[str, dict[str, str]] = {
     "run_end_pending_proceeds_carry": {
         "kind": "divergence_only",
@@ -110,6 +110,80 @@ CASH_RUNTIME_CONTRACT_BY_SHAPE: dict[str, dict[str, str]] = {
         "summary": (
             "Stacked pending buckets should intentionally preserve release-order consumption before later "
             "settlement convergence closes the path."
+        ),
+    },
+}
+PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
+    "legacy_next_open_multi_order_cash_chain_partial_fill_parity": {
+        "kind": "benign_parity",
+        "focus": "same_day_cash_chain_partial_fill",
+        "summary": (
+            "A fixed-order same-day cash chain should remain benign parity, proving later buy orders consume the "
+            "residual buying power without creating a false portfolio-runtime diff."
+        ),
+    },
+    "legacy_next_open_trade_function_multi_order_cash_chain_partial_fill_parity": {
+        "kind": "benign_parity",
+        "focus": "same_day_cash_chain_partial_fill",
+        "summary": (
+            "A legacy adapter-generated same-day cash chain should remain benign parity, proving exact-quantity "
+            "signal passthrough does not damage the minimal portfolio cash-chain surface."
+        ),
+    },
+    "legacy_next_open_multi_symbol_rank_competition_round_trip_parity": {
+        "kind": "benign_parity",
+        "focus": "rank_competition_candidate_filter",
+        "summary": (
+            "Policy-level rank competition should remain benign parity, so loser candidates stay filtered out "
+            "without creating a spurious portfolio-runtime diff."
+        ),
+    },
+    "legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity": {
+        "kind": "benign_parity",
+        "focus": "rank_competition_candidate_filter",
+        "summary": (
+            "Legacy adapter-generated rank competition should remain benign parity, so rebuilt effective signals "
+            "do not leak loser candidates back into the runtime stream."
+        ),
+    },
+    "legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity": {
+        "kind": "benign_parity",
+        "focus": "rank_competition_candidate_filter",
+        "summary": (
+            "Exact-order rank competition should remain benign parity, so policy-resolved winner streams survive "
+            "the hint bridge without reintroducing loser candidates."
+        ),
+    },
+    "legacy_next_open_multi_order_same_day_funding_chain_divergence": {
+        "kind": "divergence_then_convergence",
+        "focus": "same_day_multi_order_funding_chain",
+        "summary": (
+            "Fixed-order same-day funding chains should intentionally diverge on intermediate funding paths when "
+            "later orders inherit prior cash-state mutations, before the final end-state converges."
+        ),
+    },
+    "legacy_next_open_trade_function_multi_order_same_day_funding_chain_divergence": {
+        "kind": "divergence_then_convergence",
+        "focus": "same_day_multi_order_funding_chain",
+        "summary": (
+            "Legacy adapter-generated same-day funding chains should intentionally diverge on intermediate funding "
+            "paths before the final end-state converges."
+        ),
+    },
+    "legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence": {
+        "kind": "divergence_then_convergence",
+        "focus": "topn_same_day_multi_order_funding_chain",
+        "summary": (
+            "Policy-generated top-n same-day funding chains should intentionally diverge on intermediate funding "
+            "paths when later buys inherit earlier mutations, before the final end-state converges."
+        ),
+    },
+    "legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence": {
+        "kind": "divergence_then_convergence",
+        "focus": "topn_same_day_multi_order_funding_chain",
+        "summary": (
+            "Legacy adapter-generated top-n same-day funding chains should intentionally diverge on intermediate "
+            "funding paths before the final end-state converges."
         ),
     },
 }
@@ -396,6 +470,25 @@ def _build_case_cash_runtime_contract_manifest(case: ShadowCase) -> dict[str, An
     }
 
 
+def _case_belongs_to_portfolio_runtime_contract(case: ShadowCase) -> bool:
+    return case.case_id in PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID
+
+
+def _build_case_portfolio_runtime_contract_manifest(case: ShadowCase) -> dict[str, Any]:
+    contract = PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID.get(case.case_id)
+    if contract is None:
+        return {
+            "kind": "not_applicable",
+            "focus": "not_applicable",
+            "summary": "This case is outside the current portfolio-runtime contract closure family.",
+        }
+    return {
+        "kind": contract["kind"],
+        "focus": contract["focus"],
+        "summary": contract["summary"],
+    }
+
+
 def _resolve_shadow_case_selector(
     *,
     selector: str,
@@ -409,6 +502,12 @@ def _resolve_shadow_case_selector(
             case_id
             for case_id in sorted(registry, key=str.casefold)
             if _case_belongs_to_cash_runtime_contract(registry[case_id])
+        )
+    if normalized == "portfolio_runtime_contract":
+        return tuple(
+            case_id
+            for case_id in sorted(registry, key=str.casefold)
+            if _case_belongs_to_portfolio_runtime_contract(registry[case_id])
         )
     if normalized in registry:
         return (normalized,)
@@ -8376,6 +8475,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "expectation": _build_case_expectation_manifest(case),
         "coverage": _build_case_coverage_manifest(case),
         "cash_runtime_contract": _build_case_cash_runtime_contract_manifest(case),
+        "portfolio_runtime_contract": _build_case_portfolio_runtime_contract_manifest(case),
         "input_summary": {
             "symbol": case.symbol,
             "symbols": list(case.symbols),
@@ -10324,6 +10424,9 @@ def _build_shadow_suite_manifest(
     cash_runtime_contract_counts: Counter[str] = Counter()
     cash_runtime_contract_focus_counts: Counter[str] = Counter()
     cash_runtime_contract_case_count = 0
+    portfolio_runtime_contract_counts: Counter[str] = Counter()
+    portfolio_runtime_contract_focus_counts: Counter[str] = Counter()
+    portfolio_runtime_contract_case_count = 0
     unexpected_diff_total = 0
     unexpected_diff_case_count = 0
     case_rows: list[dict[str, Any]] = []
@@ -10332,6 +10435,7 @@ def _build_shadow_suite_manifest(
         case = artifacts.case
         coverage = _build_case_coverage_manifest(case)
         cash_runtime_contract = _build_case_cash_runtime_contract_manifest(case)
+        portfolio_runtime_contract = _build_case_portfolio_runtime_contract_manifest(case)
         case_status = _build_suite_case_status(artifacts)
         comparison_status = _build_suite_comparison_status(artifacts)
         intentional_divergence_status = _build_suite_intentional_divergence_status(artifacts)
@@ -10350,6 +10454,10 @@ def _build_shadow_suite_manifest(
             cash_runtime_contract_case_count += 1
             cash_runtime_contract_counts[str(cash_runtime_contract["kind"])] += 1
             cash_runtime_contract_focus_counts[str(cash_runtime_contract["focus"])] += 1
+        if portfolio_runtime_contract["kind"] != "not_applicable":
+            portfolio_runtime_contract_case_count += 1
+            portfolio_runtime_contract_counts[str(portfolio_runtime_contract["kind"])] += 1
+            portfolio_runtime_contract_focus_counts[str(portfolio_runtime_contract["focus"])] += 1
 
         unexpected_diff_count = (
             int(artifacts.shadow_diff["unexpected_diff_count"])
@@ -10382,6 +10490,7 @@ def _build_shadow_suite_manifest(
                 "intentional_divergence_status": intentional_divergence_status,
                 "coverage": coverage,
                 "cash_runtime_contract": cash_runtime_contract,
+                "portfolio_runtime_contract": portfolio_runtime_contract,
                 "unexpected_diff_count": unexpected_diff_count,
                 "intentional_divergence_reason_code": (
                     case.expectation.reason_code if case.expectation is not None else None
@@ -10431,6 +10540,9 @@ def _build_shadow_suite_manifest(
             "cash_runtime_contract_case_count": int(cash_runtime_contract_case_count),
             "cash_runtime_contract_counts": _sorted_counter_dict(cash_runtime_contract_counts),
             "cash_runtime_contract_focus_counts": _sorted_counter_dict(cash_runtime_contract_focus_counts),
+            "portfolio_runtime_contract_case_count": int(portfolio_runtime_contract_case_count),
+            "portfolio_runtime_contract_counts": _sorted_counter_dict(portfolio_runtime_contract_counts),
+            "portfolio_runtime_contract_focus_counts": _sorted_counter_dict(portfolio_runtime_contract_focus_counts),
             "coverage_counts": {
                 axis: _sorted_counter_dict(coverage_counts[axis])
                 for axis in COVERAGE_AXES
