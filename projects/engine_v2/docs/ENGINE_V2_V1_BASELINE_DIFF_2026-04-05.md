@@ -2014,3 +2014,27 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - policy-generated exact-order path 现在不只会把 `requested_order_type / requested_time_in_force / requested_limit_price` 回灌给 legacy hint frame，也会把 buy/sell 两侧 ask/bid marketability branch 一起保留下来
      - V1 侧仍继续通过 `fixed_orders_from_signal_hints` materialize 同一条 exact-order baseline，因此对照边界仍锁定在“同一条 exact order stream + 同一组 order-intent hints + 同一条 legacy fill 基线”
    - 这轮进一步说明：只冻结 exact-order minimum order-intent runtime fidelity 仍然不够；如果 replace-gate 不把 exact-order side-specific ask/bid marketability runtime 也冻结下来，就会把“exact-order hint bridge 只是 keyword fidelity、不是 runtime fidelity”误当成已经覆盖
+
+85. **fixed shadow legacy trade_function exact-order orderbook price-path runtime follow-up（本轮完成）**
+   - fixed shadow cases 现已从 104 个扩到 106 个，新增：
+     - `legacy_next_open_trade_function_exact_order_ask_spread_cash_limit_hold_divergence`
+     - `legacy_next_open_trade_function_exact_order_sell_bid_depth_round_trip_divergence`
+   - 新 case 现会稳定冻结：
+     - exact-order ask-spread runtime: `input_summary.signal_input_mode = legacy_trade_function`
+     - exact-order ask-spread runtime: `input_summary.portfolio_policy_mode = signal_passthrough`
+     - exact-order ask-spread runtime: `input_summary.v1_bridge_mode = fixed_orders_from_signal_hints`
+     - exact-order ask-spread runtime: `input_summary.requested_order_type_counts = {market: 1}`
+     - exact-order ask-spread runtime: `input_summary.requested_time_in_force_counts = {day: 1}`
+     - exact-order ask-spread runtime: `fills[0].metadata.reference_price_source = ask_price_1`
+     - exact-order ask-spread runtime: `fills[0].metadata.liquidity_pool = ask_depth`
+     - exact-order ask-spread runtime: `rejections[0].reason_code = partial_fill_cash_limit`
+     - exact-order sell bid-depth runtime: `input_summary.requested_order_type_counts = {market: 2}`
+     - exact-order sell bid-depth runtime: `input_summary.requested_time_in_force_counts = {day: 2}`
+     - exact-order sell bid-depth runtime: `fills[1].metadata.reference_price_source = bid_price_1`
+     - exact-order sell bid-depth runtime: `fills[1].metadata.liquidity_pool = bid_depth`
+     - exact-order sell bid-depth runtime: `fills[1].metadata.depth_level_count_consumed = 2`
+     - exact-order sell bid-depth runtime: `fills[1].price = 1.88`
+   - repo-local fixed shadow harness 这轮进一步证明：
+     - policy-generated exact-order path 现在不只会把 `requested_order_type / requested_time_in_force / requested_limit_price` 与 ask/bid marketability branch 回灌给 legacy hint frame，也会把更纯的 ask-depth / bid-depth execution path 一起保留下来
+     - V1 侧仍继续通过 `fixed_orders_from_signal_hints` materialize 同一条 exact-order baseline，因此对照边界仍锁定在“同一条 exact order stream + 同一组 order-intent hints + 同一条 legacy fill 基线”
+   - 这轮进一步说明：只冻结 exact-order side-specific limit-marketability runtime fidelity 仍然不够；如果 replace-gate 不把 exact-order pure orderbook price-path runtime 也冻结下来，就会把“exact-order hint bridge 只保留 keyword intent 与 marketability 分支、不会保留更纯 execution path”误当成已经覆盖

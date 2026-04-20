@@ -5064,6 +5064,40 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
   - 直接 `run_shadow_case(...)` 验证两条新增 case -> 均为 `comparison_type = intentional_divergence`、`unexpected_diff_count = 0`，并确认 requested order-intent counts、`portfolio_policy_mode = signal_passthrough` 与 `v1_bridge_mode = fixed_orders_from_signal_hints` 符合预期
   - manual assertion smoke -> 手工调用 `test_shadow_case_registry_is_stable`、`test_shadow_suite_manifest_summarizes_coverage_contract` 与两条新增 case test，全部通过
-  - `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_limit_marketability_runtime` -> `case_count=104`、`expected_parity=50`、`intentional_divergence=54`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+- `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_limit_marketability_runtime` -> `case_count=104`、`expected_parity=50`、`intentional_divergence=54`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+- manual documentation-contract invocation -> 手工调用 `tests/test_documentation_contracts.py` 中 3 个合同测试函数，全部通过
+- `projects/engine_v2/tests/test_cli_shadow.py` 与 `tests/test_documentation_contracts.py` 的 targeted pytest 子集在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + direct smoke + full suite + manual assertion/docs contracts` 作为主验收依据
+
+### 2026-04-20 - shadow legacy trade_function exact-order orderbook price-path follow-up
+
+- fixed shadow registry 现从 104 个 case 扩到 106 个 case，新增：
+  - `legacy_next_open_trade_function_exact_order_ask_spread_cash_limit_hold_divergence`
+  - `legacy_next_open_trade_function_exact_order_sell_bid_depth_round_trip_divergence`
+- exact-order policy-generated hint bridge 本轮继续复用原有 materialize -> legacy hint injection helper，但冻结边界继续从 side-specific limit-marketability runtime fidelity 前移到了 pure orderbook price-path runtime fidelity：
+  - policy-generated exact-order stream 不再只验证 `requested_order_type / requested_time_in_force / requested_limit_price` 与 ask/bid marketability branch 还在
+  - 同一条桥现在也稳定保留 buy-side ask-spread cash-limit partial fill 与 sell-side bid-depth VWAP exit
+  - V1 仍继续走 repo-local `fixed_orders_from_signal_hints` bridge，因此 exact-order baseline 仍固定在“同一条 exact order stream + 同一组 order-intent hints + 同一条 legacy fill 基线”
+- 新增 adapter-generated exact-order pure orderbook price-path runtime 证据：
+  - exact-order ask-spread cash-limit case 现稳定冻结 `portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`、`requested_order_type_counts = {market: 1}`、`requested_time_in_force_counts = {day: 1}`、`reference_price_source = ask_price_1`、`liquidity_pool = ask_depth`、`filled_quantity = 4.0`、`unfilled_quantity = 1.0` 与 `partial_fill_cash_limit`
+  - exact-order sell bid-depth case 现稳定冻结 `requested_order_type_counts = {market: 2}`、`requested_time_in_force_counts = {day: 2}`、`reference_price_source = bid_price_1`、`liquidity_pool = bid_depth`、`depth_level_count_consumed = 2` 与 VWAP exit `price = 1.88`
+- suite summary 现更新为：
+  - `case_count = 106`
+  - `comparison_type_counts.expected_parity = 50`
+  - `comparison_type_counts.intentional_divergence = 56`
+  - `intentional_divergence_reason_counts.ask_spread_cash_limit = 3`
+  - `intentional_divergence_reason_counts.sell_bid_depth_vwap = 3`
+  - `coverage_counts.orderbook_shape.ask_spread = 3`
+  - `coverage_counts.orderbook_shape.sell_bid_depth_vwap = 3`
+  - `unexpected_diff_case_count = 0`
+  - `unexpected_diff_total = 0`
+- 这轮进一步说明当前边界为什么仍不对：
+  - 如果 exact-order bridge 只冻结 keyword-level order intent 与 ask/bid marketability fidelity，就仍无法回答 policy-generated exact-order path 会不会把更纯的 execution price-path 压扁回默认 open-price / shallow-price fill
+  - exact-order `FOK / GTC`、benign parity surface 与 `limit + IOC / DAY` 只能证明 selected stream、keyword intent 与 marketability branch 不漂移，不能替代 ask-depth cash-limit partial fill 与 bid-depth VWAP exit 这类更纯 execution-runtime fidelity
+  - 现在这两条 runtime divergence 已经能通过 real legacy trade_function exact-order path 稳定冻结，因此 supporting line 已从“exact-order side-specific limit-marketability runtime fidelity”推进到“exact-order pure orderbook price-path runtime fidelity”
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - 直接 `run_shadow_case(...)` 验证两条新增 case -> 均为 `comparison_type = intentional_divergence`、`unexpected_diff_count = 0`
+  - manual assertion smoke -> 手工调用 `test_shadow_case_registry_is_stable`、`test_shadow_suite_manifest_summarizes_coverage_contract` 与两条新增 case test，全部通过
+  - `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_orderbook_price_path_20260420` -> `case_count=106`、`expected_parity=50`、`intentional_divergence=56`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
   - manual documentation-contract invocation -> 手工调用 `tests/test_documentation_contracts.py` 中 3 个合同测试函数，全部通过
-  - `projects/engine_v2/tests/test_cli_shadow.py` 与 `tests/test_documentation_contracts.py` 的 targeted pytest 子集在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + direct smoke + full suite + manual assertion/docs contracts` 作为主验收依据
+  - `projects/engine_v2/tests/test_cli_shadow.py` 与 `tests/test_documentation_contracts.py` 的 targeted pytest 子集在当前 Windows 环境仍可能于 pytest session finish 阶段触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + direct smoke + manual assertion smoke + full suite + docs contracts` 作为主验收依据
