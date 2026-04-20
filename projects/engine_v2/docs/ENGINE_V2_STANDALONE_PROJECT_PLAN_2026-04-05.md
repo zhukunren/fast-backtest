@@ -5211,3 +5211,24 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - 直接 `run_shadow_case(...)` 验证两条新增 case -> `limit_day_buy_not_marketable_divergence` 与 `limit_ioc_sell_not_marketable_divergence` 均为 `intentional_divergence`，且均 `unexpected_diff_count = 0`
   - `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_limit_marketability_closure_20260420` -> `case_count=112`、`expected_parity=52`、`intentional_divergence=60`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
   - 当前 Windows 环境下 targeted pytest 子集在 session finish 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + manual test invocation + direct case smoke + full suite + manual docs-contract invocation` 作为主验收依据
+
+### 2026-04-20 - post-112-case high-ROI blind spot selection follow-up
+
+- 本轮不改 V2 代码，只做进入下一轮主线前的排序与选线，并新建：
+  - `projects/engine_v2/docs/ENGINE_V2_SHADOW_NEXT_HIGH_ROI_BLIND_SPOT_SELECTION_PLAN_2026-04-20.md`
+- 当前排序结论明确为：
+  - 第 1 名：`cash-runtime divergence / convergence contract closure`
+  - 第 2 名：exact-order generic multi-order cash/runtime closure
+  - 第 3 名：直接提升 `ledger.cash` 为 suite-wide expected-parity contract（当前不应推进）
+  - 第 4 名：重开 `Phase 4` forced-closeout / house-rule（继续 deferred）
+- 本轮为什么把 cash-runtime contract closure 放到第 1 名：
+  - `projects/engine_v2/docs/ENGINE_V2_SHADOW_REPLACE_GATE_ASSESSMENT_2026-04-08.md` 已明确写出：当前更高收益的顺序，是先冻结最小 cash-runtime divergence / convergence 路径，再决定哪些 `ledger.cash` 字段值得进入更广的 parity 约束
+  - 112-case 阶段之后，exact-order order-intent / marketability / price-path / open-only liquidity 的单标 execution 局部边界已相对收口；继续在这些面上机械补局部矩阵，replace-gate 收益已明显下降
+  - 当前真正还没被正式收口成合同边界的，是 cash-runtime family：哪些 row 应该 intentional divergence、哪些 later row 应该 convergence、哪些相邻 benign surface 不应被误提成伪 diff
+- 因而下一轮主线已正式选为：
+  - `cash-runtime divergence / convergence contract closure`
+- 这轮进一步说明当前边界为什么仍不对：
+  - 如果下一步直接重开 `Phase 4`，会在没有新 shadow diff 的情况下过早放大状态空间
+  - 如果下一步直接把 `ledger.cash` 提升成 suite-wide parity，又会把当前已知 intentional divergence 错误地提升成 bug
+  - 如果下一步继续机械补单标 execution 变体，又会继续增加 case 数量，却不会实质提升 replace-gate 对 portfolio runtime 的判断力
+- 因此当前更高收益的顺序，已经明确不是“继续补 execution matrix”，而是“先把 cash-runtime blind spot 收口成更清晰的 contract surface”
