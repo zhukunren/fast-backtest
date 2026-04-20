@@ -6,6 +6,13 @@
   let compareExcessChart = null;
   let currentCompareData = null;
   let currentTradesData = null;
+  let currentDailyHoldings = null;
+  let currentDailyHoldingsStatusMessage = '';
+  let holdingsCurrentView = 'stock';
+  let holdingsDisplayMode = 'simple';
+  let holdingsSearchValue = '';
+  let holdingsSlotFilterValue = 'all';
+  let holdingsDirectionFilterValue = 'all';
   let currentTradeColumns = [];
   let currentLedgerView = 'execution';
   let tradeFilterValue = 'all';
@@ -269,10 +276,6 @@
         <div class="card-top">
           <div class="card-head-main">
             <h2 class="card-title">${esc(title)}</h2>
-            <div class="card-pills">
-              <span class="card-pill">${esc(item.position_text || '-')}</span>
-              <span class="card-pill">${esc(item.style_label || '-')}</span>
-            </div>
           </div>
           <span class="status-pill ${statusCls}">${esc(item.status_label || '待回测')}</span>
         </div>
@@ -811,17 +814,12 @@
             <p class="modal-sub">最近更新：${esc(fmtTs(entry.timestamp))}</p>
           </div>
           <div class="detail-page-side">
-            <div class="card-pills">
-              <span class="card-pill">${esc(entry.position_text || '-')}</span>
-              <span class="card-pill">${esc(entry.style_label || '-')}</span>
-            </div>
             <div class="page-hints">
               <span class="hint-pill">十字光标跟踪</span>
               <span class="hint-pill">矩形框选区间</span>
             </div>
           </div>
         </header>
-        <div class="logic-block detail-logic">${buildLogicRows(entry)}</div>
         <div class="detail-metrics" id="detail-metrics"></div>
         <section class="panel">
           <div class="panel-head">
@@ -859,6 +857,69 @@
         <section class="panel">
           <div class="panel-head">
             <div>
+              <h3>每日持仓回看</h3>
+              <span class="panel-note" id="holdings-note">普通模式默认聚焦总资产、今日盈亏、当前持仓与当日成交；切换专业模式可查看完整账单、历史表与导出。</span>
+            </div>
+            <div class="panel-actions">
+              <div class="range-chip-group" id="holdings-mode-controls"></div>
+              <span class="panel-note" id="holdings-date">--</span>
+              <select class="holdings-filter-select" id="holdings-date-select" onchange="setHoldingsFocusDate(this.value)"></select>
+              <button class="ghost-btn" type="button" onclick="shiftHoldingsFocus(-1)">上一日</button>
+              <button class="ghost-btn" type="button" onclick="shiftHoldingsFocus(1)">下一日</button>
+              <div class="panel-actions" id="holdings-export-actions">
+                <button class="ghost-btn" type="button" id="holdings-export-csv-btn" onclick="exportFocusedHoldings('csv')">导出CSV</button>
+                <button class="ghost-btn" type="button" id="holdings-export-xls-btn" onclick="exportFocusedHoldings('xls')">导出Excel</button>
+              </div>
+            </div>
+          </div>
+          <div class="holdings-subhead">
+            <h4>账户摘要</h4>
+            <span class="panel-note" id="holdings-summary-note">正在加载...</span>
+          </div>
+          <div class="holdings-summary-grid" id="holdings-summary-grid"><div class="loading"></div></div>
+          <div class="holdings-subhead">
+            <div>
+              <h4>当日持仓</h4>
+              <span class="panel-note" id="holdings-current-note">正在加载...</span>
+            </div>
+            <div class="range-chip-group" id="holdings-current-view-controls"></div>
+          </div>
+          <div class="table-wrap" id="holdings-wrap"><div class="loading"></div></div>
+          <div id="holdings-trade-section">
+            <div class="holdings-subhead">
+              <div>
+                <h4>当日交易记录</h4>
+                <span class="panel-note" id="holdings-trade-summary-note">正在加载...</span>
+              </div>
+            </div>
+            <div class="holdings-summary-grid" id="holdings-trade-summary-grid"><div class="loading"></div></div>
+            <div class="table-wrap holdings-trade-summary-wrap" id="holdings-trade-summary-wrap"><div class="loading"></div></div>
+          </div>
+          <div id="holdings-history-section">
+            <div class="holdings-history-toolbar">
+              <div>
+                <h4>按日持仓历史表</h4>
+                <span class="panel-note" id="holdings-history-note">支持按日期、槽位、方向、股票代码或名称搜索。</span>
+              </div>
+              <div class="holdings-history-controls">
+                <input
+                  class="holdings-search-input"
+                  id="holdings-search-input"
+                  type="search"
+                  placeholder="搜索日期 / 槽位 / 股票代码 / 名称"
+                  oninput="updateHoldingsSearch(this.value)"
+                >
+                <select class="holdings-filter-select" id="holdings-slot-filter" onchange="setHoldingsSlotFilter(this.value)"></select>
+                <select class="holdings-filter-select" id="holdings-direction-filter" onchange="setHoldingsDirectionFilter(this.value)"></select>
+                <button class="ghost-btn" type="button" onclick="clearHoldingsFilters()">清空筛选</button>
+              </div>
+            </div>
+            <div class="table-wrap holdings-history-wrap" id="holdings-history-wrap"><div class="loading"></div></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head">
+            <div>
               <h3>账单记录</h3>
               <span class="panel-note" id="trades-note">正在加载...</span>
             </div>
@@ -877,7 +938,6 @@
     return `
       <article class="compare-summary-card">
         <h3 class="compare-summary-title">${esc(title)}</h3>
-        <div class="compare-summary-note">${esc(entry.position_text || '-')} · ${esc(entry.style_label || '-')}</div>
         <div class="compare-summary-metrics">
           <div>
             <span class="metric-label">累计收益</span>
@@ -999,6 +1059,40 @@
     const payload = await api('/api/library');
     const items = Array.isArray(payload?.items) ? payload.items : [];
     return items.find(item => item.name === name) || null;
+  }
+
+  async function fetchHoldingsPayload(name) {
+    const safeName = String(name || '').trim();
+    if (!safeName) {
+      return { payload: null, statusMessage: '每日持仓请求无效。' };
+    }
+    try {
+      const response = await fetch(`/api/library/${encodeURIComponent(safeName)}/holdings`);
+      let data = null;
+      try {
+        data = await response.json();
+      } catch (error) {
+        data = null;
+      }
+      if (response.ok) {
+        return {
+          payload: data && typeof data === 'object' ? data : null,
+          statusMessage: '',
+        };
+      }
+      if (response.status === 404) {
+        return {
+          payload: null,
+          statusMessage: '每日持仓缓存缺失或无效，请重新回测该策略以生成新版持仓缓存。',
+        };
+      }
+      if (response.status === 400) {
+        return { payload: null, statusMessage: '每日持仓请求无效。' };
+      }
+      return { payload: null, statusMessage: '每日持仓数据加载失败，请刷新后重试。' };
+    } catch (error) {
+      return { payload: null, statusMessage: '每日持仓数据加载失败，请刷新后重试。' };
+    }
   }
 
   function getDetailRouteName() {
@@ -1170,6 +1264,1412 @@
     return Number.isFinite(num) ? num.toFixed(4) : '-';
   }
 
+  function formatHoldingValue(value, digits = 2) {
+    const num = Number(value);
+    return Number.isFinite(num) ? num.toFixed(digits) : '-';
+  }
+
+  function formatHoldingRatio(value) {
+    const num = Number(value);
+    return Number.isFinite(num) ? pct(num) : '-';
+  }
+
+  function normalizeHoldingDirection(value) {
+    const text = String(value || '').trim().toLowerCase();
+    if (text === 'buy' || text === '买入') return 'buy';
+    if (text === 'sell' || text === '卖出') return 'sell';
+    return 'hold';
+  }
+
+  function holdingDirectionLabel(value) {
+    const normalized = normalizeHoldingDirection(value);
+    if (normalized === 'buy') return '买入';
+    if (normalized === 'sell') return '卖出';
+    return '持有中';
+  }
+
+  function resolveHoldingsByDateMap(holdingsData = currentDailyHoldings) {
+    if (!holdingsData || typeof holdingsData !== 'object') return {};
+    const grouped = holdingsData?.holdings_by_date;
+    return grouped && typeof grouped === 'object' && !Array.isArray(grouped) ? grouped : {};
+  }
+
+  function resolveHoldingsSummaryByDate(holdingsData = currentDailyHoldings) {
+    if (!holdingsData || typeof holdingsData !== 'object') return {};
+    const grouped = holdingsData?.summary_by_date;
+    return grouped && typeof grouped === 'object' && !Array.isArray(grouped) ? grouped : {};
+  }
+
+  function resolveHoldingsDateList(holdingsData = currentDailyHoldings) {
+    const payloadDates = Array.isArray(holdingsData?.dates) ? holdingsData.dates.filter(Boolean).map(String) : [];
+    if (payloadDates.length) return payloadDates;
+    const grouped = resolveHoldingsByDateMap(holdingsData);
+    const summary = resolveHoldingsSummaryByDate(holdingsData);
+    return Array.from(new Set([
+      ...Object.keys(grouped),
+      ...Object.keys(summary),
+    ])).sort((left, right) => left.localeCompare(right));
+  }
+
+  function resolveNonEmptyHoldingsDateList(holdingsData = currentDailyHoldings) {
+    const grouped = resolveHoldingsByDateMap(holdingsData);
+    return Object.entries(grouped)
+      .filter(([, rows]) => Array.isArray(rows) && rows.length > 0)
+      .map(([dateKey]) => String(dateKey))
+      .sort((left, right) => left.localeCompare(right));
+  }
+
+  function formatSignedHoldingValue(value, digits = 2) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return '-';
+    const prefix = num > 0 ? '+' : '';
+    return `${prefix}${num.toFixed(digits)}`;
+  }
+
+  function getDailyHoldingsRowsForDate(dateKey) {
+    const safeDate = String(dateKey || '').trim();
+    const grouped = resolveHoldingsByDateMap();
+    return Array.isArray(grouped?.[safeDate]) ? grouped[safeDate] : [];
+  }
+
+  function getDailyHoldingSummaryForDate(dateKey) {
+    const safeDate = String(dateKey || '').trim();
+    const grouped = resolveHoldingsSummaryByDate();
+    const summary = grouped && typeof grouped === 'object' ? grouped?.[safeDate] : null;
+    return summary && typeof summary === 'object' ? summary : null;
+  }
+
+  function normalizeHoldingsCurrentView(value) {
+    const text = String(value || '').trim().toLowerCase();
+    return ['detail', 'stock', 'slot'].includes(text) ? text : 'detail';
+  }
+
+  function normalizeHoldingsDisplayMode(value) {
+    const text = String(value || '').trim().toLowerCase();
+    return ['simple', 'pro'].includes(text) ? text : 'simple';
+  }
+
+  function isSimpleHoldingsMode() {
+    return normalizeHoldingsDisplayMode(holdingsDisplayMode) === 'simple';
+  }
+
+  function getEffectiveHoldingsCurrentView(view = holdingsCurrentView) {
+    if (isSimpleHoldingsMode()) return 'stock';
+    return normalizeHoldingsCurrentView(view);
+  }
+
+  function holdingsDisplayModeLabel(value = holdingsDisplayMode) {
+    return normalizeHoldingsDisplayMode(value) === 'pro' ? '专业模式' : '普通模式';
+  }
+
+  function holdingsCurrentViewLabel(value = holdingsCurrentView) {
+    const view = getEffectiveHoldingsCurrentView(value);
+    if (view === 'stock') return '按股票汇总';
+    if (view === 'slot') return '按槽位汇总';
+    return '原始明细';
+  }
+
+  function resolveHoldingRatioValue(row) {
+    const num = Number(row?.effective_position_ratio ?? row?.utilization_rate);
+    return Number.isFinite(num) ? num : null;
+  }
+
+  function roundHoldingNumber(value, digits = 2) {
+    const num = Number(value);
+    return Number.isFinite(num) ? Number(num.toFixed(digits)) : null;
+  }
+
+  function normalizeHoldingScaledFlag(value) {
+    if (typeof value === 'boolean') return value;
+    if (value == null) return false;
+    const text = String(value).trim().toLowerCase();
+    return ['1', 'true', 'yes'].includes(text);
+  }
+
+  function holdingSharesScaled(row) {
+    if (normalizeHoldingScaledFlag(row?.shares_scaled)) return true;
+    const shares = Number(row?.shares);
+    const originalShares = Number(row?.original_shares);
+    return Number.isFinite(shares)
+      && Number.isFinite(originalShares)
+      && Math.round(shares) !== Math.round(originalShares);
+  }
+
+  function holdingSharesNoteText(row) {
+    return holdingSharesScaled(row) ? '风控缩放' : '';
+  }
+
+  function renderHoldingSharesCell(row) {
+    const text = esc(formatCell(row?.shares));
+    const scaled = holdingSharesScaled(row);
+    if (!scaled || text === '-') return text;
+    return `
+      <span class="holding-shares-inline">
+        <span>${text}</span>
+        <span class="trade-tag shares-scaled" title="风控缩放后的有效股数">风控缩放</span>
+      </span>
+    `.trim();
+  }
+
+  function holdingPnlTagClass(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return '';
+    if (num > 0) return 'pnl-profit';
+    if (num < 0) return 'pnl-loss';
+    return 'pnl-flat';
+  }
+
+  function holdingPnlLabel(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return '';
+    if (num > 0) return `盈利 ${formatSignedHoldingValue(num, 2)}`;
+    if (num < 0) return `亏损 ${formatSignedHoldingValue(num, 2)}`;
+    return '持平 0.00';
+  }
+
+  function renderHoldingPnlBadge(value) {
+    const text = holdingPnlLabel(value);
+    const cls = holdingPnlTagClass(value);
+    if (!text || !cls) return '';
+    return `<span class="trade-tag ${cls}">${esc(text)}</span>`;
+  }
+
+  function holdingDisplayName(row) {
+    const code = String(row?.code || '').trim();
+    const name = String(row?.name || '').trim();
+    if (code && name) return `${code} ${name}`;
+    return code || name || '-';
+  }
+
+  function renderHoldingStockCell(row) {
+    const text = holdingDisplayName(row);
+    const badge = renderHoldingPnlBadge(row?.unrealized_pnl);
+    if (!badge) return esc(text);
+    return `
+      <span class="holding-stock-inline">
+        <span>${esc(text)}</span>
+        ${badge}
+      </span>
+    `.trim();
+  }
+
+  function renderHoldingStockListCell(row) {
+    const items = Array.isArray(row?.stock_items) ? row.stock_items : [];
+    if (!items.length) return esc(row?.stocks_text || '-');
+    return `
+      <div class="holding-stock-list">
+        ${items.map(item => `
+          <span class="holding-stock-inline">
+            <span>${esc(holdingDisplayName(item))}</span>
+            ${renderHoldingPnlBadge(item?.unrealized_pnl)}
+          </span>
+        `).join('')}
+      </div>
+    `.trim();
+  }
+
+  function summarizeHoldingText(values, limit = 3) {
+    const safeValues = Array.from(new Set((Array.isArray(values) ? values : []).map(item => String(item || '').trim()).filter(Boolean)));
+    if (!safeValues.length) return '-';
+    if (safeValues.length <= limit) return safeValues.join('、');
+    return `${safeValues.slice(0, limit).join('、')} 等${safeValues.length}项`;
+  }
+
+  function buildHoldingsTradeRowsForDate(dateKey) {
+    const safeDate = String(dateKey || '').trim();
+    if (!safeDate) return [];
+    const executionRecords = Array.isArray(currentTradesData?.execution_records) ? currentTradesData.execution_records : [];
+    return executionRecords.filter(row => String(row?.日期 || '').trim() === safeDate);
+  }
+
+  function normalizeHoldingsTradeDirection(direction, source = '') {
+    const rawDirection = String(direction || '').trim();
+    const rawSource = String(source || '').trim();
+    if (rawDirection === '买入' || rawDirection === '加仓' || rawDirection === '恢复') return 'buy';
+    if (rawDirection === '卖出' || rawDirection === '减仓') return 'sell';
+    if (rawSource === '风控') {
+      const lowered = rawDirection.toLowerCase();
+      if (lowered === 'buy') return 'buy';
+      if (lowered === 'sell') return 'sell';
+    }
+    return '';
+  }
+
+  function holdingsTradeDirectionLabel(row) {
+    const direction = String(row?.方向 || '').trim();
+    const source = String(row?.来源 || '').trim();
+    const normalized = normalizeHoldingsTradeDirection(direction, source);
+    if (source === '风控') {
+      if (direction === '减仓') return '卖出（风控减仓）';
+      if (direction === '加仓') return '买入（风控加仓）';
+      if (direction === '恢复') return '买入（风控恢复）';
+      if (normalized === 'buy') return '买入（风控）';
+      if (normalized === 'sell') return '卖出（风控）';
+    }
+    if (normalized === 'buy') return '买入';
+    if (normalized === 'sell') return '卖出';
+    return direction || '-';
+  }
+
+  function getExecutionTaxCost(row) {
+    const nextValue = Number(row?.['手续费+印花税']);
+    if (Number.isFinite(nextValue)) return nextValue;
+    const legacyValue = Number(row?.总成本);
+    return Number.isFinite(legacyValue) ? legacyValue : NaN;
+  }
+
+  function buildHoldingsTradeSummary(dateKey) {
+    const rows = buildHoldingsTradeRowsForDate(dateKey);
+    let buyCount = 0;
+    let sellCount = 0;
+    let riskCount = 0;
+    let totalCost = 0;
+    let netCashDelta = 0;
+    let hasCost = false;
+    let hasCash = false;
+
+    for (const row of rows) {
+      const direction = String(row?.方向 || '').trim();
+      const source = String(row?.来源 || '').trim();
+      const normalizedDirection = normalizeHoldingsTradeDirection(direction, source);
+      const totalCostValue = getExecutionTaxCost(row);
+      const cashDeltaValue = Number(row?.资金变动);
+      if (normalizedDirection === 'buy') buyCount += 1;
+      if (normalizedDirection === 'sell') sellCount += 1;
+      if (source === '风控' || ['减仓', '加仓', '恢复'].includes(direction)) riskCount += 1;
+      if (Number.isFinite(totalCostValue)) {
+        totalCost += totalCostValue;
+        hasCost = true;
+      }
+      if (Number.isFinite(cashDeltaValue)) {
+        netCashDelta += cashDeltaValue;
+        hasCash = true;
+      }
+    }
+
+    return {
+      rows,
+      recordCount: rows.length,
+      buyCount,
+      sellCount,
+      riskCount,
+      totalCost: hasCost ? roundHoldingNumber(totalCost, 2) : 0,
+      netCashDelta: hasCash ? roundHoldingNumber(netCashDelta, 2) : 0,
+      hasExecutionLedger: Array.isArray(currentTradesData?.execution_records),
+    };
+  }
+
+  function buildHoldingsRowsByStock(rows) {
+    const groups = new Map();
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const code = String(row?.code || '').trim();
+      if (!code) continue;
+      if (!groups.has(code)) {
+        groups.set(code, {
+          code,
+          name: '',
+          slots: new Set(),
+          close: null,
+          shares: 0,
+          sharesComplete: true,
+          originalShares: 0,
+          originalSharesComplete: true,
+          sharesScaled: false,
+          costValue: 0,
+          hasCostValue: false,
+          holdingValue: 0,
+          hasHoldingValue: false,
+          unrealizedPnl: 0,
+          hasUnrealizedPnl: false,
+          positionRatio: 0,
+          hasPositionRatio: false,
+          costPriceWeighted: 0,
+          costPriceWeight: 0,
+        });
+      }
+      const group = groups.get(code);
+      const slot = String(row?.slot || '').trim();
+      const name = String(row?.name || '').trim();
+      const close = Number(row?.close);
+      const shares = Number(row?.shares);
+      const originalShares = Number(row?.original_shares);
+      const costValue = Number(row?.cost_value);
+      const holdingValue = Number(row?.holding_value);
+      const unrealizedPnl = Number(row?.unrealized_pnl);
+      const costPrice = Number(row?.cost_price);
+      const positionRatio = resolveHoldingRatioValue(row);
+
+      if (slot) group.slots.add(slot);
+      if (!group.name && name) group.name = name;
+      if (!Number.isFinite(group.close) && Number.isFinite(close)) group.close = close;
+      if (Number.isFinite(shares)) {
+        group.shares += shares;
+      } else {
+        group.sharesComplete = false;
+      }
+      if (Number.isFinite(originalShares)) {
+        group.originalShares += originalShares;
+      } else {
+        group.originalSharesComplete = false;
+      }
+      if (holdingSharesScaled(row)) {
+        group.sharesScaled = true;
+      }
+      if (Number.isFinite(costValue)) {
+        group.costValue += costValue;
+        group.hasCostValue = true;
+      }
+      if (Number.isFinite(holdingValue)) {
+        group.holdingValue += holdingValue;
+        group.hasHoldingValue = true;
+      }
+      if (Number.isFinite(unrealizedPnl)) {
+        group.unrealizedPnl += unrealizedPnl;
+        group.hasUnrealizedPnl = true;
+      }
+      if (Number.isFinite(positionRatio)) {
+        group.positionRatio += positionRatio;
+        group.hasPositionRatio = true;
+      }
+      if (Number.isFinite(costPrice)) {
+        const weight = Number.isFinite(costValue) && costValue > 0
+          ? costValue
+          : (Number.isFinite(holdingValue) && holdingValue > 0 ? holdingValue : 1);
+        group.costPriceWeighted += costPrice * weight;
+        group.costPriceWeight += weight;
+      }
+    }
+
+    return Array.from(groups.values()).map(group => {
+      const costValue = group.hasCostValue ? roundHoldingNumber(group.costValue, 2) : null;
+      const holdingValue = group.hasHoldingValue ? roundHoldingNumber(group.holdingValue, 2) : null;
+      const unrealizedPnl = group.hasUnrealizedPnl
+        ? roundHoldingNumber(group.unrealizedPnl, 2)
+        : (group.hasHoldingValue && group.hasCostValue ? roundHoldingNumber(group.holdingValue - group.costValue, 2) : null);
+      const unrealizedPnlPct = Number.isFinite(costValue) && costValue !== 0 && Number.isFinite(unrealizedPnl)
+        ? roundHoldingNumber(unrealizedPnl / costValue, 6)
+        : null;
+      return {
+        code: group.code,
+        name: group.name,
+        slots_text: summarizeHoldingText(Array.from(group.slots).sort((left, right) => left.localeCompare(right))),
+        slot_count: group.slots.size,
+        close: Number.isFinite(group.close) ? roundHoldingNumber(group.close, 2) : null,
+        cost_price: group.costPriceWeight > 0 ? roundHoldingNumber(group.costPriceWeighted / group.costPriceWeight, 4) : null,
+        shares: group.sharesComplete ? Math.round(group.shares) : null,
+        original_shares: group.originalSharesComplete ? Math.round(group.originalShares) : null,
+        shares_scaled: group.sharesScaled,
+        cost_value: costValue,
+        holding_value: holdingValue,
+        unrealized_pnl: unrealizedPnl,
+        unrealized_pnl_pct: unrealizedPnlPct,
+        position_ratio: group.hasPositionRatio ? roundHoldingNumber(group.positionRatio, 4) : null,
+      };
+    }).sort((left, right) => {
+      const leftPnl = Number(left?.unrealized_pnl);
+      const rightPnl = Number(right?.unrealized_pnl);
+      if (Number.isFinite(leftPnl) && Number.isFinite(rightPnl) && leftPnl !== rightPnl) {
+        return leftPnl - rightPnl;
+      }
+      return String(left.code || '').localeCompare(String(right.code || ''));
+    });
+  }
+
+  function buildHoldingsRowsBySlot(rows) {
+    const groups = new Map();
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const slot = String(row?.slot || '').trim() || '组合';
+      if (!groups.has(slot)) {
+        groups.set(slot, {
+          slot,
+          stocks: new Set(),
+          stockItems: new Map(),
+          shares: 0,
+          sharesComplete: true,
+          originalShares: 0,
+          originalSharesComplete: true,
+          sharesScaled: false,
+          costValue: 0,
+          hasCostValue: false,
+          holdingValue: 0,
+          hasHoldingValue: false,
+          unrealizedPnl: 0,
+          hasUnrealizedPnl: false,
+          positionRatio: 0,
+          hasPositionRatio: false,
+          netValue: null,
+        });
+      }
+      const group = groups.get(slot);
+      const codeText = String(row?.code || '').trim();
+      const nameText = String(row?.name || '').trim();
+      const shares = Number(row?.shares);
+      const originalShares = Number(row?.original_shares);
+      const costValue = Number(row?.cost_value);
+      const holdingValue = Number(row?.holding_value);
+      const unrealizedPnl = Number(row?.unrealized_pnl);
+      const positionRatio = resolveHoldingRatioValue(row);
+      const netValue = Number(row?.nv);
+
+      if (codeText) group.stocks.add(nameText ? `${codeText} ${nameText}` : codeText);
+      const stockKey = codeText || nameText;
+      if (stockKey) {
+        if (!group.stockItems.has(stockKey)) {
+          group.stockItems.set(stockKey, {
+            code: codeText,
+            name: nameText,
+            unrealized_pnl: null,
+            has_unrealized_pnl: false,
+          });
+        }
+        const stockItem = group.stockItems.get(stockKey);
+        if (Number.isFinite(unrealizedPnl)) {
+          const base = stockItem.has_unrealized_pnl ? Number(stockItem.unrealized_pnl) : 0;
+          stockItem.unrealized_pnl = roundHoldingNumber(base + unrealizedPnl, 2);
+          stockItem.has_unrealized_pnl = true;
+        }
+      }
+      if (Number.isFinite(shares)) {
+        group.shares += shares;
+      } else {
+        group.sharesComplete = false;
+      }
+      if (Number.isFinite(originalShares)) {
+        group.originalShares += originalShares;
+      } else {
+        group.originalSharesComplete = false;
+      }
+      if (holdingSharesScaled(row)) {
+        group.sharesScaled = true;
+      }
+      if (Number.isFinite(costValue)) {
+        group.costValue += costValue;
+        group.hasCostValue = true;
+      }
+      if (Number.isFinite(holdingValue)) {
+        group.holdingValue += holdingValue;
+        group.hasHoldingValue = true;
+      }
+      if (Number.isFinite(unrealizedPnl)) {
+        group.unrealizedPnl += unrealizedPnl;
+        group.hasUnrealizedPnl = true;
+      }
+      if (Number.isFinite(positionRatio)) {
+        group.positionRatio += positionRatio;
+        group.hasPositionRatio = true;
+      }
+      if (!Number.isFinite(group.netValue) && Number.isFinite(netValue)) {
+        group.netValue = netValue;
+      }
+    }
+
+    return Array.from(groups.values()).map(group => {
+      const costValue = group.hasCostValue ? roundHoldingNumber(group.costValue, 2) : null;
+      const holdingValue = group.hasHoldingValue ? roundHoldingNumber(group.holdingValue, 2) : null;
+      const unrealizedPnl = group.hasUnrealizedPnl
+        ? roundHoldingNumber(group.unrealizedPnl, 2)
+        : (group.hasHoldingValue && group.hasCostValue ? roundHoldingNumber(group.holdingValue - group.costValue, 2) : null);
+      const unrealizedPnlPct = Number.isFinite(costValue) && costValue !== 0 && Number.isFinite(unrealizedPnl)
+        ? roundHoldingNumber(unrealizedPnl / costValue, 6)
+        : null;
+      return {
+        slot: group.slot,
+        stock_count: group.stocks.size,
+        stocks_text: summarizeHoldingText(Array.from(group.stocks).sort((left, right) => left.localeCompare(right))),
+        stock_items: Array.from(group.stockItems.values())
+          .map(item => ({
+            code: item.code,
+            name: item.name,
+            unrealized_pnl: item.has_unrealized_pnl ? roundHoldingNumber(item.unrealized_pnl, 2) : null,
+          }))
+          .sort((left, right) => holdingDisplayName(left).localeCompare(holdingDisplayName(right))),
+        shares: group.sharesComplete ? Math.round(group.shares) : null,
+        original_shares: group.originalSharesComplete ? Math.round(group.originalShares) : null,
+        shares_scaled: group.sharesScaled,
+        cost_value: costValue,
+        holding_value: holdingValue,
+        unrealized_pnl: unrealizedPnl,
+        unrealized_pnl_pct: unrealizedPnlPct,
+        nv: Number.isFinite(group.netValue) ? roundHoldingNumber(group.netValue, 4) : null,
+        position_ratio: group.hasPositionRatio ? roundHoldingNumber(group.positionRatio, 4) : null,
+      };
+    }).sort((left, right) => String(left.slot || '').localeCompare(String(right.slot || '')));
+  }
+
+  function getCurrentHoldingsRowsForDate(dateKey, view = holdingsCurrentView) {
+    const baseRows = getDailyHoldingsRowsForDate(dateKey);
+    const safeView = getEffectiveHoldingsCurrentView(view);
+    if (safeView === 'stock') return buildHoldingsRowsByStock(baseRows);
+    if (safeView === 'slot') return buildHoldingsRowsBySlot(baseRows);
+    return baseRows;
+  }
+
+  function renderHoldingsModeButtons() {
+    const wrap = document.getElementById('holdings-mode-controls');
+    if (!wrap) return;
+    const mode = normalizeHoldingsDisplayMode(holdingsDisplayMode);
+    wrap.innerHTML = [
+      ['simple', '普通模式'],
+      ['pro', '专业模式'],
+    ].map(([value, label]) => `
+      <button class="range-chip ${mode === value ? 'active' : ''}" type="button" data-holdings-mode="${esc(value)}" onclick="setHoldingsDisplayMode('${value}')">${esc(label)}</button>
+    `).join('');
+  }
+
+  function renderHoldingsCurrentViewButtons() {
+    const wrap = document.getElementById('holdings-current-view-controls');
+    if (!wrap) return;
+    if (isSimpleHoldingsMode()) {
+      wrap.hidden = true;
+      wrap.innerHTML = '';
+      return;
+    }
+    wrap.hidden = false;
+    const view = normalizeHoldingsCurrentView(holdingsCurrentView);
+    wrap.innerHTML = [
+      ['detail', '原始明细'],
+      ['stock', '按股票汇总'],
+      ['slot', '按槽位汇总'],
+    ].map(([value, label]) => `
+      <button class="range-chip ${view === value ? 'active' : ''}" type="button" data-holdings-view="${esc(value)}" onclick="setHoldingsCurrentView('${value}')">${esc(label)}</button>
+    `).join('');
+  }
+
+  function syncHoldingsDisplayModeUI() {
+    const simple = isSimpleHoldingsMode();
+    const tradeSection = document.getElementById('holdings-trade-section');
+    const historySection = document.getElementById('holdings-history-section');
+    const exportActions = document.getElementById('holdings-export-actions');
+    if (tradeSection) tradeSection.hidden = false;
+    if (historySection) historySection.hidden = simple;
+    if (exportActions) exportActions.hidden = simple;
+  }
+
+  function buildHoldingsSummaryText(rows) {
+    const safeRows = Array.isArray(rows) ? rows : [];
+    if (!safeRows.length) return '当日空仓';
+    const totalHoldingValue = safeRows.reduce((sum, row) => {
+      const value = Number(row?.holding_value);
+      return Number.isFinite(value) ? sum + value : sum;
+    }, 0);
+    const parts = [`${safeRows.length} 条持仓记录`];
+    if (totalHoldingValue > 0) parts.push(`总持仓市值 ${formatHoldingValue(totalHoldingValue, 2)}`);
+    return parts.join(' · ');
+  }
+
+  function buildSimpleHoldingsSummaryText(rows) {
+    const safeRows = Array.isArray(rows) ? rows : [];
+    if (!safeRows.length) return '当日空仓';
+    const stockCount = new Set(
+      safeRows
+        .map(row => String(row?.code || '').trim())
+        .filter(Boolean)
+    ).size;
+    const totalHoldingValue = safeRows.reduce((sum, row) => {
+      const value = Number(row?.holding_value);
+      return Number.isFinite(value) ? sum + value : sum;
+    }, 0);
+    const parts = [`当前持仓 ${stockCount || safeRows.length} 只股票`];
+    if (totalHoldingValue > 0) parts.push(`持仓市值 ${formatHoldingValue(totalHoldingValue, 2)}`);
+    return parts.join(' · ');
+  }
+
+  function flattenDailyHoldings(holdingsData) {
+    const holdingsByDate = resolveHoldingsByDateMap(holdingsData);
+    if (!Object.keys(holdingsByDate).length) return [];
+    const rows = [];
+    const dates = Object.keys(holdingsByDate).sort((left, right) => right.localeCompare(left));
+    for (const tradeDate of dates) {
+      const dayRows = Array.isArray(holdingsByDate[tradeDate]) ? holdingsByDate[tradeDate] : [];
+      for (const row of dayRows) {
+        rows.push({
+          trade_date: tradeDate,
+          slot: String(row?.slot || '').trim(),
+          code: String(row?.code || '').trim(),
+          name: String(row?.name || '').trim(),
+          dir: String(row?.dir || '').trim(),
+          close: row?.close,
+          cost_price: row?.cost_price,
+          shares: row?.shares,
+          original_shares: row?.original_shares,
+          shares_scaled: row?.shares_scaled,
+          cost_value: row?.cost_value,
+          holding_value: row?.holding_value,
+          unrealized_pnl: row?.unrealized_pnl,
+          unrealized_pnl_pct: row?.unrealized_pnl_pct,
+          nv: row?.nv,
+          utilization_rate: row?.utilization_rate,
+          effective_position_ratio: row?.effective_position_ratio,
+        });
+      }
+    }
+    return rows.sort((left, right) => {
+      const dateCmp = String(right.trade_date || '').localeCompare(String(left.trade_date || ''));
+      if (dateCmp !== 0) return dateCmp;
+      const slotCmp = String(left.slot || '').localeCompare(String(right.slot || ''));
+      if (slotCmp !== 0) return slotCmp;
+      return String(left.code || '').localeCompare(String(right.code || ''));
+    });
+  }
+
+  function resolveHoldingsSlotOptions(holdingsData = currentDailyHoldings) {
+    const slots = new Set();
+    for (const row of flattenDailyHoldings(holdingsData)) {
+      if (row.slot) slots.add(row.slot);
+    }
+    return Array.from(slots).sort((left, right) => left.localeCompare(right));
+  }
+
+  function normalizeHoldingsSlotFilterValue(value, holdingsData = currentDailyHoldings) {
+    const text = String(value || '').trim();
+    if (!text || text === 'all') return 'all';
+    return resolveHoldingsSlotOptions(holdingsData).includes(text) ? text : 'all';
+  }
+
+  function normalizeHoldingsDirectionFilterValue(value) {
+    const text = String(value || '').trim().toLowerCase();
+    return ['all', 'buy', 'sell', 'hold'].includes(text) ? text : 'all';
+  }
+
+  function normalizeHoldingsSearchValue(value) {
+    return String(value || '').trim().toLowerCase();
+  }
+
+  function holdingsRowMatchesFilters(row) {
+    const searchValue = normalizeHoldingsSearchValue(holdingsSearchValue);
+    const slotFilter = normalizeHoldingsSlotFilterValue(holdingsSlotFilterValue);
+    const directionFilter = normalizeHoldingsDirectionFilterValue(holdingsDirectionFilterValue);
+    if (slotFilter !== 'all' && String(row?.slot || '') !== slotFilter) return false;
+    if (directionFilter !== 'all' && normalizeHoldingDirection(row?.dir) !== directionFilter) return false;
+    if (!searchValue) return true;
+    const haystack = [
+      row?.trade_date,
+      row?.slot,
+      row?.code,
+      row?.name,
+      holdingDirectionLabel(row?.dir),
+    ].join(' ').toLowerCase();
+    return haystack.includes(searchValue);
+  }
+
+  function renderHoldingsFilterControls() {
+    const searchInput = document.getElementById('holdings-search-input');
+    const slotFilter = document.getElementById('holdings-slot-filter');
+    const directionFilter = document.getElementById('holdings-direction-filter');
+    if (searchInput) {
+      searchInput.value = holdingsSearchValue;
+      searchInput.disabled = !currentDailyHoldings;
+    }
+    if (slotFilter) {
+      const slotOptions = resolveHoldingsSlotOptions();
+      holdingsSlotFilterValue = normalizeHoldingsSlotFilterValue(holdingsSlotFilterValue);
+      slotFilter.disabled = !slotOptions.length;
+      slotFilter.innerHTML = [
+        '<option value="all">全部组合</option>',
+        ...slotOptions.map(slot => `<option value="${esc(slot)}">${esc(slot)}</option>`),
+      ].join('');
+      slotFilter.value = holdingsSlotFilterValue;
+    }
+    if (directionFilter) {
+      holdingsDirectionFilterValue = normalizeHoldingsDirectionFilterValue(holdingsDirectionFilterValue);
+      directionFilter.disabled = !currentDailyHoldings;
+      directionFilter.innerHTML = `
+        <option value="all">全部方向</option>
+        <option value="buy">买入</option>
+        <option value="sell">卖出</option>
+        <option value="hold">持有中</option>`;
+      directionFilter.value = holdingsDirectionFilterValue;
+    }
+  }
+
+  function setHoldingsActionState({ canExport = false } = {}) {
+    const csvBtn = document.getElementById('holdings-export-csv-btn');
+    const xlsBtn = document.getElementById('holdings-export-xls-btn');
+    if (csvBtn) csvBtn.disabled = !canExport;
+    if (xlsBtn) xlsBtn.disabled = !canExport;
+  }
+
+  function renderHoldingsDateSelector(selectedDate) {
+    const select = document.getElementById('holdings-date-select');
+    if (!select) return;
+    const dates = resolveHoldingsDateList();
+    if (!dates.length) {
+      select.disabled = true;
+      select.innerHTML = '<option value="">无可选日期</option>';
+      select.value = '';
+      return;
+    }
+    select.disabled = false;
+    select.innerHTML = dates.slice().reverse().map(dateKey => `
+      <option value="${esc(dateKey)}">${esc(dateKey)}</option>
+    `).join('');
+    select.value = dates.includes(selectedDate) ? selectedDate : dates[dates.length - 1];
+  }
+
+  function renderHoldingsSummary(summary, dateKey) {
+    const note = document.getElementById('holdings-summary-note');
+    const wrap = document.getElementById('holdings-summary-grid');
+    if (!note || !wrap) return;
+    wrap.classList.toggle('compact', isSimpleHoldingsMode());
+
+    if (!dateKey) {
+      const statusMessage = currentDailyHoldingsStatusMessage || '当前没有可定位的交易日。';
+      note.textContent = statusMessage;
+      wrap.innerHTML = `<div class="empty">${esc(statusMessage)}</div>`;
+      return;
+    }
+    if (!summary || typeof summary !== 'object') {
+      note.textContent = `日期 ${dateKey}`;
+      wrap.innerHTML = '<div class="empty">该交易日暂无账户摘要。</div>';
+      return;
+    }
+
+    const holdingCount = Number(summary?.holding_count);
+    const holdingCountText = Number.isFinite(holdingCount) ? `${Math.round(holdingCount)} 只` : '-';
+    const tradeSummary = buildHoldingsTradeSummary(dateKey);
+    const simple = isSimpleHoldingsMode();
+    note.textContent = simple
+      ? `日期 ${dateKey} · 当前持仓 ${holdingCountText} · 普通模式聚焦核心结果`
+      : `日期 ${dateKey} · 持仓 ${holdingCountText}`;
+    const cards = simple
+      ? [
+          ['总资产', formatHoldingValue(summary?.asset, 2), ''],
+          ['今日盈亏', formatSignedHoldingValue(summary?.daily_pnl, 2), valueClass(summary?.daily_pnl)],
+          ['持仓盈亏', formatSignedHoldingValue(summary?.unrealized_pnl, 2), valueClass(summary?.unrealized_pnl)],
+          ['今日交易', tradeSummary.hasExecutionLedger ? `${tradeSummary.recordCount} 笔` : '-', ''],
+        ]
+      : [
+          ['净值', formatHoldingValue(summary?.net_value, 4), ''],
+          ['总资产', formatHoldingValue(summary?.asset, 2), ''],
+          ['累计盈亏', formatSignedHoldingValue(summary?.cum_pnl, 2), valueClass(summary?.cum_pnl)],
+          ['当日盈亏', formatSignedHoldingValue(summary?.daily_pnl, 2), valueClass(summary?.daily_pnl)],
+          ['浮动盈亏', formatSignedHoldingValue(summary?.unrealized_pnl, 2), valueClass(summary?.unrealized_pnl)],
+          ['已卖出收益', formatSignedHoldingValue(summary?.realized_pnl, 2), valueClass(summary?.realized_pnl)],
+          ['持仓市值', formatHoldingValue(summary?.position_value, 2), ''],
+          ['现金', formatHoldingValue(summary?.cash, 2), ''],
+          ['持仓数', holdingCountText, ''],
+        ];
+    wrap.innerHTML = cards.map(([label, value, extraClass]) => `
+      <article class="holdings-summary-card">
+        <span class="metric-label">${esc(label)}</span>
+        <span class="holdings-summary-value ${esc(extraClass || '')}">${esc(value)}</span>
+      </article>
+    `).join('');
+  }
+
+  function renderHoldingsTradeSummary(dateKey) {
+    const note = document.getElementById('holdings-trade-summary-note');
+    const summaryWrap = document.getElementById('holdings-trade-summary-grid');
+    const tableWrap = document.getElementById('holdings-trade-summary-wrap');
+    if (!note || !summaryWrap || !tableWrap) return;
+
+    if (!dateKey) {
+      const statusMessage = currentDailyHoldingsStatusMessage || '当前没有可定位的交易日。';
+      note.textContent = statusMessage;
+      summaryWrap.innerHTML = `<div class="empty">${esc(statusMessage)}</div>`;
+      tableWrap.innerHTML = `<div class="empty">${esc(statusMessage)}</div>`;
+      return;
+    }
+
+    const summary = buildHoldingsTradeSummary(dateKey);
+    if (!summary.hasExecutionLedger) {
+      note.textContent = `日期 ${dateKey} · 当前账单不含逐笔成交字段`;
+      summaryWrap.innerHTML = '<div class="empty">当前策略暂无可用于按日回看的逐笔成交 / 调仓账单。</div>';
+      tableWrap.innerHTML = '<div class="empty">暂无逐笔成交 / 调仓记录。</div>';
+      return;
+    }
+
+    note.textContent = summary.recordCount
+      ? `日期 ${dateKey} · ${summary.recordCount} 条成交 / 调仓记录`
+      : `日期 ${dateKey} · 当日无成交 / 调仓`;
+    const cards = [
+      ['记录数', `${summary.recordCount} 条`, ''],
+      ['买入记录', `${summary.buyCount} 条`, ''],
+      ['卖出记录', `${summary.sellCount} 条`, ''],
+      ['风控/调仓', `${summary.riskCount} 条`, summary.riskCount > 0 ? 'negative' : ''],
+      ['净资金变动', formatSignedHoldingValue(summary.netCashDelta, 2), valueClass(summary.netCashDelta)],
+      ['手续费+印花税', formatHoldingValue(summary.totalCost, 2), ''],
+    ];
+    summaryWrap.innerHTML = cards.map(([label, value, extraClass]) => `
+      <article class="holdings-summary-card">
+        <span class="metric-label">${esc(label)}</span>
+        <span class="holdings-summary-value ${esc(extraClass || '')}">${esc(value)}</span>
+      </article>
+    `).join('');
+
+    if (!summary.rows.length) {
+      tableWrap.innerHTML = '<div class="empty">该交易日没有成交或风控调仓记录。</div>';
+      return;
+    }
+
+    tableWrap.innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>组合</th>
+            <th>股票代码</th>
+            <th>方向</th>
+            <th>股数</th>
+            <th>成交价</th>
+            <th>手续费+印花税</th>
+            <th>资金变动</th>
+            <th>来源</th>
+            <th>风控原因</th>
+            <th>备注</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${summary.rows.map(row => `
+            <tr>
+              <td>${esc(row?.组合 || '-')}</td>
+              <td>${esc(row?.股票代码 || '-')}</td>
+              <td>${esc(holdingsTradeDirectionLabel(row))}</td>
+              <td>${esc(formatCell(row?.股数))}</td>
+              <td>${esc(formatHoldingValue(row?.成交价, 4))}</td>
+              <td>${esc(formatHoldingValue(getExecutionTaxCost(row), 2))}</td>
+              <td class="${esc(valueClass(row?.资金变动))}">${esc(formatSignedHoldingValue(row?.资金变动, 2))}</td>
+              <td>${esc(row?.来源 || '-')}</td>
+              <td>${esc(row?.风控原因 || '-')}</td>
+              <td>${esc(row?.备注 || '-')}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>`;
+  }
+
+  function renderCurrentHoldingsTable(dateKey, rows, view) {
+    const wrap = document.getElementById('holdings-wrap');
+    if (!wrap) return;
+    const safeView = getEffectiveHoldingsCurrentView(view);
+    const simple = isSimpleHoldingsMode();
+
+    if (!dateKey) {
+      wrap.innerHTML = '<div class="empty">当前没有可定位的交易日。</div>';
+      return;
+    }
+    if (!rows.length) {
+      wrap.innerHTML = '<div class="empty">该交易日没有持仓，视为当日空仓。</div>';
+      return;
+    }
+
+    if (safeView === 'stock') {
+      if (simple) {
+        wrap.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>股票</th>
+                <th>当前股数</th>
+                <th>持仓市值</th>
+                <th>浮动盈亏</th>
+                <th>盈亏比例</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(row => `
+                <tr>
+                  <td>${renderHoldingStockCell(row)}</td>
+                  <td>${renderHoldingSharesCell(row)}</td>
+                  <td>${esc(formatHoldingValue(row?.holding_value, 2))}</td>
+                  <td class="${esc(valueClass(row?.unrealized_pnl))}">${esc(formatSignedHoldingValue(row?.unrealized_pnl, 2))}</td>
+                  <td class="${esc(valueClass(row?.unrealized_pnl))}">${esc(formatHoldingRatio(row?.unrealized_pnl_pct))}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>`;
+        return;
+      }
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>股票代码</th>
+              <th>涉及组合</th>
+              <th>收盘价</th>
+              <th>成本价</th>
+              <th>有效股数</th>
+              <th>原始股数</th>
+              <th>成本市值</th>
+              <th>持仓市值</th>
+              <th>浮动盈亏</th>
+              <th>盈亏比例</th>
+              <th>合计仓位</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(row => `
+              <tr>
+                <td>${renderHoldingStockCell(row)}</td>
+                <td>${esc(row?.slots_text || '-')}</td>
+                <td>${esc(formatHoldingValue(row?.close, 2))}</td>
+                <td>${esc(formatHoldingValue(row?.cost_price, 4))}</td>
+                <td>${renderHoldingSharesCell(row)}</td>
+                <td>${esc(formatCell(row?.original_shares))}</td>
+                <td>${esc(formatHoldingValue(row?.cost_value, 2))}</td>
+                <td>${esc(formatHoldingValue(row?.holding_value, 2))}</td>
+                <td class="${esc(valueClass(row?.unrealized_pnl))}">${esc(formatSignedHoldingValue(row?.unrealized_pnl, 2))}</td>
+                <td class="${esc(valueClass(row?.unrealized_pnl))}">${esc(formatHoldingRatio(row?.unrealized_pnl_pct))}</td>
+                <td>${esc(formatHoldingRatio(row?.position_ratio))}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>`;
+      return;
+    }
+
+    if (safeView === 'slot') {
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>组合</th>
+              <th>持仓只数</th>
+              <th>股票列表</th>
+              <th>有效股数</th>
+              <th>原始股数</th>
+              <th>成本市值</th>
+              <th>持仓市值</th>
+              <th>浮动盈亏</th>
+              <th>盈亏比例</th>
+              <th>净值</th>
+              <th>合计仓位</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(row => `
+              <tr>
+                <td>${esc(row?.slot || '-')}</td>
+                <td>${esc(formatCell(row?.stock_count))}</td>
+                <td>${renderHoldingStockListCell(row)}</td>
+                <td>${renderHoldingSharesCell(row)}</td>
+                <td>${esc(formatCell(row?.original_shares))}</td>
+                <td>${esc(formatHoldingValue(row?.cost_value, 2))}</td>
+                <td>${esc(formatHoldingValue(row?.holding_value, 2))}</td>
+                <td class="${esc(valueClass(row?.unrealized_pnl))}">${esc(formatSignedHoldingValue(row?.unrealized_pnl, 2))}</td>
+                <td class="${esc(valueClass(row?.unrealized_pnl))}">${esc(formatHoldingRatio(row?.unrealized_pnl_pct))}</td>
+                <td>${esc(formatHoldingValue(row?.nv, 4))}</td>
+                <td>${esc(formatHoldingRatio(row?.position_ratio))}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>`;
+      return;
+    }
+
+    wrap.innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>组合</th>
+            <th>股票代码</th>
+            <th>方向</th>
+            <th>收盘价</th>
+            <th>成本价</th>
+            <th>有效股数</th>
+            <th>原始股数</th>
+            <th>成本市值</th>
+            <th>持仓市值</th>
+            <th>浮动盈亏</th>
+            <th>盈亏比例</th>
+            <th>净值</th>
+            <th>仓位</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map(row => `
+            <tr>
+              <td>${esc(row?.slot || '-')}</td>
+              <td>${renderHoldingStockCell(row)}</td>
+              <td>${esc(holdingDirectionLabel(row?.dir))}</td>
+              <td>${esc(formatHoldingValue(row?.close, 2))}</td>
+              <td>${esc(formatHoldingValue(row?.cost_price, 4))}</td>
+              <td>${renderHoldingSharesCell(row)}</td>
+              <td>${esc(formatCell(row?.original_shares))}</td>
+              <td>${esc(formatHoldingValue(row?.cost_value, 2))}</td>
+              <td>${esc(formatHoldingValue(row?.holding_value, 2))}</td>
+              <td class="${esc(valueClass(row?.unrealized_pnl))}">${esc(formatSignedHoldingValue(row?.unrealized_pnl, 2))}</td>
+              <td class="${esc(valueClass(row?.unrealized_pnl))}">${esc(formatHoldingRatio(row?.unrealized_pnl_pct))}</td>
+              <td>${esc(formatHoldingValue(row?.nv, 4))}</td>
+              <td>${esc(formatHoldingRatio(row?.effective_position_ratio ?? row?.utilization_rate))}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>`;
+  }
+
+  function renderHoldingsHistory() {
+    const note = document.getElementById('holdings-history-note');
+    const wrap = document.getElementById('holdings-history-wrap');
+    if (!note || !wrap) return;
+
+    renderHoldingsFilterControls();
+    if (!currentDailyHoldings || typeof currentDailyHoldings !== 'object') {
+      const statusMessage = currentDailyHoldingsStatusMessage || '当前策略还没有可展示的按日持仓历史表。';
+      note.textContent = statusMessage;
+      wrap.innerHTML = `<div class="empty">${esc(statusMessage)}</div>`;
+      return;
+    }
+    const rows = flattenDailyHoldings(currentDailyHoldings);
+    if (!rows.length) {
+      note.textContent = '暂无按日持仓历史记录';
+      wrap.innerHTML = '<div class="empty">当前策略还没有可展示的按日持仓历史表。</div>';
+      return;
+    }
+
+    const filteredRows = rows.filter(holdingsRowMatchesFilters);
+    note.textContent = filteredRows.length === rows.length
+      ? `${rows.length} 条按日持仓记录`
+      : `${filteredRows.length}/${rows.length} 条按日持仓记录`;
+
+    if (!filteredRows.length) {
+      wrap.innerHTML = '<div class="empty">当前筛选条件下没有匹配的持仓记录。</div>';
+      return;
+    }
+
+    wrap.innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>日期</th>
+            <th>组合</th>
+            <th>股票代码</th>
+            <th>方向</th>
+            <th>收盘价</th>
+            <th>成本价</th>
+            <th>有效股数</th>
+            <th>原始股数</th>
+            <th>成本市值</th>
+            <th>持仓市值</th>
+            <th>浮动盈亏</th>
+            <th>盈亏比例</th>
+            <th>净值</th>
+            <th>仓位</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filteredRows.map(row => `
+            <tr>
+              <td>${esc(row?.trade_date || '-')}</td>
+              <td>${esc(row?.slot || '-')}</td>
+              <td>${renderHoldingStockCell(row)}</td>
+              <td>${esc(holdingDirectionLabel(row?.dir))}</td>
+              <td>${esc(formatHoldingValue(row?.close, 2))}</td>
+              <td>${esc(formatHoldingValue(row?.cost_price, 4))}</td>
+              <td>${renderHoldingSharesCell(row)}</td>
+              <td>${esc(formatCell(row?.original_shares))}</td>
+              <td>${esc(formatHoldingValue(row?.cost_value, 2))}</td>
+              <td>${esc(formatHoldingValue(row?.holding_value, 2))}</td>
+              <td class="${esc(valueClass(row?.unrealized_pnl))}">${esc(formatSignedHoldingValue(row?.unrealized_pnl, 2))}</td>
+              <td class="${esc(valueClass(row?.unrealized_pnl))}">${esc(formatHoldingRatio(row?.unrealized_pnl_pct))}</td>
+              <td>${esc(formatHoldingValue(row?.nv, 4))}</td>
+              <td>${esc(formatHoldingRatio(row?.effective_position_ratio ?? row?.utilization_rate))}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>`;
+  }
+
+  function resolveFocusDate() {
+    if (currentChartData?.dates?.length) {
+      const safeIndex = focusDataIndex >= 0
+        ? clamp(focusDataIndex, 0, currentChartData.dates.length - 1)
+        : currentChartData.dates.length - 1;
+      return currentChartData.dates[safeIndex] || '';
+    }
+    const dates = resolveHoldingsDateList();
+    return dates.length ? dates[dates.length - 1] : '';
+  }
+
+  function resolveInitialHoldingsFocusDate(holdingsData = currentDailyHoldings) {
+    const holdingsDates = resolveHoldingsDateList(holdingsData);
+    if (!holdingsDates.length) return resolveFocusDate();
+    const currentDate = resolveFocusDate();
+    const currentRows = getDailyHoldingsRowsForDate(currentDate);
+    if (currentRows.length) return currentDate;
+    const nonEmptyDates = resolveNonEmptyHoldingsDateList(holdingsData);
+    if (nonEmptyDates.length) {
+      const fallbackDate = nonEmptyDates.filter(dateKey => dateKey <= currentDate).pop();
+      return fallbackDate || nonEmptyDates[nonEmptyDates.length - 1];
+    }
+    return holdingsDates.includes(currentDate) ? currentDate : holdingsDates[holdingsDates.length - 1];
+  }
+
+  function holdingsExportRowsForDate(dateKey) {
+    const safeView = getEffectiveHoldingsCurrentView(holdingsCurrentView);
+    const rows = getCurrentHoldingsRowsForDate(dateKey, safeView);
+    if (safeView === 'stock') {
+      return rows.map(row => ({
+        日期: dateKey,
+        视图: holdingsCurrentViewLabel(safeView),
+        股票代码: String(row?.code || ''),
+        股票名称: String(row?.name || ''),
+        涉及组合: String(row?.slots_text || ''),
+        收盘价: row?.close ?? '',
+        成本价: row?.cost_price ?? '',
+        有效股数: row?.shares ?? '',
+        原始股数: row?.original_shares ?? '',
+        股数说明: holdingSharesNoteText(row),
+        成本市值: row?.cost_value ?? '',
+        持仓市值: row?.holding_value ?? '',
+        浮动盈亏: row?.unrealized_pnl ?? '',
+        浮动盈亏比: row?.unrealized_pnl_pct ?? '',
+        合计仓位: row?.position_ratio ?? '',
+      }));
+    }
+    if (safeView === 'slot') {
+      return rows.map(row => ({
+        日期: dateKey,
+        视图: holdingsCurrentViewLabel(safeView),
+        组合: String(row?.slot || ''),
+        持仓只数: row?.stock_count ?? '',
+        股票列表: String(row?.stocks_text || ''),
+        有效股数: row?.shares ?? '',
+        原始股数: row?.original_shares ?? '',
+        股数说明: holdingSharesNoteText(row),
+        成本市值: row?.cost_value ?? '',
+        持仓市值: row?.holding_value ?? '',
+        浮动盈亏: row?.unrealized_pnl ?? '',
+        浮动盈亏比: row?.unrealized_pnl_pct ?? '',
+        净值: row?.nv ?? '',
+        合计仓位: row?.position_ratio ?? '',
+      }));
+    }
+    return rows.map(row => ({
+      日期: dateKey,
+      视图: holdingsCurrentViewLabel(safeView),
+      组合: String(row?.slot || ''),
+      股票代码: String(row?.code || ''),
+      股票名称: String(row?.name || ''),
+      方向: holdingDirectionLabel(row?.dir),
+      收盘价: row?.close ?? '',
+      成本价: row?.cost_price ?? '',
+      有效股数: row?.shares ?? '',
+      原始股数: row?.original_shares ?? '',
+      股数说明: holdingSharesNoteText(row),
+      成本市值: row?.cost_value ?? '',
+      持仓市值: row?.holding_value ?? '',
+      浮动盈亏: row?.unrealized_pnl ?? '',
+      浮动盈亏比: row?.unrealized_pnl_pct ?? '',
+      净值: row?.nv ?? '',
+      仓位: row?.effective_position_ratio ?? row?.utilization_rate ?? '',
+    }));
+  }
+
+  function csvEscapeCell(value) {
+    const text = String(value ?? '');
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  }
+
+  function downloadTextFile(filename, content, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 0);
+  }
+
+  function buildHoldingsCsv(rows) {
+    if (!rows.length) return '';
+    const columns = Object.keys(rows[0]);
+    return `\uFEFF${[
+      columns.map(csvEscapeCell).join(','),
+      ...rows.map(row => columns.map(column => csvEscapeCell(row[column])).join(',')),
+    ].join('\r\n')}`;
+  }
+
+  function buildHoldingsExcelHtml(rows) {
+    if (!rows.length) return '';
+    const columns = Object.keys(rows[0]);
+    return `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office"
+            xmlns:x="urn:schemas-microsoft-com:office:excel"
+            xmlns="http://www.w3.org/TR/REC-html40">
+        <head>
+          <meta charset="UTF-8">
+        </head>
+        <body>
+          <table>
+            <thead>
+              <tr>${columns.map(column => `<th>${esc(column)}</th>`).join('')}</tr>
+            </thead>
+            <tbody>
+              ${rows.map(row => `
+                <tr>${columns.map(column => `<td>${esc(formatCell(row[column]))}</td>`).join('')}</tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </body>
+      </html>`.trim();
+  }
+
+  function exportFocusedHoldings(format) {
+    const dateKey = resolveFocusDate();
+    const rows = holdingsExportRowsForDate(dateKey);
+    if (!dateKey || !rows.length) {
+      window.alert('当前焦点日没有可导出的持仓记录。');
+      return;
+    }
+    const strategyName = (getDetailRouteName() || 'strategy').replace(/[<>:"/\\|?*\x00-\x1F]+/g, '_');
+    const viewSuffix = normalizeHoldingsCurrentView(holdingsCurrentView);
+    if (String(format || '').trim().toLowerCase() === 'xls') {
+      downloadTextFile(
+        `${strategyName}_daily_holdings_${dateKey}_${viewSuffix}.xls`,
+        buildHoldingsExcelHtml(rows),
+        'application/vnd.ms-excel;charset=utf-8;',
+      );
+      return;
+    }
+    downloadTextFile(
+      `${strategyName}_daily_holdings_${dateKey}_${viewSuffix}.csv`,
+      buildHoldingsCsv(rows),
+      'text/csv;charset=utf-8;',
+    );
+  }
+
+  function renderDailyHoldingsForDate(dateKey) {
+    const note = document.getElementById('holdings-note');
+    const currentNote = document.getElementById('holdings-current-note');
+    const wrap = document.getElementById('holdings-wrap');
+    const dateLabel = document.getElementById('holdings-date');
+    const summaryNote = document.getElementById('holdings-summary-note');
+    const tradeSummaryNote = document.getElementById('holdings-trade-summary-note');
+    if (!note || !currentNote || !wrap || !dateLabel) return;
+    renderHoldingsModeButtons();
+    syncHoldingsDisplayModeUI();
+    renderHoldingsCurrentViewButtons();
+
+    if (!currentDailyHoldings || typeof currentDailyHoldings !== 'object') {
+      const statusMessage = currentDailyHoldingsStatusMessage || '暂无每日持仓数据';
+      note.textContent = statusMessage;
+      if (summaryNote) summaryNote.textContent = statusMessage;
+      if (tradeSummaryNote) tradeSummaryNote.textContent = statusMessage;
+      currentNote.textContent = statusMessage;
+      dateLabel.textContent = '--';
+      renderHoldingsDateSelector('');
+      renderHoldingsSummary(null, '');
+      renderHoldingsTradeSummary('');
+      wrap.innerHTML = `<div class="empty">${esc(statusMessage)}</div>`;
+      setHoldingsActionState({ canExport: false });
+      renderHoldingsHistory();
+      return;
+    }
+
+    const safeDate = String(dateKey || '').trim();
+    const rawRows = getDailyHoldingsRowsForDate(safeDate);
+    const rows = getCurrentHoldingsRowsForDate(safeDate, holdingsCurrentView);
+    const summary = getDailyHoldingSummaryForDate(safeDate);
+    dateLabel.textContent = safeDate || '--';
+    note.textContent = rawRows.length
+      ? (
+          isSimpleHoldingsMode()
+            ? `${buildSimpleHoldingsSummaryText(rawRows)} · 普通模式默认按股票汇总展示`
+            : buildHoldingsSummaryText(rawRows)
+        )
+      : (safeDate ? '当日空仓' : '请选择交易日');
+    currentNote.textContent = safeDate
+      ? (
+          isSimpleHoldingsMode()
+            ? `当前焦点日：${safeDate} · 普通模式 · 只显示股票、股数、市值与盈亏`
+            : `当前焦点日：${safeDate} · ${holdingsCurrentViewLabel()}视图 · 导出跟随当前视图`
+        )
+      : '当前没有可定位的交易日。';
+    renderHoldingsDateSelector(safeDate);
+    renderHoldingsSummary(summary, safeDate);
+    renderHoldingsTradeSummary(safeDate);
+    setHoldingsActionState({ canExport: Boolean(safeDate && rows.length) });
+
+    if (!safeDate) {
+      renderCurrentHoldingsTable('', [], holdingsCurrentView);
+      renderHoldingsHistory();
+      return;
+    }
+    if (!rawRows.length) {
+      renderCurrentHoldingsTable(safeDate, [], holdingsCurrentView);
+      renderHoldingsHistory();
+      return;
+    }
+    renderCurrentHoldingsTable(safeDate, rows, holdingsCurrentView);
+    renderHoldingsHistory();
+  }
+
+  function renderDailyHoldings(holdingsData) {
+    currentDailyHoldings = holdingsData && typeof holdingsData === 'object' ? holdingsData : null;
+    if (currentDailyHoldings) currentDailyHoldingsStatusMessage = '';
+    const targetDate = resolveInitialHoldingsFocusDate(currentDailyHoldings);
+    const targetIndex = currentChartData?.dates?.length ? currentChartData.dates.indexOf(targetDate) : -1;
+    if (targetIndex >= 0 && targetDate !== resolveFocusDate()) {
+      syncCrosshairToIndex(targetIndex);
+      return;
+    }
+    renderDailyHoldingsForDate(targetDate);
+  }
+
+  function syncDailyHoldingsToIndex(index) {
+    if (!currentChartData?.dates?.length) return;
+    const safeIndex = clamp(index, 0, currentChartData.dates.length - 1);
+    renderDailyHoldingsForDate(currentChartData.dates[safeIndex]);
+  }
+
+  function shiftHoldingsFocus(step) {
+    if (!currentChartData?.dates?.length) return;
+    const baseIndex = focusDataIndex >= 0 ? focusDataIndex : currentChartData.dates.length - 1;
+    const nextIndex = clamp(baseIndex + Number(step || 0), 0, currentChartData.dates.length - 1);
+    syncCrosshairToIndex(nextIndex);
+  }
+
+  function setHoldingsFocusDate(value) {
+    const safeDate = String(value || '').trim();
+    if (!safeDate) return;
+    const dates = currentChartData?.dates?.length ? currentChartData.dates : resolveHoldingsDateList();
+    const nextIndex = dates.indexOf(safeDate);
+    if (nextIndex >= 0 && currentChartData?.dates?.length) {
+      syncCrosshairToIndex(nextIndex);
+      return;
+    }
+    if (!dates.includes(safeDate)) {
+      window.alert(`所选日期 ${safeDate} 不在当前回测交易日范围内。`);
+      renderHoldingsDateSelector(resolveFocusDate());
+      return;
+    }
+    renderDailyHoldingsForDate(safeDate);
+  }
+
+  function updateHoldingsSearch(value) {
+    holdingsSearchValue = String(value || '');
+    renderHoldingsHistory();
+  }
+
+  function setHoldingsDisplayMode(value) {
+    holdingsDisplayMode = normalizeHoldingsDisplayMode(value);
+    renderDailyHoldingsForDate(resolveFocusDate());
+  }
+
+  function setHoldingsCurrentView(value) {
+    holdingsCurrentView = normalizeHoldingsCurrentView(value);
+    renderDailyHoldingsForDate(resolveFocusDate());
+  }
+
+  function setHoldingsSlotFilter(value) {
+    holdingsSlotFilterValue = normalizeHoldingsSlotFilterValue(value);
+    renderHoldingsHistory();
+  }
+
+  function setHoldingsDirectionFilter(value) {
+    holdingsDirectionFilterValue = normalizeHoldingsDirectionFilterValue(value);
+    renderHoldingsHistory();
+  }
+
+  function clearHoldingsFilters() {
+    holdingsSearchValue = '';
+    holdingsSlotFilterValue = 'all';
+    holdingsDirectionFilterValue = 'all';
+    renderHoldingsHistory();
+  }
+
   function updateCrosshairStats(index) {
     if (!currentChartData?.dates?.length) {
       hideCrosshairStats();
@@ -1178,6 +2678,7 @@
 
     const safeIndex = clamp(index, 0, currentChartData.dates.length - 1);
     focusDataIndex = safeIndex;
+    syncDailyHoldingsToIndex(safeIndex);
     const panel = document.getElementById('crosshair-stats');
     const note = document.getElementById('crosshair-stats-note');
     const date = document.getElementById('crosshair-date');
@@ -1520,7 +3021,8 @@
       slider: 'detail-zoom-slider',
     });
     resetSelectionState();
-    syncCrosshairToIndex(currentChartData.dates.length - 1);
+    const fallbackIndex = focusDataIndex >= 0 ? focusDataIndex : currentChartData.dates.length - 1;
+    syncCrosshairToIndex(fallbackIndex);
   }
 
   function setCompareRange(value) {
@@ -1893,7 +3395,7 @@
 
     attachSelectionHandlers();
     setChartCursor();
-    detailRangeValue = currentChartData.dates.length > 20 ? 20 : 'all';
+    detailRangeValue = 'all';
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => setDetailRange(detailRangeValue));
     } else {
@@ -2184,6 +3686,13 @@
     if (!detail) return;
     currentLedgerView = 'execution';
     tradeFilterValue = 'all';
+    currentDailyHoldings = null;
+    currentDailyHoldingsStatusMessage = '';
+    holdingsCurrentView = 'stock';
+    holdingsDisplayMode = 'simple';
+    holdingsSearchValue = '';
+    holdingsSlotFilterValue = 'all';
+    holdingsDirectionFilterValue = 'all';
 
     showDetailPage();
     disposeChart();
@@ -2201,9 +3710,10 @@
 
     detail.innerHTML = buildDetailPageShell(entry);
     document.title = `${entry.title || prettyName(entry.name)} - 策略详情`;
-    const [nvData, tradesData] = await Promise.all([
+    const [nvData, tradesData, holdingsResult] = await Promise.all([
       api(`/api/library/${encodeURIComponent(name)}/net_value`),
       api(`/api/library/${encodeURIComponent(name)}/trades`),
+      fetchHoldingsPayload(name),
     ]);
     if (token !== detailToken) return;
 
@@ -2212,6 +3722,8 @@
     renderLatestSignals(tradesData);
     renderTrades(tradesData);
     renderNetValueChart(entry, nvData);
+    currentDailyHoldingsStatusMessage = String(holdingsResult?.statusMessage || '').trim();
+    renderDailyHoldings(holdingsResult?.payload || null);
   }
 
   async function load() {
@@ -2254,6 +3766,15 @@
   globalThis.renderTrades = renderTrades;
   globalThis.setTradeFilter = setTradeFilter;
   globalThis.setLedgerView = setLedgerView;
+  globalThis.shiftHoldingsFocus = shiftHoldingsFocus;
+  globalThis.setHoldingsFocusDate = setHoldingsFocusDate;
+  globalThis.setHoldingsDisplayMode = setHoldingsDisplayMode;
+  globalThis.setHoldingsCurrentView = setHoldingsCurrentView;
+  globalThis.updateHoldingsSearch = updateHoldingsSearch;
+  globalThis.setHoldingsSlotFilter = setHoldingsSlotFilter;
+  globalThis.setHoldingsDirectionFilter = setHoldingsDirectionFilter;
+  globalThis.clearHoldingsFilters = clearHoldingsFilters;
+  globalThis.exportFocusedHoldings = exportFocusedHoldings;
   globalThis.clearSelection = clearSelection;
   globalThis.attachSelectionHandlers = attachSelectionHandlers;
   globalThis.setDetailRange = setDetailRange;

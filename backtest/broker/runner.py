@@ -1021,6 +1021,8 @@ def run_broker_portfolio(
     elif isinstance(fills_df, pd.DataFrame):
         fills_df.attrs["risk_fills_df"] = pd.DataFrame()
 
+    df_out.attrs["daily_position_snapshots"] = list(daily_position_snapshots)
+
     return BrokerPortfolioResult(
         merged_df=df_out,
         orders_df=orders_df,

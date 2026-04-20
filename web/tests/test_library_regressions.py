@@ -63,14 +63,80 @@ def test_export_daily_holdings_tolerates_missing_optional_columns(tmp_path):
     library._export_daily_holdings(store, tmp_path)
 
     payload = json.loads((tmp_path / "daily_holdings.json").read_text(encoding="utf-8"))
-    assert list(payload) == ["2024-01-02", "2024-01-03"]
-    assert payload["2024-01-02"] == [{
+    assert payload["dates"] == ["2024-01-02", "2024-01-03"]
+    assert payload["holdings_by_date"]["2024-01-02"] == [{
         "slot": "2-1",
         "code": "300001.SZ",
+        "name": "",
         "dir": "buy",
         "close": None,
+        "shares": None,
+        "original_shares": None,
+        "shares_scaled": False,
+        "holding_value": None,
+        "cost_price": None,
+        "cost_value": None,
+        "unrealized_pnl": None,
+        "unrealized_pnl_pct": None,
         "nv": 1.0,
+        "utilization_rate": None,
+        "effective_position_ratio": None,
     }]
+    assert payload["summary_by_date"]["2024-01-02"] == {
+        "net_value": 1.0,
+        "asset": None,
+        "cash": None,
+        "position_value": None,
+        "cum_pnl": None,
+        "daily_pnl": None,
+        "realized_pnl": None,
+        "unrealized_pnl": None,
+        "daily_return": None,
+        "holding_count": 1,
+    }
+
+
+def test_get_library_daily_holdings_rejects_legacy_payload_shape(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    cache_dir = library_root / "demo_strategy" / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / "daily_holdings.json").write_text(
+        json.dumps(
+            {
+                "2024-01-02": [{"slot": "1-1", "code": "AAA.SZ", "dir": "buy", "close": 10.0, "nv": 1.0}],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+
+    assert library.get_library_daily_holdings("demo_strategy") is None
+
+
+def test_get_library_daily_holdings_rejects_missing_dates_field(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    cache_dir = library_root / "demo_strategy" / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / "daily_holdings.json").write_text(
+        json.dumps(
+            {
+                "holdings_by_date": {
+                    "2024-01-02": [{"slot": "1-1", "code": "AAA.SZ"}],
+                },
+                "summary_by_date": {
+                    "2024-01-02": {"holding_count": 1},
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+
+    assert library.get_library_daily_holdings("demo_strategy") is None
 
 
 def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback(
@@ -216,11 +282,100 @@ def test_latest_cached_strategy_date_scans_net_value_dates(tmp_path, monkeypatch
     assert library._latest_cached_strategy_date("20240101", "20260319") == "20260318"
 
 
+def test_resolve_module_file_rejects_path_traversal_and_private_parts(tmp_path, monkeypatch):
+    project_root = tmp_path / "project"
+    module_path = project_root / "strategies" / "builtin" / "demo.py"
+    module_path.parent.mkdir(parents=True, exist_ok=True)
+    module_path.write_text("STRATEGY_META = {}\n", encoding="utf-8")
+    monkeypatch.setattr(library, "_project_root", project_root)
+
+    assert library._resolve_module_file("strategies.builtin.demo") == module_path.resolve()
+    assert library._resolve_module_file("strategies.builtin..../../config") is None
+    assert library._resolve_module_file("strategies.builtin._demo") is None
+    assert library._resolve_module_file("strategies/builtin/demo") is None
+
+
+def test_get_progress_returns_isolated_snapshot():
+    original_progress = _snapshot_progress()
+    try:
+        with library._lock:
+            library._progress = {
+                "running": False,
+                "total": 1,
+                "completed": 0,
+                "current": "demo",
+                "results": [{"name": "demo", "detail": {"codes": ["AAA.SZ"]}}],
+                "elapsed_sec": 0.0,
+                "start_time": 123.0,
+            }
+
+        snapshot = library.get_progress()
+
+        with library._lock:
+            library._progress["results"][0]["detail"]["codes"].append("BBB.SZ")
+            library._progress["results"].append({"name": "later"})
+
+        assert snapshot["results"] == [{"name": "demo", "detail": {"codes": ["AAA.SZ"]}}]
+    finally:
+        with library._lock:
+            library._progress = original_progress
+
+
+def test_write_json_atomic_replaces_target_and_cleans_temp_files(tmp_path):
+    target = tmp_path / "meta.json"
+    target.write_text("{\"stale\": true}", encoding="utf-8")
+
+    library._write_json_atomic(target, {"fresh": True})
+
+    assert json.loads(target.read_text(encoding="utf-8")) == {"fresh": True}
+    assert [path.name for path in tmp_path.iterdir() if path.name.endswith(".tmp")] == []
+
+
+def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkeypatch):
+    artifacts = PortfolioArtifacts(
+        merged_df=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02"]),
+                "sum_net_value": [1.0],
+            }
+        )
+    )
+    cache_dir = tmp_path / "cache"
+    writes: list[str] = []
+
+    def fake_write_json_atomic(path: Path, payload, *, default=None) -> None:
+        writes.append(path.name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, ensure_ascii=False, default=default), encoding="utf-8")
+
+    monkeypatch.setattr(library, "_write_json_atomic", fake_write_json_atomic)
+    monkeypatch.setattr(library, "build_net_value_payload", lambda artifacts_arg: {"dates": ["2024-01-02"], "net_value": [1.0]})
+    monkeypatch.setattr(library, "build_trades_payload", lambda artifacts_arg: {"records": []})
+    monkeypatch.setattr(
+        library,
+        "build_daily_holdings_payload",
+        lambda artifacts_arg: {"dates": ["2024-01-02"], "holdings_by_date": {}, "summary_by_date": {}},
+    )
+    monkeypatch.setattr(library, "build_positions_payload", lambda artifacts_arg: [{"name": "slot"}])
+    monkeypatch.setattr(library, "_collect_position_changes_payload", lambda artifacts_arg: [{"slot": "1-1"}])
+
+    library._export_cache(artifacts, {"name": "demo"}, cache_dir)
+
+    assert writes == [
+        "meta.json",
+        "net_value.json",
+        "trades.json",
+        "daily_holdings.json",
+        "positions.json",
+        "position_changes.json",
+    ]
+
+
 def test_start_library_backtest_rejects_concurrent_requests(monkeypatch):
     release = threading.Event()
     original_progress = _snapshot_progress()
 
-    def fake_run_single(name: str) -> dict[str, object]:
+    def fake_run_single(name: str, date_overrides=None) -> dict[str, object]:
         release.wait(timeout=2)
         return {"name": name, "status": "completed", "duration_sec": 0.0}
 
@@ -356,6 +511,7 @@ def test_build_trades_payload_includes_execution_and_risk_rows_for_broker():
     assert payload is not None
     assert payload["columns"] == ["股票代码", "买入日期", "卖出日期"]
     assert payload["execution_columns"][0] == "日期"
+    assert "手续费+印花税" in payload["execution_columns"]
     assert "风控原因" in payload["execution_columns"]
     assert payload["execution_meta"] == {"count": 3, "fill_count": 2, "risk_count": 1}
     assert [row["方向"] for row in payload["execution_records"]] == ["卖出", "卖出", "买入"]
@@ -397,7 +553,7 @@ def test_build_trades_payload_falls_back_to_legacy_execution_rows():
     assert payload["execution_records"][0]["组合"] == "2-1"
     assert payload["execution_records"][0]["股数"] == 100
     assert payload["execution_records"][0]["成交价"] == 10.8
-    assert payload["execution_records"][0]["总成本"] == 6.78
+    assert payload["execution_records"][0]["手续费+印花税"] == 6.78
     assert payload["execution_records"][1]["股数"] == 100
     assert payload["execution_records"][1]["手续费"] == 5.0
 

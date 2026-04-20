@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import configparser
 import json
 import math
@@ -31,7 +32,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from backtest.results import PortfolioArtifacts
+from backtest.results import PortfolioArtifacts, PortfolioStageResult
 from config import get_config
 from web.execution import execute_web_backtest
 from web.exporter import (
@@ -144,10 +145,10 @@ _progress: dict[str, Any] = _empty_progress()
 
 def get_progress() -> dict[str, Any]:
     with _lock:
-        p = dict(_progress)
-        if p["running"]:
-            p["elapsed_sec"] = round(time.time() - p["start_time"], 1)
-        return p
+        snapshot = copy.deepcopy(_progress)
+        if snapshot["running"]:
+            snapshot["elapsed_sec"] = round(time.time() - snapshot["start_time"], 1)
+        return snapshot
 
 
 def is_running() -> bool:
@@ -457,11 +458,19 @@ def _family_info(module: str) -> tuple[str, str]:
 
 def _resolve_module_file(module: str) -> Path | None:
     module = str(module or "").strip()
-    if not module:
+    if not module or ".." in module or "/" in module or "\\" in module:
         return None
     parts = module.split(".")
+    if any(not part or part.startswith("_") or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", part) is None for part in parts):
+        return None
+    project_root = _project_root.resolve()
     path = _project_root.joinpath(*parts).with_suffix(".py")
-    return path if path.is_file() else None
+    try:
+        resolved = path.resolve()
+        resolved.relative_to(project_root)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return resolved if resolved.is_file() else None
 
 
 def _eval_dict_node(node: ast.AST) -> dict[str, Any]:
@@ -1168,9 +1177,18 @@ def get_library_daily_holdings(name: str) -> dict[str, Any] | None:
     if not p.is_file():
         return None
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        payload = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return None
+    if not isinstance(payload, dict):
+        return None
+    if not isinstance(payload.get("dates"), list):
+        return None
+    if not isinstance(payload.get("holdings_by_date"), dict):
+        return None
+    if not isinstance(payload.get("summary_by_date"), dict):
+        return None
+    return payload
 
 
 def get_library_position_changes(name: str) -> list[dict[str, Any]] | None:
@@ -1227,6 +1245,22 @@ def _restore_env(saved: dict[str, str | None]) -> None:
             os.environ[key] = old_val
 
 
+def _write_json_atomic(path: Path, payload: Any, *, default: Any | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, ensure_ascii=False, default=default)
+    tmp_path = path.with_name(
+        f".{path.name}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp"
+    )
+    try:
+        tmp_path.write_text(text, encoding="utf-8")
+        tmp_path.replace(path)
+    finally:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) -> None:
     """将回测结果导出到策略缓存目录。"""
     import pandas as pd
@@ -1241,45 +1275,27 @@ def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) ->
         step = max(1, len(arr) // 60)
         sparkline = arr[::step]
     meta["sparkline"] = sparkline
-    (cache_dir / "meta.json").write_text(
-        json.dumps(meta, ensure_ascii=False, default=str),
-        encoding="utf-8",
-    )
+    _write_json_atomic(cache_dir / "meta.json", meta, default=str)
 
     nv_data = build_net_value_payload(artifacts)
     if isinstance(nv_data, dict):
-        (cache_dir / "net_value.json").write_text(
-            json.dumps(nv_data, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        _write_json_atomic(cache_dir / "net_value.json", nv_data)
 
     trades_data = build_trades_payload(artifacts)
     if isinstance(trades_data, dict):
-        (cache_dir / "trades.json").write_text(
-            json.dumps(trades_data, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        _write_json_atomic(cache_dir / "trades.json", trades_data)
 
     daily_holdings = build_daily_holdings_payload(artifacts)
     if isinstance(daily_holdings, dict) and daily_holdings:
-        (cache_dir / "daily_holdings.json").write_text(
-            json.dumps(daily_holdings, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        _write_json_atomic(cache_dir / "daily_holdings.json", daily_holdings)
 
     positions_data = build_positions_payload(artifacts)
     if isinstance(positions_data, list) and positions_data:
-        (cache_dir / "positions.json").write_text(
-            json.dumps(positions_data, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        _write_json_atomic(cache_dir / "positions.json", positions_data)
 
     position_changes = _collect_position_changes_payload(artifacts)
     if position_changes:
-        (cache_dir / "position_changes.json").write_text(
-            json.dumps(position_changes, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        _write_json_atomic(cache_dir / "position_changes.json", position_changes)
 
 
 def _persist_library_outputs(artifacts: PortfolioArtifacts, cfg: Any | None) -> None:
@@ -1309,86 +1325,17 @@ def _persist_library_outputs(artifacts: PortfolioArtifacts, cfg: Any | None) -> 
 
 
 def _export_daily_holdings(store, cache_dir: Path) -> None:
-    """
-    将 return_date_with_returns_dict 转换为按日期索引的持仓快照（向量化）。
-
-    输出格式:
-    {
-      "2024-01-02": [
-        {"slot":"1-1","code":"688349.SH","dir":"buy","close":25.71,"nv":1.0},
-        ...
-      ],
-      ...
-    }
-    只包含有持仓（stock_code 非空）的槽位。
-    """
-    import pandas as pd
-
     rwr = getattr(store.portfolio, "return_date_with_returns_dict", None)
     if not isinstance(rwr, dict) or not rwr:
         return
-
-    frames = []
-    for slot_name, df in sorted(rwr.items(), key=lambda x: str(x[0]).casefold()):
-        if not isinstance(df, pd.DataFrame) or df.empty:
-            continue
-        slot_label = slot_name.replace("df_", "").replace("_with_returns", "").replace("_", "-")
-        if "trade_date" not in df.columns or "stock_code" not in df.columns:
-            continue
-        keep_cols = [
-            col for col in ("trade_date", "stock_code", "direction", "close", "net_value")
-            if col in df.columns
-        ]
-        sub = df[keep_cols].copy()
-        if "direction" not in sub.columns:
-            sub["direction"] = ""
-        if "close" not in sub.columns:
-            sub["close"] = None
-        if "net_value" not in sub.columns:
-            sub["net_value"] = None
-        sub = sub[["trade_date", "stock_code", "direction", "close", "net_value"]]
-        sub["slot"] = slot_label
-        frames.append(sub)
-
-    if not frames:
-        return
-
-    all_df = pd.concat(frames, ignore_index=True)
-
-    # 过滤空持仓
-    all_df = all_df.dropna(subset=["stock_code"])
-    all_df = all_df[all_df["stock_code"] != ""]
-
-    if all_df.empty:
-        return
-
-    all_df["trade_date"] = pd.to_datetime(all_df["trade_date"], errors="coerce")
-    all_df = all_df.dropna(subset=["trade_date"])
-    if all_df.empty:
-        return
-    all_df = all_df.sort_values(["trade_date", "slot"], kind="mergesort").reset_index(drop=True)
-    all_df["trade_date"] = all_df["trade_date"].dt.strftime("%Y-%m-%d")
-    all_df["direction"] = all_df["direction"].fillna("")
-    all_df["close"] = pd.to_numeric(all_df["close"], errors="coerce").round(2)
-    all_df["net_value"] = pd.to_numeric(all_df["net_value"], errors="coerce").round(4)
-
-    by_date: dict[str, list[dict]] = {}
-    for date_str, group in all_df.groupby("trade_date", sort=True):
-        holdings = []
-        for _, row in group.iterrows():
-            holdings.append({
-                "slot": row["slot"],
-                "code": str(row["stock_code"]),
-                "dir": str(row["direction"]),
-                "close": None if pd.isna(row["close"]) else float(row["close"]),
-                "nv": None if pd.isna(row["net_value"]) else float(row["net_value"]),
-            })
-        by_date[str(date_str)] = holdings
-
-    if by_date:
-        (cache_dir / "daily_holdings.json").write_text(
-            json.dumps(by_date, ensure_ascii=False), encoding="utf-8"
-        )
+    merged_df = getattr(store.portfolio, "merged_df", None)
+    artifacts = PortfolioArtifacts(
+        merged_df=merged_df if hasattr(merged_df, "columns") else None,
+        stage=PortfolioStageResult(return_date_with_returns_dict=rwr),
+    )
+    payload = build_daily_holdings_payload(artifacts)
+    if isinstance(payload, dict) and payload:
+        _write_json_atomic(cache_dir / "daily_holdings.json", payload)
 
 
 def _collect_position_changes_payload(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
@@ -1556,7 +1503,7 @@ def start_library_backtest(
                     }
 
                 with _lock:
-                    _progress["results"].append(res)
+                    _progress["results"].append(copy.deepcopy(res))
                     _progress["completed"] += 1
         finally:
             with _lock:

@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.results import PortfolioArtifacts, PortfolioRunResult, PortfolioStageResult
-from web.exporter import export_run
+from web.exporter import build_daily_holdings_payload, export_run
 
 
 pytestmark = pytest.mark.integration
@@ -98,6 +98,486 @@ def test_export_run_accepts_run_result_without_store(tmp_path: Path, monkeypatch
 
     assert net_value["net_value"] == [1.0, 1.05]
     assert trades["records"][0]["实际交易段交易笔数"] == 1
+
+
+def test_build_daily_holdings_payload_expands_slot_like_fields() -> None:
+    artifacts = PortfolioArtifacts(
+        stage=PortfolioStageResult(
+            return_date_with_returns_dict={
+                "df_1_1": pd.DataFrame(
+                    {
+                        "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                        "stock_code": ["AAA.SZ", "AAA.SZ"],
+                        "stock_name": ["Alpha", "Alpha"],
+                        "direction": ["buy", ""],
+                        "buy_price": [10.0, 10.0],
+                        "close": [10.0, 12.0],
+                        "shares": [1000, 1000],
+                        "equity": [10000.0, 12000.0],
+                        "net_value": [1.0, 1.2],
+                        "utilization_rate_raw": [1.0, 1.0],
+                        "effective_position_ratio": [1.0, 0.75],
+                    }
+                )
+            }
+        )
+    )
+
+    payload = build_daily_holdings_payload(artifacts)
+
+    assert payload is not None
+    assert payload["dates"] == ["2024-01-02", "2024-01-03"]
+    assert payload["holdings_by_date"]["2024-01-02"] == [
+        {
+            "slot": "1-1",
+            "code": "AAA.SZ",
+            "name": "Alpha",
+            "dir": "buy",
+            "close": 10.0,
+            "shares": 1000,
+            "original_shares": 1000,
+            "shares_scaled": False,
+            "holding_value": 10000.0,
+            "cost_price": 10.0,
+            "cost_value": 10000.0,
+            "unrealized_pnl": 0.0,
+            "unrealized_pnl_pct": 0.0,
+            "nv": 1.0,
+            "utilization_rate": None,
+            "effective_position_ratio": 1.0,
+        }
+    ]
+    assert payload["holdings_by_date"]["2024-01-03"] == [
+        {
+            "slot": "1-1",
+            "code": "AAA.SZ",
+            "name": "Alpha",
+            "dir": "",
+            "close": 12.0,
+            "shares": 750,
+            "original_shares": 1000,
+            "shares_scaled": True,
+            "holding_value": 9000.0,
+            "cost_price": 10.0,
+            "cost_value": 7500.0,
+            "unrealized_pnl": 1500.0,
+            "unrealized_pnl_pct": 0.2,
+            "nv": 1.2,
+            "utilization_rate": None,
+            "effective_position_ratio": 0.75,
+        }
+    ]
+    assert payload["summary_by_date"]["2024-01-02"] == {
+        "net_value": 1.0,
+        "asset": 10000.0,
+        "cash": 0.0,
+        "position_value": 10000.0,
+        "cum_pnl": 0.0,
+        "daily_pnl": 0.0,
+        "realized_pnl": 0.0,
+        "unrealized_pnl": 0.0,
+        "daily_return": 0.0,
+        "holding_count": 1,
+    }
+    assert payload["summary_by_date"]["2024-01-03"] == {
+        "net_value": 1.2,
+        "asset": 12000.0,
+        "cash": 3000.0,
+        "position_value": 9000.0,
+        "cum_pnl": 2000.0,
+        "daily_pnl": 2000.0,
+        "realized_pnl": 500.0,
+        "unrealized_pnl": 1500.0,
+        "daily_return": 0.2,
+        "holding_count": 1,
+    }
+
+
+def test_build_daily_holdings_payload_supports_broker_snapshots() -> None:
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "sum_net_value": [1.0, 0.95],
+            "utilization_rate": [1.0, 1.0],
+            "effective_position_ratio": [1.0, 0.5],
+        }
+    )
+    merged_df.attrs["daily_position_snapshots"] = [
+        {
+            "trade_date": "2024-01-02",
+            "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}],
+        },
+        {
+            "trade_date": "2024-01-03",
+            "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 12.0}],
+        },
+    ]
+    artifacts = PortfolioArtifacts(merged_df=merged_df)
+
+    payload = build_daily_holdings_payload(artifacts)
+
+    assert payload is not None
+    assert payload["dates"] == ["2024-01-02", "2024-01-03"]
+    assert payload["holdings_by_date"]["2024-01-02"] == [
+        {
+            "slot": "组合",
+            "code": "AAA.SZ",
+            "name": "",
+            "dir": "",
+            "close": 10.0,
+            "shares": 100,
+            "original_shares": 100,
+            "shares_scaled": False,
+            "holding_value": 1000.0,
+            "cost_price": None,
+            "cost_value": None,
+            "unrealized_pnl": None,
+            "unrealized_pnl_pct": None,
+            "nv": 1.0,
+            "utilization_rate": 1.0,
+            "effective_position_ratio": 1.0,
+        }
+    ]
+    assert payload["holdings_by_date"]["2024-01-03"] == [
+        {
+            "slot": "组合",
+            "code": "AAA.SZ",
+            "name": "",
+            "dir": "",
+            "close": 12.0,
+            "shares": 50,
+            "original_shares": 100,
+            "shares_scaled": True,
+            "holding_value": 600.0,
+            "cost_price": None,
+            "cost_value": None,
+            "unrealized_pnl": None,
+            "unrealized_pnl_pct": None,
+            "nv": 0.95,
+            "utilization_rate": 1.0,
+            "effective_position_ratio": 0.5,
+        }
+    ]
+    assert payload["summary_by_date"]["2024-01-02"] == {
+        "net_value": 1.0,
+        "asset": None,
+        "cash": None,
+        "position_value": 1000.0,
+        "cum_pnl": None,
+        "daily_pnl": None,
+        "realized_pnl": None,
+        "unrealized_pnl": None,
+        "daily_return": None,
+        "holding_count": 1,
+    }
+    assert payload["summary_by_date"]["2024-01-03"] == {
+        "net_value": 0.95,
+        "asset": None,
+        "cash": None,
+        "position_value": 600.0,
+        "cum_pnl": None,
+        "daily_pnl": None,
+        "realized_pnl": None,
+        "unrealized_pnl": None,
+        "daily_return": None,
+        "holding_count": 1,
+    }
+
+
+def test_build_daily_holdings_payload_ignores_dataframe_attrs_on_slot_frames() -> None:
+    df_1_1 = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "stock_code": ["AAA.SZ"],
+            "stock_name": ["Alpha"],
+            "direction": ["buy"],
+            "buy_price": [10.0],
+            "close": [10.0],
+            "shares": [1000],
+            "equity": [10000.0],
+            "net_value": [1.0],
+            "utilization_rate_raw": [1.0],
+            "effective_position_ratio": [1.0],
+        }
+    )
+    df_2_1 = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "stock_code": ["BBB.SZ"],
+            "stock_name": ["Beta"],
+            "direction": ["buy"],
+            "buy_price": [20.0],
+            "close": [20.0],
+            "shares": [500],
+            "equity": [10000.0],
+            "net_value": [1.0],
+            "utilization_rate_raw": [1.0],
+            "effective_position_ratio": [1.0],
+        }
+    )
+    df_1_1.attrs["slot_fills_df"] = pd.DataFrame({"trade_date": ["2024-01-02"], "qty": [1000]})
+    df_1_1.attrs["slot_orders_df"] = pd.DataFrame({"trade_date": ["2024-01-02"], "qty": [1000]})
+    df_2_1.attrs["slot_fills_df"] = pd.DataFrame({"trade_date": ["2024-01-02"], "qty": [500]})
+    df_2_1.attrs["slot_orders_df"] = pd.DataFrame({"trade_date": ["2024-01-02"], "qty": [500]})
+
+    artifacts = PortfolioArtifacts(
+        stage=PortfolioStageResult(
+            return_date_with_returns_dict={
+                "df_1_1": df_1_1,
+                "df_2_1": df_2_1,
+            }
+        )
+    )
+
+    payload = build_daily_holdings_payload(artifacts)
+
+    assert payload is not None
+    assert payload["dates"] == ["2024-01-02"]
+    assert payload["summary_by_date"]["2024-01-02"]["holding_count"] == 2
+    assert [row["code"] for row in payload["holdings_by_date"]["2024-01-02"]] == ["AAA.SZ", "BBB.SZ"]
+
+
+def test_build_daily_holdings_payload_skips_zero_exposure_transition_rows() -> None:
+    artifacts = PortfolioArtifacts(
+        stage=PortfolioStageResult(
+            return_date_with_returns_dict={
+                "df_1_1": pd.DataFrame(
+                    {
+                        "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                        "stock_code": ["AAA.SZ", "AAA.SZ"],
+                        "stock_name": ["Alpha", "Alpha"],
+                        "direction": ["buy", ""],
+                        "close": [10.0, 10.5],
+                        "shares": [0, 1000],
+                        "position_value_abs": [0.0, 10500.0],
+                        "equity": [10000.0, 10500.0],
+                        "net_value": [1.0, 1.05],
+                        "utilization_rate_raw": [0.0, 1.0],
+                        "effective_position_ratio": [0.0, 1.0],
+                    }
+                )
+            }
+        )
+    )
+
+    payload = build_daily_holdings_payload(artifacts)
+
+    assert payload is not None
+    assert "2024-01-02" not in payload["holdings_by_date"]
+    assert payload["summary_by_date"]["2024-01-02"]["holding_count"] == 0
+    assert payload["holdings_by_date"]["2024-01-03"][0]["code"] == "AAA.SZ"
+
+
+def test_build_daily_holdings_payload_counts_each_slot_once_per_day() -> None:
+    artifacts = PortfolioArtifacts(
+        stage=PortfolioStageResult(
+            return_date_with_returns_dict={
+                "df_1_1": pd.DataFrame(
+                    {
+                        "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02"]),
+                        "stock_code": ["AAA.SZ", "BBB.SZ"],
+                        "stock_name": ["Alpha", "Beta"],
+                        "direction": ["sell", "buy"],
+                        "buy_price": [10.0, None],
+                        "close": [10.0, 12.0],
+                        "shares": [0, 0],
+                        "cash": [10000.0, 10000.0],
+                        "position_value_abs": [0.0, 0.0],
+                        "equity": [10000.0, 10000.0],
+                        "net_value": [1.0, 1.0],
+                        "utilization_rate": [0.0, 0.0],
+                        "effective_position_ratio": [0.0, 0.0],
+                    }
+                ),
+                "df_2_1": pd.DataFrame(
+                    {
+                        "trade_date": pd.to_datetime(["2024-01-02"]),
+                        "stock_code": ["CCC.SZ"],
+                        "stock_name": ["Gamma"],
+                        "direction": [""],
+                        "buy_price": [20.0],
+                        "close": [20.0],
+                        "shares": [500],
+                        "cash": [0.0],
+                        "position_value_abs": [10000.0],
+                        "equity": [10000.0],
+                        "net_value": [1.0],
+                        "utilization_rate": [1.0],
+                        "effective_position_ratio": [1.0],
+                    }
+                ),
+            }
+        )
+    )
+
+    payload = build_daily_holdings_payload(artifacts)
+
+    assert payload is not None
+    assert payload["holdings_by_date"]["2024-01-02"] == [
+        {
+            "slot": "2-1",
+            "code": "CCC.SZ",
+            "name": "Gamma",
+            "dir": "",
+            "close": 20.0,
+            "shares": 500,
+            "original_shares": 500,
+            "shares_scaled": False,
+            "holding_value": 10000.0,
+            "cost_price": 20.0,
+            "cost_value": 10000.0,
+            "unrealized_pnl": 0.0,
+            "unrealized_pnl_pct": 0.0,
+            "nv": 1.0,
+            "utilization_rate": 1.0,
+            "effective_position_ratio": 1.0,
+        }
+    ]
+    assert payload["summary_by_date"]["2024-01-02"] == {
+        "net_value": 1.0,
+        "asset": 20000.0,
+        "cash": 10000.0,
+        "position_value": 10000.0,
+        "cum_pnl": 0.0,
+        "daily_pnl": 0.0,
+        "realized_pnl": 0.0,
+        "unrealized_pnl": 0.0,
+        "daily_return": 0.0,
+        "holding_count": 1,
+    }
+
+
+def test_build_daily_holdings_payload_backfills_scaled_shares() -> None:
+    artifacts = PortfolioArtifacts(
+        stage=PortfolioStageResult(
+            return_date_with_returns_dict={
+                "df_1_1": pd.DataFrame(
+                    {
+                        "trade_date": pd.to_datetime(["2024-08-20"]),
+                        "stock_code": ["300461.SZ"],
+                        "stock_name": ["Alpha"],
+                        "direction": [""],
+                        "close": [16.93],
+                        "shares": [12300],
+                        "position_value_abs": [208239.0],
+                        "equity": [220188.94717],
+                        "net_value": [0.889949],
+                        "utilization_rate": [0.8],
+                        "utilization_rate_raw": [0.945729],
+                        "effective_position_ratio": [0.8],
+                    }
+                )
+            }
+        )
+    )
+
+    payload = build_daily_holdings_payload(artifacts)
+
+    assert payload is not None
+    row = payload["holdings_by_date"]["2024-08-20"][0]
+    assert row["holding_value"] == 176151.16
+    assert row["shares"] == 10405
+    assert row["original_shares"] == 12300
+    assert row["shares_scaled"] is True
+
+
+def test_build_daily_holdings_payload_uses_fills_for_cost_and_realized_pnl() -> None:
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "sum_net_value": [1.0, 1.26],
+            "equity": [10000.0, 12600.0],
+            "cash": [0.0, 8400.0],
+            "position_value": [10000.0, 4200.0],
+        }
+    )
+    merged_df.attrs["daily_position_snapshots"] = [
+        {
+            "trade_date": "2024-01-02",
+            "positions": [{"stock_code": "AAA.SZ", "qty": 1000, "close": 10.0}],
+        },
+        {
+            "trade_date": "2024-01-03",
+            "positions": [{"stock_code": "AAA.SZ", "qty": 300, "close": 14.0}],
+        },
+    ]
+    fills_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "side": ["buy", "sell"],
+            "qty": [1000, 700],
+            "price": [10.0, 12.0],
+            "cash_delta": [-10000.0, 8400.0],
+            "total_cost": [0.0, 0.0],
+        }
+    )
+    artifacts = PortfolioArtifacts(
+        merged_df=merged_df,
+        stage=PortfolioStageResult(portfolio_fills_df=fills_df),
+    )
+
+    payload = build_daily_holdings_payload(artifacts)
+
+    assert payload is not None
+    assert payload["holdings_by_date"]["2024-01-03"] == [
+        {
+            "slot": "组合",
+            "code": "AAA.SZ",
+            "name": "",
+            "dir": "",
+            "close": 14.0,
+            "shares": 300,
+            "original_shares": 300,
+            "shares_scaled": False,
+            "holding_value": 4200.0,
+            "cost_price": 10.0,
+            "cost_value": 3000.0,
+            "unrealized_pnl": 1200.0,
+            "unrealized_pnl_pct": 0.4,
+            "nv": 1.26,
+            "utilization_rate": None,
+            "effective_position_ratio": None,
+        }
+    ]
+    assert payload["summary_by_date"]["2024-01-03"] == {
+        "net_value": 1.26,
+        "asset": 12600.0,
+        "cash": 8400.0,
+        "position_value": 4200.0,
+        "cum_pnl": 2600.0,
+        "daily_pnl": 2600.0,
+        "realized_pnl": 1400.0,
+        "unrealized_pnl": 1200.0,
+        "daily_return": 0.26,
+        "holding_count": 1,
+    }
+
+
+def test_export_run_writes_daily_holdings_json(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("web.exporter._web_data_dir", lambda run_id: tmp_path / run_id)
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "sum_net_value": [1.0],
+            "utilization_rate": [1.0],
+            "effective_position_ratio": [1.0],
+        }
+    )
+    merged_df.attrs["daily_position_snapshots"] = [
+        {
+            "trade_date": "2024-01-02",
+            "positions": [{"stock_code": "AAA.SZ", "qty": 100, "close": 10.0}],
+        }
+    ]
+    artifacts = PortfolioArtifacts(merged_df=merged_df)
+
+    out_dir = export_run("broker_holdings", artifacts=artifacts)
+
+    payload = json.loads((out_dir / "daily_holdings.json").read_text(encoding="utf-8"))
+    assert payload["holdings_by_date"]["2024-01-02"][0]["slot"] == "组合"
+    assert payload["holdings_by_date"]["2024-01-02"][0]["code"] == "AAA.SZ"
+    assert payload["summary_by_date"]["2024-01-02"]["holding_count"] == 1
 
 
 def test_export_run_rejects_missing_artifacts(tmp_path: Path, monkeypatch) -> None:

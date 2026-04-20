@@ -1,0 +1,157 @@
+{
+  "package": "strategies.generated.bulk_10000",
+  "generated_count": 10000,
+  "family_count": 25,
+  "families": [
+    {
+      "slug": "adx_strength_breakout",
+      "title": "ADX Strength Breakout",
+      "logic_tag": "breakout",
+      "count": 400
+    },
+    {
+      "slug": "aroon_trend_resume",
+      "title": "Aroon Trend Resume",
+      "logic_tag": "trend_following",
+      "count": 400
+    },
+    {
+      "slug": "atr_expansion_breakout",
+      "title": "ATR Expansion Breakout",
+      "logic_tag": "volatility_breakout",
+      "count": 400
+    },
+    {
+      "slug": "bollinger_mean_revert",
+      "title": "Bollinger Mean Revert",
+      "logic_tag": "mean_reversion",
+      "count": 400
+    },
+    {
+      "slug": "candle_strength_continuation",
+      "title": "Candle Strength Continuation",
+      "logic_tag": "candle_strength",
+      "count": 400
+    },
+    {
+      "slug": "cci_reversal",
+      "title": "CCI Reversal",
+      "logic_tag": "reversal",
+      "count": 400
+    },
+    {
+      "slug": "donchian_breakout",
+      "title": "Donchian Breakout",
+      "logic_tag": "breakout",
+      "count": 400
+    },
+    {
+      "slug": "ema_pullback_trend",
+      "title": "EMA Pullback Trend",
+      "logic_tag": "trend_following",
+      "count": 400
+    },
+    {
+      "slug": "gap_followthrough",
+      "title": "Gap FollowThrough",
+      "logic_tag": "gap_continuation",
+      "count": 400
+    },
+    {
+      "slug": "inside_bar_breakout",
+      "title": "Inside Bar Breakout",
+      "logic_tag": "price_action_breakout",
+      "count": 400
+    },
+    {
+      "slug": "keltner_reclaim",
+      "title": "Keltner Reclaim",
+      "logic_tag": "mean_reversion",
+      "count": 400
+    },
+    {
+      "slug": "macd_reacceleration",
+      "title": "MACD ReAcceleration",
+      "logic_tag": "momentum",
+      "count": 400
+    },
+    {
+      "slug": "mfi_rebound",
+      "title": "MFI Rebound",
+      "logic_tag": "reversal",
+      "count": 400
+    },
+    {
+      "slug": "multi_ma_stack",
+      "title": "Multi MA Stack",
+      "logic_tag": "trend_following",
+      "count": 400
+    },
+    {
+      "slug": "obv_confirmation",
+      "title": "OBV Confirmation",
+      "logic_tag": "volume_confirmation",
+      "count": 400
+    },
+    {
+      "slug": "range_expansion_follow",
+      "title": "Range Expansion Follow",
+      "logic_tag": "range_expansion",
+      "count": 400
+    },
+    {
+      "slug": "roc_acceleration",
+      "title": "ROC Acceleration",
+      "logic_tag": "momentum",
+      "count": 400
+    },
+    {
+      "slug": "rolling_vwap_reclaim",
+      "title": "Rolling VWAP Reclaim",
+      "logic_tag": "vwap_reclaim",
+      "count": 400
+    },
+    {
+      "slug": "rsi_reclaim_reversal",
+      "title": "RSI Reclaim Reversal",
+      "logic_tag": "reversal",
+      "count": 400
+    },
+    {
+      "slug": "sma_cross_trend",
+      "title": "SMA Cross Trend",
+      "logic_tag": "trend_following",
+      "count": 400
+    },
+    {
+      "slug": "squeeze_breakout",
+      "title": "Squeeze Breakout",
+      "logic_tag": "volatility_breakout",
+      "count": 400
+    },
+    {
+      "slug": "stochastic_reversal",
+      "title": "Stochastic Reversal",
+      "logic_tag": "reversal",
+      "count": 400
+    },
+    {
+      "slug": "support_bounce",
+      "title": "Support Bounce",
+      "logic_tag": "support_bounce",
+      "count": 400
+    },
+    {
+      "slug": "volume_thrust",
+      "title": "Volume Thrust",
+      "logic_tag": "volume_confirmation",
+      "count": 400
+    },
+    {
+      "slug": "zscore_mean_revert",
+      "title": "ZScore Mean Revert",
+      "logic_tag": "mean_reversion",
+      "count": 400
+    }
+  ]
+}

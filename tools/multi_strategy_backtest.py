@@ -52,7 +52,7 @@ from core.market_timing import clear_timing_cache
 
 # ===== 用户配置区域 =====
 # 修改下面的目录路径来指定批量回测的策略目录
-BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "generated" / "bulk_1000"
+BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "generated" / "bulk_10000_compact"
 # 其他常用目录：
 # BACKTEST_STRATEGY_DIR = ROOT / "strategies" / "custom"
 # ===== 配置区域结束 =====

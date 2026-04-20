@@ -137,6 +137,7 @@ python tools/benchmark_ai_models.py `
 - FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / return_date_with_returns / net_value_unique_date）
 - run artifact 写盘由 `backtest/artifact_outputs.py` 统一负责；其中 stage 文件仍由 `backtest/stage_outputs.py` 落盘，signal / evaluation / allocator / broker / netvalue 低层 API 不再直接写 CSV
 - Web 策略库运行目录：`output/library/`
+- Web 策略库详情页现支持“每日持仓回看”：可跟随净值图十字光标或直接指定交易日，查看类似券商持仓页的净值/资产/盈亏/持仓摘要，区分浮动盈亏与已实现盈亏，展示指定日期的成交/调仓摘要，并在“原始明细 / 按股票汇总 / 按槽位汇总”之间切换当前持仓视图；持仓股数现拆分为“有效股数 / 原始股数”，风控缩放后的有效股数会带标签提示；同时支持浏览按日持仓历史表，并导出当前焦点日持仓 CSV / Excel；若净值曲线最后一个交易日已空仓，详情页会优先回落到最近一个仍有持仓的交易日，避免“当日持仓”初始即为空；若每日持仓缓存缺失或无效，页面会明确提示重新回测生成新版缓存
 - AI Web 前端静态资源目录：`output/ui/ai_frontend_dist/`
 - AI 迭代输出默认目录：`output/ai_runs/`
 - AI 日志默认目录：`output/logs/ai/`

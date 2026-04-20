@@ -301,6 +301,30 @@ def get_strategy_trades(module: str, output_root: Path | None = None) -> dict[st
     return None
 
 
+def get_strategy_daily_holdings(module: str, output_root: Path | None = None) -> dict[str, Any] | None:
+    root = output_root or _get_output_root()
+    run_id = _latest_run_id(module, root)
+    if run_id is None:
+        return None
+
+    holdings_path = _web_data_root() / run_id / "daily_holdings.json"
+    if holdings_path.is_file():
+        try:
+            payload = json.loads(holdings_path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+        if not isinstance(payload, dict):
+            return None
+        if not isinstance(payload.get("dates"), list):
+            return None
+        if not isinstance(payload.get("holdings_by_date"), dict):
+            return None
+        if not isinstance(payload.get("summary_by_date"), dict):
+            return None
+        return payload
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Multi-strategy comparison
 # ---------------------------------------------------------------------------

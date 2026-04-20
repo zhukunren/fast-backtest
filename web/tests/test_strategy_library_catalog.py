@@ -174,10 +174,22 @@ STRATEGY_META = {
         assert "await globalThis.load();" in index_html
         assert "function renderNetValueChart(entry, nvData)" not in index_html
         assert "async function load()" not in index_html
+        assert ".trade-tag.shares-scaled" in index_html
+        assert ".holding-shares-inline" in index_html
+        assert ".holding-stock-list" in index_html
+        assert ".holding-stock-inline" in index_html
+        assert ".trade-tag.pnl-profit" in index_html
+        assert ".trade-tag.pnl-loss" in index_html
+        assert ".holdings-summary-grid.compact" in index_html
         static_js = client.get("/static/library.js")
         assert static_js.status_code == 200
         static_text = static_js.get_data(as_text=True)
         assert "function formatChartTooltipValue(value)" in static_text
+        assert "${esc(item.position_text || '-')}" not in static_text
+        assert "${esc(item.style_label || '-')}" not in static_text
+        assert "${esc(entry.position_text || '-')}" not in static_text
+        assert "${esc(entry.style_label || '-')}" not in static_text
+        assert "buildLogicRows(entry)" not in static_text
         assert 'id="trade-filter-controls"' in static_text
         assert "function renderTradeFilterButtons(view)" in static_text
         assert "['risk', '风控']" in static_text
@@ -187,6 +199,67 @@ STRATEGY_META = {
         assert "valueFormatter: formatChartTooltipValue" in static_text
         assert "alwaysShowContent: true" in static_text
         assert "type: 'showTip'" in static_text
+        assert "/holdings`)" in static_text
+        assert "async function fetchHoldingsPayload(name)" in static_text
+        assert "每日持仓缓存缺失或无效，请重新回测该策略以生成新版持仓缓存。" in static_text
+        assert "function renderDailyHoldings(holdingsData)" in static_text
+        assert 'onclick="shiftHoldingsFocus(-1)">上一日</button>' in static_text
+        assert 'id="holdings-wrap"' in static_text
+        assert 'id="holdings-mode-controls"' in static_text
+        assert 'id="holdings-date-select"' in static_text
+        assert 'id="holdings-summary-grid"' in static_text
+        assert 'id="holdings-trade-summary-grid"' in static_text
+        assert 'id="holdings-trade-summary-wrap"' in static_text
+        assert 'id="holdings-current-view-controls"' in static_text
+        assert 'id="holdings-history-wrap"' in static_text
+        assert 'id="holdings-search-input"' in static_text
+        assert "function renderHoldingsSummary(summary, dateKey)" in static_text
+        assert "function renderHoldingsTradeSummary(dateKey)" in static_text
+        assert "function normalizeHoldingsTradeDirection(direction, source = '')" in static_text
+        assert "function holdingsTradeDirectionLabel(row)" in static_text
+        assert "function setHoldingsCurrentView(value)" in static_text
+        assert "function renderHoldingSharesCell(row)" in static_text
+        assert "function renderHoldingPnlBadge(value)" in static_text
+        assert "function renderHoldingStockCell(row)" in static_text
+        assert "function renderHoldingStockListCell(row)" in static_text
+        assert "function setHoldingsDisplayMode(value)" in static_text
+        assert "globalThis.setHoldingsDisplayMode = setHoldingsDisplayMode;" in static_text
+        assert "function holdingSharesNoteText(row)" in static_text
+        assert "holdingSharesScaled(row)" in static_text
+        assert "trade-tag shares-scaled" in static_text
+        assert "盈利 ${formatSignedHoldingValue(num, 2)}" in static_text
+        assert "亏损 ${formatSignedHoldingValue(num, 2)}" in static_text
+        assert "卖出（风控减仓）" in static_text
+        assert "买入（风控加仓）" in static_text
+        assert "普通模式" in static_text
+        assert "专业模式" in static_text
+        assert "holdingsCurrentView = 'stock';" in static_text
+        assert "holdingsDisplayMode = 'simple';" in static_text
+        assert "function resolveInitialHoldingsFocusDate(holdingsData = currentDailyHoldings)" in static_text
+        assert "realized_pnl" in static_text
+        assert "unrealized_pnl" in static_text
+        assert "成本价" in static_text
+        assert "有效股数" in static_text
+        assert "原始股数" in static_text
+        assert "风控缩放" in static_text
+        assert "已卖出收益" in static_text
+        assert "今日交易" in static_text
+        assert "当日交易记录" in static_text
+        assert "风控/调仓" in static_text
+        assert "按股票汇总" in static_text
+        assert "按槽位汇总" in static_text
+        assert "return summary && typeof summary === 'object' ? summary : null;" in static_text
+        assert "function setHoldingsFocusDate(value)" in static_text
+        assert "function renderHoldingsHistory()" in static_text
+        assert "const statusMessage = currentDailyHoldingsStatusMessage || '当前策略还没有可展示的按日持仓历史表。';" in static_text
+        assert "function exportFocusedHoldings(format)" in static_text
+        assert "onclick=\"exportFocusedHoldings('csv')\">导出CSV</button>" in static_text
+        assert "onclick=\"exportFocusedHoldings('xls')\">导出Excel</button>" in static_text
+        assert 'oninput="updateHoldingsSearch(this.value)"' in static_text
+        assert 'onchange="setHoldingsSlotFilter(this.value)"' in static_text
+        assert 'onchange="setHoldingsDirectionFilter(this.value)"' in static_text
+        assert "function resolveNonEmptyHoldingsDateList(holdingsData = currentDailyHoldings)" in static_text
+        assert "tradeSection.hidden = simple;" not in static_text
         assert "pct(entry.cum_return || 0)" not in static_text
         assert 'onclick="clearSelection()">取消框选</button>' in static_text
         assert 'data-range-value="20" onclick="setDetailRange(20)">近20日</button>' in static_text
@@ -195,11 +268,23 @@ STRATEGY_META = {
         assert "Math.min(...slice) - 0.1" in static_text
         assert "Math.max(...slice) + 0.1" in static_text
         assert "return normalized === 20 || normalized === 60;" in static_text
+        assert "detailRangeValue = 'all';" in static_text
+        assert "detailRangeValue = currentChartData.dates.length > 20 ? 20 : 'all';" not in static_text
+        assert "const currentRows = getDailyHoldingsRowsForDate(currentDate);" in static_text
+        assert "if (currentRows.length) return currentDate;" in static_text
+        assert "const nonEmptyDates = resolveNonEmptyHoldingsDateList(holdingsData);" in static_text
+        assert "const fallbackDate = nonEmptyDates.filter(dateKey => dateKey <= currentDate).pop();" in static_text
+        assert "return fallbackDate || nonEmptyDates[nonEmptyDates.length - 1];" in static_text
+        assert "const fallbackIndex = focusDataIndex >= 0 ? focusDataIndex : currentChartData.dates.length - 1;" in static_text
+        assert "focusDataIndex = safeIndex;" in static_text
+        assert "syncDailyHoldingsToIndex(safeIndex);" in static_text
         assert 'id="crosshair-stats"' not in static_text
         assert "resetSelectionState();" in static_text
         assert "if (activeSelection) {" in static_text
         assert "series.push(...buildTradeMarkerSeries(tradesData));" not in static_text
         assert "attachTradeMarkerHandlers();" not in static_text
+        assert static_text.index('<h3>每日持仓回看</h3>') < static_text.index('<h3>账单记录</h3>')
+        assert static_text.index('<h4>当日持仓</h4>') < static_text.index('<h4>当日交易记录</h4>')
         detail_page = client.get("/strategy/demo_alpha")
         assert detail_page.status_code == 200
         assert 'id="detail-view"' in detail_page.get_data(as_text=True)
