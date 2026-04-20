@@ -2096,3 +2096,29 @@ python -m pytest projects/engine_v2/tests/test_v1_v2_baselines.py -q
      - policy-generated exact-order path 现在不只会把 `requested_order_type / requested_time_in_force / requested_limit_price`、ask/bid marketability branch、pure orderbook price path 与一组 representative open-only guardrail pair 回灌给 legacy hint frame，也已把 open-only liquidity 的剩余两象限一起补成最小闭环
      - V1 侧仍继续通过 `fixed_orders_from_signal_hints` materialize 同一条 exact-order baseline，因此对照边界仍锁定在“同一条 exact order stream + 同一组 order-intent hints + 同一条 legacy fill / rejection 基线”
    - 这轮进一步说明：只冻结 exact-order open-only liquidity runtime pair 仍然不够；如果 replace-gate 不把 buy-side volume-cap benign parity 与 sell-side zero-volume structured-rejection divergence 也一起冻结下来，就会把“exact-order hint bridge 已覆盖 open-only liquidity contract”误当成已经闭环
+
+88. **fixed shadow legacy trade_function exact-order limit-marketability closure follow-up（本轮完成）**
+   - fixed shadow cases 现已从 110 个扩到 112 个，新增：
+     - `legacy_next_open_trade_function_exact_order_limit_day_buy_not_marketable_divergence`
+     - `legacy_next_open_trade_function_exact_order_limit_ioc_sell_not_marketable_divergence`
+   - 新 case 现会稳定冻结：
+     - exact-order DAY buy runtime: `input_summary.signal_input_mode = legacy_trade_function`
+     - exact-order DAY buy runtime: `input_summary.portfolio_policy_mode = signal_passthrough`
+     - exact-order DAY buy runtime: `input_summary.v1_bridge_mode = fixed_orders_from_signal_hints`
+     - exact-order DAY buy runtime: `input_summary.requested_order_type_counts = {limit: 1}`
+     - exact-order DAY buy runtime: `input_summary.requested_time_in_force_counts = {day: 1}`
+     - exact-order DAY buy runtime: `input_summary.requested_limit_price_count = 1`
+     - exact-order DAY buy runtime: `rejections[0].reason_code = limit_not_reached`
+     - exact-order DAY buy runtime: `rejections[0].metadata.reference_price_source = ask_price`
+     - exact-order IOC sell runtime: `input_summary.signal_input_mode = legacy_trade_function`
+     - exact-order IOC sell runtime: `input_summary.portfolio_policy_mode = signal_passthrough`
+     - exact-order IOC sell runtime: `input_summary.v1_bridge_mode = fixed_orders_from_signal_hints`
+     - exact-order IOC sell runtime: `input_summary.requested_order_type_counts = {limit: 1, market: 1}`
+     - exact-order IOC sell runtime: `input_summary.requested_time_in_force_counts = {day: 1, ioc: 1}`
+     - exact-order IOC sell runtime: `input_summary.requested_limit_price_count = 1`
+     - exact-order IOC sell runtime: `rejections[0].reason_code = ioc_expired`
+     - exact-order IOC sell runtime: `rejections[0].metadata.reference_price_source = bid_price`
+   - repo-local fixed shadow harness 这轮进一步证明：
+     - policy-generated exact-order path 现在不只会把 `requested_order_type / requested_time_in_force / requested_limit_price`、代表性 ask/bid marketability branch、pure orderbook price path 与 open-only liquidity guardrail 回灌给 legacy hint frame，也已把 remaining buy-side `DAY` / sell-side `IOC` marketability branch 一起保留下来
+     - V1 侧仍继续通过 `fixed_orders_from_signal_hints` materialize 同一条 exact-order baseline，因此对照边界仍锁定在“同一条 exact order stream + 同一组 order-intent hints + 同一条 legacy fill / rejection 基线”
+   - 这轮进一步说明：只冻结 exact-order side-specific limit-marketability representative pair 仍然不够；如果 replace-gate 不把 buy-side `DAY` ask-side single-bar expiry 与 sell-side `IOC` bid-side immediate expiry 也一起冻结下来，就会把“exact-order hint bridge 已覆盖 marketability contract”误当成已经闭环

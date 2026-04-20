@@ -244,9 +244,11 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity(),
         "legacy_next_open_trade_function_exact_order_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_trade_function_exact_order_ask_spread_cash_limit_hold_divergence(),
         "legacy_next_open_trade_function_exact_order_fok_insufficient_depth_divergence": _case_legacy_next_open_trade_function_exact_order_fok_insufficient_depth_divergence(),
+        "legacy_next_open_trade_function_exact_order_limit_day_buy_not_marketable_divergence": _case_legacy_next_open_trade_function_exact_order_limit_day_buy_not_marketable_divergence(),
         "legacy_next_open_trade_function_exact_order_limit_day_sell_not_marketable_divergence": _case_legacy_next_open_trade_function_exact_order_limit_day_sell_not_marketable_divergence(),
         "legacy_next_open_trade_function_exact_order_limit_gtc_later_bar_cross_divergence": _case_legacy_next_open_trade_function_exact_order_limit_gtc_later_bar_cross_divergence(),
         "legacy_next_open_trade_function_exact_order_limit_ioc_buy_not_marketable_divergence": _case_legacy_next_open_trade_function_exact_order_limit_ioc_buy_not_marketable_divergence(),
+        "legacy_next_open_trade_function_exact_order_limit_ioc_sell_not_marketable_divergence": _case_legacy_next_open_trade_function_exact_order_limit_ioc_sell_not_marketable_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_mixed_source_reentry_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence(),
         "legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity": _case_legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity(),
@@ -4271,6 +4273,35 @@ def _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
     )
 
 
+def _clone_fixed_order_case_with_exact_order_legacy_trade_function_input(
+    *,
+    base_case: ShadowCase,
+    case_id: str,
+    title: str,
+    description: str,
+    portfolio_shape: str,
+    expectation_summary: str | None = None,
+) -> ShadowCase:
+    if not base_case.uses_fixed_orders:
+        raise ValueError("Fixed-order exact-order legacy trade_function input variant requires base_case.fixed_orders.")
+
+    signal_hint_case = _clone_fixed_order_case_with_legacy_trade_function_input(
+        base_case=base_case,
+        case_id=f"{case_id}__signal_hint_seed",
+        title=title,
+        description=description,
+        expectation_summary=expectation_summary,
+    )
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=signal_hint_case,
+        case_id=case_id,
+        title=title,
+        description=description,
+        portfolio_shape=portfolio_shape,
+        expectation_summary=expectation_summary,
+    )
+
+
 def _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_round_trip_parity() -> ShadowCase:
     base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity()
     return _clone_shadow_case_with_legacy_trade_function_input(
@@ -5145,6 +5176,27 @@ def _case_legacy_next_open_trade_function_exact_order_limit_ioc_buy_not_marketab
     )
 
 
+def _case_legacy_next_open_trade_function_exact_order_limit_day_buy_not_marketable_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_limit_day_buy_not_marketable_divergence()
+    return _clone_fixed_order_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_limit_day_buy_not_marketable_divergence",
+        title="Legacy next-open trade-function exact-order limit-DAY buy not-marketable divergence",
+        description=(
+            "A real legacy trade_function path emits the policy-generated exact buy order stream through quantity, "
+            "order-sequence, and minimal limit-DAY order-intent hints, so the adapter-generated runtime should "
+            "preserve buy-side ask-marketability single-bar expiry instead of collapsing back to a default open-price "
+            "fill."
+        ),
+        portfolio_shape="single_symbol_limit_day_buy_not_marketable",
+        expectation_summary=(
+            "legacy trade_function exact-order limit-marketability path: after policy materialization resolves the "
+            "exact buy order, the bridge should still preserve limit+DAY ask-side marketability, so V2 expires the "
+            "buy as limit_not_reached against ask_price instead of silently filling it at the open."
+        ),
+    )
+
+
 def _case_legacy_next_open_trade_function_exact_order_limit_day_sell_not_marketable_divergence() -> ShadowCase:
     base_case = _case_legacy_next_open_trade_function_limit_day_sell_not_marketable_divergence()
     return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
@@ -5161,6 +5213,28 @@ def _case_legacy_next_open_trade_function_exact_order_limit_day_sell_not_marketa
             "legacy trade_function exact-order limit-marketability path: after policy materialization resolves the "
             "seed buy plus later sell order stream, the bridge should still preserve limit+DAY bid-side marketability, "
             "so V2 expires the sell as limit_not_reached against bid_price instead of silently exiting at the open."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_limit_ioc_sell_not_marketable_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_limit_ioc_sell_not_marketable_divergence()
+    return _clone_fixed_order_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_limit_ioc_sell_not_marketable_divergence",
+        title="Legacy next-open trade-function exact-order limit-IOC sell not-marketable divergence",
+        description=(
+            "A real legacy trade_function path emits the policy-generated exact buy-then-sell order stream through "
+            "quantity, order-sequence, and minimal limit-IOC order-intent hints, so the adapter-generated runtime "
+            "should preserve sell-side bid-marketability immediate expiry instead of collapsing back to a default "
+            "same-bar exit."
+        ),
+        portfolio_shape="single_symbol_limit_ioc_sell_not_marketable",
+        expectation_summary=(
+            "legacy trade_function exact-order limit-marketability path: after policy materialization resolves the "
+            "seed buy plus later sell order stream, the bridge should still preserve limit+IOC bid-side "
+            "marketability, so V2 expires the sell as ioc_expired against bid_price instead of silently exiting at "
+            "the open."
         ),
     )
 

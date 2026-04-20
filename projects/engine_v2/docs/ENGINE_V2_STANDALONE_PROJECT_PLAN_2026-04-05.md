@@ -5176,3 +5176,38 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - 直接 `run_shadow_case(...)` 验证两条新增 case -> `volume_cap_hold_parity` 为 `expected_parity`、`sell_zero_volume_round_trip_divergence` 为 `intentional_divergence`，且均 `unexpected_diff_count = 0`
   - `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_open_only_liquidity_closure_20260420` -> `case_count=110`、`expected_parity=52`、`intentional_divergence=58`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
   - 当前 Windows 环境下 targeted pytest 子集在 session finish 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + manual test invocation + direct case smoke + full suite + manual docs-contract invocation` 作为主验收依据
+
+### 2026-04-20 - shadow legacy trade_function exact-order limit-marketability closure follow-up
+
+- fixed shadow registry 现从 110 个 case 扩到 112 个 case，新增：
+  - `legacy_next_open_trade_function_exact_order_limit_day_buy_not_marketable_divergence`
+  - `legacy_next_open_trade_function_exact_order_limit_ioc_sell_not_marketable_divergence`
+- exact-order policy-generated hint bridge 本轮继续复用原有 materialize -> legacy hint injection helper，但冻结边界这轮不是转向全新 surface，而是把此前 representative limit-marketability runtime 纠正为最小 closure：
+  - policy-generated exact-order stream 不再只证明 buy-side `limit + IOC` ask-side immediate expiry 与 sell-side `limit + DAY` bid-side single-bar expiry
+  - 同一条桥现在也继续证明 buy-side `limit + DAY` ask-side single-bar expiry 不会退化回 legacy open-price fill，同时 sell-side `limit + IOC` bid-side immediate expiry 也不会退化回 legacy same-bar exit
+  - V1 仍继续走 repo-local `fixed_orders_from_signal_hints` bridge，因此 exact-order baseline 仍固定在“同一条 exact order stream + 同一组 order-intent hints + 同一条 legacy fill / rejection 基线”
+- 新增 / 修正的 runtime 证据：
+  - exact-order DAY buy runtime 现稳定冻结 `input_summary.signal_input_mode = legacy_trade_function`、`portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`、`requested_order_type_counts = {limit: 1}`、`requested_time_in_force_counts = {day: 1}`、`requested_limit_price_count = 1`、`rejections[0].reason_code = limit_not_reached` 与 `rejections[0].metadata.reference_price_source = ask_price`
+  - exact-order IOC sell runtime 现稳定冻结 `input_summary.signal_input_mode = legacy_trade_function`、`portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`、`requested_order_type_counts = {limit: 1, market: 1}`、`requested_time_in_force_counts = {day: 1, ioc: 1}`、`requested_limit_price_count = 1`、`rejections[0].reason_code = ioc_expired` 与 `rejections[0].metadata.reference_price_source = bid_price`
+- suite summary 现更新为：
+  - `case_count = 112`
+  - `comparison_type_counts.expected_parity = 52`
+  - `comparison_type_counts.intentional_divergence = 60`
+  - `intentional_divergence_reason_counts.day_buy_limit_not_marketable = 2`
+  - `intentional_divergence_reason_counts.ioc_sell_limit_not_marketable = 2`
+  - `coverage_counts.portfolio_shape.single_symbol_limit_day_buy_not_marketable = 2`
+  - `coverage_counts.portfolio_shape.single_symbol_limit_ioc_sell_not_marketable = 2`
+  - `coverage_counts.cash_shape.day_single_bar_expiry = 5`
+  - `coverage_counts.cash_shape.ioc_immediate_cancel = 5`
+  - `unexpected_diff_case_count = 0`
+  - `unexpected_diff_total = 0`
+- 这轮进一步说明当前边界为什么仍不对：
+  - 如果 exact-order limit-marketability 只冻结一组 representative pair，就仍无法回答另两个象限会不会退化
+  - 现在这两个 remaining branch 已用真实 legacy adapter exact-order path 补齐，因此边界从“representative pair”推进到了“`IOC / DAY x buy / sell` 最小 closure”
+  - replace-gate 现终于可以把 exact-order side-specific limit-marketability surface 说成“最小闭环”，而不只是“有代表样本”
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - manual test invocation -> 手工调用 `test_shadow_case_registry_is_stable`、`test_shadow_suite_manifest_summarizes_coverage_contract`、2 条新增 exact-order limit-marketability case test 与 `tests/test_documentation_contracts.py` 中 3 个合同测试函数，全部通过
+  - 直接 `run_shadow_case(...)` 验证两条新增 case -> `limit_day_buy_not_marketable_divergence` 与 `limit_ioc_sell_not_marketable_divergence` 均为 `intentional_divergence`，且均 `unexpected_diff_count = 0`
+  - `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_limit_marketability_closure_20260420` -> `case_count=112`、`expected_parity=52`、`intentional_divergence=60`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+  - 当前 Windows 环境下 targeted pytest 子集在 session finish 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + manual test invocation + direct case smoke + full suite + manual docs-contract invocation` 作为主验收依据
