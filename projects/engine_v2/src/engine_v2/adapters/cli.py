@@ -257,6 +257,8 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence(),
         "legacy_next_open_trade_function_exact_order_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_trade_function_exact_order_sell_bid_depth_round_trip_divergence(),
         "legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip_parity": _case_legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip_parity(),
+        "legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence": _case_legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence(),
+        "legacy_next_open_trade_function_exact_order_volume_cap_hold_parity": _case_legacy_next_open_trade_function_exact_order_volume_cap_hold_parity(),
         "legacy_next_open_trade_function_exact_order_zero_volume_hold_divergence": _case_legacy_next_open_trade_function_exact_order_zero_volume_hold_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_pending_bucket_order_divergence(),
         "legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_multi_symbol_trade_function_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
@@ -5200,6 +5202,54 @@ def _case_legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip
             "legacy trade_function exact-order open-only liquidity path: after policy materialization resolves the "
             "exact round-trip order stream, the bridge should still preserve sell-side open-volume guardrails, so "
             "both sides keep the same five-share partial exit and partial_fill_volume_cap evidence."
+        ),
+    )
+    return replace(
+        case,
+        comparison_type="expected_parity",
+        expectation=None,
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_trade_function_sell_zero_volume_round_trip_divergence()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence",
+        title="Legacy next-open trade-function exact-order sell zero-volume round-trip divergence",
+        description=(
+            "A real legacy trade_function path emits the policy-generated exact buy-then-sell order stream through "
+            "quantity, order-sequence, and baseline market/DAY hints, so the adapter-generated runtime should still "
+            "preserve sell-side zero-volume hard rejection instead of collapsing back to the legacy same-bar exit."
+        ),
+        portfolio_shape="single_symbol",
+        expectation_summary=(
+            "legacy trade_function exact-order open-only liquidity path: after policy materialization resolves the "
+            "exact round-trip order stream, the bridge should still preserve sell-side zero-volume guardrails, so "
+            "V2 rejects the exit with no_volume, keeps the buy leg open, and avoids silently replaying the legacy "
+            "open-price sell."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_volume_cap_hold_parity() -> ShadowCase:
+    base_case = _case_legacy_next_open_trade_function_volume_cap_hold_divergence()
+    case = _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_volume_cap_hold_parity",
+        title="Legacy next-open trade-function exact-order volume-cap hold parity",
+        description=(
+            "A real legacy trade_function path emits the policy-generated exact buy order stream through quantity, "
+            "order-sequence, and baseline market/DAY hints, so the adapter-generated runtime should still preserve "
+            "buy-side open-only volume-cap partial-fill behavior without introducing a new shadow diff on the "
+            "exact-order bridge."
+        ),
+        portfolio_shape="single_symbol",
+        expectation_summary=(
+            "legacy trade_function exact-order open-only liquidity path: after policy materialization resolves the "
+            "exact buy order, the bridge should still preserve open-volume guardrails, so V2 partial-fills only "
+            "five shares, leaves the residual demand unfilled, and keeps partial_fill_volume_cap frozen as the "
+            "structured execution evidence."
         ),
     )
     return replace(

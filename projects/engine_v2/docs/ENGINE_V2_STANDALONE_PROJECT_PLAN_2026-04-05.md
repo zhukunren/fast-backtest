@@ -5137,3 +5137,42 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
 - 验证：
   - `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_open_only_liquidity_runtime_20260420` -> `case_count=108`、`expected_parity=51`、`intentional_divergence=57`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
   - manual documentation-contract invocation -> `tests/test_documentation_contracts.py` 中 3 个合同测试函数全部通过
+
+### 2026-04-20 - shadow legacy trade_function exact-order open-only liquidity closure follow-up
+
+- fixed shadow registry 现从 108 个 case 扩到 110 个 case，新增：
+  - `legacy_next_open_trade_function_exact_order_volume_cap_hold_parity`
+  - `legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence`
+- exact-order policy-generated hint bridge 本轮继续复用原有 materialize -> legacy hint injection helper，但冻结边界继续从 open-only liquidity-runtime pair 前移到了最小 matrix closure：
+  - policy-generated exact-order stream 不再只证明 buy-side `no_volume` 与 sell-side volume-cap benign surface
+  - 同一条桥现在也继续证明 buy-side volume-cap partial fill 不会被误伤成伪 diff，同时 sell-side zero-volume hard rejection 仍不会退化回 legacy baseline
+  - V1 仍继续走 repo-local `fixed_orders_from_signal_hints` bridge，因此 exact-order baseline 仍固定在“同一条 exact order stream + 同一组 order-intent hints + 同一条 legacy fill / rejection 基线”
+- 新增 / 修正的 runtime 证据：
+  - exact-order buy volume-cap runtime 现稳定冻结 `input_summary.signal_input_mode = legacy_trade_function`、`portfolio_policy_mode = signal_passthrough`、`v1_bridge_mode = fixed_orders_from_signal_hints`、`requested_order_type_counts = {market: 1}`、`requested_time_in_force_counts = {day: 1}`、`fills[0].metadata.reference_price_source = open`、`fills[0].metadata.liquidity_pool = volume`、`rejections[0].reason_code = partial_fill_volume_cap` 与 `summary.end_equity = 15.0`
+  - exact-order buy volume-cap runtime 的真实结果已从原计划预估修正为 `expected_parity + match`，说明 exact-order bridge 在这条 buy-side open-only partial-fill surface 上也已经 benign
+  - exact-order sell zero-volume runtime 现稳定冻结 `requested_order_type_counts = {market: 2}`、`requested_time_in_force_counts = {day: 2}`、`rejections[0].reason_code = no_volume`、`rejections[0].metadata.reference_price_source = open`、`rejections[0].metadata.next_bar_trade_date = 2024-01-05` 与 buy-leg retention `summary.end_equity = 20.0`
+  - exact-order sell zero-volume runtime 的真实 divergence 已收口到 structured rejection：`summary / curve / fills` 均继续 match，只有 V1 `partial_fill_volume_cap` 与 V2 `no_volume` 仍稳定分叉
+- suite summary 现更新为：
+  - `case_count = 110`
+  - `comparison_type_counts.expected_parity = 52`
+  - `comparison_type_counts.intentional_divergence = 58`
+  - `intentional_divergence_reason_counts.open_only_volume_cap = 2`
+  - `intentional_divergence_reason_counts.sell_zero_volume_rejection = 3`
+  - `coverage_counts.portfolio_shape.single_symbol = 28`
+  - `coverage_counts.trade_pattern.hold = 16`
+  - `coverage_counts.trade_pattern.round_trip = 22`
+  - `coverage_counts.cash_shape.full_fill = 67`
+  - `coverage_counts.orderbook_shape.open_only_volume_cap = 12`
+  - `coverage_counts.orderbook_shape.sell_zero_volume_open_only = 3`
+  - `unexpected_diff_case_count = 0`
+  - `unexpected_diff_total = 0`
+- 这轮进一步说明当前边界为什么仍不对：
+  - 如果 exact-order bridge 只冻结一组 representative open-only guardrail pair，就仍无法回答另两个象限会不会退化
+  - 现在这两个 remaining quadrant 已用真实 legacy adapter exact-order path 补齐，因此边界从“runtime pair”推进到了“最小 closure”
+  - replace-gate 现终于可以把 exact-order open-only liquidity surface 说成“最小闭环”，而不只是“有代表样本”
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - manual test invocation -> 手工调用 `test_shadow_case_registry_is_stable`、`test_shadow_suite_manifest_summarizes_coverage_contract`、4 条 exact-order open-only liquidity 相关 case test 与 `tests/test_documentation_contracts.py` 中 3 个合同测试函数，全部通过
+  - 直接 `run_shadow_case(...)` 验证两条新增 case -> `volume_cap_hold_parity` 为 `expected_parity`、`sell_zero_volume_round_trip_divergence` 为 `intentional_divergence`，且均 `unexpected_diff_count = 0`
+  - `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir projects/engine_v2/.tmp_shadow_exact_order_open_only_liquidity_closure_20260420` -> `case_count=110`、`expected_parity=52`、`intentional_divergence=58`、`unexpected_diff_case_count=0`、`unexpected_diff_total=0`
+  - 当前 Windows 环境下 targeted pytest 子集在 session finish 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + manual test invocation + direct case smoke + full suite + manual docs-contract invocation` 作为主验收依据
