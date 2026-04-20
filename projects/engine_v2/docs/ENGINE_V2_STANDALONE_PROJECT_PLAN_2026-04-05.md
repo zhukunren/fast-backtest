@@ -5322,3 +5322,41 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `main(["--case", "portfolio_runtime_contract", "--engine", "v1"])` selector smoke
   - 当前 Windows 环境下 pytest `tmp_path` / session cleanup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + manual harness + docs contracts` 作为主验收依据
 - 本轮完成后，更一般 runtime / portfolio blind spot 已不再只是“散落的已知案例集合”，而是 manifest 可直接读取的 contract surface；下一轮如继续推进，应转向真正新增的 runtime blind spot，而不是回到机械补局部 execution matrix。
+
+### 2026-04-21 - exact-order generic multi-order contract closure
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_EXACT_ORDER_MULTI_ORDER_CONTRACT_CLOSURE_PLAN_2026-04-21.md` 执行，不新增 case，也不改 runtime 语义；目标是把已有 exact-order generic multi-order supporting evidence 收口成 machine-readable contract surface。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - 新增 `exact_order_multi_order_contract` selector
+    - `case_manifest.json` 新增 `exact_order_multi_order_contract.kind / focus / summary`
+    - `shadow_suite_manifest.json` 新增：
+      - `summary.exact_order_multi_order_contract_case_count`
+      - `summary.exact_order_multi_order_contract_counts`
+      - `summary.exact_order_multi_order_contract_focus_counts`
+      - `cases[*].exact_order_multi_order_contract`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 representative exact-order multi-order contract checks
+    - 新增 suite-level contract summary checks
+    - 新增 `exact_order_multi_order_contract` selector smoke
+- 本轮实际收口的 exact-order generic multi-order family：
+  - `exact_order_multi_order_contract_case_count = 2`
+  - `benign_parity = 1`
+  - `divergence_then_convergence = 1`
+  - focus counts：
+    - `same_day_cash_chain_partial_fill = 1`
+    - `same_day_multi_order_funding_chain = 1`
+- 这轮为什么说明“现有边界本身就不对”：
+  - 之前这两条 case 虽然已经存在，但它们主要被埋在 broader portfolio-runtime family 里
+  - replace-gate 仍不能直接从 manifest 回答 exact-order generic multi-order bridge 自己是否已经具备最小 parity + divergence closure
+  - 如果不单独收口，就仍只能说“这两条 case 通过了”，却不能 machine-readably 说“这条 exact-order generic multi-order supporting line 已闭环到什么程度”
+  - 因此本轮不是重复上一轮 portfolio-runtime contract，而是把 exact-order bridge 自己的 generic multi-order family 从 broader family 里独立出来，正式定义成合同边界
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python tests/test_documentation_contracts.py` -> 通过
+  - manual harness validation -> 通过，已覆盖：
+    - representative case-manifest checks（`not_applicable / benign_parity / divergence_then_convergence`）
+    - 全量 `112-case` `run_shadow_suite(engine_mode="v2_shadow")` exact-order multi-order summary 验证
+    - `main(["--case", "exact_order_multi_order_contract", "--engine", "v1"])` selector smoke
+  - 当前 Windows 环境下 pytest `tmp_path` / session cleanup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + docs contracts + manual harness` 作为主验收依据
+- 本轮完成后，replace-gate 已不再只“知道 generic multi-order exact-order runtime 有两条 supporting evidence”，而是能直接从 manifest 读出：这条 exact-order bridge 现在已经具备 `1 条 benign parity + 1 条 divergence_then_convergence` 的最小 closure；下一轮如继续推进，应再转向真正新增的 exact-order blind spot，而不是继续重复做 contract 收口。

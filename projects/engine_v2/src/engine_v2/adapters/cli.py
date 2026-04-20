@@ -47,7 +47,12 @@ COVERAGE_AXES = (
     "orderbook_shape",
     "cash_shape",
 )
-SHADOW_CASE_SELECTORS = ("all", "cash_runtime_contract", "portfolio_runtime_contract")
+SHADOW_CASE_SELECTORS = (
+    "all",
+    "cash_runtime_contract",
+    "portfolio_runtime_contract",
+    "exact_order_multi_order_contract",
+)
 CASH_RUNTIME_CONTRACT_BY_SHAPE: dict[str, dict[str, str]] = {
     "run_end_pending_proceeds_carry": {
         "kind": "divergence_only",
@@ -184,6 +189,25 @@ PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
         "summary": (
             "Legacy adapter-generated top-n same-day funding chains should intentionally diverge on intermediate "
             "funding paths before the final end-state converges."
+        ),
+    },
+}
+EXACT_ORDER_MULTI_ORDER_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
+    "legacy_next_open_trade_function_multi_order_cash_chain_partial_fill_parity": {
+        "kind": "benign_parity",
+        "focus": "same_day_cash_chain_partial_fill",
+        "summary": (
+            "Legacy trade-function exact-order generic multi-order cash-chain partial-fill should remain benign "
+            "parity, proving the exact-order bridge does not introduce a false diff on this minimal cash/runtime "
+            "surface."
+        ),
+    },
+    "legacy_next_open_trade_function_multi_order_same_day_funding_chain_divergence": {
+        "kind": "divergence_then_convergence",
+        "focus": "same_day_multi_order_funding_chain",
+        "summary": (
+            "Legacy trade-function exact-order generic multi-order same-day funding chains should intentionally "
+            "diverge on intermediate funding paths before the final end-state converges again."
         ),
     },
 }
@@ -489,6 +513,25 @@ def _build_case_portfolio_runtime_contract_manifest(case: ShadowCase) -> dict[st
     }
 
 
+def _case_belongs_to_exact_order_multi_order_contract(case: ShadowCase) -> bool:
+    return case.case_id in EXACT_ORDER_MULTI_ORDER_CONTRACT_BY_CASE_ID
+
+
+def _build_case_exact_order_multi_order_contract_manifest(case: ShadowCase) -> dict[str, Any]:
+    contract = EXACT_ORDER_MULTI_ORDER_CONTRACT_BY_CASE_ID.get(case.case_id)
+    if contract is None:
+        return {
+            "kind": "not_applicable",
+            "focus": "not_applicable",
+            "summary": "This case is outside the current exact-order generic multi-order contract closure family.",
+        }
+    return {
+        "kind": contract["kind"],
+        "focus": contract["focus"],
+        "summary": contract["summary"],
+    }
+
+
 def _resolve_shadow_case_selector(
     *,
     selector: str,
@@ -508,6 +551,12 @@ def _resolve_shadow_case_selector(
             case_id
             for case_id in sorted(registry, key=str.casefold)
             if _case_belongs_to_portfolio_runtime_contract(registry[case_id])
+        )
+    if normalized == "exact_order_multi_order_contract":
+        return tuple(
+            case_id
+            for case_id in sorted(registry, key=str.casefold)
+            if _case_belongs_to_exact_order_multi_order_contract(registry[case_id])
         )
     if normalized in registry:
         return (normalized,)
@@ -8476,6 +8525,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "coverage": _build_case_coverage_manifest(case),
         "cash_runtime_contract": _build_case_cash_runtime_contract_manifest(case),
         "portfolio_runtime_contract": _build_case_portfolio_runtime_contract_manifest(case),
+        "exact_order_multi_order_contract": _build_case_exact_order_multi_order_contract_manifest(case),
         "input_summary": {
             "symbol": case.symbol,
             "symbols": list(case.symbols),
@@ -10427,6 +10477,9 @@ def _build_shadow_suite_manifest(
     portfolio_runtime_contract_counts: Counter[str] = Counter()
     portfolio_runtime_contract_focus_counts: Counter[str] = Counter()
     portfolio_runtime_contract_case_count = 0
+    exact_order_multi_order_contract_counts: Counter[str] = Counter()
+    exact_order_multi_order_contract_focus_counts: Counter[str] = Counter()
+    exact_order_multi_order_contract_case_count = 0
     unexpected_diff_total = 0
     unexpected_diff_case_count = 0
     case_rows: list[dict[str, Any]] = []
@@ -10436,6 +10489,7 @@ def _build_shadow_suite_manifest(
         coverage = _build_case_coverage_manifest(case)
         cash_runtime_contract = _build_case_cash_runtime_contract_manifest(case)
         portfolio_runtime_contract = _build_case_portfolio_runtime_contract_manifest(case)
+        exact_order_multi_order_contract = _build_case_exact_order_multi_order_contract_manifest(case)
         case_status = _build_suite_case_status(artifacts)
         comparison_status = _build_suite_comparison_status(artifacts)
         intentional_divergence_status = _build_suite_intentional_divergence_status(artifacts)
@@ -10458,6 +10512,10 @@ def _build_shadow_suite_manifest(
             portfolio_runtime_contract_case_count += 1
             portfolio_runtime_contract_counts[str(portfolio_runtime_contract["kind"])] += 1
             portfolio_runtime_contract_focus_counts[str(portfolio_runtime_contract["focus"])] += 1
+        if exact_order_multi_order_contract["kind"] != "not_applicable":
+            exact_order_multi_order_contract_case_count += 1
+            exact_order_multi_order_contract_counts[str(exact_order_multi_order_contract["kind"])] += 1
+            exact_order_multi_order_contract_focus_counts[str(exact_order_multi_order_contract["focus"])] += 1
 
         unexpected_diff_count = (
             int(artifacts.shadow_diff["unexpected_diff_count"])
@@ -10491,6 +10549,7 @@ def _build_shadow_suite_manifest(
                 "coverage": coverage,
                 "cash_runtime_contract": cash_runtime_contract,
                 "portfolio_runtime_contract": portfolio_runtime_contract,
+                "exact_order_multi_order_contract": exact_order_multi_order_contract,
                 "unexpected_diff_count": unexpected_diff_count,
                 "intentional_divergence_reason_code": (
                     case.expectation.reason_code if case.expectation is not None else None
@@ -10543,6 +10602,11 @@ def _build_shadow_suite_manifest(
             "portfolio_runtime_contract_case_count": int(portfolio_runtime_contract_case_count),
             "portfolio_runtime_contract_counts": _sorted_counter_dict(portfolio_runtime_contract_counts),
             "portfolio_runtime_contract_focus_counts": _sorted_counter_dict(portfolio_runtime_contract_focus_counts),
+            "exact_order_multi_order_contract_case_count": int(exact_order_multi_order_contract_case_count),
+            "exact_order_multi_order_contract_counts": _sorted_counter_dict(exact_order_multi_order_contract_counts),
+            "exact_order_multi_order_contract_focus_counts": _sorted_counter_dict(
+                exact_order_multi_order_contract_focus_counts
+            ),
             "coverage_counts": {
                 axis: _sorted_counter_dict(coverage_counts[axis])
                 for axis in COVERAGE_AXES
