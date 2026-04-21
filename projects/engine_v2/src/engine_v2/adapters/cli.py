@@ -51,6 +51,7 @@ SHADOW_CASE_SELECTORS = (
     "all",
     "cash_runtime_contract",
     "portfolio_runtime_contract",
+    "execution_runtime_contract",
     "exact_order_cash_runtime_contract",
     "exact_order_portfolio_runtime_contract",
     "exact_order_execution_runtime_contract",
@@ -204,6 +205,76 @@ PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
             "funding continuity before the final end-state converges."
         ),
     },
+}
+EXECUTION_RUNTIME_CONTRACT_FOCUS_BY_CASE_ID: dict[str, str] = {
+    "legacy_next_open_shared_bar_liquidity_queue_parity": "shared_bar_liquidity_queue",
+    "legacy_next_open_sell_position_limit_round_trip_parity": "sell_side_position_limit_guardrail",
+    "legacy_next_open_fok_insufficient_depth_divergence": "minimum_order_intent_runtime",
+    "legacy_next_open_limit_gtc_later_bar_cross_divergence": "minimum_order_intent_runtime",
+    "legacy_next_open_trade_function_fok_insufficient_depth_divergence": "minimum_order_intent_runtime",
+    "legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence": "minimum_order_intent_runtime",
+    "legacy_next_open_trade_function_exact_order_fok_insufficient_depth_divergence": "minimum_order_intent_runtime",
+    "legacy_next_open_trade_function_exact_order_limit_gtc_later_bar_cross_divergence": "minimum_order_intent_runtime",
+    "legacy_next_open_limit_ioc_buy_not_marketable_divergence": "side_specific_limit_marketability",
+    "legacy_next_open_limit_day_buy_not_marketable_divergence": "side_specific_limit_marketability",
+    "legacy_next_open_limit_day_sell_not_marketable_divergence": "side_specific_limit_marketability",
+    "legacy_next_open_limit_ioc_sell_not_marketable_divergence": "side_specific_limit_marketability",
+    "legacy_next_open_trade_function_limit_ioc_buy_not_marketable_divergence": "side_specific_limit_marketability",
+    "legacy_next_open_trade_function_limit_day_sell_not_marketable_divergence": "side_specific_limit_marketability",
+    "legacy_next_open_trade_function_exact_order_limit_ioc_buy_not_marketable_divergence": "side_specific_limit_marketability",
+    "legacy_next_open_trade_function_exact_order_limit_day_buy_not_marketable_divergence": "side_specific_limit_marketability",
+    "legacy_next_open_trade_function_exact_order_limit_day_sell_not_marketable_divergence": "side_specific_limit_marketability",
+    "legacy_next_open_trade_function_exact_order_limit_ioc_sell_not_marketable_divergence": "side_specific_limit_marketability",
+    "legacy_next_open_ask_spread_cash_limit_hold_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_sell_bid_depth_round_trip_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_depth_vwap_hold_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_bid_ask_round_trip_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_trade_function_depth_vwap_hold_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_trade_function_bid_ask_round_trip_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_trade_function_exact_order_ask_spread_cash_limit_hold_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_trade_function_exact_order_sell_bid_depth_round_trip_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_trade_function_exact_order_depth_vwap_hold_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_trade_function_exact_order_bid_ask_round_trip_divergence": "pure_orderbook_price_path",
+    "legacy_next_open_volume_cap_hold_divergence": "open_only_liquidity_guardrail",
+    "legacy_next_open_zero_volume_hold_divergence": "open_only_liquidity_guardrail",
+    "legacy_next_open_sell_volume_cap_round_trip_divergence": "open_only_liquidity_guardrail",
+    "legacy_next_open_sell_zero_volume_round_trip_divergence": "open_only_liquidity_guardrail",
+    "legacy_next_open_trade_function_volume_cap_hold_divergence": "open_only_liquidity_guardrail",
+    "legacy_next_open_trade_function_zero_volume_hold_divergence": "open_only_liquidity_guardrail",
+    "legacy_next_open_trade_function_sell_volume_cap_round_trip_divergence": "open_only_liquidity_guardrail",
+    "legacy_next_open_trade_function_sell_zero_volume_round_trip_divergence": "open_only_liquidity_guardrail",
+    "legacy_next_open_trade_function_exact_order_volume_cap_hold_parity": "open_only_liquidity_guardrail",
+    "legacy_next_open_trade_function_exact_order_zero_volume_hold_divergence": "open_only_liquidity_guardrail",
+    "legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip_parity": "open_only_liquidity_guardrail",
+    "legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence": "open_only_liquidity_guardrail",
+}
+EXECUTION_RUNTIME_CONTRACT_SUMMARY_BY_FOCUS: dict[str, str] = {
+    "shared_bar_liquidity_queue": (
+        "This case belongs to the broader execution-runtime shared-bar liquidity queue family, so it contributes "
+        "to whether queue-ordered shared liquidity consumption already has minimal closure."
+    ),
+    "sell_side_position_limit_guardrail": (
+        "This case belongs to the broader execution-runtime sell-side position-limit guardrail family, so it "
+        "contributes to whether exit-side position-cap behavior already has minimal closure."
+    ),
+    "minimum_order_intent_runtime": (
+        "This case belongs to the broader execution-runtime order-intent family, so it contributes to whether "
+        "order-type and time-in-force semantics already have minimal closure."
+    ),
+    "side_specific_limit_marketability": (
+        "This case belongs to the broader execution-runtime limit-marketability family, so it contributes to "
+        "whether ask-side and bid-side non-marketable branches already have minimal closure."
+    ),
+    "pure_orderbook_price_path": (
+        "This case belongs to the broader execution-runtime pure orderbook price-path family, so it contributes "
+        "to whether spread and depth-walking execution paths already have minimal closure."
+    ),
+    "open_only_liquidity_guardrail": (
+        "This case belongs to the broader execution-runtime open-only liquidity guardrail family, so it contributes "
+        "to whether volume-cap and no-volume guardrails already have minimal closure."
+    ),
 }
 EXACT_ORDER_MULTI_ORDER_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
     "legacy_next_open_trade_function_multi_order_cash_chain_partial_fill_parity": {
@@ -769,6 +840,25 @@ def _build_case_portfolio_runtime_contract_manifest(case: ShadowCase) -> dict[st
     }
 
 
+def _case_belongs_to_execution_runtime_contract(case: ShadowCase) -> bool:
+    return case.case_id in EXECUTION_RUNTIME_CONTRACT_FOCUS_BY_CASE_ID
+
+
+def _build_case_execution_runtime_contract_manifest(case: ShadowCase) -> dict[str, Any]:
+    focus = EXECUTION_RUNTIME_CONTRACT_FOCUS_BY_CASE_ID.get(case.case_id)
+    if focus is None:
+        return {
+            "kind": "not_applicable",
+            "focus": "not_applicable",
+            "summary": "This case is outside the current execution-runtime contract closure family.",
+        }
+    return {
+        "kind": "benign_parity" if case.comparison_type == "expected_parity" else "divergence_only",
+        "focus": focus,
+        "summary": EXECUTION_RUNTIME_CONTRACT_SUMMARY_BY_FOCUS[focus],
+    }
+
+
 def _case_belongs_to_exact_order_cash_runtime_contract(case: ShadowCase) -> bool:
     return case.case_id in EXACT_ORDER_CASH_RUNTIME_CONTRACT_BY_CASE_ID
 
@@ -902,6 +992,12 @@ def _resolve_shadow_case_selector(
             for case_id in sorted(registry, key=str.casefold)
             if _case_belongs_to_portfolio_runtime_contract(registry[case_id])
         )
+    if normalized == "execution_runtime_contract":
+        return tuple(
+            case_id
+            for case_id in sorted(registry, key=str.casefold)
+            if _case_belongs_to_execution_runtime_contract(registry[case_id])
+        )
     if normalized == "exact_order_cash_runtime_contract":
         return tuple(
             case_id
@@ -1029,7 +1125,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="all",
         help=(
             "Shadow case id, or selector: 'all', 'cash_runtime_contract', "
-            "'portfolio_runtime_contract', 'exact_order_cash_runtime_contract', "
+            "'portfolio_runtime_contract', 'execution_runtime_contract', "
+            "'exact_order_cash_runtime_contract', "
             "'exact_order_portfolio_runtime_contract', 'exact_order_execution_runtime_contract', "
             "'exact_order_bridge_contract', "
             "'exact_order_multi_order_contract'."
@@ -9011,6 +9108,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "coverage": _build_case_coverage_manifest(case),
         "cash_runtime_contract": _build_case_cash_runtime_contract_manifest(case),
         "portfolio_runtime_contract": _build_case_portfolio_runtime_contract_manifest(case),
+        "execution_runtime_contract": _build_case_execution_runtime_contract_manifest(case),
         "exact_order_cash_runtime_contract": _build_case_exact_order_cash_runtime_contract_manifest(case),
         "exact_order_portfolio_runtime_contract": _build_case_exact_order_portfolio_runtime_contract_manifest(case),
         "exact_order_execution_runtime_contract": _build_case_exact_order_execution_runtime_contract_manifest(case),
@@ -10967,6 +11065,9 @@ def _build_shadow_suite_manifest(
     portfolio_runtime_contract_counts: Counter[str] = Counter()
     portfolio_runtime_contract_focus_counts: Counter[str] = Counter()
     portfolio_runtime_contract_case_count = 0
+    execution_runtime_contract_counts: Counter[str] = Counter()
+    execution_runtime_contract_focus_counts: Counter[str] = Counter()
+    execution_runtime_contract_case_count = 0
     exact_order_cash_runtime_contract_counts: Counter[str] = Counter()
     exact_order_cash_runtime_contract_focus_counts: Counter[str] = Counter()
     exact_order_cash_runtime_contract_case_count = 0
@@ -10991,6 +11092,7 @@ def _build_shadow_suite_manifest(
         coverage = _build_case_coverage_manifest(case)
         cash_runtime_contract = _build_case_cash_runtime_contract_manifest(case)
         portfolio_runtime_contract = _build_case_portfolio_runtime_contract_manifest(case)
+        execution_runtime_contract = _build_case_execution_runtime_contract_manifest(case)
         exact_order_cash_runtime_contract = _build_case_exact_order_cash_runtime_contract_manifest(case)
         exact_order_portfolio_runtime_contract = _build_case_exact_order_portfolio_runtime_contract_manifest(case)
         exact_order_execution_runtime_contract = _build_case_exact_order_execution_runtime_contract_manifest(case)
@@ -11018,6 +11120,10 @@ def _build_shadow_suite_manifest(
             portfolio_runtime_contract_case_count += 1
             portfolio_runtime_contract_counts[str(portfolio_runtime_contract["kind"])] += 1
             portfolio_runtime_contract_focus_counts[str(portfolio_runtime_contract["focus"])] += 1
+        if execution_runtime_contract["kind"] != "not_applicable":
+            execution_runtime_contract_case_count += 1
+            execution_runtime_contract_counts[str(execution_runtime_contract["kind"])] += 1
+            execution_runtime_contract_focus_counts[str(execution_runtime_contract["focus"])] += 1
         if exact_order_cash_runtime_contract["kind"] != "not_applicable":
             exact_order_cash_runtime_contract_case_count += 1
             exact_order_cash_runtime_contract_counts[str(exact_order_cash_runtime_contract["kind"])] += 1
@@ -11077,6 +11183,7 @@ def _build_shadow_suite_manifest(
                 "coverage": coverage,
                 "cash_runtime_contract": cash_runtime_contract,
                 "portfolio_runtime_contract": portfolio_runtime_contract,
+                "execution_runtime_contract": execution_runtime_contract,
                 "exact_order_cash_runtime_contract": exact_order_cash_runtime_contract,
                 "exact_order_portfolio_runtime_contract": exact_order_portfolio_runtime_contract,
                 "exact_order_execution_runtime_contract": exact_order_execution_runtime_contract,
@@ -11134,6 +11241,11 @@ def _build_shadow_suite_manifest(
             "portfolio_runtime_contract_case_count": int(portfolio_runtime_contract_case_count),
             "portfolio_runtime_contract_counts": _sorted_counter_dict(portfolio_runtime_contract_counts),
             "portfolio_runtime_contract_focus_counts": _sorted_counter_dict(portfolio_runtime_contract_focus_counts),
+            "execution_runtime_contract_case_count": int(execution_runtime_contract_case_count),
+            "execution_runtime_contract_counts": _sorted_counter_dict(execution_runtime_contract_counts),
+            "execution_runtime_contract_focus_counts": _sorted_counter_dict(
+                execution_runtime_contract_focus_counts
+            ),
             "exact_order_cash_runtime_contract_case_count": int(exact_order_cash_runtime_contract_case_count),
             "exact_order_cash_runtime_contract_counts": _sorted_counter_dict(exact_order_cash_runtime_contract_counts),
             "exact_order_cash_runtime_contract_focus_counts": _sorted_counter_dict(

@@ -308,6 +308,63 @@ def test_case_manifest_freezes_portfolio_runtime_contract_family(
     (
         ("legacy_next_open_hold", "not_applicable", "not_applicable"),
         (
+            "legacy_next_open_shared_bar_liquidity_queue_parity",
+            "benign_parity",
+            "shared_bar_liquidity_queue",
+        ),
+        (
+            "legacy_next_open_sell_position_limit_round_trip_parity",
+            "benign_parity",
+            "sell_side_position_limit_guardrail",
+        ),
+        (
+            "legacy_next_open_fok_insufficient_depth_divergence",
+            "divergence_only",
+            "minimum_order_intent_runtime",
+        ),
+        (
+            "legacy_next_open_trade_function_limit_ioc_buy_not_marketable_divergence",
+            "divergence_only",
+            "side_specific_limit_marketability",
+        ),
+        (
+            "legacy_next_open_trade_function_exact_order_depth_vwap_hold_divergence",
+            "divergence_only",
+            "pure_orderbook_price_path",
+        ),
+        (
+            "legacy_next_open_trade_function_sell_zero_volume_round_trip_divergence",
+            "divergence_only",
+            "open_only_liquidity_guardrail",
+        ),
+    ),
+)
+def test_case_manifest_freezes_execution_runtime_contract_family(
+    tmp_path,
+    case_id: str,
+    expected_kind: str,
+    expected_focus: str,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id=case_id,
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = json.loads((artifacts.output_dir / "case_manifest.json").read_text(encoding="utf-8"))
+
+    assert manifest["case_id"] == case_id
+    assert manifest["execution_runtime_contract"]["kind"] == expected_kind
+    assert manifest["execution_runtime_contract"]["focus"] == expected_focus
+    assert isinstance(manifest["execution_runtime_contract"]["summary"], str)
+    assert manifest["execution_runtime_contract"]["summary"]
+
+
+@pytest.mark.parametrize(
+    ("case_id", "expected_kind", "expected_focus"),
+    (
+        ("legacy_next_open_hold", "not_applicable", "not_applicable"),
+        (
             "legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity",
             "benign_parity",
             "same_day_proceeds_reuse",
@@ -618,6 +675,19 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "same_day_multi_order_funding_chain": 2,
         "topn_same_day_multi_order_funding_chain": 3,
     }
+    assert manifest["summary"]["execution_runtime_contract_case_count"] == 42
+    assert manifest["summary"]["execution_runtime_contract_counts"] == {
+        "benign_parity": 4,
+        "divergence_only": 38,
+    }
+    assert manifest["summary"]["execution_runtime_contract_focus_counts"] == {
+        "minimum_order_intent_runtime": 6,
+        "open_only_liquidity_guardrail": 12,
+        "pure_orderbook_price_path": 12,
+        "sell_side_position_limit_guardrail": 1,
+        "shared_bar_liquidity_queue": 1,
+        "side_specific_limit_marketability": 10,
+    }
     assert manifest["summary"]["exact_order_cash_runtime_contract_case_count"] == 9
     assert manifest["summary"]["exact_order_cash_runtime_contract_counts"] == {
         "benign_parity": 1,
@@ -833,6 +903,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert first_case["cash_runtime_contract"]["focus"] == "not_applicable"
     assert first_case["portfolio_runtime_contract"]["kind"] == "not_applicable"
     assert first_case["portfolio_runtime_contract"]["focus"] == "not_applicable"
+    assert first_case["execution_runtime_contract"]["kind"] == "not_applicable"
+    assert first_case["execution_runtime_contract"]["focus"] == "not_applicable"
     assert first_case["exact_order_cash_runtime_contract"]["kind"] == "not_applicable"
     assert first_case["exact_order_cash_runtime_contract"]["focus"] == "not_applicable"
     assert first_case["exact_order_portfolio_runtime_contract"]["kind"] == "not_applicable"
@@ -7123,6 +7195,77 @@ def test_cli_selector_supports_portfolio_runtime_contract_group(tmp_path) -> Non
     assert suite_manifest["summary"]["portfolio_runtime_contract_counts"] == {
         "benign_parity": 5,
         "divergence_then_convergence": 5,
+    }
+
+
+def test_cli_selector_supports_execution_runtime_contract_group(tmp_path) -> None:
+    output_root = tmp_path / "execution_runtime_contract_selector"
+
+    exit_code = main(
+        [
+            "--case",
+            "execution_runtime_contract",
+            "--engine",
+            "v1",
+            "--output-dir",
+            str(output_root),
+        ]
+    )
+
+    assert exit_code == 0
+    suite_manifest = json.loads((output_root / "shadow_suite_manifest.json").read_text(encoding="utf-8"))
+    expected_case_ids = {
+        "legacy_next_open_ask_spread_cash_limit_hold_divergence",
+        "legacy_next_open_bid_ask_round_trip_divergence",
+        "legacy_next_open_depth_vwap_hold_divergence",
+        "legacy_next_open_fok_insufficient_depth_divergence",
+        "legacy_next_open_limit_day_buy_not_marketable_divergence",
+        "legacy_next_open_limit_day_sell_not_marketable_divergence",
+        "legacy_next_open_limit_gtc_later_bar_cross_divergence",
+        "legacy_next_open_limit_ioc_buy_not_marketable_divergence",
+        "legacy_next_open_limit_ioc_sell_not_marketable_divergence",
+        "legacy_next_open_sell_bid_depth_round_trip_divergence",
+        "legacy_next_open_sell_position_limit_round_trip_parity",
+        "legacy_next_open_sell_volume_cap_round_trip_divergence",
+        "legacy_next_open_sell_zero_volume_round_trip_divergence",
+        "legacy_next_open_shared_bar_liquidity_queue_parity",
+        "legacy_next_open_trade_function_ask_spread_cash_limit_hold_divergence",
+        "legacy_next_open_trade_function_bid_ask_round_trip_divergence",
+        "legacy_next_open_trade_function_depth_vwap_hold_divergence",
+        "legacy_next_open_trade_function_exact_order_ask_spread_cash_limit_hold_divergence",
+        "legacy_next_open_trade_function_exact_order_bid_ask_round_trip_divergence",
+        "legacy_next_open_trade_function_exact_order_depth_vwap_hold_divergence",
+        "legacy_next_open_trade_function_exact_order_fok_insufficient_depth_divergence",
+        "legacy_next_open_trade_function_exact_order_limit_day_buy_not_marketable_divergence",
+        "legacy_next_open_trade_function_exact_order_limit_day_sell_not_marketable_divergence",
+        "legacy_next_open_trade_function_exact_order_limit_gtc_later_bar_cross_divergence",
+        "legacy_next_open_trade_function_exact_order_limit_ioc_buy_not_marketable_divergence",
+        "legacy_next_open_trade_function_exact_order_limit_ioc_sell_not_marketable_divergence",
+        "legacy_next_open_trade_function_exact_order_sell_bid_depth_round_trip_divergence",
+        "legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip_parity",
+        "legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence",
+        "legacy_next_open_trade_function_exact_order_volume_cap_hold_parity",
+        "legacy_next_open_trade_function_exact_order_zero_volume_hold_divergence",
+        "legacy_next_open_trade_function_fok_insufficient_depth_divergence",
+        "legacy_next_open_trade_function_limit_day_sell_not_marketable_divergence",
+        "legacy_next_open_trade_function_limit_gtc_later_bar_cross_divergence",
+        "legacy_next_open_trade_function_limit_ioc_buy_not_marketable_divergence",
+        "legacy_next_open_trade_function_sell_bid_depth_round_trip_divergence",
+        "legacy_next_open_trade_function_sell_volume_cap_round_trip_divergence",
+        "legacy_next_open_trade_function_sell_zero_volume_round_trip_divergence",
+        "legacy_next_open_trade_function_volume_cap_hold_divergence",
+        "legacy_next_open_trade_function_zero_volume_hold_divergence",
+        "legacy_next_open_volume_cap_hold_divergence",
+        "legacy_next_open_zero_volume_hold_divergence",
+    }
+    assert suite_manifest["selected_case_ids"] == [
+        case_id for case_id in list_shadow_case_ids() if case_id in expected_case_ids
+    ]
+    assert suite_manifest["summary"]["case_count"] == 42
+    assert suite_manifest["summary"]["execution_runtime_contract_case_count"] == 42
+    assert suite_manifest["summary"]["execution_runtime_contract_counts"] == {
+        "benign_parity": 4,
+        "divergence_only": 38,
     }
 
 
