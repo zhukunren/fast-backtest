@@ -5562,3 +5562,33 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `main(["--case", "exact_order_execution_runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 14`、`exact_order_execution_runtime_contract_counts = { benign_parity: 2, divergence_only: 12 }`
   - 当前 Windows 环境下 pytest `tmp_path` setup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + docs contracts + manual harness` 作为主验收依据
 - 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能从 exact-order order-intent / marketability / orderbook / liquidity 四组 local closure note 间接拼接，而是能直接 machine-readably 判断：exact-order hint bridge 本身是否也具备 broader execution-runtime minimal closure。
+
+### 2026-04-21 - exact-order bridge contract closure
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_EXACT_ORDER_BRIDGE_CONTRACT_CLOSURE_PLAN_2026-04-21.md` 执行，不新增 case，也不改 runtime 语义；目标是把已经 machine-readable 的 `exact_order_cash_runtime_contract` / `exact_order_portfolio_runtime_contract` / `exact_order_execution_runtime_contract` 三个相邻 surface 再向上收口成更高层的 broader exact-order hint bridge contract surface。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - 新增 `exact_order_bridge_contract` selector
+    - `case_manifest.json` 新增 `exact_order_bridge_contract.kind / focus / summary`
+    - `shadow_suite_manifest.json` 新增：
+      - `summary.exact_order_bridge_contract_case_count`
+      - `summary.exact_order_bridge_contract_counts`
+      - `summary.exact_order_bridge_contract_focus_counts`
+      - `cases[*].exact_order_bridge_contract`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 representative exact-order bridge contract family assertions
+    - 更新 suite summary contract
+    - 新增 `exact_order_bridge_contract` selector smoke
+- 本轮为什么说明“现有边界本身就不对”：
+  - `exact_order_cash_runtime_contract`、`exact_order_portfolio_runtime_contract` 与 `exact_order_execution_runtime_contract` 虽然都已经 machine-readable，但它们各自回答的是 cash-side、portfolio-side 与 execution-side 是否闭环，而不是 exact-order hint bridge 作为一条完整 bridge 是否已经闭环
+  - `exact_order_multi_order_contract` 虽然也已 machine-readable，但它只覆盖 generic multi-order 这条 exact-order 子桥，不能替代更高层的 broader exact-order hint bridge summary
+  - 如果此时停下，replace-gate 仍要跨三个 selector 人工拼接 maturity judgment；也就是说 evidence 已经存在，但真正服务 replace-gate 的 higher-level bridge boundary 还没有被 machine-readably 冻结出来，这就是现有边界本身不对的地方
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q` -> 通过（`3 passed`）
+  - manual harness / direct script validation -> 通过，已覆盖：
+    - representative per-case contract checks：`legacy_next_open_hold`、`legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity`、`legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity`、`legacy_next_open_trade_function_exact_order_fok_insufficient_depth_divergence`、`legacy_next_open_trade_function_exact_order_same_day_proceeds_pending_bucket_order_divergence`、`legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence`
+    - 全量 `117-case` `run_shadow_suite(engine_mode="v2_shadow")` summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`exact_order_bridge_contract_case_count = 27`
+    - `main(["--case", "exact_order_bridge_contract", "--engine", "v1"])` selector smoke -> `case_count = 27`、`exact_order_bridge_contract_counts = { benign_parity: 5, divergence_only: 14, divergence_then_convergence: 8 }`
+  - 当前 Windows 环境下 pytest `tmp_path` setup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + docs contracts + manual harness` 作为主验收依据
+- 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能跨 `exact_order_cash_runtime_contract` / `exact_order_portfolio_runtime_contract` / `exact_order_execution_runtime_contract` 三个 selector 人工拼接，而是能直接 machine-readably 判断：exact-order hint bridge 本身是否已经具备 broader minimal closure。

@@ -54,6 +54,7 @@ SHADOW_CASE_SELECTORS = (
     "exact_order_cash_runtime_contract",
     "exact_order_portfolio_runtime_contract",
     "exact_order_execution_runtime_contract",
+    "exact_order_bridge_contract",
     "exact_order_multi_order_contract",
 )
 CASH_RUNTIME_CONTRACT_BY_SHAPE: dict[str, dict[str, str]] = {
@@ -447,6 +448,20 @@ EXACT_ORDER_EXECUTION_RUNTIME_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
         ),
     },
 }
+EXACT_ORDER_BRIDGE_SUMMARY_BY_FOCUS: dict[str, str] = {
+    "cash_runtime_bridge": (
+        "This case belongs to the broader exact-order cash-runtime bridge family, so it contributes to whether the "
+        "hint bridge itself preserves funding, carry, and settlement-path closure."
+    ),
+    "portfolio_runtime_bridge": (
+        "This case belongs to the broader exact-order portfolio-runtime bridge family, so it contributes to whether "
+        "the hint bridge itself preserves candidate filtering, cash-chain continuity, and later-buy funding closure."
+    ),
+    "execution_runtime_bridge": (
+        "This case belongs to the broader exact-order execution-runtime bridge family, so it contributes to whether "
+        "the hint bridge itself preserves order-intent, marketability, orderbook, and open-only liquidity closure."
+    ),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -811,6 +826,43 @@ def _build_case_exact_order_execution_runtime_contract_manifest(case: ShadowCase
     }
 
 
+def _case_belongs_to_exact_order_bridge_contract(case: ShadowCase) -> bool:
+    return (
+        case.case_id in EXACT_ORDER_CASH_RUNTIME_CONTRACT_BY_CASE_ID
+        or case.case_id in EXACT_ORDER_PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID
+        or case.case_id in EXACT_ORDER_EXECUTION_RUNTIME_CONTRACT_BY_CASE_ID
+    )
+
+
+def _build_case_exact_order_bridge_contract_manifest(case: ShadowCase) -> dict[str, Any]:
+    contract = EXACT_ORDER_CASH_RUNTIME_CONTRACT_BY_CASE_ID.get(case.case_id)
+    if contract is not None:
+        return {
+            "kind": contract["kind"],
+            "focus": "cash_runtime_bridge",
+            "summary": EXACT_ORDER_BRIDGE_SUMMARY_BY_FOCUS["cash_runtime_bridge"],
+        }
+    contract = EXACT_ORDER_PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID.get(case.case_id)
+    if contract is not None:
+        return {
+            "kind": contract["kind"],
+            "focus": "portfolio_runtime_bridge",
+            "summary": EXACT_ORDER_BRIDGE_SUMMARY_BY_FOCUS["portfolio_runtime_bridge"],
+        }
+    contract = EXACT_ORDER_EXECUTION_RUNTIME_CONTRACT_BY_CASE_ID.get(case.case_id)
+    if contract is not None:
+        return {
+            "kind": contract["kind"],
+            "focus": "execution_runtime_bridge",
+            "summary": EXACT_ORDER_BRIDGE_SUMMARY_BY_FOCUS["execution_runtime_bridge"],
+        }
+    return {
+        "kind": "not_applicable",
+        "focus": "not_applicable",
+        "summary": "This case is outside the current broader exact-order bridge contract closure family.",
+    }
+
+
 def _case_belongs_to_exact_order_multi_order_contract(case: ShadowCase) -> bool:
     return case.case_id in EXACT_ORDER_MULTI_ORDER_CONTRACT_BY_CASE_ID
 
@@ -867,6 +919,12 @@ def _resolve_shadow_case_selector(
             case_id
             for case_id in sorted(registry, key=str.casefold)
             if _case_belongs_to_exact_order_execution_runtime_contract(registry[case_id])
+        )
+    if normalized == "exact_order_bridge_contract":
+        return tuple(
+            case_id
+            for case_id in sorted(registry, key=str.casefold)
+            if _case_belongs_to_exact_order_bridge_contract(registry[case_id])
         )
     if normalized == "exact_order_multi_order_contract":
         return tuple(
@@ -973,6 +1031,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "Shadow case id, or selector: 'all', 'cash_runtime_contract', "
             "'portfolio_runtime_contract', 'exact_order_cash_runtime_contract', "
             "'exact_order_portfolio_runtime_contract', 'exact_order_execution_runtime_contract', "
+            "'exact_order_bridge_contract', "
             "'exact_order_multi_order_contract'."
         ),
     )
@@ -8955,6 +9014,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "exact_order_cash_runtime_contract": _build_case_exact_order_cash_runtime_contract_manifest(case),
         "exact_order_portfolio_runtime_contract": _build_case_exact_order_portfolio_runtime_contract_manifest(case),
         "exact_order_execution_runtime_contract": _build_case_exact_order_execution_runtime_contract_manifest(case),
+        "exact_order_bridge_contract": _build_case_exact_order_bridge_contract_manifest(case),
         "exact_order_multi_order_contract": _build_case_exact_order_multi_order_contract_manifest(case),
         "input_summary": {
             "symbol": case.symbol,
@@ -10916,6 +10976,9 @@ def _build_shadow_suite_manifest(
     exact_order_execution_runtime_contract_counts: Counter[str] = Counter()
     exact_order_execution_runtime_contract_focus_counts: Counter[str] = Counter()
     exact_order_execution_runtime_contract_case_count = 0
+    exact_order_bridge_contract_counts: Counter[str] = Counter()
+    exact_order_bridge_contract_focus_counts: Counter[str] = Counter()
+    exact_order_bridge_contract_case_count = 0
     exact_order_multi_order_contract_counts: Counter[str] = Counter()
     exact_order_multi_order_contract_focus_counts: Counter[str] = Counter()
     exact_order_multi_order_contract_case_count = 0
@@ -10931,6 +10994,7 @@ def _build_shadow_suite_manifest(
         exact_order_cash_runtime_contract = _build_case_exact_order_cash_runtime_contract_manifest(case)
         exact_order_portfolio_runtime_contract = _build_case_exact_order_portfolio_runtime_contract_manifest(case)
         exact_order_execution_runtime_contract = _build_case_exact_order_execution_runtime_contract_manifest(case)
+        exact_order_bridge_contract = _build_case_exact_order_bridge_contract_manifest(case)
         exact_order_multi_order_contract = _build_case_exact_order_multi_order_contract_manifest(case)
         case_status = _build_suite_case_status(artifacts)
         comparison_status = _build_suite_comparison_status(artifacts)
@@ -10972,6 +11036,10 @@ def _build_shadow_suite_manifest(
             exact_order_execution_runtime_contract_focus_counts[
                 str(exact_order_execution_runtime_contract["focus"])
             ] += 1
+        if exact_order_bridge_contract["kind"] != "not_applicable":
+            exact_order_bridge_contract_case_count += 1
+            exact_order_bridge_contract_counts[str(exact_order_bridge_contract["kind"])] += 1
+            exact_order_bridge_contract_focus_counts[str(exact_order_bridge_contract["focus"])] += 1
         if exact_order_multi_order_contract["kind"] != "not_applicable":
             exact_order_multi_order_contract_case_count += 1
             exact_order_multi_order_contract_counts[str(exact_order_multi_order_contract["kind"])] += 1
@@ -11012,6 +11080,7 @@ def _build_shadow_suite_manifest(
                 "exact_order_cash_runtime_contract": exact_order_cash_runtime_contract,
                 "exact_order_portfolio_runtime_contract": exact_order_portfolio_runtime_contract,
                 "exact_order_execution_runtime_contract": exact_order_execution_runtime_contract,
+                "exact_order_bridge_contract": exact_order_bridge_contract,
                 "exact_order_multi_order_contract": exact_order_multi_order_contract,
                 "unexpected_diff_count": unexpected_diff_count,
                 "intentional_divergence_reason_code": (
@@ -11083,6 +11152,11 @@ def _build_shadow_suite_manifest(
             ),
             "exact_order_execution_runtime_contract_focus_counts": _sorted_counter_dict(
                 exact_order_execution_runtime_contract_focus_counts
+            ),
+            "exact_order_bridge_contract_case_count": int(exact_order_bridge_contract_case_count),
+            "exact_order_bridge_contract_counts": _sorted_counter_dict(exact_order_bridge_contract_counts),
+            "exact_order_bridge_contract_focus_counts": _sorted_counter_dict(
+                exact_order_bridge_contract_focus_counts
             ),
             "exact_order_multi_order_contract_case_count": int(exact_order_multi_order_contract_case_count),
             "exact_order_multi_order_contract_counts": _sorted_counter_dict(exact_order_multi_order_contract_counts),
