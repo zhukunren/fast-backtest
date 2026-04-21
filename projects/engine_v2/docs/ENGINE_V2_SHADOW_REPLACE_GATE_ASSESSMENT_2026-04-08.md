@@ -2,7 +2,7 @@
 
 **文档状态**: active
 **创建日期**: 2026-04-08
-**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 114-case 阶段）
+**判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 116-case 阶段）
 **结论级别**: stage assessment / not a rollout approval
 
 ---
@@ -29,9 +29,9 @@
 
 截至当前，fixed shadow suite 已扩到：
 
-- `case_count = 114`
+- `case_count = 116`
 - `expected_parity = 52`
-- `intentional_divergence = 62`
+- `intentional_divergence = 64`
 
 ### 2.1 parity 已覆盖
 
@@ -120,6 +120,8 @@
 - legacy trade_function exact-order settled-cash-precedence divergence + final convergence
 - legacy trade_function exact-order partial-reuse settlement-mix divergence + final convergence
 - legacy trade_function exact-order partial-reuse mixed-source reentry divergence + final convergence
+- legacy trade_function exact-order single-symbol run-end pending-proceeds carry divergence
+- legacy trade_function exact-order single-symbol settlement-lag two-day carry + later settlement convergence
 - legacy trade_function exact-order same-day proceeds run-end carry divergence
 - legacy trade_function exact-order settlement-lag runtime divergence + final convergence
 - legacy trade_function exact-order FOK insufficient-depth expiry
@@ -451,7 +453,7 @@
 
 1. 继续保持 `Phase 4` deferred
 2. fixed shadow 后续优先只补真正新增 blind spot 的 case，而不是继续机械扩 case 数量
-3. 当前 fixed shadow 已扩到 114 个 case（52 expected-parity / 62 intentional-divergence）；除了既有 blind-spot divergence、部分 benign surface、non-fixed open-only parity closure、adapter-generated FOK / resting GTC / side-specific IOC-DAY limit marketability runtime 证据、adapter-generated multi-order cash-chain partial-fill parity 与 same-day funding-chain divergence，以及 exact-order funding-source / settlement-runtime / mixed-source reentry / run-end carry、candidate-filter benign parity、minimum order-intent runtime、side-specific limit-marketability runtime、exact-order generic multi-order contract closure、exact-order pure orderbook price-path representative pair、exact-order open-only liquidity runtime / closure 证据之外，suite 现又正式冻结了 legacy `trade_function(df)` exact-order buy-side multi-level ask-depth VWAP hold divergence 与 exact-order symmetric bid/ask round-trip spread divergence 这组 remaining pure orderbook price-path closure pair，因此 adapter-generated supporting line 已不再只证明 symbol-level order intent bridge、same-day exact-order continuity、fill-time funding-source blind spot、静态 settlement projection、later mixed-source consumption、terminal carry、benign same-day proceeds reuse、candidate filtering benignity、代表性 ask/bid marketability branch、representative pure price-path pair 或 open-only guardrail closure，也开始以 pure depth-walk + symmetric bid/ask reference split 的最小闭环明确区分更纯的 orderbook execution contract；后续如继续补 fixed shadow，应继续优先寻找新的 runtime / portfolio blind spot 或真实 shadow diff 暴露的新 contract gap。
+3. 当前 fixed shadow 已扩到 116 个 case（52 expected-parity / 64 intentional-divergence）；除了既有 blind-spot divergence、部分 benign surface、non-fixed open-only parity closure、adapter-generated FOK / resting GTC / side-specific IOC-DAY limit marketability runtime 证据、adapter-generated multi-order cash-chain partial-fill parity 与 same-day funding-chain divergence，以及 exact-order funding-source / settlement-runtime / mixed-source reentry / run-end carry、candidate-filter benign parity、minimum order-intent runtime、side-specific limit-marketability runtime、exact-order generic multi-order contract closure、exact-order pure orderbook price-path closure、exact-order open-only liquidity runtime / closure 证据之外，suite 现又正式冻结了 legacy `trade_function(df)` exact-order 单标 run-end pending-proceeds carry divergence 与 exact-order 单标 two-day settlement-lag carry divergence 这组 remaining single-symbol cash-runtime base pair，因此 adapter-generated supporting line 已不再只证明 symbol-level order intent bridge、same-day exact-order continuity、fill-time funding-source blind spot、静态 settlement projection、later mixed-source consumption、multi-symbol terminal carry、candidate filtering benignity、最小 price-path / liquidity closure，或更复杂 rotation family 上的 cash-runtime blind spot，也开始以 single-symbol base pair 直接区分更基础的 terminal carry / later-settlement contract；后续如继续补 fixed shadow，应继续优先寻找新的 runtime / portfolio blind spot 或真实 shadow diff 暴露的新 contract gap。
 4. 当前仍不要急着把 `ledger.cash` 提升为 suite-wide expected-parity 合同；supporting line 已先后按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_CASH_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md`、`projects/engine_v2/docs/ENGINE_V2_SHADOW_PORTFOLIO_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md` 与 `projects/engine_v2/docs/ENGINE_V2_SHADOW_EXACT_ORDER_MULTI_ORDER_CONTRACT_CLOSURE_PLAN_2026-04-21.md` 把已有 cash-runtime family、更一般 portfolio-runtime family，以及 exact-order generic multi-order bridge family 都收口成 machine-readable contract surface，并在 CLI / manifest 中显式区分它们的 parity / divergence / convergence 边界；但这也进一步说明多条 round-trip parity slice 仍会在 run-end proceeds carry、portfolio-level settlement-lag carry、same-day funding-chain continuity 与更一般 exact-order runtime rows 上分叉，而后续又可能重新收敛，因此下一步仍应继续沿真正新增的 runtime / portfolio blind spot 推进 contract 边界，而不是仓促把 cash 字段全局提升为 parity contract
 5. 在 fixed shadow 边界足够清晰后，再决定是否写更正式的 adapter gate / rollout gate 文档
 

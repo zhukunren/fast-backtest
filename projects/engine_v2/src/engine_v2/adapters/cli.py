@@ -421,8 +421,10 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settled_cash_precedence_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_reuse_settlement_mix_divergence(),
+        "legacy_next_open_trade_function_exact_order_pending_proceeds_carry_at_run_end_divergence": _case_legacy_next_open_trade_function_exact_order_pending_proceeds_carry_at_run_end_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence(),
+        "legacy_next_open_trade_function_exact_order_settlement_lag_two_day_carry_divergence": _case_legacy_next_open_trade_function_exact_order_settlement_lag_two_day_carry_divergence(),
         "legacy_next_open_trade_function_exact_order_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_trade_function_exact_order_sell_bid_depth_round_trip_divergence(),
         "legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip_parity": _case_legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip_parity(),
         "legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence": _case_legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence(),
@@ -5746,6 +5748,27 @@ def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_partial_
     )
 
 
+def _case_legacy_next_open_trade_function_exact_order_pending_proceeds_carry_at_run_end_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_pending_proceeds_carry_at_run_end_divergence()
+    return _clone_fixed_order_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_pending_proceeds_carry_at_run_end_divergence",
+        title="Legacy next-open trade-function exact-order pending-proceeds carry at run end divergence",
+        description=(
+            "A real legacy trade_function path emits the policy-materialized exact single-symbol buy-then-sell order "
+            "stream through quantity and order-sequence hints, so the adapter-generated runtime should still leave "
+            "the terminal sell proceeds in pending_proceeds at run end instead of depending on the fixed-order "
+            "bridge directly."
+        ),
+        portfolio_shape="single_symbol",
+        expectation_summary=(
+            "legacy trade_function exact-order single-symbol run-end carry path: after policy materialization "
+            "resolves the exact round-trip, the final sell proceeds should still finish as `cash = 0`, "
+            "`pending_proceeds > 0`, and `buying_power > 0` on the terminal ledger row."
+        ),
+    )
+
+
 def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence() -> ShadowCase:
     base_case = _case_legacy_next_open_multi_symbol_same_day_proceeds_run_end_carry_divergence()
     return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
@@ -5781,6 +5804,27 @@ def _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_settleme
         expectation_summary=(
             "legacy trade_function exact-order settlement-runtime path: after the final BBB exit, proceeds should "
             "still remain in pending_proceeds across later ledger rows before the last settlement row reconverges."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_settlement_lag_two_day_carry_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_settlement_lag_two_day_carry_divergence()
+    return _clone_fixed_order_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_settlement_lag_two_day_carry_divergence",
+        title="Legacy next-open trade-function exact-order settlement-lag two-day carry divergence",
+        description=(
+            "A real legacy trade_function path emits the policy-materialized exact single-symbol buy-then-sell order "
+            "stream through quantity and order-sequence hints, so the adapter-generated runtime should still carry "
+            "the sell proceeds across the two-day settlement window before later convergence instead of depending on "
+            "the fixed-order bridge directly."
+        ),
+        portfolio_shape="single_symbol",
+        expectation_summary=(
+            "legacy trade_function exact-order single-symbol settlement-lag path: after policy materialization "
+            "resolves the exact round-trip, the sell proceeds should still remain in `pending_proceeds` across the "
+            "two carry rows before the later settlement row reconverges to cash."
         ),
     )
 
