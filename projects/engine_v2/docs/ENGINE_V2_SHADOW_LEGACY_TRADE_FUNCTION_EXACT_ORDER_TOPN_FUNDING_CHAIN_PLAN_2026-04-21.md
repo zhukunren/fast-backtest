@@ -310,4 +310,4 @@ python -m pytest tests/test_documentation_contracts.py -q
 - [ ] Step 3 未开始：registry / suite summary / contract 尚未更新
 - [ ] Step 4 未开始：验证与文档回写尚未执行
 - [ ] Step 5 未开始：本轮 V2 变更尚未单独提交
-
+- [x] 当前文档轮已单独提交保存：`docs(engine_v2): plan exact-order topn funding-chain round`（`b41db2c`）
