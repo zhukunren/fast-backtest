@@ -237,7 +237,7 @@ python tests/test_documentation_contracts.py
 - [x] Step 2 已完成：exact-order single-symbol cash-runtime pair 已落地
 - [x] Step 3 已完成：registry / suite summary / selector contract / case assertions 已更新到 `116-case` 阶段
 - [x] Step 4 已完成：已完成 `py_compile + docs contracts + manual harness` 验证，并已回写文档
-- [ ] Step 5 未完成：待本轮 V2 变更统一提交
+- [x] Step 5 已完成：本轮 V2 变更已单独提交保存
 
 ---
 
@@ -263,3 +263,4 @@ python tests/test_documentation_contracts.py
     - `legacy_next_open_trade_function_exact_order_pending_proceeds_carry_at_run_end_divergence` -> `intentional_divergence + unexpected_diff_count = 0`
     - `legacy_next_open_trade_function_exact_order_settlement_lag_two_day_carry_divergence` -> `intentional_divergence + unexpected_diff_count = 0`
     - 全量 `116-case` `run_shadow_suite(engine_mode="v2_shadow")` summary 验证：`expected_parity = 52`、`intentional_divergence = 64`、`unexpected_diff_total = 0`
+  - `git commit -m "feat(engine_v2): close exact-order single-symbol cash runtime"` -> `8619512`
