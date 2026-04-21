@@ -52,6 +52,7 @@ SHADOW_CASE_SELECTORS = (
     "cash_runtime_contract",
     "portfolio_runtime_contract",
     "exact_order_cash_runtime_contract",
+    "exact_order_portfolio_runtime_contract",
     "exact_order_multi_order_contract",
 )
 CASH_RUNTIME_CONTRACT_BY_SHAPE: dict[str, dict[str, str]] = {
@@ -292,6 +293,41 @@ EXACT_ORDER_CASH_RUNTIME_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
         "summary": (
             "Exact-order stacked pending buckets should intentionally preserve release-order consumption before "
             "later settlement convergence closes the path."
+        ),
+    },
+}
+EXACT_ORDER_PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
+    "legacy_next_open_trade_function_multi_order_cash_chain_partial_fill_parity": {
+        "kind": "benign_parity",
+        "focus": "same_day_cash_chain_partial_fill",
+        "summary": (
+            "Exact-order generic multi-order cash chains should remain benign parity, proving the hint bridge "
+            "preserves the minimal same-day portfolio cash-chain surface without creating a false runtime diff."
+        ),
+    },
+    "legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity": {
+        "kind": "benign_parity",
+        "focus": "rank_competition_candidate_filter",
+        "summary": (
+            "Exact-order rank competition should remain benign parity, proving policy-resolved winner streams stay "
+            "filtered without reintroducing loser candidates into the portfolio runtime."
+        ),
+    },
+    "legacy_next_open_trade_function_multi_order_same_day_funding_chain_divergence": {
+        "kind": "divergence_then_convergence",
+        "focus": "same_day_multi_order_funding_chain",
+        "summary": (
+            "Exact-order generic multi-order funding chains should intentionally diverge on intermediate funding "
+            "paths before the final end-state converges again."
+        ),
+    },
+    "legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence": {
+        "kind": "divergence_then_convergence",
+        "focus": "topn_same_day_multi_order_funding_chain",
+        "summary": (
+            "Exact-order top-n same-day funding chains should intentionally diverge on intermediate funding paths, "
+            "proving the hint bridge preserves the real policy-generated later-buy continuity before the final "
+            "end-state converges."
         ),
     },
 }
@@ -621,6 +657,25 @@ def _build_case_exact_order_cash_runtime_contract_manifest(case: ShadowCase) -> 
     }
 
 
+def _case_belongs_to_exact_order_portfolio_runtime_contract(case: ShadowCase) -> bool:
+    return case.case_id in EXACT_ORDER_PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID
+
+
+def _build_case_exact_order_portfolio_runtime_contract_manifest(case: ShadowCase) -> dict[str, Any]:
+    contract = EXACT_ORDER_PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID.get(case.case_id)
+    if contract is None:
+        return {
+            "kind": "not_applicable",
+            "focus": "not_applicable",
+            "summary": "This case is outside the current exact-order portfolio-runtime contract closure family.",
+        }
+    return {
+        "kind": contract["kind"],
+        "focus": contract["focus"],
+        "summary": contract["summary"],
+    }
+
+
 def _case_belongs_to_exact_order_multi_order_contract(case: ShadowCase) -> bool:
     return case.case_id in EXACT_ORDER_MULTI_ORDER_CONTRACT_BY_CASE_ID
 
@@ -665,6 +720,12 @@ def _resolve_shadow_case_selector(
             case_id
             for case_id in sorted(registry, key=str.casefold)
             if _case_belongs_to_exact_order_cash_runtime_contract(registry[case_id])
+        )
+    if normalized == "exact_order_portfolio_runtime_contract":
+        return tuple(
+            case_id
+            for case_id in sorted(registry, key=str.casefold)
+            if _case_belongs_to_exact_order_portfolio_runtime_contract(registry[case_id])
         )
     if normalized == "exact_order_multi_order_contract":
         return tuple(
@@ -770,7 +831,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=(
             "Shadow case id, or selector: 'all', 'cash_runtime_contract', "
             "'portfolio_runtime_contract', 'exact_order_cash_runtime_contract', "
-            "'exact_order_multi_order_contract'."
+            "'exact_order_portfolio_runtime_contract', 'exact_order_multi_order_contract'."
         ),
     )
     parser.add_argument(
@@ -8750,6 +8811,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "cash_runtime_contract": _build_case_cash_runtime_contract_manifest(case),
         "portfolio_runtime_contract": _build_case_portfolio_runtime_contract_manifest(case),
         "exact_order_cash_runtime_contract": _build_case_exact_order_cash_runtime_contract_manifest(case),
+        "exact_order_portfolio_runtime_contract": _build_case_exact_order_portfolio_runtime_contract_manifest(case),
         "exact_order_multi_order_contract": _build_case_exact_order_multi_order_contract_manifest(case),
         "input_summary": {
             "symbol": case.symbol,
@@ -10705,6 +10767,9 @@ def _build_shadow_suite_manifest(
     exact_order_cash_runtime_contract_counts: Counter[str] = Counter()
     exact_order_cash_runtime_contract_focus_counts: Counter[str] = Counter()
     exact_order_cash_runtime_contract_case_count = 0
+    exact_order_portfolio_runtime_contract_counts: Counter[str] = Counter()
+    exact_order_portfolio_runtime_contract_focus_counts: Counter[str] = Counter()
+    exact_order_portfolio_runtime_contract_case_count = 0
     exact_order_multi_order_contract_counts: Counter[str] = Counter()
     exact_order_multi_order_contract_focus_counts: Counter[str] = Counter()
     exact_order_multi_order_contract_case_count = 0
@@ -10718,6 +10783,7 @@ def _build_shadow_suite_manifest(
         cash_runtime_contract = _build_case_cash_runtime_contract_manifest(case)
         portfolio_runtime_contract = _build_case_portfolio_runtime_contract_manifest(case)
         exact_order_cash_runtime_contract = _build_case_exact_order_cash_runtime_contract_manifest(case)
+        exact_order_portfolio_runtime_contract = _build_case_exact_order_portfolio_runtime_contract_manifest(case)
         exact_order_multi_order_contract = _build_case_exact_order_multi_order_contract_manifest(case)
         case_status = _build_suite_case_status(artifacts)
         comparison_status = _build_suite_comparison_status(artifacts)
@@ -10745,6 +10811,12 @@ def _build_shadow_suite_manifest(
             exact_order_cash_runtime_contract_case_count += 1
             exact_order_cash_runtime_contract_counts[str(exact_order_cash_runtime_contract["kind"])] += 1
             exact_order_cash_runtime_contract_focus_counts[str(exact_order_cash_runtime_contract["focus"])] += 1
+        if exact_order_portfolio_runtime_contract["kind"] != "not_applicable":
+            exact_order_portfolio_runtime_contract_case_count += 1
+            exact_order_portfolio_runtime_contract_counts[str(exact_order_portfolio_runtime_contract["kind"])] += 1
+            exact_order_portfolio_runtime_contract_focus_counts[
+                str(exact_order_portfolio_runtime_contract["focus"])
+            ] += 1
         if exact_order_multi_order_contract["kind"] != "not_applicable":
             exact_order_multi_order_contract_case_count += 1
             exact_order_multi_order_contract_counts[str(exact_order_multi_order_contract["kind"])] += 1
@@ -10783,6 +10855,7 @@ def _build_shadow_suite_manifest(
                 "cash_runtime_contract": cash_runtime_contract,
                 "portfolio_runtime_contract": portfolio_runtime_contract,
                 "exact_order_cash_runtime_contract": exact_order_cash_runtime_contract,
+                "exact_order_portfolio_runtime_contract": exact_order_portfolio_runtime_contract,
                 "exact_order_multi_order_contract": exact_order_multi_order_contract,
                 "unexpected_diff_count": unexpected_diff_count,
                 "intentional_divergence_reason_code": (
@@ -10840,6 +10913,13 @@ def _build_shadow_suite_manifest(
             "exact_order_cash_runtime_contract_counts": _sorted_counter_dict(exact_order_cash_runtime_contract_counts),
             "exact_order_cash_runtime_contract_focus_counts": _sorted_counter_dict(
                 exact_order_cash_runtime_contract_focus_counts
+            ),
+            "exact_order_portfolio_runtime_contract_case_count": int(exact_order_portfolio_runtime_contract_case_count),
+            "exact_order_portfolio_runtime_contract_counts": _sorted_counter_dict(
+                exact_order_portfolio_runtime_contract_counts
+            ),
+            "exact_order_portfolio_runtime_contract_focus_counts": _sorted_counter_dict(
+                exact_order_portfolio_runtime_contract_focus_counts
             ),
             "exact_order_multi_order_contract_case_count": int(exact_order_multi_order_contract_case_count),
             "exact_order_multi_order_contract_counts": _sorted_counter_dict(exact_order_multi_order_contract_counts),
