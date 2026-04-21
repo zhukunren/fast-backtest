@@ -119,6 +119,7 @@ def test_shadow_case_registry_is_stable() -> None:
         "legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip_parity",
         "legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence",
         "legacy_next_open_trade_function_exact_order_settlement_lag_two_day_carry_divergence",
+        "legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence",
         "legacy_next_open_trade_function_exact_order_volume_cap_hold_parity",
         "legacy_next_open_trade_function_exact_order_zero_volume_hold_divergence",
         "legacy_next_open_trade_function_fok_insufficient_depth_divergence",
@@ -274,6 +275,11 @@ def test_case_manifest_freezes_cash_runtime_contract_family(
             "divergence_then_convergence",
             "topn_same_day_multi_order_funding_chain",
         ),
+        (
+            "legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence",
+            "divergence_then_convergence",
+            "topn_same_day_multi_order_funding_chain",
+        ),
     ),
 )
 def test_case_manifest_freezes_portfolio_runtime_contract_family(
@@ -346,21 +352,21 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
 
     assert artifacts.case_ids == list_shadow_case_ids()
     assert manifest["selected_case_ids"] == list(list_shadow_case_ids())
-    assert manifest["summary"]["case_count"] == 116
+    assert manifest["summary"]["case_count"] == 117
     assert manifest["summary"]["case_status_counts"] == {
         "expected_parity_verified": 52,
-        "intentional_divergence_verified": 64,
+        "intentional_divergence_verified": 65,
     }
     assert manifest["summary"]["comparison_status_counts"] == {
-        "verified": 116,
+        "verified": 117,
     }
     assert manifest["summary"]["comparison_type_counts"] == {
         "expected_parity": 52,
-        "intentional_divergence": 64,
+        "intentional_divergence": 65,
     }
     assert manifest["summary"]["intentional_divergence_status_counts"] == {
         "not_applicable": 52,
-        "verified": 64,
+        "verified": 65,
     }
     assert manifest["summary"]["intentional_divergence_reason_counts"] == {
         "ask_spread_cash_limit": 3,
@@ -384,7 +390,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "sell_bid_depth_vwap": 3,
         "sell_open_only_volume_cap": 2,
         "settlement_lag_two_day_carry": 2,
-        "topn_same_day_multi_order_funding_chain": 2,
+        "topn_same_day_multi_order_funding_chain": 3,
         "sell_zero_volume_rejection": 3,
         "zero_volume_rejection": 3,
     }
@@ -408,16 +414,16 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "same_day_proceeds_settlement_lag_runtime": 3,
         "settlement_lag_two_day_carry": 2,
     }
-    assert manifest["summary"]["portfolio_runtime_contract_case_count"] == 9
+    assert manifest["summary"]["portfolio_runtime_contract_case_count"] == 10
     assert manifest["summary"]["portfolio_runtime_contract_counts"] == {
         "benign_parity": 5,
-        "divergence_then_convergence": 4,
+        "divergence_then_convergence": 5,
     }
     assert manifest["summary"]["portfolio_runtime_contract_focus_counts"] == {
         "rank_competition_candidate_filter": 3,
         "same_day_cash_chain_partial_fill": 2,
         "same_day_multi_order_funding_chain": 2,
-        "topn_same_day_multi_order_funding_chain": 2,
+        "topn_same_day_multi_order_funding_chain": 3,
     }
     assert manifest["summary"]["exact_order_multi_order_contract_case_count"] == 2
     assert manifest["summary"]["exact_order_multi_order_contract_counts"] == {
@@ -436,7 +442,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "multi_symbol_exact_order_rotation": 7,
         "multi_symbol_rank_competition": 2,
         "multi_symbol_topn_rotation": 14,
-        "multi_symbol_topn_same_day_funding_chain": 2,
+        "multi_symbol_topn_same_day_funding_chain": 3,
         "single_symbol": 32,
         "single_symbol_fok_insufficient_depth": 3,
         "single_symbol_gtc_cancel_ack": 1,
@@ -534,7 +540,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "same_day_proceeds_run_end_carry": 3,
         "same_day_proceeds_settlement_lag_runtime": 3,
         "settlement_lag_two_day_carry": 2,
-        "topn_same_day_multi_order_funding_chain": 2,
+        "topn_same_day_multi_order_funding_chain": 3,
     }
     assert manifest["summary"]["coverage_counts"]["cash_shape"] == {
         "cash_limit_partial_fill": 3,
@@ -553,7 +559,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "same_day_proceeds_run_end_carry": 3,
         "same_day_proceeds_settlement_lag_runtime": 3,
         "settlement_lag_two_day_carry": 2,
-        "topn_same_day_multi_order_funding_chain": 2,
+        "topn_same_day_multi_order_funding_chain": 3,
     }
     assert manifest["summary"]["coverage_counts"]["orderbook_shape"] == {
         "ask_spread": 3,
@@ -1027,6 +1033,97 @@ def test_multi_symbol_trade_function_topn_same_day_funding_chain_divergence_free
         ("CCC.SZ", "sell", 1.0),
         ("DDD.SZ", "sell", 5.0),
     ]
+    assert v2_result["fills"][2]["metadata"]["pending_proceeds_before"] == pytest.approx(1_000.0)
+    assert v2_result["fills"][2]["metadata"]["pending_proceeds_after"] == pytest.approx(100.0)
+    assert v2_result["fills"][3]["metadata"]["pending_proceeds_before"] == pytest.approx(100.0)
+    assert v2_result["fills"][3]["metadata"]["pending_proceeds_after"] == pytest.approx(1_090.0)
+    assert v2_result["fills"][4]["metadata"]["settled_cash_before"] == pytest.approx(100.0)
+    assert v2_result["fills"][4]["metadata"]["available_cash_before"] == pytest.approx(100.0)
+    assert v2_result["fills"][4]["metadata"]["pending_proceeds_before"] == pytest.approx(990.0)
+    assert v2_result["fills"][4]["metadata"]["buying_power_before"] == pytest.approx(1_090.0)
+    assert v2_result["fills"][4]["metadata"]["settled_cash_after"] == pytest.approx(0.0)
+    assert v2_result["fills"][4]["metadata"]["pending_proceeds_after"] == pytest.approx(590.0)
+    assert v2_result["fills"][5]["metadata"]["settled_cash_before"] == pytest.approx(0.0)
+    assert v2_result["fills"][5]["metadata"]["pending_proceeds_before"] == pytest.approx(590.0)
+    assert v2_result["fills"][5]["metadata"]["buying_power_before"] == pytest.approx(590.0)
+    assert v2_result["fills"][5]["metadata"]["pending_proceeds_after"] == pytest.approx(90.0)
+    assert v1_result["summary"]["end_equity"] == pytest.approx(1_090.0)
+    assert v2_result["summary"]["end_equity"] == pytest.approx(1_090.0)
+    assert v2_result["ledger"][4]["cash"] == pytest.approx(0.0)
+    assert v2_result["ledger"][4]["pending_proceeds"] == pytest.approx(90.0)
+    assert v2_result["ledger"][4]["available_cash"] == pytest.approx(0.0)
+    assert v2_result["ledger"][4]["buying_power"] == pytest.approx(90.0)
+    assert v2_result["ledger"][5]["cash"] == pytest.approx(90.0)
+    assert v2_result["ledger"][5]["pending_proceeds"] == pytest.approx(1_000.0)
+    assert v2_result["ledger"][5]["available_cash"] == pytest.approx(90.0)
+    assert v2_result["ledger"][5]["buying_power"] == pytest.approx(1_090.0)
+    assert v2_result["ledger"][7]["cash"] == pytest.approx(1_090.0)
+    assert v2_result["ledger"][7]["pending_proceeds"] == pytest.approx(0.0)
+    assert diff["sections"]["summary"]["category"] == "intentional_divergence"
+    assert diff["sections"]["summary"]["status"] == "match"
+    assert diff["sections"]["curve"]["category"] == "intentional_divergence"
+    assert diff["sections"]["curve"]["status"] == "match"
+    assert diff["sections"]["orders"]["category"] == "intentional_divergence"
+    assert diff["sections"]["orders"]["status"] == "match"
+    assert diff["sections"]["fills"]["category"] == "intentional_divergence"
+    assert diff["sections"]["fills"]["status"] == "match"
+    assert diff["sections"]["ledger"]["category"] == "intentional_divergence"
+    assert diff["sections"]["ledger"]["status"] == "match"
+
+
+def test_trade_function_exact_order_topn_same_day_funding_chain_divergence_freezes_exact_order_topn_chain_continuity(
+    tmp_path,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id="legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence",
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = artifacts.manifest
+    v1_result = artifacts.v1_result
+    v2_result = artifacts.v2_result
+    diff = artifacts.shadow_diff
+
+    assert diff["unexpected_diff_count"] == 0
+    assert diff["intentional_divergence_explanation"]["status"] == "verified"
+    assert manifest["coverage"]["portfolio_shape"] == "multi_symbol_topn_same_day_funding_chain"
+    assert manifest["coverage"]["trade_pattern"] == "topn_same_day_multi_order_funding_chain"
+    assert manifest["coverage"]["cash_shape"] == "topn_same_day_multi_order_funding_chain"
+    assert manifest["input_summary"]["uses_fixed_orders"] is False
+    assert manifest["input_summary"]["portfolio_policy_mode"] == "signal_passthrough"
+    assert manifest["input_summary"]["v1_bridge_mode"] == "fixed_orders_from_signal_hints"
+    assert manifest["input_summary"]["signal_input_mode"] == "legacy_trade_function"
+    assert manifest["input_summary"]["raw_signal_count"] == 0
+    assert manifest["input_summary"]["signal_count"] == 8
+    assert manifest["input_summary"]["requested_order_sequence_count"] == 8
+    assert manifest["input_summary"]["requested_quantity_count"] == 8
+    assert manifest["input_summary"]["sell_cash_settlement_lag"] == 2
+    assert manifest["input_summary"]["symbols"] == ["AAA.SZ", "BBB.SZ", "CCC.SZ", "DDD.SZ"]
+    assert manifest["input_summary"]["symbol_count"] == 4
+    assert manifest["input_summary"]["top_n"] == 2
+    assert [(row["symbol"], row["side"], row["quantity"]) for row in v1_result["fills"]] == [
+        ("AAA.SZ", "buy", 10.0),
+        ("AAA.SZ", "sell", 10.0),
+        ("BBB.SZ", "buy", 3.0),
+        ("BBB.SZ", "sell", 3.0),
+        ("CCC.SZ", "buy", 1.0),
+        ("DDD.SZ", "buy", 5.0),
+        ("CCC.SZ", "sell", 1.0),
+        ("DDD.SZ", "sell", 5.0),
+    ]
+    assert [(row["symbol"], row["side"], row["quantity"]) for row in v2_result["fills"]] == [
+        ("AAA.SZ", "buy", 10.0),
+        ("AAA.SZ", "sell", 10.0),
+        ("BBB.SZ", "buy", 3.0),
+        ("BBB.SZ", "sell", 3.0),
+        ("CCC.SZ", "buy", 1.0),
+        ("DDD.SZ", "buy", 5.0),
+        ("CCC.SZ", "sell", 1.0),
+        ("DDD.SZ", "sell", 5.0),
+    ]
+    assert [row["metadata"]["requested_order_sequence"] for row in v2_result["orders"]] == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert [row["metadata"]["requested_quantity"] for row in v2_result["orders"]] == [10.0, 10.0, 3.0, 3.0, 1.0, 5.0, 1.0, 5.0]
     assert v2_result["fills"][2]["metadata"]["pending_proceeds_before"] == pytest.approx(1_000.0)
     assert v2_result["fills"][2]["metadata"]["pending_proceeds_after"] == pytest.approx(100.0)
     assert v2_result["fills"][3]["metadata"]["pending_proceeds_before"] == pytest.approx(100.0)
@@ -6763,17 +6860,18 @@ def test_cli_selector_supports_portfolio_runtime_contract_group(tmp_path) -> Non
         "legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity",
         "legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence",
         "legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity",
+        "legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence",
         "legacy_next_open_trade_function_multi_order_cash_chain_partial_fill_parity",
         "legacy_next_open_trade_function_multi_order_same_day_funding_chain_divergence",
     }
     assert suite_manifest["selected_case_ids"] == [
         case_id for case_id in list_shadow_case_ids() if case_id in expected_case_ids
     ]
-    assert suite_manifest["summary"]["case_count"] == 9
-    assert suite_manifest["summary"]["portfolio_runtime_contract_case_count"] == 9
+    assert suite_manifest["summary"]["case_count"] == 10
+    assert suite_manifest["summary"]["portfolio_runtime_contract_case_count"] == 10
     assert suite_manifest["summary"]["portfolio_runtime_contract_counts"] == {
         "benign_parity": 5,
-        "divergence_then_convergence": 4,
+        "divergence_then_convergence": 5,
     }
 
 

@@ -1,9 +1,9 @@
 # Engine V2 Shadow Legacy Trade-Function Exact-Order TopN Funding-Chain Plan
 
-**文档状态**: active planning note
+**文档状态**: completed
 **创建日期**: 2026-04-21
 **适用范围**: `projects/engine_v2/`
-**关联阶段**: `Phase 3` supporting line（next high-ROI exact-order portfolio blind spot，尚未开始实施）
+**关联阶段**: `Phase 3` supporting line（fixed shadow replace-gate evidence 扩充）
 
 ---
 
@@ -306,8 +306,30 @@ python -m pytest tests/test_documentation_contracts.py -q
 ## 11. 进度记录
 
 - [x] Step 1 已完成：本轮选线与计划文档已落盘
-- [ ] Step 2 未开始：exact-order top_n funding-chain case 尚未实现
-- [ ] Step 3 未开始：registry / suite summary / contract 尚未更新
-- [ ] Step 4 未开始：验证与文档回写尚未执行
-- [ ] Step 5 未开始：本轮 V2 变更尚未单独提交
-- [x] 当前文档轮已单独提交保存：`docs(engine_v2): plan exact-order topn funding-chain round`（`b41db2c`）
+- [x] Step 2 已完成：exact-order top_n funding-chain case 已落地
+- [x] Step 3 已完成：registry / suite summary / `portfolio_runtime_contract` contract 已更新到 `117-case` 阶段
+- [x] Step 4 已完成：已完成 `py_compile + docs contracts + manual harness` 验证，并已回写文档
+- [x] Step 5 已完成：本轮 V2 变更已单独提交
+
+## 12. 完成后回填区
+
+- 实际实现文件：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+  - `projects/engine_v2/docs/ENGINE_V2_SHADOW_LEGACY_TRADE_FUNCTION_EXACT_ORDER_TOPN_FUNDING_CHAIN_PLAN_2026-04-21.md`
+  - `projects/engine_v2/docs/README.md`
+  - `projects/engine_v2/README.md`
+  - `docs/README.md`
+  - `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md`
+  - `projects/engine_v2/docs/ENGINE_V2_SHADOW_REPLACE_GATE_ASSESSMENT_2026-04-08.md`
+  - `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md`
+- 实际新增 case：
+  - `legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence`
+- 实际验证结果：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q` -> 通过
+  - manual harness validation -> 通过，已覆盖：
+    - `legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence` -> `intentional_divergence + unexpected_diff_count = 0`
+    - 全量 `117-case` `run_shadow_suite(engine_mode="v2_shadow")` summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`
+    - `main(["--case", "portfolio_runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 10`
+  - 当前 Windows 环境下 pytest `tmp_path` / session cleanup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + docs contracts + manual harness` 作为主验收依据

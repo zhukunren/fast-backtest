@@ -191,6 +191,15 @@ PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
             "funding paths before the final end-state converges."
         ),
     },
+    "legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence": {
+        "kind": "divergence_then_convergence",
+        "focus": "topn_same_day_multi_order_funding_chain",
+        "summary": (
+            "Legacy trade-function exact-order top-n same-day funding chains should intentionally diverge on "
+            "intermediate funding paths, proving the hint bridge preserves the real policy-generated later-buy "
+            "funding continuity before the final end-state converges."
+        ),
+    },
 }
 EXACT_ORDER_MULTI_ORDER_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
     "legacy_next_open_trade_function_multi_order_cash_chain_partial_fill_parity": {
@@ -425,6 +434,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_run_end_carry_divergence(),
         "legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence": _case_legacy_next_open_trade_function_exact_order_same_day_proceeds_settlement_lag_runtime_divergence(),
         "legacy_next_open_trade_function_exact_order_settlement_lag_two_day_carry_divergence": _case_legacy_next_open_trade_function_exact_order_settlement_lag_two_day_carry_divergence(),
+        "legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence": _case_legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence(),
         "legacy_next_open_trade_function_exact_order_sell_bid_depth_round_trip_divergence": _case_legacy_next_open_trade_function_exact_order_sell_bid_depth_round_trip_divergence(),
         "legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip_parity": _case_legacy_next_open_trade_function_exact_order_sell_volume_cap_round_trip_parity(),
         "legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence": _case_legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence(),
@@ -5725,6 +5735,27 @@ def _case_legacy_next_open_trade_function_exact_order_rank_competition_round_tri
             "runtime."
         ),
         portfolio_shape="multi_symbol_exact_order_rank_competition",
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence",
+        title="Legacy next-open trade-function exact-order top_n same-day funding-chain divergence",
+        description=(
+            "A real legacy trade_function path emits the policy-materialized exact top_n order stream through "
+            "quantity and order-sequence hints, so the adapter-generated runtime should still preserve the same "
+            "top_n later-buy funding continuity without re-running TopNEqualWeightPortfolioPolicy sizing inside "
+            "the bridge."
+        ),
+        portfolio_shape="multi_symbol_topn_same_day_funding_chain",
+        expectation_summary=(
+            "legacy trade_function exact-order top_n funding-chain path: after policy materialization resolves the "
+            "CCC and DDD same-day winner stream, the later DDD buy should still inherit only the residual pending "
+            "state left by the earlier CCC buy before the final settlement rows converge again."
+        ),
     )
 
 

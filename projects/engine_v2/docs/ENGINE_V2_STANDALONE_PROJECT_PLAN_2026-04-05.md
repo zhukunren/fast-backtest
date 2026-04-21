@@ -5442,3 +5442,29 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - 继续复用 `_clone_policy_generated_case_with_exact_order_legacy_trade_function_input(...)`
   - 不新开 selector，只更新既有 `portfolio_runtime_contract` family
 - 本轮产出不是“继续补 execution matrix”，也不是“再做一轮 contract closure”，而是把 exact-order line 从“两个相邻 surface 各自成立”推进到“真实 top_n policy-generated path 也接通”。
+
+### 2026-04-21 - exact-order top_n funding-chain closure
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_LEGACY_TRADE_FUNCTION_EXACT_ORDER_TOPN_FUNDING_CHAIN_PLAN_2026-04-21.md` 执行，不新增 selector，也不改 runtime 语义；目标是把 exact-order supporting line 从“rank-competition benign parity + generic multi-order funding continuity 各自成立”推进到“真实 exact-order top_n same-day funding-chain blind spot 也已冻结”。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - 新增 `legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence`
+    - 将该 case 接入 `portfolio_runtime_contract` family
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 1 条 exact-order top_n funding-chain case assertion
+    - 更新 registry / suite summary / `portfolio_runtime_contract` selector contract 到 `117-case` 阶段
+- 本轮实际补齐的 exact-order top_n funding-chain blind spot：
+  - `legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence`
+- 本轮为什么说明“现有边界本身就不对”：
+  - 之前 exact-order line 虽然已经分别有 rank-competition benign parity 与 generic multi-order funding continuity，但它们还没有在真实 `TopNEqualWeightPortfolioPolicy` 生成路径上接到一起
+  - 如果此时停下，就仍只能说 exact-order bridge 在两个邻近 surface 上各有证据，而不能说它也稳定承接真实 top_n later-buy funding chain
+  - 因而本轮真正补齐的不是“再多一条 top_n case”，而是“让 replace-gate 终于能直接判断 exact-order hint bridge 是否也覆盖真实 top_n same-day funding-chain family”
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q` -> 通过
+  - manual harness validation -> 通过，已覆盖：
+    - `legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence` -> `intentional_divergence + unexpected_diff_count = 0`
+    - 全量 `117-case` `run_shadow_suite(engine_mode="v2_shadow")` summary 验证
+    - `main(["--case", "portfolio_runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 10`
+  - 当前 Windows 环境下 pytest `tmp_path` / session cleanup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + docs contracts + manual harness` 作为主验收依据
+- 本轮完成后，exact-order supporting line 已不再只分别证明 candidate filtering benignity 与 generic funding continuity，而是也开始以真实 policy-generated top_n path 直接证明：hint bridge 不会把更复杂的 exact-order top_n later-buy funding chain 压回非 exact-order bridge；下一轮如继续推进，应继续优先寻找新的 runtime / portfolio blind spot，而不是回到已闭环 surface 上机械补矩阵。
