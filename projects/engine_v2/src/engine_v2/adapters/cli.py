@@ -407,6 +407,8 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
         "legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence": _case_legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence(),
         "legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity": _case_legacy_next_open_multi_symbol_trade_function_rank_competition_round_trip_parity(),
         "legacy_next_open_trade_function_exact_order_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_trade_function_exact_order_ask_spread_cash_limit_hold_divergence(),
+        "legacy_next_open_trade_function_exact_order_bid_ask_round_trip_divergence": _case_legacy_next_open_trade_function_exact_order_bid_ask_round_trip_divergence(),
+        "legacy_next_open_trade_function_exact_order_depth_vwap_hold_divergence": _case_legacy_next_open_trade_function_exact_order_depth_vwap_hold_divergence(),
         "legacy_next_open_trade_function_exact_order_fok_insufficient_depth_divergence": _case_legacy_next_open_trade_function_exact_order_fok_insufficient_depth_divergence(),
         "legacy_next_open_trade_function_exact_order_limit_day_buy_not_marketable_divergence": _case_legacy_next_open_trade_function_exact_order_limit_day_buy_not_marketable_divergence(),
         "legacy_next_open_trade_function_exact_order_limit_day_sell_not_marketable_divergence": _case_legacy_next_open_trade_function_exact_order_limit_day_sell_not_marketable_divergence(),
@@ -5369,6 +5371,49 @@ def _case_legacy_next_open_trade_function_exact_order_ask_spread_cash_limit_hold
             "order, the bridge should still preserve ask-side spread pricing, ask-depth liquidity, and cash-limit "
             "partial-fill semantics, so V2 buys only four shares at 1.1 and emits partial_fill_cash_limit instead "
             "of silently reusing the legacy five-share open-price fill."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_bid_ask_round_trip_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_trade_function_bid_ask_round_trip_divergence()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_bid_ask_round_trip_divergence",
+        title="Legacy next-open trade-function exact-order bid/ask round-trip divergence",
+        description=(
+            "A real legacy trade_function path emits the policy-generated exact buy-then-sell order stream through "
+            "quantity, order-sequence, and baseline market/DAY hints, so the adapter-generated runtime should still "
+            "preserve the symmetric ask-side entry plus bid-side exit reference split instead of collapsing back to "
+            "a legacy open-price round-trip."
+        ),
+        portfolio_shape="single_symbol",
+        expectation_summary=(
+            "legacy trade_function exact-order orderbook path: after policy materialization resolves the exact "
+            "round-trip order stream, the bridge should still preserve the ask-side buy leg and bid-side sell leg "
+            "reference-price split, so V2 keeps the symmetric bid/ask spread evidence instead of silently falling "
+            "back to the legacy open-price round-trip."
+        ),
+    )
+
+
+def _case_legacy_next_open_trade_function_exact_order_depth_vwap_hold_divergence() -> ShadowCase:
+    base_case = _case_legacy_next_open_trade_function_depth_vwap_hold_divergence()
+    return _clone_policy_generated_case_with_exact_order_legacy_trade_function_input(
+        base_case=base_case,
+        case_id="legacy_next_open_trade_function_exact_order_depth_vwap_hold_divergence",
+        title="Legacy next-open trade-function exact-order depth VWAP hold divergence",
+        description=(
+            "A real legacy trade_function path emits the policy-generated exact buy order stream through quantity, "
+            "order-sequence, and baseline market/DAY hints, so the adapter-generated runtime should still preserve "
+            "buy-side multi-level ask-depth walking instead of collapsing back to a legacy open-price hold fill."
+        ),
+        portfolio_shape="single_symbol",
+        expectation_summary=(
+            "legacy trade_function exact-order orderbook path: after policy materialization resolves the exact buy "
+            "order, the bridge should still preserve multi-level ask-depth walking and VWAP pricing, so V2 keeps "
+            "`ask_depth` plus `depth_level_count_consumed >= 2` evidence instead of silently falling back to the "
+            "legacy single-price open fill."
         ),
     )
 
