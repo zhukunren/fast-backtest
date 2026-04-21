@@ -5468,3 +5468,39 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `main(["--case", "portfolio_runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 10`
   - 当前 Windows 环境下 pytest `tmp_path` / session cleanup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + docs contracts + manual harness` 作为主验收依据
 - 本轮完成后，exact-order supporting line 已不再只分别证明 candidate filtering benignity 与 generic funding continuity，而是也开始以真实 policy-generated top_n path 直接证明：hint bridge 不会把更复杂的 exact-order top_n later-buy funding chain 压回非 exact-order bridge；下一轮如继续推进，应继续优先寻找新的 runtime / portfolio blind spot，而不是回到已闭环 surface 上机械补矩阵。
+
+### 2026-04-21 - exact-order cash-runtime contract closure
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_EXACT_ORDER_CASH_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md` 执行，不新增 case，也不改 runtime 语义；目标是把 broad `cash_runtime_contract` 与 narrow `exact_order_multi_order_contract` 之间缺失的 broader exact-order cash-runtime bridge family 收口成 machine-readable contract surface。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - 新增 `exact_order_cash_runtime_contract` selector
+    - `case_manifest.json` 新增 `exact_order_cash_runtime_contract.kind / focus / summary`
+    - `shadow_suite_manifest.json` 新增：
+      - `summary.exact_order_cash_runtime_contract_case_count`
+      - `summary.exact_order_cash_runtime_contract_counts`
+      - `summary.exact_order_cash_runtime_contract_focus_counts`
+      - `cases[*].exact_order_cash_runtime_contract`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 representative exact-order cash-runtime contract family assertions
+    - 更新 suite summary contract
+    - 新增 `exact_order_cash_runtime_contract` selector smoke
+- 本轮为什么说明“现有边界本身就不对”：
+  - broad `cash_runtime_contract` 虽然已经 machine-readable，但它混合了 fixed-order、non-exact adapter path 与 exact-order hint bridge，不能直接回答 exact-order bridge 本身是否也已闭环
+  - `exact_order_multi_order_contract` 虽然已经 machine-readable，但它只覆盖 generic multi-order exact-order bridge，不能代表 broader exact-order cash-runtime family
+  - 如果此时停下，就仍只能从 two-level indirect surface 去推断 exact-order cash-runtime bridge，而不能直接 machine-readably 判断这条桥本身是否具备 `benign_parity + divergence_only + divergence_then_convergence` 的最小 closure
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q` -> `3 passed`
+  - manual harness validation -> 通过，已覆盖：
+    - 全量 `117-case` `run_shadow_suite(engine_mode="v2_shadow")` summary 验证
+      - `case_count = 117`
+      - `expected_parity = 52`
+      - `intentional_divergence = 65`
+      - `unexpected_diff_total = 0`
+      - `exact_order_cash_runtime_contract_case_count = 9`
+    - `main(["--case", "exact_order_cash_runtime_contract", "--engine", "v1"])` selector smoke
+      - `case_count = 9`
+      - `exact_order_cash_runtime_contract_counts = { benign_parity: 1, divergence_only: 2, divergence_then_convergence: 6 }`
+  - 当前 Windows 环境下 pytest `tmp_path` / session cleanup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + docs contracts + manual harness` 作为主验收依据
+- 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 已不再只能从 broad cash-runtime family 或 narrow generic multi-order exact-order family 间接推断，而是能直接 machine-readably 判断：exact-order hint bridge 本身是否也具备 broader cash-runtime minimal closure；下一轮如继续推进，应继续优先寻找新的 runtime / portfolio blind spot 或真实 shadow diff 暴露的新 contract gap，而不是回到已闭环 contract surface 上机械补矩阵。
