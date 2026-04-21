@@ -5532,3 +5532,33 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - 全量 `117-case` `run_shadow_suite(engine_mode="v2_shadow")` summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`exact_order_portfolio_runtime_contract_case_count = 4`
     - `main(["--case", "exact_order_portfolio_runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 4`、`exact_order_portfolio_runtime_contract_counts = { benign_parity: 2, divergence_then_convergence: 2 }`
 - 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能从 broad portfolio-runtime family 或 narrow generic multi-order exact-order family 间接推断，而是能直接 machine-readably 判断：exact-order hint bridge 本身是否也具备 broader portfolio-runtime minimal closure。
+
+### 2026-04-21 - exact-order execution-runtime contract closure
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_EXACT_ORDER_EXECUTION_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md` 执行，不新增 case，也不改 runtime 语义；目标是把 order-intent / limit-marketability / pure orderbook price-path / open-only liquidity 这组分散的 exact-order execution closure 收口成 broader machine-readable contract surface。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - 新增 `exact_order_execution_runtime_contract` selector
+    - `case_manifest.json` 新增 `exact_order_execution_runtime_contract.kind / focus / summary`
+    - `shadow_suite_manifest.json` 新增：
+      - `summary.exact_order_execution_runtime_contract_case_count`
+      - `summary.exact_order_execution_runtime_contract_counts`
+      - `summary.exact_order_execution_runtime_contract_focus_counts`
+      - `cases[*].exact_order_execution_runtime_contract`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 representative exact-order execution-runtime contract family assertions
+    - 更新 suite summary contract
+    - 新增 `exact_order_execution_runtime_contract` selector smoke
+- 本轮为什么说明“现有边界本身就不对”：
+  - exact-order order-intent / marketability / orderbook / open-only liquidity 虽然都已有各自 closure note，但它们仍只是四份 local closure，manifest 还不能直接回答 broader exact-order execution bridge 本身是否已经闭环
+  - `exact_order_cash_runtime_contract` 与 `exact_order_portfolio_runtime_contract` 虽然已经 machine-readable，但它们回答的是 funding / carry / portfolio continuity，不是 execution-side 的 requested intent、marketability、depth walking 与 open-only guardrail fidelity
+  - 如果此时停下，就仍只能从四组 local closure note 去人工拼接 exact-order execution bridge，而不能直接 machine-readably 判断这条桥本身是否具备 `benign_parity + divergence_only` 的最小 closure
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q` -> 通过（`3 passed`）
+  - manual harness / direct script validation -> 通过，已覆盖：
+    - representative per-case contract checks：`legacy_next_open_hold`、`legacy_next_open_trade_function_exact_order_fok_insufficient_depth_divergence`、`legacy_next_open_trade_function_exact_order_limit_ioc_buy_not_marketable_divergence`、`legacy_next_open_trade_function_exact_order_ask_spread_cash_limit_hold_divergence`、`legacy_next_open_trade_function_exact_order_volume_cap_hold_parity`、`legacy_next_open_trade_function_exact_order_sell_zero_volume_round_trip_divergence`
+    - 全量 `117-case` `run_shadow_suite(engine_mode="v2_shadow")` summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`exact_order_execution_runtime_contract_case_count = 14`
+    - `main(["--case", "exact_order_execution_runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 14`、`exact_order_execution_runtime_contract_counts = { benign_parity: 2, divergence_only: 12 }`
+  - 当前 Windows 环境下 pytest `tmp_path` setup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + docs contracts + manual harness` 作为主验收依据
+- 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能从 exact-order order-intent / marketability / orderbook / liquidity 四组 local closure note 间接拼接，而是能直接 machine-readably 判断：exact-order hint bridge 本身是否也具备 broader execution-runtime minimal closure。
