@@ -5414,3 +5414,31 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - 全量 `116-case` `run_shadow_suite(engine_mode="v2_shadow")` summary 验证
   - 当前 Windows 环境下 pytest `tmp_path` / session cleanup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + docs contracts + manual harness` 作为主验收依据
 - 本轮完成后，exact-order cash-runtime supporting line 已不再只偏向 multi-symbol same-day proceeds family，而是也开始以 single-symbol base pair 明确证明：hint bridge 不会把更基础的 terminal carry / later-settlement contract 压回 fixed-order bridge；下一轮如继续推进，应继续优先寻找真正新增的 runtime / portfolio blind spot，而不是回到已闭环 contract surface 上机械补矩阵。
+
+### 2026-04-21 - post-116-case exact-order top_n funding-chain selection
+
+- 本轮不改 V2 代码，只做进入下一轮主线前的选线与计划落盘，并新建：
+  - `projects/engine_v2/docs/ENGINE_V2_SHADOW_LEGACY_TRADE_FUNCTION_EXACT_ORDER_TOPN_FUNDING_CHAIN_PLAN_2026-04-21.md`
+- 当前选线结论明确为：
+  - 下一轮最高 ROI blind spot 是 `legacy trade_function exact-order top_n same-day funding-chain divergence`
+- 本轮为什么把这条线放到第 1 位：
+  - 当前 `116-case` replace-gate 已分别具备：
+    - `legacy_next_open_trade_function_exact_order_rank_competition_round_trip_parity`
+    - `legacy_next_open_trade_function_multi_order_same_day_funding_chain_divergence`
+  - 也就是说，exact-order line 已分别证明：
+    - policy-resolved loser candidate filtering 是 benign parity
+    - generic multi-order later-buy 会继承前序 buy 改写后的 funding state
+  - 但它还没有证明：
+    - 这两者叠加到真实 `TopNEqualWeightPortfolioPolicy` 生成路径后，exact-order hint bridge 是否仍稳定
+- 这轮进一步说明当前边界为什么仍不对：
+  - non-exact-order top_n family 已经有：
+    - `legacy_next_open_multi_symbol_topn_same_day_funding_chain_divergence`
+    - `legacy_next_open_multi_symbol_trade_function_topn_same_day_funding_chain_divergence`
+  - 但 exact-order top_n family 仍没有对应 case
+  - 因而当前边界还不能被准确说成“exact-order 已覆盖真实 top_n funding-chain blind spot”，只能说“exact-order 已分别覆盖 top_n 邻近 benign parity surface 与 generic funding continuity”
+  - 这会让当前 `portfolio_runtime_contract` 的 `topn_same_day_multi_order_funding_chain = 2` 看起来像 family 已够完整，实际上 exact-order 这条高信号输入边界仍未接上
+- 因此下一轮实施应锁定：
+  - 新增 `legacy_next_open_trade_function_exact_order_topn_same_day_funding_chain_divergence`
+  - 继续复用 `_clone_policy_generated_case_with_exact_order_legacy_trade_function_input(...)`
+  - 不新开 selector，只更新既有 `portfolio_runtime_contract` family
+- 本轮产出不是“继续补 execution matrix”，也不是“再做一轮 contract closure”，而是把 exact-order line 从“两个相邻 surface 各自成立”推进到“真实 top_n policy-generated path 也接通”。
