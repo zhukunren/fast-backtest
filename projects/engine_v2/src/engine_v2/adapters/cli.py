@@ -51,6 +51,7 @@ SHADOW_CASE_SELECTORS = (
     "all",
     "cash_runtime_contract",
     "portfolio_runtime_contract",
+    "ledger_runtime_contract",
     "execution_runtime_contract",
     "control_runtime_contract",
     "exact_order_cash_runtime_contract",
@@ -206,6 +207,61 @@ PORTFOLIO_RUNTIME_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
             "funding continuity before the final end-state converges."
         ),
     },
+}
+LEDGER_RUNTIME_CONTRACT_SUMMARY_BY_FOCUS: dict[str, str] = {
+    "run_end_pending_proceeds_carry": (
+        "This case belongs to the broader ledger-runtime terminal-carry family, so it contributes to whether "
+        "single-symbol run-end pending-proceeds carry already has minimal closure."
+    ),
+    "same_day_proceeds_reuse": (
+        "This case belongs to the broader ledger-runtime same-day proceeds reuse family, so it contributes to "
+        "whether the benign parity neighbor of the funding-runtime surface already has minimal closure."
+    ),
+    "same_day_proceeds_run_end_carry": (
+        "This case belongs to the broader ledger-runtime portfolio run-end carry family, so it contributes to "
+        "whether same-day proceeds rotations preserve their terminal pending-proceeds split as intentional "
+        "divergence."
+    ),
+    "settlement_lag_two_day_carry": (
+        "This case belongs to the broader ledger-runtime settlement-lag carry family, so it contributes to "
+        "whether intermediate carry rows still converge on the later settlement date."
+    ),
+    "same_day_proceeds_settlement_lag_runtime": (
+        "This case belongs to the broader ledger-runtime portfolio settlement-lag family, so it contributes to "
+        "whether same-day proceeds rotations preserve intermediate carry rows before later convergence."
+    ),
+    "same_day_proceeds_partial_reuse_settlement_mix": (
+        "This case belongs to the broader ledger-runtime mixed settlement family, so it contributes to whether "
+        "intermediate cash-plus-pending-proceeds rows already have minimal closure."
+    ),
+    "same_day_proceeds_partial_reuse_mixed_source_reentry": (
+        "This case belongs to the broader ledger-runtime mixed-source reentry family, so it contributes to whether "
+        "later buys consume settled cash plus pending proceeds through the intended funding path."
+    ),
+    "same_day_proceeds_partial_reuse_settled_cash_precedence": (
+        "This case belongs to the broader ledger-runtime settled-cash precedence family, so it contributes to "
+        "whether partial mixed-source reuse still preserves settled-cash-first consumption."
+    ),
+    "same_day_proceeds_pending_bucket_order": (
+        "This case belongs to the broader ledger-runtime pending-bucket release-order family, so it contributes to "
+        "whether stacked pending buckets preserve release-date consumption order."
+    ),
+    "same_day_cash_chain_partial_fill": (
+        "This case belongs to the broader ledger-runtime same-day cash-chain family, so it contributes to whether "
+        "later buy orders inherit the correct residual buying power without a false funding diff."
+    ),
+    "rank_competition_candidate_filter": (
+        "This case belongs to the broader ledger-runtime rank-competition family, so it contributes to whether "
+        "policy-level candidate filtering preserves the intended funded winner stream."
+    ),
+    "same_day_multi_order_funding_chain": (
+        "This case belongs to the broader ledger-runtime same-day multi-order funding family, so it contributes to "
+        "whether later orders inherit earlier same-day funding-state mutations before final convergence."
+    ),
+    "topn_same_day_multi_order_funding_chain": (
+        "This case belongs to the broader ledger-runtime top-n funding-chain family, so it contributes to whether "
+        "policy-generated later buys inherit earlier funding-state mutations before final convergence."
+    ),
 }
 EXECUTION_RUNTIME_CONTRACT_FOCUS_BY_CASE_ID: dict[str, str] = {
     "legacy_next_open_shared_bar_liquidity_queue_parity": "shared_bar_liquidity_queue",
@@ -919,6 +975,41 @@ def _build_case_portfolio_runtime_contract_manifest(case: ShadowCase) -> dict[st
     }
 
 
+def _case_belongs_to_ledger_runtime_contract(case: ShadowCase) -> bool:
+    return _case_belongs_to_cash_runtime_contract(case) or _case_belongs_to_portfolio_runtime_contract(case)
+
+
+def _build_case_ledger_runtime_contract_manifest(case: ShadowCase) -> dict[str, Any]:
+    cash_contract = _build_case_cash_runtime_contract_manifest(case)
+    portfolio_contract = _build_case_portfolio_runtime_contract_manifest(case)
+    cash_applicable = cash_contract["kind"] != "not_applicable"
+    portfolio_applicable = portfolio_contract["kind"] != "not_applicable"
+    if cash_applicable and portfolio_applicable:
+        raise ValueError(
+            f"Shadow case {case.case_id} unexpectedly belongs to both cash_runtime_contract and "
+            "portfolio_runtime_contract while building ledger_runtime_contract."
+        )
+    if cash_applicable:
+        focus = str(cash_contract["focus"])
+        return {
+            "kind": cash_contract["kind"],
+            "focus": focus,
+            "summary": LEDGER_RUNTIME_CONTRACT_SUMMARY_BY_FOCUS[focus],
+        }
+    if portfolio_applicable:
+        focus = str(portfolio_contract["focus"])
+        return {
+            "kind": portfolio_contract["kind"],
+            "focus": focus,
+            "summary": LEDGER_RUNTIME_CONTRACT_SUMMARY_BY_FOCUS[focus],
+        }
+    return {
+        "kind": "not_applicable",
+        "focus": "not_applicable",
+        "summary": "This case is outside the current ledger-runtime contract closure family.",
+    }
+
+
 def _case_belongs_to_execution_runtime_contract(case: ShadowCase) -> bool:
     return case.case_id in EXECUTION_RUNTIME_CONTRACT_FOCUS_BY_CASE_ID
 
@@ -1090,6 +1181,12 @@ def _resolve_shadow_case_selector(
             for case_id in sorted(registry, key=str.casefold)
             if _case_belongs_to_portfolio_runtime_contract(registry[case_id])
         )
+    if normalized == "ledger_runtime_contract":
+        return tuple(
+            case_id
+            for case_id in sorted(registry, key=str.casefold)
+            if _case_belongs_to_ledger_runtime_contract(registry[case_id])
+        )
     if normalized == "execution_runtime_contract":
         return tuple(
             case_id
@@ -1229,7 +1326,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="all",
         help=(
             "Shadow case id, or selector: 'all', 'cash_runtime_contract', "
-            "'portfolio_runtime_contract', 'execution_runtime_contract', "
+            "'portfolio_runtime_contract', 'ledger_runtime_contract', 'execution_runtime_contract', "
             "'control_runtime_contract', "
             "'exact_order_cash_runtime_contract', "
             "'exact_order_portfolio_runtime_contract', 'exact_order_execution_runtime_contract', "
@@ -9213,6 +9310,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "coverage": _build_case_coverage_manifest(case),
         "cash_runtime_contract": _build_case_cash_runtime_contract_manifest(case),
         "portfolio_runtime_contract": _build_case_portfolio_runtime_contract_manifest(case),
+        "ledger_runtime_contract": _build_case_ledger_runtime_contract_manifest(case),
         "execution_runtime_contract": _build_case_execution_runtime_contract_manifest(case),
         "control_runtime_contract": _build_case_control_runtime_contract_manifest(case),
         "exact_order_cash_runtime_contract": _build_case_exact_order_cash_runtime_contract_manifest(case),
@@ -11171,6 +11269,9 @@ def _build_shadow_suite_manifest(
     portfolio_runtime_contract_counts: Counter[str] = Counter()
     portfolio_runtime_contract_focus_counts: Counter[str] = Counter()
     portfolio_runtime_contract_case_count = 0
+    ledger_runtime_contract_counts: Counter[str] = Counter()
+    ledger_runtime_contract_focus_counts: Counter[str] = Counter()
+    ledger_runtime_contract_case_count = 0
     execution_runtime_contract_counts: Counter[str] = Counter()
     execution_runtime_contract_focus_counts: Counter[str] = Counter()
     execution_runtime_contract_case_count = 0
@@ -11201,6 +11302,7 @@ def _build_shadow_suite_manifest(
         coverage = _build_case_coverage_manifest(case)
         cash_runtime_contract = _build_case_cash_runtime_contract_manifest(case)
         portfolio_runtime_contract = _build_case_portfolio_runtime_contract_manifest(case)
+        ledger_runtime_contract = _build_case_ledger_runtime_contract_manifest(case)
         execution_runtime_contract = _build_case_execution_runtime_contract_manifest(case)
         control_runtime_contract = _build_case_control_runtime_contract_manifest(case)
         exact_order_cash_runtime_contract = _build_case_exact_order_cash_runtime_contract_manifest(case)
@@ -11230,6 +11332,10 @@ def _build_shadow_suite_manifest(
             portfolio_runtime_contract_case_count += 1
             portfolio_runtime_contract_counts[str(portfolio_runtime_contract["kind"])] += 1
             portfolio_runtime_contract_focus_counts[str(portfolio_runtime_contract["focus"])] += 1
+        if ledger_runtime_contract["kind"] != "not_applicable":
+            ledger_runtime_contract_case_count += 1
+            ledger_runtime_contract_counts[str(ledger_runtime_contract["kind"])] += 1
+            ledger_runtime_contract_focus_counts[str(ledger_runtime_contract["focus"])] += 1
         if execution_runtime_contract["kind"] != "not_applicable":
             execution_runtime_contract_case_count += 1
             execution_runtime_contract_counts[str(execution_runtime_contract["kind"])] += 1
@@ -11297,6 +11403,7 @@ def _build_shadow_suite_manifest(
                 "coverage": coverage,
                 "cash_runtime_contract": cash_runtime_contract,
                 "portfolio_runtime_contract": portfolio_runtime_contract,
+                "ledger_runtime_contract": ledger_runtime_contract,
                 "execution_runtime_contract": execution_runtime_contract,
                 "control_runtime_contract": control_runtime_contract,
                 "exact_order_cash_runtime_contract": exact_order_cash_runtime_contract,
@@ -11356,6 +11463,9 @@ def _build_shadow_suite_manifest(
             "portfolio_runtime_contract_case_count": int(portfolio_runtime_contract_case_count),
             "portfolio_runtime_contract_counts": _sorted_counter_dict(portfolio_runtime_contract_counts),
             "portfolio_runtime_contract_focus_counts": _sorted_counter_dict(portfolio_runtime_contract_focus_counts),
+            "ledger_runtime_contract_case_count": int(ledger_runtime_contract_case_count),
+            "ledger_runtime_contract_counts": _sorted_counter_dict(ledger_runtime_contract_counts),
+            "ledger_runtime_contract_focus_counts": _sorted_counter_dict(ledger_runtime_contract_focus_counts),
             "execution_runtime_contract_case_count": int(execution_runtime_contract_case_count),
             "execution_runtime_contract_counts": _sorted_counter_dict(execution_runtime_contract_counts),
             "execution_runtime_contract_focus_counts": _sorted_counter_dict(

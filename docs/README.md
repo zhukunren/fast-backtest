@@ -20,12 +20,18 @@ This folder keeps the active project documentation. Historical reviews, reports,
 
 ## Domain Guides
 
+- `docs/agent/README.md` - Agentization docs index: current phase/batch status, recommended reading order, and the canonical entrypoint for Codex-native implementation work.
+- `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md` - Active hard rule for agentization work: document first, implement against the roadmap, and update progress/indexes every round.
+- `docs/agent/RUNBOOK.md` - Current Codex runbook: recommended reading order, command order, write boundaries, and artifact-reading sequence during Stage 1.
+- `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md` - Current strategy lifecycle boundary doc: responsibilities and promotion rules for `generated / validated / builtin`.
+- `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md` - Current three-stage agentization roadmap: short-term Codex-native repo, mid-term repo-local MCP/CLI runtime, and long-term sidecar agent service only after productization triggers appear.
 - `docs/ai/README.md` - AI strategy generation workflow and Web-layer entrypoints.
 - `docs/validation/README.md` - Validation documentation index.
 - `docs/validation/strategy_validation.md` - Strategy validation protocol and report workflow.
 - `docs/factor_research_plan.md` - Factor-oriented research direction and experiment framing.
 - `docs/factor_subsystem_implementation_plan.md` - Independent factor subsystem implementation record and status tracker.
 - `docs/factor_strategy_prompt_templates.md` - Prompt templates for Codex / Claude Code factor and strategy workflows.
+- `integrations/agent_runtime/README.md` - Stage-2 skeleton for the future canonical agent runtime namespace and migration principles.
 - `integrations/openclaw/README.md` - Standalone OpenClaw integration surface: CLI bridge, strategy workflow, local HTTP adapter, and MCP design note.
 - `integrations/openclaw/OPENCLAW_OPERATOR_GUIDE.md` - OpenClaw operator guide: recommended call order, prompt protocol, override rules, and trusted JSON fields.
 
@@ -36,8 +42,9 @@ This folder keeps the active project documentation. Historical reviews, reports,
 - `projects/engine_v2/docs/ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md` - Latest completed V2 mainline record: active-leaf-only replacement-lineage control semantics and queue interaction freeze.
 - `projects/engine_v2/docs/ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md` - Latest completed V2 mainline record: queue-priority provenance across replacement lineages and broker-report exposure.
 - `projects/engine_v2/docs/ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md` - Recommended next-step order after Phase 3: keep Phase 4 deferred unless shadow diff produces concrete forced-closeout evidence.
-- `projects/engine_v2/docs/ENGINE_V2_SHADOW_CONTROL_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md` - Latest completed V2 mainline note: close the broader control-runtime family into a machine-readable contract surface, add the `control_runtime_contract` selector, and freeze the broader control-runtime `benign_parity` closure directly in case/suite manifests.
-- `projects/engine_v2/docs/ENGINE_V2_SHADOW_EXECUTION_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md` - Previous completed V2 mainline note: close the broader execution-runtime family into a machine-readable contract surface, add the `execution_runtime_contract` selector, and freeze the broader execution-runtime `benign_parity / divergence_only` closure directly in case/suite manifests.
+- `projects/engine_v2/docs/ENGINE_V2_SHADOW_LEDGER_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-22.md` - Latest completed V2 mainline note: close the broader ledger-runtime family into a machine-readable contract surface, add the `ledger_runtime_contract` selector, and freeze the broader ledger-runtime `benign_parity / divergence_only / divergence_then_convergence` closure directly in case/suite manifests.
+- `projects/engine_v2/docs/ENGINE_V2_SHADOW_CONTROL_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md` - Previous completed V2 mainline note: close the broader control-runtime family into a machine-readable contract surface, add the `control_runtime_contract` selector, and freeze the broader control-runtime `benign_parity` closure directly in case/suite manifests.
+- `projects/engine_v2/docs/ENGINE_V2_SHADOW_EXECUTION_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md` - Earlier completed V2 mainline note: close the broader execution-runtime family into a machine-readable contract surface, add the `execution_runtime_contract` selector, and freeze the broader execution-runtime `benign_parity / divergence_only` closure directly in case/suite manifests.
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_EXACT_ORDER_BRIDGE_CONTRACT_CLOSURE_PLAN_2026-04-21.md` - Earlier completed V2 mainline note: close the broader exact-order hint bridge into a machine-readable contract surface, add the `exact_order_bridge_contract` selector, and freeze the exact-order bridge `benign_parity / divergence_only / divergence_then_convergence` closure directly in case/suite manifests.
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_EXACT_ORDER_EXECUTION_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md` - Earlier completed V2 mainline note: close the broader exact-order execution-runtime bridge into a machine-readable contract surface, add the `exact_order_execution_runtime_contract` selector, and freeze the exact-order execution-runtime `benign_parity / divergence_only` closure directly in case/suite manifests.
 - `projects/engine_v2/docs/ENGINE_V2_SHADOW_LEGACY_TRADE_FUNCTION_EXACT_ORDER_TOPN_FUNDING_CHAIN_PLAN_2026-04-21.md` - Previous completed V2 supporting note: close the remaining exact-order top_n funding-chain blind spot, so real legacy trade_function exact-order top_n later-buy continuity now also stays frozen as intentional divergence when policy-generated exact-order hints carry the exact order stream back into runtime.
@@ -128,7 +135,7 @@ This folder keeps the active project documentation. Historical reviews, reports,
 - `projects/engine_v2/docs/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` - V1/V2 baseline registry and difference-attribution note.
 - V2 当前已补 bid/ask price reference、多档 orderbook depth、`Order.limit_price` + `LIMIT/IOC/FOK/GTC`、pending GTC cancel/replace/modify、same-day modify->replace crossover、replacement lineage active-leaf-only cancel/replace/modify 语义、显式 `OrderEvent` cancel/replace/modify ack、跨 bar priority / replace lineage 审计、replacement / modify priority provenance 投影、invalid / incompatible control-target 显式 rejection hardening、lineage-total residual quantity ownership、execution replay flatten payload、带 lineage/liquidity/closeout gap / residual explanation / priority provenance 扁平字段的 `broker_report` 视图、repo-local CLI-only `v2_shadow` selector / fixed shadow cases / JSON diff artifact、maintenance-burden 排序与 mixed long/short forced-closeout chain 诊断，以及 53 个 baseline cases。
 - 当前 fixed shadow suite 仍保持 117 个 case，其中 expected-parity 为 52、intentional-divergence 为 65；在既有 same-day proceeds / cash-chain / rank-competition / control-order / terminal-target parity 与 cash-runtime / portfolio-runtime、adapter-generated multi-order runtime、exact-order funding-source runtime、exact-order settlement-runtime、exact-order mixed-source reentry、exact-order run-end carry、exact-order same-day proceeds benign parity surface、exact-order rank-competition benign parity surface，以及 exact-order broader cash / portfolio / execution / bridge contract surface 之外，本轮继续把 broader execution-side family 本身收口成 machine-readable contract surface，而没有再机械增加 case 数量。
-- 在继续保持 `117 / 52 / 65` 不变的前提下，当前 V2 supporting line 现又新增 `control_runtime_contract` selector，并把 34 条 control-runtime cases 收口成独立 contract family；因此 replace-gate 已不再只能跨 queue priority、control event、mixed lineage、stale-lineage ignore、post-cancel target resolution 与 terminal target 多条局部 note 人工拼接，而是能直接回答 broader control-runtime family 本身是否已经具备 minimal closure；`ledger.cash` suite-wide parity 仍继续 deferred。
+- 在继续保持 `117 / 52 / 65` 不变的前提下，当前 V2 supporting line 现又新增 `ledger_runtime_contract` selector，并把 35 条 ledger-runtime cases 收口成独立 contract family；因此 replace-gate 已不再只能跨 `cash_runtime_contract`、`portfolio_runtime_contract` 与 carry / settlement / funding-chain 多条局部 note 人工拼接，而是能直接回答 broader ledger-runtime family 本身是否已经具备 minimal closure；`ledger.cash` suite-wide parity 仍继续 deferred。
 - 当前推荐的 V2 后续顺序已推进到“Phase 0/1/2/3 完成、Phase 4 deferred”；只有当 CLI shadow 提供明确的 forced-closeout / house-rule 差异证据时，才重开更复杂的状态空间。
 
 ## V3 Track
@@ -151,10 +158,14 @@ Recommended reading order:
 5. `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md` - Formal structural-debt handling rules.
 6. `docs/architecture/REPLACEMENT_WINDOW_IMPLEMENTATION_GUIDELINES_2026-04-07.md` - Replacement-window implementation guide.
 7. `docs/architecture/README.md` - Grouped architecture index and historical execution-record entry point.
-8. `docs/ai/README.md` - AI strategy generation workflow.
-9. `docs/validation/strategy_validation.md` - Strategy validation protocol and formal report workflow.
-10. `docs/factor_subsystem_implementation_plan.md` - Factor-domain implementation phases and current status.
-11. `docs/archive/README.md` - Historical reviews, reports, and superseded planning drafts.
+8. `docs/agent/README.md` - Agentization docs index and current phase/batch status.
+9. `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md` - Agentization hard workflow rule.
+10. `docs/agent/RUNBOOK.md` - Current Codex runbook.
+11. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md` - Strategy lifecycle boundary doc.
+12. `docs/ai/README.md` - AI strategy generation workflow.
+13. `docs/validation/strategy_validation.md` - Strategy validation protocol and formal report workflow.
+14. `docs/factor_subsystem_implementation_plan.md` - Factor-domain implementation phases and current status.
+15. `docs/archive/README.md` - Historical reviews, reports, and superseded planning drafts.
 
 Notes:
 - `docs/architecture/CURRENT_ARCHITECTURE.md` is the source of truth for current structure; use it before relying on historical execution notes.

@@ -5649,3 +5649,33 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - 全量 `117-case` `run_shadow_suite(engine_mode="v2_shadow")` summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`control_runtime_contract_case_count = 34`
     - `main(["--case", "control_runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 34`、`control_runtime_contract_counts = { benign_parity: 34 }`
 - 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能跨 queue priority、control event、mixed lineage、stale-lineage ignore、post-cancel target resolution 与 terminal target 多份 local note 人工拼接，而是能直接 machine-readably 判断：broader control-runtime family 本身是否已经具备 minimal closure。
+
+### 2026-04-22 - ledger-runtime contract closure
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_LEDGER_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-22.md` 执行，不新增 case，也不改 runtime 语义；目标是把 `cash_runtime_contract` 与 `portfolio_runtime_contract` 这两个相邻 carry / funding surface 再向上收口成更高层的 `ledger_runtime_contract` machine-readable contract surface。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - 新增 `ledger_runtime_contract` selector
+    - `case_manifest.json` 新增 `ledger_runtime_contract.kind / focus / summary`
+    - `shadow_suite_manifest.json` 新增：
+      - `summary.ledger_runtime_contract_case_count`
+      - `summary.ledger_runtime_contract_counts`
+      - `summary.ledger_runtime_contract_focus_counts`
+      - `cases[*].ledger_runtime_contract`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 representative ledger-runtime contract checks
+    - 更新 suite summary contract
+    - 新增 `ledger_runtime_contract` selector smoke
+- 本轮为什么说明“现有边界本身就不对”：
+  - `cash_runtime_contract` 与 `portfolio_runtime_contract` 虽然都已 machine-readable，但它们回答的是相邻 surface 是否成立，不是更高层 broader ledger / funding runtime family 本身是否已闭环
+  - 当前真正剩下的高价值 gap，不是新的 control / execution 矩阵，而是 carry / settlement / mixed-source / funding-chain 这组 ledger evidence 仍没有独立 higher-level boundary
+  - 因而当前错的不是“case 不够”，而是真正服务 replace-gate 的 ledger-runtime boundary 还没有被单独冻结出来
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`4 passed`）
+  - direct validation / selector smoke -> 通过，已覆盖：
+    - non-overlapping union 检查：`cash_runtime_contract` 与 `portfolio_runtime_contract` 当前 union 无重叠
+    - `ledger_runtime_contract` summary 预期：`case_count = 35`、`benign_parity = 8`、`divergence_only = 5`、`divergence_then_convergence = 22`
+    - `main(["--case", "ledger_runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 35`
+    - 全量 `117-case` `main(["--case", "all", "--engine", "v1"])` harness summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`ledger_runtime_contract_case_count = 35`
+- 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能跨 `cash_runtime_contract`、`portfolio_runtime_contract` 与 carry / settlement / funding-chain 多份 local note 人工拼接，而是能直接 machine-readably 判断：broader ledger-runtime family 本身是否已经具备 minimal closure。
