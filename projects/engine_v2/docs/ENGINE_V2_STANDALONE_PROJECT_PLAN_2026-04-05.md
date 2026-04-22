@@ -5615,9 +5615,37 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - 如果此时停下，就会继续维持一种错位：narrower exact-order execution surface 已能 direct-read，broader execution family 却仍只能靠文档叙事总括
 - 验证：
   - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
-  - `python -m pytest tests/test_documentation_contracts.py -q` -> 待本轮文档回写后复核
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`3 passed`）
   - manual harness / direct script validation -> 通过，已覆盖：
     - 全量 `117-case` `run_shadow_suite(engine_mode="v2_shadow")` summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`execution_runtime_contract_case_count = 42`
     - `main(["--case", "execution_runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 42`、`execution_runtime_contract_counts = { benign_parity: 4, divergence_only: 38 }`
   - 当前 Windows 环境下 pytest `tmp_path` setup 仍可能触发 `PermissionError [WinError 5]`，因此本轮继续以 `py_compile + docs contracts + manual harness` 作为主验收依据
 - 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能跨 execution guardrails、order-type / TIF、limit-marketability、pure orderbook 与 open-only liquidity 多份 local note 人工拼接，而是能直接 machine-readably 判断：broader execution-runtime family 本身是否已经具备 minimal closure。
+
+### 2026-04-21 - control-runtime contract closure
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_CONTROL_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-21.md` 执行，不新增 case，也不改 runtime 语义；目标是把 queue priority、control event、mixed lineage、stale-lineage ignore、post-cancel target resolution、terminal target boundary / precedence / kind / higher-order multi-branch 这组分散的 broader control evidence 收口成 machine-readable contract surface。
+- 计划产物：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - 新增 `control_runtime_contract` selector
+    - `case_manifest.json` 新增 `control_runtime_contract.kind / focus / summary`
+    - `shadow_suite_manifest.json` 新增：
+      - `summary.control_runtime_contract_case_count`
+      - `summary.control_runtime_contract_counts`
+      - `summary.control_runtime_contract_focus_counts`
+      - `cases[*].control_runtime_contract`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 representative control-runtime contract checks
+    - 更新 suite summary contract
+    - 新增 `control_runtime_contract` selector smoke
+- 本轮为什么说明“现有边界本身就不对”：
+  - cash / portfolio / execution 这些 broader runtime families 虽然都已经 machine-readable，但 control-side 仍只能靠 queue / control-event / lineage / terminal-target 多份 local note 人工拼接
+  - fixed shadow 虽然已经能稳定回答 resting-priority、replace-priority-reset、stale-lineage ignore、post-cancel target precedence，以及 higher-order multi-branch action invariance 等 control 问题，但 manifest 还不能直接回答这组 control evidence 本身是否已经具备 broader minimal closure
+  - 因而当前错的不是“control case 不够”，而是真正服务 replace-gate 的 higher-level control boundary 还没有被独立冻结出来
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`3 passed`）
+  - manual harness / direct validation -> 通过，已覆盖：
+    - 全量 `117-case` `run_shadow_suite(engine_mode="v2_shadow")` summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`control_runtime_contract_case_count = 34`
+    - `main(["--case", "control_runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 34`、`control_runtime_contract_counts = { benign_parity: 34 }`
+- 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能跨 queue priority、control event、mixed lineage、stale-lineage ignore、post-cancel target resolution 与 terminal target 多份 local note 人工拼接，而是能直接 machine-readably 判断：broader control-runtime family 本身是否已经具备 minimal closure。

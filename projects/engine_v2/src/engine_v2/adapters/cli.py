@@ -52,6 +52,7 @@ SHADOW_CASE_SELECTORS = (
     "cash_runtime_contract",
     "portfolio_runtime_contract",
     "execution_runtime_contract",
+    "control_runtime_contract",
     "exact_order_cash_runtime_contract",
     "exact_order_portfolio_runtime_contract",
     "exact_order_execution_runtime_contract",
@@ -274,6 +275,84 @@ EXECUTION_RUNTIME_CONTRACT_SUMMARY_BY_FOCUS: dict[str, str] = {
     "open_only_liquidity_guardrail": (
         "This case belongs to the broader execution-runtime open-only liquidity guardrail family, so it contributes "
         "to whether volume-cap and no-volume guardrails already have minimal closure."
+    ),
+}
+CONTROL_RUNTIME_CONTRACT_FOCUS_BY_CASE_ID: dict[str, str] = {
+    "legacy_next_open_gtc_resting_priority_queue_parity": "queue_priority_lineage_semantics",
+    "legacy_next_open_gtc_replace_priority_reset_parity": "queue_priority_lineage_semantics",
+    "legacy_next_open_gtc_cancel_acknowledged_parity": "control_event_acknowledgement",
+    "legacy_next_open_gtc_modify_in_place_parity": "control_event_acknowledgement",
+    "legacy_next_open_gtc_modify_then_replace_same_day_parity": "mixed_lineage_runtime",
+    "legacy_next_open_gtc_multi_replace_chain_parity": "mixed_lineage_runtime",
+    "legacy_next_open_gtc_replace_modify_residual_parity": "mixed_lineage_runtime",
+    "legacy_next_open_gtc_replace_then_cancel_new_leaf_parity": "mixed_lineage_runtime",
+    "legacy_next_open_gtc_modify_replace_cancel_same_day_parity": "mixed_cancel_terminal_branch",
+    "legacy_next_open_gtc_multi_modify_then_cancel_parity": "mixed_cancel_terminal_branch",
+    "legacy_next_open_gtc_replace_modify_cancel_residual_parity": "mixed_cancel_terminal_branch",
+    "legacy_next_open_gtc_stale_cancel_ignored_parity": "stale_lineage_ignore",
+    "legacy_next_open_gtc_stale_competing_replace_ignored_parity": "stale_lineage_ignore",
+    "legacy_next_open_gtc_stale_modify_ignored_parity": "stale_lineage_ignore",
+    "legacy_next_open_gtc_replace_cancel_then_stale_root_rejected_parity": "post_cancel_target_resolution",
+    "legacy_next_open_gtc_replace_modify_cancel_then_inactive_leaf_rejected_parity": "post_cancel_target_resolution",
+    "legacy_next_open_gtc_replace_cancel_then_stale_root_replace_rejected_parity": "terminal_target_boundary",
+    "legacy_next_open_gtc_replace_modify_cancel_then_inactive_leaf_replace_rejected_parity": "terminal_target_boundary",
+    "legacy_next_open_gtc_replace_cancel_then_incompatible_stale_root_replace_rejected_parity": "terminal_target_precedence",
+    "legacy_next_open_gtc_post_cancel_future_target_cancel_rejected_parity": "terminal_target_precedence",
+    "legacy_next_open_gtc_post_cancel_future_target_replace_rejected_parity": "terminal_target_precedence",
+    "legacy_next_open_gtc_post_cancel_future_target_modify_rejected_parity": "terminal_target_precedence",
+    "legacy_next_open_gtc_post_cancel_missing_target_cancel_rejected_parity": "terminal_target_kind_action_matrix",
+    "legacy_next_open_gtc_post_cancel_missing_target_replace_rejected_parity": "terminal_target_kind_action_matrix",
+    "legacy_next_open_gtc_post_cancel_missing_target_modify_rejected_parity": "terminal_target_kind_action_matrix",
+    "legacy_next_open_gtc_post_cancel_unsupported_target_cancel_rejected_parity": "terminal_target_kind_action_matrix",
+    "legacy_next_open_gtc_post_cancel_unsupported_target_modify_rejected_parity": "terminal_target_kind_action_matrix",
+    "legacy_next_open_gtc_post_cancel_unsupported_target_replace_rejected_parity": "terminal_target_kind_action_matrix",
+    "legacy_next_open_gtc_post_cancel_future_unsupported_target_cancel_rejected_parity": "terminal_higher_order_multibranch",
+    "legacy_next_open_gtc_post_cancel_future_incompatible_target_replace_rejected_parity": "terminal_higher_order_multibranch",
+    "legacy_next_open_gtc_post_cancel_future_incompatible_target_modify_rejected_parity": "terminal_higher_order_multibranch",
+    "legacy_next_open_gtc_post_cancel_future_unsupported_incompatible_target_cancel_rejected_parity": "terminal_higher_order_multibranch",
+    "legacy_next_open_gtc_post_cancel_future_unsupported_incompatible_target_modify_rejected_parity": "terminal_higher_order_multibranch",
+    "legacy_next_open_gtc_post_cancel_future_unsupported_incompatible_target_replace_rejected_parity": "terminal_higher_order_multibranch",
+}
+CONTROL_RUNTIME_CONTRACT_SUMMARY_BY_FOCUS: dict[str, str] = {
+    "queue_priority_lineage_semantics": (
+        "This case belongs to the broader control-runtime queue-priority family, so it contributes to whether "
+        "resting queue age continuity and replacement-leaf priority reset already have minimal closure."
+    ),
+    "control_event_acknowledgement": (
+        "This case belongs to the broader control-runtime acknowledgement family, so it contributes to whether "
+        "minimal cancel and modify control events already have stable closure."
+    ),
+    "mixed_lineage_runtime": (
+        "This case belongs to the broader control-runtime mixed-lineage family, so it contributes to whether "
+        "active-leaf continuation across replace and modify branches already has minimal closure."
+    ),
+    "mixed_cancel_terminal_branch": (
+        "This case belongs to the broader control-runtime mixed-cancel terminal family, so it contributes to "
+        "whether multi-step lineage revisions preserve the correct terminal cancel branch."
+    ),
+    "stale_lineage_ignore": (
+        "This case belongs to the broader control-runtime stale-lineage family, so it contributes to whether "
+        "ancestor-targeted control requests still preserve intentional ignore semantics."
+    ),
+    "post_cancel_target_resolution": (
+        "This case belongs to the broader control-runtime post-cancel target-resolution family, so it contributes "
+        "to whether later control requests correctly switch from stale-ignore to inactive-target rejection."
+    ),
+    "terminal_target_boundary": (
+        "This case belongs to the broader control-runtime terminal-boundary family, so it contributes to whether "
+        "post-cancel replace requests preserve the inactive-target boundary across stale roots and inactive leaves."
+    ),
+    "terminal_target_precedence": (
+        "This case belongs to the broader control-runtime terminal-precedence family, so it contributes to whether "
+        "future and incompatible target classifications keep the intended rejection ordering."
+    ),
+    "terminal_target_kind_action_matrix": (
+        "This case belongs to the broader control-runtime target-kind action-matrix family, so it contributes to "
+        "whether missing and unsupported target kinds stay stable across cancel, modify, and replace actions."
+    ),
+    "terminal_higher_order_multibranch": (
+        "This case belongs to the broader control-runtime higher-order multi-branch family, so it contributes to "
+        "whether future, unsupported, and incompatible target combinations preserve their intended action invariance."
     ),
 }
 EXACT_ORDER_MULTI_ORDER_CONTRACT_BY_CASE_ID: dict[str, dict[str, str]] = {
@@ -859,6 +938,25 @@ def _build_case_execution_runtime_contract_manifest(case: ShadowCase) -> dict[st
     }
 
 
+def _case_belongs_to_control_runtime_contract(case: ShadowCase) -> bool:
+    return case.case_id in CONTROL_RUNTIME_CONTRACT_FOCUS_BY_CASE_ID
+
+
+def _build_case_control_runtime_contract_manifest(case: ShadowCase) -> dict[str, Any]:
+    focus = CONTROL_RUNTIME_CONTRACT_FOCUS_BY_CASE_ID.get(case.case_id)
+    if focus is None:
+        return {
+            "kind": "not_applicable",
+            "focus": "not_applicable",
+            "summary": "This case is outside the current control-runtime contract closure family.",
+        }
+    return {
+        "kind": "benign_parity" if case.comparison_type == "expected_parity" else "divergence_only",
+        "focus": focus,
+        "summary": CONTROL_RUNTIME_CONTRACT_SUMMARY_BY_FOCUS[focus],
+    }
+
+
 def _case_belongs_to_exact_order_cash_runtime_contract(case: ShadowCase) -> bool:
     return case.case_id in EXACT_ORDER_CASH_RUNTIME_CONTRACT_BY_CASE_ID
 
@@ -998,6 +1096,12 @@ def _resolve_shadow_case_selector(
             for case_id in sorted(registry, key=str.casefold)
             if _case_belongs_to_execution_runtime_contract(registry[case_id])
         )
+    if normalized == "control_runtime_contract":
+        return tuple(
+            case_id
+            for case_id in sorted(registry, key=str.casefold)
+            if _case_belongs_to_control_runtime_contract(registry[case_id])
+        )
     if normalized == "exact_order_cash_runtime_contract":
         return tuple(
             case_id
@@ -1126,6 +1230,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=(
             "Shadow case id, or selector: 'all', 'cash_runtime_contract', "
             "'portfolio_runtime_contract', 'execution_runtime_contract', "
+            "'control_runtime_contract', "
             "'exact_order_cash_runtime_contract', "
             "'exact_order_portfolio_runtime_contract', 'exact_order_execution_runtime_contract', "
             "'exact_order_bridge_contract', "
@@ -9109,6 +9214,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "cash_runtime_contract": _build_case_cash_runtime_contract_manifest(case),
         "portfolio_runtime_contract": _build_case_portfolio_runtime_contract_manifest(case),
         "execution_runtime_contract": _build_case_execution_runtime_contract_manifest(case),
+        "control_runtime_contract": _build_case_control_runtime_contract_manifest(case),
         "exact_order_cash_runtime_contract": _build_case_exact_order_cash_runtime_contract_manifest(case),
         "exact_order_portfolio_runtime_contract": _build_case_exact_order_portfolio_runtime_contract_manifest(case),
         "exact_order_execution_runtime_contract": _build_case_exact_order_execution_runtime_contract_manifest(case),
@@ -11068,6 +11174,9 @@ def _build_shadow_suite_manifest(
     execution_runtime_contract_counts: Counter[str] = Counter()
     execution_runtime_contract_focus_counts: Counter[str] = Counter()
     execution_runtime_contract_case_count = 0
+    control_runtime_contract_counts: Counter[str] = Counter()
+    control_runtime_contract_focus_counts: Counter[str] = Counter()
+    control_runtime_contract_case_count = 0
     exact_order_cash_runtime_contract_counts: Counter[str] = Counter()
     exact_order_cash_runtime_contract_focus_counts: Counter[str] = Counter()
     exact_order_cash_runtime_contract_case_count = 0
@@ -11093,6 +11202,7 @@ def _build_shadow_suite_manifest(
         cash_runtime_contract = _build_case_cash_runtime_contract_manifest(case)
         portfolio_runtime_contract = _build_case_portfolio_runtime_contract_manifest(case)
         execution_runtime_contract = _build_case_execution_runtime_contract_manifest(case)
+        control_runtime_contract = _build_case_control_runtime_contract_manifest(case)
         exact_order_cash_runtime_contract = _build_case_exact_order_cash_runtime_contract_manifest(case)
         exact_order_portfolio_runtime_contract = _build_case_exact_order_portfolio_runtime_contract_manifest(case)
         exact_order_execution_runtime_contract = _build_case_exact_order_execution_runtime_contract_manifest(case)
@@ -11124,6 +11234,10 @@ def _build_shadow_suite_manifest(
             execution_runtime_contract_case_count += 1
             execution_runtime_contract_counts[str(execution_runtime_contract["kind"])] += 1
             execution_runtime_contract_focus_counts[str(execution_runtime_contract["focus"])] += 1
+        if control_runtime_contract["kind"] != "not_applicable":
+            control_runtime_contract_case_count += 1
+            control_runtime_contract_counts[str(control_runtime_contract["kind"])] += 1
+            control_runtime_contract_focus_counts[str(control_runtime_contract["focus"])] += 1
         if exact_order_cash_runtime_contract["kind"] != "not_applicable":
             exact_order_cash_runtime_contract_case_count += 1
             exact_order_cash_runtime_contract_counts[str(exact_order_cash_runtime_contract["kind"])] += 1
@@ -11184,6 +11298,7 @@ def _build_shadow_suite_manifest(
                 "cash_runtime_contract": cash_runtime_contract,
                 "portfolio_runtime_contract": portfolio_runtime_contract,
                 "execution_runtime_contract": execution_runtime_contract,
+                "control_runtime_contract": control_runtime_contract,
                 "exact_order_cash_runtime_contract": exact_order_cash_runtime_contract,
                 "exact_order_portfolio_runtime_contract": exact_order_portfolio_runtime_contract,
                 "exact_order_execution_runtime_contract": exact_order_execution_runtime_contract,
@@ -11245,6 +11360,11 @@ def _build_shadow_suite_manifest(
             "execution_runtime_contract_counts": _sorted_counter_dict(execution_runtime_contract_counts),
             "execution_runtime_contract_focus_counts": _sorted_counter_dict(
                 execution_runtime_contract_focus_counts
+            ),
+            "control_runtime_contract_case_count": int(control_runtime_contract_case_count),
+            "control_runtime_contract_counts": _sorted_counter_dict(control_runtime_contract_counts),
+            "control_runtime_contract_focus_counts": _sorted_counter_dict(
+                control_runtime_contract_focus_counts
             ),
             "exact_order_cash_runtime_contract_case_count": int(exact_order_cash_runtime_contract_case_count),
             "exact_order_cash_runtime_contract_counts": _sorted_counter_dict(exact_order_cash_runtime_contract_counts),
