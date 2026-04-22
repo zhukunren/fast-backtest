@@ -11553,81 +11553,88 @@ def _build_shadow_suite_manifest(
             }
         )
 
+    summary = {
+        "case_count": int(len(runs)),
+        "case_status_counts": _sorted_counter_dict(case_status_counts),
+        "comparison_status_counts": _sorted_counter_dict(comparison_status_counts),
+        "comparison_type_counts": _sorted_counter_dict(comparison_type_counts),
+        "intentional_divergence_status_counts": _sorted_counter_dict(intentional_divergence_status_counts),
+        "intentional_divergence_reason_counts": _sorted_counter_dict(intentional_divergence_reason_counts),
+        "bridge_gap_reason_counts": _sorted_counter_dict(bridge_gap_reason_counts),
+        "unexpected_diff_total": int(unexpected_diff_total),
+        "unexpected_diff_case_count": int(unexpected_diff_case_count),
+        "cash_runtime_contract_case_count": int(cash_runtime_contract_case_count),
+        "cash_runtime_contract_counts": _sorted_counter_dict(cash_runtime_contract_counts),
+        "cash_runtime_contract_focus_counts": _sorted_counter_dict(cash_runtime_contract_focus_counts),
+        "portfolio_runtime_contract_case_count": int(portfolio_runtime_contract_case_count),
+        "portfolio_runtime_contract_counts": _sorted_counter_dict(portfolio_runtime_contract_counts),
+        "portfolio_runtime_contract_focus_counts": _sorted_counter_dict(portfolio_runtime_contract_focus_counts),
+        "ledger_runtime_contract_case_count": int(ledger_runtime_contract_case_count),
+        "ledger_runtime_contract_counts": _sorted_counter_dict(ledger_runtime_contract_counts),
+        "ledger_runtime_contract_focus_counts": _sorted_counter_dict(ledger_runtime_contract_focus_counts),
+        "execution_runtime_contract_case_count": int(execution_runtime_contract_case_count),
+        "execution_runtime_contract_counts": _sorted_counter_dict(execution_runtime_contract_counts),
+        "execution_runtime_contract_focus_counts": _sorted_counter_dict(
+            execution_runtime_contract_focus_counts
+        ),
+        "control_runtime_contract_case_count": int(control_runtime_contract_case_count),
+        "control_runtime_contract_counts": _sorted_counter_dict(control_runtime_contract_counts),
+        "control_runtime_contract_focus_counts": _sorted_counter_dict(
+            control_runtime_contract_focus_counts
+        ),
+        "runtime_contract_case_count": int(runtime_contract_case_count),
+        "runtime_contract_counts": _sorted_counter_dict(runtime_contract_counts),
+        "runtime_contract_focus_counts": _sorted_counter_dict(runtime_contract_focus_counts),
+        "replace_gate_contract_case_count": int(replace_gate_contract_case_count),
+        "replace_gate_contract_counts": _sorted_counter_dict(replace_gate_contract_counts),
+        "replace_gate_contract_focus_counts": _sorted_counter_dict(replace_gate_contract_focus_counts),
+        "exact_order_cash_runtime_contract_case_count": int(exact_order_cash_runtime_contract_case_count),
+        "exact_order_cash_runtime_contract_counts": _sorted_counter_dict(exact_order_cash_runtime_contract_counts),
+        "exact_order_cash_runtime_contract_focus_counts": _sorted_counter_dict(
+            exact_order_cash_runtime_contract_focus_counts
+        ),
+        "exact_order_portfolio_runtime_contract_case_count": int(exact_order_portfolio_runtime_contract_case_count),
+        "exact_order_portfolio_runtime_contract_counts": _sorted_counter_dict(
+            exact_order_portfolio_runtime_contract_counts
+        ),
+        "exact_order_portfolio_runtime_contract_focus_counts": _sorted_counter_dict(
+            exact_order_portfolio_runtime_contract_focus_counts
+        ),
+        "exact_order_execution_runtime_contract_case_count": int(exact_order_execution_runtime_contract_case_count),
+        "exact_order_execution_runtime_contract_counts": _sorted_counter_dict(
+            exact_order_execution_runtime_contract_counts
+        ),
+        "exact_order_execution_runtime_contract_focus_counts": _sorted_counter_dict(
+            exact_order_execution_runtime_contract_focus_counts
+        ),
+        "exact_order_bridge_contract_case_count": int(exact_order_bridge_contract_case_count),
+        "exact_order_bridge_contract_counts": _sorted_counter_dict(exact_order_bridge_contract_counts),
+        "exact_order_bridge_contract_focus_counts": _sorted_counter_dict(
+            exact_order_bridge_contract_focus_counts
+        ),
+        "exact_order_multi_order_contract_case_count": int(exact_order_multi_order_contract_case_count),
+        "exact_order_multi_order_contract_counts": _sorted_counter_dict(exact_order_multi_order_contract_counts),
+        "exact_order_multi_order_contract_focus_counts": _sorted_counter_dict(
+            exact_order_multi_order_contract_focus_counts
+        ),
+        "coverage_counts": {
+            axis: _sorted_counter_dict(coverage_counts[axis])
+            for axis in COVERAGE_AXES
+        },
+        "unsupported_section_counts": _sorted_counter_dict(unsupported_section_counts),
+    }
+    gate_assessment = _build_shadow_gate_assessment(
+        engine_mode=engine_mode,
+        case_ids=case_ids,
+        summary=summary,
+    )
     return {
         "engine_mode": engine_mode,
         "output_dir": str(output_root),
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "selected_case_ids": list(case_ids),
-        "summary": {
-            "case_count": int(len(runs)),
-            "case_status_counts": _sorted_counter_dict(case_status_counts),
-            "comparison_status_counts": _sorted_counter_dict(comparison_status_counts),
-            "comparison_type_counts": _sorted_counter_dict(comparison_type_counts),
-            "intentional_divergence_status_counts": _sorted_counter_dict(intentional_divergence_status_counts),
-            "intentional_divergence_reason_counts": _sorted_counter_dict(intentional_divergence_reason_counts),
-            "bridge_gap_reason_counts": _sorted_counter_dict(bridge_gap_reason_counts),
-            "unexpected_diff_total": int(unexpected_diff_total),
-            "unexpected_diff_case_count": int(unexpected_diff_case_count),
-            "cash_runtime_contract_case_count": int(cash_runtime_contract_case_count),
-            "cash_runtime_contract_counts": _sorted_counter_dict(cash_runtime_contract_counts),
-            "cash_runtime_contract_focus_counts": _sorted_counter_dict(cash_runtime_contract_focus_counts),
-            "portfolio_runtime_contract_case_count": int(portfolio_runtime_contract_case_count),
-            "portfolio_runtime_contract_counts": _sorted_counter_dict(portfolio_runtime_contract_counts),
-            "portfolio_runtime_contract_focus_counts": _sorted_counter_dict(portfolio_runtime_contract_focus_counts),
-            "ledger_runtime_contract_case_count": int(ledger_runtime_contract_case_count),
-            "ledger_runtime_contract_counts": _sorted_counter_dict(ledger_runtime_contract_counts),
-            "ledger_runtime_contract_focus_counts": _sorted_counter_dict(ledger_runtime_contract_focus_counts),
-            "execution_runtime_contract_case_count": int(execution_runtime_contract_case_count),
-            "execution_runtime_contract_counts": _sorted_counter_dict(execution_runtime_contract_counts),
-            "execution_runtime_contract_focus_counts": _sorted_counter_dict(
-                execution_runtime_contract_focus_counts
-            ),
-            "control_runtime_contract_case_count": int(control_runtime_contract_case_count),
-            "control_runtime_contract_counts": _sorted_counter_dict(control_runtime_contract_counts),
-            "control_runtime_contract_focus_counts": _sorted_counter_dict(
-                control_runtime_contract_focus_counts
-            ),
-            "runtime_contract_case_count": int(runtime_contract_case_count),
-            "runtime_contract_counts": _sorted_counter_dict(runtime_contract_counts),
-            "runtime_contract_focus_counts": _sorted_counter_dict(runtime_contract_focus_counts),
-            "replace_gate_contract_case_count": int(replace_gate_contract_case_count),
-            "replace_gate_contract_counts": _sorted_counter_dict(replace_gate_contract_counts),
-            "replace_gate_contract_focus_counts": _sorted_counter_dict(replace_gate_contract_focus_counts),
-            "exact_order_cash_runtime_contract_case_count": int(exact_order_cash_runtime_contract_case_count),
-            "exact_order_cash_runtime_contract_counts": _sorted_counter_dict(exact_order_cash_runtime_contract_counts),
-            "exact_order_cash_runtime_contract_focus_counts": _sorted_counter_dict(
-                exact_order_cash_runtime_contract_focus_counts
-            ),
-            "exact_order_portfolio_runtime_contract_case_count": int(exact_order_portfolio_runtime_contract_case_count),
-            "exact_order_portfolio_runtime_contract_counts": _sorted_counter_dict(
-                exact_order_portfolio_runtime_contract_counts
-            ),
-            "exact_order_portfolio_runtime_contract_focus_counts": _sorted_counter_dict(
-                exact_order_portfolio_runtime_contract_focus_counts
-            ),
-            "exact_order_execution_runtime_contract_case_count": int(exact_order_execution_runtime_contract_case_count),
-            "exact_order_execution_runtime_contract_counts": _sorted_counter_dict(
-                exact_order_execution_runtime_contract_counts
-            ),
-            "exact_order_execution_runtime_contract_focus_counts": _sorted_counter_dict(
-                exact_order_execution_runtime_contract_focus_counts
-            ),
-            "exact_order_bridge_contract_case_count": int(exact_order_bridge_contract_case_count),
-            "exact_order_bridge_contract_counts": _sorted_counter_dict(exact_order_bridge_contract_counts),
-            "exact_order_bridge_contract_focus_counts": _sorted_counter_dict(
-                exact_order_bridge_contract_focus_counts
-            ),
-            "exact_order_multi_order_contract_case_count": int(exact_order_multi_order_contract_case_count),
-            "exact_order_multi_order_contract_counts": _sorted_counter_dict(exact_order_multi_order_contract_counts),
-            "exact_order_multi_order_contract_focus_counts": _sorted_counter_dict(
-                exact_order_multi_order_contract_focus_counts
-            ),
-            "coverage_counts": {
-                axis: _sorted_counter_dict(coverage_counts[axis])
-                for axis in COVERAGE_AXES
-            },
-            "unsupported_section_counts": _sorted_counter_dict(unsupported_section_counts),
-        },
+        "summary": summary,
+        "gate_assessment": gate_assessment,
         "cases": case_rows,
     }
 
@@ -11724,6 +11731,239 @@ def _build_suite_unexpected_bug_checks(shadow_diff: Mapping[str, Any] | None) ->
                 }
             )
     return bug_checks
+
+
+def _build_gate_blocker(*, reason_code: str, summary: str) -> dict[str, str]:
+    return {
+        "reason_code": reason_code,
+        "summary": summary,
+    }
+
+
+def _build_gate_entry(
+    *,
+    status: str,
+    summary: str,
+    blocking_reasons: Sequence[Mapping[str, Any]],
+    evidence: Mapping[str, Any],
+) -> dict[str, Any]:
+    return {
+        "status": status,
+        "summary": summary,
+        "blocking_reasons": [_to_jsonable(reason) for reason in blocking_reasons],
+        "evidence": _to_jsonable(dict(evidence)),
+    }
+
+
+def _build_shadow_gate_assessment(
+    *,
+    engine_mode: str,
+    case_ids: Sequence[str],
+    summary: Mapping[str, Any],
+) -> dict[str, Any]:
+    full_suite_case_ids = list(list_shadow_case_ids())
+    full_suite_case_id_set = set(full_suite_case_ids)
+    selected_case_id_set = {str(case_id) for case_id in case_ids}
+    full_suite_case_count = len(full_suite_case_ids)
+    selected_case_count = len(case_ids)
+    full_suite_selected = (
+        selected_case_count == full_suite_case_count
+        and selected_case_id_set == full_suite_case_id_set
+    )
+    common_context = {
+        "engine_mode": engine_mode,
+        "selected_case_count": int(selected_case_count),
+        "full_suite_case_count": int(full_suite_case_count),
+        "full_suite_selected": bool(full_suite_selected),
+    }
+
+    if engine_mode != "v2_shadow" or not full_suite_selected:
+        blockers: list[dict[str, str]] = []
+        if engine_mode != "v2_shadow":
+            blockers.append(
+                _build_gate_blocker(
+                    reason_code="shadow_diff_required",
+                    summary=(
+                        "Gate maturity is only evaluated on `v2_shadow` comparison runs, because formal `v1` "
+                        "or standalone `v2` runs do not carry fixed-slice diff evidence."
+                    ),
+                )
+            )
+        if not full_suite_selected:
+            blockers.append(
+                _build_gate_blocker(
+                    reason_code="full_suite_required",
+                    summary=(
+                        f"Gate maturity is only evaluated on the full 117-case fixed shadow suite, but the "
+                        f"current selection only covers {selected_case_count} cases."
+                    ),
+                )
+            )
+        shared_summary = (
+            "Formal gate maturity is not evaluated on this run because it is not a full-suite `v2_shadow` "
+            "comparison."
+        )
+        entry = _build_gate_entry(
+            status="not_evaluated",
+            summary=shared_summary,
+            blocking_reasons=blockers,
+            evidence=common_context,
+        )
+        return {
+            **common_context,
+            "evaluation_scope": "not_evaluated",
+            "stage": "not_evaluated",
+            "replace_gate": entry,
+            "adapter_gate": entry,
+            "rollout_gate": entry,
+        }
+
+    replace_gate_blockers: list[dict[str, str]] = []
+    if int(summary.get("unexpected_diff_total", 0)) != 0:
+        replace_gate_blockers.append(
+            _build_gate_blocker(
+                reason_code="unexpected_diff_detected",
+                summary=(
+                    "Fixed shadow still reports unexpected diffs, so the top-level replace-gate boundary cannot "
+                    "be treated as closed."
+                ),
+            )
+        )
+    if int(summary.get("replace_gate_contract_case_count", 0)) != full_suite_case_count:
+        replace_gate_blockers.append(
+            _build_gate_blocker(
+                reason_code="replace_gate_contract_incomplete",
+                summary=(
+                    "The machine-readable replace-gate contract does not yet cover the full fixed shadow suite."
+                ),
+            )
+        )
+    comparison_status_counts = summary.get("comparison_status_counts", {})
+    if comparison_status_counts != {"verified": full_suite_case_count}:
+        replace_gate_blockers.append(
+            _build_gate_blocker(
+                reason_code="comparison_status_not_all_verified",
+                summary=(
+                    "Not every fixed shadow case is currently in the verified state, so replace-gate closure is "
+                    "not yet stable."
+                ),
+            )
+        )
+    replace_gate_status = "ready" if not replace_gate_blockers else "not_ready"
+    replace_gate = _build_gate_entry(
+        status=replace_gate_status,
+        summary=(
+            "The fixed shadow suite is ready as a top-level replace-gate diagnostics boundary: all 117 cases are "
+            "covered by `replace_gate_contract` and the suite currently reports zero unexpected diffs."
+            if replace_gate_status == "ready"
+            else "The fixed shadow suite is not yet stable enough to be treated as a closed replace-gate boundary."
+        ),
+        blocking_reasons=replace_gate_blockers,
+        evidence={
+            **common_context,
+            "selector": "replace_gate_contract",
+            "replace_gate_contract_case_count": int(summary.get("replace_gate_contract_case_count", 0)),
+            "replace_gate_contract_counts": summary.get("replace_gate_contract_counts", {}),
+            "replace_gate_contract_focus_counts": summary.get("replace_gate_contract_focus_counts", {}),
+            "unexpected_diff_total": int(summary.get("unexpected_diff_total", 0)),
+        },
+    )
+
+    adapter_gate = _build_gate_entry(
+        status="not_ready",
+        summary=(
+            "Adapter gate remains closed: replace-gate diagnostics are mature enough to explain fixed-slice risk, "
+            "but V2 is not yet frozen as a broader adapter-facing runtime boundary."
+        ),
+        blocking_reasons=[
+            *(
+                [
+                    _build_gate_blocker(
+                        reason_code="replace_gate_not_ready",
+                        summary=(
+                            "Adapter gate cannot open before the fixed shadow replace-gate boundary itself is stable."
+                        ),
+                    )
+                ]
+                if replace_gate_status != "ready"
+                else []
+            ),
+            _build_gate_blocker(
+                reason_code="fixed_shadow_only",
+                summary=(
+                    "Current evidence is still a repo-local fixed-slice shadow surface, not a broader "
+                    "adapter-consumer runtime contract."
+                ),
+            ),
+            _build_gate_blocker(
+                reason_code="suite_wide_ledger_cash_parity_deferred",
+                summary=(
+                    "Suite-wide `ledger.cash` parity is still explicitly deferred, so adapter consumers cannot "
+                    "yet treat intermediate ledger rows as globally closed."
+                ),
+            ),
+            _build_gate_blocker(
+                reason_code="cli_only_boundary",
+                summary=(
+                    "The current consumption boundary remains repo-local CLI-only `v2_shadow`, not a broader "
+                    "adapter contract for main-project callers."
+                ),
+            ),
+        ],
+        evidence={
+            **common_context,
+            "depends_on": "replace_gate",
+            "runtime_contract_case_count": int(summary.get("runtime_contract_case_count", 0)),
+            "replace_gate_contract_case_count": int(summary.get("replace_gate_contract_case_count", 0)),
+            "shadow_entry_boundary": "repo_local_cli_only",
+        },
+    )
+
+    rollout_gate = _build_gate_entry(
+        status="not_ready",
+        summary=(
+            "Rollout gate remains closed: V2 is still a mature diagnostics line, not a default replacement for "
+            "the V1 main chain."
+        ),
+        blocking_reasons=[
+            _build_gate_blocker(
+                reason_code="adapter_gate_not_ready",
+                summary="Rollout gate stays closed until adapter gate opens.",
+            ),
+            _build_gate_blocker(
+                reason_code="production_runtime_surfaces_unclosed",
+                summary=(
+                    "Margin/short/borrow/house-rule, corporate-action/calendar, and broader production IO "
+                    "boundaries are not yet frozen into a rollout contract."
+                ),
+            ),
+            _build_gate_blocker(
+                reason_code="default_entrypoint_not_open",
+                summary=(
+                    "V2 is still not approved to replace V1 default entry points or the main-project runtime chain."
+                ),
+            ),
+        ],
+        evidence={
+            **common_context,
+            "depends_on": "adapter_gate",
+            "adapter_gate_status": adapter_gate["status"],
+            "replace_gate_status": replace_gate["status"],
+        },
+    )
+
+    return {
+        **common_context,
+        "evaluation_scope": "full_suite_v2_shadow",
+        "stage": (
+            "replace_gate_ready_adapter_gate_closed"
+            if replace_gate_status == "ready"
+            else "replace_gate_not_ready"
+        ),
+        "replace_gate": replace_gate,
+        "adapter_gate": adapter_gate,
+        "rollout_gate": rollout_gate,
+    }
 
 
 def _build_intentional_divergence_explanation(

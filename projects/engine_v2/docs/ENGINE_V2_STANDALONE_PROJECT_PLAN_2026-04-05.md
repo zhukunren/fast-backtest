@@ -5738,3 +5738,31 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `replace_gate_contract_counts = { benign_parity: 52, divergence_only: 43, divergence_then_convergence: 22 }`
     - 全量 `117-case` `main(["--case", "all", "--engine", "v2_shadow"])` harness summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`replace_gate_contract_case_count = 117`
 - 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能依赖 `all + runtime_contract + raw suite counters` 人工拼接，而是能直接 machine-readably 判断：当前 fixed shadow suite 本身是否已经构成独立的 top-level replace-gate boundary。
+
+### 2026-04-22 - adapter-gate / rollout-gate boundary freeze
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_ADAPTER_ROLLOUT_GATE_PLAN_2026-04-22.md` 执行，不新增 case，也不改 runtime / bridge 语义；目标是在 `replace_gate_contract` 已闭环之后，正式拆开 `replace_gate` / `adapter_gate` / `rollout_gate` 三层边界，并把当前阶段判断落成 machine-readable manifest contract。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `shadow_suite_manifest.json` 新增 top-level `gate_assessment`
+    - `gate_assessment` 现显式冻结：
+      - `replace_gate.status / summary / blocking_reasons / evidence`
+      - `adapter_gate.status / summary / blocking_reasons / evidence`
+      - `rollout_gate.status / summary / blocking_reasons / evidence`
+    - gate judgment 现只在 full-suite `engine_mode = v2_shadow` 时正式评估；partial selector 或 `v1 / v2` run 会显式标成 `not_evaluated`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 full-suite gate assessment contract assertions
+    - 新增 partial selector 与 non-shadow mode 的 `not_evaluated` assertions
+- 本轮为什么说明“现有边界本身就不对”：
+  - `replace_gate_contract` 回答的是 fixed shadow diagnostics boundary 是否闭环，不是 adapter-facing boundary 是否闭环
+  - 如果没有把 `adapter_gate` 与 `rollout_gate` 单独冻结出来，调用方就会把“117-case replace-gate 已闭环”误判成“已经接近主项目接入或 V1 cutover”
+  - 因而当前真正缺的不是更多 case，而是把“诊断器已成熟”和“接入 / rollout 仍未打开”这两层 maturity judgment 拆开
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`4 passed`）
+  - targeted `test_cli_shadow` -> 仍因 Windows `tmp_path` 基础目录权限触发 `PermissionError [WinError 5]`
+  - direct harness -> 通过，已覆盖：
+    - full-suite `run_shadow_suite(engine_mode="v2_shadow")` -> `case_count = 117`、`stage = replace_gate_ready_adapter_gate_closed`、`replace_gate = ready`、`adapter_gate = not_ready`、`rollout_gate = not_ready`、`unexpected_diff_total = 0`
+    - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.blocking_reasons = [shadow_diff_required, full_suite_required]`
+    - `main(["--case", "legacy_next_open_hold", "--engine", "v2"])` -> `evaluation_scope = not_evaluated`、`replace_gate.blocking_reasons = [shadow_diff_required, full_suite_required]`
+- 本轮完成后，replace-gate 已不再只是“当前 fixed shadow suite 自身是否闭环”的 machine-readable boundary，`shadow_suite_manifest.json` 也开始直接回答：当前这条线虽然已 `replace_gate = ready`，但仍然 `adapter_gate = not_ready`、`rollout_gate = not_ready`。

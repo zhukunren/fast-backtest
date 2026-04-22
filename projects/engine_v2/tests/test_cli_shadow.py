@@ -885,6 +885,23 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert manifest["summary"]["bridge_gap_reason_counts"] == {}
     assert manifest["summary"]["unexpected_diff_total"] == 0
     assert manifest["summary"]["unexpected_diff_case_count"] == 0
+    assert manifest["gate_assessment"]["evaluation_scope"] == "full_suite_v2_shadow"
+    assert manifest["gate_assessment"]["stage"] == "replace_gate_ready_adapter_gate_closed"
+    assert manifest["gate_assessment"]["replace_gate"]["status"] == "ready"
+    assert manifest["gate_assessment"]["replace_gate"]["blocking_reasons"] == []
+    assert manifest["gate_assessment"]["replace_gate"]["evidence"]["replace_gate_contract_case_count"] == 117
+    assert manifest["gate_assessment"]["adapter_gate"]["status"] == "not_ready"
+    assert [reason["reason_code"] for reason in manifest["gate_assessment"]["adapter_gate"]["blocking_reasons"]] == [
+        "fixed_shadow_only",
+        "suite_wide_ledger_cash_parity_deferred",
+        "cli_only_boundary",
+    ]
+    assert manifest["gate_assessment"]["rollout_gate"]["status"] == "not_ready"
+    assert [reason["reason_code"] for reason in manifest["gate_assessment"]["rollout_gate"]["blocking_reasons"]] == [
+        "adapter_gate_not_ready",
+        "production_runtime_surfaces_unclosed",
+        "default_entrypoint_not_open",
+    ]
     assert manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert manifest["summary"]["cash_runtime_contract_counts"] == {
         "benign_parity": 3,
@@ -7434,6 +7451,8 @@ def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:
     assert suite_manifest_v1["summary"]["case_status_counts"] == {"v1_formal_only": 1}
     assert suite_manifest_v1["summary"]["comparison_status_counts"] == {"not_run": 1}
     assert suite_manifest_v1["summary"]["intentional_divergence_status_counts"] == {"not_applicable": 1}
+    assert suite_manifest_v1["gate_assessment"]["evaluation_scope"] == "not_evaluated"
+    assert suite_manifest_v1["gate_assessment"]["replace_gate"]["status"] == "not_evaluated"
     assert suite_manifest_v1["cases"][0]["artifacts"]["v1_result"] == "legacy_next_open_hold/v1_result.json"
     assert suite_manifest_v1["cases"][0]["artifacts"]["v2_result"] is None
     assert suite_manifest_v1["cases"][0]["artifacts"]["shadow_diff"] is None
@@ -7458,6 +7477,8 @@ def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:
     assert suite_manifest_v2["selected_case_ids"] == ["legacy_next_open_hold"]
     assert suite_manifest_v2["summary"]["case_status_counts"] == {"v2_only": 1}
     assert suite_manifest_v2["summary"]["comparison_status_counts"] == {"not_run": 1}
+    assert suite_manifest_v2["gate_assessment"]["evaluation_scope"] == "not_evaluated"
+    assert suite_manifest_v2["gate_assessment"]["replace_gate"]["status"] == "not_evaluated"
     assert suite_manifest_v2["cases"][0]["artifacts"]["v1_result"] is None
     assert suite_manifest_v2["cases"][0]["artifacts"]["v2_result"] == "legacy_next_open_hold/v2_result.json"
     assert suite_manifest_v2["cases"][0]["case_status"] == "v2_only"
@@ -7509,6 +7530,8 @@ def test_cli_selector_supports_cash_runtime_contract_group(tmp_path) -> None:
         "legacy_next_open_trade_function_exact_order_settlement_lag_two_day_carry_divergence",
     ]
     assert suite_manifest["summary"]["case_count"] == 25
+    assert suite_manifest["gate_assessment"]["evaluation_scope"] == "not_evaluated"
+    assert suite_manifest["gate_assessment"]["replace_gate"]["status"] == "not_evaluated"
     assert suite_manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert suite_manifest["summary"]["cash_runtime_contract_counts"] == {
         "benign_parity": 3,
