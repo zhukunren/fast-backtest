@@ -5799,3 +5799,32 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `rollout_gate.readiness_items = [(adapter_gate_open, blocked), (production_runtime_surfaces_closed, blocked), (default_entrypoint_cutover_approved, blocked)]`
     - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
 - 本轮完成后，`gate_assessment` 已不再只能回答“为什么现在不开 gate”，也开始能 machine-readably 回答“当前 gate 到底卡在哪些 checklist item 上、哪些 prerequisite 已经完成”。
+
+### 2026-04-22 - non-CLI adapter contract checklist split
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_NON_CLI_ADAPTER_CONTRACT_PLAN_2026-04-22.md` 执行，不新增 case，也不改 runtime / bridge 语义；目标是在 gate checklist 已落地之后，继续把 `adapter_gate` 中过粗的 `non_cli_adapter_contract_frozen` 拆成更细的 machine-readable adapter contract checklist。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `gate_assessment.adapter_gate.readiness_items` 不再把 non-CLI adapter gap 压成单一 `non_cli_adapter_contract_frozen`
+    - 当前已拆成 4 条 blocked item：
+      - `adapter_input_contract_frozen`
+      - `adapter_output_contract_frozen`
+      - `adapter_consumer_boundary_frozen`
+      - `adapter_invocation_ownership_frozen`
+    - `blocking_reasons` 与 gate 顶层结论保持不变，仍冻结为 `adapter_gate = not_ready`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - full-suite `gate_assessment.adapter_gate.readiness_items` 断言已同步改成 7 项 checklist
+    - `not_evaluated` contract 继续保持稳定
+- 本轮为什么说明“现有边界本身就不对”：
+  - `non_cli_adapter_contract_frozen` 把输入 contract、输出 contract、消费边界与调用 ownership 四层不同问题混成了一个 blocked item
+  - 这样会让 manifest 无法表达“具体推进的是哪一层 contract”，也让后续主线继续只能靠长文猜
+  - 因而当前要修正的不是 V2 功能面，而是 adapter-gate 对 contract gap 的建模方式本身过粗
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`4 passed`）
+  - direct harness -> 通过，已覆盖：
+    - full-suite `run_shadow_suite(engine_mode="v2_shadow")` -> `case_count = 117`、`unexpected_diff_total = 0`、`stage = replace_gate_ready_adapter_gate_closed`
+    - `adapter_gate.readiness_items = [(replace_gate_boundary_closed, ready), (fixed_shadow_only_boundary_lifted, blocked), (suite_wide_ledger_cash_policy_decided, deferred), (adapter_input_contract_frozen, blocked), (adapter_output_contract_frozen, blocked), (adapter_consumer_boundary_frozen, blocked), (adapter_invocation_ownership_frozen, blocked)]`
+    - `rollout_gate.readiness_items = [(adapter_gate_open, blocked), (production_runtime_surfaces_closed, blocked), (default_entrypoint_cutover_approved, blocked)]`
+    - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
+- 本轮完成后，`adapter_gate` 仍不会被误读成已打开，但“non-CLI adapter 还没冻结”这件事也不再是一个无法跟踪的大 blocker，而会被拆成四条独立 contract gap，便于后续主线逐项冻结。

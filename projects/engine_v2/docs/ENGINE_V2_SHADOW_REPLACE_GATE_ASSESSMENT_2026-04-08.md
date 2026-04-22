@@ -472,3 +472,5 @@
 补充为 machine-readable 的说法就是：full-suite `v2_shadow` 当前已冻结 `replace_gate = ready`，但 `adapter_gate = not_ready`、`rollout_gate = not_ready`；因此 `replace_gate_contract` 顶层闭环不再会被误读成已可接主项目或可直接替换 V1 默认主链。
 
 再往前推进一层，当前 `gate_assessment` 也已不再只给出 blocker 文案：`adapter_gate.readiness_items` / `rollout_gate.readiness_items` 现在会把“已完成 prerequisite”“仍 blocked 的 gap”“明确 deferred 的项”拆开，因此后续 gate-focused 主线也可以直接围绕 checklist item 收口，而不再只能读长文判断该先做什么。
+
+最新一轮又进一步把原先过粗的 `non_cli_adapter_contract_frozen` 拆成 `adapter_input_contract_frozen` / `adapter_output_contract_frozen` / `adapter_consumer_boundary_frozen` / `adapter_invocation_ownership_frozen` 四个 machine-readable item。这样 current state 依然明确是 `adapter_gate = not_ready`，但“不 ready 的原因”已经不再被压成一个不可分辨的大 blocker，而是被拆回输入、输出、消费边界与调用 ownership 四层 contract gap。

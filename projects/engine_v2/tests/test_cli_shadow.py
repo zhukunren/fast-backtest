@@ -906,12 +906,18 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "replace_gate_boundary_closed",
         "fixed_shadow_only_boundary_lifted",
         "suite_wide_ledger_cash_policy_decided",
-        "non_cli_adapter_contract_frozen",
+        "adapter_input_contract_frozen",
+        "adapter_output_contract_frozen",
+        "adapter_consumer_boundary_frozen",
+        "adapter_invocation_ownership_frozen",
     ]
     assert [item["status"] for item in manifest["gate_assessment"]["adapter_gate"]["readiness_items"]] == [
         "ready",
         "blocked",
         "deferred",
+        "blocked",
+        "blocked",
+        "blocked",
         "blocked",
     ]
     assert manifest["gate_assessment"]["rollout_gate"]["status"] == "not_ready"

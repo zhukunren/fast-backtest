@@ -11989,15 +11989,51 @@ def _build_shadow_gate_assessment(
                 },
             ),
             _build_gate_check_item(
-                item_id="non_cli_adapter_contract_frozen",
+                item_id="adapter_input_contract_frozen",
                 status="blocked",
                 summary=(
-                    "The current consumer boundary is still CLI-only `v2_shadow`; a broader non-CLI adapter "
-                    "contract has not been frozen yet."
+                    "No non-CLI adapter input contract has been frozen yet; the current invocation surface is "
+                    "still the repo-local CLI `v2_shadow` argument and selector boundary."
                 ),
                 evidence={
                     "shadow_entry_boundary": "repo_local_cli_only",
-                    "adapter_gate_status": "not_ready",
+                    "current_input_surface": "cli_shadow_selector_args",
+                },
+            ),
+            _build_gate_check_item(
+                item_id="adapter_output_contract_frozen",
+                status="blocked",
+                summary=(
+                    "No non-CLI adapter output contract has been frozen yet; current summaries, manifests, and "
+                    "artifacts are still defined only for the CLI-local diagnostics surface."
+                ),
+                evidence={
+                    "shadow_entry_boundary": "repo_local_cli_only",
+                    "current_output_surface": "cli_shadow_json_artifacts",
+                },
+            ),
+            _build_gate_check_item(
+                item_id="adapter_consumer_boundary_frozen",
+                status="blocked",
+                summary=(
+                    "The current consumer boundary remains repo-local CLI-only `v2_shadow`, so a broader caller "
+                    "surface is still unfrozen."
+                ),
+                evidence={
+                    "shadow_entry_boundary": "repo_local_cli_only",
+                    "current_consumer_boundary": "repo_local_cli_only",
+                },
+            ),
+            _build_gate_check_item(
+                item_id="adapter_invocation_ownership_frozen",
+                status="blocked",
+                summary=(
+                    "Invocation ownership is still CLI-owned: broader runtime-directory ownership, artifact "
+                    "lifecycle, and failure-semantics contracts have not been frozen for non-CLI callers."
+                ),
+                evidence={
+                    "shadow_entry_boundary": "repo_local_cli_only",
+                    "invocation_owner": "cli_local",
                 },
             ),
         ),
