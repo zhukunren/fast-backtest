@@ -5679,3 +5679,33 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `main(["--case", "ledger_runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 35`
     - 全量 `117-case` `main(["--case", "all", "--engine", "v1"])` harness summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`ledger_runtime_contract_case_count = 35`
 - 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能跨 `cash_runtime_contract`、`portfolio_runtime_contract` 与 carry / settlement / funding-chain 多份 local note 人工拼接，而是能直接 machine-readably 判断：broader ledger-runtime family 本身是否已经具备 minimal closure。
+
+### 2026-04-22 - broader runtime contract closure
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_RUNTIME_CONTRACT_CLOSURE_PLAN_2026-04-22.md` 执行，不新增 case，也不改 runtime 语义；目标是把 `ledger_runtime_contract` / `execution_runtime_contract` / `control_runtime_contract` 这三个相邻 broader runtime surface 再向上收口成更高层的 `runtime_contract` machine-readable contract surface。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - 新增 `runtime_contract` selector
+    - `case_manifest.json` 新增 `runtime_contract.kind / focus / summary`
+    - `shadow_suite_manifest.json` 新增：
+      - `summary.runtime_contract_case_count`
+      - `summary.runtime_contract_counts`
+      - `summary.runtime_contract_focus_counts`
+      - `cases[*].runtime_contract`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 representative runtime-contract checks
+    - 更新 suite summary contract
+    - 新增 `runtime_contract` selector smoke
+- 本轮为什么说明“现有边界本身就不对”：
+  - `ledger_runtime_contract`、`execution_runtime_contract` 与 `control_runtime_contract` 虽然都已 machine-readable，但它们回答的是三个相邻子面是否成立，不是更高层 broader runtime family 本身是否已闭环
+  - `exact_order_bridge_contract` 虽然同样重要，但它是 cross-cutting bridge axis，不是与 `ledger / execution / control` 同层的第四块 runtime 子面，不能误并入本轮 union
+  - 当前真正错的不是“case 不够”，而是真正服务 replace-gate 的 broader runtime boundary 还没有被单独冻结出来；同时剩余 6 条 `hold / round_trip / neutral orderbook` base parity case 也不应被硬塞进 runtime blind-spot union
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`4 passed`）
+  - direct validation / selector smoke -> 通过，已覆盖：
+    - non-overlapping union 检查：`ledger_runtime_contract`、`execution_runtime_contract` 与 `control_runtime_contract` 当前 union 无重叠
+    - `main(["--case", "runtime_contract", "--engine", "v1"])` selector smoke -> `case_count = 111`
+    - `runtime_contract_counts = { benign_parity: 46, divergence_only: 43, divergence_then_convergence: 22 }`
+    - 全量 `117-case` `main(["--case", "all", "--engine", "v2_shadow"])` harness summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`runtime_contract_case_count = 111`
+- 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能跨 `ledger_runtime_contract`、`execution_runtime_contract` 与 `control_runtime_contract` 三份 selector 人工拼接，而是能直接 machine-readably 判断：broader runtime family 本身是否已经具备 minimal closure，而 6 条 baseline parity floor 仍继续保持在 union 外。

@@ -54,6 +54,7 @@ SHADOW_CASE_SELECTORS = (
     "ledger_runtime_contract",
     "execution_runtime_contract",
     "control_runtime_contract",
+    "runtime_contract",
     "exact_order_cash_runtime_contract",
     "exact_order_portfolio_runtime_contract",
     "exact_order_execution_runtime_contract",
@@ -1048,6 +1049,45 @@ def _build_case_control_runtime_contract_manifest(case: ShadowCase) -> dict[str,
     }
 
 
+def _case_belongs_to_runtime_contract(case: ShadowCase) -> bool:
+    return (
+        _case_belongs_to_ledger_runtime_contract(case)
+        or _case_belongs_to_execution_runtime_contract(case)
+        or _case_belongs_to_control_runtime_contract(case)
+    )
+
+
+def _build_case_runtime_contract_manifest(case: ShadowCase) -> dict[str, Any]:
+    applicable_contracts = [
+        ("ledger_runtime_contract", _build_case_ledger_runtime_contract_manifest(case)),
+        ("execution_runtime_contract", _build_case_execution_runtime_contract_manifest(case)),
+        ("control_runtime_contract", _build_case_control_runtime_contract_manifest(case)),
+    ]
+    resolved_contracts = [
+        (contract_name, manifest)
+        for contract_name, manifest in applicable_contracts
+        if manifest["kind"] != "not_applicable"
+    ]
+    if len(resolved_contracts) > 1:
+        overlapping_contracts = ", ".join(contract_name for contract_name, _ in resolved_contracts)
+        raise ValueError(
+            f"Shadow case {case.case_id} unexpectedly belongs to multiple broader runtime contracts "
+            f"while building runtime_contract: {overlapping_contracts}."
+        )
+    if resolved_contracts:
+        _, manifest = resolved_contracts[0]
+        return {
+            "kind": manifest["kind"],
+            "focus": manifest["focus"],
+            "summary": manifest["summary"],
+        }
+    return {
+        "kind": "not_applicable",
+        "focus": "not_applicable",
+        "summary": "This case is outside the current broader runtime contract closure family.",
+    }
+
+
 def _case_belongs_to_exact_order_cash_runtime_contract(case: ShadowCase) -> bool:
     return case.case_id in EXACT_ORDER_CASH_RUNTIME_CONTRACT_BY_CASE_ID
 
@@ -1199,6 +1239,12 @@ def _resolve_shadow_case_selector(
             for case_id in sorted(registry, key=str.casefold)
             if _case_belongs_to_control_runtime_contract(registry[case_id])
         )
+    if normalized == "runtime_contract":
+        return tuple(
+            case_id
+            for case_id in sorted(registry, key=str.casefold)
+            if _case_belongs_to_runtime_contract(registry[case_id])
+        )
     if normalized == "exact_order_cash_runtime_contract":
         return tuple(
             case_id
@@ -1327,7 +1373,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=(
             "Shadow case id, or selector: 'all', 'cash_runtime_contract', "
             "'portfolio_runtime_contract', 'ledger_runtime_contract', 'execution_runtime_contract', "
-            "'control_runtime_contract', "
+            "'control_runtime_contract', 'runtime_contract', "
             "'exact_order_cash_runtime_contract', "
             "'exact_order_portfolio_runtime_contract', 'exact_order_execution_runtime_contract', "
             "'exact_order_bridge_contract', "
@@ -9313,6 +9359,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "ledger_runtime_contract": _build_case_ledger_runtime_contract_manifest(case),
         "execution_runtime_contract": _build_case_execution_runtime_contract_manifest(case),
         "control_runtime_contract": _build_case_control_runtime_contract_manifest(case),
+        "runtime_contract": _build_case_runtime_contract_manifest(case),
         "exact_order_cash_runtime_contract": _build_case_exact_order_cash_runtime_contract_manifest(case),
         "exact_order_portfolio_runtime_contract": _build_case_exact_order_portfolio_runtime_contract_manifest(case),
         "exact_order_execution_runtime_contract": _build_case_exact_order_execution_runtime_contract_manifest(case),
@@ -11278,6 +11325,9 @@ def _build_shadow_suite_manifest(
     control_runtime_contract_counts: Counter[str] = Counter()
     control_runtime_contract_focus_counts: Counter[str] = Counter()
     control_runtime_contract_case_count = 0
+    runtime_contract_counts: Counter[str] = Counter()
+    runtime_contract_focus_counts: Counter[str] = Counter()
+    runtime_contract_case_count = 0
     exact_order_cash_runtime_contract_counts: Counter[str] = Counter()
     exact_order_cash_runtime_contract_focus_counts: Counter[str] = Counter()
     exact_order_cash_runtime_contract_case_count = 0
@@ -11305,6 +11355,7 @@ def _build_shadow_suite_manifest(
         ledger_runtime_contract = _build_case_ledger_runtime_contract_manifest(case)
         execution_runtime_contract = _build_case_execution_runtime_contract_manifest(case)
         control_runtime_contract = _build_case_control_runtime_contract_manifest(case)
+        runtime_contract = _build_case_runtime_contract_manifest(case)
         exact_order_cash_runtime_contract = _build_case_exact_order_cash_runtime_contract_manifest(case)
         exact_order_portfolio_runtime_contract = _build_case_exact_order_portfolio_runtime_contract_manifest(case)
         exact_order_execution_runtime_contract = _build_case_exact_order_execution_runtime_contract_manifest(case)
@@ -11344,6 +11395,10 @@ def _build_shadow_suite_manifest(
             control_runtime_contract_case_count += 1
             control_runtime_contract_counts[str(control_runtime_contract["kind"])] += 1
             control_runtime_contract_focus_counts[str(control_runtime_contract["focus"])] += 1
+        if runtime_contract["kind"] != "not_applicable":
+            runtime_contract_case_count += 1
+            runtime_contract_counts[str(runtime_contract["kind"])] += 1
+            runtime_contract_focus_counts[str(runtime_contract["focus"])] += 1
         if exact_order_cash_runtime_contract["kind"] != "not_applicable":
             exact_order_cash_runtime_contract_case_count += 1
             exact_order_cash_runtime_contract_counts[str(exact_order_cash_runtime_contract["kind"])] += 1
@@ -11406,6 +11461,7 @@ def _build_shadow_suite_manifest(
                 "ledger_runtime_contract": ledger_runtime_contract,
                 "execution_runtime_contract": execution_runtime_contract,
                 "control_runtime_contract": control_runtime_contract,
+                "runtime_contract": runtime_contract,
                 "exact_order_cash_runtime_contract": exact_order_cash_runtime_contract,
                 "exact_order_portfolio_runtime_contract": exact_order_portfolio_runtime_contract,
                 "exact_order_execution_runtime_contract": exact_order_execution_runtime_contract,
@@ -11476,6 +11532,9 @@ def _build_shadow_suite_manifest(
             "control_runtime_contract_focus_counts": _sorted_counter_dict(
                 control_runtime_contract_focus_counts
             ),
+            "runtime_contract_case_count": int(runtime_contract_case_count),
+            "runtime_contract_counts": _sorted_counter_dict(runtime_contract_counts),
+            "runtime_contract_focus_counts": _sorted_counter_dict(runtime_contract_focus_counts),
             "exact_order_cash_runtime_contract_case_count": int(exact_order_cash_runtime_contract_case_count),
             "exact_order_cash_runtime_contract_counts": _sorted_counter_dict(exact_order_cash_runtime_contract_counts),
             "exact_order_cash_runtime_contract_focus_counts": _sorted_counter_dict(
