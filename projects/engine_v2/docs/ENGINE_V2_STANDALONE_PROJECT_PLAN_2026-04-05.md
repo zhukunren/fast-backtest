@@ -5709,3 +5709,32 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `runtime_contract_counts = { benign_parity: 46, divergence_only: 43, divergence_then_convergence: 22 }`
     - 全量 `117-case` `main(["--case", "all", "--engine", "v2_shadow"])` harness summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`runtime_contract_case_count = 111`
 - 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能跨 `ledger_runtime_contract`、`execution_runtime_contract` 与 `control_runtime_contract` 三份 selector 人工拼接，而是能直接 machine-readably 判断：broader runtime family 本身是否已经具备 minimal closure，而 6 条 baseline parity floor 仍继续保持在 union 外。
+
+### 2026-04-22 - top-level replace-gate contract closure
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_REPLACE_GATE_CONTRACT_CLOSURE_PLAN_2026-04-22.md` 执行，不新增 case，也不改 runtime / bridge 语义；目标是把 `runtime_contract` 的 `111` 条 broader runtime cases 与 `6` 条 baseline parity floor 再向上收口成更高层的 `replace_gate_contract` machine-readable contract surface。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - 新增 `replace_gate_contract` selector
+    - `case_manifest.json` 新增 `replace_gate_contract.kind / focus / summary`
+    - `shadow_suite_manifest.json` 新增：
+      - `summary.replace_gate_contract_case_count`
+      - `summary.replace_gate_contract_counts`
+      - `summary.replace_gate_contract_focus_counts`
+      - `cases[*].replace_gate_contract`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 representative replace-gate contract checks
+    - 更新 suite summary contract
+    - 新增 `replace_gate_contract` selector smoke
+- 本轮为什么说明“现有边界本身就不对”：
+  - `all` 虽然能运行全部 case，但它只是 CLI convenience selector，不是 machine-readable contract surface
+  - `runtime_contract` 虽然已回答 `111` 条 broader runtime family 是否闭环，但它有意把 6 条 baseline parity floor 留在 union 外，因此仍不能代表顶层 replace-gate 总体
+  - 当前真正缺的不是更多 case，而是把“111 条 runtime family + 6 条 baseline parity floor”这条顶层 fixed-shadow replace-gate boundary 单独冻结出来
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`4 passed`）
+  - direct validation / selector smoke -> 通过，已覆盖：
+    - `main(["--case", "replace_gate_contract", "--engine", "v1"])` selector smoke -> `case_count = 117`
+    - `replace_gate_contract_counts = { benign_parity: 52, divergence_only: 43, divergence_then_convergence: 22 }`
+    - 全量 `117-case` `main(["--case", "all", "--engine", "v2_shadow"])` harness summary 验证：`expected_parity = 52`、`intentional_divergence = 65`、`unexpected_diff_total = 0`、`replace_gate_contract_case_count = 117`
+- 本轮完成后，fixed shadow 的 case 总数仍保持 `117` 不变，但 replace-gate 将不再只能依赖 `all + runtime_contract + raw suite counters` 人工拼接，而是能直接 machine-readably 判断：当前 fixed shadow suite 本身是否已经构成独立的 top-level replace-gate boundary。

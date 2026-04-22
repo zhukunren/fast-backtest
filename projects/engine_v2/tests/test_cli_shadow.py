@@ -549,6 +549,58 @@ def test_case_manifest_freezes_runtime_contract_family(
 @pytest.mark.parametrize(
     ("case_id", "expected_kind", "expected_focus"),
     (
+        ("legacy_next_open_hold", "benign_parity", "baseline_parity_floor"),
+        (
+            "legacy_next_open_multi_symbol_same_day_proceeds_round_trip_parity",
+            "benign_parity",
+            "same_day_proceeds_reuse",
+        ),
+        (
+            "legacy_next_open_trade_function_limit_ioc_buy_not_marketable_divergence",
+            "divergence_only",
+            "side_specific_limit_marketability",
+        ),
+        (
+            "legacy_next_open_gtc_resting_priority_queue_parity",
+            "benign_parity",
+            "queue_priority_lineage_semantics",
+        ),
+        (
+            "legacy_next_open_multi_symbol_same_day_proceeds_pending_bucket_order_divergence",
+            "divergence_then_convergence",
+            "same_day_proceeds_pending_bucket_order",
+        ),
+        (
+            "legacy_next_open_trade_function_round_trip_parity",
+            "benign_parity",
+            "baseline_parity_floor",
+        ),
+    ),
+)
+def test_case_manifest_freezes_replace_gate_contract_family(
+    tmp_path,
+    case_id: str,
+    expected_kind: str,
+    expected_focus: str,
+) -> None:
+    artifacts = run_shadow_case(
+        case_id=case_id,
+        engine_mode="v2_shadow",
+        output_root=tmp_path,
+    )
+
+    manifest = json.loads((artifacts.output_dir / "case_manifest.json").read_text(encoding="utf-8"))
+
+    assert manifest["case_id"] == case_id
+    assert manifest["replace_gate_contract"]["kind"] == expected_kind
+    assert manifest["replace_gate_contract"]["focus"] == expected_focus
+    assert isinstance(manifest["replace_gate_contract"]["summary"], str)
+    assert manifest["replace_gate_contract"]["summary"]
+
+
+@pytest.mark.parametrize(
+    ("case_id", "expected_kind", "expected_focus"),
+    (
         ("legacy_next_open_hold", "not_applicable", "not_applicable"),
         (
             "legacy_next_open_trade_function_exact_order_same_day_proceeds_round_trip_parity",
@@ -948,6 +1000,44 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "terminal_target_precedence": 4,
         "topn_same_day_multi_order_funding_chain": 3,
     }
+    assert manifest["summary"]["replace_gate_contract_case_count"] == 117
+    assert manifest["summary"]["replace_gate_contract_counts"] == {
+        "benign_parity": 52,
+        "divergence_only": 43,
+        "divergence_then_convergence": 22,
+    }
+    assert manifest["summary"]["replace_gate_contract_focus_counts"] == {
+        "baseline_parity_floor": 6,
+        "control_event_acknowledgement": 2,
+        "minimum_order_intent_runtime": 6,
+        "mixed_cancel_terminal_branch": 3,
+        "mixed_lineage_runtime": 4,
+        "open_only_liquidity_guardrail": 12,
+        "post_cancel_target_resolution": 2,
+        "pure_orderbook_price_path": 12,
+        "queue_priority_lineage_semantics": 2,
+        "rank_competition_candidate_filter": 3,
+        "run_end_pending_proceeds_carry": 2,
+        "same_day_cash_chain_partial_fill": 2,
+        "same_day_multi_order_funding_chain": 2,
+        "same_day_proceeds_partial_reuse_mixed_source_reentry": 3,
+        "same_day_proceeds_partial_reuse_settled_cash_precedence": 3,
+        "same_day_proceeds_partial_reuse_settlement_mix": 3,
+        "same_day_proceeds_pending_bucket_order": 3,
+        "same_day_proceeds_reuse": 3,
+        "same_day_proceeds_run_end_carry": 3,
+        "same_day_proceeds_settlement_lag_runtime": 3,
+        "sell_side_position_limit_guardrail": 1,
+        "settlement_lag_two_day_carry": 2,
+        "shared_bar_liquidity_queue": 1,
+        "side_specific_limit_marketability": 10,
+        "stale_lineage_ignore": 3,
+        "terminal_higher_order_multibranch": 6,
+        "terminal_target_boundary": 2,
+        "terminal_target_kind_action_matrix": 6,
+        "terminal_target_precedence": 4,
+        "topn_same_day_multi_order_funding_chain": 3,
+    }
     assert manifest["summary"]["exact_order_cash_runtime_contract_case_count"] == 9
     assert manifest["summary"]["exact_order_cash_runtime_contract_counts"] == {
         "benign_parity": 1,
@@ -1171,6 +1261,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert first_case["control_runtime_contract"]["focus"] == "not_applicable"
     assert first_case["runtime_contract"]["kind"] == "divergence_only"
     assert first_case["runtime_contract"]["focus"] == "pure_orderbook_price_path"
+    assert first_case["replace_gate_contract"]["kind"] == "divergence_only"
+    assert first_case["replace_gate_contract"]["focus"] == "pure_orderbook_price_path"
     assert first_case["exact_order_cash_runtime_contract"]["kind"] == "not_applicable"
     assert first_case["exact_order_cash_runtime_contract"]["focus"] == "not_applicable"
     assert first_case["exact_order_portfolio_runtime_contract"]["kind"] == "not_applicable"
@@ -7644,6 +7736,64 @@ def test_cli_selector_supports_runtime_contract_group(tmp_path) -> None:
         "divergence_then_convergence": 22,
     }
     assert suite_manifest["summary"]["runtime_contract_focus_counts"] == {
+        "control_event_acknowledgement": 2,
+        "minimum_order_intent_runtime": 6,
+        "mixed_cancel_terminal_branch": 3,
+        "mixed_lineage_runtime": 4,
+        "open_only_liquidity_guardrail": 12,
+        "post_cancel_target_resolution": 2,
+        "pure_orderbook_price_path": 12,
+        "queue_priority_lineage_semantics": 2,
+        "rank_competition_candidate_filter": 3,
+        "run_end_pending_proceeds_carry": 2,
+        "same_day_cash_chain_partial_fill": 2,
+        "same_day_multi_order_funding_chain": 2,
+        "same_day_proceeds_partial_reuse_mixed_source_reentry": 3,
+        "same_day_proceeds_partial_reuse_settled_cash_precedence": 3,
+        "same_day_proceeds_partial_reuse_settlement_mix": 3,
+        "same_day_proceeds_pending_bucket_order": 3,
+        "same_day_proceeds_reuse": 3,
+        "same_day_proceeds_run_end_carry": 3,
+        "same_day_proceeds_settlement_lag_runtime": 3,
+        "sell_side_position_limit_guardrail": 1,
+        "settlement_lag_two_day_carry": 2,
+        "shared_bar_liquidity_queue": 1,
+        "side_specific_limit_marketability": 10,
+        "stale_lineage_ignore": 3,
+        "terminal_higher_order_multibranch": 6,
+        "terminal_target_boundary": 2,
+        "terminal_target_kind_action_matrix": 6,
+        "terminal_target_precedence": 4,
+        "topn_same_day_multi_order_funding_chain": 3,
+    }
+
+
+def test_cli_selector_supports_replace_gate_contract_group(tmp_path) -> None:
+    output_root = tmp_path / "replace_gate_contract_selector"
+
+    exit_code = main(
+        [
+            "--case",
+            "replace_gate_contract",
+            "--engine",
+            "v1",
+            "--output-dir",
+            str(output_root),
+        ]
+    )
+
+    assert exit_code == 0
+    suite_manifest = json.loads((output_root / "shadow_suite_manifest.json").read_text(encoding="utf-8"))
+    assert suite_manifest["selected_case_ids"] == list(list_shadow_case_ids())
+    assert suite_manifest["summary"]["case_count"] == 117
+    assert suite_manifest["summary"]["replace_gate_contract_case_count"] == 117
+    assert suite_manifest["summary"]["replace_gate_contract_counts"] == {
+        "benign_parity": 52,
+        "divergence_only": 43,
+        "divergence_then_convergence": 22,
+    }
+    assert suite_manifest["summary"]["replace_gate_contract_focus_counts"] == {
+        "baseline_parity_floor": 6,
         "control_event_acknowledgement": 2,
         "minimum_order_intent_runtime": 6,
         "mixed_cancel_terminal_branch": 3,

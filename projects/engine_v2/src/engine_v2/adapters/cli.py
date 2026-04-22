@@ -55,11 +55,27 @@ SHADOW_CASE_SELECTORS = (
     "execution_runtime_contract",
     "control_runtime_contract",
     "runtime_contract",
+    "replace_gate_contract",
     "exact_order_cash_runtime_contract",
     "exact_order_portfolio_runtime_contract",
     "exact_order_execution_runtime_contract",
     "exact_order_bridge_contract",
     "exact_order_multi_order_contract",
+)
+BASELINE_PARITY_FLOOR_CASE_IDS = frozenset(
+    {
+        "legacy_next_open_hold",
+        "legacy_next_open_neutral_orderbook_round_trip_parity",
+        "legacy_next_open_round_trip",
+        "legacy_next_open_trade_function_hold_parity",
+        "legacy_next_open_trade_function_neutral_orderbook_round_trip_parity",
+        "legacy_next_open_trade_function_round_trip_parity",
+    }
+)
+BASELINE_PARITY_FLOOR_SUMMARY = (
+    "These six hold/round-trip baseline slices are the fixed shadow sanity floor and remain part of the "
+    "top-level replace-gate contract, even though they are intentionally kept outside the narrower runtime "
+    "blind-spot family."
 )
 CASH_RUNTIME_CONTRACT_BY_SHAPE: dict[str, dict[str, str]] = {
     "run_end_pending_proceeds_carry": {
@@ -1088,6 +1104,33 @@ def _build_case_runtime_contract_manifest(case: ShadowCase) -> dict[str, Any]:
     }
 
 
+def _build_case_replace_gate_contract_manifest(case: ShadowCase) -> dict[str, Any]:
+    runtime_contract = _build_case_runtime_contract_manifest(case)
+    runtime_applicable = runtime_contract["kind"] != "not_applicable"
+    baseline_floor = case.case_id in BASELINE_PARITY_FLOOR_CASE_IDS
+    if runtime_applicable and baseline_floor:
+        raise ValueError(
+            f"Shadow case {case.case_id} unexpectedly belongs to both runtime_contract and "
+            "baseline_parity_floor while building replace_gate_contract."
+        )
+    if runtime_applicable:
+        return {
+            "kind": runtime_contract["kind"],
+            "focus": runtime_contract["focus"],
+            "summary": runtime_contract["summary"],
+        }
+    if baseline_floor:
+        return {
+            "kind": "benign_parity",
+            "focus": "baseline_parity_floor",
+            "summary": BASELINE_PARITY_FLOOR_SUMMARY,
+        }
+    raise ValueError(
+        f"Shadow case {case.case_id} is unexpectedly outside runtime_contract and baseline_parity_floor "
+        "while building replace_gate_contract."
+    )
+
+
 def _case_belongs_to_exact_order_cash_runtime_contract(case: ShadowCase) -> bool:
     return case.case_id in EXACT_ORDER_CASH_RUNTIME_CONTRACT_BY_CASE_ID
 
@@ -1245,6 +1288,8 @@ def _resolve_shadow_case_selector(
             for case_id in sorted(registry, key=str.casefold)
             if _case_belongs_to_runtime_contract(registry[case_id])
         )
+    if normalized == "replace_gate_contract":
+        return tuple(sorted(registry, key=str.casefold))
     if normalized == "exact_order_cash_runtime_contract":
         return tuple(
             case_id
@@ -1373,7 +1418,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=(
             "Shadow case id, or selector: 'all', 'cash_runtime_contract', "
             "'portfolio_runtime_contract', 'ledger_runtime_contract', 'execution_runtime_contract', "
-            "'control_runtime_contract', 'runtime_contract', "
+            "'control_runtime_contract', 'runtime_contract', 'replace_gate_contract', "
             "'exact_order_cash_runtime_contract', "
             "'exact_order_portfolio_runtime_contract', 'exact_order_execution_runtime_contract', "
             "'exact_order_bridge_contract', "
@@ -9360,6 +9405,7 @@ def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path
         "execution_runtime_contract": _build_case_execution_runtime_contract_manifest(case),
         "control_runtime_contract": _build_case_control_runtime_contract_manifest(case),
         "runtime_contract": _build_case_runtime_contract_manifest(case),
+        "replace_gate_contract": _build_case_replace_gate_contract_manifest(case),
         "exact_order_cash_runtime_contract": _build_case_exact_order_cash_runtime_contract_manifest(case),
         "exact_order_portfolio_runtime_contract": _build_case_exact_order_portfolio_runtime_contract_manifest(case),
         "exact_order_execution_runtime_contract": _build_case_exact_order_execution_runtime_contract_manifest(case),
@@ -11328,6 +11374,9 @@ def _build_shadow_suite_manifest(
     runtime_contract_counts: Counter[str] = Counter()
     runtime_contract_focus_counts: Counter[str] = Counter()
     runtime_contract_case_count = 0
+    replace_gate_contract_counts: Counter[str] = Counter()
+    replace_gate_contract_focus_counts: Counter[str] = Counter()
+    replace_gate_contract_case_count = 0
     exact_order_cash_runtime_contract_counts: Counter[str] = Counter()
     exact_order_cash_runtime_contract_focus_counts: Counter[str] = Counter()
     exact_order_cash_runtime_contract_case_count = 0
@@ -11356,6 +11405,7 @@ def _build_shadow_suite_manifest(
         execution_runtime_contract = _build_case_execution_runtime_contract_manifest(case)
         control_runtime_contract = _build_case_control_runtime_contract_manifest(case)
         runtime_contract = _build_case_runtime_contract_manifest(case)
+        replace_gate_contract = _build_case_replace_gate_contract_manifest(case)
         exact_order_cash_runtime_contract = _build_case_exact_order_cash_runtime_contract_manifest(case)
         exact_order_portfolio_runtime_contract = _build_case_exact_order_portfolio_runtime_contract_manifest(case)
         exact_order_execution_runtime_contract = _build_case_exact_order_execution_runtime_contract_manifest(case)
@@ -11399,6 +11449,10 @@ def _build_shadow_suite_manifest(
             runtime_contract_case_count += 1
             runtime_contract_counts[str(runtime_contract["kind"])] += 1
             runtime_contract_focus_counts[str(runtime_contract["focus"])] += 1
+        if replace_gate_contract["kind"] != "not_applicable":
+            replace_gate_contract_case_count += 1
+            replace_gate_contract_counts[str(replace_gate_contract["kind"])] += 1
+            replace_gate_contract_focus_counts[str(replace_gate_contract["focus"])] += 1
         if exact_order_cash_runtime_contract["kind"] != "not_applicable":
             exact_order_cash_runtime_contract_case_count += 1
             exact_order_cash_runtime_contract_counts[str(exact_order_cash_runtime_contract["kind"])] += 1
@@ -11462,6 +11516,7 @@ def _build_shadow_suite_manifest(
                 "execution_runtime_contract": execution_runtime_contract,
                 "control_runtime_contract": control_runtime_contract,
                 "runtime_contract": runtime_contract,
+                "replace_gate_contract": replace_gate_contract,
                 "exact_order_cash_runtime_contract": exact_order_cash_runtime_contract,
                 "exact_order_portfolio_runtime_contract": exact_order_portfolio_runtime_contract,
                 "exact_order_execution_runtime_contract": exact_order_execution_runtime_contract,
@@ -11535,6 +11590,9 @@ def _build_shadow_suite_manifest(
             "runtime_contract_case_count": int(runtime_contract_case_count),
             "runtime_contract_counts": _sorted_counter_dict(runtime_contract_counts),
             "runtime_contract_focus_counts": _sorted_counter_dict(runtime_contract_focus_counts),
+            "replace_gate_contract_case_count": int(replace_gate_contract_case_count),
+            "replace_gate_contract_counts": _sorted_counter_dict(replace_gate_contract_counts),
+            "replace_gate_contract_focus_counts": _sorted_counter_dict(replace_gate_contract_focus_counts),
             "exact_order_cash_runtime_contract_case_count": int(exact_order_cash_runtime_contract_case_count),
             "exact_order_cash_runtime_contract_counts": _sorted_counter_dict(exact_order_cash_runtime_contract_counts),
             "exact_order_cash_runtime_contract_focus_counts": _sorted_counter_dict(
