@@ -327,4 +327,4 @@ python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider
 - [x] Step 2 已完成：`replace_gate_contract` selector 与 case/suite manifest contract 已落地
 - [x] Step 3 已完成：representative replace-gate tests、suite summary contract 与 selector smoke 已固化
 - [x] Step 4 已完成：`py_compile`、docs contracts 与 direct harness 已复核，并已回写文档
-- [ ] Step 5 待执行：仅提交本轮 V2 相关文件
+- [x] Step 5 已完成：已按 `feat(engine_v2): freeze replace gate contract closure`（`35345ab`）单独提交本轮 V2 相关文件
