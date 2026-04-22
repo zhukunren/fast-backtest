@@ -470,3 +470,5 @@
 这是一个“诊断器已成熟、替代品未成熟”的阶段。
 
 补充为 machine-readable 的说法就是：full-suite `v2_shadow` 当前已冻结 `replace_gate = ready`，但 `adapter_gate = not_ready`、`rollout_gate = not_ready`；因此 `replace_gate_contract` 顶层闭环不再会被误读成已可接主项目或可直接替换 V1 默认主链。
+
+再往前推进一层，当前 `gate_assessment` 也已不再只给出 blocker 文案：`adapter_gate.readiness_items` / `rollout_gate.readiness_items` 现在会把“已完成 prerequisite”“仍 blocked 的 gap”“明确 deferred 的项”拆开，因此后续 gate-focused 主线也可以直接围绕 checklist item 收口，而不再只能读长文判断该先做什么。

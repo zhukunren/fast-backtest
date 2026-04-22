@@ -5766,3 +5766,36 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.blocking_reasons = [shadow_diff_required, full_suite_required]`
     - `main(["--case", "legacy_next_open_hold", "--engine", "v2"])` -> `evaluation_scope = not_evaluated`、`replace_gate.blocking_reasons = [shadow_diff_required, full_suite_required]`
 - 本轮完成后，replace-gate 已不再只是“当前 fixed shadow suite 自身是否闭环”的 machine-readable boundary，`shadow_suite_manifest.json` 也开始直接回答：当前这条线虽然已 `replace_gate = ready`，但仍然 `adapter_gate = not_ready`、`rollout_gate = not_ready`。
+
+### 2026-04-22 - adapter-gate checklist freeze
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_ADAPTER_GATE_CHECKLIST_PLAN_2026-04-22.md` 执行，不新增 case，也不改 runtime / bridge 语义；目标是在 gate 分层已经落地之后，继续把 `adapter_gate` / `rollout_gate` 从“只有 blocker 原因”推进到 machine-readable checklist contract。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `gate_assessment.replace_gate` 现补最小 readiness item：`replace_gate_contract_closed`
+    - `gate_assessment.adapter_gate` 现新增 `readiness_items`
+      - `replace_gate_boundary_closed`
+      - `fixed_shadow_only_boundary_lifted`
+      - `suite_wide_ledger_cash_policy_decided`
+      - `non_cli_adapter_contract_frozen`
+    - `gate_assessment.rollout_gate` 现新增 `readiness_items`
+      - `adapter_gate_open`
+      - `production_runtime_surfaces_closed`
+      - `default_entrypoint_cutover_approved`
+    - `not_evaluated` 场景现也会稳定返回空 checklist，而不是让调用方猜测字段是否缺失
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 full-suite checklist item / status assertions
+    - 新增 `not_evaluated` 场景下 empty checklist assertions
+- 本轮为什么说明“现有边界本身还不够对”：
+  - 上一轮虽然已经把 gate 分成 `replace / adapter / rollout` 三层，但 `adapter_gate` 仍只有 blocker，缺少可持续跟踪的 progress 坐标
+  - 如果不把“已完成 prerequisite”“blocked gap”“deferred item”拆开，下一轮仍只能靠长文档推断该优先推进哪一项
+  - 因而当前修正的不是 case 覆盖，而是 gate-progress 表达层级仍然太粗
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`4 passed`）
+  - direct harness -> 通过，已覆盖：
+    - full-suite `run_shadow_suite(engine_mode="v2_shadow")` -> `stage = replace_gate_ready_adapter_gate_closed`
+    - `adapter_gate.readiness_items = [(replace_gate_boundary_closed, ready), (fixed_shadow_only_boundary_lifted, blocked), (suite_wide_ledger_cash_policy_decided, deferred), (non_cli_adapter_contract_frozen, blocked)]`
+    - `rollout_gate.readiness_items = [(adapter_gate_open, blocked), (production_runtime_surfaces_closed, blocked), (default_entrypoint_cutover_approved, blocked)]`
+    - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
+- 本轮完成后，`gate_assessment` 已不再只能回答“为什么现在不开 gate”，也开始能 machine-readably 回答“当前 gate 到底卡在哪些 checklist item 上、哪些 prerequisite 已经完成”。

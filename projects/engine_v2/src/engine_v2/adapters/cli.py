@@ -11746,11 +11746,28 @@ def _build_gate_entry(
     summary: str,
     blocking_reasons: Sequence[Mapping[str, Any]],
     evidence: Mapping[str, Any],
+    readiness_items: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     return {
         "status": status,
         "summary": summary,
         "blocking_reasons": [_to_jsonable(reason) for reason in blocking_reasons],
+        "evidence": _to_jsonable(dict(evidence)),
+        "readiness_items": [_to_jsonable(item) for item in readiness_items],
+    }
+
+
+def _build_gate_check_item(
+    *,
+    item_id: str,
+    status: str,
+    summary: str,
+    evidence: Mapping[str, Any],
+) -> dict[str, Any]:
+    return {
+        "item_id": item_id,
+        "status": status,
+        "summary": summary,
         "evidence": _to_jsonable(dict(evidence)),
     }
 
@@ -11808,6 +11825,7 @@ def _build_shadow_gate_assessment(
             summary=shared_summary,
             blocking_reasons=blockers,
             evidence=common_context,
+            readiness_items=(),
         )
         return {
             **common_context,
@@ -11867,6 +11885,21 @@ def _build_shadow_gate_assessment(
             "replace_gate_contract_focus_counts": summary.get("replace_gate_contract_focus_counts", {}),
             "unexpected_diff_total": int(summary.get("unexpected_diff_total", 0)),
         },
+        readiness_items=(
+            _build_gate_check_item(
+                item_id="replace_gate_contract_closed",
+                status="ready" if replace_gate_status == "ready" else "blocked",
+                summary=(
+                    "The fixed shadow suite itself is frozen as a closed top-level replace-gate boundary."
+                    if replace_gate_status == "ready"
+                    else "The fixed shadow suite is not yet frozen as a closed top-level replace-gate boundary."
+                ),
+                evidence={
+                    "replace_gate_contract_case_count": int(summary.get("replace_gate_contract_case_count", 0)),
+                    "unexpected_diff_total": int(summary.get("unexpected_diff_total", 0)),
+                },
+            ),
+        ),
     )
 
     adapter_gate = _build_gate_entry(
@@ -11917,6 +11950,57 @@ def _build_shadow_gate_assessment(
             "replace_gate_contract_case_count": int(summary.get("replace_gate_contract_case_count", 0)),
             "shadow_entry_boundary": "repo_local_cli_only",
         },
+        readiness_items=(
+            _build_gate_check_item(
+                item_id="replace_gate_boundary_closed",
+                status="ready" if replace_gate_status == "ready" else "blocked",
+                summary=(
+                    "Adapter gate inherits a ready fixed-slice replace-gate boundary as its completed prerequisite."
+                    if replace_gate_status == "ready"
+                    else "Adapter gate still lacks a stable replace-gate prerequisite."
+                ),
+                evidence={
+                    "replace_gate_status": replace_gate_status,
+                    "replace_gate_contract_case_count": int(summary.get("replace_gate_contract_case_count", 0)),
+                },
+            ),
+            _build_gate_check_item(
+                item_id="fixed_shadow_only_boundary_lifted",
+                status="blocked",
+                summary=(
+                    "Current evidence is still limited to the repo-local fixed shadow surface, so adapter-facing "
+                    "runtime maturity has not been lifted beyond fixed-slice diagnostics."
+                ),
+                evidence={
+                    "evaluation_scope": "full_suite_v2_shadow",
+                    "shadow_entry_boundary": "repo_local_cli_only",
+                },
+            ),
+            _build_gate_check_item(
+                item_id="suite_wide_ledger_cash_policy_decided",
+                status="deferred",
+                summary=(
+                    "Suite-wide `ledger.cash` parity is still intentionally deferred, so adapter consumers cannot "
+                    "yet treat intermediate ledger rows as globally closed."
+                ),
+                evidence={
+                    "runtime_contract_case_count": int(summary.get("runtime_contract_case_count", 0)),
+                    "replace_gate_contract_case_count": int(summary.get("replace_gate_contract_case_count", 0)),
+                },
+            ),
+            _build_gate_check_item(
+                item_id="non_cli_adapter_contract_frozen",
+                status="blocked",
+                summary=(
+                    "The current consumer boundary is still CLI-only `v2_shadow`; a broader non-CLI adapter "
+                    "contract has not been frozen yet."
+                ),
+                evidence={
+                    "shadow_entry_boundary": "repo_local_cli_only",
+                    "adapter_gate_status": "not_ready",
+                },
+            ),
+        ),
     )
 
     rollout_gate = _build_gate_entry(
@@ -11950,6 +12034,39 @@ def _build_shadow_gate_assessment(
             "adapter_gate_status": adapter_gate["status"],
             "replace_gate_status": replace_gate["status"],
         },
+        readiness_items=(
+            _build_gate_check_item(
+                item_id="adapter_gate_open",
+                status="blocked",
+                summary="Rollout gate cannot progress until adapter gate opens.",
+                evidence={
+                    "adapter_gate_status": adapter_gate["status"],
+                },
+            ),
+            _build_gate_check_item(
+                item_id="production_runtime_surfaces_closed",
+                status="blocked",
+                summary=(
+                    "Broader production runtime surfaces remain unfrozen, including margin/short/borrow/house-rule "
+                    "and production IO boundaries."
+                ),
+                evidence={
+                    "replace_gate_status": replace_gate["status"],
+                    "adapter_gate_status": adapter_gate["status"],
+                },
+            ),
+            _build_gate_check_item(
+                item_id="default_entrypoint_cutover_approved",
+                status="blocked",
+                summary=(
+                    "V2 is still not approved to replace the V1 default entrypoint or the main-project runtime "
+                    "chain."
+                ),
+                evidence={
+                    "adapter_gate_status": adapter_gate["status"],
+                },
+            ),
+        ),
     )
 
     return {

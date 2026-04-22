@@ -890,17 +890,45 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert manifest["gate_assessment"]["replace_gate"]["status"] == "ready"
     assert manifest["gate_assessment"]["replace_gate"]["blocking_reasons"] == []
     assert manifest["gate_assessment"]["replace_gate"]["evidence"]["replace_gate_contract_case_count"] == 117
+    assert [item["item_id"] for item in manifest["gate_assessment"]["replace_gate"]["readiness_items"]] == [
+        "replace_gate_contract_closed",
+    ]
+    assert [item["status"] for item in manifest["gate_assessment"]["replace_gate"]["readiness_items"]] == [
+        "ready",
+    ]
     assert manifest["gate_assessment"]["adapter_gate"]["status"] == "not_ready"
     assert [reason["reason_code"] for reason in manifest["gate_assessment"]["adapter_gate"]["blocking_reasons"]] == [
         "fixed_shadow_only",
         "suite_wide_ledger_cash_parity_deferred",
         "cli_only_boundary",
     ]
+    assert [item["item_id"] for item in manifest["gate_assessment"]["adapter_gate"]["readiness_items"]] == [
+        "replace_gate_boundary_closed",
+        "fixed_shadow_only_boundary_lifted",
+        "suite_wide_ledger_cash_policy_decided",
+        "non_cli_adapter_contract_frozen",
+    ]
+    assert [item["status"] for item in manifest["gate_assessment"]["adapter_gate"]["readiness_items"]] == [
+        "ready",
+        "blocked",
+        "deferred",
+        "blocked",
+    ]
     assert manifest["gate_assessment"]["rollout_gate"]["status"] == "not_ready"
     assert [reason["reason_code"] for reason in manifest["gate_assessment"]["rollout_gate"]["blocking_reasons"]] == [
         "adapter_gate_not_ready",
         "production_runtime_surfaces_unclosed",
         "default_entrypoint_not_open",
+    ]
+    assert [item["item_id"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
+        "adapter_gate_open",
+        "production_runtime_surfaces_closed",
+        "default_entrypoint_cutover_approved",
+    ]
+    assert [item["status"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
+        "blocked",
+        "blocked",
+        "blocked",
     ]
     assert manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert manifest["summary"]["cash_runtime_contract_counts"] == {
@@ -7453,6 +7481,7 @@ def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:
     assert suite_manifest_v1["summary"]["intentional_divergence_status_counts"] == {"not_applicable": 1}
     assert suite_manifest_v1["gate_assessment"]["evaluation_scope"] == "not_evaluated"
     assert suite_manifest_v1["gate_assessment"]["replace_gate"]["status"] == "not_evaluated"
+    assert suite_manifest_v1["gate_assessment"]["replace_gate"]["readiness_items"] == []
     assert suite_manifest_v1["cases"][0]["artifacts"]["v1_result"] == "legacy_next_open_hold/v1_result.json"
     assert suite_manifest_v1["cases"][0]["artifacts"]["v2_result"] is None
     assert suite_manifest_v1["cases"][0]["artifacts"]["shadow_diff"] is None
@@ -7479,6 +7508,7 @@ def test_cli_selector_supports_v1_and_v2_modes(tmp_path) -> None:
     assert suite_manifest_v2["summary"]["comparison_status_counts"] == {"not_run": 1}
     assert suite_manifest_v2["gate_assessment"]["evaluation_scope"] == "not_evaluated"
     assert suite_manifest_v2["gate_assessment"]["replace_gate"]["status"] == "not_evaluated"
+    assert suite_manifest_v2["gate_assessment"]["replace_gate"]["readiness_items"] == []
     assert suite_manifest_v2["cases"][0]["artifacts"]["v1_result"] is None
     assert suite_manifest_v2["cases"][0]["artifacts"]["v2_result"] == "legacy_next_open_hold/v2_result.json"
     assert suite_manifest_v2["cases"][0]["case_status"] == "v2_only"
@@ -7532,6 +7562,7 @@ def test_cli_selector_supports_cash_runtime_contract_group(tmp_path) -> None:
     assert suite_manifest["summary"]["case_count"] == 25
     assert suite_manifest["gate_assessment"]["evaluation_scope"] == "not_evaluated"
     assert suite_manifest["gate_assessment"]["replace_gate"]["status"] == "not_evaluated"
+    assert suite_manifest["gate_assessment"]["replace_gate"]["readiness_items"] == []
     assert suite_manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert suite_manifest["summary"]["cash_runtime_contract_counts"] == {
         "benign_parity": 3,
