@@ -5933,3 +5933,43 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `adapter_output_contract_frozen.evidence.shadow_diff_presence_by_engine_mode = {v1: absent, v2_shadow: present, v2: absent}`
     - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
 - 本轮完成后，manifest 已能直接回答“当前 output surface 到底由哪些 suite/case artifact 组成、不同 engine mode 下哪些 artifact 会出现”，因此 `adapter_output_contract_frozen` 不再只是口头上的 CLI artifact 说法，而是稳定的 machine-readable output contract。
+
+### 2026-04-23 - adapter invocation-ownership freeze
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_ADAPTER_INVOCATION_OWNERSHIP_PLAN_2026-04-23.md` 执行，不新增 case，也不改 runtime / bridge 语义；目标是在 input/output/consumer contract 已冻结后，继续把 `adapter_invocation_ownership_frozen` 推进成 machine-readable invocation ownership contract。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `gate_assessment.adapter_gate.readiness_items` 中的 `adapter_invocation_ownership_frozen` 现补强了 ownership evidence
+    - 当前 evidence 现显式冻结：
+      - `ownership_contract_status = cli_orchestration_not_frozen`
+      - `invocation_owner = cli_local`
+      - `output_root_owner = run_shadow_suite`
+      - `case_output_directory_owner = run_shadow_case`
+      - `json_persistence_owner = _write_json`
+      - `suite_manifest_write_owner = run_shadow_suite`
+      - `case_manifest_write_owner = run_shadow_case`
+      - `stdout_progress_owner = main`
+      - `list_cases_owner = main`
+      - `unexpected_diff_exit_code_owner = main`
+      - `unexpected_diff_exit_code_rule = any_unexpected_diff_sets_exit_code_1`
+      - `non_cli_orchestrator = not_frozen`
+    - `adapter_gate` 顶层结论继续保持 `not_ready`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - full-suite `adapter_invocation_ownership_frozen` 的 evidence 已新增精确断言
+- 本轮为什么说明“现有边界本身就不对”：
+  - 之前虽然已经有 `adapter_invocation_ownership_frozen`，但它仍只是 blocked 文案，无法 machine-readably 说明当前由谁创建目录、写文件、输出进度与决定 exit code
+  - 这会让 input / output / consumer contract 虽然都已冻结，却仍缺少 orchestration-side owner matrix
+  - 因而当前修正的不是运行结果能力，而是 invocation ownership 边界仍缺少显式 ownership contract
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`4 passed`）
+  - direct harness -> 通过，已覆盖：
+    - full-suite `run_shadow_suite(engine_mode="v2_shadow")` -> `case_count = 117`、`unexpected_diff_total = 0`、`stage = replace_gate_ready_adapter_gate_closed`
+    - `adapter_invocation_ownership_frozen.evidence.output_root_owner = run_shadow_suite`
+    - `adapter_invocation_ownership_frozen.evidence.case_output_directory_owner = run_shadow_case`
+    - `adapter_invocation_ownership_frozen.evidence.json_persistence_owner = _write_json`
+    - `adapter_invocation_ownership_frozen.evidence.stdout_progress_owner = main`
+    - `adapter_invocation_ownership_frozen.evidence.unexpected_diff_exit_code_owner = main`
+    - `adapter_invocation_ownership_frozen.evidence.unexpected_diff_exit_code_rule = any_unexpected_diff_sets_exit_code_1`
+    - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
+- 本轮完成后，manifest 已能直接回答“当前 invocation ownership 到底由谁拥有 output root、case dir、artifact 落盘、stdout 与 exit code 语义”，因此 `adapter_invocation_ownership_frozen` 不再只是口头上的 CLI-owned 说法，而是稳定的 machine-readable orchestration contract。

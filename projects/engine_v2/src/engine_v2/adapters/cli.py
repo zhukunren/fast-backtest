@@ -12094,12 +12094,24 @@ def _build_shadow_gate_assessment(
                 item_id="adapter_invocation_ownership_frozen",
                 status="blocked",
                 summary=(
-                    "Invocation ownership is still CLI-owned: broader runtime-directory ownership, artifact "
-                    "lifecycle, and failure-semantics contracts have not been frozen for non-CLI callers."
+                    "Invocation ownership is still CLI-owned: directory creation, artifact persistence, stdout "
+                    "progress reporting, and unexpected-diff exit semantics have not been frozen for non-CLI "
+                    "orchestrators."
                 ),
                 evidence={
+                    "ownership_contract_status": "cli_orchestration_not_frozen",
                     "shadow_entry_boundary": "repo_local_cli_only",
                     "invocation_owner": "cli_local",
+                    "output_root_owner": "run_shadow_suite",
+                    "case_output_directory_owner": "run_shadow_case",
+                    "json_persistence_owner": "_write_json",
+                    "suite_manifest_write_owner": "run_shadow_suite",
+                    "case_manifest_write_owner": "run_shadow_case",
+                    "stdout_progress_owner": "main",
+                    "list_cases_owner": "main",
+                    "unexpected_diff_exit_code_owner": "main",
+                    "unexpected_diff_exit_code_rule": "any_unexpected_diff_sets_exit_code_1",
+                    "non_cli_orchestrator": "not_frozen",
                 },
             ),
         ),
