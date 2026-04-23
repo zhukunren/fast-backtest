@@ -11836,6 +11836,12 @@ def _build_shadow_gate_assessment(
             "rollout_gate": entry,
         }
 
+    replace_gate_contract_case_count = int(summary.get("replace_gate_contract_case_count", 0))
+    runtime_contract_case_count = int(summary.get("runtime_contract_case_count", 0))
+    baseline_parity_floor_case_count = max(0, replace_gate_contract_case_count - runtime_contract_case_count)
+    expected_parity_case_count = int(summary.get("comparison_type_counts", {}).get("expected_parity", 0))
+    intentional_divergence_case_count = int(summary.get("comparison_type_counts", {}).get("intentional_divergence", 0))
+
     replace_gate_blockers: list[dict[str, str]] = []
     if int(summary.get("unexpected_diff_total", 0)) != 0:
         replace_gate_blockers.append(
@@ -11847,7 +11853,7 @@ def _build_shadow_gate_assessment(
                 ),
             )
         )
-    if int(summary.get("replace_gate_contract_case_count", 0)) != full_suite_case_count:
+    if replace_gate_contract_case_count != full_suite_case_count:
         replace_gate_blockers.append(
             _build_gate_blocker(
                 reason_code="replace_gate_contract_incomplete",
@@ -11880,7 +11886,7 @@ def _build_shadow_gate_assessment(
         evidence={
             **common_context,
             "selector": "replace_gate_contract",
-            "replace_gate_contract_case_count": int(summary.get("replace_gate_contract_case_count", 0)),
+            "replace_gate_contract_case_count": replace_gate_contract_case_count,
             "replace_gate_contract_counts": summary.get("replace_gate_contract_counts", {}),
             "replace_gate_contract_focus_counts": summary.get("replace_gate_contract_focus_counts", {}),
             "unexpected_diff_total": int(summary.get("unexpected_diff_total", 0)),
@@ -11895,7 +11901,7 @@ def _build_shadow_gate_assessment(
                     else "The fixed shadow suite is not yet frozen as a closed top-level replace-gate boundary."
                 ),
                 evidence={
-                    "replace_gate_contract_case_count": int(summary.get("replace_gate_contract_case_count", 0)),
+                    "replace_gate_contract_case_count": replace_gate_contract_case_count,
                     "unexpected_diff_total": int(summary.get("unexpected_diff_total", 0)),
                 },
             ),
@@ -11946,8 +11952,8 @@ def _build_shadow_gate_assessment(
         evidence={
             **common_context,
             "depends_on": "replace_gate",
-            "runtime_contract_case_count": int(summary.get("runtime_contract_case_count", 0)),
-            "replace_gate_contract_case_count": int(summary.get("replace_gate_contract_case_count", 0)),
+            "runtime_contract_case_count": runtime_contract_case_count,
+            "replace_gate_contract_case_count": replace_gate_contract_case_count,
             "shadow_entry_boundary": "repo_local_cli_only",
         },
         readiness_items=(
@@ -11961,7 +11967,7 @@ def _build_shadow_gate_assessment(
                 ),
                 evidence={
                     "replace_gate_status": replace_gate_status,
-                    "replace_gate_contract_case_count": int(summary.get("replace_gate_contract_case_count", 0)),
+                    "replace_gate_contract_case_count": replace_gate_contract_case_count,
                 },
             ),
             _build_gate_check_item(
@@ -11972,8 +11978,22 @@ def _build_shadow_gate_assessment(
                     "runtime maturity has not been lifted beyond fixed-slice diagnostics."
                 ),
                 evidence={
+                    "boundary_contract_status": "fixed_shadow_surface_not_lifted",
                     "evaluation_scope": "full_suite_v2_shadow",
                     "shadow_entry_boundary": "repo_local_cli_only",
+                    "current_boundary_surface": "repo_local_fixed_shadow_suite",
+                    "full_suite_selector": "all",
+                    "replace_gate_selector": "replace_gate_contract",
+                    "runtime_contract_selector": "runtime_contract",
+                    "fixed_case_count": int(summary.get("case_count", 0)),
+                    "replace_gate_contract_case_count": replace_gate_contract_case_count,
+                    "runtime_contract_case_count": runtime_contract_case_count,
+                    "baseline_parity_floor_case_count": baseline_parity_floor_case_count,
+                    "expected_parity_case_count": expected_parity_case_count,
+                    "intentional_divergence_case_count": intentional_divergence_case_count,
+                    "non_fixed_input_space": "not_frozen",
+                    "production_runtime_surface": "not_frozen",
+                    "default_entrypoint_surface": "not_frozen",
                 },
             ),
             _build_gate_check_item(
@@ -11984,8 +12004,8 @@ def _build_shadow_gate_assessment(
                     "yet treat intermediate ledger rows as globally closed."
                 ),
                 evidence={
-                    "runtime_contract_case_count": int(summary.get("runtime_contract_case_count", 0)),
-                    "replace_gate_contract_case_count": int(summary.get("replace_gate_contract_case_count", 0)),
+                    "runtime_contract_case_count": runtime_contract_case_count,
+                    "replace_gate_contract_case_count": replace_gate_contract_case_count,
                 },
             ),
             _build_gate_check_item(

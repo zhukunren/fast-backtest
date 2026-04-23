@@ -920,6 +920,26 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "blocked",
         "blocked",
     ]
+    fixed_boundary_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][1]
+    assert fixed_boundary_item["item_id"] == "fixed_shadow_only_boundary_lifted"
+    assert fixed_boundary_item["evidence"] == {
+        "boundary_contract_status": "fixed_shadow_surface_not_lifted",
+        "evaluation_scope": "full_suite_v2_shadow",
+        "shadow_entry_boundary": "repo_local_cli_only",
+        "current_boundary_surface": "repo_local_fixed_shadow_suite",
+        "full_suite_selector": "all",
+        "replace_gate_selector": "replace_gate_contract",
+        "runtime_contract_selector": "runtime_contract",
+        "fixed_case_count": 117,
+        "replace_gate_contract_case_count": 117,
+        "runtime_contract_case_count": 111,
+        "baseline_parity_floor_case_count": 6,
+        "expected_parity_case_count": 52,
+        "intentional_divergence_case_count": 65,
+        "non_fixed_input_space": "not_frozen",
+        "production_runtime_surface": "not_frozen",
+        "default_entrypoint_surface": "not_frozen",
+    }
     input_contract_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][3]
     assert input_contract_item["item_id"] == "adapter_input_contract_frozen"
     assert input_contract_item["evidence"] == {
