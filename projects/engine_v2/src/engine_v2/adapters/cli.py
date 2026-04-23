@@ -12016,12 +12016,51 @@ def _build_shadow_gate_assessment(
                 item_id="adapter_output_contract_frozen",
                 status="blocked",
                 summary=(
-                    "No non-CLI adapter output contract has been frozen yet; current summaries, manifests, and "
-                    "artifacts are still defined only for the CLI-local diagnostics surface."
+                    "No non-CLI adapter output contract has been frozen yet; current outputs are still the "
+                    "repo-local CLI JSON artifact surface around suite manifest, case manifest, run results, "
+                    "and shadow diff."
                 ),
                 evidence={
                     "shadow_entry_boundary": "repo_local_cli_only",
+                    "output_contract_status": "cli_json_artifact_surface_not_frozen",
                     "current_output_surface": "cli_shadow_json_artifacts",
+                    "suite_level_artifacts": [
+                        "shadow_suite_manifest.json",
+                    ],
+                    "suite_manifest_sections": [
+                        "summary",
+                        "gate_assessment",
+                        "cases",
+                    ],
+                    "case_level_artifacts": [
+                        "case_manifest.json",
+                        "v1_result.json",
+                        "v2_result.json",
+                        "shadow_diff.json",
+                    ],
+                    "case_artifact_index_surface": "shadow_suite_manifest.cases[].artifacts",
+                    "case_artifact_presence_by_engine_mode": {
+                        "v1": [
+                            "case_manifest.json",
+                            "v1_result.json",
+                        ],
+                        "v2_shadow": [
+                            "case_manifest.json",
+                            "v1_result.json",
+                            "v2_result.json",
+                            "shadow_diff.json",
+                        ],
+                        "v2": [
+                            "case_manifest.json",
+                            "v2_result.json",
+                        ],
+                    },
+                    "shadow_diff_presence_by_engine_mode": {
+                        "v1": "absent",
+                        "v2_shadow": "present",
+                        "v2": "absent",
+                    },
+                    "non_cli_output_object": "not_frozen",
                 },
             ),
             _build_gate_check_item(

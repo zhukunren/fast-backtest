@@ -5896,3 +5896,40 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `adapter_input_contract_frozen.evidence.non_cli_request_object = not_frozen`
     - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
 - 本轮完成后，manifest 已能直接回答“当前 input surface 到底由哪些 CLI 参数、selector 与 engine mode 组成”，因此 `adapter_input_contract_frozen` 不再只是口头上的 CLI args 说法，而是稳定的 machine-readable request contract。
+
+### 2026-04-23 - adapter output-contract freeze
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_ADAPTER_OUTPUT_CONTRACT_PLAN_2026-04-23.md` 执行，不新增 case，也不改 runtime / bridge 语义；目标是在 input-contract 已冻结后，继续把 `adapter_output_contract_frozen` 推进成 machine-readable output contract。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `gate_assessment.adapter_gate.readiness_items` 中的 `adapter_output_contract_frozen` 现补强了 output evidence
+    - 当前 evidence 现显式冻结：
+      - `output_contract_status = cli_json_artifact_surface_not_frozen`
+      - `current_output_surface = cli_shadow_json_artifacts`
+      - `suite_level_artifacts = [shadow_suite_manifest.json]`
+      - `suite_manifest_sections = [summary, gate_assessment, cases]`
+      - `case_level_artifacts = [case_manifest.json, v1_result.json, v2_result.json, shadow_diff.json]`
+      - `case_artifact_index_surface = shadow_suite_manifest.cases[].artifacts`
+      - `case_artifact_presence_by_engine_mode.v1 = [case_manifest.json, v1_result.json]`
+      - `case_artifact_presence_by_engine_mode.v2_shadow = [case_manifest.json, v1_result.json, v2_result.json, shadow_diff.json]`
+      - `case_artifact_presence_by_engine_mode.v2 = [case_manifest.json, v2_result.json]`
+      - `shadow_diff_presence_by_engine_mode = {v1: absent, v2_shadow: present, v2: absent}`
+      - `non_cli_output_object = not_frozen`
+    - `adapter_gate` 顶层结论继续保持 `not_ready`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - full-suite `adapter_output_contract_frozen` 的 evidence 已新增精确断言
+- 本轮为什么说明“现有边界本身就不对”：
+  - 之前虽然已经有 `adapter_output_contract_frozen`，但它仍只是 blocked 文案，无法 machine-readably 说明当前输出面究竟由哪些 suite/case artifact 组成
+  - 这会让 invocation ownership contract 缺少稳定的 artifact-side 对照
+  - 因而当前修正的不是运行结果能力，而是输出边界仍缺少显式 output contract
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`4 passed`）
+  - direct harness -> 通过，已覆盖：
+    - full-suite `run_shadow_suite(engine_mode="v2_shadow")` -> `case_count = 117`、`unexpected_diff_total = 0`、`stage = replace_gate_ready_adapter_gate_closed`
+    - `adapter_output_contract_frozen.evidence.suite_level_artifacts = [shadow_suite_manifest.json]`
+    - `adapter_output_contract_frozen.evidence.case_level_artifacts = [case_manifest.json, v1_result.json, v2_result.json, shadow_diff.json]`
+    - `adapter_output_contract_frozen.evidence.case_artifact_presence_by_engine_mode.v2_shadow = [case_manifest.json, v1_result.json, v2_result.json, shadow_diff.json]`
+    - `adapter_output_contract_frozen.evidence.shadow_diff_presence_by_engine_mode = {v1: absent, v2_shadow: present, v2: absent}`
+    - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
+- 本轮完成后，manifest 已能直接回答“当前 output surface 到底由哪些 suite/case artifact 组成、不同 engine mode 下哪些 artifact 会出现”，因此 `adapter_output_contract_frozen` 不再只是口头上的 CLI artifact 说法，而是稳定的 machine-readable output contract。
