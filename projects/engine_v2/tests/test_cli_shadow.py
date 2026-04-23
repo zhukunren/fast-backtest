@@ -920,6 +920,27 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "blocked",
         "blocked",
     ]
+    consumer_boundary_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][5]
+    assert consumer_boundary_item["item_id"] == "adapter_consumer_boundary_frozen"
+    assert consumer_boundary_item["evidence"] == {
+        "shadow_entry_boundary": "repo_local_cli_only",
+        "boundary_contract_status": "cli_only_not_frozen",
+        "allowed_consumer_surfaces": [
+            "repo_local_cli_v2_shadow",
+        ],
+        "blocked_consumer_surfaces": [
+            "main_project_cli_entrypoint",
+            "main_project_runtime_chain",
+            "default_engine_entrypoint",
+            "web_surface",
+            "ai_surface",
+            "non_cli_adapter_callers",
+        ],
+        "current_consumer_boundary": "repo_local_cli_only",
+        "default_entrypoint_status": "blocked",
+        "main_project_runtime_chain_status": "blocked",
+        "broader_non_cli_callers_status": "blocked",
+    }
     assert manifest["gate_assessment"]["rollout_gate"]["status"] == "not_ready"
     assert [reason["reason_code"] for reason in manifest["gate_assessment"]["rollout_gate"]["blocking_reasons"]] == [
         "adapter_gate_not_ready",

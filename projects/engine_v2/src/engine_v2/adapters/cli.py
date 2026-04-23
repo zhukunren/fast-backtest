@@ -12016,12 +12016,27 @@ def _build_shadow_gate_assessment(
                 item_id="adapter_consumer_boundary_frozen",
                 status="blocked",
                 summary=(
-                    "The current consumer boundary remains repo-local CLI-only `v2_shadow`, so a broader caller "
-                    "surface is still unfrozen."
+                    "The only currently allowed consumer surface remains repo-local CLI `v2_shadow`; broader "
+                    "main-project, default-entrypoint, and non-CLI caller surfaces are still explicitly blocked."
                 ),
                 evidence={
                     "shadow_entry_boundary": "repo_local_cli_only",
+                    "boundary_contract_status": "cli_only_not_frozen",
+                    "allowed_consumer_surfaces": [
+                        "repo_local_cli_v2_shadow",
+                    ],
+                    "blocked_consumer_surfaces": [
+                        "main_project_cli_entrypoint",
+                        "main_project_runtime_chain",
+                        "default_engine_entrypoint",
+                        "web_surface",
+                        "ai_surface",
+                        "non_cli_adapter_callers",
+                    ],
                     "current_consumer_boundary": "repo_local_cli_only",
+                    "default_entrypoint_status": "blocked",
+                    "main_project_runtime_chain_status": "blocked",
+                    "broader_non_cli_callers_status": "blocked",
                 },
             ),
             _build_gate_check_item(

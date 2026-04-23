@@ -5828,3 +5828,34 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `rollout_gate.readiness_items = [(adapter_gate_open, blocked), (production_runtime_surfaces_closed, blocked), (default_entrypoint_cutover_approved, blocked)]`
     - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
 - 本轮完成后，`adapter_gate` 仍不会被误读成已打开，但“non-CLI adapter 还没冻结”这件事也不再是一个无法跟踪的大 blocker，而会被拆成四条独立 contract gap，便于后续主线逐项冻结。
+
+### 2026-04-22 - adapter consumer-boundary freeze
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_ADAPTER_CONSUMER_BOUNDARY_PLAN_2026-04-22.md` 执行，不新增 case，也不改 runtime / bridge 语义；目标是在 non-CLI adapter gap 已拆成四条 checklist 后，优先把 `adapter_consumer_boundary_frozen` 推进成 machine-readable consumer-boundary contract。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `gate_assessment.adapter_gate.readiness_items` 中的 `adapter_consumer_boundary_frozen` 现补强了 boundary evidence
+    - 当前 evidence 现显式冻结：
+      - `boundary_contract_status = cli_only_not_frozen`
+      - `allowed_consumer_surfaces = [repo_local_cli_v2_shadow]`
+      - `blocked_consumer_surfaces = [main_project_cli_entrypoint, main_project_runtime_chain, default_engine_entrypoint, web_surface, ai_surface, non_cli_adapter_callers]`
+      - `default_entrypoint_status = blocked`
+      - `main_project_runtime_chain_status = blocked`
+      - `broader_non_cli_callers_status = blocked`
+    - `adapter_gate` 顶层结论继续保持 `not_ready`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - full-suite `adapter_consumer_boundary_frozen` 的 evidence 已新增精确断言
+- 本轮为什么说明“现有边界本身就不对”：
+  - 之前虽然已经有 `adapter_consumer_boundary_frozen`，但它仍只是 blocked 文案，无法 machine-readably 说明“谁被允许、谁被禁止”
+  - 这会让“repo-local CLI-only”继续停留在自然语言层，而不是稳定 contract
+  - 因而当前修正的不是 adapter 运行能力，而是消费边界仍缺少显式 boundary matrix
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`4 passed`）
+  - direct harness -> 通过，已覆盖：
+    - full-suite `run_shadow_suite(engine_mode="v2_shadow")` -> `case_count = 117`、`unexpected_diff_total = 0`、`stage = replace_gate_ready_adapter_gate_closed`
+    - `adapter_consumer_boundary_frozen.evidence.allowed_consumer_surfaces = [repo_local_cli_v2_shadow]`
+    - `adapter_consumer_boundary_frozen.evidence.blocked_consumer_surfaces = [main_project_cli_entrypoint, main_project_runtime_chain, default_engine_entrypoint, web_surface, ai_surface, non_cli_adapter_callers]`
+    - `adapter_consumer_boundary_frozen.evidence.boundary_contract_status = cli_only_not_frozen`
+    - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
+- 本轮完成后，manifest 已能直接回答“当前究竟哪些 consumer surface 被允许、哪些 surface 明确 blocked”，因此 `adapter_consumer_boundary_frozen` 不再只是口头上的 CLI-only 说法，而是稳定的 machine-readable boundary contract。
