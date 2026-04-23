@@ -476,3 +476,5 @@
 最新一轮又进一步把原先过粗的 `non_cli_adapter_contract_frozen` 拆成 `adapter_input_contract_frozen` / `adapter_output_contract_frozen` / `adapter_consumer_boundary_frozen` / `adapter_invocation_ownership_frozen` 四个 machine-readable item。这样 current state 依然明确是 `adapter_gate = not_ready`，但“不 ready 的原因”已经不再被压成一个不可分辨的大 blocker，而是被拆回输入、输出、消费边界与调用 ownership 四层 contract gap。
 
 在这四层 gap 中，当前又优先把 `adapter_consumer_boundary_frozen` 继续推进成 machine-readable boundary evidence：manifest 现在会显式冻结当前唯一允许的 consumer surface 仍是 `repo_local_cli_v2_shadow`，而 `main_project_cli_entrypoint`、`main_project_runtime_chain`、`default_engine_entrypoint`、`web_surface`、`ai_surface` 与 `non_cli_adapter_callers` 仍全部 blocked。这样“CLI-only” 已不再只是口头描述，而是可被直接消费的 boundary contract。
+
+再往前一层，当前又把 `adapter_input_contract_frozen` 继续推进成 machine-readable input evidence：manifest 现在会显式冻结当前输入面仍是 `argparse_cli`，并列出 `--case`、`--engine`、`--output-dir`、`--list-cases` 这组 CLI 参数、`supported_selectors` / `supported_engine_modes` 清单、`full_suite_selector = all` 与 `partial_selector_support = enabled`，以及 `non_cli_request_object = not_frozen`。这样“当前输入面还只是 repo-local CLI convenience，而不是更一般 adapter request contract”也不再只是长文解释。

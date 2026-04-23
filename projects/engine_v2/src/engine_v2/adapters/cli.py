@@ -11992,12 +11992,24 @@ def _build_shadow_gate_assessment(
                 item_id="adapter_input_contract_frozen",
                 status="blocked",
                 summary=(
-                    "No non-CLI adapter input contract has been frozen yet; the current invocation surface is "
-                    "still the repo-local CLI `v2_shadow` argument and selector boundary."
+                    "No non-CLI adapter input contract has been frozen yet; the current request surface is still "
+                    "the repo-local CLI argparse boundary around case selector, engine mode, and output dir."
                 ),
                 evidence={
                     "shadow_entry_boundary": "repo_local_cli_only",
-                    "current_input_surface": "cli_shadow_selector_args",
+                    "input_contract_status": "cli_arg_surface_not_frozen",
+                    "invocation_mode": "argparse_cli",
+                    "selector_argument": "--case",
+                    "supported_selectors": list(SHADOW_CASE_SELECTORS),
+                    "selector_contract_scope": "repo_local_case_id_or_selector",
+                    "full_suite_selector": "all",
+                    "partial_selector_support": "enabled",
+                    "engine_argument": "--engine",
+                    "supported_engine_modes": list(ENGINE_MODES),
+                    "output_directory_argument": "--output-dir",
+                    "default_output_root": str(DEFAULT_OUTPUT_ROOT),
+                    "list_cases_flag": "--list-cases",
+                    "non_cli_request_object": "not_frozen",
                 },
             ),
             _build_gate_check_item(

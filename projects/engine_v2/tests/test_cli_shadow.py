@@ -920,6 +920,38 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "blocked",
         "blocked",
     ]
+    input_contract_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][3]
+    assert input_contract_item["item_id"] == "adapter_input_contract_frozen"
+    assert input_contract_item["evidence"] == {
+        "shadow_entry_boundary": "repo_local_cli_only",
+        "input_contract_status": "cli_arg_surface_not_frozen",
+        "invocation_mode": "argparse_cli",
+        "selector_argument": "--case",
+        "supported_selectors": [
+            "all",
+            "cash_runtime_contract",
+            "portfolio_runtime_contract",
+            "ledger_runtime_contract",
+            "execution_runtime_contract",
+            "control_runtime_contract",
+            "runtime_contract",
+            "replace_gate_contract",
+            "exact_order_cash_runtime_contract",
+            "exact_order_portfolio_runtime_contract",
+            "exact_order_execution_runtime_contract",
+            "exact_order_bridge_contract",
+            "exact_order_multi_order_contract",
+        ],
+        "selector_contract_scope": "repo_local_case_id_or_selector",
+        "full_suite_selector": "all",
+        "partial_selector_support": "enabled",
+        "engine_argument": "--engine",
+        "supported_engine_modes": ["v1", "v2_shadow", "v2"],
+        "output_directory_argument": "--output-dir",
+        "default_output_root": "D:\\项目\\急速回测_重构版\\projects\\engine_v2\\out\\v2_shadow",
+        "list_cases_flag": "--list-cases",
+        "non_cli_request_object": "not_frozen",
+    }
     consumer_boundary_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][5]
     assert consumer_boundary_item["item_id"] == "adapter_consumer_boundary_frozen"
     assert consumer_boundary_item["evidence"] == {

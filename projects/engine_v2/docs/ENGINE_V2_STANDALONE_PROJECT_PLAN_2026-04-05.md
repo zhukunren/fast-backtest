@@ -5859,3 +5859,40 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `adapter_consumer_boundary_frozen.evidence.boundary_contract_status = cli_only_not_frozen`
     - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
 - 本轮完成后，manifest 已能直接回答“当前究竟哪些 consumer surface 被允许、哪些 surface 明确 blocked”，因此 `adapter_consumer_boundary_frozen` 不再只是口头上的 CLI-only 说法，而是稳定的 machine-readable boundary contract。
+
+### 2026-04-23 - adapter input-contract freeze
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_ADAPTER_INPUT_CONTRACT_PLAN_2026-04-23.md` 执行，不新增 case，也不改 runtime / bridge 语义；目标是在 consumer-boundary 已冻结后，继续把 `adapter_input_contract_frozen` 推进成 machine-readable input contract。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `gate_assessment.adapter_gate.readiness_items` 中的 `adapter_input_contract_frozen` 现补强了 input evidence
+    - 当前 evidence 现显式冻结：
+      - `input_contract_status = cli_arg_surface_not_frozen`
+      - `invocation_mode = argparse_cli`
+      - `selector_argument = --case`
+      - `supported_selectors = [all, cash_runtime_contract, portfolio_runtime_contract, ledger_runtime_contract, execution_runtime_contract, control_runtime_contract, runtime_contract, replace_gate_contract, exact_order_cash_runtime_contract, exact_order_portfolio_runtime_contract, exact_order_execution_runtime_contract, exact_order_bridge_contract, exact_order_multi_order_contract]`
+      - `engine_argument = --engine`
+      - `supported_engine_modes = [v1, v2_shadow, v2]`
+      - `output_directory_argument = --output-dir`
+      - `list_cases_flag = --list-cases`
+      - `full_suite_selector = all`
+      - `partial_selector_support = enabled`
+      - `non_cli_request_object = not_frozen`
+    - `adapter_gate` 顶层结论继续保持 `not_ready`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - full-suite `adapter_input_contract_frozen` 的 evidence 已新增精确断言
+- 本轮为什么说明“现有边界本身就不对”：
+  - 之前虽然已经有 `adapter_input_contract_frozen`，但它仍只是 blocked 文案，无法 machine-readably 说明当前输入面究竟由哪些 CLI 参数与 selector 组成
+  - 这会让 output / ownership contract 缺少稳定的 request-side 对照
+  - 因而当前修正的不是运行能力，而是输入边界仍缺少显式 request contract
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`4 passed`）
+  - direct harness -> 通过，已覆盖：
+    - full-suite `run_shadow_suite(engine_mode="v2_shadow")` -> `case_count = 117`、`unexpected_diff_total = 0`、`stage = replace_gate_ready_adapter_gate_closed`
+    - `adapter_input_contract_frozen.evidence.invocation_mode = argparse_cli`
+    - `adapter_input_contract_frozen.evidence.supported_selectors = [all, cash_runtime_contract, portfolio_runtime_contract, ledger_runtime_contract, execution_runtime_contract, control_runtime_contract, runtime_contract, replace_gate_contract, exact_order_cash_runtime_contract, exact_order_portfolio_runtime_contract, exact_order_execution_runtime_contract, exact_order_bridge_contract, exact_order_multi_order_contract]`
+    - `adapter_input_contract_frozen.evidence.supported_engine_modes = [v1, v2_shadow, v2]`
+    - `adapter_input_contract_frozen.evidence.non_cli_request_object = not_frozen`
+    - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
+- 本轮完成后，manifest 已能直接回答“当前 input surface 到底由哪些 CLI 参数、selector 与 engine mode 组成”，因此 `adapter_input_contract_frozen` 不再只是口头上的 CLI args 说法，而是稳定的 machine-readable request contract。
