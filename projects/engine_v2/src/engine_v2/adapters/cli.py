@@ -11838,6 +11838,9 @@ def _build_shadow_gate_assessment(
 
     replace_gate_contract_case_count = int(summary.get("replace_gate_contract_case_count", 0))
     runtime_contract_case_count = int(summary.get("runtime_contract_case_count", 0))
+    cash_runtime_contract_case_count = int(summary.get("cash_runtime_contract_case_count", 0))
+    portfolio_runtime_contract_case_count = int(summary.get("portfolio_runtime_contract_case_count", 0))
+    ledger_runtime_contract_case_count = int(summary.get("ledger_runtime_contract_case_count", 0))
     baseline_parity_floor_case_count = max(0, replace_gate_contract_case_count - runtime_contract_case_count)
     expected_parity_case_count = int(summary.get("comparison_type_counts", {}).get("expected_parity", 0))
     intentional_divergence_case_count = int(summary.get("comparison_type_counts", {}).get("intentional_divergence", 0))
@@ -12000,12 +12003,28 @@ def _build_shadow_gate_assessment(
                 item_id="suite_wide_ledger_cash_policy_decided",
                 status="deferred",
                 summary=(
-                    "Suite-wide `ledger.cash` parity is still intentionally deferred, so adapter consumers cannot "
-                    "yet treat intermediate ledger rows as globally closed."
+                    "Suite-wide `ledger.cash` parity is intentionally deferred-by-design: current "
+                    "cash/portfolio/ledger runtime contracts only close contract-scoped intermediate ledger paths, "
+                    "not a global expected-parity matrix for every ledger row."
                 ),
                 evidence={
-                    "runtime_contract_case_count": runtime_contract_case_count,
+                    "policy_decision_status": "intentionally_deferred",
+                    "suite_wide_cash_policy": "contract_scoped_only",
+                    "relevant_contract_selectors": [
+                        "cash_runtime_contract",
+                        "portfolio_runtime_contract",
+                        "ledger_runtime_contract",
+                    ],
+                    "cash_runtime_contract_case_count": cash_runtime_contract_case_count,
+                    "cash_runtime_contract_counts": summary.get("cash_runtime_contract_counts", {}),
+                    "portfolio_runtime_contract_case_count": portfolio_runtime_contract_case_count,
+                    "portfolio_runtime_contract_counts": summary.get("portfolio_runtime_contract_counts", {}),
+                    "ledger_runtime_contract_case_count": ledger_runtime_contract_case_count,
+                    "ledger_runtime_contract_counts": summary.get("ledger_runtime_contract_counts", {}),
                     "replace_gate_contract_case_count": replace_gate_contract_case_count,
+                    "runtime_contract_case_count": runtime_contract_case_count,
+                    "intermediate_ledger_rows_status": "contains_intentional_divergence_and_later_convergence",
+                    "global_expected_parity_contract": "not_frozen",
                 },
             ),
             _build_gate_check_item(

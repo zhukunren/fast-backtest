@@ -6017,3 +6017,42 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `fixed_shadow_only_boundary_lifted.evidence.intentional_divergence_case_count = 65`
     - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
 - 本轮完成后，manifest 已能直接回答“当前 fixed-shadow-only boundary 到底由什么构成，以及哪些 surface 仍在 boundary 外”，因此 `fixed_shadow_only_boundary_lifted` 不再只是口头上的 fixed-shadow-only 说法，而是稳定的 machine-readable boundary contract。
+
+### 2026-04-24 - ledger-cash policy decision freeze
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_LEDGER_CASH_POLICY_DECISION_PLAN_2026-04-24.md` 执行，不新增 case，也不改 ledger / funding / settlement 语义；目标是在 fixed-boundary 与 non-CLI adapter contract 都已冻结后，继续把 `suite_wide_ledger_cash_policy_decided` 推进成 machine-readable policy contract。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `gate_assessment.adapter_gate.readiness_items` 中的 `suite_wide_ledger_cash_policy_decided` 现补强了 policy evidence
+    - 当前 evidence 现显式冻结：
+      - `policy_decision_status = intentionally_deferred`
+      - `suite_wide_cash_policy = contract_scoped_only`
+      - `relevant_contract_selectors = [cash_runtime_contract, portfolio_runtime_contract, ledger_runtime_contract]`
+      - `cash_runtime_contract_case_count = 25`
+      - `cash_runtime_contract_counts = {benign_parity: 3, divergence_only: 5, divergence_then_convergence: 17}`
+      - `portfolio_runtime_contract_case_count = 10`
+      - `portfolio_runtime_contract_counts = {benign_parity: 5, divergence_then_convergence: 5}`
+      - `ledger_runtime_contract_case_count = 35`
+      - `ledger_runtime_contract_counts = {benign_parity: 8, divergence_only: 5, divergence_then_convergence: 22}`
+      - `replace_gate_contract_case_count = 117`
+      - `runtime_contract_case_count = 111`
+      - `intermediate_ledger_rows_status = contains_intentional_divergence_and_later_convergence`
+      - `global_expected_parity_contract = not_frozen`
+    - `adapter_gate` 顶层结论继续保持 `not_ready`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - full-suite `suite_wide_ledger_cash_policy_decided` 的 evidence 已新增精确断言
+- 本轮为什么说明“现有边界本身就不对”：
+  - 之前虽然已经有 `suite_wide_ledger_cash_policy_decided`，但它仍只是 deferred 文案加粗略计数，无法 machine-readably 说明当前结论其实是“明确继续 deferred”
+  - 这会让已经冻结好的 ledger-runtime contract surface 容易被误读成“全局 `ledger.cash` parity 已经可用”
+  - 因而当前修正的不是 ledger runtime 能力，而是 suite-wide `ledger.cash` policy decision 仍缺少显式 contract
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider` -> 通过（`4 passed`）
+  - direct harness -> 通过，已覆盖：
+    - full-suite `run_shadow_suite(engine_mode="v2_shadow")` -> `case_count = 117`、`unexpected_diff_total = 0`、`stage = replace_gate_ready_adapter_gate_closed`
+    - `suite_wide_ledger_cash_policy_decided.evidence.policy_decision_status = intentionally_deferred`
+    - `suite_wide_ledger_cash_policy_decided.evidence.ledger_runtime_contract_case_count = 35`
+    - `suite_wide_ledger_cash_policy_decided.evidence.ledger_runtime_contract_counts = {benign_parity: 8, divergence_only: 5, divergence_then_convergence: 22}`
+    - `suite_wide_ledger_cash_policy_decided.evidence.intermediate_ledger_rows_status = contains_intentional_divergence_and_later_convergence`
+    - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
+- 本轮完成后，manifest 已能直接回答“当前 suite-wide `ledger.cash` policy 到底是什么、为什么仍继续 deferred”，因此 `suite_wide_ledger_cash_policy_decided` 不再只是口头上的 deferred 说法，而是稳定的 machine-readable policy contract。

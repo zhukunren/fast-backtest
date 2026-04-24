@@ -940,6 +940,38 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_runtime_surface": "not_frozen",
         "default_entrypoint_surface": "not_frozen",
     }
+    ledger_cash_policy_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][2]
+    assert ledger_cash_policy_item["item_id"] == "suite_wide_ledger_cash_policy_decided"
+    assert ledger_cash_policy_item["evidence"] == {
+        "policy_decision_status": "intentionally_deferred",
+        "suite_wide_cash_policy": "contract_scoped_only",
+        "relevant_contract_selectors": [
+            "cash_runtime_contract",
+            "portfolio_runtime_contract",
+            "ledger_runtime_contract",
+        ],
+        "cash_runtime_contract_case_count": 25,
+        "cash_runtime_contract_counts": {
+            "benign_parity": 3,
+            "divergence_only": 5,
+            "divergence_then_convergence": 17,
+        },
+        "portfolio_runtime_contract_case_count": 10,
+        "portfolio_runtime_contract_counts": {
+            "benign_parity": 5,
+            "divergence_then_convergence": 5,
+        },
+        "ledger_runtime_contract_case_count": 35,
+        "ledger_runtime_contract_counts": {
+            "benign_parity": 8,
+            "divergence_only": 5,
+            "divergence_then_convergence": 22,
+        },
+        "replace_gate_contract_case_count": 117,
+        "runtime_contract_case_count": 111,
+        "intermediate_ledger_rows_status": "contains_intentional_divergence_and_later_convergence",
+        "global_expected_parity_contract": "not_frozen",
+    }
     input_contract_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][3]
     assert input_contract_item["item_id"] == "adapter_input_contract_frozen"
     assert input_contract_item["evidence"] == {
