@@ -11912,10 +11912,12 @@ def _build_shadow_gate_assessment(
     )
 
     adapter_gate = _build_gate_entry(
-        status="not_ready",
+        status="ready" if replace_gate_status == "ready" else "not_ready",
         summary=(
-            "Adapter gate remains closed: replace-gate diagnostics and the V2-internal non-fixed runtime adapter "
-            "contract are frozen, but suite-wide `ledger.cash` parity is still deferred."
+            "Adapter gate is ready: replace-gate diagnostics, V2-internal shadow/runtime adapter contracts, and "
+            "the adapter-facing ledger-cash consumer policy are frozen. Rollout remains separately closed."
+            if replace_gate_status == "ready"
+            else "Adapter gate remains closed until the replace-gate prerequisite is ready."
         ),
         blocking_reasons=[
             *(
@@ -11929,13 +11931,6 @@ def _build_shadow_gate_assessment(
                 ]
                 if replace_gate_status != "ready"
                 else []
-            ),
-            _build_gate_blocker(
-                reason_code="suite_wide_ledger_cash_parity_deferred",
-                summary=(
-                    "Suite-wide `ledger.cash` parity is still explicitly deferred, so adapter consumers cannot "
-                    "yet treat intermediate ledger rows as globally closed."
-                ),
             ),
         ],
         evidence={
@@ -11953,6 +11948,7 @@ def _build_shadow_gate_assessment(
                 "v2_internal_non_fixed_runtime_adapter",
             ],
             "runtime_adapter_contract": "RuntimeAdapterRequest_to_RuntimeAdapterResult",
+            "ledger_cash_policy": "adapter_consumer_caveat_frozen",
         },
         readiness_items=(
             _build_gate_check_item(
@@ -12090,15 +12086,18 @@ def _build_shadow_gate_assessment(
             ),
             _build_gate_check_item(
                 item_id="suite_wide_ledger_cash_policy_decided",
-                status="deferred",
+                status="ready",
                 summary=(
-                    "Suite-wide `ledger.cash` parity is intentionally deferred-by-design: current "
-                    "cash/portfolio/ledger runtime contracts only close contract-scoped intermediate ledger paths, "
-                    "not a global expected-parity matrix for every ledger row."
+                    "Adapter-facing ledger-cash consumption policy is frozen: consumers may use contract-scoped "
+                    "cash/portfolio/ledger evidence, but must not treat `ledger.cash` as a global expected-parity "
+                    "field."
                 ),
                 evidence={
-                    "policy_decision_status": "intentionally_deferred",
+                    "policy_decision_status": "adapter_consumer_policy_accepted",
                     "suite_wide_cash_policy": "contract_scoped_only",
+                    "adapter_gate_policy": "ready_with_ledger_cash_caveat",
+                    "consumer_required_behavior": "do_not_assert_global_ledger_cash_parity",
+                    "global_ledger_cash_parity_required_for_adapter_gate": False,
                     "relevant_contract_selectors": [
                         "cash_runtime_contract",
                         "portfolio_runtime_contract",
@@ -12114,6 +12113,7 @@ def _build_shadow_gate_assessment(
                     "runtime_contract_case_count": runtime_contract_case_count,
                     "intermediate_ledger_rows_status": "contains_intentional_divergence_and_later_convergence",
                     "global_expected_parity_contract": "not_frozen",
+                    "rollout_implication": "production_consumers_must_still_wait_for_rollout_gate",
                 },
             ),
             _build_gate_check_item(
@@ -12264,9 +12264,15 @@ def _build_shadow_gate_assessment(
             "the V1 main chain."
         ),
         blocking_reasons=[
-            _build_gate_blocker(
-                reason_code="adapter_gate_not_ready",
-                summary="Rollout gate stays closed until adapter gate opens.",
+            *(
+                [
+                    _build_gate_blocker(
+                        reason_code="adapter_gate_not_ready",
+                        summary="Rollout gate stays closed until adapter gate opens.",
+                    )
+                ]
+                if adapter_gate["status"] != "ready"
+                else []
             ),
             _build_gate_blocker(
                 reason_code="production_runtime_surfaces_unclosed",
@@ -12291,8 +12297,12 @@ def _build_shadow_gate_assessment(
         readiness_items=(
             _build_gate_check_item(
                 item_id="adapter_gate_open",
-                status="blocked",
-                summary="Rollout gate cannot progress until adapter gate opens.",
+                status="ready" if adapter_gate["status"] == "ready" else "blocked",
+                summary=(
+                    "Adapter gate is open as a V2-internal adapter-facing contract prerequisite."
+                    if adapter_gate["status"] == "ready"
+                    else "Rollout gate cannot progress until adapter gate opens."
+                ),
                 evidence={
                     "adapter_gate_status": adapter_gate["status"],
                 },
@@ -12327,7 +12337,7 @@ def _build_shadow_gate_assessment(
         **common_context,
         "evaluation_scope": "full_suite_v2_shadow",
         "stage": (
-            "replace_gate_ready_adapter_gate_closed"
+            "adapter_gate_ready_rollout_gate_closed"
             if replace_gate_status == "ready"
             else "replace_gate_not_ready"
         ),

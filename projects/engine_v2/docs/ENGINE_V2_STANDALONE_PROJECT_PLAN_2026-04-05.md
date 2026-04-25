@@ -6156,3 +6156,35 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `non_fixed_runtime_surface_contract_frozen.status = ready`
     - `fixed_shadow_only_boundary_lifted.evidence.required_next_surface = production_runtime_surface_contract`
 - 本轮完成后，manifest 已能直接回答“V2 内部是否具备 non-fixed `EngineRequest -> RunResult` adapter surface”：答案是 yes；但这不代表 production runtime surface、default entrypoint 或 suite-wide `ledger.cash` parity 已打开。
+
+### 2026-04-25 - adapter-gate ledger-cash acceptance
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_ADAPTER_GATE_LEDGER_CASH_ACCEPTANCE_PLAN_2026-04-25.md` 执行，不新增 shadow case，不改变 ledger/accounting/runtime 语义，也不接主项目入口；目标是在 non-fixed runtime adapter contract 已冻结后，把 suite-wide `ledger.cash` deferred-by-design 从 adapter-gate blocker 修正为 adapter-facing consumer policy。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `gate_assessment.stage` 现为 `adapter_gate_ready_rollout_gate_closed`
+    - `adapter_gate.status` 现为 `ready`
+    - `adapter_gate.blocking_reasons` 现为空
+    - `adapter_gate.evidence.ledger_cash_policy` 现为 `adapter_consumer_caveat_frozen`
+    - `suite_wide_ledger_cash_policy_decided.status` 现为 `ready`
+    - `suite_wide_ledger_cash_policy_decided.evidence.adapter_gate_policy` 现为 `ready_with_ledger_cash_caveat`
+    - `suite_wide_ledger_cash_policy_decided.evidence.global_expected_parity_contract` 继续保持 `not_frozen`
+    - `rollout_gate.status` 继续保持 `not_ready`，blocking reasons 收敛为 `production_runtime_surfaces_unclosed` 与 `default_entrypoint_not_open`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - full-suite gate contract 断言已更新
+- 本轮为什么说明“现有边界本身就不对”：
+  - `suite_wide_ledger_cash_policy_decided` 已经能 machine-readably 说明当前 policy 是 contract-scoped-only，而不是 policy 未决定
+  - 将这个 caveat 继续作为 adapter-gate blocker，会误导 adapter consumers 以为 V2 内部 adapter surface 不可用
+  - 因而当前修正的是 gate classification：adapter gate 可以 ready，但 consumers 必须遵守 `do_not_assert_global_ledger_cash_parity`，rollout/default cutover 继续关闭
+- 验证：
+  - `python -m py_compile src/engine_v2/adapters/cli.py tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_cli_shadow.py::test_shadow_suite_manifest_summarizes_coverage_contract -q -p no:cacheprovider --basetemp tmp_pytest_adapter_gate_ledger_cash_acceptance` -> 通过（`1 passed`）
+  - direct harness -> 通过，已覆盖：
+    - full-suite `run_shadow_suite(engine_mode="v2_shadow")` -> `case_count = 117`、`unexpected_diff_total = 0`
+    - `stage = adapter_gate_ready_rollout_gate_closed`
+    - `adapter_gate.status = ready`
+    - `adapter_gate.blocking_reasons = []`
+    - `suite_wide_ledger_cash_policy_decided.status = ready`
+    - `rollout_gate.status = not_ready`
+    - `rollout_gate.blocking_reasons = [production_runtime_surfaces_unclosed, default_entrypoint_not_open]`
+- 本轮完成后，manifest 已能直接回答“V2 内部 adapter-facing contract 是否可用”：答案是 yes；但 production runtime surface 与 default entrypoint cutover 仍未打开，suite-wide `ledger.cash` 也仍不是 global expected-parity contract。

@@ -908,7 +908,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert manifest["summary"]["unexpected_diff_total"] == 0
     assert manifest["summary"]["unexpected_diff_case_count"] == 0
     assert manifest["gate_assessment"]["evaluation_scope"] == "full_suite_v2_shadow"
-    assert manifest["gate_assessment"]["stage"] == "replace_gate_ready_adapter_gate_closed"
+    assert manifest["gate_assessment"]["stage"] == "adapter_gate_ready_rollout_gate_closed"
     assert manifest["gate_assessment"]["replace_gate"]["status"] == "ready"
     assert manifest["gate_assessment"]["replace_gate"]["blocking_reasons"] == []
     assert manifest["gate_assessment"]["replace_gate"]["evidence"]["replace_gate_contract_case_count"] == 117
@@ -918,7 +918,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert [item["status"] for item in manifest["gate_assessment"]["replace_gate"]["readiness_items"]] == [
         "ready",
     ]
-    assert manifest["gate_assessment"]["adapter_gate"]["status"] == "not_ready"
+    assert manifest["gate_assessment"]["adapter_gate"]["status"] == "ready"
     assert manifest["gate_assessment"]["adapter_gate"]["evidence"]["shadow_entry_boundary"] == (
         "repo_local_cli_and_python_adapter"
     )
@@ -936,9 +936,11 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         manifest["gate_assessment"]["adapter_gate"]["evidence"]["runtime_adapter_contract"]
         == "RuntimeAdapterRequest_to_RuntimeAdapterResult"
     )
-    assert [reason["reason_code"] for reason in manifest["gate_assessment"]["adapter_gate"]["blocking_reasons"]] == [
-        "suite_wide_ledger_cash_parity_deferred",
-    ]
+    assert (
+        manifest["gate_assessment"]["adapter_gate"]["evidence"]["ledger_cash_policy"]
+        == "adapter_consumer_caveat_frozen"
+    )
+    assert manifest["gate_assessment"]["adapter_gate"]["blocking_reasons"] == []
     assert [item["item_id"] for item in manifest["gate_assessment"]["adapter_gate"]["readiness_items"]] == [
         "replace_gate_boundary_closed",
         "fixed_shadow_only_boundary_lifted",
@@ -953,7 +955,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "ready",
         "ready",
         "ready",
-        "deferred",
+        "ready",
         "ready",
         "ready",
         "ready",
@@ -1069,8 +1071,11 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     ledger_cash_policy_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][3]
     assert ledger_cash_policy_item["item_id"] == "suite_wide_ledger_cash_policy_decided"
     assert ledger_cash_policy_item["evidence"] == {
-        "policy_decision_status": "intentionally_deferred",
+        "policy_decision_status": "adapter_consumer_policy_accepted",
         "suite_wide_cash_policy": "contract_scoped_only",
+        "adapter_gate_policy": "ready_with_ledger_cash_caveat",
+        "consumer_required_behavior": "do_not_assert_global_ledger_cash_parity",
+        "global_ledger_cash_parity_required_for_adapter_gate": False,
         "relevant_contract_selectors": [
             "cash_runtime_contract",
             "portfolio_runtime_contract",
@@ -1097,6 +1102,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "runtime_contract_case_count": 111,
         "intermediate_ledger_rows_status": "contains_intentional_divergence_and_later_convergence",
         "global_expected_parity_contract": "not_frozen",
+        "rollout_implication": "production_consumers_must_still_wait_for_rollout_gate",
     }
     input_contract_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][4]
     assert input_contract_item["item_id"] == "adapter_input_contract_frozen"
@@ -1227,7 +1233,6 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     }
     assert manifest["gate_assessment"]["rollout_gate"]["status"] == "not_ready"
     assert [reason["reason_code"] for reason in manifest["gate_assessment"]["rollout_gate"]["blocking_reasons"]] == [
-        "adapter_gate_not_ready",
         "production_runtime_surfaces_unclosed",
         "default_entrypoint_not_open",
     ]
@@ -1237,7 +1242,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "default_entrypoint_cutover_approved",
     ]
     assert [item["status"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
-        "blocked",
+        "ready",
         "blocked",
         "blocked",
     ]
