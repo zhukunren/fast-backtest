@@ -6120,3 +6120,39 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
   - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
   - 其余验证见本轮计划文档完成记录
 - 本轮完成后，manifest 已能直接回答“当前 shadow entry 已经扩到 V2 内部 CLI + Python adapter，但 runtime maturity 仍只停在 fixed diagnostics boundary”，因此 `fixed_shadow_only` blocker 后续应围绕 `non_fixed_runtime_surface_contract` 推进，而不是再围绕 CLI-only invocation 讨论。
+
+### 2026-04-25 - non-fixed runtime adapter contract
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_NON_FIXED_RUNTIME_ADAPTER_CONTRACT_PLAN_2026-04-25.md` 执行，不新增 shadow case，不改变 runtime / ledger / execution 语义，也不接主项目入口；目标是在 shadow entry 已扩展为 CLI + Python adapter 后，继续冻结 `non_fixed_runtime_surface_contract`。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/runtime.py`
+    - 新增 `RuntimeAdapterRequest`
+    - 新增 `RuntimeAdapterResult`
+    - 新增 `run_runtime_adapter(request)`，以 V2 内部 request/result object 包装 `run_backtest_v2(EngineRequest)`
+  - `projects/engine_v2/src/engine_v2/adapters/__init__.py`
+    - 暴露 runtime adapter public symbols
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `gate_assessment.adapter_gate.evidence.runtime_entry_boundary` 现为 `v2_internal_non_fixed_runtime_adapter`
+    - `fixed_shadow_only_boundary_lifted.status` 现为 `ready`
+    - `fixed_shadow_only_boundary_lifted.evidence.non_fixed_input_space` 现为 `v2_internal_runtime_adapter_frozen`
+    - 新增 `non_fixed_runtime_surface_contract_frozen = ready`
+    - `fixed_shadow_only` 不再作为 adapter-gate blocking reason；`adapter_gate` 顶层仍保持 `not_ready`，blocking reason 收敛为 `suite_wide_ledger_cash_parity_deferred`
+  - `projects/engine_v2/tests/test_runtime_adapter.py`
+    - 新增 runtime adapter request/result contract 测试
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - full-suite gate contract 断言已更新，显式覆盖 non-fixed runtime adapter evidence
+- 本轮为什么说明“现有边界本身就不对”：
+  - 上一轮已经证明 shadow adapter 不再 CLI-only，但 manifest 仍把 `non_fixed_input_space` 写成 `not_frozen`
+  - 这会让 `fixed_shadow_only` blocker 混淆“fixed shadow diagnostics evidence”与“V2 内部任意 `EngineRequest` runtime 调用 surface”
+  - 因而当前修正的是 adapter-facing runtime surface contract，而不是 shadow case 数量、生产 IO 或默认入口 cutover
+- 验证：
+  - `python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/runtime.py src/engine_v2/adapters/__init__.py tests/test_cli_shadow.py tests/test_runtime_adapter.py` -> 通过
+  - `python -m pytest tests/test_runtime_adapter.py -q -p no:cacheprovider --basetemp tmp_pytest_runtime_adapter_contract` -> 通过（`2 passed`）
+  - `python -m pytest tests/test_cli_shadow.py::test_shadow_suite_manifest_summarizes_coverage_contract -q -p no:cacheprovider --basetemp tmp_pytest_non_fixed_runtime_surface_contract` -> 通过（`1 passed`）
+  - direct harness -> 通过，已覆盖：
+    - full-suite `run_shadow_suite(engine_mode="v2_shadow")` -> `case_count = 117`、`unexpected_diff_total = 0`
+    - `adapter_gate.blocking_reasons = [suite_wide_ledger_cash_parity_deferred]`
+    - `fixed_shadow_only_boundary_lifted.status = ready`
+    - `non_fixed_runtime_surface_contract_frozen.status = ready`
+    - `fixed_shadow_only_boundary_lifted.evidence.required_next_surface = production_runtime_surface_contract`
+- 本轮完成后，manifest 已能直接回答“V2 内部是否具备 non-fixed `EngineRequest -> RunResult` adapter surface”：答案是 yes；但这不代表 production runtime surface、default entrypoint 或 suite-wide `ledger.cash` parity 已打开。

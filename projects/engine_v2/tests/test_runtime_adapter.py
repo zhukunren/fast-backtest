@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from engine_v2 import EngineRequest, RunSpec
+from engine_v2.accounting import LongOnlyAccountingPolicy
+from engine_v2.adapters import RuntimeAdapterRequest, RuntimeAdapterResult, run_runtime_adapter
+from engine_v2.analytics import DefaultAnalyticsPolicy
+from engine_v2.data import MarketDataBundle, PricePanel, TradingCalendar
+from engine_v2.domain import ExecutionTiming, Frequency
+from engine_v2.execution import LongOnlyNextOpenExecutionPolicy
+from engine_v2.portfolio import TopNEqualWeightPortfolioPolicy
+from engine_v2.strategy import LegacySignalAdapter
+
+
+pytestmark = pytest.mark.unit
+
+
+def _make_request() -> EngineRequest:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+                        "direction": ["buy", "", ""],
+                        "score": [3.0, 0.0, 0.0],
+                        "open": [10.0, 10.0, 11.0],
+                        "close": [10.0, 10.0, 11.0],
+                        "volume": [1000, 1000, 1000],
+                    }
+                )
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    return EngineRequest(
+        run_spec=RunSpec(
+            start_date="2024-01-02",
+            end_date="2024-01-04",
+            universe=("AAA.SZ",),
+            benchmark=None,
+            frequency=Frequency.DAILY,
+            execution_timing=ExecutionTiming.NEXT_OPEN,
+            initial_cash=10_000.0,
+        ),
+        strategy=LegacySignalAdapter(legacy_strategy=lambda df: df),
+        market_data=market_data,
+        portfolio_policy=TopNEqualWeightPortfolioPolicy(top_n=1),
+        execution_policy=LongOnlyNextOpenExecutionPolicy(),
+        accounting_policy=LongOnlyAccountingPolicy(),
+        analytics_policy=DefaultAnalyticsPolicy(),
+    )
+
+
+def test_runtime_adapter_runs_non_fixed_engine_request() -> None:
+    request = RuntimeAdapterRequest(engine_request=_make_request())
+
+    result = run_runtime_adapter(request)
+
+    assert isinstance(result, RuntimeAdapterResult)
+    assert result.surface == "v2_internal_non_fixed_runtime_adapter"
+    assert result.run_result.request is request.engine_request
+    assert result.run_id.startswith("engine_v2:")
+    assert result.order_count == 1
+    assert result.fill_count == 1
+    assert result.ledger_row_count == 3
+    assert result.position_count == 1
+    assert result.rejection_count == 0
+    assert result.has_activity is True
+    assert result.diagnostics["status"] == "ok"
+
+
+def test_runtime_adapter_rejects_invalid_request_object() -> None:
+    with pytest.raises(TypeError, match="RuntimeAdapterRequest"):
+        run_runtime_adapter(_make_request())  # type: ignore[arg-type]
+
+    with pytest.raises(TypeError, match="EngineRequest"):
+        RuntimeAdapterRequest(engine_request=object())  # type: ignore[arg-type]

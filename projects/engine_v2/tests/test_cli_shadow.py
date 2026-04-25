@@ -926,13 +926,23 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "repo_local_cli_v2_shadow",
         "repo_local_python_shadow_adapter",
     ]
+    assert manifest["gate_assessment"]["adapter_gate"]["evidence"]["runtime_entry_boundary"] == (
+        "v2_internal_non_fixed_runtime_adapter"
+    )
+    assert manifest["gate_assessment"]["adapter_gate"]["evidence"]["allowed_runtime_entry_surfaces"] == [
+        "v2_internal_non_fixed_runtime_adapter",
+    ]
+    assert (
+        manifest["gate_assessment"]["adapter_gate"]["evidence"]["runtime_adapter_contract"]
+        == "RuntimeAdapterRequest_to_RuntimeAdapterResult"
+    )
     assert [reason["reason_code"] for reason in manifest["gate_assessment"]["adapter_gate"]["blocking_reasons"]] == [
-        "fixed_shadow_only",
         "suite_wide_ledger_cash_parity_deferred",
     ]
     assert [item["item_id"] for item in manifest["gate_assessment"]["adapter_gate"]["readiness_items"]] == [
         "replace_gate_boundary_closed",
         "fixed_shadow_only_boundary_lifted",
+        "non_fixed_runtime_surface_contract_frozen",
         "suite_wide_ledger_cash_policy_decided",
         "adapter_input_contract_frozen",
         "adapter_output_contract_frozen",
@@ -941,7 +951,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     ]
     assert [item["status"] for item in manifest["gate_assessment"]["adapter_gate"]["readiness_items"]] == [
         "ready",
-        "blocked",
+        "ready",
+        "ready",
         "deferred",
         "ready",
         "ready",
@@ -951,7 +962,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     fixed_boundary_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][1]
     assert fixed_boundary_item["item_id"] == "fixed_shadow_only_boundary_lifted"
     assert fixed_boundary_item["evidence"] == {
-        "boundary_contract_status": "fixed_runtime_surface_not_lifted",
+        "boundary_contract_status": "non_fixed_runtime_surface_contract_frozen",
         "evaluation_scope": "full_suite_v2_shadow",
         "shadow_entry_boundary": "repo_local_cli_and_python_adapter",
         "adapter_invocation_surface_status": "v2_internal_cli_and_python_adapter_frozen",
@@ -959,16 +970,22 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "repo_local_cli_v2_shadow",
             "repo_local_python_shadow_adapter",
         ],
-        "current_boundary_surface": "repo_local_fixed_shadow_suite",
-        "runtime_boundary_status": "fixed_diagnostics_only",
+        "current_boundary_surface": "repo_local_fixed_shadow_suite_plus_v2_internal_runtime_adapter",
+        "runtime_boundary_status": "v2_internal_non_fixed_runtime_adapter_frozen",
+        "runtime_entry_boundary": "v2_internal_non_fixed_runtime_adapter",
+        "runtime_adapter_contract": "RuntimeAdapterRequest_to_RuntimeAdapterResult",
+        "runtime_adapter_entrypoint": "engine_v2.adapters.runtime.run_runtime_adapter",
+        "runtime_adapter_request_object": "RuntimeAdapterRequest",
+        "runtime_adapter_result_object": "RuntimeAdapterResult",
+        "runtime_adapter_underlying_runner": "run_backtest_v2",
         "boundary_lift_target": "adapter_facing_runtime_boundary",
         "covered_surfaces": [
             "repo_local_fixed_shadow_suite",
             "repo_local_cli_v2_shadow",
             "repo_local_python_shadow_adapter",
+            "v2_internal_non_fixed_runtime_adapter",
         ],
         "uncovered_surfaces": [
-            "non_fixed_input_space",
             "production_runtime_surface",
             "default_entrypoint_surface",
         ],
@@ -993,8 +1010,11 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             },
             {
                 "surface": "non_fixed_input_space",
-                "status": "blocked",
-                "required_contract": "non_fixed_runtime_surface_contract",
+                "status": "covered",
+                "contract": "RuntimeAdapterRequest_to_RuntimeAdapterResult",
+                "entrypoint": "engine_v2.adapters.runtime.run_runtime_adapter",
+                "request_object": "RuntimeAdapterRequest",
+                "result_object": "RuntimeAdapterResult",
             },
             {
                 "surface": "production_runtime_surface",
@@ -1007,8 +1027,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
                 "required_contract": "default_entrypoint_cutover_decision",
             },
         ],
-        "required_next_surface": "non_fixed_runtime_surface_contract",
-        "lift_decision_status": "not_lifted",
+        "required_next_surface": "production_runtime_surface_contract",
+        "lift_decision_status": "non_fixed_runtime_surface_lifted",
         "full_suite_selector": "all",
         "replace_gate_selector": "replace_gate_contract",
         "runtime_contract_selector": "runtime_contract",
@@ -1018,11 +1038,35 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "baseline_parity_floor_case_count": 6,
         "expected_parity_case_count": 52,
         "intentional_divergence_case_count": 65,
-        "non_fixed_input_space": "not_frozen",
+        "non_fixed_input_space": "v2_internal_runtime_adapter_frozen",
         "production_runtime_surface": "not_frozen",
         "default_entrypoint_surface": "not_frozen",
     }
-    ledger_cash_policy_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][2]
+    non_fixed_runtime_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][2]
+    assert non_fixed_runtime_item["item_id"] == "non_fixed_runtime_surface_contract_frozen"
+    assert non_fixed_runtime_item["evidence"] == {
+        "runtime_contract_status": "v2_internal_runtime_adapter_frozen",
+        "runtime_surface": "non_fixed_input_space",
+        "adapter_surface": "v2_internal_non_fixed_runtime_adapter",
+        "request_object": "RuntimeAdapterRequest",
+        "request_payload": "EngineRequest",
+        "result_object": "RuntimeAdapterResult",
+        "run_result_surface": "RuntimeAdapterResult.run_result",
+        "entrypoint": "engine_v2.adapters.runtime.run_runtime_adapter",
+        "underlying_runner": "run_backtest_v2",
+        "result_count_fields": [
+            "order_count",
+            "fill_count",
+            "event_count",
+            "ledger_row_count",
+            "position_count",
+            "rejection_count",
+        ],
+        "diagnostics_surface": "RuntimeAdapterResult.diagnostics",
+        "production_runtime_surface": "not_frozen",
+        "default_entrypoint_surface": "not_frozen",
+    }
+    ledger_cash_policy_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][3]
     assert ledger_cash_policy_item["item_id"] == "suite_wide_ledger_cash_policy_decided"
     assert ledger_cash_policy_item["evidence"] == {
         "policy_decision_status": "intentionally_deferred",
@@ -1054,7 +1098,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "intermediate_ledger_rows_status": "contains_intentional_divergence_and_later_convergence",
         "global_expected_parity_contract": "not_frozen",
     }
-    input_contract_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][3]
+    input_contract_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][4]
     assert input_contract_item["item_id"] == "adapter_input_contract_frozen"
     assert input_contract_item["evidence"] == {
         "shadow_entry_boundary": "repo_local_cli_and_python_adapter",
@@ -1091,7 +1135,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "list_cases_flag": "--list-cases",
         "non_cli_request_object": "ShadowAdapterRequest",
     }
-    output_contract_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][4]
+    output_contract_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][5]
     assert output_contract_item["item_id"] == "adapter_output_contract_frozen"
     assert output_contract_item["evidence"] == {
         "shadow_entry_boundary": "repo_local_cli_and_python_adapter",
@@ -1140,7 +1184,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         },
         "non_cli_output_object": "ShadowAdapterResult",
     }
-    consumer_boundary_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][5]
+    consumer_boundary_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][6]
     assert consumer_boundary_item["item_id"] == "adapter_consumer_boundary_frozen"
     assert consumer_boundary_item["evidence"] == {
         "shadow_entry_boundary": "repo_local_cli_and_python_adapter",
@@ -1148,6 +1192,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "allowed_consumer_surfaces": [
             "repo_local_cli_v2_shadow",
             "repo_local_python_shadow_adapter",
+            "v2_internal_non_fixed_runtime_adapter",
         ],
         "blocked_consumer_surfaces": [
             "main_project_cli_entrypoint",
@@ -1156,12 +1201,12 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "web_surface",
             "ai_surface",
         ],
-        "current_consumer_boundary": "v2_internal_cli_and_python_adapter_only",
+        "current_consumer_boundary": "v2_internal_shadow_and_runtime_adapters_only",
         "default_entrypoint_status": "blocked",
         "main_project_runtime_chain_status": "blocked",
-        "broader_non_cli_callers_status": "v2_internal_adapter_only",
+        "broader_non_cli_callers_status": "v2_internal_shadow_and_runtime_adapters_only",
     }
-    invocation_ownership_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][6]
+    invocation_ownership_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][7]
     assert invocation_ownership_item["item_id"] == "adapter_invocation_ownership_frozen"
     assert invocation_ownership_item["evidence"] == {
         "ownership_contract_status": "v2_internal_adapter_orchestration_frozen",
@@ -1546,7 +1591,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "later_bar_limit_cross": 3,
         "multi_level_ask_depth_vwap": 3,
         "neutral_bid_ask": 2,
-        "open_only": 65,
+        "open_only": 66,
         "open_only_volume_cap": 12,
         "sell_bid_depth_vwap": 3,
         "sell_open_only_volume_cap": 3,

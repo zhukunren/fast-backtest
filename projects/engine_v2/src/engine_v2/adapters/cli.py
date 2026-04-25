@@ -11914,8 +11914,8 @@ def _build_shadow_gate_assessment(
     adapter_gate = _build_gate_entry(
         status="not_ready",
         summary=(
-            "Adapter gate remains closed: replace-gate diagnostics are mature enough to explain fixed-slice risk, "
-            "but V2 is not yet frozen as a broader adapter-facing runtime boundary."
+            "Adapter gate remains closed: replace-gate diagnostics and the V2-internal non-fixed runtime adapter "
+            "contract are frozen, but suite-wide `ledger.cash` parity is still deferred."
         ),
         blocking_reasons=[
             *(
@@ -11929,13 +11929,6 @@ def _build_shadow_gate_assessment(
                 ]
                 if replace_gate_status != "ready"
                 else []
-            ),
-            _build_gate_blocker(
-                reason_code="fixed_shadow_only",
-                summary=(
-                    "Current evidence is still a repo-local fixed-slice shadow surface, not a broader "
-                    "adapter-consumer runtime contract."
-                ),
             ),
             _build_gate_blocker(
                 reason_code="suite_wide_ledger_cash_parity_deferred",
@@ -11955,6 +11948,11 @@ def _build_shadow_gate_assessment(
                 "repo_local_cli_v2_shadow",
                 "repo_local_python_shadow_adapter",
             ],
+            "runtime_entry_boundary": "v2_internal_non_fixed_runtime_adapter",
+            "allowed_runtime_entry_surfaces": [
+                "v2_internal_non_fixed_runtime_adapter",
+            ],
+            "runtime_adapter_contract": "RuntimeAdapterRequest_to_RuntimeAdapterResult",
         },
         readiness_items=(
             _build_gate_check_item(
@@ -11972,13 +11970,14 @@ def _build_shadow_gate_assessment(
             ),
             _build_gate_check_item(
                 item_id="fixed_shadow_only_boundary_lifted",
-                status="blocked",
+                status="ready",
                 summary=(
-                    "Current evidence is still limited to the repo-local fixed shadow surface, so adapter-facing "
-                    "runtime maturity has not been lifted beyond fixed-slice diagnostics."
+                    "Adapter-facing runtime maturity is no longer fixed-shadow-only: V2 now has a non-fixed "
+                    "`EngineRequest` to `RunResult` adapter contract, while production/default surfaces remain "
+                    "outside rollout."
                 ),
                 evidence={
-                    "boundary_contract_status": "fixed_runtime_surface_not_lifted",
+                    "boundary_contract_status": "non_fixed_runtime_surface_contract_frozen",
                     "evaluation_scope": "full_suite_v2_shadow",
                     "shadow_entry_boundary": "repo_local_cli_and_python_adapter",
                     "adapter_invocation_surface_status": "v2_internal_cli_and_python_adapter_frozen",
@@ -11986,16 +11985,22 @@ def _build_shadow_gate_assessment(
                         "repo_local_cli_v2_shadow",
                         "repo_local_python_shadow_adapter",
                     ],
-                    "current_boundary_surface": "repo_local_fixed_shadow_suite",
-                    "runtime_boundary_status": "fixed_diagnostics_only",
+                    "current_boundary_surface": "repo_local_fixed_shadow_suite_plus_v2_internal_runtime_adapter",
+                    "runtime_boundary_status": "v2_internal_non_fixed_runtime_adapter_frozen",
+                    "runtime_entry_boundary": "v2_internal_non_fixed_runtime_adapter",
+                    "runtime_adapter_contract": "RuntimeAdapterRequest_to_RuntimeAdapterResult",
+                    "runtime_adapter_entrypoint": "engine_v2.adapters.runtime.run_runtime_adapter",
+                    "runtime_adapter_request_object": "RuntimeAdapterRequest",
+                    "runtime_adapter_result_object": "RuntimeAdapterResult",
+                    "runtime_adapter_underlying_runner": "run_backtest_v2",
                     "boundary_lift_target": "adapter_facing_runtime_boundary",
                     "covered_surfaces": [
                         "repo_local_fixed_shadow_suite",
                         "repo_local_cli_v2_shadow",
                         "repo_local_python_shadow_adapter",
+                        "v2_internal_non_fixed_runtime_adapter",
                     ],
                     "uncovered_surfaces": [
-                        "non_fixed_input_space",
                         "production_runtime_surface",
                         "default_entrypoint_surface",
                     ],
@@ -12020,8 +12025,11 @@ def _build_shadow_gate_assessment(
                         },
                         {
                             "surface": "non_fixed_input_space",
-                            "status": "blocked",
-                            "required_contract": "non_fixed_runtime_surface_contract",
+                            "status": "covered",
+                            "contract": "RuntimeAdapterRequest_to_RuntimeAdapterResult",
+                            "entrypoint": "engine_v2.adapters.runtime.run_runtime_adapter",
+                            "request_object": "RuntimeAdapterRequest",
+                            "result_object": "RuntimeAdapterResult",
                         },
                         {
                             "surface": "production_runtime_surface",
@@ -12034,8 +12042,8 @@ def _build_shadow_gate_assessment(
                             "required_contract": "default_entrypoint_cutover_decision",
                         },
                     ],
-                    "required_next_surface": "non_fixed_runtime_surface_contract",
-                    "lift_decision_status": "not_lifted",
+                    "required_next_surface": "production_runtime_surface_contract",
+                    "lift_decision_status": "non_fixed_runtime_surface_lifted",
                     "full_suite_selector": "all",
                     "replace_gate_selector": "replace_gate_contract",
                     "runtime_contract_selector": "runtime_contract",
@@ -12045,7 +12053,37 @@ def _build_shadow_gate_assessment(
                     "baseline_parity_floor_case_count": baseline_parity_floor_case_count,
                     "expected_parity_case_count": expected_parity_case_count,
                     "intentional_divergence_case_count": intentional_divergence_case_count,
-                    "non_fixed_input_space": "not_frozen",
+                    "non_fixed_input_space": "v2_internal_runtime_adapter_frozen",
+                    "production_runtime_surface": "not_frozen",
+                    "default_entrypoint_surface": "not_frozen",
+                },
+            ),
+            _build_gate_check_item(
+                item_id="non_fixed_runtime_surface_contract_frozen",
+                status="ready",
+                summary=(
+                    "The V2-internal non-fixed runtime surface is frozen around "
+                    "`RuntimeAdapterRequest -> RuntimeAdapterResult` and delegates to `run_backtest_v2()`."
+                ),
+                evidence={
+                    "runtime_contract_status": "v2_internal_runtime_adapter_frozen",
+                    "runtime_surface": "non_fixed_input_space",
+                    "adapter_surface": "v2_internal_non_fixed_runtime_adapter",
+                    "request_object": "RuntimeAdapterRequest",
+                    "request_payload": "EngineRequest",
+                    "result_object": "RuntimeAdapterResult",
+                    "run_result_surface": "RuntimeAdapterResult.run_result",
+                    "entrypoint": "engine_v2.adapters.runtime.run_runtime_adapter",
+                    "underlying_runner": "run_backtest_v2",
+                    "result_count_fields": [
+                        "order_count",
+                        "fill_count",
+                        "event_count",
+                        "ledger_row_count",
+                        "position_count",
+                        "rejection_count",
+                    ],
+                    "diagnostics_surface": "RuntimeAdapterResult.diagnostics",
                     "production_runtime_surface": "not_frozen",
                     "default_entrypoint_surface": "not_frozen",
                 },
@@ -12176,6 +12214,7 @@ def _build_shadow_gate_assessment(
                     "allowed_consumer_surfaces": [
                         "repo_local_cli_v2_shadow",
                         "repo_local_python_shadow_adapter",
+                        "v2_internal_non_fixed_runtime_adapter",
                     ],
                     "blocked_consumer_surfaces": [
                         "main_project_cli_entrypoint",
@@ -12184,10 +12223,10 @@ def _build_shadow_gate_assessment(
                         "web_surface",
                         "ai_surface",
                     ],
-                    "current_consumer_boundary": "v2_internal_cli_and_python_adapter_only",
+                    "current_consumer_boundary": "v2_internal_shadow_and_runtime_adapters_only",
                     "default_entrypoint_status": "blocked",
                     "main_project_runtime_chain_status": "blocked",
-                    "broader_non_cli_callers_status": "v2_internal_adapter_only",
+                    "broader_non_cli_callers_status": "v2_internal_shadow_and_runtime_adapters_only",
                 },
             ),
             _build_gate_check_item(
