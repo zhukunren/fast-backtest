@@ -1,0 +1,91 @@
+# Engine V2 current status snapshot
+
+**文档状态**: active snapshot
+**快照日期**: 2026-04-25
+**适用范围**: `projects/engine_v2/` 独立子项目
+**对应最新提交**: `a6ae2e2 feat(engine_v2): open adapter gate with ledger cash caveat`
+
+---
+
+## 1. 一句话结论
+
+V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 adapter-facing contract 继续使用：`replace_gate = ready`、`adapter_gate = ready`。但它仍不能进入主项目生产链路或默认入口：`rollout_gate = not_ready`。
+
+本快照建议：先暂停新的 V2 feature / gate 扩张，做 1-2 轮有边界的技术债与结构债收口；这不是停止 V2，而是在 adapter gate 已打开后防止结构继续恶化。
+
+---
+
+## 2. Gate 快照
+
+| 层级 | 当前状态 | 说明 |
+| --- | --- | --- |
+| `stage` | `adapter_gate_ready_rollout_gate_closed` | 当前阶段已经越过 adapter-facing gate，但 rollout 仍关闭。 |
+| `replace_gate` | `ready` | fixed shadow suite 已形成 machine-readable replace-gate diagnostics boundary。 |
+| `adapter_gate` | `ready` | V2 内部 shadow adapter 与 non-fixed runtime adapter contract 已冻结。 |
+| `adapter_gate_policy` | `ready_with_ledger_cash_caveat` | adapter 消费方可以读取 ledger cash，但不能把 suite-wide `ledger.cash` 当成全局 expected-parity。 |
+| `rollout_gate` | `not_ready` | production runtime surface 与 default entrypoint cutover 仍 blocked。 |
+| `global_expected_parity_contract` | `not_frozen` | suite-wide global parity contract 尚未冻结。 |
+
+当前 fixed shadow suite 仍是 `117` 个 repo-local case：`52` 个 expected-parity slice 与 `65` 个 intentional-divergence slice。`replace_gate_contract` 覆盖 `117` 条，`runtime_contract` 覆盖其中 `111` 条 broader runtime cases，另外 `6` 条保留为 baseline parity floor。
+
+---
+
+## 3. 当前允许和禁止的 surface
+
+允许继续使用的 surface：
+
+- Repo-local CLI shadow：`python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir <temp-dir>`。
+- V2 内部 Python shadow adapter：`ShadowAdapterRequest` / `ShadowAdapterResult` / `run_shadow_adapter`。
+- V2 内部 non-fixed runtime adapter：`RuntimeAdapterRequest` / `RuntimeAdapterResult` / `run_runtime_adapter`。
+- Repo-local test / contract harness：`tests/test_cli_shadow.py`、`tests/test_runtime_adapter.py`、`tests/test_v1_v2_baselines.py`。
+
+仍禁止打开的 surface：
+
+- 主项目 production runtime chain。
+- 默认 engine entrypoint / default cutover。
+- 主项目 CLI、web、AI 或其它 production consumer 直接接入 V2。
+- 把 suite-wide `ledger.cash` 提升为全局 expected-parity contract。
+
+---
+
+## 4. 当前已稳定的能力
+
+- Standalone `engine-v2` package scaffold、核心 `RunSpec` / `EngineRequest` / `RunResult` 合同仍有效。
+- Long-only / long-short accounting、settlement lag、pending proceeds、margin、short borrow、forced closeout 等最小内核能力已落地。
+- Shadow CLI 与 Python adapter 可以输出 case-level `case_manifest.json`、`v1_result.json`、`v2_result.json`、`shadow_diff.json`，以及 suite-level `shadow_suite_manifest.json`。
+- `shadow_suite_manifest.json` 已包含 machine-readable coverage counters、contract-family counters、readiness items 与 gate assessment。
+- Diff-driven payload projection 已把 `execution_replay` 与 `broker_report` 对齐到队列、残量、orderbook、closeout 解释字段。
+
+---
+
+## 5. 技术债 / 结构债判断
+
+需要先停下新的 V2 孵化扩张，原因如下：
+
+1. `src/engine_v2/adapters/cli.py` 已约 `12615` 行，混合了 case registry、V1 bridge、shadow runner、artifact 写入、manifest 聚合与 gate assessment，继续加功能会显著提高回归风险。
+2. `src/engine_v2/execution/simulator.py` 约 `3712` 行，`src/engine_v2/execution/long_short_simulator.py` 约 `3018` 行，执行 / 会计逻辑后续也需要更小的 contract boundary。
+3. `docs/*.md` 清理前约 `116` 份；本轮新增状态、计划和历史索引后为 `119` 份，且旧计划文档仍大量出现在入口索引中；如果不降级为历史审计，下一轮很容易误读“过时计划”为当前事实。
+4. 本轮清理前 repo-local 临时产物约 `247.36 MB`，说明 shadow / manual 验证产物需要更明确的落盘和忽略策略。
+5. 当前 gate 事实在代码、测试、README、长计划文档之间重复出现，应该以 manifest contract + 当前状态快照为主，减少叙事文档漂移。
+
+结论：建议做一个短暂停顿，不再新增 case / gate / runtime semantics；优先收口文档入口、临时产物策略和 adapter CLI 结构。
+
+---
+
+## 6. 建议的 debt-stop 顺序
+
+1. **已在本轮处理**：当前状态快照、docs 入口压缩、历史索引、临时产物清理、`.gitignore` 补洞。
+2. **下一轮优先**：拆分 `src/engine_v2/adapters/cli.py`，把 case registry、shadow runner、manifest/gate assessment、V1 bridge 各自独立；不改变行为，只迁移边界并保留测试。
+3. **随后处理**：为 docs 建立 archive / active 状态约定，避免每轮都追加到同一个长文档。
+4. **再恢复孵化**：只有在 CLI adapter 结构债降低后，再考虑 production runtime surface contract 或 default entrypoint cutover 的下一步。
+
+---
+
+## 7. 继续推进前的恢复条件
+
+恢复 feature / rollout 孵化前，至少满足：
+
+- 当前状态入口只有 `README.md`、`docs/README.md` 与本快照三处，不再依赖长计划文档推断 gate。
+- 本地运行产物默认被忽略，临时目录可以安全清理。
+- `adapters/cli.py` 拆分计划已经落盘，最好完成第一轮无行为变更拆分。
+- `tests/test_cli_shadow.py::test_shadow_suite_manifest_summarizes_coverage_contract` 继续通过，确认 gate contract 没有漂移。
