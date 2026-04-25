@@ -6056,3 +6056,42 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `suite_wide_ledger_cash_policy_decided.evidence.intermediate_ledger_rows_status = contains_intentional_divergence_and_later_convergence`
     - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
 - 本轮完成后，manifest 已能直接回答“当前 suite-wide `ledger.cash` policy 到底是什么、为什么仍继续 deferred”，因此 `suite_wide_ledger_cash_policy_decided` 不再只是口头上的 deferred 说法，而是稳定的 machine-readable policy contract。
+
+### 2026-04-25 - non-CLI shadow adapter API
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_NON_CLI_ADAPTER_API_PLAN_2026-04-25.md` 执行，不新增 case，不接主项目入口，也不改变 runtime / ledger / execution 语义；目标是在 CLI shadow contract 已冻结后，新增 V2 内部 Python adapter API，让 non-CLI 调用方不再只能绕回 argparse。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/shadow.py`
+    - 新增 `ShadowAdapterRequest`
+    - 新增 `ShadowAdapterResult`
+    - 新增 `run_shadow_adapter(request)`
+    - 新增 `list_shadow_adapter_selectors()`
+  - `projects/engine_v2/src/engine_v2/adapters/__init__.py`
+    - 暴露最小 public adapter API
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `adapter_input_contract_frozen` 现为 `ready`，并冻结 `ShadowAdapterRequest` / `run_shadow_adapter`
+    - `adapter_output_contract_frozen` 现为 `ready`，并冻结 `ShadowAdapterResult`
+    - `adapter_consumer_boundary_frozen` 现为 `ready`，允许 `repo_local_cli_v2_shadow` 与 `repo_local_python_shadow_adapter`
+    - `adapter_invocation_ownership_frozen` 现为 `ready`，并冻结 `run_shadow_adapter` 为 non-CLI orchestrator
+    - `adapter_gate` 顶层结论继续保持 `not_ready`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - 新增 single-case non-CLI adapter API 测试
+    - full-suite gate contract 断言已更新
+- 本轮为什么说明“现有边界本身就不对”：
+  - 之前虽然 input/output/consumer/invocation 四层都有 evidence，但 evidence 仍全部指向 CLI
+  - 这会让非 CLI 调用方没有稳定 request/result object，只能绕回 `main()` 与 argparse
+  - 因而当前修正的是 adapter 调用边界，而不是 fixed shadow case 或 runtime 语义
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/src/engine_v2/adapters/shadow.py projects/engine_v2/src/engine_v2/adapters/__init__.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - `python -m pytest tests/test_documentation_contracts.py -q -p no:cacheprovider --basetemp projects/engine_v2/tmp_pytest_docs_non_cli_adapter` -> 通过（`4 passed`）
+  - targeted pytest 因 Windows pytest temp 目录权限失败，仍使用 direct harness 作为本轮主验收路径
+  - direct harness -> 通过，已覆盖：
+    - `run_shadow_adapter(ShadowAdapterRequest(selector="legacy_next_open_hold"))` -> `case_count = 1`、`unexpected_diff_total = 0`、`evaluation_scope = not_evaluated`
+    - full-suite `run_shadow_suite(engine_mode="v2_shadow")` -> `case_count = 117`、`unexpected_diff_total = 0`、`stage = replace_gate_ready_adapter_gate_closed`
+    - `adapter_gate.blocking_reasons = [fixed_shadow_only, suite_wide_ledger_cash_parity_deferred]`
+    - `adapter_input_contract_frozen.status = ready`
+    - `adapter_output_contract_frozen.status = ready`
+    - `adapter_consumer_boundary_frozen.status = ready`
+    - `adapter_invocation_ownership_frozen.status = ready`
+    - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
+- 本轮完成后，manifest 已能直接回答“当前 V2 shadow adapter 是否存在非 CLI request/result contract”，因此 `CLI-only` 不再是 adapter gate 的真实 blocker；剩余 blocker 已收敛为 fixed-shadow-only boundary 与 suite-wide ledger-cash policy。

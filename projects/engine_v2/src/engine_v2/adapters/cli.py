@@ -11944,13 +11944,6 @@ def _build_shadow_gate_assessment(
                     "yet treat intermediate ledger rows as globally closed."
                 ),
             ),
-            _build_gate_blocker(
-                reason_code="cli_only_boundary",
-                summary=(
-                    "The current consumption boundary remains repo-local CLI-only `v2_shadow`, not a broader "
-                    "adapter contract for main-project callers."
-                ),
-            ),
         ],
         evidence={
             **common_context,
@@ -12029,40 +12022,49 @@ def _build_shadow_gate_assessment(
             ),
             _build_gate_check_item(
                 item_id="adapter_input_contract_frozen",
-                status="blocked",
+                status="ready",
                 summary=(
-                    "No non-CLI adapter input contract has been frozen yet; the current request surface is still "
-                    "the repo-local CLI argparse boundary around case selector, engine mode, and output dir."
+                    "The V2-internal non-CLI adapter input contract is frozen around `ShadowAdapterRequest`; "
+                    "the repo-local CLI argparse boundary remains a compatibility entrypoint."
                 ),
                 evidence={
-                    "shadow_entry_boundary": "repo_local_cli_only",
-                    "input_contract_status": "cli_arg_surface_not_frozen",
-                    "invocation_mode": "argparse_cli",
+                    "shadow_entry_boundary": "repo_local_cli_and_python_adapter",
+                    "input_contract_status": "non_cli_request_object_frozen",
+                    "invocation_mode": "python_adapter",
+                    "request_object": "ShadowAdapterRequest",
+                    "request_entrypoint": "engine_v2.adapters.shadow.run_shadow_adapter",
+                    "selector_field": "selector",
                     "selector_argument": "--case",
                     "supported_selectors": list(SHADOW_CASE_SELECTORS),
                     "selector_contract_scope": "repo_local_case_id_or_selector",
                     "full_suite_selector": "all",
                     "partial_selector_support": "enabled",
+                    "engine_mode_field": "engine_mode",
                     "engine_argument": "--engine",
                     "supported_engine_modes": list(ENGINE_MODES),
+                    "output_root_field": "output_root",
                     "output_directory_argument": "--output-dir",
                     "default_output_root": str(DEFAULT_OUTPUT_ROOT),
                     "list_cases_flag": "--list-cases",
-                    "non_cli_request_object": "not_frozen",
+                    "non_cli_request_object": "ShadowAdapterRequest",
                 },
             ),
             _build_gate_check_item(
                 item_id="adapter_output_contract_frozen",
-                status="blocked",
+                status="ready",
                 summary=(
-                    "No non-CLI adapter output contract has been frozen yet; current outputs are still the "
-                    "repo-local CLI JSON artifact surface around suite manifest, case manifest, run results, "
-                    "and shadow diff."
+                    "The V2-internal non-CLI adapter output contract is frozen around `ShadowAdapterResult`, "
+                    "while repo-local JSON artifacts remain the persisted diagnostics surface."
                 ),
                 evidence={
-                    "shadow_entry_boundary": "repo_local_cli_only",
-                    "output_contract_status": "cli_json_artifact_surface_not_frozen",
-                    "current_output_surface": "cli_shadow_json_artifacts",
+                    "shadow_entry_boundary": "repo_local_cli_and_python_adapter",
+                    "output_contract_status": "non_cli_result_object_frozen",
+                    "current_output_surface": "shadow_adapter_result_object",
+                    "result_object": "ShadowAdapterResult",
+                    "suite_manifest_surface": "ShadowAdapterResult.suite_manifest",
+                    "gate_assessment_surface": "ShadowAdapterResult.gate_assessment",
+                    "unexpected_diff_total_surface": "ShadowAdapterResult.unexpected_diff_total",
+                    "artifact_root_surface": "ShadowAdapterResult.output_root",
                     "suite_level_artifacts": [
                         "shadow_suite_manifest.json",
                     ],
@@ -12099,21 +12101,23 @@ def _build_shadow_gate_assessment(
                         "v2_shadow": "present",
                         "v2": "absent",
                     },
-                    "non_cli_output_object": "not_frozen",
+                    "non_cli_output_object": "ShadowAdapterResult",
                 },
             ),
             _build_gate_check_item(
                 item_id="adapter_consumer_boundary_frozen",
-                status="blocked",
+                status="ready",
                 summary=(
-                    "The only currently allowed consumer surface remains repo-local CLI `v2_shadow`; broader "
-                    "main-project, default-entrypoint, and non-CLI caller surfaces are still explicitly blocked."
+                    "The V2-internal consumer boundary now allows both repo-local CLI `v2_shadow` and the "
+                    "repo-local Python shadow adapter; broader main-project and default-entrypoint surfaces "
+                    "remain explicitly blocked."
                 ),
                 evidence={
-                    "shadow_entry_boundary": "repo_local_cli_only",
-                    "boundary_contract_status": "cli_only_not_frozen",
+                    "shadow_entry_boundary": "repo_local_cli_and_python_adapter",
+                    "boundary_contract_status": "v2_internal_adapter_boundary_frozen",
                     "allowed_consumer_surfaces": [
                         "repo_local_cli_v2_shadow",
+                        "repo_local_python_shadow_adapter",
                     ],
                     "blocked_consumer_surfaces": [
                         "main_project_cli_entrypoint",
@@ -12121,26 +12125,26 @@ def _build_shadow_gate_assessment(
                         "default_engine_entrypoint",
                         "web_surface",
                         "ai_surface",
-                        "non_cli_adapter_callers",
                     ],
-                    "current_consumer_boundary": "repo_local_cli_only",
+                    "current_consumer_boundary": "v2_internal_cli_and_python_adapter_only",
                     "default_entrypoint_status": "blocked",
                     "main_project_runtime_chain_status": "blocked",
-                    "broader_non_cli_callers_status": "blocked",
+                    "broader_non_cli_callers_status": "v2_internal_adapter_only",
                 },
             ),
             _build_gate_check_item(
                 item_id="adapter_invocation_ownership_frozen",
-                status="blocked",
+                status="ready",
                 summary=(
-                    "Invocation ownership is still CLI-owned: directory creation, artifact persistence, stdout "
-                    "progress reporting, and unexpected-diff exit semantics have not been frozen for non-CLI "
-                    "orchestrators."
+                    "The V2-internal non-CLI invocation ownership contract is frozen around `run_shadow_adapter`; "
+                    "CLI stdout and exit-code behavior remain owned by `main`."
                 ),
                 evidence={
-                    "ownership_contract_status": "cli_orchestration_not_frozen",
-                    "shadow_entry_boundary": "repo_local_cli_only",
-                    "invocation_owner": "cli_local",
+                    "ownership_contract_status": "v2_internal_adapter_orchestration_frozen",
+                    "shadow_entry_boundary": "repo_local_cli_and_python_adapter",
+                    "invocation_owner": "run_shadow_adapter",
+                    "request_validation_owner": "ShadowAdapterRequest",
+                    "case_selection_owner": "run_shadow_adapter",
                     "output_root_owner": "run_shadow_suite",
                     "case_output_directory_owner": "run_shadow_case",
                     "json_persistence_owner": "_write_json",
@@ -12150,7 +12154,7 @@ def _build_shadow_gate_assessment(
                     "list_cases_owner": "main",
                     "unexpected_diff_exit_code_owner": "main",
                     "unexpected_diff_exit_code_rule": "any_unexpected_diff_sets_exit_code_1",
-                    "non_cli_orchestrator": "not_frozen",
+                    "non_cli_orchestrator": "run_shadow_adapter",
                 },
             ),
         ),
