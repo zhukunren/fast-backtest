@@ -6095,3 +6095,28 @@ python -  # direct harness，顺序执行 registry / 新增两条 case / suite m
     - `adapter_invocation_ownership_frozen.status = ready`
     - `main(["--case", "cash_runtime_contract", "--engine", "v1"])` -> `evaluation_scope = not_evaluated`、`replace_gate.readiness_items = []`
 - 本轮完成后，manifest 已能直接回答“当前 V2 shadow adapter 是否存在非 CLI request/result contract”，因此 `CLI-only` 不再是 adapter gate 的真实 blocker；剩余 blocker 已收敛为 fixed-shadow-only boundary 与 suite-wide ledger-cash policy。
+
+### 2026-04-25 - fixed-boundary runtime-surface split
+
+- 本轮按 `projects/engine_v2/docs/ENGINE_V2_SHADOW_FIXED_BOUNDARY_RUNTIME_SURFACE_PLAN_2026-04-25.md` 执行，不新增 case，不接主项目入口，也不改变 runtime / ledger / execution 语义；目标是在 V2 内部 Python shadow adapter API 已落地后，修正 `fixed_shadow_only_boundary_lifted` 中 stale 的 CLI-only evidence，把 invocation boundary 与 runtime-surface boundary 明确拆开。
+- 代码层实际落地：
+  - `projects/engine_v2/src/engine_v2/adapters/cli.py`
+    - `gate_assessment.adapter_gate.evidence.shadow_entry_boundary` 现为 `repo_local_cli_and_python_adapter`
+    - `gate_assessment.adapter_gate.evidence.allowed_shadow_entry_surfaces` 现为 `[repo_local_cli_v2_shadow, repo_local_python_shadow_adapter]`
+    - `fixed_shadow_only_boundary_lifted.evidence.boundary_contract_status` 现为 `fixed_runtime_surface_not_lifted`
+    - `fixed_shadow_only_boundary_lifted.evidence.adapter_invocation_surface_status` 现为 `v2_internal_cli_and_python_adapter_frozen`
+    - `fixed_shadow_only_boundary_lifted.evidence.runtime_boundary_status` 现为 `fixed_diagnostics_only`
+    - `fixed_shadow_only_boundary_lifted.evidence.covered_surfaces` 现为 `[repo_local_fixed_shadow_suite, repo_local_cli_v2_shadow, repo_local_python_shadow_adapter]`
+    - `fixed_shadow_only_boundary_lifted.evidence.uncovered_surfaces` 现为 `[non_fixed_input_space, production_runtime_surface, default_entrypoint_surface]`
+    - `fixed_shadow_only_boundary_lifted.evidence.required_next_surface` 现为 `non_fixed_runtime_surface_contract`
+    - `adapter_gate` 顶层结论继续保持 `not_ready`
+  - `projects/engine_v2/tests/test_cli_shadow.py`
+    - full-suite gate contract 断言已更新，显式覆盖 adapter gate 顶层 entry evidence 与 fixed-boundary surface matrix
+- 本轮为什么说明“现有边界本身就不对”：
+  - non-CLI adapter API 已经让 V2 shadow 可以通过 Python request/result object 调用，所以 fixed-boundary evidence 继续写 `repo_local_cli_only` 已经不成立
+  - 当前真正仍未 lifted 的不是 invocation surface，而是 fixed suite 之外的 runtime input / production runtime / default entrypoint surface
+  - 因而当前修正的是 gate boundary model，而不是 shadow case 数量或 runtime 语义
+- 验证：
+  - `python -m py_compile projects/engine_v2/src/engine_v2/adapters/cli.py projects/engine_v2/tests/test_cli_shadow.py` -> 通过
+  - 其余验证见本轮计划文档完成记录
+- 本轮完成后，manifest 已能直接回答“当前 shadow entry 已经扩到 V2 内部 CLI + Python adapter，但 runtime maturity 仍只停在 fixed diagnostics boundary”，因此 `fixed_shadow_only` blocker 后续应围绕 `non_fixed_runtime_surface_contract` 推进，而不是再围绕 CLI-only invocation 讨论。

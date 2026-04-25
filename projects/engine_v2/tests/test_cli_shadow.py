@@ -919,6 +919,13 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "ready",
     ]
     assert manifest["gate_assessment"]["adapter_gate"]["status"] == "not_ready"
+    assert manifest["gate_assessment"]["adapter_gate"]["evidence"]["shadow_entry_boundary"] == (
+        "repo_local_cli_and_python_adapter"
+    )
+    assert manifest["gate_assessment"]["adapter_gate"]["evidence"]["allowed_shadow_entry_surfaces"] == [
+        "repo_local_cli_v2_shadow",
+        "repo_local_python_shadow_adapter",
+    ]
     assert [reason["reason_code"] for reason in manifest["gate_assessment"]["adapter_gate"]["blocking_reasons"]] == [
         "fixed_shadow_only",
         "suite_wide_ledger_cash_parity_deferred",
@@ -944,10 +951,64 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     fixed_boundary_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][1]
     assert fixed_boundary_item["item_id"] == "fixed_shadow_only_boundary_lifted"
     assert fixed_boundary_item["evidence"] == {
-        "boundary_contract_status": "fixed_shadow_surface_not_lifted",
+        "boundary_contract_status": "fixed_runtime_surface_not_lifted",
         "evaluation_scope": "full_suite_v2_shadow",
-        "shadow_entry_boundary": "repo_local_cli_only",
+        "shadow_entry_boundary": "repo_local_cli_and_python_adapter",
+        "adapter_invocation_surface_status": "v2_internal_cli_and_python_adapter_frozen",
+        "allowed_shadow_entry_surfaces": [
+            "repo_local_cli_v2_shadow",
+            "repo_local_python_shadow_adapter",
+        ],
         "current_boundary_surface": "repo_local_fixed_shadow_suite",
+        "runtime_boundary_status": "fixed_diagnostics_only",
+        "boundary_lift_target": "adapter_facing_runtime_boundary",
+        "covered_surfaces": [
+            "repo_local_fixed_shadow_suite",
+            "repo_local_cli_v2_shadow",
+            "repo_local_python_shadow_adapter",
+        ],
+        "uncovered_surfaces": [
+            "non_fixed_input_space",
+            "production_runtime_surface",
+            "default_entrypoint_surface",
+        ],
+        "surface_lift_matrix": [
+            {
+                "surface": "repo_local_fixed_shadow_suite",
+                "status": "covered",
+                "contract": "replace_gate_contract",
+                "case_count": 117,
+            },
+            {
+                "surface": "repo_local_cli_v2_shadow",
+                "status": "covered",
+                "contract": "cli_shadow_adapter_contract",
+                "case_count": 117,
+            },
+            {
+                "surface": "repo_local_python_shadow_adapter",
+                "status": "covered",
+                "contract": "ShadowAdapterRequest_to_ShadowAdapterResult",
+                "case_count": 117,
+            },
+            {
+                "surface": "non_fixed_input_space",
+                "status": "blocked",
+                "required_contract": "non_fixed_runtime_surface_contract",
+            },
+            {
+                "surface": "production_runtime_surface",
+                "status": "blocked",
+                "required_contract": "production_runtime_surface_contract",
+            },
+            {
+                "surface": "default_entrypoint_surface",
+                "status": "blocked",
+                "required_contract": "default_entrypoint_cutover_decision",
+            },
+        ],
+        "required_next_surface": "non_fixed_runtime_surface_contract",
+        "lift_decision_status": "not_lifted",
         "full_suite_selector": "all",
         "replace_gate_selector": "replace_gate_contract",
         "runtime_contract_selector": "runtime_contract",
