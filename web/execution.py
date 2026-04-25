@@ -14,6 +14,7 @@ from app.session_metadata import read_session_meta_reason, read_session_meta_sta
 from backtest.results import PortfolioArtifacts, PortfolioRunResult
 
 from .exporter import export_run, require_explicit_artifacts
+from .log_service import log_event
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +58,15 @@ def execute_web_backtest(
         artifacts = require_explicit_artifacts(run_result=run_result)
         try:
             export_run(outcome.ctx.run_id, run_result=run_result)
-        except Exception:
+        except Exception as exc:
+            log_event(
+                "WARNING",
+                "backtest_execution",
+                "Web backtest export failed",
+                run_id=getattr(outcome.ctx, "run_id", ""),
+                error=str(exc),
+                exception_type=type(exc).__name__,
+            )
             pass
 
         merged_df = run_result.net_value_df_or_none()
@@ -83,6 +92,13 @@ def execute_web_backtest(
             merged_df=merged_df,
         )
     except Exception as exc:
+        log_event(
+            "ERROR",
+            "backtest_execution",
+            "Web backtest execution failed",
+            error=str(exc),
+            exception_type=type(exc).__name__,
+        )
         return WebExecutionResult(
             status="failed",
             error=str(exc),

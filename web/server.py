@@ -7,16 +7,21 @@ Usage:
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
 from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_from_directory, url_for
 from flask_cors import CORS
 
 _project_root = Path(__file__).resolve().parent.parent
+_web_root = Path(__file__).resolve().parent
+_frontend_root = _web_root / "frontend"
+_frontend_dist_root = _frontend_root / "dist"
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
@@ -34,18 +39,69 @@ from web.library import (
     is_running,
     start_library_backtest,
 )
+from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
 
 app = Flask(
     __name__,
     template_folder=str(Path(__file__).resolve().parent / "templates"),
 )
-CORS(app)
+
+
+def _configure_cors() -> None:
+    raw_origins = str(os.environ.get("WEB_CORS_ORIGINS") or "").strip()
+    if not raw_origins:
+        return
+    origins = [item.strip() for item in raw_origins.split(",") if item.strip()]
+    if origins:
+        CORS(app, resources={r"/api/*": {"origins": origins}})
+
+
+_configure_cors()
 
 _SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")
 
 
 def _valid_name(name: str) -> bool:
     return bool(_SAFE_NAME.match(name))
+
+
+@app.before_request
+def _track_request_start() -> None:
+    request.environ["web.request_start"] = perf_counter()
+
+
+@app.after_request
+def _log_api_error_response(response):
+    if request.path.startswith("/api/") and response.status_code >= 400:
+        start = request.environ.get("web.request_start")
+        duration_ms = None
+        if isinstance(start, (int, float)):
+            duration_ms = round((perf_counter() - float(start)) * 1000, 2)
+        log_event(
+            "ERROR" if response.status_code >= 500 else "WARNING",
+            "api",
+            "API request returned an error",
+            method=request.method,
+            path=request.path,
+            status_code=response.status_code,
+            duration_ms=duration_ms,
+        )
+    return response
+
+
+@app.teardown_request
+def _log_unhandled_request_exception(exc: BaseException | None) -> None:
+    if exc is None:
+        return
+    log_event(
+        "ERROR",
+        "api_exception" if request.path.startswith("/api/") else "web_exception",
+        "Unhandled request exception",
+        method=request.method,
+        path=request.path,
+        error=str(exc),
+        exception_type=type(exc).__name__,
+    )
 
 
 def _normalize_backtest_date(value: object) -> str:
@@ -60,11 +116,88 @@ def _normalize_backtest_date(value: object) -> str:
     raise ValueError(f"invalid date: {text}")
 
 
+def _force_legacy_frontend() -> bool:
+    legacy_query = str(request.args.get("legacy") or "").strip().lower()
+    if legacy_query in {"1", "true", "yes", "on"}:
+        return True
+    legacy_env = str(os.environ.get("WEB_FORCE_LEGACY_FRONTEND") or "").strip().lower()
+    return legacy_env in {"1", "true", "yes", "on"}
+
+
+def _frontend_dev_server_url() -> str:
+    return str(os.environ.get("WEB_VUE_DEV_SERVER") or "").strip().rstrip("/")
+
+
+def _frontend_manifest_path() -> Path:
+    candidates = (
+        _frontend_dist_root / ".vite" / "manifest.json",
+        _frontend_dist_root / "manifest.json",
+    )
+    for path in candidates:
+        if path.is_file():
+            return path
+    return candidates[0]
+
+
+def _resolve_vue_entry() -> dict[str, object] | None:
+    dev_server = _frontend_dev_server_url()
+    if dev_server:
+        return {
+            "mode": "dev",
+            "css_urls": [],
+            "js_url": f"{dev_server}/src/main.ts",
+        }
+
+    manifest_path = _frontend_manifest_path()
+    if not manifest_path.is_file():
+        return None
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(manifest, dict) or not manifest:
+        return None
+
+    entry = manifest.get("src/main.ts")
+    if not isinstance(entry, dict):
+        for value in manifest.values():
+            if isinstance(value, dict) and value.get("isEntry"):
+                entry = value
+                break
+    if not isinstance(entry, dict):
+        return None
+
+    js_file = entry.get("file")
+    if not isinstance(js_file, str) or not js_file.strip():
+        return None
+
+    css_urls = []
+    for css_name in entry.get("css", []) or []:
+        if isinstance(css_name, str) and css_name.strip():
+            css_urls.append(url_for("frontend_asset", filename=css_name))
+
+    return {
+        "mode": "prod",
+        "css_urls": css_urls,
+        "js_url": url_for("frontend_asset", filename=js_file),
+    }
+
+
+def _render_frontend_entry():
+    if _force_legacy_frontend():
+        return render_template("legacy.html")
+
+    bundle = _resolve_vue_entry()
+    if bundle is None:
+        return render_template("legacy.html")
+    return render_template("index.html", frontend_bundle=bundle)
+
+
 # ---- 首页 ----
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return _render_frontend_entry()
 
 
 @app.route("/strategy/<name>")
@@ -72,13 +205,20 @@ def index():
 def strategy_detail(name: str):
     if not _valid_name(name):
         return "invalid name", 400
-    return render_template("index.html")
+    return _render_frontend_entry()
 
 
 @app.route("/compare")
 @app.route("/compare/")
 def compare_page():
-    return render_template("index.html")
+    return _render_frontend_entry()
+
+
+@app.route("/__frontend/<path:filename>")
+def frontend_asset(filename: str):
+    if not _frontend_dist_root.is_dir():
+        return "frontend build not found", 404
+    return send_from_directory(_frontend_dist_root, filename)
 
 
 # ---- 策略库列表 ----
@@ -174,11 +314,71 @@ def api_library_config_ini(name: str):
         return jsonify({"error": "read error"}), 500
 
 
+# ---- 日志服务 ----
+
+@app.route("/api/logs")
+def api_logs():
+    try:
+        limit = int(request.args.get("limit", "50"))
+    except ValueError:
+        return jsonify({"error": "invalid limit"}), 400
+    limit = min(max(limit, 1), 200)
+    files = list_log_files(limit=limit)
+    latest = files[-1]["name"] if files else ""
+    return jsonify({
+        "log_dir": str(get_log_dir()),
+        "files": files,
+        "latest": latest,
+    })
+
+
+@app.route("/api/logs/tail")
+def api_logs_tail():
+    try:
+        lines = int(request.args.get("lines", "200"))
+    except ValueError:
+        return jsonify({"error": "invalid lines"}), 400
+    filename = str(request.args.get("file") or "").strip() or None
+    try:
+        payload = read_log_tail(filename, lines=lines)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except FileNotFoundError:
+        return jsonify({"error": "log file not found"}), 404
+    return jsonify(payload)
+
+
+@app.route("/api/logs/client", methods=["POST"])
+def api_logs_client():
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "payload must be an object"}), 400
+    message = str(data.get("message") or "client event").strip()
+    level = str(data.get("level") or "INFO").strip().upper()
+    fields = data.get("fields")
+    if not isinstance(fields, dict):
+        fields = {}
+    log_event(
+        level,
+        "client",
+        message,
+        event=str(data.get("event") or "").strip(),
+        page=str(data.get("page") or "").strip(),
+        fields=fields,
+    )
+    return jsonify({"ok": True})
+
+
 # ---- 回测执行 ----
 
 @app.route("/api/backtest/run", methods=["POST"])
 def api_backtest_run():
     if is_running():
+        log_event(
+            "WARNING",
+            "backtest_api",
+            "Backtest run rejected because another task is running",
+        )
         return jsonify({"error": "backtest_running", "progress": get_progress()}), 409
 
     data = request.get_json(silent=True) or {}
@@ -219,7 +419,22 @@ def api_backtest_run():
 
     ok = start_library_backtest(names, date_overrides=date_overrides)
     if not ok:
+        log_event(
+            "WARNING",
+            "backtest_api",
+            "Backtest run rejected",
+            names=names if names is not None else "all",
+            date_override_count=len(date_overrides or {}),
+        )
         return jsonify({"error": "no strategies or already running"}), 400
+    log_event(
+        "INFO",
+        "backtest_api",
+        "Backtest run accepted",
+        names=names if names is not None else "all",
+        strategy_count=len(names) if names is not None else None,
+        date_override_count=len(date_overrides or {}),
+    )
     return jsonify({"status": "started", "progress": get_progress()})
 
 
@@ -258,8 +473,16 @@ def api_compare():
 def main():
     port = int(os.environ.get("WEB_PORT", "5000"))
     host = os.environ.get("WEB_HOST", "127.0.0.1")
-    debug = os.environ.get("WEB_DEBUG", "1").strip().lower() in ("1", "true")
+    debug = os.environ.get("WEB_DEBUG", "0").strip().lower() in ("1", "true")
     print(f"Strategy Library: http://{host}:{port}")
+    log_event(
+        "INFO",
+        "server",
+        "Strategy Library server starting",
+        host=host,
+        port=port,
+        debug=debug,
+    )
     app.run(host=host, port=port, debug=debug)
 
 

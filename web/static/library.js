@@ -134,14 +134,6 @@
     }
   }
 
-  function saveCompareSelection() {
-    try {
-      sessionStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(Array.from(compareSelection)));
-    } catch (error) {
-      // Ignore storage failures and keep working with in-memory state.
-    }
-  }
-
   function normalizeDateInputValue(value) {
     const text = String(value || '').trim();
     if (!text) return '';
@@ -155,6 +147,24 @@
   function toCompactDate(value) {
     const text = normalizeDateInputValue(value);
     return text ? text.replace(/-/g, '') : '';
+  }
+
+  function saveCompareSelection() {
+    try {
+      sessionStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(Array.from(compareSelection)));
+    } catch (error) {
+      // Ignore storage failures and keep working with in-memory state.
+    }
+  }
+
+  function restoreCompareSelection() {
+    try {
+      const raw = sessionStorage.getItem(COMPARE_STORAGE_KEY);
+      if (!raw) return;
+      compareSelection = new Set(normalizeNameList(JSON.parse(raw)));
+    } catch (error) {
+      compareSelection = new Set();
+    }
   }
 
   function saveBacktestWindows() {
@@ -185,16 +195,6 @@
       );
     } catch (error) {
       backtestWindowByName = new Map();
-    }
-  }
-
-  function restoreCompareSelection() {
-    try {
-      const raw = sessionStorage.getItem(COMPARE_STORAGE_KEY);
-      if (!raw) return;
-      compareSelection = new Set(normalizeNameList(JSON.parse(raw)));
-    } catch (error) {
-      compareSelection = new Set();
     }
   }
 
@@ -264,6 +264,7 @@
     const runDisabled = isBacktestRunning();
     const backtestWindow = strategyBacktestWindow(item.name);
     const backtestWindowText = backtestWindowLabel(backtestWindow);
+
     return `
       <article
         class="card ${isSelected ? 'compare-selected' : ''}"
@@ -279,68 +280,69 @@
           </div>
           <span class="status-pill ${statusCls}">${esc(item.status_label || '待回测')}</span>
         </div>
-        <div class="card-actions">
-          <button
-            class="ghost-btn"
-            type="button"
-            ${runDisabled ? 'disabled' : ''}
-            onclick="runSingleStrategy(event, '${item.name}')"
-          >${running ? '回测中...' : '立即回测'}</button>
-          <button
-            class="compare-toggle ${isSelected ? 'active' : ''}"
-            type="button"
-            ${runDisabled ? 'disabled' : ''}
-            aria-pressed="${isSelected ? 'true' : 'false'}"
-            onclick="toggleCompareSelection(event, '${item.name}')"
-          >${isSelected ? '已加入对比' : '加入对比'}</button>
-        </div>
-        <div class="backtest-date-group">
-          <label class="backtest-date-field">
-            <span class="metric-label">起始</span>
-            <input
-              class="backtest-date-input"
-              type="date"
-              value="${esc(backtestWindow.start_time)}"
-              ${runDisabled ? 'disabled' : ''}
-              onchange="updateBacktestDate(event, '${item.name}', 'start_time')"
-              onclick="event.stopPropagation()"
-            >
-          </label>
-          <label class="backtest-date-field">
-            <span class="metric-label">截止</span>
-            <input
-              class="backtest-date-input"
-              type="date"
-              value="${esc(backtestWindow.end_time)}"
-              ${runDisabled ? 'disabled' : ''}
-              onchange="updateBacktestDate(event, '${item.name}', 'end_time')"
-              onclick="event.stopPropagation()"
-            >
-          </label>
-        </div>
-        <div class="backtest-window-note">当前回测区间：${esc(backtestWindowText)}</div>
         <div class="spark-wrap">${buildSparklineSvg(item.sparkline, positive)}</div>
-        <div class="metric-grid">
-          <div class="metric-card">
+        <div class="metric-grid metric-grid-compact">
+          <div class="metric-card metric-card-highlight">
             <span class="metric-label">累计收益</span>
-            <span class="metric-value ${valueClass(item.cum_return)}">${item.cum_return != null ? esc(pct(item.cum_return)) : '-'}</span>
+            <span class="metric-value metric-value-large ${valueClass(item.cum_return)}">${item.cum_return != null ? esc(pct(item.cum_return)) : '-'}</span>
           </div>
           <div class="metric-card">
             <span class="metric-label">最大回撤</span>
             <span class="metric-value">${esc(drawdownPct(item.max_drawdown))}</span>
           </div>
           <div class="metric-card">
-            <span class="metric-label">交易笔数</span>
-            <span class="metric-value">${item.trade_count != null ? esc(String(item.trade_count)) : '-'}</span>
-          </div>
-          <div class="metric-card">
             <span class="metric-label">胜率</span>
             <span class="metric-value">${item.win_rate != null ? esc(pct(item.win_rate)) : '-'}</span>
           </div>
         </div>
+        <div class="backtest-panel">
+          <div class="backtest-panel-head">
+            <span class="metric-label">回测区间</span>
+            <span class="backtest-window-note">${esc(backtestWindowText)}</span>
+          </div>
+          <div class="backtest-date-group">
+            <label class="backtest-date-field">
+              <span class="metric-label">起始</span>
+              <input
+                class="backtest-date-input"
+                type="date"
+                value="${esc(backtestWindow.start_time)}"
+                ${runDisabled ? 'disabled' : ''}
+                onchange="updateBacktestDate(event, '${item.name}', 'start_time')"
+                onclick="event.stopPropagation()"
+              >
+            </label>
+            <label class="backtest-date-field">
+              <span class="metric-label">截止</span>
+              <input
+                class="backtest-date-input"
+                type="date"
+                value="${esc(backtestWindow.end_time)}"
+                ${runDisabled ? 'disabled' : ''}
+                onchange="updateBacktestDate(event, '${item.name}', 'end_time')"
+                onclick="event.stopPropagation()"
+              >
+            </label>
+          </div>
+        </div>
+        <div class="card-actions">
+          <button
+            class="ghost-btn card-primary-btn"
+            type="button"
+            ${runDisabled ? 'disabled' : ''}
+            onclick="runSingleStrategy(event, '${item.name}')"
+          >${running ? '回测中...' : (item.status === 'idle' ? '开始回测' : '重新回测')}</button>
+          <button
+            class="compare-toggle card-secondary-btn ${isSelected ? 'active' : ''}"
+            type="button"
+            ${runDisabled ? 'disabled' : ''}
+            aria-pressed="${isSelected ? 'true' : 'false'}"
+            onclick="toggleCompareSelection(event, '${item.name}')"
+          >${isSelected ? '已加入对比' : '加入对比'}</button>
+        </div>
         <div class="card-foot">
-          <span>最近更新：${esc(fmtTs(item.timestamp))}</span>
-          <span class="card-foot-cta">查看详情</span>
+          <span>${item.status === 'idle' ? '尚未回测' : `更新于 ${esc(fmtTs(item.timestamp))}`}</span>
+          <span class="card-foot-cta">查看详情 →</span>
         </div>
       </article>`;
   }
@@ -452,35 +454,6 @@
     return backtestState;
   }
 
-  function updateBacktestDate(event, name, field) {
-    event.preventDefault();
-    event.stopPropagation();
-    const nextValue = normalizeDateInputValue(event.target?.value);
-    const current = strategyBacktestWindow(name);
-    backtestWindowByName.set(name, {
-      start_time: field === 'start_time' ? nextValue : normalizeDateInputValue(current.start_time),
-      end_time: field === 'end_time' ? nextValue : normalizeDateInputValue(current.end_time),
-    });
-    saveBacktestWindows();
-  }
-
-  function collectDateOverrides(names) {
-    const overrides = {};
-    for (const name of normalizeNameList(names, Number.MAX_SAFE_INTEGER)) {
-      const window = strategyBacktestWindow(name);
-      const start_time = toCompactDate(window.start_time);
-      const end_time = toCompactDate(window.end_time);
-      if (start_time && end_time && start_time > end_time) {
-        throw new Error(`${name} 的起始时间不能晚于截止时间`);
-      }
-      if (!start_time && !end_time) continue;
-      overrides[name] = {};
-      if (start_time) overrides[name].start_time = start_time;
-      if (end_time) overrides[name].end_time = end_time;
-    }
-    return overrides;
-  }
-
   async function startBacktest(names) {
     const normalized = normalizeNameList(names, Number.MAX_SAFE_INTEGER);
     if (!normalized.length) {
@@ -499,6 +472,7 @@
       window.alert(error instanceof Error ? error.message : '回测日期区间无效。');
       return;
     }
+
     const response = await postJson('/api/backtest/run', {
       names: normalized,
       date_overrides,
@@ -544,6 +518,36 @@
     event.preventDefault();
     event.stopPropagation();
     void startBacktest([name]);
+  }
+
+  function updateBacktestDate(event, name, field) {
+    event.preventDefault();
+    event.stopPropagation();
+    const nextValue = normalizeDateInputValue(event.target?.value);
+    const current = strategyBacktestWindow(name);
+    backtestWindowByName.set(name, {
+      start_time: field === 'start_time' ? nextValue : normalizeDateInputValue(current.start_time),
+      end_time: field === 'end_time' ? nextValue : normalizeDateInputValue(current.end_time),
+    });
+    saveBacktestWindows();
+    renderCards();
+  }
+
+  function collectDateOverrides(names) {
+    const overrides = {};
+    for (const name of normalizeNameList(names, Number.MAX_SAFE_INTEGER)) {
+      const window = strategyBacktestWindow(name);
+      const start_time = toCompactDate(window.start_time);
+      const end_time = toCompactDate(window.end_time);
+      if (start_time && end_time && start_time > end_time) {
+        throw new Error(`${name} 的起始时间不能晚于截止时间`);
+      }
+      if (!start_time && !end_time) continue;
+      overrides[name] = {};
+      if (start_time) overrides[name].start_time = start_time;
+      if (end_time) overrides[name].end_time = end_time;
+    }
+    return overrides;
   }
 
   renderCards = function renderCardsWithCompare() {
@@ -1374,6 +1378,12 @@
     return Number.isFinite(num) ? num : null;
   }
 
+  function aggregationPositionRatio(row) {
+    const normalized = Number(row?.__agg_position_ratio);
+    if (Number.isFinite(normalized)) return normalized;
+    return resolveHoldingRatioValue(row);
+  }
+
   function roundHoldingNumber(value, digits = 2) {
     const num = Number(value);
     return Number.isFinite(num) ? Number(num.toFixed(digits)) : null;
@@ -1432,6 +1442,65 @@
     const cls = holdingPnlTagClass(value);
     if (!text || !cls) return '';
     return `<span class="trade-tag ${cls}">${esc(text)}</span>`;
+  }
+
+  function estimateHoldingQuantity(row) {
+    const shares = Number(row?.shares);
+    if (Number.isFinite(shares) && shares > 0) return shares;
+    const costValue = Number(row?.cost_value);
+    const costPrice = Number(row?.cost_price);
+    if (Number.isFinite(costValue) && costValue > 0 && Number.isFinite(costPrice) && costPrice > 0) {
+      return costValue / costPrice;
+    }
+    const holdingValue = Number(row?.holding_value);
+    const close = Number(row?.close);
+    if (Number.isFinite(holdingValue) && holdingValue > 0 && Number.isFinite(close) && close > 0) {
+      return holdingValue / close;
+    }
+    return null;
+  }
+
+  function normalizeHoldingRowsForAggregation(rows) {
+    const normalizedRows = Array.isArray(rows)
+      ? rows.map(row => ({ ...row }))
+      : [];
+    const slotGroups = new Map();
+    for (const row of normalizedRows) {
+      const slot = String(row?.slot || '').trim() || '组合';
+      if (!slotGroups.has(slot)) slotGroups.set(slot, []);
+      slotGroups.get(slot).push(row);
+      const ratio = resolveHoldingRatioValue(row);
+      if (Number.isFinite(ratio)) {
+        row.__agg_position_ratio = ratio;
+      }
+    }
+    for (const groupRows of slotGroups.values()) {
+      if (!Array.isArray(groupRows) || groupRows.length <= 1) continue;
+      const ratios = groupRows
+        .map(row => Number(row?.__agg_position_ratio))
+        .filter(Number.isFinite);
+      if (ratios.length !== groupRows.length) continue;
+      const roundedRatios = new Set(ratios.map(value => value.toFixed(10)));
+      if (roundedRatios.size !== 1) continue;
+      const slotRatio = ratios[0];
+      const holdingValues = groupRows.map(row => Number(row?.holding_value));
+      const hasHoldingValues = holdingValues.every(value => Number.isFinite(value) && value >= 0);
+      const totalHoldingValue = hasHoldingValues
+        ? holdingValues.reduce((sum, value) => sum + value, 0)
+        : 0;
+      if (totalHoldingValue > 1e-9) {
+        groupRows.forEach((row, index) => {
+          const holdingValue = holdingValues[index];
+          row.__agg_position_ratio = slotRatio * holdingValue / totalHoldingValue;
+        });
+        continue;
+      }
+      const evenRatio = slotRatio / groupRows.length;
+      groupRows.forEach(row => {
+        row.__agg_position_ratio = evenRatio;
+      });
+    }
+    return normalizedRows;
   }
 
   function holdingDisplayName(row) {
@@ -1560,8 +1629,9 @@
   }
 
   function buildHoldingsRowsByStock(rows) {
+    const normalizedRows = normalizeHoldingRowsForAggregation(rows);
     const groups = new Map();
-    for (const row of Array.isArray(rows) ? rows : []) {
+    for (const row of normalizedRows) {
       const code = String(row?.code || '').trim();
       if (!code) continue;
       if (!groups.has(code)) {
@@ -1583,8 +1653,7 @@
           hasUnrealizedPnl: false,
           positionRatio: 0,
           hasPositionRatio: false,
-          costPriceWeighted: 0,
-          costPriceWeight: 0,
+          costQty: 0,
         });
       }
       const group = groups.get(code);
@@ -1596,8 +1665,8 @@
       const costValue = Number(row?.cost_value);
       const holdingValue = Number(row?.holding_value);
       const unrealizedPnl = Number(row?.unrealized_pnl);
-      const costPrice = Number(row?.cost_price);
-      const positionRatio = resolveHoldingRatioValue(row);
+      const positionRatio = aggregationPositionRatio(row);
+      const qtyForCost = estimateHoldingQuantity(row);
 
       if (slot) group.slots.add(slot);
       if (!group.name && name) group.name = name;
@@ -1631,12 +1700,8 @@
         group.positionRatio += positionRatio;
         group.hasPositionRatio = true;
       }
-      if (Number.isFinite(costPrice)) {
-        const weight = Number.isFinite(costValue) && costValue > 0
-          ? costValue
-          : (Number.isFinite(holdingValue) && holdingValue > 0 ? holdingValue : 1);
-        group.costPriceWeighted += costPrice * weight;
-        group.costPriceWeight += weight;
+      if (Number.isFinite(qtyForCost) && qtyForCost > 0) {
+        group.costQty += qtyForCost;
       }
     }
 
@@ -1655,7 +1720,7 @@
         slots_text: summarizeHoldingText(Array.from(group.slots).sort((left, right) => left.localeCompare(right))),
         slot_count: group.slots.size,
         close: Number.isFinite(group.close) ? roundHoldingNumber(group.close, 2) : null,
-        cost_price: group.costPriceWeight > 0 ? roundHoldingNumber(group.costPriceWeighted / group.costPriceWeight, 4) : null,
+        cost_price: group.hasCostValue && group.costQty > 1e-9 ? roundHoldingNumber(group.costValue / group.costQty, 4) : null,
         shares: group.sharesComplete ? Math.round(group.shares) : null,
         original_shares: group.originalSharesComplete ? Math.round(group.originalShares) : null,
         shares_scaled: group.sharesScaled,
@@ -1676,8 +1741,9 @@
   }
 
   function buildHoldingsRowsBySlot(rows) {
+    const normalizedRows = normalizeHoldingRowsForAggregation(rows);
     const groups = new Map();
-    for (const row of Array.isArray(rows) ? rows : []) {
+    for (const row of normalizedRows) {
       const slot = String(row?.slot || '').trim() || '组合';
       if (!groups.has(slot)) {
         groups.set(slot, {
@@ -1708,7 +1774,7 @@
       const costValue = Number(row?.cost_value);
       const holdingValue = Number(row?.holding_value);
       const unrealizedPnl = Number(row?.unrealized_pnl);
-      const positionRatio = resolveHoldingRatioValue(row);
+      const positionRatio = aggregationPositionRatio(row);
       const netValue = Number(row?.nv);
 
       if (codeText) group.stocks.add(nameText ? `${codeText} ${nameText}` : codeText);

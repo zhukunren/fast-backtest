@@ -124,6 +124,23 @@ STRATEGY_META = {
 
     monkeypatch.setattr(library, "_project_root", project_root)
     monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    frontend_dist = tmp_path / "frontend_dist"
+    frontend_manifest = frontend_dist / ".vite" / "manifest.json"
+    frontend_manifest.parent.mkdir(parents=True, exist_ok=True)
+    frontend_manifest.write_text(
+        json.dumps(
+            {
+                "src/main.ts": {
+                    "file": "assets/app.js",
+                    "css": ["assets/app.css"],
+                    "isEntry": True,
+                }
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(server_module, "_frontend_dist_root", frontend_dist)
 
     catalog = library.get_library_catalog()
     assert sorted(catalog.keys()) == ["filters", "items", "overview"]
@@ -136,6 +153,8 @@ STRATEGY_META = {
     assert [item["name"] for item in items] == ["demo_alpha", "demo_beta"]
     assert items[0]["family"] == "builtin"
     assert items[0]["status"] == "completed"
+    assert items[0]["start_time"] == "20240101"
+    assert items[0]["end_time"] == "20241231"
     assert items[0]["summary"] == "买入条件：按策略评分排序后买入前 8 名候选股；卖出条件：出现策略卖出信号后调仓离场；仓位：4*2；风格：综合选股型"
     assert items[0]["buy_logic"] == "按策略评分排序后买入前 8 名候选股"
     assert items[0]["sell_logic"] == "出现策略卖出信号后调仓离场"
@@ -144,8 +163,11 @@ STRATEGY_META = {
     assert items[0]["portfolio_label"] == "4x2"
     assert items[0]["local_source_file"] == "strategy.py"
     assert items[0]["rank"] == 1
+    assert items[0]["sparkline"] == [1.0, 1.08, 1.18, 1.32]
     assert items[1]["family"] == "validated"
     assert items[1]["status"] == "idle"
+    assert items[1]["start_time"] == "20240101"
+    assert items[1]["end_time"] == "20241231"
     assert items[1]["title"] == "Demo Beta"
     assert items[1]["summary"] == "买入条件：按策略评分排序后买入前 12 名候选股；卖出条件：出现策略卖出信号后调仓离场；仓位：6*2；风格：综合选股型"
     assert items[1]["buy_logic"] == "按策略评分排序后买入前 12 名候选股"
@@ -166,21 +188,33 @@ STRATEGY_META = {
         response = client.get("/api/library")
         assert response.status_code == 200
         payload = response.get_json()
+        assert payload["items"][0]["sparkline"] == [1.0, 1.08, 1.18, 1.32]
         index_page = client.get("/")
         assert index_page.status_code == 200
         index_html = index_page.get_data(as_text=True)
-        assert 'id="backtest-selected-btn"' in index_html
-        assert 'id="backtest-all-btn"' in index_html
-        assert "await globalThis.load();" in index_html
-        assert "function renderNetValueChart(entry, nvData)" not in index_html
-        assert "async function load()" not in index_html
-        assert ".trade-tag.shares-scaled" in index_html
-        assert ".holding-shares-inline" in index_html
-        assert ".holding-stock-list" in index_html
-        assert ".holding-stock-inline" in index_html
-        assert ".trade-tag.pnl-profit" in index_html
-        assert ".trade-tag.pnl-loss" in index_html
-        assert ".holdings-summary-grid.compact" in index_html
+        assert 'id="app"' in index_html
+        assert "/__frontend/" in index_html
+        legacy_page = client.get("/?legacy=1")
+        assert legacy_page.status_code == 200
+        legacy_html = legacy_page.get_data(as_text=True)
+        assert 'id="backtest-selected-btn"' in legacy_html
+        assert 'id="backtest-all-btn"' in legacy_html
+        assert "await globalThis.load();" in legacy_html
+        assert "function renderNetValueChart(entry, nvData)" not in legacy_html
+        assert "async function load()" not in legacy_html
+        assert ".trade-tag.shares-scaled" in legacy_html
+        assert ".holding-shares-inline" in legacy_html
+        assert ".holding-stock-list" in legacy_html
+        assert ".holding-stock-inline" in legacy_html
+        assert ".trade-tag.pnl-profit" in legacy_html
+        assert ".trade-tag.pnl-loss" in legacy_html
+        assert ".holdings-summary-grid.compact" in legacy_html
+        assert ".card-actions .card-primary-btn {" in legacy_html
+        assert ".card-actions .card-secondary-btn {" in legacy_html
+        assert 'font-family: "Consolas", "SFMono-Regular", "Roboto Mono", monospace;' in legacy_html
+        assert ".backtest-panel-head .metric-label {" in legacy_html
+        assert ".status-pill.status-completed,\n.status-pill.status-cached {" in legacy_html
+        assert ".status-pill.status-idle,\n.status-pill.status-cached {" not in legacy_html
         static_js = client.get("/static/library.js")
         assert static_js.status_code == 200
         static_text = static_js.get_data(as_text=True)
@@ -220,6 +254,9 @@ STRATEGY_META = {
         assert "function setHoldingsCurrentView(value)" in static_text
         assert "function renderHoldingSharesCell(row)" in static_text
         assert "function renderHoldingPnlBadge(value)" in static_text
+        assert "function aggregationPositionRatio(row)" in static_text
+        assert "function estimateHoldingQuantity(row)" in static_text
+        assert "function normalizeHoldingRowsForAggregation(rows)" in static_text
         assert "function renderHoldingStockCell(row)" in static_text
         assert "function renderHoldingStockListCell(row)" in static_text
         assert "function setHoldingsDisplayMode(value)" in static_text
@@ -235,6 +272,8 @@ STRATEGY_META = {
         assert "专业模式" in static_text
         assert "holdingsCurrentView = 'stock';" in static_text
         assert "holdingsDisplayMode = 'simple';" in static_text
+        assert "row.__agg_position_ratio = slotRatio * holdingValue / totalHoldingValue;" in static_text
+        assert "cost_price: group.hasCostValue && group.costQty > 1e-9 ? roundHoldingNumber(group.costValue / group.costQty, 4) : null," in static_text
         assert "function resolveInitialHoldingsFocusDate(holdingsData = currentDailyHoldings)" in static_text
         assert "realized_pnl" in static_text
         assert "unrealized_pnl" in static_text
@@ -255,6 +294,16 @@ STRATEGY_META = {
         assert "function exportFocusedHoldings(format)" in static_text
         assert "onclick=\"exportFocusedHoldings('csv')\">导出CSV</button>" in static_text
         assert "onclick=\"exportFocusedHoldings('xls')\">导出Excel</button>" in static_text
+        assert "const BACKTEST_WINDOW_STORAGE_KEY = 'strategy-library-backtest-window';" in static_text
+        assert "function updateBacktestDate(event, name, field)" in static_text
+        assert "function collectDateOverrides(names)" in static_text
+        assert 'class="backtest-panel"' in static_text
+        assert 'class="ghost-btn card-primary-btn"' in static_text
+        assert 'class="compare-toggle card-secondary-btn ${isSelected ? \'active\' : \'\'}"' in static_text
+        assert "回测区间" in static_text
+        assert 'type="date"' in static_text
+        assert "date_overrides," in static_text
+        assert "globalThis.updateBacktestDate = updateBacktestDate;" in static_text
         assert 'oninput="updateHoldingsSearch(this.value)"' in static_text
         assert 'onchange="setHoldingsSlotFilter(this.value)"' in static_text
         assert 'onchange="setHoldingsDirectionFilter(this.value)"' in static_text
@@ -285,15 +334,149 @@ STRATEGY_META = {
         assert "attachTradeMarkerHandlers();" not in static_text
         assert static_text.index('<h3>每日持仓回看</h3>') < static_text.index('<h3>账单记录</h3>')
         assert static_text.index('<h4>当日持仓</h4>') < static_text.index('<h4>当日交易记录</h4>')
-        detail_page = client.get("/strategy/demo_alpha")
+        detail_page = client.get("/strategy/demo_alpha?legacy=1")
         assert detail_page.status_code == 200
         assert 'id="detail-view"' in detail_page.get_data(as_text=True)
-        compare_page = client.get("/compare")
+        compare_page = client.get("/compare?legacy=1")
         assert compare_page.status_code == 200
         assert 'id="compare-view"' in compare_page.get_data(as_text=True)
 
     assert payload["overview"]["total"] == 2
     assert payload["items"][0]["name"] == "demo_alpha"
+
+
+def test_index_prefers_vue_template_when_manifest_exists(tmp_path, monkeypatch):
+    dist_root = tmp_path / "frontend_dist"
+    manifest_path = dist_root / ".vite" / "manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "src/main.ts": {
+                    "file": "assets/app.js",
+                    "css": ["assets/app.css"],
+                    "isEntry": True,
+                }
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(server_module, "_frontend_dist_root", dist_root)
+
+    with app.test_client() as client:
+        response = client.get("/")
+        assert response.status_code == 200
+        text = response.get_data(as_text=True)
+        assert 'id="app"' in text
+        assert "/__frontend/assets/app.js" in text
+        assert "/__frontend/assets/app.css" in text
+
+
+def test_index_can_force_legacy_template_even_when_vue_manifest_exists(tmp_path, monkeypatch):
+    dist_root = tmp_path / "frontend_dist"
+    manifest_path = dist_root / ".vite" / "manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "src/main.ts": {
+                    "file": "assets/app.js",
+                    "isEntry": True,
+                }
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(server_module, "_frontend_dist_root", dist_root)
+
+    with app.test_client() as client:
+        response = client.get("/?legacy=1")
+        assert response.status_code == 200
+        text = response.get_data(as_text=True)
+        assert 'id="app"' not in text
+        assert 'id="compare-view"' in text
+
+
+def test_frontend_visualization_panels_register_required_echarts_modules_and_payload_fallbacks():
+    root = Path(__file__).resolve().parents[1]
+    echarts_source = (root / "frontend" / "src" / "lib" / "echarts.ts").read_text(encoding="utf-8")
+    detail_source = (root / "frontend" / "src" / "features" / "detail" / "StrategyDetailPage.vue").read_text(encoding="utf-8")
+    compare_source = (root / "frontend" / "src" / "features" / "compare" / "StrategyComparePage.vue").read_text(encoding="utf-8")
+    heatmap_source = (root / "frontend" / "src" / "components" / "HoldingsHeatmapPanel.vue").read_text(encoding="utf-8")
+    distribution_source = (root / "frontend" / "src" / "components" / "TradeDistributionPanel.vue").read_text(encoding="utf-8")
+    return_heatmap_source = (root / "frontend" / "src" / "components" / "ReturnHeatmapPanel.vue").read_text(encoding="utf-8")
+    return_heatmap_chart_source = (root / "frontend" / "src" / "components" / "ReturnHeatmapChart.vue").read_text(encoding="utf-8")
+    compare_return_heatmap_source = (root / "frontend" / "src" / "components" / "CompareReturnHeatmapPanel.vue").read_text(encoding="utf-8")
+    return_heatmap_utils_source = (root / "frontend" / "src" / "utils" / "returnHeatmap.ts").read_text(encoding="utf-8")
+    card_source = (root / "frontend" / "src" / "features" / "catalog" / "components" / "StrategyCard.vue").read_text(encoding="utf-8")
+    catalog_page_source = (root / "frontend" / "src" / "features" / "catalog" / "StrategyLibraryPage.vue").read_text(encoding="utf-8")
+    server_source = (root / "server.py").read_text(encoding="utf-8")
+
+    assert "BarChart" in echarts_source
+    assert "HeatmapChart" in echarts_source
+    assert "CalendarComponent" in echarts_source
+    assert "VisualMapComponent" in echarts_source
+    assert "type: 'heatmap'" in heatmap_source
+    assert "isWeekendDate" in heatmap_source
+    assert "['周一', '周二', '周三', '周四', '周五']" in heatmap_source
+    assert "position: 'top'" in heatmap_source
+    assert "xAxisIndex: [0, 1]" in heatmap_source
+    assert "markLine" in heatmap_source
+    assert "yearBoundaryWeeks" in heatmap_source
+    assert "type: 'bar'" in distribution_source
+    assert "type: 'line'" in distribution_source
+    assert "ReturnHeatmapChart" in return_heatmap_source
+    assert "buildReturnHeatmapData" in return_heatmap_source
+    assert "hasReturnHeatmapExcessSeries" in return_heatmap_source
+    assert "DEFAULT_RETURN_HEATMAP_GRANULARITY" in return_heatmap_source
+    assert "DEFAULT_RETURN_HEATMAP_METRIC_MODE" in return_heatmap_source
+    assert "RETURN_HEATMAP_GRANULARITY_OPTIONS" in return_heatmap_source
+    assert "RETURN_HEATMAP_METRIC_OPTIONS" in return_heatmap_source
+    assert "type: 'heatmap'" in return_heatmap_chart_source
+    assert "dimension: 2" in return_heatmap_chart_source
+    assert "#dcfce7" in return_heatmap_chart_source
+    assert "#fee2e2" in return_heatmap_chart_source
+    assert "sharedMaxAbs" in compare_return_heatmap_source
+    assert "ReturnHeatmapChart" in compare_return_heatmap_source
+    assert "DEFAULT_RETURN_HEATMAP_GRANULARITY" in compare_return_heatmap_source
+    assert "DEFAULT_RETURN_HEATMAP_METRIC_MODE" in compare_return_heatmap_source
+    assert "RETURN_HEATMAP_GRANULARITY_OPTIONS" in compare_return_heatmap_source
+    assert "RETURN_HEATMAP_METRIC_OPTIONS" in compare_return_heatmap_source
+    assert "resolveXAxisLabels" in return_heatmap_utils_source
+    assert "resolveIsoWeek" in return_heatmap_utils_source
+    assert "excess_net_value" in return_heatmap_utils_source
+    assert "previousPointValue ?? pointValue" in return_heatmap_utils_source
+    assert "(end / base) - 1" in return_heatmap_utils_source
+    assert "buildReturnHeatmapPanelNote" in return_heatmap_utils_source
+    assert "Promise.allSettled" in compare_source
+    assert "latestBacktestResultMap" in catalog_page_source
+    assert ':latest-run-result="latestBacktestResultMap.get(item.name) || null"' in catalog_page_source
+    assert "fetchLogTail" in catalog_page_source
+    assert "log-service-card" in catalog_page_source
+    assert "strategy-failure-alert" in card_source
+    assert "回测执行失败" in card_source
+    assert "配置校验失败" in card_source
+    assert "查看最近日志" in card_source
+    assert 'WEB_DEBUG", "0"' in server_source
+    assert "WEB_CORS_ORIGINS" in server_source
+    assert "/api/logs/tail" in server_source
+
+    assert "summary_by_date?.[date]" in detail_source
+    assert "summary?.position_value" in detail_source
+    assert "summary?.asset" in detail_source
+    assert "row['持仓日']" in detail_source
+    assert "row['hold_days']" in detail_source
+    assert "row['盈亏']" in detail_source
+    assert "inferHoldingDays(buyDate, sellDate)" in detail_source
+    assert "readRateValue(returnRateValue)" in detail_source
+    assert "ReturnHeatmapPanel" in detail_source
+    assert '<ReturnHeatmapPanel :data="netValue" />' in detail_source
+    assert "CompareReturnHeatmapPanel" in compare_source
+    assert '<CompareReturnHeatmapPanel :strategies="heatmapStrategies" />' in compare_source
 
 
 def test_library_summary_prefers_strategy_logic_over_freeform_notes(tmp_path, monkeypatch):
@@ -326,6 +509,22 @@ STRATEGY_META = {
 
     item = library.get_library_catalog()["items"][0]
     assert item["summary"] == "买入条件：按策略评分排序后买入前 4 名候选股；卖出条件：出现策略卖出信号后调仓离场；仓位：2*2；风格：综合选股型"
+
+
+def test_library_catalog_tags_are_hidden():
+    tags = library._build_strategy_tags(
+        "内置",
+        {
+            "use_index_timing": True,
+            "use_board_timing": True,
+            "require_board_member": True,
+        },
+        {
+            "backtest.universe_prefixes": "300,301",
+        },
+    )
+
+    assert tags == []
 
 
 def test_api_backtest_run_accepts_per_strategy_date_overrides(monkeypatch):

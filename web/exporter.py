@@ -1173,6 +1173,32 @@ def _collect_slot_like_account_metrics_by_date(
     return by_date
 
 
+def _resolve_slot_like_initial_asset(
+    *,
+    ordered_dates: list[str],
+    merged_metrics: dict[str, dict[str, Any]],
+    account_metrics: dict[str, dict[str, Any]],
+) -> float | None:
+    for date_key in ordered_dates:
+        slot_metrics = account_metrics.get(date_key, {})
+        if not slot_metrics.get("has_asset"):
+            continue
+        asset = _clean_float(slot_metrics.get("asset"))
+        net_value = _clean_float(merged_metrics.get(date_key, {}).get("net_value"))
+        if asset is None:
+            continue
+        if net_value is not None and abs(float(net_value) - 1.0) <= 1e-6:
+            return float(asset)
+    for date_key in ordered_dates:
+        slot_metrics = account_metrics.get(date_key, {})
+        if not slot_metrics.get("has_asset"):
+            continue
+        asset = _clean_float(slot_metrics.get("asset"))
+        if asset is not None:
+            return float(asset)
+    return None
+
+
 def _build_slot_like_daily_summary_payload(
     artifacts: PortfolioArtifacts,
     *,
@@ -1198,32 +1224,39 @@ def _build_slot_like_daily_summary_payload(
 
     account_metrics = _collect_slot_like_account_metrics_by_date(artifacts)
     all_dates = ordered_dates or sorted(set(account_metrics) | set(holdings_by_date))
+    initial_asset = _resolve_slot_like_initial_asset(
+        ordered_dates=all_dates,
+        merged_metrics=merged_metrics,
+        account_metrics=account_metrics,
+    )
 
     summary_by_date: dict[str, dict[str, Any]] = {}
-    initial_asset: float | None = None
     prev_asset: float | None = None
     for date_key in all_dates:
         metrics = merged_metrics.get(date_key, {})
         slot_metrics = account_metrics.get(date_key, {})
         rows = holdings_by_date.get(date_key, [])
         unrealized_pnl = _sum_row_metric(rows, "unrealized_pnl")
+        net_value = _clean_float(metrics.get("net_value"))
         position_value = (
             round(float(slot_metrics["position_value"]), 2)
             if slot_metrics.get("has_position_value")
             else _sum_holding_value(rows)
         )
         asset = (
-            round(float(slot_metrics["asset"]), 2)
-            if slot_metrics.get("has_asset")
+            round(float(initial_asset) * float(net_value), 2)
+            if initial_asset is not None and net_value is not None
             else None
         )
-        if asset is None and metrics.get("net_value") is not None and initial_asset is not None:
-            asset = round(float(initial_asset) * float(metrics["net_value"]), 2)
+        if asset is None and slot_metrics.get("has_asset"):
+            asset = round(float(slot_metrics["asset"]), 2)
         cash = (
-            round(float(slot_metrics["cash"]), 2)
-            if slot_metrics.get("has_cash")
+            round(float(asset) - float(position_value), 2)
+            if asset is not None and position_value is not None
             else None
         )
+        if cash is None and slot_metrics.get("has_cash"):
+            cash = round(float(slot_metrics["cash"]), 2)
         if cash is None and asset is not None and position_value is not None:
             cash = round(float(asset) - float(position_value), 2)
         if position_value is None and asset is not None and cash is not None:
@@ -1233,8 +1266,6 @@ def _build_slot_like_daily_summary_payload(
         if cash is None and asset is not None and not rows:
             cash = round(float(asset), 2)
 
-        if asset is not None and initial_asset is None:
-            initial_asset = float(asset)
         if asset is not None:
             daily_pnl = 0.0 if prev_asset is None else float(asset) - float(prev_asset)
             cum_pnl = float(asset) - float(initial_asset) if initial_asset is not None else None
@@ -1260,7 +1291,7 @@ def _build_slot_like_daily_summary_payload(
                 daily_return = float(asset) / prev_for_return - 1.0
 
         summary_by_date[date_key] = _build_daily_summary_row(
-            net_value=metrics.get("net_value", _average_holding_net_value(rows)),
+            net_value=net_value if net_value is not None else _average_holding_net_value(rows),
             asset=asset,
             cash=cash,
             position_value=position_value,
@@ -1484,8 +1515,10 @@ def _build_broker_daily_holdings_payload(
         trade_date = pd.Timestamp(row["trade_date"]).normalize()
         metrics_by_date[trade_date] = {
             "net_value": row.get("sum_net_value", row.get("net_value")),
-            "utilization_rate": row.get("utilization_rate"),
-            "effective_position_ratio": row.get("effective_position_ratio", row.get("utilization_rate")),
+            "asset": row.get("equity"),
+            "raw_asset": row.get("equity_raw", row.get("equity")),
+            "portfolio_raw_ratio": row.get("utilization_rate_raw", row.get("utilization_rate")),
+            "portfolio_effective_ratio": row.get("effective_position_ratio", row.get("utilization_rate")),
         }
 
     by_date: dict[str, list[dict[str, Any]]] = {}
@@ -1503,12 +1536,16 @@ def _build_broker_daily_holdings_payload(
                 continue
             shares = _clean_int(item.get("qty"))
             close = _clean_float(item.get("close"))
+            raw_holding_value = _clean_float(item.get("holding_value_raw"))
+            if raw_holding_value is None and shares is not None and close is not None:
+                raw_holding_value = round(float(shares) * float(close), 2)
+            raw_asset = _clean_float(metrics.get("raw_asset"))
             row_util = _clean_float(item.get("utilization_rate"))
-            if row_util is None:
-                row_util = _clean_float(metrics.get("utilization_rate"))
+            if row_util is None and raw_holding_value is not None and raw_asset is not None and abs(float(raw_asset)) > 1e-12:
+                row_util = float(raw_holding_value) / float(raw_asset)
             row_effective_ratio = _clean_float(item.get("effective_position_ratio"))
-            if row_effective_ratio is None:
-                row_effective_ratio = _clean_float(metrics.get("effective_position_ratio"))
+            portfolio_raw_ratio = _clean_float(metrics.get("portfolio_raw_ratio"))
+            portfolio_effective_ratio = _clean_float(metrics.get("portfolio_effective_ratio"))
             scale = 1.0
             if (
                 row_util is not None
@@ -1517,11 +1554,21 @@ def _build_broker_daily_holdings_payload(
                 and abs(row_util - row_effective_ratio) > 1e-9
             ):
                 scale = max(min(float(row_effective_ratio) / float(row_util), 1.0), 0.0)
+            elif (
+                portfolio_raw_ratio is not None
+                and portfolio_effective_ratio is not None
+                and portfolio_raw_ratio > 1e-12
+                and abs(float(portfolio_raw_ratio) - float(portfolio_effective_ratio)) > 1e-9
+            ):
+                scale = max(min(float(portfolio_effective_ratio) / float(portfolio_raw_ratio), 1.0), 0.0)
             holding_value = _clean_float(item.get("holding_value"))
-            if holding_value is None and shares is not None and close is not None:
-                holding_value = round(float(shares) * float(close) * float(scale), 2)
+            if holding_value is None and raw_holding_value is not None:
+                holding_value = round(float(raw_holding_value) * float(scale), 2)
             if holding_value is None and close is None:
                 continue
+            asset = _clean_float(metrics.get("asset"))
+            if row_effective_ratio is None and holding_value is not None and asset is not None and abs(float(asset)) > 1e-12:
+                row_effective_ratio = float(holding_value) / float(asset)
             slot = item.get("slot")
             if not str(slot or "").strip():
                 slot_id = str(item.get("slot_id", "") or "").strip()

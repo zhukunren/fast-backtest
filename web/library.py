@@ -41,6 +41,7 @@ from web.exporter import (
     build_positions_payload,
     build_trades_payload,
 )
+from web.log_service import log_event
 from web.run_config import build_library_run_overrides
 from web.run_result_payloads import apply_duration, build_library_run_result
 
@@ -66,10 +67,34 @@ _STRATEGY_DISPLAY_OVERRIDES: dict[str, dict[str, str]] = {
         "sell_logic": "当天重新转涨，或 5 个交易日累计涨幅超过 4%，或收盘价跌回短期均线下方",
         "style_label": "超跌反转型",
     },
+    "bulk_0212_rsi_reclaim": {
+        "title": "RSI回踩修复-短持版",
+        "buy_logic": "中期趋势未破、短周期 RSI 自低位上穿 32 且强于长周期 RSI，近 5 日回撤不过深，并出现下影修复或收阳确认，成交量不弱于近 14 日均量",
+        "sell_logic": "持有满 4 天，或 RSI 升至 62 上方，或收盘跌破中期均线，或单日跌幅超过 5%",
+        "style_label": "超跌修复型",
+    },
     "bulk_0215_rsi_reclaim": {
         "title": "RSI回踩修复",
         "buy_logic": "中期趋势未破、短周期 RSI 自低位上穿 32 且强于长周期 RSI，近 5 日回撤不过深，并出现下影修复或收阳确认",
         "sell_logic": "持有满 7 天，或 RSI 升至高位，或收盘跌破中期均线，或单日跌幅超过 5%",
+        "style_label": "超跌修复型",
+    },
+    "bulk_0312_rsi_reclaim": {
+        "title": "RSI回踩修复-沪指突破择时",
+        "buy_logic": "以上证指数突破近 28 日高点为择时前提，中期趋势未破、短周期 RSI 自低位上穿 37 且强于长周期 RSI，近 5 日回撤不过深，并出现下影修复或收阳确认，成交量不弱于近 19 日均量",
+        "sell_logic": "持有满 4 天，或 RSI 升至 62 上方，或收盘跌破中期均线，或单日跌幅超过 5%",
+        "style_label": "指数择时修复型",
+    },
+    "bulk_0315_rsi_reclaim": {
+        "title": "RSI回踩修复-创业板择时",
+        "buy_logic": "以创业板指数 7 日均线站上 52 日均线且指数位于长均线上方为择时前提，中期趋势未破、短周期 RSI 自低位上穿 37 且强于长周期 RSI，近 5 日回撤不过深，并出现下影修复或收阳确认，成交量不弱于近 19 日均量",
+        "sell_logic": "持有满 7 天，或 RSI 升至高位，或收盘跌破中期均线，或单日跌幅超过 5%",
+        "style_label": "指数择时修复型",
+    },
+    "bulk_0316_rsi_reclaim": {
+        "title": "RSI回踩修复-双持仓快切",
+        "buy_logic": "中期趋势未破、短周期 RSI 自低位上穿 37 且强于长周期 RSI，近 5 日回撤不过深，并出现下影修复或收阳确认，成交量不弱于近 19 日均量，采用 3x2 组合分散持仓",
+        "sell_logic": "持有满 3 天，或 RSI 升至 59 上方，或收盘跌破中期均线，或单日跌幅超过 5%",
         "style_label": "超跌修复型",
     },
     "ai_iterative_momentum": {
@@ -105,20 +130,20 @@ _STRATEGY_DISPLAY_OVERRIDES: dict[str, dict[str, str]] = {
 }
 
 _STATUS_LABELS: dict[str, str] = {
-    "completed": "已完成",
+    "completed": "已回测",
     "no_signal": "无信号",
-    "config_failed": "配置失败",
-    "failed": "失败",
+    "config_failed": "回测失败",
+    "failed": "回测失败",
     "running": "运行中",
-    "cached": "已缓存",
+    "cached": "已回测",
     "idle": "待回测",
 }
 
 _BENCHMARK_NAME = "创业板指"
-_BENCHMARK_DISPLAY_CODE = "399006.SH"
+_BENCHMARK_DISPLAY_CODE = "399006.SZ"
 _BENCHMARK_SOURCE_CODES: tuple[str, ...] = (
     _BENCHMARK_DISPLAY_CODE,
-    "399006.SZ",
+    "399006.SH",
 )
 
 # ---------------------------------------------------------------------------
@@ -414,6 +439,11 @@ def _module_basename(module: str) -> str:
     return module.rsplit(".", 1)[-1] if "." in module else module
 
 
+def _normalize_module_id(module: Any) -> str:
+    text = str(module or "").strip().replace("\\", ".").replace("/", ".")
+    return ".".join(part for part in text.split(".") if part)
+
+
 def _pretty_name(value: str) -> str:
     tokens = re.split(r"[_\-\s]+", value.strip())
     out: list[str] = []
@@ -685,45 +715,77 @@ def _build_strategy_tags(
     spec: dict[str, Any],
     cfg: dict[str, str],
 ) -> list[str]:
-    pj = _parse_int_text(spec.get("portfolio_num_j"))
-    pi = _parse_int_text(spec.get("portfolio_num_i"))
-    top_n = _parse_int_text(spec.get("top_n"))
-    if top_n is None and pj is not None and pi is not None:
-        top_n = pj * pi
-
-    tags = [family_label]
-    if top_n not in (None, ""):
-        tags.append(f"Top {top_n}")
-
-    if pj not in (None, "") and pi not in (None, ""):
-        tags.append(f"{pj}x{pi}")
-
-    if spec.get("use_index_timing"):
-        tags.append("指数择时")
-    if spec.get("use_board_timing"):
-        tags.append("板块择时")
-    if spec.get("require_board_member"):
-        tags.append("板块成分约束")
-
-    universe = _split_csv_text(cfg.get("backtest.universe_prefixes"))
-    if universe:
-        tags.append("/".join(universe))
-
-    return tags[:6]
+    _ = (family_label, spec, cfg)
+    return []
 
 
 def _cache_dir(name: str) -> Path:
     return LIBRARY_ROOT / name / "cache"
 
 
-def _read_cached_meta(name: str) -> dict[str, Any] | None:
+def _cached_meta_matches_module(cached_meta: dict[str, Any], expected_module: Any) -> bool:
+    expected = _normalize_module_id(expected_module)
+    actual = _normalize_module_id(cached_meta.get("strategy_module"))
+    if not expected or not actual:
+        return True
+    return actual == expected
+
+
+def _cached_status(cached_meta: dict[str, Any] | None) -> str:
+    if not isinstance(cached_meta, dict):
+        return ""
+    extra = cached_meta.get("extra")
+    if isinstance(extra, dict):
+        status = str(extra.get("status") or "").strip()
+        if status:
+            return status
+    return str(cached_meta.get("status") or "").strip()
+
+
+def _cached_error(cached_meta: dict[str, Any] | None) -> str:
+    if not isinstance(cached_meta, dict):
+        return ""
+    for key in ("error", "reason", "message"):
+        text = str(cached_meta.get(key) or "").strip()
+        if text:
+            return text
+    extra = cached_meta.get("extra")
+    if isinstance(extra, dict):
+        for key in ("error", "reason", "message"):
+            text = str(extra.get(key) or "").strip()
+            if text:
+                return text
+    return ""
+
+
+def _read_cached_meta(name: str, *, expected_module: Any = "") -> dict[str, Any] | None:
     p = _cache_dir(name) / "meta.json"
     if not p.is_file():
         return None
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        meta = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return None
+    if not isinstance(meta, dict):
+        return None
+    if not _cached_meta_matches_module(meta, expected_module):
+        return None
+    return meta
+
+
+def _cache_compatible_with_config(name: str) -> bool:
+    cfg_path = LIBRARY_ROOT / name / "config.ini"
+    if not cfg_path.is_file():
+        return True
+    expected_module = _parse_strategy_config(cfg_path).get("strategy.module", "")
+    if not expected_module:
+        return True
+    cached_meta = _read_cached_meta(name)
+    if cached_meta is None:
+        return True
+    if not _cached_meta_matches_module(cached_meta, expected_module):
+        return False
+    return _cached_status(cached_meta) not in {"failed", "config_failed"}
 
 
 def _build_library_entry(directory: Path) -> dict[str, Any]:
@@ -736,7 +798,7 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     source_path = _resolve_module_file(module)
     source_snapshot = _sync_strategy_source_snapshot(directory, source_path)
     source_meta = _extract_strategy_meta(source_path)
-    cached_meta = _read_cached_meta(directory.name)
+    cached_meta = _read_cached_meta(directory.name, expected_module=module)
     strategy_meta = _pick_strategy_meta(cached_meta, source_meta)
 
     raw_title = notes.get("title", "").strip()
@@ -754,15 +816,16 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     title = profile["title"]
     summary = profile["summary"]
 
-    start = _WEB_BACKTEST_START
-    end = _WEB_BACKTEST_END
+    start = _normalize_yyyymmdd_text(cfg.get("backtest.start_time") or _WEB_BACKTEST_START) or _WEB_BACKTEST_START
+    end = _normalize_yyyymmdd_text(cfg.get("backtest.end_time") or _WEB_BACKTEST_END) or _WEB_BACKTEST_END
     offset_days = _parse_int_text(cfg.get("backtest.offset_days"))
     universe = _split_csv_text(cfg.get("backtest.universe_prefixes"))
 
     result = cached_meta.get("result", {}) if cached_meta is not None else {}
     status = "idle"
     if cached_meta is not None:
-        status = str(cached_meta.get("extra", {}).get("status") or "cached")
+        status = _cached_status(cached_meta) or "cached"
+    error = _cached_error(cached_meta)
 
     sparkline = None
     if cached_meta is not None and "sparkline" in cached_meta:
@@ -797,6 +860,7 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         "local_source_file": source_snapshot,
         "status": status,
         "status_label": _STATUS_LABELS.get(status, status),
+        "error": error,
         "has_cache": cached_meta is not None,
         "run_id": cached_meta.get("run_id") if cached_meta else None,
         "timestamp": cached_meta.get("timestamp") if cached_meta else None,
@@ -956,12 +1020,13 @@ def get_library_catalog() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def get_library_detail(name: str) -> dict[str, Any] | None:
-    meta = _read_cached_meta(name)
+    directory = LIBRARY_ROOT / name
+    cfg_path = directory / "config.ini"
+    expected_module = _parse_strategy_config(cfg_path).get("strategy.module", "") if cfg_path.is_file() else ""
+    meta = _read_cached_meta(name, expected_module=expected_module)
     if meta is None:
         return None
     detail = dict(meta)
-    directory = LIBRARY_ROOT / name
-    cfg_path = directory / "config.ini"
     if directory.is_dir() and cfg_path.is_file():
         detail["catalog_entry"] = _build_library_entry(directory)
     return detail
@@ -1146,6 +1211,8 @@ def _build_benchmark_curves(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_library_net_value(name: str) -> dict[str, Any] | None:
+    if not _cache_compatible_with_config(name):
+        return None
     p = _cache_dir(name) / "net_value.json"
     if not p.is_file():
         return None
@@ -1163,6 +1230,8 @@ def get_library_net_value(name: str) -> dict[str, Any] | None:
 
 
 def get_library_trades(name: str) -> dict[str, Any] | None:
+    if not _cache_compatible_with_config(name):
+        return None
     p = _cache_dir(name) / "trades.json"
     if not p.is_file():
         return None
@@ -1173,6 +1242,8 @@ def get_library_trades(name: str) -> dict[str, Any] | None:
 
 
 def get_library_daily_holdings(name: str) -> dict[str, Any] | None:
+    if not _cache_compatible_with_config(name):
+        return None
     p = _cache_dir(name) / "daily_holdings.json"
     if not p.is_file():
         return None
@@ -1193,6 +1264,8 @@ def get_library_daily_holdings(name: str) -> dict[str, Any] | None:
 
 def get_library_position_changes(name: str) -> list[dict[str, Any]] | None:
     """获取策略的仓位变化事件记录。"""
+    if not _cache_compatible_with_config(name):
+        return None
     p = _cache_dir(name) / "position_changes.json"
     if not p.is_file():
         return None
@@ -1261,6 +1334,28 @@ def _write_json_atomic(path: Path, payload: Any, *, default: Any | None = None) 
             pass
 
 
+def _remove_cache_file(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _write_json_or_remove(
+    path: Path,
+    payload: Any,
+    *,
+    default: Any | None = None,
+) -> None:
+    if payload is None:
+        _remove_cache_file(path)
+        return
+    if isinstance(payload, (list, dict)) and not payload:
+        _remove_cache_file(path)
+        return
+    _write_json_atomic(path, payload, default=default)
+
+
 def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) -> None:
     """将回测结果导出到策略缓存目录。"""
     import pandas as pd
@@ -1278,24 +1373,19 @@ def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) ->
     _write_json_atomic(cache_dir / "meta.json", meta, default=str)
 
     nv_data = build_net_value_payload(artifacts)
-    if isinstance(nv_data, dict):
-        _write_json_atomic(cache_dir / "net_value.json", nv_data)
+    _write_json_or_remove(cache_dir / "net_value.json", nv_data)
 
     trades_data = build_trades_payload(artifacts)
-    if isinstance(trades_data, dict):
-        _write_json_atomic(cache_dir / "trades.json", trades_data)
+    _write_json_or_remove(cache_dir / "trades.json", trades_data)
 
     daily_holdings = build_daily_holdings_payload(artifacts)
-    if isinstance(daily_holdings, dict) and daily_holdings:
-        _write_json_atomic(cache_dir / "daily_holdings.json", daily_holdings)
+    _write_json_or_remove(cache_dir / "daily_holdings.json", daily_holdings)
 
     positions_data = build_positions_payload(artifacts)
-    if isinstance(positions_data, list) and positions_data:
-        _write_json_atomic(cache_dir / "positions.json", positions_data)
+    _write_json_or_remove(cache_dir / "positions.json", positions_data)
 
     position_changes = _collect_position_changes_payload(artifacts)
-    if position_changes:
-        _write_json_atomic(cache_dir / "position_changes.json", position_changes)
+    _write_json_or_remove(cache_dir / "position_changes.json", position_changes)
 
 
 def _persist_library_outputs(artifacts: PortfolioArtifacts, cfg: Any | None) -> None:
@@ -1390,6 +1480,38 @@ def _enrich_meta_with_run_result(
     return meta
 
 
+def _write_failure_cache(
+    name: str,
+    *,
+    module: str,
+    status: str,
+    error: str | None,
+    meta: dict[str, Any] | None = None,
+) -> None:
+    cache_dir = _cache_dir(name)
+    failure_meta = dict(meta or {})
+    failure_meta.setdefault("timestamp", datetime.now().isoformat(timespec="seconds"))
+    if module:
+        failure_meta["strategy_module"] = module
+    extra = failure_meta.get("extra")
+    if not isinstance(extra, dict):
+        extra = {}
+        failure_meta["extra"] = extra
+    extra["status"] = status
+    if error:
+        extra["error"] = str(error)
+        failure_meta["error"] = str(error)
+    _write_json_atomic(cache_dir / "meta.json", failure_meta, default=str)
+    for filename in (
+        "net_value.json",
+        "trades.json",
+        "daily_holdings.json",
+        "positions.json",
+        "position_changes.json",
+    ):
+        _remove_cache_file(cache_dir / filename)
+
+
 def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """运行单个策略库中的策略并缓存结果。"""
     t0 = time.time()
@@ -1398,8 +1520,35 @@ def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict
     module = strat_cfg.get("strategy.module", "")
 
     result = build_library_run_result(name, module=module)
+    log_event(
+        "INFO",
+        "backtest_strategy",
+        "Strategy backtest started",
+        name=name,
+        module=module,
+        date_overrides=date_overrides or {},
+    )
     if not module:
+        result["status"] = "config_failed"
         result["error"] = "config.ini missing strategy.module"
+        _write_failure_cache(
+            name,
+            module="",
+            status="config_failed",
+            error=result["error"],
+            meta={"strategy_module": "", "extra": {}},
+        )
+        apply_duration(result, started_at=t0)
+        log_event(
+            "ERROR",
+            "backtest_strategy",
+            "Strategy backtest failed",
+            name=name,
+            module=module,
+            status=result["status"],
+            duration_sec=result["duration_sec"],
+            error=result["error"],
+        )
         return result
 
     strat_out = LIBRARY_ROOT / name
@@ -1424,6 +1573,13 @@ def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict
         if execution.status in {"config_failed", "failed"}:
             result["status"] = execution.status
             result["error"] = execution.error
+            _write_failure_cache(
+                name,
+                module=module,
+                status=execution.status,
+                error=execution.error,
+                meta=execution.meta,
+            )
             return result
         if execution.status == "completed":
             result["status"] = "completed"
@@ -1445,8 +1601,28 @@ def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict
     except Exception as exc:
         result["error"] = str(exc)
         result["status"] = "failed"
+        try:
+            _write_failure_cache(
+                name,
+                module=module,
+                status="failed",
+                error=result["error"],
+            )
+        except Exception:
+            pass
     finally:
         apply_duration(result, started_at=t0)
+        status = str(result.get("status") or "")
+        log_event(
+            "ERROR" if status in {"failed", "config_failed"} else "INFO",
+            "backtest_strategy",
+            "Strategy backtest finished",
+            name=name,
+            module=module,
+            status=status,
+            duration_sec=result.get("duration_sec"),
+            error=result.get("error"),
+        )
 
     return result
 
@@ -1481,6 +1657,13 @@ def start_library_backtest(
             "elapsed_sec": 0.0,
             "start_time": time.time(),
         }
+    log_event(
+        "INFO",
+        "backtest_batch",
+        "Library backtest batch started",
+        strategy_count=len(names),
+        names=names,
+    )
 
     def _worker():
         global _progress
@@ -1501,6 +1684,14 @@ def start_library_backtest(
                         "error": str(e),
                         "duration_sec": 0.0,
                     }
+                    log_event(
+                        "ERROR",
+                        "backtest_batch",
+                        "Strategy backtest raised in worker",
+                        name=name,
+                        error=str(e),
+                        exception_type=type(e).__name__,
+                    )
 
                 with _lock:
                     _progress["results"].append(copy.deepcopy(res))
@@ -1510,6 +1701,23 @@ def start_library_backtest(
                 _progress["running"] = False
                 _progress["current"] = ""
                 _progress["elapsed_sec"] = round(time.time() - _progress["start_time"], 1)
+                completed = _progress["completed"]
+                elapsed_sec = _progress["elapsed_sec"]
+                results = copy.deepcopy(_progress["results"])
+            failed_count = sum(
+                1
+                for item in results
+                if str(item.get("status") or "") in {"failed", "config_failed"}
+            )
+            log_event(
+                "ERROR" if failed_count else "INFO",
+                "backtest_batch",
+                "Library backtest batch finished",
+                strategy_count=len(names),
+                completed=completed,
+                failed=failed_count,
+                elapsed_sec=elapsed_sec,
+            )
 
     thread = threading.Thread(target=_worker, daemon=True)
     try:

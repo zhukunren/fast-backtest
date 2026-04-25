@@ -2,6 +2,25 @@
 
 `web/` 提供一个面向策略目录的 Flask 面板，用于浏览、回测和对比策略。
 
+## 文档
+
+`web/` 子系统专属文档统一放在：
+
+```text
+web/docs/
+```
+
+文档索引见：
+
+```text
+web/docs/README.md
+```
+
+当前已新增：
+
+- `web/docs/WORKFLOW_RULES.md`：文档先行规则
+- `web/docs/VUE3_MIGRATION_IMPLEMENTATION_PLAN_2026-04-20.md`：Vue 3 渐进迁移方案与进度记录
+
 ## 启动
 
 ```powershell
@@ -19,6 +38,112 @@ python web/server.py
 ```text
 http://127.0.0.1:5000
 ```
+
+## Vue 3 前端骨架
+
+`web/frontend/` 已建立 Vue 3 + TypeScript + Vite 渐进迁移骨架。
+
+说明：
+
+- Flask 默认入口现优先加载 Vue 构建产物
+- Vue 工程当前已进入 Phase 4
+- 已承载迁移期列表页、详情页、对比页主要能力
+- 缺少 Vue 构建产物时，会自动回落旧版页面
+- 开发模式下会把 `/api/*` 代理到 Flask 服务
+
+启动方式：
+
+```powershell
+python -m web
+cd web/frontend
+npm install
+npm run dev
+```
+
+如需让 Flask 路由直接接入 Vite 开发服务器，可额外设置：
+
+```powershell
+$env:WEB_VUE_DEV_SERVER='http://127.0.0.1:5173'
+python -m web
+```
+
+安全默认值：
+
+- `WEB_DEBUG` 默认关闭；本地调试需要时可显式设置 `$env:WEB_DEBUG='1'`
+- API 默认不启用跨域；如确需允许指定来源访问，可设置 `$env:WEB_CORS_ORIGINS='http://127.0.0.1:5173'`
+
+日志服务：
+
+- 默认写入 `web/data/logs/web-YYYYMMDD.jsonl`，该目录属于本地运行数据，不应提交
+- 可通过 `$env:WEB_LOG_DIR='D:\path\to\logs'` 覆盖日志目录
+- `GET /api/logs`：列出 WEB 日志文件
+- `GET /api/logs/tail?lines=200`：读取最近日志事件
+- `POST /api/logs/client`：允许前端上报轻量客户端事件
+- Vue 目录页“日志服务”面板可直接查看最近回测与 API 错误日志；策略卡片回测失败时也提供“查看最近日志”入口
+
+如需生成供 Flask 默认入口加载的生产前端产物：
+
+```powershell
+cd web/frontend
+npm install
+npm run build
+```
+
+当前 Vue 前端已覆盖：
+
+- 列表页：
+  - 对比选择
+  - 回测状态轮询
+  - 单策略 / 批量回测
+  - 卡片级回测区间设置
+- 详情页首批非图表区域：
+  - 策略摘要与衍生指标
+  - 每日持仓日期切换
+  - 普通模式 / 专业模式切换
+  - 当日账户摘要
+  - 当日持仓原始明细 / 按股票汇总 / 按槽位汇总
+  - 当日交易记录
+  - 持仓历史表搜索 / 筛选
+  - 焦点日持仓 CSV / Excel 导出
+  - 完整账单展示
+- 详情页图表区：
+  - 净值图
+  - 基准 / 超额曲线
+  - 持仓热力图交易周视图（仅展示周一至周五，横轴区分年份，并带跨年分隔线）
+  - 收益热力图
+  - 默认按月打开收益分布
+  - 0 附近使用更细的盈亏过渡色带
+  - 按周 / 按月 / 按季查看收益分布
+  - 按同样粒度查看超额分布
+  - 近 10 日 / 近 60 日 / 全区间
+  - 黑底提示卡
+  - 框选与取消框选
+  - 与每日持仓焦点同步
+- 对比页：
+  - 多策略概览卡
+  - 净值对比图
+  - 超额对比图
+  - 多策略收益热力图对比
+  - 默认按月打开收益分布
+  - 按周 / 按月 / 按季查看收益分布
+  - 按同样粒度查看超额分布
+
+当前前端构建已额外做过一轮体积优化：
+
+- 列表页入口只保留基础运行时代码
+- 详情页 / 对比页改为路由级异步加载
+- 图表面板改为组件级异步加载
+- ECharts 改为按需注册
+- 构建产物会拆分 `vendor-vue` 与 `vendor-echarts`
+
+当前仍复用旧页面 / 旧实现的部分：
+
+- 旧版 `static/library.js` 仍作为回滚路径保留
+
+回滚方式：
+
+- 任意页面追加 `?legacy=1` 可强制打开旧版页面
+- 若未执行 `npm run build` 且未配置 `WEB_VUE_DEV_SERVER`，Flask 默认也会自动回落旧版页面
 
 ## 策略目录
 
@@ -57,11 +182,16 @@ strategy_name/
 - 专业模式下账户摘要现区分浮动盈亏与 `已卖出收益`
 - 每日持仓回看现包含指定日期的 `当日交易记录`，其中风控减仓/加仓/恢复会一并展示，并按 `卖出 / 买入` 计入当日统计
 - 当日持仓支持在“原始明细 / 按股票汇总 / 按槽位汇总”之间切换，导出会跟随当前视图
+- 旧版详情页中的“按股票汇总 / 按槽位汇总”现会避免重复累加共享仓位，并按聚合后的总成本 / 总股数计算股票汇总成本价
+- `broker / slot_broker` 的原始明细 / 历史表仓位现按单只持仓拆分展示，不再把组合总仓位重复显示到每一行
 - 支持查看“按日持仓历史表”，并按日期 / 槽位 / 方向 / 股票代码 / 名称搜索筛选
 - 支持将当前焦点日持仓导出为 CSV / Excel
 - 若净值曲线最后一个交易日本身已空仓，详情页会优先回落到最近一个“仍有持仓”的交易日，避免“当日持仓”面板一打开就始终为空
 - 当日空仓会明确显示为空仓，而不是“无数据”
 - 若 `daily_holdings.json` 缓存缺失或结构无效，详情页会明确提示“请重新回测生成新版持仓缓存”
+- 如只需刷新每日持仓缓存，无需整轮重跑回测，可执行：
+  - 在仓库根目录执行：`python web/tools/rebuild_daily_holdings_cache.py`
+  - 在 `web/` 目录执行：`python tools/rebuild_daily_holdings_cache.py --name codex_focus_medium_frontier_ge2`
 
 `daily_holdings.json` 当前已同时覆盖 slot-like 与 broker / slot_broker 通用导出口径，结构为：
 
@@ -92,6 +222,10 @@ strategy_name/
 - `shares` 表示当前页面展示的“有效持仓股数”；若 slot-like / slot_broker 持仓经过风控缩放，会按当前 `holding_value / close` 回填，避免详情页出现空值
 - `original_shares` 表示风控缩放前的原始股数；未缩放时通常与 `shares` 相同
 - `shares_scaled` 表示该行是否经过风控缩放；前端会在“有效股数”旁展示 `风控缩放` 标签
+- 后续若在 Vue 详情页恢复“原始明细 / 按股票汇总 / 按槽位汇总”，必须沿用旧版已修正的聚合口径：
+  - 股票汇总成本价 = 聚合后 `总成本 / 总股数`
+  - 共享槽位仓位先按单行仓位拆分，再做股票汇总或槽位汇总
+  - `broker / slot_broker` 单行仓位来自单行 `holding_value / asset`，不能把组合总仓位重复显示到每只股票
 
 其中 `summary_by_date[*]` 的字段为：
 
@@ -164,4 +298,5 @@ module = strategies.builtin.breakout_20
 ```powershell
 python -m pytest web/tests/test_strategy_library_catalog.py -q
 python -m pytest web/tests/test_library_regressions.py -q
+python -m pytest web/tests/test_log_service.py -q
 ```
