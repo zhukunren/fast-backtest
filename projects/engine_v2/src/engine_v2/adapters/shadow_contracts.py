@@ -663,6 +663,24 @@ EXACT_ORDER_BRIDGE_SUMMARY_BY_FOCUS: dict[str, str] = {
 }
 
 
+def _coerce_trade_date(value: Any) -> str | None:
+    if value is None:
+        return None
+    timestamp = pd.Timestamp(value)
+    if pd.isna(timestamp):
+        return None
+    return timestamp.strftime("%Y-%m-%d")
+
+
+def _coerce_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _normalize_shadow_frame(frame: pd.DataFrame) -> pd.DataFrame:
     normalized = frame.copy()
     normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
@@ -1191,6 +1209,8 @@ __all__ = [
     "_build_case_portfolio_runtime_contract_manifest",
     "_build_case_replace_gate_contract_manifest",
     "_build_case_runtime_contract_manifest",
+    "_coerce_int",
+    "_coerce_trade_date",
     "_normalize_shadow_frame",
     "_resolve_shadow_case_selector",
 ]

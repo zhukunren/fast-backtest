@@ -7,9 +7,9 @@ from typing import Any
 
 from engine_v2.adapters.cli import (
     ENGINE_MODES,
-    build_shadow_case_registry,
     run_shadow_suite,
 )
+from engine_v2.adapters.shadow_case_registry import build_shadow_case_registry
 from engine_v2.adapters.shadow_contracts import (
     SHADOW_CASE_SELECTORS,
     ShadowSuiteArtifacts,

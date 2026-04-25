@@ -6,6 +6,7 @@ Current source of truth:
 
 - `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - current gate, allowed surfaces, blocked rollout surfaces, and debt-stop judgment.
 - `docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - required workflow for every V2 mainline.
+- `docs/ENGINE_V2_SHADOW_REGISTRY_SPLIT_PLAN_2026-04-26.md` - completed debt-stop round 3: no-behavior shadow case registry split.
 - `docs/ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md` - completed debt-stop round 2: no-behavior shadow contract / selector split.
 - `docs/ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` - completed debt-stop round 1: no-behavior gate-assessment split.
 - `docs/README.md` - compact docs index.
@@ -23,7 +24,7 @@ As of 2026-04-25:
 
 V2 can be used as a repo-local diagnostics and V2-internal adapter-facing contract surface. It is still blocked for production runtime, default entrypoint cutover, and main-project consumers.
 
-Current move: new V2 feature / gate expansion remains paused. Debt-stop rounds 1-2 have extracted `gate_assessment.py` and `shadow_contracts.py` from `src/engine_v2/adapters/cli.py` without behavior changes; the next debt slice should split the concrete case registry / factories.
+Current move: new V2 feature / gate expansion remains paused. Debt-stop rounds 1-3 have extracted `gate_assessment.py`, `shadow_contracts.py`, and `shadow_case_registry.py` from `src/engine_v2/adapters/cli.py` without behavior changes; the next debt slice should split runner / artifact surfaces or subdivide registry families.
 
 ## Allowed Surfaces
 
@@ -55,7 +56,7 @@ projects/engine_v2/
 From `projects/engine_v2/`:
 
 ```powershell
-python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/gate_assessment.py src/engine_v2/adapters/shadow_contracts.py src/engine_v2/adapters/shadow.py tests/test_cli_shadow.py
+python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/gate_assessment.py src/engine_v2/adapters/shadow_contracts.py src/engine_v2/adapters/shadow_case_registry.py src/engine_v2/adapters/shadow.py tests/test_cli_shadow.py
 python -m pytest tests/test_cli_shadow.py::test_shadow_suite_manifest_summarizes_coverage_contract -q
 python -m pytest tests -q
 $env:PYTHONPATH=(Resolve-Path 'src').Path
