@@ -1,7 +1,7 @@
 # Engine V2 historical docs index
 
 **文档状态**: active index
-**更新日期**: 2026-04-25
+**更新日期**: 2026-04-26
 
 本文件用于清理 `docs/README.md` 的历史流水账入口。历史计划文档保留为审计链路，不再代表当前 V2 状态；当前事实以 `ENGINE_V2_CURRENT_STATUS_2026-04-25.md`、manifest contract 与测试断言为准。
 
@@ -10,7 +10,8 @@
 - `README.md` - V2 docs 简短入口。
 - `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 gate、surface、技术债判断。
 - `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 主线推进规则。
-- `ENGINE_V2_STATUS_CLEANUP_TECH_DEBT_PLAN_2026-04-25.md` - 本轮维护计划。
+- `ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop round 1：CLI adapter gate-assessment 拆分。
+- `ENGINE_V2_STATUS_CLEANUP_TECH_DEBT_PLAN_2026-04-25.md` - 已完成维护计划。
 - `ENGINE_V2_ADAPTER_GATE_LEDGER_CASH_ACCEPTANCE_PLAN_2026-04-25.md` - 最新已完成 gate 主线。
 - `ENGINE_V2_NON_FIXED_RUNTIME_ADAPTER_CONTRACT_PLAN_2026-04-25.md` - 上一轮 runtime adapter contract 主线。
 

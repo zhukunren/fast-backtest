@@ -6,6 +6,7 @@ Current source of truth:
 
 - `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - current gate, allowed surfaces, blocked rollout surfaces, and debt-stop judgment.
 - `docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - required workflow for every V2 mainline.
+- `docs/ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` - completed debt-stop round 1: no-behavior gate-assessment split.
 - `docs/README.md` - compact docs index.
 
 ## Current Status
@@ -21,7 +22,7 @@ As of 2026-04-25:
 
 V2 can be used as a repo-local diagnostics and V2-internal adapter-facing contract surface. It is still blocked for production runtime, default entrypoint cutover, and main-project consumers.
 
-Recommended next move: pause new V2 feature / gate expansion briefly and handle structure debt first, especially the monolithic `src/engine_v2/adapters/cli.py` surface.
+Current move: new V2 feature / gate expansion remains paused. Debt-stop round 1 has extracted gate-assessment logic from `src/engine_v2/adapters/cli.py` into `src/engine_v2/adapters/gate_assessment.py` without behavior changes; the next debt slice should split case registry / selector contracts.
 
 ## Allowed Surfaces
 
@@ -53,7 +54,7 @@ projects/engine_v2/
 From `projects/engine_v2/`:
 
 ```powershell
-python -m py_compile src/engine_v2/adapters/cli.py tests/test_cli_shadow.py
+python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/gate_assessment.py tests/test_cli_shadow.py
 python -m pytest tests/test_cli_shadow.py::test_shadow_suite_manifest_summarizes_coverage_contract -q
 python -m pytest tests -q
 $env:PYTHONPATH=(Resolve-Path 'src').Path
