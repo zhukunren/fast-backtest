@@ -10,6 +10,7 @@
 - `README.md` - V2 docs 简短入口。
 - `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 gate、surface、技术债判断。
 - `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 主线推进规则。
+- `ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop round 2：shadow contract / selector 拆分。
 - `ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop round 1：CLI adapter gate-assessment 拆分。
 - `ENGINE_V2_STATUS_CLEANUP_TECH_DEBT_PLAN_2026-04-25.md` - 已完成维护计划。
 - `ENGINE_V2_ADAPTER_GATE_LEDGER_CASH_ACCEPTANCE_PLAN_2026-04-25.md` - 最新已完成 gate 主线。

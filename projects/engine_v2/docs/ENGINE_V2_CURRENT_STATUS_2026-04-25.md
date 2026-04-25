@@ -12,7 +12,7 @@
 
 V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 adapter-facing contract 继续使用：`replace_gate = ready`、`adapter_gate = ready`。但它仍不能进入主项目生产链路或默认入口：`rollout_gate = not_ready`。
 
-本快照建议：先暂停新的 V2 feature / gate 扩张，做 1-2 轮有边界的技术债与结构债收口；这不是停止 V2，而是在 adapter gate 已打开后防止结构继续恶化。2026-04-26 已完成 debt-stop round 1：`ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md`，gate assessment 已从 CLI 抽出；production runtime surface 与 default entrypoint cutover 继续暂缓。
+本快照建议：先暂停新的 V2 feature / gate 扩张，做 1-2 轮有边界的技术债与结构债收口；这不是停止 V2，而是在 adapter gate 已打开后防止结构继续恶化。2026-04-26 已完成 debt-stop round 1-2：`ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` 与 `ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md`，gate assessment 与 shadow contract / selector 已从 CLI 抽出；production runtime surface 与 default entrypoint cutover 继续暂缓。
 
 ---
 
@@ -63,7 +63,7 @@ V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 ada
 
 需要先停下新的 V2 孵化扩张，原因如下：
 
-1. `src/engine_v2/adapters/cli.py` 清理前约 `12615` 行，混合了 case registry、V1 bridge、shadow runner、artifact 写入、manifest 聚合与 gate assessment；debt-stop round 1 已把 gate assessment 抽到 `src/engine_v2/adapters/gate_assessment.py`，`cli.py` 约降到 `12006` 行；继续新增功能仍需等待后续拆分。
+1. `src/engine_v2/adapters/cli.py` 清理前约 `12615` 行，混合了 case registry、V1 bridge、shadow runner、artifact 写入、manifest 聚合与 gate assessment；debt-stop round 1-2 已把 gate assessment 抽到 `src/engine_v2/adapters/gate_assessment.py`，并把 shadow contract / selector 抽到 `src/engine_v2/adapters/shadow_contracts.py`；`cli.py` 约降到 `10872` 行；继续新增功能仍需等待 registry / runner 后续拆分。
 2. `src/engine_v2/execution/simulator.py` 约 `3712` 行，`src/engine_v2/execution/long_short_simulator.py` 约 `3018` 行，执行 / 会计逻辑后续也需要更小的 contract boundary。
 3. `docs/*.md` 清理前约 `116` 份；本轮新增状态、计划和历史索引后为 `119` 份，且旧计划文档仍大量出现在入口索引中；如果不降级为历史审计，下一轮很容易误读“过时计划”为当前事实。
 4. 本轮清理前 repo-local 临时产物约 `247.36 MB`，说明 shadow / manual 验证产物需要更明确的落盘和忽略策略。
@@ -76,7 +76,7 @@ V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 ada
 ## 6. 建议的 debt-stop 顺序
 
 1. **已在本轮处理**：当前状态快照、docs 入口压缩、历史索引、临时产物清理、`.gitignore` 补洞。
-2. **已完成第一刀**：拆分 `src/engine_v2/adapters/cli.py`，manifest gate assessment 已迁移；下一刀再拆 case registry、shadow runner 与 V1 bridge；不改变行为，只迁移边界并保留测试。
+2. **已完成前两刀**：manifest gate assessment 与 shadow contract / selector 已迁移；下一刀再拆具体 case registry / factories、shadow runner 与 V1 bridge；不改变行为，只迁移边界并保留测试。
 3. **随后处理**：为 docs 建立 archive / active 状态约定，避免每轮都追加到同一个长文档。
 4. **再恢复孵化**：只有在 CLI adapter 结构债降低后，再考虑 production runtime surface contract 或 default entrypoint cutover 的下一步。
 
