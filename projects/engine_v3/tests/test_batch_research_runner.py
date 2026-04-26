@@ -69,7 +69,7 @@ def test_run_fixture_batch_sorts_results_and_keeps_failures(tmp_path: Path) -> N
     assert report.ranked_results[1].strategy_id == "beta_top2"
     assert report.ranked_results[0].final_net_value > report.ranked_results[1].final_net_value
     assert report.failures[0].template_ref == "broken.json"
-    assert report.failures[0].error_type in {"InvalidResearchContractError", "ValueError"}
+    assert report.failures[0].error_type in {"InvalidResearchContractError", "InvalidTemplateSpecError", "ValueError"}
 
 
 def test_batch_research_report_as_dict_supports_top_n(tmp_path: Path) -> None:

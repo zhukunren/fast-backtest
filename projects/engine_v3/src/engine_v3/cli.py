@@ -11,7 +11,13 @@ from engine_v3.api import ResearchRequest
 from engine_v3.benchmarks import BenchmarkRunnerSkeleton
 from engine_v3.compiler import TemplateCompilerPlaceholder
 from engine_v3.data import DatasetCatalog, inspect_dataset_entry
-from engine_v3.research import BatchTemplateInput, FixtureResearchEngine, run_fixture_batch, write_batch_report_artifacts
+from engine_v3.research import (
+    BatchTemplateInput,
+    FixtureResearchEngine,
+    run_fixture_batch,
+    write_batch_report_artifacts,
+    write_fixture_batch_run_record,
+)
 
 
 def _load_json_file(path: str) -> dict[str, Any]:
@@ -65,6 +71,8 @@ def _build_parser() -> argparse.ArgumentParser:
     run_fixture_batch_cmd.add_argument("--forward-return-field", default="next_ret_1")
     run_fixture_batch_cmd.add_argument("--top-n", type=int, default=3)
     run_fixture_batch_cmd.add_argument("--output-dir", default="")
+    run_fixture_batch_cmd.add_argument("--output-root", default="")
+    run_fixture_batch_cmd.add_argument("--run-id", default="")
 
     return parser
 
@@ -113,6 +121,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "run-fixture-batch":
+        output_dir = str(args.output_dir).strip()
+        output_root = str(args.output_root).strip()
+        if output_dir and output_root:
+            parser.error("--output-dir and --output-root cannot be used together")
+
         catalog = DatasetCatalog.from_manifest_path(args.dataset_manifest)
         template_inputs = _load_template_inputs_from_dir(args.template_dir)
         report = run_fixture_batch(
@@ -126,11 +139,28 @@ def main(argv: list[str] | None = None) -> int:
             request_id_prefix=args.request_id_prefix,
         )
         payload = report.as_dict(top_n=args.top_n)
-        if str(args.output_dir).strip():
-            artifacts = write_batch_report_artifacts(report, args.output_dir, top_n=args.top_n)
+        if output_root:
+            run_record = write_fixture_batch_run_record(
+                report,
+                output_root,
+                run_id=args.run_id,
+                top_n=args.top_n,
+                metadata={
+                    "start_date": args.start_date,
+                    "end_date": args.end_date,
+                    "forward_return_field": args.forward_return_field,
+                    "template_dir": str(Path(args.template_dir).resolve()),
+                },
+            )
+            payload["artifact_paths"] = dict(run_record.artifact_paths)
+            payload["run_record"] = run_record.as_dict()
+        elif output_dir:
+            artifacts = write_batch_report_artifacts(report, output_dir, top_n=args.top_n)
             payload["artifact_paths"] = artifacts.as_dict()
+            payload["run_record"] = {}
         else:
             payload["artifact_paths"] = {}
+            payload["run_record"] = {}
         print(json.dumps(payload, ensure_ascii=True, indent=2))
         return 0
 

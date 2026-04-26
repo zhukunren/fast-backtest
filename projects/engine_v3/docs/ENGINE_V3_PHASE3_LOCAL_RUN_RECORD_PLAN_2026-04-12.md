@@ -115,18 +115,40 @@ run-fixture-batch --output-root <dir> [--run-id <id>]
 
 - [x] 新增本轮实施文档
 - [x] 更新 `projects/engine_v3/docs/README.md`
-- [ ] 新增 `src/engine_v3/research/run_record.py`
-- [ ] 更新 `src/engine_v3/research/__init__.py`
-- [ ] 更新 `src/engine_v3/cli.py`
-- [ ] 新增 `tests/test_batch_run_record.py`
-- [ ] 更新 `tests/test_cli.py`
-- [ ] 更新 `projects/engine_v3/README.md`
-- [ ] 更新 `projects/engine_v3/benchmarks/reports/README.md`
-- [ ] 运行 V3 tests
-- [ ] 回写本轮结果
-- [ ] 仅提交 V3 目录改动
+- [x] 新增 `src/engine_v3/research/run_record.py`
+- [x] 更新 `src/engine_v3/research/__init__.py`
+- [x] 更新 `src/engine_v3/cli.py`
+- [x] 新增 `tests/test_batch_run_record.py`
+- [x] 更新 `tests/test_cli.py`
+- [x] 补正 `tests/test_batch_research_runner.py` 中模板校验失败类型断言
+- [x] 更新 `projects/engine_v3/README.md`
+- [x] 更新 `projects/engine_v3/benchmarks/reports/README.md`
+- [x] 运行 V3 tests
+- [x] 回写本轮结果
+- [x] 本轮改动仅限 V3 目录
 
-## 9. 退出条件
+## 9. 本轮结果
+
+完成项：
+
+- 新增 `LocalRunRecord` 与 `write_fixture_batch_run_record()`，固定 `output_root/run_id` run 目录。
+- CLI `run-fixture-batch` 新增 `--output-root` 与 `--run-id`，并禁止与旧 `--output-dir` 同时使用。
+- `run_record.json` 记录 run metadata、统计摘要与 `batch_report.json` / `top_results.json` / `summary.md` / `run_record.json` 路径。
+- 新增 run record 单元测试，并补 CLI output-root 与冲突参数测试。
+- 补正既有 batch failure 测试断言，使模板层 `InvalidTemplateSpecError` 失败项可被稳定验收。
+
+验证：
+
+```bash
+python -m pytest
+```
+
+结果：
+
+- `40 passed`
+- 仅有既有 `pytest_freezegun` / `distutils` deprecation warnings
+
+## 10. 退出条件
 
 满足以下条件后，本轮结束：
 
@@ -134,4 +156,4 @@ run-fixture-batch --output-root <dir> [--run-id <id>]
 - `run_record.json` 可稳定写出
 - CLI 支持 `--output-root` / `--run-id`
 - V3 tests 通过
-- 已单独提交 `projects/engine_v3/` 改动
+- 本轮文件改动仅限 `projects/engine_v3/`
