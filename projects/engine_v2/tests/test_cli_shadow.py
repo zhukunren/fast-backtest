@@ -1020,8 +1020,10 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             },
             {
                 "surface": "production_runtime_surface",
-                "status": "blocked",
-                "required_contract": "production_runtime_surface_contract",
+                "status": "contract_frozen_rollout_blocked",
+                "contract": "production_runtime_surface_contract",
+                "maturity": "production_runtime_surface_contract_frozen_rollout_closed",
+                "callable_entrypoint": "not_open",
             },
             {
                 "surface": "default_entrypoint_surface",
@@ -1029,7 +1031,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
                 "required_contract": "default_entrypoint_cutover_decision",
             },
         ],
-        "required_next_surface": "production_runtime_surface_contract",
+        "required_next_surface": "production_runtime_surface_implementation_and_rollout_approval",
         "lift_decision_status": "non_fixed_runtime_surface_lifted",
         "full_suite_selector": "all",
         "replace_gate_selector": "replace_gate_contract",
@@ -1041,7 +1043,18 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "expected_parity_case_count": 52,
         "intentional_divergence_case_count": 65,
         "non_fixed_input_space": "v2_internal_runtime_adapter_frozen",
-        "production_runtime_surface": "not_frozen",
+        "production_runtime_surface": "contract_frozen_not_open",
+        "production_runtime_surface_contract": "production_runtime_surface_contract",
+        "production_runtime_surface_maturity": "production_runtime_surface_contract_frozen_rollout_closed",
+        "production_runtime_callable_entrypoint": "not_open",
+        "production_runtime_required_boundaries": [
+            "production_io_boundary",
+            "calendar_corporate_action_boundary",
+            "margin_short_borrow_house_rule_boundary",
+            "global_expected_parity_scope_decision",
+            "main_project_consumer_ownership_boundary",
+            "rollout_approval_boundary",
+        ],
         "default_entrypoint_surface": "not_frozen",
     }
     non_fixed_runtime_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][2]
@@ -1065,7 +1078,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "rejection_count",
         ],
         "diagnostics_surface": "RuntimeAdapterResult.diagnostics",
-        "production_runtime_surface": "not_frozen",
+        "production_runtime_surface": "contract_frozen_not_open",
+        "production_runtime_surface_contract": "production_runtime_surface_contract",
         "default_entrypoint_surface": "not_frozen",
     }
     ledger_cash_policy_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][3]
@@ -1238,14 +1252,24 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     ]
     assert [item["item_id"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
         "adapter_gate_open",
+        "production_runtime_surface_contract_frozen",
         "production_runtime_surfaces_closed",
         "default_entrypoint_cutover_approved",
     ]
     assert [item["status"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
         "ready",
+        "ready",
         "blocked",
         "blocked",
     ]
+    production_runtime_contract_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][1]
+    assert production_runtime_contract_item["item_id"] == "production_runtime_surface_contract_frozen"
+    assert production_runtime_contract_item["evidence"]["surface"] == "production_runtime_surface"
+    assert production_runtime_contract_item["evidence"]["contract"] == "production_runtime_surface_contract"
+    assert production_runtime_contract_item["evidence"]["maturity"] == (
+        "production_runtime_surface_contract_frozen_rollout_closed"
+    )
+    assert production_runtime_contract_item["evidence"]["callable_entrypoint"] == "not_open"
     assert manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert manifest["summary"]["cash_runtime_contract_counts"] == {
         "benign_parity": 3,

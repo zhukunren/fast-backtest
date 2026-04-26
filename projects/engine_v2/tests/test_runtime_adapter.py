@@ -6,9 +6,11 @@ import pytest
 from engine_v2 import EngineRequest, RunSpec
 from engine_v2.accounting import LongOnlyAccountingPolicy
 from engine_v2.adapters import (
+    ProductionRuntimeSurfaceContract,
     RuntimeAdapterRequest,
     RuntimeAdapterResult,
     RuntimeSurfaceContract,
+    describe_production_runtime_surface_contract,
     describe_runtime_surface_contract,
     run_runtime_adapter,
 )
@@ -115,6 +117,44 @@ def test_runtime_surface_contract_freezes_internal_boundary() -> None:
     assert manifest["result_count_fields"] == list(contract.result_count_fields)
     assert manifest["blocked_surfaces"] == list(contract.blocked_surfaces)
     assert manifest["consumer_policy"] == "v2_internal_only_until_rollout_gate_opens"
+
+
+def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor() -> None:
+    contract = describe_production_runtime_surface_contract()
+
+    assert isinstance(contract, ProductionRuntimeSurfaceContract)
+    assert contract.surface == "production_runtime_surface"
+    assert contract.contract == "production_runtime_surface_contract"
+    assert contract.maturity == "production_runtime_surface_contract_frozen_rollout_closed"
+    assert contract.depends_on_surface == "v2_internal_non_fixed_runtime_adapter"
+    assert contract.depends_on_contract == "RuntimeAdapterRequest_to_RuntimeAdapterResult"
+    assert contract.request_payload == "EngineRequest"
+    assert contract.result_payload == "RunResult"
+    assert contract.internal_adapter_entrypoint == "engine_v2.adapters.runtime.run_runtime_adapter"
+    assert contract.underlying_runner == "run_backtest_v2"
+    assert contract.callable_entrypoint == "not_open"
+    assert contract.adapter_gate == "ready"
+    assert contract.rollout_gate == "not_ready"
+    assert contract.production_runtime_surface == "contract_frozen_not_open"
+    assert contract.default_entrypoint_surface == "not_open"
+    assert contract.main_project_runtime_chain == "not_open"
+    assert contract.consumer_policy == "contract_descriptor_only_no_runtime_invocation"
+    assert "production_io_boundary" in contract.required_boundaries
+    assert "calendar_corporate_action_boundary" in contract.required_boundaries
+    assert "margin_short_borrow_house_rule_boundary" in contract.required_boundaries
+    assert "global_expected_parity_scope_decision" in contract.required_boundaries
+    assert "rollout_gate_not_ready" in contract.remaining_blockers
+    assert "main_project_runtime_chain" in contract.blocked_callers
+    assert "web_surface" in contract.blocked_callers
+    assert "production_runtime_surface" in contract.blocked_runtime_surfaces
+
+    manifest = contract.to_manifest()
+    assert manifest["surface"] == "production_runtime_surface"
+    assert manifest["callable_entrypoint"] == "not_open"
+    assert manifest["required_boundaries"] == list(contract.required_boundaries)
+    assert manifest["remaining_blockers"] == list(contract.remaining_blockers)
+    assert manifest["blocked_callers"] == list(contract.blocked_callers)
+    assert manifest["next_required_decision"] == "production_runtime_surface_implementation_and_rollout_approval"
 
 
 def test_runtime_adapter_rejects_blocked_rollout_surface_tags() -> None:

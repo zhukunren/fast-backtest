@@ -20,13 +20,44 @@ RUNTIME_RESULT_COUNT_FIELDS = (
     "position_count",
     "rejection_count",
 )
+PRODUCTION_RUNTIME_SURFACE = "production_runtime_surface"
+DEFAULT_ENTRYPOINT_SURFACE = "default_entrypoint_surface"
+MAIN_PROJECT_RUNTIME_CHAIN_SURFACE = "main_project_runtime_chain"
+MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE = "main_project_cli_entrypoint"
+WEB_SURFACE = "web_surface"
+AI_SURFACE = "ai_surface"
 BLOCKED_RUNTIME_SURFACES = (
-    "production_runtime_surface",
-    "default_entrypoint_surface",
-    "main_project_runtime_chain",
-    "main_project_cli_entrypoint",
-    "web_surface",
-    "ai_surface",
+    PRODUCTION_RUNTIME_SURFACE,
+    DEFAULT_ENTRYPOINT_SURFACE,
+    MAIN_PROJECT_RUNTIME_CHAIN_SURFACE,
+    MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE,
+    WEB_SURFACE,
+    AI_SURFACE,
+)
+PRODUCTION_RUNTIME_SURFACE_CONTRACT = "production_runtime_surface_contract"
+PRODUCTION_RUNTIME_SURFACE_MATURITY = "production_runtime_surface_contract_frozen_rollout_closed"
+PRODUCTION_RUNTIME_REQUIRED_BOUNDARIES = (
+    "production_io_boundary",
+    "calendar_corporate_action_boundary",
+    "margin_short_borrow_house_rule_boundary",
+    "global_expected_parity_scope_decision",
+    "main_project_consumer_ownership_boundary",
+    "rollout_approval_boundary",
+)
+PRODUCTION_RUNTIME_REMAINING_BLOCKERS = (
+    "production_io_boundary_unclosed",
+    "calendar_corporate_action_boundary_unclosed",
+    "margin_short_borrow_house_rule_boundary_unclosed",
+    "global_expected_parity_scope_not_frozen",
+    "main_project_consumer_ownership_unapproved",
+    "rollout_gate_not_ready",
+)
+PRODUCTION_RUNTIME_BLOCKED_CALLERS = (
+    MAIN_PROJECT_RUNTIME_CHAIN_SURFACE,
+    MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE,
+    DEFAULT_ENTRYPOINT_SURFACE,
+    WEB_SURFACE,
+    AI_SURFACE,
 )
 
 
@@ -78,6 +109,58 @@ class RuntimeSurfaceContract:
 
 
 @dataclass(frozen=True, slots=True)
+class ProductionRuntimeSurfaceContract:
+    """Machine-readable descriptor for the future production runtime surface."""
+
+    surface: str = PRODUCTION_RUNTIME_SURFACE
+    contract: str = PRODUCTION_RUNTIME_SURFACE_CONTRACT
+    maturity: str = PRODUCTION_RUNTIME_SURFACE_MATURITY
+    depends_on_surface: str = RUNTIME_ADAPTER_SURFACE
+    depends_on_contract: str = RUNTIME_ADAPTER_CONTRACT
+    request_payload: str = "EngineRequest"
+    result_payload: str = "RunResult"
+    internal_adapter_entrypoint: str = RUNTIME_ADAPTER_ENTRYPOINT
+    underlying_runner: str = RUNTIME_UNDERLYING_RUNNER
+    callable_entrypoint: str = "not_open"
+    adapter_gate: str = "ready"
+    rollout_gate: str = "not_ready"
+    production_runtime_surface: str = "contract_frozen_not_open"
+    default_entrypoint_surface: str = "not_open"
+    main_project_runtime_chain: str = "not_open"
+    consumer_policy: str = "contract_descriptor_only_no_runtime_invocation"
+    required_boundaries: tuple[str, ...] = PRODUCTION_RUNTIME_REQUIRED_BOUNDARIES
+    remaining_blockers: tuple[str, ...] = PRODUCTION_RUNTIME_REMAINING_BLOCKERS
+    blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
+    blocked_runtime_surfaces: tuple[str, ...] = BLOCKED_RUNTIME_SURFACES
+    next_required_decision: str = "production_runtime_surface_implementation_and_rollout_approval"
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "contract": self.contract,
+            "maturity": self.maturity,
+            "depends_on_surface": self.depends_on_surface,
+            "depends_on_contract": self.depends_on_contract,
+            "request_payload": self.request_payload,
+            "result_payload": self.result_payload,
+            "internal_adapter_entrypoint": self.internal_adapter_entrypoint,
+            "underlying_runner": self.underlying_runner,
+            "callable_entrypoint": self.callable_entrypoint,
+            "adapter_gate": self.adapter_gate,
+            "rollout_gate": self.rollout_gate,
+            "production_runtime_surface": self.production_runtime_surface,
+            "default_entrypoint_surface": self.default_entrypoint_surface,
+            "main_project_runtime_chain": self.main_project_runtime_chain,
+            "consumer_policy": self.consumer_policy,
+            "required_boundaries": list(self.required_boundaries),
+            "remaining_blockers": list(self.remaining_blockers),
+            "blocked_callers": list(self.blocked_callers),
+            "blocked_runtime_surfaces": list(self.blocked_runtime_surfaces),
+            "next_required_decision": self.next_required_decision,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeAdapterRequest:
     """Stable non-fixed request object for V2 runtime adapter calls."""
 
@@ -117,6 +200,10 @@ def describe_runtime_surface_contract() -> RuntimeSurfaceContract:
     return RuntimeSurfaceContract()
 
 
+def describe_production_runtime_surface_contract() -> ProductionRuntimeSurfaceContract:
+    return ProductionRuntimeSurfaceContract()
+
+
 def run_runtime_adapter(request: RuntimeAdapterRequest) -> RuntimeAdapterResult:
     if not isinstance(request, RuntimeAdapterRequest):
         raise TypeError("run_runtime_adapter() expects a RuntimeAdapterRequest.")
@@ -138,14 +225,27 @@ def run_runtime_adapter(request: RuntimeAdapterRequest) -> RuntimeAdapterResult:
 
 
 __all__ = [
+    "AI_SURFACE",
     "BLOCKED_RUNTIME_SURFACES",
+    "DEFAULT_ENTRYPOINT_SURFACE",
+    "MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE",
+    "MAIN_PROJECT_RUNTIME_CHAIN_SURFACE",
+    "PRODUCTION_RUNTIME_BLOCKED_CALLERS",
+    "PRODUCTION_RUNTIME_REMAINING_BLOCKERS",
+    "PRODUCTION_RUNTIME_REQUIRED_BOUNDARIES",
+    "PRODUCTION_RUNTIME_SURFACE",
+    "PRODUCTION_RUNTIME_SURFACE_CONTRACT",
+    "PRODUCTION_RUNTIME_SURFACE_MATURITY",
     "RUNTIME_ADAPTER_CONTRACT",
     "RUNTIME_ADAPTER_ENTRYPOINT",
     "RUNTIME_ADAPTER_SURFACE",
     "RUNTIME_RESULT_COUNT_FIELDS",
+    "WEB_SURFACE",
+    "ProductionRuntimeSurfaceContract",
     "RuntimeSurfaceContract",
     "RuntimeAdapterRequest",
     "RuntimeAdapterResult",
+    "describe_production_runtime_surface_contract",
     "describe_runtime_surface_contract",
     "run_runtime_adapter",
 ]

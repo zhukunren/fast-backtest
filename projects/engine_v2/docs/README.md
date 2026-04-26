@@ -6,16 +6,17 @@
 
 1. `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 V2 gate、允许 / 禁止 surface、技术债判断。
 2. `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则。
-3. `ENGINE_V2_INTERNAL_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - 最新已完成有限孵化主线：内部 runtime surface contract descriptor 与 rollout guardrail。
-4. `ENGINE_V2_SHADOW_BRIDGE_DIFF_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 V1 bridge / diff builder。
-5. `ENGINE_V2_SHADOW_RUNNER_ARTIFACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow runner / artifact surface。
-6. `ENGINE_V2_SHADOW_REGISTRY_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow case registry。
-7. `ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow contract / selector。
-8. `ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 CLI gate assessment。
-9. `ENGINE_V2_STATUS_CLEANUP_TECH_DEBT_PLAN_2026-04-25.md` - 已完成维护主线：状态整理、临时产物清理、文档入口压缩。
-10. `ENGINE_V2_ADAPTER_GATE_LEDGER_CASH_ACCEPTANCE_PLAN_2026-04-25.md` - 最新已完成 gate 主线：`adapter_gate = ready`，保留 `ledger.cash` caveat。
-11. `ENGINE_V2_NON_FIXED_RUNTIME_ADAPTER_CONTRACT_PLAN_2026-04-25.md` - 已完成 runtime adapter contract 主线。
-12. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
+3. `ENGINE_V2_PRODUCTION_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - 最新已完成有限孵化主线：production runtime surface contract descriptor；rollout 仍关闭。
+4. `ENGINE_V2_INTERNAL_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：内部 runtime surface contract descriptor 与 rollout guardrail。
+5. `ENGINE_V2_SHADOW_BRIDGE_DIFF_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 V1 bridge / diff builder。
+6. `ENGINE_V2_SHADOW_RUNNER_ARTIFACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow runner / artifact surface。
+7. `ENGINE_V2_SHADOW_REGISTRY_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow case registry。
+8. `ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow contract / selector。
+9. `ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 CLI gate assessment。
+10. `ENGINE_V2_STATUS_CLEANUP_TECH_DEBT_PLAN_2026-04-25.md` - 已完成维护主线：状态整理、临时产物清理、文档入口压缩。
+11. `ENGINE_V2_ADAPTER_GATE_LEDGER_CASH_ACCEPTANCE_PLAN_2026-04-25.md` - 已完成 gate 主线：`adapter_gate = ready`，保留 `ledger.cash` caveat。
+12. `ENGINE_V2_NON_FIXED_RUNTIME_ADAPTER_CONTRACT_PLAN_2026-04-25.md` - 已完成 runtime adapter contract 主线。
+13. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
 
 ## 当前 Gate 快照
 
@@ -26,7 +27,7 @@
 - `rollout_gate = not_ready`
 - `global_expected_parity_contract = not_frozen`
 
-V2 当前只能作为 repo-local diagnostics 与 V2 内部 adapter-facing contract 使用；production runtime surface、default entrypoint cutover、主项目 CLI / web / AI 消费面仍关闭。当前有限孵化只在 V2 内部 runtime adapter 上新增 `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`，并拒绝显式 production/default/Web/AI/main-project surface tag。
+V2 当前只能作为 repo-local diagnostics 与 V2 内部 adapter-facing contract 使用；production runtime callable entrypoint、default entrypoint cutover、主项目 CLI / web / AI 消费面仍关闭。当前有限孵化已新增 `RuntimeSurfaceContract` / `describe_runtime_surface_contract()` 和 `ProductionRuntimeSurfaceContract` / `describe_production_runtime_surface_contract()`；后者只是 production surface descriptor，`callable_entrypoint = not_open`，显式 production/default/Web/AI/main-project surface tag 仍被拒绝。
 
 ## 历史文档清理规则
 

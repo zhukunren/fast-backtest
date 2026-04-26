@@ -12,7 +12,7 @@
 
 V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 adapter-facing contract 继续使用：`replace_gate = ready`、`adapter_gate = ready`。但它仍不能进入主项目生产链路或默认入口：`rollout_gate = not_ready`。
 
-本快照建议：在 adapter gate 已打开后先做有边界的技术债与结构债收口，再恢复有限孵化。2026-04-26 已完成 debt-stop round 1-5：`ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md`、`ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md`、`ENGINE_V2_SHADOW_REGISTRY_SPLIT_PLAN_2026-04-26.md`、`ENGINE_V2_SHADOW_RUNNER_ARTIFACT_SPLIT_PLAN_2026-04-26.md` 与 `ENGINE_V2_SHADOW_BRIDGE_DIFF_SPLIT_PLAN_2026-04-26.md`，gate assessment、shadow contract / selector、shadow case registry、shadow runner / artifact surface、V1 bridge、diff builder 与 shared utils 已从 CLI / runner 继续抽出。随后 `ENGINE_V2_INTERNAL_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` 恢复了仅限 V2 内部的 runtime-surface contract 孵化，新增 `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`，并继续阻止 production runtime surface 与 default entrypoint cutover。
+本快照建议：在 adapter gate 已打开后先做有边界的技术债与结构债收口，再恢复有限孵化。2026-04-26 已完成 debt-stop round 1-5：`ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md`、`ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md`、`ENGINE_V2_SHADOW_REGISTRY_SPLIT_PLAN_2026-04-26.md`、`ENGINE_V2_SHADOW_RUNNER_ARTIFACT_SPLIT_PLAN_2026-04-26.md` 与 `ENGINE_V2_SHADOW_BRIDGE_DIFF_SPLIT_PLAN_2026-04-26.md`，gate assessment、shadow contract / selector、shadow case registry、shadow runner / artifact surface、V1 bridge、diff builder 与 shared utils 已从 CLI / runner 继续抽出。随后 `ENGINE_V2_INTERNAL_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` 恢复了仅限 V2 内部的 runtime-surface contract 孵化，新增 `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`，并继续阻止 production runtime surface 与 default entrypoint cutover。最新 `ENGINE_V2_PRODUCTION_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` 只冻结 production runtime surface descriptor：`ProductionRuntimeSurfaceContract` / `describe_production_runtime_surface_contract()` 已可读，但 `callable_entrypoint = not_open`，rollout 仍关闭。
 
 ---
 
@@ -24,7 +24,7 @@ V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 ada
 | `replace_gate` | `ready` | fixed shadow suite 已形成 machine-readable replace-gate diagnostics boundary。 |
 | `adapter_gate` | `ready` | V2 内部 shadow adapter 与 non-fixed runtime adapter contract 已冻结。 |
 | `adapter_gate_policy` | `ready_with_ledger_cash_caveat` | adapter 消费方可以读取 ledger cash，但不能把 suite-wide `ledger.cash` 当成全局 expected-parity。 |
-| `rollout_gate` | `not_ready` | production runtime surface 与 default entrypoint cutover 仍 blocked。 |
+| `rollout_gate` | `not_ready` | production runtime surface 已有 descriptor，但 callable entrypoint、production IO / calendar / margin / consumer ownership 与 default entrypoint cutover 仍 blocked。 |
 | `global_expected_parity_contract` | `not_frozen` | suite-wide global parity contract 尚未冻结。 |
 
 当前 fixed shadow suite 仍是 `117` 个 repo-local case：`52` 个 expected-parity slice 与 `65` 个 intentional-divergence slice。`replace_gate_contract` 覆盖 `117` 条，`runtime_contract` 覆盖其中 `111` 条 broader runtime cases，另外 `6` 条保留为 baseline parity floor。
@@ -37,12 +37,12 @@ V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 ada
 
 - Repo-local CLI shadow：`python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir <temp-dir>`。
 - V2 内部 Python shadow adapter：`ShadowAdapterRequest` / `ShadowAdapterResult` / `run_shadow_adapter`。
-- V2 内部 non-fixed runtime adapter：`RuntimeAdapterRequest` / `RuntimeAdapterResult` / `RuntimeSurfaceContract` / `describe_runtime_surface_contract()` / `run_runtime_adapter`。
+- V2 内部 non-fixed runtime adapter 与 descriptor：`RuntimeAdapterRequest` / `RuntimeAdapterResult` / `RuntimeSurfaceContract` / `ProductionRuntimeSurfaceContract` / `describe_runtime_surface_contract()` / `describe_production_runtime_surface_contract()` / `run_runtime_adapter`。
 - Repo-local test / contract harness：`tests/test_cli_shadow.py`、`tests/test_runtime_adapter.py`、`tests/test_v1_v2_baselines.py`。
 
 仍禁止打开的 surface：
 
-- 主项目 production runtime chain。
+- callable production runtime entrypoint 与主项目 production runtime chain。
 - 默认 engine entrypoint / default cutover。
 - 主项目 CLI、web、AI 或其它 production consumer 直接接入 V2。
 - 把 suite-wide `ledger.cash` 提升为全局 expected-parity contract。
@@ -63,9 +63,9 @@ V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 ada
 
 已完成一轮短暂停顿与结构债收口；恢复孵化时仍需严格限制范围，原因如下：
 
-1. `src/engine_v2/adapters/cli.py` 清理前约 `12615` 行，混合了 case registry、V1 bridge、shadow runner、artifact 写入、manifest 聚合与 gate assessment；debt-stop round 1-5 已把 gate assessment 抽到 `src/engine_v2/adapters/gate_assessment.py`，把 shadow contract / selector 抽到 `src/engine_v2/adapters/shadow_contracts.py`，把 case registry / factories 抽到 `src/engine_v2/adapters/shadow_case_registry.py`，把 runner / artifact / manifest surface 抽到 `src/engine_v2/adapters/shadow_runner.py`，并把 V1 bridge、diff builder 与 shared helper 抽到 `src/engine_v2/adapters/shadow_v1_bridge.py`、`src/engine_v2/adapters/shadow_diff.py`、`src/engine_v2/adapters/shadow_utils.py`；`cli.py` 已降到约 `95` 行，`shadow_runner.py` 已降到约 `0.7k` 行。当前有限孵化只冻结内部 runtime surface contract descriptor，并对明确 production/default/Web/AI/main-project surface tag 增加 guardrail。
+1. `src/engine_v2/adapters/cli.py` 清理前约 `12615` 行，混合了 case registry、V1 bridge、shadow runner、artifact 写入、manifest 聚合与 gate assessment；debt-stop round 1-5 已把 gate assessment 抽到 `src/engine_v2/adapters/gate_assessment.py`，把 shadow contract / selector 抽到 `src/engine_v2/adapters/shadow_contracts.py`，把 case registry / factories 抽到 `src/engine_v2/adapters/shadow_case_registry.py`，把 runner / artifact / manifest surface 抽到 `src/engine_v2/adapters/shadow_runner.py`，并把 V1 bridge、diff builder 与 shared helper 抽到 `src/engine_v2/adapters/shadow_v1_bridge.py`、`src/engine_v2/adapters/shadow_diff.py`、`src/engine_v2/adapters/shadow_utils.py`；`cli.py` 已降到约 `95` 行，`shadow_runner.py` 已降到约 `0.7k` 行。当前有限孵化已冻结内部 runtime surface contract descriptor 与 production runtime surface descriptor，但 production callable entrypoint 继续 `not_open`，并对明确 production/default/Web/AI/main-project surface tag 增加 guardrail。
 2. `src/engine_v2/execution/simulator.py` 约 `3712` 行，`src/engine_v2/execution/long_short_simulator.py` 约 `3018` 行，执行 / 会计逻辑后续也需要更小的 contract boundary。
-3. `docs/*.md` 清理前约 `116` 份；本轮新增状态、计划和历史索引后为 `119` 份，且旧计划文档仍大量出现在入口索引中；如果不降级为历史审计，下一轮很容易误读“过时计划”为当前事实。
+3. `docs/*.md` 清理前约 `116` 份；本轮新增状态、计划和历史索引后为 `126` 份，且旧计划文档仍大量出现在入口索引中；如果不降级为历史审计，下一轮很容易误读“过时计划”为当前事实。
 4. 本轮清理前 repo-local 临时产物约 `247.36 MB`，说明 shadow / manual 验证产物需要更明确的落盘和忽略策略。
 5. 当前 gate 事实在代码、测试、README、长计划文档之间重复出现，应该以 manifest contract + 当前状态快照为主，减少叙事文档漂移。
 
@@ -77,9 +77,9 @@ V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 ada
 
 1. **已在本轮处理**：当前状态快照、docs 入口压缩、历史索引、临时产物清理、`.gitignore` 补洞。
 2. **已完成前五刀**：manifest gate assessment、shadow contract / selector、concrete case registry / factories、shadow runner / artifact surface、V1 bridge 与 diff builder 已迁移。
-3. **已恢复有限孵化**：`RuntimeSurfaceContract` / `describe_runtime_surface_contract()` 已冻结 V2 内部 runtime adapter surface，并拒绝明确 blocked rollout surface tag；不改变 rollout gate。
+3. **已恢复有限孵化**：`RuntimeSurfaceContract` / `describe_runtime_surface_contract()` 已冻结 V2 内部 runtime adapter surface；`ProductionRuntimeSurfaceContract` / `describe_production_runtime_surface_contract()` 已冻结 production runtime surface descriptor，但 callable entrypoint 仍 `not_open`；不改变 rollout gate。
 4. **随后处理**：为 docs 建立 archive / active 状态约定，避免每轮都追加到同一个长文档。
-5. **再推进孵化**：只能先写 production runtime surface contract plan；default entrypoint cutover 继续延后。
+5. **再推进孵化**：只能先围绕 production runtime implementation boundary / consumer ownership / default entrypoint cutover 继续拆 contract；default entrypoint cutover 继续延后。
 
 ---
 

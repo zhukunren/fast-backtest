@@ -5,6 +5,7 @@
 Current source of truth:
 
 - `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - current gate, allowed surfaces, blocked rollout surfaces, and debt-stop judgment.
+- `docs/ENGINE_V2_PRODUCTION_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - completed limited-incubation line: production runtime surface contract descriptor, with rollout still closed.
 - `docs/ENGINE_V2_INTERNAL_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - completed limited-incubation line: internal runtime surface contract descriptor and rollout guardrails.
 - `docs/ENGINE_V2_SHADOW_BRIDGE_DIFF_SPLIT_PLAN_2026-04-26.md` - completed debt-stop round 5: no-behavior V1 bridge / diff split.
 - `docs/ENGINE_V2_SHADOW_RUNNER_ARTIFACT_SPLIT_PLAN_2026-04-26.md` - completed debt-stop round 4: no-behavior shadow runner / artifact split.
@@ -27,18 +28,18 @@ As of 2026-04-25:
 
 V2 can be used as a repo-local diagnostics and V2-internal adapter-facing contract surface. It is still blocked for production runtime, default entrypoint cutover, and main-project consumers.
 
-Current move: limited V2 incubation has resumed only inside `projects/engine_v2/`. The internal runtime surface now exposes a machine-readable `RuntimeSurfaceContract` / `describe_runtime_surface_contract()` descriptor and rejects explicit production/default/Web/AI/main-project surface tags until rollout opens.
+Current move: limited V2 incubation has resumed only inside `projects/engine_v2/`. The internal runtime surface exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, and the future production surface now exposes `ProductionRuntimeSurfaceContract` / `describe_production_runtime_surface_contract()` as a descriptor only. The callable production entrypoint remains `not_open`, and explicit production/default/Web/AI/main-project surface tags are still rejected until rollout opens.
 
 ## Allowed Surfaces
 
 - Repo-local shadow CLI: `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir <temp-dir>`
 - V2 internal Python shadow adapter: `ShadowAdapterRequest` / `ShadowAdapterResult` / `run_shadow_adapter`
-- V2 internal runtime adapter: `RuntimeAdapterRequest` / `RuntimeAdapterResult` / `RuntimeSurfaceContract` / `describe_runtime_surface_contract` / `run_runtime_adapter`
+- V2 internal runtime adapter and descriptors: `RuntimeAdapterRequest` / `RuntimeAdapterResult` / `RuntimeSurfaceContract` / `ProductionRuntimeSurfaceContract` / `describe_runtime_surface_contract` / `describe_production_runtime_surface_contract` / `run_runtime_adapter`
 - Repo-local tests and manifests under `projects/engine_v2/`
 
 Blocked until rollout gate opens:
 
-- Main project production runtime chain
+- Callable production runtime entrypoint and main project production runtime chain
 - Default engine entrypoint cutover
 - Web / AI / production consumer integration
 - Suite-wide `ledger.cash` as a global expected-parity contract

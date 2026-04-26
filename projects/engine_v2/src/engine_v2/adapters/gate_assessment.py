@@ -136,6 +136,10 @@ def build_shadow_gate_assessment(
     baseline_parity_floor_case_count = max(0, replace_gate_contract_case_count - runtime_contract_case_count)
     expected_parity_case_count = int(summary.get("comparison_type_counts", {}).get("expected_parity", 0))
     intentional_divergence_case_count = int(summary.get("comparison_type_counts", {}).get("intentional_divergence", 0))
+    from engine_v2.adapters.runtime import describe_production_runtime_surface_contract
+
+    production_runtime_contract = describe_production_runtime_surface_contract()
+    production_runtime_contract_manifest = production_runtime_contract.to_manifest()
 
     replace_gate_blockers: list[dict[str, str]] = []
     if int(summary.get("unexpected_diff_total", 0)) != 0:
@@ -261,8 +265,8 @@ def build_shadow_gate_assessment(
                 status="ready",
                 summary=(
                     "Adapter-facing runtime maturity is no longer fixed-shadow-only: V2 now has a non-fixed "
-                    "`EngineRequest` to `RunResult` adapter contract, while production/default surfaces remain "
-                    "outside rollout."
+                    "`EngineRequest` to `RunResult` adapter contract and a production runtime surface descriptor, "
+                    "while production/default surfaces remain outside rollout."
                 ),
                 evidence={
                     "boundary_contract_status": "non_fixed_runtime_surface_contract_frozen",
@@ -321,8 +325,10 @@ def build_shadow_gate_assessment(
                         },
                         {
                             "surface": "production_runtime_surface",
-                            "status": "blocked",
-                            "required_contract": "production_runtime_surface_contract",
+                            "status": "contract_frozen_rollout_blocked",
+                            "contract": production_runtime_contract.contract,
+                            "maturity": production_runtime_contract.maturity,
+                            "callable_entrypoint": production_runtime_contract.callable_entrypoint,
                         },
                         {
                             "surface": "default_entrypoint_surface",
@@ -330,7 +336,7 @@ def build_shadow_gate_assessment(
                             "required_contract": "default_entrypoint_cutover_decision",
                         },
                     ],
-                    "required_next_surface": "production_runtime_surface_contract",
+                    "required_next_surface": production_runtime_contract.next_required_decision,
                     "lift_decision_status": "non_fixed_runtime_surface_lifted",
                     "full_suite_selector": "all",
                     "replace_gate_selector": "replace_gate_contract",
@@ -342,7 +348,11 @@ def build_shadow_gate_assessment(
                     "expected_parity_case_count": expected_parity_case_count,
                     "intentional_divergence_case_count": intentional_divergence_case_count,
                     "non_fixed_input_space": "v2_internal_runtime_adapter_frozen",
-                    "production_runtime_surface": "not_frozen",
+                    "production_runtime_surface": production_runtime_contract.production_runtime_surface,
+                    "production_runtime_surface_contract": production_runtime_contract.contract,
+                    "production_runtime_surface_maturity": production_runtime_contract.maturity,
+                    "production_runtime_callable_entrypoint": production_runtime_contract.callable_entrypoint,
+                    "production_runtime_required_boundaries": list(production_runtime_contract.required_boundaries),
                     "default_entrypoint_surface": "not_frozen",
                 },
             ),
@@ -372,7 +382,8 @@ def build_shadow_gate_assessment(
                         "rejection_count",
                     ],
                     "diagnostics_surface": "RuntimeAdapterResult.diagnostics",
-                    "production_runtime_surface": "not_frozen",
+                    "production_runtime_surface": production_runtime_contract.production_runtime_surface,
+                    "production_runtime_surface_contract": production_runtime_contract.contract,
                     "default_entrypoint_surface": "not_frozen",
                 },
             ),
@@ -569,8 +580,8 @@ def build_shadow_gate_assessment(
             _build_gate_blocker(
                 reason_code="production_runtime_surfaces_unclosed",
                 summary=(
-                    "Margin/short/borrow/house-rule, corporate-action/calendar, and broader production IO "
-                    "boundaries are not yet frozen into a rollout contract."
+                    "The production runtime surface descriptor is frozen, but production IO, calendar/corporate "
+                    "action, margin/short/borrow/house-rule, consumer ownership, and rollout approval remain open."
                 ),
             ),
             _build_gate_blocker(
@@ -600,15 +611,30 @@ def build_shadow_gate_assessment(
                 },
             ),
             _build_gate_check_item(
+                item_id="production_runtime_surface_contract_frozen",
+                status="ready",
+                summary=(
+                    "Production runtime surface now has a machine-readable descriptor, but no callable production "
+                    "entrypoint is open."
+                ),
+                evidence=production_runtime_contract_manifest,
+            ),
+            _build_gate_check_item(
                 item_id="production_runtime_surfaces_closed",
                 status="blocked",
                 summary=(
-                    "Broader production runtime surfaces remain unfrozen, including margin/short/borrow/house-rule "
-                    "and production IO boundaries."
+                    "Broader production runtime surfaces remain closed until production IO, calendar/corporate "
+                    "action, margin/short/borrow/house-rule, consumer ownership, and rollout approval are complete."
                 ),
                 evidence={
                     "replace_gate_status": replace_gate["status"],
                     "adapter_gate_status": adapter_gate["status"],
+                    "production_runtime_surface": production_runtime_contract.production_runtime_surface,
+                    "production_runtime_surface_contract": production_runtime_contract.contract,
+                    "production_runtime_surface_maturity": production_runtime_contract.maturity,
+                    "production_runtime_callable_entrypoint": production_runtime_contract.callable_entrypoint,
+                    "required_boundaries": list(production_runtime_contract.required_boundaries),
+                    "remaining_blockers": list(production_runtime_contract.remaining_blockers),
                 },
             ),
             _build_gate_check_item(
