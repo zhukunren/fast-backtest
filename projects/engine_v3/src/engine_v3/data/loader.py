@@ -43,7 +43,7 @@ def _resolve_dataset_path(entry: DatasetCatalogEntry, *, project_root: Path | No
 
 
 def load_tabular_dataset(entry: DatasetCatalogEntry, *, project_root: Path | None = None) -> TabularDataset:
-    if entry.source_type not in {"csv_fixture", "csv"}:
+    if entry.source_type not in {"csv_fixture", "csv", "csv_panel_snapshot"}:
         raise UnsupportedDatasetSourceError(
             f"dataset {entry.dataset_id} source_type={entry.source_type} is not supported by the lightweight loader."
         )

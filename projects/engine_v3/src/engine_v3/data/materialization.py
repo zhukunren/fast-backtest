@@ -121,7 +121,7 @@ def inspect_dataset_entry(
     source_exists = False
     materialization_plan: DatasetMaterializationPlan | None = None
 
-    if entry.source_type in {"csv_fixture", "csv", "json_protocol"}:
+    if entry.source_type in {"csv_fixture", "csv", "csv_panel_snapshot", "json_protocol"}:
         raw_path = _normalize_text(entry.payload.get("path"))
         if raw_path:
             path = _resolve_path(raw_path, project_root=project_root)

@@ -51,6 +51,21 @@ def test_inspect_fixture_dataset_reports_existing_path(tmp_path: Path) -> None:
     assert inspection.resolved_path == str(fixture_path.resolve())
 
 
+def test_inspect_default_ashare_csv_snapshot_reports_ready() -> None:
+    catalog = DatasetCatalog.load_default()
+
+    inspection = inspect_dataset_entry(
+        catalog.require("d8_ashare_signal_panel_sample_20240219_20240221"),
+        project_root=Path(__file__).resolve().parents[1],
+    )
+
+    assert inspection.ready is True
+    assert inspection.source_exists is True
+    assert inspection.source_type == "csv_panel_snapshot"
+    assert inspection.resolved_path is not None
+    assert inspection.resolved_path.endswith("signal_panel_sample.csv")
+
+
 def test_logical_snapshot_materialization_plan_tracks_target_manifest(tmp_path: Path) -> None:
     manifest_path = _write_logical_snapshot_manifest(tmp_path)
     catalog = DatasetCatalog.from_manifest_path(manifest_path)

@@ -157,3 +157,31 @@ def test_preflight_blocks_pending_logical_snapshot(tmp_path: Path) -> None:
     assert preflight.ready is False
     assert any("not ready" in blocker for blocker in preflight.blockers)
     assert any("source_type=mysql_logical_snapshot" in blocker for blocker in preflight.blockers)
+
+
+def test_repo_ashare_csv_sample_manifest_runs_with_output_override(tmp_path: Path) -> None:
+    manifest_path = (
+        Path(__file__).resolve().parents[1]
+        / "benchmarks"
+        / "specs"
+        / "run_manifests"
+        / "ashare_signal_panel_sample_run.json"
+    )
+    manifest = FixtureBatchRunManifest.from_path(manifest_path)
+
+    preflight = preflight_fixture_batch_run_manifest(manifest)
+    result = execute_fixture_batch_run_manifest(
+        manifest,
+        output_root=tmp_path / "runs",
+        run_id="ashare_sample_test_run",
+    )
+
+    assert preflight.ready is True
+    assert preflight.dataset_inspection is not None
+    assert preflight.dataset_inspection["source_type"] == "csv_panel_snapshot"
+    assert result.report.completed_count == 1
+    assert result.report.dataset_id == "d8_ashare_signal_panel_sample_20240219_20240221"
+    assert result.report.ranked_results[0].selected_row_count == 9
+    assert result.run_record.run_id == "ashare_sample_test_run"
+    assert result.run_record.metadata["workload_id"] == "w1_ashare_daily_topn_medium_research"
+    assert (tmp_path / "runs" / "ashare_sample_test_run" / "run_record.json").exists()

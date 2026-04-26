@@ -1,0 +1,21 @@
+{
+  "template_id": "ashare_signal_panel_score_top3",
+  "template_version": "2026-04-26.v1",
+  "strategy_id": "ashare_signal_panel_score_top3",
+  "universe_id": "ashare_signal_panel_sample_2024",
+  "feature_fields": [
+    "score",
+    "ret_1",
+    "ret_5",
+    "vol_ratio"
+  ],
+  "filter_expressions": [
+    "ret_5 > 0"
+  ],
+  "score_expression": "score",
+  "top_k": 3,
+  "metadata": {
+    "source": "projects/engine_v3/benchmarks/data/ashare_signal_panel_sample_2024/signal_panel_sample.csv",
+    "purpose": "V3 real A-share CSV sample snapshot smoke"
+  }
+}

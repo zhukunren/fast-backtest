@@ -14,6 +14,7 @@ def test_load_default_dataset_catalog_from_repo_manifest() -> None:
     assert catalog.version == "2026-04-11.phase0a"
     assert "d1_offline_smoke_single_symbol_fixture" in catalog.ids()
     assert "d2_ashare_growth_pool_mysql_logical_20240101_20251231" in catalog.ids()
+    assert "d8_ashare_signal_panel_sample_20240219_20240221" in catalog.ids()
 
 
 def test_find_by_status_returns_pending_export_dataset() -> None:

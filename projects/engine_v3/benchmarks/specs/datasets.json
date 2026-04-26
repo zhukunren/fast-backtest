@@ -65,6 +65,36 @@
       ]
     },
     {
+      "id": "d8_ashare_signal_panel_sample_20240219_20240221",
+      "name": "A-share signal panel sample 2024-02-19 to 2024-02-21",
+      "status": "available_sample_snapshot",
+      "source_type": "csv_panel_snapshot",
+      "path": "benchmarks/data/ashare_signal_panel_sample_2024/signal_panel_sample.csv",
+      "window": {
+        "start_time": "20240219",
+        "end_time": "20240221"
+      },
+      "symbol_count": 17,
+      "row_count": 17,
+      "field_semantics": {
+        "score": "historical signal score from merged_signals artifact",
+        "ret_1": "source artifact one-day return column; used as forward_return_field only for V3 runtime smoke",
+        "ret_5": "source artifact five-day return feature",
+        "vol_ratio": "source artifact volume ratio feature"
+      },
+      "source_evidence_refs": [
+        "output/_compare_results/current/merged_signals.csv"
+      ],
+      "run_manifest_refs": [
+        "projects/engine_v3/benchmarks/specs/run_manifests/ashare_signal_panel_sample_run.json"
+      ],
+      "notes": [
+        "V3-owned small sample copied from a real historical A-share signal panel artifact.",
+        "Use this dataset to verify manifest-backed runtime on non-fixture data.",
+        "Do not use this tiny sample as performance proof or strategy-quality evidence."
+      ]
+    },
+    {
       "id": "d3_validated_strategy_pack_current",
       "name": "Validated strategy pack current",
       "status": "available_directory_snapshot",

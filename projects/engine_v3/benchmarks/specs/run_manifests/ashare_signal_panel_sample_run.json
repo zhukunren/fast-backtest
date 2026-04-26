@@ -1,0 +1,17 @@
+{
+  "version": "2026-04-26.v1",
+  "run_kind": "fixture_batch",
+  "workload_id": "w1_ashare_daily_topn_medium_research",
+  "benchmark_id": "ashare_signal_panel_sample_2024",
+  "dataset_manifest": "../datasets.json",
+  "dataset_project_root": "../../..",
+  "dataset_id": "d8_ashare_signal_panel_sample_20240219_20240221",
+  "template_dir": "../templates/ashare_signal_panel_sample",
+  "request_id_prefix": "ashare_signal_panel_sample",
+  "start_date": "20240219",
+  "end_date": "20240221",
+  "forward_return_field": "ret_1",
+  "top_n": 1,
+  "output_root": "../../reports/local_runs",
+  "run_id": "ashare_signal_panel_sample_20240219_20240221"
+}

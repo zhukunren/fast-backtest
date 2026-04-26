@@ -196,7 +196,7 @@ def preflight_fixture_batch_run_manifest(manifest: FixtureBatchRunManifest) -> F
             dataset_inspection = inspection.as_dict()
             if not inspection.ready:
                 blockers.append(f"dataset {manifest.dataset_id} is not ready.")
-            if entry.source_type not in {"csv", "csv_fixture"}:
+            if entry.source_type not in {"csv", "csv_fixture", "csv_panel_snapshot"}:
                 blockers.append(
                     f"dataset {manifest.dataset_id} source_type={entry.source_type} is not supported by fixture batch."
                 )
