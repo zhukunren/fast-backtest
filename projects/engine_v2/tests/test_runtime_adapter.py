@@ -9,6 +9,7 @@ from engine_v2.adapters import (
     ProductionBrokerRuleProfileContract,
     ProductionCalendarCorporateActionAdapterContract,
     ProductionIOAdapterContract,
+    ProductionRolloutObservabilityContract,
     ProductionRuntimeConsumerOwnershipContract,
     ProductionRuntimeImplementationBoundaryContract,
     ProductionRuntimeSurfaceContract,
@@ -18,6 +19,7 @@ from engine_v2.adapters import (
     describe_production_broker_rule_profile_contract,
     describe_production_calendar_corporate_action_adapter_contract,
     describe_production_io_adapter_contract,
+    describe_production_rollout_observability_contract,
     describe_production_runtime_consumer_ownership_contract,
     describe_production_runtime_implementation_boundary_contract,
     describe_production_runtime_surface_contract,
@@ -204,10 +206,12 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         "production_calendar_corporate_action_adapter_contract"
     )
     assert contract.production_broker_rule_profile_contract == "production_broker_rule_profile_contract"
+    assert contract.production_rollout_observability_contract == "production_rollout_observability_contract"
     assert contract.frozen_child_contracts == (
         "production_io_adapter_contract",
         "production_calendar_corporate_action_adapter_contract",
         "production_broker_rule_profile_contract",
+        "production_rollout_observability_contract",
     )
     assert "production_io_adapter_not_implemented" in contract.open_implementation_items
     assert "trading_calendar_corporate_action_adapter_not_implemented" in contract.open_implementation_items
@@ -223,6 +227,7 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         "production_calendar_corporate_action_adapter_contract"
     )
     assert manifest["production_broker_rule_profile_contract"] == "production_broker_rule_profile_contract"
+    assert manifest["production_rollout_observability_contract"] == "production_rollout_observability_contract"
     assert manifest["frozen_child_contracts"] == list(contract.frozen_child_contracts)
     assert manifest["open_implementation_items"] == list(contract.open_implementation_items)
     assert manifest["disallowed_shortcuts"] == list(contract.disallowed_shortcuts)
@@ -358,6 +363,48 @@ def test_production_broker_rule_profile_contract_freezes_descriptor() -> None:
     assert manifest["open_items"] == list(contract.open_items)
     assert manifest["blocked_callers"] == list(contract.blocked_callers)
     assert manifest["next_required_decision"] == "production_broker_rule_profile_implementation_plan"
+
+
+def test_production_rollout_observability_contract_freezes_descriptor() -> None:
+    contract = describe_production_rollout_observability_contract()
+
+    assert isinstance(contract, ProductionRolloutObservabilityContract)
+    assert contract.surface == "production_rollout_observability"
+    assert contract.contract == "production_rollout_observability_contract"
+    assert contract.maturity == "production_rollout_observability_contract_frozen_not_implemented"
+    assert contract.depends_on_contract == "production_runtime_implementation_boundary_contract"
+    assert contract.runtime_surface == "production_runtime_surface"
+    assert contract.pipeline_entrypoint == "not_implemented"
+    assert contract.callable_entrypoint == "not_open"
+    assert contract.invocation_policy == "descriptor_only_no_observability_pipeline"
+    assert contract.rollout_gate == "not_ready"
+    assert "runtime_status_signal" in contract.signal_channels
+    assert "parity_drift_signal" in contract.signal_channels
+    assert "ledger_cash_drift_signal" in contract.signal_channels
+    assert "data_quality_signal" in contract.signal_channels
+    assert "run_manifest_audit_artifact" in contract.audit_artifacts
+    assert "gate_assessment_snapshot_artifact" in contract.audit_artifacts
+    assert "rollback_decision_log_artifact" in contract.audit_artifacts
+    assert "unexpected_diff_alert" in contract.alert_surfaces
+    assert "rollback_required_alert" in contract.alert_surfaces
+    assert "last_known_v1_baseline_reference" in contract.rollback_evidence
+    assert "rollback_owner_acknowledgement" in contract.rollback_evidence
+    assert "observability_pipeline_not_implemented" in contract.open_items
+    assert "alert_threshold_policy_not_implemented" in contract.open_items
+    assert "rollback_evidence_store_not_implemented" in contract.open_items
+    assert "main_project_runtime_chain" in contract.blocked_callers
+
+    manifest = contract.to_manifest()
+    assert manifest["surface"] == "production_rollout_observability"
+    assert manifest["pipeline_entrypoint"] == "not_implemented"
+    assert manifest["callable_entrypoint"] == "not_open"
+    assert manifest["signal_channels"] == list(contract.signal_channels)
+    assert manifest["audit_artifacts"] == list(contract.audit_artifacts)
+    assert manifest["alert_surfaces"] == list(contract.alert_surfaces)
+    assert manifest["rollback_evidence"] == list(contract.rollback_evidence)
+    assert manifest["open_items"] == list(contract.open_items)
+    assert manifest["blocked_callers"] == list(contract.blocked_callers)
+    assert manifest["next_required_decision"] == "production_rollout_observability_implementation_plan"
 
 
 def test_production_runtime_consumer_ownership_contract_freezes_pre_rollout_policy() -> None:

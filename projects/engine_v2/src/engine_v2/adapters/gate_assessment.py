@@ -140,6 +140,7 @@ def build_shadow_gate_assessment(
         describe_production_broker_rule_profile_contract,
         describe_production_calendar_corporate_action_adapter_contract,
         describe_production_io_adapter_contract,
+        describe_production_rollout_observability_contract,
         describe_production_runtime_consumer_ownership_contract,
         describe_production_runtime_implementation_boundary_contract,
         describe_production_runtime_surface_contract,
@@ -157,6 +158,8 @@ def build_shadow_gate_assessment(
     production_calendar_corporate_action_manifest = production_calendar_corporate_action_contract.to_manifest()
     production_broker_rule_profile_contract = describe_production_broker_rule_profile_contract()
     production_broker_rule_profile_manifest = production_broker_rule_profile_contract.to_manifest()
+    production_rollout_observability_contract = describe_production_rollout_observability_contract()
+    production_rollout_observability_manifest = production_rollout_observability_contract.to_manifest()
 
     replace_gate_blockers: list[dict[str, str]] = []
     if int(summary.get("unexpected_diff_total", 0)) != 0:
@@ -382,6 +385,8 @@ def build_shadow_gate_assessment(
                     ),
                     "production_broker_rule_profile_contract": production_broker_rule_profile_contract.contract,
                     "production_broker_rule_profile_maturity": production_broker_rule_profile_contract.maturity,
+                    "production_rollout_observability_contract": production_rollout_observability_contract.contract,
+                    "production_rollout_observability_maturity": production_rollout_observability_contract.maturity,
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract
                     ),
@@ -426,6 +431,7 @@ def build_shadow_gate_assessment(
                         production_calendar_corporate_action_contract.contract
                     ),
                     "production_broker_rule_profile_contract": production_broker_rule_profile_contract.contract,
+                    "production_rollout_observability_contract": production_rollout_observability_contract.contract,
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract
                     ),
@@ -711,6 +717,15 @@ def build_shadow_gate_assessment(
                 evidence=production_broker_rule_profile_manifest,
             ),
             _build_gate_check_item(
+                item_id="production_rollout_observability_contract_frozen",
+                status="ready",
+                summary=(
+                    "Production rollout observability contract is frozen as a descriptor only; observability "
+                    "pipeline, alert thresholds, and rollback evidence store remain unimplemented."
+                ),
+                evidence=production_rollout_observability_manifest,
+            ),
+            _build_gate_check_item(
                 item_id="production_runtime_surfaces_closed",
                 status="blocked",
                 summary=(
@@ -750,6 +765,14 @@ def build_shadow_gate_assessment(
                     ),
                     "production_broker_rule_profile_open_items": list(
                         production_broker_rule_profile_contract.open_items
+                    ),
+                    "production_rollout_observability_contract": production_rollout_observability_contract.contract,
+                    "production_rollout_observability_maturity": production_rollout_observability_contract.maturity,
+                    "production_rollout_observability_entrypoint": (
+                        production_rollout_observability_contract.pipeline_entrypoint
+                    ),
+                    "production_rollout_observability_open_items": list(
+                        production_rollout_observability_contract.open_items
                     ),
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract
