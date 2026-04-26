@@ -1052,6 +1052,11 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         ),
         "production_io_adapter_contract": "production_io_adapter_contract",
         "production_io_adapter_maturity": "production_io_adapter_contract_frozen_not_implemented",
+        "production_io_implementation_plan_contract": "production_io_implementation_plan_contract",
+        "production_io_implementation_plan_maturity": (
+            "production_io_implementation_plan_contract_frozen_not_executed"
+        ),
+        "production_io_implementation_plan_status": "not_executed",
         "production_calendar_corporate_action_adapter_contract": (
             "production_calendar_corporate_action_adapter_contract"
         ),
@@ -1108,6 +1113,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "production_runtime_implementation_boundary_contract"
         ),
         "production_io_adapter_contract": "production_io_adapter_contract",
+        "production_io_implementation_plan_contract": "production_io_implementation_plan_contract",
         "production_calendar_corporate_action_adapter_contract": (
             "production_calendar_corporate_action_adapter_contract"
         ),
@@ -1290,6 +1296,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_runtime_implementation_boundary_frozen",
         "production_runtime_consumer_ownership_frozen",
         "production_io_adapter_contract_frozen",
+        "production_io_implementation_plan_contract_frozen",
         "production_calendar_corporate_action_adapter_contract_frozen",
         "production_broker_rule_profile_contract_frozen",
         "production_rollout_observability_contract_frozen",
@@ -1297,6 +1304,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "default_entrypoint_cutover_approved",
     ]
     assert [item["status"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
+        "ready",
         "ready",
         "ready",
         "ready",
@@ -1332,6 +1340,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_runtime_implementation_item["evidence"]["production_io_adapter_contract"] == (
         "production_io_adapter_contract"
     )
+    assert production_runtime_implementation_item["evidence"]["production_io_implementation_plan_contract"] == (
+        "production_io_implementation_plan_contract"
+    )
     assert production_runtime_implementation_item["evidence"][
         "production_calendar_corporate_action_adapter_contract"
     ] == "production_calendar_corporate_action_adapter_contract"
@@ -1343,11 +1354,15 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     )
     assert production_runtime_implementation_item["evidence"]["frozen_child_contracts"] == [
         "production_io_adapter_contract",
+        "production_io_implementation_plan_contract",
         "production_calendar_corporate_action_adapter_contract",
         "production_broker_rule_profile_contract",
         "production_rollout_observability_contract",
     ]
     assert "production_io_adapter_not_implemented" in (
+        production_runtime_implementation_item["evidence"]["open_implementation_items"]
+    )
+    assert "production_io_implementation_plan_not_executed" in (
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
     )
     production_runtime_ownership_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][3]
@@ -1361,12 +1376,33 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_io_adapter_item["item_id"] == "production_io_adapter_contract_frozen"
     assert production_io_adapter_item["evidence"]["surface"] == "production_io_adapter"
     assert production_io_adapter_item["evidence"]["contract"] == "production_io_adapter_contract"
+    assert production_io_adapter_item["evidence"]["implementation_plan_contract"] == (
+        "production_io_implementation_plan_contract"
+    )
     assert production_io_adapter_item["evidence"]["adapter_entrypoint"] == "not_implemented"
     assert production_io_adapter_item["evidence"]["callable_entrypoint"] == "not_open"
     assert "market_data_source" in production_io_adapter_item["evidence"]["input_channels"]
     assert "diagnostics_audit_sink" in production_io_adapter_item["evidence"]["output_channels"]
     assert "sorted_file_lists_by_casefold" in production_io_adapter_item["evidence"]["determinism_requirements"]
-    production_calendar_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][5]
+    production_io_plan_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][5]
+    assert production_io_plan_item["item_id"] == "production_io_implementation_plan_contract_frozen"
+    assert production_io_plan_item["evidence"]["surface"] == "production_io_implementation_plan"
+    assert production_io_plan_item["evidence"]["contract"] == "production_io_implementation_plan_contract"
+    assert production_io_plan_item["evidence"]["maturity"] == (
+        "production_io_implementation_plan_contract_frozen_not_executed"
+    )
+    assert production_io_plan_item["evidence"]["implementation_status"] == "not_executed"
+    assert production_io_plan_item["evidence"]["implementation_entrypoint"] == "not_implemented"
+    assert production_io_plan_item["evidence"]["callable_entrypoint"] == "not_open"
+    assert "source_contract_binding_phase" in production_io_plan_item["evidence"]["implementation_phases"]
+    assert "implement_run_result_and_diagnostics_sinks" in production_io_plan_item["evidence"][
+        "required_work_items"
+    ]
+    assert "trade_date_sorting_guardrails_verified" in production_io_plan_item["evidence"]["validation_gates"]
+    assert "do_not_open_default_entrypoint_before_rollout_approval" in production_io_plan_item["evidence"][
+        "rollback_constraints"
+    ]
+    production_calendar_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][6]
     assert production_calendar_item["item_id"] == "production_calendar_corporate_action_adapter_contract_frozen"
     assert production_calendar_item["evidence"]["surface"] == "production_calendar_corporate_action_adapter"
     assert production_calendar_item["evidence"]["contract"] == (
@@ -1379,7 +1415,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_calendar_item["evidence"]["normalized_output_surfaces"]
     )
     assert "explicit_adjustment_policy" in production_calendar_item["evidence"]["determinism_requirements"]
-    production_broker_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][6]
+    production_broker_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][7]
     assert production_broker_item["item_id"] == "production_broker_rule_profile_contract_frozen"
     assert production_broker_item["evidence"]["surface"] == "production_broker_rule_profile"
     assert production_broker_item["evidence"]["contract"] == "production_broker_rule_profile_contract"
@@ -1388,7 +1424,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert "margin_rate_source" in production_broker_item["evidence"]["input_channels"]
     assert "short_borrow_policy_surface" in production_broker_item["evidence"]["normalized_rule_surfaces"]
     assert "explicit_rounding_policy" in production_broker_item["evidence"]["determinism_requirements"]
-    production_observability_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][7]
+    production_observability_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][8]
     assert production_observability_item["item_id"] == "production_rollout_observability_contract_frozen"
     assert production_observability_item["evidence"]["surface"] == "production_rollout_observability"
     assert production_observability_item["evidence"]["contract"] == "production_rollout_observability_contract"

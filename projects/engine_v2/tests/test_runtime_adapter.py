@@ -9,6 +9,7 @@ from engine_v2.adapters import (
     ProductionBrokerRuleProfileContract,
     ProductionCalendarCorporateActionAdapterContract,
     ProductionIOAdapterContract,
+    ProductionIOImplementationPlanContract,
     ProductionRolloutObservabilityContract,
     ProductionRuntimeConsumerOwnershipContract,
     ProductionRuntimeImplementationBoundaryContract,
@@ -19,6 +20,7 @@ from engine_v2.adapters import (
     describe_production_broker_rule_profile_contract,
     describe_production_calendar_corporate_action_adapter_contract,
     describe_production_io_adapter_contract,
+    describe_production_io_implementation_plan_contract,
     describe_production_rollout_observability_contract,
     describe_production_runtime_consumer_ownership_contract,
     describe_production_runtime_implementation_boundary_contract,
@@ -162,6 +164,7 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
     assert "margin_short_borrow_house_rule_boundary" in contract.required_boundaries
     assert "global_expected_parity_scope_decision" in contract.required_boundaries
     assert "production_io_adapter_not_implemented" in contract.remaining_blockers
+    assert "production_io_implementation_plan_not_executed" in contract.remaining_blockers
     assert "trading_calendar_corporate_action_adapter_not_implemented" in contract.remaining_blockers
     assert "broker_rule_profile_not_implemented" in contract.remaining_blockers
     assert "main_project_consumer_invocation_not_approved" in contract.remaining_blockers
@@ -202,6 +205,7 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert "trading_calendar_corporate_action_adapter_boundary" in contract.boundary_components
     assert "broker_rule_profile_boundary" in contract.boundary_components
     assert contract.production_io_adapter_contract == "production_io_adapter_contract"
+    assert contract.production_io_implementation_plan_contract == "production_io_implementation_plan_contract"
     assert contract.production_calendar_corporate_action_adapter_contract == (
         "production_calendar_corporate_action_adapter_contract"
     )
@@ -209,11 +213,13 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert contract.production_rollout_observability_contract == "production_rollout_observability_contract"
     assert contract.frozen_child_contracts == (
         "production_io_adapter_contract",
+        "production_io_implementation_plan_contract",
         "production_calendar_corporate_action_adapter_contract",
         "production_broker_rule_profile_contract",
         "production_rollout_observability_contract",
     )
     assert "production_io_adapter_not_implemented" in contract.open_implementation_items
+    assert "production_io_implementation_plan_not_executed" in contract.open_implementation_items
     assert "trading_calendar_corporate_action_adapter_not_implemented" in contract.open_implementation_items
     assert "broker_rule_profile_not_implemented" in contract.open_implementation_items
     assert "route_main_project_directly_to_run_runtime_adapter" in contract.disallowed_shortcuts
@@ -223,6 +229,9 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert manifest["callable_entrypoint"] == "not_open"
     assert manifest["boundary_components"] == list(contract.boundary_components)
     assert manifest["production_io_adapter_contract"] == "production_io_adapter_contract"
+    assert manifest["production_io_implementation_plan_contract"] == (
+        "production_io_implementation_plan_contract"
+    )
     assert manifest["production_calendar_corporate_action_adapter_contract"] == (
         "production_calendar_corporate_action_adapter_contract"
     )
@@ -241,6 +250,7 @@ def test_production_io_adapter_contract_freezes_descriptor_not_implementation() 
     assert contract.contract == "production_io_adapter_contract"
     assert contract.maturity == "production_io_adapter_contract_frozen_not_implemented"
     assert contract.depends_on_contract == "production_runtime_implementation_boundary_contract"
+    assert contract.implementation_plan_contract == "production_io_implementation_plan_contract"
     assert contract.runtime_surface == "production_runtime_surface"
     assert contract.request_payload == "EngineRequest"
     assert contract.result_payload == "RunResult"
@@ -265,6 +275,7 @@ def test_production_io_adapter_contract_freezes_descriptor_not_implementation() 
 
     manifest = contract.to_manifest()
     assert manifest["surface"] == "production_io_adapter"
+    assert manifest["implementation_plan_contract"] == "production_io_implementation_plan_contract"
     assert manifest["adapter_entrypoint"] == "not_implemented"
     assert manifest["callable_entrypoint"] == "not_open"
     assert manifest["input_channels"] == list(contract.input_channels)
@@ -273,6 +284,52 @@ def test_production_io_adapter_contract_freezes_descriptor_not_implementation() 
     assert manifest["open_items"] == list(contract.open_items)
     assert manifest["blocked_callers"] == list(contract.blocked_callers)
     assert manifest["next_required_decision"] == "production_io_adapter_implementation_plan"
+
+
+def test_production_io_implementation_plan_contract_freezes_descriptor_not_execution() -> None:
+    contract = describe_production_io_implementation_plan_contract()
+
+    assert isinstance(contract, ProductionIOImplementationPlanContract)
+    assert contract.surface == "production_io_implementation_plan"
+    assert contract.contract == "production_io_implementation_plan_contract"
+    assert contract.maturity == "production_io_implementation_plan_contract_frozen_not_executed"
+    assert contract.depends_on_contract == "production_io_adapter_contract"
+    assert contract.implementation_boundary_contract == "production_runtime_implementation_boundary_contract"
+    assert contract.adapter_contract == "production_io_adapter_contract"
+    assert contract.runtime_surface == "production_runtime_surface"
+    assert contract.implementation_status == "not_executed"
+    assert contract.implementation_entrypoint == "not_implemented"
+    assert contract.callable_entrypoint == "not_open"
+    assert contract.invocation_policy == "plan_descriptor_only_no_production_io"
+    assert contract.rollout_gate == "not_ready"
+    assert "source_contract_binding_phase" in contract.implementation_phases
+    assert "schema_validation_phase" in contract.implementation_phases
+    assert "shadow_reconciliation_dry_run_phase" in contract.implementation_phases
+    assert "bind_run_spec_and_config_policy_sources" in contract.required_work_items
+    assert "implement_run_result_and_diagnostics_sinks" in contract.required_work_items
+    assert "offline_smoke_passes_without_db" in contract.validation_gates
+    assert "deterministic_file_order_snapshot_passes" in contract.validation_gates
+    assert "trade_date_sorting_guardrails_verified" in contract.validation_gates
+    assert "do_not_open_default_entrypoint_before_rollout_approval" in contract.rollback_constraints
+    assert "redact_secrets_before_audit_artifacts" in contract.rollback_constraints
+    assert "no_real_production_source_binding" in contract.non_goals
+    assert "production_source_binding_not_implemented" in contract.open_items
+    assert "production_result_persistence_not_implemented" in contract.open_items
+    assert "main_project_runtime_chain" in contract.blocked_callers
+
+    manifest = contract.to_manifest()
+    assert manifest["surface"] == "production_io_implementation_plan"
+    assert manifest["implementation_status"] == "not_executed"
+    assert manifest["implementation_entrypoint"] == "not_implemented"
+    assert manifest["callable_entrypoint"] == "not_open"
+    assert manifest["implementation_phases"] == list(contract.implementation_phases)
+    assert manifest["required_work_items"] == list(contract.required_work_items)
+    assert manifest["validation_gates"] == list(contract.validation_gates)
+    assert manifest["rollback_constraints"] == list(contract.rollback_constraints)
+    assert manifest["non_goals"] == list(contract.non_goals)
+    assert manifest["open_items"] == list(contract.open_items)
+    assert manifest["blocked_callers"] == list(contract.blocked_callers)
+    assert manifest["next_required_decision"] == "production_io_implementation_execution_approval"
 
 
 def test_production_calendar_corporate_action_adapter_contract_freezes_descriptor() -> None:
