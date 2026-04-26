@@ -95,6 +95,40 @@ PRODUCTION_IO_ADAPTER_OPEN_ITEMS = (
     "production_result_persistence_not_implemented",
     "production_audit_redaction_not_implemented",
 )
+PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT = (
+    "production_calendar_corporate_action_adapter_contract"
+)
+PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_MATURITY = (
+    "production_calendar_corporate_action_adapter_contract_frozen_not_implemented"
+)
+PRODUCTION_CALENDAR_CORPORATE_ACTION_INPUT_CHANNELS = (
+    "trading_calendar_source",
+    "session_metadata_source",
+    "suspension_source",
+    "limit_status_source",
+    "adjustment_factor_source",
+    "corporate_action_source",
+)
+PRODUCTION_CALENDAR_CORPORATE_ACTION_OUTPUT_SURFACES = (
+    "trading_calendar_surface",
+    "session_flags_surface",
+    "tradability_flags_surface",
+    "limit_status_surface",
+    "adjustment_factor_surface",
+    "corporate_action_events_surface",
+)
+PRODUCTION_CALENDAR_CORPORATE_ACTION_DETERMINISM_REQUIREMENTS = (
+    "trade_date_sorted_before_shift_or_rolling",
+    "stable_corporate_action_effective_date_ordering",
+    "explicit_adjustment_policy",
+    "explicit_missing_calendar_policy",
+)
+PRODUCTION_CALENDAR_CORPORATE_ACTION_OPEN_ITEMS = (
+    "calendar_provider_binding_not_implemented",
+    "corporate_action_provider_binding_not_implemented",
+    "adjustment_policy_not_implemented",
+    "suspension_limit_status_policy_not_implemented",
+)
 PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS = (
     "projects_engine_v2_contract_tests",
     "projects_engine_v2_shadow_manifest",
@@ -246,7 +280,13 @@ class ProductionRuntimeImplementationBoundaryContract:
     rollout_gate: str = "not_ready"
     boundary_components: tuple[str, ...] = PRODUCTION_RUNTIME_IMPLEMENTATION_COMPONENTS
     production_io_adapter_contract: str = PRODUCTION_IO_ADAPTER_CONTRACT
-    frozen_child_contracts: tuple[str, ...] = (PRODUCTION_IO_ADAPTER_CONTRACT,)
+    production_calendar_corporate_action_adapter_contract: str = (
+        PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT
+    )
+    frozen_child_contracts: tuple[str, ...] = (
+        PRODUCTION_IO_ADAPTER_CONTRACT,
+        PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT,
+    )
     open_implementation_items: tuple[str, ...] = PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS
     disallowed_shortcuts: tuple[str, ...] = (
         "reuse_shadow_cli_as_production_entrypoint",
@@ -269,6 +309,9 @@ class ProductionRuntimeImplementationBoundaryContract:
             "rollout_gate": self.rollout_gate,
             "boundary_components": list(self.boundary_components),
             "production_io_adapter_contract": self.production_io_adapter_contract,
+            "production_calendar_corporate_action_adapter_contract": (
+                self.production_calendar_corporate_action_adapter_contract
+            ),
             "frozen_child_contracts": list(self.frozen_child_contracts),
             "open_implementation_items": list(self.open_implementation_items),
             "disallowed_shortcuts": list(self.disallowed_shortcuts),
@@ -313,6 +356,50 @@ class ProductionIOAdapterContract:
             "rollout_gate": self.rollout_gate,
             "input_channels": list(self.input_channels),
             "output_channels": list(self.output_channels),
+            "determinism_requirements": list(self.determinism_requirements),
+            "open_items": list(self.open_items),
+            "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
+            "blocked_callers": list(self.blocked_callers),
+            "next_required_decision": self.next_required_decision,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionCalendarCorporateActionAdapterContract:
+    """Descriptor for the future production calendar and corporate action adapter."""
+
+    surface: str = "production_calendar_corporate_action_adapter"
+    contract: str = PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT
+    maturity: str = PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_MATURITY
+    depends_on_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
+    runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
+    adapter_entrypoint: str = "not_implemented"
+    callable_entrypoint: str = "not_open"
+    invocation_policy: str = "descriptor_only_no_calendar_or_corporate_action_provider"
+    rollout_gate: str = "not_ready"
+    input_channels: tuple[str, ...] = PRODUCTION_CALENDAR_CORPORATE_ACTION_INPUT_CHANNELS
+    normalized_output_surfaces: tuple[str, ...] = PRODUCTION_CALENDAR_CORPORATE_ACTION_OUTPUT_SURFACES
+    determinism_requirements: tuple[str, ...] = (
+        PRODUCTION_CALENDAR_CORPORATE_ACTION_DETERMINISM_REQUIREMENTS
+    )
+    open_items: tuple[str, ...] = PRODUCTION_CALENDAR_CORPORATE_ACTION_OPEN_ITEMS
+    pre_rollout_allowed_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
+    blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
+    next_required_decision: str = "production_calendar_corporate_action_adapter_implementation_plan"
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "contract": self.contract,
+            "maturity": self.maturity,
+            "depends_on_contract": self.depends_on_contract,
+            "runtime_surface": self.runtime_surface,
+            "adapter_entrypoint": self.adapter_entrypoint,
+            "callable_entrypoint": self.callable_entrypoint,
+            "invocation_policy": self.invocation_policy,
+            "rollout_gate": self.rollout_gate,
+            "input_channels": list(self.input_channels),
+            "normalized_output_surfaces": list(self.normalized_output_surfaces),
             "determinism_requirements": list(self.determinism_requirements),
             "open_items": list(self.open_items),
             "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
@@ -415,6 +502,11 @@ def describe_production_io_adapter_contract() -> ProductionIOAdapterContract:
     return ProductionIOAdapterContract()
 
 
+def describe_production_calendar_corporate_action_adapter_contract(
+) -> ProductionCalendarCorporateActionAdapterContract:
+    return ProductionCalendarCorporateActionAdapterContract()
+
+
 def describe_production_runtime_consumer_ownership_contract() -> ProductionRuntimeConsumerOwnershipContract:
     return ProductionRuntimeConsumerOwnershipContract()
 
@@ -445,6 +537,12 @@ __all__ = [
     "DEFAULT_ENTRYPOINT_SURFACE",
     "MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE",
     "MAIN_PROJECT_RUNTIME_CHAIN_SURFACE",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_MATURITY",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_DETERMINISM_REQUIREMENTS",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_INPUT_CHANNELS",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_OPEN_ITEMS",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_OUTPUT_SURFACES",
     "PRODUCTION_IO_ADAPTER_CONTRACT",
     "PRODUCTION_IO_ADAPTER_DETERMINISM_REQUIREMENTS",
     "PRODUCTION_IO_ADAPTER_INPUT_CHANNELS",
@@ -470,6 +568,7 @@ __all__ = [
     "RUNTIME_ADAPTER_SURFACE",
     "RUNTIME_RESULT_COUNT_FIELDS",
     "WEB_SURFACE",
+    "ProductionCalendarCorporateActionAdapterContract",
     "ProductionIOAdapterContract",
     "ProductionRuntimeConsumerOwnershipContract",
     "ProductionRuntimeImplementationBoundaryContract",
@@ -477,6 +576,7 @@ __all__ = [
     "RuntimeSurfaceContract",
     "RuntimeAdapterRequest",
     "RuntimeAdapterResult",
+    "describe_production_calendar_corporate_action_adapter_contract",
     "describe_production_io_adapter_contract",
     "describe_production_runtime_consumer_ownership_contract",
     "describe_production_runtime_implementation_boundary_contract",

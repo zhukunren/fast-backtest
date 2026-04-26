@@ -1052,6 +1052,12 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         ),
         "production_io_adapter_contract": "production_io_adapter_contract",
         "production_io_adapter_maturity": "production_io_adapter_contract_frozen_not_implemented",
+        "production_calendar_corporate_action_adapter_contract": (
+            "production_calendar_corporate_action_adapter_contract"
+        ),
+        "production_calendar_corporate_action_adapter_maturity": (
+            "production_calendar_corporate_action_adapter_contract_frozen_not_implemented"
+        ),
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
         "production_runtime_frozen_child_contracts": [
             "production_runtime_implementation_boundary_contract",
@@ -1094,6 +1100,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "production_runtime_implementation_boundary_contract"
         ),
         "production_io_adapter_contract": "production_io_adapter_contract",
+        "production_calendar_corporate_action_adapter_contract": (
+            "production_calendar_corporate_action_adapter_contract"
+        ),
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
         "default_entrypoint_surface": "not_frozen",
     }
@@ -1271,10 +1280,12 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_runtime_implementation_boundary_frozen",
         "production_runtime_consumer_ownership_frozen",
         "production_io_adapter_contract_frozen",
+        "production_calendar_corporate_action_adapter_contract_frozen",
         "production_runtime_surfaces_closed",
         "default_entrypoint_cutover_approved",
     ]
     assert [item["status"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
+        "ready",
         "ready",
         "ready",
         "ready",
@@ -1307,8 +1318,12 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_runtime_implementation_item["evidence"]["production_io_adapter_contract"] == (
         "production_io_adapter_contract"
     )
+    assert production_runtime_implementation_item["evidence"][
+        "production_calendar_corporate_action_adapter_contract"
+    ] == "production_calendar_corporate_action_adapter_contract"
     assert production_runtime_implementation_item["evidence"]["frozen_child_contracts"] == [
         "production_io_adapter_contract",
+        "production_calendar_corporate_action_adapter_contract",
     ]
     assert "production_io_adapter_not_implemented" in (
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
@@ -1329,6 +1344,19 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert "market_data_source" in production_io_adapter_item["evidence"]["input_channels"]
     assert "diagnostics_audit_sink" in production_io_adapter_item["evidence"]["output_channels"]
     assert "sorted_file_lists_by_casefold" in production_io_adapter_item["evidence"]["determinism_requirements"]
+    production_calendar_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][5]
+    assert production_calendar_item["item_id"] == "production_calendar_corporate_action_adapter_contract_frozen"
+    assert production_calendar_item["evidence"]["surface"] == "production_calendar_corporate_action_adapter"
+    assert production_calendar_item["evidence"]["contract"] == (
+        "production_calendar_corporate_action_adapter_contract"
+    )
+    assert production_calendar_item["evidence"]["adapter_entrypoint"] == "not_implemented"
+    assert production_calendar_item["evidence"]["callable_entrypoint"] == "not_open"
+    assert "trading_calendar_source" in production_calendar_item["evidence"]["input_channels"]
+    assert "corporate_action_events_surface" in (
+        production_calendar_item["evidence"]["normalized_output_surfaces"]
+    )
+    assert "explicit_adjustment_policy" in production_calendar_item["evidence"]["determinism_requirements"]
     assert manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert manifest["summary"]["cash_runtime_contract_counts"] == {
         "benign_parity": 3,

@@ -5,6 +5,7 @@
 Current source of truth:
 
 - `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - current gate, allowed surfaces, blocked rollout surfaces, and debt-stop judgment.
+- `docs/ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT_PLAN_2026-04-26.md` - completed limited-incubation line: production calendar/corporate-action adapter descriptor; provider binding remains unimplemented.
 - `docs/ENGINE_V2_PRODUCTION_IO_ADAPTER_CONTRACT_PLAN_2026-04-26.md` - completed limited-incubation line: production IO adapter descriptor; production IO remains unimplemented.
 - `docs/ENGINE_V2_PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_PLAN_2026-04-26.md` - completed limited-incubation line: production runtime implementation boundary and consumer ownership descriptors; rollout still closed.
 - `docs/ENGINE_V2_PRODUCTION_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - completed limited-incubation line: production runtime surface contract descriptor, with rollout still closed.
@@ -30,19 +31,20 @@ As of 2026-04-25:
 
 V2 can be used as a repo-local diagnostics and V2-internal adapter-facing contract surface. It is still blocked for production runtime, default entrypoint cutover, and main-project consumers.
 
-Current move: limited V2 incubation has resumed only inside `projects/engine_v2/`. The internal runtime surface exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, and the future production surface now exposes descriptor-only contracts for the surface, implementation boundary, consumer ownership, and production IO adapter. The callable production entrypoint remains `not_open`, the IO adapter remains `not_implemented`, and explicit production/default/Web/AI/main-project surface tags are still rejected until rollout opens.
+Current move: limited V2 incubation has resumed only inside `projects/engine_v2/`. The internal runtime surface exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, and the future production surface now exposes descriptor-only contracts for the surface, implementation boundary, consumer ownership, production IO adapter, and calendar/corporate-action adapter. The callable production entrypoint remains `not_open`, production adapters remain `not_implemented`, and explicit production/default/Web/AI/main-project surface tags are still rejected until rollout opens.
 
 ## Allowed Surfaces
 
 - Repo-local shadow CLI: `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir <temp-dir>`
 - V2 internal Python shadow adapter: `ShadowAdapterRequest` / `ShadowAdapterResult` / `run_shadow_adapter`
-- V2 internal runtime adapter and descriptors: `RuntimeAdapterRequest` / `RuntimeAdapterResult` / `RuntimeSurfaceContract` / `ProductionRuntimeSurfaceContract` / `ProductionRuntimeImplementationBoundaryContract` / `ProductionRuntimeConsumerOwnershipContract` / `ProductionIOAdapterContract` / `describe_runtime_surface_contract` / `describe_production_runtime_surface_contract` / `describe_production_runtime_implementation_boundary_contract` / `describe_production_runtime_consumer_ownership_contract` / `describe_production_io_adapter_contract` / `run_runtime_adapter`
+- V2 internal runtime adapter and descriptors: `RuntimeAdapterRequest` / `RuntimeAdapterResult` / `RuntimeSurfaceContract` / `ProductionRuntimeSurfaceContract` / `ProductionRuntimeImplementationBoundaryContract` / `ProductionRuntimeConsumerOwnershipContract` / `ProductionIOAdapterContract` / `ProductionCalendarCorporateActionAdapterContract` / `describe_runtime_surface_contract` / `describe_production_runtime_surface_contract` / `describe_production_runtime_implementation_boundary_contract` / `describe_production_runtime_consumer_ownership_contract` / `describe_production_io_adapter_contract` / `describe_production_calendar_corporate_action_adapter_contract` / `run_runtime_adapter`
 - Repo-local tests and manifests under `projects/engine_v2/`
 
 Blocked until rollout gate opens:
 
 - Callable / implemented production runtime entrypoint and main project production runtime chain
 - Implemented production IO adapter or direct production source binding
+- Implemented production calendar/corporate-action adapter or direct provider binding
 - Default engine entrypoint cutover
 - Web / AI / production consumer integration
 - Suite-wide `ledger.cash` as a global expected-parity contract
