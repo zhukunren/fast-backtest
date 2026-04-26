@@ -5,7 +5,13 @@ import pytest
 
 from engine_v2 import EngineRequest, RunSpec
 from engine_v2.accounting import LongOnlyAccountingPolicy
-from engine_v2.adapters import RuntimeAdapterRequest, RuntimeAdapterResult, run_runtime_adapter
+from engine_v2.adapters import (
+    RuntimeAdapterRequest,
+    RuntimeAdapterResult,
+    RuntimeSurfaceContract,
+    describe_runtime_surface_contract,
+    run_runtime_adapter,
+)
 from engine_v2.analytics import DefaultAnalyticsPolicy
 from engine_v2.data import MarketDataBundle, PricePanel, TradingCalendar
 from engine_v2.domain import ExecutionTiming, Frequency
@@ -77,9 +83,61 @@ def test_runtime_adapter_runs_non_fixed_engine_request() -> None:
     assert result.diagnostics["status"] == "ok"
 
 
+def test_runtime_surface_contract_freezes_internal_boundary() -> None:
+    contract = describe_runtime_surface_contract()
+
+    assert isinstance(contract, RuntimeSurfaceContract)
+    assert contract.surface == "v2_internal_non_fixed_runtime_adapter"
+    assert contract.contract == "RuntimeAdapterRequest_to_RuntimeAdapterResult"
+    assert contract.maturity == "internal_runtime_surface_contract_frozen"
+    assert contract.request_payload == "EngineRequest"
+    assert contract.result_object == "RuntimeAdapterResult"
+    assert contract.entrypoint == "engine_v2.adapters.runtime.run_runtime_adapter"
+    assert contract.underlying_runner == "run_backtest_v2"
+    assert contract.result_count_fields == (
+        "order_count",
+        "fill_count",
+        "event_count",
+        "ledger_row_count",
+        "position_count",
+        "rejection_count",
+    )
+    assert contract.rollout_gate == "not_ready"
+    assert contract.production_runtime_surface == "not_open"
+    assert contract.default_entrypoint_surface == "not_open"
+    assert "production_runtime_surface" in contract.blocked_surfaces
+    assert "default_entrypoint_surface" in contract.blocked_surfaces
+    assert "web_surface" in contract.blocked_surfaces
+    assert "ai_surface" in contract.blocked_surfaces
+
+    manifest = contract.to_manifest()
+    assert manifest["surface"] == "v2_internal_non_fixed_runtime_adapter"
+    assert manifest["result_count_fields"] == list(contract.result_count_fields)
+    assert manifest["blocked_surfaces"] == list(contract.blocked_surfaces)
+    assert manifest["consumer_policy"] == "v2_internal_only_until_rollout_gate_opens"
+
+
+def test_runtime_adapter_rejects_blocked_rollout_surface_tags() -> None:
+    request = _make_request()
+
+    for blocked_surface in (
+        "production_runtime_surface",
+        "default_entrypoint_surface",
+        "main_project_runtime_chain",
+        "main_project_cli_entrypoint",
+        "web_surface",
+        "ai_surface",
+    ):
+        with pytest.raises(ValueError, match="blocked until rollout gate opens"):
+            RuntimeAdapterRequest(engine_request=request, surface=blocked_surface)
+
+
 def test_runtime_adapter_rejects_invalid_request_object() -> None:
     with pytest.raises(TypeError, match="RuntimeAdapterRequest"):
         run_runtime_adapter(_make_request())  # type: ignore[arg-type]
 
     with pytest.raises(TypeError, match="EngineRequest"):
         RuntimeAdapterRequest(engine_request=object())  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="surface"):
+        RuntimeAdapterRequest(engine_request=_make_request(), surface=" ")
