@@ -36,6 +36,36 @@ BLOCKED_RUNTIME_SURFACES = (
 )
 PRODUCTION_RUNTIME_SURFACE_CONTRACT = "production_runtime_surface_contract"
 PRODUCTION_RUNTIME_SURFACE_MATURITY = "production_runtime_surface_contract_frozen_rollout_closed"
+PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT = "production_runtime_implementation_boundary_contract"
+PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_MATURITY = (
+    "production_runtime_implementation_boundary_contract_frozen_rollout_closed"
+)
+PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_CONTRACT = "production_runtime_consumer_ownership_contract"
+PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_MATURITY = (
+    "production_runtime_consumer_ownership_contract_frozen_rollout_closed"
+)
+PRODUCTION_RUNTIME_FROZEN_CHILD_CONTRACTS = (
+    PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT,
+    PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_CONTRACT,
+)
+PRODUCTION_RUNTIME_IMPLEMENTATION_COMPONENTS = (
+    "production_request_validation_boundary",
+    "production_io_adapter_boundary",
+    "trading_calendar_corporate_action_adapter_boundary",
+    "broker_rule_profile_boundary",
+    "runtime_result_mapping_boundary",
+    "rollout_observability_boundary",
+)
+PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS = (
+    "production_io_adapter_not_implemented",
+    "trading_calendar_corporate_action_adapter_not_implemented",
+    "broker_rule_profile_not_implemented",
+    "rollout_observability_not_implemented",
+)
+PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS = (
+    "projects_engine_v2_contract_tests",
+    "projects_engine_v2_shadow_manifest",
+)
 PRODUCTION_RUNTIME_REQUIRED_BOUNDARIES = (
     "production_io_boundary",
     "calendar_corporate_action_boundary",
@@ -45,11 +75,11 @@ PRODUCTION_RUNTIME_REQUIRED_BOUNDARIES = (
     "rollout_approval_boundary",
 )
 PRODUCTION_RUNTIME_REMAINING_BLOCKERS = (
-    "production_io_boundary_unclosed",
-    "calendar_corporate_action_boundary_unclosed",
-    "margin_short_borrow_house_rule_boundary_unclosed",
+    "production_io_adapter_not_implemented",
+    "trading_calendar_corporate_action_adapter_not_implemented",
+    "broker_rule_profile_not_implemented",
     "global_expected_parity_scope_not_frozen",
-    "main_project_consumer_ownership_unapproved",
+    "main_project_consumer_invocation_not_approved",
     "rollout_gate_not_ready",
 )
 PRODUCTION_RUNTIME_BLOCKED_CALLERS = (
@@ -122,6 +152,9 @@ class ProductionRuntimeSurfaceContract:
     internal_adapter_entrypoint: str = RUNTIME_ADAPTER_ENTRYPOINT
     underlying_runner: str = RUNTIME_UNDERLYING_RUNNER
     callable_entrypoint: str = "not_open"
+    implementation_boundary_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
+    consumer_ownership_contract: str = PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_CONTRACT
+    frozen_child_contracts: tuple[str, ...] = PRODUCTION_RUNTIME_FROZEN_CHILD_CONTRACTS
     adapter_gate: str = "ready"
     rollout_gate: str = "not_ready"
     production_runtime_surface: str = "contract_frozen_not_open"
@@ -146,6 +179,9 @@ class ProductionRuntimeSurfaceContract:
             "internal_adapter_entrypoint": self.internal_adapter_entrypoint,
             "underlying_runner": self.underlying_runner,
             "callable_entrypoint": self.callable_entrypoint,
+            "implementation_boundary_contract": self.implementation_boundary_contract,
+            "consumer_ownership_contract": self.consumer_ownership_contract,
+            "frozen_child_contracts": list(self.frozen_child_contracts),
             "adapter_gate": self.adapter_gate,
             "rollout_gate": self.rollout_gate,
             "production_runtime_surface": self.production_runtime_surface,
@@ -157,6 +193,89 @@ class ProductionRuntimeSurfaceContract:
             "blocked_callers": list(self.blocked_callers),
             "blocked_runtime_surfaces": list(self.blocked_runtime_surfaces),
             "next_required_decision": self.next_required_decision,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionRuntimeImplementationBoundaryContract:
+    """Descriptor for the future production implementation boundary."""
+
+    surface: str = PRODUCTION_RUNTIME_SURFACE
+    contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
+    maturity: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_MATURITY
+    depends_on_contract: str = PRODUCTION_RUNTIME_SURFACE_CONTRACT
+    internal_adapter_surface: str = RUNTIME_ADAPTER_SURFACE
+    internal_adapter_entrypoint: str = RUNTIME_ADAPTER_ENTRYPOINT
+    underlying_runner: str = RUNTIME_UNDERLYING_RUNNER
+    implementation_entrypoint: str = "not_implemented"
+    callable_entrypoint: str = "not_open"
+    invocation_policy: str = "descriptor_only_no_runtime_invocation"
+    rollout_gate: str = "not_ready"
+    boundary_components: tuple[str, ...] = PRODUCTION_RUNTIME_IMPLEMENTATION_COMPONENTS
+    open_implementation_items: tuple[str, ...] = PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS
+    disallowed_shortcuts: tuple[str, ...] = (
+        "reuse_shadow_cli_as_production_entrypoint",
+        "route_main_project_directly_to_run_runtime_adapter",
+        "treat_v2_internal_adapter_as_default_engine",
+    )
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "contract": self.contract,
+            "maturity": self.maturity,
+            "depends_on_contract": self.depends_on_contract,
+            "internal_adapter_surface": self.internal_adapter_surface,
+            "internal_adapter_entrypoint": self.internal_adapter_entrypoint,
+            "underlying_runner": self.underlying_runner,
+            "implementation_entrypoint": self.implementation_entrypoint,
+            "callable_entrypoint": self.callable_entrypoint,
+            "invocation_policy": self.invocation_policy,
+            "rollout_gate": self.rollout_gate,
+            "boundary_components": list(self.boundary_components),
+            "open_implementation_items": list(self.open_implementation_items),
+            "disallowed_shortcuts": list(self.disallowed_shortcuts),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionRuntimeConsumerOwnershipContract:
+    """Descriptor for pre-rollout production consumer ownership."""
+
+    surface: str = PRODUCTION_RUNTIME_SURFACE
+    contract: str = PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_CONTRACT
+    maturity: str = PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_MATURITY
+    depends_on_contract: str = PRODUCTION_RUNTIME_SURFACE_CONTRACT
+    runtime_contract_owner: str = "projects_engine_v2"
+    invocation_owner: str = "not_open_until_rollout_gate"
+    main_project_integration_owner: str = "not_assigned_until_rollout_approval"
+    default_entrypoint_owner: str = "not_approved"
+    approval_owner: str = "rollout_gate"
+    consumer_policy: str = "pre_rollout_descriptor_only"
+    pre_rollout_allowed_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
+    blocked_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
+    handoff_required_before_rollout: tuple[str, ...] = (
+        "main_project_runtime_chain_owner_assigned",
+        "production_monitoring_owner_assigned",
+        "rollback_owner_assigned",
+        "default_entrypoint_cutover_approved",
+    )
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "contract": self.contract,
+            "maturity": self.maturity,
+            "depends_on_contract": self.depends_on_contract,
+            "runtime_contract_owner": self.runtime_contract_owner,
+            "invocation_owner": self.invocation_owner,
+            "main_project_integration_owner": self.main_project_integration_owner,
+            "default_entrypoint_owner": self.default_entrypoint_owner,
+            "approval_owner": self.approval_owner,
+            "consumer_policy": self.consumer_policy,
+            "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
+            "blocked_consumers": list(self.blocked_consumers),
+            "handoff_required_before_rollout": list(self.handoff_required_before_rollout),
         }
 
 
@@ -204,6 +323,15 @@ def describe_production_runtime_surface_contract() -> ProductionRuntimeSurfaceCo
     return ProductionRuntimeSurfaceContract()
 
 
+def describe_production_runtime_implementation_boundary_contract(
+) -> ProductionRuntimeImplementationBoundaryContract:
+    return ProductionRuntimeImplementationBoundaryContract()
+
+
+def describe_production_runtime_consumer_ownership_contract() -> ProductionRuntimeConsumerOwnershipContract:
+    return ProductionRuntimeConsumerOwnershipContract()
+
+
 def run_runtime_adapter(request: RuntimeAdapterRequest) -> RuntimeAdapterResult:
     if not isinstance(request, RuntimeAdapterRequest):
         raise TypeError("run_runtime_adapter() expects a RuntimeAdapterRequest.")
@@ -231,6 +359,14 @@ __all__ = [
     "MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE",
     "MAIN_PROJECT_RUNTIME_CHAIN_SURFACE",
     "PRODUCTION_RUNTIME_BLOCKED_CALLERS",
+    "PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_CONTRACT",
+    "PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_MATURITY",
+    "PRODUCTION_RUNTIME_FROZEN_CHILD_CONTRACTS",
+    "PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT",
+    "PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_MATURITY",
+    "PRODUCTION_RUNTIME_IMPLEMENTATION_COMPONENTS",
+    "PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS",
+    "PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS",
     "PRODUCTION_RUNTIME_REMAINING_BLOCKERS",
     "PRODUCTION_RUNTIME_REQUIRED_BOUNDARIES",
     "PRODUCTION_RUNTIME_SURFACE",
@@ -241,10 +377,14 @@ __all__ = [
     "RUNTIME_ADAPTER_SURFACE",
     "RUNTIME_RESULT_COUNT_FIELDS",
     "WEB_SURFACE",
+    "ProductionRuntimeConsumerOwnershipContract",
+    "ProductionRuntimeImplementationBoundaryContract",
     "ProductionRuntimeSurfaceContract",
     "RuntimeSurfaceContract",
     "RuntimeAdapterRequest",
     "RuntimeAdapterResult",
+    "describe_production_runtime_consumer_ownership_contract",
+    "describe_production_runtime_implementation_boundary_contract",
     "describe_production_runtime_surface_contract",
     "describe_runtime_surface_contract",
     "run_runtime_adapter",

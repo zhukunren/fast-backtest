@@ -6,10 +6,14 @@ import pytest
 from engine_v2 import EngineRequest, RunSpec
 from engine_v2.accounting import LongOnlyAccountingPolicy
 from engine_v2.adapters import (
+    ProductionRuntimeConsumerOwnershipContract,
+    ProductionRuntimeImplementationBoundaryContract,
     ProductionRuntimeSurfaceContract,
     RuntimeAdapterRequest,
     RuntimeAdapterResult,
     RuntimeSurfaceContract,
+    describe_production_runtime_consumer_ownership_contract,
+    describe_production_runtime_implementation_boundary_contract,
     describe_production_runtime_surface_contract,
     describe_runtime_surface_contract,
     run_runtime_adapter,
@@ -133,6 +137,12 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
     assert contract.internal_adapter_entrypoint == "engine_v2.adapters.runtime.run_runtime_adapter"
     assert contract.underlying_runner == "run_backtest_v2"
     assert contract.callable_entrypoint == "not_open"
+    assert contract.implementation_boundary_contract == "production_runtime_implementation_boundary_contract"
+    assert contract.consumer_ownership_contract == "production_runtime_consumer_ownership_contract"
+    assert contract.frozen_child_contracts == (
+        "production_runtime_implementation_boundary_contract",
+        "production_runtime_consumer_ownership_contract",
+    )
     assert contract.adapter_gate == "ready"
     assert contract.rollout_gate == "not_ready"
     assert contract.production_runtime_surface == "contract_frozen_not_open"
@@ -143,6 +153,10 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
     assert "calendar_corporate_action_boundary" in contract.required_boundaries
     assert "margin_short_borrow_house_rule_boundary" in contract.required_boundaries
     assert "global_expected_parity_scope_decision" in contract.required_boundaries
+    assert "production_io_adapter_not_implemented" in contract.remaining_blockers
+    assert "trading_calendar_corporate_action_adapter_not_implemented" in contract.remaining_blockers
+    assert "broker_rule_profile_not_implemented" in contract.remaining_blockers
+    assert "main_project_consumer_invocation_not_approved" in contract.remaining_blockers
     assert "rollout_gate_not_ready" in contract.remaining_blockers
     assert "main_project_runtime_chain" in contract.blocked_callers
     assert "web_surface" in contract.blocked_callers
@@ -151,10 +165,75 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
     manifest = contract.to_manifest()
     assert manifest["surface"] == "production_runtime_surface"
     assert manifest["callable_entrypoint"] == "not_open"
+    assert manifest["implementation_boundary_contract"] == contract.implementation_boundary_contract
+    assert manifest["consumer_ownership_contract"] == contract.consumer_ownership_contract
+    assert manifest["frozen_child_contracts"] == list(contract.frozen_child_contracts)
     assert manifest["required_boundaries"] == list(contract.required_boundaries)
     assert manifest["remaining_blockers"] == list(contract.remaining_blockers)
     assert manifest["blocked_callers"] == list(contract.blocked_callers)
     assert manifest["next_required_decision"] == "production_runtime_surface_implementation_and_rollout_approval"
+
+
+def test_production_runtime_implementation_boundary_contract_freezes_non_callable_plan() -> None:
+    contract = describe_production_runtime_implementation_boundary_contract()
+
+    assert isinstance(contract, ProductionRuntimeImplementationBoundaryContract)
+    assert contract.surface == "production_runtime_surface"
+    assert contract.contract == "production_runtime_implementation_boundary_contract"
+    assert contract.maturity == "production_runtime_implementation_boundary_contract_frozen_rollout_closed"
+    assert contract.depends_on_contract == "production_runtime_surface_contract"
+    assert contract.internal_adapter_surface == "v2_internal_non_fixed_runtime_adapter"
+    assert contract.internal_adapter_entrypoint == "engine_v2.adapters.runtime.run_runtime_adapter"
+    assert contract.underlying_runner == "run_backtest_v2"
+    assert contract.implementation_entrypoint == "not_implemented"
+    assert contract.callable_entrypoint == "not_open"
+    assert contract.invocation_policy == "descriptor_only_no_runtime_invocation"
+    assert contract.rollout_gate == "not_ready"
+    assert "production_request_validation_boundary" in contract.boundary_components
+    assert "production_io_adapter_boundary" in contract.boundary_components
+    assert "trading_calendar_corporate_action_adapter_boundary" in contract.boundary_components
+    assert "broker_rule_profile_boundary" in contract.boundary_components
+    assert "production_io_adapter_not_implemented" in contract.open_implementation_items
+    assert "trading_calendar_corporate_action_adapter_not_implemented" in contract.open_implementation_items
+    assert "broker_rule_profile_not_implemented" in contract.open_implementation_items
+    assert "route_main_project_directly_to_run_runtime_adapter" in contract.disallowed_shortcuts
+
+    manifest = contract.to_manifest()
+    assert manifest["implementation_entrypoint"] == "not_implemented"
+    assert manifest["callable_entrypoint"] == "not_open"
+    assert manifest["boundary_components"] == list(contract.boundary_components)
+    assert manifest["open_implementation_items"] == list(contract.open_implementation_items)
+    assert manifest["disallowed_shortcuts"] == list(contract.disallowed_shortcuts)
+
+
+def test_production_runtime_consumer_ownership_contract_freezes_pre_rollout_policy() -> None:
+    contract = describe_production_runtime_consumer_ownership_contract()
+
+    assert isinstance(contract, ProductionRuntimeConsumerOwnershipContract)
+    assert contract.surface == "production_runtime_surface"
+    assert contract.contract == "production_runtime_consumer_ownership_contract"
+    assert contract.maturity == "production_runtime_consumer_ownership_contract_frozen_rollout_closed"
+    assert contract.depends_on_contract == "production_runtime_surface_contract"
+    assert contract.runtime_contract_owner == "projects_engine_v2"
+    assert contract.invocation_owner == "not_open_until_rollout_gate"
+    assert contract.main_project_integration_owner == "not_assigned_until_rollout_approval"
+    assert contract.default_entrypoint_owner == "not_approved"
+    assert contract.approval_owner == "rollout_gate"
+    assert contract.consumer_policy == "pre_rollout_descriptor_only"
+    assert contract.pre_rollout_allowed_consumers == (
+        "projects_engine_v2_contract_tests",
+        "projects_engine_v2_shadow_manifest",
+    )
+    assert "main_project_runtime_chain" in contract.blocked_consumers
+    assert "main_project_cli_entrypoint" in contract.blocked_consumers
+    assert "web_surface" in contract.blocked_consumers
+    assert "default_entrypoint_cutover_approved" in contract.handoff_required_before_rollout
+
+    manifest = contract.to_manifest()
+    assert manifest["consumer_policy"] == "pre_rollout_descriptor_only"
+    assert manifest["pre_rollout_allowed_consumers"] == list(contract.pre_rollout_allowed_consumers)
+    assert manifest["blocked_consumers"] == list(contract.blocked_consumers)
+    assert manifest["handoff_required_before_rollout"] == list(contract.handoff_required_before_rollout)
 
 
 def test_runtime_adapter_rejects_blocked_rollout_surface_tags() -> None:

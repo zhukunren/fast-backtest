@@ -1047,6 +1047,14 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_runtime_surface_contract": "production_runtime_surface_contract",
         "production_runtime_surface_maturity": "production_runtime_surface_contract_frozen_rollout_closed",
         "production_runtime_callable_entrypoint": "not_open",
+        "production_runtime_implementation_boundary_contract": (
+            "production_runtime_implementation_boundary_contract"
+        ),
+        "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
+        "production_runtime_frozen_child_contracts": [
+            "production_runtime_implementation_boundary_contract",
+            "production_runtime_consumer_ownership_contract",
+        ],
         "production_runtime_required_boundaries": [
             "production_io_boundary",
             "calendar_corporate_action_boundary",
@@ -1080,6 +1088,10 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "diagnostics_surface": "RuntimeAdapterResult.diagnostics",
         "production_runtime_surface": "contract_frozen_not_open",
         "production_runtime_surface_contract": "production_runtime_surface_contract",
+        "production_runtime_implementation_boundary_contract": (
+            "production_runtime_implementation_boundary_contract"
+        ),
+        "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
         "default_entrypoint_surface": "not_frozen",
     }
     ledger_cash_policy_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][3]
@@ -1253,10 +1265,14 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert [item["item_id"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
         "adapter_gate_open",
         "production_runtime_surface_contract_frozen",
+        "production_runtime_implementation_boundary_frozen",
+        "production_runtime_consumer_ownership_frozen",
         "production_runtime_surfaces_closed",
         "default_entrypoint_cutover_approved",
     ]
     assert [item["status"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
+        "ready",
+        "ready",
         "ready",
         "ready",
         "blocked",
@@ -1270,6 +1286,29 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_runtime_surface_contract_frozen_rollout_closed"
     )
     assert production_runtime_contract_item["evidence"]["callable_entrypoint"] == "not_open"
+    assert production_runtime_contract_item["evidence"]["frozen_child_contracts"] == [
+        "production_runtime_implementation_boundary_contract",
+        "production_runtime_consumer_ownership_contract",
+    ]
+    production_runtime_implementation_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][2]
+    assert production_runtime_implementation_item["item_id"] == (
+        "production_runtime_implementation_boundary_frozen"
+    )
+    assert production_runtime_implementation_item["evidence"]["contract"] == (
+        "production_runtime_implementation_boundary_contract"
+    )
+    assert production_runtime_implementation_item["evidence"]["implementation_entrypoint"] == "not_implemented"
+    assert production_runtime_implementation_item["evidence"]["callable_entrypoint"] == "not_open"
+    assert "production_io_adapter_not_implemented" in (
+        production_runtime_implementation_item["evidence"]["open_implementation_items"]
+    )
+    production_runtime_ownership_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][3]
+    assert production_runtime_ownership_item["item_id"] == "production_runtime_consumer_ownership_frozen"
+    assert production_runtime_ownership_item["evidence"]["contract"] == (
+        "production_runtime_consumer_ownership_contract"
+    )
+    assert production_runtime_ownership_item["evidence"]["consumer_policy"] == "pre_rollout_descriptor_only"
+    assert "main_project_runtime_chain" in production_runtime_ownership_item["evidence"]["blocked_consumers"]
     assert manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert manifest["summary"]["cash_runtime_contract_counts"] == {
         "benign_parity": 3,

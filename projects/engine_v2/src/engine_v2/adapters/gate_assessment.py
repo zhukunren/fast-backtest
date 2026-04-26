@@ -136,10 +136,18 @@ def build_shadow_gate_assessment(
     baseline_parity_floor_case_count = max(0, replace_gate_contract_case_count - runtime_contract_case_count)
     expected_parity_case_count = int(summary.get("comparison_type_counts", {}).get("expected_parity", 0))
     intentional_divergence_case_count = int(summary.get("comparison_type_counts", {}).get("intentional_divergence", 0))
-    from engine_v2.adapters.runtime import describe_production_runtime_surface_contract
+    from engine_v2.adapters.runtime import (
+        describe_production_runtime_consumer_ownership_contract,
+        describe_production_runtime_implementation_boundary_contract,
+        describe_production_runtime_surface_contract,
+    )
 
     production_runtime_contract = describe_production_runtime_surface_contract()
     production_runtime_contract_manifest = production_runtime_contract.to_manifest()
+    production_runtime_implementation_contract = describe_production_runtime_implementation_boundary_contract()
+    production_runtime_implementation_manifest = production_runtime_implementation_contract.to_manifest()
+    production_runtime_consumer_ownership_contract = describe_production_runtime_consumer_ownership_contract()
+    production_runtime_consumer_ownership_manifest = production_runtime_consumer_ownership_contract.to_manifest()
 
     replace_gate_blockers: list[dict[str, str]] = []
     if int(summary.get("unexpected_diff_total", 0)) != 0:
@@ -352,6 +360,13 @@ def build_shadow_gate_assessment(
                     "production_runtime_surface_contract": production_runtime_contract.contract,
                     "production_runtime_surface_maturity": production_runtime_contract.maturity,
                     "production_runtime_callable_entrypoint": production_runtime_contract.callable_entrypoint,
+                    "production_runtime_implementation_boundary_contract": (
+                        production_runtime_implementation_contract.contract
+                    ),
+                    "production_runtime_consumer_ownership_contract": (
+                        production_runtime_consumer_ownership_contract.contract
+                    ),
+                    "production_runtime_frozen_child_contracts": list(production_runtime_contract.frozen_child_contracts),
                     "production_runtime_required_boundaries": list(production_runtime_contract.required_boundaries),
                     "default_entrypoint_surface": "not_frozen",
                 },
@@ -384,6 +399,12 @@ def build_shadow_gate_assessment(
                     "diagnostics_surface": "RuntimeAdapterResult.diagnostics",
                     "production_runtime_surface": production_runtime_contract.production_runtime_surface,
                     "production_runtime_surface_contract": production_runtime_contract.contract,
+                    "production_runtime_implementation_boundary_contract": (
+                        production_runtime_implementation_contract.contract
+                    ),
+                    "production_runtime_consumer_ownership_contract": (
+                        production_runtime_consumer_ownership_contract.contract
+                    ),
                     "default_entrypoint_surface": "not_frozen",
                 },
             ),
@@ -580,8 +601,9 @@ def build_shadow_gate_assessment(
             _build_gate_blocker(
                 reason_code="production_runtime_surfaces_unclosed",
                 summary=(
-                    "The production runtime surface descriptor is frozen, but production IO, calendar/corporate "
-                    "action, margin/short/borrow/house-rule, consumer ownership, and rollout approval remain open."
+                    "The production runtime surface, implementation boundary, and consumer ownership descriptors "
+                    "are frozen, but production IO/calendar/rule-profile implementation and rollout approval "
+                    "remain open."
                 ),
             ),
             _build_gate_blocker(
@@ -620,11 +642,29 @@ def build_shadow_gate_assessment(
                 evidence=production_runtime_contract_manifest,
             ),
             _build_gate_check_item(
+                item_id="production_runtime_implementation_boundary_frozen",
+                status="ready",
+                summary=(
+                    "Production runtime implementation boundary is frozen as a descriptor only; implementation "
+                    "entrypoint remains not implemented."
+                ),
+                evidence=production_runtime_implementation_manifest,
+            ),
+            _build_gate_check_item(
+                item_id="production_runtime_consumer_ownership_frozen",
+                status="ready",
+                summary=(
+                    "Production runtime consumer ownership is frozen for pre-rollout use; main-project consumers "
+                    "remain blocked."
+                ),
+                evidence=production_runtime_consumer_ownership_manifest,
+            ),
+            _build_gate_check_item(
                 item_id="production_runtime_surfaces_closed",
                 status="blocked",
                 summary=(
-                    "Broader production runtime surfaces remain closed until production IO, calendar/corporate "
-                    "action, margin/short/borrow/house-rule, consumer ownership, and rollout approval are complete."
+                    "Broader production runtime surfaces remain closed until production IO/calendar/rule-profile "
+                    "implementation, consumer invocation approval, and rollout approval are complete."
                 ),
                 evidence={
                     "replace_gate_status": replace_gate["status"],
@@ -633,6 +673,13 @@ def build_shadow_gate_assessment(
                     "production_runtime_surface_contract": production_runtime_contract.contract,
                     "production_runtime_surface_maturity": production_runtime_contract.maturity,
                     "production_runtime_callable_entrypoint": production_runtime_contract.callable_entrypoint,
+                    "production_runtime_implementation_boundary_contract": (
+                        production_runtime_implementation_contract.contract
+                    ),
+                    "production_runtime_consumer_ownership_contract": (
+                        production_runtime_consumer_ownership_contract.contract
+                    ),
+                    "production_runtime_frozen_child_contracts": list(production_runtime_contract.frozen_child_contracts),
                     "required_boundaries": list(production_runtime_contract.required_boundaries),
                     "remaining_blockers": list(production_runtime_contract.remaining_blockers),
                 },
