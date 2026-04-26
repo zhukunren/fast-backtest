@@ -62,6 +62,39 @@ PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS = (
     "broker_rule_profile_not_implemented",
     "rollout_observability_not_implemented",
 )
+PRODUCTION_IO_ADAPTER_CONTRACT = "production_io_adapter_contract"
+PRODUCTION_IO_ADAPTER_MATURITY = "production_io_adapter_contract_frozen_not_implemented"
+PRODUCTION_IO_ADAPTER_INPUT_CHANNELS = (
+    "run_spec_source",
+    "strategy_signal_source",
+    "market_data_source",
+    "trading_calendar_source",
+    "corporate_action_source",
+    "broker_rule_profile_source",
+    "config_policy_source",
+)
+PRODUCTION_IO_ADAPTER_OUTPUT_CHANNELS = (
+    "run_result_sink",
+    "orders_sink",
+    "fills_sink",
+    "events_sink",
+    "ledger_sink",
+    "positions_sink",
+    "rejections_sink",
+    "diagnostics_audit_sink",
+)
+PRODUCTION_IO_ADAPTER_DETERMINISM_REQUIREMENTS = (
+    "sorted_file_lists_by_casefold",
+    "trade_date_sorted_before_shift_or_rolling",
+    "stable_universe_ordering",
+    "explicit_timezone_and_calendar_policy",
+)
+PRODUCTION_IO_ADAPTER_OPEN_ITEMS = (
+    "production_source_binding_not_implemented",
+    "production_schema_validation_not_implemented",
+    "production_result_persistence_not_implemented",
+    "production_audit_redaction_not_implemented",
+)
 PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS = (
     "projects_engine_v2_contract_tests",
     "projects_engine_v2_shadow_manifest",
@@ -212,6 +245,8 @@ class ProductionRuntimeImplementationBoundaryContract:
     invocation_policy: str = "descriptor_only_no_runtime_invocation"
     rollout_gate: str = "not_ready"
     boundary_components: tuple[str, ...] = PRODUCTION_RUNTIME_IMPLEMENTATION_COMPONENTS
+    production_io_adapter_contract: str = PRODUCTION_IO_ADAPTER_CONTRACT
+    frozen_child_contracts: tuple[str, ...] = (PRODUCTION_IO_ADAPTER_CONTRACT,)
     open_implementation_items: tuple[str, ...] = PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS
     disallowed_shortcuts: tuple[str, ...] = (
         "reuse_shadow_cli_as_production_entrypoint",
@@ -233,8 +268,56 @@ class ProductionRuntimeImplementationBoundaryContract:
             "invocation_policy": self.invocation_policy,
             "rollout_gate": self.rollout_gate,
             "boundary_components": list(self.boundary_components),
+            "production_io_adapter_contract": self.production_io_adapter_contract,
+            "frozen_child_contracts": list(self.frozen_child_contracts),
             "open_implementation_items": list(self.open_implementation_items),
             "disallowed_shortcuts": list(self.disallowed_shortcuts),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionIOAdapterContract:
+    """Descriptor for the future production IO adapter boundary."""
+
+    surface: str = "production_io_adapter"
+    contract: str = PRODUCTION_IO_ADAPTER_CONTRACT
+    maturity: str = PRODUCTION_IO_ADAPTER_MATURITY
+    depends_on_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
+    runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
+    request_payload: str = "EngineRequest"
+    result_payload: str = "RunResult"
+    adapter_entrypoint: str = "not_implemented"
+    callable_entrypoint: str = "not_open"
+    invocation_policy: str = "descriptor_only_no_production_io"
+    rollout_gate: str = "not_ready"
+    input_channels: tuple[str, ...] = PRODUCTION_IO_ADAPTER_INPUT_CHANNELS
+    output_channels: tuple[str, ...] = PRODUCTION_IO_ADAPTER_OUTPUT_CHANNELS
+    determinism_requirements: tuple[str, ...] = PRODUCTION_IO_ADAPTER_DETERMINISM_REQUIREMENTS
+    open_items: tuple[str, ...] = PRODUCTION_IO_ADAPTER_OPEN_ITEMS
+    pre_rollout_allowed_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
+    blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
+    next_required_decision: str = "production_io_adapter_implementation_plan"
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "contract": self.contract,
+            "maturity": self.maturity,
+            "depends_on_contract": self.depends_on_contract,
+            "runtime_surface": self.runtime_surface,
+            "request_payload": self.request_payload,
+            "result_payload": self.result_payload,
+            "adapter_entrypoint": self.adapter_entrypoint,
+            "callable_entrypoint": self.callable_entrypoint,
+            "invocation_policy": self.invocation_policy,
+            "rollout_gate": self.rollout_gate,
+            "input_channels": list(self.input_channels),
+            "output_channels": list(self.output_channels),
+            "determinism_requirements": list(self.determinism_requirements),
+            "open_items": list(self.open_items),
+            "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
+            "blocked_callers": list(self.blocked_callers),
+            "next_required_decision": self.next_required_decision,
         }
 
 
@@ -328,6 +411,10 @@ def describe_production_runtime_implementation_boundary_contract(
     return ProductionRuntimeImplementationBoundaryContract()
 
 
+def describe_production_io_adapter_contract() -> ProductionIOAdapterContract:
+    return ProductionIOAdapterContract()
+
+
 def describe_production_runtime_consumer_ownership_contract() -> ProductionRuntimeConsumerOwnershipContract:
     return ProductionRuntimeConsumerOwnershipContract()
 
@@ -358,6 +445,12 @@ __all__ = [
     "DEFAULT_ENTRYPOINT_SURFACE",
     "MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE",
     "MAIN_PROJECT_RUNTIME_CHAIN_SURFACE",
+    "PRODUCTION_IO_ADAPTER_CONTRACT",
+    "PRODUCTION_IO_ADAPTER_DETERMINISM_REQUIREMENTS",
+    "PRODUCTION_IO_ADAPTER_INPUT_CHANNELS",
+    "PRODUCTION_IO_ADAPTER_MATURITY",
+    "PRODUCTION_IO_ADAPTER_OPEN_ITEMS",
+    "PRODUCTION_IO_ADAPTER_OUTPUT_CHANNELS",
     "PRODUCTION_RUNTIME_BLOCKED_CALLERS",
     "PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_CONTRACT",
     "PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_MATURITY",
@@ -377,12 +470,14 @@ __all__ = [
     "RUNTIME_ADAPTER_SURFACE",
     "RUNTIME_RESULT_COUNT_FIELDS",
     "WEB_SURFACE",
+    "ProductionIOAdapterContract",
     "ProductionRuntimeConsumerOwnershipContract",
     "ProductionRuntimeImplementationBoundaryContract",
     "ProductionRuntimeSurfaceContract",
     "RuntimeSurfaceContract",
     "RuntimeAdapterRequest",
     "RuntimeAdapterResult",
+    "describe_production_io_adapter_contract",
     "describe_production_runtime_consumer_ownership_contract",
     "describe_production_runtime_implementation_boundary_contract",
     "describe_production_runtime_surface_contract",

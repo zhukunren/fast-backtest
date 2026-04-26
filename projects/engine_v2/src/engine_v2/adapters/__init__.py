@@ -8,12 +8,14 @@ from engine_v2.adapters.shadow import (
     run_shadow_adapter,
 )
 from engine_v2.adapters.runtime import (
+    ProductionIOAdapterContract,
     ProductionRuntimeConsumerOwnershipContract,
     ProductionRuntimeImplementationBoundaryContract,
     ProductionRuntimeSurfaceContract,
     RuntimeSurfaceContract,
     RuntimeAdapterRequest,
     RuntimeAdapterResult,
+    describe_production_io_adapter_contract,
     describe_production_runtime_consumer_ownership_contract,
     describe_production_runtime_implementation_boundary_contract,
     describe_production_runtime_surface_contract,
@@ -22,6 +24,7 @@ from engine_v2.adapters.runtime import (
 )
 
 __all__ = [
+    "ProductionIOAdapterContract",
     "ProductionRuntimeConsumerOwnershipContract",
     "ProductionRuntimeImplementationBoundaryContract",
     "ProductionRuntimeSurfaceContract",
@@ -30,6 +33,7 @@ __all__ = [
     "RuntimeSurfaceContract",
     "ShadowAdapterRequest",
     "ShadowAdapterResult",
+    "describe_production_io_adapter_contract",
     "describe_production_runtime_consumer_ownership_contract",
     "describe_production_runtime_implementation_boundary_contract",
     "describe_production_runtime_surface_contract",

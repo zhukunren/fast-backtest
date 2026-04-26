@@ -137,6 +137,7 @@ def build_shadow_gate_assessment(
     expected_parity_case_count = int(summary.get("comparison_type_counts", {}).get("expected_parity", 0))
     intentional_divergence_case_count = int(summary.get("comparison_type_counts", {}).get("intentional_divergence", 0))
     from engine_v2.adapters.runtime import (
+        describe_production_io_adapter_contract,
         describe_production_runtime_consumer_ownership_contract,
         describe_production_runtime_implementation_boundary_contract,
         describe_production_runtime_surface_contract,
@@ -148,6 +149,8 @@ def build_shadow_gate_assessment(
     production_runtime_implementation_manifest = production_runtime_implementation_contract.to_manifest()
     production_runtime_consumer_ownership_contract = describe_production_runtime_consumer_ownership_contract()
     production_runtime_consumer_ownership_manifest = production_runtime_consumer_ownership_contract.to_manifest()
+    production_io_adapter_contract = describe_production_io_adapter_contract()
+    production_io_adapter_manifest = production_io_adapter_contract.to_manifest()
 
     replace_gate_blockers: list[dict[str, str]] = []
     if int(summary.get("unexpected_diff_total", 0)) != 0:
@@ -363,6 +366,8 @@ def build_shadow_gate_assessment(
                     "production_runtime_implementation_boundary_contract": (
                         production_runtime_implementation_contract.contract
                     ),
+                    "production_io_adapter_contract": production_io_adapter_contract.contract,
+                    "production_io_adapter_maturity": production_io_adapter_contract.maturity,
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract
                     ),
@@ -402,6 +407,7 @@ def build_shadow_gate_assessment(
                     "production_runtime_implementation_boundary_contract": (
                         production_runtime_implementation_contract.contract
                     ),
+                    "production_io_adapter_contract": production_io_adapter_contract.contract,
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract
                     ),
@@ -660,6 +666,15 @@ def build_shadow_gate_assessment(
                 evidence=production_runtime_consumer_ownership_manifest,
             ),
             _build_gate_check_item(
+                item_id="production_io_adapter_contract_frozen",
+                status="ready",
+                summary=(
+                    "Production IO adapter contract is frozen as a descriptor only; production source binding and "
+                    "result persistence remain unimplemented."
+                ),
+                evidence=production_io_adapter_manifest,
+            ),
+            _build_gate_check_item(
                 item_id="production_runtime_surfaces_closed",
                 status="blocked",
                 summary=(
@@ -676,6 +691,10 @@ def build_shadow_gate_assessment(
                     "production_runtime_implementation_boundary_contract": (
                         production_runtime_implementation_contract.contract
                     ),
+                    "production_io_adapter_contract": production_io_adapter_contract.contract,
+                    "production_io_adapter_maturity": production_io_adapter_contract.maturity,
+                    "production_io_adapter_entrypoint": production_io_adapter_contract.adapter_entrypoint,
+                    "production_io_adapter_open_items": list(production_io_adapter_contract.open_items),
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract
                     ),
