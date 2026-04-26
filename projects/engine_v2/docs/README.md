@@ -6,14 +6,15 @@
 
 1. `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 V2 gate、允许 / 禁止 surface、技术债判断。
 2. `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则。
-3. `ENGINE_V2_SHADOW_RUNNER_ARTIFACT_SPLIT_PLAN_2026-04-26.md` - 最新已完成 debt-stop 主线：无行为变更拆分 shadow runner / artifact surface，rollout 继续暂缓。
-4. `ENGINE_V2_SHADOW_REGISTRY_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow case registry。
-5. `ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow contract / selector。
-6. `ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 CLI gate assessment。
-7. `ENGINE_V2_STATUS_CLEANUP_TECH_DEBT_PLAN_2026-04-25.md` - 已完成维护主线：状态整理、临时产物清理、文档入口压缩。
-8. `ENGINE_V2_ADAPTER_GATE_LEDGER_CASH_ACCEPTANCE_PLAN_2026-04-25.md` - 最新已完成 gate 主线：`adapter_gate = ready`，保留 `ledger.cash` caveat。
-9. `ENGINE_V2_NON_FIXED_RUNTIME_ADAPTER_CONTRACT_PLAN_2026-04-25.md` - 已完成 runtime adapter contract 主线。
-10. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
+3. `ENGINE_V2_SHADOW_BRIDGE_DIFF_SPLIT_PLAN_2026-04-26.md` - 最新已完成 debt-stop 主线：无行为变更拆分 V1 bridge / diff builder，rollout 继续暂缓。
+4. `ENGINE_V2_SHADOW_RUNNER_ARTIFACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow runner / artifact surface。
+5. `ENGINE_V2_SHADOW_REGISTRY_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow case registry。
+6. `ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow contract / selector。
+7. `ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 CLI gate assessment。
+8. `ENGINE_V2_STATUS_CLEANUP_TECH_DEBT_PLAN_2026-04-25.md` - 已完成维护主线：状态整理、临时产物清理、文档入口压缩。
+9. `ENGINE_V2_ADAPTER_GATE_LEDGER_CASH_ACCEPTANCE_PLAN_2026-04-25.md` - 最新已完成 gate 主线：`adapter_gate = ready`，保留 `ledger.cash` caveat。
+10. `ENGINE_V2_NON_FIXED_RUNTIME_ADAPTER_CONTRACT_PLAN_2026-04-25.md` - 已完成 runtime adapter contract 主线。
+11. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
 
 ## 当前 Gate 快照
 
@@ -24,7 +25,7 @@
 - `rollout_gate = not_ready`
 - `global_expected_parity_contract = not_frozen`
 
-V2 当前只能作为 repo-local diagnostics 与 V2 内部 adapter-facing contract 使用；production runtime surface、default entrypoint cutover、主项目 CLI / web / AI 消费面仍关闭。本轮已拆分 `gate_assessment`、`shadow_contracts`、`shadow_case_registry` 与 `shadow_runner` 模块，不打开 rollout。
+V2 当前只能作为 repo-local diagnostics 与 V2 内部 adapter-facing contract 使用；production runtime surface、default entrypoint cutover、主项目 CLI / web / AI 消费面仍关闭。本轮已拆分 `gate_assessment`、`shadow_contracts`、`shadow_case_registry`、`shadow_runner`、`shadow_v1_bridge`、`shadow_diff` 与 `shadow_utils` 模块，不打开 rollout。
 
 ## 历史文档清理规则
 
@@ -37,7 +38,7 @@ V2 当前只能作为 repo-local diagnostics 与 V2 内部 adapter-facing contra
 从 `projects/engine_v2/` 执行：
 
 ```powershell
-python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/gate_assessment.py src/engine_v2/adapters/shadow_contracts.py src/engine_v2/adapters/shadow_case_registry.py src/engine_v2/adapters/shadow_runner.py src/engine_v2/adapters/shadow.py tests/test_cli_shadow.py
+python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/gate_assessment.py src/engine_v2/adapters/shadow_contracts.py src/engine_v2/adapters/shadow_case_registry.py src/engine_v2/adapters/shadow_runner.py src/engine_v2/adapters/shadow_v1_bridge.py src/engine_v2/adapters/shadow_diff.py src/engine_v2/adapters/shadow_utils.py src/engine_v2/adapters/shadow.py tests/test_cli_shadow.py
 python -m pytest tests/test_cli_shadow.py::test_shadow_suite_manifest_summarizes_coverage_contract -q
 python -m pytest tests -q
 $env:PYTHONPATH=(Resolve-Path 'src').Path
