@@ -129,6 +129,39 @@ PRODUCTION_CALENDAR_CORPORATE_ACTION_OPEN_ITEMS = (
     "adjustment_policy_not_implemented",
     "suspension_limit_status_policy_not_implemented",
 )
+PRODUCTION_BROKER_RULE_PROFILE_CONTRACT = "production_broker_rule_profile_contract"
+PRODUCTION_BROKER_RULE_PROFILE_MATURITY = "production_broker_rule_profile_contract_frozen_not_implemented"
+PRODUCTION_BROKER_RULE_PROFILE_INPUT_CHANNELS = (
+    "commission_fee_schedule_source",
+    "stamp_tax_schedule_source",
+    "margin_rate_source",
+    "short_borrow_rate_source",
+    "lot_size_tick_size_source",
+    "price_limit_rule_source",
+    "order_type_tif_policy_source",
+    "account_constraint_source",
+)
+PRODUCTION_BROKER_RULE_PROFILE_OUTPUT_SURFACES = (
+    "fee_tax_policy_surface",
+    "margin_requirement_surface",
+    "short_borrow_policy_surface",
+    "order_validation_rule_surface",
+    "lot_tick_rounding_surface",
+    "price_limit_rule_surface",
+    "forced_liquidation_policy_surface",
+)
+PRODUCTION_BROKER_RULE_PROFILE_DETERMINISM_REQUIREMENTS = (
+    "stable_rule_effective_date_ordering",
+    "explicit_rounding_policy",
+    "explicit_missing_rule_policy",
+    "trade_date_sorted_before_rule_application",
+)
+PRODUCTION_BROKER_RULE_PROFILE_OPEN_ITEMS = (
+    "broker_rule_provider_binding_not_implemented",
+    "fee_tax_schedule_validation_not_implemented",
+    "margin_short_borrow_policy_not_implemented",
+    "order_constraint_policy_not_implemented",
+)
 PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS = (
     "projects_engine_v2_contract_tests",
     "projects_engine_v2_shadow_manifest",
@@ -283,9 +316,11 @@ class ProductionRuntimeImplementationBoundaryContract:
     production_calendar_corporate_action_adapter_contract: str = (
         PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT
     )
+    production_broker_rule_profile_contract: str = PRODUCTION_BROKER_RULE_PROFILE_CONTRACT
     frozen_child_contracts: tuple[str, ...] = (
         PRODUCTION_IO_ADAPTER_CONTRACT,
         PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT,
+        PRODUCTION_BROKER_RULE_PROFILE_CONTRACT,
     )
     open_implementation_items: tuple[str, ...] = PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS
     disallowed_shortcuts: tuple[str, ...] = (
@@ -312,6 +347,7 @@ class ProductionRuntimeImplementationBoundaryContract:
             "production_calendar_corporate_action_adapter_contract": (
                 self.production_calendar_corporate_action_adapter_contract
             ),
+            "production_broker_rule_profile_contract": self.production_broker_rule_profile_contract,
             "frozen_child_contracts": list(self.frozen_child_contracts),
             "open_implementation_items": list(self.open_implementation_items),
             "disallowed_shortcuts": list(self.disallowed_shortcuts),
@@ -400,6 +436,48 @@ class ProductionCalendarCorporateActionAdapterContract:
             "rollout_gate": self.rollout_gate,
             "input_channels": list(self.input_channels),
             "normalized_output_surfaces": list(self.normalized_output_surfaces),
+            "determinism_requirements": list(self.determinism_requirements),
+            "open_items": list(self.open_items),
+            "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
+            "blocked_callers": list(self.blocked_callers),
+            "next_required_decision": self.next_required_decision,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionBrokerRuleProfileContract:
+    """Descriptor for the future production broker rule profile boundary."""
+
+    surface: str = "production_broker_rule_profile"
+    contract: str = PRODUCTION_BROKER_RULE_PROFILE_CONTRACT
+    maturity: str = PRODUCTION_BROKER_RULE_PROFILE_MATURITY
+    depends_on_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
+    runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
+    provider_entrypoint: str = "not_implemented"
+    callable_entrypoint: str = "not_open"
+    invocation_policy: str = "descriptor_only_no_broker_rule_provider"
+    rollout_gate: str = "not_ready"
+    input_channels: tuple[str, ...] = PRODUCTION_BROKER_RULE_PROFILE_INPUT_CHANNELS
+    normalized_rule_surfaces: tuple[str, ...] = PRODUCTION_BROKER_RULE_PROFILE_OUTPUT_SURFACES
+    determinism_requirements: tuple[str, ...] = PRODUCTION_BROKER_RULE_PROFILE_DETERMINISM_REQUIREMENTS
+    open_items: tuple[str, ...] = PRODUCTION_BROKER_RULE_PROFILE_OPEN_ITEMS
+    pre_rollout_allowed_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
+    blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
+    next_required_decision: str = "production_broker_rule_profile_implementation_plan"
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "contract": self.contract,
+            "maturity": self.maturity,
+            "depends_on_contract": self.depends_on_contract,
+            "runtime_surface": self.runtime_surface,
+            "provider_entrypoint": self.provider_entrypoint,
+            "callable_entrypoint": self.callable_entrypoint,
+            "invocation_policy": self.invocation_policy,
+            "rollout_gate": self.rollout_gate,
+            "input_channels": list(self.input_channels),
+            "normalized_rule_surfaces": list(self.normalized_rule_surfaces),
             "determinism_requirements": list(self.determinism_requirements),
             "open_items": list(self.open_items),
             "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
@@ -507,6 +585,10 @@ def describe_production_calendar_corporate_action_adapter_contract(
     return ProductionCalendarCorporateActionAdapterContract()
 
 
+def describe_production_broker_rule_profile_contract() -> ProductionBrokerRuleProfileContract:
+    return ProductionBrokerRuleProfileContract()
+
+
 def describe_production_runtime_consumer_ownership_contract() -> ProductionRuntimeConsumerOwnershipContract:
     return ProductionRuntimeConsumerOwnershipContract()
 
@@ -537,6 +619,12 @@ __all__ = [
     "DEFAULT_ENTRYPOINT_SURFACE",
     "MAIN_PROJECT_CLI_ENTRYPOINT_SURFACE",
     "MAIN_PROJECT_RUNTIME_CHAIN_SURFACE",
+    "PRODUCTION_BROKER_RULE_PROFILE_CONTRACT",
+    "PRODUCTION_BROKER_RULE_PROFILE_DETERMINISM_REQUIREMENTS",
+    "PRODUCTION_BROKER_RULE_PROFILE_INPUT_CHANNELS",
+    "PRODUCTION_BROKER_RULE_PROFILE_MATURITY",
+    "PRODUCTION_BROKER_RULE_PROFILE_OPEN_ITEMS",
+    "PRODUCTION_BROKER_RULE_PROFILE_OUTPUT_SURFACES",
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT",
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_MATURITY",
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_DETERMINISM_REQUIREMENTS",
@@ -568,6 +656,7 @@ __all__ = [
     "RUNTIME_ADAPTER_SURFACE",
     "RUNTIME_RESULT_COUNT_FIELDS",
     "WEB_SURFACE",
+    "ProductionBrokerRuleProfileContract",
     "ProductionCalendarCorporateActionAdapterContract",
     "ProductionIOAdapterContract",
     "ProductionRuntimeConsumerOwnershipContract",
@@ -576,6 +665,7 @@ __all__ = [
     "RuntimeSurfaceContract",
     "RuntimeAdapterRequest",
     "RuntimeAdapterResult",
+    "describe_production_broker_rule_profile_contract",
     "describe_production_calendar_corporate_action_adapter_contract",
     "describe_production_io_adapter_contract",
     "describe_production_runtime_consumer_ownership_contract",

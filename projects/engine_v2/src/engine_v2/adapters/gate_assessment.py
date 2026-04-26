@@ -137,6 +137,7 @@ def build_shadow_gate_assessment(
     expected_parity_case_count = int(summary.get("comparison_type_counts", {}).get("expected_parity", 0))
     intentional_divergence_case_count = int(summary.get("comparison_type_counts", {}).get("intentional_divergence", 0))
     from engine_v2.adapters.runtime import (
+        describe_production_broker_rule_profile_contract,
         describe_production_calendar_corporate_action_adapter_contract,
         describe_production_io_adapter_contract,
         describe_production_runtime_consumer_ownership_contract,
@@ -154,6 +155,8 @@ def build_shadow_gate_assessment(
     production_io_adapter_manifest = production_io_adapter_contract.to_manifest()
     production_calendar_corporate_action_contract = describe_production_calendar_corporate_action_adapter_contract()
     production_calendar_corporate_action_manifest = production_calendar_corporate_action_contract.to_manifest()
+    production_broker_rule_profile_contract = describe_production_broker_rule_profile_contract()
+    production_broker_rule_profile_manifest = production_broker_rule_profile_contract.to_manifest()
 
     replace_gate_blockers: list[dict[str, str]] = []
     if int(summary.get("unexpected_diff_total", 0)) != 0:
@@ -377,6 +380,8 @@ def build_shadow_gate_assessment(
                     "production_calendar_corporate_action_adapter_maturity": (
                         production_calendar_corporate_action_contract.maturity
                     ),
+                    "production_broker_rule_profile_contract": production_broker_rule_profile_contract.contract,
+                    "production_broker_rule_profile_maturity": production_broker_rule_profile_contract.maturity,
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract
                     ),
@@ -420,6 +425,7 @@ def build_shadow_gate_assessment(
                     "production_calendar_corporate_action_adapter_contract": (
                         production_calendar_corporate_action_contract.contract
                     ),
+                    "production_broker_rule_profile_contract": production_broker_rule_profile_contract.contract,
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract
                     ),
@@ -696,6 +702,15 @@ def build_shadow_gate_assessment(
                 evidence=production_calendar_corporate_action_manifest,
             ),
             _build_gate_check_item(
+                item_id="production_broker_rule_profile_contract_frozen",
+                status="ready",
+                summary=(
+                    "Production broker rule profile contract is frozen as a descriptor only; broker rule provider "
+                    "binding and policy validation remain unimplemented."
+                ),
+                evidence=production_broker_rule_profile_manifest,
+            ),
+            _build_gate_check_item(
                 item_id="production_runtime_surfaces_closed",
                 status="blocked",
                 summary=(
@@ -727,6 +742,14 @@ def build_shadow_gate_assessment(
                     ),
                     "production_calendar_corporate_action_adapter_open_items": list(
                         production_calendar_corporate_action_contract.open_items
+                    ),
+                    "production_broker_rule_profile_contract": production_broker_rule_profile_contract.contract,
+                    "production_broker_rule_profile_maturity": production_broker_rule_profile_contract.maturity,
+                    "production_broker_rule_profile_entrypoint": (
+                        production_broker_rule_profile_contract.provider_entrypoint
+                    ),
+                    "production_broker_rule_profile_open_items": list(
+                        production_broker_rule_profile_contract.open_items
                     ),
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract

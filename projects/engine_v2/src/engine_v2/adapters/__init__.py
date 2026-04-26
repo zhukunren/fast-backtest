@@ -8,6 +8,7 @@ from engine_v2.adapters.shadow import (
     run_shadow_adapter,
 )
 from engine_v2.adapters.runtime import (
+    ProductionBrokerRuleProfileContract,
     ProductionCalendarCorporateActionAdapterContract,
     ProductionIOAdapterContract,
     ProductionRuntimeConsumerOwnershipContract,
@@ -16,6 +17,7 @@ from engine_v2.adapters.runtime import (
     RuntimeSurfaceContract,
     RuntimeAdapterRequest,
     RuntimeAdapterResult,
+    describe_production_broker_rule_profile_contract,
     describe_production_calendar_corporate_action_adapter_contract,
     describe_production_io_adapter_contract,
     describe_production_runtime_consumer_ownership_contract,
@@ -26,6 +28,7 @@ from engine_v2.adapters.runtime import (
 )
 
 __all__ = [
+    "ProductionBrokerRuleProfileContract",
     "ProductionCalendarCorporateActionAdapterContract",
     "ProductionIOAdapterContract",
     "ProductionRuntimeConsumerOwnershipContract",
@@ -36,6 +39,7 @@ __all__ = [
     "RuntimeSurfaceContract",
     "ShadowAdapterRequest",
     "ShadowAdapterResult",
+    "describe_production_broker_rule_profile_contract",
     "describe_production_calendar_corporate_action_adapter_contract",
     "describe_production_io_adapter_contract",
     "describe_production_runtime_consumer_ownership_contract",

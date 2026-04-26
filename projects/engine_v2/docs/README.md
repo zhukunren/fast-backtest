@@ -6,20 +6,21 @@
 
 1. `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 V2 gate、允许 / 禁止 surface、技术债判断。
 2. `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则。
-3. `ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT_PLAN_2026-04-26.md` - 最新已完成有限孵化主线：production calendar / corporate action adapter descriptor；provider binding 仍未实现。
-4. `ENGINE_V2_PRODUCTION_IO_ADAPTER_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production IO adapter descriptor；production IO 仍未实现。
-5. `ENGINE_V2_PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_PLAN_2026-04-26.md` - 已完成有限孵化主线：production runtime implementation boundary 与 consumer ownership descriptor；rollout 仍关闭。
-6. `ENGINE_V2_PRODUCTION_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production runtime surface contract descriptor；rollout 仍关闭。
-7. `ENGINE_V2_INTERNAL_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：内部 runtime surface contract descriptor 与 rollout guardrail。
-8. `ENGINE_V2_SHADOW_BRIDGE_DIFF_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 V1 bridge / diff builder。
-9. `ENGINE_V2_SHADOW_RUNNER_ARTIFACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow runner / artifact surface。
-10. `ENGINE_V2_SHADOW_REGISTRY_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow case registry。
-11. `ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow contract / selector。
-12. `ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 CLI gate assessment。
-13. `ENGINE_V2_STATUS_CLEANUP_TECH_DEBT_PLAN_2026-04-25.md` - 已完成维护主线：状态整理、临时产物清理、文档入口压缩。
-14. `ENGINE_V2_ADAPTER_GATE_LEDGER_CASH_ACCEPTANCE_PLAN_2026-04-25.md` - 已完成 gate 主线：`adapter_gate = ready`，保留 `ledger.cash` caveat。
-15. `ENGINE_V2_NON_FIXED_RUNTIME_ADAPTER_CONTRACT_PLAN_2026-04-25.md` - 已完成 runtime adapter contract 主线。
-16. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
+3. `ENGINE_V2_PRODUCTION_BROKER_RULE_PROFILE_CONTRACT_PLAN_2026-04-26.md` - 最新已完成有限孵化主线：production broker rule profile descriptor；provider binding 仍未实现。
+4. `ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production calendar / corporate action adapter descriptor；provider binding 仍未实现。
+5. `ENGINE_V2_PRODUCTION_IO_ADAPTER_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production IO adapter descriptor；production IO 仍未实现。
+6. `ENGINE_V2_PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_PLAN_2026-04-26.md` - 已完成有限孵化主线：production runtime implementation boundary 与 consumer ownership descriptor；rollout 仍关闭。
+7. `ENGINE_V2_PRODUCTION_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production runtime surface contract descriptor；rollout 仍关闭。
+8. `ENGINE_V2_INTERNAL_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：内部 runtime surface contract descriptor 与 rollout guardrail。
+9. `ENGINE_V2_SHADOW_BRIDGE_DIFF_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 V1 bridge / diff builder。
+10. `ENGINE_V2_SHADOW_RUNNER_ARTIFACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow runner / artifact surface。
+11. `ENGINE_V2_SHADOW_REGISTRY_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow case registry。
+12. `ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 shadow contract / selector。
+13. `ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop 主线：无行为变更拆分 CLI gate assessment。
+14. `ENGINE_V2_STATUS_CLEANUP_TECH_DEBT_PLAN_2026-04-25.md` - 已完成维护主线：状态整理、临时产物清理、文档入口压缩。
+15. `ENGINE_V2_ADAPTER_GATE_LEDGER_CASH_ACCEPTANCE_PLAN_2026-04-25.md` - 已完成 gate 主线：`adapter_gate = ready`，保留 `ledger.cash` caveat。
+16. `ENGINE_V2_NON_FIXED_RUNTIME_ADAPTER_CONTRACT_PLAN_2026-04-25.md` - 已完成 runtime adapter contract 主线。
+17. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
 
 ## 当前 Gate 快照
 
@@ -30,7 +31,7 @@
 - `rollout_gate = not_ready`
 - `global_expected_parity_contract = not_frozen`
 
-V2 当前只能作为 repo-local diagnostics 与 V2 内部 adapter-facing contract 使用；production runtime callable entrypoint、default entrypoint cutover、主项目 CLI / web / AI 消费面仍关闭。当前有限孵化已新增 `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`、`ProductionRuntimeSurfaceContract` / `describe_production_runtime_surface_contract()`、`ProductionRuntimeImplementationBoundaryContract` / `describe_production_runtime_implementation_boundary_contract()`、`ProductionRuntimeConsumerOwnershipContract` / `describe_production_runtime_consumer_ownership_contract()`、`ProductionIOAdapterContract` / `describe_production_io_adapter_contract()` 与 `ProductionCalendarCorporateActionAdapterContract` / `describe_production_calendar_corporate_action_adapter_contract()`；production 相关合同仍只是 descriptor，`callable_entrypoint = not_open`、`adapter_entrypoint = not_implemented`，显式 production/default/Web/AI/main-project surface tag 仍被拒绝。
+V2 当前只能作为 repo-local diagnostics 与 V2 内部 adapter-facing contract 使用；production runtime callable entrypoint、default entrypoint cutover、主项目 CLI / web / AI 消费面仍关闭。当前有限孵化已新增 `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`、`ProductionRuntimeSurfaceContract` / `describe_production_runtime_surface_contract()`、`ProductionRuntimeImplementationBoundaryContract` / `describe_production_runtime_implementation_boundary_contract()`、`ProductionRuntimeConsumerOwnershipContract` / `describe_production_runtime_consumer_ownership_contract()`、`ProductionIOAdapterContract` / `describe_production_io_adapter_contract()`、`ProductionCalendarCorporateActionAdapterContract` / `describe_production_calendar_corporate_action_adapter_contract()` 与 `ProductionBrokerRuleProfileContract` / `describe_production_broker_rule_profile_contract()`；production 相关合同仍只是 descriptor，`callable_entrypoint = not_open`、provider / adapter entrypoint 仍 `not_implemented`，显式 production/default/Web/AI/main-project surface tag 仍被拒绝。
 
 ## 历史文档清理规则
 

@@ -6,6 +6,7 @@ import pytest
 from engine_v2 import EngineRequest, RunSpec
 from engine_v2.accounting import LongOnlyAccountingPolicy
 from engine_v2.adapters import (
+    ProductionBrokerRuleProfileContract,
     ProductionCalendarCorporateActionAdapterContract,
     ProductionIOAdapterContract,
     ProductionRuntimeConsumerOwnershipContract,
@@ -14,6 +15,7 @@ from engine_v2.adapters import (
     RuntimeAdapterRequest,
     RuntimeAdapterResult,
     RuntimeSurfaceContract,
+    describe_production_broker_rule_profile_contract,
     describe_production_calendar_corporate_action_adapter_contract,
     describe_production_io_adapter_contract,
     describe_production_runtime_consumer_ownership_contract,
@@ -201,9 +203,11 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert contract.production_calendar_corporate_action_adapter_contract == (
         "production_calendar_corporate_action_adapter_contract"
     )
+    assert contract.production_broker_rule_profile_contract == "production_broker_rule_profile_contract"
     assert contract.frozen_child_contracts == (
         "production_io_adapter_contract",
         "production_calendar_corporate_action_adapter_contract",
+        "production_broker_rule_profile_contract",
     )
     assert "production_io_adapter_not_implemented" in contract.open_implementation_items
     assert "trading_calendar_corporate_action_adapter_not_implemented" in contract.open_implementation_items
@@ -218,6 +222,7 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert manifest["production_calendar_corporate_action_adapter_contract"] == (
         "production_calendar_corporate_action_adapter_contract"
     )
+    assert manifest["production_broker_rule_profile_contract"] == "production_broker_rule_profile_contract"
     assert manifest["frozen_child_contracts"] == list(contract.frozen_child_contracts)
     assert manifest["open_implementation_items"] == list(contract.open_implementation_items)
     assert manifest["disallowed_shortcuts"] == list(contract.disallowed_shortcuts)
@@ -308,6 +313,51 @@ def test_production_calendar_corporate_action_adapter_contract_freezes_descripto
     assert manifest["next_required_decision"] == (
         "production_calendar_corporate_action_adapter_implementation_plan"
     )
+
+
+def test_production_broker_rule_profile_contract_freezes_descriptor() -> None:
+    contract = describe_production_broker_rule_profile_contract()
+
+    assert isinstance(contract, ProductionBrokerRuleProfileContract)
+    assert contract.surface == "production_broker_rule_profile"
+    assert contract.contract == "production_broker_rule_profile_contract"
+    assert contract.maturity == "production_broker_rule_profile_contract_frozen_not_implemented"
+    assert contract.depends_on_contract == "production_runtime_implementation_boundary_contract"
+    assert contract.runtime_surface == "production_runtime_surface"
+    assert contract.provider_entrypoint == "not_implemented"
+    assert contract.callable_entrypoint == "not_open"
+    assert contract.invocation_policy == "descriptor_only_no_broker_rule_provider"
+    assert contract.rollout_gate == "not_ready"
+    assert "commission_fee_schedule_source" in contract.input_channels
+    assert "stamp_tax_schedule_source" in contract.input_channels
+    assert "margin_rate_source" in contract.input_channels
+    assert "short_borrow_rate_source" in contract.input_channels
+    assert "lot_size_tick_size_source" in contract.input_channels
+    assert "order_type_tif_policy_source" in contract.input_channels
+    assert "fee_tax_policy_surface" in contract.normalized_rule_surfaces
+    assert "margin_requirement_surface" in contract.normalized_rule_surfaces
+    assert "short_borrow_policy_surface" in contract.normalized_rule_surfaces
+    assert "order_validation_rule_surface" in contract.normalized_rule_surfaces
+    assert "forced_liquidation_policy_surface" in contract.normalized_rule_surfaces
+    assert "stable_rule_effective_date_ordering" in contract.determinism_requirements
+    assert "explicit_rounding_policy" in contract.determinism_requirements
+    assert "trade_date_sorted_before_rule_application" in contract.determinism_requirements
+    assert "broker_rule_provider_binding_not_implemented" in contract.open_items
+    assert "fee_tax_schedule_validation_not_implemented" in contract.open_items
+    assert "margin_short_borrow_policy_not_implemented" in contract.open_items
+    assert "order_constraint_policy_not_implemented" in contract.open_items
+    assert "main_project_runtime_chain" in contract.blocked_callers
+
+    manifest = contract.to_manifest()
+    assert manifest["surface"] == "production_broker_rule_profile"
+    assert manifest["provider_entrypoint"] == "not_implemented"
+    assert manifest["callable_entrypoint"] == "not_open"
+    assert manifest["input_channels"] == list(contract.input_channels)
+    assert manifest["normalized_rule_surfaces"] == list(contract.normalized_rule_surfaces)
+    assert manifest["determinism_requirements"] == list(contract.determinism_requirements)
+    assert manifest["open_items"] == list(contract.open_items)
+    assert manifest["blocked_callers"] == list(contract.blocked_callers)
+    assert manifest["next_required_decision"] == "production_broker_rule_profile_implementation_plan"
 
 
 def test_production_runtime_consumer_ownership_contract_freezes_pre_rollout_policy() -> None:

@@ -1058,6 +1058,10 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_calendar_corporate_action_adapter_maturity": (
             "production_calendar_corporate_action_adapter_contract_frozen_not_implemented"
         ),
+        "production_broker_rule_profile_contract": "production_broker_rule_profile_contract",
+        "production_broker_rule_profile_maturity": (
+            "production_broker_rule_profile_contract_frozen_not_implemented"
+        ),
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
         "production_runtime_frozen_child_contracts": [
             "production_runtime_implementation_boundary_contract",
@@ -1103,6 +1107,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_calendar_corporate_action_adapter_contract": (
             "production_calendar_corporate_action_adapter_contract"
         ),
+        "production_broker_rule_profile_contract": "production_broker_rule_profile_contract",
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
         "default_entrypoint_surface": "not_frozen",
     }
@@ -1281,10 +1286,12 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_runtime_consumer_ownership_frozen",
         "production_io_adapter_contract_frozen",
         "production_calendar_corporate_action_adapter_contract_frozen",
+        "production_broker_rule_profile_contract_frozen",
         "production_runtime_surfaces_closed",
         "default_entrypoint_cutover_approved",
     ]
     assert [item["status"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
+        "ready",
         "ready",
         "ready",
         "ready",
@@ -1321,9 +1328,13 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_runtime_implementation_item["evidence"][
         "production_calendar_corporate_action_adapter_contract"
     ] == "production_calendar_corporate_action_adapter_contract"
+    assert production_runtime_implementation_item["evidence"]["production_broker_rule_profile_contract"] == (
+        "production_broker_rule_profile_contract"
+    )
     assert production_runtime_implementation_item["evidence"]["frozen_child_contracts"] == [
         "production_io_adapter_contract",
         "production_calendar_corporate_action_adapter_contract",
+        "production_broker_rule_profile_contract",
     ]
     assert "production_io_adapter_not_implemented" in (
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
@@ -1357,6 +1368,15 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_calendar_item["evidence"]["normalized_output_surfaces"]
     )
     assert "explicit_adjustment_policy" in production_calendar_item["evidence"]["determinism_requirements"]
+    production_broker_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][6]
+    assert production_broker_item["item_id"] == "production_broker_rule_profile_contract_frozen"
+    assert production_broker_item["evidence"]["surface"] == "production_broker_rule_profile"
+    assert production_broker_item["evidence"]["contract"] == "production_broker_rule_profile_contract"
+    assert production_broker_item["evidence"]["provider_entrypoint"] == "not_implemented"
+    assert production_broker_item["evidence"]["callable_entrypoint"] == "not_open"
+    assert "margin_rate_source" in production_broker_item["evidence"]["input_channels"]
+    assert "short_borrow_policy_surface" in production_broker_item["evidence"]["normalized_rule_surfaces"]
+    assert "explicit_rounding_policy" in production_broker_item["evidence"]["determinism_requirements"]
     assert manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert manifest["summary"]["cash_runtime_contract_counts"] == {
         "benign_parity": 3,
