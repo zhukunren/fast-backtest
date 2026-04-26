@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from engine_v2.adapters.cli import (
+from engine_v2.adapters.shadow_runner import (
     ENGINE_MODES,
     run_shadow_suite,
 )
