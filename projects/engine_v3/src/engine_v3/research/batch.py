@@ -87,6 +87,7 @@ def run_fixture_batch(
     benchmark_id: str,
     forward_return_field: str = "next_ret_1",
     request_id_prefix: str = "fixture_batch",
+    project_root=None,
 ) -> BatchResearchReport:
     compiler = TemplateCompilerPlaceholder()
     engine = FixtureResearchEngine()
@@ -110,7 +111,7 @@ def run_fixture_batch(
                 benchmark_id=benchmark_id,
                 metadata={"forward_return_field": forward_return_field},
             )
-            result = engine.run(request, dataset_catalog=dataset_catalog)
+            result = engine.run(request, dataset_catalog=dataset_catalog, project_root=project_root)
             results.append(
                 BatchResearchItem(
                     template_ref=template_ref,

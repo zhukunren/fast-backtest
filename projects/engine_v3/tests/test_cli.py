@@ -14,6 +14,31 @@ def _write_template(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=True), encoding="utf-8")
 
 
+def _write_cli_run_manifest(path: Path, *, dataset_manifest: Path, template_dir: Path, output_root: Path) -> None:
+    path.write_text(
+        json.dumps(
+            {
+                "version": "2026-04-26.v1",
+                "run_kind": "fixture_batch",
+                "workload_id": "w1_ashare_daily_topn_medium_research",
+                "benchmark_id": "fixture_batch_benchmark",
+                "dataset_manifest": str(dataset_manifest),
+                "dataset_id": "fixture_panel",
+                "template_dir": str(template_dir),
+                "request_id_prefix": "fixture_batch_manifest_cli",
+                "start_date": "20260102",
+                "end_date": "20260106",
+                "forward_return_field": "next_ret_1",
+                "top_n": 1,
+                "output_root": str(output_root),
+                "run_id": "manifest_cli_run_001",
+            },
+            ensure_ascii=True,
+        ),
+        encoding="utf-8",
+    )
+
+
 def test_cli_dry_run_workload_outputs_json(capsys) -> None:
     exit_code = main(
         [
@@ -322,3 +347,76 @@ def test_cli_run_fixture_batch_rejects_output_dir_and_output_root(tmp_path: Path
     captured = capsys.readouterr()
     assert exc_info.value.code == 2
     assert "--output-dir and --output-root cannot be used together" in captured.err
+
+
+def test_cli_preflight_fixture_batch_manifest_outputs_ready(tmp_path: Path, capsys) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    manifest_path = _write_dataset_manifest(tmp_path, fixture_path)
+    template_dir = tmp_path / "templates"
+    template_dir.mkdir()
+    _write_template(
+        template_dir / "alpha_top1.json",
+        {
+            "template_id": "top1_fixture",
+            "template_version": "2026-04-26.v1",
+            "strategy_id": "alpha_top1",
+            "universe_id": "fixture_universe",
+            "feature_fields": ["ret_5", "next_ret_1"],
+            "filter_expressions": ["ret_5 > 0"],
+            "score_expression": "ret_5",
+            "top_k": 1,
+        },
+    )
+    run_manifest = tmp_path / "run_manifest.json"
+    _write_cli_run_manifest(
+        run_manifest,
+        dataset_manifest=manifest_path,
+        template_dir=template_dir,
+        output_root=tmp_path / "runs",
+    )
+
+    exit_code = main(["preflight-fixture-batch-manifest", "--run-manifest", str(run_manifest)])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["ready"] is True
+    assert payload["template_count"] == 1
+    assert payload["manifest"]["workload_id"] == "w1_ashare_daily_topn_medium_research"
+
+
+def test_cli_run_fixture_batch_manifest_writes_run_record(tmp_path: Path, capsys) -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "research_fixture.csv"
+    manifest_path = _write_dataset_manifest(tmp_path, fixture_path)
+    template_dir = tmp_path / "templates"
+    output_root = tmp_path / "runs"
+    template_dir.mkdir()
+    _write_template(
+        template_dir / "alpha_top1.json",
+        {
+            "template_id": "top1_fixture",
+            "template_version": "2026-04-26.v1",
+            "strategy_id": "alpha_top1",
+            "universe_id": "fixture_universe",
+            "feature_fields": ["ret_5", "next_ret_1"],
+            "filter_expressions": ["ret_5 > 0"],
+            "score_expression": "ret_5",
+            "top_k": 1,
+        },
+    )
+    run_manifest = tmp_path / "run_manifest.json"
+    _write_cli_run_manifest(
+        run_manifest,
+        dataset_manifest=manifest_path,
+        template_dir=template_dir,
+        output_root=output_root,
+    )
+
+    exit_code = main(["run-fixture-batch-manifest", "--run-manifest", str(run_manifest)])
+    payload = json.loads(capsys.readouterr().out)
+
+    run_dir = output_root / "manifest_cli_run_001"
+    assert exit_code == 0
+    assert payload["run_record"]["run_id"] == "manifest_cli_run_001"
+    assert payload["run_record"]["metadata"]["workload_id"] == "w1_ashare_daily_topn_medium_research"
+    assert Path(payload["artifact_paths"]["run_record_json"]) == (run_dir / "run_record.json").resolve()
+    assert payload["preflight"]["ready"] is True

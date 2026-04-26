@@ -14,6 +14,10 @@ from engine_v3.data import DatasetCatalog, inspect_dataset_entry
 from engine_v3.research import (
     BatchTemplateInput,
     FixtureResearchEngine,
+    FixtureBatchRunManifest,
+    InvalidFixtureBatchRunManifestError,
+    execute_fixture_batch_run_manifest,
+    preflight_fixture_batch_run_manifest,
     run_fixture_batch,
     write_batch_report_artifacts,
     write_fixture_batch_run_record,
@@ -73,6 +77,20 @@ def _build_parser() -> argparse.ArgumentParser:
     run_fixture_batch_cmd.add_argument("--output-dir", default="")
     run_fixture_batch_cmd.add_argument("--output-root", default="")
     run_fixture_batch_cmd.add_argument("--run-id", default="")
+
+    preflight_manifest = subparsers.add_parser(
+        "preflight-fixture-batch-manifest",
+        help="Preflight a manifest-backed fixture batch run",
+    )
+    preflight_manifest.add_argument("--run-manifest", required=True)
+
+    run_manifest = subparsers.add_parser(
+        "run-fixture-batch-manifest",
+        help="Run a manifest-backed local fixture batch research job",
+    )
+    run_manifest.add_argument("--run-manifest", required=True)
+    run_manifest.add_argument("--output-root", default="")
+    run_manifest.add_argument("--run-id", default="")
 
     return parser
 
@@ -162,6 +180,27 @@ def main(argv: list[str] | None = None) -> int:
             payload["artifact_paths"] = {}
             payload["run_record"] = {}
         print(json.dumps(payload, ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "preflight-fixture-batch-manifest":
+        manifest = FixtureBatchRunManifest.from_path(args.run_manifest)
+        preflight = preflight_fixture_batch_run_manifest(manifest)
+        print(json.dumps(preflight.as_dict(), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "run-fixture-batch-manifest":
+        manifest = FixtureBatchRunManifest.from_path(args.run_manifest)
+        output_root = str(args.output_root).strip() or None
+        run_id = str(args.run_id).strip() or None
+        try:
+            result = execute_fixture_batch_run_manifest(
+                manifest,
+                output_root=output_root,
+                run_id=run_id,
+            )
+        except InvalidFixtureBatchRunManifestError as exc:
+            parser.error(str(exc))
+        print(json.dumps(result.as_dict(), ensure_ascii=True, indent=2))
         return 0
 
     parser.error(f"unsupported command: {args.command}")
