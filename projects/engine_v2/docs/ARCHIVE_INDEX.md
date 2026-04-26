@@ -10,6 +10,7 @@
 - `README.md` - V2 docs 简短入口。
 - `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 gate、surface、技术债判断。
 - `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 主线推进规则。
+- `ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production calendar / corporate action implementation plan descriptor；execution 仍 `not_executed`。
 - `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production IO implementation plan descriptor；execution 仍 `not_executed`。
 - `ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production rollout observability descriptor；pipeline 仍未实现。
 - `ENGINE_V2_PRODUCTION_BROKER_RULE_PROFILE_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production broker rule profile descriptor；provider binding 仍未实现。

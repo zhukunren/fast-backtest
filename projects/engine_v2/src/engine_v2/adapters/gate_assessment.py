@@ -139,6 +139,7 @@ def build_shadow_gate_assessment(
     from engine_v2.adapters.runtime import (
         describe_production_broker_rule_profile_contract,
         describe_production_calendar_corporate_action_adapter_contract,
+        describe_production_calendar_corporate_action_implementation_plan_contract,
         describe_production_io_adapter_contract,
         describe_production_io_implementation_plan_contract,
         describe_production_rollout_observability_contract,
@@ -159,6 +160,12 @@ def build_shadow_gate_assessment(
     production_io_implementation_plan_manifest = production_io_implementation_plan_contract.to_manifest()
     production_calendar_corporate_action_contract = describe_production_calendar_corporate_action_adapter_contract()
     production_calendar_corporate_action_manifest = production_calendar_corporate_action_contract.to_manifest()
+    production_calendar_corporate_action_implementation_plan_contract = (
+        describe_production_calendar_corporate_action_implementation_plan_contract()
+    )
+    production_calendar_corporate_action_implementation_plan_manifest = (
+        production_calendar_corporate_action_implementation_plan_contract.to_manifest()
+    )
     production_broker_rule_profile_contract = describe_production_broker_rule_profile_contract()
     production_broker_rule_profile_manifest = production_broker_rule_profile_contract.to_manifest()
     production_rollout_observability_contract = describe_production_rollout_observability_contract()
@@ -395,6 +402,15 @@ def build_shadow_gate_assessment(
                     "production_calendar_corporate_action_adapter_maturity": (
                         production_calendar_corporate_action_contract.maturity
                     ),
+                    "production_calendar_corporate_action_implementation_plan_contract": (
+                        production_calendar_corporate_action_implementation_plan_contract.contract
+                    ),
+                    "production_calendar_corporate_action_implementation_plan_maturity": (
+                        production_calendar_corporate_action_implementation_plan_contract.maturity
+                    ),
+                    "production_calendar_corporate_action_implementation_plan_status": (
+                        production_calendar_corporate_action_implementation_plan_contract.implementation_status
+                    ),
                     "production_broker_rule_profile_contract": production_broker_rule_profile_contract.contract,
                     "production_broker_rule_profile_maturity": production_broker_rule_profile_contract.maturity,
                     "production_rollout_observability_contract": production_rollout_observability_contract.contract,
@@ -444,6 +460,9 @@ def build_shadow_gate_assessment(
                     ),
                     "production_calendar_corporate_action_adapter_contract": (
                         production_calendar_corporate_action_contract.contract
+                    ),
+                    "production_calendar_corporate_action_implementation_plan_contract": (
+                        production_calendar_corporate_action_implementation_plan_contract.contract
                     ),
                     "production_broker_rule_profile_contract": production_broker_rule_profile_contract.contract,
                     "production_rollout_observability_contract": production_rollout_observability_contract.contract,
@@ -647,7 +666,7 @@ def build_shadow_gate_assessment(
                 reason_code="production_runtime_surfaces_unclosed",
                 summary=(
                     "The production runtime surface, implementation boundary, and consumer ownership descriptors "
-                    "are frozen, but production IO plan execution, calendar/rule-profile implementation, and "
+                    "are frozen, but production IO/calendar plan execution, rule-profile implementation, and "
                     "rollout approval remain open."
                 ),
             ),
@@ -732,6 +751,15 @@ def build_shadow_gate_assessment(
                 evidence=production_calendar_corporate_action_manifest,
             ),
             _build_gate_check_item(
+                item_id="production_calendar_corporate_action_implementation_plan_contract_frozen",
+                status="ready",
+                summary=(
+                    "Production calendar/corporate-action implementation plan contract is frozen as a descriptor "
+                    "only; implementation execution remains not executed and callable entrypoint stays closed."
+                ),
+                evidence=production_calendar_corporate_action_implementation_plan_manifest,
+            ),
+            _build_gate_check_item(
                 item_id="production_broker_rule_profile_contract_frozen",
                 status="ready",
                 summary=(
@@ -753,8 +781,8 @@ def build_shadow_gate_assessment(
                 item_id="production_runtime_surfaces_closed",
                 status="blocked",
                 summary=(
-                    "Broader production runtime surfaces remain closed until production IO plan execution, "
-                    "calendar/rule-profile implementation, consumer invocation approval, and rollout approval "
+                    "Broader production runtime surfaces remain closed until production IO/calendar plan "
+                    "execution, rule-profile implementation, consumer invocation approval, and rollout approval "
                     "are complete."
                 ),
                 evidence={
@@ -800,6 +828,24 @@ def build_shadow_gate_assessment(
                     ),
                     "production_calendar_corporate_action_adapter_open_items": list(
                         production_calendar_corporate_action_contract.open_items
+                    ),
+                    "production_calendar_corporate_action_implementation_plan_contract": (
+                        production_calendar_corporate_action_implementation_plan_contract.contract
+                    ),
+                    "production_calendar_corporate_action_implementation_plan_maturity": (
+                        production_calendar_corporate_action_implementation_plan_contract.maturity
+                    ),
+                    "production_calendar_corporate_action_implementation_plan_status": (
+                        production_calendar_corporate_action_implementation_plan_contract.implementation_status
+                    ),
+                    "production_calendar_corporate_action_implementation_plan_entrypoint": (
+                        production_calendar_corporate_action_implementation_plan_contract.implementation_entrypoint
+                    ),
+                    "production_calendar_corporate_action_implementation_plan_validation_gates": list(
+                        production_calendar_corporate_action_implementation_plan_contract.validation_gates
+                    ),
+                    "production_calendar_corporate_action_implementation_plan_required_work_items": list(
+                        production_calendar_corporate_action_implementation_plan_contract.required_work_items
                     ),
                     "production_broker_rule_profile_contract": production_broker_rule_profile_contract.contract,
                     "production_broker_rule_profile_maturity": production_broker_rule_profile_contract.maturity,

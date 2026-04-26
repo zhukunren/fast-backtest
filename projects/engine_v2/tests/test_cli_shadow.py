@@ -1063,6 +1063,13 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_calendar_corporate_action_adapter_maturity": (
             "production_calendar_corporate_action_adapter_contract_frozen_not_implemented"
         ),
+        "production_calendar_corporate_action_implementation_plan_contract": (
+            "production_calendar_corporate_action_implementation_plan_contract"
+        ),
+        "production_calendar_corporate_action_implementation_plan_maturity": (
+            "production_calendar_corporate_action_implementation_plan_contract_frozen_not_executed"
+        ),
+        "production_calendar_corporate_action_implementation_plan_status": "not_executed",
         "production_broker_rule_profile_contract": "production_broker_rule_profile_contract",
         "production_broker_rule_profile_maturity": (
             "production_broker_rule_profile_contract_frozen_not_implemented"
@@ -1116,6 +1123,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_io_implementation_plan_contract": "production_io_implementation_plan_contract",
         "production_calendar_corporate_action_adapter_contract": (
             "production_calendar_corporate_action_adapter_contract"
+        ),
+        "production_calendar_corporate_action_implementation_plan_contract": (
+            "production_calendar_corporate_action_implementation_plan_contract"
         ),
         "production_broker_rule_profile_contract": "production_broker_rule_profile_contract",
         "production_rollout_observability_contract": "production_rollout_observability_contract",
@@ -1298,12 +1308,14 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_io_adapter_contract_frozen",
         "production_io_implementation_plan_contract_frozen",
         "production_calendar_corporate_action_adapter_contract_frozen",
+        "production_calendar_corporate_action_implementation_plan_contract_frozen",
         "production_broker_rule_profile_contract_frozen",
         "production_rollout_observability_contract_frozen",
         "production_runtime_surfaces_closed",
         "default_entrypoint_cutover_approved",
     ]
     assert [item["status"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
+        "ready",
         "ready",
         "ready",
         "ready",
@@ -1346,6 +1358,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_runtime_implementation_item["evidence"][
         "production_calendar_corporate_action_adapter_contract"
     ] == "production_calendar_corporate_action_adapter_contract"
+    assert production_runtime_implementation_item["evidence"][
+        "production_calendar_corporate_action_implementation_plan_contract"
+    ] == "production_calendar_corporate_action_implementation_plan_contract"
     assert production_runtime_implementation_item["evidence"]["production_broker_rule_profile_contract"] == (
         "production_broker_rule_profile_contract"
     )
@@ -1356,6 +1371,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_io_adapter_contract",
         "production_io_implementation_plan_contract",
         "production_calendar_corporate_action_adapter_contract",
+        "production_calendar_corporate_action_implementation_plan_contract",
         "production_broker_rule_profile_contract",
         "production_rollout_observability_contract",
     ]
@@ -1363,6 +1379,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
     )
     assert "production_io_implementation_plan_not_executed" in (
+        production_runtime_implementation_item["evidence"]["open_implementation_items"]
+    )
+    assert "production_calendar_corporate_action_implementation_plan_not_executed" in (
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
     )
     production_runtime_ownership_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][3]
@@ -1408,6 +1427,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_calendar_item["evidence"]["contract"] == (
         "production_calendar_corporate_action_adapter_contract"
     )
+    assert production_calendar_item["evidence"]["implementation_plan_contract"] == (
+        "production_calendar_corporate_action_implementation_plan_contract"
+    )
     assert production_calendar_item["evidence"]["adapter_entrypoint"] == "not_implemented"
     assert production_calendar_item["evidence"]["callable_entrypoint"] == "not_open"
     assert "trading_calendar_source" in production_calendar_item["evidence"]["input_channels"]
@@ -1415,7 +1437,35 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_calendar_item["evidence"]["normalized_output_surfaces"]
     )
     assert "explicit_adjustment_policy" in production_calendar_item["evidence"]["determinism_requirements"]
-    production_broker_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][7]
+    production_calendar_plan_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][7]
+    assert production_calendar_plan_item["item_id"] == (
+        "production_calendar_corporate_action_implementation_plan_contract_frozen"
+    )
+    assert production_calendar_plan_item["evidence"]["surface"] == (
+        "production_calendar_corporate_action_implementation_plan"
+    )
+    assert production_calendar_plan_item["evidence"]["contract"] == (
+        "production_calendar_corporate_action_implementation_plan_contract"
+    )
+    assert production_calendar_plan_item["evidence"]["maturity"] == (
+        "production_calendar_corporate_action_implementation_plan_contract_frozen_not_executed"
+    )
+    assert production_calendar_plan_item["evidence"]["implementation_status"] == "not_executed"
+    assert production_calendar_plan_item["evidence"]["implementation_entrypoint"] == "not_implemented"
+    assert production_calendar_plan_item["evidence"]["callable_entrypoint"] == "not_open"
+    assert "calendar_provider_contract_binding_phase" in (
+        production_calendar_plan_item["evidence"]["implementation_phases"]
+    )
+    assert "bind_adjustment_factor_and_corporate_action_sources" in (
+        production_calendar_plan_item["evidence"]["required_work_items"]
+    )
+    assert "corporate_action_effective_date_order_snapshot_passes" in (
+        production_calendar_plan_item["evidence"]["validation_gates"]
+    )
+    assert "retain_last_known_adjustment_policy_reference" in (
+        production_calendar_plan_item["evidence"]["rollback_constraints"]
+    )
+    production_broker_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][8]
     assert production_broker_item["item_id"] == "production_broker_rule_profile_contract_frozen"
     assert production_broker_item["evidence"]["surface"] == "production_broker_rule_profile"
     assert production_broker_item["evidence"]["contract"] == "production_broker_rule_profile_contract"
@@ -1424,7 +1474,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert "margin_rate_source" in production_broker_item["evidence"]["input_channels"]
     assert "short_borrow_policy_surface" in production_broker_item["evidence"]["normalized_rule_surfaces"]
     assert "explicit_rounding_policy" in production_broker_item["evidence"]["determinism_requirements"]
-    production_observability_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][8]
+    production_observability_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][9]
     assert production_observability_item["item_id"] == "production_rollout_observability_contract_frozen"
     assert production_observability_item["evidence"]["surface"] == "production_rollout_observability"
     assert production_observability_item["evidence"]["contract"] == "production_rollout_observability_contract"
