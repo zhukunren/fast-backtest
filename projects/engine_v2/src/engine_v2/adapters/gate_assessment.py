@@ -144,6 +144,7 @@ def build_shadow_gate_assessment(
         describe_production_io_adapter_contract,
         describe_production_io_implementation_plan_contract,
         describe_production_rollout_observability_contract,
+        describe_production_rollout_observability_implementation_plan_contract,
         describe_production_runtime_consumer_ownership_contract,
         describe_production_runtime_implementation_boundary_contract,
         describe_production_runtime_surface_contract,
@@ -177,6 +178,12 @@ def build_shadow_gate_assessment(
     )
     production_rollout_observability_contract = describe_production_rollout_observability_contract()
     production_rollout_observability_manifest = production_rollout_observability_contract.to_manifest()
+    production_rollout_observability_implementation_plan_contract = (
+        describe_production_rollout_observability_implementation_plan_contract()
+    )
+    production_rollout_observability_implementation_plan_manifest = (
+        production_rollout_observability_implementation_plan_contract.to_manifest()
+    )
 
     replace_gate_blockers: list[dict[str, str]] = []
     if int(summary.get("unexpected_diff_total", 0)) != 0:
@@ -431,6 +438,15 @@ def build_shadow_gate_assessment(
                     ),
                     "production_rollout_observability_contract": production_rollout_observability_contract.contract,
                     "production_rollout_observability_maturity": production_rollout_observability_contract.maturity,
+                    "production_rollout_observability_implementation_plan_contract": (
+                        production_rollout_observability_implementation_plan_contract.contract
+                    ),
+                    "production_rollout_observability_implementation_plan_maturity": (
+                        production_rollout_observability_implementation_plan_contract.maturity
+                    ),
+                    "production_rollout_observability_implementation_plan_status": (
+                        production_rollout_observability_implementation_plan_contract.implementation_status
+                    ),
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract
                     ),
@@ -485,6 +501,9 @@ def build_shadow_gate_assessment(
                         production_broker_rule_profile_implementation_plan_contract.contract
                     ),
                     "production_rollout_observability_contract": production_rollout_observability_contract.contract,
+                    "production_rollout_observability_implementation_plan_contract": (
+                        production_rollout_observability_implementation_plan_contract.contract
+                    ),
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract
                     ),
@@ -685,8 +704,8 @@ def build_shadow_gate_assessment(
                 reason_code="production_runtime_surfaces_unclosed",
                 summary=(
                     "The production runtime surface, implementation boundary, and consumer ownership descriptors "
-                    "are frozen, but production IO/calendar/rule-profile plan execution and "
-                    "rollout approval remain open."
+                    "are frozen, but production IO/calendar/rule-profile/observability plan execution and rollout "
+                    "approval remain open."
                 ),
             ),
             _build_gate_blocker(
@@ -806,11 +825,20 @@ def build_shadow_gate_assessment(
                 evidence=production_rollout_observability_manifest,
             ),
             _build_gate_check_item(
+                item_id="production_rollout_observability_implementation_plan_contract_frozen",
+                status="ready",
+                summary=(
+                    "Production rollout observability implementation plan contract is frozen as a descriptor only; "
+                    "implementation execution remains not executed and callable entrypoint stays closed."
+                ),
+                evidence=production_rollout_observability_implementation_plan_manifest,
+            ),
+            _build_gate_check_item(
                 item_id="production_runtime_surfaces_closed",
                 status="blocked",
                 summary=(
-                    "Broader production runtime surfaces remain closed until production IO/calendar/rule-profile "
-                    "plan execution, consumer invocation approval, and rollout approval are complete."
+                    "Broader production runtime surfaces remain closed until production IO/calendar/rule-profile/"
+                    "observability plan execution, consumer invocation approval, and rollout approval are complete."
                 ),
                 evidence={
                     "replace_gate_status": replace_gate["status"],
@@ -907,6 +935,24 @@ def build_shadow_gate_assessment(
                     ),
                     "production_rollout_observability_open_items": list(
                         production_rollout_observability_contract.open_items
+                    ),
+                    "production_rollout_observability_implementation_plan_contract": (
+                        production_rollout_observability_implementation_plan_contract.contract
+                    ),
+                    "production_rollout_observability_implementation_plan_maturity": (
+                        production_rollout_observability_implementation_plan_contract.maturity
+                    ),
+                    "production_rollout_observability_implementation_plan_status": (
+                        production_rollout_observability_implementation_plan_contract.implementation_status
+                    ),
+                    "production_rollout_observability_implementation_plan_entrypoint": (
+                        production_rollout_observability_implementation_plan_contract.implementation_entrypoint
+                    ),
+                    "production_rollout_observability_implementation_plan_validation_gates": list(
+                        production_rollout_observability_implementation_plan_contract.validation_gates
+                    ),
+                    "production_rollout_observability_implementation_plan_required_work_items": list(
+                        production_rollout_observability_implementation_plan_contract.required_work_items
                     ),
                     "production_runtime_consumer_ownership_contract": (
                         production_runtime_consumer_ownership_contract.contract
