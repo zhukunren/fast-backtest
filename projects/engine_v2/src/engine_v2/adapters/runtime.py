@@ -62,6 +62,7 @@ PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS = (
     "production_io_implementation_execution_approval_not_granted",
     "trading_calendar_corporate_action_adapter_not_implemented",
     "production_calendar_corporate_action_implementation_plan_not_executed",
+    "production_calendar_corporate_action_implementation_execution_approval_not_granted",
     "broker_rule_profile_not_implemented",
     "production_broker_rule_profile_implementation_plan_not_executed",
     "rollout_observability_not_implemented",
@@ -263,6 +264,56 @@ PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_NON_GOALS = (
     "no_main_project_consumer_invocation",
     "no_default_entrypoint_cutover",
 )
+PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT = (
+    "production_calendar_corporate_action_implementation_execution_approval_contract"
+)
+PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_MATURITY = (
+    "production_calendar_corporate_action_implementation_execution_approval_contract_frozen_not_approved"
+)
+PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_PREREQUISITES = (
+    "production_calendar_corporate_action_implementation_plan_contract_frozen",
+    "adapter_gate_ready",
+    "calendar_provider_contract_inventory_defined",
+    "corporate_action_provider_contract_inventory_defined",
+    "adjustment_policy_fixture_scope_defined",
+    "trade_date_and_effective_date_ordering_reviewed",
+    "rollback_owner_and_calendar_snapshot_identified",
+)
+PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_EVIDENCE_REQUIREMENTS = (
+    "implementation_plan_manifest_snapshot",
+    "calendar_provider_contract_inventory",
+    "corporate_action_provider_contract_inventory",
+    "adjustment_policy_fixture_snapshot",
+    "trade_date_sorting_guardrail_review",
+    "corporate_action_effective_date_order_review",
+    "rollback_evidence_pack",
+)
+PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_VALIDATION_GATES = (
+    "offline_smoke_passes_without_db",
+    "calendar_schema_contract_tests_pass",
+    "trade_date_sorting_guardrails_verified",
+    "corporate_action_effective_date_order_snapshot_passes",
+    "adjustment_policy_fixture_snapshot_passes",
+    "approval_evidence_manifest_complete",
+    "no_vendor_secret_material_in_audit_artifacts",
+)
+PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_ROLLBACK_GUARDRAILS = (
+    "approval_does_not_open_default_entrypoint",
+    "approval_does_not_bind_real_calendar_or_corporate_action_providers",
+    "keep_v1_calendar_policy_until_cutover_approval",
+    "retain_last_known_calendar_snapshot_reference",
+    "retain_last_known_adjustment_policy_reference",
+    "require_explicit_rollback_owner_acknowledgement",
+)
+PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS = (
+    "no_execution_approval_granted",
+    "no_calendar_corporate_action_adapter_implementation",
+    "no_real_calendar_provider_binding",
+    "no_real_corporate_action_provider_binding",
+    "no_adjusted_price_cutover",
+    "no_main_project_consumer_invocation",
+    "no_default_entrypoint_cutover",
+)
 PRODUCTION_BROKER_RULE_PROFILE_CONTRACT = "production_broker_rule_profile_contract"
 PRODUCTION_BROKER_RULE_PROFILE_MATURITY = "production_broker_rule_profile_contract_frozen_not_implemented"
 PRODUCTION_BROKER_RULE_PROFILE_INPUT_CHANNELS = (
@@ -444,6 +495,7 @@ PRODUCTION_RUNTIME_REMAINING_BLOCKERS = (
     "production_io_implementation_execution_approval_not_granted",
     "trading_calendar_corporate_action_adapter_not_implemented",
     "production_calendar_corporate_action_implementation_plan_not_executed",
+    "production_calendar_corporate_action_implementation_execution_approval_not_granted",
     "broker_rule_profile_not_implemented",
     "production_broker_rule_profile_implementation_plan_not_executed",
     "global_expected_parity_scope_not_frozen",
@@ -592,6 +644,9 @@ class ProductionRuntimeImplementationBoundaryContract:
     production_calendar_corporate_action_implementation_plan_contract: str = (
         PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT
     )
+    production_calendar_corporate_action_implementation_execution_approval_contract: str = (
+        PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
+    )
     production_broker_rule_profile_contract: str = PRODUCTION_BROKER_RULE_PROFILE_CONTRACT
     production_broker_rule_profile_implementation_plan_contract: str = (
         PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT
@@ -606,6 +661,7 @@ class ProductionRuntimeImplementationBoundaryContract:
         PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
         PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT,
         PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT,
+        PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
         PRODUCTION_BROKER_RULE_PROFILE_CONTRACT,
         PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT,
         PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT,
@@ -642,6 +698,9 @@ class ProductionRuntimeImplementationBoundaryContract:
             ),
             "production_calendar_corporate_action_implementation_plan_contract": (
                 self.production_calendar_corporate_action_implementation_plan_contract
+            ),
+            "production_calendar_corporate_action_implementation_execution_approval_contract": (
+                self.production_calendar_corporate_action_implementation_execution_approval_contract
             ),
             "production_broker_rule_profile_contract": self.production_broker_rule_profile_contract,
             "production_broker_rule_profile_implementation_plan_contract": (
@@ -884,6 +943,9 @@ class ProductionCalendarCorporateActionImplementationPlanContract:
     depends_on_contract: str = PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT
     implementation_boundary_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
     adapter_contract: str = PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT
+    execution_approval_contract: str = (
+        PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
+    )
     runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
     implementation_status: str = "not_executed"
     implementation_entrypoint: str = "not_implemented"
@@ -916,6 +978,7 @@ class ProductionCalendarCorporateActionImplementationPlanContract:
             "depends_on_contract": self.depends_on_contract,
             "implementation_boundary_contract": self.implementation_boundary_contract,
             "adapter_contract": self.adapter_contract,
+            "execution_approval_contract": self.execution_approval_contract,
             "runtime_surface": self.runtime_surface,
             "implementation_status": self.implementation_status,
             "implementation_entrypoint": self.implementation_entrypoint,
@@ -926,6 +989,81 @@ class ProductionCalendarCorporateActionImplementationPlanContract:
             "required_work_items": list(self.required_work_items),
             "validation_gates": list(self.validation_gates),
             "rollback_constraints": list(self.rollback_constraints),
+            "non_goals": list(self.non_goals),
+            "open_items": list(self.open_items),
+            "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
+            "blocked_callers": list(self.blocked_callers),
+            "next_required_decision": self.next_required_decision,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionCalendarCorporateActionImplementationExecutionApprovalContract:
+    """Descriptor for approval evidence before calendar/corporate-action plan execution."""
+
+    surface: str = "production_calendar_corporate_action_implementation_execution_approval"
+    contract: str = PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
+    maturity: str = PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_MATURITY
+    depends_on_contract: str = PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT
+    implementation_boundary_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
+    adapter_contract: str = PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT
+    implementation_plan_contract: str = PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT
+    runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
+    approval_status: str = "not_approved"
+    execution_status: str = "not_started"
+    implementation_status: str = "not_executed"
+    implementation_entrypoint: str = "not_implemented"
+    callable_entrypoint: str = "not_open"
+    invocation_policy: str = "approval_descriptor_only_no_calendar_or_corporate_action_execution"
+    rollout_gate: str = "not_ready"
+    approval_prerequisites: tuple[str, ...] = (
+        PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_PREREQUISITES
+    )
+    evidence_requirements: tuple[str, ...] = (
+        PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_EVIDENCE_REQUIREMENTS
+    )
+    validation_gates: tuple[str, ...] = (
+        PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_VALIDATION_GATES
+    )
+    rollback_guardrails: tuple[str, ...] = (
+        PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_ROLLBACK_GUARDRAILS
+    )
+    non_goals: tuple[str, ...] = (
+        PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS
+    )
+    open_items: tuple[str, ...] = (
+        "production_calendar_corporate_action_implementation_execution_approval_not_granted",
+        "calendar_provider_binding_not_implemented",
+        "corporate_action_provider_binding_not_implemented",
+        "adjustment_policy_not_implemented",
+    )
+    pre_rollout_allowed_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
+    blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
+    next_required_decision: str = (
+        "production_calendar_corporate_action_implementation_execution_approval_grant"
+    )
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "contract": self.contract,
+            "maturity": self.maturity,
+            "depends_on_contract": self.depends_on_contract,
+            "implementation_boundary_contract": self.implementation_boundary_contract,
+            "adapter_contract": self.adapter_contract,
+            "implementation_plan_contract": self.implementation_plan_contract,
+            "runtime_surface": self.runtime_surface,
+            "approval_status": self.approval_status,
+            "execution_status": self.execution_status,
+            "implementation_status": self.implementation_status,
+            "implementation_entrypoint": self.implementation_entrypoint,
+            "callable_entrypoint": self.callable_entrypoint,
+            "invocation_policy": self.invocation_policy,
+            "rollout_gate": self.rollout_gate,
+            "approval_prerequisites": list(self.approval_prerequisites),
+            "evidence_requirements": list(self.evidence_requirements),
+            "validation_gates": list(self.validation_gates),
+            "rollback_guardrails": list(self.rollback_guardrails),
             "non_goals": list(self.non_goals),
             "open_items": list(self.open_items),
             "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
@@ -1251,6 +1389,11 @@ def describe_production_calendar_corporate_action_implementation_plan_contract(
     return ProductionCalendarCorporateActionImplementationPlanContract()
 
 
+def describe_production_calendar_corporate_action_implementation_execution_approval_contract(
+) -> ProductionCalendarCorporateActionImplementationExecutionApprovalContract:
+    return ProductionCalendarCorporateActionImplementationExecutionApprovalContract()
+
+
 def describe_production_broker_rule_profile_contract() -> ProductionBrokerRuleProfileContract:
     return ProductionBrokerRuleProfileContract()
 
@@ -1315,6 +1458,13 @@ __all__ = [
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT",
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_MATURITY",
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_DETERMINISM_REQUIREMENTS",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_EVIDENCE_REQUIREMENTS",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_MATURITY",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_PREREQUISITES",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_ROLLBACK_GUARDRAILS",
+    "PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_VALIDATION_GATES",
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT",
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_MATURITY",
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_NON_GOALS",
@@ -1381,6 +1531,7 @@ __all__ = [
     "ProductionBrokerRuleProfileContract",
     "ProductionBrokerRuleProfileImplementationPlanContract",
     "ProductionCalendarCorporateActionAdapterContract",
+    "ProductionCalendarCorporateActionImplementationExecutionApprovalContract",
     "ProductionCalendarCorporateActionImplementationPlanContract",
     "ProductionIOAdapterContract",
     "ProductionIOImplementationExecutionApprovalContract",
@@ -1396,6 +1547,7 @@ __all__ = [
     "describe_production_broker_rule_profile_contract",
     "describe_production_broker_rule_profile_implementation_plan_contract",
     "describe_production_calendar_corporate_action_adapter_contract",
+    "describe_production_calendar_corporate_action_implementation_execution_approval_contract",
     "describe_production_calendar_corporate_action_implementation_plan_contract",
     "describe_production_io_adapter_contract",
     "describe_production_io_implementation_execution_approval_contract",
