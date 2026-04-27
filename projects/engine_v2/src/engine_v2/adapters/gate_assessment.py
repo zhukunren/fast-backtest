@@ -136,7 +136,7 @@ def build_shadow_gate_assessment(
     baseline_parity_floor_case_count = max(0, replace_gate_contract_case_count - runtime_contract_case_count)
     expected_parity_case_count = int(summary.get("comparison_type_counts", {}).get("expected_parity", 0))
     intentional_divergence_case_count = int(summary.get("comparison_type_counts", {}).get("intentional_divergence", 0))
-    from engine_v2.adapters.runtime import (
+    from engine_v2.adapters.production_contracts import (
         describe_production_broker_rule_profile_contract,
         describe_production_broker_rule_profile_implementation_plan_contract,
         describe_production_calendar_corporate_action_adapter_contract,

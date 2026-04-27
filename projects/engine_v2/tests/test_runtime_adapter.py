@@ -38,6 +38,12 @@ from engine_v2.adapters import (
     describe_runtime_surface_contract,
     run_runtime_adapter,
 )
+from engine_v2.adapters.production_contracts import (
+    describe_production_runtime_surface_contract as describe_production_runtime_surface_contract_from_split,
+)
+from engine_v2.adapters.runtime import (
+    describe_production_runtime_surface_contract as describe_production_runtime_surface_contract_from_runtime,
+)
 from engine_v2.analytics import DefaultAnalyticsPolicy
 from engine_v2.data import MarketDataBundle, PricePanel, TradingCalendar
 from engine_v2.domain import ExecutionTiming, Frequency
@@ -107,6 +113,13 @@ def test_runtime_adapter_runs_non_fixed_engine_request() -> None:
     assert result.rejection_count == 0
     assert result.has_activity is True
     assert result.diagnostics["status"] == "ok"
+
+
+def test_production_descriptor_split_preserves_runtime_reexport() -> None:
+    split_contract = describe_production_runtime_surface_contract_from_split()
+    runtime_reexport_contract = describe_production_runtime_surface_contract_from_runtime()
+
+    assert split_contract.to_manifest() == runtime_reexport_contract.to_manifest()
 
 
 def test_runtime_surface_contract_freezes_internal_boundary() -> None:

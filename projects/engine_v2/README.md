@@ -5,6 +5,7 @@
 Current source of truth:
 
 - `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - current gate, allowed surfaces, blocked rollout surfaces, and debt-stop judgment.
+- `docs/ENGINE_V2_RUNTIME_PRODUCTION_DESCRIPTOR_SPLIT_PLAN_2026-04-27.md` - completed debt-stop round: no-behavior runtime production descriptor split; `runtime.py` remains a thin runtime adapter entrypoint with compatibility re-exports.
 - `docs/ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-04-27.md` - completed limited-incubation line: production calendar/corporate-action implementation execution approval descriptor; approval remains not approved.
 - `docs/ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-04-27.md` - completed limited-incubation line: production IO implementation execution approval descriptor; approval remains not approved.
 - `docs/ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-27.md` - completed limited-incubation line: production rollout observability implementation plan descriptor; execution remains not executed.
