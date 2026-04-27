@@ -62,6 +62,7 @@ PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS = (
     "trading_calendar_corporate_action_adapter_not_implemented",
     "production_calendar_corporate_action_implementation_plan_not_executed",
     "broker_rule_profile_not_implemented",
+    "production_broker_rule_profile_implementation_plan_not_executed",
     "rollout_observability_not_implemented",
 )
 PRODUCTION_IO_ADAPTER_CONTRACT = "production_io_adapter_contract"
@@ -249,6 +250,53 @@ PRODUCTION_BROKER_RULE_PROFILE_OPEN_ITEMS = (
     "margin_short_borrow_policy_not_implemented",
     "order_constraint_policy_not_implemented",
 )
+PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT = (
+    "production_broker_rule_profile_implementation_plan_contract"
+)
+PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_MATURITY = (
+    "production_broker_rule_profile_implementation_plan_contract_frozen_not_executed"
+)
+PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_PHASES = (
+    "broker_rule_provider_contract_binding_phase",
+    "fee_tax_schedule_validation_phase",
+    "margin_short_borrow_policy_phase",
+    "lot_tick_rounding_policy_phase",
+    "price_limit_order_constraint_phase",
+    "account_constraint_projection_phase",
+    "shadow_reconciliation_dry_run_phase",
+)
+PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_REQUIRED_WORK_ITEMS = (
+    "bind_fee_tax_margin_and_borrow_sources",
+    "bind_lot_tick_price_limit_and_order_policy_sources",
+    "bind_account_constraint_sources",
+    "define_broker_rule_validation",
+    "implement_rounding_and_missing_rule_policy",
+    "record_broker_rule_reconciliation_evidence",
+)
+PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_VALIDATION_GATES = (
+    "offline_smoke_passes_without_db",
+    "broker_rule_schema_contract_tests_pass",
+    "rule_effective_date_order_snapshot_passes",
+    "rounding_policy_fixture_snapshot_passes",
+    "trade_date_sorting_guardrails_verified",
+    "full_shadow_gate_contract_unchanged",
+    "rollback_evidence_dry_run_recorded",
+)
+PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_ROLLBACK_CONSTRAINTS = (
+    "do_not_open_default_entrypoint_before_rollout_approval",
+    "keep_v1_broker_rule_policy_until_cutover_approval",
+    "retain_last_known_broker_rule_snapshot_reference",
+    "retain_last_known_fee_tax_schedule_reference",
+    "redact_account_identifiers_before_audit_artifacts",
+)
+PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_NON_GOALS = (
+    "no_real_broker_rule_provider_binding",
+    "no_fee_tax_policy_cutover",
+    "no_margin_short_borrow_policy_cutover",
+    "no_account_constraint_cutover",
+    "no_main_project_consumer_invocation",
+    "no_default_entrypoint_cutover",
+)
 PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT = "production_rollout_observability_contract"
 PRODUCTION_ROLLOUT_OBSERVABILITY_MATURITY = "production_rollout_observability_contract_frozen_not_implemented"
 PRODUCTION_ROLLOUT_OBSERVABILITY_SIGNAL_CHANNELS = (
@@ -304,6 +352,7 @@ PRODUCTION_RUNTIME_REMAINING_BLOCKERS = (
     "trading_calendar_corporate_action_adapter_not_implemented",
     "production_calendar_corporate_action_implementation_plan_not_executed",
     "broker_rule_profile_not_implemented",
+    "production_broker_rule_profile_implementation_plan_not_executed",
     "global_expected_parity_scope_not_frozen",
     "main_project_consumer_invocation_not_approved",
     "rollout_gate_not_ready",
@@ -447,6 +496,9 @@ class ProductionRuntimeImplementationBoundaryContract:
         PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT
     )
     production_broker_rule_profile_contract: str = PRODUCTION_BROKER_RULE_PROFILE_CONTRACT
+    production_broker_rule_profile_implementation_plan_contract: str = (
+        PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT
+    )
     production_rollout_observability_contract: str = PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT
     frozen_child_contracts: tuple[str, ...] = (
         PRODUCTION_IO_ADAPTER_CONTRACT,
@@ -454,6 +506,7 @@ class ProductionRuntimeImplementationBoundaryContract:
         PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT,
         PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT,
         PRODUCTION_BROKER_RULE_PROFILE_CONTRACT,
+        PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT,
         PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT,
     )
     open_implementation_items: tuple[str, ...] = PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS
@@ -486,6 +539,9 @@ class ProductionRuntimeImplementationBoundaryContract:
                 self.production_calendar_corporate_action_implementation_plan_contract
             ),
             "production_broker_rule_profile_contract": self.production_broker_rule_profile_contract,
+            "production_broker_rule_profile_implementation_plan_contract": (
+                self.production_broker_rule_profile_implementation_plan_contract
+            ),
             "production_rollout_observability_contract": self.production_rollout_observability_contract,
             "frozen_child_contracts": list(self.frozen_child_contracts),
             "open_implementation_items": list(self.open_implementation_items),
@@ -707,6 +763,7 @@ class ProductionBrokerRuleProfileContract:
     contract: str = PRODUCTION_BROKER_RULE_PROFILE_CONTRACT
     maturity: str = PRODUCTION_BROKER_RULE_PROFILE_MATURITY
     depends_on_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
+    implementation_plan_contract: str = PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT
     runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
     provider_entrypoint: str = "not_implemented"
     callable_entrypoint: str = "not_open"
@@ -726,6 +783,7 @@ class ProductionBrokerRuleProfileContract:
             "contract": self.contract,
             "maturity": self.maturity,
             "depends_on_contract": self.depends_on_contract,
+            "implementation_plan_contract": self.implementation_plan_contract,
             "runtime_surface": self.runtime_surface,
             "provider_entrypoint": self.provider_entrypoint,
             "callable_entrypoint": self.callable_entrypoint,
@@ -734,6 +792,62 @@ class ProductionBrokerRuleProfileContract:
             "input_channels": list(self.input_channels),
             "normalized_rule_surfaces": list(self.normalized_rule_surfaces),
             "determinism_requirements": list(self.determinism_requirements),
+            "open_items": list(self.open_items),
+            "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
+            "blocked_callers": list(self.blocked_callers),
+            "next_required_decision": self.next_required_decision,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionBrokerRuleProfileImplementationPlanContract:
+    """Descriptor for the future production broker rule profile implementation plan."""
+
+    surface: str = "production_broker_rule_profile_implementation_plan"
+    contract: str = PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT
+    maturity: str = PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_MATURITY
+    depends_on_contract: str = PRODUCTION_BROKER_RULE_PROFILE_CONTRACT
+    implementation_boundary_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
+    adapter_contract: str = PRODUCTION_BROKER_RULE_PROFILE_CONTRACT
+    runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
+    implementation_status: str = "not_executed"
+    implementation_entrypoint: str = "not_implemented"
+    callable_entrypoint: str = "not_open"
+    invocation_policy: str = "plan_descriptor_only_no_broker_rule_provider"
+    rollout_gate: str = "not_ready"
+    implementation_phases: tuple[str, ...] = PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_PHASES
+    required_work_items: tuple[str, ...] = (
+        PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_REQUIRED_WORK_ITEMS
+    )
+    validation_gates: tuple[str, ...] = PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_VALIDATION_GATES
+    rollback_constraints: tuple[str, ...] = (
+        PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_ROLLBACK_CONSTRAINTS
+    )
+    non_goals: tuple[str, ...] = PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_NON_GOALS
+    open_items: tuple[str, ...] = PRODUCTION_BROKER_RULE_PROFILE_OPEN_ITEMS
+    pre_rollout_allowed_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
+    blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
+    next_required_decision: str = "production_broker_rule_profile_implementation_execution_approval"
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "contract": self.contract,
+            "maturity": self.maturity,
+            "depends_on_contract": self.depends_on_contract,
+            "implementation_boundary_contract": self.implementation_boundary_contract,
+            "adapter_contract": self.adapter_contract,
+            "runtime_surface": self.runtime_surface,
+            "implementation_status": self.implementation_status,
+            "implementation_entrypoint": self.implementation_entrypoint,
+            "callable_entrypoint": self.callable_entrypoint,
+            "invocation_policy": self.invocation_policy,
+            "rollout_gate": self.rollout_gate,
+            "implementation_phases": list(self.implementation_phases),
+            "required_work_items": list(self.required_work_items),
+            "validation_gates": list(self.validation_gates),
+            "rollback_constraints": list(self.rollback_constraints),
+            "non_goals": list(self.non_goals),
             "open_items": list(self.open_items),
             "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
             "blocked_callers": list(self.blocked_callers),
@@ -897,6 +1011,11 @@ def describe_production_broker_rule_profile_contract() -> ProductionBrokerRulePr
     return ProductionBrokerRuleProfileContract()
 
 
+def describe_production_broker_rule_profile_implementation_plan_contract(
+) -> ProductionBrokerRuleProfileImplementationPlanContract:
+    return ProductionBrokerRuleProfileImplementationPlanContract()
+
+
 def describe_production_rollout_observability_contract() -> ProductionRolloutObservabilityContract:
     return ProductionRolloutObservabilityContract()
 
@@ -934,6 +1053,13 @@ __all__ = [
     "PRODUCTION_BROKER_RULE_PROFILE_CONTRACT",
     "PRODUCTION_BROKER_RULE_PROFILE_DETERMINISM_REQUIREMENTS",
     "PRODUCTION_BROKER_RULE_PROFILE_INPUT_CHANNELS",
+    "PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT",
+    "PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_MATURITY",
+    "PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_NON_GOALS",
+    "PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_PHASES",
+    "PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_REQUIRED_WORK_ITEMS",
+    "PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_ROLLBACK_CONSTRAINTS",
+    "PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_VALIDATION_GATES",
     "PRODUCTION_BROKER_RULE_PROFILE_MATURITY",
     "PRODUCTION_BROKER_RULE_PROFILE_OPEN_ITEMS",
     "PRODUCTION_BROKER_RULE_PROFILE_OUTPUT_SURFACES",
@@ -990,6 +1116,7 @@ __all__ = [
     "RUNTIME_RESULT_COUNT_FIELDS",
     "WEB_SURFACE",
     "ProductionBrokerRuleProfileContract",
+    "ProductionBrokerRuleProfileImplementationPlanContract",
     "ProductionCalendarCorporateActionAdapterContract",
     "ProductionCalendarCorporateActionImplementationPlanContract",
     "ProductionIOAdapterContract",
@@ -1002,6 +1129,7 @@ __all__ = [
     "RuntimeAdapterRequest",
     "RuntimeAdapterResult",
     "describe_production_broker_rule_profile_contract",
+    "describe_production_broker_rule_profile_implementation_plan_contract",
     "describe_production_calendar_corporate_action_adapter_contract",
     "describe_production_calendar_corporate_action_implementation_plan_contract",
     "describe_production_io_adapter_contract",

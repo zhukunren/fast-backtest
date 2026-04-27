@@ -5,6 +5,7 @@
 Current source of truth:
 
 - `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - current gate, allowed surfaces, blocked rollout surfaces, and debt-stop judgment.
+- `docs/ENGINE_V2_PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` - completed limited-incubation line: production broker rule profile implementation plan descriptor; execution remains not executed.
 - `docs/ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` - completed limited-incubation line: production calendar/corporate-action implementation plan descriptor; execution remains not executed.
 - `docs/ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` - completed limited-incubation line: production IO implementation plan descriptor; execution remains not executed.
 - `docs/ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT_PLAN_2026-04-26.md` - completed limited-incubation line: production rollout observability descriptor; pipeline remains unimplemented.
@@ -35,13 +36,13 @@ As of 2026-04-25:
 
 V2 can be used as a repo-local diagnostics and V2-internal adapter-facing contract surface. It is still blocked for production runtime, default entrypoint cutover, and main-project consumers.
 
-Current move: limited V2 incubation has resumed only inside `projects/engine_v2/`. The internal runtime surface exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, and the future production surface now exposes descriptor-only contracts for the surface, implementation boundary, consumer ownership, production IO adapter, production IO implementation plan, calendar/corporate-action adapter, calendar/corporate-action implementation plan, broker rule profile, and rollout observability. The callable production entrypoint remains `not_open`, the production IO and calendar/corporate-action implementation plans remain `not_executed`, production providers and pipelines remain `not_implemented`, and explicit production/default/Web/AI/main-project surface tags are still rejected until rollout opens.
+Current move: limited V2 incubation has resumed only inside `projects/engine_v2/`. The internal runtime surface exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, and the future production surface now exposes descriptor-only contracts for the surface, implementation boundary, consumer ownership, production IO adapter, production IO implementation plan, calendar/corporate-action adapter, calendar/corporate-action implementation plan, broker rule profile, broker rule profile implementation plan, and rollout observability. The callable production entrypoint remains `not_open`, the production IO, calendar/corporate-action, and broker rule profile implementation plans remain `not_executed`, production providers and pipelines remain `not_implemented`, and explicit production/default/Web/AI/main-project surface tags are still rejected until rollout opens.
 
 ## Allowed Surfaces
 
 - Repo-local shadow CLI: `python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir <temp-dir>`
 - V2 internal Python shadow adapter: `ShadowAdapterRequest` / `ShadowAdapterResult` / `run_shadow_adapter`
-- V2 internal runtime adapter and descriptors: `RuntimeAdapterRequest` / `RuntimeAdapterResult` / `RuntimeSurfaceContract` / `ProductionRuntimeSurfaceContract` / `ProductionRuntimeImplementationBoundaryContract` / `ProductionRuntimeConsumerOwnershipContract` / `ProductionIOAdapterContract` / `ProductionIOImplementationPlanContract` / `ProductionCalendarCorporateActionAdapterContract` / `ProductionCalendarCorporateActionImplementationPlanContract` / `ProductionBrokerRuleProfileContract` / `ProductionRolloutObservabilityContract` / `describe_runtime_surface_contract` / `describe_production_runtime_surface_contract` / `describe_production_runtime_implementation_boundary_contract` / `describe_production_runtime_consumer_ownership_contract` / `describe_production_io_adapter_contract` / `describe_production_io_implementation_plan_contract` / `describe_production_calendar_corporate_action_adapter_contract` / `describe_production_calendar_corporate_action_implementation_plan_contract` / `describe_production_broker_rule_profile_contract` / `describe_production_rollout_observability_contract` / `run_runtime_adapter`
+- V2 internal runtime adapter and descriptors: `RuntimeAdapterRequest` / `RuntimeAdapterResult` / `RuntimeSurfaceContract` / `ProductionRuntimeSurfaceContract` / `ProductionRuntimeImplementationBoundaryContract` / `ProductionRuntimeConsumerOwnershipContract` / `ProductionIOAdapterContract` / `ProductionIOImplementationPlanContract` / `ProductionCalendarCorporateActionAdapterContract` / `ProductionCalendarCorporateActionImplementationPlanContract` / `ProductionBrokerRuleProfileContract` / `ProductionBrokerRuleProfileImplementationPlanContract` / `ProductionRolloutObservabilityContract` / `describe_runtime_surface_contract` / `describe_production_runtime_surface_contract` / `describe_production_runtime_implementation_boundary_contract` / `describe_production_runtime_consumer_ownership_contract` / `describe_production_io_adapter_contract` / `describe_production_io_implementation_plan_contract` / `describe_production_calendar_corporate_action_adapter_contract` / `describe_production_calendar_corporate_action_implementation_plan_contract` / `describe_production_broker_rule_profile_contract` / `describe_production_broker_rule_profile_implementation_plan_contract` / `describe_production_rollout_observability_contract` / `run_runtime_adapter`
 - Repo-local tests and manifests under `projects/engine_v2/`
 
 Blocked until rollout gate opens:
@@ -49,7 +50,7 @@ Blocked until rollout gate opens:
 - Callable / implemented production runtime entrypoint and main project production runtime chain
 - Executed production IO implementation plan, implemented production IO adapter, or direct production source binding
 - Executed production calendar/corporate-action implementation plan, implemented adapter, or direct provider binding
-- Implemented broker rule profile provider or direct broker-rule binding
+- Executed broker rule profile implementation plan, implemented provider, or direct broker-rule binding
 - Implemented rollout observability pipeline or direct monitoring / rollback binding
 - Default engine entrypoint cutover
 - Web / AI / production consumer integration
