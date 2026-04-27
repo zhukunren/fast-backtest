@@ -1,7 +1,7 @@
 # Engine V2 historical docs index
 
 **文档状态**: active index
-**更新日期**: 2026-04-26
+**更新日期**: 2026-04-27
 
 本文件用于清理 `docs/README.md` 的历史流水账入口。历史计划文档保留为审计链路，不再代表当前 V2 状态；当前事实以 `ENGINE_V2_CURRENT_STATUS_2026-04-25.md`、manifest contract 与测试断言为准。
 
@@ -10,6 +10,7 @@
 - `README.md` - V2 docs 简短入口。
 - `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 gate、surface、技术债判断。
 - `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 主线推进规则。
+- `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-04-27.md` - 已完成有限孵化主线：production IO implementation execution approval descriptor；approval 仍 `not_approved`。
 - `ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-27.md` - 已完成有限孵化主线：production rollout observability implementation plan descriptor；execution 仍 `not_executed`。
 - `ENGINE_V2_PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production broker rule profile implementation plan descriptor；execution 仍 `not_executed`。
 - `ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production calendar / corporate action implementation plan descriptor；execution 仍 `not_executed`。
