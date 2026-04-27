@@ -6,6 +6,15 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from engine_v2.adapters.gate_production_evidence import (
+    build_adapter_boundary_production_evidence,
+    build_adapter_boundary_required_next_surface_evidence,
+    build_production_gate_contracts,
+    build_production_rollout_readiness_items,
+    build_production_runtime_surface_lift_matrix_entry,
+    build_runtime_adapter_production_evidence,
+)
+
 
 def _to_jsonable(value: Any) -> Any:
     if is_dataclass(value) and not isinstance(value, type):
@@ -136,68 +145,7 @@ def build_shadow_gate_assessment(
     baseline_parity_floor_case_count = max(0, replace_gate_contract_case_count - runtime_contract_case_count)
     expected_parity_case_count = int(summary.get("comparison_type_counts", {}).get("expected_parity", 0))
     intentional_divergence_case_count = int(summary.get("comparison_type_counts", {}).get("intentional_divergence", 0))
-    from engine_v2.adapters.production_contracts import (
-        describe_production_broker_rule_profile_contract,
-        describe_production_broker_rule_profile_implementation_plan_contract,
-        describe_production_calendar_corporate_action_adapter_contract,
-        describe_production_calendar_corporate_action_implementation_execution_approval_contract,
-        describe_production_calendar_corporate_action_implementation_plan_contract,
-        describe_production_io_adapter_contract,
-        describe_production_io_implementation_execution_approval_contract,
-        describe_production_io_implementation_plan_contract,
-        describe_production_rollout_observability_contract,
-        describe_production_rollout_observability_implementation_plan_contract,
-        describe_production_runtime_consumer_ownership_contract,
-        describe_production_runtime_implementation_boundary_contract,
-        describe_production_runtime_surface_contract,
-    )
-
-    production_runtime_contract = describe_production_runtime_surface_contract()
-    production_runtime_contract_manifest = production_runtime_contract.to_manifest()
-    production_runtime_implementation_contract = describe_production_runtime_implementation_boundary_contract()
-    production_runtime_implementation_manifest = production_runtime_implementation_contract.to_manifest()
-    production_runtime_consumer_ownership_contract = describe_production_runtime_consumer_ownership_contract()
-    production_runtime_consumer_ownership_manifest = production_runtime_consumer_ownership_contract.to_manifest()
-    production_io_adapter_contract = describe_production_io_adapter_contract()
-    production_io_adapter_manifest = production_io_adapter_contract.to_manifest()
-    production_io_implementation_plan_contract = describe_production_io_implementation_plan_contract()
-    production_io_implementation_plan_manifest = production_io_implementation_plan_contract.to_manifest()
-    production_io_implementation_execution_approval_contract = (
-        describe_production_io_implementation_execution_approval_contract()
-    )
-    production_io_implementation_execution_approval_manifest = (
-        production_io_implementation_execution_approval_contract.to_manifest()
-    )
-    production_calendar_corporate_action_contract = describe_production_calendar_corporate_action_adapter_contract()
-    production_calendar_corporate_action_manifest = production_calendar_corporate_action_contract.to_manifest()
-    production_calendar_corporate_action_implementation_plan_contract = (
-        describe_production_calendar_corporate_action_implementation_plan_contract()
-    )
-    production_calendar_corporate_action_implementation_plan_manifest = (
-        production_calendar_corporate_action_implementation_plan_contract.to_manifest()
-    )
-    production_calendar_corporate_action_implementation_execution_approval_contract = (
-        describe_production_calendar_corporate_action_implementation_execution_approval_contract()
-    )
-    production_calendar_corporate_action_implementation_execution_approval_manifest = (
-        production_calendar_corporate_action_implementation_execution_approval_contract.to_manifest()
-    )
-    production_broker_rule_profile_contract = describe_production_broker_rule_profile_contract()
-    production_broker_rule_profile_manifest = production_broker_rule_profile_contract.to_manifest()
-    production_broker_rule_profile_implementation_plan_contract = (
-        describe_production_broker_rule_profile_implementation_plan_contract()
-    )
-    production_broker_rule_profile_implementation_plan_manifest = (
-        production_broker_rule_profile_implementation_plan_contract.to_manifest()
-    )
-    production_rollout_observability_contract = describe_production_rollout_observability_contract()
-    production_rollout_observability_manifest = production_rollout_observability_contract.to_manifest()
-    production_rollout_observability_implementation_plan_contract = (
-        describe_production_rollout_observability_implementation_plan_contract()
-    )
-    production_rollout_observability_implementation_plan_manifest = (
-        production_rollout_observability_implementation_plan_contract.to_manifest()
-    )
+    production_contracts = build_production_gate_contracts()
 
     replace_gate_blockers: list[dict[str, str]] = []
     if int(summary.get("unexpected_diff_total", 0)) != 0:
@@ -381,20 +329,14 @@ def build_shadow_gate_assessment(
                             "request_object": "RuntimeAdapterRequest",
                             "result_object": "RuntimeAdapterResult",
                         },
-                        {
-                            "surface": "production_runtime_surface",
-                            "status": "contract_frozen_rollout_blocked",
-                            "contract": production_runtime_contract.contract,
-                            "maturity": production_runtime_contract.maturity,
-                            "callable_entrypoint": production_runtime_contract.callable_entrypoint,
-                        },
+                        build_production_runtime_surface_lift_matrix_entry(production_contracts),
                         {
                             "surface": "default_entrypoint_surface",
                             "status": "blocked",
                             "required_contract": "default_entrypoint_cutover_decision",
                         },
                     ],
-                    "required_next_surface": production_runtime_contract.next_required_decision,
+                    **build_adapter_boundary_required_next_surface_evidence(production_contracts),
                     "lift_decision_status": "non_fixed_runtime_surface_lifted",
                     "full_suite_selector": "all",
                     "replace_gate_selector": "replace_gate_contract",
@@ -406,84 +348,7 @@ def build_shadow_gate_assessment(
                     "expected_parity_case_count": expected_parity_case_count,
                     "intentional_divergence_case_count": intentional_divergence_case_count,
                     "non_fixed_input_space": "v2_internal_runtime_adapter_frozen",
-                    "production_runtime_surface": production_runtime_contract.production_runtime_surface,
-                    "production_runtime_surface_contract": production_runtime_contract.contract,
-                    "production_runtime_surface_maturity": production_runtime_contract.maturity,
-                    "production_runtime_callable_entrypoint": production_runtime_contract.callable_entrypoint,
-                    "production_runtime_implementation_boundary_contract": (
-                        production_runtime_implementation_contract.contract
-                    ),
-                    "production_io_adapter_contract": production_io_adapter_contract.contract,
-                    "production_io_adapter_maturity": production_io_adapter_contract.maturity,
-                    "production_io_implementation_plan_contract": (
-                        production_io_implementation_plan_contract.contract
-                    ),
-                    "production_io_implementation_plan_maturity": (
-                        production_io_implementation_plan_contract.maturity
-                    ),
-                    "production_io_implementation_plan_status": (
-                        production_io_implementation_plan_contract.implementation_status
-                    ),
-                    "production_io_implementation_execution_approval_contract": (
-                        production_io_implementation_execution_approval_contract.contract
-                    ),
-                    "production_io_implementation_execution_approval_maturity": (
-                        production_io_implementation_execution_approval_contract.maturity
-                    ),
-                    "production_io_implementation_execution_approval_status": (
-                        production_io_implementation_execution_approval_contract.approval_status
-                    ),
-                    "production_calendar_corporate_action_adapter_contract": (
-                        production_calendar_corporate_action_contract.contract
-                    ),
-                    "production_calendar_corporate_action_adapter_maturity": (
-                        production_calendar_corporate_action_contract.maturity
-                    ),
-                    "production_calendar_corporate_action_implementation_plan_contract": (
-                        production_calendar_corporate_action_implementation_plan_contract.contract
-                    ),
-                    "production_calendar_corporate_action_implementation_plan_maturity": (
-                        production_calendar_corporate_action_implementation_plan_contract.maturity
-                    ),
-                    "production_calendar_corporate_action_implementation_plan_status": (
-                        production_calendar_corporate_action_implementation_plan_contract.implementation_status
-                    ),
-                    "production_calendar_corporate_action_implementation_execution_approval_contract": (
-                        production_calendar_corporate_action_implementation_execution_approval_contract.contract
-                    ),
-                    "production_calendar_corporate_action_implementation_execution_approval_maturity": (
-                        production_calendar_corporate_action_implementation_execution_approval_contract.maturity
-                    ),
-                    "production_calendar_corporate_action_implementation_execution_approval_status": (
-                        production_calendar_corporate_action_implementation_execution_approval_contract.approval_status
-                    ),
-                    "production_broker_rule_profile_contract": production_broker_rule_profile_contract.contract,
-                    "production_broker_rule_profile_maturity": production_broker_rule_profile_contract.maturity,
-                    "production_broker_rule_profile_implementation_plan_contract": (
-                        production_broker_rule_profile_implementation_plan_contract.contract
-                    ),
-                    "production_broker_rule_profile_implementation_plan_maturity": (
-                        production_broker_rule_profile_implementation_plan_contract.maturity
-                    ),
-                    "production_broker_rule_profile_implementation_plan_status": (
-                        production_broker_rule_profile_implementation_plan_contract.implementation_status
-                    ),
-                    "production_rollout_observability_contract": production_rollout_observability_contract.contract,
-                    "production_rollout_observability_maturity": production_rollout_observability_contract.maturity,
-                    "production_rollout_observability_implementation_plan_contract": (
-                        production_rollout_observability_implementation_plan_contract.contract
-                    ),
-                    "production_rollout_observability_implementation_plan_maturity": (
-                        production_rollout_observability_implementation_plan_contract.maturity
-                    ),
-                    "production_rollout_observability_implementation_plan_status": (
-                        production_rollout_observability_implementation_plan_contract.implementation_status
-                    ),
-                    "production_runtime_consumer_ownership_contract": (
-                        production_runtime_consumer_ownership_contract.contract
-                    ),
-                    "production_runtime_frozen_child_contracts": list(production_runtime_contract.frozen_child_contracts),
-                    "production_runtime_required_boundaries": list(production_runtime_contract.required_boundaries),
+                    **build_adapter_boundary_production_evidence(production_contracts),
                     "default_entrypoint_surface": "not_frozen",
                 },
             ),
@@ -513,38 +378,7 @@ def build_shadow_gate_assessment(
                         "rejection_count",
                     ],
                     "diagnostics_surface": "RuntimeAdapterResult.diagnostics",
-                    "production_runtime_surface": production_runtime_contract.production_runtime_surface,
-                    "production_runtime_surface_contract": production_runtime_contract.contract,
-                    "production_runtime_implementation_boundary_contract": (
-                        production_runtime_implementation_contract.contract
-                    ),
-                    "production_io_adapter_contract": production_io_adapter_contract.contract,
-                    "production_io_implementation_plan_contract": (
-                        production_io_implementation_plan_contract.contract
-                    ),
-                    "production_io_implementation_execution_approval_contract": (
-                        production_io_implementation_execution_approval_contract.contract
-                    ),
-                    "production_calendar_corporate_action_adapter_contract": (
-                        production_calendar_corporate_action_contract.contract
-                    ),
-                    "production_calendar_corporate_action_implementation_plan_contract": (
-                        production_calendar_corporate_action_implementation_plan_contract.contract
-                    ),
-                    "production_calendar_corporate_action_implementation_execution_approval_contract": (
-                        production_calendar_corporate_action_implementation_execution_approval_contract.contract
-                    ),
-                    "production_broker_rule_profile_contract": production_broker_rule_profile_contract.contract,
-                    "production_broker_rule_profile_implementation_plan_contract": (
-                        production_broker_rule_profile_implementation_plan_contract.contract
-                    ),
-                    "production_rollout_observability_contract": production_rollout_observability_contract.contract,
-                    "production_rollout_observability_implementation_plan_contract": (
-                        production_rollout_observability_implementation_plan_contract.contract
-                    ),
-                    "production_runtime_consumer_ownership_contract": (
-                        production_runtime_consumer_ownership_contract.contract
-                    ),
+                    **build_runtime_adapter_production_evidence(production_contracts),
                     "default_entrypoint_surface": "not_frozen",
                 },
             ),
@@ -772,290 +606,10 @@ def build_shadow_gate_assessment(
                     "adapter_gate_status": adapter_gate["status"],
                 },
             ),
-            _build_gate_check_item(
-                item_id="production_runtime_surface_contract_frozen",
-                status="ready",
-                summary=(
-                    "Production runtime surface now has a machine-readable descriptor, but no callable production "
-                    "entrypoint is open."
-                ),
-                evidence=production_runtime_contract_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_runtime_implementation_boundary_frozen",
-                status="ready",
-                summary=(
-                    "Production runtime implementation boundary is frozen as a descriptor only; implementation "
-                    "entrypoint remains not implemented."
-                ),
-                evidence=production_runtime_implementation_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_runtime_consumer_ownership_frozen",
-                status="ready",
-                summary=(
-                    "Production runtime consumer ownership is frozen for pre-rollout use; main-project consumers "
-                    "remain blocked."
-                ),
-                evidence=production_runtime_consumer_ownership_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_io_adapter_contract_frozen",
-                status="ready",
-                summary=(
-                    "Production IO adapter contract is frozen as a descriptor only; production source binding and "
-                    "result persistence remain unimplemented."
-                ),
-                evidence=production_io_adapter_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_io_implementation_plan_contract_frozen",
-                status="ready",
-                summary=(
-                    "Production IO implementation plan contract is frozen as a descriptor only; implementation "
-                    "execution remains not executed and callable entrypoint stays closed."
-                ),
-                evidence=production_io_implementation_plan_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_io_implementation_execution_approval_contract_frozen",
-                status="ready",
-                summary=(
-                    "Production IO implementation execution approval contract is frozen as a descriptor only; "
-                    "approval remains not approved, execution remains not started, and callable entrypoint stays "
-                    "closed."
-                ),
-                evidence=production_io_implementation_execution_approval_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_calendar_corporate_action_adapter_contract_frozen",
-                status="ready",
-                summary=(
-                    "Production calendar/corporate-action adapter contract is frozen as a descriptor only; provider "
-                    "binding and adjustment policy remain unimplemented."
-                ),
-                evidence=production_calendar_corporate_action_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_calendar_corporate_action_implementation_plan_contract_frozen",
-                status="ready",
-                summary=(
-                    "Production calendar/corporate-action implementation plan contract is frozen as a descriptor "
-                    "only; implementation execution remains not executed and callable entrypoint stays closed."
-                ),
-                evidence=production_calendar_corporate_action_implementation_plan_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_calendar_corporate_action_implementation_execution_approval_contract_frozen",
-                status="ready",
-                summary=(
-                    "Production calendar/corporate-action implementation execution approval contract is frozen as "
-                    "a descriptor only; approval remains not approved, execution remains not started, and callable "
-                    "entrypoint stays closed."
-                ),
-                evidence=production_calendar_corporate_action_implementation_execution_approval_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_broker_rule_profile_contract_frozen",
-                status="ready",
-                summary=(
-                    "Production broker rule profile contract is frozen as a descriptor only; broker rule provider "
-                    "binding and policy validation remain unimplemented."
-                ),
-                evidence=production_broker_rule_profile_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_broker_rule_profile_implementation_plan_contract_frozen",
-                status="ready",
-                summary=(
-                    "Production broker rule profile implementation plan contract is frozen as a descriptor only; "
-                    "implementation execution remains not executed and callable entrypoint stays closed."
-                ),
-                evidence=production_broker_rule_profile_implementation_plan_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_rollout_observability_contract_frozen",
-                status="ready",
-                summary=(
-                    "Production rollout observability contract is frozen as a descriptor only; observability "
-                    "pipeline, alert thresholds, and rollback evidence store remain unimplemented."
-                ),
-                evidence=production_rollout_observability_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_rollout_observability_implementation_plan_contract_frozen",
-                status="ready",
-                summary=(
-                    "Production rollout observability implementation plan contract is frozen as a descriptor only; "
-                    "implementation execution remains not executed and callable entrypoint stays closed."
-                ),
-                evidence=production_rollout_observability_implementation_plan_manifest,
-            ),
-            _build_gate_check_item(
-                item_id="production_runtime_surfaces_closed",
-                status="blocked",
-                summary=(
-                    "Broader production runtime surfaces remain closed until production IO and "
-                    "calendar/corporate-action approval/execution, rule-profile/observability plan execution, "
-                    "consumer invocation approval, and rollout approval are complete."
-                ),
-                evidence={
-                    "replace_gate_status": replace_gate["status"],
-                    "adapter_gate_status": adapter_gate["status"],
-                    "production_runtime_surface": production_runtime_contract.production_runtime_surface,
-                    "production_runtime_surface_contract": production_runtime_contract.contract,
-                    "production_runtime_surface_maturity": production_runtime_contract.maturity,
-                    "production_runtime_callable_entrypoint": production_runtime_contract.callable_entrypoint,
-                    "production_runtime_implementation_boundary_contract": (
-                        production_runtime_implementation_contract.contract
-                    ),
-                    "production_io_adapter_contract": production_io_adapter_contract.contract,
-                    "production_io_adapter_maturity": production_io_adapter_contract.maturity,
-                    "production_io_adapter_entrypoint": production_io_adapter_contract.adapter_entrypoint,
-                    "production_io_adapter_open_items": list(production_io_adapter_contract.open_items),
-                    "production_io_implementation_plan_contract": (
-                        production_io_implementation_plan_contract.contract
-                    ),
-                    "production_io_implementation_plan_maturity": (
-                        production_io_implementation_plan_contract.maturity
-                    ),
-                    "production_io_implementation_plan_status": (
-                        production_io_implementation_plan_contract.implementation_status
-                    ),
-                    "production_io_implementation_plan_entrypoint": (
-                        production_io_implementation_plan_contract.implementation_entrypoint
-                    ),
-                    "production_io_implementation_plan_validation_gates": list(
-                        production_io_implementation_plan_contract.validation_gates
-                    ),
-                    "production_io_implementation_plan_required_work_items": list(
-                        production_io_implementation_plan_contract.required_work_items
-                    ),
-                    "production_io_implementation_execution_approval_contract": (
-                        production_io_implementation_execution_approval_contract.contract
-                    ),
-                    "production_io_implementation_execution_approval_maturity": (
-                        production_io_implementation_execution_approval_contract.maturity
-                    ),
-                    "production_io_implementation_execution_approval_status": (
-                        production_io_implementation_execution_approval_contract.approval_status
-                    ),
-                    "production_io_implementation_execution_status": (
-                        production_io_implementation_execution_approval_contract.execution_status
-                    ),
-                    "production_io_implementation_execution_approval_validation_gates": list(
-                        production_io_implementation_execution_approval_contract.validation_gates
-                    ),
-                    "production_io_implementation_execution_approval_evidence_requirements": list(
-                        production_io_implementation_execution_approval_contract.evidence_requirements
-                    ),
-                    "production_calendar_corporate_action_adapter_contract": (
-                        production_calendar_corporate_action_contract.contract
-                    ),
-                    "production_calendar_corporate_action_adapter_maturity": (
-                        production_calendar_corporate_action_contract.maturity
-                    ),
-                    "production_calendar_corporate_action_adapter_entrypoint": (
-                        production_calendar_corporate_action_contract.adapter_entrypoint
-                    ),
-                    "production_calendar_corporate_action_adapter_open_items": list(
-                        production_calendar_corporate_action_contract.open_items
-                    ),
-                    "production_calendar_corporate_action_implementation_plan_contract": (
-                        production_calendar_corporate_action_implementation_plan_contract.contract
-                    ),
-                    "production_calendar_corporate_action_implementation_plan_maturity": (
-                        production_calendar_corporate_action_implementation_plan_contract.maturity
-                    ),
-                    "production_calendar_corporate_action_implementation_plan_status": (
-                        production_calendar_corporate_action_implementation_plan_contract.implementation_status
-                    ),
-                    "production_calendar_corporate_action_implementation_plan_entrypoint": (
-                        production_calendar_corporate_action_implementation_plan_contract.implementation_entrypoint
-                    ),
-                    "production_calendar_corporate_action_implementation_plan_validation_gates": list(
-                        production_calendar_corporate_action_implementation_plan_contract.validation_gates
-                    ),
-                    "production_calendar_corporate_action_implementation_plan_required_work_items": list(
-                        production_calendar_corporate_action_implementation_plan_contract.required_work_items
-                    ),
-                    "production_calendar_corporate_action_implementation_execution_approval_contract": (
-                        production_calendar_corporate_action_implementation_execution_approval_contract.contract
-                    ),
-                    "production_calendar_corporate_action_implementation_execution_approval_maturity": (
-                        production_calendar_corporate_action_implementation_execution_approval_contract.maturity
-                    ),
-                    "production_calendar_corporate_action_implementation_execution_approval_status": (
-                        production_calendar_corporate_action_implementation_execution_approval_contract.approval_status
-                    ),
-                    "production_calendar_corporate_action_implementation_execution_status": (
-                        production_calendar_corporate_action_implementation_execution_approval_contract.execution_status
-                    ),
-                    "production_calendar_corporate_action_implementation_execution_approval_validation_gates": list(
-                        production_calendar_corporate_action_implementation_execution_approval_contract.validation_gates
-                    ),
-                    "production_calendar_corporate_action_implementation_execution_approval_evidence_requirements": list(
-                        production_calendar_corporate_action_implementation_execution_approval_contract.evidence_requirements
-                    ),
-                    "production_broker_rule_profile_contract": production_broker_rule_profile_contract.contract,
-                    "production_broker_rule_profile_maturity": production_broker_rule_profile_contract.maturity,
-                    "production_broker_rule_profile_entrypoint": (
-                        production_broker_rule_profile_contract.provider_entrypoint
-                    ),
-                    "production_broker_rule_profile_open_items": list(
-                        production_broker_rule_profile_contract.open_items
-                    ),
-                    "production_broker_rule_profile_implementation_plan_contract": (
-                        production_broker_rule_profile_implementation_plan_contract.contract
-                    ),
-                    "production_broker_rule_profile_implementation_plan_maturity": (
-                        production_broker_rule_profile_implementation_plan_contract.maturity
-                    ),
-                    "production_broker_rule_profile_implementation_plan_status": (
-                        production_broker_rule_profile_implementation_plan_contract.implementation_status
-                    ),
-                    "production_broker_rule_profile_implementation_plan_entrypoint": (
-                        production_broker_rule_profile_implementation_plan_contract.implementation_entrypoint
-                    ),
-                    "production_broker_rule_profile_implementation_plan_validation_gates": list(
-                        production_broker_rule_profile_implementation_plan_contract.validation_gates
-                    ),
-                    "production_broker_rule_profile_implementation_plan_required_work_items": list(
-                        production_broker_rule_profile_implementation_plan_contract.required_work_items
-                    ),
-                    "production_rollout_observability_contract": production_rollout_observability_contract.contract,
-                    "production_rollout_observability_maturity": production_rollout_observability_contract.maturity,
-                    "production_rollout_observability_entrypoint": (
-                        production_rollout_observability_contract.pipeline_entrypoint
-                    ),
-                    "production_rollout_observability_open_items": list(
-                        production_rollout_observability_contract.open_items
-                    ),
-                    "production_rollout_observability_implementation_plan_contract": (
-                        production_rollout_observability_implementation_plan_contract.contract
-                    ),
-                    "production_rollout_observability_implementation_plan_maturity": (
-                        production_rollout_observability_implementation_plan_contract.maturity
-                    ),
-                    "production_rollout_observability_implementation_plan_status": (
-                        production_rollout_observability_implementation_plan_contract.implementation_status
-                    ),
-                    "production_rollout_observability_implementation_plan_entrypoint": (
-                        production_rollout_observability_implementation_plan_contract.implementation_entrypoint
-                    ),
-                    "production_rollout_observability_implementation_plan_validation_gates": list(
-                        production_rollout_observability_implementation_plan_contract.validation_gates
-                    ),
-                    "production_rollout_observability_implementation_plan_required_work_items": list(
-                        production_rollout_observability_implementation_plan_contract.required_work_items
-                    ),
-                    "production_runtime_consumer_ownership_contract": (
-                        production_runtime_consumer_ownership_contract.contract
-                    ),
-                    "production_runtime_frozen_child_contracts": list(production_runtime_contract.frozen_child_contracts),
-                    "required_boundaries": list(production_runtime_contract.required_boundaries),
-                    "remaining_blockers": list(production_runtime_contract.remaining_blockers),
-                },
+            *build_production_rollout_readiness_items(
+                contracts=production_contracts,
+                replace_gate_status=replace_gate["status"],
+                adapter_gate_status=adapter_gate["status"],
             ),
             _build_gate_check_item(
                 item_id="default_entrypoint_cutover_approved",

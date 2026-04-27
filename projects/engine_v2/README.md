@@ -5,6 +5,7 @@
 Current source of truth:
 
 - `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - current gate, allowed surfaces, blocked rollout surfaces, and debt-stop judgment.
+- `docs/ENGINE_V2_GATE_PRODUCTION_EVIDENCE_SPLIT_PLAN_2026-04-27.md` - completed debt-stop round: no-behavior gate production evidence split; `gate_assessment.py` now delegates production rollout evidence to `gate_production_evidence.py`.
 - `docs/ENGINE_V2_RUNTIME_PRODUCTION_DESCRIPTOR_SPLIT_PLAN_2026-04-27.md` - completed debt-stop round: no-behavior runtime production descriptor split; `runtime.py` remains a thin runtime adapter entrypoint with compatibility re-exports.
 - `docs/ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-04-27.md` - completed limited-incubation line: production calendar/corporate-action implementation execution approval descriptor; approval remains not approved.
 - `docs/ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-04-27.md` - completed limited-incubation line: production IO implementation execution approval descriptor; approval remains not approved.
@@ -40,7 +41,7 @@ As of 2026-04-25:
 
 V2 can be used as a repo-local diagnostics and V2-internal adapter-facing contract surface. It is still blocked for production runtime, default entrypoint cutover, and main-project consumers.
 
-Current move: limited V2 incubation has resumed only inside `projects/engine_v2/`. The internal runtime surface exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, and the future production surface now exposes descriptor-only contracts for the surface, implementation boundary, consumer ownership, production IO adapter, production IO implementation plan, production IO implementation execution approval, calendar/corporate-action adapter, calendar/corporate-action implementation plan, calendar/corporate-action implementation execution approval, broker rule profile, broker rule profile implementation plan, rollout observability, and rollout observability implementation plan. The callable production entrypoint remains `not_open`, the production IO and calendar/corporate-action execution approvals remain `not_approved`, the production IO, calendar/corporate-action, broker rule profile, and rollout observability implementation plans remain `not_executed`, production providers and pipelines remain `not_implemented`, and explicit production/default/Web/AI/main-project surface tags are still rejected until rollout opens.
+Current move: debt cleanup is active after the descriptor incubation burst. The internal runtime surface exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, and the future production surface exposes descriptor-only contracts for the surface, implementation boundary, consumer ownership, production IO adapter, production IO implementation plan, production IO implementation execution approval, calendar/corporate-action adapter, calendar/corporate-action implementation plan, calendar/corporate-action implementation execution approval, broker rule profile, broker rule profile implementation plan, rollout observability, and rollout observability implementation plan. Production descriptors now live outside `runtime.py`, and production gate evidence now lives outside `gate_assessment.py`. The callable production entrypoint remains `not_open`, the production IO and calendar/corporate-action execution approvals remain `not_approved`, the production IO, calendar/corporate-action, broker rule profile, and rollout observability implementation plans remain `not_executed`, production providers and pipelines remain `not_implemented`, and explicit production/default/Web/AI/main-project surface tags are still rejected until rollout opens.
 
 ## Allowed Surfaces
 
@@ -76,7 +77,7 @@ projects/engine_v2/
 From `projects/engine_v2/`:
 
 ```powershell
-python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/gate_assessment.py src/engine_v2/adapters/shadow_contracts.py src/engine_v2/adapters/shadow_case_registry.py src/engine_v2/adapters/shadow_runner.py src/engine_v2/adapters/shadow_v1_bridge.py src/engine_v2/adapters/shadow_diff.py src/engine_v2/adapters/shadow_utils.py src/engine_v2/adapters/shadow.py src/engine_v2/adapters/runtime.py tests/test_cli_shadow.py tests/test_runtime_adapter.py
+python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/gate_assessment.py src/engine_v2/adapters/gate_production_evidence.py src/engine_v2/adapters/shadow_contracts.py src/engine_v2/adapters/shadow_case_registry.py src/engine_v2/adapters/shadow_runner.py src/engine_v2/adapters/shadow_v1_bridge.py src/engine_v2/adapters/shadow_diff.py src/engine_v2/adapters/shadow_utils.py src/engine_v2/adapters/shadow.py src/engine_v2/adapters/runtime.py src/engine_v2/adapters/runtime_surfaces.py src/engine_v2/adapters/production_contracts.py tests/test_cli_shadow.py tests/test_runtime_adapter.py
 python -m pytest tests/test_cli_shadow.py::test_shadow_suite_manifest_summarizes_coverage_contract -q
 python -m pytest tests -q
 $env:PYTHONPATH=(Resolve-Path 'src').Path
