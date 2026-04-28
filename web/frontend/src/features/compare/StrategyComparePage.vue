@@ -43,6 +43,8 @@ const curves = ref<CompareCurves | null>(null)
 const correlationData = ref<{ strategies: StrategyData[]; dates: string[] } | null>(null)
 const heatmapStrategies = ref<CompareHeatmapStrategy[]>([])
 
+let loadToken = 0
+
 watch(
   () => props.names.join(','),
   () => {
@@ -72,6 +74,8 @@ function normalizeNames(names: string[]): string[] {
 }
 
 async function loadPage() {
+  loadToken += 1
+  const currentToken = loadToken
   const normalized = normalizeNames(props.names)
   loading.value = true
   error.value = ''
@@ -90,6 +94,7 @@ async function loadPage() {
       fetchLibraryCatalog(),
       Promise.allSettled(normalized.map(name => fetchLibraryNetValue(name))),
     ])
+    if (currentToken !== loadToken) return
     const payloads = payloadResults.map(result => result.status === 'fulfilled' ? result.value : null)
     catalog.value = catalogPayload
     curves.value = buildCompareCurves(normalized, catalogPayload.items, payloads)
@@ -99,9 +104,12 @@ async function loadPage() {
       error.value = '所选策略暂无可对比的净值数据，请先完成回测或刷新缓存。'
     }
   } catch (err) {
+    if (currentToken !== loadToken) return
     error.value = err instanceof Error ? err.message : 'compare_load_failed'
   } finally {
-    loading.value = false
+    if (currentToken === loadToken) {
+      loading.value = false
+    }
   }
 }
 
@@ -153,21 +161,12 @@ function buildCompareCurves(names: string[], items: StrategyLibraryItem[], paylo
     dates,
     netSeries,
     excessSeries,
-    benchmarkLabel: Array.from(benchmarkLabels).join(' / ') || '创业板指 399006.SH',
+    benchmarkLabel: Array.from(benchmarkLabels).join(' / ') || '创业板指 399006.SZ',
   }
 }
 
 function buildCorrelationData(names: string[], payloads: Array<NetValuePayload | null>): { strategies: StrategyData[]; dates: string[] } {
-  const allDates = new Set<string>()
-  for (const payload of payloads) {
-    for (const date of Array.isArray(payload?.dates) ? payload.dates : []) {
-      allDates.add(String(date))
-    }
-  }
-  const dates = Array.from(allDates).sort((left, right) => left.localeCompare(right))
-
-  const strategies: StrategyData[] = names.map((name, index) => {
-    const payload = payloads[index] || {}
+  const valueMaps = payloads.map((payload) => {
     const dateList = Array.isArray(payload?.dates) ? payload.dates.map(String) : []
     const netList = Array.isArray(payload?.net_value) ? payload.net_value : []
     const netMap = new Map<string, number>()
@@ -178,14 +177,29 @@ function buildCorrelationData(names: string[], payloads: Array<NetValuePayload |
         netMap.set(date, netValue)
       }
     })
+    return netMap
+  })
 
+  const commonDates = valueMaps.length
+    ? Array.from(valueMaps[0].keys()).filter(date => valueMaps.every(netMap => netMap.has(date)))
+    : []
+  commonDates.sort((left, right) => left.localeCompare(right))
+  const returnDates = commonDates.slice(1)
+
+  const strategies: StrategyData[] = names.map((name, index) => {
+    const netMap = valueMaps[index] || new Map<string, number>()
     return {
       name,
-      values: dates.map(date => netMap.get(date) || 1),
+      values: returnDates.map((date, dateIndex) => {
+        const prevDate = commonDates[dateIndex]
+        const prev = Number(netMap.get(prevDate))
+        const cur = Number(netMap.get(date))
+        return Number.isFinite(prev) && prev > 0 && Number.isFinite(cur) ? cur / prev - 1 : Number.NaN
+      }),
     }
   })
 
-  return { strategies, dates }
+  return { strategies, dates: returnDates }
 }
 
 function buildCompareHeatmapStrategies(

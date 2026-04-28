@@ -74,7 +74,7 @@ const chartData = computed(() => {
     values: hasSameLength ? netValues : [],
     benchmarkValues: benchmarkValues.length === dates.length ? benchmarkValues : [],
     excessValues: excessValues.length === dates.length ? excessValues : [],
-    benchmarkLabel: String(props.data?.benchmark_label || props.data?.benchmark_name || '创业板指 399006.SH'),
+    benchmarkLabel: String(props.data?.benchmark_label || props.data?.benchmark_name || '创业板指 399006.SZ'),
   }
 })
 

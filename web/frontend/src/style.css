@@ -1827,6 +1827,11 @@ select {
   font-size: 22px;
 }
 
+.governance-metrics {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  padding: 0 20px 20px;
+}
+
 .metric-up,
 .trade-profit {
   color: var(--up);
@@ -2043,6 +2048,63 @@ select {
 .detail-subsection-head h3 {
   margin: 0;
   font-size: 18px;
+}
+
+.research-panel-body {
+  display: grid;
+  gap: 18px;
+}
+
+.research-metrics {
+  padding-top: 0;
+}
+
+.research-diagnostics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 24px;
+}
+
+.diagnostic-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(100, 116, 139, 0.18);
+  background: rgba(248, 250, 252, 0.96);
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.diagnostic-ok {
+  border-color: rgba(21, 128, 61, 0.18);
+  background: rgba(220, 252, 231, 0.86);
+  color: #166534;
+}
+
+.diagnostic-warning {
+  border-color: rgba(217, 119, 6, 0.2);
+  background: rgba(254, 243, 199, 0.9);
+  color: #92400e;
+}
+
+.diagnostic-danger {
+  border-color: rgba(220, 38, 38, 0.2);
+  background: rgba(254, 226, 226, 0.9);
+  color: #b91c1c;
+}
+
+.diagnostic-info {
+  border-color: rgba(14, 116, 144, 0.18);
+  background: rgba(224, 242, 254, 0.9);
+  color: #0f766e;
+}
+
+.research-yearly-section {
+  padding-top: 0;
 }
 
 .signal-grid {
@@ -2388,6 +2450,7 @@ select {
 @media (max-width: 1100px) {
   .detail-metrics,
   .holdings-summary-grid,
+  .governance-metrics,
   .compare-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2443,6 +2506,7 @@ select {
   .summary-grid,
   .detail-metrics,
   .holdings-summary-grid,
+  .governance-metrics,
   .compare-summary-grid,
   .signal-grid,
   .strategy-grid,

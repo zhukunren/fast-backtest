@@ -1,0 +1,117 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+WEB_ROOT = Path(__file__).resolve().parents[1]
+LIBRARY_ROOT = WEB_ROOT / "strategy_library"
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from web import library
+
+
+@dataclass(slots=True)
+class HealthEntry:
+    name: str
+    status: str
+    module: str
+    cache_status: str
+    cache_reason: str
+    issues: list[str]
+
+
+def _sync_library_root() -> None:
+    library.LIBRARY_ROOT = LIBRARY_ROOT
+
+
+def _strategy_dirs() -> list[Path]:
+    if not LIBRARY_ROOT.is_dir():
+        return []
+    return sorted(
+        [
+            path
+            for path in LIBRARY_ROOT.iterdir()
+            if path.is_dir() and not path.name.startswith(("_", "."))
+        ],
+        key=lambda path: path.name.casefold(),
+    )
+
+
+def check_strategy_library_health() -> list[HealthEntry]:
+    _sync_library_root()
+    entries: list[HealthEntry] = []
+    for directory in _strategy_dirs():
+        issues: list[str] = []
+        cfg_path = directory / "config.ini"
+        cfg = library._parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
+        module = str(cfg.get("strategy.module") or "").strip()
+        if not cfg_path.is_file():
+            issues.append("missing_config")
+        else:
+            source_issue = library._library_strategy_source_issue(directory, module)
+            if source_issue:
+                issues.append(source_issue)
+
+        diag: dict[str, Any] = library.diagnose_library_cache(directory.name)
+        cache_status = str(diag.get("cache_status") or "missing")
+        cache_reason = str(diag.get("cache_reason") or "")
+        if cache_status == "invalid":
+            issues.append("invalid_cache")
+        elif cache_status == "failed":
+            issues.append("failed_cache")
+
+        status = "ok" if not issues else ("warning" if set(issues) <= {"invalid_cache", "failed_cache"} else "error")
+        entries.append(
+            HealthEntry(
+                name=directory.name,
+                status=status,
+                module=module,
+                cache_status=cache_status,
+                cache_reason=cache_reason,
+                issues=issues,
+            )
+        )
+    return entries
+
+
+def _print_table(entries: list[HealthEntry]) -> None:
+    if not entries:
+        print("未找到策略目录。")
+        return
+    print("name\tstatus\tcache\tissues")
+    for item in entries:
+        issue_text = ",".join(item.issues) if item.issues else "-"
+        cache_text = item.cache_status
+        if item.cache_reason:
+            cache_text = f"{cache_text}:{item.cache_reason}"
+        print(f"{item.name}\t{item.status}\t{cache_text}\t{issue_text}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="检查 web 策略库 config、module 与 cache 健康状态")
+    parser.add_argument("--json", action="store_true", help="输出 JSON，便于 CI 或脚本消费。")
+    parser.add_argument("--strict", action="store_true", help="存在 warning 也返回非 0。默认仅 error 返回非 0。")
+    args = parser.parse_args(argv)
+
+    entries = check_strategy_library_health()
+    if args.json:
+        print(json.dumps([asdict(item) for item in entries], ensure_ascii=False, indent=2))
+    else:
+        _print_table(entries)
+
+    has_error = any(item.status == "error" for item in entries)
+    has_warning = any(item.status == "warning" for item in entries)
+    if has_error or (args.strict and has_warning):
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

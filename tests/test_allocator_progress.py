@@ -118,12 +118,16 @@ def test_resolve_assignable_segment_returns_segment_bounds_and_warning_reason() 
         "AAA.SZ",
         date_np=dates[0],
         buy_timing="next_open",
+        sell_timing="signal_close",
         allow_missing_stock_data=True,
         cons_cfg=SimpleNamespace(),
         load_price_df=lambda _code: object(),
         get_price_meta=lambda _code, _price_df: meta,
         check_meta=lambda **_kwargs: (True, "missing_price"),
-        resolve_segment_end=lambda _meta, *, idx, last_allowed_idx: (last_allowed_idx, idx >= last_allowed_idx),
+        resolve_segment_end=lambda _meta, *, idx, last_allowed_idx, sell_timing: (
+            last_allowed_idx,
+            idx >= last_allowed_idx,
+        ),
     )
 
     assert resolved_meta is meta
@@ -142,6 +146,7 @@ def test_resolve_assignable_segment_surfaces_constraint_skip_reason() -> None:
         "AAA.SZ",
         date_np=dates[0],
         buy_timing="next_open",
+        sell_timing="signal_close",
         allow_missing_stock_data=True,
         cons_cfg=SimpleNamespace(),
         load_price_df=lambda _code: object(),
@@ -166,12 +171,13 @@ def test_resolve_assignable_segment_downgrades_invalid_segment_end_to_missing_pr
         "AAA.SZ",
         date_np=dates[0],
         buy_timing="next_open",
+        sell_timing="signal_close",
         allow_missing_stock_data=True,
         cons_cfg=SimpleNamespace(),
         load_price_df=lambda _code: object(),
         get_price_meta=lambda _code, _price_df: meta,
         check_meta=lambda **_kwargs: (True, "ok"),
-        resolve_segment_end=lambda _meta, *, idx, last_allowed_idx: (idx - 1, False),
+        resolve_segment_end=lambda _meta, *, idx, last_allowed_idx, sell_timing: (idx - 1, False),
     )
 
     assert resolved_meta is None

@@ -44,7 +44,7 @@ STRATEGY_META = {
     "portfolio_num_i": 2,
     "risk_control": {
         "enable_nv": False,
-        "enable_dd": True,
+        "enable_dd": False,
         "nv_warn": 0.9,
         "nv_danger": 0.8,
         "nv_clear": 0.5,

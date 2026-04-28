@@ -34,7 +34,7 @@ function resolveRoute(pathname: string): AppRoute {
   if (match?.[1]) {
     return {
       kind: 'detail',
-      name: decodeURIComponent(match[1]),
+      name: safeDecodeURIComponent(match[1]),
     }
   }
   const path = pathname.replace(/\/+$/, '')
@@ -42,7 +42,6 @@ function resolveRoute(pathname: string): AppRoute {
     const params = new URLSearchParams(window.location.search)
     const names = (params.get('names') || '')
       .split(',')
-      .map(item => decodeURIComponent(item))
       .map(item => item.trim())
       .filter(Boolean)
     return {
@@ -51,6 +50,14 @@ function resolveRoute(pathname: string): AppRoute {
     }
   }
   return { kind: 'catalog' }
+}
+
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
 }
 
 function syncRoute() {

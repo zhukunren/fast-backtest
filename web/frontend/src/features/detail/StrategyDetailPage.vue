@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch, watchEffect } from 'vue'
 import { buildLegacyDetailUrl, hasSeparateLegacyOrigin } from '../../utils/legacy'
-import { fetchLibraryDetail, fetchLibraryHoldings, fetchLibraryMetrics, fetchLibraryNetValue, fetchLibraryTrades } from '../../api/library'
+import {
+  fetchLibraryAnalysis,
+  fetchLibraryDetail,
+  fetchLibraryHoldings,
+  fetchLibraryMetrics,
+  fetchLibraryNetValue,
+  fetchLibraryTrades,
+  libraryReportUrl,
+} from '../../api/library'
 import PanelSummaryCard from '../../components/PanelSummaryCard.vue'
 import DataTable from '../../components/DataTable.vue'
 import {
@@ -26,6 +34,7 @@ import type {
   DailyHoldingsSummary,
   HoldingsCurrentView,
   HoldingsDisplayMode,
+  LibraryAnalysisResponse,
   LibraryDetailResponse,
   LibraryMetricsResponse,
   NetValuePayload,
@@ -132,6 +141,15 @@ const HOLDING_HISTORY_COLUMNS: TableColumn[] = [
   ...CURRENT_HOLDING_DETAIL_COLUMNS,
 ]
 
+const RESEARCH_YEARLY_COLUMNS: TableColumn[] = [
+  { key: 'period', label: '年度' },
+  { key: 'return', label: '收益', align: 'right' },
+  { key: 'max_drawdown', label: '最大回撤', align: 'right' },
+  { key: 'day_count', label: '交易日', align: 'right' },
+  { key: 'positive_days', label: '上涨日', align: 'right' },
+  { key: 'negative_days', label: '下跌日', align: 'right' },
+]
+
 const props = defineProps<{
   name: string
 }>()
@@ -142,6 +160,7 @@ const detail = ref<LibraryDetailResponse | null>(null)
 const trades = ref<TradesPayload | null>(null)
 const holdings = ref<DailyHoldingsPayload | null>(null)
 const metrics = ref<LibraryMetricsResponse | null>(null)
+const analysis = ref<LibraryAnalysisResponse | null>(null)
 const netValue = ref<NetValuePayload | null>(null)
 const focusDate = ref('')
 const holdingsDisplayMode = ref<HoldingsDisplayMode>('simple')
@@ -221,6 +240,40 @@ const derivedMetricCards = computed(() => {
     { label: 'Calmar', value: formatPlainNumber(metrics.value.calmar, 4), valueClass: '' },
     { label: '最大回撤天数', value: formatInteger(metrics.value.max_dd_days), valueClass: '' },
   ]
+})
+const strategyReportUrl = computed(() => libraryReportUrl(props.name))
+const researchScore = computed(() => analysis.value?.score ?? null)
+const researchScoreClass = computed(() => {
+  const score = readNumber(researchScore.value?.value)
+  if (score == null) return ''
+  if (score >= 65) return 'metric-up'
+  if (score < 50) return 'metric-down'
+  return ''
+})
+const researchMetricCards = computed(() => {
+  if (!analysis.value) return []
+  const quality = analysis.value.sample_quality ?? {}
+  const profile = analysis.value.return_profile ?? {}
+  const scoreValue = readNumber(researchScore.value?.value)
+  return [
+    { label: '研究评分', value: scoreValue == null ? '-' : `${scoreValue.toFixed(1)} / 100`, valueClass: researchScoreClass.value },
+    { label: '评级', value: researchScore.value?.grade || '-', valueClass: researchScoreClass.value },
+    { label: '持仓覆盖率', value: formatPercent(quality.holding_coverage), valueClass: '' },
+    { label: '正收益交易日', value: formatPercent(profile.positive_day_ratio), valueClass: '' },
+  ]
+})
+const researchDiagnostics = computed(() => analysis.value?.diagnostics ?? [])
+const researchWarnings = computed(() => analysis.value?.sample_quality?.warnings ?? [])
+const researchYearlyRows = computed<TableRow[]>(() => {
+  const rows = analysis.value?.period_stats?.yearly ?? []
+  return rows.map(row => ({
+    period: row.period,
+    return: formatPercent(row.return),
+    max_drawdown: formatDrawdown(row.max_drawdown),
+    day_count: formatInteger(row.day_count),
+    positive_days: formatInteger(row.positive_days),
+    negative_days: formatInteger(row.negative_days),
+  }))
 })
 const focusDateIndex = computed(() => holdingsDates.value.indexOf(focusDate.value))
 const canShiftBackward = computed(() => focusDateIndex.value > 0)
@@ -474,14 +527,16 @@ async function loadPage() {
   trades.value = null
   holdings.value = null
   metrics.value = null
+  analysis.value = null
   netValue.value = null
 
-  const [detailResult, netValueResult, tradesResult, holdingsResult, metricsResult] = await Promise.allSettled([
+  const [detailResult, netValueResult, tradesResult, holdingsResult, metricsResult, analysisResult] = await Promise.allSettled([
     fetchLibraryDetail(props.name),
     fetchLibraryNetValue(props.name),
     fetchLibraryTrades(props.name),
     fetchLibraryHoldings(props.name),
     fetchLibraryMetrics(props.name),
+    fetchLibraryAnalysis(props.name),
   ])
 
   if (currentToken !== loadToken) return
@@ -504,6 +559,10 @@ async function loadPage() {
 
   if (metricsResult.status === 'fulfilled') {
     metrics.value = metricsResult.value
+  }
+
+  if (analysisResult.status === 'fulfilled') {
+    analysis.value = analysisResult.value
   }
 
   if (!detail.value) {
@@ -893,6 +952,18 @@ function csvEscapeCell(value: unknown): string {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+}
+
+function htmlEscapeCell(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, char => HTML_ESCAPE_MAP[char] || char)
+}
+
 function downloadTextFile(filename: string, content: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType })
   const url = window.URL.createObjectURL(blob)
@@ -927,11 +998,11 @@ function buildHoldingsExcelHtml(rows: Array<Record<string, string | number | nul
       <body>
         <table>
           <thead>
-            <tr>${columns.map(column => `<th>${column}</th>`).join('')}</tr>
+            <tr>${columns.map(column => `<th>${htmlEscapeCell(column)}</th>`).join('')}</tr>
           </thead>
           <tbody>
             ${rows.map(row => `
-              <tr>${columns.map(column => `<td>${String(row[column] ?? '')}</td>`).join('')}</tr>
+              <tr>${columns.map(column => `<td>${htmlEscapeCell(row[column])}</td>`).join('')}</tr>
             `).join('')}
           </tbody>
         </table>
@@ -1136,6 +1207,72 @@ function readRateValue(value: unknown): number | null {
             :value="card.value"
             :value-class="card.valueClass"
           />
+        </div>
+      </section>
+
+      <section class="panel">
+        <header class="panel-head">
+          <div>
+            <h2 class="panel-title">研究分析与报告</h2>
+            <p class="panel-note">基于本地净值、交易和每日持仓缓存生成样本质量、稳定性与风险诊断。</p>
+          </div>
+          <a
+            class="secondary-btn"
+            :href="strategyReportUrl"
+            target="_blank"
+            rel="noreferrer"
+          >
+            打开 Markdown 报告
+          </a>
+        </header>
+
+        <div v-if="analysis" class="research-panel-body">
+          <div class="detail-metrics research-metrics">
+            <PanelSummaryCard
+              v-for="card in researchMetricCards"
+              :key="card.label"
+              :label="card.label"
+              :value="card.value"
+              :value-class="card.valueClass"
+            />
+          </div>
+
+          <div class="research-diagnostics">
+            <span
+              v-for="item in researchDiagnostics"
+              :key="item.code"
+              class="diagnostic-pill"
+              :class="`diagnostic-${item.severity || 'info'}`"
+            >
+              {{ item.label }}
+            </span>
+            <span
+              v-for="item in researchWarnings"
+              :key="item.code"
+              class="diagnostic-pill diagnostic-info"
+            >
+              {{ item.label }}
+            </span>
+            <span v-if="!researchDiagnostics.length && !researchWarnings.length" class="diagnostic-pill diagnostic-ok">
+              暂无显著风险标签
+            </span>
+          </div>
+
+          <div class="detail-subsection research-yearly-section">
+            <div class="detail-subsection-head">
+              <h3>年度表现</h3>
+              <span class="panel-note">按净值点所在年度汇总收益、回撤和涨跌日数。</span>
+            </div>
+            <DataTable
+              :columns="RESEARCH_YEARLY_COLUMNS"
+              :rows="researchYearlyRows"
+              empty-text="暂无可展示的年度表现。"
+              compact
+            />
+          </div>
+        </div>
+        <div v-else class="empty-state detail-page-feedback">
+          暂无研究分析缓存，请确认策略已完成回测并生成有效净值曲线。
         </div>
       </section>
 

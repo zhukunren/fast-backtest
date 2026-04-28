@@ -6,13 +6,16 @@
 
 ## 文档入口
 - `docs/README.md`（索引）
+- `docs/agent/README.md`（Agent 化实施索引）
 - `docs/handbook.md`（综合使用手册）
 - `docs/architecture/CURRENT_ARCHITECTURE.md`（当前架构总览）
 - `docs/validation/pydantic.md`（数据校验）
 - `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md`（独立 V2 子项目实施计划）
 - `docs/validation/strategy_validation.md`（策略验真）
 - `docs/ai/README.md`（AI 工作流）
+- `docs/agent/RUNBOOK.md`（Codex-native 当前运行手册）
 - `docs/factor_subsystem_implementation_plan.md`（独立因子子系统实施记录）
+- `integrations/agent_runtime/README.md`（阶段 2 通用 agent runtime 骨架）
 - `integrations/openclaw/README.md`（OpenClaw 独立集成入口：CLI 包装、策略工作流、本地 HTTP 适配层）
 - `integrations/openclaw/OPENCLAW_OPERATOR_GUIDE.md`（OpenClaw 调用顺序、Prompt 协议与 JSON 契约）
 - `tools/README.md`（常用工具脚本总览与命令速查）
@@ -83,6 +86,96 @@ python integrations/openclaw/cli_adapter.py health
 ```
 
 OpenClaw 相关封装统一放在 `integrations/openclaw/`，与默认 V1 CLI 和独立孵化中的 V2 CLI 保持隔离。
+
+### Agent Runtime 过渡入口
+```powershell
+python -m integrations.agent_runtime.cli health
+python -m integrations.agent_runtime.cli preflight
+```
+
+`integrations/agent_runtime/` 当前是阶段 2 的最小过渡骨架，底层仍通过 `integrations/openclaw/` 复用现有 repo-local glue；更完整的 tool surface 会在后续批次补齐。
+
+当前推荐先跑：
+
+```powershell
+python -m integrations.agent_runtime.cli offline-smoke `
+  --pack `
+  --record-memory
+```
+
+用途：
+
+- `preflight`：快速确认模板、默认协议、generated 目录与 offline fixture 是否齐备
+- `offline-smoke`：在固定离线夹具上验证 runtime / `output/agent_runs/` / `output/agent_memory/` 成功链路
+
+若已经有两个 run pack，需要做结构化筛选，可继续跑：
+
+```powershell
+python -m integrations.agent_runtime.cli compare-runs `
+  --run-id run_a `
+  --run-id run_b
+```
+
+用于直接比较两轮 `summary.json` / `metrics.json` / `validation_summary.json` / `artifacts_index.json`，返回 `preferred_run_id` 与关键 delta。
+
+若候选已经满足门槛，需要把策略从 `generated` 沉淀到 `validated`，当前推荐先做 guarded dry run：
+
+```powershell
+python -m integrations.agent_runtime.cli promote `
+  --module strategies.generated.agent_demo_alpha `
+  --run-ref run_a
+```
+
+若要覆盖默认发现结果，仍可继续显式指定 `--evidence-ref`。确认返回 `status=promotion_dry_run_ready` 且人工批准后，再显式执行：
+
+```powershell
+python -m integrations.agent_runtime.cli promote `
+  --module strategies.generated.agent_demo_alpha `
+  --run-ref run_a `
+  --evidence-ref smoke=run:offline_smoke_20260422_124547 `
+  --evidence-ref topn_slice=file:output/agent_evidence/topn_slice_2025-05-16.json `
+  --require-evidence regression `
+  --evidence regression=pass `
+  --approved `
+  --execute
+```
+
+当前约束：
+
+- `promote` 只允许自动写入 `strategies/validated/`
+- `promote --target builtin` 当前只做 assessment，不自动写入
+- `run-ref` 对应的 validation module 必须与 `--module` 一致
+- `promote` 当前默认要求 `smoke=pass`，会优先自动发现默认 smoke run pack 与 `output/agent_evidence/` 下的 `topn_slice/regression` JSON 产物，也允许通过 `--evidence-ref` 显式覆盖
+- 若默认扫描命中多个同类候选，`promote` 当前不会隐式盲选，需要显式传 `--evidence-ref`
+- 若不希望使用默认目录自动发现，可为 `promote` 加 `--no-auto-evidence`
+- promotion 仍要求 validation evidence + 人工确认；不应把它视为自动生产发布
+
+若要验证当前 MCP-style skeleton，可继续跑：
+
+```powershell
+python -m integrations.agent_runtime.mcp_server list-tools
+python -m integrations.agent_runtime.mcp_server call-tool --tool health --arguments "{}"
+```
+
+当前 `mcp_server.py` 仍是过渡骨架，先冻结 tool names 与 input schema，底层仍复用同一套 `agent_runtime` runtime。
+
+当前 `backtest` 入口已支持：
+
+```powershell
+python -m integrations.agent_runtime.cli backtest `
+  --module strategies.generated.agent_demo_alpha `
+  --start-time 20250102 `
+  --end-time 20250331 `
+  --pack `
+  --record-memory
+```
+
+其中：
+
+- `--pack` 会把摘要写入 `output/agent_runs/`
+- `--record-memory` 会把实验记录写入 `output/agent_memory/`
+- `validate/backtest` 当前会先做模块/协议/日期窗口 precheck，缺失时直接返回结构化 `*_precheck_failed`
+- `validate/backtest` 当前也会对常见 runtime 失败补稳定 `error_code`，例如 `module_load_failed`、`validation_rejected`、`backtest_execution_failed`
 
 ### 一键冒烟 / CI
 ```powershell

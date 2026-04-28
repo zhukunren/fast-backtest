@@ -20,6 +20,7 @@ let chart: ECharts | null = null
 
 const correlationMatrix = computed(() => {
   if (!props.strategies.length || props.strategies.length < 2) return null
+  if (props.dates.length < 2 || props.strategies.some(strategy => strategy.values.length < 2)) return null
 
   const strategyCount = props.strategies.length
   const matrix: number[][] = []
@@ -103,7 +104,12 @@ function calculateCorrelation(x: number[], y: number[]): number {
   return denominator === 0 ? 0 : numerator / denominator
 }
 
-const hasData = computed(() => correlationMatrix.value !== null)
+const displayMode = computed<'matrix' | 'rolling'>(() => (
+  props.strategies.length > 2 ? 'matrix' : 'rolling'
+))
+const hasData = computed(() => (
+  displayMode.value === 'matrix' ? correlationMatrix.value !== null : rollingCorrelation.value !== null
+))
 
 watch([correlationMatrix, rollingCorrelation], async () => {
   await nextTick()
@@ -302,8 +308,7 @@ function renderChart() {
   const instance = chart ?? init(chartRef.value)
   chart = instance
 
-  // Show matrix if we have multiple strategies, otherwise show rolling correlation
-  const option = props.strategies.length > 2
+  const option = displayMode.value === 'matrix'
     ? buildMatrixOption()
     : buildRollingOption()
 
@@ -317,10 +322,10 @@ function renderChart() {
       <div>
         <h2 class="panel-title">相关性分析</h2>
         <p class="panel-note">
-          {{ strategies.length > 2 ? '策略间相关系数矩阵' : '双策略滚动相关性曲线' }}
+          {{ displayMode === 'matrix' ? '策略间相关系数矩阵' : '双策略滚动相关性曲线' }}
         </p>
       </div>
-      <div v-if="strategies.length === 2" class="detail-toolbar">
+      <div v-if="displayMode === 'rolling'" class="detail-toolbar">
         <label class="window-size-label">
           窗口大小:
           <select v-model.number="windowSize" class="window-size-select">
@@ -333,7 +338,7 @@ function renderChart() {
       </div>
     </header>
 
-    <div v-if="!hasData" class="empty-state detail-chart-empty">需要至少2个策略进行相关性分析</div>
+    <div v-if="!hasData" class="empty-state detail-chart-empty">需要至少2个策略且有足够共同交易日进行相关性分析</div>
     <div v-else ref="chartRef" class="correlation-chart"></div>
   </section>
 </template>

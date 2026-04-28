@@ -94,6 +94,56 @@ def _make_policy(*, allow_intraday: bool = False, shift_t1_sell: bool = False, s
     )
 
 
+def test_broker_volume_limit_zero_volume_blocks_buy(tmp_path: Path):
+    cfg = _make_cfg(tmp_path, enable_no_trade_day=False)
+    cfg.portfolio.max_positions = 1
+    cfg.trade_constraints.enable_volume_limit = True
+    cfg.trade_constraints.max_participation_rate = 0.5
+    spec = _make_spec()
+    policy = _make_policy()
+
+    d0 = pd.Timestamp("2024-01-02")
+    d1 = pd.Timestamp("2024-01-03")
+    d2 = pd.Timestamp("2024-01-04")
+    trade_days = [d0, d1, d2]
+    signal_df = pd.DataFrame(
+        {
+            "trade_date": [d0],
+            "stock_code": ["AAA.SZ"],
+            "direction": ["buy"],
+            "score": [1.0],
+        }
+    )
+    price_frames = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": trade_days,
+                "stock_code": ["AAA.SZ"] * 3,
+                "open": [10.0, 10.0, 10.0],
+                "high": [10.0, 10.0, 10.0],
+                "low": [10.0, 10.0, 10.0],
+                "close": [10.0, 10.0, 10.0],
+                "volume": [1000.0, 0.0, 1000.0],
+                "direction": ["buy", "", "sell"],
+            }
+        )
+    }
+
+    result = run_broker_portfolio(
+        signal_df,
+        trade_days,
+        price_frames=price_frames,
+        cfg=cfg,
+        spec=spec,
+        execution_policy=policy,
+    )
+
+    fills = result.fills_df
+    if isinstance(fills, pd.DataFrame) and not fills.empty and "side" in fills.columns:
+        assert not fills["side"].astype(str).str.lower().eq("buy").any()
+    assert result.merged_df["net_value"].tolist() == [1.0, 1.0, 1.0]
+
+
 def test_broker_allow_missing_stock_data_skips_missing_code(tmp_path: Path):
     cfg = _make_cfg(tmp_path, allow_missing_stock_data=True)
     spec = _make_spec()

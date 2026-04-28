@@ -187,3 +187,31 @@ def test_run_backtest_session_returns_empty_outcome_on_validation_failure() -> N
     assert outcome.ctx is ctx
     assert outcome.strategy is None
     assert outcome.result is None
+
+
+def test_run_backtest_session_does_not_clear_outputs_when_strategy_load_fails() -> None:
+    cfg = _make_cfg()
+    ctx = _make_ctx(cfg)
+    bootstrap = _BootstrapStub(
+        ctx,
+        strategy=None,
+        spec=SimpleNamespace(top_n=3),
+        risk_cfg=SimpleNamespace(enabled=False),
+        execution_policy=SimpleNamespace(name="policy"),
+    )
+    clear_calls = []
+    bootstrap.clear_outputs_if_needed = lambda current_ctx: clear_calls.append(current_ctx)
+
+    outcome = session_service.run_backtest_session(
+        cfg,
+        raw_print=lambda *args, **kwargs: None,
+        print_summary=False,
+        bootstrap=bootstrap,
+        summary=_SummaryStub(),
+        diagnostics=_DiagnosticsStub(),
+    )
+
+    assert outcome.ctx is ctx
+    assert outcome.strategy is None
+    assert outcome.result is None
+    assert clear_calls == []

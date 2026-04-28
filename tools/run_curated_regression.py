@@ -8,9 +8,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,6 +80,12 @@ def format_pytest_command(group: str) -> str:
     return " ".join(args)
 
 
+def _write_json(path: Path, payload: dict[str, Any]) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
+    return path
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="按预设分组运行固定快速回归测试。",
@@ -99,22 +107,66 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="只打印底层 pytest 命令，不实际执行。",
     )
+    parser.add_argument(
+        "--json-out",
+        default=None,
+        help="可选：把结构化回归结果写到一个 JSON 文件。",
+    )
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
     groups = _selected_groups(args.group)
+    report: dict[str, Any] = {
+        "ok": False,
+        "status": "pending",
+        "selected_group": args.group,
+        "groups": [],
+    }
+    json_out = getattr(args, "json_out", None)
 
     if args.dry_run:
         for name in groups:
             print(format_pytest_command(name))
+            report["groups"].append(
+                {
+                    "name": name,
+                    "command": format_pytest_command(name),
+                    "returncode": None,
+                    "ok": None,
+                    "dry_run": True,
+                }
+            )
+        report["ok"] = True
+        report["status"] = "dry_run"
+        if json_out:
+            _write_json(Path(json_out), report)
         return 0
 
     for name in groups:
-        completed = subprocess.run(build_pytest_command(name), cwd=str(ROOT), check=False)
+        command = build_pytest_command(name)
+        completed = subprocess.run(command, cwd=str(ROOT), check=False)
+        report["groups"].append(
+            {
+                "name": name,
+                "command": format_pytest_command(name),
+                "returncode": int(completed.returncode),
+                "ok": completed.returncode == 0,
+                "dry_run": False,
+            }
+        )
         if completed.returncode != 0:
+            report["ok"] = False
+            report["status"] = "failed"
+            report["failed_group"] = name
+            if json_out:
+                _write_json(Path(json_out), report)
             return int(completed.returncode)
+    report["ok"] = True
+    report["status"] = "completed"
+    if json_out:
+        _write_json(Path(json_out), report)
     return 0
 
 

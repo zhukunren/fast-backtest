@@ -382,21 +382,6 @@ def merge_net_value_result_from_trading_dfs(
             sample = [pd.Timestamp(d).strftime("%Y-%m-%d") for d in missing_days[:5]]
             raise DataValidationError(f"{name}: processed.trade_date 存在不在 trade_days 中的日期：{sample}")
 
-    clip_end_candidates = [
-        d for d in (_resolve_trailing_price_tail_end(df) for df in trading_dfs.values()) if d is not None
-    ]
-    if clip_end_candidates:
-        effective_end = max(clip_end_candidates)
-        clipped_trade_days_idx = trade_days_idx[trade_days_idx <= effective_end]
-        if len(clipped_trade_days_idx) > 0:
-            effective_trade_days_idx = clipped_trade_days_idx
-            requested_end = pd.Timestamp(trade_days_idx[-1]).normalize()
-            if effective_end < requested_end:
-                log_warn(
-                    "净值窗口已截断到最后有效行情日 "
-                    f"{effective_end.strftime('%Y-%m-%d')}（请求截止 {requested_end.strftime('%Y-%m-%d')}）。"
-                )
-
     aligned: dict[str, pd.DataFrame] = {}
     for name, df in processed.items():
         aligned[name] = _align_to_trade_calendar(df, effective_trade_days_idx)

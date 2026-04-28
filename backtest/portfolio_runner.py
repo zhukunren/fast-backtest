@@ -891,7 +891,6 @@ def run_portfolio_backtest_result(
     strategy = resolve_strategy(
         strategy=strategy,
         trade_func=trade_func,
-        cfg=cfg,
     )
     ctx = create_backtest_context(
         cfg=cfg,

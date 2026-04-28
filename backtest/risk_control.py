@@ -8,6 +8,8 @@ from core.constants import DIRECTION_BUY, DIRECTION_SELL, COL_TRADE_DATE, SIGNAL
 from core.exceptions import DataValidationError
 from core.normalizers import normalize_direction_series
 
+from .execution_semantics import resolve_execution_semantics, resolve_trade_flags
+
 
 class RiskState(Enum):
     """净值风控 FSM 状态。"""
@@ -108,6 +110,7 @@ def _compute_daily_return(
     position: np.ndarray,
     *,
     allow_intraday: bool = True,
+    buy_timing: str | None = None,
     sell_timing: str | None = None,
 ) -> np.ndarray:
     open_arr = pd.to_numeric(open_s, errors="coerce").to_numpy(dtype="float64", copy=False)
@@ -133,6 +136,7 @@ def _compute_daily_return(
     if n > 0:
         prev_pos[0] = 0
 
+    buy_timing = str(buy_timing or "").strip().lower() or "next_open"
     if allow_intraday:
         mask_intraday = (prev_pos == 0) & entry & exit_
         mask_open_only = (prev_pos == 0) & entry & (~exit_)
@@ -143,15 +147,17 @@ def _compute_daily_return(
     mask_close = (prev_pos == 1) & exit_
 
     daily = np.zeros(n, dtype="float64")
-    if str(sell_timing or "").lower() == "next_open":
+    if buy_timing == "signal_close":
+        daily[mask_open_only | mask_intraday] = 0.0
+    else:
         daily[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
+    if str(sell_timing or "").lower() == "next_open":
         daily[mask_hold] = cc_return[mask_hold]
         oc_prev = np.zeros(n, dtype="float64")
         if cc_mask.any():
             oc_prev[cc_mask] = open_arr[cc_mask] / prev_close[cc_mask] - 1.0
         daily[mask_close] = oc_prev[mask_close]
     else:
-        daily[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
         daily[mask_hold | mask_close] = cc_return[mask_hold | mask_close]
     return daily
 
@@ -163,6 +169,7 @@ def _rebuild_daily_return(
     exit_: np.ndarray,
     position: np.ndarray,
     allow_intraday: bool,
+    buy_timing: str | None,
     sell_timing: str | None,
 ) -> np.ndarray:
     open_s = pd.to_numeric(df["open"], errors="raise")
@@ -174,12 +181,56 @@ def _rebuild_daily_return(
         exit_,
         position,
         allow_intraday=allow_intraday,
+        buy_timing=buy_timing,
         sell_timing=sell_timing,
     )
     if "cost_rate" not in df.columns:
         return daily_returns
     cost_rate = pd.to_numeric(df["cost_rate"], errors="coerce").fillna(0.0).to_numpy(dtype="float64")
     return (1.0 + daily_returns) * (1.0 - cost_rate) - 1.0
+
+
+def _resolve_entry_exit_for_policy(
+    direction: pd.Series,
+    *,
+    execution_policy,
+    allow_intraday: bool,
+) -> tuple[np.ndarray, np.ndarray, bool, str, str]:
+    if execution_policy is not None:
+        semantics = resolve_execution_semantics(execution_policy)
+        resolved = resolve_trade_flags(
+            execution_policy=execution_policy,
+            direction_series=direction,
+            stock_code=None,
+            aggregate_t1_stats=False,
+            cfg=None,
+        )
+        return (
+            resolved.entry_flags,
+            resolved.exit_flags,
+            bool(semantics.allow_intraday),
+            semantics.buy_timing,
+            semantics.sell_timing,
+        )
+
+    entry = direction.shift(1).eq(DIRECTION_BUY).to_numpy(dtype=bool)
+    exit_ = direction.eq(DIRECTION_SELL).to_numpy(dtype=bool)
+    return entry, exit_, bool(allow_intraday), "next_open", "signal_close"
+
+
+def _infer_full_exec_flags_from_trade_prices(
+    out: pd.DataFrame,
+    *,
+    position: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    if "buy_price" not in out.columns or "sell_price" not in out.columns:
+        return None
+    buy_exec = pd.to_numeric(out["buy_price"], errors="coerce").notna().to_numpy(dtype=bool)
+    sell_exec = pd.to_numeric(out["sell_price"], errors="coerce").notna().to_numpy(dtype=bool)
+    if len(position) == len(sell_exec):
+        # Risk FSM models full position exits; partial fills keep invested equity alive.
+        sell_exec = sell_exec & (np.asarray(position, dtype=int) == 0)
+    return buy_exec, sell_exec
 
 
 def apply_risk_fsm(
@@ -362,15 +413,14 @@ def apply_risk_control(
         if col not in out.columns:
             raise DataValidationError(f"risk_control 缺少列: {col}")
 
-    direction = normalize_direction_series(out[SIGNAL_COL_DIRECTION])
-    entry = direction.shift(1).eq(DIRECTION_BUY).to_numpy(dtype=bool)
-    sell_timing = getattr(execution_policy, "sell_timing", None) if execution_policy else None
-    if sell_timing == "next_open":
-        exit_ = direction.shift(1).eq(DIRECTION_SELL).to_numpy(dtype=bool)
-    else:
-        exit_ = direction.eq(DIRECTION_SELL).to_numpy(dtype=bool)
     if allow_intraday is None:
         allow_intraday = False
+    direction = normalize_direction_series(out[SIGNAL_COL_DIRECTION])
+    entry, exit_, allow_intraday, buy_timing, sell_timing = _resolve_entry_exit_for_policy(
+        direction,
+        execution_policy=execution_policy,
+        allow_intraday=bool(allow_intraday),
+    )
 
     if "position" in out.columns:
         position = pd.to_numeric(out["position"], errors="raise").fillna(0).astype(int).to_numpy()
@@ -378,17 +428,22 @@ def apply_risk_control(
         position = _build_position(entry, exit_, allow_intraday=allow_intraday)
         out["position"] = position
 
-    prev_pos = np.roll(position, 1)
-    prev_pos[0] = 0
-    buy_exec = (prev_pos == 0) & entry
-    if allow_intraday:
-        sell_exec = ((prev_pos == 1) & exit_) | ((prev_pos == 0) & entry & exit_)
+    inferred_exec = _infer_full_exec_flags_from_trade_prices(out, position=position)
+    if inferred_exec is not None:
+        buy_exec, sell_exec = inferred_exec
     else:
-        sell_exec = (prev_pos == 1) & exit_
+        prev_pos = np.roll(position, 1)
+        if len(prev_pos) > 0:
+            prev_pos[0] = 0
+        buy_exec = (prev_pos == 0) & entry
+        if allow_intraday:
+            sell_exec = ((prev_pos == 1) & exit_) | ((prev_pos == 0) & entry & exit_)
+        else:
+            sell_exec = (prev_pos == 1) & exit_
 
     rebuilt_daily_returns = None
     if "daily_return" in out.columns:
-        daily_returns = pd.to_numeric(out["daily_return"], errors="coerce").to_numpy(dtype="float64")
+        daily_returns = pd.to_numeric(out["daily_return"], errors="coerce").to_numpy(dtype="float64", copy=True)
         missing_mask = np.isnan(daily_returns)
         if missing_mask.any():
             rebuilt_daily_returns = _rebuild_daily_return(
@@ -397,6 +452,7 @@ def apply_risk_control(
                 exit_=exit_,
                 position=position,
                 allow_intraday=allow_intraday,
+                buy_timing=buy_timing,
                 sell_timing=sell_timing,
             )
             daily_returns = daily_returns.copy()
@@ -408,6 +464,7 @@ def apply_risk_control(
             exit_=exit_,
             position=position,
             allow_intraday=allow_intraday,
+            buy_timing=buy_timing,
             sell_timing=sell_timing,
         )
     if np.isnan(daily_returns).any():

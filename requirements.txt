@@ -9,3 +9,7 @@ sqlalchemy>=2.0
 flask>=2.3
 requests>=2.31
 tushare>=1.2.89
+PyMySQL>=1.1
+pyarrow>=16.0
+openpyxl>=3.1
+pytest>=8.0

@@ -143,11 +143,10 @@ def run_backtest_session(
             return _outcome(ctx)
 
         bootstrap.log_run_start(ctx)
-        bootstrap.clear_outputs_if_needed(ctx)
-
         strategy = bootstrap.load_strategy_or_fail(ctx)
         if strategy is None:
             return _outcome(ctx)
+        bootstrap.clear_outputs_if_needed(ctx)
 
         spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
         ensure_meta = _bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)

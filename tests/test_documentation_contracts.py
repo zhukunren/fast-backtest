@@ -84,3 +84,83 @@ def test_claude_md_tracks_current_strategy_and_result_paths() -> None:
     assert "backtest/run_result.py" not in text
     assert "strategies/validated/" in text
     assert "results.py" in text
+
+
+def test_agent_docs_index_and_rule_stay_wired() -> None:
+    docs_index = (ROOT / "docs" / "README.md").read_text(encoding="utf-8")
+    agent_index = (ROOT / "docs" / "agent" / "README.md").read_text(encoding="utf-8")
+    cli_contract = (ROOT / "docs" / "agent" / "CLI_CONTRACT.md").read_text(encoding="utf-8")
+    mcp_contract = (ROOT / "docs" / "agent" / "MCP_CONTRACT.md").read_text(encoding="utf-8")
+    pydantic_doc = (ROOT / "docs" / "validation" / "pydantic.md").read_text(encoding="utf-8")
+    runbook = (ROOT / "docs" / "agent" / "RUNBOOK.md").read_text(encoding="utf-8")
+    boundaries = (
+        ROOT / "docs" / "agent" / "STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md"
+    ).read_text(encoding="utf-8")
+    dry_run = (ROOT / "docs" / "agent" / "DRY_RUN_2026-04-22.md").read_text(encoding="utf-8")
+    roadmap = (ROOT / "docs" / "ai" / "CODEX_NATIVE_ROADMAP_2026-04-22.md").read_text(
+        encoding="utf-8"
+    )
+    runtime_readme = (ROOT / "integrations" / "agent_runtime" / "README.md").read_text(
+        encoding="utf-8"
+    )
+
+    assert "`docs/agent/README.md`" in docs_index
+    assert "`docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`" in docs_index
+    assert "`docs/agent/RUNBOOK.md`" in docs_index
+    assert "`docs/agent/CLI_CONTRACT.md`" in docs_index
+    assert "`docs/agent/MCP_CONTRACT.md`" in docs_index
+    assert "`docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`" in docs_index
+    assert "`docs/agent/DRY_RUN_2026-04-22.md`" in docs_index
+    assert "`docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`" in docs_index
+    assert "`integrations/agent_runtime/README.md`" in docs_index
+    assert "`docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`" in agent_index
+    assert "`docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`" in agent_index
+    assert "`docs/agent/RUNBOOK.md`" in agent_index
+    assert "`docs/agent/CLI_CONTRACT.md`" in agent_index
+    assert "`docs/agent/MCP_CONTRACT.md`" in agent_index
+    assert "`docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`" in agent_index
+    assert "`docs/agent/DRY_RUN_2026-04-22.md`" in agent_index
+    assert "`docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`" in agent_index
+    assert "`integrations/agent_runtime/README.md`" in agent_index
+    assert "`docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`" in roadmap
+    assert "`docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`" in roadmap
+    assert "`docs/agent/RUNBOOK.md`" in roadmap
+    assert "`compare-runs`" in cli_contract
+    assert "`promote`" in cli_contract
+    assert "`topn_slice`" in cli_contract or "topn_slice" in cli_contract
+    assert "`regression`" in cli_contract or "regression" in cli_contract
+    assert "`evidence-ref`" in cli_contract or "evidence-ref" in cli_contract
+    assert "`validation_precheck_failed`" in cli_contract or "validation_precheck_failed" in cli_contract
+    assert "`backtest_precheck_failed`" in cli_contract or "backtest_precheck_failed" in cli_contract
+    assert "`module_not_found`" in cli_contract or "module_not_found" in cli_contract
+    assert "`invalid_date_window`" in cli_contract or "invalid_date_window" in cli_contract
+    assert "`initialize`" in mcp_contract
+    assert "`tools/list`" in mcp_contract
+    assert "`tools/call`" in mcp_contract
+    assert "`promote_candidate`" in mcp_contract
+    assert "`required_evidence`" in mcp_contract or "required_evidence" in mcp_contract
+    assert "`evidence_refs`" in mcp_contract or "evidence_refs" in mcp_contract
+    assert "`validation_precheck_failed`" in mcp_contract or "validation_precheck_failed" in mcp_contract
+    assert "`backtest_precheck_failed`" in mcp_contract or "backtest_precheck_failed" in mcp_contract
+    assert "`docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`" in runbook
+    assert "`strategies/generated/`" in boundaries
+    assert "`strategies/validated/`" in boundaries
+    assert "`strategies/builtin/`" in boundaries
+    assert "`integrations.agent_runtime.cli health`" in dry_run or "python -m integrations.agent_runtime.cli health" in dry_run
+    assert "`integrations.agent_runtime.cli preflight`" in dry_run or "python -m integrations.agent_runtime.cli preflight" in dry_run
+    assert "`integrations.agent_runtime.cli offline-smoke`" in dry_run or "python -m integrations.agent_runtime.cli offline-smoke" in dry_run
+    assert "`integrations.agent_runtime.cli preflight`" in runbook or "python -m integrations.agent_runtime.cli preflight" in runbook
+    assert "`integrations.agent_runtime.cli offline-smoke`" in runbook or "python -m integrations.agent_runtime.cli offline-smoke" in runbook
+    assert "`integrations.agent_runtime.cli compare-runs`" in runbook or "python -m integrations.agent_runtime.cli compare-runs" in runbook
+    assert "`integrations.agent_runtime.cli promote`" in runbook or "python -m integrations.agent_runtime.cli promote" in runbook
+    assert "`evidence-ref`" in runbook or "evidence-ref" in runbook
+    assert "`integrations.agent_runtime.mcp_server`" in runbook or "python -m integrations.agent_runtime.mcp_server" in runbook
+    assert "`integrations/agent_runtime/README.md`" in runbook
+    assert "`integrations/openclaw/README.md`" in runtime_readme
+    assert "`preflight`" in runtime_readme
+    assert "`offline-smoke`" in runtime_readme
+    assert "`compare-runs`" in runtime_readme
+    assert "`promote`" in runtime_readme
+    assert "`mcp_server.py`" in runtime_readme
+    assert "validation_precheck_failed" in pydantic_doc
+    assert "backtest_precheck_failed" in pydantic_doc

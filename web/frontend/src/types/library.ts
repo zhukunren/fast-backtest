@@ -24,6 +24,11 @@ export interface StrategyLibraryItem {
   trade_count?: number | null
   sparkline?: Array<number | null> | null
   error?: string | null
+  cache_status?: string | null
+  cache_reason?: string | null
+  cache_actual_start_time?: string | null
+  cache_actual_end_time?: string | null
+  cache_date_source?: string | null
 }
 
 export interface LibraryCatalogResponse {
@@ -56,6 +61,94 @@ export interface LibraryMetricsResponse extends Record<string, unknown> {
   sharpe?: number | null
   calmar?: number | null
   max_dd_days?: number | null
+}
+
+export interface LibraryHealthItem {
+  name: string
+  status: string
+  module?: string
+  cache_status?: string
+  cache_reason?: string
+  issues?: string[]
+  cache_actual_start_time?: string
+  cache_actual_end_time?: string
+  cache_date_source?: string
+}
+
+export interface LibraryHealthResponse {
+  overview: {
+    total: number
+    ok: number
+    warning: number
+    error: number
+    valid_cache: number
+    invalid_cache: number
+    failed_cache: number
+    missing_cache: number
+  }
+  items: LibraryHealthItem[]
+}
+
+export interface LibraryAnalysisDiagnostic {
+  code: string
+  label: string
+  severity?: string
+  detail?: string
+}
+
+export interface LibraryAnalysisWarning {
+  code: string
+  label: string
+}
+
+export interface LibraryPeriodStat {
+  period: string
+  start_date?: string
+  end_date?: string
+  day_count?: number
+  return?: number | null
+  max_drawdown?: number | null
+  positive_days?: number
+  negative_days?: number
+}
+
+export interface LibraryAnalysisResponse {
+  name: string
+  score?: {
+    value?: number | null
+    grade?: string
+  }
+  sample_quality?: {
+    start_date?: string
+    end_date?: string
+    date_count?: number
+    daily_return_count?: number
+    trade_count?: number
+    trade_pnl_sample_count?: number
+    holding_date_count?: number
+    holding_coverage?: number | null
+    warnings?: LibraryAnalysisWarning[]
+  }
+  return_profile?: {
+    cum_return?: number | null
+    ann_return?: number | null
+    max_drawdown?: number | null
+    sharpe?: number | null
+    calmar?: number | null
+    positive_day_ratio?: number | null
+    positive_month_ratio?: number | null
+  }
+  trade_profile?: Record<string, number | null | undefined>
+  period_stats?: {
+    yearly?: LibraryPeriodStat[]
+    quarterly?: LibraryPeriodStat[]
+    monthly?: LibraryPeriodStat[]
+  }
+  diagnostics?: LibraryAnalysisDiagnostic[]
+}
+
+export interface LibraryReportResponse {
+  content: string
 }
 
 export interface NetValuePayload {

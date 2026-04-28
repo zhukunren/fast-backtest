@@ -166,7 +166,7 @@ strategy_name/
     daily_holdings.json
 ```
 
-其中 `strategy.py` 是当前策略模块源码的本地镜像，便于在策略库目录内直接查看与归档。
+其中 `strategy.py` 是策略库的权威源码；`config.ini` 只引用本目录内的本地文件，不再指向主项目 `strategies.*` 模块，便于单个策略目录独立归档、迁移与回测。
 
 策略详情页当前已支持“每日持仓回看”：
 
@@ -192,6 +192,19 @@ strategy_name/
 - 如只需刷新每日持仓缓存，无需整轮重跑回测，可执行：
   - 在仓库根目录执行：`python web/tools/rebuild_daily_holdings_cache.py`
   - 在 `web/` 目录执行：`python tools/rebuild_daily_holdings_cache.py --name codex_focus_medium_frontier_ge2`
+- 策略库缓存会校验 `config.ini`、本地 `strategy.py` 和关键回测参数；不匹配的旧缓存会在目录页标记为失效，不再参与排名和详情接口
+- 策略库现内置研究分析、导出与治理 API：
+  - `GET /api/library/health`：查看配置、本地策略文件与缓存健康状态
+  - `GET /api/library/export?format=csv|json`：导出策略目录与健康概览
+  - `GET /api/library/<name>/analysis`：查看单策略样本质量、期间表现、交易画像、诊断标签与研究评分
+  - `GET /api/library/<name>/report`：打开单策略 Markdown 报告；追加 `?format=json` 可返回 `{ content }`
+- Vue 目录页已提供“策略库健康与导出”面板；详情页已提供“研究分析与报告”面板
+- 如需检查策略库健康状态，可执行：
+  - 在仓库根目录执行：`python web/tools/check_strategy_library_health.py`
+  - 如需 CI 严格模式：`python web/tools/check_strategy_library_health.py --strict --json`
+- 如需清理失效缓存，可先 dry-run，再显式删除：
+  - 预览：`python web/tools/clean_invalid_library_cache.py`
+  - 删除：`python web/tools/clean_invalid_library_cache.py --apply`
 
 `daily_holdings.json` 当前已同时覆盖 slot-like 与 broker / slot_broker 通用导出口径，结构为：
 
@@ -261,8 +274,10 @@ strategy_name/
 
 ```ini
 [strategy]
-module = strategies.builtin.breakout_20
+module = strategy.py
 ```
+
+`module` 必须是相对当前策略目录的 `.py` 文件（通常固定为 `strategy.py`）。Web 回测会在运行时解析为该目录下的绝对路径，但缓存和目录页仍记录本地逻辑模块名 `strategy.py`。
 
 ## `/api/library` 返回结构
 
@@ -285,6 +300,7 @@ module = strategies.builtin.breakout_20
 - `summary`
 - `family` / `family_label`
 - `status` / `status_label`
+- `cache_status` / `cache_reason` / `cache_actual_start_time` / `cache_actual_end_time`
 - `top_n`
 - `portfolio_label`
 - `tags`

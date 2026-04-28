@@ -9,12 +9,14 @@ from unittest.mock import patch
 import warnings
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import backtest.engine_batch_worker as engine_batch_worker_module
+import config.app_config as app_config_module
 from backtest.context import create_backtest_context
 from backtest.engine_batch import (
     _WorkerSharedPriceCacheProxy,
@@ -43,8 +45,11 @@ from tools.multi_strategy_backtest import (
     _build_strategy_cfg,
     _cleanup_output_root,
     _normalize_strategy_target,
+    _parse_cli_options,
     _select_targets_in_dir,
+    _select_targets,
     _suppress_strategy_module_warnings,
+    _validate_batch_output_dir,
     run_one,
 )
 
@@ -1559,6 +1564,39 @@ def test_select_targets_in_dir_returns_module_names_for_repo_files():
     assert _normalize_strategy_target(discovered[0]) == "strategies.validated.ai_iterative_momentum"
 
 
+def test_select_targets_matches_discovered_stem_without_builtin_prefix():
+    discovered = [
+        "strategies.generated.bulk_10000_compact.compact_00001_adx_strength_breakout",
+        "strategies.generated.bulk_10000_compact.compact_00002_adx_strength_breakout",
+    ]
+
+    targets = _select_targets(["compact_00001_adx_strength_breakout"], discovered)
+
+    assert targets == [
+        "strategies.generated.bulk_10000_compact.compact_00001_adx_strength_breakout"
+    ]
+
+
+def test_parse_cli_options_supports_equals_form(monkeypatch):
+    monkeypatch.delenv("MULTI_STRATEGY_OUTPUT_DIR", raising=False)
+    monkeypatch.delenv("MULTI_STRATEGY_KEEP_ARTIFACTS", raising=False)
+    monkeypatch.delenv("STRATEGY_DIR", raising=False)
+
+    opts = _parse_cli_options(
+        [
+            "--dir=strategies/custom",
+            "--output-dir=output/tools/multi_strategy/custom",
+            "--keep-artifacts",
+            "grid_candidate",
+        ]
+    )
+
+    assert opts.strategy_dir == Path("strategies/custom")
+    assert opts.output_dir == Path("output/tools/multi_strategy/custom")
+    assert opts.keep_artifacts is True
+    assert opts.targets == ("grid_candidate",)
+
+
 def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
     base_cfg = get_config(reload=True)
     base_policy = get_execution_policy(base_cfg)
@@ -1597,6 +1635,120 @@ def test_run_one_uses_base_cfg_without_reloading_or_revalidating(tmp_path):
     assert result.run_meta_path is None
     assert result.engine == base_cfg.portfolio.engine
     assert result.transaction_cost_enabled == base_cfg.transaction_cost.enable
+
+
+def test_run_one_resets_runtime_state_before_loading_strategy(tmp_path):
+    base_cfg = get_config(reload=True)
+    base_policy = get_execution_policy(base_cfg)
+    fake_strategy = SimpleNamespace(trade_function=lambda df: df)
+    fake_result = SimpleNamespace(
+        final_net_value=1.08,
+        max_drawdown=0.04,
+        actual_segment_trade_count=3,
+        actual_segment_win_rate=2 / 3,
+    )
+    out_root = tmp_path / "alpha"
+    out_root.mkdir(parents=True, exist_ok=True)
+    events: list[str] = []
+
+    with patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root):
+        with patch(
+            "tools.multi_strategy_backtest.reset_runtime_state",
+            side_effect=lambda **kwargs: events.append(f"reset:{kwargs.get('clear_strategy_cache')}"),
+        ):
+            with patch(
+                "tools.multi_strategy_backtest.load_strategy",
+                side_effect=lambda module: events.append(f"load:{module}") or fake_strategy,
+            ):
+                with patch(
+                    "tools.multi_strategy_backtest.get_strategy_runtime_specs",
+                    return_value=({"top_n": 1}, {"enable_nv": False}),
+                ):
+                    with patch(
+                        "tools.multi_strategy_backtest.run_portfolio_backtest_result",
+                        return_value=fake_result,
+                    ):
+                        result = run_one(
+                            "strategies.generated.alpha",
+                            base_cfg=base_cfg,
+                            base_execution_policy=base_policy,
+                        )
+
+    assert result.status == "completed"
+    assert events[:2] == ["reset:True", "load:strategies.generated.alpha"]
+
+
+def test_run_one_converts_strategy_spec_errors_to_result(tmp_path):
+    base_cfg = get_config(reload=True)
+    base_policy = get_execution_policy(base_cfg)
+    fake_strategy = SimpleNamespace(trade_function=lambda df: df)
+    out_root = tmp_path / "alpha"
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    with patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root):
+        with patch("tools.multi_strategy_backtest.load_strategy", return_value=fake_strategy):
+            with patch(
+                "tools.multi_strategy_backtest.get_strategy_runtime_specs",
+                side_effect=ValueError("bad STRATEGY_META"),
+            ):
+                with patch("tools.multi_strategy_backtest.run_portfolio_backtest_result") as run_mock:
+                    result = run_one(
+                        "strategies.generated.alpha",
+                        base_cfg=base_cfg,
+                        base_execution_policy=base_policy,
+                    )
+
+    assert result.status == "config_failed"
+    assert result.error == "bad STRATEGY_META"
+    run_mock.assert_not_called()
+
+
+def test_run_one_syncs_config_cache_with_per_run_cfg(tmp_path):
+    base_cfg = get_config(reload=True)
+    base_policy = get_execution_policy(base_cfg)
+    fake_strategy = SimpleNamespace(trade_function=lambda df: df)
+    fake_result = SimpleNamespace(
+        final_net_value=1.03,
+        max_drawdown=0.01,
+        actual_segment_trade_count=1,
+        actual_segment_win_rate=1.0,
+    )
+    out_root = tmp_path / "alpha"
+    out_root.mkdir(parents=True, exist_ok=True)
+    original_cache = app_config_module._CONFIG_CACHE
+    seen: dict[str, object] = {}
+
+    def _fake_run(*args, **kwargs):
+        cfg = kwargs["cfg"]
+        cached_cfg = get_config()
+        seen["cfg_module"] = cfg.strategy.module
+        seen["cfg_data_root"] = cfg.paths.data_root
+        seen["cached_module"] = cached_cfg.strategy.module
+        seen["cached_data_root"] = cached_cfg.paths.data_root
+        return fake_result
+
+    with patch("tools.multi_strategy_backtest.prepare_env", return_value=out_root):
+        with patch("tools.multi_strategy_backtest.load_strategy", return_value=fake_strategy):
+            with patch(
+                "tools.multi_strategy_backtest.get_strategy_runtime_specs",
+                return_value=({"top_n": 1}, {"enable_nv": False}),
+            ):
+                with patch(
+                    "tools.multi_strategy_backtest.run_portfolio_backtest_result",
+                    side_effect=_fake_run,
+                ):
+                    result = run_one(
+                        "strategies.generated.alpha",
+                        base_cfg=base_cfg,
+                        base_execution_policy=base_policy,
+                    )
+
+    assert result.status == "completed"
+    assert seen["cfg_module"] == "strategies.generated.alpha"
+    assert seen["cached_module"] == "strategies.generated.alpha"
+    assert seen["cfg_data_root"] == out_root
+    assert seen["cached_data_root"] == out_root
+    assert app_config_module._CONFIG_CACHE is original_cache
 
 
 def test_run_one_keeps_run_meta_when_cleanup_output_disabled(tmp_path):
@@ -1827,7 +1979,7 @@ def test_run_batch_single_stock_worker_suppresses_strategy_warning_only():
         engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
 
 
-def test_cleanup_output_root_keeps_only_summary_csv(tmp_path):
+def test_cleanup_output_root_removes_managed_artifacts_only(tmp_path):
     output_dir = tmp_path / "multi_strategy"
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "summary.csv").write_text("module\nalpha\n", encoding="utf-8")
@@ -1839,6 +1991,24 @@ def test_cleanup_output_root_keeps_only_summary_csv(tmp_path):
 
     _cleanup_output_root(output_dir, keep_names={"summary.csv"})
 
-    assert sorted(path.name for path in output_dir.iterdir()) == ["summary.csv"]
+    assert sorted(path.name for path in output_dir.iterdir()) == ["notes.txt", "old_dir", "summary.csv"]
+    assert (output_dir / "old_dir" / "artifact.txt").read_text(encoding="utf-8") == "artifact"
+
+
+def test_validate_batch_output_dir_rejects_non_batch_existing_dir(tmp_path):
+    output_dir = tmp_path / "ordinary"
+    output_dir.mkdir()
+    (output_dir / "notes.txt").write_text("notes", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="疑似非批量回测输出目录"):
+        _validate_batch_output_dir(output_dir)
+
+
+def test_validate_batch_output_dir_allows_multi_strategy_named_dir(tmp_path):
+    output_dir = tmp_path / "multi_strategy_manual"
+    output_dir.mkdir()
+    (output_dir / "notes.txt").write_text("notes", encoding="utf-8")
+
+    assert _validate_batch_output_dir(output_dir) == output_dir.resolve()
 
 

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
+import pytest
 from tests_support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +17,7 @@ from backtest.evaluation.trade_segment_summary import build_trade_segments_from_
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.positions import add_position_and_returns_cash
 from config import get_config
+from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies.base import BaseStrategy
@@ -170,6 +172,37 @@ def test_slot_trade_summary_marks_open_remainder_to_market_at_window_end():
     assert pd.Timestamp(trades.loc[0, "买入日"]) == pd.Timestamp("2024-01-02")
     assert pd.Timestamp(trades.loc[0, "卖出日"]) == pd.Timestamp("2024-01-04")
     assert abs(float(trades.loc[0, "盈亏"]) - 0.5) < 1e-12
+
+
+def test_slot_pending_sell_rejects_stock_code_switch():
+    with _with_env(
+        PORTFOLIO_INITIAL_CAPITAL="1000",
+        TC_VOLUME_LIMIT="1",
+        TC_MAX_PARTICIPATION="0.5",
+    ):
+        cfg = get_config()
+        policy = get_execution_policy(cfg)
+        df = pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ", "BBB.SZ"],
+                "stock_name": ["AAA", "AAA", "AAA", "BBB"],
+                "open": [10.0, 10.0, 10.0, 50.0],
+                "high": [10.0, 10.0, 10.0, 50.0],
+                "low": [10.0, 10.0, 10.0, 50.0],
+                "close": [10.0, 10.0, 10.0, 50.0],
+                "volume": [1000.0, 1000.0, 0.0, 1000.0],
+                "direction": ["buy", "", "sell", ""],
+            }
+        )
+
+        with pytest.raises(DataValidationError, match="stock_code switch"):
+            add_position_and_returns_cash(
+                df,
+                initial_capital=1000.0,
+                execution_policy=policy,
+                cfg=cfg,
+            )
 
 
 def test_allocator_caps_segments_within_explicit_trade_window():

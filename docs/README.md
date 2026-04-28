@@ -22,11 +22,12 @@ This folder keeps the active project documentation. Historical reviews, reports,
 
 - `docs/agent/README.md` - Agentization docs index: current phase/batch status, recommended reading order, and the canonical entrypoint for Codex-native implementation work.
 - `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md` - Active hard rule for agentization work: document first, implement against the roadmap, and update progress/indexes every round.
-- `docs/agent/RUNBOOK.md` - Current Codex runbook: recommended reading order, command order, write boundaries, artifact-reading sequence, and the preferred `preflight -> offline-smoke -> validate/backtest` flow during Stage 1.
-- `docs/agent/CLI_CONTRACT.md` - Current `agent_runtime` CLI contract: supported commands, common JSON fields, the first `compare-runs` payload rules, and the new validation/backtest precheck fast-fail semantics.
-- `docs/agent/MCP_CONTRACT.md` - Current `agent_runtime` MCP-style contract: minimal tool catalog, stdio JSON-RPC subset, and the rule that MCP stays on top of the same runtime logic.
+- `docs/agent/RUNBOOK.md` - Current Codex runbook: recommended reading order, command order, write boundaries, artifact-reading sequence, the preferred `preflight -> offline-smoke -> validate/backtest` flow during Stage 1, and the guarded-promotion evidence workflow with default artifact auto-discovery, ambiguity guardrails, and explicit override refs.
+- `docs/agent/CLI_CONTRACT.md` - Current `agent_runtime` CLI contract: supported commands, common JSON fields, the first `compare-runs` payload rules, validation/backtest precheck fast-fail semantics, and guarded promotion with structured `smoke / topn_slice / regression` evidence, explicit `evidence-ref`, default artifact auto-discovery fields, and ambiguity reporting.
+- `docs/agent/MCP_CONTRACT.md` - Current `agent_runtime` MCP-style contract: minimal tool catalog, stdio JSON-RPC subset, the rule that MCP stays on top of the same runtime logic, shared validation/backtest error semantics, `promote_candidate`, and the promotion evidence/evidence-ref checklist with default artifact auto-discovery and ambiguity reporting.
 - `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md` - Current strategy lifecycle boundary doc: responsibilities and promotion rules for `generated / validated / builtin`.
 - `docs/agent/DRY_RUN_2026-04-22.md` - First dry-run note for the Codex-native path, plus follow-up verification of the new `preflight` / `offline-smoke` fast path and successful pack/memory outputs.
+- `docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md` - Current freeze decision for the agentization track: freeze-by-default scope, allowed maintenance-only changes, and the exact triggers that justify resuming development.
 - `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md` - Current three-stage agentization roadmap: short-term Codex-native repo, mid-term repo-local MCP/CLI runtime, and long-term sidecar agent service only after productization triggers appear.
 - `docs/ai/README.md` - AI strategy generation workflow and Web-layer entrypoints.
 - `docs/validation/README.md` - Validation documentation index.
@@ -34,7 +35,7 @@ This folder keeps the active project documentation. Historical reviews, reports,
 - `docs/factor_research_plan.md` - Factor-oriented research direction and experiment framing.
 - `docs/factor_subsystem_implementation_plan.md` - Independent factor subsystem implementation record and status tracker.
 - `docs/factor_strategy_prompt_templates.md` - Prompt templates for Codex / Claude Code factor and strategy workflows.
-- `integrations/agent_runtime/README.md` - Stage-2 skeleton for the future canonical agent runtime namespace, migration principles, and the current transition CLI commands including `preflight` / `offline-smoke`.
+- `integrations/agent_runtime/README.md` - Stage-2 skeleton for the future canonical agent runtime namespace, migration principles, and the current transition CLI commands including `preflight` / `offline-smoke` / guarded `promote` with evidence checklist and default smoke/slice/regression artifact discovery.
 - `integrations/openclaw/README.md` - Standalone OpenClaw integration surface: CLI bridge, strategy workflow, local HTTP adapter, and MCP design note.
 - `integrations/openclaw/OPENCLAW_OPERATOR_GUIDE.md` - OpenClaw operator guide: recommended call order, prompt protocol, override rules, and trusted JSON fields.
 

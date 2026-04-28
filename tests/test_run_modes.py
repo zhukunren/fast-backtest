@@ -99,6 +99,47 @@ def _common_patches():
     ]
 
 
+def test_plain_callable_does_not_force_load_cfg_strategy():
+    cfg = _make_cfg(mode="curve")
+    cfg.strategy.module = "strategies.builtin.__missing_for_callable_test__"
+    spec = _make_spec()
+    policy = _make_policy()
+    risk_cfg = _make_risk_cfg()
+    top10_df = pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "stock_code": ["000001.SZ"], "direction": ["buy"]})
+    trade_days = [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
+    merged_df = pd.DataFrame({"trade_date": trade_days, "sum_net_value": [1.0, 1.1]})
+
+    patches = _common_patches() + [
+        patch.object(
+            SignalPipelineRunner,
+            "run",
+            return_value=_make_pipeline_result(
+                stock_results=[{"stock_code": "000001.SZ"}],
+                top10_df=top10_df,
+                trade_days=trade_days,
+            ),
+        ),
+        patch.object(PortfolioStageRunner, "run", return_value=PortfolioStageResult(merged_df=merged_df)),
+    ]
+    for p in patches:
+        p.start()
+    try:
+        result = run_portfolio_backtest_result(
+            "20240101",
+            "20240131",
+            trade_func=lambda df: df,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=policy,
+            risk_cfg=risk_cfg,
+        )
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+    assert result.final_net_value == 1.1
+
+
 def test_curve_mode_runs_portfolio_net_value_pipeline():
     cfg = _make_cfg(mode="curve")
     spec = _make_spec()

@@ -844,6 +844,8 @@ def run_broker_portfolio(
                     )
                     if max_qty > 0:
                         qty = min(qty, max_qty)
+                    else:
+                        qty = 0
                 if qty <= 0:
                     continue
                 cash_before = float(broker.cash)

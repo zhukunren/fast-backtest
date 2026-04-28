@@ -36,6 +36,7 @@ web/strategy_library/*
 !web/strategy_library/bulk_0312_rsi_reclaim/
 !web/strategy_library/bulk_0315_rsi_reclaim/
 !web/strategy_library/bulk_0316_rsi_reclaim/
+!web/strategy_library/codex_2024_2025_shock_reclaim_confirm/
 !web/strategy_library/codex_focus_medium_frontier_ge2/
 web/strategy_library/*/**
 !web/strategy_library/bulk_0212_rsi_reclaim/config.ini
@@ -48,6 +49,8 @@ web/strategy_library/*/**
 !web/strategy_library/bulk_0315_rsi_reclaim/strategy.py
 !web/strategy_library/bulk_0316_rsi_reclaim/config.ini
 !web/strategy_library/bulk_0316_rsi_reclaim/strategy.py
+!web/strategy_library/codex_2024_2025_shock_reclaim_confirm/config.ini
+!web/strategy_library/codex_2024_2025_shock_reclaim_confirm/strategy.py
 !web/strategy_library/codex_focus_medium_frontier_ge2/config.ini
 !web/strategy_library/codex_focus_medium_frontier_ge2/strategy.py
 ai/frontend_dist/

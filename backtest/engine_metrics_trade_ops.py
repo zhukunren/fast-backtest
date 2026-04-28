@@ -29,6 +29,7 @@ from .execution_semantics import (
     resolve_trade_flags,
     resolve_trade_flags_from_frames,
     resolve_execution_semantics,
+    resolve_exit_execution,
 )
 from .engine_metrics_stats import _empty_trade_stats
 
@@ -87,6 +88,7 @@ def build_trades_from_signals(
 
     opens = df["open"].to_numpy(dtype="float64", copy=False)
     closes = df["close"].to_numpy(dtype="float64", copy=False)
+    date_series = pd.Series(dates, copy=False)
 
     def _calc_return(entry_val: float, exit_val: float) -> float:
         entry_f = float(entry_val)
@@ -168,19 +170,21 @@ def build_trades_from_signals(
             current_price = closes[i]
             drawdown = (current_price / entry_price - 1)
             if drawdown <= STOP_LOSS_THRESHOLD:
-                if semantics.sell_timing == "next_open" and i < n - 1:
-                    exit_idx = i + 1
-                    exit_price = opens[exit_idx]
-                    sell_signal_idx = i
-                else:
-                    exit_idx = i
-                    exit_price = current_price
-                    sell_signal_idx = i
+                exit_idx, exit_date, exit_price, _exit_price_type = resolve_exit_execution(
+                    sell_pos=i,
+                    entry_idx=int(entry_idx),
+                    last_idx=n - 1,
+                    dates=date_series,
+                    opens=opens,
+                    closes=closes,
+                    execution_policy=policy,
+                )
+                sell_signal_idx = i
                 trades.append(
                     {
                         "entry_date": dates[entry_idx],
                         "entry_price": entry_price,
-                        "exit_date": dates[exit_idx],
+                        "exit_date": exit_date,
                         "exit_price": exit_price,
                         "hold_days": exit_idx - entry_idx,
                         "return": _calc_return(entry_price, exit_price),
@@ -199,19 +203,22 @@ def build_trades_from_signals(
                 continue
 
             sell_reason = "signal"
-            if semantics.sell_timing == "next_open" and i < n - 1:
-                exit_idx = i + 1
-                exit_price = opens[exit_idx]
-            else:
-                exit_idx = i
-                exit_price = closes[exit_idx]
-                if semantics.sell_timing == "next_open":
-                    sell_reason = "forced_final_exit"
+            exit_idx, exit_date, exit_price, _exit_price_type = resolve_exit_execution(
+                sell_pos=i,
+                entry_idx=int(entry_idx),
+                last_idx=n - 1,
+                dates=date_series,
+                opens=opens,
+                closes=closes,
+                execution_policy=policy,
+            )
+            if semantics.sell_timing == "next_open" and i >= n - 1:
+                sell_reason = "forced_final_exit"
             trades.append(
                 {
                     "entry_date": dates[entry_idx],
                     "entry_price": entry_price,
-                    "exit_date": dates[exit_idx],
+                    "exit_date": exit_date,
                     "exit_price": exit_price,
                     "hold_days": exit_idx - entry_idx,
                     "return": _calc_return(entry_price, exit_price),

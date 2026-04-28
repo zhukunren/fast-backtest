@@ -9,6 +9,23 @@ AI策略Agent 使用指南
 
 # AI Strategy Agent - Complete Implementation Guide
 
+## 状态更新（2026-04-22）
+
+- 当前项目的 agent 化主方向已调整为 `Codex-native`，详细规划见 `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`。
+- `ai/` 目录后续更适合作为“可复用工具库 + 历史实现参考”，而不是项目未来唯一主策略编排入口。
+- 如果你要规划后续 agent 化演进，建议阅读顺序为：
+  1. `docs/agent/README.md`
+  2. `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`
+  3. `docs/agent/RUNBOOK.md`
+  4. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
+  5. `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
+  6. `integrations/agent_runtime/README.md`
+  7. `integrations/openclaw/README.md`
+  8. `docs/handbook.md`
+  9. 本文档
+
+---
+
 ## 📋 快速导航
 
 **新用户请先阅读**: [AI_ARCHITECTURE.md](AI_ARCHITECTURE.md) - 完整的架构设计和最佳实践

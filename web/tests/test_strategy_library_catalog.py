@@ -26,6 +26,7 @@ def _write_library_strategy(
     module: str,
     title: str,
     summary: str,
+    strategy_body: str,
     cached_meta: dict | None = None,
 ) -> None:
     strategy_dir = root / name
@@ -46,6 +47,7 @@ exclude_bj = 1
 exclude_st = 1
 """
     (strategy_dir / "config.ini").write_text(config_text, encoding="utf-8")
+    (strategy_dir / "strategy.py").write_text(strategy_body.strip() + "\n", encoding="utf-8")
 
     if cached_meta is not None:
         cache_dir = strategy_dir / "cache"
@@ -60,9 +62,7 @@ def test_library_catalog_and_api_return_structured_catalog(tmp_path, monkeypatch
     project_root = tmp_path / "project"
     library_root = project_root / "web" / "strategy_library"
 
-    _write_strategy_module(
-        project_root / "strategies" / "builtin" / "demo_alpha.py",
-        """
+    alpha_body = """
 class Strategy:
     STRATEGY_META = {
         "top_n": 8,
@@ -70,11 +70,8 @@ class Strategy:
         "portfolio_num_j": 4,
         "portfolio_num_i": 2,
     }
-""".strip(),
-    )
-    _write_strategy_module(
-        project_root / "strategies" / "validated" / "demo_beta.py",
-        """
+"""
+    beta_body = """
 STRATEGY_META = {
     "top_n": 12,
     "sort_spec": ["-score"],
@@ -82,19 +79,28 @@ STRATEGY_META = {
     "portfolio_num_j": 6,
     "portfolio_num_i": 2,
 }
-""".strip(),
-    )
+"""
 
     _write_library_strategy(
         library_root,
         name="demo_alpha",
-        module="strategies.builtin.demo_alpha",
+        module="strategy.py",
         title="demo_alpha",
         summary="内置候选，已有缓存",
+        strategy_body=alpha_body,
         cached_meta={
             "run_id": "20260314_220000_00001",
             "timestamp": "2026-03-14T22:00:00",
             "duration_sec": 6.5,
+            "strategy_module": "strategy.py",
+            "backtest": {
+                "start_time": "20240101",
+                "end_time": "20241231",
+                "offset_days": 120,
+                "universe_prefixes": ["300", "301"],
+                "exclude_bj": True,
+                "exclude_st": True,
+            },
             "extra": {"status": "completed"},
             "strategy_meta": {
                 "top_n": 8,
@@ -116,9 +122,10 @@ STRATEGY_META = {
     _write_library_strategy(
         library_root,
         name="demo_beta",
-        module="strategies.validated.demo_beta",
+        module="strategy.py",
         title="Demo Beta",
         summary="候选函数，等待回测",
+        strategy_body=beta_body,
         cached_meta=None,
     )
 
@@ -151,7 +158,7 @@ STRATEGY_META = {
 
     items = catalog["items"]
     assert [item["name"] for item in items] == ["demo_alpha", "demo_beta"]
-    assert items[0]["family"] == "builtin"
+    assert items[0]["family"] == "library"
     assert items[0]["status"] == "completed"
     assert items[0]["start_time"] == "20240101"
     assert items[0]["end_time"] == "20241231"
@@ -164,7 +171,7 @@ STRATEGY_META = {
     assert items[0]["local_source_file"] == "strategy.py"
     assert items[0]["rank"] == 1
     assert items[0]["sparkline"] == [1.0, 1.08, 1.18, 1.32]
-    assert items[1]["family"] == "validated"
+    assert items[1]["family"] == "library"
     assert items[1]["status"] == "idle"
     assert items[1]["start_time"] == "20240101"
     assert items[1]["end_time"] == "20241231"
@@ -181,7 +188,7 @@ STRATEGY_META = {
 
     families = {item["value"] for item in catalog["filters"]["families"]}
     statuses = {item["value"] for item in catalog["filters"]["statuses"]}
-    assert {"all", "builtin", "validated"} <= families
+    assert {"all", "library"} <= families
     assert {"all", "completed", "idle"} <= statuses
 
     with app.test_client() as client:
@@ -449,6 +456,8 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "resolveXAxisLabels" in return_heatmap_utils_source
     assert "resolveIsoWeek" in return_heatmap_utils_source
     assert "excess_net_value" in return_heatmap_utils_source
+    assert "byDate.set(dateText" in return_heatmap_utils_source
+    assert "left.date.getTime() - right.date.getTime()" in return_heatmap_utils_source
     assert "previousPointValue ?? pointValue" in return_heatmap_utils_source
     assert "(end / base) - 1" in return_heatmap_utils_source
     assert "buildReturnHeatmapPanelNote" in return_heatmap_utils_source
@@ -483,24 +492,22 @@ def test_library_summary_prefers_strategy_logic_over_freeform_notes(tmp_path, mo
     project_root = tmp_path / "project"
     library_root = project_root / "web" / "strategy_library"
 
-    _write_strategy_module(
-        project_root / "strategies" / "builtin" / "demo_logic.py",
-        """
+    logic_body = """
 STRATEGY_META = {
     "portfolio_num_j": 2,
     "portfolio_num_i": 2,
     "use_index_timing": True,
     "use_board_timing": True,
 }
-""".strip(),
-    )
+"""
 
     _write_library_strategy(
         library_root,
         name="demo_logic",
-        module="strategies.builtin.demo_logic",
+        module="strategy.py",
         title="Demo Logic",
         summary="这里是一段不应该出现在卡片上的技术说明",
+        strategy_body=logic_body,
         cached_meta=None,
     )
 
@@ -536,6 +543,7 @@ def test_api_backtest_run_accepts_per_strategy_date_overrides(monkeypatch):
         return True
 
     monkeypatch.setattr(server_module, "is_running", lambda: False)
+    monkeypatch.setattr(server_module, "get_library_catalog", lambda: {"items": [{"name": "demo_alpha"}]})
     monkeypatch.setattr(server_module, "start_library_backtest", fake_start_library_backtest)
     monkeypatch.setattr(server_module, "get_progress", lambda: {"running": True, "total": 1, "completed": 0, "current": "demo_alpha"})
 
@@ -558,3 +566,14 @@ def test_api_backtest_run_accepts_per_strategy_date_overrides(monkeypatch):
         "names": ["demo_alpha"],
         "date_overrides": {"demo_alpha": {"start_time": "20240201", "end_time": "20240229"}},
     }
+
+
+def test_api_backtest_run_rejects_unknown_strategy_name(monkeypatch):
+    monkeypatch.setattr(server_module, "is_running", lambda: False)
+    monkeypatch.setattr(server_module, "get_library_catalog", lambda: {"items": [{"name": "demo_alpha"}]})
+
+    with app.test_client() as client:
+        response = client.post("/api/backtest/run", json={"names": ["missing_demo"]})
+
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "unknown strategy: missing_demo"

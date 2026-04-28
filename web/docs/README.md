@@ -47,7 +47,12 @@
 3. `web/docs/WEB_BUGFIX_REVIEW_2026-04-25.md`
    - WEB 子系统审查后的缺陷修复记录
    - 覆盖策略库配置、缓存兼容性、安全默认值、对比页容错与收益热力图口径修复
+   - 后续扩展了策略库缓存状态展示、无效缓存清理工具与健康检查工具
 
 4. `web/docs/WEB_LOG_SERVICE_PLAN_2026-04-25.md`
    - WEB 日志服务实施记录
    - 覆盖结构化日志、日志 API、回测链路接入与前端日志入口
+
+5. `web/docs/STRATEGY_LIBRARY_EXTENSION_2026-04-25.md`
+   - 策略库扩展实施记录
+   - 覆盖研究分析能力、目录导出、单策略 Markdown 报告与健康治理 API

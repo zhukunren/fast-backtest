@@ -48,11 +48,11 @@ def ensure_trade_date_normalized(
             bad = df.loc[series.isna(), [col]].head(5).to_dict(orient="records")
             raise DataValidationError(f"{col} 存在 NaT：{bad}")
         if len(series) > 0:
-            first = series.iloc[0]
-            if first != first.normalize():
-                # Has time component — need to normalize (rare path)
+            normalized = series.dt.normalize()
+            if not bool(series.eq(normalized).all()):
+                # Any intraday timestamp must be normalized before date joins.
                 out = df.copy()
-                out[col] = series.dt.normalize()
+                out[col] = normalized
                 if require_unique and out[col].duplicated().any():
                     dup = out.loc[out[col].duplicated(), col].unique()[:5]
                     raise DataValidationError(f"{col} 存在重复：{dup}")

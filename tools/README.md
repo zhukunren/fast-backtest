@@ -22,6 +22,7 @@ python tools/<script>.py --help
     ```powershell
     python tools/run_curated_regression.py --group all
     python tools/run_curated_regression.py --group integration --dry-run
+    python tools/run_curated_regression.py --group integration --dry-run --json-out output/agent_evidence/curated_regression_integration_dry_run.json
     ```
 - `tools/perf_smoke.py`
   - 用途：跑性能 smoke 并和基线比较
@@ -59,6 +60,7 @@ python tools/<script>.py --help
   - 常用：
     ```powershell
     python tools/check_topn_slice.py --date 2025-05-16 --top 10
+    python tools/check_topn_slice.py --date 2025-05-16 --top 10 --json-out output/agent_evidence/topn_slice_2025-05-16.json
     ```
 
 ### AI / 研究

@@ -73,7 +73,7 @@ def _compact_batch_price_payload(price_df: pd.DataFrame | None) -> pd.DataFrame 
         if buy_mask.any():
             first_buy_pos = int(buy_mask.argmax())
             if first_buy_pos > 0:
-                payload = payload.iloc[first_buy_pos:]
+                payload = payload.iloc[first_buy_pos - 1:]
     if not isinstance(payload.index, pd.RangeIndex):
         payload = payload.reset_index(drop=True)
     payload.attrs["_normalized_price_frame"] = True

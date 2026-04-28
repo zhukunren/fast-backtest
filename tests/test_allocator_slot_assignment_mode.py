@@ -46,7 +46,7 @@ def _with_env(slot_assignment_mode: str):
             "EXEC_BUY_TIMING": "next_open",
             "EXEC_SELL_TIMING": "signal_close",
             "EXEC_SHIFT_T1": "0",
-            "EXEC_ALLOW_INTRADAY": "0",
+            "EXEC_ALLOW_INTRADAY": "1",
             "TC_NO_TRADE_DAY": "0",
             "TC_LIMIT_ENABLE": "0",
             "TC_REQUIRE_NEXT_BAR": "1",

@@ -149,7 +149,7 @@ def test_run_curated_regression_dry_run_prints_curated_pytest_commands(monkeypat
     monkeypatch.setattr(
         run_curated_regression,
         "parse_args",
-        lambda: SimpleNamespace(group="integration", dry_run=True),
+        lambda: SimpleNamespace(group="integration", dry_run=True, json_out=None),
     )
 
     rc = run_curated_regression.main()
@@ -168,7 +168,7 @@ def test_run_curated_regression_runs_selected_groups_in_order(monkeypatch) -> No
     monkeypatch.setattr(
         run_curated_regression,
         "parse_args",
-        lambda: SimpleNamespace(group="all", dry_run=False),
+        lambda: SimpleNamespace(group="all", dry_run=False, json_out=None),
     )
 
     def _fake_run(command, cwd, check):
@@ -188,3 +188,34 @@ def test_run_curated_regression_runs_selected_groups_in_order(monkeypatch) -> No
         run_curated_regression.build_pytest_command("e2e"),
     ]
     assert all(cwd == str(ROOT) for _, cwd in seen)
+
+
+def test_run_curated_regression_writes_json_report(monkeypatch, tmp_path) -> None:
+    json_out = tmp_path / "curated_regression.json"
+    seen: list[tuple[list[str], str]] = []
+
+    class _Completed:
+        returncode = 0
+
+    monkeypatch.setattr(
+        run_curated_regression,
+        "parse_args",
+        lambda: SimpleNamespace(group="integration", dry_run=False, json_out=str(json_out)),
+    )
+
+    def _fake_run(command, cwd, check):
+        seen.append((list(command), cwd))
+        assert check is False
+        return _Completed()
+
+    monkeypatch.setattr(run_curated_regression.subprocess, "run", _fake_run)
+
+    rc = run_curated_regression.main()
+
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert rc == 0
+    assert payload["ok"] is True
+    assert payload["status"] == "completed"
+    assert payload["groups"][0]["name"] == "integration"
+    assert payload["groups"][0]["ok"] is True
+    assert seen[0][0] == run_curated_regression.build_pytest_command("integration")

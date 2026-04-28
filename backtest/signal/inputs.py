@@ -145,7 +145,7 @@ def read_and_concat_signal_dict(
     all_dfs = []
     records = [] if build_report else None
 
-    keys = sorted(stock_df_dict.keys(), key=str)
+    keys = sorted(stock_df_dict.keys(), key=lambda key: str(key).casefold())
     if allowed_stock_codes is not None:
         keys = [k for k in keys if k in allowed_stock_codes]
 

@@ -15,6 +15,14 @@ _BASETEMP_ROOT_NAME = "_pytest_tmp"
 _MAX_OLD_RUNS = 5
 
 
+def _repo_fallback_temp_base(rootpath: Path) -> Path:
+    return rootpath / f"{_BASETEMP_ROOT_NAME}_codex"
+
+
+def _home_fallback_temp_base(rootpath: Path) -> Path:
+    return Path.home() / ".codex" / "memories" / _BASETEMP_ROOT_NAME / rootpath.name
+
+
 def _mkdir_via_cmd(path: Path) -> None:
     try:
         subprocess.run(
@@ -27,6 +35,26 @@ def _mkdir_via_cmd(path: Path) -> None:
     except Exception:
         pass
     path.mkdir(parents=True, exist_ok=True)
+
+
+def _resolve_temp_base(rootpath: Path) -> Path:
+    candidates = [
+        rootpath / _BASETEMP_ROOT_NAME,
+        _repo_fallback_temp_base(rootpath),
+        _home_fallback_temp_base(rootpath),
+    ]
+    for base in candidates:
+        try:
+            _mkdir_via_cmd(base)
+            probe = base / f".write_probe_{uuid.uuid4().hex[:8]}"
+            _mkdir_via_cmd(probe)
+            _safe_rmtree(probe)
+            return base
+        except Exception:
+            continue
+    fallback = candidates[-1]
+    _mkdir_via_cmd(fallback)
+    return fallback
 
 
 def _safe_rmtree(path: Path) -> None:
@@ -56,8 +84,7 @@ def _cleanup_old_runs(base: Path) -> None:
 def pytest_configure(config) -> None:
     """Keep basetemp unique per run; auto-clean old runs."""
     try:
-        base = Path(config.rootpath) / _BASETEMP_ROOT_NAME
-        _mkdir_via_cmd(base)
+        base = _resolve_temp_base(Path(config.rootpath))
         _cleanup_old_runs(base)
         suffix = f"{int(time.time())}_{os.getpid()}_{uuid.uuid4().hex[:6]}"
         run_dir = base / f"run_{suffix}"
@@ -95,8 +122,7 @@ def pytest_configure(config) -> None:
 @pytest.fixture
 def tmp_path(request):
     """Provide a tmp_path that avoids pytest's basetemp scanning on Windows ACL issues."""
-    base = Path(request.config.rootpath) / _BASETEMP_ROOT_NAME
-    _mkdir_via_cmd(base)
+    base = _resolve_temp_base(Path(request.config.rootpath))
     path = base / f"tmp_path_{uuid.uuid4().hex[:8]}"
     _mkdir_via_cmd(path)
     try:

@@ -136,7 +136,13 @@ def get_trade_calendar(
 
 
 @lru_cache(maxsize=32)
-def _cached_trade_days(cal_start: str, cal_end: str, exchange: str, token: str) -> tuple[pd.Timestamp, ...]:
+def _cached_trade_days(
+    cal_start: str,
+    cal_end: str,
+    exchange: str,
+    token: str,
+    local_dir_key: str = "",
+) -> tuple[pd.Timestamp, ...]:
     cal = get_trade_calendar(cal_start, cal_end, exchange=exchange or "", token=token or "")
     if cal is None or cal.empty:
         raise DataSourceError(
@@ -210,7 +216,8 @@ def compute_trade_date_offset(
     cal_start_str = cal_start_ts.strftime("%Y%m%d")
     cal_end_str = cal_end_ts.strftime("%Y%m%d")
     exchange_val, token = _resolve_tushare_runtime(cfg=cfg, exchange=exchange)
-    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange_val or "", token or "")
+    local_dir_key = str(_get_local_data_dir() or "")
+    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange_val or "", token or "", local_dir_key)
 
     start_idx = bisect_left(trade_days, start_ts)
     if start_idx >= len(trade_days):
@@ -267,7 +274,8 @@ def get_trade_days_cached(
     cal_start_str = start_ts.strftime("%Y%m%d")
     cal_end_str = end_ts.strftime("%Y%m%d")
     exchange_val, token = _resolve_tushare_runtime(cfg=cfg, exchange=exchange)
-    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange_val or "", token or "")
+    local_dir_key = str(_get_local_data_dir() or "")
+    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange_val or "", token or "", local_dir_key)
     return [d for d in trade_days if start_ts <= d <= end_ts]
 
 

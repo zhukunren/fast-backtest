@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from time import perf_counter
 
-from flask import Flask, jsonify, render_template, request, send_from_directory, url_for
+from flask import Flask, Response, jsonify, render_template, request, send_from_directory, url_for
 from flask_cors import CORS
 
 _project_root = Path(__file__).resolve().parent.parent
@@ -27,11 +27,16 @@ if str(_project_root) not in sys.path:
 
 from web.library import (
     LIBRARY_ROOT,
+    build_library_catalog_csv,
+    build_library_export_payload,
+    build_strategy_markdown_report,
     clear_library_cache,
     compute_derived_metrics,
+    compute_library_research_analysis,
     get_library_daily_holdings,
     get_library_catalog,
     get_library_detail,
+    get_library_health,
     get_library_net_value,
     get_library_position_changes,
     get_library_trades,
@@ -63,6 +68,18 @@ _SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")
 
 def _valid_name(name: str) -> bool:
     return bool(_SAFE_NAME.match(name))
+
+
+def _library_name_set() -> set[str]:
+    catalog = get_library_catalog()
+    items = catalog.get("items") if isinstance(catalog, dict) else []
+    if not isinstance(items, list):
+        return set()
+    return {
+        str(item.get("name") or "")
+        for item in items
+        if isinstance(item, dict) and str(item.get("name") or "")
+    }
 
 
 @app.before_request
@@ -228,6 +245,27 @@ def api_library():
     return jsonify(get_library_catalog())
 
 
+@app.route("/api/library/health")
+def api_library_health():
+    return jsonify(get_library_health())
+
+
+@app.route("/api/library/export")
+def api_library_export():
+    export_format = str(request.args.get("format") or "json").strip().lower()
+    if export_format == "csv":
+        return Response(
+            build_library_catalog_csv(),
+            mimetype="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": "attachment; filename=strategy_library_catalog.csv",
+            },
+        )
+    if export_format == "json":
+        return jsonify(build_library_export_payload())
+    return jsonify({"error": "unsupported format"}), 400
+
+
 # ---- 单策略数据 ----
 
 @app.route("/api/library/<name>/detail")
@@ -289,6 +327,34 @@ def api_library_metrics(name: str):
     if data is None:
         return jsonify({"error": "no data"}), 404
     return jsonify(data)
+
+
+@app.route("/api/library/<name>/analysis")
+def api_library_analysis(name: str):
+    if not _valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    data = compute_library_research_analysis(name)
+    if data is None:
+        return jsonify({"error": "no data"}), 404
+    return jsonify(data)
+
+
+@app.route("/api/library/<name>/report")
+def api_library_report(name: str):
+    if not _valid_name(name):
+        return jsonify({"error": "invalid name"}), 400
+    content = build_strategy_markdown_report(name)
+    if content is None:
+        return jsonify({"error": "not found"}), 404
+    if str(request.args.get("format") or "").strip().lower() == "json":
+        return jsonify({"content": content})
+    return Response(
+        content,
+        mimetype="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f"inline; filename={name}_strategy_report.md",
+        },
+    )
 
 
 @app.route("/api/library/<name>/cache", methods=["DELETE"])
@@ -383,12 +449,25 @@ def api_backtest_run():
 
     data = request.get_json(silent=True) or {}
     names = data.get("names")
+    available_names: set[str] | None = None
+
+    def _ensure_known_strategy(name: str):
+        nonlocal available_names
+        if available_names is None:
+            available_names = _library_name_set()
+        if name not in available_names:
+            return jsonify({"error": f"unknown strategy: {name}"}), 404
+        return None
+
     if names is not None:
         if not isinstance(names, list):
             return jsonify({"error": "names must be a list"}), 400
         for n in names:
             if not _valid_name(n):
                 return jsonify({"error": f"invalid name: {n}"}), 400
+            unknown_response = _ensure_known_strategy(n)
+            if unknown_response is not None:
+                return unknown_response
 
     raw_date_overrides = data.get("date_overrides")
     date_overrides: dict[str, dict[str, str]] | None = None
@@ -399,6 +478,9 @@ def api_backtest_run():
         for name, payload in raw_date_overrides.items():
             if not _valid_name(name):
                 return jsonify({"error": f"invalid name: {name}"}), 400
+            unknown_response = _ensure_known_strategy(name)
+            if unknown_response is not None:
+                return unknown_response
             if not isinstance(payload, dict):
                 return jsonify({"error": f"date_overrides[{name}] must be an object"}), 400
             start_time = ""

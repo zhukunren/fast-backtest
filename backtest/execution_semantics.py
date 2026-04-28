@@ -289,6 +289,14 @@ def build_position_transition_flags(
             exit_[1:] = sell_exec[:-1]
     else:
         exit_[:] = sell_exec
+
+    if semantics.sell_timing == "signal_close" and (semantics.shift_t1_sell or (not semantics.allow_intraday)):
+        conflict_pos = np.flatnonzero(entry & exit_)
+        for pos in conflict_pos:
+            next_pos = int(pos) + 1
+            if next_pos < len(exit_):
+                exit_[pos] = False
+                exit_[next_pos] = True
     return entry, exit_
 
 

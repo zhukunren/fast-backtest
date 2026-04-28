@@ -17,11 +17,11 @@
   ],
   "result": {
     "row_count": 63,
-    "final_net_value": 1.247766,
+    "final_net_value": 1.245147,
     "max_drawdown": 0.087502,
     "signal_stock_count": 1,
     "actual_segment_trade_count": 1,
-    "actual_segment_avg_trade_return": 0.247766,
+    "actual_segment_avg_trade_return": 0.245147,
     "actual_segment_win_rate": 1.0
   },
   "net_value_head": [
@@ -31,41 +31,41 @@
     },
     {
       "trade_date": "2025-01-03",
-      "sum_net_value": 0.998579
+      "sum_net_value": 0.997781
     },
     {
       "trade_date": "2025-01-06",
-      "sum_net_value": 1.024602
+      "sum_net_value": 1.023783
     },
     {
       "trade_date": "2025-01-07",
-      "sum_net_value": 1.043304
+      "sum_net_value": 1.04247
     },
     {
       "trade_date": "2025-01-08",
-      "sum_net_value": 1.052514
+      "sum_net_value": 1.051672
     }
   ],
   "net_value_tail": [
     {
       "trade_date": "2025-03-25",
-      "sum_net_value": 1.189094
+      "sum_net_value": 1.188142
     },
     {
       "trade_date": "2025-03-26",
-      "sum_net_value": 1.189804
+      "sum_net_value": 1.188852
     },
     {
       "trade_date": "2025-03-27",
-      "sum_net_value": 1.200693
+      "sum_net_value": 1.199732
     },
     {
       "trade_date": "2025-03-28",
-      "sum_net_value": 1.220823
+      "sum_net_value": 1.219846
     },
     {
       "trade_date": "2025-03-31",
-      "sum_net_value": 1.247766
+      "sum_net_value": 1.245147
     }
   ]
 }

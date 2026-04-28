@@ -10,6 +10,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.risk_control import apply_risk_fsm
+from backtest.risk_control import apply_risk_control
+import pandas as pd
+from types import SimpleNamespace
 
 
 def _assert_close(value: float, expected: float, msg: str, tol: float = 1e-12) -> None:
@@ -77,10 +80,85 @@ def test_pending_reduce() -> None:
     _assert_close(res["final_position_ratio"][1], 0.5, "reduce should apply on next day if still needed")
 
 
+def test_apply_risk_control_uses_trade_prices_for_signal_close_entry() -> None:
+    policy = SimpleNamespace(
+        buy_timing="signal_close",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+    df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+            "open": [10.0, 20.0, 30.0],
+            "close": [10.0, 20.0, 30.0],
+            "direction": ["buy", "", "sell"],
+            "position": [1, 1, 0],
+            "buy_price": [10.0, np.nan, np.nan],
+            "sell_price": [np.nan, np.nan, 30.0],
+            "daily_return": [0.0, 1.0, 0.5],
+            "net_value": [1.0, 2.0, 3.0],
+        }
+    )
+
+    out = apply_risk_control(
+        df,
+        execution_policy=policy,
+        allow_intraday=False,
+        enable_nv=False,
+        enable_dd=False,
+        warn_dd=-0.10,
+        danger_dd=-0.20,
+        lock_dd=-0.30,
+    )
+
+    assert np.allclose(out["net_value"].to_numpy(dtype=float), [1.0, 2.0, 3.0], atol=1e-12, rtol=0.0)
+    _assert_close(float(out["cash_equity"].iloc[-1]), 3.0, "signal_close sell should end in cash")
+    _assert_close(float(out["invested_equity"].iloc[-1]), 0.0, "signal_close sell should clear invested")
+
+
+def test_apply_risk_control_recognizes_delayed_non_intraday_sell() -> None:
+    policy = SimpleNamespace(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+    df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]),
+            "open": [10.0, 10.0, 12.0, 12.0],
+            "close": [10.0, 11.0, 13.0, 13.0],
+            "direction": ["buy", "sell", "", ""],
+            "position": [0, 1, 0, 0],
+            "buy_price": [np.nan, 10.0, np.nan, np.nan],
+            "sell_price": [np.nan, np.nan, 13.0, np.nan],
+            "daily_return": [0.0, 0.1, 13.0 / 11.0 - 1.0, 0.0],
+            "net_value": [1.0, 1.1, 1.3, 1.3],
+        }
+    )
+
+    out = apply_risk_control(
+        df,
+        execution_policy=policy,
+        allow_intraday=False,
+        enable_nv=False,
+        enable_dd=False,
+        warn_dd=-0.10,
+        danger_dd=-0.20,
+        lock_dd=-0.30,
+    )
+
+    _assert_close(float(out["cash_equity"].iloc[2]), 1.3, "delayed sell should be recognized on execution day")
+    _assert_close(float(out["invested_equity"].iloc[2]), 0.0, "delayed sell should clear invested")
+
+
 def main() -> int:
     tests = [
         ("state_alignment", test_state_alignment_and_clear_lock),
         ("pending_reduce", test_pending_reduce),
+        ("risk_signal_close_entry", test_apply_risk_control_uses_trade_prices_for_signal_close_entry),
+        ("risk_delayed_sell", test_apply_risk_control_recognizes_delayed_non_intraday_sell),
     ]
     failed = 0
     for name, fn in tests:

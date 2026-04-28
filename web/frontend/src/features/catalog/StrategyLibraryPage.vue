@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { startBacktestRun, fetchBacktestStatus } from '../../api/backtest'
-import { fetchLibraryCatalog } from '../../api/library'
+import { fetchLibraryCatalog, fetchLibraryHealth, libraryExportUrl } from '../../api/library'
 import { fetchLogTail } from '../../api/logs'
 import type {
   BacktestProgress,
   BacktestRunResult,
   BacktestWindow,
   LibraryCatalogResponse,
+  LibraryHealthResponse,
   StrategyLibraryItem,
   WebLogEntry,
 } from '../../types/library'
@@ -21,6 +22,7 @@ const loading = ref(true)
 const actionPending = ref(false)
 const error = ref('')
 const catalog = ref<LibraryCatalogResponse | null>(null)
+const health = ref<LibraryHealthResponse | null>(null)
 const compareSelection = ref<string[]>(restoreCompareSelection())
 const backtestWindows = ref<Record<string, BacktestWindow>>(restoreBacktestWindows())
 const backtestProgress = ref<BacktestProgress>({
@@ -46,6 +48,8 @@ interface LogViewRow {
 }
 
 const items = computed<StrategyLibraryItem[]>(() => catalog.value?.items ?? [])
+const libraryExportCsvUrl = libraryExportUrl('csv')
+const libraryExportJsonUrl = libraryExportUrl('json')
 
 const selectedItems = computed(() => {
   const byName = new Map(items.value.map(item => [item.name, item]))
@@ -71,6 +75,27 @@ const backtestStatusText = computed(() => {
   if (current) parts.push(`当前 ${current}`)
   if (elapsed > 0) parts.push(`${elapsed.toFixed(1)}s`)
   return parts.join(' · ')
+})
+
+const governanceCards = computed(() => {
+  const overview = health.value?.overview
+  if (!overview) return []
+  return [
+    { label: '策略目录', value: `${overview.total} 个`, valueClass: '' },
+    { label: '健康', value: `${overview.ok} 个`, valueClass: 'metric-up' },
+    { label: '需关注', value: `${overview.warning} 个`, valueClass: overview.warning ? 'metric-down' : '' },
+    { label: '错误', value: `${overview.error} 个`, valueClass: overview.error ? 'metric-down' : '' },
+    { label: '有效缓存', value: `${overview.valid_cache} 个`, valueClass: '' },
+    { label: '失效缓存', value: `${overview.invalid_cache + overview.failed_cache} 个`, valueClass: overview.invalid_cache + overview.failed_cache ? 'metric-down' : '' },
+  ]
+})
+
+const governanceNote = computed(() => {
+  const overview = health.value?.overview
+  if (!overview) return '正在读取 `/api/library/health`，用于跟踪配置、模块与缓存状态。'
+  if (overview.error) return `发现 ${overview.error} 个工程配置错误，请优先修复模块路径或 config.ini。`
+  if (overview.warning) return `发现 ${overview.warning} 个缓存治理提醒，可按需清理或重新回测。`
+  return '策略库配置、模块路径与缓存状态均通过当前健康检查。'
 })
 
 const canOpenCompare = computed(() => selectedItems.value.length >= 2 && selectedItems.value.length <= 4)
@@ -204,6 +229,18 @@ async function loadCatalog() {
   }
 }
 
+async function loadHealth() {
+  try {
+    health.value = await fetchLibraryHealth()
+  } catch {
+    health.value = null
+  }
+}
+
+async function refreshCatalog() {
+  await Promise.all([loadCatalog(), loadHealth()])
+}
+
 async function loadBacktestStatus() {
   try {
     backtestProgress.value = await fetchBacktestStatus()
@@ -272,6 +309,7 @@ function ensureBacktestPolling() {
     await loadBacktestStatus()
     if (wasRunning && !backtestProgress.value.running) {
       await loadCatalog()
+      await loadHealth()
       stopBacktestPolling()
     }
   }, 2000)
@@ -389,7 +427,7 @@ function openComparePage() {
 }
 
 onMounted(async () => {
-  await Promise.all([loadCatalog(), loadBacktestStatus()])
+  await Promise.all([loadCatalog(), loadBacktestStatus(), loadHealth()])
   if (backtestProgress.value.running) {
     ensureBacktestPolling()
   }
@@ -413,7 +451,7 @@ onBeforeUnmount(() => {
       <div class="page-side">
         <div class="page-count">{{ pageCountText }}</div>
         <div class="page-side-actions">
-          <button class="secondary-btn" type="button" :disabled="loading || actionPending" @click="loadCatalog">
+          <button class="secondary-btn" type="button" :disabled="loading || actionPending" @click="refreshCatalog">
             {{ loading ? '加载中...' : '刷新目录' }}
           </button>
         </div>
@@ -469,6 +507,27 @@ onBeforeUnmount(() => {
           </article>
         </div>
       </div>
+    </section>
+
+    <section class="log-service-card governance-card">
+      <div class="log-service-head">
+        <div>
+          <p class="eyebrow">Governance</p>
+          <h2>策略库健康与导出</h2>
+          <p class="log-service-note">{{ governanceNote }}</p>
+        </div>
+        <div class="log-service-actions">
+          <a class="secondary-btn" :href="libraryExportCsvUrl" target="_blank" rel="noreferrer">导出目录 CSV</a>
+          <a class="secondary-btn" :href="libraryExportJsonUrl" target="_blank" rel="noreferrer">导出 JSON</a>
+        </div>
+      </div>
+      <div v-if="governanceCards.length" class="metric-list governance-metrics">
+        <div v-for="card in governanceCards" :key="card.label" class="metric-tile">
+          <span class="metric-tile-label">{{ card.label }}</span>
+          <span class="metric-tile-value" :class="card.valueClass">{{ card.value }}</span>
+        </div>
+      </div>
+      <div v-else class="log-empty">暂无健康检查结果。</div>
     </section>
 
     <div v-if="loading" class="empty-state">正在加载 `/api/library` ...</div>

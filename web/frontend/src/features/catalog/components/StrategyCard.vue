@@ -51,6 +51,12 @@ const failureMessage = computed(() => {
   return message || '未返回具体错误，请查看后端日志或重新运行该策略。'
 })
 
+const cacheWarningMessage = computed(() => {
+  if (String(props.item.cache_status || '').toLowerCase() !== 'invalid') return ''
+  const reason = String(props.item.cache_reason || '').trim()
+  return reason ? `缓存已失效：${reason}` : '缓存已失效，请重新回测生成匹配当前配置的数据。'
+})
+
 const windowLabel = computed(() => {
   const start = props.windowValue.start_time
   const end = props.windowValue.end_time
@@ -117,6 +123,19 @@ function formatTimestamp(value?: string | null): string {
   return value.replace('T', ' ').slice(0, 19)
 }
 
+function formatCompactDate(value?: string | null): string {
+  const text = String(value || '').trim()
+  if (/^\d{8}$/.test(text)) return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
+  return text || '-'
+}
+
+function formatCacheWindow(): string {
+  const start = formatCompactDate(props.item.cache_actual_start_time)
+  const end = formatCompactDate(props.item.cache_actual_end_time)
+  if (start === '-' && end === '-') return ''
+  return `${start} ~ ${end}`
+}
+
 function onRun() {
   emit('run', props.item.name)
 }
@@ -156,6 +175,11 @@ function onUpdateWindow(field: 'start_time' | 'end_time', value: string) {
       <button class="failure-log-link" type="button" @click.stop="onOpenLogs">
         查看最近日志
       </button>
+    </div>
+
+    <div v-else-if="cacheWarningMessage" class="strategy-failure-alert strategy-cache-alert" role="alert">
+      <strong>缓存状态</strong>
+      <span>{{ cacheWarningMessage }}</span>
     </div>
 
     <div class="spark-wrap" aria-hidden="true">
@@ -243,6 +267,7 @@ function onUpdateWindow(field: 'start_time' | 'end_time', value: string) {
 
     <div class="strategy-foot">
       <span>{{ formatTimestamp(item.timestamp) }}</span>
+      <span v-if="formatCacheWindow()">实际区间 {{ formatCacheWindow() }}</span>
       <a class="card-link" :href="`/strategy/${encodeURIComponent(item.name)}`">查看详情 →</a>
     </div>
   </article>

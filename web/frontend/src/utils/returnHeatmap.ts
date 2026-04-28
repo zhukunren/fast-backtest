@@ -74,6 +74,7 @@ export function buildReturnHeatmapData(
   }>()
 
   let previousPointValue: number | null = null
+  let previousPointDateText = ''
   for (const point of filteredPoints) {
     const pointValue = point[valueField]
     if (pointValue == null) continue
@@ -81,21 +82,25 @@ export function buildReturnHeatmapData(
     const key = `${meta.year}-${meta.order}`
     const current = groups.get(key)
     if (!current) {
+      const startValue = previousPointValue ?? pointValue
+      const startDate = previousPointValue != null ? previousPointDateText : point.dateText
       groups.set(key, {
         yearLabel: String(meta.year),
         periodLabel: meta.label,
         displayText: meta.displayText,
-        startValue: previousPointValue ?? pointValue,
+        startValue,
         endValue: pointValue,
-        startDate: point.dateText,
+        startDate,
         endDate: point.dateText,
       })
       previousPointValue = pointValue
+      previousPointDateText = point.dateText
       continue
     }
     current.endValue = pointValue
     current.endDate = point.dateText
     previousPointValue = pointValue
+    previousPointDateText = point.dateText
   }
 
   const xAxisLabels = resolveXAxisLabels(granularity)
@@ -208,18 +213,21 @@ function normalizePoints(payload: NetValuePayload | null | undefined): Normalize
   const strategyValues = Array.isArray(payload?.net_value) ? payload.net_value : []
   const excessValues = Array.isArray(payload?.excess_net_value) ? payload.excess_net_value : []
 
-  const out: NormalizedPoint[] = []
+  const byDate = new Map<string, NormalizedPoint>()
   for (let index = 0; index < dates.length; index += 1) {
-    const pointDate = parseTradeDate(dates[index])
+    const dateText = normalizeDateText(dates[index])
+    const pointDate = parseTradeDate(dateText)
     if (!pointDate) continue
-    out.push({
+    byDate.set(dateText, {
       date: pointDate,
-      dateText: normalizeDateText(dates[index]),
+      dateText,
       strategyValue: readFiniteNumber(strategyValues[index]),
       excessValue: readFiniteNumber(excessValues[index]),
     })
   }
-  return out
+  return Array.from(byDate.values()).sort((left, right) => (
+    left.date.getTime() - right.date.getTime()
+  ))
 }
 
 function readFiniteNumber(value: unknown): number | null {

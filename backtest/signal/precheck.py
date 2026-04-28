@@ -16,7 +16,6 @@ from core.constants import FLOAT_TOLERANCE, LIMIT_UP_PCT_BEIJING, LIMIT_UP_PCT_C
 from core.logging import log_info, log_warn
 from core.market_rules import _ST_NAME_RE, is_st_stock
 from core.normalizers import dedup_by_trade_date
-from core.output_utils import is_fast_pipeline
 from core.price_cache import PriceDataCache
 from core.normalizers import normalize_direction_series
 
@@ -35,10 +34,11 @@ def precheck_tradable(
     """
     if cfg is None:
         raise ValueError("precheck_tradable 需要显式传入 cfg。")
-    fast_pipeline = is_fast_pipeline(cfg)
     cons = cfg.trade_constraints
     if not (cfg.run.precheck_tradable_topn and cons):
         return df
+    buy_timing = str(getattr(cfg.run, "exec_buy_timing", "next_open") or "").strip().lower() or "next_open"
+    buy_is_signal_close = buy_timing == "signal_close"
 
     df = df.copy()
     df = df.reset_index(drop=True)
@@ -108,7 +108,10 @@ def precheck_tradable(
             p_vol = price_df["volume"].to_numpy(dtype="float64", copy=False) if "volume" in price_df.columns else None
 
             buy_mask = is_buy
-            valid_idx = (idx_pos >= 0) & (idx_pos < last_idx)
+            if buy_is_signal_close:
+                valid_idx = (idx_pos >= 0) & (idx_pos <= last_idx)
+            else:
+                valid_idx = (idx_pos >= 0) & (idx_pos < last_idx)
             miss_mask = buy_mask & ~valid_idx
             if miss_mask.any():
                 miss_cnt = int(miss_mask.sum())
@@ -122,13 +125,17 @@ def precheck_tradable(
             if vmask.any():
                 vpos = np.flatnonzero(vmask)
                 i0 = idx_pos[vpos]
-                i1 = i0 + 1
+                exec_pos = i0 if buy_is_signal_close else i0 + 1
+                prev_pos = i0 - 1 if buy_is_signal_close else i0
 
-                prev_close = p_close[i0]
-                open1 = p_open[i1]
-                high1 = p_high[i1]
-                low1 = p_low[i1]
-                close1 = p_close[i1]
+                prev_close = np.full(len(vpos), np.nan, dtype="float64")
+                prev_valid = prev_pos >= 0
+                if prev_valid.any():
+                    prev_close[prev_valid] = p_close[prev_pos[prev_valid]]
+                open1 = p_open[exec_pos]
+                high1 = p_high[exec_pos]
+                low1 = p_low[exec_pos]
+                close1 = p_close[exec_pos]
 
                 finite_mask = (
                     np.isfinite(prev_close)
@@ -137,6 +144,13 @@ def precheck_tradable(
                     & np.isfinite(low1)
                     & np.isfinite(close1)
                 )
+                if buy_is_signal_close:
+                    finite_mask = (
+                        np.isfinite(open1)
+                        & np.isfinite(high1)
+                        & np.isfinite(low1)
+                        & np.isfinite(close1)
+                    )
                 if not finite_mask.all():
                     miss_cnt = int((~finite_mask).sum())
                     if cons.require_next_bar:
@@ -150,7 +164,7 @@ def precheck_tradable(
                     if p_vol is None:
                         no_trade = active_mask.copy()
                     else:
-                        vol1 = p_vol[i1]
+                        vol1 = p_vol[exec_pos]
                         price_zero = (
                             (np.abs(open1) <= FLOAT_TOLERANCE)
                             | (np.abs(high1) <= FLOAT_TOLERANCE)
@@ -181,7 +195,7 @@ def precheck_tradable(
                     else:
                         up_pct = np.full(len(vpos), cons.limit_up_pct, dtype="float64")
                         if p_stock_name_arr is not None:
-                            name_vals = p_stock_name_arr[i1]
+                            name_vals = p_stock_name_arr[exec_pos]
                             name_series = pd.Series(name_vals, dtype=object)
                             st_name_mask = (
                                 name_series.astype(str)

@@ -21,6 +21,7 @@ from backtest.results import PortfolioStageResult
 from backtest.slot_broker import _build_slot_snapshot_by_date
 from backtest.stage_outputs import write_portfolio_stage_outputs
 from config import get_config
+from core.execution_policy import ExecutionPolicy
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 
@@ -255,7 +256,12 @@ def test_slot_like_merge_rolls_single_position_cap_with_slot_equity(engine: str)
         ),
         transaction_cost=replace(base_cfg.transaction_cost, enable=False),
     )
-    policy = get_execution_policy(cfg)
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=True,
+    )
     spec = SimpleNamespace(portfolio_num_j=1, portfolio_num_i=4)
     risk_cfg = SimpleNamespace(enabled=False)
     trading_df = pd.DataFrame(

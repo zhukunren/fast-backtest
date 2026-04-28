@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
+
 import pandas as pd
 import pytest
 
-from tools.check_topn_slice import _build_slice, _resolve_input_path
+from tools.check_topn_slice import _build_slice, _resolve_input_path, build_slice_report, main
 
 
 pytestmark = pytest.mark.unit
@@ -92,3 +94,53 @@ def test_resolve_input_path_reports_all_auto_candidates_when_missing(tmp_path, m
     assert "searched:" in message
     assert str(missing_primary) in message
     assert str(missing_compare) in message
+
+
+def test_build_slice_report_returns_structured_payload(tmp_path):
+    path = tmp_path / "merged_signals.csv"
+    pd.DataFrame(
+        {
+            "trade_date": ["2025-05-16", "2025-05-16"],
+            "stock_code": ["300001.SZ", "300002.SZ"],
+            "score": [0.9, 0.8],
+        }
+    ).to_csv(path, index=False)
+
+    payload = build_slice_report(path, "2025-05-16", top=1)
+
+    assert payload["ok"] is True
+    assert payload["status"] == "topn_slice_ok"
+    assert payload["rows"] == 2
+    assert payload["preview"][0]["stock_code"] == "300001.SZ"
+
+
+def test_main_can_write_json_report(tmp_path, monkeypatch):
+    path = tmp_path / "merged_signals.csv"
+    json_out = tmp_path / "topn_slice.json"
+    pd.DataFrame(
+        {
+            "trade_date": ["2025-05-16"],
+            "stock_code": ["300001.SZ"],
+            "score": [0.9],
+        }
+    ).to_csv(path, index=False)
+
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "check_topn_slice.py",
+            "--date",
+            "2025-05-16",
+            "--path",
+            str(path),
+            "--json-out",
+            str(json_out),
+        ],
+    )
+
+    rc = main()
+
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert rc == 0
+    assert payload["ok"] is True
+    assert payload["status"] == "topn_slice_ok"

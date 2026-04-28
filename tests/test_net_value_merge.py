@@ -482,7 +482,7 @@ def test_merge_rebuilds_nan_daily_return_before_risk_control():
     assert processed["daily_return"].iloc[3] == pytest.approx((12.0 / 12.5) * (1.0 - 0.002) - 1.0)
 
 
-def test_merge_clips_future_trade_days_beyond_last_valid_price():
+def test_merge_preserves_explicit_trade_days_after_trailing_empty_prices():
     class DummyStrategy:
         STRATEGY_META = {
             "sort_spec": ["stock_code"],
@@ -554,7 +554,8 @@ def test_merge_clips_future_trade_days_beyond_last_valid_price():
     assert pd.Timestamp(processed_active["trade_date"].iloc[-1]).normalize() == pd.Timestamp("2024-01-05")
     merged = result.merged_df
     assert merged is not None
-    assert pd.Timestamp(merged["trade_date"].iloc[-1]).normalize() == pd.Timestamp("2024-01-05")
+    assert pd.to_datetime(merged["trade_date"]).tolist() == trade_days
+    assert merged["avg_net_value"].iloc[-1] == pytest.approx(merged["avg_net_value"].iloc[3])
 
 
 def main():
