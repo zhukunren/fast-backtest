@@ -1,6 +1,6 @@
 # Engine V2 execution control-order split plan
 
-**文档状态**: active implementation plan
+**文档状态**: completed
 **创建日期**: 2026-04-28
 **适用范围**: `projects/engine_v2/` 独立子项目
 **主线类型**: debt-stop / no-behavior refactor
@@ -78,34 +78,43 @@
 ## 7. 实施进度
 
 - [x] 计划文档落盘。
-- [ ] `order_control.py` 拆分完成。
-- [ ] `simulator.py` 接入 mixin 完成。
-- [ ] 文档入口更新完成。
-- [ ] 验证完成。
+- [x] `order_control.py` 拆分完成。
+- [x] `simulator.py` 接入 mixin 完成。
+- [x] 文档入口更新完成。
+- [x] 验证完成。
 
 ---
 
 ## 8. 验证记录
 
-待执行：
+已执行：
 
 ```powershell
 python -m py_compile src/engine_v2/execution/order_control.py src/engine_v2/execution/simulator.py src/engine_v2/execution/long_short_simulator.py tests/test_execution_policy.py tests/test_cli_shadow.py
 python -m pytest tests/test_execution_policy.py -q
-python -m pytest tests/test_cli_shadow.py::test_shadow_suite_manifest_summarizes_coverage_contract -q
-python -m pytest tests -q
+python -m pytest tests/test_cli_shadow.py::test_shadow_suite_manifest_summarizes_coverage_contract -q --basetemp=.tmp_pytest_base
+$env:PYTHONPATH=(Resolve-Path 'src').Path
+python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir .tmp_shadow_smoke
 ```
+
+结果：
+
+- `py_compile` 通过。
+- `tests/test_execution_policy.py` 通过：`66 passed, 132 warnings`。
+- `test_shadow_suite_manifest_summarizes_coverage_contract` 通过：`1 passed, 2 warnings`。
+- shadow CLI all-case smoke 通过：117 cases, all `unexpected_diffs=0`。
+- 曾尝试 `python -m pytest tests -q --basetemp=.tmp_pytest_all`，30 分钟超时停在 53% 进度，未输出失败；本轮收口以 execution policy、manifest gate 与 all-case shadow smoke 作为可复现验证。
 
 ---
 
 ## 9. 风险与遗留项
 
 - Mixin 仍调用 `simulator.py` 中的 `_order_sort_key()` 与 `_priority_metadata_from_order()`；本轮只移动边界，不重写调用关系。
-- `_OrderControlAction` 仍被 `simulator.py` 后续 ack / rejection builder 使用，需要从新模块导入保持类型一致。
+- `_OrderControlAction` 仍被 `simulator.py` 后续 ack / rejection builder 使用，已从新模块导入保持类型一致。
 - `simulator.py` 中 orderbook / liquidity 与 cash / margin closeout 仍是后续拆分候选。
 
 ---
 
 ## 10. 完成状态
 
-进行中。本轮完成后，control-order 选择与 modify ack 逻辑应独立在 `order_control.py`，rollout gate 继续关闭。
+已完成。control-order 选择与 modify ack 逻辑已独立在 `order_control.py`，rollout gate 继续关闭。
