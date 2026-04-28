@@ -436,6 +436,10 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "yearBoundaryWeeks" in heatmap_source
     assert "type: 'bar'" in distribution_source
     assert "type: 'line'" in distribution_source
+    assert "monthIndexToKey" in distribution_source
+    assert "zeroTradeMonthLabels" in distribution_source
+    assert "0 交易月份" in distribution_source
+    assert "interval: viewMode.value === 'month' ? 0 : 'auto'" in distribution_source
     assert "ReturnHeatmapChart" in return_heatmap_source
     assert "buildReturnHeatmapData" in return_heatmap_source
     assert "hasReturnHeatmapExcessSeries" in return_heatmap_source

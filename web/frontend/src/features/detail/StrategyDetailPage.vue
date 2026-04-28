@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { buildLegacyDetailUrl, hasSeparateLegacyOrigin } from '../../utils/legacy'
 import {
   fetchLibraryAnalysis,
@@ -7,11 +7,14 @@ import {
   fetchLibraryHoldings,
   fetchLibraryMetrics,
   fetchLibraryNetValue,
+  fetchLibraryReview,
   fetchLibraryTrades,
   libraryReportUrl,
 } from '../../api/library'
 import PanelSummaryCard from '../../components/PanelSummaryCard.vue'
 import DataTable from '../../components/DataTable.vue'
+import SectionNav from './components/SectionNav.vue'
+import CollapsiblePanel from './components/CollapsiblePanel.vue'
 import {
   buildHoldingsRowsBySlot,
   buildHoldingsRowsByStock,
@@ -37,6 +40,7 @@ import type {
   LibraryAnalysisResponse,
   LibraryDetailResponse,
   LibraryMetricsResponse,
+  LibraryReviewResponse,
   NetValuePayload,
   SlotAggregatedHoldingRow,
   StockAggregatedHoldingRow,
@@ -83,6 +87,44 @@ interface DetailEntryView {
   win_rate: number | null
   trade_count: number | null
   final_net_value: number | null
+}
+
+interface DetailSectionNavItem {
+  id: DetailSectionId
+  label: string
+  note: string
+}
+
+type DetailSectionId = 'overview' | 'performance' | 'holdings' | 'details'
+type DetailPanelId =
+  | 'scoreDetails'
+  | 'returnHeatmap'
+  | 'marketState'
+  | 'yearlyPerformance'
+  | 'holdingsHeatmap'
+  | 'reviewStocks'
+  | 'holdingHistory'
+  | 'executionRecords'
+  | 'orderRecords'
+type DetailViewMode = 'simple' | 'advanced'
+
+const DETAIL_SECTIONS: ReadonlyArray<DetailSectionNavItem> = [
+  { id: 'overview', label: '概览', note: '结论与风险' },
+  { id: 'performance', label: '表现分析', note: '曲线与分布' },
+  { id: 'holdings', label: '持仓与交易', note: '信号与复盘' },
+  { id: 'details', label: '明细核对', note: '账单与入口' },
+]
+
+const DEFAULT_EXPANDED_PANELS: Record<DetailPanelId, boolean> = {
+  scoreDetails: false,
+  returnHeatmap: false,
+  marketState: false,
+  yearlyPerformance: false,
+  holdingsHeatmap: false,
+  reviewStocks: false,
+  holdingHistory: false,
+  executionRecords: false,
+  orderRecords: false,
 }
 
 const CURRENT_HOLDING_DETAIL_COLUMNS: TableColumn[] = [
@@ -150,6 +192,33 @@ const RESEARCH_YEARLY_COLUMNS: TableColumn[] = [
   { key: 'negative_days', label: '下跌日', align: 'right' },
 ]
 
+const MARKET_STATE_COLUMNS: TableColumn[] = [
+  { key: 'label', label: '市场状态' },
+  { key: 'day_count', label: '样本日', align: 'right' },
+  { key: 'return', label: '策略收益', align: 'right' },
+  { key: 'benchmark_return', label: '基准收益', align: 'right' },
+  { key: 'excess_return', label: '超额', align: 'right' },
+  { key: 'max_drawdown', label: '最大回撤', align: 'right' },
+  { key: 'positive_day_ratio', label: '正收益日', align: 'right' },
+]
+
+const SCORE_COMPONENT_COLUMNS: TableColumn[] = [
+  { key: 'component', label: '评分维度' },
+  { key: 'score', label: '得分', align: 'right' },
+  { key: 'weight', label: '权重', align: 'right' },
+]
+
+const REVIEW_STOCK_COLUMNS: TableColumn[] = [
+  { key: 'stock', label: '股票' },
+  { key: 'holding_days', label: '持仓日', align: 'right' },
+  { key: 'date_range', label: '区间' },
+  { key: 'latest_holding_value', label: '最新市值', align: 'right' },
+  { key: 'max_holding_value', label: '最大市值', align: 'right' },
+  { key: 'total_pnl', label: '盈亏指标', align: 'right' },
+  { key: 'avg_position_ratio', label: '平均仓位', align: 'right' },
+  { key: 'trade_count', label: '交易数', align: 'right' },
+]
+
 const props = defineProps<{
   name: string
 }>()
@@ -161,6 +230,7 @@ const trades = ref<TradesPayload | null>(null)
 const holdings = ref<DailyHoldingsPayload | null>(null)
 const metrics = ref<LibraryMetricsResponse | null>(null)
 const analysis = ref<LibraryAnalysisResponse | null>(null)
+const review = ref<LibraryReviewResponse | null>(null)
 const netValue = ref<NetValuePayload | null>(null)
 const focusDate = ref('')
 const holdingsDisplayMode = ref<HoldingsDisplayMode>('simple')
@@ -168,6 +238,9 @@ const holdingsCurrentView = ref<HoldingsCurrentView>('detail')
 const holdingsHistorySearch = ref('')
 const holdingsSlotFilter = ref('all')
 const holdingsDirectionFilter = ref<'all' | 'buy' | 'sell' | 'hold'>('all')
+const activeSection = ref<DetailSectionId>('overview')
+const expandedPanels = ref<Record<DetailPanelId, boolean>>({ ...DEFAULT_EXPANDED_PANELS })
+const detailViewMode = ref<DetailViewMode>('simple')
 
 let loadToken = 0
 
@@ -275,6 +348,84 @@ const researchYearlyRows = computed<TableRow[]>(() => {
     negative_days: formatInteger(row.negative_days),
   }))
 })
+const scoreComponentRows = computed<TableRow[]>(() => {
+  const components = analysis.value?.score?.components ?? {}
+  const weights = analysis.value?.score?.weights ?? {}
+  const labels: Record<string, string> = {
+    return_quality: '收益能力',
+    risk_control: '回撤控制',
+    stability: '稳定性',
+    trade_quality: '交易质量',
+    sample_quality: '样本质量',
+    regime_robustness: '市场状态稳健性',
+  }
+  return Object.entries(labels).map(([key, label]) => ({
+    component: label,
+    score: formatPlainNumber(components[key as keyof typeof components], 1),
+    weight: formatPercent(weights[key as keyof typeof weights]),
+  }))
+})
+const marketStateRows = computed<TableRow[]>(() => {
+  const rows = analysis.value?.market_state?.states?.trend ?? []
+  return rows.map(row => ({
+    label: row.label,
+    day_count: formatInteger(row.day_count),
+    return: formatPercent(row.return),
+    benchmark_return: formatPercent(row.benchmark_return),
+    excess_return: formatPercent(row.excess_return),
+    max_drawdown: formatDrawdown(row.max_drawdown),
+    positive_day_ratio: formatPercent(row.positive_day_ratio),
+  }))
+})
+const reviewMetricCards = computed(() => {
+  const overview = review.value?.overview ?? {}
+  return [
+    { label: '覆盖交易日', value: formatInteger(overview.holding_date_count), valueClass: '' },
+    { label: '涉及股票', value: formatInteger(overview.unique_stock_count), valueClass: '' },
+    { label: '平均持仓数', value: formatPlainNumber(overview.avg_holding_count, 2), valueClass: '' },
+    { label: '平均仓位', value: formatPercent(overview.avg_position_ratio), valueClass: '' },
+    { label: '风控事件', value: formatInteger(overview.risk_event_count), valueClass: readNumber(overview.risk_event_count) ? 'metric-down' : '' },
+    { label: '仓位变更', value: formatInteger(overview.position_change_count), valueClass: '' },
+  ]
+})
+const reviewStockRows = computed<TableRow[]>(() => {
+  const rows = review.value?.stocks ?? []
+  return rows.slice(0, 30).map(row => ({
+    stock: buildHoldingStockText(row.code, row.name, row.total_pnl),
+    holding_days: formatInteger(row.holding_days),
+    date_range: [row.first_date, row.last_date].filter(Boolean).join(' ~ ') || '-',
+    latest_holding_value: formatMoney(row.latest_holding_value),
+    max_holding_value: formatMoney(row.max_holding_value),
+    total_pnl: formatSignedNumber(row.total_pnl, 4),
+    avg_position_ratio: formatPercent(row.avg_position_ratio),
+    trade_count: formatInteger(row.trade_count),
+  }))
+})
+const scoreDetailsSummary = computed(() => {
+  const validRows = scoreComponentRows.value.filter(row => row.score !== '-')
+  return validRows.length ? `${validRows.length} 个评分维度` : '暂无评分拆解'
+})
+const marketStateSummary = computed(() => {
+  const labels = marketStateRows.value
+    .map(row => String(row.label || '').trim())
+    .filter(Boolean)
+  return labels.length ? `市场状态：${labels.join('/')} ${labels.length} 类` : '市场状态：暂无切片'
+})
+const yearlyPerformanceSummary = computed(() => {
+  return researchYearlyRows.value.length ? `${researchYearlyRows.value.length} 个年度表现` : '暂无年度表现'
+})
+const returnHeatmapSummary = computed(() => {
+  const points = Array.isArray(netValue.value?.dates) ? netValue.value.dates.length : 0
+  return points ? `基于 ${points} 个净值点聚合` : '等待净值数据'
+})
+const holdingsHeatmapSummary = computed(() => {
+  return holdingsDates.value.length ? `${holdingsDates.value.length} 个交易日仓位` : '暂无持仓缓存'
+})
+const reviewStocksSummary = computed(() => {
+  const total = review.value?.stocks?.length ?? 0
+  if (!total) return '股票复盘：暂无数据'
+  return `股票复盘：展示 Top ${reviewStockRows.value.length} / ${total}`
+})
 const focusDateIndex = computed(() => holdingsDates.value.indexOf(focusDate.value))
 const canShiftBackward = computed(() => focusDateIndex.value > 0)
 const canShiftForward = computed(() => focusDateIndex.value >= 0 && focusDateIndex.value < holdingsDates.value.length - 1)
@@ -368,10 +519,10 @@ const holdingsSummaryCards = computed(() => {
     { label: '持仓数量', value: formatInteger(holdingsSummary.value?.holding_count), valueClass: '' },
   ]
 })
-const holdingsModeOptions = computed(() => ([
-  { value: 'simple' as HoldingsDisplayMode, label: '普通模式' },
-  { value: 'pro' as HoldingsDisplayMode, label: '专业模式' },
-]))
+const detailViewModeOptions: Array<{ value: DetailViewMode, label: string }> = [
+  { value: 'simple', label: '普通视图' },
+  { value: 'advanced', label: '高级核对' },
+]
 
 // Convert holdings data for HoldingsHeatmapPanel
 const flattenedHoldings = computed(() => {
@@ -488,13 +639,110 @@ const orderColumns = computed<TableColumn[]>(() => {
   return sample ? Object.keys(sample).map(column => ({ key: column, label: column })) : []
 })
 const orderRows = computed<TableRow[]>(() => Array.isArray(trades.value?.order_records) ? trades.value.order_records : [])
+const holdingHistoryPanelSummary = computed(() => {
+  if (!holdingHistoryRows.value.length) return '按日持仓历史：暂无数据'
+  if (holdingHistoryFilteredRows.value.length === holdingHistoryRows.value.length) {
+    return `按日持仓历史：${holdingHistoryRows.value.length} 条`
+  }
+  return `按日持仓历史：${holdingHistoryFilteredRows.value.length}/${holdingHistoryRows.value.length} 条`
+})
+const executionPanelSummary = computed(() => `逐笔成交：${executionRows.value.length} 条`)
+const orderPanelSummary = computed(() => `订单流水：${orderRows.value.length} 条`)
 const showLegacyDetailLink = computed(() => hasSeparateLegacyOrigin())
 const legacyDetailUrl = computed(() => buildLegacyDetailUrl(props.name))
 const pageTitle = computed(() => entry.value.title || props.name)
 const detailStatusClass = computed(() => statusClass(entry.value.status))
 
+function isDetailSectionId(value: string): value is DetailSectionId {
+  return DETAIL_SECTIONS.some(section => section.id === value)
+}
+
+function setPanelExpanded(panelId: DetailPanelId, isExpanded: boolean) {
+  expandedPanels.value = {
+    ...expandedPanels.value,
+    [panelId]: isExpanded,
+  }
+}
+
+function setDetailViewMode(mode: DetailViewMode) {
+  detailViewMode.value = mode
+  holdingsDisplayMode.value = normalizeHoldingsDisplayMode(mode === 'advanced' ? 'pro' : 'simple')
+}
+
+function handleHoldingHistoryPanelToggle(isExpanded: boolean) {
+  if (isExpanded) setDetailViewMode('advanced')
+  setPanelExpanded('holdingHistory', isExpanded)
+}
+
+function readHashSection(): DetailSectionId | null {
+  const rawHash = window.location.hash.replace(/^#/, '')
+  if (!rawHash) return null
+  let decodedHash = rawHash
+  try {
+    decodedHash = decodeURIComponent(rawHash)
+  } catch {
+    decodedHash = rawHash
+  }
+  return isDetailSectionId(decodedHash) ? decodedHash : null
+}
+
+function updateActiveSectionFromScroll() {
+  const activationOffset = 160
+  let nextSection: DetailSectionId = 'overview'
+  for (const section of DETAIL_SECTIONS) {
+    const element = document.getElementById(section.id)
+    if (!element) continue
+    if (element.getBoundingClientRect().top <= activationOffset) {
+      nextSection = section.id
+    }
+  }
+  activeSection.value = nextSection
+}
+
+async function syncSectionFromHash(shouldScroll: boolean) {
+  const hashSection = readHashSection()
+  if (!hashSection) {
+    updateActiveSectionFromScroll()
+    return
+  }
+  activeSection.value = hashSection
+  await nextTick()
+  const element = document.getElementById(hashSection)
+  if (shouldScroll && element) {
+    element.scrollIntoView({ behavior: 'auto', block: 'start' })
+  }
+}
+
+function scrollToSection(sectionId: string) {
+  if (!isDetailSectionId(sectionId)) return
+  activeSection.value = sectionId
+  const nextUrl = `${window.location.pathname}${window.location.search}#${sectionId}`
+  window.history.replaceState(null, '', nextUrl)
+  void nextTick(() => {
+    const element = document.getElementById(sectionId)
+    if (element) {
+      element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  })
+}
+
+function handleHashChange() {
+  void syncSectionFromHash(true)
+}
+
 watchEffect(() => {
   document.title = `${pageTitle.value} - 策略详情`
+})
+
+onMounted(() => {
+  window.addEventListener('scroll', updateActiveSectionFromScroll, { passive: true })
+  window.addEventListener('hashchange', handleHashChange)
+  void syncSectionFromHash(false)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', updateActiveSectionFromScroll)
+  window.removeEventListener('hashchange', handleHashChange)
 })
 
 watch(
@@ -518,6 +766,11 @@ watch(holdingsSlotOptions, () => {
   holdingsSlotFilter.value = normalizeHoldingsSlotFilterValue(holdingsSlotFilter.value, holdings.value)
 })
 
+watch([loading, error], ([isLoading, currentError]) => {
+  if (isLoading || currentError) return
+  void syncSectionFromHash(true)
+})
+
 async function loadPage() {
   loadToken += 1
   const currentToken = loadToken
@@ -528,15 +781,17 @@ async function loadPage() {
   holdings.value = null
   metrics.value = null
   analysis.value = null
+  review.value = null
   netValue.value = null
 
-  const [detailResult, netValueResult, tradesResult, holdingsResult, metricsResult, analysisResult] = await Promise.allSettled([
+  const [detailResult, netValueResult, tradesResult, holdingsResult, metricsResult, analysisResult, reviewResult] = await Promise.allSettled([
     fetchLibraryDetail(props.name),
     fetchLibraryNetValue(props.name),
     fetchLibraryTrades(props.name),
     fetchLibraryHoldings(props.name),
     fetchLibraryMetrics(props.name),
     fetchLibraryAnalysis(props.name),
+    fetchLibraryReview(props.name),
   ])
 
   if (currentToken !== loadToken) return
@@ -563,6 +818,10 @@ async function loadPage() {
 
   if (analysisResult.status === 'fulfilled') {
     analysis.value = analysisResult.value
+  }
+
+  if (reviewResult.status === 'fulfilled') {
+    review.value = reviewResult.value
   }
 
   if (!detail.value) {
@@ -1069,6 +1328,12 @@ function formatSignedMoney(value: unknown): string {
   return num > 0 ? `+${num.toFixed(2)}` : num.toFixed(2)
 }
 
+function formatSignedNumber(value: unknown, digits: number): string {
+  const num = readNumber(value)
+  if (num == null) return '-'
+  return num > 0 ? `+${num.toFixed(digits)}` : num.toFixed(digits)
+}
+
 function formatCurrencyUnit(value: unknown, digits: number): string {
   const num = readNumber(value)
   if (num == null) return '-'
@@ -1184,339 +1449,513 @@ function readRateValue(value: unknown): number | null {
         </div>
         <div class="detail-page-side">
           <div class="page-count">最终净值 {{ formatPlainNumber(entry.final_net_value, 4) }}</div>
-          <span class="page-side-note">支持按焦点交易日查看账户摘要、当日持仓与当日成交。</span>
+          <span class="page-side-note">左侧切换主区域，右侧按“结论—分析—核对”顺序展示内容。</span>
         </div>
       </section>
 
-      <section class="panel">
-        <div class="detail-metrics">
-          <PanelSummaryCard
-            v-for="card in summaryCards"
-            :key="card.label"
-            :label="card.label"
-            :value="card.value"
-            :value-class="card.valueClass"
+      <div id="detail-workspace" class="detail-content-shell">
+        <aside class="detail-sidebar">
+          <SectionNav
+            :items="DETAIL_SECTIONS"
+            :active="activeSection"
+            @navigate="scrollToSection"
           />
-        </div>
+        </aside>
 
-        <div v-if="derivedMetricCards.length" class="detail-metrics detail-summary-grid-secondary">
-          <PanelSummaryCard
-            v-for="card in derivedMetricCards"
-            :key="card.label"
-            :label="card.label"
-            :value="card.value"
-            :value-class="card.valueClass"
-          />
-        </div>
-      </section>
-
-      <section class="panel">
-        <header class="panel-head">
-          <div>
-            <h2 class="panel-title">研究分析与报告</h2>
-            <p class="panel-note">基于本地净值、交易和每日持仓缓存生成样本质量、稳定性与风险诊断。</p>
-          </div>
-          <a
-            class="secondary-btn"
-            :href="strategyReportUrl"
-            target="_blank"
-            rel="noreferrer"
-          >
-            打开 Markdown 报告
-          </a>
-        </header>
-
-        <div v-if="analysis" class="research-panel-body">
-          <div class="detail-metrics research-metrics">
-            <PanelSummaryCard
-              v-for="card in researchMetricCards"
-              :key="card.label"
-              :label="card.label"
-              :value="card.value"
-              :value-class="card.valueClass"
-            />
-          </div>
-
-          <div class="research-diagnostics">
-            <span
-              v-for="item in researchDiagnostics"
-              :key="item.code"
-              class="diagnostic-pill"
-              :class="`diagnostic-${item.severity || 'info'}`"
-            >
-              {{ item.label }}
-            </span>
-            <span
-              v-for="item in researchWarnings"
-              :key="item.code"
-              class="diagnostic-pill diagnostic-info"
-            >
-              {{ item.label }}
-            </span>
-            <span v-if="!researchDiagnostics.length && !researchWarnings.length" class="diagnostic-pill diagnostic-ok">
-              暂无显著风险标签
-            </span>
-          </div>
-
-          <div class="detail-subsection research-yearly-section">
-            <div class="detail-subsection-head">
-              <h3>年度表现</h3>
-              <span class="panel-note">按净值点所在年度汇总收益、回撤和涨跌日数。</span>
-            </div>
-            <DataTable
-              :columns="RESEARCH_YEARLY_COLUMNS"
-              :rows="researchYearlyRows"
-              empty-text="暂无可展示的年度表现。"
-              compact
-            />
-          </div>
-        </div>
-        <div v-else class="empty-state detail-page-feedback">
-          暂无研究分析缓存，请确认策略已完成回测并生成有效净值曲线。
-        </div>
-      </section>
-
-      <section class="panel">
-        <header class="panel-head">
-          <div>
-            <h2 class="panel-title">最近信号</h2>
-            <p class="panel-note">显示最近一次买入信号和卖出信号对应的股票列表。</p>
-          </div>
-        </header>
-
-        <div v-if="latestSignalData.missingCode" class="empty-state detail-page-feedback">
-          交易记录缺少股票代码列，无法汇总最近信号。
-        </div>
-        <div v-else class="signal-grid">
-          <article
-            v-for="card in latestSignalCards"
-            :key="card.label"
-            class="signal-card"
-            :class="card.kind"
-          >
-            <div class="signal-card-head">
+        <main class="detail-section-stack">
+          <section id="overview" class="detail-section">
+            <header class="detail-section-head">
               <div>
-                <div class="signal-card-label">{{ card.label }}</div>
-                <div class="signal-card-date">{{ card.signal.date ? `最新日期：${card.signal.date}` : '暂无信号记录' }}</div>
+                <p class="eyebrow">Overview</p>
+                <h2>概览</h2>
+                <p class="panel-note">先看策略状态、最终净值、核心收益指标、评分摘要与主要风险标签。</p>
               </div>
-              <span class="status-pill">{{ card.signal.items.length }} 只</span>
-            </div>
-            <div class="signal-card-note">按最近一次{{ card.label }}日期聚合同一批股票。</div>
-            <div v-if="card.signal.items.length" class="signal-pills">
-              <span
-                v-for="item in card.signal.items"
-                :key="item.code"
-                class="signal-pill"
-              >
-                {{ formatSignalItem(item) }}
-              </span>
-            </div>
-            <div v-else class="signal-empty">{{ card.emptyText }}</div>
-          </article>
-        </div>
-      </section>
+            </header>
 
-      <NetValueChartPanel
-        :data="netValue"
-        :focus-date="focusDate"
-        @focus-date="focusDate = $event"
-      />
+            <section class="panel overview-metrics-panel">
+              <div class="detail-metrics">
+                <PanelSummaryCard
+                  v-for="card in summaryCards"
+                  :key="card.label"
+                  :label="card.label"
+                  :value="card.value"
+                  :value-class="card.valueClass"
+                />
+              </div>
 
-      <ReturnHeatmapPanel :data="netValue" />
+              <div v-if="derivedMetricCards.length" class="detail-metrics detail-summary-grid-secondary">
+                <PanelSummaryCard
+                  v-for="card in derivedMetricCards"
+                  :key="card.label"
+                  :label="card.label"
+                  :value="card.value"
+                  :value-class="card.valueClass"
+                />
+              </div>
+            </section>
 
-      <HoldingsHeatmapPanel :holdings="flattenedHoldings" />
+            <section class="panel insight-panel">
+              <header class="panel-head">
+                <div>
+                  <h2 class="panel-title">评分摘要与风险标签</h2>
+                  <p class="panel-note">把研究分析压缩成可快速判断的结论；评分拆解放入诊断详情。</p>
+                </div>
+              </header>
 
-      <TradeDistributionPanel :trades="tradeRecordsForDistribution" />
+              <div v-if="analysis" class="research-panel-body">
+                <div class="detail-metrics research-metrics">
+                  <PanelSummaryCard
+                    v-for="card in researchMetricCards"
+                    :key="card.label"
+                    :label="card.label"
+                    :value="card.value"
+                    :value-class="card.valueClass"
+                  />
+                </div>
 
-      <section v-if="showLegacyDetailLink" class="panel">
-        <header class="panel-head">
-          <div>
-            <h2 class="panel-title">旧版入口</h2>
-            <p class="panel-note">如需回滚核对，可直接打开旧版 Flask 详情页。</p>
-          </div>
-          <a
-            class="secondary-btn"
-            :href="legacyDetailUrl"
-            target="_blank"
-            rel="noreferrer"
-          >
-            打开旧版详情页
-          </a>
-        </header>
-      </section>
+                <div class="research-diagnostics insight-tags">
+                  <span
+                    v-for="item in researchDiagnostics"
+                    :key="item.code"
+                    class="diagnostic-pill"
+                    :class="`diagnostic-${item.severity || 'info'}`"
+                  >
+                    {{ item.label }}
+                  </span>
+                  <span
+                    v-for="item in researchWarnings"
+                    :key="item.code"
+                    class="diagnostic-pill diagnostic-info"
+                  >
+                    {{ item.label }}
+                  </span>
+                  <span v-if="!researchDiagnostics.length && !researchWarnings.length" class="diagnostic-pill diagnostic-ok">
+                    暂无显著风险标签
+                  </span>
+                </div>
 
-      <section class="panel">
-        <header class="panel-head">
-          <div>
-            <h2 class="panel-title">每日持仓回看</h2>
-            <p class="panel-note">{{ holdingsStatusText }}</p>
-          </div>
-          <div class="detail-toolbar">
-            <div class="range-chip-group">
-              <button
-                v-for="option in holdingsModeOptions"
-                :key="option.value"
-                class="toolbar-btn"
-                type="button"
-                :class="{ active: holdingsDisplayMode === option.value }"
-                @click="holdingsDisplayMode = normalizeHoldingsDisplayMode(option.value)"
-              >
-                {{ option.label }}
-              </button>
-            </div>
-            <div v-if="showHoldingsViewToggle" class="range-chip-group">
-              <button
-                v-for="option in holdingsViewOptions"
-                :key="option.value"
-                class="toolbar-btn"
-                type="button"
-                :class="{ active: holdingsCurrentView === option.value }"
-                @click="holdingsCurrentView = normalizeHoldingsCurrentView(option.value)"
-              >
-                {{ option.label }}
-              </button>
-            </div>
-            <span class="detail-focus-date">焦点日期：{{ focusDate || '--' }}</span>
-            <select
-              class="backtest-input detail-date-select"
-              :value="focusDate"
-              :disabled="!holdingsDates.length"
-              @change="focusDate = ($event.target as HTMLSelectElement).value"
+                <CollapsiblePanel
+                  title="诊断详情：策略评分拆解"
+                  :summary="scoreDetailsSummary"
+                  variant="subsection"
+                  :model-value="expandedPanels.scoreDetails"
+                  @update:model-value="setPanelExpanded('scoreDetails', $event)"
+                >
+                  <div class="detail-subsection-head compact-head">
+                    <h3>策略评分拆解</h3>
+                    <span class="panel-note">评分由收益、回撤、稳定性、交易质量、样本质量与市场状态稳健性加权生成。</span>
+                  </div>
+                  <DataTable
+                    :columns="SCORE_COMPONENT_COLUMNS"
+                    :rows="scoreComponentRows"
+                    empty-text="暂无评分拆解。"
+                    compact
+                  />
+                </CollapsiblePanel>
+              </div>
+              <div v-else class="empty-state detail-page-feedback">
+                暂无研究分析缓存，请确认策略已完成回测并生成有效净值曲线。
+              </div>
+            </section>
+          </section>
+
+          <section id="performance" class="detail-section">
+            <header class="detail-section-head">
+              <div>
+                <p class="eyebrow">Performance</p>
+                <h2>表现分析</h2>
+                <p class="panel-note">默认展示净值走势图和交易分布；低频核对型切片按需展开。</p>
+              </div>
+            </header>
+
+            <NetValueChartPanel
+              :data="netValue"
+              :focus-date="focusDate"
+              @focus-date="focusDate = $event"
+            />
+
+            <TradeDistributionPanel :trades="tradeRecordsForDistribution" />
+
+            <CollapsiblePanel
+              title="收益热力图"
+              :summary="returnHeatmapSummary"
+              :model-value="expandedPanels.returnHeatmap"
+              @update:model-value="setPanelExpanded('returnHeatmap', $event)"
             >
-              <option v-for="dateValue in holdingsDates" :key="dateValue" :value="dateValue">
-                {{ dateValue }}
-              </option>
-            </select>
-            <button class="secondary-btn" type="button" :disabled="!canShiftBackward" @click="shiftFocus(-1)">上一日</button>
-            <button class="secondary-btn" type="button" :disabled="!canShiftForward" @click="shiftFocus(1)">下一日</button>
-          </div>
-        </header>
+              <ReturnHeatmapPanel :data="netValue" />
+            </CollapsiblePanel>
 
-        <div class="detail-subsection">
-          <div class="detail-subsection-head">
-            <h3>当日账户摘要</h3>
-            <span class="panel-note">
-              {{ holdingsDisplayMode === 'simple' ? '普通模式聚焦总资产、今日盈亏、持仓盈亏与今日交易。' : '专业模式展示完整账户净值、资产、现金、持仓与盈亏口径。' }}
-            </span>
-          </div>
-          <div class="summary-grid detail-summary-grid-secondary holdings-summary-grid">
-            <PanelSummaryCard
-              v-for="card in holdingsSummaryCards"
-              :key="card.label"
-              :label="card.label"
-              :value="card.value"
-              :value-class="card.valueClass"
-            />
-          </div>
-        </div>
-
-        <div class="detail-subsection">
-          <div class="detail-subsection-head">
-            <h3>当日持仓</h3>
-            <span class="panel-note">{{ holdingsCurrentNote }}</span>
-          </div>
-          <div v-if="showHoldingsExport" class="detail-toolbar detail-toolbar-inline detail-toolbar-subsection">
-            <button class="secondary-btn" type="button" :disabled="!canExportFocusedHoldings" @click="exportFocusedHoldings('csv')">导出 CSV</button>
-            <button class="secondary-btn" type="button" :disabled="!canExportFocusedHoldings" @click="exportFocusedHoldings('xls')">导出 Excel</button>
-          </div>
-          <DataTable
-            :columns="currentHoldingColumns"
-            :rows="currentHoldingDisplayRows"
-            :empty-text="focusDate ? '该交易日没有持仓，视为当日空仓。' : '当前没有可定位的交易日。'"
-          />
-        </div>
-
-        <div class="detail-subsection">
-          <div class="detail-subsection-head">
-            <h3>当日交易记录</h3>
-            <span class="panel-note">默认使用逐笔成交账单，已包含风控减仓、加仓与恢复记录。</span>
-          </div>
-          <div class="summary-grid detail-summary-grid-secondary">
-            <PanelSummaryCard
-              v-for="card in dailyTradeCards"
-              :key="card.label"
-              :label="card.label"
-              :value="card.value"
-            />
-          </div>
-          <DataTable
-            :columns="dailyTradeColumns"
-            :rows="dailyTradeRows"
-            empty-text="当前焦点日没有逐笔成交记录。"
-          />
-        </div>
-
-        <div v-if="showHoldingsHistory" class="detail-subsection">
-          <div class="detail-subsection-head">
-            <h3>按日持仓历史表</h3>
-            <span class="panel-note">{{ holdingsHistoryNote }}</span>
-          </div>
-          <div class="detail-toolbar detail-toolbar-inline detail-toolbar-subsection">
-            <input
-              v-model="holdingsHistorySearch"
-              class="backtest-input holdings-filter-input"
-              type="text"
-              placeholder="搜索日期 / 槽位 / 股票 / 方向"
-            />
-            <select
-              v-model="holdingsSlotFilter"
-              class="backtest-input holdings-filter-select"
-              :disabled="!holdingsSlotOptions.length"
+            <CollapsiblePanel
+              title="市场状态切片"
+              :summary="marketStateSummary"
+              :model-value="expandedPanels.marketState"
+              @update:model-value="setPanelExpanded('marketState', $event)"
             >
-              <option value="all">全部槽位</option>
-              <option v-for="slot in holdingsSlotOptions" :key="slot" :value="slot">{{ slot }}</option>
-            </select>
-            <select v-model="holdingsDirectionFilter" class="backtest-input holdings-filter-select">
-              <option value="all">全部方向</option>
-              <option value="buy">买入</option>
-              <option value="sell">卖出</option>
-              <option value="hold">持有中</option>
-            </select>
-            <button class="secondary-btn" type="button" @click="resetHoldingsHistoryFilters">清空筛选</button>
-          </div>
-          <DataTable
-            :columns="HOLDING_HISTORY_COLUMNS"
-            :rows="holdingHistoryDisplayRows"
-            :empty-text="holdingHistoryEmptyText"
-            compact
-          />
-        </div>
-      </section>
+              <div class="detail-subsection single-subsection">
+                <div class="detail-subsection-head">
+                  <h3>市场状态切片</h3>
+                  <span class="panel-note">按基准 20 日趋势切分上涨市、震荡市、下跌市；基准缺失时使用策略净值代用。</span>
+                </div>
+                <DataTable
+                  :columns="MARKET_STATE_COLUMNS"
+                  :rows="marketStateRows"
+                  empty-text="暂无市场状态切片。"
+                  compact
+                />
+              </div>
+            </CollapsiblePanel>
 
-      <section class="panel">
-        <header class="panel-head">
-          <div>
-            <h2 class="panel-title">账单记录</h2>
-            <p class="panel-note">提供逐笔成交与订单流水，方便核对策略执行过程。</p>
-          </div>
-        </header>
+            <CollapsiblePanel
+              title="年度表现"
+              :summary="yearlyPerformanceSummary"
+              :model-value="expandedPanels.yearlyPerformance"
+              @update:model-value="setPanelExpanded('yearlyPerformance', $event)"
+            >
+              <div class="detail-subsection single-subsection">
+                <div class="detail-subsection-head">
+                  <h3>年度表现</h3>
+                  <span class="panel-note">按净值点所在年度汇总收益、回撤和涨跌日数。</span>
+                </div>
+                <DataTable
+                  :columns="RESEARCH_YEARLY_COLUMNS"
+                  :rows="researchYearlyRows"
+                  empty-text="暂无可展示的年度表现。"
+                  compact
+                />
+              </div>
+            </CollapsiblePanel>
+          </section>
 
-        <div class="detail-subsection">
-          <div class="detail-subsection-head">
-            <h3>逐笔成交</h3>
-            <span class="panel-note">共 {{ executionRows.length }} 条记录。</span>
-          </div>
-          <DataTable
-            :columns="executionColumns"
-            :rows="executionRows"
-            empty-text="暂无逐笔成交记录。"
-            compact
-          />
-        </div>
+          <section id="holdings" class="detail-section">
+            <header class="detail-section-head">
+              <div>
+                <p class="eyebrow">Holdings & Trades</p>
+                <h2>持仓与交易</h2>
+                <p class="panel-note">集中查看最近信号、持仓复盘、每日持仓回看和持仓热力图。</p>
+              </div>
+            </header>
 
-        <div class="detail-subsection">
-          <div class="detail-subsection-head">
-            <h3>订单流水</h3>
-            <span class="panel-note">共 {{ orderRows.length }} 条记录。</span>
-          </div>
-          <DataTable
-            :columns="orderColumns"
-            :rows="orderRows"
-            empty-text="当前策略没有订单流水数据。"
-            compact
-          />
-        </div>
-      </section>
+            <section class="panel">
+              <header class="panel-head">
+                <div>
+                  <h2 class="panel-title">最近信号</h2>
+                  <p class="panel-note">显示最近一次买入信号和卖出信号对应的股票列表。</p>
+                </div>
+              </header>
+
+              <div v-if="latestSignalData.missingCode" class="empty-state detail-page-feedback">
+                交易记录缺少股票代码列，无法汇总最近信号。
+              </div>
+              <div v-else class="signal-grid">
+                <article
+                  v-for="card in latestSignalCards"
+                  :key="card.label"
+                  class="signal-card"
+                  :class="card.kind"
+                >
+                  <div class="signal-card-head">
+                    <div>
+                      <div class="signal-card-label">{{ card.label }}</div>
+                      <div class="signal-card-date">{{ card.signal.date ? `最新日期：${card.signal.date}` : '暂无信号记录' }}</div>
+                    </div>
+                    <span class="status-pill">{{ card.signal.items.length }} 只</span>
+                  </div>
+                  <div class="signal-card-note">按最近一次{{ card.label }}日期聚合同一批股票。</div>
+                  <div v-if="card.signal.items.length" class="signal-pills">
+                    <span
+                      v-for="item in card.signal.items"
+                      :key="item.code"
+                      class="signal-pill"
+                    >
+                      {{ formatSignalItem(item) }}
+                    </span>
+                  </div>
+                  <div v-else class="signal-empty">{{ card.emptyText }}</div>
+                </article>
+              </div>
+            </section>
+
+            <section class="panel review-panel">
+              <header class="panel-head">
+                <div>
+                  <h2 class="panel-title">持仓交易复盘</h2>
+                  <p class="panel-note">默认只看聚合摘要；股票级 Top 30 明细按需展开。</p>
+                </div>
+              </header>
+              <div v-if="review" class="research-panel-body">
+                <div class="detail-metrics research-metrics">
+                  <PanelSummaryCard
+                    v-for="card in reviewMetricCards"
+                    :key="card.label"
+                    :label="card.label"
+                    :value="card.value"
+                    :value-class="card.valueClass"
+                  />
+                </div>
+                <CollapsiblePanel
+                  title="股票复盘 Top 30"
+                  :summary="reviewStocksSummary"
+                  variant="subsection"
+                  :model-value="expandedPanels.reviewStocks"
+                  @update:model-value="setPanelExpanded('reviewStocks', $event)"
+                >
+                  <div class="detail-subsection-head compact-head">
+                    <h3>股票复盘 Top 30</h3>
+                    <span class="panel-note">按总盈亏绝对值排序，便于快速定位主要贡献与拖累。</span>
+                  </div>
+                  <DataTable
+                    :columns="REVIEW_STOCK_COLUMNS"
+                    :rows="reviewStockRows"
+                    empty-text="暂无可复盘的持仓股票。"
+                    compact
+                  />
+                </CollapsiblePanel>
+              </div>
+              <div v-else class="empty-state detail-page-feedback">
+                暂无持仓交易复盘数据，请确认交易与每日持仓缓存已生成。
+              </div>
+            </section>
+
+            <section class="panel daily-holdings-panel">
+              <header class="panel-head holdings-panel-head">
+                <div>
+                  <h2 class="panel-title">每日持仓回看</h2>
+                  <p class="panel-note">{{ holdingsStatusText }}</p>
+                </div>
+                <div class="detail-toolbar holdings-toolbar">
+                  <div class="range-chip-group">
+                    <button
+                      v-for="option in detailViewModeOptions"
+                      :key="option.value"
+                      class="toolbar-btn"
+                      type="button"
+                      :class="{ active: detailViewMode === option.value }"
+                      @click="setDetailViewMode(option.value)"
+                    >
+                      {{ option.label }}
+                    </button>
+                  </div>
+                  <div v-if="showHoldingsViewToggle" class="range-chip-group">
+                    <button
+                      v-for="option in holdingsViewOptions"
+                      :key="option.value"
+                      class="toolbar-btn"
+                      type="button"
+                      :class="{ active: holdingsCurrentView === option.value }"
+                      @click="holdingsCurrentView = normalizeHoldingsCurrentView(option.value)"
+                    >
+                      {{ option.label }}
+                    </button>
+                  </div>
+                  <span class="detail-focus-date">焦点日期：{{ focusDate || '--' }}</span>
+                  <select
+                    class="backtest-input detail-date-select"
+                    :value="focusDate"
+                    :disabled="!holdingsDates.length"
+                    @change="focusDate = ($event.target as HTMLSelectElement).value"
+                  >
+                    <option v-for="dateValue in holdingsDates" :key="dateValue" :value="dateValue">
+                      {{ dateValue }}
+                    </option>
+                  </select>
+                  <button class="secondary-btn" type="button" :disabled="!canShiftBackward" @click="shiftFocus(-1)">上一日</button>
+                  <button class="secondary-btn" type="button" :disabled="!canShiftForward" @click="shiftFocus(1)">下一日</button>
+                </div>
+              </header>
+
+              <div class="detail-subsection">
+                <div class="detail-subsection-head">
+                  <h3>当日账户摘要</h3>
+                  <span class="panel-note">
+                    {{ holdingsDisplayMode === 'simple' ? '普通视图聚焦总资产、今日盈亏、持仓盈亏与今日交易。' : '高级核对展示完整账户净值、资产、现金、持仓与盈亏口径。' }}
+                  </span>
+                </div>
+                <div class="summary-grid detail-summary-grid-secondary holdings-summary-grid">
+                  <PanelSummaryCard
+                    v-for="card in holdingsSummaryCards"
+                    :key="card.label"
+                    :label="card.label"
+                    :value="card.value"
+                    :value-class="card.valueClass"
+                  />
+                </div>
+              </div>
+
+              <div class="detail-subsection">
+                <div class="detail-subsection-head">
+                  <h3>当日持仓</h3>
+                  <span class="panel-note">{{ holdingsCurrentNote }}</span>
+                </div>
+                <div v-if="showHoldingsExport" class="detail-toolbar detail-toolbar-inline detail-toolbar-subsection">
+                  <button class="secondary-btn" type="button" :disabled="!canExportFocusedHoldings" @click="exportFocusedHoldings('csv')">导出 CSV</button>
+                  <button class="secondary-btn" type="button" :disabled="!canExportFocusedHoldings" @click="exportFocusedHoldings('xls')">导出 Excel</button>
+                </div>
+                <DataTable
+                  :columns="currentHoldingColumns"
+                  :rows="currentHoldingDisplayRows"
+                  :empty-text="focusDate ? '该交易日没有持仓，视为当日空仓。' : '当前没有可定位的交易日。'"
+                />
+              </div>
+
+              <div class="detail-subsection">
+                <div class="detail-subsection-head">
+                  <h3>当日交易记录</h3>
+                  <span class="panel-note">默认使用逐笔成交账单，已包含风控减仓、加仓与恢复记录。</span>
+                </div>
+                <div class="summary-grid detail-summary-grid-secondary">
+                  <PanelSummaryCard
+                    v-for="card in dailyTradeCards"
+                    :key="card.label"
+                    :label="card.label"
+                    :value="card.value"
+                  />
+                </div>
+                <DataTable
+                  :columns="dailyTradeColumns"
+                  :rows="dailyTradeRows"
+                  empty-text="当前焦点日没有逐笔成交记录。"
+                />
+              </div>
+
+              <CollapsiblePanel
+                title="按日持仓历史表"
+                :summary="holdingHistoryPanelSummary"
+                variant="subsection"
+                :model-value="expandedPanels.holdingHistory"
+                @update:model-value="handleHoldingHistoryPanelToggle"
+              >
+                <template v-if="showHoldingsHistory">
+                  <div class="detail-subsection-head compact-head">
+                    <h3>按日持仓历史表</h3>
+                    <span class="panel-note">{{ holdingsHistoryNote }}</span>
+                  </div>
+                  <div class="detail-toolbar detail-toolbar-inline detail-toolbar-subsection">
+                    <input
+                      v-model="holdingsHistorySearch"
+                      class="backtest-input holdings-filter-input"
+                      type="text"
+                      placeholder="搜索日期 / 槽位 / 股票 / 方向"
+                    />
+                    <select
+                      v-model="holdingsSlotFilter"
+                      class="backtest-input holdings-filter-select"
+                      :disabled="!holdingsSlotOptions.length"
+                    >
+                      <option value="all">全部槽位</option>
+                      <option v-for="slot in holdingsSlotOptions" :key="slot" :value="slot">{{ slot }}</option>
+                    </select>
+                    <select v-model="holdingsDirectionFilter" class="backtest-input holdings-filter-select">
+                      <option value="all">全部方向</option>
+                      <option value="buy">买入</option>
+                      <option value="sell">卖出</option>
+                      <option value="hold">持有中</option>
+                    </select>
+                    <button class="secondary-btn" type="button" @click="resetHoldingsHistoryFilters">清空筛选</button>
+                  </div>
+                  <DataTable
+                    :columns="HOLDING_HISTORY_COLUMNS"
+                    :rows="holdingHistoryDisplayRows"
+                    :empty-text="holdingHistoryEmptyText"
+                    compact
+                  />
+                </template>
+                <div v-else class="empty-state detail-page-feedback">
+                  切换到高级核对后可查看按日持仓历史表。
+                </div>
+              </CollapsiblePanel>
+            </section>
+
+            <CollapsiblePanel
+              title="持仓热力图"
+              :summary="holdingsHeatmapSummary"
+              :model-value="expandedPanels.holdingsHeatmap"
+              @update:model-value="setPanelExpanded('holdingsHeatmap', $event)"
+            >
+              <HoldingsHeatmapPanel :holdings="flattenedHoldings" />
+            </CollapsiblePanel>
+          </section>
+
+          <section id="details" class="detail-section">
+            <header class="detail-section-head">
+              <div>
+                <p class="eyebrow">Audit Trail</p>
+                <h2>明细核对</h2>
+                <p class="panel-note">把逐笔成交、订单流水、旧版页面和 Markdown 报告集中到最后，避免干扰日常分析。</p>
+              </div>
+            </header>
+
+            <section class="panel detail-links-panel">
+              <header class="panel-head">
+                <div>
+                  <h2 class="panel-title">核对入口</h2>
+                  <p class="panel-note">报告和旧版页面保留为次级入口，便于复核与分享。</p>
+                </div>
+              </header>
+              <div class="detail-link-grid">
+                <a
+                  class="detail-link-card"
+                  :href="strategyReportUrl"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <strong>打开 Markdown 报告</strong>
+                  <span>查看完整研究报告与可复制文本。</span>
+                </a>
+                <a
+                  v-if="showLegacyDetailLink"
+                  class="detail-link-card"
+                  :href="legacyDetailUrl"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <strong>打开旧版详情页</strong>
+                  <span>回滚核对旧版 Flask 详情页的数据呈现。</span>
+                </a>
+              </div>
+            </section>
+
+            <CollapsiblePanel
+              title="逐笔成交"
+              :summary="executionPanelSummary"
+              :model-value="expandedPanels.executionRecords"
+              @update:model-value="setPanelExpanded('executionRecords', $event)"
+            >
+              <div class="detail-subsection single-subsection">
+                <div class="detail-subsection-head">
+                  <h3>逐笔成交</h3>
+                  <span class="panel-note">共 {{ executionRows.length }} 条记录。</span>
+                </div>
+                <DataTable
+                  :columns="executionColumns"
+                  :rows="executionRows"
+                  empty-text="暂无逐笔成交记录。"
+                  compact
+                />
+              </div>
+            </CollapsiblePanel>
+
+            <CollapsiblePanel
+              title="订单流水"
+              :summary="orderPanelSummary"
+              :model-value="expandedPanels.orderRecords"
+              @update:model-value="setPanelExpanded('orderRecords', $event)"
+            >
+              <div class="detail-subsection single-subsection">
+                <div class="detail-subsection-head">
+                  <h3>订单流水</h3>
+                  <span class="panel-note">共 {{ orderRows.length }} 条记录。</span>
+                </div>
+                <DataTable
+                  :columns="orderColumns"
+                  :rows="orderRows"
+                  empty-text="当前策略没有订单流水数据。"
+                  compact
+                />
+              </div>
+            </CollapsiblePanel>
+          </section>
+        </main>
+      </div>
     </template>
   </section>
 </template>

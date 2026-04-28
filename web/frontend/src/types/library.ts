@@ -112,11 +112,59 @@ export interface LibraryPeriodStat {
   negative_days?: number
 }
 
+export interface ApiEnvelope<T> {
+  ok: boolean
+  data: T | null
+  error?: {
+    code: string
+    message: string
+    detail?: unknown
+  } | null
+  meta?: Record<string, unknown>
+}
+
+export interface LibraryMarketStateStat {
+  state: string
+  label: string
+  day_count?: number
+  return?: number | null
+  benchmark_return?: number | null
+  excess_return?: number | null
+  ann_return?: number | null
+  max_drawdown?: number | null
+  positive_day_ratio?: number | null
+  avg_daily_return?: number | null
+  volatility?: number | null
+}
+
+export interface LibraryMarketStateResponse {
+  name: string
+  benchmark_label?: string
+  source?: string
+  method?: Record<string, unknown>
+  states?: {
+    trend?: LibraryMarketStateStat[]
+    volatility?: LibraryMarketStateStat[]
+  }
+  observations?: Array<Record<string, unknown>>
+}
+
+export interface LibraryScoreComponentMap {
+  return_quality?: number
+  risk_control?: number
+  stability?: number
+  trade_quality?: number
+  sample_quality?: number
+  regime_robustness?: number
+}
+
 export interface LibraryAnalysisResponse {
   name: string
   score?: {
     value?: number | null
     grade?: string
+    components?: LibraryScoreComponentMap
+    weights?: LibraryScoreComponentMap
   }
   sample_quality?: {
     start_date?: string
@@ -145,6 +193,61 @@ export interface LibraryAnalysisResponse {
     monthly?: LibraryPeriodStat[]
   }
   diagnostics?: LibraryAnalysisDiagnostic[]
+  market_state?: LibraryMarketStateResponse | null
+}
+
+export interface LibraryReviewStockRow extends Record<string, unknown> {
+  code?: string
+  name?: string
+  holding_days?: number | null
+  first_date?: string
+  last_date?: string
+  max_holding_value?: number | null
+  latest_holding_value?: number | null
+  latest_unrealized_pnl?: number | null
+  realized_pnl?: number | null
+  total_pnl?: number | null
+  trade_count?: number | null
+  avg_position_ratio?: number | null
+}
+
+export interface LibraryReviewResponse {
+  name: string
+  overview?: Record<string, number | null | undefined>
+  stocks?: LibraryReviewStockRow[]
+  top_trades?: TableRow[]
+  daily_trades?: TableRow[]
+  position_changes?: TableRow[]
+}
+
+export interface EnhancedCompareStrategy extends Record<string, unknown> {
+  name: string
+  title?: string
+  score?: number | null
+  grade?: string
+  cum_return?: number | null
+  ann_return?: number | null
+  max_drawdown?: number | null
+  sharpe?: number | null
+  calmar?: number | null
+  positive_month_ratio?: number | null
+  win_rate?: number | null
+  trade_count?: number | null
+}
+
+export interface EnhancedCompareResponse {
+  names: string[]
+  strategies: EnhancedCompareStrategy[]
+  rankings?: EnhancedCompareStrategy[]
+  correlation_matrix?: {
+    names: string[]
+    values: Array<Array<number | null>>
+  }
+  equal_weight?: {
+    dates: string[]
+    net_value: number[]
+  }
+  best?: Record<string, EnhancedCompareStrategy | null>
 }
 
 export interface LibraryReportResponse {

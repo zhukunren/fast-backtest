@@ -536,6 +536,101 @@ def test_payload_without_meta_is_ignored_when_config_declares_module(tmp_path, m
     assert library.get_library_net_value("demo_strategy") is None
 
 
+def test_cache_invalidates_when_local_strategy_source_changes(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo_strategy"
+    cache_dir = strategy_dir / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    source_path = strategy_dir / "strategy.py"
+    source_path.write_text("STRATEGY_META = {'top_n': 1}\n", encoding="utf-8")
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
+        encoding="utf-8",
+    )
+    strat_cfg = library._parse_strategy_config(strategy_dir / "config.ini")
+    cache_config = library._build_cache_config_signature(
+        strat_cfg,
+        effective_window={"start_time": "20240101", "end_time": "20240131"},
+        strategy_dir=strategy_dir,
+        source_path=source_path,
+    )
+    (cache_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "strategy_module": "strategy.py",
+                "extra": {"status": "completed"},
+                "strategy_meta": {"top_n": 1},
+                "result": {"cum_return": 0.2},
+                "cache_config": cache_config,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    (cache_dir / "net_value.json").write_text(
+        json.dumps({"dates": ["2024-01-02"], "net_value": [1.2]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+
+    entry = library.get_library_catalog()["items"][0]
+    assert entry["cache_status"] == "valid"
+    assert entry["has_cache"] is True
+    assert entry["top_n"] == 1
+
+    source_path.write_text("STRATEGY_META = {'top_n': 99}\n", encoding="utf-8")
+
+    entry = library.get_library_catalog()["items"][0]
+    assert entry["cache_status"] == "invalid"
+    assert entry["cache_reason"] == "策略源码不一致"
+    assert entry["has_cache"] is False
+    assert entry["top_n"] == 99
+    assert library.get_library_net_value("demo_strategy") is None
+
+
+def test_schema1_cache_without_source_fingerprint_is_invalid_for_local_strategy(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    strategy_dir = library_root / "demo_strategy"
+    cache_dir = strategy_dir / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (strategy_dir / "strategy.py").write_text("STRATEGY_META = {'top_n': 3}\n", encoding="utf-8")
+    (strategy_dir / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n",
+        encoding="utf-8",
+    )
+    strat_cfg = library._parse_strategy_config(strategy_dir / "config.ini")
+    cache_config = library._build_cache_config_signature(
+        strat_cfg,
+        effective_window={"start_time": "20240101", "end_time": "20240131"},
+        strategy_dir=strategy_dir,
+        source_path=strategy_dir / "strategy.py",
+    )
+    cache_config["schema"] = 1
+    cache_config.pop("source", None)
+    (cache_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "strategy_module": "strategy.py",
+                "extra": {"status": "completed"},
+                "strategy_meta": {"top_n": 1},
+                "result": {"cum_return": 0.2},
+                "cache_config": cache_config,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+
+    entry = library.get_library_catalog()["items"][0]
+    assert entry["cache_status"] == "invalid"
+    assert entry["cache_reason"] == "缓存缺少源码指纹"
+    assert entry["has_cache"] is False
+    assert entry["top_n"] == 3
+
+
 def test_clean_invalid_library_cache_dry_run_and_apply(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
@@ -601,6 +696,28 @@ def test_strategy_library_health_reports_invalid_cache_warning(tmp_path, monkeyp
     assert entries[0].status == "warning"
     assert entries[0].cache_status == "invalid"
     assert entries[0].issues == ["invalid_cache"]
+
+
+def test_catalog_and_health_survive_malformed_config(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+    ok_dir = library_root / "ok_strategy"
+    ok_dir.mkdir(parents=True, exist_ok=True)
+    (ok_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
+    (ok_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
+    bad_dir = library_root / "bad_strategy"
+    bad_dir.mkdir(parents=True, exist_ok=True)
+    (bad_dir / "config.ini").write_text("[strategy\nmodule = strategy.py\n", encoding="utf-8")
+
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+
+    catalog = library.get_library_catalog()
+    assert {item["name"] for item in catalog["items"]} == {"bad_strategy", "ok_strategy"}
+
+    health = library.get_library_health()
+    bad_item = next(item for item in health["items"] if item["name"] == "bad_strategy")
+    assert bad_item["status"] == "error"
+    assert "invalid_config" in bad_item["issues"]
+    assert health["overview"]["error"] == 1
 
 
 def test_library_research_export_health_and_report_api(tmp_path, monkeypatch):
@@ -737,6 +854,132 @@ def test_library_research_export_health_and_report_api(tmp_path, monkeypatch):
         report_response = client.get("/api/library/demo_strategy/report?format=json")
         assert report_response.status_code == 200
         assert "## 研究诊断" in report_response.get_json()["content"]
+
+
+def test_market_state_score_review_and_v2_compare_api(tmp_path, monkeypatch):
+    library_root = tmp_path / "strategy_library"
+
+    def write_strategy(name: str, net_values: list[float]) -> None:
+        strategy_dir = library_root / name
+        cache_dir = strategy_dir / "cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        (strategy_dir / "strategy.py").write_text("STRATEGY_META = {'top_n': 2}\n", encoding="utf-8")
+        (strategy_dir / "config.ini").write_text(
+            "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240108\n",
+            encoding="utf-8",
+        )
+        (cache_dir / "meta.json").write_text(
+            json.dumps(
+                {
+                    "strategy_module": "strategy.py",
+                    "backtest": {"start_time": "20240101", "end_time": "20240108"},
+                    "extra": {"status": "completed"},
+                    "result": {"cum_return": net_values[-1] / net_values[0] - 1.0},
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        dates = ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]
+        (cache_dir / "net_value.json").write_text(
+            json.dumps(
+                {
+                    "dates": dates,
+                    "net_value": net_values,
+                    "benchmark_net_value": [1.0, 1.04, 1.02, 1.08, 1.01],
+                    "benchmark_label": "Demo Benchmark",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        (cache_dir / "trades.json").write_text(
+            json.dumps(
+                {
+                    "records": [
+                        {"trade_date": "2024-01-03", "stock_code": "AAA.SZ", "pnl": 0.04, "side": "sell"},
+                        {"trade_date": "2024-01-05", "stock_code": "BBB.SZ", "pnl": -0.02, "side": "sell"},
+                    ],
+                    "execution_records": [
+                        {"日期": "2024-01-03", "股票代码": "AAA.SZ", "方向": "卖出", "来源": "策略"},
+                        {"日期": "2024-01-05", "股票代码": "BBB.SZ", "方向": "卖出", "来源": "风控"},
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        (cache_dir / "daily_holdings.json").write_text(
+            json.dumps(
+                {
+                    "dates": dates,
+                    "holdings_by_date": {
+                        "2024-01-03": [
+                            {
+                                "code": "AAA.SZ",
+                                "name": "Alpha",
+                                "holding_value": 2000.0,
+                                "unrealized_pnl": 120.0,
+                                "effective_position_ratio": 0.2,
+                            }
+                        ],
+                        "2024-01-05": [
+                            {
+                                "code": "BBB.SZ",
+                                "name": "Beta",
+                                "holding_value": 1500.0,
+                                "unrealized_pnl": -80.0,
+                                "effective_position_ratio": 0.15,
+                            }
+                        ],
+                    },
+                    "summary_by_date": {
+                        "2024-01-03": {"asset": 10000.0, "position_value": 2000.0},
+                        "2024-01-05": {"asset": 10000.0, "position_value": 1500.0},
+                    },
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        (cache_dir / "position_changes.json").write_text(
+            json.dumps([{"trade_date": "2024-01-05", "reason": "risk"}], ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    write_strategy("demo_a", [1.0, 1.03, 1.01, 1.06, 1.04])
+    write_strategy("demo_b", [1.0, 0.99, 1.0, 1.01, 1.02])
+    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+
+    market_state = library.compute_library_market_state_analysis("demo_a")
+    assert market_state is not None
+    assert market_state["states"]["trend"]
+    analysis = library.compute_library_research_analysis("demo_a")
+    assert analysis is not None
+    assert analysis["score"]["components"]["regime_robustness"] >= 0
+    assert analysis["market_state"]["benchmark_label"] == "Demo Benchmark"
+    review = library.compute_library_holding_trade_review("demo_a")
+    assert review is not None
+    assert review["overview"]["unique_stock_count"] == 2
+    assert review["overview"]["risk_event_count"] == 1
+    compare = library.compute_enhanced_compare(["demo_a", "demo_b"])
+    assert compare is not None
+    assert compare["correlation_matrix"]["names"] == ["demo_a", "demo_b"]
+    assert len(compare["rankings"]) == 2
+
+    with app.test_client() as client:
+        response = client.get("/api/v2/library/demo_a/review")
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert payload["ok"] is True
+        assert payload["data"]["overview"]["unique_stock_count"] == 2
+
+        compare_response = client.get("/api/v2/compare?names=demo_a,demo_b")
+        assert compare_response.status_code == 200
+        compare_payload = compare_response.get_json()
+        assert compare_payload["ok"] is True
+        assert compare_payload["meta"]["schema"] == "web.compare.v2"
 
 
 def test_set_env_from_config_restores_original_value_when_overridden_twice(monkeypatch):
@@ -965,6 +1208,21 @@ def test_start_library_backtest_rejects_concurrent_requests(monkeypatch):
             time.sleep(0.01)
         with library._lock:
             library._progress = original_progress
+
+
+def test_backtest_run_rejects_non_string_strategy_names():
+    original_progress = _snapshot_progress()
+    with library._lock:
+        library._progress = library._empty_progress()
+    try:
+        with app.test_client() as client:
+            response = client.post("/api/backtest/run", json={"names": [123]})
+    finally:
+        with library._lock:
+            library._progress = original_progress
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "invalid name: 123"
 
 
 def test_build_library_run_overrides_applies_explicit_date_overrides(tmp_path):
@@ -1772,7 +2030,7 @@ def test_start_library_backtest_passes_per_strategy_date_overrides(monkeypatch):
 
 
 def test_codex_focus_medium_frontier_ge2_is_registered_in_web_library():
-    strategy_dir = ROOT / "web" / "strategy_library" / "codex_focus_medium_frontier_ge2"
+    strategy_dir = library.LIBRARY_ROOT / "codex_focus_medium_frontier_ge2"
     cfg_path = strategy_dir / "config.ini"
     strategy_path = strategy_dir / "strategy.py"
 
@@ -1792,7 +2050,7 @@ def test_codex_focus_medium_frontier_ge2_is_registered_in_web_library():
 
 
 def test_bulk_0215_rsi_reclaim_is_registered_as_generated_strategy():
-    strategy_dir = ROOT / "web" / "strategy_library" / "bulk_0215_rsi_reclaim"
+    strategy_dir = library.LIBRARY_ROOT / "bulk_0215_rsi_reclaim"
     cfg_path = strategy_dir / "config.ini"
 
     assert cfg_path.is_file()
@@ -1813,7 +2071,7 @@ def test_bulk_0215_rsi_reclaim_is_registered_as_generated_strategy():
 
 
 def test_bulk_0212_rsi_reclaim_is_registered_as_generated_strategy():
-    strategy_dir = ROOT / "web" / "strategy_library" / "bulk_0212_rsi_reclaim"
+    strategy_dir = library.LIBRARY_ROOT / "bulk_0212_rsi_reclaim"
     cfg_path = strategy_dir / "config.ini"
 
     assert cfg_path.is_file()
@@ -1835,7 +2093,7 @@ def test_bulk_0212_rsi_reclaim_is_registered_as_generated_strategy():
 
 
 def test_bulk_0312_rsi_reclaim_is_registered_as_generated_strategy():
-    strategy_dir = ROOT / "web" / "strategy_library" / "bulk_0312_rsi_reclaim"
+    strategy_dir = library.LIBRARY_ROOT / "bulk_0312_rsi_reclaim"
     cfg_path = strategy_dir / "config.ini"
 
     assert cfg_path.is_file()
@@ -1857,7 +2115,7 @@ def test_bulk_0312_rsi_reclaim_is_registered_as_generated_strategy():
 
 
 def test_bulk_0315_rsi_reclaim_is_registered_as_generated_strategy():
-    strategy_dir = ROOT / "web" / "strategy_library" / "bulk_0315_rsi_reclaim"
+    strategy_dir = library.LIBRARY_ROOT / "bulk_0315_rsi_reclaim"
     cfg_path = strategy_dir / "config.ini"
 
     assert cfg_path.is_file()
@@ -1879,7 +2137,7 @@ def test_bulk_0315_rsi_reclaim_is_registered_as_generated_strategy():
 
 
 def test_bulk_0316_rsi_reclaim_is_registered_as_generated_strategy():
-    strategy_dir = ROOT / "web" / "strategy_library" / "bulk_0316_rsi_reclaim"
+    strategy_dir = library.LIBRARY_ROOT / "bulk_0316_rsi_reclaim"
     cfg_path = strategy_dir / "config.ini"
 
     assert cfg_path.is_file()

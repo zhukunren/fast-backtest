@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
-import { fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/library'
+import { fetchEnhancedCompare, fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/library'
 import { buildLegacyCompareUrl, hasSeparateLegacyOrigin } from '../../utils/legacy'
-import type { LibraryCatalogResponse, NetValuePayload, StrategyLibraryItem } from '../../types/library'
+import DataTable from '../../components/DataTable.vue'
+import type { EnhancedCompareResponse, LibraryCatalogResponse, NetValuePayload, StrategyLibraryItem, TableRow } from '../../types/library'
 
 const CompareChartsPanel = defineAsyncComponent(() => import('../../components/CompareChartsPanel.vue'))
 const CompareReturnHeatmapPanel = defineAsyncComponent(() => import('../../components/CompareReturnHeatmapPanel.vue'))
@@ -32,6 +33,19 @@ interface CompareHeatmapStrategy {
   data: NetValuePayload | null
 }
 
+const ENHANCED_COMPARE_COLUMNS = [
+  { key: 'rank', label: '排名', align: 'right' as const },
+  { key: 'strategy', label: '策略' },
+  { key: 'score', label: '评分', align: 'right' as const },
+  { key: 'grade', label: '评级', align: 'center' as const },
+  { key: 'cum_return', label: '累计收益', align: 'right' as const },
+  { key: 'ann_return', label: '年化收益', align: 'right' as const },
+  { key: 'max_drawdown', label: '最大回撤', align: 'right' as const },
+  { key: 'sharpe', label: 'Sharpe', align: 'right' as const },
+  { key: 'calmar', label: 'Calmar', align: 'right' as const },
+  { key: 'positive_month_ratio', label: '正收益月', align: 'right' as const },
+]
+
 const props = defineProps<{
   names: string[]
 }>()
@@ -42,6 +56,7 @@ const catalog = ref<LibraryCatalogResponse | null>(null)
 const curves = ref<CompareCurves | null>(null)
 const correlationData = ref<{ strategies: StrategyData[]; dates: string[] } | null>(null)
 const heatmapStrategies = ref<CompareHeatmapStrategy[]>([])
+const enhancedCompare = ref<EnhancedCompareResponse | null>(null)
 
 let loadToken = 0
 
@@ -57,6 +72,21 @@ const selectedEntries = computed<StrategyLibraryItem[]>(() => {
   const byName = new Map((catalog.value?.items ?? []).map(item => [item.name, item]))
   return normalizeNames(props.names)
     .map(name => byName.get(name) || ({ name, title: name } as StrategyLibraryItem))
+})
+const enhancedCompareRows = computed<TableRow[]>(() => {
+  const rows = enhancedCompare.value?.rankings ?? enhancedCompare.value?.strategies ?? []
+  return rows.map((item, index) => ({
+    rank: index + 1,
+    strategy: `${String(item.title || item.name)} (${item.name})`,
+    score: formatNumber(item.score, 1),
+    grade: item.grade || '-',
+    cum_return: formatPercent(item.cum_return),
+    ann_return: formatPercent(item.ann_return),
+    max_drawdown: formatDrawdown(item.max_drawdown),
+    sharpe: formatNumber(item.sharpe, 3),
+    calmar: formatNumber(item.calmar, 3),
+    positive_month_ratio: formatPercent(item.positive_month_ratio),
+  }))
 })
 const showLegacyCompareLink = computed(() => hasSeparateLegacyOrigin())
 const legacyCompareUrl = computed(() => buildLegacyCompareUrl(props.names))
@@ -82,6 +112,7 @@ async function loadPage() {
   curves.value = null
   correlationData.value = null
   heatmapStrategies.value = []
+  enhancedCompare.value = null
 
   if (normalized.length < 2) {
     error.value = '请至少选择 2 个策略后再进入对比页。'
@@ -90,9 +121,10 @@ async function loadPage() {
   }
 
   try {
-    const [catalogPayload, payloadResults] = await Promise.all([
+    const [catalogPayload, payloadResults, enhancedResult] = await Promise.all([
       fetchLibraryCatalog(),
       Promise.allSettled(normalized.map(name => fetchLibraryNetValue(name))),
+      fetchEnhancedCompare(normalized).catch(() => null),
     ])
     if (currentToken !== loadToken) return
     const payloads = payloadResults.map(result => result.status === 'fulfilled' ? result.value : null)
@@ -100,6 +132,7 @@ async function loadPage() {
     curves.value = buildCompareCurves(normalized, catalogPayload.items, payloads)
     correlationData.value = buildCorrelationData(normalized, payloads)
     heatmapStrategies.value = buildCompareHeatmapStrategies(normalized, catalogPayload.items, payloads)
+    enhancedCompare.value = enhancedResult
     if (!curves.value.dates.length) {
       error.value = '所选策略暂无可对比的净值数据，请先完成回测或刷新缓存。'
     }
@@ -232,6 +265,11 @@ function formatTradeCount(value?: number | null): string {
   if (typeof value !== 'number' || Number.isNaN(value)) return '-'
   return String(Math.round(value))
 }
+
+function formatNumber(value?: number | null, digits = 2): string {
+  if (typeof value !== 'number' || Number.isNaN(value)) return '-'
+  return value.toFixed(digits)
+}
 </script>
 
 <template>
@@ -308,6 +346,21 @@ function formatTradeCount(value?: number | null): string {
           </div>
         </article>
       </div>
+
+      <section class="panel">
+        <header class="panel-head">
+          <div>
+            <h2 class="panel-title">增强对比评分</h2>
+            <p class="panel-note">统一按收益、回撤、稳定性、交易质量、样本质量与市场状态稳健性排序。</p>
+          </div>
+        </header>
+        <DataTable
+          :columns="ENHANCED_COMPARE_COLUMNS"
+          :rows="enhancedCompareRows"
+          empty-text="暂无增强对比数据。"
+          compact
+        />
+      </section>
 
       <CompareChartsPanel :curves="curves" />
       <CompareReturnHeatmapPanel :strategies="heatmapStrategies" />

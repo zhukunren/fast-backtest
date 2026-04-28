@@ -1,15 +1,27 @@
 import { getJson } from './http'
 import type {
+  ApiEnvelope,
   DailyHoldingsPayload,
+  EnhancedCompareResponse,
   LibraryAnalysisResponse,
   LibraryCatalogResponse,
   LibraryDetailResponse,
   LibraryHealthResponse,
+  LibraryMarketStateResponse,
   LibraryMetricsResponse,
   LibraryReportResponse,
+  LibraryReviewResponse,
   NetValuePayload,
   TradesPayload,
 } from '../types/library'
+
+async function getApiData<T>(url: string): Promise<T> {
+  const payload = await getJson<ApiEnvelope<T>>(url)
+  if (!payload.ok || payload.data == null) {
+    throw new Error(payload.error?.code || 'request_failed')
+  }
+  return payload.data
+}
 
 export function fetchLibraryCatalog(): Promise<LibraryCatalogResponse> {
   return getJson<LibraryCatalogResponse>('/api/library')
@@ -41,6 +53,18 @@ export function fetchLibraryMetrics(name: string): Promise<LibraryMetricsRespons
 
 export function fetchLibraryAnalysis(name: string): Promise<LibraryAnalysisResponse> {
   return getJson<LibraryAnalysisResponse>(`/api/library/${encodeURIComponent(name)}/analysis`)
+}
+
+export function fetchLibraryMarketStates(name: string): Promise<LibraryMarketStateResponse> {
+  return getApiData<LibraryMarketStateResponse>(`/api/v2/library/${encodeURIComponent(name)}/market_states`)
+}
+
+export function fetchLibraryReview(name: string): Promise<LibraryReviewResponse> {
+  return getApiData<LibraryReviewResponse>(`/api/v2/library/${encodeURIComponent(name)}/review`)
+}
+
+export function fetchEnhancedCompare(names: string[]): Promise<EnhancedCompareResponse> {
+  return getApiData<EnhancedCompareResponse>(`/api/v2/compare?names=${encodeURIComponent(names.join(','))}`)
 }
 
 export function fetchLibraryReport(name: string): Promise<LibraryReportResponse> {

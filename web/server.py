@@ -32,6 +32,9 @@ from web.library import (
     build_strategy_markdown_report,
     clear_library_cache,
     compute_derived_metrics,
+    compute_enhanced_compare,
+    compute_library_holding_trade_review,
+    compute_library_market_state_analysis,
     compute_library_research_analysis,
     get_library_daily_holdings,
     get_library_catalog,
@@ -44,6 +47,7 @@ from web.library import (
     is_running,
     start_library_backtest,
 )
+from web.api_models import api_error_payload, api_success_payload
 from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
 
 app = Flask(
@@ -66,8 +70,8 @@ _configure_cors()
 _SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")
 
 
-def _valid_name(name: str) -> bool:
-    return bool(_SAFE_NAME.match(name))
+def _valid_name(name: object) -> bool:
+    return isinstance(name, str) and bool(_SAFE_NAME.fullmatch(name))
 
 
 def _library_name_set() -> set[str]:
@@ -339,6 +343,36 @@ def api_library_analysis(name: str):
     return jsonify(data)
 
 
+@app.route("/api/v2/library/<name>/analysis")
+def api_v2_library_analysis(name: str):
+    if not _valid_name(name):
+        return jsonify(api_error_payload("invalid_name", "invalid strategy name", detail={"name": name})), 400
+    data = compute_library_research_analysis(name)
+    if data is None:
+        return jsonify(api_error_payload("no_data", "strategy analysis is unavailable", detail={"name": name})), 404
+    return jsonify(api_success_payload(data))
+
+
+@app.route("/api/v2/library/<name>/market_states")
+def api_v2_library_market_states(name: str):
+    if not _valid_name(name):
+        return jsonify(api_error_payload("invalid_name", "invalid strategy name", detail={"name": name})), 400
+    data = compute_library_market_state_analysis(name)
+    if data is None:
+        return jsonify(api_error_payload("no_data", "market-state analysis is unavailable", detail={"name": name})), 404
+    return jsonify(api_success_payload(data))
+
+
+@app.route("/api/v2/library/<name>/review")
+def api_v2_library_holding_trade_review(name: str):
+    if not _valid_name(name):
+        return jsonify(api_error_payload("invalid_name", "invalid strategy name", detail={"name": name})), 400
+    data = compute_library_holding_trade_review(name)
+    if data is None:
+        return jsonify(api_error_payload("no_data", "holding/trade review is unavailable", detail={"name": name})), 404
+    return jsonify(api_success_payload(data))
+
+
 @app.route("/api/library/<name>/report")
 def api_library_report(name: str):
     if not _valid_name(name):
@@ -550,6 +584,21 @@ def api_compare():
     if not curves:
         return jsonify({"error": "no data"}), 404
     return jsonify({"dates": dates_ref, "curves": curves})
+
+
+@app.route("/api/v2/compare")
+def api_v2_compare():
+    raw = request.args.get("names", "")
+    names = [n.strip() for n in raw.split(",") if n.strip()]
+    if len(names) < 2:
+        return jsonify(api_error_payload("need_names", "need at least two strategy names")), 400
+    for name in names:
+        if not _valid_name(name):
+            return jsonify(api_error_payload("invalid_name", "invalid strategy name", detail={"name": name})), 400
+    data = compute_enhanced_compare(names)
+    if data is None:
+        return jsonify(api_error_payload("no_data", "no comparable strategy data")), 404
+    return jsonify(api_success_payload(data, meta={"schema": "web.compare.v2"}))
 
 
 def main():

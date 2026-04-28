@@ -20,6 +20,7 @@ import ast
 import copy
 import configparser
 import csv
+import hashlib
 import io
 import json
 import math
@@ -202,12 +203,28 @@ def _parse_strategy_config(cfg_path: Path) -> dict[str, str]:
     parser = configparser.ConfigParser(
         interpolation=None, inline_comment_prefixes=("#", ";")
     )
-    parser.read(str(cfg_path), encoding="utf-8")
+    try:
+        parser.read(str(cfg_path), encoding="utf-8")
+    except (configparser.Error, OSError, UnicodeError):
+        return {}
     flat: dict[str, str] = {}
     for sec in parser.sections():
         for key, val in parser.items(sec):
             flat[f"{sec}.{key}"] = val
     return flat
+
+
+def _strategy_config_parse_error(cfg_path: Path) -> str:
+    if not cfg_path.is_file():
+        return ""
+    parser = configparser.ConfigParser(
+        interpolation=None, inline_comment_prefixes=("#", ";")
+    )
+    try:
+        parser.read(str(cfg_path), encoding="utf-8")
+    except (configparser.Error, OSError, UnicodeError) as exc:
+        return str(exc).splitlines()[0] if str(exc).strip() else type(exc).__name__
+    return ""
 
 
 def _parse_strategy_notes(cfg_path: Path) -> dict[str, str]:
@@ -493,6 +510,29 @@ def _local_source_file_name(directory: Path, source_path: Path | None) -> str | 
         return str(source_path.resolve().relative_to(directory.resolve())).replace("\\", "/")
     except (OSError, RuntimeError, ValueError):
         return source_path.name
+
+
+def _source_file_signature(directory: Path, source_path: Path | None) -> dict[str, Any]:
+    if source_path is None or not source_path.is_file():
+        return {}
+    try:
+        data = source_path.read_bytes()
+    except OSError:
+        return {}
+    return {
+        "file": _local_source_file_name(directory, source_path),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "size": len(data),
+    }
+
+
+def _expected_source_signature(directory: Path | None, strat_cfg: dict[str, Any]) -> dict[str, Any]:
+    if directory is None:
+        return {}
+    module = strat_cfg.get("strategy.module")
+    if not _is_local_strategy_module(module):
+        return {}
+    return _source_file_signature(directory, _resolve_library_strategy_file(directory, module))
 
 
 def _normalize_module_id(module: Any) -> str:
@@ -882,15 +922,23 @@ def _build_cache_config_signature(
     *,
     effective_window: dict[str, Any],
     date_overrides: dict[str, Any] | None = None,
+    strategy_dir: Path | None = None,
+    source_path: Path | None = None,
 ) -> dict[str, Any]:
     configured = _configured_backtest_window(strat_cfg)
     effective = {
         "start_time": _normalize_yyyymmdd_text(effective_window.get("start_time")) or configured["start_time"],
         "end_time": _normalize_yyyymmdd_text(effective_window.get("end_time")) or configured["end_time"],
     }
+    source_signature = (
+        _source_file_signature(strategy_dir, source_path)
+        if strategy_dir is not None and source_path is not None
+        else _expected_source_signature(strategy_dir, strat_cfg)
+    )
     return {
-        "schema": 1,
+        "schema": 2,
         "static": _cache_static_signature(strat_cfg),
+        "source": source_signature,
         "configured_window": configured,
         "effective_window": effective,
         "date_source": "override" if _date_overrides_change_config_window(strat_cfg, date_overrides) else "config",
@@ -949,7 +997,12 @@ def _legacy_cache_config_compatible(cached_meta: dict[str, Any], strat_cfg: dict
     return True
 
 
-def _cached_meta_config_compatible(cached_meta: dict[str, Any], strat_cfg: dict[str, Any]) -> bool:
+def _cached_meta_config_compatible(
+    cached_meta: dict[str, Any],
+    strat_cfg: dict[str, Any],
+    *,
+    directory: Path | None = None,
+) -> bool:
     expected_module = strat_cfg.get("strategy.module", "")
     if not expected_module:
         return True
@@ -957,9 +1010,15 @@ def _cached_meta_config_compatible(cached_meta: dict[str, Any], strat_cfg: dict[
         return False
 
     signature = cached_meta.get("cache_config")
-    if isinstance(signature, dict) and signature.get("schema") == 1:
+    if isinstance(signature, dict) and signature.get("schema") in {1, 2}:
         if signature.get("static") != _cache_static_signature(strat_cfg):
             return False
+        expected_source = _expected_source_signature(directory, strat_cfg)
+        if expected_source:
+            if signature.get("schema") == 1:
+                return False
+            if signature.get("source") != expected_source:
+                return False
         if str(signature.get("date_source") or "config") != "override":
             return signature.get("configured_window") == _configured_backtest_window(strat_cfg)
         return True
@@ -1010,7 +1069,12 @@ def _cached_meta_window(cached_meta: dict[str, Any] | None) -> dict[str, str]:
     }
 
 
-def _cache_incompatibility_reason(cached_meta: dict[str, Any] | None, strat_cfg: dict[str, Any]) -> str:
+def _cache_incompatibility_reason(
+    cached_meta: dict[str, Any] | None,
+    strat_cfg: dict[str, Any],
+    *,
+    directory: Path | None = None,
+) -> str:
     if not isinstance(cached_meta, dict):
         return "缺少 meta.json"
     expected_module = _normalize_module_id(strat_cfg.get("strategy.module"))
@@ -1021,9 +1085,16 @@ def _cache_incompatibility_reason(cached_meta: dict[str, Any] | None, strat_cfg:
         return f"策略模块不一致：缓存 {actual_module}，配置 {expected_module}"
 
     signature = cached_meta.get("cache_config")
-    if isinstance(signature, dict) and signature.get("schema") == 1:
+    if isinstance(signature, dict) and signature.get("schema") in {1, 2}:
         if signature.get("static") != _cache_static_signature(strat_cfg):
             return "关键配置不一致"
+        expected_source = _expected_source_signature(directory, strat_cfg)
+        if expected_source:
+            if signature.get("schema") == 1:
+                return "缓存缺少源码指纹"
+            cached_source = signature.get("source")
+            if cached_source != expected_source:
+                return "策略源码不一致"
         if str(signature.get("date_source") or "config") != "override":
             expected_window = _configured_backtest_window(strat_cfg)
             cached_window = signature.get("configured_window")
@@ -1073,6 +1144,14 @@ def diagnose_library_cache(name: str) -> dict[str, Any]:
         })
         return base
 
+    config_error = _strategy_config_parse_error(cfg_path)
+    if config_error:
+        base.update({
+            "cache_status": "invalid",
+            "cache_reason": f"config.ini 解析失败：{config_error}",
+        })
+        return base
+
     strat_cfg = _parse_strategy_config(cfg_path)
     cached_meta = _read_cached_meta_raw(name)
     window = _cached_meta_window(cached_meta)
@@ -1089,10 +1168,10 @@ def diagnose_library_cache(name: str) -> dict[str, Any]:
         })
         return base
 
-    if not _cached_meta_config_compatible(cached_meta, strat_cfg):
+    if not _cached_meta_config_compatible(cached_meta, strat_cfg, directory=directory):
         base.update({
             "cache_status": "invalid",
-            "cache_reason": _cache_incompatibility_reason(cached_meta, strat_cfg),
+            "cache_reason": _cache_incompatibility_reason(cached_meta, strat_cfg, directory=directory),
         })
         return base
 
@@ -1109,7 +1188,8 @@ def diagnose_library_cache(name: str) -> dict[str, Any]:
 
 
 def _cache_compatible_with_config(name: str) -> bool:
-    cfg_path = LIBRARY_ROOT / name / "config.ini"
+    directory = LIBRARY_ROOT / name
+    cfg_path = directory / "config.ini"
     if not cfg_path.is_file():
         return True
     strat_cfg = _parse_strategy_config(cfg_path)
@@ -1119,7 +1199,7 @@ def _cache_compatible_with_config(name: str) -> bool:
     cached_meta = _read_cached_meta(name)
     if cached_meta is None:
         return False
-    if not _cached_meta_config_compatible(cached_meta, strat_cfg):
+    if not _cached_meta_config_compatible(cached_meta, strat_cfg, directory=directory):
         return False
     return _cached_status(cached_meta) not in {"failed", "config_failed"}
 
@@ -1370,7 +1450,7 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
     strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
     expected_module = strat_cfg.get("strategy.module", "")
     meta = _read_cached_meta(name, expected_module=expected_module)
-    if meta is None or (strat_cfg and not _cached_meta_config_compatible(meta, strat_cfg)):
+    if meta is None or (strat_cfg and not _cached_meta_config_compatible(meta, strat_cfg, directory=directory)):
         return None
     detail = dict(meta)
     if directory.is_dir() and cfg_path.is_file():
@@ -1982,6 +2062,8 @@ def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict
                 strat_cfg,
                 effective_window=effective_window,
                 date_overrides=date_overrides,
+                strategy_dir=strategy_dir,
+                source_path=source_path,
             )
             _write_failure_cache(
                 name,
@@ -2012,6 +2094,8 @@ def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict
                 strat_cfg,
                 effective_window=effective_window,
                 date_overrides=date_overrides,
+                strategy_dir=strategy_dir,
+                source_path=source_path,
             )
             _export_cache(execution.artifacts, meta, _cache_dir(name))
             output_cfg = getattr(getattr(execution, "outcome", None), "ctx", None)
@@ -2515,6 +2599,284 @@ def _score_grade(score: float) -> str:
     return "D"
 
 
+def _clamp_score(value: float) -> float:
+    return max(0.0, min(100.0, value))
+
+
+def _round_optional(value: Any, digits: int = 6) -> float | None:
+    num = _coerce_finite_float(value)
+    return round(num, digits) if num is not None else None
+
+
+def _stddev(values: list[float]) -> float:
+    if len(values) < 2:
+        return 0.0
+    mean = sum(values) / len(values)
+    variance = sum((value - mean) ** 2 for value in values) / len(values)
+    return math.sqrt(variance) if variance > 0 else 0.0
+
+
+def _compound_return(returns: list[float]) -> float:
+    value = 1.0
+    for item in returns:
+        value *= 1.0 + item
+    return value - 1.0
+
+
+def _stats_from_returns(
+    returns: list[float],
+    *,
+    benchmark_returns: list[float] | None = None,
+) -> dict[str, Any]:
+    clean_returns = [value for value in returns if math.isfinite(value)]
+    if not clean_returns:
+        return {
+            "day_count": 0,
+            "return": None,
+            "benchmark_return": None,
+            "excess_return": None,
+            "ann_return": None,
+            "max_drawdown": None,
+            "positive_day_ratio": None,
+            "avg_daily_return": None,
+            "volatility": None,
+        }
+    curve = [1.0]
+    for value in clean_returns:
+        curve.append(curve[-1] * (1.0 + value))
+    total_return = curve[-1] - 1.0
+    benchmark_return = None
+    if benchmark_returns is not None:
+        clean_benchmark = [value for value in benchmark_returns if math.isfinite(value)]
+        if clean_benchmark:
+            benchmark_return = _compound_return(clean_benchmark)
+    ann_return = (1.0 + total_return) ** (250.0 / len(clean_returns)) - 1.0 if total_return > -1.0 else None
+    volatility = _stddev(clean_returns) * math.sqrt(250.0)
+    return {
+        "day_count": len(clean_returns),
+        "return": round(total_return, 6),
+        "benchmark_return": round(benchmark_return, 6) if benchmark_return is not None else None,
+        "excess_return": round(total_return - benchmark_return, 6) if benchmark_return is not None else None,
+        "ann_return": round(ann_return, 6) if ann_return is not None else None,
+        "max_drawdown": round(_curve_max_drawdown(curve), 6),
+        "positive_day_ratio": round(sum(1 for value in clean_returns if value > 0) / len(clean_returns), 6),
+        "avg_daily_return": round(sum(clean_returns) / len(clean_returns), 6),
+        "volatility": round(volatility, 6),
+    }
+
+
+def _benchmark_values_for_market_state(nv_data: dict[str, Any], strategy_values: list[float]) -> tuple[list[float], str, str]:
+    raw_benchmark = nv_data.get("benchmark_net_value")
+    if isinstance(raw_benchmark, list) and len(raw_benchmark) == len(strategy_values):
+        values = [_coerce_finite_float(item) for item in raw_benchmark]
+        if all(value is not None and value > 0 for value in values):
+            return [float(value) for value in values if value is not None], "benchmark", str(
+                nv_data.get("benchmark_label") or "benchmark"
+            )
+    return list(strategy_values), "strategy_fallback", "策略净值代用"
+
+
+def _market_state_bucket(
+    observations: list[dict[str, Any]],
+    *,
+    key: str,
+    value: str,
+    label: str,
+) -> dict[str, Any]:
+    rows = [item for item in observations if item.get(key) == value]
+    stats = _stats_from_returns(
+        [float(item["strategy_return"]) for item in rows],
+        benchmark_returns=[float(item["benchmark_return"]) for item in rows],
+    )
+    return {
+        "state": value,
+        "label": label,
+        **stats,
+    }
+
+
+def _compute_market_state_from_nv_data(nv_data: dict[str, Any], *, name: str) -> dict[str, Any] | None:
+    points = _extract_net_value_points(nv_data)
+    if len(points) < 3:
+        return None
+    strategy_values = [float(point["net_value"]) for point in points]
+    benchmark_values, source, benchmark_label = _benchmark_values_for_market_state(nv_data, strategy_values)
+    if len(benchmark_values) != len(strategy_values):
+        return None
+
+    benchmark_daily_returns: list[float] = []
+    observations: list[dict[str, Any]] = []
+    for index in range(1, len(points)):
+        prev_strategy = strategy_values[index - 1]
+        cur_strategy = strategy_values[index]
+        prev_benchmark = benchmark_values[index - 1]
+        cur_benchmark = benchmark_values[index]
+        if prev_strategy <= 0 or prev_benchmark <= 0:
+            continue
+        strategy_return = cur_strategy / prev_strategy - 1.0
+        benchmark_return = cur_benchmark / prev_benchmark - 1.0
+        benchmark_daily_returns.append(benchmark_return)
+
+        window_start = max(0, index - 20)
+        window_base = benchmark_values[window_start]
+        rolling_return = cur_benchmark / window_base - 1.0 if window_base > 0 else benchmark_return
+        recent_returns = benchmark_daily_returns[-20:]
+        rolling_volatility = _stddev(recent_returns) * math.sqrt(250.0)
+        if rolling_return >= 0.03:
+            trend_state = "bull"
+            trend_label = "上涨市"
+        elif rolling_return <= -0.03:
+            trend_state = "bear"
+            trend_label = "下跌市"
+        else:
+            trend_state = "range"
+            trend_label = "震荡市"
+        observations.append({
+            "date": points[index]["date"],
+            "date_key": points[index]["date_key"],
+            "strategy_return": strategy_return,
+            "benchmark_return": benchmark_return,
+            "rolling_benchmark_return_20d": rolling_return,
+            "rolling_benchmark_volatility_20d": rolling_volatility,
+            "trend_state": trend_state,
+            "trend_label": trend_label,
+        })
+
+    if not observations:
+        return None
+
+    vol_values = [
+        float(item["rolling_benchmark_volatility_20d"])
+        for item in observations
+        if _coerce_finite_float(item.get("rolling_benchmark_volatility_20d")) is not None
+    ]
+    vol_cutoff = _median(vol_values) if vol_values else 0.0
+    vol_cutoff = float(vol_cutoff or 0.0)
+    for item in observations:
+        vol = _coerce_finite_float(item.get("rolling_benchmark_volatility_20d")) or 0.0
+        item["volatility_state"] = "high_vol" if vol >= vol_cutoff else "low_vol"
+        item["volatility_label"] = "高波动" if item["volatility_state"] == "high_vol" else "低波动"
+
+    trend_states = [
+        _market_state_bucket(observations, key="trend_state", value="bull", label="上涨市"),
+        _market_state_bucket(observations, key="trend_state", value="range", label="震荡市"),
+        _market_state_bucket(observations, key="trend_state", value="bear", label="下跌市"),
+    ]
+    volatility_states = [
+        _market_state_bucket(observations, key="volatility_state", value="high_vol", label="高波动"),
+        _market_state_bucket(observations, key="volatility_state", value="low_vol", label="低波动"),
+    ]
+    return {
+        "name": name,
+        "benchmark_label": benchmark_label,
+        "source": source,
+        "method": {
+            "trend": "20日基准收益 >= 3% 为上涨市，<= -3% 为下跌市，其余为震荡市",
+            "volatility": "20日基准年化波动率按样本中位数切分高/低波动",
+            "volatility_cutoff": round(vol_cutoff, 6),
+        },
+        "states": {
+            "trend": trend_states,
+            "volatility": volatility_states,
+        },
+        "observations": [
+            {
+                "date": item["date"],
+                "date_key": item["date_key"],
+                "strategy_return": round(float(item["strategy_return"]), 6),
+                "benchmark_return": round(float(item["benchmark_return"]), 6),
+                "trend_state": item["trend_state"],
+                "trend_label": item["trend_label"],
+                "volatility_state": item["volatility_state"],
+                "volatility_label": item["volatility_label"],
+                "rolling_benchmark_return_20d": round(float(item["rolling_benchmark_return_20d"]), 6),
+                "rolling_benchmark_volatility_20d": round(float(item["rolling_benchmark_volatility_20d"]), 6),
+            }
+            for item in observations
+        ],
+    }
+
+
+def _build_strategy_score(
+    *,
+    cum_return: float,
+    max_drawdown: float,
+    ann_return: float | None,
+    sharpe: float | None,
+    calmar: float | None,
+    win_rate: float | None,
+    concentration: float | None,
+    positive_day_ratio: float | None,
+    positive_month_ratio: float | None,
+    date_count: int,
+    trade_count: int,
+    holding_coverage: float,
+    market_state: dict[str, Any] | None,
+) -> dict[str, Any]:
+    return_quality = _clamp_score(50.0 + cum_return * 80.0 + (ann_return or 0.0) * 25.0)
+    risk_control = _clamp_score(100.0 - abs(max_drawdown) * 180.0 + (calmar or 0.0) * 5.0)
+    stability_inputs = [
+        (positive_day_ratio or 0.0) * 100.0,
+        (positive_month_ratio or 0.0) * 100.0 if positive_month_ratio is not None else 50.0,
+        _clamp_score(50.0 + (sharpe or 0.0) * 12.0),
+    ]
+    stability = sum(stability_inputs) / len(stability_inputs)
+    if win_rate is None and trade_count == 0:
+        trade_quality = 45.0
+    else:
+        trade_quality = _clamp_score(35.0 + (win_rate or 0.0) * 70.0)
+        if concentration is not None and concentration > 0.7:
+            trade_quality -= min(25.0, (concentration - 0.7) * 80.0)
+    sample_quality = _clamp_score(
+        min(1.0, date_count / 250.0) * 55.0
+        + min(1.0, trade_count / 50.0) * 25.0
+        + min(1.0, holding_coverage) * 20.0
+    )
+
+    regime_robustness = 50.0
+    trend_states = []
+    if isinstance(market_state, dict):
+        states = market_state.get("states")
+        if isinstance(states, dict) and isinstance(states.get("trend"), list):
+            trend_states = [
+                item for item in states["trend"]
+                if isinstance(item, dict) and (item.get("day_count") or 0) > 0
+            ]
+    if trend_states:
+        positive_state_ratio = sum(1 for item in trend_states if (item.get("return") or 0) > 0) / len(trend_states)
+        bear_state = next((item for item in trend_states if item.get("state") == "bear"), None)
+        bear_return = _coerce_finite_float(bear_state.get("return")) if isinstance(bear_state, dict) else None
+        regime_robustness = 45.0 + positive_state_ratio * 45.0
+        if bear_return is not None:
+            regime_robustness += max(-20.0, min(10.0, bear_return * 100.0))
+        regime_robustness = _clamp_score(regime_robustness)
+
+    components = {
+        "return_quality": round(return_quality, 1),
+        "risk_control": round(risk_control, 1),
+        "stability": round(stability, 1),
+        "trade_quality": round(_clamp_score(trade_quality), 1),
+        "sample_quality": round(sample_quality, 1),
+        "regime_robustness": round(regime_robustness, 1),
+    }
+    weights = {
+        "return_quality": 0.22,
+        "risk_control": 0.22,
+        "stability": 0.18,
+        "trade_quality": 0.14,
+        "sample_quality": 0.12,
+        "regime_robustness": 0.12,
+    }
+    score = round(sum(components[key] * weights[key] for key in weights), 1)
+    score = max(0.0, min(100.0, score))
+    return {
+        "value": score,
+        "grade": _score_grade(score),
+        "components": components,
+        "weights": weights,
+    }
+
+
 def compute_library_research_analysis(name: str) -> dict[str, Any] | None:
     """基于本地缓存生成可复现的策略研究诊断，不依赖数据库。"""
     nv_data = get_library_net_value(name)
@@ -2554,6 +2916,11 @@ def compute_library_research_analysis(name: str) -> dict[str, Any] | None:
     quarterly_stats = _build_period_stats(points, period="quarter", limit=12)
     positive_months = sum(1 for item in monthly_stats if (item.get("return") or 0) > 0)
     positive_month_ratio = positive_months / len(monthly_stats) if monthly_stats else None
+    positive_day_ratio = (
+        sum(1 for value in daily_returns if value > 0) / len(daily_returns)
+        if daily_returns else None
+    )
+    market_state = _compute_market_state_from_nv_data(nv_data, name=name)
 
     ann_return = _coerce_finite_float(metrics.get("ann_return"))
     sharpe = _coerce_finite_float(metrics.get("sharpe"))
@@ -2611,30 +2978,36 @@ def compute_library_research_analysis(name: str) -> dict[str, Any] | None:
             "warning",
             "最近月度样本中正收益月份占比低于 45%。",
         ))
+    if market_state:
+        trend_states = market_state.get("states", {}).get("trend", [])
+        bear_state = next((item for item in trend_states if isinstance(item, dict) and item.get("state") == "bear"), None)
+        if isinstance(bear_state, dict) and (bear_state.get("day_count") or 0) >= 10 and (bear_state.get("return") or 0) < -0.08:
+            diagnostics.append(_analysis_diagnostic(
+                "bear_market_weakness",
+                "下跌市承压",
+                "warning",
+                "市场状态切片显示下跌市样本收益低于 -8%，需复核防守条件。",
+            ))
 
-    score = 50.0
-    score += max(-25.0, min(25.0, cum_return * 100.0))
-    if sharpe is not None:
-        score += max(-16.0, min(16.0, sharpe * 8.0))
-    if calmar is not None:
-        score += max(-12.0, min(12.0, calmar * 6.0))
-    score -= min(35.0, abs(max_drawdown) * 100.0)
-    if win_rate is not None:
-        score += max(-10.0, min(10.0, (win_rate - 0.5) * 30.0))
-    if concentration is not None and concentration > 0.7:
-        score -= min(12.0, (concentration - 0.7) * 40.0)
-    if len(points) < 60:
-        score -= 10.0
-    if trade_profile["record_count"] < 10:
-        score -= 6.0
-    score = round(max(0.0, min(100.0, score)), 1)
+    score = _build_strategy_score(
+        cum_return=cum_return,
+        max_drawdown=max_drawdown,
+        ann_return=ann_return,
+        sharpe=sharpe,
+        calmar=calmar,
+        win_rate=win_rate,
+        concentration=concentration,
+        positive_day_ratio=positive_day_ratio,
+        positive_month_ratio=positive_month_ratio,
+        date_count=len(points),
+        trade_count=trade_profile["record_count"],
+        holding_coverage=coverage_ratio,
+        market_state=market_state,
+    )
 
     return {
         "name": name,
-        "score": {
-            "value": score,
-            "grade": _score_grade(score),
-        },
+        "score": score,
         "sample_quality": {
             "start_date": points[0]["date"],
             "end_date": points[-1]["date"],
@@ -2652,10 +3025,7 @@ def compute_library_research_analysis(name: str) -> dict[str, Any] | None:
             "max_drawdown": round(max_drawdown, 6),
             "sharpe": round(sharpe, 4) if sharpe is not None else None,
             "calmar": round(calmar, 4) if calmar is not None else None,
-            "positive_day_ratio": round(
-                sum(1 for value in daily_returns if value > 0) / len(daily_returns),
-                6,
-            ) if daily_returns else None,
+            "positive_day_ratio": round(positive_day_ratio, 6) if positive_day_ratio is not None else None,
             "positive_month_ratio": round(positive_month_ratio, 6) if positive_month_ratio is not None else None,
         },
         "trade_profile": trade_profile,
@@ -2664,7 +3034,335 @@ def compute_library_research_analysis(name: str) -> dict[str, Any] | None:
             "quarterly": quarterly_stats,
             "monthly": monthly_stats,
         },
+        "market_state": market_state,
         "diagnostics": diagnostics,
+    }
+
+
+def compute_library_market_state_analysis(name: str) -> dict[str, Any] | None:
+    nv_data = get_library_net_value(name)
+    if not isinstance(nv_data, dict):
+        return None
+    return _compute_market_state_from_nv_data(nv_data, name=name)
+
+
+def _record_text(record: dict[str, Any], keys: tuple[str, ...]) -> str:
+    for key in keys:
+        value = record.get(key)
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def _record_number(record: dict[str, Any], keys: tuple[str, ...]) -> float | None:
+    for key in keys:
+        if key not in record:
+            continue
+        value = _coerce_finite_float(record.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def _record_date_key(record: dict[str, Any]) -> str:
+    for key in ("trade_date", "date", "日期", "成交日期", "买入日期", "卖出日期"):
+        value = record.get(key)
+        date_key = _normalize_yyyymmdd_text(value)
+        if date_key:
+            return date_key
+    return ""
+
+
+def compute_library_holding_trade_review(name: str) -> dict[str, Any] | None:
+    holdings_data = get_library_daily_holdings(name)
+    trades_data = get_library_trades(name)
+    if not isinstance(holdings_data, dict) and not isinstance(trades_data, dict):
+        return None
+
+    holdings_by_date = holdings_data.get("holdings_by_date") if isinstance(holdings_data, dict) else {}
+    summary_by_date = holdings_data.get("summary_by_date") if isinstance(holdings_data, dict) else {}
+    dates = holdings_data.get("dates") if isinstance(holdings_data, dict) else []
+    safe_dates = [str(item) for item in dates] if isinstance(dates, list) else []
+    stock_map: dict[str, dict[str, Any]] = {}
+    daily_holding_counts: list[int] = []
+    daily_position_ratios: list[float] = []
+
+    if isinstance(holdings_by_date, dict):
+        for date_key in sorted(holdings_by_date, key=str.casefold):
+            rows = holdings_by_date.get(date_key)
+            if not isinstance(rows, list):
+                continue
+            daily_holding_counts.append(len(rows))
+            summary = summary_by_date.get(date_key) if isinstance(summary_by_date, dict) else None
+            if isinstance(summary, dict):
+                asset = _coerce_finite_float(summary.get("asset"))
+                position_value = _coerce_finite_float(summary.get("position_value"))
+                if asset is not None and asset > 0 and position_value is not None:
+                    daily_position_ratios.append(position_value / asset)
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                code = str(row.get("code") or row.get("stock_code") or "").strip()
+                if not code:
+                    continue
+                item = stock_map.setdefault(
+                    code,
+                    {
+                        "code": code,
+                        "name": "",
+                        "holding_days": 0,
+                        "first_date": "",
+                        "last_date": "",
+                        "max_holding_value": 0.0,
+                        "latest_holding_value": None,
+                        "latest_unrealized_pnl": None,
+                        "avg_position_ratio_sum": 0.0,
+                        "avg_position_ratio_count": 0,
+                        "realized_pnl": 0.0,
+                        "trade_count": 0,
+                    },
+                )
+                if not item["name"]:
+                    item["name"] = str(row.get("name") or row.get("stock_name") or "").strip()
+                item["holding_days"] += 1
+                item["first_date"] = item["first_date"] or _display_yyyymmdd(date_key)
+                item["last_date"] = _display_yyyymmdd(date_key)
+                holding_value = _coerce_finite_float(row.get("holding_value"))
+                if holding_value is not None:
+                    item["max_holding_value"] = max(float(item["max_holding_value"]), holding_value)
+                    item["latest_holding_value"] = holding_value
+                unrealized = _coerce_finite_float(row.get("unrealized_pnl"))
+                if unrealized is not None:
+                    item["latest_unrealized_pnl"] = unrealized
+                ratio = _coerce_finite_float(row.get("effective_position_ratio") if row.get("effective_position_ratio") is not None else row.get("utilization_rate"))
+                if ratio is not None:
+                    item["avg_position_ratio_sum"] += ratio
+                    item["avg_position_ratio_count"] += 1
+
+    trade_records = trades_data.get("records") if isinstance(trades_data, dict) else []
+    execution_records = trades_data.get("execution_records") if isinstance(trades_data, dict) else []
+    trade_records = trade_records if isinstance(trade_records, list) else []
+    execution_records = execution_records if isinstance(execution_records, list) else []
+    daily_trade_map: dict[str, dict[str, Any]] = {}
+    risk_event_count = 0
+    top_trade_candidates: list[dict[str, Any]] = []
+
+    for record in trade_records + execution_records:
+        if not isinstance(record, dict):
+            continue
+        code = _record_text(record, ("code", "stock_code", "股票代码", "证券代码", "代码"))
+        side = _record_text(record, ("side", "方向", "买卖", "操作", "action")).lower()
+        source = _record_text(record, ("source", "来源", "reason", "原因", "note", "备注"))
+        if "risk" in source.lower() or "风控" in source:
+            risk_event_count += 1
+        date_key = _record_date_key(record)
+        if date_key:
+            daily = daily_trade_map.setdefault(
+                date_key,
+                {"date": _display_yyyymmdd(date_key), "trade_count": 0, "buy_count": 0, "sell_count": 0, "risk_count": 0},
+            )
+            daily["trade_count"] += 1
+            if "buy" in side or "买" in side:
+                daily["buy_count"] += 1
+            if "sell" in side or "卖" in side:
+                daily["sell_count"] += 1
+            if "risk" in source.lower() or "风控" in source:
+                daily["risk_count"] += 1
+        pnl = _record_number(record, ("pnl", "盈亏", "profit_loss", "收益", "return_pct", "收益率"))
+        if code:
+            item = stock_map.setdefault(
+                code,
+                {
+                    "code": code,
+                    "name": "",
+                    "holding_days": 0,
+                    "first_date": "",
+                    "last_date": "",
+                    "max_holding_value": 0.0,
+                    "latest_holding_value": None,
+                    "latest_unrealized_pnl": None,
+                    "avg_position_ratio_sum": 0.0,
+                    "avg_position_ratio_count": 0,
+                    "realized_pnl": 0.0,
+                    "trade_count": 0,
+                },
+            )
+            name_text = _record_text(record, ("name", "stock_name", "股票名称", "证券名称", "名称"))
+            if name_text and not item["name"]:
+                item["name"] = name_text
+            item["trade_count"] += 1
+            if pnl is not None:
+                item["realized_pnl"] += pnl
+        if pnl is not None:
+            top_trade_candidates.append({
+                "date": _display_yyyymmdd(date_key) if date_key else "",
+                "code": code,
+                "name": _record_text(record, ("name", "stock_name", "股票名称", "证券名称", "名称")),
+                "side": side,
+                "pnl": round(pnl, 6),
+            })
+
+    stocks: list[dict[str, Any]] = []
+    for item in stock_map.values():
+        avg_ratio = (
+            item["avg_position_ratio_sum"] / item["avg_position_ratio_count"]
+            if item["avg_position_ratio_count"] else None
+        )
+        total_pnl = float(item["realized_pnl"]) + float(item["latest_unrealized_pnl"] or 0.0)
+        stocks.append({
+            "code": item["code"],
+            "name": item["name"],
+            "holding_days": item["holding_days"],
+            "first_date": item["first_date"],
+            "last_date": item["last_date"],
+            "max_holding_value": round(float(item["max_holding_value"]), 2),
+            "latest_holding_value": _round_optional(item["latest_holding_value"], 2),
+            "latest_unrealized_pnl": _round_optional(item["latest_unrealized_pnl"], 2),
+            "realized_pnl": round(float(item["realized_pnl"]), 6),
+            "total_pnl": round(total_pnl, 6),
+            "trade_count": item["trade_count"],
+            "avg_position_ratio": round(avg_ratio, 6) if avg_ratio is not None else None,
+        })
+    stocks.sort(key=lambda item: (-abs(float(item.get("total_pnl") or 0.0)), str(item.get("code") or "").casefold()))
+
+    daily_trade_rows = [daily_trade_map[key] for key in sorted(daily_trade_map, key=str.casefold)]
+    top_trade_candidates.sort(key=lambda item: abs(float(item.get("pnl") or 0.0)), reverse=True)
+    position_changes = get_library_position_changes(name) or []
+    return {
+        "name": name,
+        "overview": {
+            "holding_date_count": len(safe_dates) or len(daily_holding_counts),
+            "unique_stock_count": len(stock_map),
+            "avg_holding_count": round(sum(daily_holding_counts) / len(daily_holding_counts), 4) if daily_holding_counts else None,
+            "max_holding_count": max(daily_holding_counts) if daily_holding_counts else None,
+            "avg_position_ratio": round(sum(daily_position_ratios) / len(daily_position_ratios), 6) if daily_position_ratios else None,
+            "max_position_ratio": round(max(daily_position_ratios), 6) if daily_position_ratios else None,
+            "trade_record_count": len(trade_records),
+            "execution_record_count": len(execution_records),
+            "risk_event_count": risk_event_count,
+            "position_change_count": len(position_changes) if isinstance(position_changes, list) else 0,
+        },
+        "stocks": stocks[:200],
+        "top_trades": top_trade_candidates[:50],
+        "daily_trades": daily_trade_rows[-120:],
+        "position_changes": position_changes[:200] if isinstance(position_changes, list) else [],
+    }
+
+
+def _correlation(left: list[float], right: list[float]) -> float | None:
+    pairs = [(a, b) for a, b in zip(left, right) if math.isfinite(a) and math.isfinite(b)]
+    if len(pairs) < 2:
+        return None
+    left_values = [item[0] for item in pairs]
+    right_values = [item[1] for item in pairs]
+    left_mean = sum(left_values) / len(left_values)
+    right_mean = sum(right_values) / len(right_values)
+    numerator = sum((a - left_mean) * (b - right_mean) for a, b in pairs)
+    left_denom = math.sqrt(sum((a - left_mean) ** 2 for a in left_values))
+    right_denom = math.sqrt(sum((b - right_mean) ** 2 for b in right_values))
+    denom = left_denom * right_denom
+    return round(numerator / denom, 6) if denom > 1e-12 else None
+
+
+def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
+    normalized: list[str] = []
+    for raw in names:
+        name = str(raw or "").strip()
+        if name and name not in normalized:
+            normalized.append(name)
+    if len(normalized) < 2:
+        return None
+
+    catalog_items = {str(item.get("name")): item for item in get_library_catalog().get("items", []) if isinstance(item, dict)}
+    return_maps: dict[str, dict[str, float]] = {}
+    strategies: list[dict[str, Any]] = []
+    for name in normalized:
+        nv_data = get_library_net_value(name)
+        if not isinstance(nv_data, dict):
+            continue
+        points = _extract_net_value_points(nv_data)
+        if len(points) < 2:
+            continue
+        returns_by_date: dict[str, float] = {}
+        for index in range(1, len(points)):
+            prev = float(points[index - 1]["net_value"])
+            cur = float(points[index]["net_value"])
+            if prev > 0:
+                returns_by_date[str(points[index]["date_key"])] = cur / prev - 1.0
+        analysis = compute_library_research_analysis(name) or {}
+        score = analysis.get("score") if isinstance(analysis, dict) else {}
+        return_profile = analysis.get("return_profile") if isinstance(analysis, dict) else {}
+        trade_profile = analysis.get("trade_profile") if isinstance(analysis, dict) else {}
+        market_state = analysis.get("market_state") if isinstance(analysis, dict) else None
+        trend_states = market_state.get("states", {}).get("trend", []) if isinstance(market_state, dict) else []
+        item = catalog_items.get(name, {})
+        row = {
+            "name": name,
+            "title": item.get("title") or name,
+            "score": score.get("value") if isinstance(score, dict) else None,
+            "grade": score.get("grade") if isinstance(score, dict) else "",
+            "cum_return": return_profile.get("cum_return") if isinstance(return_profile, dict) else item.get("cum_return"),
+            "ann_return": return_profile.get("ann_return") if isinstance(return_profile, dict) else None,
+            "max_drawdown": return_profile.get("max_drawdown") if isinstance(return_profile, dict) else item.get("max_drawdown"),
+            "sharpe": return_profile.get("sharpe") if isinstance(return_profile, dict) else None,
+            "calmar": return_profile.get("calmar") if isinstance(return_profile, dict) else None,
+            "positive_month_ratio": return_profile.get("positive_month_ratio") if isinstance(return_profile, dict) else None,
+            "win_rate": trade_profile.get("win_rate") if isinstance(trade_profile, dict) else item.get("win_rate"),
+            "trade_count": trade_profile.get("record_count") if isinstance(trade_profile, dict) else item.get("trade_count"),
+            "market_states": trend_states,
+        }
+        strategies.append(row)
+        return_maps[name] = returns_by_date
+
+    if len(strategies) < 2:
+        return None
+
+    matrix: list[list[float | None]] = []
+    for left in strategies:
+        row: list[float | None] = []
+        for right in strategies:
+            left_map = return_maps.get(str(left["name"]), {})
+            right_map = return_maps.get(str(right["name"]), {})
+            common_dates = sorted(set(left_map) & set(right_map), key=str.casefold)
+            corr = _correlation(
+                [left_map[date] for date in common_dates],
+                [right_map[date] for date in common_dates],
+            )
+            row.append(corr)
+        matrix.append(row)
+
+    common_dates = sorted(set.intersection(*(set(return_maps[name]) for name in return_maps)), key=str.casefold) if return_maps else []
+    equal_weight_values = [1.0]
+    for date in common_dates:
+        day_returns = [return_maps[name][date] for name in return_maps if date in return_maps[name]]
+        if day_returns:
+            equal_weight_values.append(equal_weight_values[-1] * (1.0 + sum(day_returns) / len(day_returns)))
+    rankings = sorted(
+        strategies,
+        key=lambda item: (
+            -float(item.get("score") if item.get("score") is not None else -1.0),
+            -float(item.get("cum_return") if item.get("cum_return") is not None else -999.0),
+            str(item.get("name") or "").casefold(),
+        ),
+    )
+    return {
+        "names": [item["name"] for item in strategies],
+        "strategies": strategies,
+        "rankings": rankings,
+        "correlation_matrix": {
+            "names": [item["name"] for item in strategies],
+            "values": matrix,
+        },
+        "equal_weight": {
+            "dates": [_display_yyyymmdd(date) for date in common_dates],
+            "net_value": [round(value, 6) for value in equal_weight_values[1:]],
+        },
+        "best": {
+            "score": rankings[0] if rankings else None,
+            "return": max(strategies, key=lambda item: float(item.get("cum_return") or -999.0)),
+            "drawdown": min(strategies, key=lambda item: abs(float(item.get("max_drawdown") or 999.0))),
+        },
     }
 
 
@@ -2690,10 +3388,15 @@ def get_library_health() -> dict[str, Any]:
             continue
         cfg_path = directory / "config.ini"
         issues: list[str] = []
-        cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
+        cfg = {}
+        config_error = _strategy_config_parse_error(cfg_path) if cfg_path.is_file() else ""
+        if not config_error and cfg_path.is_file():
+            cfg = _parse_strategy_config(cfg_path)
         module = str(cfg.get("strategy.module") or "").strip()
         if not cfg_path.is_file():
             issues.append("missing_config")
+        elif config_error:
+            issues.append("invalid_config")
         else:
             source_issue = _library_strategy_source_issue(directory, module)
             if source_issue:
@@ -2718,6 +3421,7 @@ def get_library_health() -> dict[str, Any]:
         error_issues = {
             "missing_config",
             "missing_strategy_module",
+            "invalid_config",
             "external_module_reference",
             "strategy_file_not_found",
         }

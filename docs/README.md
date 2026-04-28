@@ -31,6 +31,7 @@ This folder keeps the active project documentation. Historical reviews, reports,
 - `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md` - Current three-stage agentization roadmap: short-term Codex-native repo, mid-term repo-local MCP/CLI runtime, and long-term sidecar agent service only after productization triggers appear.
 - `docs/ai/README.md` - AI strategy generation workflow and Web-layer entrypoints.
 - `docs/validation/README.md` - Validation documentation index.
+- `docs/validation/pydantic.md` - Runtime/Pydantic validation guidance, including the Web strategy-library V2 API `{ ok, data, error, meta }` envelope.
 - `docs/validation/strategy_validation.md` - Strategy validation protocol and report workflow.
 - `docs/factor_research_plan.md` - Factor-oriented research direction and experiment framing.
 - `docs/factor_subsystem_implementation_plan.md` - Independent factor subsystem implementation record and status tracker.

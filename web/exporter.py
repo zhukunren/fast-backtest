@@ -1548,21 +1548,37 @@ def _build_broker_daily_holdings_payload(
         trade_date = pd.Timestamp(trade_date).normalize()
         metrics = metrics_by_date.get(trade_date, {})
         holdings: list[dict[str, Any]] = []
-        for item in snapshot.get("positions", []) or []:
-            if not isinstance(item, dict):
-                continue
+        positions = [item for item in (snapshot.get("positions", []) or []) if isinstance(item, dict)]
+        single_position_snapshot = len(positions) == 1
+        for item in positions:
             shares = _clean_int(item.get("qty"))
             close = _clean_float(item.get("close"))
             raw_holding_value = _clean_float(item.get("holding_value_raw"))
             if raw_holding_value is None and shares is not None and close is not None:
                 raw_holding_value = round(float(shares) * float(close), 2)
+            raw_asset = _clean_float(metrics.get("raw_asset"))
+            asset = _clean_float(metrics.get("asset"))
             row_util = _clean_float(item.get("utilization_rate"))
             row_effective_ratio = _clean_float(item.get("effective_position_ratio"))
             portfolio_raw_ratio = _clean_float(metrics.get("portfolio_raw_ratio"))
             portfolio_effective_ratio = _clean_float(metrics.get("portfolio_effective_ratio"))
-            if row_util is None:
+            has_ratio_context = (
+                row_util is not None
+                or row_effective_ratio is not None
+                or portfolio_raw_ratio is not None
+                or portfolio_effective_ratio is not None
+            )
+            if (
+                has_ratio_context
+                and row_util is None
+                and raw_holding_value is not None
+                and raw_asset is not None
+                and raw_asset > 1e-12
+            ):
+                row_util = float(raw_holding_value) / float(raw_asset)
+            if row_util is None and single_position_snapshot:
                 row_util = portfolio_raw_ratio
-            if row_effective_ratio is None:
+            if row_effective_ratio is None and single_position_snapshot:
                 row_effective_ratio = portfolio_effective_ratio
             scale = 1.0
             if (
@@ -1584,6 +1600,16 @@ def _build_broker_daily_holdings_payload(
                 holding_value = round(float(raw_holding_value) * float(scale), 2)
             if holding_value is None and close is None:
                 continue
+            if (
+                has_ratio_context
+                and row_effective_ratio is None
+                and holding_value is not None
+                and asset is not None
+                and asset > 1e-12
+            ):
+                row_effective_ratio = float(holding_value) / float(asset)
+            if has_ratio_context and row_util is None and row_effective_ratio is not None:
+                row_util = row_effective_ratio
             slot = item.get("slot")
             if not str(slot or "").strip():
                 slot_id = str(item.get("slot_id", "") or "").strip()

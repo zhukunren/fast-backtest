@@ -384,6 +384,15 @@ def process_price_data(price_dict):
         return {"error": str(e), "details": e.errors()}
 ```
 
+**Web 策略库 V2 API envelope**:
+
+`web/api_models.py` 为新增的 Web V2 分析接口提供轻量 Pydantic 边界模型：
+
+- `ApiEnvelope`: 固定 `{ ok, data, error, meta }` 顶层结构
+- `ApiError`: 固定 `{ code, message, detail }` 错误结构
+- 当前覆盖 `GET /api/v2/library/<name>/analysis`、`/market_states`、`/review` 与 `GET /api/v2/compare`
+- 旧版 `/api/library/*` 仍保持兼容，不强制改造为 envelope，避免破坏现有前端和脚本调用
+
 ---
 
 ## 迁移指南

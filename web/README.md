@@ -150,7 +150,7 @@ npm run build
 策略库根目录是：
 
 ```text
-web/strategy_library/
+output/library/
 ```
 
 每个策略一个子目录：
@@ -198,6 +198,11 @@ strategy_name/
   - `GET /api/library/export?format=csv|json`：导出策略目录与健康概览
   - `GET /api/library/<name>/analysis`：查看单策略样本质量、期间表现、交易画像、诊断标签与研究评分
   - `GET /api/library/<name>/report`：打开单策略 Markdown 报告；追加 `?format=json` 可返回 `{ content }`
+- 策略库新增规范化 V2 分析 API，统一返回 `{ ok, data, error, meta }`：
+  - `GET /api/v2/library/<name>/analysis`：返回含评分拆解与市场状态切片的研究分析
+  - `GET /api/v2/library/<name>/market_states`：按基准 20 日趋势/波动切分上涨市、震荡市、下跌市与高低波动
+  - `GET /api/v2/library/<name>/review`：按股票聚合持仓天数、市值、盈亏、交易次数、风控与仓位变更事件
+  - `GET /api/v2/compare?names=a,b`：返回增强对比评分、相关性矩阵与等权组合曲线
 - Vue 目录页已提供“策略库健康与导出”面板；详情页已提供“研究分析与报告”面板
 - 如需检查策略库健康状态，可执行：
   - 在仓库根目录执行：`python web/tools/check_strategy_library_health.py`

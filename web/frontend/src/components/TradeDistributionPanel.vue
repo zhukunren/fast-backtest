@@ -35,22 +35,60 @@ const processedData = computed(() => {
 })
 
 const hasData = computed(() => processedData.value !== null)
+const zeroTradeMonthLabels = computed(() => {
+  if (viewMode.value !== 'month') return []
+  return processedData.value?.byMonth
+    .filter(item => item.count === 0)
+    .map(item => item.month) || []
+})
 
 function parseTradeDate(value: string): Date | null {
   const text = String(value || '').trim()
   if (!text) return null
-  const normalized = /^\d{8}$/.test(text)
-    ? `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
-    : text.slice(0, 10)
-  const date = new Date(normalized)
-  return Number.isNaN(date.getTime()) ? null : date
+
+  const match = text.match(/^(\d{4})(\d{2})(\d{2})(?:\D|$)/)
+    || text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:\D|$)/)
+  if (!match) return null
+
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null
+
+  const date = new Date(year, month - 1, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null
+  return date
 }
 
 function formatMonthKey(value: string): string {
+  const text = String(value || '').trim()
   const date = parseTradeDate(value)
-  if (!date) return String(value || '').trim().slice(0, 7)
+  if (!date) {
+    const monthMatch = text.match(/^(\d{4})(\d{2})(?:\d{2})?(?:\D|$)/)
+      || text.match(/^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?(?:\D|$)/)
+    if (!monthMatch) return text.slice(0, 7)
+    const year = Number(monthMatch[1])
+    const month = Number(monthMatch[2])
+    if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) return text.slice(0, 7)
+    return `${year}-${`${month}`.padStart(2, '0')}`
+  }
   const year = date.getFullYear()
   const month = `${date.getMonth() + 1}`.padStart(2, '0')
+  return `${year}-${month}`
+}
+
+function monthKeyToIndex(month: string): number | null {
+  const match = String(month || '').trim().match(/^(\d{4})-(\d{2})$/)
+  if (!match) return null
+  const year = Number(match[1])
+  const monthNumber = Number(match[2])
+  if (!Number.isFinite(year) || !Number.isFinite(monthNumber) || monthNumber < 1 || monthNumber > 12) return null
+  return year * 12 + monthNumber - 1
+}
+
+function monthIndexToKey(index: number): string {
+  const year = Math.floor(index / 12)
+  const month = `${(index % 12) + 1}`.padStart(2, '0')
   return `${year}-${month}`
 }
 
@@ -66,13 +104,23 @@ function computeMonthDistribution(trades: Trade[]) {
     monthMap.set(month, current)
   })
 
-  const data = Array.from(monthMap.entries())
-    .map(([month, stats]) => ({
+  const monthIndexes = Array.from(monthMap.keys())
+    .map(monthKeyToIndex)
+    .filter((value): value is number => value != null)
+  if (!monthIndexes.length) return []
+
+  const startIndex = Math.min(...monthIndexes)
+  const endIndex = Math.max(...monthIndexes)
+  const data = []
+  for (let index = startIndex; index <= endIndex; index += 1) {
+    const month = monthIndexToKey(index)
+    const stats = monthMap.get(month) || { count: 0, avgReturn: 0, totalReturn: 0 }
+    data.push({
       month,
       count: stats.count,
-      avgReturn: stats.totalReturn / stats.count,
-    }))
-    .sort((a, b) => a.month.localeCompare(b.month))
+      avgReturn: stats.count > 0 ? stats.totalReturn / stats.count : 0,
+    })
+  }
 
   return data
 }
@@ -204,7 +252,7 @@ function buildOption(): EChartsOption {
     xAxis: {
       type: 'category',
       data: xData,
-      axisLabel: { color: '#8494a8', rotate: viewMode.value === 'month' ? 45 : 0 },
+      axisLabel: { color: '#8494a8', rotate: viewMode.value === 'month' ? 45 : 0, interval: viewMode.value === 'month' ? 0 : 'auto' },
       axisLine: { lineStyle: { color: '#d9e2ec' } },
     },
     yAxis: [
@@ -230,6 +278,13 @@ function buildOption(): EChartsOption {
         yAxisIndex: 0,
         data: countData,
         itemStyle: { color: '#3b82f6' },
+        label: {
+          show: viewMode.value === 'month',
+          position: 'top',
+          color: '#94a3b8',
+          fontSize: 10,
+          formatter: (params: any) => Number(params.value) === 0 ? '0' : '',
+        },
         barMaxWidth: 40,
       },
       {
@@ -296,7 +351,12 @@ function renderChart() {
     </header>
 
     <div v-if="!hasData" class="empty-state detail-chart-empty">暂无交易数据</div>
-    <div v-else ref="chartRef" class="distribution-chart"></div>
+    <template v-else>
+      <div ref="chartRef" class="distribution-chart"></div>
+      <p v-if="zeroTradeMonthLabels.length" class="zero-month-note">
+        0 交易月份：{{ zeroTradeMonthLabels.join('、') }}
+      </p>
+    </template>
   </section>
 </template>
 
@@ -304,5 +364,12 @@ function renderChart() {
 .distribution-chart {
   width: 100%;
   height: 420px;
+}
+
+.zero-month-note {
+  margin: 10px 0 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.6;
 }
 </style>
