@@ -1,7 +1,7 @@
 """
 策略库管理器。
 
-策略库位于 web/strategy_library/，每个子目录为一个策略：
+策略库位于运行输出目录的 library/ 下，每个子目录为一个策略：
   strategy_name/
     config.ini    — 策略模块 + 回测参数覆盖
     cache/        — 回测缓存（meta.json, net_value.json, trades.json, daily_holdings.json）
@@ -19,6 +19,8 @@ from __future__ import annotations
 import ast
 import copy
 import configparser
+import csv
+import io
 import json
 import math
 import os
@@ -34,6 +36,7 @@ from typing import Any
 
 from backtest.results import PortfolioArtifacts, PortfolioStageResult
 from config import get_config
+from core.runtime_layout import get_strategy_library_root
 from web.execution import execute_web_backtest
 from web.exporter import (
     build_daily_holdings_payload,
@@ -49,7 +52,7 @@ _project_root = Path(__file__).resolve().parent.parent
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
-LIBRARY_ROOT = Path(__file__).resolve().parent / "strategy_library"
+LIBRARY_ROOT = get_strategy_library_root(repo_root=_project_root)
 _WEB_BACKTEST_START = "20240101"
 _WEB_BACKTEST_END = "20261231"
 
@@ -58,6 +61,15 @@ _FAMILY_SPECS: tuple[tuple[str, str, str], ...] = (
     ("strategies.generated", "generated", "生成"),
     ("strategies.custom", "custom", "自定义"),
     ("strategies.validated", "validated", "已验证"),
+)
+_LOCAL_FAMILY = ("library", "策略库")
+_FAMILY_FILTER_ORDER: tuple[tuple[str, str], ...] = (
+    _LOCAL_FAMILY,
+    ("builtin", "内置"),
+    ("generated", "生成"),
+    ("custom", "自定义"),
+    ("validated", "已验证"),
+    ("unknown", "未知"),
 )
 
 _STRATEGY_DISPLAY_OVERRIDES: dict[str, dict[str, str]] = {
@@ -439,6 +451,50 @@ def _module_basename(module: str) -> str:
     return module.rsplit(".", 1)[-1] if "." in module else module
 
 
+def _is_local_strategy_module(module: Any) -> bool:
+    text = str(module or "").strip()
+    if not text:
+        return False
+    return "/" in text or "\\" in text or text.lower().endswith(".py")
+
+
+def _resolve_library_strategy_file(directory: Path, module: Any) -> Path | None:
+    """Resolve a web-library strategy module to a file inside its own directory."""
+    text = str(module or "").strip()
+    if not _is_local_strategy_module(text):
+        return None
+    candidate = Path(text)
+    if candidate.is_absolute():
+        return None
+    try:
+        base = directory.resolve()
+        resolved = (directory / candidate).resolve()
+        resolved.relative_to(base)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return resolved if resolved.is_file() else None
+
+
+def _library_strategy_source_issue(directory: Path, module: Any) -> str:
+    text = str(module or "").strip()
+    if not text:
+        return "missing_strategy_module"
+    if not _is_local_strategy_module(text):
+        return "external_module_reference"
+    if _resolve_library_strategy_file(directory, text) is None:
+        return "strategy_file_not_found"
+    return ""
+
+
+def _local_source_file_name(directory: Path, source_path: Path | None) -> str | None:
+    if source_path is None:
+        return None
+    try:
+        return str(source_path.resolve().relative_to(directory.resolve())).replace("\\", "/")
+    except (OSError, RuntimeError, ValueError):
+        return source_path.name
+
+
 def _normalize_module_id(module: Any) -> str:
     text = str(module or "").strip().replace("\\", ".").replace("/", ".")
     return ".".join(part for part in text.split(".") if part)
@@ -480,6 +536,8 @@ def _extract_note_display_title(raw_title: str) -> str:
 
 
 def _family_info(module: str) -> tuple[str, str]:
+    if _is_local_strategy_module(module):
+        return _LOCAL_FAMILY
     for prefix, family, label in _FAMILY_SPECS:
         if module.startswith(prefix):
             return family, label
@@ -664,9 +722,15 @@ def _build_strategy_profile(
     cfg: dict[str, str],
     source_path: Path | None,
     fallback_title: str,
+    display_key: str | None = None,
 ) -> dict[str, str]:
-    module_key = _module_basename(module)
-    override = _STRATEGY_DISPLAY_OVERRIDES.get(module_key, {})
+    override = {}
+    for key in (display_key, _module_basename(module)):
+        if not key:
+            continue
+        override = _STRATEGY_DISPLAY_OVERRIDES.get(str(key), {})
+        if override:
+            break
     comment_profile = _extract_condition_comment_profile(source_path)
     note_title = _extract_note_display_title(notes.get("title", ""))
     title = override.get("title") or (note_title if _contains_cjk(note_title) else "") or fallback_title
@@ -684,7 +748,7 @@ def _build_strategy_profile(
     position_text = _build_position_text(spec) or "-"
     style_label = (
         override.get("style_label")
-        or _infer_style_label(module, title, buy_logic, sell_logic)
+        or _infer_style_label(" ".join(part for part in (display_key or "", module) if part), title, buy_logic, sell_logic)
     )
     summary = (
         f"买入条件：{buy_logic}；"
@@ -726,7 +790,9 @@ def _cache_dir(name: str) -> Path:
 def _cached_meta_matches_module(cached_meta: dict[str, Any], expected_module: Any) -> bool:
     expected = _normalize_module_id(expected_module)
     actual = _normalize_module_id(cached_meta.get("strategy_module"))
-    if not expected or not actual:
+    if expected and not actual:
+        return False
+    if not expected:
         return True
     return actual == expected
 
@@ -758,7 +824,150 @@ def _cached_error(cached_meta: dict[str, Any] | None) -> str:
     return ""
 
 
-def _read_cached_meta(name: str, *, expected_module: Any = "") -> dict[str, Any] | None:
+def _configured_backtest_window(strat_cfg: dict[str, Any]) -> dict[str, str]:
+    start = _normalize_yyyymmdd_text(strat_cfg.get("backtest.start_time") or _WEB_BACKTEST_START) or _WEB_BACKTEST_START
+    end = _normalize_yyyymmdd_text(strat_cfg.get("backtest.end_time") or _WEB_BACKTEST_END) or _WEB_BACKTEST_END
+    return {
+        "start_time": start,
+        "end_time": end,
+    }
+
+
+def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
+    segment_flag = (
+        strat_cfg.get("run.build_topn_trade_segments_report")
+        if strat_cfg.get("run.build_topn_trade_segments_report") is not None
+        else strat_cfg.get("run.build_trade_segments")
+    )
+    return {
+        "module": _normalize_module_id(strat_cfg.get("strategy.module")),
+        "backtest": {
+            "offset_days": _parse_int_text(strat_cfg.get("backtest.offset_days")),
+            "universe_prefixes": _split_csv_text(strat_cfg.get("backtest.universe_prefixes")),
+            "exclude_bj": _parse_bool_text(strat_cfg.get("backtest.exclude_bj")),
+            "exclude_st": _parse_bool_text(strat_cfg.get("backtest.exclude_st")),
+        },
+        "run": {
+            "fast_pipeline": _parse_bool_text(strat_cfg.get("run.fast_pipeline", "1")),
+            "compute_metrics": _parse_bool_text(strat_cfg.get("run.compute_metrics")),
+            "build_topn_trade_segments_report": _parse_bool_text(segment_flag),
+            "exec_buy_timing": str(strat_cfg.get("run.exec_buy_timing") or "").strip(),
+            "exec_sell_timing": str(strat_cfg.get("run.exec_sell_timing") or "").strip(),
+            "exec_shift_t1": _parse_bool_text(strat_cfg.get("run.exec_shift_t1")),
+        },
+        "portfolio": {
+            "engine": str(strat_cfg.get("portfolio.engine") or "").strip(),
+            "initial_capital": str(strat_cfg.get("portfolio.initial_capital") or "").strip(),
+        },
+        "transaction_cost": {
+            "enable": _parse_bool_text(strat_cfg.get("transaction_cost.enable")),
+        },
+    }
+
+
+def _date_overrides_change_config_window(
+    strat_cfg: dict[str, Any],
+    date_overrides: dict[str, Any] | None,
+) -> bool:
+    if not isinstance(date_overrides, dict):
+        return False
+    configured = _configured_backtest_window(strat_cfg)
+    override_start = _normalize_yyyymmdd_text(date_overrides.get("start_time")) or configured["start_time"]
+    override_end = _normalize_yyyymmdd_text(date_overrides.get("end_time")) or configured["end_time"]
+    return override_start != configured["start_time"] or override_end != configured["end_time"]
+
+
+def _build_cache_config_signature(
+    strat_cfg: dict[str, Any],
+    *,
+    effective_window: dict[str, Any],
+    date_overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    configured = _configured_backtest_window(strat_cfg)
+    effective = {
+        "start_time": _normalize_yyyymmdd_text(effective_window.get("start_time")) or configured["start_time"],
+        "end_time": _normalize_yyyymmdd_text(effective_window.get("end_time")) or configured["end_time"],
+    }
+    return {
+        "schema": 1,
+        "static": _cache_static_signature(strat_cfg),
+        "configured_window": configured,
+        "effective_window": effective,
+        "date_source": "override" if _date_overrides_change_config_window(strat_cfg, date_overrides) else "config",
+    }
+
+
+def _legacy_nested_config(cached_meta: dict[str, Any], section: str) -> dict[str, Any]:
+    config = cached_meta.get("config")
+    if isinstance(config, dict):
+        section_value = config.get(section)
+        if isinstance(section_value, dict):
+            return section_value
+    section_value = cached_meta.get(section)
+    return section_value if isinstance(section_value, dict) else {}
+
+
+def _legacy_cache_config_compatible(cached_meta: dict[str, Any], strat_cfg: dict[str, Any]) -> bool:
+    backtest = _legacy_nested_config(cached_meta, "backtest")
+    expected_window = _configured_backtest_window(strat_cfg)
+    cached_start = _normalize_yyyymmdd_text(backtest.get("start_time"))
+    if not cached_start or cached_start != expected_window["start_time"]:
+        return False
+
+    cached_end = _normalize_yyyymmdd_text(backtest.get("end_time"))
+    expected_end = expected_window["end_time"]
+    if expected_end and expected_end <= _today_yyyymmdd() and cached_end and cached_end != expected_end:
+        return False
+
+    expected_offset = _parse_int_text(strat_cfg.get("backtest.offset_days"))
+    cached_offset = _parse_int_text(backtest.get("offset_days"))
+    if expected_offset is not None and cached_offset is not None and cached_offset != expected_offset:
+        return False
+
+    expected_universe = _split_csv_text(strat_cfg.get("backtest.universe_prefixes"))
+    cached_universe = backtest.get("universe_prefixes")
+    if expected_universe and isinstance(cached_universe, list):
+        if [str(item).strip() for item in cached_universe if str(item).strip()] != expected_universe:
+            return False
+
+    for key in ("exclude_bj", "exclude_st"):
+        cfg_key = f"backtest.{key}"
+        if cfg_key in strat_cfg and key in backtest:
+            if _parse_bool_text(backtest.get(key)) != _parse_bool_text(strat_cfg.get(cfg_key)):
+                return False
+
+    portfolio = _legacy_nested_config(cached_meta, "portfolio")
+    if "portfolio.engine" in strat_cfg and portfolio.get("engine") is not None:
+        if str(portfolio.get("engine") or "").strip() != str(strat_cfg.get("portfolio.engine") or "").strip():
+            return False
+
+    transaction_cost = _legacy_nested_config(cached_meta, "transaction_cost")
+    if "transaction_cost.enable" in strat_cfg and "enable" in transaction_cost:
+        if _parse_bool_text(transaction_cost.get("enable")) != _parse_bool_text(strat_cfg.get("transaction_cost.enable")):
+            return False
+
+    return True
+
+
+def _cached_meta_config_compatible(cached_meta: dict[str, Any], strat_cfg: dict[str, Any]) -> bool:
+    expected_module = strat_cfg.get("strategy.module", "")
+    if not expected_module:
+        return True
+    if expected_module and not _cached_meta_matches_module(cached_meta, expected_module):
+        return False
+
+    signature = cached_meta.get("cache_config")
+    if isinstance(signature, dict) and signature.get("schema") == 1:
+        if signature.get("static") != _cache_static_signature(strat_cfg):
+            return False
+        if str(signature.get("date_source") or "config") != "override":
+            return signature.get("configured_window") == _configured_backtest_window(strat_cfg)
+        return True
+
+    return _legacy_cache_config_compatible(cached_meta, strat_cfg)
+
+
+def _read_cached_meta_raw(name: str) -> dict[str, Any] | None:
     p = _cache_dir(name) / "meta.json"
     if not p.is_file():
         return None
@@ -768,22 +977,149 @@ def _read_cached_meta(name: str, *, expected_module: Any = "") -> dict[str, Any]
         return None
     if not isinstance(meta, dict):
         return None
+    return meta
+
+
+def _read_cached_meta(name: str, *, expected_module: Any = "") -> dict[str, Any] | None:
+    meta = _read_cached_meta_raw(name)
+    if meta is None:
+        return None
     if not _cached_meta_matches_module(meta, expected_module):
         return None
     return meta
+
+
+def _cached_meta_window(cached_meta: dict[str, Any] | None) -> dict[str, str]:
+    if not isinstance(cached_meta, dict):
+        return {"start_time": "", "end_time": ""}
+
+    signature = cached_meta.get("cache_config")
+    if isinstance(signature, dict):
+        for key in ("effective_window", "configured_window"):
+            window = signature.get(key)
+            if isinstance(window, dict):
+                start = _normalize_yyyymmdd_text(window.get("start_time"))
+                end = _normalize_yyyymmdd_text(window.get("end_time"))
+                if start or end:
+                    return {"start_time": start, "end_time": end}
+
+    backtest = _legacy_nested_config(cached_meta, "backtest")
+    return {
+        "start_time": _normalize_yyyymmdd_text(backtest.get("start_time")),
+        "end_time": _normalize_yyyymmdd_text(backtest.get("end_time")),
+    }
+
+
+def _cache_incompatibility_reason(cached_meta: dict[str, Any] | None, strat_cfg: dict[str, Any]) -> str:
+    if not isinstance(cached_meta, dict):
+        return "缺少 meta.json"
+    expected_module = _normalize_module_id(strat_cfg.get("strategy.module"))
+    actual_module = _normalize_module_id(cached_meta.get("strategy_module"))
+    if expected_module and not actual_module:
+        return "缓存缺少策略模块信息"
+    if expected_module and actual_module and expected_module != actual_module:
+        return f"策略模块不一致：缓存 {actual_module}，配置 {expected_module}"
+
+    signature = cached_meta.get("cache_config")
+    if isinstance(signature, dict) and signature.get("schema") == 1:
+        if signature.get("static") != _cache_static_signature(strat_cfg):
+            return "关键配置不一致"
+        if str(signature.get("date_source") or "config") != "override":
+            expected_window = _configured_backtest_window(strat_cfg)
+            cached_window = signature.get("configured_window")
+            if cached_window != expected_window:
+                return (
+                    "回测区间不一致："
+                    f"缓存 {cached_window or '-'}，配置 {expected_window}"
+                )
+        return ""
+
+    backtest = _legacy_nested_config(cached_meta, "backtest")
+    expected_window = _configured_backtest_window(strat_cfg)
+    cached_start = _normalize_yyyymmdd_text(backtest.get("start_time"))
+    cached_end = _normalize_yyyymmdd_text(backtest.get("end_time"))
+    if not cached_start:
+        return "旧缓存缺少回测区间"
+    if cached_start != expected_window["start_time"]:
+        return (
+            "回测起始日不一致："
+            f"缓存 {cached_start}，配置 {expected_window['start_time']}"
+        )
+    expected_end = expected_window["end_time"]
+    if expected_end and expected_end <= _today_yyyymmdd() and cached_end and cached_end != expected_end:
+        return f"回测截止日不一致：缓存 {cached_end}，配置 {expected_end}"
+    return "关键配置不一致"
+
+
+def diagnose_library_cache(name: str) -> dict[str, Any]:
+    directory = LIBRARY_ROOT / name
+    cfg_path = directory / "config.ini"
+    cache_dir = _cache_dir(name)
+    base: dict[str, Any] = {
+        "name": name,
+        "cache_status": "missing",
+        "cache_reason": "",
+        "has_cache_dir": cache_dir.is_dir(),
+        "cache_actual_start_time": "",
+        "cache_actual_end_time": "",
+        "cache_date_source": "",
+    }
+    if not cache_dir.is_dir():
+        return base
+    if not cfg_path.is_file():
+        base.update({
+            "cache_status": "invalid",
+            "cache_reason": "缺少 config.ini",
+        })
+        return base
+
+    strat_cfg = _parse_strategy_config(cfg_path)
+    cached_meta = _read_cached_meta_raw(name)
+    window = _cached_meta_window(cached_meta)
+    base["cache_actual_start_time"] = window["start_time"]
+    base["cache_actual_end_time"] = window["end_time"]
+    if isinstance(cached_meta, dict):
+        signature = cached_meta.get("cache_config")
+        if isinstance(signature, dict):
+            base["cache_date_source"] = str(signature.get("date_source") or "")
+    if cached_meta is None:
+        base.update({
+            "cache_status": "invalid",
+            "cache_reason": "缺少 meta.json",
+        })
+        return base
+
+    if not _cached_meta_config_compatible(cached_meta, strat_cfg):
+        base.update({
+            "cache_status": "invalid",
+            "cache_reason": _cache_incompatibility_reason(cached_meta, strat_cfg),
+        })
+        return base
+
+    status = _cached_status(cached_meta)
+    if status in {"failed", "config_failed"}:
+        base.update({
+            "cache_status": "failed",
+            "cache_reason": _cached_error(cached_meta),
+        })
+        return base
+
+    base["cache_status"] = "valid"
+    return base
 
 
 def _cache_compatible_with_config(name: str) -> bool:
     cfg_path = LIBRARY_ROOT / name / "config.ini"
     if not cfg_path.is_file():
         return True
-    expected_module = _parse_strategy_config(cfg_path).get("strategy.module", "")
+    strat_cfg = _parse_strategy_config(cfg_path)
+    expected_module = strat_cfg.get("strategy.module", "")
     if not expected_module:
         return True
     cached_meta = _read_cached_meta(name)
     if cached_meta is None:
-        return True
-    if not _cached_meta_matches_module(cached_meta, expected_module):
+        return False
+    if not _cached_meta_config_compatible(cached_meta, strat_cfg):
         return False
     return _cached_status(cached_meta) not in {"failed", "config_failed"}
 
@@ -795,10 +1131,13 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     module = cfg.get("strategy.module", "").strip()
     family, family_label = _family_info(module)
 
-    source_path = _resolve_module_file(module)
-    source_snapshot = _sync_strategy_source_snapshot(directory, source_path)
+    source_path = _resolve_library_strategy_file(directory, module)
+    source_snapshot = _local_source_file_name(directory, source_path)
     source_meta = _extract_strategy_meta(source_path)
-    cached_meta = _read_cached_meta(directory.name, expected_module=module)
+    cache_diag = diagnose_library_cache(directory.name)
+    cached_meta = None
+    if cache_diag.get("cache_status") in {"valid", "failed"}:
+        cached_meta = _read_cached_meta(directory.name, expected_module=module)
     strategy_meta = _pick_strategy_meta(cached_meta, source_meta)
 
     raw_title = notes.get("title", "").strip()
@@ -812,6 +1151,7 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         cfg=cfg,
         source_path=source_path,
         fallback_title=title,
+        display_key=directory.name,
     )
     title = profile["title"]
     summary = profile["summary"]
@@ -862,6 +1202,11 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         "status_label": _STATUS_LABELS.get(status, status),
         "error": error,
         "has_cache": cached_meta is not None,
+        "cache_status": cache_diag.get("cache_status"),
+        "cache_reason": cache_diag.get("cache_reason"),
+        "cache_actual_start_time": cache_diag.get("cache_actual_start_time"),
+        "cache_actual_end_time": cache_diag.get("cache_actual_end_time"),
+        "cache_date_source": cache_diag.get("cache_date_source"),
         "run_id": cached_meta.get("run_id") if cached_meta else None,
         "timestamp": cached_meta.get("timestamp") if cached_meta else None,
         "duration_sec": cached_meta.get("duration_sec") if cached_meta else None,
@@ -939,7 +1284,7 @@ def _scan_library_entries() -> list[dict[str, Any]]:
 
 def _build_catalog_filters(entries: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     families = [{"value": "all", "label": "全部来源", "count": len(entries)}]
-    for _, family, label in _FAMILY_SPECS:
+    for family, label in _FAMILY_FILTER_ORDER:
         count = sum(1 for item in entries if item.get("family") == family)
         if count > 0:
             families.append({"value": family, "label": label, "count": count})
@@ -1022,9 +1367,10 @@ def get_library_catalog() -> dict[str, Any]:
 def get_library_detail(name: str) -> dict[str, Any] | None:
     directory = LIBRARY_ROOT / name
     cfg_path = directory / "config.ini"
-    expected_module = _parse_strategy_config(cfg_path).get("strategy.module", "") if cfg_path.is_file() else ""
+    strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
+    expected_module = strat_cfg.get("strategy.module", "")
     meta = _read_cached_meta(name, expected_module=expected_module)
-    if meta is None:
+    if meta is None or (strat_cfg and not _cached_meta_config_compatible(meta, strat_cfg)):
         return None
     detail = dict(meta)
     if directory.is_dir() and cfg_path.is_file():
@@ -1414,11 +1760,11 @@ def _persist_library_outputs(artifacts: PortfolioArtifacts, cfg: Any | None) -> 
         return
 
 
-def _export_daily_holdings(store, cache_dir: Path) -> None:
-    rwr = getattr(store.portfolio, "return_date_with_returns_dict", None)
+def _export_daily_holdings(runtime_obj, cache_dir: Path) -> None:
+    rwr = getattr(runtime_obj.portfolio, "return_date_with_returns_dict", None)
     if not isinstance(rwr, dict) or not rwr:
         return
-    merged_df = getattr(store.portfolio, "merged_df", None)
+    merged_df = getattr(runtime_obj.portfolio, "merged_df", None)
     artifacts = PortfolioArtifacts(
         merged_df=merged_df if hasattr(merged_df, "columns") else None,
         stage=PortfolioStageResult(return_date_with_returns_dict=rwr),
@@ -1512,10 +1858,32 @@ def _write_failure_cache(
         _remove_cache_file(cache_dir / filename)
 
 
+def _normalize_library_cache_meta(
+    meta: dict[str, Any],
+    *,
+    name: str,
+    module: str,
+    source_path: Path | None,
+) -> dict[str, Any]:
+    meta["strategy_module"] = module
+    meta["library_strategy"] = {
+        "name": name,
+        "module": module,
+        "source_file": _local_source_file_name(LIBRARY_ROOT / name, source_path),
+    }
+    config = meta.get("config")
+    if isinstance(config, dict):
+        strategy_config = config.get("strategy")
+        if isinstance(strategy_config, dict):
+            strategy_config["module"] = module
+    return meta
+
+
 def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """运行单个策略库中的策略并缓存结果。"""
     t0 = time.time()
-    cfg_path = LIBRARY_ROOT / name / "config.ini"
+    strategy_dir = LIBRARY_ROOT / name
+    cfg_path = strategy_dir / "config.ini"
     strat_cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
     module = strat_cfg.get("strategy.module", "")
 
@@ -1529,14 +1897,37 @@ def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict
         date_overrides=date_overrides or {},
     )
     if not module:
-        result["status"] = "config_failed"
+        result["status"] = "failed"
         result["error"] = "config.ini missing strategy.module"
         _write_failure_cache(
             name,
             module="",
-            status="config_failed",
+            status="failed",
             error=result["error"],
             meta={"strategy_module": "", "extra": {}},
+        )
+        log_event(
+            "ERROR",
+            "backtest_strategy",
+            "Strategy backtest failed",
+            name=name,
+            module=module,
+            status=result["status"],
+            duration_sec=result.get("duration_sec"),
+            error=result["error"],
+        )
+        return result
+
+    source_path = _resolve_library_strategy_file(strategy_dir, module) if _is_local_strategy_module(module) else None
+    if _is_local_strategy_module(module) and source_path is None:
+        result["status"] = "config_failed"
+        result["error"] = "config.ini strategy.module must point to a local strategy.py"
+        _write_failure_cache(
+            name,
+            module=module,
+            status="config_failed",
+            error=result["error"],
+            meta={"strategy_module": module, "extra": {}},
         )
         apply_duration(result, started_at=t0)
         log_event(
@@ -1551,34 +1942,53 @@ def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict
         )
         return result
 
-    strat_out = LIBRARY_ROOT / name
+    strat_out = strategy_dir
     strat_out.mkdir(parents=True, exist_ok=True)
 
     try:
         base_cfg = get_config(reload=True)
-        override_kwargs: dict[str, Any] = {
-            "output_root": strat_out,
-            "date_overrides": _resolve_effective_backtest_window(
-                strat_cfg,
-                date_overrides=date_overrides,
-            ),
-        }
+        effective_window = _resolve_effective_backtest_window(
+            strat_cfg,
+            date_overrides=date_overrides,
+        )
+        runtime_cfg = dict(strat_cfg)
+        runtime_cfg["strategy.module"] = str(source_path) if source_path is not None else module
+        if date_overrides is None:
+            overrides = build_library_run_overrides(
+                runtime_cfg,
+                output_root=strat_out,
+            )
+        else:
+            overrides = build_library_run_overrides(
+                runtime_cfg,
+                output_root=strat_out,
+                date_overrides=effective_window,
+            )
         execution = execute_web_backtest(
             base_cfg=base_cfg,
-            overrides=build_library_run_overrides(
-                strat_cfg,
-                **override_kwargs,
-            ),
+            overrides=overrides,
         )
         if execution.status in {"config_failed", "failed"}:
             result["status"] = execution.status
             result["error"] = execution.error
+            failure_meta = dict(execution.meta or {})
+            failure_meta = _normalize_library_cache_meta(
+                failure_meta,
+                name=name,
+                module=module,
+                source_path=source_path,
+            )
+            failure_meta["cache_config"] = _build_cache_config_signature(
+                strat_cfg,
+                effective_window=effective_window,
+                date_overrides=date_overrides,
+            )
             _write_failure_cache(
                 name,
                 module=module,
                 status=execution.status,
                 error=execution.error,
-                meta=execution.meta,
+                meta=failure_meta,
             )
             return result
         if execution.status == "completed":
@@ -1591,6 +2001,17 @@ def _run_single(name: str, date_overrides: dict[str, Any] | None = None) -> dict
                 dict(execution.meta or {}),
                 execution.run_result,
                 status=result["status"],
+            )
+            meta = _normalize_library_cache_meta(
+                meta,
+                name=name,
+                module=module,
+                source_path=source_path,
+            )
+            meta["cache_config"] = _build_cache_config_signature(
+                strat_cfg,
+                effective_window=effective_window,
+                date_overrides=date_overrides,
             )
             _export_cache(execution.artifacts, meta, _cache_dir(name))
             output_cfg = getattr(getattr(execution, "outcome", None), "ctx", None)
@@ -1638,9 +2059,12 @@ def start_library_backtest(
 ) -> bool:
     """在后台线程中顺序回测策略库中的策略。"""
     global _progress
+    entries = list_library()
+    available_names = {str(e.get("name") or "") for e in entries}
     if names is None:
-        entries = list_library()
         names = [e["name"] for e in entries]
+    else:
+        names = [name for name in names if name in available_names]
 
     if not names:
         return False
@@ -1759,33 +2183,35 @@ def compute_derived_metrics(name: str) -> dict[str, Any] | None:
     if not nv_data or "net_value" not in nv_data:
         return None
 
-    dates = nv_data["dates"]
-    nv_arr = nv_data["net_value"]
-    dd_arr = nv_data.get("drawdown", [])
+    points = _extract_net_value_points(nv_data)
+    if len(points) < 2:
+        return None
+    dates = [str(point["date_key"]) for point in points]
+    nv_arr = [float(point["net_value"]) for point in points]
+    dd_arr = _drawdown_series_from_values(nv_arr)
 
     result: dict[str, Any] = {}
 
     # --- 年化收益 & 夏普 ---
     n_days = len(nv_arr)
-    if n_days > 1:
-        final_nv = nv_arr[-1]
-        cum_ret = final_nv - 1.0
-        ann_factor = 250.0 / n_days
-        ann_return = (final_nv ** ann_factor) - 1.0
+    interval_count = n_days - 1
+    if interval_count > 0 and nv_arr[0] > 0:
+        total_return_ratio = nv_arr[-1] / nv_arr[0]
+        ann_factor = 250.0 / interval_count
+        ann_return = (total_return_ratio ** ann_factor) - 1.0
         result["ann_return"] = round(ann_return, 6)
 
         # 日收益率序列
-        daily_rets = []
-        for i in range(1, len(nv_arr)):
-            if nv_arr[i - 1] > 0:
-                daily_rets.append(nv_arr[i] / nv_arr[i - 1] - 1.0)
+        daily_rets = _daily_returns_from_points(points)
         if daily_rets:
-            import math
             mean_r = sum(daily_rets) / len(daily_rets)
             var_r = sum((r - mean_r) ** 2 for r in daily_rets) / len(daily_rets)
-            std_r = math.sqrt(var_r) if var_r > 0 else 0.001
-            sharpe = (mean_r / std_r) * math.sqrt(250) if std_r > 0 else 0.0
-            result["sharpe"] = round(sharpe, 4)
+            std_r = math.sqrt(var_r) if var_r > 0 else 0.0
+            if std_r > 1e-12:
+                sharpe = (mean_r / std_r) * math.sqrt(250)
+                result["sharpe"] = round(sharpe, 4)
+            else:
+                result["sharpe"] = 0.0 if abs(mean_r) <= 1e-12 else None
 
         # Calmar = 年化收益 / 最大回撤
         max_dd = min(dd_arr) if dd_arr else 0.0
@@ -1810,19 +2236,19 @@ def compute_derived_metrics(name: str) -> dict[str, Any] | None:
     if n_days > 20:
         monthly: dict[str, dict[str, float]] = {}
         prev_nv = nv_arr[0]
-        prev_month = dates[0][:7]
+        prev_month = dates[0][:6]
         for i in range(1, len(dates)):
-            cur_month = dates[i][:7]
+            cur_month = dates[i][:6]
             if cur_month != prev_month:
                 year = prev_month[:4]
-                month = prev_month[5:7]
+                month = prev_month[4:6]
                 ret = (nv_arr[i - 1] / prev_nv - 1.0) if prev_nv > 0 else 0.0
                 monthly.setdefault(year, {})[month] = round(ret, 6)
                 prev_nv = nv_arr[i - 1]
                 prev_month = cur_month
         # 最后一段
         year = prev_month[:4]
-        month = prev_month[5:7]
+        month = prev_month[4:6]
         ret = (nv_arr[-1] / prev_nv - 1.0) if prev_nv > 0 else 0.0
         monthly.setdefault(year, {})[month] = round(ret, 6)
         result["monthly_returns"] = monthly
@@ -1869,3 +2295,605 @@ def compute_derived_metrics(name: str) -> dict[str, Any] | None:
             result["max_loss_streak"] = max_loss_streak
 
     return result
+
+
+# ---------------------------------------------------------------------------
+# 研究分析 / 导出 / 治理
+# ---------------------------------------------------------------------------
+
+def _coerce_finite_float(value: Any) -> float | None:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) else None
+
+
+def _display_yyyymmdd(date_key: str) -> str:
+    text = _normalize_yyyymmdd_text(date_key)
+    if len(text) >= 8:
+        return f"{text[:4]}-{text[4:6]}-{text[6:8]}"
+    return str(date_key or "")
+
+
+def _extract_net_value_points(nv_data: dict[str, Any]) -> list[dict[str, Any]]:
+    dates = nv_data.get("dates")
+    values = nv_data.get("net_value")
+    if not isinstance(dates, list) or not isinstance(values, list):
+        return []
+
+    by_date: dict[str, dict[str, Any]] = {}
+    for raw_date, raw_value in zip(dates, values):
+        date_key = _normalize_yyyymmdd_text(raw_date)
+        value = _coerce_finite_float(raw_value)
+        if not date_key or value is None or value <= 0:
+            continue
+        by_date[date_key] = {
+            "date_key": date_key,
+            "date": _display_yyyymmdd(date_key),
+            "net_value": value,
+        }
+    return [by_date[key] for key in sorted(by_date, key=str.casefold)]
+
+
+def _curve_max_drawdown(values: list[float]) -> float:
+    if not values:
+        return 0.0
+    peak = values[0]
+    max_drawdown = 0.0
+    for value in values:
+        if value > peak:
+            peak = value
+        if peak > 0:
+            max_drawdown = min(max_drawdown, value / peak - 1.0)
+    return max_drawdown
+
+
+def _drawdown_series_from_values(values: list[float]) -> list[float]:
+    if not values:
+        return []
+    drawdowns: list[float] = []
+    peak = values[0]
+    for value in values:
+        if value > peak:
+            peak = value
+        if peak > 0:
+            drawdowns.append(value / peak - 1.0)
+        else:
+            drawdowns.append(0.0)
+    return drawdowns
+
+
+def _daily_returns_from_points(points: list[dict[str, Any]]) -> list[float]:
+    returns: list[float] = []
+    for index in range(1, len(points)):
+        prev = _coerce_finite_float(points[index - 1].get("net_value"))
+        cur = _coerce_finite_float(points[index].get("net_value"))
+        if prev is None or cur is None or prev <= 0:
+            continue
+        returns.append(cur / prev - 1.0)
+    return returns
+
+
+def _period_key(date_key: str, period: str) -> str:
+    year = date_key[:4]
+    month = int(date_key[4:6] or "1")
+    if period == "year":
+        return year
+    if period == "quarter":
+        quarter = (month - 1) // 3 + 1
+        return f"{year}Q{quarter}"
+    return f"{year}-{month:02d}"
+
+
+def _build_period_stats(
+    points: list[dict[str, Any]],
+    *,
+    period: str,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    buckets: dict[str, list[dict[str, Any]]] = {}
+    for point in points:
+        date_key = str(point.get("date_key") or "")
+        if len(date_key) < 8:
+            continue
+        buckets.setdefault(_period_key(date_key, period), []).append(point)
+
+    stats: list[dict[str, Any]] = []
+    for key in sorted(buckets, key=str.casefold):
+        rows = buckets[key]
+        if not rows:
+            continue
+        values = [
+            value
+            for value in (_coerce_finite_float(row.get("net_value")) for row in rows)
+            if value is not None
+        ]
+        if not values:
+            continue
+        start_value = values[0]
+        end_value = values[-1]
+        period_return = end_value / start_value - 1.0 if start_value > 0 else 0.0
+        daily_returns = _daily_returns_from_points(rows)
+        positive_days = sum(1 for value in daily_returns if value > 0)
+        negative_days = sum(1 for value in daily_returns if value < 0)
+        stats.append({
+            "period": key,
+            "start_date": rows[0]["date"],
+            "end_date": rows[-1]["date"],
+            "day_count": len(rows),
+            "return": round(period_return, 6),
+            "max_drawdown": round(_curve_max_drawdown(values), 6),
+            "positive_days": positive_days,
+            "negative_days": negative_days,
+        })
+
+    if limit is not None and limit > 0:
+        return stats[-limit:]
+    return stats
+
+
+def _extract_trade_pnl_values(trades_data: dict[str, Any] | None) -> list[float]:
+    if not isinstance(trades_data, dict):
+        return []
+    records = trades_data.get("records")
+    if not isinstance(records, list):
+        return []
+
+    values: list[float] = []
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        for key in ("盈亏", "pnl", "return_pct", "profit_loss", "收益率", "return"):
+            if key not in record:
+                continue
+            value = _coerce_finite_float(record.get(key))
+            if value is not None:
+                values.append(value)
+                break
+    return values
+
+
+def _median(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
+def _build_trade_profile(trades_data: dict[str, Any] | None) -> dict[str, Any]:
+    records = trades_data.get("records") if isinstance(trades_data, dict) else []
+    record_count = len(records) if isinstance(records, list) else 0
+    pnl_values = _extract_trade_pnl_values(trades_data)
+    wins = [value for value in pnl_values if value > 0]
+    losses = [value for value in pnl_values if value < 0]
+    gross_profit = sum(wins)
+    gross_loss = abs(sum(losses))
+    profit_concentration = None
+    if gross_profit > 0 and wins:
+        top_count = max(1, math.ceil(len(wins) * 0.2))
+        profit_concentration = sum(sorted(wins, reverse=True)[:top_count]) / gross_profit
+
+    return {
+        "record_count": record_count,
+        "pnl_sample_count": len(pnl_values),
+        "win_count": len(wins),
+        "loss_count": len(losses),
+        "win_rate": round(len(wins) / len(pnl_values), 6) if pnl_values else None,
+        "avg_pnl": round(sum(pnl_values) / len(pnl_values), 6) if pnl_values else None,
+        "median_pnl": round(_median(pnl_values), 6) if pnl_values else None,
+        "best_pnl": round(max(pnl_values), 6) if pnl_values else None,
+        "worst_pnl": round(min(pnl_values), 6) if pnl_values else None,
+        "profit_factor": round(gross_profit / gross_loss, 6) if gross_loss > 0 else None,
+        "profit_concentration": round(profit_concentration, 6) if profit_concentration is not None else None,
+    }
+
+
+def _analysis_warning(code: str, label: str) -> dict[str, str]:
+    return {"code": code, "label": label}
+
+
+def _analysis_diagnostic(code: str, label: str, severity: str, detail: str) -> dict[str, str]:
+    return {
+        "code": code,
+        "label": label,
+        "severity": severity,
+        "detail": detail,
+    }
+
+
+def _score_grade(score: float) -> str:
+    if score >= 80:
+        return "A"
+    if score >= 65:
+        return "B"
+    if score >= 50:
+        return "C"
+    return "D"
+
+
+def compute_library_research_analysis(name: str) -> dict[str, Any] | None:
+    """基于本地缓存生成可复现的策略研究诊断，不依赖数据库。"""
+    nv_data = get_library_net_value(name)
+    if not isinstance(nv_data, dict):
+        return None
+    points = _extract_net_value_points(nv_data)
+    if len(points) < 2:
+        return None
+
+    values = [float(point["net_value"]) for point in points]
+    daily_returns = _daily_returns_from_points(points)
+    cum_return = values[-1] / values[0] - 1.0 if values[0] > 0 else 0.0
+    max_drawdown = _curve_max_drawdown(values)
+    metrics = compute_derived_metrics(name) or {}
+    trades_data = get_library_trades(name)
+    holdings_data = get_library_daily_holdings(name)
+    trade_profile = _build_trade_profile(trades_data)
+
+    holding_dates = holdings_data.get("dates") if isinstance(holdings_data, dict) else []
+    holding_date_count = len(holding_dates) if isinstance(holding_dates, list) else 0
+    coverage_ratio = holding_date_count / len(points) if points else 0.0
+
+    warnings: list[dict[str, str]] = []
+    if len(points) < 60:
+        warnings.append(_analysis_warning("sample_less_60_days", "净值样本少于 60 个交易日"))
+    if trade_profile["record_count"] < 10:
+        warnings.append(_analysis_warning("trade_count_less_10", "交易记录少于 10 条"))
+    if trade_profile["record_count"] > 0 and trade_profile["pnl_sample_count"] == 0:
+        warnings.append(_analysis_warning("missing_trade_pnl", "交易记录缺少可识别盈亏字段"))
+    if holding_date_count == 0:
+        warnings.append(_analysis_warning("missing_daily_holdings", "缺少每日持仓缓存"))
+    elif coverage_ratio < 0.8:
+        warnings.append(_analysis_warning("low_holding_coverage", "每日持仓覆盖率低于 80%"))
+
+    monthly_stats = _build_period_stats(points, period="month", limit=24)
+    yearly_stats = _build_period_stats(points, period="year")
+    quarterly_stats = _build_period_stats(points, period="quarter", limit=12)
+    positive_months = sum(1 for item in monthly_stats if (item.get("return") or 0) > 0)
+    positive_month_ratio = positive_months / len(monthly_stats) if monthly_stats else None
+
+    ann_return = _coerce_finite_float(metrics.get("ann_return"))
+    sharpe = _coerce_finite_float(metrics.get("sharpe"))
+    calmar = _coerce_finite_float(metrics.get("calmar"))
+    win_rate = _coerce_finite_float(trade_profile.get("win_rate"))
+    concentration = _coerce_finite_float(trade_profile.get("profit_concentration"))
+
+    diagnostics: list[dict[str, str]] = []
+    if warnings:
+        diagnostics.append(_analysis_diagnostic(
+            "small_sample",
+            "样本偏少",
+            "warning",
+            "研究结论应以扩大回测区间或增加交易样本后再确认。",
+        ))
+    if cum_return < 0:
+        diagnostics.append(_analysis_diagnostic(
+            "negative_return",
+            "累计收益为负",
+            "danger",
+            "当前有效缓存区间内策略净值低于起始水平。",
+        ))
+    if abs(max_drawdown) >= 0.25:
+        diagnostics.append(_analysis_diagnostic(
+            "high_drawdown",
+            "回撤偏高",
+            "danger",
+            "最大回撤超过 25%，需要复核仓位、止损或择时约束。",
+        ))
+    if sharpe is not None and sharpe < 0.5:
+        diagnostics.append(_analysis_diagnostic(
+            "low_sharpe",
+            "风险调整收益偏弱",
+            "warning",
+            "夏普比率低于 0.5，净值波动质量不足。",
+        ))
+    if win_rate is not None and win_rate < 0.45:
+        diagnostics.append(_analysis_diagnostic(
+            "low_win_rate",
+            "胜率偏低",
+            "warning",
+            "可识别盈亏样本胜率低于 45%，建议复核买卖点与过滤条件。",
+        ))
+    if concentration is not None and concentration >= 0.8 and trade_profile["pnl_sample_count"] >= 5:
+        diagnostics.append(_analysis_diagnostic(
+            "profit_concentration",
+            "盈利集中",
+            "warning",
+            "前 20% 盈利交易贡献超过 80%，需要验证收益是否依赖少数样本。",
+        ))
+    if positive_month_ratio is not None and positive_month_ratio < 0.45 and len(monthly_stats) >= 4:
+        diagnostics.append(_analysis_diagnostic(
+            "low_positive_month_ratio",
+            "月度稳定性不足",
+            "warning",
+            "最近月度样本中正收益月份占比低于 45%。",
+        ))
+
+    score = 50.0
+    score += max(-25.0, min(25.0, cum_return * 100.0))
+    if sharpe is not None:
+        score += max(-16.0, min(16.0, sharpe * 8.0))
+    if calmar is not None:
+        score += max(-12.0, min(12.0, calmar * 6.0))
+    score -= min(35.0, abs(max_drawdown) * 100.0)
+    if win_rate is not None:
+        score += max(-10.0, min(10.0, (win_rate - 0.5) * 30.0))
+    if concentration is not None and concentration > 0.7:
+        score -= min(12.0, (concentration - 0.7) * 40.0)
+    if len(points) < 60:
+        score -= 10.0
+    if trade_profile["record_count"] < 10:
+        score -= 6.0
+    score = round(max(0.0, min(100.0, score)), 1)
+
+    return {
+        "name": name,
+        "score": {
+            "value": score,
+            "grade": _score_grade(score),
+        },
+        "sample_quality": {
+            "start_date": points[0]["date"],
+            "end_date": points[-1]["date"],
+            "date_count": len(points),
+            "daily_return_count": len(daily_returns),
+            "trade_count": trade_profile["record_count"],
+            "trade_pnl_sample_count": trade_profile["pnl_sample_count"],
+            "holding_date_count": holding_date_count,
+            "holding_coverage": round(coverage_ratio, 6),
+            "warnings": warnings,
+        },
+        "return_profile": {
+            "cum_return": round(cum_return, 6),
+            "ann_return": round(ann_return, 6) if ann_return is not None else None,
+            "max_drawdown": round(max_drawdown, 6),
+            "sharpe": round(sharpe, 4) if sharpe is not None else None,
+            "calmar": round(calmar, 4) if calmar is not None else None,
+            "positive_day_ratio": round(
+                sum(1 for value in daily_returns if value > 0) / len(daily_returns),
+                6,
+            ) if daily_returns else None,
+            "positive_month_ratio": round(positive_month_ratio, 6) if positive_month_ratio is not None else None,
+        },
+        "trade_profile": trade_profile,
+        "period_stats": {
+            "yearly": yearly_stats,
+            "quarterly": quarterly_stats,
+            "monthly": monthly_stats,
+        },
+        "diagnostics": diagnostics,
+    }
+
+
+def get_library_health() -> dict[str, Any]:
+    entries: list[dict[str, Any]] = []
+    if not LIBRARY_ROOT.is_dir():
+        return {
+            "overview": {
+                "total": 0,
+                "ok": 0,
+                "warning": 0,
+                "error": 0,
+                "valid_cache": 0,
+                "invalid_cache": 0,
+                "failed_cache": 0,
+                "missing_cache": 0,
+            },
+            "items": entries,
+        }
+
+    for directory in sorted(LIBRARY_ROOT.iterdir(), key=lambda path: path.name.casefold()):
+        if not directory.is_dir() or directory.name.startswith(("_", ".")):
+            continue
+        cfg_path = directory / "config.ini"
+        issues: list[str] = []
+        cfg = _parse_strategy_config(cfg_path) if cfg_path.is_file() else {}
+        module = str(cfg.get("strategy.module") or "").strip()
+        if not cfg_path.is_file():
+            issues.append("missing_config")
+        else:
+            source_issue = _library_strategy_source_issue(directory, module)
+            if source_issue:
+                issues.append(source_issue)
+
+        diag = diagnose_library_cache(directory.name)
+        cache_status = str(diag.get("cache_status") or "missing")
+        cache_reason = str(diag.get("cache_reason") or "")
+        if cache_status == "invalid":
+            issues.append("invalid_cache")
+        elif cache_status == "failed":
+            issues.append("failed_cache")
+        elif cache_status == "valid":
+            for filename, issue in (
+                ("net_value.json", "missing_net_value"),
+                ("trades.json", "missing_trades"),
+                ("daily_holdings.json", "missing_daily_holdings"),
+            ):
+                if not (_cache_dir(directory.name) / filename).is_file():
+                    issues.append(issue)
+
+        error_issues = {
+            "missing_config",
+            "missing_strategy_module",
+            "external_module_reference",
+            "strategy_file_not_found",
+        }
+        status = "ok"
+        if any(issue in error_issues for issue in issues):
+            status = "error"
+        elif issues:
+            status = "warning"
+
+        entries.append({
+            "name": directory.name,
+            "status": status,
+            "module": module,
+            "cache_status": cache_status,
+            "cache_reason": cache_reason,
+            "issues": issues,
+            "cache_actual_start_time": diag.get("cache_actual_start_time") or "",
+            "cache_actual_end_time": diag.get("cache_actual_end_time") or "",
+            "cache_date_source": diag.get("cache_date_source") or "",
+        })
+
+    overview = {
+        "total": len(entries),
+        "ok": sum(1 for item in entries if item["status"] == "ok"),
+        "warning": sum(1 for item in entries if item["status"] == "warning"),
+        "error": sum(1 for item in entries if item["status"] == "error"),
+        "valid_cache": sum(1 for item in entries if item["cache_status"] == "valid"),
+        "invalid_cache": sum(1 for item in entries if item["cache_status"] == "invalid"),
+        "failed_cache": sum(1 for item in entries if item["cache_status"] == "failed"),
+        "missing_cache": sum(1 for item in entries if item["cache_status"] == "missing"),
+    }
+    return {"overview": overview, "items": entries}
+
+
+def build_library_export_payload() -> dict[str, Any]:
+    return {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "catalog": get_library_catalog(),
+        "health": get_library_health(),
+    }
+
+
+def build_library_catalog_csv() -> str:
+    columns = [
+        "name",
+        "title",
+        "status",
+        "status_label",
+        "family",
+        "module",
+        "start_time",
+        "end_time",
+        "cum_return",
+        "max_drawdown",
+        "win_rate",
+        "trade_count",
+        "rank",
+        "cache_status",
+        "cache_reason",
+        "timestamp",
+    ]
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=columns, extrasaction="ignore")
+    writer.writeheader()
+    for item in get_library_catalog().get("items", []):
+        if isinstance(item, dict):
+            writer.writerow({key: item.get(key) for key in columns})
+    return "\ufeff" + output.getvalue()
+
+
+def _report_pct(value: Any, *, drawdown: bool = False) -> str:
+    num = _coerce_finite_float(value)
+    if num is None:
+        return "-"
+    sign = "-" if drawdown else ""
+    return f"{sign}{abs(num) * 100:.2f}%" if drawdown else f"{num * 100:.2f}%"
+
+
+def _report_number(value: Any, digits: int = 4) -> str:
+    num = _coerce_finite_float(value)
+    return "-" if num is None else f"{num:.{digits}f}"
+
+
+def _find_catalog_entry(name: str) -> dict[str, Any] | None:
+    catalog = get_library_catalog()
+    for item in catalog.get("items", []):
+        if isinstance(item, dict) and item.get("name") == name:
+            return item
+    return None
+
+
+def build_strategy_markdown_report(name: str) -> str | None:
+    entry = _find_catalog_entry(name)
+    detail = get_library_detail(name)
+    if entry is None and detail is None:
+        return None
+
+    entry = entry or {}
+    result = detail.get("result", {}) if isinstance(detail, dict) else {}
+    metrics = compute_derived_metrics(name) or {}
+    analysis = compute_library_research_analysis(name)
+
+    title = str(entry.get("title") or name)
+    lines = [
+        f"# {title}",
+        "",
+        f"- 策略名称：`{name}`",
+        f"- 状态：{entry.get('status_label') or entry.get('status') or '-'}",
+        f"- 模块：`{entry.get('module') or '-'}`",
+        f"- 回测区间：{entry.get('start_time') or '-'} 至 {entry.get('end_time') or '-'}",
+        f"- 生成时间：{datetime.now().isoformat(timespec='seconds')}",
+        "",
+        "## 绩效摘要",
+        "",
+        "| 指标 | 数值 |",
+        "| --- | ---: |",
+        f"| 累计收益 | {_report_pct(entry.get('cum_return') if entry.get('cum_return') is not None else result.get('cum_return'))} |",
+        f"| 年化收益 | {_report_pct(metrics.get('ann_return'))} |",
+        f"| 最大回撤 | {_report_pct(entry.get('max_drawdown') if entry.get('max_drawdown') is not None else result.get('max_drawdown'), drawdown=True)} |",
+        f"| 夏普比率 | {_report_number(metrics.get('sharpe'))} |",
+        f"| Calmar | {_report_number(metrics.get('calmar'))} |",
+        f"| 胜率 | {_report_pct(entry.get('win_rate') if entry.get('win_rate') is not None else result.get('actual_segment_win_rate'))} |",
+        f"| 交易笔数 | {entry.get('trade_count') if entry.get('trade_count') is not None else result.get('actual_segment_trade_count', '-')} |",
+        "",
+    ]
+
+    if analysis:
+        score = analysis.get("score", {})
+        quality = analysis.get("sample_quality", {})
+        return_profile = analysis.get("return_profile", {})
+        diagnostics = analysis.get("diagnostics", [])
+        lines.extend([
+            "## 研究诊断",
+            "",
+            f"- 研究评分：{_report_number(score.get('value'), 1)} / 100（{score.get('grade') or '-'}）",
+            f"- 样本区间：{quality.get('start_date') or '-'} 至 {quality.get('end_date') or '-'}，共 {quality.get('date_count') or 0} 个净值点",
+            f"- 每日持仓覆盖率：{_report_pct(quality.get('holding_coverage'))}",
+            f"- 正收益交易日占比：{_report_pct(return_profile.get('positive_day_ratio'))}",
+            "",
+        ])
+        if diagnostics:
+            lines.extend(["### 诊断标签", ""])
+            for item in diagnostics:
+                if isinstance(item, dict):
+                    lines.append(f"- {item.get('label') or item.get('code')}: {item.get('detail') or ''}")
+            lines.append("")
+        yearly = analysis.get("period_stats", {}).get("yearly", []) if isinstance(analysis.get("period_stats"), dict) else []
+        if yearly:
+            lines.extend([
+                "### 年度表现",
+                "",
+                "| 年度 | 收益 | 最大回撤 | 交易日 |",
+                "| --- | ---: | ---: | ---: |",
+            ])
+            for item in yearly:
+                if isinstance(item, dict):
+                    lines.append(
+                        f"| {item.get('period') or '-'} | "
+                        f"{_report_pct(item.get('return'))} | "
+                        f"{_report_pct(item.get('max_drawdown'), drawdown=True)} | "
+                        f"{item.get('day_count') or 0} |"
+                    )
+            lines.append("")
+    else:
+        lines.extend([
+            "## 研究诊断",
+            "",
+            "- 暂无有效净值缓存，无法生成研究诊断。",
+            "",
+        ])
+
+    lines.extend([
+        "## 缓存治理",
+        "",
+        f"- 缓存状态：{entry.get('cache_status') or '-'}",
+        f"- 缓存原因：{entry.get('cache_reason') or '-'}",
+        f"- 缓存区间：{entry.get('cache_actual_start_time') or '-'} 至 {entry.get('cache_actual_end_time') or '-'}",
+    ])
+    return "\n".join(lines).rstrip() + "\n"

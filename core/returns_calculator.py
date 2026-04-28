@@ -41,16 +41,17 @@ def _get_par_jit():
         for i in range(n):
             e = bool(entry[i])
             x = bool(exit_[i])
+            terminal_flat = (i == n - 1) and (prev_pos == 0) and e and x and (not allow_intraday)
             buy_now = (prev_pos == 0) and e
             if allow_intraday:
                 sell_now = ((prev_pos == 1) and x) or (buy_now and x)
             else:
-                sell_now = (prev_pos == 1) and x
+                sell_now = ((prev_pos == 1) and x) or terminal_flat
             buy_exec[i] = buy_now
             sell_exec[i] = sell_now
             if prev_pos == 0 and e:
                 if x and (not allow_intraday):
-                    curr_pos = 1
+                    curr_pos = 0 if terminal_flat else 1
                 else:
                     curr_pos = 0 if x else 1
             elif prev_pos == 1 and x:
@@ -91,7 +92,7 @@ def compute_positions(
         x = bool(exit_[i])
         if prev == 0 and e:
             if x and (not allow_intraday):
-                curr = 1
+                curr = 0 if i == n - 1 else 1
             else:
                 curr = 0 if x else 1
         elif prev == 1 and x:
@@ -118,6 +119,8 @@ def compute_exec_flags(
         sell_exec = ((prev_pos == 1) & exit_) | ((prev_pos == 0) & entry & exit_)
     else:
         sell_exec = (prev_pos == 1) & exit_
+        if len(sell_exec) > 0:
+            sell_exec[-1] = bool(sell_exec[-1] or ((prev_pos[-1] == 0) and entry[-1] and exit_[-1]))
     return buy_exec, sell_exec
 
 
@@ -159,6 +162,8 @@ def compute_daily_returns(
         mask_open_only = (prev_pos == 0) & entry & (~exit_)
     else:
         mask_intraday = np.zeros(n, dtype=bool)
+        if n > 0:
+            mask_intraday[-1] = bool((prev_pos[-1] == 0) and entry[-1] and exit_[-1])
         mask_open_only = (prev_pos == 0) & entry
     mask_hold = (prev_pos == 1) & (~exit_)
     mask_close = (prev_pos == 1) & exit_
@@ -222,17 +227,18 @@ def compute_positions_and_returns(
         e = bool(entry[i])
         x = bool(exit_[i])
 
+        terminal_flat = i == n - 1 and prev_pos == 0 and e and x and (not allow_intraday)
         buy_now = prev_pos == 0 and e
         if allow_intraday:
             sell_now = ((prev_pos == 1) and x) or (buy_now and x)
         else:
-            sell_now = (prev_pos == 1) and x
+            sell_now = ((prev_pos == 1) and x) or terminal_flat
         buy_exec[i] = buy_now
         sell_exec[i] = sell_now
 
         if prev_pos == 0 and e:
             if x and (not allow_intraday):
-                curr_pos = 1
+                curr_pos = 0 if terminal_flat else 1
             else:
                 curr_pos = 0 if x else 1
         elif prev_pos == 1 and x:

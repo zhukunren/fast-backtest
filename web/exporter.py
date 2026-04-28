@@ -578,7 +578,16 @@ def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | N
         return None
 
     df = df.copy()
-    df["trade_date"] = pd.to_datetime(df["trade_date"]).dt.strftime("%Y-%m-%d")
+    df["trade_date"] = pd.to_datetime(df["trade_date"], errors="coerce")
+    df = (
+        df.dropna(subset=["trade_date"])
+        .sort_values("trade_date", kind="mergesort")
+        .drop_duplicates(subset=["trade_date"], keep="last")
+        .reset_index(drop=True)
+    )
+    if df.empty:
+        return None
+    df["trade_date"] = df["trade_date"].dt.strftime("%Y-%m-%d")
     data: dict[str, Any] = {"dates": df["trade_date"].tolist()}
 
     if "sum_net_value" in df.columns:
@@ -1517,8 +1526,16 @@ def _build_broker_daily_holdings_payload(
             "net_value": row.get("sum_net_value", row.get("net_value")),
             "asset": row.get("equity"),
             "raw_asset": row.get("equity_raw", row.get("equity")),
-            "portfolio_raw_ratio": row.get("utilization_rate_raw", row.get("utilization_rate")),
-            "portfolio_effective_ratio": row.get("effective_position_ratio", row.get("utilization_rate")),
+            "portfolio_raw_ratio": (
+                row.get("utilization_rate_raw")
+                if "utilization_rate_raw" in row.index
+                else row.get("utilization_rate") if "utilization_rate" in row.index else None
+            ),
+            "portfolio_effective_ratio": (
+                row.get("effective_position_ratio")
+                if "effective_position_ratio" in row.index
+                else row.get("utilization_rate") if "utilization_rate" in row.index else None
+            ),
         }
 
     by_date: dict[str, list[dict[str, Any]]] = {}
@@ -1539,13 +1556,14 @@ def _build_broker_daily_holdings_payload(
             raw_holding_value = _clean_float(item.get("holding_value_raw"))
             if raw_holding_value is None and shares is not None and close is not None:
                 raw_holding_value = round(float(shares) * float(close), 2)
-            raw_asset = _clean_float(metrics.get("raw_asset"))
             row_util = _clean_float(item.get("utilization_rate"))
-            if row_util is None and raw_holding_value is not None and raw_asset is not None and abs(float(raw_asset)) > 1e-12:
-                row_util = float(raw_holding_value) / float(raw_asset)
             row_effective_ratio = _clean_float(item.get("effective_position_ratio"))
             portfolio_raw_ratio = _clean_float(metrics.get("portfolio_raw_ratio"))
             portfolio_effective_ratio = _clean_float(metrics.get("portfolio_effective_ratio"))
+            if row_util is None:
+                row_util = portfolio_raw_ratio
+            if row_effective_ratio is None:
+                row_effective_ratio = portfolio_effective_ratio
             scale = 1.0
             if (
                 row_util is not None
@@ -1566,9 +1584,6 @@ def _build_broker_daily_holdings_payload(
                 holding_value = round(float(raw_holding_value) * float(scale), 2)
             if holding_value is None and close is None:
                 continue
-            asset = _clean_float(metrics.get("asset"))
-            if row_effective_ratio is None and holding_value is not None and asset is not None and abs(float(asset)) > 1e-12:
-                row_effective_ratio = float(holding_value) / float(asset)
             slot = item.get("slot")
             if not str(slot or "").strip():
                 slot_id = str(item.get("slot_id", "") or "").strip()

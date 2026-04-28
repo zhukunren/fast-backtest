@@ -219,13 +219,26 @@ def _resolve_segment_end(
     *,
     idx: int,
     last_allowed_idx: int,
+    sell_timing: str,
+    buy_timing: str = "next_open",
+    shift_t1_sell: bool = False,
+    allow_intraday: bool = False,
 ) -> tuple[int, bool]:
     sell_pos_arr = meta["sell_pos"]
     next_sell_ptr = int(np.searchsorted(sell_pos_arr, idx + 1, side="left"))
     if next_sell_ptr >= len(sell_pos_arr):
-        seg_end = last_allowed_idx
-        return seg_end, seg_end >= meta["last_idx"]
+        return last_allowed_idx, True
     natural_sell_idx = int(sell_pos_arr[next_sell_ptr])
+    if natural_sell_idx > last_allowed_idx:
+        return last_allowed_idx, True
+    if str(sell_timing).strip().lower() == "next_open" and natural_sell_idx < last_allowed_idx:
+        natural_sell_idx += 1
+    elif str(sell_timing).strip().lower() == "signal_close":
+        entry_idx = idx if str(buy_timing).strip().lower() == "signal_close" else idx + 1
+        if natural_sell_idx == entry_idx and (bool(shift_t1_sell) or (not bool(allow_intraday))):
+            shifted_idx = natural_sell_idx + 1
+            if shifted_idx <= last_allowed_idx:
+                return shifted_idx, True
     return min(natural_sell_idx, last_allowed_idx), False
 
 
@@ -320,6 +333,8 @@ def _append_segment_rows(
     if volume_arr is None:
         for pos in range(start, end + 1):
             dir_val = DIRECTION_SELL if (force_sell_at_end and pos == end) else dirs[pos]
+            if force_sell_at_end and pos != end and dir_val == DIRECTION_SELL:
+                dir_val = None
             append_row(
                 {
                     COL_TRADE_DATE: dates[pos],
@@ -335,6 +350,8 @@ def _append_segment_rows(
         return
     for pos in range(start, end + 1):
         dir_val = DIRECTION_SELL if (force_sell_at_end and pos == end) else dirs[pos]
+        if force_sell_at_end and pos != end and dir_val == DIRECTION_SELL:
+            dir_val = None
         append_row(
             {
                 COL_TRADE_DATE: dates[pos],
@@ -383,6 +400,8 @@ def _resolve_assignable_price_meta(
     load_price_df,
     get_price_meta,
 ) -> tuple[Dict[str, Any] | None, int | None, int | None, str | None]:
+    # 整只股票无行情/无可用日期时无法构造交易段，只能硬跳过；
+    # 单根执行 bar 的价格异常由 HardRuleConstraint.check_meta 决定是否软放行。
     try:
         price_df = load_price_df(code)
     except PriceDataError:
@@ -419,6 +438,7 @@ def _resolve_assignable_segment(
     *,
     date_np: np.datetime64,
     buy_timing: str,
+    sell_timing: str,
     allow_missing_stock_data: bool,
     cons_cfg,
     load_price_df,
@@ -447,6 +467,7 @@ def _resolve_assignable_segment(
         meta,
         idx=idx,
         last_allowed_idx=last_allowed_idx,
+        sell_timing=sell_timing,
     )
     if seg_end < idx:
         return None, None, None, False, "missing_price", None
@@ -541,6 +562,12 @@ def _build_price_meta(
     dates = price_df[COL_TRADE_DATE].to_numpy(copy=False)
     if not np.issubdtype(dates.dtype, np.datetime64):
         dates = pd.to_datetime(dates, errors="raise").to_numpy()
+    if np.isnat(dates).any():
+        raise DataValidationError(f"{code}: price_df.trade_date 存在 NaT，无法使用 searchsorted 构造价格索引。")
+    if len(dates) > 1 and not bool(np.all(dates[:-1] < dates[1:])):
+        raise DataValidationError(
+            f"{code}: price_df.trade_date 必须严格升序且唯一，无法使用 searchsorted 构造价格索引。"
+        )
     dirs = price_df[SIGNAL_COL_DIRECTION].to_numpy(copy=False)
     meta = {
         "dates": dates,
@@ -725,6 +752,7 @@ def build_trade_segments(
     if spec is None:
         raise DataValidationError("build_trade_segments 需要显式传入 spec（或提供包含 spec 的 ctx）。")
     buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() or "next_open"
+    sell_timing = str(getattr(execution_policy, "sell_timing", "")).strip().lower() or "signal_close"
     stock_df, trade_days, full_window_end_ts = _prepare_allocator_signal_runtime(
         signal_df,
         trade_days,
@@ -834,7 +862,16 @@ def build_trade_segments(
     append_empty_slot_row = _append_empty_slot_row
     finalize_slot_for_day = _finalize_slot_for_day
     prepare_day_slots_for_assignment = _prepare_day_slots_for_assignment
-    resolve_segment_end = _resolve_segment_end
+    def resolve_segment_end(meta, *, idx, last_allowed_idx, sell_timing):
+        return _resolve_segment_end(
+            meta,
+            idx=idx,
+            last_allowed_idx=last_allowed_idx,
+            sell_timing=sell_timing,
+            buy_timing=buy_timing,
+            shift_t1_sell=bool(getattr(execution_policy, "shift_t1_sell", False)),
+            allow_intraday=bool(getattr(execution_policy, "allow_intraday", False)),
+        )
     select_next_candidate_signal = _select_next_candidate_signal
     apply_assigned_candidate = _apply_assigned_candidate
     write_assigned_segment = _write_assigned_segment
@@ -890,6 +927,7 @@ def build_trade_segments(
                 code,
                 date_np=date_np,
                 buy_timing=buy_timing,
+                sell_timing=sell_timing,
                 allow_missing_stock_data=allow_missing_stock_data,
                 cons_cfg=cons,
                 load_price_df=load_price_df,
@@ -910,6 +948,8 @@ def build_trade_segments(
                 skip_missing_price += 1
                 continue
             if warn_reason == "missing_price":
+                # require_next_bar=0 时，仅对已定位到行情段但执行价异常的候选做软告警；
+                # 缺整只股票/缺交易日仍会在上面的 missing_price 分支硬跳过。
                 warn_missing_price += 1
 
             group_cap_relax_assign += apply_assigned_candidate(
@@ -993,6 +1033,8 @@ def build_trade_segments(
                     avail_by_day_idx=avail_by_day_idx,
                 )
 
+            # round_robin 按“存在信号且有多个可竞争槽位”的分配日推进；
+            # 无信号日不消耗轮转游标，避免空转影响下一次真实分配顺序。
             if slot_assignment_mode == "round_robin" and signals and len(slots_to_process) > 1:
                 round_robin_cursor = (round_robin_cursor + 1) % slot_count
             pbar.update(slot_count)

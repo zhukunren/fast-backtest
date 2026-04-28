@@ -34,6 +34,7 @@ def _cfg_without_costs():
     cfg = get_config()
     return replace(
         cfg,
+        performance=replace(cfg.performance, net_value_jit=False),
         transaction_cost=replace(
             cfg.transaction_cost,
             enable=False,
@@ -281,6 +282,67 @@ def test_build_trades_from_signals_accepts_explicit_flags_without_direction() ->
     assert pd.Timestamp(trades["卖出日"].iloc[0]) == pd.Timestamp(dates[2])
 
 
+def test_stop_loss_trade_builder_respects_non_intraday_sell_shift() -> None:
+    dates = pd.date_range("2024-01-01", periods=3, freq="D")
+    df = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "open": [10.0, 11.0, 12.0],
+            "close": [10.0, 11.0, 12.0],
+            "direction": ["buy", "sell", ""],
+        }
+    )
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+
+    trades = build_trades_from_signals(
+        df,
+        stock_code="TEST",
+        execution_policy=policy,
+        use_stop_loss=True,
+    )
+
+    assert len(trades) == 1
+    assert pd.Timestamp(trades["买入日"].iloc[0]) == pd.Timestamp(dates[1])
+    assert pd.Timestamp(trades["卖出日"].iloc[0]) == pd.Timestamp(dates[2])
+    assert np.isclose(float(trades["盈亏"].iloc[0]), 12.0 / 11.0 - 1.0, atol=1e-12, rtol=0.0)
+
+
+def test_terminal_signal_close_same_bar_exit_emits_sell_exec() -> None:
+    dates = pd.date_range("2024-01-01", periods=2, freq="D")
+    df = pd.DataFrame(
+        {
+            "trade_date": dates,
+            "open": [10.0, 11.0],
+            "close": [10.0, 12.0],
+            "direction": ["buy", "sell"],
+        }
+    )
+    policy = ExecutionPolicy(
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        shift_t1_sell=False,
+        allow_intraday=False,
+    )
+
+    trades = build_trades_from_signals(df, stock_code="TEST", execution_policy=policy)
+    nv = add_position_and_returns_close(df, execution_policy=policy, cfg=_cfg_without_costs())
+
+    expected_return = 12.0 / 11.0 - 1.0
+    assert len(trades) == 1
+    assert pd.Timestamp(trades["买入日"].iloc[0]) == pd.Timestamp(dates[-1])
+    assert pd.Timestamp(trades["卖出日"].iloc[0]) == pd.Timestamp(dates[-1])
+    assert int(nv["position"].iloc[-1]) == 0
+    assert np.isclose(float(nv["buy_price"].iloc[-1]), 11.0, atol=1e-12, rtol=0.0)
+    assert np.isclose(float(nv["sell_price"].iloc[-1]), 12.0, atol=1e-12, rtol=0.0)
+    assert np.isclose(float(nv["daily_return"].iloc[-1]), expected_return, atol=1e-12, rtol=0.0)
+    assert np.isclose(float(nv["trade_return"].iloc[-1]), expected_return, atol=1e-12, rtol=0.0)
+
+
 def main() -> int:
     try:
         test_t1_shift_and_close_sell()
@@ -291,6 +353,8 @@ def main() -> int:
         test_signal_close_entry_updates_equity_from_signal_day_position()
         test_resolve_trade_flags_from_frames_unifies_direction_and_explicit_flags()
         test_build_trades_from_signals_accepts_explicit_flags_without_direction()
+        test_stop_loss_trade_builder_respects_non_intraday_sell_shift()
+        test_terminal_signal_close_same_bar_exit_emits_sell_exec()
         print("[OK] execution semantics")
         return 0
     except AssertionError as e:

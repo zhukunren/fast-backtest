@@ -16,7 +16,7 @@ from core.constants import (
     FLOAT_TOLERANCE,
     SIGNAL_COL_DIRECTION,
 )
-from core.exceptions import ConfigurationError
+from core.exceptions import ConfigurationError, DataValidationError
 from core.logging import log_warn
 from core.reset_registry import register_reset_callback
 from core.returns_calculator import compute_positions_and_returns
@@ -82,11 +82,12 @@ def _get_close_return_jit():
         for i in range(n):
             e = entry_arr[i]
             x = exit_arr[i]
+            terminal_flat = (i == n - 1) and (prev_pos == 0) and e and x and (not allow_intraday)
 
             curr = prev_pos
             if prev_pos == 0 and e:
                 if x and (not allow_intraday):
-                    curr = 1
+                    curr = 0 if terminal_flat else 1
                 else:
                     curr = 0 if x else 1
             elif prev_pos == 1 and x:
@@ -98,7 +99,7 @@ def _get_close_return_jit():
             if allow_intraday:
                 sell_exec = ((prev_pos == 1) and x) or ((prev_pos == 0) and e and x)
             else:
-                sell_exec = (prev_pos == 1) and x
+                sell_exec = ((prev_pos == 1) and x) or terminal_flat
 
             if buy_exec:
                 buy_price[i] = open_arr[i]
@@ -141,11 +142,10 @@ def _stable_net_value(daily_returns: pd.Series | np.ndarray) -> np.ndarray:
 
 
 def _prepare_trade_frame(df: pd.DataFrame, *, date_col: str = COL_TRADE_DATE) -> pd.DataFrame:
-    out = df
+    out = df.copy()
     if date_col in out.columns:
         date_series = out[date_col]
         if not pd.api.types.is_datetime64_any_dtype(date_series):
-            out = df.copy()
             out[date_col] = pd.to_datetime(out[date_col], errors="raise").dt.normalize()
             date_series = out[date_col]
         if not date_series.is_monotonic_increasing:
@@ -181,6 +181,7 @@ def _build_entry_exit_from_direction(
     buy_timing: str,
     sell_timing: str,
     allow_intraday: bool,
+    shift_t1_sell: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, bool]:
     buy_timing = str(buy_timing).strip().lower() or "next_open"
     if buy_timing == "signal_close":
@@ -188,10 +189,17 @@ def _build_entry_exit_from_direction(
     else:
         entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool)
     if str(sell_timing).lower() == "next_open":
-        exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
+        exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool, copy=True)
         allow_intraday = False
     else:
-        exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool)
+        exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool, copy=True)
+        if bool(shift_t1_sell) or (not allow_intraday):
+            conflict_pos = np.flatnonzero(entry & exit_)
+            for pos in conflict_pos:
+                next_pos = int(pos) + 1
+                if next_pos < len(exit_):
+                    exit_[pos] = False
+                    exit_[next_pos] = True
     return entry, exit_, allow_intraday
 
 
@@ -413,6 +421,7 @@ def _simulate_cash_execution(
     shares = 0
     pending_sell = False
     pending_sell_price_type = "open" if str(sell_timing).lower() == "next_open" else "close"
+    active_stock_code: str | None = None
 
     shares_arr = np.zeros(n, dtype=int) if collect_arrays else None
     cash_arr = np.zeros(n, dtype="float64") if collect_arrays else None
@@ -449,6 +458,24 @@ def _simulate_cash_execution(
         max_position_value = max(equity_est * single_position_cap_ratio, 0.0)
         remaining_single_cap = max(max_position_value - invested, 0.0)
         return min(budget, remaining_single_cap)
+
+    def _resolve_buy_budget(*, cash_value: float, shares_value: int, close_price: float) -> float:
+        equity_est = cash_value + shares_value * close_price
+        target_total = equity_est * max_gross_exposure
+        invested = shares_value * close_price
+        remaining_target = max(target_total - invested, 0.0)
+        budget = min(cash_value * (1 - cash_buffer_pct), remaining_target)
+        return _cap_budget_for_single_position(
+            budget=budget,
+            equity_est=equity_est,
+            invested=invested,
+        )
+
+    def _lot_sized_buy_qty(*, budget: float, exec_price: float) -> int:
+        if budget <= 0 or exec_price <= 0:
+            return 0
+        qty = int(budget // exec_price)
+        return (qty // lot_size) * lot_size
 
     def _resolve_text(arr: np.ndarray | None, idx: int) -> str:
         if arr is None or idx < 0 or idx >= len(arr):
@@ -555,6 +582,24 @@ def _simulate_cash_execution(
         if shares <= 0 and pending_sell:
             pending_sell = False
             pending_sell_price_type = "open" if str(sell_timing).lower() == "next_open" else "close"
+        if shares <= 0:
+            active_stock_code = None
+        elif stock_code_arr is not None:
+            if not row_stock_code_val:
+                trade_date_text = _resolve_text(trade_date_arr, i)
+                raise DataValidationError(
+                    "slot cash executor detected missing stock_code while shares remain: "
+                    f"held={active_stock_code!r}, trade_date={trade_date_text!r}."
+                )
+            if active_stock_code and row_stock_code_val != active_stock_code:
+                trade_date_text = _resolve_text(trade_date_arr, i)
+                raise DataValidationError(
+                    "slot cash executor detected stock_code switch while a sell is pending or shares remain: "
+                    f"held={active_stock_code!r}, row={row_stock_code_val!r}, trade_date={trade_date_text!r}. "
+                    "This would price the existing position with another stock's bar."
+                )
+            if active_stock_code is None and row_stock_code_val:
+                active_stock_code = row_stock_code_val
 
         prev_pos = 1 if shares > 0 else 0
         e = entry[i]
@@ -588,21 +633,12 @@ def _simulate_cash_execution(
             buy_price_type = "close" if buy_timing == "signal_close" else "open"
             raw_buy_price = close_price if buy_timing == "signal_close" else open_price
             buy_exec_price = apply_slippage(raw_buy_price, "buy", tc.slippage_bps if cost_enabled else 0.0)
-            close_i = close_arr[i]
-            equity_est = cash + shares * close_i
-            target_total = equity_est * max_gross_exposure
-            invested = shares * close_i
-            remaining_target = max(target_total - invested, 0.0)
-            budget = min(cash * (1 - cash_buffer_pct), remaining_target)
-            budget = _cap_budget_for_single_position(
-                budget=budget,
-                equity_est=equity_est,
-                invested=invested,
+            budget = _resolve_buy_budget(
+                cash_value=cash,
+                shares_value=shares,
+                close_price=close_arr[i],
             )
-            requested_buy_qty = 0
-            if budget > 0 and buy_exec_price > 0:
-                requested_buy_qty = int(budget // buy_exec_price)
-                requested_buy_qty = (requested_buy_qty // lot_size) * lot_size
+            requested_buy_qty = _lot_sized_buy_qty(budget=budget, exec_price=buy_exec_price)
             if cons.enable_no_trade_day and is_no_trade_day(
                 open_price=open_price,
                 high_price=high_price,
@@ -659,22 +695,12 @@ def _simulate_cash_execution(
             if buy_timing == "signal_close":
                 open_price = close_arr[i]
                 exec_price = apply_slippage(open_price, "buy", tc.slippage_bps if cost_enabled else 0.0)
-            close_i = close_arr[i]
-            equity_est = cash + shares * close_i
-            target_total = equity_est * max_gross_exposure
-            invested = shares * close_i
-            remaining_target = max(target_total - invested, 0.0)
-            budget = min(cash * (1 - cash_buffer_pct), remaining_target)
-            budget = _cap_budget_for_single_position(
-                budget=budget,
-                equity_est=equity_est,
-                invested=invested,
+            budget = _resolve_buy_budget(
+                cash_value=cash,
+                shares_value=shares,
+                close_price=close_arr[i],
             )
-            if budget > 0 and exec_price > 0:
-                qty = int(budget // exec_price)
-                qty = (qty // lot_size) * lot_size
-            else:
-                qty = 0
+            qty = _lot_sized_buy_qty(budget=budget, exec_price=exec_price)
             requested_qty = int(max(qty, 0))
             if cons.enable_volume_limit and vol_arr is not None:
                 max_qty = max_trade_qty(
@@ -785,6 +811,8 @@ def _simulate_cash_execution(
                         shares_after=int(shares),
                         exec_price_type="close" if buy_timing == "signal_close" else "open",
                     )
+                    if shares_before <= 0:
+                        active_stock_code = row_stock_code_val
                     _append_order_event(
                         idx=i,
                         side="buy",
@@ -979,6 +1007,8 @@ def _simulate_cash_execution(
                 pending_sell_price_type = "open" if pending_sell else (
                     "open" if str(sell_timing).lower() == "next_open" else "close"
                 )
+                if shares <= 0:
+                    active_stock_code = None
                 if shares <= 0 and cycle_buy_cash > FLOAT_TOLERANCE:
                     if collect_arrays:
                         trade_return_arr[i] = cycle_sell_cash / cycle_buy_cash - 1.0
@@ -1006,6 +1036,7 @@ def _simulate_cash_execution(
         cash += notional - total_cost
         cycle_sell_cash += notional - total_cost
         shares = 0
+        active_stock_code = None
         _append_fill_event(
             idx=n - 1,
             side="sell",
@@ -1119,6 +1150,7 @@ def add_position_and_returns(
         buy_timing=buy_timing,
         sell_timing="next_open",
         allow_intraday=False,
+        shift_t1_sell=False,
     )
 
     open_arr = df["open"].to_numpy(dtype="float64", copy=False)
@@ -1375,6 +1407,7 @@ def add_position_and_returns_cash(
         buy_timing=buy_timing,
         sell_timing=str(getattr(policy, "sell_timing", "")),
         allow_intraday=allow_intraday,
+        shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
     )
 
     lot_size = max(int(cfg.portfolio.lot_size or DEFAULT_LOT_SIZE), 1)
@@ -1499,7 +1532,12 @@ def add_position_and_returns_cash(
     return df
 
 
-def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool = False) -> pd.DataFrame:
+def add_position_and_returns_close_jit(
+    df: pd.DataFrame,
+    *,
+    allow_intraday: bool = False,
+    shift_t1_sell: bool = False,
+) -> pd.DataFrame:
     """
     add_position_and_returns_close 的 numba 版本（需要 numba）。
     """
@@ -1516,6 +1554,7 @@ def add_position_and_returns_close_jit(df: pd.DataFrame, *, allow_intraday: bool
         buy_timing="next_open",
         sell_timing="signal_close",
         allow_intraday=allow_intraday,
+        shift_t1_sell=shift_t1_sell,
     )
     entry = entry.astype(np.bool_, copy=False)
     exit_ = exit_.astype(np.bool_, copy=False)
@@ -1576,7 +1615,11 @@ def add_position_and_returns_close_auto(
     out: pd.DataFrame | None = None
     if use_jit and buy_timing == "next_open":
         try:
-            out = add_position_and_returns_close_jit(df, allow_intraday=allow_intraday)
+            out = add_position_and_returns_close_jit(
+                df,
+                allow_intraday=allow_intraday,
+                shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
+            )
         except Exception as e:
             if not _NET_VALUE_JIT_WARNED:
                 log_warn(f"add_position_and_returns_close_jit 失败，已回退到纯 Python：{e}")
@@ -1641,6 +1684,7 @@ def add_position_and_returns_close(
         buy_timing=buy_timing,
         sell_timing=str(getattr(execution_policy, "sell_timing", "")),
         allow_intraday=allow_intraday,
+        shift_t1_sell=bool(getattr(execution_policy, "shift_t1_sell", False)),
     )
 
     open_arr = pd.to_numeric(df["open"], errors="raise").to_numpy(dtype="float64", copy=False)

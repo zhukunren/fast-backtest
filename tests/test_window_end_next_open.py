@@ -321,6 +321,107 @@ def test_slot_next_open_forces_final_exit():
         assert out.attrs["cost_summary"]["sell_cnt"] == 1
 
 
+def test_slot_next_open_sell_uses_following_open_from_allocator_segment():
+    with _with_env(engine="slot", sell_timing="next_open", tc_enable="0"):
+        strategy = AllocatorStrategy()
+        cfg = get_config()
+        spec = get_strategy_spec(module=strategy)
+        policy = get_execution_policy(cfg)
+        trade_days = pd.date_range("2025-02-25", periods=4, freq="D")
+        signal_df = pd.DataFrame(
+            {
+                "trade_date": [trade_days[0]],
+                "stock_code": ["AAA.SZ"],
+                "direction": ["buy"],
+                "score": [1.0],
+            }
+        )
+        price_frames = {
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": trade_days,
+                    "stock_code": ["AAA.SZ"] * 4,
+                    "open": [10.0, 20.0, 30.0, 40.0],
+                    "high": [10.0, 20.0, 30.0, 40.0],
+                    "low": [10.0, 20.0, 30.0, 40.0],
+                    "close": [10.0, 20.0, 30.0, 40.0],
+                    "volume": [1000.0, 1000.0, 1000.0, 1000.0],
+                    "direction": ["buy", "", "sell", ""],
+                }
+            )
+        }
+
+        allocation = build_trade_segments(
+            price_frames=price_frames,
+            signal_df=signal_df,
+            trade_days=list(trade_days),
+            trade_func=lambda df: df,
+            execution_policy=policy,
+            cfg=cfg,
+            spec=spec,
+        )
+        out = add_position_and_returns_cash(
+            allocation.trading_dfs["df_1_1"],
+            initial_capital=1000.0,
+            execution_policy=policy,
+            cfg=cfg,
+        )
+
+        assert pd.to_datetime(allocation.trading_dfs["df_1_1"]["trade_date"]).tolist() == list(trade_days)
+        assert float(out["sell_price"].dropna().iloc[-1]) == 40.0
+        assert int(out["shares"].iloc[-1]) == 0
+
+
+def test_allocator_forces_signal_close_exit_at_window_end_with_later_prices():
+    with _with_env(engine="legacy", sell_timing="signal_close", tc_enable="0"):
+        strategy = AllocatorStrategy()
+        cfg = get_config()
+        spec = get_strategy_spec(module=strategy)
+        policy = get_execution_policy(cfg)
+        trade_days = pd.to_datetime(["2025-02-25", "2025-02-26"])
+        signal_df = pd.DataFrame(
+            {
+                "trade_date": [trade_days[0]],
+                "stock_code": ["AAA.SZ"],
+                "direction": ["buy"],
+                "score": [1.0],
+            }
+        )
+        price_frames = {
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2025-02-25", "2025-02-26", "2025-02-27"]),
+                    "stock_code": ["AAA.SZ"] * 3,
+                    "open": [10.0, 11.0, 12.0],
+                    "high": [10.0, 12.0, 13.0],
+                    "low": [10.0, 10.5, 11.5],
+                    "close": [10.0, 12.0, 13.0],
+                    "volume": [1000.0, 1000.0, 1000.0],
+                    "direction": ["buy", "", ""],
+                }
+            )
+        }
+
+        allocation = build_trade_segments(
+            price_frames=price_frames,
+            signal_df=signal_df,
+            trade_days=list(trade_days),
+            trade_func=lambda df: df,
+            execution_policy=policy,
+            cfg=cfg,
+            spec=spec,
+        )
+        df_out = allocation.trading_dfs["df_1_1"]
+        out = add_position_and_returns_close_auto(df_out, execution_policy=policy, cfg=cfg)
+
+        assert pd.to_datetime(df_out["trade_date"]).tolist() == list(trade_days)
+        assert df_out["direction"].tolist() == ["buy", "sell"]
+        assert int(out["position"].iloc[-1]) == 0
+        assert float(out["buy_price"].iloc[-1]) == 11.0
+        assert float(out["sell_price"].iloc[-1]) == 12.0
+        assert abs(float(out["trade_return"].iloc[-1]) - (12.0 / 11.0 - 1.0)) < 1e-12
+
+
 def test_broker_filters_window_end_signals_and_returns_flat_curve():
     with _with_env(engine="broker"):
         price_frames: dict[str, pd.DataFrame] = {}
