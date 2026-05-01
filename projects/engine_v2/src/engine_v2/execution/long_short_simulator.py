@@ -88,29 +88,16 @@ class LongShortNextOpenExecutionPolicy(
                 "LongShortNextOpenExecutionPolicy only supports execution_timing=NEXT_OPEN."
             )
 
+        simulation_inputs = self._prepare_simulation_inputs(orders=orders)
         fills: list[Fill] = []
-        events: list[OrderEvent] = []
-        rejections = []
-        prepared_orders = self._prepare_orders_for_execution(orders=orders)
-        selected_interactions = self._select_order_interactions(orders=prepared_orders)
-        order_by_id = {order.order_id: order for order in prepared_orders}
-        control_actions = selected_interactions.control_actions
-        modify_actions_by_target = selected_interactions.modify_actions_by_target
-        events.extend(
-            self._build_modify_ack_events(
-                orders=prepared_orders,
-                modify_actions_by_target=modify_actions_by_target,
-            )
-        )
-        rejections.extend(selected_interactions.control_rejections)
-        executable_orders = tuple(
-            order
-            for order in prepared_orders
-            if self._is_executable_order(
-                order=order,
-                executable_order_ids=selected_interactions.executable_order_ids,
-            )
-        )
+        events = list(simulation_inputs.initial_events)
+        rejections = list(simulation_inputs.initial_rejections)
+        prepared_orders = simulation_inputs.prepared_orders
+        selected_interactions = simulation_inputs.selected_interactions
+        order_by_id = simulation_inputs.order_by_id
+        control_actions = simulation_inputs.control_actions
+        modify_actions_by_target = simulation_inputs.modify_actions_by_target
+        executable_orders = simulation_inputs.executable_orders
         free_cash = float(run_spec.initial_cash)
         held_short_proceeds = 0.0
         pending_proceeds: tuple[PendingCashBucket, ...] = ()
@@ -141,41 +128,26 @@ class LongShortNextOpenExecutionPolicy(
         )
         remaining_liquidity_by_bar: dict[tuple[str, str, str], float] = {}
         remaining_borrow_by_bar: dict[tuple[str, str], float] = {}
-        active_execution_date: str | None = None
-        remaining_quantity_by_order = {order.order_id: float(order.quantity) for order in executable_orders}
-        filled_quantity_by_order_id = {order.order_id: 0.0 for order in executable_orders}
-        last_modify_action_by_order: dict[str, str] = {}
+        runtime_state = self._initialize_attempt_runtime_state(executable_orders=executable_orders)
 
         for attempt in self._resolve_order_attempts(
             orders=prepared_orders,
             market_data=market_data,
             selected_interactions=selected_interactions,
         ):
-            original_order = attempt.order
-            control_action = control_actions.get(original_order.order_id)
-            active_modify_action_order_id = (
-                str(original_order.metadata.get("active_modify_action_order_id"))
-                if original_order.metadata and original_order.metadata.get("active_modify_action_order_id") is not None
-                else None
+            prepared_attempt = self._prepare_execution_attempt(
+                attempt=attempt,
+                control_actions=control_actions,
+                runtime_state=runtime_state,
             )
-            if active_modify_action_order_id is not None:
-                if last_modify_action_by_order.get(original_order.order_id) != active_modify_action_order_id:
-                    remaining_quantity_by_order[original_order.order_id] = self._lineage_remaining_quantity(
-                        order=original_order,
-                        filled_quantity_by_order_id=filled_quantity_by_order_id,
-                    )
-                    last_modify_action_by_order[original_order.order_id] = active_modify_action_order_id
-            lineage_filled_quantity_before = self._lineage_filled_quantity_total(
-                order=original_order,
-                filled_quantity_by_order_id=filled_quantity_by_order_id,
-            )
-            remaining_quantity = min(
-                float(remaining_quantity_by_order.get(original_order.order_id, original_order.quantity)),
-                max(0.0, float(original_order.quantity - lineage_filled_quantity_before)),
-            )
-            if remaining_quantity <= 0:
+            if prepared_attempt is None:
                 continue
-            order = self._build_attempt_order(order=original_order, quantity=remaining_quantity)
+            original_order = prepared_attempt.original_order
+            order = prepared_attempt.order
+            control_action = prepared_attempt.control_action
+            lineage_filled_quantity_before = prepared_attempt.lineage_filled_quantity_before
+            remaining_quantity = prepared_attempt.remaining_quantity
+            attempt_metadata = prepared_attempt.attempt_metadata
             if original_order.side not in {
                 ExecutionSide.BUY,
                 ExecutionSide.SELL,
@@ -185,16 +157,8 @@ class LongShortNextOpenExecutionPolicy(
                 raise InvalidEngineRequestError(
                     "LongShortNextOpenExecutionPolicy only supports BUY/SELL/SHORT_SELL/BUY_TO_COVER orders."
                 )
-            attempt_metadata = self._build_order_attempt_metadata(
-                order=original_order,
-                attempt=attempt,
-                attempt_quantity=remaining_quantity,
-            )
-            attempt_metadata["lineage_requested_quantity"] = float(original_order.quantity)
-            attempt_metadata["lineage_filled_quantity_before"] = float(lineage_filled_quantity_before)
-            attempt_metadata["lineage_remaining_quantity_before"] = float(remaining_quantity)
 
-            if attempt.execution_date is not None and attempt.execution_date != active_execution_date:
+            if attempt.execution_date is not None and attempt.execution_date != runtime_state.active_execution_date:
                 (
                     free_cash,
                     pending_proceeds,
@@ -208,14 +172,14 @@ class LongShortNextOpenExecutionPolicy(
                     margin_loan=margin_loan,
                     max_margin_loan=max_margin_loan,
                     open_short_lots=open_short_lots,
-                    from_date=active_execution_date,
+                    from_date=runtime_state.active_execution_date,
                     to_date=attempt.execution_date,
                     trade_dates=calendar_trade_dates,
                     market_data=market_data,
                     margin_interest_daily_rate=margin_interest_daily_rate,
                     short_borrow_daily_rate=short_borrow_daily_rate,
                 )
-                active_execution_date = attempt.execution_date
+                runtime_state.active_execution_date = attempt.execution_date
                 (
                     free_cash,
                     held_short_proceeds,
@@ -289,7 +253,7 @@ class LongShortNextOpenExecutionPolicy(
                         metadata=attempt_metadata,
                     )
                 )
-                remaining_quantity_by_order[original_order.order_id] = 0.0
+                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
 
             liquidity_key = self._liquidity_key(
@@ -340,7 +304,7 @@ class LongShortNextOpenExecutionPolicy(
                             metadata=limit_metadata,
                         )
                     )
-                remaining_quantity_by_order[original_order.order_id] = 0.0
+                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
 
             rejection_reason = self.tradability_guard.rejection_reason(side=order.side, bar=next_bar)
@@ -369,7 +333,7 @@ class LongShortNextOpenExecutionPolicy(
                             metadata=rejection_metadata,
                         )
                     )
-                remaining_quantity_by_order[original_order.order_id] = 0.0
+                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
 
             total_cash_before = float(free_cash + held_short_proceeds)
@@ -554,7 +518,7 @@ class LongShortNextOpenExecutionPolicy(
                         metadata=fok_metadata,
                     )
                 )
-                remaining_quantity_by_order[original_order.order_id] = 0.0
+                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
             if fill_quantity <= 0:
                 zero_fill_rejection = self._zero_fill_rejection(
@@ -596,7 +560,7 @@ class LongShortNextOpenExecutionPolicy(
                     )
                 else:
                     rejections.append(zero_fill_rejection)
-                remaining_quantity_by_order[original_order.order_id] = 0.0
+                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
 
             priced_execution = self._price_execution_from_depth(
@@ -665,12 +629,12 @@ class LongShortNextOpenExecutionPolicy(
                 fill_metadata["borrow_rate_tier_allocations"] = borrow_rate_tier_allocations
                 fill_metadata["short_borrow_daily_rate"] = float(short_borrow_daily_rate)
                 fill_metadata["short_borrow_daily_rate_effective"] = float(short_borrow_daily_rate_effective)
-            filled_quantity_by_order_id[original_order.order_id] = float(
-                filled_quantity_by_order_id.get(original_order.order_id, 0.0) + fill_quantity
+            runtime_state.filled_quantity_by_order_id[original_order.order_id] = float(
+                runtime_state.filled_quantity_by_order_id.get(original_order.order_id, 0.0) + fill_quantity
             )
             lineage_filled_quantity_after = self._lineage_filled_quantity_total(
                 order=original_order,
-                filled_quantity_by_order_id=filled_quantity_by_order_id,
+                filled_quantity_by_order_id=runtime_state.filled_quantity_by_order_id,
             )
             lineage_remaining_quantity_after = max(0.0, float(original_order.quantity - lineage_filled_quantity_after))
             fill_metadata["lineage_filled_quantity_after"] = float(lineage_filled_quantity_after)
@@ -804,7 +768,7 @@ class LongShortNextOpenExecutionPolicy(
                 )
             )
             remaining_quantity_after = float(lineage_remaining_quantity_after)
-            remaining_quantity_by_order[original_order.order_id] = remaining_quantity_after
+            runtime_state.remaining_quantity_by_order[original_order.order_id] = remaining_quantity_after
             if remaining_quantity_after > 1e-9:
                 if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
                     continue
@@ -853,12 +817,16 @@ class LongShortNextOpenExecutionPolicy(
                             maintenance_target_excess=maintenance_target_excess_before,
                         )
                     )
-                remaining_quantity_by_order[original_order.order_id] = 0.0
+                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
 
-        if active_execution_date is not None and run_trade_dates and active_execution_date in run_trade_dates:
+        if (
+            runtime_state.active_execution_date is not None
+            and run_trade_dates
+            and runtime_state.active_execution_date in run_trade_dates
+        ):
             for trade_date in _trade_dates_after(
                 trade_dates=run_trade_dates,
-                start_date=active_execution_date,
+                start_date=runtime_state.active_execution_date,
                 end_date=run_trade_dates[-1],
             ):
                 (
@@ -874,14 +842,14 @@ class LongShortNextOpenExecutionPolicy(
                     margin_loan=margin_loan,
                     max_margin_loan=max_margin_loan,
                     open_short_lots=open_short_lots,
-                    from_date=active_execution_date,
+                    from_date=runtime_state.active_execution_date,
                     to_date=trade_date,
                     trade_dates=calendar_trade_dates,
                     market_data=market_data,
                     margin_interest_daily_rate=margin_interest_daily_rate,
                     short_borrow_daily_rate=short_borrow_daily_rate,
                 )
-                active_execution_date = trade_date
+                runtime_state.active_execution_date = trade_date
                 (
                     free_cash,
                     held_short_proceeds,
@@ -943,44 +911,15 @@ class LongShortNextOpenExecutionPolicy(
                 )
                 fills.extend(forced_liquidation_fills)
                 rejections.extend(forced_liquidation_rejections)
-
-        for order in sorted(executable_orders, key=self._order_sort_key):
-            action = control_actions.get(order.order_id)
-            if action is None or not self._supports_pending_control(order=order):
-                continue
-            current_order = self._effective_order_for_control_action(
-                order=order,
-                action=action,
-                modify_actions=modify_actions_by_target.get(order.order_id, ()),
-            )
-            remaining_quantity = min(
-                float(remaining_quantity_by_order.get(order.order_id, current_order.quantity)),
-                self._lineage_remaining_quantity(
-                    order=current_order,
-                    filled_quantity_by_order_id=filled_quantity_by_order_id,
-                ),
-            )
-            if remaining_quantity <= 1e-9:
-                continue
-            action_order = order_by_id.get(action.action_order_id)
-            rejections.append(
-                self._build_control_terminal_rejection(
-                    order=current_order,
-                    action=action,
-                    action_order=action_order,
-                    remaining_quantity=remaining_quantity,
-                )
-            )
-            if action_order is not None:
-                events.append(
-                    self._build_control_ack_event(
-                        action=action,
-                        action_order=action_order,
-                        target_order=current_order,
-                        remaining_quantity=remaining_quantity,
-                    )
-                )
-            remaining_quantity_by_order[order.order_id] = 0.0
+        self._finalize_pending_control_actions(
+            executable_orders=executable_orders,
+            control_actions=control_actions,
+            modify_actions_by_target=modify_actions_by_target,
+            runtime_state=runtime_state,
+            order_by_id=order_by_id,
+            events=events,
+            rejections=rejections,
+        )
         return ExecutionResult(
             fills=tuple(fills),
             events=tuple(sorted(events, key=self._order_event_sort_key)),
