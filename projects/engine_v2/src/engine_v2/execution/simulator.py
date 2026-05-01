@@ -59,6 +59,7 @@ from .cash_margin_closeout import (
     _trade_dates_after,
 )
 from .orderbook_liquidity import LongOnlyOrderbookLiquidityMixin
+from .fill_rejections import LongOnlyFillRejectionMixin
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,7 @@ class _ResolvedOrderAttempt:
 
 @dataclass(slots=True)
 class LongOnlyNextOpenExecutionPolicy(
+    LongOnlyFillRejectionMixin,
     LongOnlyCashMarginCloseoutMixin,
     LongOnlyOrderbookLiquidityMixin,
     LongOnlyOrderControlMixin,
@@ -1299,135 +1301,6 @@ class LongOnlyNextOpenExecutionPolicy(
             return 0.0
         lots = int(float(quantity) // self.lot_size)
         return float(lots * self.lot_size)
-
-    def _zero_fill_rejection(
-        self,
-        *,
-        order: Order,
-        next_bar: dict[str, object],
-        max_liquidity_qty: float,
-        max_cash_qty: float,
-        max_position_qty: float,
-        settled_cash: float,
-        pending_proceeds: float,
-        intraday_credit_used: float,
-        intraday_credit_headroom: float,
-        margin_loan: float,
-        margin_headroom: float,
-        buying_power: float,
-        maintenance_requirement: float,
-        maintenance_excess: float,
-        maintenance_target_excess: float,
-        max_maintenance_qty: float,
-        house_maintenance_margin_buffer_ratio: float,
-    ):
-        common_metadata = self._build_order_attempt_metadata(
-            order=order,
-            attempt=_ResolvedOrderAttempt(
-                order=order,
-                next_bar=next_bar,
-                execution_date=str(next_bar["trade_date"]),
-            ),
-            attempt_quantity=float(order.quantity),
-        )
-        common_metadata["next_bar_trade_date"] = str(next_bar["trade_date"])
-        if order.side is ExecutionSide.SELL and max_position_qty <= 0:
-            return build_execution_rejection(
-                order=order,
-                reason_code="no_position",
-                message="Sell order had no executable long position.",
-                metadata=common_metadata,
-            )
-        if max_liquidity_qty <= 0:
-            return build_execution_rejection(
-                order=order,
-                reason_code="insufficient_liquidity",
-                message="Next bar liquidity could not satisfy the minimum lot.",
-                metadata=common_metadata,
-            )
-        if order.side is ExecutionSide.BUY and max_maintenance_qty <= 0:
-            return build_execution_rejection(
-                order=order,
-                reason_code="insufficient_maintenance_margin",
-                message="Order would breach the configured maintenance margin requirement.",
-                metadata={
-                    **common_metadata,
-                    "maintenance_margin_requirement": maintenance_requirement,
-                    "maintenance_margin_excess": maintenance_excess,
-                    "maintenance_margin_target_excess": maintenance_target_excess,
-                    "house_maintenance_margin_buffer_ratio": house_maintenance_margin_buffer_ratio,
-                },
-            )
-        return build_execution_rejection(
-            order=order,
-            reason_code="insufficient_cash",
-            message="Buying power could not fund the minimum executable lot.",
-            metadata={
-                **common_metadata,
-                "available_cash": settled_cash,
-                "settled_cash": settled_cash,
-                "pending_proceeds": pending_proceeds,
-                "intraday_credit_used": intraday_credit_used,
-                "intraday_credit_headroom": intraday_credit_headroom,
-                "margin_loan": margin_loan,
-                "margin_headroom": margin_headroom,
-                "buying_power": buying_power,
-                "maintenance_margin_requirement": maintenance_requirement,
-                "maintenance_margin_excess": maintenance_excess,
-                "maintenance_margin_target_excess": maintenance_target_excess,
-                "house_maintenance_margin_buffer_ratio": house_maintenance_margin_buffer_ratio,
-            },
-        )
-
-    def _partial_fill_rejection(
-        self,
-        *,
-        order: Order,
-        next_bar: dict[str, object],
-        filled_quantity: float,
-        max_liquidity_qty: float,
-        max_cash_qty: float,
-        max_position_qty: float,
-        max_maintenance_qty: float,
-        house_maintenance_margin_buffer_ratio: float,
-        maintenance_target_excess: float,
-    ):
-        if order.side is ExecutionSide.SELL and max_position_qty < float(order.quantity):
-            reason_code = "partial_fill_position_limit"
-            message = "Sell order exceeded available long position; remainder was rejected."
-        elif max_liquidity_qty < float(order.quantity) and max_liquidity_qty <= max_cash_qty:
-            reason_code = "partial_fill_volume_cap"
-            message = "Order was partially filled due to next bar liquidity cap."
-        elif order.side is ExecutionSide.BUY and max_maintenance_qty < float(order.quantity) and max_maintenance_qty <= max_cash_qty:
-            reason_code = "partial_fill_maintenance_margin"
-            message = "Order was partially filled due to the maintenance margin requirement."
-        else:
-            reason_code = "partial_fill_cash_limit"
-            message = "Order was partially filled because buying power could not fund the full quantity."
-
-        return build_execution_rejection(
-            order=order,
-            reason_code=reason_code,
-            message=message,
-            metadata={
-                **self._build_order_attempt_metadata(
-                    order=order,
-                    attempt=_ResolvedOrderAttempt(
-                        order=order,
-                        next_bar=next_bar,
-                        execution_date=str(next_bar["trade_date"]),
-                    ),
-                    attempt_quantity=float(order.quantity),
-                ),
-                "next_bar_trade_date": str(next_bar["trade_date"]),
-                "filled_quantity": float(filled_quantity),
-                "unfilled_quantity": float(order.quantity - filled_quantity),
-                "maintenance_margin_target_excess": maintenance_target_excess,
-                "house_maintenance_margin_buffer_ratio": house_maintenance_margin_buffer_ratio,
-            },
-        )
-
-
 
 __all__ = ["LongOnlyNextOpenExecutionPolicy"]
 
