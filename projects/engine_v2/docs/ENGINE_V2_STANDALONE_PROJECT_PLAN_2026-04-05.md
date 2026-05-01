@@ -1,6 +1,6 @@
 # Engine V2 独立项目实施计划
 
-**文档状态**: active draft  
+**文档状态**: historical draft
 **创建日期**: 2026-04-05  
 **当前目标**: 在仓库内以完全独立子项目方式孵化 V2 回测内核  
 **项目根目录**: `projects/engine_v2/`

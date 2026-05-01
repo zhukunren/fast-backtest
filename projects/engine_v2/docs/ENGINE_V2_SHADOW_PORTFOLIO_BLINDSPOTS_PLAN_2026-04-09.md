@@ -1,6 +1,6 @@
 # Engine V2 shadow portfolio blind-spot follow-up 实施文档
 
-**文档状态**: active
+**文档状态**: completed
 **创建日期**: 2026-04-09
 **当前状态**: completed
 **主线主题**: add two more minimal portfolio-level fixed shadow slices so same-day proceeds is no longer the only portfolio blind spot with written replace-gate evidence

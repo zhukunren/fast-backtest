@@ -1,6 +1,6 @@
 # Engine V2 破坏性替换方案（详细清单）
 
-**文档状态**: Draft  
+**文档状态**: historical draft
 **创建日期**: 2026-04-05  
 **定位**: 面向高收益破坏性重构的目标方案  
 **是否为当前生效计划**: 否。当前生效计划仍是 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`

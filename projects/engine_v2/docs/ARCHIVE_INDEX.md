@@ -1,42 +1,28 @@
 # Engine V2 historical docs index
 
 **文档状态**: active index
-**更新日期**: 2026-04-27
+**更新日期**: 2026-05-01
 
 本文件用于清理 `docs/README.md` 的历史流水账入口。历史计划文档保留为审计链路，不再代表当前 V2 状态；当前事实以 `ENGINE_V2_CURRENT_STATUS_2026-04-25.md`、manifest contract 与测试断言为准。
 
 ## Active / current entrypoints
 
-- `README.md` - V2 docs 简短入口。
+- `README.md` - repo-level V2 简短入口。
+- `docs/README.md` - compact current-docs index。
 - `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 gate、surface、技术债判断。
 - `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 主线推进规则。
-- `ENGINE_V2_GATE_PRODUCTION_EVIDENCE_SPLIT_PLAN_2026-04-27.md` - 已完成 debt-stop 主线：gate production evidence 拆分；production rollout evidence 迁入独立 helper，gate assessment 保持三层主流程。
-- `ENGINE_V2_RUNTIME_PRODUCTION_DESCRIPTOR_SPLIT_PLAN_2026-04-27.md` - 已完成 debt-stop 主线：runtime production descriptor 拆分；production descriptor 迁入独立模块，runtime adapter 入口保持兼容。
-- `ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-04-27.md` - 已完成有限孵化主线：production calendar / corporate action implementation execution approval descriptor；approval 仍 `not_approved`。
-- `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-04-27.md` - 已完成有限孵化主线：production IO implementation execution approval descriptor；approval 仍 `not_approved`。
-- `ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-27.md` - 已完成有限孵化主线：production rollout observability implementation plan descriptor；execution 仍 `not_executed`。
-- `ENGINE_V2_PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production broker rule profile implementation plan descriptor；execution 仍 `not_executed`。
-- `ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production calendar / corporate action implementation plan descriptor；execution 仍 `not_executed`。
-- `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production IO implementation plan descriptor；execution 仍 `not_executed`。
-- `ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production rollout observability descriptor；pipeline 仍未实现。
-- `ENGINE_V2_PRODUCTION_BROKER_RULE_PROFILE_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production broker rule profile descriptor；provider binding 仍未实现。
-- `ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production calendar / corporate action adapter descriptor；provider binding 仍未实现。
-- `ENGINE_V2_PRODUCTION_IO_ADAPTER_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production IO adapter descriptor；production IO 仍未实现。
-- `ENGINE_V2_PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_PLAN_2026-04-26.md` - 已完成有限孵化主线：production runtime implementation boundary 与 consumer ownership descriptor；rollout 仍关闭。
-- `ENGINE_V2_PRODUCTION_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：production runtime surface contract descriptor；rollout 仍关闭。
-- `ENGINE_V2_INTERNAL_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` - 已完成有限孵化主线：内部 runtime surface contract descriptor 与 rollout guardrail。
-- `ENGINE_V2_SHADOW_BRIDGE_DIFF_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop round 5：V1 bridge / diff builder 拆分。
-- `ENGINE_V2_SHADOW_RUNNER_ARTIFACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop round 4：shadow runner / artifact surface 拆分。
-- `ENGINE_V2_SHADOW_REGISTRY_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop round 3：shadow case registry 拆分。
-- `ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop round 2：shadow contract / selector 拆分。
-- `ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md` - 已完成 debt-stop round 1：CLI adapter gate-assessment 拆分。
-- `ENGINE_V2_STATUS_CLEANUP_TECH_DEBT_PLAN_2026-04-25.md` - 已完成维护计划。
-- `ENGINE_V2_ADAPTER_GATE_LEDGER_CASH_ACCEPTANCE_PLAN_2026-04-25.md` - 最新已完成 gate 主线。
-- `ENGINE_V2_NON_FIXED_RUNTIME_ADAPTER_CONTRACT_PLAN_2026-04-25.md` - 上一轮 runtime adapter contract 主线。
+- `ENGINE_V2_DOCS_ACTIVE_ARCHIVE_STATUS_PLAN_2026-05-01.md` - docs active/archive 状态收口规则与本轮执行记录。
+- `ENGINE_V2_EXECUTION_FILL_REJECTION_SPLIT_PLAN_2026-05-01.md` - 最近一轮已完成 debt-stop 主线。
+
+## Active status rule
+
+- 只有当前入口文档允许保留 `active*` 状态。
+- 历史计划 / 审计 / 基线文档必须使用 non-active 状态，例如 `completed`、`historical planning note`、`historical assessment`、`historical draft`、`historical baseline audit`。
+- 不要从任何 non-current doc 的状态字段反推当前 gate；当前 gate 一律以 `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` 为准。
 
 ## Historical audit docs
 
-不要从下面列表推断当前 gate；这些文档用于追溯每轮决策与验证。若未来需要物理移动到 `docs/archive/`，必须同步修正交叉引用并跑文档回归。
+不要从下面列表推断当前 gate；这些文档用于追溯每轮决策与验证，状态字段也已按 historical/completed 语义收口。若未来需要物理移动到 `docs/archive/`，必须同步修正交叉引用并跑文档回归。
 
 - `ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md` (6.4 KB)
 - `ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` (6.9 KB)

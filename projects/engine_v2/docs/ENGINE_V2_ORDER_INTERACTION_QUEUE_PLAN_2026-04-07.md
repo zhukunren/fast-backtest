@@ -1,6 +1,6 @@
 # Engine V2 Order Interaction / Queue 主线实施文档
 
-**文档状态**: active
+**文档状态**: completed
 **创建日期**: 2026-04-07
 **当前状态**: completed
 **主线主题**: active-leaf control semantics / stale lineage target rejection-by-ignore / richer queue interaction

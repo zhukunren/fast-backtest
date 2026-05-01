@@ -1,6 +1,6 @@
 # Engine V2 shadow replace-gate 阶段判断
 
-**文档状态**: active
+**文档状态**: historical assessment
 **创建日期**: 2026-04-08
 **判断对象**: `projects/engine_v2/` 当前 fixed shadow suite（截至 117-case 阶段）
 **结论级别**: stage assessment / not a rollout approval

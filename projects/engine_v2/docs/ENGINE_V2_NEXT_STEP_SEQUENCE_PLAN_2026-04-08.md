@@ -1,6 +1,6 @@
 # Engine V2 下一步推进顺序计划
 
-**文档状态**: active planning note
+**文档状态**: historical planning note
 **创建日期**: 2026-04-08
 **适用范围**: `projects/engine_v2/` 独立子项目
 **用途**: 统一记录 priority provenance 主线完成后的下一步推荐顺序

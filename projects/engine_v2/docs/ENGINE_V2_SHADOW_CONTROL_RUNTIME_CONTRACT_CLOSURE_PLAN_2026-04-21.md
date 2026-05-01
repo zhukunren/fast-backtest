@@ -1,6 +1,6 @@
 # Engine V2 Shadow Control-Runtime Contract Closure Plan
 
-**文档状态**: active
+**文档状态**: completed
 **创建日期**: 2026-04-21
 **适用范围**: `projects/engine_v2/`
 **关联阶段**: `Phase 3` supporting line（fixed shadow replace-gate evidence 扩充）

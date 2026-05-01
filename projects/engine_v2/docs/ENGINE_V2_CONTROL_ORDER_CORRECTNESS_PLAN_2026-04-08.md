@@ -1,6 +1,6 @@
 # Engine V2 Phase 0 Control-Order Correctness Hardening 实施文档
 
-**文档状态**: active
+**文档状态**: completed
 **创建日期**: 2026-04-08
 **当前状态**: completed
 **主线主题**: invalid / incompatible control target rejection hardening while preserving stale-lineage ignore semantics

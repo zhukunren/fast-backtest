@@ -1,6 +1,6 @@
 # Engine V2 Priority Provenance / Multi-Leaf Queue 主线实施文档
 
-**文档状态**: active
+**文档状态**: completed
 **创建日期**: 2026-04-08
 **当前状态**: completed
 **主线主题**: replacement lineage priority provenance / multi-leaf queue priority freeze / broker-report exposure

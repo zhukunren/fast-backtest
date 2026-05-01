@@ -1,6 +1,6 @@
 # Engine V2 shadow control-order blind spot 实施计划
 
-**文档状态**: active
+**文档状态**: completed
 **创建日期**: 2026-04-09
 **当前状态**: completed
 **适用范围**: `projects/engine_v2/` 独立子项目

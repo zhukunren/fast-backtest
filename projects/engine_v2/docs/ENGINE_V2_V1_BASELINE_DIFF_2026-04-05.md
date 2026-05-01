@@ -1,6 +1,6 @@
 # Engine V2 / V1 基线对照与差异归因
 
-**文档状态**: active  
+**文档状态**: historical baseline audit
 **创建日期**: 2026-04-05  
 **目标**: 为 `projects/engine_v2/` 选择可复现 baseline cases，明确哪些行为应与 V1 保持语义对齐，哪些行为属于 V2 的有意升级。
 

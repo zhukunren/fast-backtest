@@ -1,6 +1,6 @@
 # Engine V2 shadow execution guardrails follow-up 实施文档
 
-**文档状态**: active
+**文档状态**: completed
 **创建日期**: 2026-04-09
 **当前状态**: completed
 **主线主题**: after the 14-case suite closes the biggest portfolio blind spots, add two minimal execution-guardrail parity slices so shared bar liquidity queue and sell-side position-limit partial fill also have fixed shadow evidence

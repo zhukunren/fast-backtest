@@ -1,6 +1,6 @@
 # Engine V2 Shadow Legacy Trade-Function Exact-Order Orderbook Price-Path Plan
 
-**文档状态**: active
+**文档状态**: historical runtime plan
 **创建日期**: 2026-04-20
 **适用范围**: `projects/engine_v2/`
 **关联阶段**: `Phase 3` supporting line（fixed shadow replace-gate evidence 扩充）
