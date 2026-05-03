@@ -36,6 +36,13 @@ from .attempt_decisions import (
 )
 from .fill_state_transitions import apply_long_only_fill_transition
 from .run_end_orchestration import finalize_long_only_run_end
+from .terminal_rejections import (
+    prepare_next_bar_attempt_context,
+    reject_long_only_non_fill_attempt,
+    reject_long_only_unfilled_residual,
+    reject_missing_next_bar_attempt,
+    reject_preflight_attempt,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,97 +244,37 @@ class LongOnlyNextOpenExecutionPolicy(
                 rejections.extend(forced_liquidation_rejections)
 
             next_bar = attempt.next_bar
-            if next_bar is None:
-                rejections.append(
-                    self._build_attempt_rejection(
-                        order=order,
-                        attempt=attempt,
-                        reason_code="no_next_bar",
-                        message="No tradable next bar was available after the signal date.",
-                        metadata=attempt_metadata,
-                    )
-                )
-                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
-                continue
-
-            liquidity_key = self._liquidity_key(
-                symbol=order.symbol,
-                trade_date=str(next_bar["trade_date"]),
-                side=order.side,
-                bar=next_bar,
-            )
-            remaining_liquidity_before = remaining_liquidity_by_bar.get(
-                liquidity_key,
-                self._bar_liquidity_capacity(side=order.side, bar=next_bar),
-            )
-            reference_price, reference_price_source = self._current_reference_price(
-                symbol=order.symbol,
-                side=order.side,
-                bar=next_bar,
-                remaining_liquidity=remaining_liquidity_before,
-            )
-            attempt_metadata["reference_price"] = reference_price
-            attempt_metadata["reference_price_source"] = reference_price_source
-            attempt_metadata["next_bar_trade_date"] = str(next_bar["trade_date"])
-            if order.order_type is OrderType.LIMIT and not self._limit_order_is_marketable(
-                side=order.side,
-                limit_price=order.limit_price,
-                reference_price=reference_price,
+            if reject_missing_next_bar_attempt(
+                policy=self,
+                original_order=original_order,
+                order=order,
+                attempt=attempt,
+                attempt_metadata=attempt_metadata,
+                runtime_state=runtime_state,
+                rejections=rejections,
             ):
-                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
-                    continue
-                limit_metadata = dict(attempt_metadata)
-                limit_metadata["observed_price"] = reference_price
-                if order.tif is TimeInForce.GTC:
-                    rejections.append(
-                        self._build_gtc_expired_rejection(
-                            order=order,
-                            attempt=attempt,
-                            message="Limit order did not become marketable before the run ended.",
-                            last_reason_code="limit_not_reached",
-                            metadata=limit_metadata,
-                        )
-                    )
-                else:
-                    rejections.append(
-                        self._build_attempt_rejection(
-                            order=order,
-                            attempt=attempt,
-                            reason_code=self._limit_expiration_reason_code(order=order),
-                            message=self._limit_expiration_message(order=order),
-                            metadata=limit_metadata,
-                        )
-                    )
-                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
-
-            rejection_reason = self.tradability_guard.rejection_reason(side=order.side, bar=next_bar)
-            if rejection_reason:
-                rejection_metadata = dict(attempt_metadata)
-                rejection_metadata["blocking_reason_code"] = rejection_reason
-                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
-                    continue
-                if order.tif is TimeInForce.GTC:
-                    rejections.append(
-                        self._build_gtc_expired_rejection(
-                            order=order,
-                            attempt=attempt,
-                            message="Limit order expired while the execution bar remained untradable.",
-                            last_reason_code=rejection_reason,
-                            metadata=rejection_metadata,
-                        )
-                    )
-                else:
-                    rejections.append(
-                        self._build_attempt_rejection(
-                            order=order,
-                            attempt=attempt,
-                            reason_code=rejection_reason,
-                            message=f"Order was rejected by tradability guard: {rejection_reason}.",
-                            metadata=rejection_metadata,
-                        )
-                    )
-                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
+            context = prepare_next_bar_attempt_context(
+                policy=self,
+                order=order,
+                attempt=attempt,
+                attempt_metadata=attempt_metadata,
+                remaining_liquidity_by_bar=remaining_liquidity_by_bar,
+            )
+            next_bar = context.next_bar
+            liquidity_key = context.liquidity_key
+            remaining_liquidity_before = context.remaining_liquidity_before
+            if reject_preflight_attempt(
+                policy=self,
+                original_order=original_order,
+                order=order,
+                attempt=attempt,
+                control_action=control_action,
+                attempt_metadata=attempt_metadata,
+                runtime_state=runtime_state,
+                rejections=rejections,
+                context=context,
+            ):
                 continue
 
             decision = decide_long_only_attempt_quantity(
@@ -349,103 +296,19 @@ class LongOnlyNextOpenExecutionPolicy(
                 house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
             )
             fill_quantity = decision.fill_quantity
-            max_liquidity_qty = decision.max_liquidity_qty
-            max_cash_qty = decision.max_cash_qty
-            max_position_qty = decision.max_position_qty
-            max_maintenance_qty = decision.max_maintenance_qty
-            settled_cash_before = decision.settled_cash_before
-            pending_proceeds_before = decision.pending_proceeds_before
-            intraday_credit_used_before = decision.intraday_credit_used_before
-            intraday_credit_headroom_before = decision.intraday_credit_headroom_before
-            margin_loan_before = decision.margin_loan_before
-            margin_headroom_before = decision.margin_headroom_before
-            buying_power_before = decision.buying_power_before
-            maintenance_requirement_before = decision.maintenance_requirement_before
-            maintenance_excess_before = decision.maintenance_excess_before
-            maintenance_target_excess_before = decision.maintenance_target_excess_before
-            if order.tif is TimeInForce.FOK and fill_quantity + 1e-9 < float(order.quantity):
-                blocker_rejection = (
-                    self._zero_fill_rejection(
-                        order=order,
-                        next_bar=next_bar,
-                        max_liquidity_qty=max_liquidity_qty,
-                        max_cash_qty=max_cash_qty,
-                        max_position_qty=max_position_qty,
-                        settled_cash=settled_cash_before,
-                        pending_proceeds=pending_proceeds_before,
-                        intraday_credit_used=intraday_credit_used_before,
-                        intraday_credit_headroom=intraday_credit_headroom_before,
-                        margin_loan=margin_loan_before,
-                        margin_headroom=margin_headroom_before,
-                        buying_power=buying_power_before,
-                        maintenance_requirement=maintenance_requirement_before,
-                        maintenance_excess=maintenance_excess_before,
-                        maintenance_target_excess=maintenance_target_excess_before,
-                        max_maintenance_qty=max_maintenance_qty,
-                        house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
-                    )
-                    if fill_quantity <= 0
-                    else self._partial_fill_rejection(
-                        order=order,
-                        next_bar=next_bar,
-                        filled_quantity=fill_quantity,
-                        max_liquidity_qty=max_liquidity_qty,
-                        max_cash_qty=max_cash_qty,
-                        max_position_qty=max_position_qty,
-                        max_maintenance_qty=max_maintenance_qty,
-                        house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
-                        maintenance_target_excess=maintenance_target_excess_before,
-                    )
-                )
-                fok_metadata = dict(blocker_rejection.metadata)
-                fok_metadata.update(attempt_metadata)
-                rejections.append(
-                    self._build_fok_rejection(
-                        order=order,
-                        message="Fill-or-kill order could not be fully executed on the next execution bar.",
-                        max_fillable_quantity=fill_quantity,
-                        metadata=fok_metadata,
-                    )
-                )
-                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
-                continue
-            if fill_quantity <= 0:
-                zero_fill_rejection = self._zero_fill_rejection(
-                    order=order,
-                    next_bar=next_bar,
-                    max_liquidity_qty=max_liquidity_qty,
-                    max_cash_qty=max_cash_qty,
-                    max_position_qty=max_position_qty,
-                    settled_cash=settled_cash_before,
-                    pending_proceeds=pending_proceeds_before,
-                    intraday_credit_used=intraday_credit_used_before,
-                    intraday_credit_headroom=intraday_credit_headroom_before,
-                    margin_loan=margin_loan_before,
-                    margin_headroom=margin_headroom_before,
-                    buying_power=buying_power_before,
-                    maintenance_requirement=maintenance_requirement_before,
-                    maintenance_excess=maintenance_excess_before,
-                    maintenance_target_excess=maintenance_target_excess_before,
-                    max_maintenance_qty=max_maintenance_qty,
-                    house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
-                )
-                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
-                    continue
-                if order.tif is TimeInForce.GTC:
-                    zero_metadata = dict(zero_fill_rejection.metadata)
-                    zero_metadata.update(attempt_metadata)
-                    rejections.append(
-                        self._build_gtc_expired_rejection(
-                            order=order,
-                            attempt=attempt,
-                            message="Limit order expired without any executable quantity before the run ended.",
-                            last_reason_code=zero_fill_rejection.reason_code,
-                            metadata=zero_metadata,
-                        )
-                    )
-                else:
-                    rejections.append(zero_fill_rejection)
-                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
+            if reject_long_only_non_fill_attempt(
+                policy=self,
+                original_order=original_order,
+                order=order,
+                attempt=attempt,
+                control_action=control_action,
+                attempt_metadata=attempt_metadata,
+                runtime_state=runtime_state,
+                rejections=rejections,
+                next_bar=next_bar,
+                decision=decision,
+                house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+            ):
                 continue
 
             priced_execution = self._price_execution_from_depth(
@@ -501,53 +364,23 @@ class LongOnlyNextOpenExecutionPolicy(
             fills.append(transition.fill)
             lineage_filled_quantity_after = transition.lineage_filled_quantity_after
             lineage_remaining_quantity_after = transition.lineage_remaining_quantity_after
-            remaining_quantity_after = float(lineage_remaining_quantity_after)
-            runtime_state.remaining_quantity_by_order[original_order.order_id] = remaining_quantity_after
-            if remaining_quantity_after > 1e-9:
-                if order.tif is TimeInForce.GTC and (not attempt.is_final_attempt or control_action is not None):
-                    continue
-                if order.tif is TimeInForce.GTC:
-                    partial_rejection = self._partial_fill_rejection(
-                        order=order,
-                        next_bar=next_bar,
-                        filled_quantity=fill_quantity,
-                        max_liquidity_qty=max_liquidity_qty,
-                        max_cash_qty=max_cash_qty,
-                        max_position_qty=max_position_qty,
-                        max_maintenance_qty=max_maintenance_qty,
-                        house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
-                        maintenance_target_excess=maintenance_target_excess_before,
-                    )
-                    partial_metadata = dict(partial_rejection.metadata)
-                    partial_metadata.update(attempt_metadata)
-                    partial_metadata["filled_quantity_total"] = float(lineage_filled_quantity_after)
-                    partial_metadata["remaining_order_quantity"] = float(lineage_remaining_quantity_after)
-                    partial_metadata["lineage_filled_quantity_after"] = float(lineage_filled_quantity_after)
-                    partial_metadata["lineage_remaining_quantity_after"] = float(lineage_remaining_quantity_after)
-                    rejections.append(
-                        self._build_gtc_expired_rejection(
-                            order=order,
-                            attempt=attempt,
-                            message="Limit order expired with unfilled residual quantity before the run ended.",
-                            last_reason_code=partial_rejection.reason_code,
-                            metadata=partial_metadata,
-                        )
-                    )
-                else:
-                    rejections.append(
-                        self._partial_fill_rejection(
-                            order=order,
-                            next_bar=next_bar,
-                            filled_quantity=fill_quantity,
-                            max_liquidity_qty=max_liquidity_qty,
-                            max_cash_qty=max_cash_qty,
-                            max_position_qty=max_position_qty,
-                            max_maintenance_qty=max_maintenance_qty,
-                            house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
-                            maintenance_target_excess=maintenance_target_excess_before,
-                        )
-                    )
-                runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
+            if reject_long_only_unfilled_residual(
+                policy=self,
+                original_order=original_order,
+                order=order,
+                attempt=attempt,
+                control_action=control_action,
+                attempt_metadata=attempt_metadata,
+                runtime_state=runtime_state,
+                rejections=rejections,
+                next_bar=next_bar,
+                fill_quantity=fill_quantity,
+                decision=decision,
+                lineage_filled_quantity_after=lineage_filled_quantity_after,
+                lineage_remaining_quantity_after=lineage_remaining_quantity_after,
+                house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+            ):
+                continue
         finalize_long_only_run_end(
             policy=self,
             runtime_state=runtime_state,
