@@ -453,9 +453,13 @@ class _VectorizedStageAdapter:
                 ctx=self.ctx,
             )
         trading_dfs = allocation_result.trading_dfs
+        allocation_diagnostics = getattr(allocation_result, "diagnostics", None)
         mode = str(getattr(self.ctx.cfg.run, "run_mode", "curve")).strip().lower()
         if mode == "assess":
-            return PortfolioStageResult.from_allocation_result(trading_dfs=trading_dfs)
+            return PortfolioStageResult.from_allocation_result(
+                trading_dfs=trading_dfs,
+                diagnostics=allocation_diagnostics if isinstance(allocation_diagnostics, dict) else None,
+            )
 
         with self.timer.measure("merge_net_value"):
             merge_result = deps.merge_net_value_result_from_trading_dfs(
@@ -467,6 +471,7 @@ class _VectorizedStageAdapter:
         return PortfolioStageResult.from_merge_result(
             trading_dfs=trading_dfs,
             merge_result=merge_result,
+            diagnostics=allocation_diagnostics if isinstance(allocation_diagnostics, dict) else None,
         )
 
 

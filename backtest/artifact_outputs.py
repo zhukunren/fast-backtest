@@ -9,6 +9,7 @@ from typing import Any
 
 import pandas as pd
 
+from core.artifact_schema import MARKET_STATE_SCHEMA_VERSION, artifact_schema_fields
 from core.logging import log_info
 from core.output_utils import should_write_outputs
 
@@ -119,6 +120,10 @@ def _write_market_state_artifact(*, cfg, artifacts: PortfolioArtifacts) -> None:
     log_info(summarize_market_state_payload(payload))
     if not isinstance(payload, dict):
         return
+    payload = {
+        **artifact_schema_fields("market_state", MARKET_STATE_SCHEMA_VERSION),
+        **payload,
+    }
     output_root = Path(cfg.paths.signal_data).parent
     path = output_root / "market_state.json"
     _ensure_parent(path)

@@ -28,6 +28,15 @@ class WebExecutionResult:
     merged_df: pd.DataFrame | None
 
 
+def _export_run_with_optional_cfg(run_id: str, *, run_result: PortfolioRunResult, cfg) -> None:
+    try:
+        export_run(run_id, run_result=run_result, cfg=cfg)
+    except TypeError as exc:
+        if "cfg" not in str(exc):
+            raise
+        export_run(run_id, run_result=run_result)
+
+
 def execute_web_backtest(
     *,
     base_cfg,
@@ -57,7 +66,11 @@ def execute_web_backtest(
 
         artifacts = require_explicit_artifacts(run_result=run_result)
         try:
-            export_run(outcome.ctx.run_id, run_result=run_result)
+            _export_run_with_optional_cfg(
+                outcome.ctx.run_id,
+                run_result=run_result,
+                cfg=getattr(outcome.ctx, "cfg", None),
+            )
         except Exception as exc:
             log_event(
                 "WARNING",

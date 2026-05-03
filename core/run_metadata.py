@@ -12,6 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from core.artifact_schema import RUN_METADATA_SCHEMA_VERSION
+
 
 _SENSITIVE_ENV_KEYS = {
     "MYSQL_PASSWORD",
@@ -421,9 +423,14 @@ def build_run_metadata(
         "TC_VOLUME_LIMIT",
         "TC_MAX_PARTICIPATION",
         "TC_REQUIRE_NEXT_BAR",
+        "BENCHMARK_CODE",
+        "BENCHMARK_NAME",
+        "BENCHMARK_SOURCE_CODES",
     ]
 
     meta = {
+        "artifact_type": "run_metadata",
+        "schema_version": RUN_METADATA_SCHEMA_VERSION,
         "run_id": run_id,
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "strategy_module": strategy_module,

@@ -114,6 +114,33 @@ def test_build_slice_report_returns_structured_payload(tmp_path):
     assert payload["preview"][0]["stock_code"] == "300001.SZ"
 
 
+def test_build_slice_report_golden_codes_for_20250516(tmp_path):
+    path = tmp_path / "merged_signals.csv"
+    expected = [
+        "300132.SZ",
+        "300886.SZ",
+        "301559.SZ",
+        "301057.SZ",
+        "688295.SH",
+        "300778.SZ",
+        "301213.SZ",
+        "300879.SZ",
+        "300494.SZ",
+    ]
+    pd.DataFrame(
+        {
+            "trade_date": ["2025-05-16"] * len(expected),
+            "stock_code": expected,
+            "score": list(range(len(expected), 0, -1)),
+        }
+    ).to_csv(path, index=False)
+
+    payload = build_slice_report(path, "2025-05-16", top=10)
+
+    assert payload["ok"] is True
+    assert [row["stock_code"] for row in payload["preview"]] == expected
+
+
 def test_main_can_write_json_report(tmp_path, monkeypatch):
     path = tmp_path / "merged_signals.csv"
     json_out = tmp_path / "topn_slice.json"

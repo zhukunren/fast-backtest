@@ -1041,7 +1041,25 @@ def build_trade_segments(
                 round_robin_cursor = (round_robin_cursor + 1) % slot_count
             pbar.update(slot_count)
 
+    diagnostics: dict[str, object] = {
+        "input_signal_rows": int(len(signal_df) if isinstance(signal_df, pd.DataFrame) else 0),
+        "prepared_signal_rows": int(len(stock_df) if isinstance(stock_df, pd.DataFrame) else 0),
+        "trade_day_count": int(len(trade_days)),
+        "slot_count": int(len(keys)),
+        "buy_timing": buy_timing,
+        "sell_timing": sell_timing,
+        "skip_missing_price": int(skip_missing_price),
+        "skip_no_next_bar": int(skip_no_next_bar),
+        "skip_no_trade": int(skip_no_trade),
+        "skip_limit": int(skip_limit),
+        "warn_missing_price": int(warn_missing_price),
+        "group_cap_deferred": int(group_cap_deferred),
+        "group_cap_strict_reject": int(group_cap_strict_reject),
+        "group_cap_relax_assign": int(group_cap_relax_assign),
+    }
     out = {name: pd.DataFrame(rows, columns=out_cols) for name, rows in dfs_rows.items()}
+    for frame in out.values():
+        frame.attrs["allocation_diagnostics"] = dict(diagnostics)
 
     _log_constraint_summary(
         skip_missing_price=skip_missing_price,
@@ -1060,7 +1078,7 @@ def build_trade_segments(
             group_cap_relax_assign=group_cap_relax_assign,
         )
 
-    return AllocationBuildResult(trading_dfs=out)
+    return AllocationBuildResult(trading_dfs=out, diagnostics=diagnostics)
 
 
 __all__ = [

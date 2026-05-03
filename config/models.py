@@ -29,6 +29,9 @@ class BacktestConfig:
     universe_prefixes: tuple[str, ...]
     exclude_bj: bool
     exclude_st: bool
+    benchmark_code: str
+    benchmark_name: str
+    benchmark_source_codes: tuple[str, ...]
 
 
 @dataclass(frozen=True)

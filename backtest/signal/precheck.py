@@ -233,6 +233,17 @@ def precheck_tradable(
             continue
 
     out = pd.concat(filtered, ignore_index=True) if filtered else pd.DataFrame(columns=df.columns)
+    out.attrs["precheck_diagnostics"] = {
+        "input_rows": int(len(df)),
+        "output_rows": int(len(out)),
+        "buy_timing": buy_timing,
+        "require_next_bar": bool(cons.require_next_bar),
+        "warn_missing_price": int(warn_missing_price),
+        "drop_missing_price": int(drop_missing_price),
+        "drop_no_trade": int(drop_no_trade),
+        "drop_limit": int(drop_limit),
+        "warn_exception": int(warn_exception),
+    }
     if any(x > 0 for x in [warn_missing_price, drop_missing_price, drop_no_trade, drop_limit, warn_exception]):
         parts = []
         if warn_missing_price:

@@ -46,6 +46,7 @@ class SignalSelectionResult:
 @dataclass(frozen=True, slots=True)
 class AllocationBuildResult:
     trading_dfs: dict[str, pd.DataFrame]
+    diagnostics: dict[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,6 +216,7 @@ class PortfolioStageResult:
     cost_summary_df: pd.DataFrame | None = None
     portfolio_orders_df: pd.DataFrame | None = None
     portfolio_fills_df: pd.DataFrame | None = None
+    diagnostics: dict[str, object] | None = None
 
     @classmethod
     def empty(cls) -> PortfolioStageResult:
@@ -227,6 +229,7 @@ class PortfolioStageResult:
         broker_result: BrokerPortfolioResult,
         trade_segments_df: pd.DataFrame | None = None,
         trade_segments_summary_df: pd.DataFrame | None = None,
+        diagnostics: dict[str, object] | None = None,
     ) -> PortfolioStageResult:
         return cls(
             merged_df=broker_result.merged_df,
@@ -238,6 +241,7 @@ class PortfolioStageResult:
             ),
             portfolio_orders_df=broker_result.orders_df,
             portfolio_fills_df=broker_result.fills_df,
+            diagnostics=diagnostics,
         )
 
     @classmethod
@@ -245,8 +249,9 @@ class PortfolioStageResult:
         cls,
         *,
         trading_dfs: dict[str, pd.DataFrame],
+        diagnostics: dict[str, object] | None = None,
     ) -> PortfolioStageResult:
-        return cls(trading_dfs=trading_dfs)
+        return cls(trading_dfs=trading_dfs, diagnostics=diagnostics)
 
     @classmethod
     def from_merge_result(
@@ -254,6 +259,7 @@ class PortfolioStageResult:
         *,
         trading_dfs: dict[str, pd.DataFrame],
         merge_result: NetValueMergeResult,
+        diagnostics: dict[str, object] | None = None,
     ) -> PortfolioStageResult:
         return cls(
             merged_df=merge_result.merged_df,
@@ -266,6 +272,7 @@ class PortfolioStageResult:
             cost_summary_df=merge_result.cost_summary_df,
             portfolio_orders_df=merge_result.portfolio_orders_df,
             portfolio_fills_df=merge_result.portfolio_fills_df,
+            diagnostics=diagnostics,
         )
 
 

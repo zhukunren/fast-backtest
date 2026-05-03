@@ -15,6 +15,26 @@ _BENCHMARK_SOURCE_CODES: tuple[str, ...] = (
 )
 
 
+def _benchmark_settings(cfg=None) -> tuple[str, str, tuple[str, ...]]:
+    backtest_cfg = getattr(cfg, "backtest", None)
+    display_code = str(getattr(backtest_cfg, "benchmark_code", _BENCHMARK_DISPLAY_CODE) or "").strip()
+    if not display_code:
+        display_code = _BENCHMARK_DISPLAY_CODE
+    name = str(getattr(backtest_cfg, "benchmark_name", _BENCHMARK_NAME) or "").strip() or _BENCHMARK_NAME
+    raw_source_codes = getattr(backtest_cfg, "benchmark_source_codes", _BENCHMARK_SOURCE_CODES)
+    if isinstance(raw_source_codes, str):
+        source_codes = tuple(
+            item for item in (part.strip() for part in raw_source_codes.split(",")) if item
+        )
+    else:
+        source_codes = tuple(str(item).strip() for item in (raw_source_codes or ()) if str(item).strip())
+    if not source_codes:
+        source_codes = (display_code,)
+    if display_code not in source_codes:
+        source_codes = (display_code, *source_codes)
+    return name, display_code, source_codes
+
+
 def _read_benchmark_daily(
     symbol_code: str,
     trade_dates: list[str],
@@ -100,6 +120,7 @@ def build_benchmark_curves_from_net_value_payload(
     *,
     cfg=None,
 ) -> dict[str, Any]:
+    benchmark_name, benchmark_display_code, benchmark_source_codes = _benchmark_settings(cfg)
     dates = payload.get("dates")
     net_value = payload.get("net_value")
     if not isinstance(dates, list) or not isinstance(net_value, list):
@@ -123,7 +144,7 @@ def build_benchmark_curves_from_net_value_payload(
 
     benchmark_df = None
     benchmark_source_code = ""
-    for source_code in _BENCHMARK_SOURCE_CODES:
+    for source_code in benchmark_source_codes:
         try:
             candidate = _read_benchmark_daily(
                 source_code,
@@ -181,9 +202,9 @@ def build_benchmark_curves_from_net_value_payload(
 
     try:
         return {
-            "benchmark_name": _BENCHMARK_NAME,
-            "benchmark_code": _BENCHMARK_DISPLAY_CODE,
-            "benchmark_label": f"{_BENCHMARK_NAME} {_BENCHMARK_DISPLAY_CODE}",
+            "benchmark_name": benchmark_name,
+            "benchmark_code": benchmark_display_code,
+            "benchmark_label": f"{benchmark_name} {benchmark_display_code}",
             "benchmark_source_code": benchmark_source_code,
             "benchmark_net_value": _round_curve_values(benchmark_net_value),
             "excess_net_value": _round_curve_values(excess_net_value),

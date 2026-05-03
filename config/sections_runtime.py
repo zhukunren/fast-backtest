@@ -152,6 +152,26 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
     prefixes = split_csv_items(parser.get("backtest", "universe_prefixes", fallback="300,301,688"))
     exclude_bj = _pick_section_bool(parser, "backtest", "exclude_bj", env="EXCLUDE_BJ", fallback="1", default=True)
     exclude_st = _pick_section_bool(parser, "backtest", "exclude_st", env="EXCLUDE_ST", fallback="1", default=True)
+    benchmark_code = _pick_section_text(
+        parser,
+        "backtest",
+        "benchmark_code",
+        env="BENCHMARK_CODE",
+        fallback="399006.SZ",
+    )
+    benchmark_name = _pick_section_text(
+        parser,
+        "backtest",
+        "benchmark_name",
+        env="BENCHMARK_NAME",
+        fallback="创业板指",
+    )
+    benchmark_source_codes = split_csv_items(
+        pick_env_aliases(
+            "BENCHMARK_SOURCE_CODES",
+            fallback=parser.get("backtest", "benchmark_source_codes", fallback="399006.SZ,399006.SH"),
+        )
+    )
 
     return BacktestConfig(
         default_stock_code=default_stock_code,
@@ -161,6 +181,9 @@ def build_backtest(parser: configparser.ConfigParser) -> BacktestConfig:
         universe_prefixes=prefixes,
         exclude_bj=exclude_bj,
         exclude_st=exclude_st,
+        benchmark_code=benchmark_code,
+        benchmark_name=benchmark_name,
+        benchmark_source_codes=benchmark_source_codes,
     )
 
 

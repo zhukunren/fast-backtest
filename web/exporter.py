@@ -14,8 +14,16 @@ from typing import Any
 import pandas as pd
 
 from backtest.benchmark import build_benchmark_curves_from_net_value_payload
+from backtest.fills_ledger import build_fills_ledger_payload
 from backtest.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
 from backtest.results import PortfolioArtifacts, PortfolioRunResult
+from core.artifact_schema import (
+    DAILY_HOLDINGS_SCHEMA_VERSION,
+    MARKET_STATE_SCHEMA_VERSION,
+    NET_VALUE_SCHEMA_VERSION,
+    TRADES_SCHEMA_VERSION,
+    artifact_schema_fields,
+)
 
 
 EXECUTION_COLUMNS = [
@@ -590,7 +598,10 @@ def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | N
     if df.empty:
         return None
     df["trade_date"] = df["trade_date"].dt.strftime("%Y-%m-%d")
-    data: dict[str, Any] = {"dates": df["trade_date"].tolist()}
+    data: dict[str, Any] = {
+        **artifact_schema_fields("net_value", NET_VALUE_SCHEMA_VERSION),
+        "dates": df["trade_date"].tolist(),
+    }
 
     if "sum_net_value" in df.columns:
         nv = pd.to_numeric(df["sum_net_value"], errors="coerce").fillna(1.0)
@@ -616,18 +627,33 @@ def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | N
     return data
 
 
-def build_market_state_payload(artifacts: PortfolioArtifacts, *, name: str = "") -> dict[str, Any] | None:
+def build_market_state_payload(artifacts: PortfolioArtifacts, *, name: str = "", cfg=None) -> dict[str, Any] | None:
     nv_data = build_net_value_payload(artifacts)
     if not isinstance(nv_data, dict):
         return None
-    benchmark_payload = build_benchmark_curves_from_net_value_payload(nv_data)
+    benchmark_payload = (
+        build_benchmark_curves_from_net_value_payload(nv_data, cfg=cfg)
+        if cfg is not None
+        else build_benchmark_curves_from_net_value_payload(nv_data)
+    )
     if benchmark_payload:
         nv_data = {**nv_data, **benchmark_payload}
-    return compute_market_state_from_net_value_payload(nv_data, name=name)
+    payload = compute_market_state_from_net_value_payload(nv_data, name=name)
+    if isinstance(payload, dict):
+        payload = {
+            **artifact_schema_fields("market_state", MARKET_STATE_SCHEMA_VERSION),
+            **payload,
+        }
+    return payload
 
 
 def build_trades_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
-    payload: dict[str, Any] = {}
+    payload: dict[str, Any] = {
+        **artifact_schema_fields("trades", TRADES_SCHEMA_VERSION),
+    }
+    stage_diagnostics = getattr(artifacts.stage_or_empty(), "diagnostics", None)
+    if isinstance(stage_diagnostics, dict) and stage_diagnostics:
+        payload["diagnostics"] = stage_diagnostics
 
     df = _resolved_trades_df(artifacts)
     if isinstance(df, pd.DataFrame) and not df.empty:
@@ -648,7 +674,11 @@ def build_trades_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None
     if order_meta:
         payload["order_meta"] = order_meta
 
-    return payload or None
+    fills_ledger = build_fills_ledger_payload(artifacts)
+    if isinstance(fills_ledger, dict):
+        payload["fills_ledger"] = fills_ledger
+
+    return payload if len(payload) > 2 else None
 
 
 def build_positions_payload(artifacts: PortfolioArtifacts) -> list[dict[str, Any]]:
@@ -1666,6 +1696,7 @@ def build_daily_holdings_payload(artifacts: PortfolioArtifacts) -> dict[str, Any
             realized_cum_by_date=realized_cum_by_date,
         )
         return {
+            **artifact_schema_fields("daily_holdings", DAILY_HOLDINGS_SCHEMA_VERSION),
             "dates": _resolve_holding_dates(
                 artifacts=artifacts,
                 holdings_by_date=enriched_holdings,
@@ -1694,6 +1725,7 @@ def build_daily_holdings_payload(artifacts: PortfolioArtifacts) -> dict[str, Any
         realized_cum_by_date=realized_cum_by_date,
     )
     return {
+        **artifact_schema_fields("daily_holdings", DAILY_HOLDINGS_SCHEMA_VERSION),
         "dates": _resolve_holding_dates(
             artifacts=artifacts,
             holdings_by_date=enriched_holdings,
@@ -1719,6 +1751,7 @@ def export_run(
     *,
     artifacts: PortfolioArtifacts | None = None,
     run_result: PortfolioRunResult | None = None,
+    cfg=None,
 ) -> Path:
     """
     Export run artifacts to web/data/{run_id}/ as JSON files.
@@ -1736,7 +1769,7 @@ def export_run(
     _export_trades(resolved_artifacts, out_dir)
     _export_positions(resolved_artifacts, out_dir)
     _export_daily_holdings(resolved_artifacts, out_dir)
-    _export_market_state(resolved_artifacts, out_dir)
+    _export_market_state(resolved_artifacts, out_dir, cfg=cfg)
 
     return out_dir
 
@@ -1761,9 +1794,9 @@ def _export_daily_holdings(artifacts: PortfolioArtifacts, out_dir: Path) -> None
     _write_json_if_present(out_dir / "daily_holdings.json", build_daily_holdings_payload(artifacts))
 
 
-def _export_market_state(artifacts: PortfolioArtifacts, out_dir: Path) -> None:
+def _export_market_state(artifacts: PortfolioArtifacts, out_dir: Path, *, cfg=None) -> None:
     """Export market-state slices computed from the net-value curve."""
-    payload = build_market_state_payload(artifacts)
+    payload = build_market_state_payload(artifacts, cfg=cfg)
     _write_json_if_present(out_dir / "market_state.json", payload)
     print(summarize_market_state_payload(payload))
 

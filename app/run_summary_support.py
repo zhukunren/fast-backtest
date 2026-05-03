@@ -174,8 +174,8 @@ def build_market_state_summary_line(result: PortfolioRunResult, *, cfg=None) -> 
     artifacts = result.artifacts_or_none()
     if artifacts is not None:
         df = artifacts.net_value_df_or_none()
-    if df is None and isinstance(result.data, pd.DataFrame):
-        df = result.data
+    if df is None:
+        df = result.net_value_df_or_none()
     if not isinstance(df, pd.DataFrame) or "trade_date" not in df.columns or "sum_net_value" not in df.columns:
         return None
 
