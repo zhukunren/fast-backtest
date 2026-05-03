@@ -1113,6 +1113,13 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "production_rollout_observability_implementation_plan_contract_frozen_not_executed"
         ),
         "production_rollout_observability_implementation_plan_status": "not_executed",
+        "production_rollout_observability_implementation_execution_approval_contract": (
+            "production_rollout_observability_implementation_execution_approval_contract"
+        ),
+        "production_rollout_observability_implementation_execution_approval_maturity": (
+            "production_rollout_observability_implementation_execution_approval_contract_frozen_not_approved"
+        ),
+        "production_rollout_observability_implementation_execution_approval_status": "not_approved",
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
         "production_runtime_frozen_child_contracts": [
             "production_runtime_implementation_boundary_contract",
@@ -1178,6 +1185,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_rollout_observability_contract": "production_rollout_observability_contract",
         "production_rollout_observability_implementation_plan_contract": (
             "production_rollout_observability_implementation_plan_contract"
+        ),
+        "production_rollout_observability_implementation_execution_approval_contract": (
+            "production_rollout_observability_implementation_execution_approval_contract"
         ),
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
         "default_entrypoint_surface": "not_frozen",
@@ -1366,10 +1376,12 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_broker_rule_profile_implementation_execution_approval_contract_frozen",
         "production_rollout_observability_contract_frozen",
         "production_rollout_observability_implementation_plan_contract_frozen",
+        "production_rollout_observability_implementation_execution_approval_contract_frozen",
         "production_runtime_surfaces_closed",
         "default_entrypoint_cutover_approved",
     ]
     assert [item["status"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
+        "ready",
         "ready",
         "ready",
         "ready",
@@ -1442,6 +1454,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_runtime_implementation_item["evidence"][
         "production_rollout_observability_implementation_plan_contract"
     ] == "production_rollout_observability_implementation_plan_contract"
+    assert production_runtime_implementation_item["evidence"][
+        "production_rollout_observability_implementation_execution_approval_contract"
+    ] == "production_rollout_observability_implementation_execution_approval_contract"
     assert production_runtime_implementation_item["evidence"]["frozen_child_contracts"] == [
         "production_io_adapter_contract",
         "production_io_implementation_plan_contract",
@@ -1454,6 +1469,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_broker_rule_profile_implementation_execution_approval_contract",
         "production_rollout_observability_contract",
         "production_rollout_observability_implementation_plan_contract",
+        "production_rollout_observability_implementation_execution_approval_contract",
     ]
     assert "production_io_adapter_not_implemented" in (
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
@@ -1477,6 +1493,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
     )
     assert "production_rollout_observability_implementation_plan_not_executed" in (
+        production_runtime_implementation_item["evidence"]["open_implementation_items"]
+    )
+    assert "production_rollout_observability_implementation_execution_approval_not_granted" in (
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
     )
     production_runtime_ownership_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][3]
@@ -1728,6 +1747,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_observability_plan_item["evidence"]["maturity"] == (
         "production_rollout_observability_implementation_plan_contract_frozen_not_executed"
     )
+    assert production_observability_plan_item["evidence"]["execution_approval_contract"] == (
+        "production_rollout_observability_implementation_execution_approval_contract"
+    )
     assert production_observability_plan_item["evidence"]["implementation_status"] == "not_executed"
     assert production_observability_plan_item["evidence"]["implementation_entrypoint"] == "not_implemented"
     assert production_observability_plan_item["evidence"]["callable_entrypoint"] == "not_open"
@@ -1742,6 +1764,59 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     )
     assert "retain_last_known_rollout_decision_log_reference" in (
         production_observability_plan_item["evidence"]["rollback_constraints"]
+    )
+    production_observability_approval_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][15]
+    assert production_observability_approval_item["item_id"] == (
+        "production_rollout_observability_implementation_execution_approval_contract_frozen"
+    )
+    assert production_observability_approval_item["evidence"]["surface"] == (
+        "production_rollout_observability_implementation_execution_approval"
+    )
+    assert production_observability_approval_item["evidence"]["contract"] == (
+        "production_rollout_observability_implementation_execution_approval_contract"
+    )
+    assert production_observability_approval_item["evidence"]["maturity"] == (
+        "production_rollout_observability_implementation_execution_approval_contract_frozen_not_approved"
+    )
+    assert production_observability_approval_item["evidence"]["approval_status"] == "not_approved"
+    assert production_observability_approval_item["evidence"]["execution_status"] == "not_started"
+    assert production_observability_approval_item["evidence"]["implementation_status"] == "not_executed"
+    assert production_observability_approval_item["evidence"]["implementation_entrypoint"] == "not_implemented"
+    assert production_observability_approval_item["evidence"]["callable_entrypoint"] == "not_open"
+    assert "observability_signal_contract_inventory_defined" in (
+        production_observability_approval_item["evidence"]["approval_prerequisites"]
+    )
+    assert "rollback_evidence_store_contract_snapshot" in (
+        production_observability_approval_item["evidence"]["evidence_requirements"]
+    )
+    assert "approval_evidence_manifest_complete" in (
+        production_observability_approval_item["evidence"]["validation_gates"]
+    )
+    assert "approval_does_not_bind_real_monitoring_or_alerting_systems" in (
+        production_observability_approval_item["evidence"]["rollback_guardrails"]
+    )
+    assert "no_execution_approval_granted" in production_observability_approval_item["evidence"]["non_goals"]
+    production_runtime_surfaces_closed_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][16]
+    assert production_runtime_surfaces_closed_item["item_id"] == "production_runtime_surfaces_closed"
+    assert production_runtime_surfaces_closed_item["status"] == "blocked"
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_rollout_observability_implementation_execution_approval_contract"
+    ] == "production_rollout_observability_implementation_execution_approval_contract"
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_rollout_observability_implementation_execution_approval_status"
+    ] == "not_approved"
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_rollout_observability_implementation_execution_status"
+    ] == "not_started"
+    assert "observability_schema_contract_tests_pass" in (
+        production_runtime_surfaces_closed_item["evidence"][
+            "production_rollout_observability_implementation_execution_approval_validation_gates"
+        ]
+    )
+    assert "rollback_evidence_store_contract_snapshot" in (
+        production_runtime_surfaces_closed_item["evidence"][
+            "production_rollout_observability_implementation_execution_approval_evidence_requirements"
+        ]
     )
     assert manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert manifest["summary"]["cash_runtime_contract_counts"] == {

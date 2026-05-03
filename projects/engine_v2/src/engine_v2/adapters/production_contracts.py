@@ -54,6 +54,7 @@ PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS = (
     "production_broker_rule_profile_implementation_execution_approval_not_granted",
     "rollout_observability_not_implemented",
     "production_rollout_observability_implementation_plan_not_executed",
+    "production_rollout_observability_implementation_execution_approval_not_granted",
 )
 PRODUCTION_IO_ADAPTER_CONTRACT = "production_io_adapter_contract"
 PRODUCTION_IO_ADAPTER_MATURITY = "production_io_adapter_contract_frozen_not_implemented"
@@ -515,6 +516,58 @@ PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_NON_GOALS = (
     "no_main_project_consumer_invocation",
     "no_default_entrypoint_cutover",
 )
+PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT = (
+    "production_rollout_observability_implementation_execution_approval_contract"
+)
+PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_MATURITY = (
+    "production_rollout_observability_implementation_execution_approval_contract_frozen_not_approved"
+)
+PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_PREREQUISITES = (
+    "production_rollout_observability_implementation_plan_contract_frozen",
+    "adapter_gate_ready",
+    "observability_signal_contract_inventory_defined",
+    "audit_artifact_schema_scope_defined",
+    "alert_threshold_policy_fixture_scope_defined",
+    "rollback_evidence_store_contract_reviewed",
+    "redaction_privacy_guardrails_reviewed",
+    "rollback_owner_and_decision_log_identified",
+)
+PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_EVIDENCE_REQUIREMENTS = (
+    "implementation_plan_manifest_snapshot",
+    "observability_signal_contract_inventory",
+    "audit_artifact_schema_snapshot",
+    "alert_threshold_policy_fixture_snapshot",
+    "rollback_evidence_store_contract_snapshot",
+    "redaction_privacy_guardrail_review",
+    "rollback_decision_evidence_pack",
+)
+PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_VALIDATION_GATES = (
+    "offline_smoke_passes_without_monitoring_system",
+    "observability_schema_contract_tests_pass",
+    "alert_threshold_fixture_snapshot_passes",
+    "rollback_evidence_dry_run_recorded",
+    "audit_redaction_fixture_snapshot_passes",
+    "approval_evidence_manifest_complete",
+    "no_sensitive_run_metadata_in_audit_artifacts",
+)
+PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_ROLLBACK_GUARDRAILS = (
+    "approval_does_not_open_default_entrypoint",
+    "approval_does_not_bind_real_monitoring_or_alerting_systems",
+    "keep_v1_monitoring_and_rollback_policy_until_cutover_approval",
+    "retain_last_known_v1_baseline_reference",
+    "retain_last_known_rollout_decision_log_reference",
+    "require_explicit_rollback_owner_acknowledgement",
+)
+PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS = (
+    "no_execution_approval_granted",
+    "no_rollout_observability_implementation",
+    "no_real_monitoring_system_binding",
+    "no_real_alert_dispatch",
+    "no_real_rollback_store_persistence",
+    "no_incident_system_integration",
+    "no_main_project_consumer_invocation",
+    "no_default_entrypoint_cutover",
+)
 PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS = (
     "projects_engine_v2_contract_tests",
     "projects_engine_v2_shadow_manifest",
@@ -539,6 +592,7 @@ PRODUCTION_RUNTIME_REMAINING_BLOCKERS = (
     "production_broker_rule_profile_implementation_execution_approval_not_granted",
     "global_expected_parity_scope_not_frozen",
     "production_rollout_observability_implementation_plan_not_executed",
+    "production_rollout_observability_implementation_execution_approval_not_granted",
     "main_project_consumer_invocation_not_approved",
     "rollout_gate_not_ready",
 )
@@ -679,6 +733,9 @@ class ProductionRuntimeImplementationBoundaryContract:
     production_rollout_observability_implementation_plan_contract: str = (
         PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_CONTRACT
     )
+    production_rollout_observability_implementation_execution_approval_contract: str = (
+        PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
+    )
     frozen_child_contracts: tuple[str, ...] = (
         PRODUCTION_IO_ADAPTER_CONTRACT,
         PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT,
@@ -691,6 +748,7 @@ class ProductionRuntimeImplementationBoundaryContract:
         PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
         PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT,
         PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_CONTRACT,
+        PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
     )
     open_implementation_items: tuple[str, ...] = PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS
     disallowed_shortcuts: tuple[str, ...] = (
@@ -737,6 +795,9 @@ class ProductionRuntimeImplementationBoundaryContract:
             "production_rollout_observability_contract": self.production_rollout_observability_contract,
             "production_rollout_observability_implementation_plan_contract": (
                 self.production_rollout_observability_implementation_plan_contract
+            ),
+            "production_rollout_observability_implementation_execution_approval_contract": (
+                self.production_rollout_observability_implementation_execution_approval_contract
             ),
             "frozen_child_contracts": list(self.frozen_child_contracts),
             "open_implementation_items": list(self.open_implementation_items),
@@ -1261,6 +1322,9 @@ class ProductionRolloutObservabilityImplementationPlanContract:
     depends_on_contract: str = PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT
     implementation_boundary_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
     adapter_contract: str = PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT
+    execution_approval_contract: str = (
+        PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
+    )
     runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
     implementation_status: str = "not_executed"
     implementation_entrypoint: str = "not_implemented"
@@ -1291,6 +1355,7 @@ class ProductionRolloutObservabilityImplementationPlanContract:
             "depends_on_contract": self.depends_on_contract,
             "implementation_boundary_contract": self.implementation_boundary_contract,
             "adapter_contract": self.adapter_contract,
+            "execution_approval_contract": self.execution_approval_contract,
             "runtime_surface": self.runtime_surface,
             "implementation_status": self.implementation_status,
             "implementation_entrypoint": self.implementation_entrypoint,
@@ -1307,6 +1372,57 @@ class ProductionRolloutObservabilityImplementationPlanContract:
             "blocked_callers": list(self.blocked_callers),
             "next_required_decision": self.next_required_decision,
         }
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionRolloutObservabilityImplementationExecutionApprovalContract:
+    """Descriptor for approval evidence before rollout observability plan execution."""
+
+    surface: str = "production_rollout_observability_implementation_execution_approval"
+    contract: str = PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
+    maturity: str = PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_MATURITY
+    depends_on_contract: str = PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_CONTRACT
+    implementation_boundary_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
+    adapter_contract: str = PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT
+    implementation_plan_contract: str = PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_CONTRACT
+    runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
+    approval_status: str = "not_approved"
+    execution_status: str = "not_started"
+    implementation_status: str = "not_executed"
+    implementation_entrypoint: str = "not_implemented"
+    callable_entrypoint: str = "not_open"
+    invocation_policy: str = "approval_descriptor_only_no_observability_execution"
+    rollout_gate: str = "not_ready"
+    approval_prerequisites: tuple[str, ...] = (
+        PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_PREREQUISITES
+    )
+    evidence_requirements: tuple[str, ...] = (
+        PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_EVIDENCE_REQUIREMENTS
+    )
+    validation_gates: tuple[str, ...] = (
+        PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_VALIDATION_GATES
+    )
+    rollback_guardrails: tuple[str, ...] = (
+        PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_ROLLBACK_GUARDRAILS
+    )
+    non_goals: tuple[str, ...] = (
+        PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS
+    )
+    open_items: tuple[str, ...] = (
+        "production_rollout_observability_implementation_execution_approval_not_granted",
+        "observability_pipeline_not_implemented",
+        "alert_threshold_policy_not_implemented",
+        "audit_redaction_policy_not_implemented",
+        "rollback_evidence_store_not_implemented",
+    )
+    pre_rollout_allowed_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
+    blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
+    next_required_decision: str = (
+        "production_rollout_observability_implementation_execution_approval_grant"
+    )
+
+    def to_manifest(self) -> dict[str, Any]:
+        return _build_implementation_execution_approval_manifest(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1410,6 +1526,11 @@ def describe_production_rollout_observability_implementation_plan_contract(
     return ProductionRolloutObservabilityImplementationPlanContract()
 
 
+def describe_production_rollout_observability_implementation_execution_approval_contract(
+) -> ProductionRolloutObservabilityImplementationExecutionApprovalContract:
+    return ProductionRolloutObservabilityImplementationExecutionApprovalContract()
+
+
 def describe_production_runtime_consumer_ownership_contract() -> ProductionRuntimeConsumerOwnershipContract:
     return ProductionRuntimeConsumerOwnershipContract()
 
@@ -1489,6 +1610,13 @@ __all__ = [
     "PRODUCTION_ROLLOUT_OBSERVABILITY_ALERT_SURFACES",
     "PRODUCTION_ROLLOUT_OBSERVABILITY_AUDIT_ARTIFACTS",
     "PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT",
+    "PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT",
+    "PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_EVIDENCE_REQUIREMENTS",
+    "PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_MATURITY",
+    "PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS",
+    "PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_PREREQUISITES",
+    "PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_ROLLBACK_GUARDRAILS",
+    "PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_VALIDATION_GATES",
     "PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_CONTRACT",
     "PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_MATURITY",
     "PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_NON_GOALS",
@@ -1514,6 +1642,7 @@ __all__ = [
     "ProductionRuntimeConsumerOwnershipContract",
     "ProductionRuntimeImplementationBoundaryContract",
     "ProductionRolloutObservabilityContract",
+    "ProductionRolloutObservabilityImplementationExecutionApprovalContract",
     "ProductionRolloutObservabilityImplementationPlanContract",
     "ProductionRuntimeSurfaceContract",
     "describe_production_broker_rule_profile_contract",
@@ -1528,6 +1657,7 @@ __all__ = [
     "describe_production_runtime_consumer_ownership_contract",
     "describe_production_runtime_implementation_boundary_contract",
     "describe_production_rollout_observability_contract",
+    "describe_production_rollout_observability_implementation_execution_approval_contract",
     "describe_production_rollout_observability_implementation_plan_contract",
     "describe_production_runtime_surface_contract",
 ]

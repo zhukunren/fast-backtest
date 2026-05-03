@@ -16,6 +16,7 @@ from engine_v2.adapters import (
     ProductionIOImplementationExecutionApprovalContract,
     ProductionIOImplementationPlanContract,
     ProductionRolloutObservabilityContract,
+    ProductionRolloutObservabilityImplementationExecutionApprovalContract,
     ProductionRolloutObservabilityImplementationPlanContract,
     ProductionRuntimeConsumerOwnershipContract,
     ProductionRuntimeImplementationBoundaryContract,
@@ -33,6 +34,7 @@ from engine_v2.adapters import (
     describe_production_io_implementation_execution_approval_contract,
     describe_production_io_implementation_plan_contract,
     describe_production_rollout_observability_contract,
+    describe_production_rollout_observability_implementation_execution_approval_contract,
     describe_production_rollout_observability_implementation_plan_contract,
     describe_production_runtime_consumer_ownership_contract,
     describe_production_runtime_implementation_boundary_contract,
@@ -243,6 +245,10 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
         in contract.remaining_blockers
     )
     assert "production_rollout_observability_implementation_plan_not_executed" in contract.remaining_blockers
+    assert (
+        "production_rollout_observability_implementation_execution_approval_not_granted"
+        in contract.remaining_blockers
+    )
     assert "main_project_consumer_invocation_not_approved" in contract.remaining_blockers
     assert "rollout_gate_not_ready" in contract.remaining_blockers
     assert "main_project_runtime_chain" in contract.blocked_callers
@@ -305,6 +311,9 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert contract.production_rollout_observability_implementation_plan_contract == (
         "production_rollout_observability_implementation_plan_contract"
     )
+    assert contract.production_rollout_observability_implementation_execution_approval_contract == (
+        "production_rollout_observability_implementation_execution_approval_contract"
+    )
     assert contract.frozen_child_contracts == (
         "production_io_adapter_contract",
         "production_io_implementation_plan_contract",
@@ -317,6 +326,7 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         "production_broker_rule_profile_implementation_execution_approval_contract",
         "production_rollout_observability_contract",
         "production_rollout_observability_implementation_plan_contract",
+        "production_rollout_observability_implementation_execution_approval_contract",
     )
     assert "production_io_adapter_not_implemented" in contract.open_implementation_items
     assert "production_io_implementation_plan_not_executed" in contract.open_implementation_items
@@ -341,6 +351,10 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     )
     assert (
         "production_rollout_observability_implementation_plan_not_executed"
+        in contract.open_implementation_items
+    )
+    assert (
+        "production_rollout_observability_implementation_execution_approval_not_granted"
         in contract.open_implementation_items
     )
     assert "route_main_project_directly_to_run_runtime_adapter" in contract.disallowed_shortcuts
@@ -375,6 +389,9 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert manifest["production_rollout_observability_contract"] == "production_rollout_observability_contract"
     assert manifest["production_rollout_observability_implementation_plan_contract"] == (
         "production_rollout_observability_implementation_plan_contract"
+    )
+    assert manifest["production_rollout_observability_implementation_execution_approval_contract"] == (
+        "production_rollout_observability_implementation_execution_approval_contract"
     )
     assert manifest["frozen_child_contracts"] == list(contract.frozen_child_contracts)
     assert manifest["open_implementation_items"] == list(contract.open_implementation_items)
@@ -849,6 +866,9 @@ def test_production_rollout_observability_implementation_plan_contract_freezes_d
     assert contract.depends_on_contract == "production_rollout_observability_contract"
     assert contract.implementation_boundary_contract == "production_runtime_implementation_boundary_contract"
     assert contract.adapter_contract == "production_rollout_observability_contract"
+    assert contract.execution_approval_contract == (
+        "production_rollout_observability_implementation_execution_approval_contract"
+    )
     assert contract.runtime_surface == "production_runtime_surface"
     assert contract.implementation_status == "not_executed"
     assert contract.implementation_entrypoint == "not_implemented"
@@ -872,6 +892,9 @@ def test_production_rollout_observability_implementation_plan_contract_freezes_d
 
     manifest = contract.to_manifest()
     assert manifest["surface"] == "production_rollout_observability_implementation_plan"
+    assert manifest["execution_approval_contract"] == (
+        "production_rollout_observability_implementation_execution_approval_contract"
+    )
     assert manifest["implementation_status"] == "not_executed"
     assert manifest["implementation_entrypoint"] == "not_implemented"
     assert manifest["callable_entrypoint"] == "not_open"
@@ -884,6 +907,50 @@ def test_production_rollout_observability_implementation_plan_contract_freezes_d
     assert manifest["blocked_callers"] == list(contract.blocked_callers)
     assert manifest["next_required_decision"] == (
         "production_rollout_observability_implementation_execution_approval"
+    )
+
+
+def test_production_rollout_observability_implementation_execution_approval_contract_freezes_descriptor(
+) -> None:
+    contract = describe_production_rollout_observability_implementation_execution_approval_contract()
+
+    assert isinstance(contract, ProductionRolloutObservabilityImplementationExecutionApprovalContract)
+    assert contract.surface == "production_rollout_observability_implementation_execution_approval"
+    assert contract.contract == (
+        "production_rollout_observability_implementation_execution_approval_contract"
+    )
+    assert contract.maturity == (
+        "production_rollout_observability_implementation_execution_approval_contract_frozen_not_approved"
+    )
+    assert contract.depends_on_contract == "production_rollout_observability_implementation_plan_contract"
+    assert contract.implementation_boundary_contract == "production_runtime_implementation_boundary_contract"
+    assert contract.adapter_contract == "production_rollout_observability_contract"
+    assert contract.implementation_plan_contract == (
+        "production_rollout_observability_implementation_plan_contract"
+    )
+    assert "observability_signal_contract_inventory_defined" in contract.approval_prerequisites
+    assert "alert_threshold_policy_fixture_scope_defined" in contract.approval_prerequisites
+    assert "rollback_evidence_store_contract_reviewed" in contract.approval_prerequisites
+    assert "observability_signal_contract_inventory" in contract.evidence_requirements
+    assert "rollback_evidence_store_contract_snapshot" in contract.evidence_requirements
+    assert "observability_schema_contract_tests_pass" in contract.validation_gates
+    assert "approval_evidence_manifest_complete" in contract.validation_gates
+    assert "approval_does_not_bind_real_monitoring_or_alerting_systems" in (
+        contract.rollback_guardrails
+    )
+    assert (
+        "production_rollout_observability_implementation_execution_approval_not_granted"
+        in contract.open_items
+    )
+    assert "rollback_evidence_store_not_implemented" in contract.open_items
+
+    _assert_production_approval_descriptor_closed(
+        contract,
+        surface="production_rollout_observability_implementation_execution_approval",
+        invocation_policy="approval_descriptor_only_no_observability_execution",
+        next_required_decision=(
+            "production_rollout_observability_implementation_execution_approval_grant"
+        ),
     )
 
 

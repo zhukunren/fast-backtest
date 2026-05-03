@@ -15,6 +15,7 @@ from engine_v2.adapters.production_contracts import (
     ProductionIOImplementationExecutionApprovalContract,
     ProductionIOImplementationPlanContract,
     ProductionRolloutObservabilityContract,
+    ProductionRolloutObservabilityImplementationExecutionApprovalContract,
     ProductionRolloutObservabilityImplementationPlanContract,
     ProductionRuntimeConsumerOwnershipContract,
     ProductionRuntimeImplementationBoundaryContract,
@@ -29,6 +30,7 @@ from engine_v2.adapters.production_contracts import (
     describe_production_io_implementation_execution_approval_contract,
     describe_production_io_implementation_plan_contract,
     describe_production_rollout_observability_contract,
+    describe_production_rollout_observability_implementation_execution_approval_contract,
     describe_production_rollout_observability_implementation_plan_contract,
     describe_production_runtime_consumer_ownership_contract,
     describe_production_runtime_implementation_boundary_contract,
@@ -58,6 +60,9 @@ class ProductionGateContracts:
     )
     rollout_observability: ProductionRolloutObservabilityContract
     rollout_observability_implementation_plan: ProductionRolloutObservabilityImplementationPlanContract
+    rollout_observability_implementation_execution_approval: (
+        ProductionRolloutObservabilityImplementationExecutionApprovalContract
+    )
 
 
 def _build_gate_check_item(
@@ -110,6 +115,9 @@ def build_production_gate_contracts() -> ProductionGateContracts:
         ),
         rollout_observability=describe_production_rollout_observability_contract(),
         rollout_observability_implementation_plan=describe_production_rollout_observability_implementation_plan_contract(),
+        rollout_observability_implementation_execution_approval=(
+            describe_production_rollout_observability_implementation_execution_approval_contract()
+        ),
     )
 
 
@@ -151,6 +159,7 @@ def build_adapter_boundary_production_evidence(
     broker_approval = contracts.broker_rule_profile_implementation_execution_approval
     rollout_observability = contracts.rollout_observability
     rollout_observability_plan = contracts.rollout_observability_implementation_plan
+    rollout_observability_approval = contracts.rollout_observability_implementation_execution_approval
     return {
         "production_runtime_surface": runtime_surface.production_runtime_surface,
         "production_runtime_surface_contract": runtime_surface.contract,
@@ -196,6 +205,15 @@ def build_adapter_boundary_production_evidence(
         "production_rollout_observability_implementation_plan_status": (
             rollout_observability_plan.implementation_status
         ),
+        "production_rollout_observability_implementation_execution_approval_contract": (
+            rollout_observability_approval.contract
+        ),
+        "production_rollout_observability_implementation_execution_approval_maturity": (
+            rollout_observability_approval.maturity
+        ),
+        "production_rollout_observability_implementation_execution_approval_status": (
+            rollout_observability_approval.approval_status
+        ),
         "production_runtime_consumer_ownership_contract": runtime_consumer_ownership.contract,
         "production_runtime_frozen_child_contracts": list(runtime_surface.frozen_child_contracts),
         "production_runtime_required_boundaries": list(runtime_surface.required_boundaries),
@@ -219,6 +237,7 @@ def build_runtime_adapter_production_evidence(
     broker_approval = contracts.broker_rule_profile_implementation_execution_approval
     rollout_observability = contracts.rollout_observability
     rollout_observability_plan = contracts.rollout_observability_implementation_plan
+    rollout_observability_approval = contracts.rollout_observability_implementation_execution_approval
     return {
         "production_runtime_surface": runtime_surface.production_runtime_surface,
         "production_runtime_surface_contract": runtime_surface.contract,
@@ -234,6 +253,9 @@ def build_runtime_adapter_production_evidence(
         "production_broker_rule_profile_implementation_execution_approval_contract": broker_approval.contract,
         "production_rollout_observability_contract": rollout_observability.contract,
         "production_rollout_observability_implementation_plan_contract": rollout_observability_plan.contract,
+        "production_rollout_observability_implementation_execution_approval_contract": (
+            rollout_observability_approval.contract
+        ),
         "production_runtime_consumer_ownership_contract": runtime_consumer_ownership.contract,
     }
 
@@ -258,6 +280,7 @@ def build_production_runtime_surfaces_closed_evidence(
     broker_approval = contracts.broker_rule_profile_implementation_execution_approval
     rollout_observability = contracts.rollout_observability
     rollout_observability_plan = contracts.rollout_observability_implementation_plan
+    rollout_observability_approval = contracts.rollout_observability_implementation_execution_approval
     return {
         "replace_gate_status": replace_gate_status,
         "adapter_gate_status": adapter_gate_status,
@@ -328,6 +351,10 @@ def build_production_runtime_surfaces_closed_evidence(
         "production_rollout_observability_implementation_plan_required_work_items": list(
             rollout_observability_plan.required_work_items
         ),
+        **_build_approval_execution_closed_evidence(
+            prefix="production_rollout_observability_implementation_execution_approval",
+            approval=rollout_observability_approval,
+        ),
         "production_runtime_consumer_ownership_contract": runtime_consumer_ownership.contract,
         "production_runtime_frozen_child_contracts": list(runtime_surface.frozen_child_contracts),
         "required_boundaries": list(runtime_surface.required_boundaries),
@@ -357,6 +384,9 @@ def build_production_rollout_readiness_items(
     )
     rollout_observability_manifest = contracts.rollout_observability.to_manifest()
     rollout_observability_plan_manifest = contracts.rollout_observability_implementation_plan.to_manifest()
+    rollout_observability_approval_manifest = (
+        contracts.rollout_observability_implementation_execution_approval.to_manifest()
+    )
 
     return (
         _build_gate_check_item(
@@ -489,12 +519,22 @@ def build_production_rollout_readiness_items(
             evidence=rollout_observability_plan_manifest,
         ),
         _build_gate_check_item(
+            item_id="production_rollout_observability_implementation_execution_approval_contract_frozen",
+            status="ready",
+            summary=(
+                "Production rollout observability implementation execution approval contract is frozen as "
+                "a descriptor only; approval remains not approved, execution remains not started, and callable "
+                "entrypoint stays closed."
+            ),
+            evidence=rollout_observability_approval_manifest,
+        ),
+        _build_gate_check_item(
             item_id="production_runtime_surfaces_closed",
             status="blocked",
             summary=(
                 "Broader production runtime surfaces remain closed until production IO and "
                 "calendar/corporate-action approval/execution, broker rule-profile approval/execution, "
-                "observability plan execution, consumer invocation approval, and rollout approval are complete."
+                "observability approval/execution, consumer invocation approval, and rollout approval are complete."
             ),
             evidence=build_production_runtime_surfaces_closed_evidence(
                 contracts=contracts,
