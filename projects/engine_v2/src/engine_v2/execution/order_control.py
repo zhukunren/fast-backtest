@@ -167,6 +167,22 @@ class LongOnlyOrderControlMixin:
             float(order.quantity - self._lineage_filled_quantity_total(order=order, filled_quantity_by_order_id=filled_quantity_by_order_id)),
         )
 
+    def _priority_metadata_from_order(self, *, order: Order) -> dict[str, object]:
+        queue_sequence = int(order.metadata.get("order_sequence", 0)) if order.metadata else 0
+        if not order.metadata:
+            return {
+                "priority_trade_date": order.trade_date,
+                "priority_sequence": queue_sequence,
+                "priority_origin_order_id": order.order_id,
+                "priority_origin_kind": "order_submission",
+            }
+        return {
+            "priority_trade_date": str(order.metadata.get("priority_trade_date", order.trade_date)),
+            "priority_sequence": int(order.metadata.get("priority_sequence", queue_sequence)),
+            "priority_origin_order_id": str(order.metadata.get("priority_origin_order_id", order.order_id)),
+            "priority_origin_kind": str(order.metadata.get("priority_origin_kind", "order_submission")),
+        }
+
     def _mark_active_pending_order(
         self,
         *,
@@ -596,6 +612,161 @@ class LongOnlyOrderControlMixin:
                 previous_quantity = float(action.quantity)
                 previous_limit_price = float(action.limit_price)
         return tuple(events)
+
+    def _build_control_terminal_rejection(
+        self,
+        *,
+        order: Order,
+        action: _OrderControlAction,
+        action_order: Order | None,
+        remaining_quantity: float,
+    ) -> OrderRejection:
+        filled_quantity_total = max(0.0, float(order.quantity - remaining_quantity))
+        target_priority_metadata = self._priority_metadata_from_order(order=order)
+        metadata: dict[str, object] = {
+            "order_type": order.order_type.value,
+            "time_in_force": order.tif.value,
+            "order_requested_quantity": float(order.quantity),
+            "lineage_requested_quantity": float(order.quantity),
+            "filled_quantity_total": float(filled_quantity_total),
+            "remaining_order_quantity": float(remaining_quantity),
+            "lineage_filled_quantity_total": float(filled_quantity_total),
+            "lineage_remaining_quantity": float(remaining_quantity),
+            "control_action_order_id": action.action_order_id,
+            "control_action_trade_date": action.trade_date,
+            "control_action_sequence": int(action.sequence),
+            "control_action_kind": action.action_kind,
+            "queue_sequence": int(order.metadata.get("order_sequence", 0)) if order.metadata else 0,
+            "priority_trade_date": target_priority_metadata["priority_trade_date"],
+            "priority_sequence": target_priority_metadata["priority_sequence"],
+            "priority_origin_order_id": target_priority_metadata["priority_origin_order_id"],
+            "priority_origin_kind": target_priority_metadata["priority_origin_kind"],
+            "target_priority_trade_date": target_priority_metadata["priority_trade_date"],
+            "target_priority_sequence": target_priority_metadata["priority_sequence"],
+            "target_priority_origin_order_id": target_priority_metadata["priority_origin_order_id"],
+            "target_priority_origin_kind": target_priority_metadata["priority_origin_kind"],
+        }
+        if order.metadata:
+            if order.metadata.get("lineage_root_order_id") is not None:
+                metadata["lineage_root_order_id"] = str(order.metadata["lineage_root_order_id"])
+            if order.metadata.get("lineage_path") is not None:
+                metadata["lineage_path"] = tuple(str(item) for item in order.metadata["lineage_path"])
+        if action.replacement_order_id is not None:
+            metadata["replacement_order_id"] = action.replacement_order_id
+        if action_order is not None:
+            control_priority_metadata = self._priority_metadata_from_order(order=action_order)
+            metadata["control_priority_trade_date"] = control_priority_metadata["priority_trade_date"]
+            metadata["control_priority_sequence"] = control_priority_metadata["priority_sequence"]
+            metadata["control_priority_origin_order_id"] = control_priority_metadata["priority_origin_order_id"]
+            metadata["control_priority_origin_kind"] = control_priority_metadata["priority_origin_kind"]
+            if action.action_kind == "replace":
+                metadata["replacement_requested_quantity"] = float(action_order.quantity)
+                metadata["replacement_remaining_quantity"] = max(
+                    0.0,
+                    float(action_order.quantity - filled_quantity_total),
+                )
+            if action_order.metadata:
+                if action_order.metadata.get("lineage_root_order_id") is not None:
+                    metadata["control_lineage_root_order_id"] = str(action_order.metadata["lineage_root_order_id"])
+                if action_order.metadata.get("lineage_path") is not None:
+                    metadata["control_lineage_path"] = tuple(
+                        str(item) for item in action_order.metadata["lineage_path"]
+                    )
+        reason_code = "order_replaced" if action.action_kind == "replace" else "order_cancelled"
+        message = (
+            "Pending GTC order was replaced before later execution bars."
+            if action.action_kind == "replace"
+            else "Pending GTC order was cancelled before later execution bars."
+        )
+        return build_execution_rejection(
+            order=order,
+            reason_code=reason_code,
+            message=message,
+            metadata=metadata,
+        )
+
+    def _build_control_ack_event(
+        self,
+        *,
+        action: _OrderControlAction,
+        action_order: Order,
+        target_order: Order,
+        remaining_quantity: float,
+    ) -> OrderEvent:
+        event_type = "replace_acknowledged" if action.action_kind == "replace" else "cancel_acknowledged"
+        filled_quantity_total = max(0.0, float(target_order.quantity - remaining_quantity))
+        target_priority_metadata = self._priority_metadata_from_order(order=target_order)
+        control_priority_metadata = self._priority_metadata_from_order(order=action_order)
+        metadata: dict[str, object] = {
+            "target_order_id": target_order.order_id,
+            "target_trade_date": target_order.trade_date,
+            "target_requested_quantity": float(target_order.quantity),
+            "lineage_requested_quantity": float(target_order.quantity),
+            "filled_quantity_total": float(filled_quantity_total),
+            "remaining_target_quantity": float(remaining_quantity),
+            "lineage_filled_quantity_total": float(filled_quantity_total),
+            "lineage_remaining_quantity": float(remaining_quantity),
+            "control_action_kind": action.action_kind,
+            "control_action_order_id": action.action_order_id,
+            "control_action_trade_date": action.trade_date,
+            "control_action_sequence": int(action.sequence),
+            "control_scope": "pending_gtc",
+            "queue_sequence": int(action_order.metadata.get("order_sequence", action.sequence))
+            if action_order.metadata
+            else int(action.sequence),
+            "priority_trade_date": target_priority_metadata["priority_trade_date"],
+            "priority_sequence": target_priority_metadata["priority_sequence"],
+            "priority_origin_order_id": target_priority_metadata["priority_origin_order_id"],
+            "priority_origin_kind": target_priority_metadata["priority_origin_kind"],
+            "target_priority_trade_date": target_priority_metadata["priority_trade_date"],
+            "target_priority_sequence": target_priority_metadata["priority_sequence"],
+            "target_priority_origin_order_id": target_priority_metadata["priority_origin_order_id"],
+            "target_priority_origin_kind": target_priority_metadata["priority_origin_kind"],
+            "control_priority_trade_date": control_priority_metadata["priority_trade_date"],
+            "control_priority_sequence": control_priority_metadata["priority_sequence"],
+            "control_priority_origin_order_id": control_priority_metadata["priority_origin_order_id"],
+            "control_priority_origin_kind": control_priority_metadata["priority_origin_kind"],
+            "lineage_root_order_id": str(action_order.metadata.get("lineage_root_order_id", action_order.order_id))
+            if action_order.metadata
+            else action_order.order_id,
+            "lineage_path": tuple(
+                str(item) for item in action_order.metadata.get("lineage_path", (action_order.order_id,))
+            )
+            if action_order.metadata
+            else (action_order.order_id,),
+            "target_lineage_root_order_id": str(
+                target_order.metadata.get("lineage_root_order_id", target_order.order_id)
+            )
+            if target_order.metadata
+            else target_order.order_id,
+            "target_lineage_path": tuple(
+                str(item) for item in target_order.metadata.get("lineage_path", (target_order.order_id,))
+            )
+            if target_order.metadata
+            else (target_order.order_id,),
+        }
+        if action.replacement_order_id is not None:
+            metadata["replacement_order_id"] = action.replacement_order_id
+            metadata["replacement_requested_quantity"] = float(action_order.quantity)
+            metadata["replacement_remaining_quantity"] = max(
+                0.0,
+                float(action_order.quantity - filled_quantity_total),
+            )
+        message = (
+            "Replacement request acknowledged for the pending GTC order."
+            if action.action_kind == "replace"
+            else "Cancel request acknowledged for the pending GTC order."
+        )
+        return OrderEvent(
+            event_id=f"{action_order.order_id}:event:{event_type}",
+            order_id=action_order.order_id,
+            trade_date=action.trade_date,
+            symbol=action_order.symbol,
+            side=action_order.side,
+            event_type=event_type,
+            message=message,
+            metadata=metadata,
+        )
 
     def _select_order_control_actions(self, *, orders: Sequence[Order]) -> dict[str, _OrderControlAction]:
         return self._select_order_interactions(orders=orders).control_actions
