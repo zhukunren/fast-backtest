@@ -24,7 +24,7 @@ from .margin import (
     remaining_margin_headroom,
     total_buying_power,
 )
-from .simulator import _ForcedLiquidationCandidate
+from .cash_margin_closeout import _ForcedLiquidationCandidate
 
 
 class LongShortMaintenanceCloseoutMixin:

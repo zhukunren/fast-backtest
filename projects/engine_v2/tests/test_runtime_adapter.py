@@ -7,6 +7,7 @@ from engine_v2 import EngineRequest, RunSpec
 from engine_v2.accounting import LongOnlyAccountingPolicy
 from engine_v2.adapters import (
     ProductionBrokerRuleProfileContract,
+    ProductionBrokerRuleProfileImplementationExecutionApprovalContract,
     ProductionBrokerRuleProfileImplementationPlanContract,
     ProductionCalendarCorporateActionAdapterContract,
     ProductionCalendarCorporateActionImplementationExecutionApprovalContract,
@@ -23,6 +24,7 @@ from engine_v2.adapters import (
     RuntimeAdapterResult,
     RuntimeSurfaceContract,
     describe_production_broker_rule_profile_contract,
+    describe_production_broker_rule_profile_implementation_execution_approval_contract,
     describe_production_broker_rule_profile_implementation_plan_contract,
     describe_production_calendar_corporate_action_adapter_contract,
     describe_production_calendar_corporate_action_implementation_execution_approval_contract,
@@ -95,6 +97,42 @@ def _make_request() -> EngineRequest:
         accounting_policy=LongOnlyAccountingPolicy(),
         analytics_policy=DefaultAnalyticsPolicy(),
     )
+
+
+def _assert_production_approval_descriptor_closed(
+    contract: object,
+    *,
+    surface: str,
+    invocation_policy: str,
+    next_required_decision: str,
+) -> dict[str, object]:
+    assert contract.approval_status == "not_approved"  # type: ignore[attr-defined]
+    assert contract.execution_status == "not_started"  # type: ignore[attr-defined]
+    assert contract.implementation_status == "not_executed"  # type: ignore[attr-defined]
+    assert contract.implementation_entrypoint == "not_implemented"  # type: ignore[attr-defined]
+    assert contract.callable_entrypoint == "not_open"  # type: ignore[attr-defined]
+    assert contract.invocation_policy == invocation_policy  # type: ignore[attr-defined]
+    assert contract.rollout_gate == "not_ready"  # type: ignore[attr-defined]
+    assert "approval_does_not_open_default_entrypoint" in contract.rollback_guardrails  # type: ignore[attr-defined]
+    assert "no_execution_approval_granted" in contract.non_goals  # type: ignore[attr-defined]
+    assert "main_project_runtime_chain" in contract.blocked_callers  # type: ignore[attr-defined]
+
+    manifest = contract.to_manifest()  # type: ignore[attr-defined]
+    assert manifest["surface"] == surface
+    assert manifest["approval_status"] == "not_approved"
+    assert manifest["execution_status"] == "not_started"
+    assert manifest["implementation_status"] == "not_executed"
+    assert manifest["implementation_entrypoint"] == "not_implemented"
+    assert manifest["callable_entrypoint"] == "not_open"
+    assert manifest["approval_prerequisites"] == list(contract.approval_prerequisites)  # type: ignore[attr-defined]
+    assert manifest["evidence_requirements"] == list(contract.evidence_requirements)  # type: ignore[attr-defined]
+    assert manifest["validation_gates"] == list(contract.validation_gates)  # type: ignore[attr-defined]
+    assert manifest["rollback_guardrails"] == list(contract.rollback_guardrails)  # type: ignore[attr-defined]
+    assert manifest["non_goals"] == list(contract.non_goals)  # type: ignore[attr-defined]
+    assert manifest["open_items"] == list(contract.open_items)  # type: ignore[attr-defined]
+    assert manifest["blocked_callers"] == list(contract.blocked_callers)  # type: ignore[attr-defined]
+    assert manifest["next_required_decision"] == next_required_decision
+    return manifest
 
 
 def test_runtime_adapter_runs_non_fixed_engine_request() -> None:
@@ -200,6 +238,10 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
     )
     assert "broker_rule_profile_not_implemented" in contract.remaining_blockers
     assert "production_broker_rule_profile_implementation_plan_not_executed" in contract.remaining_blockers
+    assert (
+        "production_broker_rule_profile_implementation_execution_approval_not_granted"
+        in contract.remaining_blockers
+    )
     assert "production_rollout_observability_implementation_plan_not_executed" in contract.remaining_blockers
     assert "main_project_consumer_invocation_not_approved" in contract.remaining_blockers
     assert "rollout_gate_not_ready" in contract.remaining_blockers
@@ -256,6 +298,9 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert contract.production_broker_rule_profile_implementation_plan_contract == (
         "production_broker_rule_profile_implementation_plan_contract"
     )
+    assert contract.production_broker_rule_profile_implementation_execution_approval_contract == (
+        "production_broker_rule_profile_implementation_execution_approval_contract"
+    )
     assert contract.production_rollout_observability_contract == "production_rollout_observability_contract"
     assert contract.production_rollout_observability_implementation_plan_contract == (
         "production_rollout_observability_implementation_plan_contract"
@@ -269,6 +314,7 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         "production_calendar_corporate_action_implementation_execution_approval_contract",
         "production_broker_rule_profile_contract",
         "production_broker_rule_profile_implementation_plan_contract",
+        "production_broker_rule_profile_implementation_execution_approval_contract",
         "production_rollout_observability_contract",
         "production_rollout_observability_implementation_plan_contract",
     )
@@ -289,6 +335,10 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     )
     assert "broker_rule_profile_not_implemented" in contract.open_implementation_items
     assert "production_broker_rule_profile_implementation_plan_not_executed" in contract.open_implementation_items
+    assert (
+        "production_broker_rule_profile_implementation_execution_approval_not_granted"
+        in contract.open_implementation_items
+    )
     assert (
         "production_rollout_observability_implementation_plan_not_executed"
         in contract.open_implementation_items
@@ -318,6 +368,9 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert manifest["production_broker_rule_profile_contract"] == "production_broker_rule_profile_contract"
     assert manifest["production_broker_rule_profile_implementation_plan_contract"] == (
         "production_broker_rule_profile_implementation_plan_contract"
+    )
+    assert manifest["production_broker_rule_profile_implementation_execution_approval_contract"] == (
+        "production_broker_rule_profile_implementation_execution_approval_contract"
     )
     assert manifest["production_rollout_observability_contract"] == "production_rollout_observability_contract"
     assert manifest["production_rollout_observability_implementation_plan_contract"] == (
@@ -431,40 +484,21 @@ def test_production_io_implementation_execution_approval_contract_freezes_not_ap
     assert contract.implementation_boundary_contract == "production_runtime_implementation_boundary_contract"
     assert contract.adapter_contract == "production_io_adapter_contract"
     assert contract.implementation_plan_contract == "production_io_implementation_plan_contract"
-    assert contract.approval_status == "not_approved"
-    assert contract.execution_status == "not_started"
-    assert contract.implementation_status == "not_executed"
-    assert contract.implementation_entrypoint == "not_implemented"
-    assert contract.callable_entrypoint == "not_open"
-    assert contract.invocation_policy == "approval_descriptor_only_no_production_io_execution"
-    assert contract.rollout_gate == "not_ready"
     assert "source_sink_contract_inventory_defined" in contract.approval_prerequisites
     assert "deterministic_ordering_guardrails_reviewed" in contract.approval_prerequisites
     assert "implementation_plan_manifest_snapshot" in contract.evidence_requirements
     assert "rollback_evidence_pack" in contract.evidence_requirements
     assert "offline_smoke_passes_without_db" in contract.validation_gates
     assert "no_secret_material_in_audit_artifacts" in contract.validation_gates
-    assert "approval_does_not_open_default_entrypoint" in contract.rollback_guardrails
     assert "approval_does_not_bind_real_production_sources" in contract.rollback_guardrails
-    assert "no_execution_approval_granted" in contract.non_goals
     assert "production_io_implementation_execution_approval_not_granted" in contract.open_items
-    assert "main_project_runtime_chain" in contract.blocked_callers
 
-    manifest = contract.to_manifest()
-    assert manifest["surface"] == "production_io_implementation_execution_approval"
-    assert manifest["approval_status"] == "not_approved"
-    assert manifest["execution_status"] == "not_started"
-    assert manifest["implementation_status"] == "not_executed"
-    assert manifest["implementation_entrypoint"] == "not_implemented"
-    assert manifest["callable_entrypoint"] == "not_open"
-    assert manifest["approval_prerequisites"] == list(contract.approval_prerequisites)
-    assert manifest["evidence_requirements"] == list(contract.evidence_requirements)
-    assert manifest["validation_gates"] == list(contract.validation_gates)
-    assert manifest["rollback_guardrails"] == list(contract.rollback_guardrails)
-    assert manifest["non_goals"] == list(contract.non_goals)
-    assert manifest["open_items"] == list(contract.open_items)
-    assert manifest["blocked_callers"] == list(contract.blocked_callers)
-    assert manifest["next_required_decision"] == "production_io_implementation_execution_approval_grant"
+    _assert_production_approval_descriptor_closed(
+        contract,
+        surface="production_io_implementation_execution_approval",
+        invocation_policy="approval_descriptor_only_no_production_io_execution",
+        next_required_decision="production_io_implementation_execution_approval_grant",
+    )
 
 
 def test_production_calendar_corporate_action_adapter_contract_freezes_descriptor() -> None:
@@ -593,15 +627,6 @@ def test_production_calendar_corporate_action_implementation_execution_approval_
     assert contract.implementation_plan_contract == (
         "production_calendar_corporate_action_implementation_plan_contract"
     )
-    assert contract.approval_status == "not_approved"
-    assert contract.execution_status == "not_started"
-    assert contract.implementation_status == "not_executed"
-    assert contract.implementation_entrypoint == "not_implemented"
-    assert contract.callable_entrypoint == "not_open"
-    assert contract.invocation_policy == (
-        "approval_descriptor_only_no_calendar_or_corporate_action_execution"
-    )
-    assert contract.rollout_gate == "not_ready"
     assert "calendar_provider_contract_inventory_defined" in contract.approval_prerequisites
     assert "corporate_action_provider_contract_inventory_defined" in contract.approval_prerequisites
     assert "trade_date_and_effective_date_ordering_reviewed" in contract.approval_prerequisites
@@ -609,33 +634,21 @@ def test_production_calendar_corporate_action_implementation_execution_approval_
     assert "corporate_action_effective_date_order_review" in contract.evidence_requirements
     assert "calendar_schema_contract_tests_pass" in contract.validation_gates
     assert "adjustment_policy_fixture_snapshot_passes" in contract.validation_gates
-    assert "approval_does_not_open_default_entrypoint" in contract.rollback_guardrails
     assert "approval_does_not_bind_real_calendar_or_corporate_action_providers" in (
         contract.rollback_guardrails
     )
-    assert "no_execution_approval_granted" in contract.non_goals
     assert (
         "production_calendar_corporate_action_implementation_execution_approval_not_granted"
         in contract.open_items
     )
-    assert "main_project_runtime_chain" in contract.blocked_callers
 
-    manifest = contract.to_manifest()
-    assert manifest["surface"] == "production_calendar_corporate_action_implementation_execution_approval"
-    assert manifest["approval_status"] == "not_approved"
-    assert manifest["execution_status"] == "not_started"
-    assert manifest["implementation_status"] == "not_executed"
-    assert manifest["implementation_entrypoint"] == "not_implemented"
-    assert manifest["callable_entrypoint"] == "not_open"
-    assert manifest["approval_prerequisites"] == list(contract.approval_prerequisites)
-    assert manifest["evidence_requirements"] == list(contract.evidence_requirements)
-    assert manifest["validation_gates"] == list(contract.validation_gates)
-    assert manifest["rollback_guardrails"] == list(contract.rollback_guardrails)
-    assert manifest["non_goals"] == list(contract.non_goals)
-    assert manifest["open_items"] == list(contract.open_items)
-    assert manifest["blocked_callers"] == list(contract.blocked_callers)
-    assert manifest["next_required_decision"] == (
-        "production_calendar_corporate_action_implementation_execution_approval_grant"
+    _assert_production_approval_descriptor_closed(
+        contract,
+        surface="production_calendar_corporate_action_implementation_execution_approval",
+        invocation_policy="approval_descriptor_only_no_calendar_or_corporate_action_execution",
+        next_required_decision=(
+            "production_calendar_corporate_action_implementation_execution_approval_grant"
+        ),
     )
 
 
@@ -696,6 +709,9 @@ def test_production_broker_rule_profile_implementation_plan_contract_freezes_des
     assert contract.depends_on_contract == "production_broker_rule_profile_contract"
     assert contract.implementation_boundary_contract == "production_runtime_implementation_boundary_contract"
     assert contract.adapter_contract == "production_broker_rule_profile_contract"
+    assert contract.execution_approval_contract == (
+        "production_broker_rule_profile_implementation_execution_approval_contract"
+    )
     assert contract.runtime_surface == "production_runtime_surface"
     assert contract.implementation_status == "not_executed"
     assert contract.implementation_entrypoint == "not_implemented"
@@ -719,6 +735,9 @@ def test_production_broker_rule_profile_implementation_plan_contract_freezes_des
 
     manifest = contract.to_manifest()
     assert manifest["surface"] == "production_broker_rule_profile_implementation_plan"
+    assert manifest["execution_approval_contract"] == (
+        "production_broker_rule_profile_implementation_execution_approval_contract"
+    )
     assert manifest["implementation_status"] == "not_executed"
     assert manifest["implementation_entrypoint"] == "not_implemented"
     assert manifest["callable_entrypoint"] == "not_open"
@@ -731,6 +750,44 @@ def test_production_broker_rule_profile_implementation_plan_contract_freezes_des
     assert manifest["blocked_callers"] == list(contract.blocked_callers)
     assert manifest["next_required_decision"] == (
         "production_broker_rule_profile_implementation_execution_approval"
+    )
+
+
+def test_production_broker_rule_profile_implementation_execution_approval_contract_freezes_descriptor(
+) -> None:
+    contract = describe_production_broker_rule_profile_implementation_execution_approval_contract()
+
+    assert isinstance(contract, ProductionBrokerRuleProfileImplementationExecutionApprovalContract)
+    assert contract.surface == "production_broker_rule_profile_implementation_execution_approval"
+    assert contract.contract == "production_broker_rule_profile_implementation_execution_approval_contract"
+    assert contract.maturity == (
+        "production_broker_rule_profile_implementation_execution_approval_contract_frozen_not_approved"
+    )
+    assert contract.depends_on_contract == "production_broker_rule_profile_implementation_plan_contract"
+    assert contract.implementation_boundary_contract == "production_runtime_implementation_boundary_contract"
+    assert contract.adapter_contract == "production_broker_rule_profile_contract"
+    assert contract.implementation_plan_contract == (
+        "production_broker_rule_profile_implementation_plan_contract"
+    )
+    assert "broker_rule_provider_contract_inventory_defined" in contract.approval_prerequisites
+    assert "rule_effective_date_and_trade_date_ordering_reviewed" in contract.approval_prerequisites
+    assert "broker_rule_provider_contract_inventory" in contract.evidence_requirements
+    assert "rule_effective_date_order_review" in contract.evidence_requirements
+    assert "broker_rule_schema_contract_tests_pass" in contract.validation_gates
+    assert "rounding_policy_fixture_snapshot_passes" in contract.validation_gates
+    assert "approval_does_not_bind_real_broker_rule_providers" in contract.rollback_guardrails
+    assert (
+        "production_broker_rule_profile_implementation_execution_approval_not_granted"
+        in contract.open_items
+    )
+
+    _assert_production_approval_descriptor_closed(
+        contract,
+        surface="production_broker_rule_profile_implementation_execution_approval",
+        invocation_policy="approval_descriptor_only_no_broker_rule_execution",
+        next_required_decision=(
+            "production_broker_rule_profile_implementation_execution_approval_grant"
+        ),
     )
 
 

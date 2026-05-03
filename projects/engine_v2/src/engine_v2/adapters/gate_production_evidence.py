@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 from engine_v2.adapters.production_contracts import (
     ProductionBrokerRuleProfileContract,
+    ProductionBrokerRuleProfileImplementationExecutionApprovalContract,
     ProductionBrokerRuleProfileImplementationPlanContract,
     ProductionCalendarCorporateActionAdapterContract,
     ProductionCalendarCorporateActionImplementationExecutionApprovalContract,
@@ -19,6 +20,7 @@ from engine_v2.adapters.production_contracts import (
     ProductionRuntimeImplementationBoundaryContract,
     ProductionRuntimeSurfaceContract,
     describe_production_broker_rule_profile_contract,
+    describe_production_broker_rule_profile_implementation_execution_approval_contract,
     describe_production_broker_rule_profile_implementation_plan_contract,
     describe_production_calendar_corporate_action_adapter_contract,
     describe_production_calendar_corporate_action_implementation_execution_approval_contract,
@@ -51,6 +53,9 @@ class ProductionGateContracts:
     )
     broker_rule_profile: ProductionBrokerRuleProfileContract
     broker_rule_profile_implementation_plan: ProductionBrokerRuleProfileImplementationPlanContract
+    broker_rule_profile_implementation_execution_approval: (
+        ProductionBrokerRuleProfileImplementationExecutionApprovalContract
+    )
     rollout_observability: ProductionRolloutObservabilityContract
     rollout_observability_implementation_plan: ProductionRolloutObservabilityImplementationPlanContract
 
@@ -67,6 +72,17 @@ def _build_gate_check_item(
         "status": status,
         "summary": summary,
         "evidence": dict(evidence),
+    }
+
+
+def _build_approval_execution_closed_evidence(*, prefix: str, approval: Any) -> dict[str, Any]:
+    return {
+        f"{prefix}_contract": approval.contract,
+        f"{prefix}_maturity": approval.maturity,
+        f"{prefix}_status": approval.approval_status,
+        f"{prefix.removesuffix('_approval')}_status": approval.execution_status,
+        f"{prefix}_validation_gates": list(approval.validation_gates),
+        f"{prefix}_evidence_requirements": list(approval.evidence_requirements),
     }
 
 
@@ -89,6 +105,9 @@ def build_production_gate_contracts() -> ProductionGateContracts:
         ),
         broker_rule_profile=describe_production_broker_rule_profile_contract(),
         broker_rule_profile_implementation_plan=describe_production_broker_rule_profile_implementation_plan_contract(),
+        broker_rule_profile_implementation_execution_approval=(
+            describe_production_broker_rule_profile_implementation_execution_approval_contract()
+        ),
         rollout_observability=describe_production_rollout_observability_contract(),
         rollout_observability_implementation_plan=describe_production_rollout_observability_implementation_plan_contract(),
     )
@@ -129,6 +148,7 @@ def build_adapter_boundary_production_evidence(
     calendar_approval = contracts.calendar_corporate_action_implementation_execution_approval
     broker_rule_profile = contracts.broker_rule_profile
     broker_plan = contracts.broker_rule_profile_implementation_plan
+    broker_approval = contracts.broker_rule_profile_implementation_execution_approval
     rollout_observability = contracts.rollout_observability
     rollout_observability_plan = contracts.rollout_observability_implementation_plan
     return {
@@ -160,6 +180,15 @@ def build_adapter_boundary_production_evidence(
         "production_broker_rule_profile_implementation_plan_contract": broker_plan.contract,
         "production_broker_rule_profile_implementation_plan_maturity": broker_plan.maturity,
         "production_broker_rule_profile_implementation_plan_status": broker_plan.implementation_status,
+        "production_broker_rule_profile_implementation_execution_approval_contract": (
+            broker_approval.contract
+        ),
+        "production_broker_rule_profile_implementation_execution_approval_maturity": (
+            broker_approval.maturity
+        ),
+        "production_broker_rule_profile_implementation_execution_approval_status": (
+            broker_approval.approval_status
+        ),
         "production_rollout_observability_contract": rollout_observability.contract,
         "production_rollout_observability_maturity": rollout_observability.maturity,
         "production_rollout_observability_implementation_plan_contract": rollout_observability_plan.contract,
@@ -187,6 +216,7 @@ def build_runtime_adapter_production_evidence(
     calendar_approval = contracts.calendar_corporate_action_implementation_execution_approval
     broker_rule_profile = contracts.broker_rule_profile
     broker_plan = contracts.broker_rule_profile_implementation_plan
+    broker_approval = contracts.broker_rule_profile_implementation_execution_approval
     rollout_observability = contracts.rollout_observability
     rollout_observability_plan = contracts.rollout_observability_implementation_plan
     return {
@@ -201,6 +231,7 @@ def build_runtime_adapter_production_evidence(
         "production_calendar_corporate_action_implementation_execution_approval_contract": calendar_approval.contract,
         "production_broker_rule_profile_contract": broker_rule_profile.contract,
         "production_broker_rule_profile_implementation_plan_contract": broker_plan.contract,
+        "production_broker_rule_profile_implementation_execution_approval_contract": broker_approval.contract,
         "production_rollout_observability_contract": rollout_observability.contract,
         "production_rollout_observability_implementation_plan_contract": rollout_observability_plan.contract,
         "production_runtime_consumer_ownership_contract": runtime_consumer_ownership.contract,
@@ -224,6 +255,7 @@ def build_production_runtime_surfaces_closed_evidence(
     calendar_approval = contracts.calendar_corporate_action_implementation_execution_approval
     broker_rule_profile = contracts.broker_rule_profile
     broker_plan = contracts.broker_rule_profile_implementation_plan
+    broker_approval = contracts.broker_rule_profile_implementation_execution_approval
     rollout_observability = contracts.rollout_observability
     rollout_observability_plan = contracts.rollout_observability_implementation_plan
     return {
@@ -244,13 +276,9 @@ def build_production_runtime_surfaces_closed_evidence(
         "production_io_implementation_plan_entrypoint": io_plan.implementation_entrypoint,
         "production_io_implementation_plan_validation_gates": list(io_plan.validation_gates),
         "production_io_implementation_plan_required_work_items": list(io_plan.required_work_items),
-        "production_io_implementation_execution_approval_contract": io_approval.contract,
-        "production_io_implementation_execution_approval_maturity": io_approval.maturity,
-        "production_io_implementation_execution_approval_status": io_approval.approval_status,
-        "production_io_implementation_execution_status": io_approval.execution_status,
-        "production_io_implementation_execution_approval_validation_gates": list(io_approval.validation_gates),
-        "production_io_implementation_execution_approval_evidence_requirements": list(
-            io_approval.evidence_requirements
+        **_build_approval_execution_closed_evidence(
+            prefix="production_io_implementation_execution_approval",
+            approval=io_approval,
         ),
         "production_calendar_corporate_action_adapter_contract": calendar_adapter.contract,
         "production_calendar_corporate_action_adapter_maturity": calendar_adapter.maturity,
@@ -264,17 +292,9 @@ def build_production_runtime_surfaces_closed_evidence(
         "production_calendar_corporate_action_implementation_plan_required_work_items": list(
             calendar_plan.required_work_items
         ),
-        "production_calendar_corporate_action_implementation_execution_approval_contract": calendar_approval.contract,
-        "production_calendar_corporate_action_implementation_execution_approval_maturity": calendar_approval.maturity,
-        "production_calendar_corporate_action_implementation_execution_approval_status": (
-            calendar_approval.approval_status
-        ),
-        "production_calendar_corporate_action_implementation_execution_status": calendar_approval.execution_status,
-        "production_calendar_corporate_action_implementation_execution_approval_validation_gates": list(
-            calendar_approval.validation_gates
-        ),
-        "production_calendar_corporate_action_implementation_execution_approval_evidence_requirements": list(
-            calendar_approval.evidence_requirements
+        **_build_approval_execution_closed_evidence(
+            prefix="production_calendar_corporate_action_implementation_execution_approval",
+            approval=calendar_approval,
         ),
         "production_broker_rule_profile_contract": broker_rule_profile.contract,
         "production_broker_rule_profile_maturity": broker_rule_profile.maturity,
@@ -286,6 +306,10 @@ def build_production_runtime_surfaces_closed_evidence(
         "production_broker_rule_profile_implementation_plan_entrypoint": broker_plan.implementation_entrypoint,
         "production_broker_rule_profile_implementation_plan_validation_gates": list(broker_plan.validation_gates),
         "production_broker_rule_profile_implementation_plan_required_work_items": list(broker_plan.required_work_items),
+        **_build_approval_execution_closed_evidence(
+            prefix="production_broker_rule_profile_implementation_execution_approval",
+            approval=broker_approval,
+        ),
         "production_rollout_observability_contract": rollout_observability.contract,
         "production_rollout_observability_maturity": rollout_observability.maturity,
         "production_rollout_observability_entrypoint": rollout_observability.pipeline_entrypoint,
@@ -328,6 +352,9 @@ def build_production_rollout_readiness_items(
     calendar_approval_manifest = contracts.calendar_corporate_action_implementation_execution_approval.to_manifest()
     broker_rule_profile_manifest = contracts.broker_rule_profile.to_manifest()
     broker_plan_manifest = contracts.broker_rule_profile_implementation_plan.to_manifest()
+    broker_approval_manifest = (
+        contracts.broker_rule_profile_implementation_execution_approval.to_manifest()
+    )
     rollout_observability_manifest = contracts.rollout_observability.to_manifest()
     rollout_observability_plan_manifest = contracts.rollout_observability_implementation_plan.to_manifest()
 
@@ -434,6 +461,16 @@ def build_production_rollout_readiness_items(
             evidence=broker_plan_manifest,
         ),
         _build_gate_check_item(
+            item_id="production_broker_rule_profile_implementation_execution_approval_contract_frozen",
+            status="ready",
+            summary=(
+                "Production broker rule profile implementation execution approval contract is frozen as a "
+                "descriptor only; approval remains not approved, execution remains not started, and callable "
+                "entrypoint stays closed."
+            ),
+            evidence=broker_approval_manifest,
+        ),
+        _build_gate_check_item(
             item_id="production_rollout_observability_contract_frozen",
             status="ready",
             summary=(
@@ -456,8 +493,8 @@ def build_production_rollout_readiness_items(
             status="blocked",
             summary=(
                 "Broader production runtime surfaces remain closed until production IO and "
-                "calendar/corporate-action approval/execution, rule-profile/observability plan execution, "
-                "consumer invocation approval, and rollout approval are complete."
+                "calendar/corporate-action approval/execution, broker rule-profile approval/execution, "
+                "observability plan execution, consumer invocation approval, and rollout approval are complete."
             ),
             evidence=build_production_runtime_surfaces_closed_evidence(
                 contracts=contracts,

@@ -9,6 +9,7 @@ from engine_v2.adapters.shadow import (
 )
 from engine_v2.adapters.production_contracts import (
     ProductionBrokerRuleProfileContract,
+    ProductionBrokerRuleProfileImplementationExecutionApprovalContract,
     ProductionBrokerRuleProfileImplementationPlanContract,
     ProductionCalendarCorporateActionAdapterContract,
     ProductionCalendarCorporateActionImplementationExecutionApprovalContract,
@@ -22,6 +23,7 @@ from engine_v2.adapters.production_contracts import (
     ProductionRuntimeImplementationBoundaryContract,
     ProductionRuntimeSurfaceContract,
     describe_production_broker_rule_profile_contract,
+    describe_production_broker_rule_profile_implementation_execution_approval_contract,
     describe_production_broker_rule_profile_implementation_plan_contract,
     describe_production_calendar_corporate_action_adapter_contract,
     describe_production_calendar_corporate_action_implementation_execution_approval_contract,
@@ -45,6 +47,7 @@ from engine_v2.adapters.runtime import (
 
 __all__ = [
     "ProductionBrokerRuleProfileContract",
+    "ProductionBrokerRuleProfileImplementationExecutionApprovalContract",
     "ProductionBrokerRuleProfileImplementationPlanContract",
     "ProductionCalendarCorporateActionAdapterContract",
     "ProductionCalendarCorporateActionImplementationExecutionApprovalContract",
@@ -63,6 +66,7 @@ __all__ = [
     "ShadowAdapterRequest",
     "ShadowAdapterResult",
     "describe_production_broker_rule_profile_contract",
+    "describe_production_broker_rule_profile_implementation_execution_approval_contract",
     "describe_production_broker_rule_profile_implementation_plan_contract",
     "describe_production_calendar_corporate_action_adapter_contract",
     "describe_production_calendar_corporate_action_implementation_execution_approval_contract",

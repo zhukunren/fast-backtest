@@ -6,43 +6,29 @@ from typing import Sequence
 
 from engine_v2.accounting.valuation import ClosePriceValuation
 from engine_v2.api.errors import InvalidEngineRequestError
-from engine_v2.domain.cashflow import PendingCashBucket, pending_cash_total
+from engine_v2.domain.cashflow import PendingCashBucket
 from engine_v2.domain.enums import ExecutionSide, ExecutionTiming, OrderType, TimeInForce
-from engine_v2.domain.events import OrderEvent
 from engine_v2.domain.fills import Fill
 from engine_v2.domain.orders import Order
 from engine_v2.domain.positions import PositionLot
 
-from .borrow import (
-    allocate_short_borrow_rate_tiers,
-    resolve_short_borrow_rate_tiers,
-    total_covering_power,
-)
-from .cash_margin_closeout import _trade_dates_after
-from .fill_model import build_fill
-from .margin import (
-    effective_max_margin_loan,
-    maintenance_margin_excess_threshold,
-    remaining_intraday_credit_headroom,
-    remaining_margin_headroom,
-    resolve_intraday_credit_limit,
-    resolve_margin_buffer_ratio,
-    resolve_margin_interest_daily_rate,
-    resolve_max_margin_loan,
-    total_buying_power,
-)
+from .borrow import resolve_short_borrow_rate_tiers
+from .margin import effective_max_margin_loan
 from .protocols import ExecutionResult
+from .attempt_decisions import (
+    build_long_short_borrow_rate_metadata,
+    build_long_short_fill_metadata,
+    decide_long_short_attempt_quantity,
+)
+from .fill_state_transitions import apply_long_short_fill_transition
 from .simulator import (
     LongOnlyNextOpenExecutionPolicy,
     _resolve_calendar_trade_dates,
 )
 from .fill_rejections import LongShortFillRejectionMixin
-from .long_short_borrow_locate import (
-    LongShortBorrowLocateMixin,
-    _effective_short_borrow_daily_rate,
-    _short_position_quantity,
-)
+from .long_short_borrow_locate import LongShortBorrowLocateMixin
 from .long_short_maintenance_closeout import LongShortMaintenanceCloseoutMixin
+from .run_end_orchestration import finalize_long_short_run_end
 
 
 @dataclass(slots=True)
@@ -145,8 +131,6 @@ class LongShortNextOpenExecutionPolicy(
             original_order = prepared_attempt.original_order
             order = prepared_attempt.order
             control_action = prepared_attempt.control_action
-            lineage_filled_quantity_before = prepared_attempt.lineage_filled_quantity_before
-            remaining_quantity = prepared_attempt.remaining_quantity
             attempt_metadata = prepared_attempt.attempt_metadata
             if original_order.side not in {
                 ExecutionSide.BUY,
@@ -336,112 +320,14 @@ class LongShortNextOpenExecutionPolicy(
                 runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
                 continue
 
-            total_cash_before = float(free_cash + held_short_proceeds)
-            free_cash_before = float(free_cash)
-            pending_proceeds_before = float(pending_cash_total(pending_proceeds))
-            held_short_proceeds_before = float(held_short_proceeds)
-            intraday_credit_used_before = float(intraday_credit_used)
-            intraday_credit_headroom_before = remaining_intraday_credit_headroom(
-                intraday_credit_limit=intraday_credit_limit,
-                intraday_credit_used=intraday_credit_used_before,
-            )
-            margin_loan_before = float(margin_loan)
-            margin_headroom_before = remaining_margin_headroom(
-                max_margin_loan=max_margin_loan,
-                margin_loan=margin_loan_before,
-            )
-            buying_power_before = total_buying_power(
-                settled_cash=free_cash_before,
-                buckets=pending_proceeds,
-                intraday_credit_used=intraday_credit_used_before,
-                intraday_credit_limit=intraday_credit_limit,
-                margin_loan=margin_loan_before,
-                max_margin_loan=max_margin_loan,
-            )
-            covering_power_before = total_covering_power(
-                free_cash=free_cash_before,
-                held_short_proceeds=held_short_proceeds_before,
-                buckets=pending_proceeds,
-                intraday_credit_used=intraday_credit_used_before,
-                intraday_credit_limit=intraday_credit_limit,
-                margin_loan=margin_loan_before,
-                max_margin_loan=max_margin_loan,
-            )
-            maintenance_requirement_before, maintenance_excess_before = self._maintenance_margin_state(
-                cash_balance=free_cash_before + held_short_proceeds_before,
-                pending_proceeds=pending_proceeds,
-                margin_loan=margin_loan_before,
-                open_long_positions=open_long_positions,
-                open_short_positions=self._short_positions_by_symbol(open_short_lots),
-                trade_date=str(next_bar["trade_date"]),
-                market_data=market_data,
-                long_maintenance_margin_ratio=long_maintenance_margin_ratio,
-                short_maintenance_margin_ratio=short_maintenance_margin_ratio,
-            )
-            maintenance_target_excess_before = maintenance_margin_excess_threshold(
-                maintenance_requirement=maintenance_requirement_before,
-                buffer_ratio=house_maintenance_margin_buffer_ratio,
-            )
-            max_liquidity_qty = self._max_liquidity_quantity(
-                side=order.side,
-                bar=next_bar,
-                requested_quantity=order.quantity,
-                remaining_liquidity=remaining_liquidity_before,
-                limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
-            )
-            borrow_capacity_before = self._borrow_capacity_before_order(
+            decision = decide_long_short_attempt_quantity(
+                policy=self,
                 order=order,
                 next_bar=next_bar,
-                borrow_key=liquidity_key,
+                market_data=market_data,
+                remaining_liquidity_before=remaining_liquidity_before,
+                liquidity_key=liquidity_key,
                 remaining_borrow_by_bar=remaining_borrow_by_bar,
-            )
-            max_borrow_qty = float(order.quantity) if borrow_capacity_before == float("inf") else float(borrow_capacity_before)
-            locate_capacity_before = self._locate_capacity_before_order(
-                order=order,
-                next_bar=next_bar,
-                open_short_lots=open_short_lots,
-            )
-            max_locate_qty = float(order.quantity) if locate_capacity_before == float("inf") else float(locate_capacity_before)
-            if order.side is ExecutionSide.BUY:
-                max_cash_qty = self._max_affordable_quantity_from_depth(
-                    side=order.side,
-                    symbol=order.symbol,
-                    bar=next_bar,
-                    remaining_liquidity=remaining_liquidity_before,
-                    buying_power=buying_power_before,
-                    limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
-                )
-            elif order.side is ExecutionSide.BUY_TO_COVER:
-                max_cash_qty = self._max_affordable_quantity_from_depth(
-                    side=order.side,
-                    symbol=order.symbol,
-                    bar=next_bar,
-                    remaining_liquidity=remaining_liquidity_before,
-                    buying_power=covering_power_before,
-                    limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
-                )
-            else:
-                max_cash_qty = float(order.quantity)
-            if order.side is ExecutionSide.SELL:
-                max_position_qty = float(open_long_positions.get(order.symbol, 0.0))
-            elif order.side is ExecutionSide.BUY_TO_COVER:
-                max_position_qty = float(_short_position_quantity(open_short_lots.get(order.symbol, ())))
-            else:
-                max_position_qty = float(order.quantity)
-            max_maintenance_qty = self._max_maintenance_quantity(
-                order=order,
-                execution_date=str(next_bar["trade_date"]),
-                market_data=market_data,
-                bar=next_bar,
-                remaining_liquidity=remaining_liquidity_before,
-                upper_bound=min(
-                    float(order.quantity),
-                    max_liquidity_qty,
-                    max_cash_qty,
-                    max_position_qty,
-                    max_borrow_qty,
-                    max_locate_qty,
-                ),
                 free_cash=free_cash,
                 held_short_proceeds=held_short_proceeds,
                 pending_proceeds=pending_proceeds,
@@ -451,23 +337,33 @@ class LongShortNextOpenExecutionPolicy(
                 intraday_credit_limit=intraday_credit_limit,
                 margin_loan=margin_loan,
                 max_margin_loan=max_margin_loan,
-                trade_dates=calendar_trade_dates,
+                calendar_trade_dates=calendar_trade_dates,
                 settlement_lag=settlement_lag,
                 long_maintenance_margin_ratio=long_maintenance_margin_ratio,
                 short_maintenance_margin_ratio=short_maintenance_margin_ratio,
                 house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
             )
-
-            fill_quantity = min(
-                float(order.quantity),
-                max_liquidity_qty,
-                max_cash_qty,
-                max_position_qty,
-                max_borrow_qty,
-                max_locate_qty,
-                max_maintenance_qty,
-            )
-            fill_quantity = self._normalize_fill_quantity(fill_quantity)
+            fill_quantity = decision.fill_quantity
+            max_liquidity_qty = decision.max_liquidity_qty
+            max_cash_qty = decision.max_cash_qty
+            max_position_qty = decision.max_position_qty
+            max_borrow_qty = decision.max_borrow_qty
+            max_locate_qty = decision.max_locate_qty
+            max_maintenance_qty = decision.max_maintenance_qty
+            free_cash_before = decision.free_cash_before
+            held_short_proceeds_before = decision.held_short_proceeds_before
+            pending_proceeds_before = decision.pending_proceeds_before
+            intraday_credit_used_before = decision.intraday_credit_used_before
+            intraday_credit_headroom_before = decision.intraday_credit_headroom_before
+            margin_loan_before = decision.margin_loan_before
+            margin_headroom_before = decision.margin_headroom_before
+            buying_power_before = decision.buying_power_before
+            covering_power_before = decision.covering_power_before
+            borrow_capacity_before = decision.borrow_capacity_before
+            locate_capacity_before = decision.locate_capacity_before
+            maintenance_requirement_before = decision.maintenance_requirement_before
+            maintenance_excess_before = decision.maintenance_excess_before
+            maintenance_target_excess_before = decision.maintenance_target_excess_before
             if order.tif is TimeInForce.FOK and fill_quantity + 1e-9 < float(order.quantity):
                 blocker_rejection = (
                     self._zero_fill_rejection(
@@ -571,202 +467,68 @@ class LongShortNextOpenExecutionPolicy(
                 remaining_liquidity=remaining_liquidity_before,
                 limit_price=order.limit_price if order.order_type is OrderType.LIMIT else None,
             )
-            fill_price = priced_execution.average_fill_price
-            gross_amount = priced_execution.gross_amount
-            fees = priced_execution.fees
-            taxes = priced_execution.taxes
-            slippage = priced_execution.slippage
-            borrow_rate_tier_allocations = None
-            short_borrow_daily_rate_effective = None
-            if order.side is ExecutionSide.SHORT_SELL:
-                borrow_rate_tier_allocations = allocate_short_borrow_rate_tiers(
-                    existing_short_quantity=float(_short_position_quantity(open_short_lots.get(order.symbol, ()))),
-                    short_quantity=float(fill_quantity),
-                    rate_tiers=short_borrow_rate_tiers,
-                    default_daily_rate=short_borrow_daily_rate,
-                )
-                short_borrow_daily_rate_effective = _effective_short_borrow_daily_rate(borrow_rate_tier_allocations)
-            fill_metadata = {
-                **attempt_metadata,
-                "requested_quantity": float(order.quantity),
-                "filled_quantity": float(fill_quantity),
-                "unfilled_quantity": float(order.quantity - fill_quantity),
-                "partial_fill": bool(fill_quantity < float(order.quantity)),
-                "reference_open": priced_execution.reference_price,
-                "execution_timing": run_spec.execution_timing.value,
-                "cash_before": total_cash_before,
-                "available_cash_before": free_cash_before,
-                "settled_cash_before": free_cash_before,
-                "pending_proceeds_before": pending_proceeds_before,
-                "held_short_proceeds_before": held_short_proceeds_before,
-                "intraday_credit_used_before": intraday_credit_used_before,
-                "intraday_credit_headroom_before": intraday_credit_headroom_before,
-                "margin_loan_before": margin_loan_before,
-                "margin_headroom_before": margin_headroom_before,
-                "buying_power_before": buying_power_before,
-                "covering_power_before": covering_power_before,
-                "maintenance_margin_requirement_before": maintenance_requirement_before,
-                "maintenance_margin_excess_before": maintenance_excess_before,
-                "maintenance_margin_target_excess_before": maintenance_target_excess_before,
-                "house_maintenance_margin_buffer_ratio": house_maintenance_margin_buffer_ratio,
-                "bar_liquidity_before": (
-                    None if remaining_liquidity_before == float("inf") else float(remaining_liquidity_before)
-                ),
-                "liquidity_pool": self._liquidity_pool_name(side=order.side, bar=next_bar),
-                "borrow_capacity_before": (
-                    None if borrow_capacity_before == float("inf") else float(borrow_capacity_before)
-                ),
-                "locate_capacity_before": (
-                    None if locate_capacity_before == float("inf") else float(locate_capacity_before)
-                ),
-                "position_quantity_before": float(open_long_positions.get(order.symbol, 0.0)),
-                "short_position_quantity_before": float(_short_position_quantity(open_short_lots.get(order.symbol, ()))),
-                "depth_levels_consumed": priced_execution.consumed_levels,
-                "depth_level_count_consumed": int(len(priced_execution.consumed_levels)),
-                "source": "long_short_next_open_execution",
-            }
-            if borrow_rate_tier_allocations is not None:
-                fill_metadata["borrow_rate_tier_allocations"] = borrow_rate_tier_allocations
-                fill_metadata["short_borrow_daily_rate"] = float(short_borrow_daily_rate)
-                fill_metadata["short_borrow_daily_rate_effective"] = float(short_borrow_daily_rate_effective)
-            runtime_state.filled_quantity_by_order_id[original_order.order_id] = float(
-                runtime_state.filled_quantity_by_order_id.get(original_order.order_id, 0.0) + fill_quantity
-            )
-            lineage_filled_quantity_after = self._lineage_filled_quantity_total(
-                order=original_order,
-                filled_quantity_by_order_id=runtime_state.filled_quantity_by_order_id,
-            )
-            lineage_remaining_quantity_after = max(0.0, float(original_order.quantity - lineage_filled_quantity_after))
-            fill_metadata["lineage_filled_quantity_after"] = float(lineage_filled_quantity_after)
-            fill_metadata["lineage_remaining_quantity_after"] = float(lineage_remaining_quantity_after)
-            provisional_fill = build_fill(
+            borrow_rate_metadata = build_long_short_borrow_rate_metadata(
                 order=order,
-                quantity=fill_quantity,
-                fill_date=str(next_bar["trade_date"]),
-                fill_id=self._build_fill_id(order=original_order, attempt=attempt),
-                fill_price=fill_price,
-                gross_amount=gross_amount,
-                fees=fees,
-                slippage=slippage,
-                taxes=taxes,
-                metadata=fill_metadata,
+                fill_quantity=fill_quantity,
+                open_short_lots=open_short_lots,
+                short_borrow_rate_tiers=short_borrow_rate_tiers,
+                short_borrow_daily_rate=short_borrow_daily_rate,
             )
-            (
-                free_cash,
-                held_short_proceeds,
-                pending_proceeds,
-                open_long_positions,
-                open_short_lots,
-                intraday_credit_used,
-                margin_loan,
-            ) = self._apply_fill_to_state(
-                fill=provisional_fill,
-                free_cash=free_cash,
-                held_short_proceeds=held_short_proceeds,
-                pending_proceeds=pending_proceeds,
+            fill_metadata = build_long_short_fill_metadata(
+                attempt_metadata=attempt_metadata,
+                order=order,
+                run_execution_timing=run_spec.execution_timing,
+                decision=decision,
+                priced_execution=priced_execution,
+                remaining_liquidity_before=remaining_liquidity_before,
+                liquidity_pool=self._liquidity_pool_name(side=order.side, bar=next_bar),
                 open_long_positions=open_long_positions,
                 open_short_lots=open_short_lots,
-                intraday_credit_used=intraday_credit_used,
-                intraday_credit_limit=intraday_credit_limit,
-                margin_loan=margin_loan,
-                max_margin_loan=max_margin_loan,
-                trade_dates=calendar_trade_dates,
-                settlement_lag=settlement_lag,
+                borrow_rate_metadata=borrow_rate_metadata,
+                short_borrow_daily_rate=short_borrow_daily_rate,
+                house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
             )
-            remaining_liquidity_after = self._consume_bar_liquidity(
-                remaining_liquidity=remaining_liquidity_before,
-                consumed_quantity=fill_quantity,
-            )
-            remaining_liquidity_by_bar[liquidity_key] = remaining_liquidity_after
-            borrow_capacity_after = self._consume_borrow_capacity(
+            transition = apply_long_short_fill_transition(
+                policy=self,
+                runtime_state=runtime_state,
+                original_order=original_order,
                 order=order,
-                borrow_key=liquidity_key,
-                borrow_capacity_before=borrow_capacity_before,
-                consumed_quantity=fill_quantity,
-                remaining_borrow_by_bar=remaining_borrow_by_bar,
-            )
-            locate_capacity_after = self._locate_capacity_after_fill(
-                order=order,
+                attempt=attempt,
                 next_bar=next_bar,
-                open_short_lots=open_short_lots,
-            )
-            fill_metadata["cash_after"] = float(free_cash + held_short_proceeds)
-            fill_metadata["available_cash_after"] = float(free_cash)
-            fill_metadata["settled_cash_after"] = float(free_cash)
-            fill_metadata["pending_proceeds_after"] = float(pending_cash_total(pending_proceeds))
-            fill_metadata["held_short_proceeds_after"] = float(held_short_proceeds)
-            fill_metadata["intraday_credit_used_after"] = float(intraday_credit_used)
-            fill_metadata["intraday_credit_headroom_after"] = remaining_intraday_credit_headroom(
-                intraday_credit_limit=intraday_credit_limit,
-                intraday_credit_used=intraday_credit_used,
-            )
-            fill_metadata["margin_loan_after"] = float(margin_loan)
-            fill_metadata["margin_headroom_after"] = remaining_margin_headroom(
-                max_margin_loan=max_margin_loan,
-                margin_loan=margin_loan,
-            )
-            fill_metadata["buying_power_after"] = total_buying_power(
-                settled_cash=free_cash,
-                buckets=pending_proceeds,
-                intraday_credit_used=intraday_credit_used,
-                intraday_credit_limit=intraday_credit_limit,
-                margin_loan=margin_loan,
-                max_margin_loan=max_margin_loan,
-            )
-            fill_metadata["covering_power_after"] = total_covering_power(
+                market_data=market_data,
+                priced_execution=priced_execution,
+                fill_quantity=fill_quantity,
+                fill_metadata=fill_metadata,
                 free_cash=free_cash,
                 held_short_proceeds=held_short_proceeds,
-                buckets=pending_proceeds,
+                pending_proceeds=pending_proceeds,
+                open_long_positions=open_long_positions,
+                open_short_lots=open_short_lots,
                 intraday_credit_used=intraday_credit_used,
                 intraday_credit_limit=intraday_credit_limit,
                 margin_loan=margin_loan,
                 max_margin_loan=max_margin_loan,
-            )
-            maintenance_requirement_after, maintenance_excess_after = self._maintenance_margin_state(
-                cash_balance=free_cash + held_short_proceeds,
-                pending_proceeds=pending_proceeds,
-                margin_loan=margin_loan,
-                open_long_positions=open_long_positions,
-                open_short_positions=self._short_positions_by_symbol(open_short_lots),
-                trade_date=str(next_bar["trade_date"]),
-                market_data=market_data,
+                calendar_trade_dates=calendar_trade_dates,
+                settlement_lag=settlement_lag,
+                remaining_liquidity_before=remaining_liquidity_before,
+                liquidity_key=liquidity_key,
+                remaining_liquidity_by_bar=remaining_liquidity_by_bar,
+                borrow_capacity_before=borrow_capacity_before,
+                remaining_borrow_by_bar=remaining_borrow_by_bar,
                 long_maintenance_margin_ratio=long_maintenance_margin_ratio,
                 short_maintenance_margin_ratio=short_maintenance_margin_ratio,
+                house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
             )
-            maintenance_target_excess_after = maintenance_margin_excess_threshold(
-                maintenance_requirement=maintenance_requirement_after,
-                buffer_ratio=house_maintenance_margin_buffer_ratio,
-            )
-            fill_metadata["maintenance_margin_requirement_after"] = maintenance_requirement_after
-            fill_metadata["maintenance_margin_excess_after"] = maintenance_excess_after
-            fill_metadata["maintenance_margin_target_excess_after"] = maintenance_target_excess_after
-            fill_metadata["bar_liquidity_after"] = (
-                None if remaining_liquidity_after == float("inf") else float(remaining_liquidity_after)
-            )
-            fill_metadata["borrow_capacity_after"] = (
-                None if borrow_capacity_after == float("inf") else float(borrow_capacity_after)
-            )
-            fill_metadata["locate_capacity_after"] = (
-                None if locate_capacity_after == float("inf") else float(locate_capacity_after)
-            )
-            fill_metadata["position_quantity_after"] = float(open_long_positions.get(order.symbol, 0.0))
-            fill_metadata["short_position_quantity_after"] = float(
-                _short_position_quantity(open_short_lots.get(order.symbol, ()))
-            )
-            fills.append(
-                build_fill(
-                    order=order,
-                    quantity=fill_quantity,
-                    fill_date=str(next_bar["trade_date"]),
-                    fill_id=self._build_fill_id(order=original_order, attempt=attempt),
-                    fill_price=fill_price,
-                    gross_amount=gross_amount,
-                    fees=fees,
-                    slippage=slippage,
-                    taxes=taxes,
-                    metadata=fill_metadata,
-                )
-            )
+            free_cash = transition.free_cash
+            held_short_proceeds = transition.held_short_proceeds
+            pending_proceeds = transition.pending_proceeds
+            open_long_positions = transition.open_long_positions
+            open_short_lots = transition.open_short_lots
+            intraday_credit_used = transition.intraday_credit_used
+            margin_loan = transition.margin_loan
+            fills.append(transition.fill)
+            lineage_filled_quantity_after = transition.lineage_filled_quantity_after
+            lineage_remaining_quantity_after = transition.lineage_remaining_quantity_after
             remaining_quantity_after = float(lineage_remaining_quantity_after)
             runtime_state.remaining_quantity_by_order[original_order.order_id] = remaining_quantity_after
             if remaining_quantity_after > 1e-9:
@@ -819,98 +581,31 @@ class LongShortNextOpenExecutionPolicy(
                     )
                 runtime_state.remaining_quantity_by_order[original_order.order_id] = 0.0
 
-        if (
-            runtime_state.active_execution_date is not None
-            and run_trade_dates
-            and runtime_state.active_execution_date in run_trade_dates
-        ):
-            for trade_date in _trade_dates_after(
-                trade_dates=run_trade_dates,
-                start_date=runtime_state.active_execution_date,
-                end_date=run_trade_dates[-1],
-            ):
-                (
-                    free_cash,
-                    pending_proceeds,
-                    intraday_credit_used,
-                    margin_loan,
-                    open_short_lots,
-                ) = self._roll_cash_state_to_execution_date(
-                    free_cash=free_cash,
-                    pending_proceeds=pending_proceeds,
-                    intraday_credit_used=intraday_credit_used,
-                    margin_loan=margin_loan,
-                    max_margin_loan=max_margin_loan,
-                    open_short_lots=open_short_lots,
-                    from_date=runtime_state.active_execution_date,
-                    to_date=trade_date,
-                    trade_dates=calendar_trade_dates,
-                    market_data=market_data,
-                    margin_interest_daily_rate=margin_interest_daily_rate,
-                    short_borrow_daily_rate=short_borrow_daily_rate,
-                )
-                runtime_state.active_execution_date = trade_date
-                (
-                    free_cash,
-                    held_short_proceeds,
-                    pending_proceeds,
-                    open_long_positions,
-                    open_short_lots,
-                    intraday_credit_used,
-                    margin_loan,
-                    locate_closeout_fills,
-                    locate_closeout_rejections,
-                    remaining_liquidity_by_bar,
-                ) = self._apply_forced_locate_closeouts_for_date(
-                    trade_date=trade_date,
-                    market_data=market_data,
-                    free_cash=free_cash,
-                    held_short_proceeds=held_short_proceeds,
-                    pending_proceeds=pending_proceeds,
-                    open_long_positions=open_long_positions,
-                    open_short_lots=open_short_lots,
-                    intraday_credit_used=intraday_credit_used,
-                    intraday_credit_limit=intraday_credit_limit,
-                    margin_loan=margin_loan,
-                    max_margin_loan=max_margin_loan,
-                    trade_dates=calendar_trade_dates,
-                    settlement_lag=settlement_lag,
-                    remaining_liquidity_by_bar=remaining_liquidity_by_bar,
-                )
-                fills.extend(locate_closeout_fills)
-                rejections.extend(locate_closeout_rejections)
-                (
-                    free_cash,
-                    held_short_proceeds,
-                    pending_proceeds,
-                    open_long_positions,
-                    open_short_lots,
-                    intraday_credit_used,
-                    margin_loan,
-                    forced_liquidation_fills,
-                    forced_liquidation_rejections,
-                    remaining_liquidity_by_bar,
-                ) = self._apply_forced_maintenance_liquidations_for_date(
-                    trade_date=trade_date,
-                    market_data=market_data,
-                    free_cash=free_cash,
-                    held_short_proceeds=held_short_proceeds,
-                    pending_proceeds=pending_proceeds,
-                    open_long_positions=open_long_positions,
-                    open_short_lots=open_short_lots,
-                    intraday_credit_used=intraday_credit_used,
-                    intraday_credit_limit=intraday_credit_limit,
-                    margin_loan=margin_loan,
-                    max_margin_loan=max_margin_loan,
-                    trade_dates=calendar_trade_dates,
-                    settlement_lag=settlement_lag,
-                    long_maintenance_margin_ratio=long_maintenance_margin_ratio,
-                    short_maintenance_margin_ratio=short_maintenance_margin_ratio,
-                    house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
-                    remaining_liquidity_by_bar=remaining_liquidity_by_bar,
-                )
-                fills.extend(forced_liquidation_fills)
-                rejections.extend(forced_liquidation_rejections)
+        finalize_long_short_run_end(
+            policy=self,
+            runtime_state=runtime_state,
+            run_trade_dates=run_trade_dates,
+            calendar_trade_dates=calendar_trade_dates,
+            market_data=market_data,
+            free_cash=free_cash,
+            held_short_proceeds=held_short_proceeds,
+            pending_proceeds=pending_proceeds,
+            open_long_positions=open_long_positions,
+            open_short_lots=open_short_lots,
+            intraday_credit_used=intraday_credit_used,
+            intraday_credit_limit=intraday_credit_limit,
+            margin_loan=margin_loan,
+            max_margin_loan=max_margin_loan,
+            margin_interest_daily_rate=margin_interest_daily_rate,
+            short_borrow_daily_rate=short_borrow_daily_rate,
+            settlement_lag=settlement_lag,
+            long_maintenance_margin_ratio=long_maintenance_margin_ratio,
+            short_maintenance_margin_ratio=short_maintenance_margin_ratio,
+            house_maintenance_margin_buffer_ratio=house_maintenance_margin_buffer_ratio,
+            remaining_liquidity_by_bar=remaining_liquidity_by_bar,
+            fills=fills,
+            rejections=rejections,
+        )
         self._finalize_pending_control_actions(
             executable_orders=executable_orders,
             control_actions=control_actions,
