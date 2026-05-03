@@ -343,6 +343,51 @@ def test_signal_close_precheck_keeps_window_end_signal_without_next_bar() -> Non
         assert len(out) == 1
 
 
+def test_precheck_uses_execution_policy_over_cfg_buy_timing() -> None:
+    with temporary_env(
+        {
+            "PRECHECK_TRADABLE_TOPN": "1",
+            "FAST_PIPELINE": "1",
+            "EXEC_BUY_TIMING": "next_open",
+            "TC_REQUIRE_NEXT_BAR": "1",
+            "TC_NO_TRADE_DAY": "0",
+            "TC_LIMIT_ENABLE": "0",
+        }
+    ):
+        date = pd.Timestamp("2024-01-02")
+        df = pd.DataFrame(
+            {
+                "trade_date": [date],
+                "stock_code": ["000001.SZ"],
+                "direction": ["buy"],
+            }
+        )
+        price_frames = {
+            "000001.SZ": pd.DataFrame(
+                {
+                    "trade_date": [date],
+                    "stock_code": ["000001.SZ"],
+                    "open": [10.0],
+                    "high": [10.5],
+                    "low": [9.8],
+                    "close": [10.2],
+                    "volume": [1000.0],
+                    "direction": [""],
+                }
+            )
+        }
+        policy = ExecutionPolicy(
+            buy_timing="signal_close",
+            sell_timing="signal_close",
+            shift_t1_sell=False,
+            allow_intraday=False,
+        )
+
+        out = precheck_tradable(df, cfg=get_config(), price_frames=price_frames, execution_policy=policy)
+
+        assert len(out) == 1
+
+
 def test_signal_close_precheck_filters_current_day_limit_locked_buy() -> None:
     with temporary_env(
         {
@@ -394,6 +439,7 @@ def main() -> int:
         test_signal_close_limit_locked_sell_retries_on_next_open()
         test_precheck_exception_keeps_signals()
         test_signal_close_precheck_keeps_window_end_signal_without_next_bar()
+        test_precheck_uses_execution_policy_over_cfg_buy_timing()
         test_signal_close_precheck_filters_current_day_limit_locked_buy()
         print("[OK] p0 regressions")
         return 0

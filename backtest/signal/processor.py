@@ -75,8 +75,16 @@ def _precheck_tradable(
     *,
     cfg=None,
     price_frames: dict[str, pd.DataFrame] | None = None,
+    execution_policy=None,
+    runtime_cache=None,
 ) -> pd.DataFrame:
-    return _precheck_tradable_impl(df, cfg=cfg, price_frames=price_frames)
+    return _precheck_tradable_impl(
+        df,
+        cfg=cfg,
+        price_frames=price_frames,
+        execution_policy=execution_policy,
+        runtime_cache=runtime_cache,
+    )
 
 
 def _resolve_strategy_for_signal_filters(
@@ -354,6 +362,8 @@ def _prepare_buy_signal_pool(
     spec,
     strategy,
     price_frames: dict[str, pd.DataFrame] | None = None,
+    execution_policy=None,
+    runtime_cache=None,
     trade_func=None,
     logger=None,
 ) -> pd.DataFrame:
@@ -379,7 +389,13 @@ def _prepare_buy_signal_pool(
     df_temp = df[df[COL_TRADE_DATE].isin(trade_days_set)]
 
     before_precheck = len(df_temp)
-    df_temp = _precheck_tradable(df_temp, cfg=cfg, price_frames=price_frames)
+    df_temp = _precheck_tradable(
+        df_temp,
+        cfg=cfg,
+        price_frames=price_frames,
+        execution_policy=execution_policy,
+        runtime_cache=runtime_cache,
+    )
     after_precheck = len(df_temp)
     if before_precheck != after_precheck:
         precheck_removed = before_precheck - after_precheck
@@ -602,6 +618,8 @@ def run_signal_pipeline(
         spec=spec,
         strategy=strategy,
         price_frames=price_frames,
+        execution_policy=getattr(ctx, "execution_policy", None),
+        runtime_cache=getattr(ctx, "runtime_cache", None),
         trade_func=trade_func,
         logger=logger,
     )

@@ -12,13 +12,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.allocation.candidates import load_candidate_signals
-from backtest.broker.runner import run_broker_portfolio
+from backtest.broker.runner import _daily_return_from_net_value, run_broker_portfolio
 from backtest.context import create_backtest_context
 from backtest.evaluation.assess import load_assess_broker_fills
 from core.exceptions import DataValidationError
 
 
 pytestmark = pytest.mark.integration
+
+
+def test_broker_daily_return_includes_first_net_value_gap() -> None:
+    daily_return = _daily_return_from_net_value(pd.Series([0.9901, 1.0891]))
+
+    assert float(daily_return.iloc[0]) == pytest.approx(-0.0099)
+    assert float(daily_return.iloc[1]) == pytest.approx(1.0891 / 0.9901 - 1.0)
 
 
 def _make_cfg(

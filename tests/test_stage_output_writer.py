@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -224,3 +225,56 @@ def test_artifact_output_writer_preserves_empty_topn_schema_from_candidates(tmp_
     assert merged_signals_path.exists()
     merged_signals_df = pd.read_csv(merged_signals_path)
     assert list(merged_signals_df.columns) == ["trade_date", "stock_code", "score"]
+
+
+def test_artifact_output_writer_prints_and_persists_market_state(tmp_path: Path, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "backtest.artifact_outputs.build_benchmark_curves_from_net_value_payload",
+        lambda payload, *, cfg=None: {},
+    )
+    cfg = _make_cfg(tmp_path / "pipeline", engine="legacy")
+    artifacts = PortfolioArtifacts(
+        merged_df=pd.DataFrame(
+            {
+                "trade_date": pd.date_range("2024-01-02", periods=6, freq="D"),
+                "sum_net_value": [1.0, 1.04, 1.08, 1.05, 1.0, 0.96],
+            }
+        )
+    )
+
+    write_portfolio_artifact_outputs(cfg=cfg, artifacts=artifacts)
+
+    captured = capsys.readouterr()
+    assert "[MARKET_STATE]" in captured.out
+    assert "上涨市" in captured.out
+    payload = json.loads((cfg.paths.signal_data.parent / "market_state.json").read_text(encoding="utf-8"))
+    assert payload["states"]["trend"]
+
+
+def test_artifact_output_writer_uses_benchmark_market_state_when_available(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    values = [1.0, 1.04, 1.08, 1.05, 1.0, 0.96]
+    monkeypatch.setattr(
+        "backtest.artifact_outputs.build_benchmark_curves_from_net_value_payload",
+        lambda payload, *, cfg=None: {
+            "benchmark_label": "demo benchmark",
+            "benchmark_net_value": values,
+        },
+    )
+    cfg = _make_cfg(tmp_path / "pipeline", engine="legacy")
+    artifacts = PortfolioArtifacts(
+        merged_df=pd.DataFrame(
+            {
+                "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
+                "sum_net_value": values,
+            }
+        )
+    )
+
+    write_portfolio_artifact_outputs(cfg=cfg, artifacts=artifacts)
+
+    payload = json.loads((cfg.paths.signal_data.parent / "market_state.json").read_text(encoding="utf-8"))
+    assert payload["source"] == "benchmark"
+    assert payload["benchmark_label"] == "demo benchmark"

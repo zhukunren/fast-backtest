@@ -129,6 +129,7 @@ def test_public_runtime_cache_apis_do_not_expose_legacy_store_parameters() -> No
     assert "output_sink" in _parameter_names(clear_output_files)
     assert "runtime_cache" in _parameter_names(PriceDataCache.__init__)
     assert "use_runtime_cache" in _parameter_names(PriceDataCache.__init__)
+    assert "runtime_cache" in _parameter_names(run_portfolio_backtest_result)
 
     assert "store" not in _parameter_names(create_backtest_context)
     assert "store" not in _parameter_names(run_portfolio_backtest_result)

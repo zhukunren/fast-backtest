@@ -18,6 +18,7 @@ from core.constants import (
 from core.exceptions import DataValidationError
 from core.logging import get_run_logger, log_warn
 from core.output_utils import is_fast_pipeline
+from core.price_cache import PriceDataCache
 
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from ..costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
@@ -30,6 +31,15 @@ from .portfolio_allocator import allocate_weights
 from .result import BrokerPortfolioResult
 
 logger = logging.getLogger(__name__)
+
+
+def _daily_return_from_net_value(net_value: pd.Series) -> pd.Series:
+    nv = pd.to_numeric(net_value, errors="coerce")
+    daily_return = nv.pct_change().replace([np.inf, -np.inf], np.nan)
+    if len(daily_return) > 0:
+        first_value = float(nv.iloc[0]) if pd.notna(nv.iloc[0]) else np.nan
+        daily_return.iloc[0] = first_value - 1.0 if np.isfinite(first_value) else 0.0
+    return daily_return.fillna(0.0)
 
 
 def _require_fraction(value: object, *, name: str) -> float:
@@ -539,11 +549,20 @@ def run_broker_portfolio(
 
     # Pre-convert to numpy datetime64 for fast comparisons in the loop
     trade_days_np = np.array(trade_days, dtype="datetime64[ns]")
+    allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
+    price_cache_obj = PriceDataCache(
+        cfg=cfg,
+        runtime_cache=getattr(ctx, "runtime_cache", None),
+        frames=price_frames,
+        use_runtime_cache=True,
+        allow_missing=allow_missing_stock_data,
+    )
 
     plans = build_trade_plan(
         signal_df,
         trade_days=trade_days,
         price_frames=price_frames,
+        price_cache=price_cache_obj,
         rank_map=rank_map,
         execution_policy=execution_policy,
         cfg=cfg,
@@ -601,7 +620,7 @@ def run_broker_portfolio(
     price_meta: dict[str, dict[str, Any]] = {}
     codes = sorted({str(plan.stock_code).strip() for plan in plans}, key=str.casefold)
     for code in codes:
-        df_price = load_price_df(code, cfg=cfg, price_frames=price_frames)
+        df_price = load_price_df(code, cfg=cfg, price_frames=price_frames, price_cache=price_cache_obj)
         price_meta[code] = _build_price_meta(df_price)
 
     constraints = cfg.trade_constraints
@@ -927,7 +946,7 @@ def run_broker_portfolio(
     df_out[COL_TRADE_DATE] = pd.to_datetime(df_out[COL_TRADE_DATE], errors="raise").dt.normalize()
     df_out = df_out.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
     df_out["net_value"] = df_out["equity"] / float(cfg.portfolio.initial_capital)
-    df_out["daily_return"] = df_out["net_value"].pct_change().fillna(0.0)
+    df_out["daily_return"] = _daily_return_from_net_value(df_out["net_value"])
     df_out["sum_net_value"] = df_out["net_value"]
     orders_df = pd.DataFrame([o.__dict__ for o in broker.orders]) if broker.orders else pd.DataFrame()
     fills_df = pd.DataFrame([f.__dict__ for f in broker.fills]) if broker.fills else pd.DataFrame()
@@ -999,12 +1018,7 @@ def run_broker_portfolio(
         df_out["equity"] = risk_equity
         df_out["net_value"] = df_out["equity_final"]
         df_out["sum_net_value"] = df_out["net_value"]
-        df_out["daily_return"] = (
-            df_out["net_value"]
-            .pct_change()
-            .replace([np.inf, -np.inf], np.nan)
-            .fillna(0.0)
-        )
+        df_out["daily_return"] = _daily_return_from_net_value(df_out["net_value"])
         df_out["position_value"] = risk_equity * effective_ratio
         df_out["cash"] = risk_equity - df_out["position_value"]
         df_out["utilization_rate"] = effective_ratio

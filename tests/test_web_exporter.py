@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.results import PortfolioArtifacts, PortfolioRunResult, PortfolioStageResult
-from web.exporter import build_daily_holdings_payload, export_run
+from web.exporter import build_daily_holdings_payload, build_market_state_payload, export_run
 
 
 pytestmark = pytest.mark.integration
@@ -98,6 +98,71 @@ def test_export_run_accepts_run_result_without_store(tmp_path: Path, monkeypatch
 
     assert net_value["net_value"] == [1.0, 1.05]
     assert trades["records"][0]["实际交易段交易笔数"] == 1
+
+
+def test_export_run_writes_market_state_json(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("web.exporter._web_data_dir", lambda run_id: tmp_path / run_id)
+    monkeypatch.setattr("web.exporter.build_benchmark_curves_from_net_value_payload", lambda payload: {})
+    artifacts = PortfolioArtifacts(
+        merged_df=pd.DataFrame(
+            {
+                "trade_date": pd.date_range("2024-01-02", periods=25, freq="D"),
+                "sum_net_value": [1.0 + index * 0.002 for index in range(25)],
+            }
+        )
+    )
+
+    out_dir = export_run("market_state", artifacts=artifacts)
+    payload = json.loads((out_dir / "market_state.json").read_text(encoding="utf-8"))
+
+    assert payload["source"] == "strategy_fallback"
+    assert payload["states"]["trend"]
+    assert sum(item["day_count"] for item in payload["states"]["trend"]) == 24
+
+
+def test_build_market_state_payload_classifies_trend_states(monkeypatch) -> None:
+    monkeypatch.setattr("web.exporter.build_benchmark_curves_from_net_value_payload", lambda payload: {})
+    values = [1.0, 1.04, 1.08, 1.05, 1.00, 0.96]
+    artifacts = PortfolioArtifacts(
+        merged_df=pd.DataFrame(
+            {
+                "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
+                "sum_net_value": values,
+            }
+        )
+    )
+
+    payload = build_market_state_payload(artifacts, name="demo")
+
+    assert payload is not None
+    labels = {item["label"] for item in payload["states"]["trend"] if item["day_count"]}
+    assert "上涨市" in labels
+    assert "下跌市" in labels
+
+
+def test_build_market_state_payload_uses_benchmark_when_available(monkeypatch) -> None:
+    values = [1.0, 1.04, 1.08, 1.05, 1.00, 0.96]
+    monkeypatch.setattr(
+        "web.exporter.build_benchmark_curves_from_net_value_payload",
+        lambda payload: {
+            "benchmark_label": "demo benchmark",
+            "benchmark_net_value": values,
+        },
+    )
+    artifacts = PortfolioArtifacts(
+        merged_df=pd.DataFrame(
+            {
+                "trade_date": pd.date_range("2024-01-02", periods=len(values), freq="D"),
+                "sum_net_value": values,
+            }
+        )
+    )
+
+    payload = build_market_state_payload(artifacts, name="demo")
+
+    assert payload is not None
+    assert payload["source"] == "benchmark"
+    assert payload["benchmark_label"] == "demo benchmark"
 
 
 def test_build_daily_holdings_payload_expands_slot_like_fields() -> None:

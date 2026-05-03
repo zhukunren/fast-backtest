@@ -10,7 +10,9 @@ from backtest.results import PortfolioRunResult
 from .run_summary_support import (
     build_assess_summary_lines,
     build_curve_summary_lines,
+    build_market_state_summary_line,
     build_result_meta_payload,
+    build_universe_summary_line,
 )
 from .runtime import RuntimeContext
 
@@ -33,7 +35,7 @@ class RunSummaryService:
         ctx.raw_print("\n" + "=" * 50)
         ctx.raw_print("全部任务完成")
         ctx.raw_print(f"回测周期: {ctx.cfg.backtest.start_time} ~ {ctx.cfg.backtest.end_time}")
-        ctx.raw_print("回测范围: 创业板、科创板")
+        ctx.raw_print(build_universe_summary_line(ctx.cfg))
         ctx.raw_print(f"总耗时: {time.time() - ctx.start_ts:.2f} 秒")
 
         if run_mode == "assess":
@@ -42,6 +44,10 @@ class RunSummaryService:
 
         if not result.has_curve_summary_metrics():
             return
+
+        market_state_line = build_market_state_summary_line(result, cfg=ctx.cfg)
+        if market_state_line:
+            ctx.raw_print(market_state_line)
 
         diagnostic_path = getattr(ctx, "diagnostic_path", None)
         diagnostic_report = getattr(ctx, "diagnostic_report", None) or {}

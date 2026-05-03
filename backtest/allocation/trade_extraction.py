@@ -97,7 +97,9 @@ def build_all_trade_segments(
 
     price_cache = PriceDataCache(
         cfg=cfg,
+        runtime_cache=getattr(ctx, "runtime_cache", None),
         frames=price_frames,
+        use_runtime_cache=True,
         allow_missing=allow_missing_stock_data,
     )
 

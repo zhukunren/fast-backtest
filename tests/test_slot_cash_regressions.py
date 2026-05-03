@@ -105,6 +105,39 @@ def test_slot_partial_fill_uses_max_affordable_quantity():
     assert abs(float(out["cash"].iloc[1]) - 0.1) < 1e-12
 
 
+def test_slot_cash_first_daily_return_matches_first_net_value_after_entry_cost():
+    with _with_env(
+        EXEC_BUY_TIMING="signal_close",
+        TC_ENABLE="1",
+        TC_COMMISSION_RATE="0.01",
+        TC_MIN_COMMISSION="0",
+    ):
+        cfg = get_config()
+        policy = get_execution_policy(cfg)
+        df = pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ"],
+                "open": [10.0, 11.0],
+                "high": [10.0, 11.0],
+                "low": [10.0, 11.0],
+                "close": [10.0, 11.0],
+                "volume": [10000.0, 10000.0],
+                "direction": ["buy", ""],
+            }
+        )
+
+        out = add_position_and_returns_cash(
+            df,
+            initial_capital=1000.0,
+            execution_policy=policy,
+            cfg=cfg,
+        )
+
+    assert float(out["net_value"].iloc[0]) == pytest.approx(0.9901)
+    assert float(out["daily_return"].iloc[0]) == pytest.approx(float(out["net_value"].iloc[0]) - 1.0)
+
+
 def test_slot_trade_return_aggregates_partial_sell_roundtrip():
     with _with_env(
         PORTFOLIO_INITIAL_CAPITAL="100",

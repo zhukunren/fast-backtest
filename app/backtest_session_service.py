@@ -97,6 +97,7 @@ def _run_backtest_execution(
             spec=spec,
             execution_policy=execution_policy,
             risk_cfg=risk_cfg,
+            runtime_cache=getattr(ctx, "runtime_cache", None),
             strategy=strategy,
         )
     except Exception as exc:

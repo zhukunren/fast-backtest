@@ -9,6 +9,7 @@ from typing import Iterable
 import pandas as pd
 
 from core.market_rules import register_st_codes
+from core.logging import log_warn
 from data import get_all_stocks
 
 
@@ -122,7 +123,7 @@ def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
         cond &= ~(stock_code_series.str.contains("BJ", na=False))
     if cfg.backtest.exclude_st:
         if st_mask is None:
-            cond &= ~_st_stock_mask(all_stocks["stock_name"])
+            log_warn("exclude_st=1 但股票池缺少 stock_name 列，已跳过名称 ST 过滤。")
         else:
             cond &= ~st_mask
     if cfg.backtest.universe_prefixes:

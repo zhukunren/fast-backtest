@@ -186,15 +186,6 @@ def _apply_trade_func_and_state_machine(
             raise DataValidationError(f"{stock_code}: time_ok 长度与信号不一致（{len(time_ok_mask)} vs {len(buy_raw)}）。")
         buy_raw = np.logical_and(buy_raw, time_ok_mask)
 
-    if reset_t1_stats is not None:
-        reset_t1_stats()
-    if eval_mask is not None:
-        inside = eval_mask.to_numpy(dtype=bool)
-        buy_raw = np.logical_and(buy_raw, inside)
-        sell_raw = np.logical_and(sell_raw, inside)
-        end_mask = (df[COL_TRADE_DATE] == end_eval).to_numpy(dtype=bool)
-        buy_raw = np.logical_and(buy_raw, ~end_mask)
-
     if execution_policy is not None:
         semantics = resolve_execution_semantics(execution_policy)
         resolved_shift_t1_sell = semantics.shift_t1_sell if shift_t1_sell is None else bool(shift_t1_sell)
@@ -204,6 +195,16 @@ def _apply_trade_func_and_state_machine(
     else:
         resolved_shift_t1_sell = bool(shift_t1_sell)
         resolved_allow_terminal_buy = bool(allow_terminal_buy)
+
+    if reset_t1_stats is not None:
+        reset_t1_stats()
+    if eval_mask is not None:
+        inside = eval_mask.to_numpy(dtype=bool)
+        buy_raw = np.logical_and(buy_raw, inside)
+        sell_raw = np.logical_and(sell_raw, inside)
+        if not resolved_allow_terminal_buy:
+            end_mask = (df[COL_TRADE_DATE] == end_eval).to_numpy(dtype=bool)
+            buy_raw = np.logical_and(buy_raw, ~end_mask)
 
     code_val = str(df[COL_STOCK_CODE].iloc[0]) if COL_STOCK_CODE in df.columns and len(df) > 0 else ""
     t_state_start = time.perf_counter()

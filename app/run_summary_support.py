@@ -5,7 +5,18 @@ from typing import Any
 
 import pandas as pd
 
+from backtest.benchmark import build_benchmark_curves_from_net_value_payload
+from backtest.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
 from backtest.results import PortfolioRunResult
+
+_UNIVERSE_PREFIX_LABELS = {
+    "300": "创业板",
+    "301": "创业板",
+    "688": "科创板",
+    "689": "科创板",
+    "8": "北交所",
+    "4": "北交所",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +138,69 @@ def build_curve_summary_lines(
     return lines
 
 
+def _dedupe_preserve_order(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for value in values:
+        if value in seen:
+            continue
+        seen.add(value)
+        out.append(value)
+    return out
+
+
+def build_universe_summary_line(cfg) -> str:
+    backtest_cfg = getattr(cfg, "backtest", None)
+    prefixes = tuple(getattr(backtest_cfg, "universe_prefixes", ()) or ())
+    labels = []
+    for raw_prefix in prefixes:
+        prefix = str(raw_prefix or "").strip()
+        if not prefix:
+            continue
+        labels.append(_UNIVERSE_PREFIX_LABELS.get(prefix, f"{prefix}*"))
+    scope = "、".join(_dedupe_preserve_order(labels)) if labels else "全市场"
+
+    filters = []
+    if bool(getattr(backtest_cfg, "exclude_bj", False)):
+        filters.append("排除北交所")
+    if bool(getattr(backtest_cfg, "exclude_st", False)):
+        filters.append("排除ST")
+    suffix = f"（{'、'.join(filters)}）" if filters else ""
+    return f"回测范围: {scope}{suffix}"
+
+
+def build_market_state_summary_line(result: PortfolioRunResult, *, cfg=None) -> str | None:
+    df = None
+    artifacts = result.artifacts_or_none()
+    if artifacts is not None:
+        df = artifacts.net_value_df_or_none()
+    if df is None and isinstance(result.data, pd.DataFrame):
+        df = result.data
+    if not isinstance(df, pd.DataFrame) or "trade_date" not in df.columns or "sum_net_value" not in df.columns:
+        return None
+
+    work = df.loc[:, ["trade_date", "sum_net_value"]].copy()
+    work["trade_date"] = pd.to_datetime(work["trade_date"], errors="coerce")
+    work["sum_net_value"] = pd.to_numeric(work["sum_net_value"], errors="coerce")
+    work = (
+        work.dropna(subset=["trade_date", "sum_net_value"])
+        .sort_values("trade_date", kind="mergesort")
+        .drop_duplicates(subset=["trade_date"], keep="last")
+        .reset_index(drop=True)
+    )
+    if len(work) < 3:
+        return None
+    payload_input = {
+        "dates": work["trade_date"].dt.strftime("%Y-%m-%d").tolist(),
+        "net_value": [round(float(value), 6) for value in work["sum_net_value"].tolist()],
+    }
+    benchmark_payload = build_benchmark_curves_from_net_value_payload(payload_input, cfg=cfg)
+    if benchmark_payload:
+        payload_input = {**payload_input, **benchmark_payload}
+    payload = compute_market_state_from_net_value_payload(payload_input)
+    return summarize_market_state_payload(payload) if isinstance(payload, dict) else None
+
+
 def build_result_meta_payload(result: PortfolioRunResult) -> dict[str, Any] | None:
     if result.final_net_value is None or result.max_drawdown is None:
         return None
@@ -143,6 +217,8 @@ def build_result_meta_payload(result: PortfolioRunResult) -> dict[str, Any] | No
 
 __all__ = [
     "AssessSummaryMetrics",
+    "build_market_state_summary_line",
+    "build_universe_summary_line",
     "build_assess_summary_lines",
     "build_assess_summary_metrics",
     "build_curve_summary_lines",

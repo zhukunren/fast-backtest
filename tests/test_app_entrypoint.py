@@ -87,3 +87,22 @@ def test_run_application_maps_failed_metadata_to_exit_codes(monkeypatch, reason:
     )
 
     assert app.run_application() == expected_rc
+
+
+def test_run_application_returns_execution_failure_code_when_session_raises(monkeypatch) -> None:
+    def _fake_run_backtest_session(cfg, *, raw_print, print_summary):
+        _ = cfg, raw_print, print_summary
+        raise RuntimeError("execution failed")
+
+    monkeypatch.setattr(
+        app,
+        "_load_run_application_deps",
+        lambda: (
+            lambda: "cfg-object",
+            _fake_run_backtest_session,
+            lambda meta: "",
+            lambda meta: "",
+        ),
+    )
+
+    assert app.run_application() == 4

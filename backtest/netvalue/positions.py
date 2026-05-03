@@ -150,11 +150,8 @@ def _prepare_trade_frame(df: pd.DataFrame, *, date_col: str = COL_TRADE_DATE) ->
             date_series = out[date_col]
         if not date_series.is_monotonic_increasing:
             out = out.sort_values(date_col, kind="mergesort")
-            if not isinstance(out.index, pd.RangeIndex):
-                out = out.reset_index(drop=True)
-            return out
         if not isinstance(out.index, pd.RangeIndex):
-            return out.reset_index(drop=True)
+            out = out.reset_index(drop=True)
         return _clip_trailing_price_nan_rows(out)
     if not isinstance(out.index, pd.RangeIndex):
         return _clip_trailing_price_nan_rows(out.reset_index(drop=True))
@@ -1110,13 +1107,23 @@ def _apply_cash_accounting(
 ) -> dict:
     position_value_arr = shares_arr * close_arr
     equity_arr = cash_arr + position_value_arr
+    try:
+        initial_capital_value = float(initial_capital)
+    except Exception:
+        initial_capital_value = np.nan
+    init_cap = (
+        initial_capital_value
+        if np.isfinite(initial_capital_value) and initial_capital_value > 0
+        else np.nan
+    )
     daily_return = np.zeros(len(equity_arr), dtype="float64")
+    if len(equity_arr) > 0 and np.isfinite(init_cap):
+        daily_return[0] = equity_arr[0] / init_cap - 1.0
     if len(equity_arr) > 1:
         prev = equity_arr[:-1]
         curr = equity_arr[1:]
         valid = prev != 0
         daily_return[1:][valid] = curr[valid] / prev[valid] - 1.0
-    init_cap = float(initial_capital) if float(initial_capital) > 0 else np.nan
     net_value = equity_arr / init_cap
     utilization_rate = np.where(equity_arr != 0, position_value_arr / equity_arr, 0.0)
     position = (shares_arr > 0).astype(int)

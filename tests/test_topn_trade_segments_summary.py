@@ -247,7 +247,11 @@ def test_build_all_trade_segments_skips_last_trade_day_next_open(tmp_path: Path)
     assert report_df.loc[0, "reason"] == "window_end_no_next_open"
 
 
-def test_print_final_summary_for_curve_mode_outputs_actual_segment_metrics():
+def test_print_final_summary_for_curve_mode_outputs_actual_segment_metrics(monkeypatch):
+    monkeypatch.setattr(
+        "app.run_summary_support.build_benchmark_curves_from_net_value_payload",
+        lambda payload, *, cfg=None: {},
+    )
     outputs: list[str] = []
     summary = RunSummaryService()
     trade_segments_summary_df = pd.DataFrame(
@@ -275,8 +279,8 @@ def test_print_final_summary_for_curve_mode_outputs_actual_segment_metrics():
     )
     merged_df = pd.DataFrame(
         {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "sum_net_value": [1.0, 1.1],
+            "trade_date": pd.date_range("2024-01-02", periods=6, freq="D"),
+            "sum_net_value": [1.0, 1.04, 1.08, 1.09, 1.095, 1.1],
         }
     )
 
@@ -292,6 +296,8 @@ def test_print_final_summary_for_curve_mode_outputs_actual_segment_metrics():
     summary.print_final_summary(ctx, result)
 
     text = "\n".join(outputs)
+    assert "[MARKET_STATE]" in text
+    assert "上涨市" in text
     assert "累计收益率: 10.00%" in text
     assert "最大回撤: 0.00%" in text
     assert "实际交易段交易笔数: 20" in text

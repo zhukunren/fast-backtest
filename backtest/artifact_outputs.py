@@ -3,12 +3,17 @@ Write structured backtest artifacts to configured output folders.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
+from core.logging import log_info
 from core.output_utils import should_write_outputs
 
+from .benchmark import build_benchmark_curves_from_net_value_payload
+from .market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
 from .results import PortfolioArtifacts, SignalArtifacts, TradeSegmentsBuildResult
 from .stage_outputs import write_portfolio_stage_outputs
 
@@ -78,6 +83,48 @@ def _write_topn_segment_artifacts(*, cfg, topn_segments: TradeSegmentsBuildResul
     )
 
 
+def _build_market_state_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
+    df = artifacts.net_value_df_or_none()
+    if not isinstance(df, pd.DataFrame) or "trade_date" not in df.columns or "sum_net_value" not in df.columns:
+        return None
+
+    work = df.loc[:, ["trade_date", "sum_net_value"]].copy()
+    work["trade_date"] = pd.to_datetime(work["trade_date"], errors="coerce")
+    work["sum_net_value"] = pd.to_numeric(work["sum_net_value"], errors="coerce")
+    work = (
+        work.dropna(subset=["trade_date", "sum_net_value"])
+        .sort_values("trade_date", kind="mergesort")
+        .drop_duplicates(subset=["trade_date"], keep="last")
+        .reset_index(drop=True)
+    )
+    if work.empty:
+        return None
+    return {
+        "dates": work["trade_date"].dt.strftime("%Y-%m-%d").tolist(),
+        "net_value": [round(float(value), 6) for value in work["sum_net_value"].tolist()],
+    }
+
+
+def _write_market_state_artifact(*, cfg, artifacts: PortfolioArtifacts) -> None:
+    payload_input = _build_market_state_net_value_payload(artifacts)
+    if isinstance(payload_input, dict):
+        benchmark_payload = build_benchmark_curves_from_net_value_payload(payload_input, cfg=cfg)
+        if benchmark_payload:
+            payload_input = {**payload_input, **benchmark_payload}
+    payload = (
+        compute_market_state_from_net_value_payload(payload_input)
+        if isinstance(payload_input, dict)
+        else None
+    )
+    log_info(summarize_market_state_payload(payload))
+    if not isinstance(payload, dict):
+        return
+    output_root = Path(cfg.paths.signal_data).parent
+    path = output_root / "market_state.json"
+    _ensure_parent(path)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
 def write_portfolio_artifact_outputs(*, cfg, artifacts: PortfolioArtifacts | None) -> None:
     if not should_write_outputs(cfg):
         return
@@ -87,6 +134,7 @@ def write_portfolio_artifact_outputs(*, cfg, artifacts: PortfolioArtifacts | Non
     _write_signal_artifacts(cfg=cfg, signals=artifacts.signals)
     _write_topn_segment_artifacts(cfg=cfg, topn_segments=artifacts.topn_segments)
     write_portfolio_stage_outputs(cfg=cfg, stage_result=artifacts.stage)
+    _write_market_state_artifact(cfg=cfg, artifacts=artifacts)
 
 
 __all__ = ["write_portfolio_artifact_outputs"]

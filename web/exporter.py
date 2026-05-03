@@ -13,6 +13,8 @@ from typing import Any
 
 import pandas as pd
 
+from backtest.benchmark import build_benchmark_curves_from_net_value_payload
+from backtest.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
 from backtest.results import PortfolioArtifacts, PortfolioRunResult
 
 
@@ -612,6 +614,16 @@ def build_net_value_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | N
             vals = pd.to_numeric(df[col], errors="coerce").fillna(1.0)
             data["portfolios"][name] = [round(_safe_float(v), 6) for v in vals]
     return data
+
+
+def build_market_state_payload(artifacts: PortfolioArtifacts, *, name: str = "") -> dict[str, Any] | None:
+    nv_data = build_net_value_payload(artifacts)
+    if not isinstance(nv_data, dict):
+        return None
+    benchmark_payload = build_benchmark_curves_from_net_value_payload(nv_data)
+    if benchmark_payload:
+        nv_data = {**nv_data, **benchmark_payload}
+    return compute_market_state_from_net_value_payload(nv_data, name=name)
 
 
 def build_trades_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
@@ -1724,6 +1736,7 @@ def export_run(
     _export_trades(resolved_artifacts, out_dir)
     _export_positions(resolved_artifacts, out_dir)
     _export_daily_holdings(resolved_artifacts, out_dir)
+    _export_market_state(resolved_artifacts, out_dir)
 
     return out_dir
 
@@ -1748,8 +1761,16 @@ def _export_daily_holdings(artifacts: PortfolioArtifacts, out_dir: Path) -> None
     _write_json_if_present(out_dir / "daily_holdings.json", build_daily_holdings_payload(artifacts))
 
 
+def _export_market_state(artifacts: PortfolioArtifacts, out_dir: Path) -> None:
+    """Export market-state slices computed from the net-value curve."""
+    payload = build_market_state_payload(artifacts)
+    _write_json_if_present(out_dir / "market_state.json", payload)
+    print(summarize_market_state_payload(payload))
+
+
 __all__ = [
     "build_daily_holdings_payload",
+    "build_market_state_payload",
     "build_net_value_payload",
     "build_positions_payload",
     "build_trades_payload",

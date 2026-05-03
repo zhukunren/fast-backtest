@@ -38,12 +38,15 @@ def load_price_df(
     cfg=None,
     price_frames: dict[str, pd.DataFrame] | None = None,
     price_cache: PriceDataCache | None = None,
+    runtime_cache=None,
 ) -> pd.DataFrame:
     if cfg is None:
         raise ConfigurationError("load_price_df 需要显式传入 cfg。")
     cache = price_cache or PriceDataCache(
         cfg=cfg,
+        runtime_cache=runtime_cache,
         frames=price_frames,
+        use_runtime_cache=True,
         allow_missing=False,
     )
     df = cache.get(str(code).strip(), allow_missing=False)
@@ -57,6 +60,8 @@ def build_trade_plan(
     *,
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | pd.DataFrame,
     price_frames: dict[str, pd.DataFrame] | None = None,
+    price_cache: PriceDataCache | None = None,
+    runtime_cache=None,
     rank_map: dict[tuple[str, pd.Timestamp], int] | None = None,
     execution_policy=None,
     cfg=None,
@@ -83,9 +88,11 @@ def build_trade_plan(
     plans: list[TradePlan] = []
     grouped = signal_df.groupby(COL_STOCK_CODE, sort=False)
     allow_missing_stock_data = bool(getattr(cfg.run, "allow_missing_stock_data", False))
-    price_cache = PriceDataCache(
+    price_cache = price_cache or PriceDataCache(
         cfg=cfg,
+        runtime_cache=runtime_cache,
         frames=price_frames,
+        use_runtime_cache=True,
         allow_missing=allow_missing_stock_data,
     )
     for code, df_code in grouped:

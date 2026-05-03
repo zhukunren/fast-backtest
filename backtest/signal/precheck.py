@@ -24,6 +24,8 @@ def precheck_tradable(
     *,
     cfg=None,
     price_frames: dict[str, pd.DataFrame] | None = None,
+    execution_policy=None,
+    runtime_cache=None,
 ) -> pd.DataFrame:
     """
     对买入信号做可成交预检：
@@ -37,7 +39,9 @@ def precheck_tradable(
     cons = cfg.trade_constraints
     if not (cfg.run.precheck_tradable_topn and cons):
         return df
-    buy_timing = str(getattr(cfg.run, "exec_buy_timing", "next_open") or "").strip().lower() or "next_open"
+    buy_timing = str(
+        getattr(execution_policy, "buy_timing", getattr(cfg.run, "exec_buy_timing", "next_open")) or ""
+    ).strip().lower() or "next_open"
     buy_is_signal_close = buy_timing == "signal_close"
 
     df = df.copy()
@@ -45,7 +49,9 @@ def precheck_tradable(
 
     price_cache = PriceDataCache(
         cfg=cfg,
+        runtime_cache=runtime_cache,
         frames=price_frames,
+        use_runtime_cache=True,
         allow_missing=True,
     )
 

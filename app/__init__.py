@@ -36,11 +36,14 @@ def run_application() -> int:
         read_session_meta_status,
         read_session_meta_reason,
     ) = _load_run_application_deps()
-    outcome = run_backtest_session(
-        get_config(),
-        raw_print=print,
-        print_summary=True,
-    )
+    try:
+        outcome = run_backtest_session(
+            get_config(),
+            raw_print=print,
+            print_summary=True,
+        )
+    except Exception:
+        return 4
     if outcome is None:
         return 4
 

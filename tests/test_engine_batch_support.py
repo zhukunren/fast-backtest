@@ -168,6 +168,24 @@ def test_build_backtest_universe_df_reuses_st_mask_when_stock_name_exists() -> N
     assert result["stock_code"].tolist() == ["300001.SZ"]
 
 
+def test_build_backtest_universe_df_warns_and_skips_st_filter_without_stock_name() -> None:
+    all_stocks = pd.DataFrame(
+        {
+            "stock_code": ["000001.SZ", "300001.SZ", "688001.SH"],
+            "industry": ["银行", "计算机", "电子"],
+        }
+    )
+
+    with patch("backtest.engine_batch_support.get_all_stocks", return_value=all_stocks), patch(
+        "backtest.engine_batch_support.register_st_codes"
+    ) as register_mock, patch("backtest.engine_batch_support.log_warn") as warn_mock:
+        result = build_backtest_universe_df(cfg=_make_cfg(exclude_st=True))
+
+    register_mock.assert_not_called()
+    warn_mock.assert_called_once()
+    assert result["stock_code"].tolist() == ["000001.SZ", "300001.SZ", "688001.SH"]
+
+
 def test_build_backtest_universe_df_reuses_stock_code_string_series_across_filters() -> None:
     all_stocks = pd.DataFrame(
         {

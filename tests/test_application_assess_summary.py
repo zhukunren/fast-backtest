@@ -15,12 +15,24 @@ if str(ROOT) not in sys.path:
 
 from app.console import WarningCollector
 from app.run_summary_service import RunSummaryService
-from app.run_summary_support import build_assess_summary_metrics
+from app.run_summary_support import build_assess_summary_metrics, build_universe_summary_line
 from app.runtime_bootstrap_service import RuntimeBootstrapService
 from backtest.results import PortfolioRunResult
 
 
 pytestmark = pytest.mark.unit
+
+
+def test_build_universe_summary_line_reflects_configured_scope_and_filters() -> None:
+    cfg = SimpleNamespace(
+        backtest=SimpleNamespace(
+            universe_prefixes=("300", "301", "688"),
+            exclude_bj=True,
+            exclude_st=True,
+        )
+    )
+
+    assert build_universe_summary_line(cfg) == "回测范围: 创业板、科创板（排除北交所、排除ST）"
 
 
 def test_print_final_summary_for_assess_mode_outputs_aggregate_metrics():
