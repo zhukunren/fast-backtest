@@ -37,7 +37,9 @@ python tools/<script>.py --help
     ```powershell
     python tools/profile_backtest.py --case offline_smoke
     python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json
+    python tools/profile_backtest.py --case mysql_real --stock-limit 200 --start-date 20240101 --end-date 20251231
     ```
+  - `mysql_real` 会从 MySQL `stock_db` 的真实行情表枚举股票代码；也可用 `--stock-codes 300001.SZ,300002.SZ` 显式指定。`--stock-limit 0` 表示不限数量。
 
 ### 策略 / 信号
 

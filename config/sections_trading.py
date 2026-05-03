@@ -8,6 +8,9 @@ import configparser
 from .loader_utils import pick_bool, pick_float, pick_int, pick_text
 from .models import PortfolioConfig, TradeConstraintConfig, TransactionCostConfig
 
+_PORTFOLIO_SECTION = "portfolio"
+_PORTFOLIO_SIGNAL_ALLOCATION_SECTION = "portfolio_signal_allocation"
+
 
 def _pick_section_bool(
     parser: configparser.ConfigParser,
@@ -55,6 +58,15 @@ def _pick_section_text(
     lower: bool = False,
 ) -> str:
     return pick_text(parser, section, option, env=env, fallback=fallback, default=fallback, lower=lower)
+
+
+def _portfolio_signal_allocation_section(
+    parser: configparser.ConfigParser,
+    option: str,
+) -> str:
+    if parser.has_option(_PORTFOLIO_SIGNAL_ALLOCATION_SECTION, option):
+        return _PORTFOLIO_SIGNAL_ALLOCATION_SECTION
+    return _PORTFOLIO_SECTION
 
 
 def build_transaction_cost(parser: configparser.ConfigParser) -> TransactionCostConfig:
@@ -113,10 +125,17 @@ def build_transaction_cost(parser: configparser.ConfigParser) -> TransactionCost
 
 def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
     return PortfolioConfig(
-        engine=_pick_section_text(parser, "portfolio", "engine", env="PORTFOLIO_ENGINE", fallback="legacy", lower=True),
+        engine=_pick_section_text(
+            parser,
+            _PORTFOLIO_SECTION,
+            "engine",
+            env="PORTFOLIO_ENGINE",
+            fallback="legacy",
+            lower=True,
+        ),
         empty_reentry_mode=_pick_section_text(
             parser,
-            "portfolio",
+            _PORTFOLIO_SECTION,
             "empty_reentry_mode",
             env="PORTFOLIO_EMPTY_REENTRY_MODE",
             fallback="fill_all",
@@ -124,7 +143,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         slot_assignment_mode=_pick_section_text(
             parser,
-            "portfolio",
+            _portfolio_signal_allocation_section(parser, "slot_assignment_mode"),
             "slot_assignment_mode",
             env="PORTFOLIO_SLOT_ASSIGNMENT_MODE",
             fallback="fixed",
@@ -132,7 +151,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         enable_group_diversify=_pick_section_bool(
             parser,
-            "portfolio",
+            _portfolio_signal_allocation_section(parser, "enable_group_diversify"),
             "enable_group_diversify",
             env="PORTFOLIO_ENABLE_GROUP_DIVERSIFY",
             fallback="0",
@@ -140,14 +159,14 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         diversify_group_by=_pick_section_text(
             parser,
-            "portfolio",
+            _portfolio_signal_allocation_section(parser, "diversify_group_by"),
             "diversify_group_by",
             env="PORTFOLIO_DIVERSIFY_GROUP_BY",
             fallback="none",
         ),
         max_per_group_per_day=_pick_section_int(
             parser,
-            "portfolio",
+            _portfolio_signal_allocation_section(parser, "max_per_group_per_day"),
             "max_per_group_per_day",
             env="PORTFOLIO_MAX_PER_GROUP_PER_DAY",
             fallback="0",
@@ -155,7 +174,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         group_cap_fallback=_pick_section_text(
             parser,
-            "portfolio",
+            _portfolio_signal_allocation_section(parser, "group_cap_fallback"),
             "group_cap_fallback",
             env="PORTFOLIO_GROUP_CAP_FALLBACK",
             fallback="relax",
@@ -163,7 +182,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         initial_capital=_pick_section_float(
             parser,
-            "portfolio",
+            _PORTFOLIO_SECTION,
             "initial_capital",
             env="PORTFOLIO_INITIAL_CAPITAL",
             fallback="1000000",
@@ -171,7 +190,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         position_size_method=_pick_section_text(
             parser,
-            "portfolio",
+            _PORTFOLIO_SECTION,
             "position_size_method",
             env="PORTFOLIO_POSITION_SIZE_METHOD",
             fallback="equal",
@@ -179,7 +198,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         max_positions=_pick_section_int(
             parser,
-            "portfolio",
+            _PORTFOLIO_SECTION,
             "max_positions",
             env="PORTFOLIO_MAX_POSITIONS",
             fallback="0",
@@ -187,7 +206,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         max_single_position_pct=_pick_section_float(
             parser,
-            "portfolio",
+            _PORTFOLIO_SECTION,
             "max_single_position_pct",
             env="PORTFOLIO_MAX_SINGLE_POSITION_PCT",
             fallback="0.25",
@@ -195,7 +214,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         max_gross_exposure=_pick_section_float(
             parser,
-            "portfolio",
+            _PORTFOLIO_SECTION,
             "max_gross_exposure",
             env="PORTFOLIO_MAX_GROSS_EXPOSURE",
             fallback="1.0",
@@ -203,7 +222,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         cash_buffer_pct=_pick_section_float(
             parser,
-            "portfolio",
+            _PORTFOLIO_SECTION,
             "cash_buffer_pct",
             env="PORTFOLIO_CASH_BUFFER_PCT",
             fallback="0.05",
@@ -211,7 +230,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         allow_partial_fill=_pick_section_bool(
             parser,
-            "portfolio",
+            _PORTFOLIO_SECTION,
             "allow_partial_fill",
             env="PORTFOLIO_ALLOW_PARTIAL_FILL",
             fallback="1",
@@ -219,7 +238,7 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         lot_size=_pick_section_int(
             parser,
-            "portfolio",
+            _PORTFOLIO_SECTION,
             "lot_size",
             env="PORTFOLIO_LOT_SIZE",
             fallback="100",

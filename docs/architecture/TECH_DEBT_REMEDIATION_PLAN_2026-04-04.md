@@ -58,17 +58,17 @@
 
 ## 2. 审计结论总览
 
-### 2.1 真实需要继续清的主线
+### 2.1 真实需要继续管理的主线
 
-以下主线确认存在，且值得进入后续批次：
+以下主线确认存在，但其中测试侧主线已经完成首轮收口；后续只做增量约束，不再按“大批量清债”推进：
 
-1. **测试环境变量管理仍然分散**
-   - 多个测试文件仍手工写 `os.environ[...] = ...` + restore 逻辑。
-   - 这类代码既重复，也容易遗漏 `get_config(reload=True)`。
+1. **测试环境变量管理仍需守住使用边界**
+   - `tests_support.temporary_env()` 已落地，且会在默认情况下配套刷新配置缓存。
+   - 后续只有“修改环境变量且依赖 `get_config()` 观测结果”的测试需要优先迁到该 helper；普通 `monkeypatch.setenv()` 不再视为债务。
 
-2. **测试本地样本生成存在重复样板**
-   - 多个测试文件重复写 `prices/stock_basic/trade_calendar.csv` 样板。
-   - 这类重复很适合收口到 `tests_support/`，而且不会触碰生产热路径。
+2. **测试本地样本生成仍需区分 canonical 与异常路径**
+   - `tests_support.build_price_frame()` / `write_local_market_dataset()` 已覆盖主要 OHLCV 与本地行情样本入口。
+   - 完整 `prices/stock_basic/trade_calendar.csv` 正常样本应优先复用 helper；测试列别名、缺列和异常路径时保留手写最小 CSV 更清楚。
 
 3. **部分运行时缓存仍是进程级全局状态**
    - `core/reset_registry.py`
@@ -100,6 +100,7 @@
 
 - `config/app_config.py` 的 `_CONFIG_CACHE` 风险是“reload 语义与全局状态”，**不是**“无锁导致线程不安全”；当前已有 `_CONFIG_LOCK`。
 - MySQL engine 不是“缺少连接池管理”，而是**显式固定为保守单连接池**（`pool_size=1`, `max_overflow=0`）；问题是策略保守、扩展性弱，不是完全没管。
+- `pydantic_validate=0` 默认关闭仍是真实取舍，但 README / `docs/validation/pydantic.md` 与配置测试已经冻结“默认关闭、审计/CI/排障时显式开启”的当前口径。
 - “价格缓存共享”路径写成了 `data/shared_price_cache.py`，当前真实实现位于 `core/shared_price_cache.py`。
 - “trade_calendar 告警阈值硬编码”已不成立；当前阈值已走 `cfg.run.trade_calendar_missing_warn_ratio`。
 - “config/sections.py 类型转换分散”已明显过时；当前真实 loader 已拆成 `sections_runtime/integrations/trading`。
@@ -113,6 +114,8 @@
 - `config/sections.py` 大量重复类型转换：已被前序批次拆散。
 - `run.check_trade_calendar` 位于 `data/trade_calendar.py`：真实实现不在这里。
 - `tests/test_basic.py` 每次运行都重新生成样本：当前文件内已有 `@lru_cache(maxsize=1)`，至少同一进程内不会重复生成。
+- “测试环境变量管理”作为独立清债主线已过时：`temporary_env()` 已存在，后续只在配置缓存相关测试中增量采用。
+- “测试本地样本生成重复”作为独立清债主线已过时：主要正常路径 helper 已存在，剩余手写 CSV 多数用于别名/异常路径，不应强行统一。
 
 ---
 
@@ -149,9 +152,9 @@
   - `loky/threading/serial` 间存在多层 fallback。
   - 行为合理，但可读性和错误分支复杂度仍高。
 
-- `backtest/engine_batch_worker.py` worker 初始化共享状态：`confirmed`
-  - `_BATCH_WORKER_PARAMS`、`_BATCH_WORKER_SHARED_PROXY`、`_BATCH_WORKER_STRATEGY_KEY` 都是全局 worker 态。
-  - 这是典型“为了性能与并行成本控制而接受的复杂度”，短期不能重构成更重模型。
+- `backtest/engine_batch_worker.py` worker 初始化共享状态：`resolved-2026-05-04`
+  - 原 `_BATCH_WORKER_PARAMS`、`_BATCH_WORKER_SHARED_PROXY`、`_BATCH_WORKER_STRATEGY_KEY` 多变量全局态已收口为单个 `_WORKER_RUNTIME: BatchWorkerRuntime | None`。
+  - 仍保留进程 initializer 所需的 worker 进程内状态，但状态源已单点化，不再维护旧 `_BATCH_WORKER_*` 兼容镜像。
 
 - “跨进程价格缓存与进程内缓存职责重叠”：`partial`
   - 真实文件是 `core/shared_price_cache.py` + `core/price_cache.py`。
@@ -225,11 +228,13 @@
 
 ## 3.7 测试基础设施
 
-- 测试样本生成重复：`confirmed`
-  - 多个测试文件确有重复写 CSV 样板。
+- 测试样本生成重复：`partial / downgraded`
+  - `tests_support.build_price_frame()` 与 `write_local_market_dataset()` 已覆盖主要正常样本路径。
+  - 剩余手写 `stock_basic.csv` / `trade_calendar.csv` 多数用于测试列别名、缺列和错误信息，不宜为了统一 helper 降低测试可读性。
 
-- 环境变量污染：`confirmed`
-  - 仍有多处测试手工修改 `os.environ`。
+- 环境变量污染：`partial / downgraded`
+  - `tests_support.temporary_env()` 已提供 set/restore + config reload 边界。
+  - 普通 `monkeypatch.setenv()` 自带 pytest 还原语义；只有依赖 `get_config()` cache 刷新的场景需要优先使用 `temporary_env()`。
 
 - DB 依赖测试缺少 mock：`partial`
   - 部分链路已有离线 smoke 与本地样本，但数据库相关测试仍偏重。
@@ -255,6 +260,10 @@
 - diagnostics JSON 膨胀且缺少清理：`confirmed`
   - AI 迭代和诊断目录确实容易持续堆积。
   - 但短期应先加文档与清理约定，不加后台回收机制。
+
+- repo-local 临时产物边界：`partial`
+  - `output/`、`_pytest_tmp*/`、`web/strategy_library/` 已在 `.gitignore` 中排除。
+  - `_codex_run/` 属于本地运行/审查 scratch 目录，现也明确加入 `.gitignore`；后续不引入常驻清理进程，只保留手动/命令式清理。
 
 - 错误信息缺少上下文：`confirmed`
   - 仓库里仍能看到若干短字符串异常。
@@ -303,6 +312,8 @@
 ## 4. 执行策略：只走三条主线
 
 ## 4.1 主线 A：先清测试与文档债
+
+当前状态：这条主线已经完成首轮系统性收口并归档。后续只接受具体测试污染、helper 漏用或文档漂移的点状修正，不再继续做全量测试迁移。
 
 理由：
 
@@ -822,8 +833,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会稳定保留三类既有行为——`loky` 失败后优先重试 `threading`、线程后端被 guard 禁止时直接串行、非 `loky` backend 初始化失败时告警后串行。
   - 本批次作为新中风险主线的第一批，只收口并发启动/降级分支，不改变 backend 决策规则，不触碰交易/净值/结果聚合语义。
 - `Batch 114` 已完成：
-  - `backtest/engine_batch.py` 已把批量回测启动前的 backend 选择与 threading guard 收口到 `_resolve_joblib_backend()`，避免主 orchestration 再内联维护环境变量读取、默认 backend 归一化、非 `slice_df` cache 的 threading 强制切换，以及 guard 回退判定。
-  - `tests/test_batch_session_cache.py` 已补 focused guard：helper 会稳定保留三类既有行为——`n_jobs<=1` 直接串行、mapping `price_cache` 触发默认 `loky -> threading`、显式 `threading` 且缺少可证明覆盖的 `price_cache` 时继续交由 guard 串行回退。
+  - `backtest/engine_batch.py` 当时把批量回测启动前的 backend 选择与 threading guard 收口到 `_resolve_joblib_backend()`；该二元组接口已在 2026-05-04 的 batch runner 大改造中被 `BatchPlan` / `BatchBackendPolicy` 主链取代。
+  - `tests/test_batch_session_cache.py` 已补 focused guard：当前由 `BatchPlan` 继续稳定保留三类既有行为——`n_jobs<=1` 直接串行、mapping `price_cache` 触发默认 `loky -> threading`、显式 `threading` 且缺少可证明覆盖的 `price_cache` 时继续交由 guard 串行回退。
   - 本批次继续只收口 batch 并发前置判定链，不触碰 worker initargs、不修改 backend/guard 的既有语义，也不改变交易/净值/结果聚合行为。
 - `Batch 115` 已完成：
   - `backtest/engine_batch_worker.py` 已把 `_init_batch_worker()` 里的共享 cache proxy 复用/清空逻辑收口到 `_resolve_worker_price_cache_state()`，并把静态 worker 参数字典装配收口到 `_build_batch_worker_params()`。
@@ -970,6 +981,8 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - 运行时边界守卫已经补到“可控但不重构”的程度：`runtime_reset`、strategy loader 安全边界、Web progress state、若干缓存/reset 行为都已有明确说明和 targeted tests。
 - 低风险单文件 helper 收口已经覆盖本轮最值得做的重复点：`config`、`data`、`engine_batch_support`、`engine_one_stock_data`、测试夹具和若干错误/提示拼装逻辑都已完成小步整理并逐批验证。
 - 测试侧残余的 OHLCV 样板代码已经完成尾扫：`build_price_frame()` 现已覆盖本轮仍值得统一的主要价格夹具入口。
+- 2026-05-03 非 V2 / 非 AI 复审后，测试环境变量与本地样本生成两项从“独立待清主线”降级为“已有 helper + 增量使用约束”；不再批量改写全部测试。
+- 临时产物边界已补洞：`_codex_run/` 明确作为 repo-local scratch 目录加入 `.gitignore`。
 
 ### 10.2 明确延期范围
 
@@ -984,5 +997,59 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - 到 `Batch 111` 为止，剩余还能继续做的提炼多数已经变成非常局部、非常细碎的重复点；继续抽 helper 的收益开始明显低于新增跳转和认知成本。
 - 本轮约束始终是“默认性能余量紧张、不能增加系统复杂度”；在这个前提下，继续推进大文件拆分或统一抽象的风险已经超过收益。
 - 因此本轮最合理的结束方式不是“把所有债都做完”，而是把低风险可验证部分收干净，然后把剩余大债明确留在计划里等待新主线处理。
+
+## 11. 批量回测 runner 彻底治理状态（2026-05-03 / 2026-05-04）
+
+### 11.1 决策
+
+`backtest/engine_batch.py` / `backtest/engine_batch_worker.py` 的复杂度不再通过继续抽零散 helper 解决；若后续重开，采用“小替换窗口”方式重做调度与 worker 生命周期边界。
+
+必须保留四种用户可感知运行形态：
+
+- `auto`：默认策略，继续由配置、`n_jobs`、price cache 能力和 guard 共同决策。
+- `serial`：确定性串行路径，作为最终兜底和排障基线。
+- `loky`：进程并行路径，仍是大批量默认优先方向。
+- `threading`：线程路径，继续保留给已证明不会触发 MySQL 实时读取或适合共享内存/映射缓存的场景。
+
+组合引擎 `legacy` / `slot` / `slot_broker` / `broker` 不属于本改造对象，必须保持入口与语义不变。
+
+### 11.2 采纳的改造方向
+
+- 2026-05-04 已把 `BatchPlan` / `BatchBackendPolicy` 接入 `run_backtest_all_stocks()` 主链：backend 选择、guard 拦截、fallback 顺序与原因由 policy 显式记录，不再以 `_resolve_joblib_backend() -> (backend, guard_msg)` 二元组作为主接口。
+- 2026-05-04 已统一 batch runner 侧 price cache 读取契约到 `slice_df(stock_code, start, end)`：mapping cache 进入 runner 前会被 `MappingPriceFrameCacheAdapter` 包装，并继续标记为需要 threading；`SharedPriceFrameCache` / 其他 slice cache 会被 `SlicePriceFrameCacheAdapter` 包装，并保留 shared worker proxy 能力。
+- 2026-05-04 已新增 `BatchWorkerRuntime`，worker 内部以 `_WORKER_RUNTIME` 承载 params、shared proxy、shared proxy key 与 strategy key；旧 `_BATCH_WORKER_*` 私有变量与测试引用已移除。
+- fallback 保留但规则已结构化：`fallback_backends` 描述实际尝试顺序，`guard_message` / `fallback_guard_message` 分开记录主 backend guard 与 loky 失败后的 threading guard；交易/净值/信号结果聚合保持原路径。
+- 本轮选择直接替换主链而不是增加 `_run_backtest_all_stocks_vnext()` env gate；原因是改动范围限定在调度决策与 worker 状态承载，focused tests 已覆盖四种运行形态和既有 fallback 分支。
+
+### 11.3 明确不做
+
+- 不删除 `auto` / `serial` / `loky` / `threading` 任一形态。
+- 不把 `threading` 改成“实验隐藏模式”；只把它的使用条件和 guard 结果显式化。
+- 不修改单票回测、TopN、交易分段、净值合并、T+1 汇总或 skip diagnostics 的结果语义。
+- 不借机统一四种组合引擎。
+- 不引入通用 DI container、repository 层、统一缓存框架或常驻后台清理机制。
+
+### 11.4 建议执行批次
+
+1. 已完成：新增 `BatchPlan` / `BatchBackendPolicy` 的私有 dataclass、focused tests，并接入主链。
+2. 已完成：新增 price cache adapter，冻结 `slice_df()` 契约；mapping/shared/runtime cache 都先通过 adapter 进入 worker。
+3. 已完成：新增 `BatchWorkerRuntime`，在 worker 内部替代多变量全局状态；旧 initializer 入参外观保持不变。
+4. 已取消：不再新增 `_run_backtest_all_stocks_vnext()` 私有入口，本轮已直接替换主链。
+5. 进行中：已完成 focused batch tests；后续仍需补 offline smoke、perf smoke 与必要的小股票池实跑对照。
+6. 已完成：旧 `_BATCH_WORKER_*` 兼容镜像已删除，测试迁移到 `_WORKER_RUNTIME` / `BatchWorkerRuntime`。
+
+### 11.5 验证要求
+
+```powershell
+python -m pytest tests/test_engine_batch_support.py tests/test_batch_session_cache.py -q
+python tests/test_offline_smoke.py
+python tools/perf_smoke.py
+```
+
+触碰交易/净值/信号聚合边界时追加：
+
+```powershell
+python tools/check_topn_slice.py --date 2025-05-16 --top 10
+```
 
 - 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` / `Batch CQ` / `Batch CR` / `Batch CS` / `Batch CT` / `Batch CU` / `Batch CV` / `Batch CW` / `Batch CX` / `Batch CY` / `Batch CZ` / `Batch DA` / `Batch DB` / `Batch DC` / `Batch DD` / `Batch DE` / `Batch DF` / `Batch DG` / `Batch DH` / `Batch DI` / `Batch DJ` / `Batch DK` / `Batch DL` / `Batch DM` / `Batch DN` / `Batch DO` / `Batch DP` / `Batch DQ` / `Batch DR` / `Batch DS` / `Batch DT` / `Batch DU` / `Batch DV` / `Batch DW` / `Batch DX` / `Batch DY` / `Batch DZ` / `Batch EA` / `Batch EB` / `Batch EC` / `Batch ED` / `Batch EE` / `Batch EF` / `Batch EG` / `Batch EH` / `Batch EI` / `Batch EJ` / `Batch EK` / `Batch EL` / `Batch EM` / `Batch EN` / `Batch EO` / `Batch EP` / `Batch EQ` / `Batch ER` / `Batch ES` / `Batch ET` / `Batch EU` / `Batch EV` / `Batch EW` / `Batch EX` / `Batch EY` / `Batch EZ` / `Batch FA` / `Batch FB` / `Batch FC` / `Batch FD` / `Batch FE` / `Batch FG` / `Batch FH` / `Batch FI` / `Batch FJ` / `Batch FK` / `Batch FL` / `Batch FM` / `Batch FN` / `Batch FO` / `Batch FP` / `Batch FQ` / `Batch FR` / `Batch FS` / `Batch FT` / `Batch FU` 记录为准。

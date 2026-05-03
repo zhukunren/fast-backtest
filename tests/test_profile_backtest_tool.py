@@ -21,7 +21,7 @@ def test_profile_backtest_writes_structured_stage_timings_json(tmp_path, monkeyp
         "final_net_value": 1.08,
         "stage_timings_sec": {"run_signal_pipeline": 0.4, "merge_net_value": 0.2},
     }
-    monkeypatch.setattr(profile_backtest, "_run_case", lambda case: fake_result)
+    monkeypatch.setattr(profile_backtest, "_run_case", lambda case, **kwargs: fake_result)
 
     out_path = tmp_path / "profile.json"
     rc = profile_backtest.main(["--case", "offline_smoke", "--json-out", str(out_path)])
@@ -54,3 +54,90 @@ def test_profile_offline_smoke_enables_stage_timing(monkeypatch) -> None:
 
     assert calls == [True]
     assert payload["stage_timings_sec"] == {"run_signal_pipeline": 0.2}
+
+
+def test_profile_mysql_real_uses_mysql_stock_codes_and_enables_stage_timing(monkeypatch) -> None:
+    calls: dict[str, object] = {}
+    cfg = SimpleNamespace(
+        backtest=SimpleNamespace(start_time="20240101", end_time="20240131", offset_days=0),
+        run=SimpleNamespace(build_topn_trade_segments_report=False),
+        joblib=SimpleNamespace(n_jobs=2),
+        performance=SimpleNamespace(state_machine_jit=True, net_value_jit=True),
+        strategy=SimpleNamespace(module="strategies.generated.demo"),
+        mysql=SimpleNamespace(stock_db="stock_data_qfq"),
+    )
+
+    def _fake_apply_config_overrides(base_cfg, overrides):
+        calls["overrides"] = dict(overrides)
+        return base_cfg
+
+    monkeypatch.setattr(profile_backtest, "_warm_offline_smoke_imports", lambda: None)
+    monkeypatch.setattr(
+        profile_backtest,
+        "_resolve_mysql_profile_stock_codes",
+        lambda cfg, raw_stock_codes, stock_limit: ("300001.SZ", "300002.SZ"),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "config",
+        SimpleNamespace(
+            apply_config_overrides=_fake_apply_config_overrides,
+            get_config=lambda reload=False: cfg,
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "core.execution_policy",
+        SimpleNamespace(get_execution_policy=lambda cfg: SimpleNamespace(name="policy")),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "core.runtime_reset",
+        SimpleNamespace(reset_runtime_state=lambda **kwargs: calls.setdefault("reset", kwargs)),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "core.strategy_spec",
+        SimpleNamespace(
+            get_strategy_risk_config=lambda module: SimpleNamespace(name="risk"),
+            get_strategy_spec=lambda module: SimpleNamespace(name="spec"),
+        ),
+    )
+    strategy = SimpleNamespace(trade_function=lambda df: df)
+    monkeypatch.setitem(sys.modules, "strategies", SimpleNamespace(load_strategy=lambda module: strategy))
+
+    def _fake_run_portfolio_backtest_result(*args, **kwargs):
+        calls["run_args"] = args
+        calls["run_kwargs"] = kwargs
+        return SimpleNamespace(
+            duration_sec=0.3,
+            signal_stock_count=2,
+            final_net_value=1.02,
+            stage_timings_or_empty=lambda: {"backtest_all_stocks": 0.2},
+        )
+
+    monkeypatch.setitem(
+        sys.modules,
+        "backtest.portfolio_runner",
+        SimpleNamespace(run_portfolio_backtest_result=_fake_run_portfolio_backtest_result),
+    )
+
+    payload = profile_backtest._profile_mysql_real(
+        {
+            "stock_limit": "2",
+            "stock_codes": "",
+            "start_date": "",
+            "end_date": "",
+            "n_jobs": "",
+            "strategy_module": "",
+            "build_topn_trade_segments": True,
+            "jit": "",
+        }
+    )
+
+    assert calls["overrides"]["run.profile_timing"] is True
+    assert calls["overrides"]["run.build_topn_trade_segments_report"] is True
+    assert calls["run_kwargs"]["stock_code_list"] == ("300001.SZ", "300002.SZ")
+    assert payload["case"] == "mysql_real"
+    assert payload["stock_count"] == 2
+    assert payload["stage_timings_sec"] == {"backtest_all_stocks": 0.2}

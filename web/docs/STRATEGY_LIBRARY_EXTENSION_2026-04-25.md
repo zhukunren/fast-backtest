@@ -33,6 +33,8 @@
 - 已接入 Flask API。
 - 已接入 Vue 目录页和详情页。
 - 已补充回归测试覆盖核心 API 与报告导出。
+- 策略源码与配置根目录统一为 `web/strategy_library/`，Web 子系统不再从主项目 `output/library/` 读取策略库。
+- 市场状态切片已前移到主回测产物导出阶段，生成 `market_state.json`；Web 研究分析优先读取缓存，缺失时再兼容性现算。
 
 ## 验证结果
 

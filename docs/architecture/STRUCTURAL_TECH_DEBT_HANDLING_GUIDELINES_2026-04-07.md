@@ -228,6 +228,13 @@
 
 没有这些证据时，不主动做结构重排。
 
+若重开，本线采用替换窗口，不继续在现有主函数里堆叠 helper。硬约束：
+
+- 保留 `auto` / `serial` / `loky` / `threading` 四种 batch 运行形态。
+- 保留 `legacy` / `slot` / `slot_broker` / `broker` 四种组合引擎入口与语义。
+- 2026-05-04 已将 `BatchPlan` / `BatchBackendPolicy` 接入主 runner，以 `BatchWorkerRuntime` 收口 worker 内部状态，并冻结 batch price cache 的 `slice_df()` adapter 契约。
+- 结果聚合、交易语义、净值语义和 skip diagnostics 不随调度重写一起改变。
+
 ### 4.3 第三优先级：全局缓存与 fallback 面继续以测试/文档围栏管理
 
 对象：

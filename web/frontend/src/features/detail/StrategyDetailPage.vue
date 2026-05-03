@@ -632,6 +632,7 @@ const executionColumns = computed<TableColumn[]>(() => {
   return sample ? Object.keys(sample).map(column => ({ key: column, label: column })) : []
 })
 const executionRows = computed<TableRow[]>(() => Array.isArray(trades.value?.execution_records) ? trades.value.execution_records : [])
+const canExportExecutionCsv = computed(() => executionRows.value.length > 0)
 const orderColumns = computed<TableColumn[]>(() => {
   const rawColumns = Array.isArray(trades.value?.order_columns) ? trades.value.order_columns : []
   if (rawColumns.length) return rawColumns.map(column => ({ key: column, label: column }))
@@ -1235,13 +1236,21 @@ function downloadTextFile(filename: string, content: string, mimeType: string) {
   window.setTimeout(() => window.URL.revokeObjectURL(url), 0)
 }
 
-function buildHoldingsCsv(rows: Array<Record<string, string | number | null>>): string {
+function safeDownloadName(value: string): string {
+  return (value || 'strategy').replace(/[<>:"/\\|?*\x00-\x1F]+/g, '_')
+}
+
+function buildTableCsv(rows: ReadonlyArray<Record<string, unknown>>, columnKeys?: string[]): string {
   if (!rows.length) return ''
-  const columns = Object.keys(rows[0])
+  const columns = columnKeys?.length ? columnKeys : Object.keys(rows[0])
   return `\uFEFF${[
     columns.map(csvEscapeCell).join(','),
     ...rows.map(row => columns.map(column => csvEscapeCell(row[column])).join(',')),
   ].join('\r\n')}`
+}
+
+function buildHoldingsCsv(rows: Array<Record<string, string | number | null>>): string {
+  return buildTableCsv(rows)
 }
 
 function buildHoldingsExcelHtml(rows: Array<Record<string, string | number | null>>): string {
@@ -1273,7 +1282,7 @@ function exportFocusedHoldings(format: 'csv' | 'xls') {
   const dateKey = String(focusDate.value || '').trim()
   const rows = buildFocusedHoldingsExportRows(dateKey)
   if (!dateKey || !rows.length) return
-  const strategyName = (props.name || 'strategy').replace(/[<>:"/\\|?*\x00-\x1F]+/g, '_')
+  const strategyName = safeDownloadName(props.name || 'strategy')
   const viewSuffix = effectiveHoldingsView.value
   if (format === 'xls') {
     downloadTextFile(
@@ -1286,6 +1295,18 @@ function exportFocusedHoldings(format: 'csv' | 'xls') {
   downloadTextFile(
     `${strategyName}_daily_holdings_${dateKey}_${viewSuffix}.csv`,
     buildHoldingsCsv(rows),
+    'text/csv;charset=utf-8',
+  )
+}
+
+function exportExecutionRecordsCsv() {
+  const rows = executionRows.value
+  if (!rows.length) return
+  const strategyName = safeDownloadName(props.name || 'strategy')
+  const columns = executionColumns.value.map(column => column.key)
+  downloadTextFile(
+    `${strategyName}_executions.csv`,
+    buildTableCsv(rows, columns),
     'text/csv;charset=utf-8',
   )
 }
@@ -1923,7 +1944,10 @@ function readRateValue(value: unknown): number | null {
               <div class="detail-subsection single-subsection">
                 <div class="detail-subsection-head">
                   <h3>逐笔成交</h3>
-                  <span class="panel-note">共 {{ executionRows.length }} 条记录。</span>
+                  <div class="detail-toolbar detail-toolbar-inline">
+                    <span class="panel-note">共 {{ executionRows.length }} 条记录。</span>
+                    <button class="secondary-btn" type="button" :disabled="!canExportExecutionCsv" @click="exportExecutionRecordsCsv">导出 CSV</button>
+                  </div>
                 </div>
                 <DataTable
                   :columns="executionColumns"

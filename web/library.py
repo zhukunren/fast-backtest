@@ -1,10 +1,11 @@
 """
 策略库管理器。
 
-策略库位于运行输出目录的 library/ 下，每个子目录为一个策略：
+策略库位于 web 子系统本地的 strategy_library/ 下，每个子目录为一个策略：
   strategy_name/
     config.ini    — 策略模块 + 回测参数覆盖
-    cache/        — 回测缓存（meta.json, net_value.json, trades.json, daily_holdings.json）
+    strategy.py   — 策略源码
+    cache/        — 回测缓存（meta.json, net_value.json, market_state.json, trades.json, daily_holdings.json）
 
 对外接口:
   list_library()              → 全部策略条目（供运行器 / 内部逻辑使用）
@@ -36,11 +37,12 @@ from types import SimpleNamespace
 from typing import Any
 
 from backtest.results import PortfolioArtifacts, PortfolioStageResult
+from backtest.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
 from config import get_config
-from core.runtime_layout import get_strategy_library_root
 from web.execution import execute_web_backtest
 from web.exporter import (
     build_daily_holdings_payload,
+    build_market_state_payload,
     build_net_value_payload,
     build_positions_payload,
     build_trades_payload,
@@ -50,10 +52,12 @@ from web.run_config import build_library_run_overrides
 from web.run_result_payloads import apply_duration, build_library_run_result
 
 _project_root = Path(__file__).resolve().parent.parent
+_web_root = Path(__file__).resolve().parent
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
-LIBRARY_ROOT = get_strategy_library_root(repo_root=_project_root)
+# 策略文件和配置固定存放在 web 子系统，避免依赖主项目 output/ 运行产物目录。
+LIBRARY_ROOT = _web_root / "strategy_library"
 _WEB_BACKTEST_START = "20240101"
 _WEB_BACKTEST_END = "20261231"
 
@@ -1701,6 +1705,19 @@ def get_library_position_changes(name: str) -> list[dict[str, Any]] | None:
         return None
 
 
+def get_library_market_state(name: str) -> dict[str, Any] | None:
+    if not _cache_compatible_with_config(name):
+        return None
+    p = _cache_dir(name) / "market_state.json"
+    if not p.is_file():
+        return None
+    try:
+        payload = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 # ---------------------------------------------------------------------------
 # 回测执行 + 缓存
 # ---------------------------------------------------------------------------
@@ -1800,6 +1817,19 @@ def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) ->
 
     nv_data = build_net_value_payload(artifacts)
     _write_json_or_remove(cache_dir / "net_value.json", nv_data)
+
+    market_state_nv_data = dict(nv_data) if isinstance(nv_data, dict) else None
+    if market_state_nv_data is not None:
+        benchmark_data = _build_benchmark_curves(market_state_nv_data)
+        if benchmark_data:
+            market_state_nv_data.update(benchmark_data)
+    market_state = (
+        compute_market_state_from_net_value_payload(market_state_nv_data, name=cache_dir.parent.name)
+        if isinstance(market_state_nv_data, dict)
+        else None
+    )
+    _write_json_or_remove(cache_dir / "market_state.json", market_state)
+    print(summarize_market_state_payload(market_state, name=cache_dir.parent.name))
 
     trades_data = build_trades_payload(artifacts)
     _write_json_or_remove(cache_dir / "trades.json", trades_data)
@@ -1934,6 +1964,7 @@ def _write_failure_cache(
         "daily_holdings.json",
         "positions.json",
         "position_changes.json",
+        "market_state.json",
     ):
         _remove_cache_file(cache_dir / filename)
 
@@ -2696,105 +2727,7 @@ def _market_state_bucket(
 
 
 def _compute_market_state_from_nv_data(nv_data: dict[str, Any], *, name: str) -> dict[str, Any] | None:
-    points = _extract_net_value_points(nv_data)
-    if len(points) < 3:
-        return None
-    strategy_values = [float(point["net_value"]) for point in points]
-    benchmark_values, source, benchmark_label = _benchmark_values_for_market_state(nv_data, strategy_values)
-    if len(benchmark_values) != len(strategy_values):
-        return None
-
-    benchmark_daily_returns: list[float] = []
-    observations: list[dict[str, Any]] = []
-    for index in range(1, len(points)):
-        prev_strategy = strategy_values[index - 1]
-        cur_strategy = strategy_values[index]
-        prev_benchmark = benchmark_values[index - 1]
-        cur_benchmark = benchmark_values[index]
-        if prev_strategy <= 0 or prev_benchmark <= 0:
-            continue
-        strategy_return = cur_strategy / prev_strategy - 1.0
-        benchmark_return = cur_benchmark / prev_benchmark - 1.0
-        benchmark_daily_returns.append(benchmark_return)
-
-        window_start = max(0, index - 20)
-        window_base = benchmark_values[window_start]
-        rolling_return = cur_benchmark / window_base - 1.0 if window_base > 0 else benchmark_return
-        recent_returns = benchmark_daily_returns[-20:]
-        rolling_volatility = _stddev(recent_returns) * math.sqrt(250.0)
-        if rolling_return >= 0.03:
-            trend_state = "bull"
-            trend_label = "上涨市"
-        elif rolling_return <= -0.03:
-            trend_state = "bear"
-            trend_label = "下跌市"
-        else:
-            trend_state = "range"
-            trend_label = "震荡市"
-        observations.append({
-            "date": points[index]["date"],
-            "date_key": points[index]["date_key"],
-            "strategy_return": strategy_return,
-            "benchmark_return": benchmark_return,
-            "rolling_benchmark_return_20d": rolling_return,
-            "rolling_benchmark_volatility_20d": rolling_volatility,
-            "trend_state": trend_state,
-            "trend_label": trend_label,
-        })
-
-    if not observations:
-        return None
-
-    vol_values = [
-        float(item["rolling_benchmark_volatility_20d"])
-        for item in observations
-        if _coerce_finite_float(item.get("rolling_benchmark_volatility_20d")) is not None
-    ]
-    vol_cutoff = _median(vol_values) if vol_values else 0.0
-    vol_cutoff = float(vol_cutoff or 0.0)
-    for item in observations:
-        vol = _coerce_finite_float(item.get("rolling_benchmark_volatility_20d")) or 0.0
-        item["volatility_state"] = "high_vol" if vol >= vol_cutoff else "low_vol"
-        item["volatility_label"] = "高波动" if item["volatility_state"] == "high_vol" else "低波动"
-
-    trend_states = [
-        _market_state_bucket(observations, key="trend_state", value="bull", label="上涨市"),
-        _market_state_bucket(observations, key="trend_state", value="range", label="震荡市"),
-        _market_state_bucket(observations, key="trend_state", value="bear", label="下跌市"),
-    ]
-    volatility_states = [
-        _market_state_bucket(observations, key="volatility_state", value="high_vol", label="高波动"),
-        _market_state_bucket(observations, key="volatility_state", value="low_vol", label="低波动"),
-    ]
-    return {
-        "name": name,
-        "benchmark_label": benchmark_label,
-        "source": source,
-        "method": {
-            "trend": "20日基准收益 >= 3% 为上涨市，<= -3% 为下跌市，其余为震荡市",
-            "volatility": "20日基准年化波动率按样本中位数切分高/低波动",
-            "volatility_cutoff": round(vol_cutoff, 6),
-        },
-        "states": {
-            "trend": trend_states,
-            "volatility": volatility_states,
-        },
-        "observations": [
-            {
-                "date": item["date"],
-                "date_key": item["date_key"],
-                "strategy_return": round(float(item["strategy_return"]), 6),
-                "benchmark_return": round(float(item["benchmark_return"]), 6),
-                "trend_state": item["trend_state"],
-                "trend_label": item["trend_label"],
-                "volatility_state": item["volatility_state"],
-                "volatility_label": item["volatility_label"],
-                "rolling_benchmark_return_20d": round(float(item["rolling_benchmark_return_20d"]), 6),
-                "rolling_benchmark_volatility_20d": round(float(item["rolling_benchmark_volatility_20d"]), 6),
-            }
-            for item in observations
-        ],
-    }
+    return compute_market_state_from_net_value_payload(nv_data, name=name)
 
 
 def _build_strategy_score(
@@ -2920,7 +2853,7 @@ def compute_library_research_analysis(name: str) -> dict[str, Any] | None:
         sum(1 for value in daily_returns if value > 0) / len(daily_returns)
         if daily_returns else None
     )
-    market_state = _compute_market_state_from_nv_data(nv_data, name=name)
+    market_state = get_library_market_state(name) or _compute_market_state_from_nv_data(nv_data, name=name)
 
     ann_return = _coerce_finite_float(metrics.get("ann_return"))
     sharpe = _coerce_finite_float(metrics.get("sharpe"))
@@ -3040,6 +2973,9 @@ def compute_library_research_analysis(name: str) -> dict[str, Any] | None:
 
 
 def compute_library_market_state_analysis(name: str) -> dict[str, Any] | None:
+    cached = get_library_market_state(name)
+    if isinstance(cached, dict):
+        return cached
     nv_data = get_library_net_value(name)
     if not isinstance(nv_data, dict):
         return None

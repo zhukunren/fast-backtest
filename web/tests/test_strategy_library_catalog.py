@@ -14,6 +14,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+def test_default_library_root_is_inside_web_subsystem():
+    assert library.LIBRARY_ROOT == ROOT / "web" / "strategy_library"
+
+
 def _write_strategy_module(module_path: Path, body: str) -> None:
     module_path.parent.mkdir(parents=True, exist_ok=True)
     module_path.write_text(body, encoding="utf-8")

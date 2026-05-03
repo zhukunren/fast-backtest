@@ -150,7 +150,7 @@ npm run build
 策略库根目录是：
 
 ```text
-output/library/
+web/strategy_library/
 ```
 
 每个策略一个子目录：
@@ -162,11 +162,12 @@ strategy_name/
   cache/
     meta.json
     net_value.json
+    market_state.json
     trades.json
     daily_holdings.json
 ```
 
-其中 `strategy.py` 是策略库的权威源码；`config.ini` 只引用本目录内的本地文件，不再指向主项目 `strategies.*` 模块，便于单个策略目录独立归档、迁移与回测。
+其中 `strategy.py` 是策略库的权威源码；`config.ini` 只引用本目录内的本地文件，不再指向主项目 `strategies.*` 模块。策略文件与配置固定存放在 `web/strategy_library/`，不再依赖主项目 `output/library/` 运行产物目录，便于 Web 子系统独立归档、迁移与回测。
 
 策略详情页当前已支持“每日持仓回看”：
 
@@ -193,6 +194,8 @@ strategy_name/
   - 在仓库根目录执行：`python web/tools/rebuild_daily_holdings_cache.py`
   - 在 `web/` 目录执行：`python tools/rebuild_daily_holdings_cache.py --name codex_focus_medium_frontier_ge2`
 - 策略库缓存会校验 `config.ini`、本地 `strategy.py` 和关键回测参数；不匹配的旧缓存会在目录页标记为失效，不再参与排名和详情接口
+- 主回测导出阶段会基于净值曲线生成 `market_state.json`，按 20 日基准趋势 / 波动切片，详情页和研究分析优先复用该缓存
+- 生成市场状态切片时，终端会打印 `[MARKET_STATE]` 摘要，包含基准来源、波动切分阈值以及上涨 / 震荡 / 下跌样本日与收益
 - 策略库现内置研究分析、导出与治理 API：
   - `GET /api/library/health`：查看配置、本地策略文件与缓存健康状态
   - `GET /api/library/export?format=csv|json`：导出策略目录与健康概览

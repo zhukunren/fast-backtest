@@ -347,9 +347,12 @@ def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypat
         _parser(
             {
                 "portfolio": {
+                    "engine": "legacy",
+                },
+                "portfolio_signal_allocation": {
                     "slot_assignment_mode": "ROUND_ROBIN",
                     "group_cap_fallback": "RELAX",
-                }
+                },
             }
         )
     )
@@ -358,6 +361,28 @@ def test_build_portfolio_normalizes_lowercase_fields_and_env_overrides(monkeypat
     assert cfg.slot_assignment_mode == "round_robin"
     assert cfg.group_cap_fallback == "relax"
     assert cfg.allow_partial_fill is False
+
+
+def test_build_portfolio_signal_allocation_falls_back_to_legacy_portfolio_section() -> None:
+    cfg = build_portfolio(
+        _parser(
+            {
+                "portfolio": {
+                    "slot_assignment_mode": "ROUND_ROBIN",
+                    "enable_group_diversify": "1",
+                    "diversify_group_by": "industry",
+                    "max_per_group_per_day": "2",
+                    "group_cap_fallback": "STRICT",
+                }
+            }
+        )
+    )
+
+    assert cfg.slot_assignment_mode == "round_robin"
+    assert cfg.enable_group_diversify is True
+    assert cfg.diversify_group_by == "industry"
+    assert cfg.max_per_group_per_day == 2
+    assert cfg.group_cap_fallback == "strict"
 
 
 def test_build_trade_constraints_honors_env_override_for_next_bar(monkeypatch) -> None:

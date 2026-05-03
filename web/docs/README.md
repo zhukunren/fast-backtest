@@ -56,3 +56,5 @@
 5. `web/docs/STRATEGY_LIBRARY_EXTENSION_2026-04-25.md`
    - 策略库扩展实施记录
    - 覆盖研究分析能力、目录导出、单策略 Markdown 报告与健康治理 API
+   - 当前策略文件与配置统一存放在 `web/strategy_library/`，与主项目 `output/` 运行产物目录解耦
+   - 市场状态切片已进入主回测产物导出，缓存为 `market_state.json`

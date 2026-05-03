@@ -17,7 +17,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 FORBIDDEN_SOURCE_DIRS = (
-    ROOT / "web" / "strategy_library",
     ROOT / "ai" / "frontend_dist",
     ROOT / "ai" / "output" / "logs",
     ROOT / "strategies" / "_probe_runtime",
@@ -55,7 +54,6 @@ def test_active_python_files_do_not_reference_legacy_runtime_dirs() -> None:
         ROOT / "web",
     ]
     forbidden_tokens = [
-        "web/strategy" + "_library",
         "ai/frontend" + "_dist",
         "ai/output" + "/logs",
         "strategies/_probe" + "_runtime",

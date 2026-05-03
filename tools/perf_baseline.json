@@ -1,27 +1,30 @@
 {
-  "timestamp": "2026-04-03T08:41:31",
+  "timestamp": "2026-05-04T00:34:46",
   "command": [
     "C:\\Users\\11705\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
     "tools/profile_backtest.py",
     "--case",
     "offline_smoke",
     "--json-out",
-    "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248\\output\\tools\\perf_smoke\\_tmp\\profile_20260403_084130.json"
+    "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248\\output\\tools\\perf_smoke\\_tmp\\profile_20260504_003445.json"
   ],
-  "elapsed_sec": 0.539957599947229,
+  "elapsed_sec": 0.4885181999998167,
   "python": "3.12.5",
   "platform": "win32",
+  "warmup_runs": 1,
   "profile": {
     "case": "offline_smoke",
-    "elapsed_sec": 0.10769099998287857,
-    "duration_sec": 0.04143643379211426,
+    "elapsed_sec": 0.07468510000035167,
+    "duration_sec": 0.05350184440612793,
     "signal_stock_count": 1,
-    "final_net_value": 1.247766181562825,
+    "final_net_value": 1.2451471702583727,
     "stage_timings_sec": {
-      "backtest_all_stocks": 0.017518499866127968,
-      "build_trade_segments": 0.002383399987593293,
-      "merge_net_value": 0.01317849988117814,
-      "run_signal_pipeline": 0.0069494000636041164
+      "backtest_all_stocks": 0.013356199982808903,
+      "build_trade_segments": 0.002835199993569404,
+      "merge_net_value": 0.011128600017400458,
+      "run_signal_pipeline": 0.009142200025962666
     }
-  }
+  },
+  "comparison_elapsed_sec": 0.07468510000035167,
+  "comparison_source": "profile.elapsed_sec"
 }

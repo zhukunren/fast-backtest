@@ -971,21 +971,26 @@ a {
 /* Legacy visual alignment */
 
 :root {
-  --bg: #f2f4f7;
+  --bg: #eef3f8;
   --surface: rgba(255, 255, 255, 0.98);
   --surface-strong: #ffffff;
-  --surface-soft: #f6f8fb;
+  --surface-soft: #f5f8fb;
   --border: #d7e0ea;
-  --border-strong: rgba(31, 79, 141, 0.18);
+  --border-strong: rgba(31, 79, 141, 0.2);
   --text: #0f1f33;
   --text-soft: #4f6175;
   --text-faint: #7d8c9d;
   --accent: #1f4f8d;
-  --accent-2: #355f8c;
+  --accent-2: #376891;
+  --accent-soft: rgba(31, 79, 141, 0.09);
+  --accent-line: rgba(31, 79, 141, 0.28);
   --up: #c2410c;
   --down: #15803d;
-  --shadow: 0 12px 28px rgba(15, 23, 42, 0.06);
-  --shadow-strong: 0 20px 40px rgba(15, 23, 42, 0.1);
+  --radius-lg: 24px;
+  --radius-md: 18px;
+  --radius-sm: 14px;
+  --shadow: 0 14px 32px rgba(15, 23, 42, 0.07);
+  --shadow-strong: 0 22px 48px rgba(15, 23, 42, 0.11);
 }
 
 html,
@@ -1000,7 +1005,11 @@ body {
   position: relative;
   width: 100%;
   color: var(--text);
-  background: linear-gradient(180deg, #f5f7fa 0%, #eef2f6 100%);
+  background:
+    linear-gradient(90deg, rgba(31, 79, 141, 0.035) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(31, 79, 141, 0.035) 1px, transparent 1px),
+    linear-gradient(180deg, #f6f9fc 0%, var(--bg) 100%);
+  background-size: 44px 44px, 44px 44px, auto;
 }
 
 body::before {
@@ -1009,8 +1018,9 @@ body::before {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(circle at top center, rgba(31, 79, 141, 0.08), transparent 34%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.48), transparent 26%);
+    radial-gradient(circle at 18% 0%, rgba(31, 79, 141, 0.12), transparent 30%),
+    radial-gradient(circle at 82% 10%, rgba(14, 116, 144, 0.08), transparent 26%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.62), transparent 32%);
 }
 
 button,
@@ -1040,12 +1050,12 @@ select {
   align-items: center;
   gap: 18px;
   margin-bottom: 18px;
-  padding: 14px 18px;
-  border-radius: 18px;
-  border: 1px solid rgba(215, 224, 234, 0.92);
-  background: rgba(255, 255, 255, 0.76);
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.04);
-  backdrop-filter: blur(10px);
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(215, 224, 234, 0.96);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(248, 251, 254, 0.82));
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+  backdrop-filter: blur(14px);
 }
 
 .app-topbar-brand {
@@ -1063,8 +1073,9 @@ select {
 
 .app-topbar-title {
   margin: 0;
-  font-size: 20px;
-  font-weight: 700;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
 
@@ -1082,10 +1093,10 @@ select {
   padding: 7px 12px;
   border-radius: 999px;
   border: 1px solid rgba(31, 79, 141, 0.16);
-  background: rgba(31, 79, 141, 0.08);
+  background: linear-gradient(180deg, rgba(31, 79, 141, 0.11), rgba(31, 79, 141, 0.07));
   color: var(--accent);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .app-topbar-note {
@@ -1115,17 +1126,23 @@ select {
 .detail-page-head {
   display: flex;
   justify-content: space-between;
-  gap: 18px;
+  gap: 22px;
   width: 100%;
   min-width: 0;
   max-width: 100%;
   position: relative;
   overflow: hidden;
-  padding: 24px;
-  border-radius: 24px;
-  border: 1px solid rgba(215, 224, 234, 0.94);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(249, 251, 253, 0.96));
+  padding: 25px 26px;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(215, 224, 234, 0.96);
+  background:
+    linear-gradient(135deg, rgba(31, 79, 141, 0.045), transparent 40%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(249, 251, 253, 0.96));
   box-shadow: var(--shadow);
+}
+
+.detail-page-head {
+  align-items: stretch;
 }
 
 .page-head::before,
@@ -1137,7 +1154,7 @@ select {
   position: absolute;
   inset: 0 auto 0 0;
   width: 3px;
-  background: linear-gradient(180deg, rgba(31, 79, 141, 0.96), rgba(53, 95, 140, 0.62));
+  background: linear-gradient(180deg, rgba(31, 79, 141, 0.98), rgba(55, 104, 145, 0.58));
 }
 
 .page-head-main,
@@ -1145,6 +1162,12 @@ select {
   flex: 1 1 0;
   max-width: 760px;
   min-width: 0;
+}
+
+.detail-page-main {
+  display: grid;
+  align-content: center;
+  max-width: 820px;
 }
 
 .page-head h1,
@@ -1160,7 +1183,17 @@ select {
 }
 
 .detail-page-title {
-  font-size: 36px;
+  font-size: clamp(30px, 3vw, 38px);
+}
+
+.page-head h1,
+.detail-page-title,
+.panel-title,
+.strategy-title,
+.compare-summary-title,
+.detail-section-head h2,
+.log-service-head h2 {
+  letter-spacing: -0.025em;
 }
 
 .intro {
@@ -1180,13 +1213,24 @@ select {
   max-width: 100%;
 }
 
+.detail-page-side {
+  flex: 0 1 330px;
+  justify-content: center;
+  align-self: stretch;
+  padding: 16px 18px;
+  border: 1px solid rgba(215, 224, 234, 0.78);
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.96), rgba(255, 255, 255, 0.82));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
 .page-count {
   padding: 9px 14px;
   border-radius: 999px;
-  border: 1px solid rgba(215, 224, 234, 0.92);
-  background: rgba(247, 250, 252, 0.98);
-  color: var(--text-soft);
-  font-weight: 600;
+  border: 1px solid rgba(31, 79, 141, 0.14);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(241, 246, 252, 0.96));
+  color: var(--accent);
+  font-weight: 800;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
   max-width: 100%;
   white-space: normal;
@@ -1223,10 +1267,12 @@ select {
   max-width: 100%;
   position: relative;
   overflow: hidden;
-  padding: 18px 20px;
-  border-radius: 22px;
-  border: 1px solid rgba(215, 224, 234, 0.9);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(249, 251, 253, 0.96));
+  padding: 20px 22px;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(215, 224, 234, 0.96);
+  background:
+    linear-gradient(135deg, rgba(31, 79, 141, 0.04), transparent 44%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(249, 251, 253, 0.96));
   box-shadow: var(--shadow);
 }
 
@@ -1238,7 +1284,7 @@ select {
 .compare-toolbar-title {
   margin: 0;
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .compare-toolbar-note {
@@ -1286,11 +1332,11 @@ select {
   gap: 8px;
   padding: 8px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(37, 99, 235, 0.16);
-  background: rgba(37, 99, 235, 0.08);
-  color: #1d4ed8;
+  border: 1px solid rgba(31, 79, 141, 0.16);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   min-width: 0;
   max-width: 100%;
 }
@@ -1326,7 +1372,7 @@ select {
 }
 
 .toolbar-status.busy {
-  color: #1d4ed8;
+  color: var(--accent);
 }
 
 .log-service-card {
@@ -1337,10 +1383,12 @@ select {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  padding: 18px 20px;
-  border: 1px solid rgba(215, 224, 234, 0.9);
-  border-radius: 22px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(248, 250, 252, 0.96));
+  padding: 20px 22px;
+  border: 1px solid rgba(215, 224, 234, 0.96);
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(135deg, rgba(31, 79, 141, 0.035), transparent 42%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(248, 250, 252, 0.96));
   box-shadow: var(--shadow);
 }
 
@@ -1520,9 +1568,10 @@ select {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  border: 1px solid rgba(215, 224, 234, 0.9);
-  border-radius: 22px;
-  background: linear-gradient(180deg, #ffffff, #fafbfd);
+  border: 1px solid rgba(215, 224, 234, 0.96);
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(250, 252, 255, 0.97));
   box-shadow: var(--shadow);
 }
 
@@ -1534,21 +1583,22 @@ select {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  padding: 18px 24px 14px;
+  padding: 18px 22px 12px;
 }
 
 .panel-title {
   margin: 0;
   font-size: 18px;
+  font-weight: 800;
 }
 
 .empty-state,
 .loading-state,
 .error-state {
   padding: 56px 24px;
-  border-radius: 24px;
+  border-radius: var(--radius-lg);
   border: 1px dashed var(--border);
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.78);
   text-align: center;
   color: var(--text-faint);
 }
@@ -1574,7 +1624,7 @@ select {
 
 .detail-metrics {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 18px 24px 0;
+  padding: 18px 22px 0;
 }
 
 .detail-summary-grid-secondary {
@@ -1589,10 +1639,11 @@ select {
 
 .summary-card {
   position: relative;
-  border-radius: 16px;
-  border: 1px solid rgba(215, 224, 234, 0.88);
-  background: linear-gradient(180deg, #ffffff, #f9fafc);
-  padding: 15px 16px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(215, 224, 234, 0.92);
+  background: linear-gradient(180deg, #ffffff, #f7f9fc);
+  padding: 15px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
@@ -1600,8 +1651,8 @@ select {
   content: '';
   position: absolute;
   inset: 0 0 auto 0;
-  height: 2px;
-  background: linear-gradient(90deg, rgba(31, 79, 141, 0.5), rgba(31, 79, 141, 0));
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent-line), rgba(31, 79, 141, 0));
 }
 
 .summary-label,
@@ -1616,14 +1667,14 @@ select {
   display: block;
   margin-top: 8px;
   font-size: 22px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--text);
 }
 
 .strategy-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-  gap: 18px;
+  gap: 20px;
   padding: 0;
 }
 
@@ -1634,10 +1685,12 @@ select {
   flex-direction: column;
   gap: 14px;
   min-height: 404px;
-  padding: 20px;
-  border: 1px solid rgba(215, 224, 234, 0.94);
-  border-radius: 22px;
-  background: linear-gradient(180deg, var(--surface-strong), #fafbfd);
+  padding: 21px;
+  border: 1px solid rgba(215, 224, 234, 0.96);
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(135deg, rgba(31, 79, 141, 0.035), transparent 36%),
+    linear-gradient(180deg, var(--surface-strong), #fafbfd);
   box-shadow: var(--shadow);
   transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
@@ -1652,14 +1705,14 @@ select {
 }
 
 .strategy-card:hover {
-  transform: translateY(-1px);
-  border-color: rgba(31, 79, 141, 0.26);
-  box-shadow: 0 16px 34px rgba(15, 23, 42, 0.08);
+  transform: translateY(-2px);
+  border-color: rgba(31, 79, 141, 0.3);
+  box-shadow: var(--shadow-strong);
 }
 
 .strategy-card-selected {
-  border-color: rgba(31, 79, 141, 0.28);
-  box-shadow: 0 16px 34px rgba(31, 79, 141, 0.1);
+  border-color: rgba(31, 79, 141, 0.34);
+  box-shadow: 0 18px 40px rgba(31, 79, 141, 0.12);
 }
 
 .strategy-card-failed {
@@ -1684,6 +1737,7 @@ select {
   margin: 0;
   font-size: 22px;
   line-height: 1.18;
+  font-weight: 800;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
@@ -1702,11 +1756,11 @@ select {
   flex-shrink: 0;
   padding: 6px 10px;
   border-radius: 999px;
-  border: 1px solid var(--border);
-  background: #f8fafc;
+  border: 1px solid rgba(215, 224, 234, 0.96);
+  background: linear-gradient(180deg, #ffffff, #f6f8fb);
   color: var(--text-soft);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 800;
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1920,21 +1974,21 @@ select {
 .primary-btn,
 .secondary-btn,
 .toolbar-btn {
-  border-radius: 12px;
+  border-radius: 13px;
   cursor: pointer;
   transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
 }
 
 .secondary-btn,
 .toolbar-btn {
-  border: 1px solid var(--border);
+  border: 1px solid rgba(191, 203, 219, 0.95);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(247, 249, 252, 0.98));
   color: var(--text-soft);
 }
 
 .secondary-btn {
   padding: 8px 14px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .toolbar-btn {
@@ -1944,26 +1998,26 @@ select {
 
 .primary-btn {
   padding: 9px 14px;
-  border: 1px solid rgba(31, 79, 141, 0.22);
-  background: linear-gradient(180deg, rgba(31, 79, 141, 0.98), rgba(28, 66, 118, 0.98));
+  border: 1px solid rgba(31, 79, 141, 0.32);
+  background: linear-gradient(180deg, rgba(38, 88, 148, 0.99), rgba(28, 66, 118, 0.99));
   color: #f8fbff;
-  font-weight: 700;
+  font-weight: 800;
   box-shadow: 0 10px 22px rgba(31, 79, 141, 0.18);
 }
 
 .toolbar-btn.active {
-  border-color: rgba(31, 79, 141, 0.24);
-  background: rgba(31, 79, 141, 0.1);
+  border-color: rgba(31, 79, 141, 0.3);
+  background: linear-gradient(180deg, rgba(31, 79, 141, 0.12), rgba(31, 79, 141, 0.08));
   color: var(--accent);
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .primary-btn:hover,
 .secondary-btn:hover,
 .toolbar-btn:hover {
   transform: translateY(-1px);
-  border-color: rgba(31, 79, 141, 0.22);
-  box-shadow: 0 10px 18px rgba(15, 23, 42, 0.06);
+  border-color: rgba(31, 79, 141, 0.3);
+  box-shadow: 0 12px 22px rgba(15, 23, 42, 0.08);
 }
 
 .primary-btn:disabled,
@@ -2026,12 +2080,12 @@ select {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  padding: 0 24px 24px;
+  padding: 0 22px 22px;
 }
 
 .detail-subsection + .detail-subsection {
   border-top: 1px solid rgba(227, 233, 240, 0.96);
-  padding-top: 22px;
+  padding-top: 20px;
 }
 
 .detail-subsection-head {
@@ -2042,7 +2096,7 @@ select {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .detail-subsection-head h3 {
@@ -2052,7 +2106,7 @@ select {
 
 .research-panel-body {
   display: grid;
-  gap: 18px;
+  gap: 16px;
 }
 
 .research-metrics {
@@ -2063,7 +2117,7 @@ select {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 0 24px;
+  padding: 0 22px;
 }
 
 .diagnostic-pill {
@@ -2111,7 +2165,7 @@ select {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-  padding: 0 24px 24px;
+  padding: 0 22px 22px;
 }
 
 .signal-card {
@@ -2208,14 +2262,14 @@ select {
 
 .detail-content-shell {
   display: grid;
-  grid-template-columns: minmax(168px, 214px) minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: minmax(180px, 224px) minmax(0, 1fr);
+  gap: 22px;
   align-items: start;
 }
 
 .detail-sidebar {
   position: sticky;
-  top: 14px;
+  top: 18px;
   z-index: 20;
   min-width: 0;
 }
@@ -2223,12 +2277,12 @@ select {
 .detail-section-stack,
 .detail-section {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 
 .detail-section-stack {
-  gap: 18px;
+  gap: 22px;
 }
 
 .detail-section {
@@ -2240,7 +2294,7 @@ select {
   justify-content: space-between;
   align-items: flex-end;
   gap: 14px;
-  padding: 2px 4px 0;
+  padding: 0 2px;
 }
 
 .detail-section-head h2 {
@@ -2251,12 +2305,12 @@ select {
 
 .section-nav {
   display: grid;
-  gap: 8px;
-  padding: 12px;
+  gap: 7px;
+  padding: 10px;
   border: 1px solid rgba(215, 224, 234, 0.88);
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.86);
-  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.08);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.07);
   backdrop-filter: blur(14px);
 }
 
@@ -2274,9 +2328,9 @@ select {
   gap: 3px;
   width: 100%;
   min-width: 0;
-  padding: 12px 13px;
+  padding: 12px;
   border: 1px solid transparent;
-  border-radius: 16px;
+  border-radius: 15px;
   background: transparent;
   color: var(--text-soft);
   text-align: left;
@@ -2291,10 +2345,10 @@ select {
 }
 
 .section-nav-link.active {
-  border-color: rgba(31, 79, 141, 0.24);
-  background: linear-gradient(90deg, rgba(31, 79, 141, 0.13), rgba(235, 241, 248, 0.92));
+  border-color: rgba(31, 79, 141, 0.26);
+  background: linear-gradient(90deg, rgba(31, 79, 141, 0.15), rgba(235, 241, 248, 0.94));
   color: var(--accent);
-  box-shadow: inset 3px 0 0 rgba(31, 79, 141, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  box-shadow: inset 4px 0 0 rgba(31, 79, 141, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 8px 18px rgba(31, 79, 141, 0.08);
 }
 
 .section-nav-label {
@@ -2322,7 +2376,7 @@ select {
   justify-content: space-between;
   gap: 14px;
   width: 100%;
-  padding: 18px 24px;
+  padding: 17px 22px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -2362,8 +2416,8 @@ select {
 
 .collapsible-panel-body {
   display: grid;
-  gap: 16px;
-  padding: 0 0 20px;
+  gap: 14px;
+  padding: 0 0 18px;
 }
 
 .collapsible-card .collapsible-panel-body > .panel {
@@ -2405,7 +2459,7 @@ select {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
-  padding: 0 24px 24px;
+  padding: 0 22px 22px;
 }
 
 .detail-link-card {
@@ -2442,11 +2496,30 @@ select {
 
 .holdings-toolbar {
   justify-content: flex-end;
+  flex: 1 1 420px;
+  row-gap: 8px;
+}
+
+.holdings-toolbar .range-chip-group {
+  min-width: 0;
+}
+
+.detail-focus-date {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.detail-date-select {
+  flex: 0 1 150px;
 }
 
 .detail-chart-wrap {
   position: relative;
-  margin: 0 24px 24px;
+  margin: 0 22px 22px;
   height: 440px;
   border-radius: 18px;
   overflow: hidden;
@@ -2493,16 +2566,21 @@ select {
 }
 
 .compare-summary-card {
-  border-radius: 18px;
-  border: 1px solid rgba(215, 224, 234, 0.88);
-  background: linear-gradient(180deg, #ffffff, #fafbfd);
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(215, 224, 234, 0.94);
+  background:
+    linear-gradient(135deg, rgba(31, 79, 141, 0.035), transparent 42%),
+    linear-gradient(180deg, #ffffff, #fafbfd);
   padding: 16px;
+  box-shadow: var(--shadow);
 }
 
 .compare-summary-title {
   margin: 0;
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .compare-summary-metrics {
@@ -2527,17 +2605,19 @@ select {
 }
 
 .compare-chart-card {
-  border-radius: 18px;
-  border: 1px solid rgba(215, 224, 234, 0.88);
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(215, 224, 234, 0.94);
   background: linear-gradient(180deg, #ffffff, #fafbfd);
   padding: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 .compare-heatmap-card {
-  border-radius: 18px;
-  border: 1px solid rgba(215, 224, 234, 0.88);
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(215, 224, 234, 0.94);
   background: linear-gradient(180deg, #ffffff, #fafbfd);
   padding: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 .compare-heatmap-card-head {
@@ -2568,8 +2648,8 @@ select {
   max-width: 100%;
   max-height: 420px;
   overflow: auto;
-  border-radius: 16px;
-  border: 1px solid #e4ebf2;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(215, 224, 234, 0.96);
   background: #ffffff;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
@@ -2598,9 +2678,9 @@ select {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #f4f7fa;
+  background: linear-gradient(180deg, #f7f9fc, #eef3f8);
   color: var(--text-soft);
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: 0.01em;
 }
 
@@ -2692,6 +2772,15 @@ select {
   .compare-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .detail-content-shell {
+    grid-template-columns: minmax(156px, 190px) minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .section-nav-link {
+    padding: 11px 10px;
+  }
 }
 
 @media (max-width: 860px) {
@@ -2728,6 +2817,16 @@ select {
     justify-content: flex-start;
   }
 
+  .detail-page-head {
+    padding: 20px;
+  }
+
+  .detail-page-side {
+    align-self: stretch;
+    width: 100%;
+    padding: 14px;
+  }
+
   .page-side-note {
     text-align: left;
   }
@@ -2756,10 +2855,12 @@ select {
 
   .detail-content-shell {
     grid-template-columns: 1fr;
+    gap: 14px;
   }
 
   .detail-sidebar {
     top: 8px;
+    position: sticky;
   }
 
   .detail-section {
@@ -2770,6 +2871,7 @@ select {
     grid-template-columns: repeat(4, minmax(126px, 1fr));
     overflow-x: auto;
     padding: 8px;
+    border-radius: 18px;
   }
 
   .section-nav-title {
@@ -2806,6 +2908,18 @@ select {
   .detail-chart-wrap {
     height: 340px;
     margin: 0 18px 18px;
+  }
+
+  .detail-toolbar,
+  .holdings-toolbar {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .detail-date-select,
+  .holdings-toolbar .secondary-btn {
+    flex: 1 1 100%;
+    width: 100%;
   }
 
   .panel-head,

@@ -13,8 +13,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.engine_batch_support import (
+    MappingPriceFrameCacheAdapter,
+    SlicePriceFrameCacheAdapter,
     _available_price_cache_codes,
     _backtest_stock_code_list,
+    _build_batch_backend_policy,
+    _build_batch_plan,
     _filter_stock_industry_frame_by_codes,
     _build_stock_industry_map_from_df,
     _format_missing_price_cache_coverage_message,
@@ -22,6 +26,7 @@ from backtest.engine_batch_support import (
     _load_stock_industry_map,
     _mapping_price_cache_codes,
     _missing_price_cache_codes,
+    _normalize_batch_backend_mode,
     _normalize_stock_industry_frame,
     _normalized_nonempty_stock_codes,
     _registered_st_stock_codes,
@@ -30,6 +35,7 @@ from backtest.engine_batch_support import (
     _signature_price_cache_codes,
     _thread_backend_coverage_message,
     _thread_backend_mysql_guard_message,
+    adapt_batch_price_cache,
     build_backtest_universe_df,
 )
 
@@ -275,6 +281,54 @@ def test_signature_price_cache_codes_rejects_malformed_entries() -> None:
     assert _signature_price_cache_codes(("AAA.SZ",)) is None
 
 
+def test_adapt_batch_price_cache_wraps_mapping_with_slice_contract() -> None:
+    adapter = adapt_batch_price_cache(
+        {
+            " aaa.sz ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+                    "close": [1.0, 2.0, 3.0],
+                },
+                index=[9, 8, 7],
+            )
+        }
+    )
+
+    assert isinstance(adapter, MappingPriceFrameCacheAdapter)
+    assert adapter.requires_thread_backend is True
+    assert adapter.worker_shared_proxy_enabled is False
+    assert adapter.available_codes() == {"AAA.SZ"}
+    out = adapter.slice_df("AAA.SZ", "20240102", "20240103")
+    assert out is not None
+    assert out["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
+    assert out["close"].tolist() == [2.0, 3.0]
+    assert isinstance(out.index, pd.RangeIndex)
+
+
+def test_adapt_batch_price_cache_wraps_slice_cache_and_preserves_signature_codes() -> None:
+    class _FakeSliceCache:
+        def __len__(self):
+            return 1
+
+        def signature(self):
+            return (("aaa.sz", "sig-a"),)
+
+        def slice_df(self, stock_code, start_date, end_date):
+            return pd.DataFrame({"trade_date": pd.to_datetime([start_date]), "stock_code": [stock_code]})
+
+    adapter = adapt_batch_price_cache(_FakeSliceCache())
+
+    assert isinstance(adapter, SlicePriceFrameCacheAdapter)
+    assert adapter.requires_thread_backend is False
+    assert adapter.worker_shared_proxy_enabled is True
+    assert len(adapter) == 1
+    assert adapter.available_codes() == {"AAA.SZ"}
+    assert adapter.signature() == (("aaa.sz", "sig-a"),)
+    out = adapter.slice_df("AAA.SZ", "20240102", "20240103")
+    assert out is not None
+    assert out["stock_code"].tolist() == ["AAA.SZ"]
+
+
 def test_thread_backend_guard_treats_stock_codes_case_insensitively() -> None:
     guard_msg = _thread_backend_mysql_guard_message(
         price_cache={"aaa.sz": object()},
@@ -339,6 +393,7 @@ def test_requires_thread_backend_only_for_caches_without_slice_df() -> None:
     assert _requires_thread_backend(None) is False
     assert _requires_thread_backend(_SliceableCache()) is False
     assert _requires_thread_backend(_ProxyCache()) is True
+    assert _requires_thread_backend(MappingPriceFrameCacheAdapter({"AAA.SZ": pd.DataFrame()})) is True
 
 
 def test_resolve_parallel_backend_normalizes_invalid_name_to_loky() -> None:
@@ -364,3 +419,81 @@ def test_resolve_parallel_backend_downgrades_unsafe_threading_to_serial() -> Non
     assert backend == "serial"
     assert guard_msg is not None
     assert "未提供 price_cache" in guard_msg
+
+
+def test_normalize_batch_backend_mode_supports_four_modes_and_defaults_to_auto() -> None:
+    assert _normalize_batch_backend_mode(None) == "auto"
+    assert _normalize_batch_backend_mode("  SERIAL  ") == "serial"
+    assert _normalize_batch_backend_mode("loky") == "loky"
+    assert _normalize_batch_backend_mode("threading") == "threading"
+    assert _normalize_batch_backend_mode("weird-backend") == "auto"
+
+
+def test_build_batch_backend_policy_records_loky_fallback_guard_without_changing_primary() -> None:
+    policy = _build_batch_backend_policy(
+        "loky",
+        n_jobs=2,
+        price_cache=None,
+        stock_code_list=["AAA.SZ"],
+    )
+
+    assert policy.requested_mode == "loky"
+    assert policy.candidate_backend == "loky"
+    assert policy.effective_backend == "loky"
+    assert policy.backend == "loky"
+    assert policy.reason == "requested_loky"
+    assert policy.fallback_backends == ("loky",)
+    assert policy.fallback_guard_message is not None
+    assert "未提供 price_cache" in policy.fallback_guard_message
+
+
+def test_build_batch_backend_policy_keeps_threading_fallback_when_cache_is_proven() -> None:
+    policy = _build_batch_backend_policy(
+        "auto",
+        n_jobs=2,
+        price_cache={"AAA.SZ": object()},
+        stock_code_list=["AAA.SZ"],
+    )
+
+    assert policy.effective_backend == "threading"
+    assert policy.fallback_backends == ("threading",)
+    assert policy.guard_message is None
+
+
+def test_build_batch_backend_policy_keeps_mapping_adapter_on_threading() -> None:
+    adapter = adapt_batch_price_cache(
+        {
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "close": [1.0],
+                }
+            )
+        }
+    )
+
+    policy = _build_batch_backend_policy(
+        "auto",
+        n_jobs=2,
+        price_cache=adapter,
+        stock_code_list=["AAA.SZ"],
+    )
+
+    assert policy.effective_backend == "threading"
+    assert policy.reason == "price_cache_requires_thread_backend"
+    assert policy.guard_message is None
+
+
+def test_build_batch_plan_normalizes_jobs_codes_and_batch_size() -> None:
+    plan = _build_batch_plan(
+        stock_code_list=["AAA.SZ", 300001],
+        n_jobs=0,
+        batch_size=17,
+        backend_mode="loky",
+        price_cache=None,
+    )
+
+    assert plan.stock_code_list == ("AAA.SZ", "300001")
+    assert plan.n_jobs == 1
+    assert plan.batch_size == 17
+    assert plan.should_run_serial is True

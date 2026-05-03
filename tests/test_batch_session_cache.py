@@ -25,13 +25,17 @@ from backtest.engine_batch import (
     _build_parallel_worker_cfg,
     _ensure_batch_worker_runtime,
     _init_batch_worker,
-    _resolve_joblib_backend,
     _run_parallel_results_with_fallback,
     _unique_warmup_shortfalls,
     _worker_df_cache_limit,
     run_backtest_all_stocks,
 )
-from backtest.engine_batch_support import _normalize_parallel_backend_name
+from backtest.engine_batch_support import (
+    BatchBackendPolicy,
+    _build_batch_plan,
+    _normalize_parallel_backend_name,
+    adapt_batch_price_cache,
+)
 from backtest.engine_one_stock_data import _read_price_df
 from backtest.engine_one_stock_data import _read_cached_price_frame
 from backtest.engine_one_stock_data import _slice_mapping_price_cache_frame
@@ -76,6 +80,42 @@ def _make_policy():
 
 def _make_spec():
     return SimpleNamespace(top_n=1, sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=1)
+
+
+def _make_worker_runtime(
+    *,
+    params: dict[str, object] | None = None,
+    shared_proxy: object | None = None,
+    shared_proxy_key: tuple[tuple[str, str], ...] | None = None,
+    strategy_key: tuple[str | None, str, str, int] | None = None,
+):
+    return engine_batch_worker_module.BatchWorkerRuntime(
+        params=dict(params or {}),
+        shared_proxy=shared_proxy,
+        shared_proxy_key=shared_proxy_key,
+        strategy_key=strategy_key,
+    )
+
+
+def _set_worker_runtime(
+    *,
+    params: dict[str, object] | None = None,
+    shared_proxy: object | None = None,
+    shared_proxy_key: tuple[tuple[str, str], ...] | None = None,
+    strategy_key: tuple[str | None, str, str, int] | None = None,
+) -> None:
+    engine_batch_worker_module._set_worker_runtime(
+        _make_worker_runtime(
+            params=params,
+            shared_proxy=shared_proxy,
+            shared_proxy_key=shared_proxy_key,
+            strategy_key=strategy_key,
+        )
+    )
+
+
+def _worker_runtime():
+    return engine_batch_worker_module._get_worker_runtime()
 
 
 def test_read_price_df_uses_price_cache_slice_without_mysql():
@@ -215,7 +255,14 @@ def test_run_backtest_all_stocks_uses_ctx_cache_and_stock_list():
             )
 
     assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ", "BBB.SZ"]
-    assert seen == [("AAA.SZ", price_cache), ("BBB.SZ", price_cache)]
+    assert [row[0] for row in seen] == ["AAA.SZ", "BBB.SZ"]
+    assert seen[0][1] is seen[1][1]
+    seen_cache = seen[0][1]
+    assert seen_cache is not price_cache
+    assert hasattr(seen_cache, "slice_df")
+    sliced = seen_cache.slice_df("AAA.SZ", "20240102", "20240102")
+    assert sliced is not None
+    assert sliced["close"].tolist() == [1.0]
 
 
 def test_run_backtest_all_stocks_reuses_shared_stock_code_list_helper_for_universe_df():
@@ -407,10 +454,15 @@ def test_run_parallel_results_with_fallback_retries_threading_after_loky_permiss
 
     with patch("backtest.engine_batch.log_warn") as warn_mock:
         out = _run_parallel_results_with_fallback(
-            "loky",
+            BatchBackendPolicy(
+                requested_mode="auto",
+                candidate_backend="loky",
+                effective_backend="loky",
+                reason="test",
+                fallback_backends=("loky", "threading"),
+            ),
             run_parallel_results=_run_parallel,
             run_serial_results=lambda: "serial-result",
-            resolve_threading_backend=lambda: ("threading", None),
         )
 
     assert out == "threading-result"
@@ -428,10 +480,16 @@ def test_run_parallel_results_with_fallback_downgrades_to_serial_when_threading_
 
     with patch("backtest.engine_batch.log_warn") as warn_mock:
         out = _run_parallel_results_with_fallback(
-            "loky",
+            BatchBackendPolicy(
+                requested_mode="auto",
+                candidate_backend="loky",
+                effective_backend="loky",
+                reason="test",
+                fallback_backends=("loky",),
+                fallback_guard_message="guard-message",
+            ),
             run_parallel_results=_run_parallel,
             run_serial_results=lambda: "serial-result",
-            resolve_threading_backend=lambda: ("serial", "guard-message"),
         )
 
     assert out == "serial-result"
@@ -449,10 +507,15 @@ def test_run_parallel_results_with_fallback_downgrades_non_loky_permission_error
 
     with patch("backtest.engine_batch.log_warn") as warn_mock:
         out = _run_parallel_results_with_fallback(
-            "threading",
+            BatchBackendPolicy(
+                requested_mode="threading",
+                candidate_backend="threading",
+                effective_backend="threading",
+                reason="test",
+                fallback_backends=("threading",),
+            ),
             run_parallel_results=_run_parallel,
             run_serial_results=lambda: "serial-result",
-            resolve_threading_backend=lambda: ("threading", None),
         )
 
     assert out == "serial-result"
@@ -461,41 +524,48 @@ def test_run_parallel_results_with_fallback_downgrades_non_loky_permission_error
     assert "已回退串行模式" in str(warn_mock.call_args[0][0])
 
 
-def test_resolve_joblib_backend_keeps_serial_for_single_job() -> None:
-    with patch.dict("os.environ", {"JOBLIB_BACKEND": "threading"}, clear=False):
-        backend, guard_msg = _resolve_joblib_backend(
-            n_jobs=1,
-            price_cache=None,
-            stock_code_list=["AAA.SZ"],
-        )
+def test_build_batch_plan_keeps_serial_for_single_job() -> None:
+    plan = _build_batch_plan(
+        stock_code_list=["AAA.SZ"],
+        n_jobs=1,
+        batch_size="auto",
+        backend_mode="threading",
+        price_cache=None,
+    )
 
-    assert backend == "serial"
-    assert guard_msg is None
-
-
-def test_resolve_joblib_backend_switches_loky_to_threading_for_mapping_cache() -> None:
-    with patch.dict("os.environ", {}, clear=False):
-        backend, guard_msg = _resolve_joblib_backend(
-            n_jobs=2,
-            price_cache={"AAA.SZ": object()},
-            stock_code_list=["AAA.SZ"],
-        )
-
-    assert backend == "threading"
-    assert guard_msg is None
+    assert plan.backend == "serial"
+    assert plan.backend_policy.reason == "single_job_serial"
+    assert plan.thread_guard_msg is None
 
 
-def test_resolve_joblib_backend_returns_guard_for_unsafe_threading_mysql_reads() -> None:
-    with patch.dict("os.environ", {"JOBLIB_BACKEND": "threading"}, clear=False):
-        backend, guard_msg = _resolve_joblib_backend(
-            n_jobs=2,
-            price_cache=None,
-            stock_code_list=["AAA.SZ"],
-        )
+def test_build_batch_plan_switches_loky_to_threading_for_mapping_cache() -> None:
+    plan = _build_batch_plan(
+        stock_code_list=["AAA.SZ"],
+        n_jobs=2,
+        batch_size="auto",
+        backend_mode=None,
+        price_cache={"AAA.SZ": object()},
+    )
 
-    assert backend == "serial"
-    assert guard_msg is not None
-    assert "pool_size=1" in guard_msg
+    assert plan.backend == "threading"
+    assert plan.backend_policy.reason == "price_cache_requires_thread_backend"
+    assert plan.backend_policy.fallback_backends == ("threading",)
+    assert plan.thread_guard_msg is None
+
+
+def test_build_batch_plan_returns_guard_for_unsafe_threading_mysql_reads() -> None:
+    plan = _build_batch_plan(
+        stock_code_list=["AAA.SZ"],
+        n_jobs=2,
+        batch_size="auto",
+        backend_mode="threading",
+        price_cache=None,
+    )
+
+    assert plan.backend == "serial"
+    assert plan.backend_policy.reason == "threading_guard_blocked"
+    assert plan.thread_guard_msg is not None
+    assert "pool_size=1" in plan.thread_guard_msg
 
 
 def test_build_loky_parallel_kwargs_preserves_worker_init_contract() -> None:
@@ -967,6 +1037,31 @@ def test_resolve_worker_price_cache_state_clears_proxy_for_non_shared_cache():
     assert next_key is None
 
 
+def test_resolve_worker_price_cache_state_keeps_mapping_adapter_without_shared_proxy():
+    adapter = adapt_batch_price_cache(
+        {
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "close": [1.0],
+                }
+            )
+        }
+    )
+
+    worker_price_cache, next_proxy, next_key = engine_batch_worker_module._resolve_worker_price_cache_state(
+        adapter,
+        worker_df_cache_limit=7,
+        shared_proxy=object(),
+        shared_proxy_key=(("AAA.SZ", "sig-a"),),
+    )
+
+    assert worker_price_cache is adapter
+    assert next_proxy is None
+    assert next_key is None
+    assert worker_price_cache.slice_df("AAA.SZ", "20240102", "20240102")["close"].tolist() == [1.0]
+
+
 def test_build_batch_worker_params_copies_industry_map_and_resets_runtime_fields():
     stock_industry_map = {"AAA.SZ": "计算机"}
     params = engine_batch_worker_module._build_batch_worker_params(
@@ -1018,14 +1113,14 @@ def test_build_batch_worker_runtime_key_normalizes_blank_module_and_uses_offset_
 
 
 def test_require_batch_worker_params_returns_mapping_or_raises():
-    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
+    old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     try:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = {"start_time": "20240101"}
+        _set_worker_runtime(params={"start_time": "20240101"})
         assert engine_batch_worker_module._require_batch_worker_params() == {
             "start_time": "20240101"
         }
 
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
+        _set_worker_runtime(params={})
         try:
             engine_batch_worker_module._require_batch_worker_params()
         except RuntimeError as exc:
@@ -1033,7 +1128,7 @@ def test_require_batch_worker_params_returns_mapping_or_raises():
         else:
             raise AssertionError("expected RuntimeError when worker params are missing")
     finally:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
+        engine_batch_worker_module._set_worker_runtime(old_runtime)
 
 
 def test_build_batch_worker_run_kwargs_preserves_worker_forwarding_contract():
@@ -1090,10 +1185,10 @@ def test_apply_batch_worker_runtime_state_resets_previous_strategy_and_updates_r
     previous_strategy = SimpleNamespace(trade_function=lambda df: df)
     next_strategy = SimpleNamespace(trade_function=lambda df: df)
     runtime_key = ("strategies.generated.alpha", "20240101", "20240131", 0)
-    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     observed_strategy_key = None
     try:
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = ("old", "20240101", "20240131", 0)
+        _set_worker_runtime(strategy_key=("old", "20240101", "20240131", 0))
         params = {
             "strategy": previous_strategy,
             "trade_func": previous_strategy.trade_function,
@@ -1105,9 +1200,9 @@ def test_apply_batch_worker_runtime_state_resets_previous_strategy_and_updates_r
                     runtime_key=runtime_key,
                     strategy_module_name="strategies.generated.alpha",
                 )
-                observed_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+                observed_strategy_key = _worker_runtime().strategy_key
     finally:
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+        engine_batch_worker_module._set_worker_runtime(old_runtime)
 
     load_mock.assert_called_once_with("strategies.generated.alpha")
     reset_mock.assert_called_once_with(
@@ -1124,9 +1219,9 @@ def test_apply_batch_worker_runtime_state_restores_base_trade_func_when_module_c
     base_trade_func = lambda df: ("base", df)
     previous_strategy = SimpleNamespace(trade_function=lambda df: ("strategy", df))
     runtime_key = (None, "20240101", "20240131", 0)
-    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     try:
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = ("strategies.generated.alpha", "20240101", "20240131", 0)
+        _set_worker_runtime(strategy_key=("strategies.generated.alpha", "20240101", "20240131", 0))
         params = {
             "base_trade_func": base_trade_func,
             "strategy": previous_strategy,
@@ -1143,7 +1238,7 @@ def test_apply_batch_worker_runtime_state_restores_base_trade_func_when_module_c
                 strategy_module_name=None,
             )
     finally:
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+        engine_batch_worker_module._set_worker_runtime(old_runtime)
 
     assert strategy is None
     assert trade_func is base_trade_func
@@ -1157,15 +1252,9 @@ def test_apply_batch_worker_runtime_state_restores_base_trade_func_when_module_c
 
 
 def test_init_batch_worker_sets_only_static_worker_state():
-    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
-    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
-    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
-    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     try:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = ("x", "y", "z", 1)
+        _set_worker_runtime(strategy_key=("x", "y", "z", 1))
         _init_batch_worker(
             "20240101",
             "20240131",
@@ -1181,17 +1270,15 @@ def test_init_batch_worker_sets_only_static_worker_state():
             None,
             None,
         )
-        params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
+        runtime = _worker_runtime()
+        params = dict(runtime.params)
     finally:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+        engine_batch_worker_module._set_worker_runtime(old_runtime)
 
     assert params["strategy"] is None
     assert params["trade_func"] is None
     assert params["spec"] is None
-    assert engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY == old_strategy_key
+    assert runtime.strategy_key is None
 
 
 def test_init_batch_worker_reuses_shared_proxy_for_same_cache_signature():
@@ -1205,15 +1292,9 @@ def test_init_batch_worker_reuses_shared_proxy_for_same_cache_signature():
         def slice_df(self, stock_code, start_date, end_date):
             return None
 
-    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
-    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
-    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
-    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     try:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = None
+        _set_worker_runtime()
 
         first_cache = _FakeSharedCache((("AAA.SZ", "sig-a"),))
         second_cache = _FakeSharedCache((("AAA.SZ", "sig-a"),))
@@ -1233,8 +1314,9 @@ def test_init_batch_worker_reuses_shared_proxy_for_same_cache_signature():
             first_cache,
             7,
         )
-        first_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
-        first_params_cache = engine_batch_worker_module._BATCH_WORKER_PARAMS["price_cache"]
+        first_runtime = _worker_runtime()
+        first_proxy = first_runtime.shared_proxy
+        first_params_cache = first_runtime.params["price_cache"]
 
         _init_batch_worker(
             "20240101",
@@ -1251,13 +1333,11 @@ def test_init_batch_worker_reuses_shared_proxy_for_same_cache_signature():
             second_cache,
             7,
         )
-        second_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
-        second_params_cache = engine_batch_worker_module._BATCH_WORKER_PARAMS["price_cache"]
+        second_runtime = _worker_runtime()
+        second_proxy = second_runtime.shared_proxy
+        second_params_cache = second_runtime.params["price_cache"]
     finally:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+        engine_batch_worker_module._set_worker_runtime(old_runtime)
 
     assert isinstance(first_proxy, engine_batch_worker_module._WorkerSharedPriceCacheProxy)
     assert second_proxy is first_proxy
@@ -1276,15 +1356,9 @@ def test_init_batch_worker_rebuilds_shared_proxy_when_cache_signature_changes():
         def slice_df(self, stock_code, start_date, end_date):
             return None
 
-    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
-    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
-    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
-    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     try:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = None
+        _set_worker_runtime()
 
         _init_batch_worker(
             "20240101",
@@ -1301,7 +1375,7 @@ def test_init_batch_worker_rebuilds_shared_proxy_when_cache_signature_changes():
             _FakeSharedCache((("AAA.SZ", "sig-a"),)),
             7,
         )
-        first_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
+        first_proxy = _worker_runtime().shared_proxy
 
         _init_batch_worker(
             "20240101",
@@ -1318,13 +1392,11 @@ def test_init_batch_worker_rebuilds_shared_proxy_when_cache_signature_changes():
             _FakeSharedCache((("AAA.SZ", "sig-b"),)),
             7,
         )
-        second_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
-        second_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
+        second_runtime = _worker_runtime()
+        second_proxy = second_runtime.shared_proxy
+        second_key = second_runtime.shared_proxy_key
     finally:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+        engine_batch_worker_module._set_worker_runtime(old_runtime)
 
     assert isinstance(first_proxy, engine_batch_worker_module._WorkerSharedPriceCacheProxy)
     assert isinstance(second_proxy, engine_batch_worker_module._WorkerSharedPriceCacheProxy)
@@ -1334,17 +1406,11 @@ def test_init_batch_worker_rebuilds_shared_proxy_when_cache_signature_changes():
 
 def test_ensure_batch_worker_runtime_preloads_strategy_once_for_worker():
     fake_strategy = SimpleNamespace(trade_function=lambda df: df)
-    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
-    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
-    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
-    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     observed_strategy = None
     observed_trade_func = None
     try:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = None
+        _set_worker_runtime()
         _init_batch_worker(
             "20240101",
             "20240131",
@@ -1362,13 +1428,10 @@ def test_ensure_batch_worker_runtime_preloads_strategy_once_for_worker():
         )
         with patch("backtest.engine_batch_worker.load_strategy_cached", return_value=fake_strategy) as load_mock:
             _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
-            observed_strategy = engine_batch_worker_module._BATCH_WORKER_PARAMS["strategy"]
-            observed_trade_func = engine_batch_worker_module._BATCH_WORKER_PARAMS["trade_func"]
+            observed_strategy = _worker_runtime().params["strategy"]
+            observed_trade_func = _worker_runtime().params["trade_func"]
     finally:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+        engine_batch_worker_module._set_worker_runtime(old_runtime)
 
     assert load_mock.call_count == 1
     assert observed_strategy is fake_strategy
@@ -1378,15 +1441,9 @@ def test_ensure_batch_worker_runtime_preloads_strategy_once_for_worker():
 def test_ensure_batch_worker_runtime_resets_state_only_when_strategy_changes():
     alpha_strategy = SimpleNamespace(trade_function=lambda df: df)
     beta_strategy = SimpleNamespace(trade_function=lambda df: df)
-    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
-    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
-    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
-    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     try:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = None
+        _set_worker_runtime()
         _init_batch_worker(
             "20240101",
             "20240131",
@@ -1408,10 +1465,7 @@ def test_ensure_batch_worker_runtime_resets_state_only_when_strategy_changes():
                 _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
                 _ensure_batch_worker_runtime("strategies.generated.beta", _make_spec())
     finally:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+        engine_batch_worker_module._set_worker_runtime(old_runtime)
 
     assert reset_mock.call_count == 1
     reset_mock.assert_called_once_with(
@@ -1423,16 +1477,10 @@ def test_ensure_batch_worker_runtime_resets_state_only_when_strategy_changes():
 def test_ensure_batch_worker_runtime_resets_state_when_window_changes_even_if_module_same():
     alpha_strategy = SimpleNamespace(trade_function=lambda df: df)
     beta_strategy = SimpleNamespace(trade_function=lambda df: df)
-    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
-    old_proxy = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY
-    old_proxy_key = engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY
-    old_strategy_key = engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY
+    old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     try:
         cfg = _make_cfg()
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = {}
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = None
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = None
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = None
+        _set_worker_runtime()
         _init_batch_worker(
             "20240101",
             "20240131",
@@ -1454,10 +1502,7 @@ def test_ensure_batch_worker_runtime_resets_state_when_window_changes_even_if_mo
                 cfg.backtest.offset_days = 5
                 _ensure_batch_worker_runtime("strategies.generated.alpha", _make_spec())
     finally:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY = old_proxy
-        engine_batch_worker_module._BATCH_WORKER_SHARED_PROXY_KEY = old_proxy_key
-        engine_batch_worker_module._BATCH_WORKER_STRATEGY_KEY = old_strategy_key
+        engine_batch_worker_module._set_worker_runtime(old_runtime)
 
     reset_mock.assert_called_once_with(
         strategy=alpha_strategy,
@@ -1933,27 +1978,29 @@ def test_run_batch_single_stock_worker_suppresses_strategy_warning_only():
     strategy_emit = strategy_namespace["emit_warning"]
     helper_emit = helper_namespace["emit_warning"]
 
-    old_params = dict(engine_batch_worker_module._BATCH_WORKER_PARAMS)
+    old_runtime = engine_batch_worker_module._WORKER_RUNTIME
     try:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = {
-            "start_time": "20240101",
-            "end_time": "20240131",
-            "base_trade_func": strategy_emit,
-            "trade_func": strategy_emit,
-            "compute_metrics": False,
-            "return_payload": False,
-            "return_status": False,
-            "execution_policy": None,
-            "resolved_window": None,
-            "strategy_module_name": "strategies.generated.alpha",
-            "aggregate_t1_stats": True,
-            "offset_clamp_log": False,
-            "cfg": None,
-            "spec": None,
-            "price_cache": None,
-            "stock_industry_map": {},
-            "strategy": None,
-        }
+        _set_worker_runtime(
+            params={
+                "start_time": "20240101",
+                "end_time": "20240131",
+                "base_trade_func": strategy_emit,
+                "trade_func": strategy_emit,
+                "compute_metrics": False,
+                "return_payload": False,
+                "return_status": False,
+                "execution_policy": None,
+                "resolved_window": None,
+                "strategy_module_name": "strategies.generated.alpha",
+                "aggregate_t1_stats": True,
+                "offset_clamp_log": False,
+                "cfg": None,
+                "spec": None,
+                "price_cache": None,
+                "stock_industry_map": {},
+                "strategy": None,
+            }
+        )
 
         def _fake_backtest_one_stock(_code, _start, _end, trade_func, **_kwargs):
             trade_func(None)
@@ -1976,7 +2023,7 @@ def test_run_batch_single_stock_worker_suppresses_strategy_warning_only():
         assert "strategy warning" not in messages
         assert "helper warning" in messages
     finally:
-        engine_batch_worker_module._BATCH_WORKER_PARAMS = old_params
+        engine_batch_worker_module._set_worker_runtime(old_runtime)
 
 
 def test_cleanup_output_root_removes_managed_artifacts_only(tmp_path):

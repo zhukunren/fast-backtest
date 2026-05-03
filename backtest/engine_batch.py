@@ -15,11 +15,10 @@ from data import compute_trade_date_offset
 
 from .engine_batch_support import (
     _backtest_stock_code_list,
+    _build_batch_plan,
     _load_stock_industry_map,
-    _normalize_parallel_backend_name,
-    _requires_thread_backend,
-    _resolve_parallel_backend,
     _should_attach_industry_to_signals,
+    adapt_batch_price_cache,
     build_backtest_universe_df,
     resolve_backtest_stock_codes,
 )
@@ -52,54 +51,37 @@ def _unique_warmup_shortfalls(*groups: list[object]) -> list[dict]:
 
 
 def _run_parallel_results_with_fallback(
-    joblib_backend: str,
+    backend_policy,
     *,
     run_parallel_results,
     run_serial_results,
-    resolve_threading_backend,
 ):
-    if joblib_backend == "loky":
-        try:
-            return run_parallel_results("loky")
-        except PermissionError as exc:
-            log_warn(f"Joblib loky 初始化失败，尝试回退 threading backend: {exc}")
-            fallback_backend, fallback_guard_msg = resolve_threading_backend()
-            if fallback_backend != "threading":
-                if fallback_guard_msg:
-                    log_warn(f"Joblib loky 初始化失败后禁止回退 threading: {fallback_guard_msg}")
-                return run_serial_results()
-            try:
-                return run_parallel_results("threading")
-            except PermissionError as thread_exc:
-                log_warn(f"Joblib threading 初始化失败，已回退串行模式: {thread_exc}")
-                return run_serial_results()
-
-    try:
-        return run_parallel_results(joblib_backend)
-    except PermissionError as exc:
-        log_warn(f"Joblib {joblib_backend} 初始化失败，已回退串行模式: {exc}")
+    fallback_backends = tuple(backend_policy.fallback_backends or ())
+    if not fallback_backends:
         return run_serial_results()
 
+    for index, backend_name in enumerate(fallback_backends):
+        try:
+            return run_parallel_results(backend_name)
+        except PermissionError as exc:
+            remaining_backends = fallback_backends[index + 1:]
+            if backend_name == "loky":
+                if "threading" in remaining_backends:
+                    log_warn(f"Joblib loky 初始化失败，尝试回退 threading backend: {exc}")
+                    continue
+                log_warn(f"Joblib loky 初始化失败，尝试回退 threading backend: {exc}")
+                if backend_policy.fallback_guard_message:
+                    log_warn(
+                        f"Joblib loky 初始化失败后禁止回退 threading: "
+                        f"{backend_policy.fallback_guard_message}"
+                    )
+                else:
+                    log_warn(f"Joblib loky 初始化失败，已回退串行模式: {exc}")
+                return run_serial_results()
+            log_warn(f"Joblib {backend_name} 初始化失败，已回退串行模式: {exc}")
+            return run_serial_results()
 
-def _resolve_joblib_backend(
-    *,
-    n_jobs: int,
-    price_cache: object | None,
-    stock_code_list: list[str],
-) -> tuple[str, str | None]:
-    if max(1, int(n_jobs or 1)) <= 1:
-        return "serial", None
-
-    backend_env_raw = os.environ.get("JOBLIB_BACKEND")
-    joblib_backend = _normalize_parallel_backend_name(backend_env_raw)
-    if _requires_thread_backend(price_cache) and joblib_backend == "loky":
-        joblib_backend = "threading"
-    return _resolve_parallel_backend(
-        joblib_backend,
-        price_cache=price_cache,
-        stock_code_list=stock_code_list,
-        n_jobs=n_jobs,
-    )
+    return run_serial_results()
 
 
 def _build_loky_parallel_kwargs(
@@ -210,7 +192,7 @@ def run_backtest_all_stocks(
     else:
         universe_df = build_backtest_universe_df(cfg=cfg)
         stock_code_list = _backtest_stock_code_list(universe_df)
-    price_cache = getattr(ctx, "price_cache", None)
+    price_cache = adapt_batch_price_cache(getattr(ctx, "price_cache", None))
     stock_industry_map = None
     if _should_attach_industry_to_signals(cfg):
         stock_industry_map = _load_stock_industry_map(
@@ -222,8 +204,16 @@ def run_backtest_all_stocks(
     compute_metrics = cfg.run.compute_metrics if compute_metrics_override is None else compute_metrics_override
     if execution_policy is None:
         execution_policy = ctx.execution_policy
-    n_jobs = int(cfg.joblib.n_jobs or 1)
-    batch_size = cfg.joblib.batch_size
+    batch_plan = _build_batch_plan(
+        stock_code_list=stock_code_list,
+        n_jobs=int(cfg.joblib.n_jobs or 1),
+        batch_size=cfg.joblib.batch_size,
+        backend_mode=os.environ.get("JOBLIB_BACKEND"),
+        price_cache=price_cache,
+    )
+    stock_code_list = list(batch_plan.stock_code_list)
+    n_jobs = batch_plan.n_jobs
+    batch_size = batch_plan.batch_size
     strategy_module_name = str(cfg.strategy.module)
     worker_spec = ctx.spec
     serial_strategy = getattr(ctx, "strategy", None)
@@ -321,18 +311,15 @@ def run_backtest_all_stocks(
             for code in _iter_stock_codes()
         )
 
-    joblib_backend, thread_guard_msg = _resolve_joblib_backend(
-        n_jobs=n_jobs,
-        price_cache=price_cache,
-        stock_code_list=stock_code_list,
-    )
+    joblib_backend = batch_plan.backend
+    thread_guard_msg = batch_plan.thread_guard_msg
     if thread_guard_msg:
         log_warn(thread_guard_msg)
 
     log_info(
         f"开始 Joblib 回测，共 {len(stock_code_list)} 支股票... n_jobs={n_jobs} backend={joblib_backend}"
     )
-    if n_jobs == 1 or joblib_backend == "serial":
+    if batch_plan.should_run_serial:
         results_iter = _run_serial_results()
     else:
         worker_cfg = _build_parallel_worker_cfg(cfg, fast_pipeline=fast_pipeline, write_outputs=write_outputs)
@@ -342,15 +329,9 @@ def run_backtest_all_stocks(
             n_jobs=n_jobs,
         )
         results_iter = _run_parallel_results_with_fallback(
-            joblib_backend,
+            batch_plan.backend_policy,
             run_parallel_results=_run_parallel_results,
             run_serial_results=_run_serial_results,
-            resolve_threading_backend=lambda: _resolve_parallel_backend(
-                "threading",
-                price_cache=price_cache,
-                stock_code_list=stock_code_list,
-                n_jobs=n_jobs,
-            ),
         )
 
     for item in results_iter:
@@ -471,7 +452,6 @@ __all__ = [
     "_init_batch_worker",
     "_build_loky_parallel_kwargs",
     "_build_single_stock_run_kwargs",
-    "_resolve_joblib_backend",
     "_run_parallel_results_with_fallback",
     "_worker_df_cache_limit",
     "build_backtest_universe_df",

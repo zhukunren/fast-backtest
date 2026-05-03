@@ -203,9 +203,21 @@ docs/                    # 项目文档
 - AI 生成参数位于 `[ai]`
 - 回测诊断与多起始点稳健性参数位于独立的 `[diagnostics]`
 - 因子研究参数位于独立的 `[factors]`
-- `[portfolio].slot_assignment_mode` 控制 `legacy`/`slot`/`slot_broker` 在同日多个可开仓槽位时的 TopN 分配顺序：`fixed` 保持固定槽位顺序，`round_robin` 按有信号的交易日轮转首槽位。
-- `[portfolio].enable_group_diversify` 是 `legacy`/`slot`/`slot_broker` 的同日候选分散总开关：`0` 关闭，`1` 开启。
-- `[portfolio].diversify_group_by` + `max_per_group_per_day` + `group_cap_fallback` 控制 `legacy`/`slot`/`slot_broker` 的同日候选轻量分散，且仅在 `enable_group_diversify=1` 时生效：`diversify_group_by` 必须是 `signal_df` / `merged_signals_candidates` 中的自定义列名，例如 `cluster_id`。当配置为 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动映射补列。`strict` 表示达到组内上限后宁可留空也不放宽，`relax` 表示先按分组限额分散，不够槽位时再回补同组候选。
+- `[portfolio_signal_allocation]` 是 `legacy`/`slot`/`slot_broker` 的“同日槽位分配 / 候选分散”独立配置组；兼容旧配置继续写在 `[portfolio]` 中，但若两处同时存在，以 `[portfolio_signal_allocation]` 为准。
+- `[portfolio_signal_allocation].slot_assignment_mode` 控制 `legacy`/`slot`/`slot_broker` 在同日多个可开仓槽位时的 TopN 分配顺序：`fixed` 保持固定槽位顺序，`round_robin` 按有信号的交易日轮转首槽位。
+- `[portfolio_signal_allocation].enable_group_diversify` 是 `legacy`/`slot`/`slot_broker` 的同日候选分散总开关：`0` 关闭，`1` 开启。
+- `[portfolio_signal_allocation].diversify_group_by` + `max_per_group_per_day` + `group_cap_fallback` 控制 `legacy`/`slot`/`slot_broker` 的同日候选轻量分散，且仅在 `enable_group_diversify=1` 时生效：`diversify_group_by` 必须是 `signal_df` / `merged_signals_candidates` 中的自定义列名，例如 `cluster_id`。当配置为 `industry` 时，系统会从 `stock_basic` / `pro.stock_basic` 自动映射补列。`strict` 表示达到组内上限后宁可留空也不放宽，`relax` 表示先按分组限额分散，不够槽位时再回补同组候选。
+- 面向新用户可把它理解成两层“降集中度”旋钮：
+  - 第一层：`slot_assignment_mode=round_robin`，用于打散“总是同一个槽位先拿到高排名信号”的集中现象；这是最温和、最推荐先试的一步。
+  - 第二层：`enable_group_diversify=1`，用于限制“同一天过多候选来自同一行业/主题/簇”的集中现象；常见分组列是 `industry` 或 `cluster_id`。
+- 常见起步方案：
+  - 温和分散：`slot_assignment_mode=round_robin`，其余保持默认；适合先减少固定槽位收益集中，不明显改变持仓覆盖率。
+  - 行业分散：`slot_assignment_mode=round_robin`、`enable_group_diversify=1`、`diversify_group_by=industry`、`max_per_group_per_day=2`、`group_cap_fallback=relax`；适合希望先分散、但仍尽量保持满仓。
+  - 严格分散：`slot_assignment_mode=round_robin`、`enable_group_diversify=1`、`diversify_group_by=industry`、`max_per_group_per_day=1`、`group_cap_fallback=strict`；适合把行业集中度控制放在优先级更高的位置，但可能增加空仓。
+- 参数直觉：
+  - `diversify_group_by`：你想按什么维度限制集中度；可选的是候选信号表里已有的任意列，常见是 `industry`、`cluster_id`。
+  - `max_per_group_per_day`：同一组当天最多拿几只；`1` 最严格，`2` 通常比较实用，`3+` 更接近轻约束。
+  - `group_cap_fallback`：`relax` 表示“先分散，再尽量补满”，`strict` 表示“宁可少买，也不突破分散上限”。
 - allocator 与 broker 现共享 `backtest/portfolio_signals.py` 的组合信号预处理，统一候补合并、排序、同日 `next_open` 补位顺序与窗口末日过滤口径。
 - `exec_sell_timing=signal_close` 的卖出语义现统一为：正常情况下按卖出信号日收盘价成交；若当天因停牌/无量/跌停封死或成交量约束无法卖出，`legacy`/`slot`/`slot_broker` 与 `broker` 都会保留 `signal_close` 的触发来源，但顺延为后续首个可成交交易日按开盘价补卖。
 - `exec_buy_timing=next_open` 的买入语义现补齐为：若某只候选在执行日因停牌/无量、涨停封死或成交量约束无法成交，`broker` 会继续按当日候补顺序补下一只，和 `legacy`/`slot`/`slot_broker` 的同日补位口径保持一致；失败买单不会顺延到后续交易日重试。
@@ -270,6 +282,10 @@ output/
 - `CLEAR_OUTPUTS=1`：清理已知输出文件夹
 - `CLEAR_ALL_TABLES=1`：递归删除所有 `.csv/.xlsx`
 
+本地 scratch / 测试产物约定：
+- `_codex_run/`：本地审查、候选策略和临时运行 scratch，已 gitignored，不作为可追溯产物。
+- `_pytest_tmp*/`：测试临时目录，已 gitignored，`conftest.py` 会清理旧运行。
+
 ## 8. 常用命令
 
 离线 smoke：
@@ -292,6 +308,8 @@ python tools/profile_backtest.py --case offline_smoke
 ```
 
 `perf_smoke.py` 默认走 `tools/profile_backtest.py --case offline_smoke`，会先做 1 次 warmup 再记录测量值，并同时记录总耗时与结构化阶段耗时；smoke 仍会注入 `RUN_QUIET=1`，但 profile 入口会显式打开阶段计时，因此 baseline JSON 中会稳定包含 `stage_timings_sec`。在存在 structured profile payload 时，smoke 会优先使用 `profile.elapsed_sec` 做基线比较，外层 subprocess 总耗时继续作为观测值记录；默认 warmup 用来吸收 Windows 文件系统/模块冷路径波动，避免一次正常运行被误判成性能回退，必要时可用 `--warmup-runs 0` 关闭。
+
+批量回测 backend 覆盖：`JOBLIB_BACKEND=auto|serial|loky|threading`。默认 `auto` 会结合 `n_jobs`、price cache 能力和 threading guard 选择实际 backend；`serial` 用于确定性排障，`loky` 保留进程并行，`threading` 仍会在无法证明 price cache 覆盖全部股票时显式降级串行，避免多线程回落 MySQL 单连接池。
 
 切片核验：
 
@@ -348,8 +366,10 @@ python integrations/openclaw/cli_adapter.py health
 3. 修改交易与合并逻辑后，必须提供可复现验证。
 4. `FAST_PIPELINE=1` 为默认内存模式；`CLEAR_ALL_TABLES=1` 仅清理配置输出目录。
 5. `FAST_PIPELINE=1` 下不会再写 `strategy_spec.json`，也不会触发 artifact writer；结果统一通过显式 result object 在内存中传递。
-6. 测试临时目录统一放在 `_pytest_tmp/`（已 gitignored），conftest.py 自动清理旧运行。
-7. 避免在 print 日志中使用 emoji（Windows GBK 编码兼容）。
-8. 因子域保持与主回测链解耦；若要接入策略层，优先走 `factorlab.bridge`，不要把研究逻辑塞进 `backtest/`。
-9. 指标实现保持在策略模块文件内，按策略自带所需 EMA/SMA/RSI 等计算，不再维护独立指标库。
+6. 修改环境变量且依赖 `get_config()` 观测结果的测试，优先使用 `tests_support.temporary_env()`；普通 `monkeypatch.setenv()` 可保留。
+7. 需要完整本地行情样本的测试优先用 `tests_support.build_price_frame()` / `write_local_market_dataset()`；列别名、缺列、异常路径测试可以继续手写最小 CSV。
+8. 测试临时目录统一放在 `_pytest_tmp/`（已 gitignored），conftest.py 自动清理旧运行。
+9. 避免在 print 日志中使用 emoji（Windows GBK 编码兼容）。
+10. 因子域保持与主回测链解耦；若要接入策略层，优先走 `factorlab.bridge`，不要把研究逻辑塞进 `backtest/`。
+11. 指标实现保持在策略模块文件内，按策略自带所需 EMA/SMA/RSI 等计算，不再维护独立指标库。
 

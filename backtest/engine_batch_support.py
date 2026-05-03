@@ -4,10 +4,13 @@ Universe/industry/backend helpers for batch backtest orchestration.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Iterable
 
 import pandas as pd
 
+from core.constants import COL_TRADE_DATE
+from core.exceptions import DataValidationError
 from core.market_rules import register_st_codes
 from core.logging import log_warn
 from data import get_all_stocks
@@ -140,8 +143,149 @@ def resolve_backtest_stock_codes(*, cfg) -> list[str]:
     return _backtest_stock_code_list(universe_df)
 
 
+@dataclass(frozen=True)
+class BatchBackendPolicy:
+    requested_mode: str
+    candidate_backend: str
+    effective_backend: str
+    reason: str
+    guard_message: str | None = None
+    fallback_backends: tuple[str, ...] = ()
+    fallback_guard_message: str | None = None
+
+    @property
+    def backend(self) -> str:
+        return self.effective_backend
+
+    @property
+    def is_serial(self) -> bool:
+        return self.effective_backend == "serial"
+
+
+@dataclass(frozen=True)
+class BatchPlan:
+    stock_code_list: tuple[str, ...]
+    n_jobs: int
+    batch_size: object
+    backend_policy: BatchBackendPolicy
+
+    @property
+    def backend(self) -> str:
+        return self.backend_policy.backend
+
+    @property
+    def thread_guard_msg(self) -> str | None:
+        return self.backend_policy.guard_message
+
+    @property
+    def should_run_serial(self) -> bool:
+        return self.n_jobs <= 1 or self.backend_policy.is_serial
+
+
+def _parse_batch_cache_date(value: str) -> pd.Timestamp:
+    return pd.to_datetime(value, format="%Y%m%d", errors="raise").normalize()
+
+
+def _slice_batch_price_frame(
+    cached_df: pd.DataFrame,
+    *,
+    stock_code: str,
+    start_date: str,
+    end_date: str,
+) -> pd.DataFrame:
+    if COL_TRADE_DATE not in cached_df.columns:
+        raise DataValidationError(f"{stock_code}: price_cache 缺少 trade_date 列。")
+    trade_dates = pd.to_datetime(cached_df[COL_TRADE_DATE], errors="raise").dt.normalize()
+    start_ts = _parse_batch_cache_date(start_date)
+    end_ts = _parse_batch_cache_date(end_date)
+    mask = (trade_dates >= start_ts) & (trade_dates <= end_ts)
+    return cached_df.loc[mask].reset_index(drop=True)
+
+
+class MappingPriceFrameCacheAdapter:
+    requires_thread_backend = True
+    worker_shared_proxy_enabled = False
+    _batch_price_cache_adapter = True
+
+    def __init__(self, price_cache: Mapping[object, pd.DataFrame]) -> None:
+        self._price_cache = price_cache
+        self._key_by_code: dict[str, object] = {}
+        for raw_code, value in price_cache.items():
+            code = _normalize_stock_code_key(raw_code)
+            if code and value is not None and code not in self._key_by_code:
+                self._key_by_code[code] = raw_code
+
+    def __len__(self) -> int:
+        return len(self._key_by_code)
+
+    def available_codes(self) -> set[str]:
+        return set(self._key_by_code)
+
+    def slice_df(self, stock_code: str, start_date: str, end_date: str) -> pd.DataFrame | None:
+        code = _normalize_stock_code_key(stock_code)
+        raw_key = self._key_by_code.get(code)
+        if raw_key is None:
+            return None
+        cached_df = self._price_cache.get(raw_key)
+        if cached_df is None:
+            return None
+        return _slice_batch_price_frame(
+            cached_df,
+            stock_code=code,
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+
+class SlicePriceFrameCacheAdapter:
+    _batch_price_cache_adapter = True
+
+    def __init__(self, price_cache: object) -> None:
+        self._price_cache = price_cache
+        self.requires_thread_backend = bool(getattr(price_cache, "requires_thread_backend", False))
+        self.worker_shared_proxy_enabled = hasattr(price_cache, "signature")
+
+    def __len__(self) -> int:
+        try:
+            return int(len(self._price_cache))  # type: ignore[arg-type]
+        except Exception:
+            return 0
+
+    def available_codes(self) -> set[str] | None:
+        if not hasattr(self._price_cache, "signature"):
+            return None
+        try:
+            entries = self._price_cache.signature()
+        except Exception:
+            return None
+        return _signature_price_cache_codes(entries)
+
+    def signature(self) -> tuple[tuple[str, str], ...]:
+        return self._price_cache.signature()
+
+    def slice_df(self, stock_code: str, start_date: str, end_date: str) -> pd.DataFrame | None:
+        return self._price_cache.slice_df(str(stock_code).strip(), str(start_date), str(end_date))
+
+
+def adapt_batch_price_cache(price_cache: object | None) -> object | None:
+    if price_cache is None:
+        return None
+    if bool(getattr(price_cache, "_batch_price_cache_adapter", False)):
+        return price_cache
+    if isinstance(price_cache, Mapping):
+        return MappingPriceFrameCacheAdapter(price_cache)
+    if hasattr(price_cache, "slice_df"):
+        return SlicePriceFrameCacheAdapter(price_cache)
+    return price_cache
+
+
 def _requires_thread_backend(price_cache: object | None) -> bool:
-    return price_cache is not None and not hasattr(price_cache, "slice_df")
+    if price_cache is None:
+        return False
+    marker = getattr(price_cache, "requires_thread_backend", None)
+    if marker is not None:
+        return bool(marker)
+    return not hasattr(price_cache, "slice_df")
 
 
 def _normalize_parallel_backend_name(backend_name: object | None) -> str:
@@ -149,6 +293,30 @@ def _normalize_parallel_backend_name(backend_name: object | None) -> str:
     if normalized in {"loky", "threading"}:
         return normalized
     return "loky"
+
+
+def _normalize_batch_backend_mode(backend_mode: object | None) -> str:
+    normalized = str(backend_mode or "").strip().lower()
+    if normalized in {"auto", "serial", "loky", "threading"}:
+        return normalized
+    return "auto"
+
+
+def _select_batch_backend_candidate(
+    requested_mode: str,
+    *,
+    n_jobs: int,
+    price_cache: object | None,
+) -> tuple[str, str]:
+    if max(1, int(n_jobs or 1)) <= 1:
+        return "serial", "single_job_serial"
+    if requested_mode == "serial":
+        return "serial", "requested_serial"
+    if requested_mode == "threading":
+        return "threading", "requested_threading"
+    if _requires_thread_backend(price_cache):
+        return "threading", "price_cache_requires_thread_backend"
+    return "loky", f"requested_{requested_mode}" if requested_mode == "loky" else "auto_loky"
 
 
 def _mapping_price_cache_codes(price_cache: Mapping[object, object]) -> set[str] | None:
@@ -180,6 +348,14 @@ def _available_price_cache_codes(price_cache: object | None) -> set[str] | None:
         return None
     if isinstance(price_cache, Mapping):
         return _mapping_price_cache_codes(price_cache)
+    if hasattr(price_cache, "available_codes"):
+        try:
+            codes = price_cache.available_codes()
+        except Exception:
+            return None
+        if codes is None:
+            return None
+        return set(_normalized_nonempty_stock_codes(codes))
     if hasattr(price_cache, "signature"):
         try:
             entries = price_cache.signature()
@@ -276,12 +452,97 @@ def _resolve_parallel_backend(
     return "threading", None
 
 
+def _build_batch_backend_policy(
+    backend_mode: object | None,
+    *,
+    n_jobs: int,
+    price_cache: object | None,
+    stock_code_list: list[str],
+) -> BatchBackendPolicy:
+    requested_mode = _normalize_batch_backend_mode(backend_mode)
+    candidate_backend, reason = _select_batch_backend_candidate(
+        requested_mode,
+        n_jobs=n_jobs,
+        price_cache=price_cache,
+    )
+    if candidate_backend == "serial":
+        return BatchBackendPolicy(
+            requested_mode=requested_mode,
+            candidate_backend=candidate_backend,
+            effective_backend="serial",
+            reason=reason,
+        )
+    if candidate_backend == "loky":
+        fallback_backend, fallback_guard_msg = _resolve_parallel_backend(
+            "threading",
+            price_cache=price_cache,
+            stock_code_list=stock_code_list,
+            n_jobs=n_jobs,
+        )
+        fallback_backends = ("loky", "threading") if fallback_backend == "threading" else ("loky",)
+        return BatchBackendPolicy(
+            requested_mode=requested_mode,
+            candidate_backend=candidate_backend,
+            effective_backend="loky",
+            reason=reason,
+            fallback_backends=fallback_backends,
+            fallback_guard_message=fallback_guard_msg,
+        )
+
+    backend, guard_msg = _resolve_parallel_backend(
+        candidate_backend,
+        price_cache=price_cache,
+        stock_code_list=stock_code_list,
+        n_jobs=n_jobs,
+    )
+    if backend == "serial":
+        reason = "threading_guard_blocked"
+    return BatchBackendPolicy(
+        requested_mode=requested_mode,
+        candidate_backend=candidate_backend,
+        effective_backend=backend,
+        reason=reason,
+        guard_message=guard_msg,
+        fallback_backends=(backend,) if backend != "serial" else (),
+    )
+
+
+def _build_batch_plan(
+    *,
+    stock_code_list: list[str],
+    n_jobs: int,
+    batch_size: object,
+    backend_mode: object | None,
+    price_cache: object | None,
+) -> BatchPlan:
+    normalized_jobs = max(1, int(n_jobs or 1))
+    return BatchPlan(
+        stock_code_list=tuple(str(code) for code in stock_code_list),
+        n_jobs=normalized_jobs,
+        batch_size=batch_size,
+        backend_policy=_build_batch_backend_policy(
+            backend_mode,
+            n_jobs=normalized_jobs,
+            price_cache=price_cache,
+            stock_code_list=stock_code_list,
+        ),
+    )
+
+
 __all__ = [
+    "BatchBackendPolicy",
+    "BatchPlan",
+    "MappingPriceFrameCacheAdapter",
+    "SlicePriceFrameCacheAdapter",
+    "_build_batch_backend_policy",
+    "_build_batch_plan",
     "_load_stock_industry_map",
+    "_normalize_batch_backend_mode",
     "_normalize_parallel_backend_name",
     "_requires_thread_backend",
     "_resolve_parallel_backend",
     "_should_attach_industry_to_signals",
+    "adapt_batch_price_cache",
     "build_backtest_universe_df",
     "get_all_stocks",
     "resolve_backtest_stock_codes",
