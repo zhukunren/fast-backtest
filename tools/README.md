@@ -17,19 +17,35 @@ python tools/<script>.py --help
   - 用途：本地轻量 CI 冒烟，顺序执行 `compileall`、离线 smoke、`pytest -q`
   - 常用：`python tools/ci_smoke.py`
 - `tools/run_curated_regression.py`
-  - 用途：按固定分组跑快速回归
+  - 用途：按固定分组跑快速回归；`gate` 组合会顺序跑债务边界、Pydantic audit smoke 和 perf smoke
   - 常用：
     ```powershell
     python tools/run_curated_regression.py --group all
+    python tools/run_curated_regression.py --group gate --dry-run
     python tools/run_curated_regression.py --group integration --dry-run
     python tools/run_curated_regression.py --group integration --dry-run --json-out output/agent_evidence/curated_regression_integration_dry_run.json
     ```
+- `tools/data_quality_audit.py`
+  - 用途：显式打开 Pydantic 记录级校验并运行离线 smoke 或本地数据源边界审计
+  - 常用：
+    ```powershell
+    python tools/data_quality_audit.py --target offline-smoke
+    python tools/data_quality_audit.py --target local-source --json-out output/agent_evidence/data_quality_audit_local_source.json
+    ```
 - `tools/perf_smoke.py`
-  - 用途：跑性能 smoke 并和基线比较
+  - 用途：跑性能 smoke 并和基线比较；`--repeat-runs` 可用中位数降低单次抖动
   - 常用：
     ```powershell
     python tools/perf_smoke.py
+    python tools/perf_smoke.py --repeat-runs 3
     python tools/perf_smoke.py --update-baseline
+    ```
+- `tools/hotpath_smoke.py`
+  - 用途：无 DB 的核心局部热路径计时，覆盖价格规范化、日期切片、共享缓存切片
+  - 常用：
+    ```powershell
+    python tools/hotpath_smoke.py
+    python tools/hotpath_smoke.py --case price_slice,shared_slice --rows 10000 --repeat 5
     ```
 - `tools/profile_backtest.py`
   - 用途：输出结构化回测 profile JSON
@@ -124,6 +140,7 @@ python tools/<script>.py --help
 ## 使用建议
 
 - 改了交易/合并/执行链后，优先跑 `python tools/run_curated_regression.py --group unit`
-- 改了性能敏感路径后，跑 `python tools/perf_smoke.py`
+- 改了性能敏感路径后，跑 `python tools/perf_smoke.py`；改了核心局部热路径时再加 `python tools/hotpath_smoke.py`
+- 接入新数据源或排查脏数据时，跑 `python tools/data_quality_audit.py --target local-source`
 - 改了策略协议或策略模块后，跑 `python tools/validate_strategy.py`
 - 需要排查 TopN 排序或切片结果时，用 `python tools/check_topn_slice.py --date ...`

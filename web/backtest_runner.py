@@ -27,7 +27,11 @@ def _empty_progress() -> dict[str, Any]:
     return _progress_state.empty()
 
 
-_progress_state = ProgressState(current_key="current_module", include_error=True)
+_progress_state = ProgressState(
+    current_key="current_module",
+    include_error=True,
+    include_task_metadata=True,
+)
 
 
 def get_progress() -> dict[str, Any]:

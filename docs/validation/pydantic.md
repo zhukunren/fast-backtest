@@ -46,6 +46,19 @@ $env:PYDANTIC_VALIDATE_SAMPLE="200"
 python tests/test_offline_smoke.py
 ```
 
+也可以使用审计入口临时打开校验，避免手工设置和恢复环境变量：
+
+```powershell
+python tools/data_quality_audit.py --target offline-smoke
+python tools/data_quality_audit.py --target local-source --json-out output/agent_evidence/data_quality_audit_local_source.json
+```
+
+固定债务守卫组会把该类审计纳入 `audit` 步骤：
+
+```powershell
+python tools/run_curated_regression.py --group gate
+```
+
 如果需要做更严格的全量审计，可把 `PYDANTIC_VALIDATE_SAMPLE` 设为 `0` 或负数；建议优先在离线样本、目标 case 或 CI 守卫里使用，而不是直接对大批量主回测常开。
 
 当前默认接入点（启用后自动校验）：

@@ -168,7 +168,7 @@ _BENCHMARK_SOURCE_CODES: tuple[str, ...] = (
 # 进度跟踪
 # ---------------------------------------------------------------------------
 
-_progress_state = ProgressState(current_key="current")
+_progress_state = ProgressState(current_key="current", include_task_metadata=True)
 
 
 def _empty_progress() -> dict[str, Any]:

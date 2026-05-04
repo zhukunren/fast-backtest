@@ -55,6 +55,11 @@ def _resolve_local_price_path(local_dir: Path, symbol_code: str) -> Path | None:
     return None
 
 
+def _format_missing_local_price_message(local_dir: Path, symbol_code: str) -> str:
+    candidates = [str(path) for path in _local_price_path_candidates(local_dir, symbol_code)]
+    return f"本地行情文件不存在: {symbol_code} dir={local_dir} candidates={'; '.join(candidates)}"
+
+
 def _clean_local_requested_columns(columns: Optional[list[str]]) -> list[str]:
     raw_cols: list[str] = []
     for raw_col in columns or []:
@@ -153,7 +158,7 @@ def _read_local_daily(
 ) -> pd.DataFrame:
     path = _resolve_local_price_path(local_dir, symbol_code)
     if path is None:
-        raise PriceDataError(f"本地行情文件不存在: {symbol_code} dir={local_dir}")
+        raise PriceDataError(_format_missing_local_price_message(local_dir, symbol_code))
 
     wanted_cols = _normalize_local_requested_columns(columns)
     read_kwargs: dict[str, object] = {"memory_map": True}
@@ -230,6 +235,7 @@ def _coerce_trade_date_series(td: pd.Series) -> pd.Series:
 
 __all__ = [
     "_coerce_trade_date_series",
+    "_format_missing_local_price_message",
     "_get_local_data_dir",
     "_read_local_daily",
 ]

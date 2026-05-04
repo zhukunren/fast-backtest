@@ -10,6 +10,7 @@ from pathlib import Path
 
 from config import MysqlConfig, get_config
 from core.exceptions import DataSourceError, DataValidationError
+from core.reset_registry import register_reset_callback
 
 
 class TableNotFoundError(Exception):
@@ -20,6 +21,28 @@ logger = logging.getLogger(__name__)
 _MYSQL_ENGINE_CACHE: dict[str, object] = {}
 _SQL_TABLE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.]+$")
 _SQL_COLUMN_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
+
+
+def clear_mysql_engine_cache(*, dispose: bool = False) -> int:
+    """
+    Clear cached SQLAlchemy engines and return the number of removed entries.
+
+    The default only drops references. Passing ``dispose=True`` also calls
+    ``engine.dispose()`` when available, which is useful for explicit shutdown
+    hooks but too heavy for the common runtime-reset path.
+    """
+    engines = list(_MYSQL_ENGINE_CACHE.values())
+    removed = len(_MYSQL_ENGINE_CACHE)
+    _MYSQL_ENGINE_CACHE.clear()
+    if dispose:
+        for engine in engines:
+            dispose_fn = getattr(engine, "dispose", None)
+            if callable(dispose_fn):
+                try:
+                    dispose_fn()
+                except Exception:
+                    pass
+    return removed
 
 
 def _quote_sql_identifier(identifier: str, *, kind: str, allow_dot: bool = False) -> str:
@@ -179,8 +202,16 @@ def _get_mysql_engine(db_name: str, *, cfg=None):
             ) from exc2
 
 
+register_reset_callback(
+    "data.mysql_support.clear_mysql_engine_cache",
+    clear_mysql_engine_cache,
+    default=True,
+)
+
+
 __all__ = [
     "TableNotFoundError",
+    "clear_mysql_engine_cache",
     "_get_mysql_engine",
     "_is_access_denied",
     "_load_mysql_cfg_from_files",

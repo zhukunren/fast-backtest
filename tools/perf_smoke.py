@@ -16,6 +16,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from statistics import median
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +48,9 @@ def _coerce_positive_float(value: object) -> float:
 
 def _resolve_comparison_elapsed(record: dict | None) -> tuple[float, str]:
     if isinstance(record, dict):
+        comparison_elapsed = _coerce_positive_float(record.get("comparison_elapsed_sec"))
+        if comparison_elapsed > 0:
+            return comparison_elapsed, "comparison_elapsed_sec"
         profile = record.get("profile")
         if isinstance(profile, dict):
             profile_elapsed = _coerce_positive_float(profile.get("elapsed_sec"))
@@ -58,12 +62,12 @@ def _resolve_comparison_elapsed(record: dict | None) -> tuple[float, str]:
     return 0.0, "elapsed_sec"
 
 
-def _default_profile_command(*, profile_json_path: Path) -> list[str]:
+def _default_profile_command(*, profile_json_path: Path, case: str = "offline_smoke") -> list[str]:
     return [
         sys.executable,
         "tools/profile_backtest.py",
         "--case",
-        "offline_smoke",
+        str(case or "offline_smoke"),
         "--json-out",
         str(profile_json_path),
     ]
@@ -94,6 +98,47 @@ def _run_with_optional_warmup(
         if rc != 0:
             return rc, 0.0
     return _run(cmd, env=env)
+
+
+def _sample_comparison_elapsed(sample: dict) -> float:
+    record = {
+        "elapsed_sec": sample.get("elapsed_sec"),
+        "profile": sample.get("profile"),
+    }
+    value, _source = _resolve_comparison_elapsed(record)
+    return value
+
+
+def _median_positive(values: list[float]) -> float:
+    positives = [float(value) for value in values if float(value) > 0]
+    return float(median(positives)) if positives else 0.0
+
+
+def _build_sample_record(
+    *,
+    index: int,
+    cmd: list[str],
+    elapsed: float,
+    profile_json_path: Path,
+) -> dict:
+    profile_payload = _load_json(profile_json_path)
+    sample = {
+        "index": int(index),
+        "command": cmd,
+        "elapsed_sec": float(elapsed),
+        "profile_json": str(profile_json_path),
+    }
+    if profile_payload is not None:
+        sample["profile"] = profile_payload
+    comparison_elapsed, comparison_source = _resolve_comparison_elapsed(
+        {
+            "elapsed_sec": elapsed,
+            "profile": profile_payload,
+        }
+    )
+    sample["comparison_elapsed_sec"] = comparison_elapsed
+    sample["comparison_source"] = comparison_source
+    return sample
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -130,10 +175,21 @@ def main(argv: list[str] | None = None) -> int:
         help="可选：自定义要执行的性能命令。",
     )
     parser.add_argument(
+        "--case",
+        default=os.environ.get("PERF_SMOKE_CASE", "offline_smoke"),
+        help="默认 profile 命令使用的 case 名称。",
+    )
+    parser.add_argument(
         "--warmup-runs",
         type=int,
         default=int(os.environ.get("PERF_SMOKE_WARMUP_RUNS", "1") or "1"),
         help="正式计时前先做多少次预热运行并丢弃结果。",
+    )
+    parser.add_argument(
+        "--repeat-runs",
+        type=int,
+        default=int(os.environ.get("PERF_SMOKE_REPEAT_RUNS", "1") or "1"),
+        help="正式采样次数；>1 时用中位数与基线比较。",
     )
     args = parser.parse_args(argv)
 
@@ -141,17 +197,38 @@ def main(argv: list[str] | None = None) -> int:
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
     perf_tmp_root = _resolve_perf_tmp_root()
     perf_tmp_root.mkdir(parents=True, exist_ok=True)
-    profile_json_path = perf_tmp_root / f"profile_{run_id}.json"
     env.setdefault("OFFLINE_SMOKE_TMP_ROOT", str(perf_tmp_root))
     env.setdefault("RUN_QUIET", "1")
     env.setdefault("PROFILE_TIMING", "0")
-    cmd = list(args.cmd) if args.cmd else _default_profile_command(profile_json_path=profile_json_path)
-    rc, elapsed = _run_with_optional_warmup(cmd, env=env, warmup_runs=args.warmup_runs)
-    if rc != 0:
-        print(f"[FAIL] command failed: {' '.join(cmd)}")
-        return rc
+    repeat_runs = max(int(args.repeat_runs or 1), 1)
+    samples: list[dict] = []
+    for index in range(repeat_runs):
+        profile_json_path = perf_tmp_root / f"profile_{run_id}_{index + 1}.json"
+        cmd = list(args.cmd) if args.cmd else _default_profile_command(
+            profile_json_path=profile_json_path,
+            case=args.case,
+        )
+        if index == 0:
+            rc, elapsed = _run_with_optional_warmup(cmd, env=env, warmup_runs=args.warmup_runs)
+        else:
+            rc, elapsed = _run(cmd, env=env)
+        if rc != 0:
+            print(f"[FAIL] command failed: {' '.join(cmd)}")
+            return rc
+        samples.append(
+            _build_sample_record(
+                index=index + 1,
+                cmd=cmd,
+                elapsed=elapsed,
+                profile_json_path=profile_json_path,
+            )
+        )
 
-    profile_payload = _load_json(profile_json_path)
+    elapsed = _median_positive([float(sample["elapsed_sec"]) for sample in samples])
+    comparison_elapsed = _median_positive([_sample_comparison_elapsed(sample) for sample in samples])
+    comparison_source = "median_sample" if repeat_runs > 1 else str(samples[0].get("comparison_source") or "elapsed_sec")
+    profile_payload = samples[-1].get("profile")
+    cmd = list(samples[-1]["command"])
 
     record = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -160,10 +237,11 @@ def main(argv: list[str] | None = None) -> int:
         "python": sys.version.split()[0],
         "platform": sys.platform,
         "warmup_runs": max(int(args.warmup_runs), 0),
+        "repeat_runs": repeat_runs,
+        "samples": samples,
     }
     if profile_payload is not None:
         record["profile"] = profile_payload
-    comparison_elapsed, comparison_source = _resolve_comparison_elapsed(record)
     record["comparison_elapsed_sec"] = comparison_elapsed
     record["comparison_source"] = comparison_source
 

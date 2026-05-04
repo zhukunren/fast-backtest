@@ -9,15 +9,18 @@ from typing import Iterable
 
 import pandas as pd
 
-from core.constants import COL_TRADE_DATE
-from core.exceptions import DataValidationError
 from core.market_rules import register_st_codes
 from core.logging import log_warn
+from core.price_frame_cache import (
+    normalize_price_cache_code,
+    normalized_price_cache_codes,
+    slice_price_frame_by_date,
+)
 from data import get_all_stocks
 
 
 def _normalize_stock_code_key(value: object) -> str:
-    return str(value or "").strip().upper()
+    return normalize_price_cache_code(value)
 
 
 def _normalized_nonempty_stock_codes(values: Iterable[object]) -> list[str]:
@@ -182,10 +185,6 @@ class BatchPlan:
         return self.n_jobs <= 1 or self.backend_policy.is_serial
 
 
-def _parse_batch_cache_date(value: str) -> pd.Timestamp:
-    return pd.to_datetime(value, format="%Y%m%d", errors="raise").normalize()
-
-
 def _slice_batch_price_frame(
     cached_df: pd.DataFrame,
     *,
@@ -193,13 +192,12 @@ def _slice_batch_price_frame(
     start_date: str,
     end_date: str,
 ) -> pd.DataFrame:
-    if COL_TRADE_DATE not in cached_df.columns:
-        raise DataValidationError(f"{stock_code}: price_cache 缺少 trade_date 列。")
-    trade_dates = pd.to_datetime(cached_df[COL_TRADE_DATE], errors="raise").dt.normalize()
-    start_ts = _parse_batch_cache_date(start_date)
-    end_ts = _parse_batch_cache_date(end_date)
-    mask = (trade_dates >= start_ts) & (trade_dates <= end_ts)
-    return cached_df.loc[mask].reset_index(drop=True)
+    return slice_price_frame_by_date(
+        cached_df,
+        stock_code=stock_code,
+        start_date=start_date,
+        end_date=end_date,
+    )
 
 
 class MappingPriceFrameCacheAdapter:
@@ -355,7 +353,7 @@ def _available_price_cache_codes(price_cache: object | None) -> set[str] | None:
             return None
         if codes is None:
             return None
-        return set(_normalized_nonempty_stock_codes(codes))
+        return set(normalized_price_cache_codes(codes))
     if hasattr(price_cache, "signature"):
         try:
             entries = price_cache.signature()

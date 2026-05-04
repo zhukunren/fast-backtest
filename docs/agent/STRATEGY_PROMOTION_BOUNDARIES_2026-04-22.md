@@ -172,7 +172,17 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10 --json-out output/ag
 - 若默认目录中已有最近一次 offline smoke / topn_slice / regression 结构化产物，`promote` 当前会自动发现并把来源写回 `evidence_refs` / `auto_discovered_evidence_refs`
 - 若希望固定来源或覆盖自动发现结果，仍建议显式传入 `--evidence-ref`
 
-## 7. 何时需要更新本文件
+## 7. 生命周期治理补充（2026-05-04）
+
+本轮将策略生命周期治理固定为“目录职责 + evidence + 人工确认”三段式：
+
+- `strategies/generated/` 与 `web/strategy_library/` 都不能作为生产基线来源；前者是候选工作区，后者是 Web 展示/缓存空间。
+- 备份提交或清债提交默认排除临时生成策略，除非用户明确要求纳入某个具体策略文件。
+- promotion 证据必须能回连到结构化产物：至少包含 validation 或 smoke；涉及 TopN、排序、合并、执行语义时必须补 slice 或 curated regression 证据。
+- `validated` 只表示候选已通过最低门槛，不等于 `builtin`；进入 `builtin` 仍需要人工批准和必要文档同步。
+- 若自动发现到多个 smoke/slice/regression 产物且无法唯一判定，工具应报告歧义，调用方应显式传 `--evidence-ref`，不能静默选择。
+
+## 8. 何时需要更新本文件
 
 只要出现以下任一变化，本文件必须同步更新：
 
@@ -181,12 +191,12 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10 --json-out output/ag
 - promotion 审批规则变化
 - runtime 自动化工具开始支持新的晋级动作
 
-## 8. 当前状态
+## 9. 当前状态
 
-当前状态（2026-04-22）：
+当前状态（2026-05-04）：
 
 - 阶段：阶段 1 `Codex-native`
-- 本文件定位：R2 边界清单
+- 本文件定位：R2 边界清单 + 生命周期治理补充
 - 当前已下沉到：
   - `docs/agent/CLI_CONTRACT.md`
   - `docs/agent/MCP_CONTRACT.md`

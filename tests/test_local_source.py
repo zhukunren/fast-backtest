@@ -14,6 +14,7 @@ from data.local_source import (
     _build_local_read_usecols_folded,
     _clean_local_requested_columns,
     _dedupe_local_requested_columns,
+    _format_missing_local_price_message,
     _filter_local_trade_date_window,
     _local_price_path_candidates,
     _normalize_local_trade_date_order,
@@ -21,6 +22,7 @@ from data.local_source import (
     _read_local_daily,
     _resolve_local_price_path,
 )
+from core.exceptions import PriceDataError
 
 
 pytestmark = pytest.mark.unit
@@ -62,6 +64,34 @@ def test_resolve_local_price_path_falls_back_to_underscore_alias_when_needed(tmp
     path = _resolve_local_price_path(local_dir, "AAA.SZ")
 
     assert path == alias_path
+
+
+def test_missing_local_price_message_lists_candidate_paths(tmp_path: Path) -> None:
+    local_dir = tmp_path / "sample"
+
+    message = _format_missing_local_price_message(local_dir, "AAA.SZ")
+
+    assert "AAA.SZ" in message
+    assert str(local_dir / "prices" / "AAA.SZ.csv") in message
+    assert str(local_dir / "AAA_SZ.csv") in message
+
+
+def test_read_local_daily_missing_file_reports_candidates(tmp_path: Path) -> None:
+    local_dir = tmp_path / "sample"
+
+    with pytest.raises(PriceDataError) as exc_info:
+        _read_local_daily(
+            local_dir,
+            "AAA.SZ",
+            start_date=None,
+            end_date=None,
+            columns=["trade_date", "close"],
+        )
+
+    text = str(exc_info.value)
+    assert "candidates=" in text
+    assert "AAA.SZ.csv" in text
+    assert "AAA_SZ.csv" in text
 
 
 def test_clean_local_requested_columns_strips_and_filters_blank_entries() -> None:

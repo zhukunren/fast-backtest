@@ -1,22 +1,27 @@
 """用途:
 - 按预先整理好的分组运行回归测试，减少每次手写长串 `pytest` 命令的成本。
-- 当前支持 `unit`、`integration`、`e2e` 和 `all` 组合。
+- 当前支持 `unit`、`integration`、`e2e`、`all`，以及 debt/audit/perf/gate 守卫组。
 
 用法:
 - 跑全部 curated 回归：`python tools/run_curated_regression.py --group all`
-- 仅查看底层 pytest 命令：`python tools/run_curated_regression.py --group integration --dry-run`"""
+- 仅查看底层命令：`python tools/run_curated_regression.py --group integration --dry-run`
+- 跑债务守卫组：`python tools/run_curated_regression.py --group gate`"""
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUP_ORDER = ("unit", "integration", "e2e")
+SPECIAL_GROUP_ORDER = ("debt", "audit", "perf")
+SELECTABLE_GROUPS = (*GROUP_ORDER, "all", *SPECIAL_GROUP_ORDER, "gate")
 CURATED_GROUPS: dict[str, tuple[str, ...]] = {
     "unit": (
         "tests/test_ai_client_factory.py",
@@ -62,21 +67,101 @@ CURATED_GROUPS: dict[str, tuple[str, ...]] = {
         "tests/test_offline_smoke.py",
         "tests/test_e2e_smoke_single_mode.py",
     ),
+    "debt": (
+        "tests/test_documentation_contracts.py",
+        "tests/test_reset_registry.py",
+        "tests/test_runtime_reset.py",
+        "tests/test_runtime_cache_boundaries.py",
+        "tests/test_runtime_cache_diagnostics.py",
+        "tests/test_engine_batch_support.py",
+        "tests/test_batch_session_cache.py",
+        "tests/test_web_progress_state.py",
+        "tests/test_local_source.py",
+        "tests/test_trade_calendar_local.py",
+        "tests/test_mysql_support.py",
+    ),
 }
+
+
+@dataclass(frozen=True, slots=True)
+class CuratedCommand:
+    command: tuple[str, ...]
+    display_command: str
+    env: dict[str, str]
+    kind: str = "pytest"
 
 
 def _selected_groups(group: str) -> tuple[str, ...]:
     if group == "all":
         return GROUP_ORDER
+    if group == "gate":
+        return SPECIAL_GROUP_ORDER
     return (group,)
 
 
 def build_pytest_command(group: str) -> list[str]:
-    return [sys.executable, "-m", "pytest", *CURATED_GROUPS[group], "-m", group, "-q"]
+    marker = group if group in GROUP_ORDER else None
+    args = [sys.executable, "-m", "pytest", *CURATED_GROUPS[group]]
+    if marker:
+        args.extend(["-m", marker])
+    args.append("-q")
+    return args
+
+
+def _build_command(group: str) -> CuratedCommand:
+    if group == "perf":
+        command = (sys.executable, "tools/perf_smoke.py")
+        return CuratedCommand(
+            command=command,
+            display_command="python tools/perf_smoke.py",
+            env={},
+            kind="command",
+        )
+    if group == "audit":
+        command = (
+            sys.executable,
+            "tools/data_quality_audit.py",
+            "--target",
+            "offline-smoke",
+            "--sample-size",
+            "200",
+        )
+        return CuratedCommand(
+            command=command,
+            display_command="python tools/data_quality_audit.py --target offline-smoke --sample-size 200",
+            env={},
+            kind="command",
+        )
+    env: dict[str, str] = {}
+    command = tuple(build_pytest_command(group))
+    return CuratedCommand(
+        command=command,
+        display_command=format_pytest_command(group),
+        env=env,
+    )
+
+
+def _format_env_prefix(env: dict[str, str]) -> str:
+    if not env:
+        return ""
+    return " ".join(f"{key}={value}" for key, value in sorted(env.items(), key=lambda item: item[0].casefold())) + " "
+
+
+def format_curated_command(group: str) -> str:
+    spec = _build_command(group)
+    return f"{_format_env_prefix(spec.env)}{spec.display_command}"
+
+
+def build_group_command(group: str) -> list[str]:
+    return list(_build_command(group).command)
 
 
 def format_pytest_command(group: str) -> str:
-    args = ["python", "-m", "pytest", *CURATED_GROUPS[group], "-m", group, "-q"]
+    marker = group if group in GROUP_ORDER else None
+    args = ["python", "-m", "pytest", *CURATED_GROUPS[group]]
+    if marker:
+        args.extend(["-m", marker])
+    args.append("-q")
     return " ".join(args)
 
 
@@ -98,7 +183,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--group",
-        choices=(*GROUP_ORDER, "all"),
+        choices=SELECTABLE_GROUPS,
         default="all",
         help="要运行的回归分组。",
     )
@@ -128,11 +213,13 @@ def main() -> int:
 
     if args.dry_run:
         for name in groups:
-            print(format_pytest_command(name))
+            command_text = format_curated_command(name)
+            print(command_text)
             report["groups"].append(
                 {
                     "name": name,
-                    "command": format_pytest_command(name),
+                    "command": command_text,
+                    "env": _build_command(name).env,
                     "returncode": None,
                     "ok": None,
                     "dry_run": True,
@@ -145,12 +232,18 @@ def main() -> int:
         return 0
 
     for name in groups:
-        command = build_pytest_command(name)
-        completed = subprocess.run(command, cwd=str(ROOT), check=False)
+        spec = _build_command(name)
+        run_env = None
+        if spec.env:
+            run_env = os.environ.copy()
+            run_env.update(spec.env)
+        completed = subprocess.run(list(spec.command), cwd=str(ROOT), check=False, env=run_env)
         report["groups"].append(
             {
                 "name": name,
-                "command": format_pytest_command(name),
+                "command": format_curated_command(name),
+                "env": spec.env,
+                "kind": spec.kind,
                 "returncode": int(completed.returncode),
                 "ok": completed.returncode == 0,
                 "dry_run": False,

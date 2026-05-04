@@ -7,10 +7,14 @@ import pandas as pd
 
 from core.dataframe_schema import normalize_price_frame
 from core.exceptions import PriceDataError
+from core.price_frame_cache import (
+    is_price_frame_normalized,
+    mark_price_frame_normalized,
+    normalize_price_cache_code,
+    normalized_price_cache_codes,
+    slice_price_frame_by_date,
+)
 from core.runtime_cache import RuntimeCacheLike
-from core.schema import PRICE_NORMALIZED_ATTR
-
-_NORMALIZED_ATTR = PRICE_NORMALIZED_ATTR
 
 
 class PriceDataCache:
@@ -41,13 +45,14 @@ class PriceDataCache:
         self._mem_cache: Dict[str, pd.DataFrame] = {}
         self.cache_hits = 0
         self.cache_misses = 0
+        self.requires_thread_backend = True
+        self.worker_shared_proxy_enabled = False
 
     def _mark_normalized(self, df: pd.DataFrame) -> pd.DataFrame:
-        df.attrs[_NORMALIZED_ATTR] = True
-        return df
+        return mark_price_frame_normalized(df)
 
     def _is_normalized(self, df: pd.DataFrame) -> bool:
-        return bool(df.attrs.get(_NORMALIZED_ATTR, False))
+        return is_price_frame_normalized(df)
 
     def _normalize_if_needed(self, df: pd.DataFrame, *, code: str, source: str) -> pd.DataFrame:
         if self._is_normalized(df):
@@ -80,12 +85,22 @@ class PriceDataCache:
         if diagnostics is not None and hasattr(diagnostics, "record_normalized"):
             diagnostics.record_normalized()
 
+    def _get_mapping_frame(self, mapping: Dict[str, pd.DataFrame], code: str) -> Optional[pd.DataFrame]:
+        df = mapping.get(code)
+        if df is not None:
+            return df
+        folded = code.casefold()
+        for raw_code, value in mapping.items():
+            if str(raw_code).strip().casefold() == folded:
+                return value
+        return None
+
     def _get_from_runtime_cache(self, code: str) -> tuple[Optional[pd.DataFrame], str | None]:
         if self.frames is not None:
-            return self.frames.get(code), "frames"
+            return self._get_mapping_frame(self.frames, code), "frames"
         if not (self.use_runtime_cache and self.runtime_cache is not None):
             return None, None
-        return self.runtime_cache.prices.stock_data_dict.get(code), "runtime"
+        return self._get_mapping_frame(self.runtime_cache.prices.stock_data_dict, code), "runtime"
 
     def _put_to_runtime_cache(self, code: str, df: pd.DataFrame) -> None:
         if self.frames is not None:
@@ -102,8 +117,19 @@ class PriceDataCache:
         self._mem_cache[code] = df
         self._record_write("mem")
 
+    def __len__(self) -> int:
+        return len(self.available_codes())
+
+    def available_codes(self) -> set[str]:
+        codes: set[str] = set(self._mem_cache)
+        if self.frames is not None:
+            codes.update(str(code) for code in self.frames)
+        if self.use_runtime_cache and self.runtime_cache is not None:
+            codes.update(str(code) for code in self.runtime_cache.prices.stock_data_dict)
+        return set(normalized_price_cache_codes(codes))
+
     def get(self, code: str, *, allow_missing: Optional[bool] = None) -> Optional[pd.DataFrame]:
-        code = str(code).strip()
+        code = normalize_price_cache_code(code)
         allow_missing = self.allow_missing if allow_missing is None else bool(allow_missing)
 
         df, source = self._get_from_runtime_cache(code)
@@ -145,6 +171,25 @@ class PriceDataCache:
         else:
             self._put_to_mem(code, df)
         return df
+
+    def slice_df(
+        self,
+        stock_code: str,
+        start_date: str,
+        end_date: str,
+        *,
+        allow_missing: Optional[bool] = None,
+    ) -> Optional[pd.DataFrame]:
+        code = normalize_price_cache_code(stock_code)
+        df = self.get(code, allow_missing=allow_missing)
+        if df is None:
+            return None
+        return slice_price_frame_by_date(
+            df,
+            stock_code=code,
+            start_date=start_date,
+            end_date=end_date,
+        )
 
     def get_stats(self) -> dict:
         total = self.cache_hits + self.cache_misses

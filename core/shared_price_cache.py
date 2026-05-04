@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError, PriceDataError
+from core.price_frame_cache import normalize_price_cache_code, normalized_price_cache_codes
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +66,7 @@ class SharedPriceFrameCache:
         blocks: Mapping[str, SharedPriceBlockSpec],
         owner_handles: Mapping[str, SharedMemory] | None = None,
     ) -> None:
-        self._blocks = {str(k): v for k, v in blocks.items()}
+        self._blocks = {normalize_price_cache_code(k): v for k, v in blocks.items()}
         self._owner_handles = dict(owner_handles or {})
         self._attached: dict[str, SharedMemory] = {}
         self._arrays: dict[str, np.ndarray] = {}
@@ -76,7 +77,7 @@ class SharedPriceFrameCache:
         }
 
     def __setstate__(self, state: dict) -> None:
-        self._blocks = {str(k): v for k, v in state["blocks"].items()}
+        self._blocks = {normalize_price_cache_code(k): v for k, v in state["blocks"].items()}
         self._owner_handles = {}
         self._attached = {}
         self._arrays = {}
@@ -90,13 +91,16 @@ class SharedPriceFrameCache:
             for code, spec in sorted(self._blocks.items(), key=lambda item: str(item[0]).casefold())
         )
 
+    def available_codes(self) -> set[str]:
+        return set(normalized_price_cache_codes(self._blocks))
+
     @classmethod
     def from_frames(cls, frames: Mapping[str, pd.DataFrame]) -> SharedPriceFrameCache:
         blocks: dict[str, SharedPriceBlockSpec] = {}
         owner_handles: dict[str, SharedMemory] = {}
         try:
-            for raw_code in sorted(frames, key=str.casefold):
-                code = str(raw_code or "").strip()
+            for raw_code in sorted(frames, key=lambda value: str(value).casefold()):
+                code = normalize_price_cache_code(raw_code)
                 if not code:
                     continue
                 df = frames[raw_code]
@@ -150,7 +154,7 @@ class SharedPriceFrameCache:
 
         frames: dict[str, pd.DataFrame] = {}
         for raw_code in iterator:
-            code = str(raw_code or "").strip()
+            code = normalize_price_cache_code(raw_code)
             if not code or code in frames:
                 continue
             try:
@@ -167,7 +171,7 @@ class SharedPriceFrameCache:
         return cls.from_frames(frames)
 
     def _attach(self, stock_code: str) -> tuple[SharedMemory, np.ndarray, SharedPriceBlockSpec]:
-        code = str(stock_code).strip()
+        code = normalize_price_cache_code(stock_code)
         spec = self._blocks[code]
         shm = self._attached.get(code)
         arr = self._arrays.get(code)
@@ -181,7 +185,7 @@ class SharedPriceFrameCache:
         return shm, arr, spec
 
     def slice_df(self, stock_code: str, start_date: str, end_date: str) -> pd.DataFrame | None:
-        code = str(stock_code).strip()
+        code = normalize_price_cache_code(stock_code)
         spec = self._blocks.get(code)
         if spec is None:
             return None
@@ -211,7 +215,7 @@ class SharedPriceFrameCache:
         return pd.DataFrame(out)
 
     def columns_for(self, stock_code: str) -> list[str]:
-        code = str(stock_code).strip()
+        code = normalize_price_cache_code(stock_code)
         spec = self._blocks[code]
         dtype = np.dtype(list(spec.dtype_descr))
         cols = ["trade_date", "stock_code", "open", "high", "low", "close"]

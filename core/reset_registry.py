@@ -15,6 +15,7 @@ _DEFAULT_RESET_MODULES: tuple[str, ...] = (
     "core.market_timing",
     "core.trade_state_machine",
     "core.strategy_runtime",
+    "data.mysql_support",
 )
 
 

@@ -6,10 +6,30 @@ from __future__ import annotations
 import time
 import threading
 import copy
+from itertools import count
 from typing import Any, Mapping
 
 
-def empty_progress(*, current_key: str, include_error: bool = False) -> dict[str, Any]:
+_TASK_COUNTER = count(1)
+
+
+def _new_task_id() -> str:
+    return f"task-{int(time.time() * 1000)}-{next(_TASK_COUNTER)}"
+
+
+def _touch_progress(progress: dict[str, Any], *, finished: bool = False) -> None:
+    if "updated_at" in progress:
+        progress["updated_at"] = time.time()
+    if finished and "finished_at" in progress:
+        progress["finished_at"] = progress.get("updated_at") or time.time()
+
+
+def empty_progress(
+    *,
+    current_key: str,
+    include_error: bool = False,
+    include_task_metadata: bool = False,
+) -> dict[str, Any]:
     progress = {
         "running": False,
         "total": 0,
@@ -21,6 +41,10 @@ def empty_progress(*, current_key: str, include_error: bool = False) -> dict[str
     }
     if include_error:
         progress["error"] = ""
+    if include_task_metadata:
+        progress["task_id"] = ""
+        progress["updated_at"] = 0.0
+        progress["finished_at"] = 0.0
     return progress
 
 
@@ -29,11 +53,20 @@ def start_progress(
     total: int,
     current_key: str,
     include_error: bool = False,
+    include_task_metadata: bool = False,
+    task_id: str | None = None,
 ) -> dict[str, Any]:
-    progress = empty_progress(current_key=current_key, include_error=include_error)
+    progress = empty_progress(
+        current_key=current_key,
+        include_error=include_error,
+        include_task_metadata=include_task_metadata,
+    )
     progress["running"] = True
     progress["total"] = total
     progress["start_time"] = time.time()
+    if include_task_metadata:
+        progress["task_id"] = str(task_id or "").strip() or _new_task_id()
+        progress["updated_at"] = progress["start_time"]
     return progress
 
 
@@ -52,20 +85,36 @@ def finish_progress(progress: dict[str, Any], *, current_key: str) -> dict[str, 
     progress["running"] = False
     progress[current_key] = ""
     progress["elapsed_sec"] = round(time.time() - float(progress.get("start_time", 0.0) or 0.0), 1)
+    _touch_progress(progress, finished=True)
     return progress
 
 
 class ProgressState:
     """Own mutable background-run progress for one Web runner."""
 
-    def __init__(self, *, current_key: str, include_error: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        current_key: str,
+        include_error: bool = False,
+        include_task_metadata: bool = False,
+    ) -> None:
         self._current_key = current_key
         self._include_error = include_error
+        self._include_task_metadata = include_task_metadata
         self._lock = threading.Lock()
-        self._progress = empty_progress(current_key=current_key, include_error=include_error)
+        self._progress = empty_progress(
+            current_key=current_key,
+            include_error=include_error,
+            include_task_metadata=include_task_metadata,
+        )
 
     def empty(self) -> dict[str, Any]:
-        return empty_progress(current_key=self._current_key, include_error=self._include_error)
+        return empty_progress(
+            current_key=self._current_key,
+            include_error=self._include_error,
+            include_task_metadata=self._include_task_metadata,
+        )
 
     def snapshot(self, *, deep: bool = False) -> dict[str, Any]:
         with self._lock:
@@ -92,7 +141,7 @@ class ProgressState:
             if isinstance(results, list):
                 self._progress["results"] = list(results)
 
-    def start(self, *, total: int) -> bool:
+    def start(self, *, total: int, task_id: str | None = None) -> bool:
         with self._lock:
             if self._progress["running"]:
                 return False
@@ -100,18 +149,22 @@ class ProgressState:
                 total=total,
                 current_key=self._current_key,
                 include_error=self._include_error,
+                include_task_metadata=self._include_task_metadata,
+                task_id=task_id,
             )
             return True
 
     def set_current(self, current: str) -> None:
         with self._lock:
             self._progress[self._current_key] = current
+            _touch_progress(self._progress)
 
     def append_result(self, result: Any, *, deep: bool = False) -> None:
         with self._lock:
             item = copy.deepcopy(result) if deep else result
             self._progress["results"].append(item)
             self._progress["completed"] += 1
+            _touch_progress(self._progress)
 
     def finish(self, *, deep: bool = False) -> dict[str, Any]:
         with self._lock:

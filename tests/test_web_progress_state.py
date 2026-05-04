@@ -80,3 +80,21 @@ def test_progress_state_owns_start_append_finish_and_reset(monkeypatch) -> None:
     assert finished["elapsed_sec"] == 3.0
     assert state.snapshot(deep=True)["results"] == [{"name": "demo", "status": "completed"}]
     assert state.reset() == empty_progress(current_key="current")
+
+
+def test_progress_state_can_include_task_metadata(monkeypatch) -> None:
+    timeline = iter([100.0, 101.0, 102.0, 103.0, 104.0])
+    monkeypatch.setattr("web.progress_state.time.time", lambda: next(timeline))
+    state = ProgressState(current_key="current", include_task_metadata=True)
+
+    assert state.start(total=1, task_id="manual-task") is True
+    state.set_current("demo")
+    state.append_result({"name": "demo"})
+    finished = state.finish(deep=True)
+
+    assert finished["task_id"] == "manual-task"
+    assert finished["start_time"] == 100.0
+    assert finished["updated_at"] == 104.0
+    assert finished["finished_at"] == 104.0
+    assert finished["elapsed_sec"] == 3.0
+    assert state.reset()["task_id"] == ""

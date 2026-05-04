@@ -14,6 +14,7 @@ import pandas as pd
 from core.constants import COL_TRADE_DATE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO
 from core.exceptions import DataValidationError, PriceDataError
 from core.logging import log_info
+from core.price_frame_cache import slice_price_frame_by_date
 from data import compute_trade_date_offset, get_trade_days_cached, read_ohlcv_from_mysql
 
 
@@ -210,14 +211,12 @@ def _slice_mapping_price_cache_frame(
     start_time_read: str,
     end_time_read: str,
 ) -> pd.DataFrame:
-    if COL_TRADE_DATE not in cached_df.columns:
-        raise DataValidationError(f"{stock_code}: price_cache 缺少 trade_date 列。")
-
-    start_ts = _parse_trade_day_yyyymmdd(start_time_read)
-    end_ts = _parse_trade_day_yyyymmdd(end_time_read)
-    trade_dates = _coerce_runtime_trade_dates(cached_df[COL_TRADE_DATE])
-    mask = (trade_dates >= start_ts) & (trade_dates <= end_ts)
-    return cached_df.loc[mask].reset_index(drop=True)
+    return slice_price_frame_by_date(
+        cached_df,
+        stock_code=stock_code,
+        start_date=start_time_read,
+        end_date=end_time_read,
+    )
 
 
 def _read_cached_price_frame(

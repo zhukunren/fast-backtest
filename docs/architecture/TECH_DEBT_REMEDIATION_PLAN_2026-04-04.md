@@ -18,6 +18,14 @@
 - 对于其中“必须等待替换窗口”的大债，具体实施方式见 `docs/architecture/REPLACEMENT_WINDOW_IMPLEMENTATION_GUIDELINES_2026-04-07.md`。
 - 后续剩余更大债继续保留在计划里，但不再沿着 loader 继续扩职责，避免把静态校验、运行期行为与模板/验证流程重新耦合。
 
+2026-05-04 补充执行记录：
+
+- 固定回归入口新增 `gate` 组合，串起 debt-boundary tests、Pydantic audit smoke 与 perf smoke。
+- `tools/perf_smoke.py` 支持重复采样并用中位数比较，默认一次采样保持兼容。
+- 新增 `tools/data_quality_audit.py` 与 `tools/hotpath_smoke.py`，分别用于显式数据质量审计和无 DB 的核心局部热路径计时。
+- `data.mysql_support.clear_mysql_engine_cache` 已接入 runtime reset，MySQL engine cache 不再只能靠测试直接清字典。
+- `core/price_cache.py` 与 `core/shared_price_cache.py` 已共用 `core/price_frame_cache.py` 的代码规范化、日期切片和 normalized 标记 helper；两类缓存都暴露可诊断的 slice/available-codes 表面。
+
 ---
 
 ## 1. 本轮硬约束

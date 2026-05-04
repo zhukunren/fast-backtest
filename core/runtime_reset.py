@@ -9,6 +9,7 @@ _RUNTIME_RESET_CALLBACK_NAMES: tuple[str, ...] = (
     "core.market_timing.clear_timing_cache",
     "core.trade_state_machine.reset_state_machine_cache",
     "core.trade_state_machine.reset_t1_stats",
+    "data.mysql_support.clear_mysql_engine_cache",
 )
 
 

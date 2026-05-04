@@ -94,6 +94,22 @@ def test_get_mysql_engine_uses_conservative_single_connection_pool_and_url_cache
     assert mysql_support._MYSQL_ENGINE_CACHE == {"mysql://primary/stock_data": first}
 
 
+def test_clear_mysql_engine_cache_optionally_disposes_cached_engines() -> None:
+    disposed: list[str] = []
+
+    class _Engine:
+        def dispose(self) -> None:
+            disposed.append("called")
+
+    mysql_support._MYSQL_ENGINE_CACHE["mysql://primary/stock_data"] = _Engine()
+
+    removed = mysql_support.clear_mysql_engine_cache(dispose=True)
+
+    assert removed == 1
+    assert disposed == ["called"]
+    assert mysql_support._MYSQL_ENGINE_CACHE == {}
+
+
 def test_get_mysql_engine_falls_back_to_file_cfg_after_access_denied(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,

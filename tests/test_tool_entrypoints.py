@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tools.data_quality_audit as data_quality_audit
 import tools.evaluate_factor as evaluate_factor
 import tools.run_curated_regression as run_curated_regression
 import tools.validate_strategy as validate_strategy
@@ -171,7 +172,8 @@ def test_run_curated_regression_runs_selected_groups_in_order(monkeypatch) -> No
         lambda: SimpleNamespace(group="all", dry_run=False, json_out=None),
     )
 
-    def _fake_run(command, cwd, check):
+    def _fake_run(command, cwd, check, env=None):
+        assert env is None
         seen.append((list(command), cwd))
         assert check is False
         return _Completed()
@@ -190,6 +192,52 @@ def test_run_curated_regression_runs_selected_groups_in_order(monkeypatch) -> No
     assert all(cwd == str(ROOT) for _, cwd in seen)
 
 
+def test_run_curated_regression_gate_dry_run_prints_debt_audit_perf_commands(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        run_curated_regression,
+        "parse_args",
+        lambda: SimpleNamespace(group="gate", dry_run=True, json_out=None),
+    )
+
+    rc = run_curated_regression.main()
+
+    assert rc == 0
+    lines = [line.strip() for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert lines == [
+        run_curated_regression.format_curated_command("debt"),
+        run_curated_regression.format_curated_command("audit"),
+        run_curated_regression.format_curated_command("perf"),
+    ]
+    assert "tools/data_quality_audit.py" in lines[1]
+
+
+def test_run_curated_regression_runs_audit_as_data_quality_command(monkeypatch) -> None:
+    seen: list[tuple[list[str], dict[str, str] | None]] = []
+
+    class _Completed:
+        returncode = 0
+
+    monkeypatch.setattr(
+        run_curated_regression,
+        "parse_args",
+        lambda: SimpleNamespace(group="audit", dry_run=False, json_out=None),
+    )
+
+    def _fake_run(command, cwd, check, env=None):
+        assert cwd == str(ROOT)
+        assert check is False
+        seen.append((list(command), env))
+        return _Completed()
+
+    monkeypatch.setattr(run_curated_regression.subprocess, "run", _fake_run)
+
+    rc = run_curated_regression.main()
+
+    assert rc == 0
+    assert seen[0][0] == run_curated_regression.build_group_command("audit")
+    assert seen[0][1] is None
+
+
 def test_run_curated_regression_writes_json_report(monkeypatch, tmp_path) -> None:
     json_out = tmp_path / "curated_regression.json"
     seen: list[tuple[list[str], str]] = []
@@ -203,7 +251,8 @@ def test_run_curated_regression_writes_json_report(monkeypatch, tmp_path) -> Non
         lambda: SimpleNamespace(group="integration", dry_run=False, json_out=str(json_out)),
     )
 
-    def _fake_run(command, cwd, check):
+    def _fake_run(command, cwd, check, env=None):
+        assert env is None
         seen.append((list(command), cwd))
         assert check is False
         return _Completed()
@@ -219,3 +268,40 @@ def test_run_curated_regression_writes_json_report(monkeypatch, tmp_path) -> Non
     assert payload["groups"][0]["name"] == "integration"
     assert payload["groups"][0]["ok"] is True
     assert seen[0][0] == run_curated_regression.build_pytest_command("integration")
+
+
+def test_data_quality_audit_main_sets_validation_env_and_writes_report(monkeypatch, tmp_path) -> None:
+    json_out = tmp_path / "audit.json"
+    seen: dict[str, object] = {}
+
+    class _Completed:
+        returncode = 0
+
+    def _fake_run(command, cwd, env, check):
+        seen["command"] = list(command)
+        seen["cwd"] = cwd
+        seen["env"] = dict(env)
+        assert check is False
+        return _Completed()
+
+    monkeypatch.setattr(data_quality_audit.subprocess, "run", _fake_run)
+
+    rc = data_quality_audit.main(
+        [
+            "--target",
+            "local-source",
+            "--sample-size",
+            "50",
+            "--json-out",
+            str(json_out),
+        ]
+    )
+
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert rc == 0
+    assert seen["command"] == data_quality_audit.build_audit_command(target="local-source")
+    assert seen["cwd"] == str(ROOT)
+    assert seen["env"]["PYDANTIC_VALIDATE"] == "1"
+    assert seen["env"]["PYDANTIC_VALIDATE_SAMPLE"] == "50"
+    assert payload["ok"] is True
+    assert payload["target"] == "local-source"
