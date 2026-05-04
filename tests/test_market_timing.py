@@ -15,6 +15,8 @@ from backtest.signal.board_cache import (
     _build_board_time_cache_key,
     _build_board_time_series,
     clear_board_time_cache,
+    create_board_time_cache,
+    get_board_time_cache_size,
     get_board_time_series_cached,
 )
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
@@ -24,6 +26,8 @@ from core.market_timing import (
     align_timing_signal,
     apply_timing_filter,
     clear_timing_cache,
+    create_index_timing_cache,
+    get_timing_cache_size,
 )
 
 
@@ -441,3 +445,32 @@ def test_get_board_time_series_cached_separates_backtest_windows(monkeypatch: py
     get_board_time_series_cached(build_board_time_ok, "BK001")
 
     assert seen_board_codes == ["BK001", "BK001"]
+
+
+def test_index_and_board_cache_can_be_isolated_per_call() -> None:
+    timing_cache = create_index_timing_cache()
+    board_cache = create_board_time_cache()
+
+    def build_time_ok(_stock_code: str) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
+                "time_ok": [True],
+            }
+        )
+
+    def build_board_time_ok(_board_code: str) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                COL_TRADE_DATE: pd.to_datetime(["2024-01-02"]),
+                "board_time_ok": [True],
+            }
+        )
+
+    _resolve_cached_timing_index_frame(build_time_ok, "AAA.SZ", cache=timing_cache)
+    get_board_time_series_cached(build_board_time_ok, "BK001", cache=board_cache)
+
+    assert get_timing_cache_size(cache=timing_cache) == 1
+    assert get_board_time_cache_size(cache=board_cache) == 1
+    assert get_timing_cache_size() == 0
+    assert get_board_time_cache_size() == 0

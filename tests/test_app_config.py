@@ -76,12 +76,12 @@ def test_load_sections_passes_backtest_to_tushare(monkeypatch, tmp_path: Path) -
 
 def test_get_config_caches_until_reload(monkeypatch) -> None:
     values = iter(["cfg-a", "cfg-b"])
-    monkeypatch.setattr(app_config, "_CONFIG_CACHE", None)
+    cache = app_config.create_config_cache()
     monkeypatch.setattr(app_config, "load_config", lambda: next(values))
 
-    first = app_config.get_config()
-    second = app_config.get_config()
-    third = app_config.get_config(reload=True)
+    first = app_config.get_config(cache=cache)
+    second = app_config.get_config(cache=cache)
+    third = app_config.get_config(reload=True, cache=cache)
 
     assert first == "cfg-a"
     assert second == "cfg-a"
@@ -89,19 +89,53 @@ def test_get_config_caches_until_reload(monkeypatch) -> None:
 
 
 def test_get_config_requires_reload_to_observe_env_change(monkeypatch) -> None:
-    monkeypatch.setattr(app_config, "_CONFIG_CACHE", None)
+    cache = app_config.create_config_cache()
     monkeypatch.setattr(app_config, "load_config", lambda: {"fast_pipeline": os.environ.get("FAST_PIPELINE", "")})
 
     monkeypatch.setenv("FAST_PIPELINE", "0")
-    first = app_config.get_config()
+    first = app_config.get_config(cache=cache)
 
     monkeypatch.setenv("FAST_PIPELINE", "1")
-    second = app_config.get_config()
-    third = app_config.get_config(reload=True)
+    second = app_config.get_config(cache=cache)
+    third = app_config.get_config(reload=True, cache=cache)
 
     assert first == {"fast_pipeline": "0"}
     assert second == {"fast_pipeline": "0"}
     assert third == {"fast_pipeline": "1"}
+
+
+def test_clear_config_cache_forces_next_load(monkeypatch) -> None:
+    values = iter(["cfg-a", "cfg-b"])
+    cache = app_config.create_config_cache()
+    monkeypatch.setattr(app_config, "load_config", lambda: next(values))
+
+    try:
+        first = app_config.get_config(cache=cache)
+        app_config.clear_config_cache(cache=cache)
+        second = app_config.get_config(cache=cache)
+    finally:
+        app_config.clear_config_cache(cache=cache)
+
+    assert first == "cfg-a"
+    assert second == "cfg-b"
+
+
+def test_config_cache_scope_restores_previous_cache_value() -> None:
+    cache = app_config.create_config_cache()
+    cache.replace("outer")
+
+    with app_config.config_cache_scope("inner", cache=cache):
+        assert app_config.get_config(cache=cache) == "inner"
+
+    assert app_config.get_config(cache=cache) == "outer"
+
+
+def test_replace_config_cache_returns_previous_value() -> None:
+    cache = app_config.create_config_cache()
+
+    assert app_config.replace_config_cache("first", cache=cache) is None
+    assert app_config.replace_config_cache("second", cache=cache) == "first"
+    assert app_config.get_config(cache=cache) == "second"
 
 
 def test_load_config_prefers_config_local_ini_over_config_ini(monkeypatch, tmp_path: Path) -> None:
@@ -113,7 +147,7 @@ def test_load_config_prefers_config_local_ini_over_config_ini(monkeypatch, tmp_p
     (config_dir / "config.local.ini").write_text("[run]\nfast_pipeline = 1\n", encoding="utf-8")
 
     monkeypatch.delenv("FAST_PIPELINE", raising=False)
-    monkeypatch.setattr(app_config, "_CONFIG_CACHE", None)
+    app_config.clear_config_cache()
     monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
 
     cfg = app_config.get_config(reload=True)
@@ -130,7 +164,7 @@ def test_load_config_prefers_env_over_config_local_ini(monkeypatch, tmp_path: Pa
     (config_dir / "config.local.ini").write_text("[run]\nfast_pipeline = 1\n", encoding="utf-8")
 
     monkeypatch.setenv("FAST_PIPELINE", "0")
-    monkeypatch.setattr(app_config, "_CONFIG_CACHE", None)
+    app_config.clear_config_cache()
     monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
 
     cfg = app_config.get_config(reload=True)

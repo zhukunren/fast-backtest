@@ -7,8 +7,11 @@
 from __future__ import annotations
 
 import configparser
+from contextlib import contextmanager
 from pathlib import Path
 import threading
+from collections.abc import Callable
+from collections.abc import Iterator
 from typing import Optional
 
 from core.exceptions import ConfigurationError
@@ -31,8 +34,40 @@ from .sections import (
     build_tushare,
 )
 
-_CONFIG_CACHE: Optional[AppConfig] = None
-_CONFIG_LOCK = threading.RLock()
+class ConfigCache:
+    """Own one cached AppConfig snapshot."""
+
+    def __init__(self) -> None:
+        self._cache: Optional[AppConfig] = None
+        self._lock = threading.RLock()
+
+    def get(self, loader: Callable[[], AppConfig], *, reload: bool = False) -> AppConfig:
+        with self._lock:
+            if reload or self._cache is None:
+                self._cache = loader()
+            return self._cache
+
+    def clear(self) -> None:
+        with self._lock:
+            self._cache = None
+
+    def peek(self) -> Optional[AppConfig]:
+        with self._lock:
+            return self._cache
+
+    def replace(self, config: Optional[AppConfig]) -> Optional[AppConfig]:
+        with self._lock:
+            previous = self._cache
+            self._cache = config
+            return previous
+
+
+_CONFIG_CACHE_STATE = ConfigCache()
+
+
+def create_config_cache() -> ConfigCache:
+    """Create an isolated config cache for tests or explicit embedding."""
+    return ConfigCache()
 
 
 def _resolve_config_roots() -> tuple[Path, Path]:
@@ -102,16 +137,40 @@ def load_config() -> AppConfig:
         raise ConfigurationError(f"load_config 失败: {exc}") from exc
 
 
-def get_config(*, reload: bool = False) -> AppConfig:
+def get_config(*, reload: bool = False, cache: ConfigCache | None = None) -> AppConfig:
     """
-    Return the process-global config snapshot.
+    Return a cached config snapshot.
 
     Environment or file changes made after the first call are not observed
     until `reload=True` is requested. This keeps ordinary call sites cheap and
     makes cache refresh an explicit boundary.
     """
-    global _CONFIG_CACHE
-    with _CONFIG_LOCK:
-        if reload or _CONFIG_CACHE is None:
-            _CONFIG_CACHE = load_config()
-        return _CONFIG_CACHE
+    cache_state = _CONFIG_CACHE_STATE if cache is None else cache
+    return cache_state.get(load_config, reload=reload)
+
+
+def clear_config_cache(*, cache: ConfigCache | None = None) -> None:
+    """Clear a config snapshot cache for tests or explicit reload boundaries."""
+    cache_state = _CONFIG_CACHE_STATE if cache is None else cache
+    cache_state.clear()
+
+
+def replace_config_cache(
+    config: Optional[AppConfig],
+    *,
+    cache: ConfigCache | None = None,
+) -> Optional[AppConfig]:
+    """Replace a config cache snapshot and return the previous value."""
+    cache_state = _CONFIG_CACHE_STATE if cache is None else cache
+    return cache_state.replace(config)
+
+
+@contextmanager
+def config_cache_scope(config: AppConfig, *, cache: ConfigCache | None = None) -> Iterator[None]:
+    """Temporarily expose a config object through a config cache."""
+    cache_state = _CONFIG_CACHE_STATE if cache is None else cache
+    previous = cache_state.replace(config)
+    try:
+        yield
+    finally:
+        cache_state.replace(previous)

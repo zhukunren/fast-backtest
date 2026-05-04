@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+from collections.abc import Callable as AbcCallable
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Optional, Set, Tuple
@@ -12,7 +13,37 @@ from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.reset_registry import register_reset_callback
 from core.timing_flags import coerce_timing_flag_series as _coerce_timing_flag_series
 
-_INDEX_TIMING_CACHE: dict[tuple[object, str, str, str, int], pd.DataFrame] = {}
+class IndexTimingCache:
+    """Own cached index timing frames for one runtime scope."""
+
+    def __init__(self) -> None:
+        self._cache: dict[tuple[object, str, str, str, int], pd.DataFrame] = {}
+
+    def get_or_build(
+        self,
+        build_time_ok: AbcCallable[[str], pd.DataFrame],
+        stock_code: str,
+    ) -> pd.DataFrame:
+        cache_key = _build_timing_cache_key(build_time_ok, stock_code)
+        cached = self._cache.get(cache_key)
+        if cached is None:
+            cached = _normalize_timing_frame(build_time_ok(stock_code))
+            self._cache[cache_key] = cached
+        return _normalize_timing_frame(cached.copy())
+
+    def clear(self) -> None:
+        self._cache.clear()
+
+    def size(self) -> int:
+        return len(self._cache)
+
+
+_INDEX_TIMING_CACHE_STATE = IndexTimingCache()
+
+
+def create_index_timing_cache() -> IndexTimingCache:
+    """Create an isolated index-timing cache for tests or explicit embedding."""
+    return IndexTimingCache()
 
 
 def _normalize_timing_frame(index_df: pd.DataFrame) -> pd.DataFrame:
@@ -55,14 +86,21 @@ def _load_read_daily_from_mysql():
     return reader
 
 
-def clear_timing_cache() -> None:
+def clear_timing_cache(*, cache: IndexTimingCache | None = None) -> None:
     """Clear per-process timing cache between runs."""
-    _INDEX_TIMING_CACHE.clear()
+    cache_state = _INDEX_TIMING_CACHE_STATE if cache is None else cache
+    cache_state.clear()
+
+
+def get_timing_cache_size(*, cache: IndexTimingCache | None = None) -> int:
+    cache_state = _INDEX_TIMING_CACHE_STATE if cache is None else cache
+    return cache_state.size()
 
 
 register_reset_callback(
     "core.market_timing.clear_timing_cache",
     clear_timing_cache,
+    default=True,
 )
 
 
@@ -125,13 +163,11 @@ def _should_apply_timing_in_trade_func() -> bool:
 def _resolve_cached_timing_index_frame(
     build_time_ok: Callable[[str], pd.DataFrame],
     stock_code: str,
+    *,
+    cache: IndexTimingCache | None = None,
 ) -> pd.DataFrame:
-    cache_key = _build_timing_cache_key(build_time_ok, stock_code)
-    cached = _INDEX_TIMING_CACHE.get(cache_key)
-    if cached is None:
-        cached = _normalize_timing_frame(build_time_ok(stock_code))
-        _INDEX_TIMING_CACHE[cache_key] = cached
-    return _normalize_timing_frame(cached.copy())
+    cache_state = _INDEX_TIMING_CACHE_STATE if cache is None else cache
+    return cache_state.get_or_build(build_time_ok, stock_code)
 
 
 @lru_cache(maxsize=1)
@@ -201,6 +237,7 @@ def apply_timing_filter(
     build_time_ok: Callable[[str], pd.DataFrame] | None = None,
     use_index_timing: bool = False,
     apply_filter: Optional[bool] = None,
+    timing_cache: IndexTimingCache | None = None,
 ) -> pd.Series:
     """
     Align timing signal and optionally apply it immediately.
@@ -221,7 +258,7 @@ def apply_timing_filter(
             if len(codes) == 1:
                 stock_code = codes[0]
 
-        index_df = _resolve_cached_timing_index_frame(build_time_ok, stock_code)
+        index_df = _resolve_cached_timing_index_frame(build_time_ok, stock_code, cache=timing_cache)
 
         idx_series = pd.Series(
             index_df["time_ok"].to_numpy(dtype=bool),
@@ -264,12 +301,15 @@ def read_index_cached(
 
 
 __all__ = [
+    "IndexTimingCache",
     "_should_apply_timing_in_trade_func",
     "align_timing_signal",
     "apply_timing_filter",
     "clear_timing_cache",
+    "create_index_timing_cache",
     "get_all_board_codes",
     "get_board_members",
+    "get_timing_cache_size",
     "read_board_index_cached",
     "read_index_cached",
 ]

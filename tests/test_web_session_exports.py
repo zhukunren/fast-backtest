@@ -23,10 +23,7 @@ pytestmark = pytest.mark.integration
 
 
 def _snapshot_backtest_progress() -> dict:
-    with backtest_runner._lock:
-        snapshot = dict(backtest_runner._progress)
-        snapshot["results"] = list(backtest_runner._progress["results"])
-        return snapshot
+    return backtest_runner.get_progress()
 
 
 def test_library_run_single_exports_web_run_on_success(tmp_path, monkeypatch):
@@ -186,8 +183,7 @@ def test_start_backtest_rejects_concurrent_requests(monkeypatch) -> None:
         }
 
     monkeypatch.setattr(backtest_runner, "_run_single_strategy", fake_run_single_strategy)
-    with backtest_runner._lock:
-        backtest_runner._progress = backtest_runner._empty_progress()
+    backtest_runner.reset_progress_state()
 
     barrier = threading.Barrier(3)
     results: list[bool] = []
@@ -211,28 +207,51 @@ def test_start_backtest_rejects_concurrent_requests(monkeypatch) -> None:
         deadline = time.time() + 2
         while backtest_runner.is_running() and time.time() < deadline:
             time.sleep(0.01)
-        with backtest_runner._lock:
-            backtest_runner._progress = original_progress
+        backtest_runner._progress_state.replace(original_progress)
 
 
 def test_backtest_runner_get_progress_returns_detached_results_snapshot() -> None:
     original_progress = _snapshot_backtest_progress()
     try:
-        with backtest_runner._lock:
-            backtest_runner._progress = backtest_runner._empty_progress()
-            backtest_runner._progress["results"].append({"module": "strategies.builtin.demo", "status": "completed"})
+        progress = backtest_runner._empty_progress()
+        progress["results"].append({"module": "strategies.builtin.demo", "status": "completed"})
+        backtest_runner._progress_state.replace(progress)
 
         snapshot = backtest_runner.get_progress()
         snapshot["results"].append({"module": "other", "status": "failed"})
         snapshot["results"][0]["status"] = "mutated"
 
-        with backtest_runner._lock:
-            assert backtest_runner._progress["results"] == [
-                {"module": "strategies.builtin.demo", "status": "completed"}
-            ]
+        assert backtest_runner.get_progress()["results"] == [
+            {"module": "strategies.builtin.demo", "status": "completed"}
+        ]
     finally:
-        with backtest_runner._lock:
-            backtest_runner._progress = original_progress
+        backtest_runner._progress_state.replace(original_progress)
+
+
+def test_backtest_runner_reset_progress_state_clears_progress() -> None:
+    original_progress = _snapshot_backtest_progress()
+    try:
+        progress = backtest_runner._empty_progress()
+        progress.update(
+            {
+                "running": True,
+                "total": 1,
+                "completed": 1,
+                "current_module": "strategies.builtin.demo",
+                "results": [{"module": "strategies.builtin.demo"}],
+                "error": "boom",
+            }
+        )
+        backtest_runner._progress_state.replace(progress)
+
+        snapshot = backtest_runner.reset_progress_state()
+        snapshot["results"].append({"module": "mutated"})
+
+        assert backtest_runner.get_progress() == backtest_runner._empty_progress()
+        assert snapshot["running"] is False
+        assert snapshot["results"] == [{"module": "mutated"}]
+    finally:
+        backtest_runner._progress_state.replace(original_progress)
 
 
 def test_start_backtest_resets_progress_when_worker_thread_fails_to_start(monkeypatch) -> None:
@@ -247,8 +266,6 @@ def test_start_backtest_resets_progress_when_worker_thread_fails_to_start(monkey
         with pytest.raises(RuntimeError, match="thread start failed"):
             backtest_runner.start_backtest(["strategies.builtin.demo"])
 
-        with backtest_runner._lock:
-            assert backtest_runner._progress == backtest_runner._empty_progress()
+        assert backtest_runner.get_progress() == backtest_runner._empty_progress()
     finally:
-        with backtest_runner._lock:
-            backtest_runner._progress = original_progress
+        backtest_runner._progress_state.replace(original_progress)

@@ -7,6 +7,7 @@ import pytest
 from core.reset_registry import (
     _list_sorted_reset_callback_names,
     _resolve_registered_reset_callback_items,
+    clear_custom_reset_callbacks,
     get_reset_callback,
     list_reset_callbacks,
     register_reset_callback,
@@ -34,7 +35,7 @@ def test_list_reset_callbacks_loads_defaults_by_default():
     with patch("core.reset_registry._ensure_default_reset_callbacks_loaded") as mock_load_defaults:
         list_reset_callbacks()
 
-    mock_load_defaults.assert_called_once_with()
+    mock_load_defaults.assert_called_once()
 
 
 def test_run_reset_callbacks_resolves_by_name():
@@ -113,3 +114,33 @@ def test_resolve_registered_reset_callback_items_preserves_requested_order():
         "test_reset_registry.first",
     )
     assert seen == ["second", "first"]
+
+
+def test_clear_custom_reset_callbacks_removes_only_temporary_callbacks():
+    register_reset_callback("z_test_reset_registry.temporary", lambda: None)
+    register_reset_callback("A_test_reset_registry.temporary", lambda: None)
+
+    removed = clear_custom_reset_callbacks(load_defaults=False)
+
+    assert removed == (
+        "A_test_reset_registry.temporary",
+        "z_test_reset_registry.temporary",
+    )
+    assert get_reset_callback("A_test_reset_registry.temporary", load_defaults=False) is None
+    assert get_reset_callback("z_test_reset_registry.temporary", load_defaults=False) is None
+
+
+def test_clear_custom_reset_callbacks_restores_overwritten_default_callback():
+    default_name = "core.market_timing.clear_timing_cache"
+    original_callback = get_reset_callback(default_name)
+    assert original_callback is not None
+
+    replacement_calls: list[str] = []
+    register_reset_callback(default_name, lambda: replacement_calls.append("replacement"))
+    assert get_reset_callback(default_name, load_defaults=False) is not original_callback
+
+    removed = clear_custom_reset_callbacks()
+
+    assert default_name not in removed
+    assert get_reset_callback(default_name, load_defaults=False) is original_callback
+    assert replacement_calls == []

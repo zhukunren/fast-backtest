@@ -11,24 +11,56 @@ from core.exceptions import StrategyError
 from core.strategy_protocol import StrategyLike, TradeFunction
 from core.reset_registry import register_reset_callback
 
-_LOADED_STRATEGY_CACHE: dict[str, StrategyLike] = {}
-_LOADED_STRATEGY_LOCK = RLock()
+class LoadedStrategyCache:
+    """Own cached strategy instances for one runtime scope."""
 
+    def __init__(self) -> None:
+        self._cache: dict[str, StrategyLike] = {}
+        self._lock = RLock()
 
-def clear_loaded_strategy_cache(*, module_name: str | None = None) -> None:
-    """Clear cached loaded strategy instances used by worker processes."""
-    with _LOADED_STRATEGY_LOCK:
-        if module_name is None:
-            _LOADED_STRATEGY_CACHE.clear()
-            return
+    def clear(self, *, module_name: str | None = None) -> None:
+        with self._lock:
+            if module_name is None:
+                self._cache.clear()
+                return
+            key = str(module_name or "").strip()
+            if key:
+                self._cache.pop(key, None)
+
+    def load(self, module_name: str) -> StrategyLike:
         key = str(module_name or "").strip()
-        if key:
-            _LOADED_STRATEGY_CACHE.pop(key, None)
+        if not key:
+            raise StrategyError("strategy module 不能为空。")
+        with self._lock:
+            strategy = self._cache.get(key)
+            if strategy is None:
+                strategy = _load_strategy_via_loader(key)
+                self._cache[key] = strategy
+            return strategy
+
+
+_STRATEGY_CACHE = LoadedStrategyCache()
+
+
+def create_loaded_strategy_cache() -> LoadedStrategyCache:
+    """Create an isolated loaded-strategy cache for tests or worker embedding."""
+    return LoadedStrategyCache()
+
+
+def clear_loaded_strategy_cache(
+    *,
+    module_name: str | None = None,
+    cache: LoadedStrategyCache | None = None,
+) -> None:
+    """Clear cached loaded strategy instances used by worker processes."""
+    target = _STRATEGY_CACHE if cache is None else cache
+    target.clear(module_name=module_name)
 
 
 register_reset_callback(
     "core.strategy_runtime.clear_loaded_strategy_cache",
     clear_loaded_strategy_cache,
+    default=True,
 )
 
 
@@ -45,16 +77,9 @@ def _load_strategy_via_loader(module_name: str) -> StrategyLike:
     return cast(StrategyLike, loader(module_name))
 
 
-def load_strategy_cached(module_name: str) -> StrategyLike:
-    key = str(module_name or "").strip()
-    if not key:
-        raise StrategyError("strategy module 不能为空。")
-    with _LOADED_STRATEGY_LOCK:
-        strategy = _LOADED_STRATEGY_CACHE.get(key)
-        if strategy is None:
-            strategy = _load_strategy_via_loader(key)
-            _LOADED_STRATEGY_CACHE[key] = strategy
-        return strategy
+def load_strategy_cached(module_name: str, *, cache: LoadedStrategyCache | None = None) -> StrategyLike:
+    target = _STRATEGY_CACHE if cache is None else cache
+    return target.load(module_name)
 
 
 def resolve_strategy(
@@ -101,7 +126,9 @@ def resolve_trade_callable(
 
 
 __all__ = [
+    "LoadedStrategyCache",
     "clear_loaded_strategy_cache",
+    "create_loaded_strategy_cache",
     "load_strategy_cached",
     "resolve_strategy",
     "resolve_trade_callable",

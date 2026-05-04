@@ -23,13 +23,12 @@ def _build_dates(n: int) -> np.ndarray:
 
 
 def test_apply_trade_state_machine_skips_jit_loader_when_jit_disabled(monkeypatch) -> None:
-    trade_state_machine.reset_state_machine_cache()
-    monkeypatch.setattr(trade_state_machine, "_USE_JIT_CACHED", False)
+    runtime = trade_state_machine.create_trade_state_runtime()
 
     def _unexpected_jit_loader():
         raise AssertionError("jit loader should not run when state_machine_jit is disabled")
 
-    monkeypatch.setattr(trade_state_machine, "_get_state_machine_jit", _unexpected_jit_loader)
+    monkeypatch.setattr(runtime, "get_state_machine_jit", _unexpected_jit_loader)
 
     buy_trade, sell_trade = apply_trade_state_machine(
         np.asarray([True, False, False], dtype=bool),
@@ -37,6 +36,7 @@ def test_apply_trade_state_machine_skips_jit_loader_when_jit_disabled(monkeypatc
         trade_dates=_build_dates(3),
         print_on_shift=False,
         shift_t1_sell=False,
+        runtime=runtime,
     )
 
     assert buy_trade.tolist() == [True, False, False]

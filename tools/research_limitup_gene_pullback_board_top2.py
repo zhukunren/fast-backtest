@@ -152,7 +152,7 @@ def build_cfg():
         ),
         joblib=replace(cfg.joblib, n_jobs=1),
     )
-    app_config_module._CONFIG_CACHE = cfg
+    app_config_module.replace_config_cache(cfg)
     return cfg
 
 

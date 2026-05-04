@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from web.progress_state import empty_progress, finish_progress, snapshot_progress, start_progress
+from web.progress_state import ProgressState, empty_progress, finish_progress, snapshot_progress, start_progress
 
 
 pytestmark = pytest.mark.unit
@@ -59,3 +59,24 @@ def test_snapshot_progress_detaches_results_container_and_result_dicts() -> None
     snapshot["results"][0]["status"] = "mutated"
 
     assert progress["results"] == [{"name": "demo", "status": "completed"}]
+
+
+def test_progress_state_owns_start_append_finish_and_reset(monkeypatch) -> None:
+    timeline = iter([20.0, 23.0])
+    monkeypatch.setattr("web.progress_state.time.time", lambda: next(timeline))
+    state = ProgressState(current_key="current")
+
+    assert state.start(total=2) is True
+    assert state.start(total=2) is False
+    state.set_current("demo")
+    state.append_result({"name": "demo", "status": "completed"})
+
+    finished = state.finish(deep=True)
+    finished["results"].append({"name": "mutated"})
+
+    assert finished["running"] is False
+    assert finished["current"] == ""
+    assert finished["completed"] == 1
+    assert finished["elapsed_sec"] == 3.0
+    assert state.snapshot(deep=True)["results"] == [{"name": "demo", "status": "completed"}]
+    assert state.reset() == empty_progress(current_key="current")

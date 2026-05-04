@@ -48,6 +48,7 @@ from web.exporter import (
     build_trades_payload,
 )
 from web.log_service import log_event
+from web.progress_state import ProgressState
 from web.run_config import build_library_run_overrides
 from web.run_result_payloads import apply_duration, build_library_run_result
 
@@ -167,35 +168,24 @@ _BENCHMARK_SOURCE_CODES: tuple[str, ...] = (
 # 进度跟踪
 # ---------------------------------------------------------------------------
 
-_lock = threading.Lock()
+_progress_state = ProgressState(current_key="current")
 
 
 def _empty_progress() -> dict[str, Any]:
-    return {
-        "running": False,
-        "total": 0,
-        "completed": 0,
-        "current": "",
-        "results": [],
-        "elapsed_sec": 0.0,
-        "start_time": 0.0,
-    }
-
-
-_progress: dict[str, Any] = _empty_progress()
+    return _progress_state.empty()
 
 
 def get_progress() -> dict[str, Any]:
-    with _lock:
-        snapshot = copy.deepcopy(_progress)
-        if snapshot["running"]:
-            snapshot["elapsed_sec"] = round(time.time() - snapshot["start_time"], 1)
-        return snapshot
+    return _progress_state.snapshot(deep=True)
 
 
 def is_running() -> bool:
-    with _lock:
-        return _progress["running"]
+    return _progress_state.is_running()
+
+
+def reset_progress_state() -> dict[str, Any]:
+    """Reset library backtest progress state and return the empty snapshot."""
+    return _progress_state.reset(deep=True)
 
 
 # ---------------------------------------------------------------------------
@@ -2173,7 +2163,6 @@ def start_library_backtest(
     date_overrides: dict[str, dict[str, Any]] | None = None,
 ) -> bool:
     """在后台线程中顺序回测策略库中的策略。"""
-    global _progress
     entries = list_library()
     available_names = {str(e.get("name") or "") for e in entries}
     if names is None:
@@ -2184,18 +2173,8 @@ def start_library_backtest(
     if not names:
         return False
 
-    with _lock:
-        if _progress["running"]:
-            return False
-        _progress = {
-            "running": True,
-            "total": len(names),
-            "completed": 0,
-            "current": "",
-            "results": [],
-            "elapsed_sec": 0.0,
-            "start_time": time.time(),
-        }
+    if not _progress_state.start(total=len(names)):
+        return False
     log_event(
         "INFO",
         "backtest_batch",
@@ -2205,11 +2184,9 @@ def start_library_backtest(
     )
 
     def _worker():
-        global _progress
         try:
             for name in names:
-                with _lock:
-                    _progress["current"] = name
+                _progress_state.set_current(name)
 
                 try:
                     per_strategy_dates = None
@@ -2232,17 +2209,12 @@ def start_library_backtest(
                         exception_type=type(e).__name__,
                     )
 
-                with _lock:
-                    _progress["results"].append(copy.deepcopy(res))
-                    _progress["completed"] += 1
+                _progress_state.append_result(res, deep=True)
         finally:
-            with _lock:
-                _progress["running"] = False
-                _progress["current"] = ""
-                _progress["elapsed_sec"] = round(time.time() - _progress["start_time"], 1)
-                completed = _progress["completed"]
-                elapsed_sec = _progress["elapsed_sec"]
-                results = copy.deepcopy(_progress["results"])
+            progress = _progress_state.finish(deep=True)
+            completed = progress["completed"]
+            elapsed_sec = progress["elapsed_sec"]
+            results = progress["results"]
             failed_count = sum(
                 1
                 for item in results
@@ -2262,8 +2234,7 @@ def start_library_backtest(
     try:
         thread.start()
     except Exception:
-        with _lock:
-            _progress = _empty_progress()
+        _progress_state.reset(deep=True)
         raise
     return True
 

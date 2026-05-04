@@ -25,20 +25,47 @@ from core.normalizers import normalize_direction_series
 from ..constraints import is_limit_locked, is_no_trade_day, max_trade_qty
 from ..costs import apply_slippage, cost_from_config, get_tc, is_cost_enabled
 
-_NET_VALUE_JIT_WARNED = False
-_NET_VALUE_CLOSE_JIT_RESOLVED = False
-_calc_position_returns_close_jit = None
+class NetValueRuntime:
+    """Own net-value JIT warning and compiled-function state for one runtime scope."""
+
+    def __init__(self) -> None:
+        self.jit_warned = False
+        self.close_jit_resolved = False
+        self.calc_position_returns_close_jit = None
+
+    def reset_jit_warning(self) -> None:
+        self.jit_warned = False
+
+    def warn_once(self, message: str) -> None:
+        if not self.jit_warned:
+            log_warn(message)
+            self.jit_warned = True
+
+    def get_close_return_jit(self):
+        if self.close_jit_resolved:
+            return self.calc_position_returns_close_jit
+        self.close_jit_resolved = True
+        self.calc_position_returns_close_jit = _compile_close_return_jit()
+        return self.calc_position_returns_close_jit
+
+
+_NET_VALUE_RUNTIME = NetValueRuntime()
+
+
+def create_net_value_runtime() -> NetValueRuntime:
+    """Create an isolated net-value runtime for tests or explicit embedding."""
+    return NetValueRuntime()
 
 
 def reset_net_value_jit_warning() -> None:
     """重置 JIT 告警标记（用于多次运行的全局状态隔离）。"""
-    global _NET_VALUE_JIT_WARNED
-    _NET_VALUE_JIT_WARNED = False
+    _NET_VALUE_RUNTIME.reset_jit_warning()
 
 
 register_reset_callback(
     "backtest.netvalue.positions.reset_net_value_jit_warning",
     reset_net_value_jit_warning,
+    default=True,
 )
 
 
@@ -47,18 +74,10 @@ def _use_net_value_jit(cfg=None) -> bool:
     return bool(getattr(performance, "net_value_jit", False))
 
 
-def _get_close_return_jit():
-    global _NET_VALUE_CLOSE_JIT_RESOLVED
-    global _calc_position_returns_close_jit
-
-    if _NET_VALUE_CLOSE_JIT_RESOLVED:
-        return _calc_position_returns_close_jit
-    _NET_VALUE_CLOSE_JIT_RESOLVED = True
-
+def _compile_close_return_jit():
     try:
         from numba import njit
     except Exception:
-        _calc_position_returns_close_jit = None
         return None
 
     @njit(cache=True)
@@ -132,8 +151,12 @@ def _get_close_return_jit():
 
         return positions, buy_price, sell_price, daily_return, trade_return, net_value
 
-    _calc_position_returns_close_jit = _compiled_close_returns
-    return _calc_position_returns_close_jit
+    return _compiled_close_returns
+
+
+def _get_close_return_jit(*, runtime: NetValueRuntime | None = None):
+    state_runtime = _NET_VALUE_RUNTIME if runtime is None else runtime
+    return state_runtime.get_close_return_jit()
 
 
 def _stable_net_value(daily_returns: pd.Series | np.ndarray) -> np.ndarray:
@@ -1544,11 +1567,12 @@ def add_position_and_returns_close_jit(
     *,
     allow_intraday: bool = False,
     shift_t1_sell: bool = False,
+    runtime: NetValueRuntime | None = None,
 ) -> pd.DataFrame:
     """
     add_position_and_returns_close 的 numba 版本（需要 numba）。
     """
-    calc_position_returns_close_jit = _get_close_return_jit()
+    calc_position_returns_close_jit = _get_close_return_jit(runtime=runtime)
     if calc_position_returns_close_jit is None:
         raise ConfigurationError("numba not available")
 
@@ -1587,11 +1611,12 @@ def add_position_and_returns_close_auto(
     *,
     execution_policy=None,
     cfg=None,
+    runtime: NetValueRuntime | None = None,
 ) -> pd.DataFrame:
     """
     根据配置选择 numba / 纯 Python 版本。
     """
-    global _NET_VALUE_JIT_WARNED
+    state_runtime = _NET_VALUE_RUNTIME if runtime is None else runtime
     if cfg is None:
         raise ConfigurationError("add_position_and_returns_close_auto 需要显式传入 cfg。")
     use_jit = _use_net_value_jit(cfg)
@@ -1626,15 +1651,12 @@ def add_position_and_returns_close_auto(
                 df,
                 allow_intraday=allow_intraday,
                 shift_t1_sell=bool(getattr(policy, "shift_t1_sell", False)),
+                runtime=state_runtime,
             )
         except Exception as e:
-            if not _NET_VALUE_JIT_WARNED:
-                log_warn(f"add_position_and_returns_close_jit 失败，已回退到纯 Python：{e}")
-                _NET_VALUE_JIT_WARNED = True
+            state_runtime.warn_once(f"add_position_and_returns_close_jit 失败，已回退到纯 Python：{e}")
     elif use_jit and buy_timing != "next_open":
-        if not _NET_VALUE_JIT_WARNED:
-            log_warn("NET_VALUE_JIT=1 但 buy_timing=signal_close 尚未提供 JIT 版本，已回退到纯 Python。")
-            _NET_VALUE_JIT_WARNED = True
+        state_runtime.warn_once("NET_VALUE_JIT=1 但 buy_timing=signal_close 尚未提供 JIT 版本，已回退到纯 Python。")
     if out is None:
         out = add_position_and_returns_close(
             df,
@@ -1731,9 +1753,11 @@ def add_position_and_returns_close(
 
 
 __all__ = [
+    "NetValueRuntime",
     "add_position_and_returns",
     "add_position_and_returns_cash",
     "add_position_and_returns_close",
     "add_position_and_returns_close_auto",
     "add_position_and_returns_close_jit",
+    "create_net_value_runtime",
 ]

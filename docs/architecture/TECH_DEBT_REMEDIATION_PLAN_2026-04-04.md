@@ -123,28 +123,25 @@
 
 ## 3.1 全局状态与缓存管理
 
-- `config/app_config.py`：`partial`
-  - `_CONFIG_CACHE` 仍是全局单例，确实有全局状态面。
-  - 但当前已有 `_CONFIG_LOCK`，所以“线程不安全”表述不准确。
-  - 后续动作：只补使用约束与测试，不重做配置框架。
+- `config/app_config.py`：`resolved-2026-05-04`
+  - 原 `_CONFIG_CACHE` / `_CONFIG_LOCK` 裸全局已收口为 `ConfigCache`，并提供 `create_config_cache()` / `config_cache_scope()` / `clear_config_cache()`。
+  - 兼容入口 `get_config()` 保持不变，测试与嵌入场景可使用独立 cache 或临时 scope。
 
-- `core/reset_registry.py`：`confirmed`
-  - `_RESET_CALLBACKS` / `_DEFAULTS_LOADED` / `_RESET_LOCK` 都是模块级状态。
-  - 当前定位是兼容/测试 fallback，问题不在“存在全局状态”，而在“需要继续守住使用边界”。
-  - 后续动作：继续限制为 fallback，不扩用途。
+- `core/reset_registry.py`：`resolved-2026-05-04`
+  - 原 `_RESET_CALLBACKS` / `_DEFAULTS_LOADED` / `_RESET_LOCK` 裸全局已收口为 `ResetRegistry`。
+  - built-in reset callback 继续通过 `default=True` 注册；测试临时 callback 可清理，默认 callback 被覆盖后可恢复。
 
-- `backtest/signal/board_cache.py`：`confirmed`
-  - `_BOARD_TIME_CACHE` 是模块级缓存。
-  - 已接到 reset registry，但仍需继续防跨测试污染。
+- `backtest/signal/board_cache.py`：`resolved-2026-05-04`
+  - 原 `_BOARD_TIME_CACHE` 裸 dict 已收口为 `BoardTimeCache`，并提供 `create_board_time_cache()` / `get_board_time_cache_size()` / `clear_board_time_cache()`。
+  - 默认 cache 仍接入 reset registry，且调用方可显式传入独立 cache。
 
-- `core/market_timing.py`：`confirmed`
-  - `_INDEX_TIMING_CACHE` 是模块级缓存。
-  - 当前已比旧版本更规范，但全局缓存事实仍在。
+- `core/market_timing.py`：`resolved-2026-05-04`
+  - 原 `_INDEX_TIMING_CACHE` 裸 dict 已收口为 `IndexTimingCache`，并提供 `create_index_timing_cache()` / `get_timing_cache_size()` / `clear_timing_cache()`。
+  - `apply_timing_filter()` 支持传入独立 timing cache，默认 cache 仍接入 reset registry。
 
-- `web/library.py`：`partial`
-  - 真实存在的是模块级 `_progress` + `_lock` 进程内状态。
-  - 当前有锁，竞态风险比原描述小；但它仍然是全局可变状态面。
-  - 后续动作：保持现状，优先加边界说明/测试，不急着换成更重的状态容器。
+- `web/library.py` / `web/backtest_runner.py`：`resolved-2026-05-04`
+  - 原 `_progress` + `_lock` 裸全局已收口为 `web.progress_state.ProgressState`。
+  - 后台线程启动、进度快照、完成态和异常回滚都通过 state object 方法完成；测试不再直接写模块级 progress dict。
 
 ## 3.2 并发与多进程问题
 
@@ -1053,3 +1050,36 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 ```
 
 - 具体命令与结果以 `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` 的 `Batch BM` / `Batch BN` / `Batch BO` / `Batch BP` / `Batch BQ` / `Batch BR` / `Batch BS` / `Batch BT` / `Batch BU` / `Batch BV` / `Batch BW` / `Batch BX` / `Batch BY` / `Batch BZ` / `Batch CA` / `Batch CB` / `Batch CC` / `Batch CD` / `Batch CE` / `Batch CF` / `Batch CG` / `Batch CH` / `Batch CI` / `Batch CJ` / `Batch CK` / `Batch CL` / `Batch CM` / `Batch CN` / `Batch CO` / `Batch CP` / `Batch CQ` / `Batch CR` / `Batch CS` / `Batch CT` / `Batch CU` / `Batch CV` / `Batch CW` / `Batch CX` / `Batch CY` / `Batch CZ` / `Batch DA` / `Batch DB` / `Batch DC` / `Batch DD` / `Batch DE` / `Batch DF` / `Batch DG` / `Batch DH` / `Batch DI` / `Batch DJ` / `Batch DK` / `Batch DL` / `Batch DM` / `Batch DN` / `Batch DO` / `Batch DP` / `Batch DQ` / `Batch DR` / `Batch DS` / `Batch DT` / `Batch DU` / `Batch DV` / `Batch DW` / `Batch DX` / `Batch DY` / `Batch DZ` / `Batch EA` / `Batch EB` / `Batch EC` / `Batch ED` / `Batch EE` / `Batch EF` / `Batch EG` / `Batch EH` / `Batch EI` / `Batch EJ` / `Batch EK` / `Batch EL` / `Batch EM` / `Batch EN` / `Batch EO` / `Batch EP` / `Batch EQ` / `Batch ER` / `Batch ES` / `Batch ET` / `Batch EU` / `Batch EV` / `Batch EW` / `Batch EX` / `Batch EY` / `Batch EZ` / `Batch FA` / `Batch FB` / `Batch FC` / `Batch FD` / `Batch FE` / `Batch FG` / `Batch FH` / `Batch FI` / `Batch FJ` / `Batch FK` / `Batch FL` / `Batch FM` / `Batch FN` / `Batch FO` / `Batch FP` / `Batch FQ` / `Batch FR` / `Batch FS` / `Batch FT` / `Batch FU` 记录为准。
+
+## 12. 全局状态显式化治理状态（2026-05-04）
+
+### 12.1 决策
+
+本轮接受较大改造，但仍不新增 manager / container / 后台清理机制。处理口径从“给裸全局补 reset/clear”升级为“把必要的可变状态放进显式 state object，保留兼容函数入口，并允许测试/嵌入场景创建独立 state”。
+
+### 12.2 已完成
+
+- `config/app_config.py`：`ConfigCache` 承载配置快照与锁；`get_config()` 兼容默认入口，同时支持传入独立 cache；`config_cache_scope()` 替代工具脚本直接改 `_CONFIG_CACHE`。
+- `core/reset_registry.py`：`ResetRegistry` 承载 callback/default-callback/default-loaded 状态；原函数入口继续委托默认 registry。
+- `backtest/signal/board_cache.py` / `core/market_timing.py`：`BoardTimeCache` / `IndexTimingCache` 替代裸 dict，并支持显式传入独立 cache。
+- `core/strategy_runtime.py`：`LoadedStrategyCache` 替代裸策略实例 dict。
+- `core/trade_state_machine.py`：`TradeStateRuntime` 承载 T+1 统计、JIT 解析与 JIT 开关缓存。
+- `backtest/netvalue/positions.py`：`NetValueRuntime` 承载净值 JIT warning 与 close-return JIT 解析状态。
+- `web/progress_state.py`：`ProgressState` 承载 Web 后台进度状态；`web/library.py` / `web/backtest_runner.py` 不再维护 `_progress + _lock`。
+- 已补/迁移守卫：`tests/test_app_config.py`、`tests/test_reset_registry.py`、`tests/test_runtime_reset.py`、`tests/test_market_timing.py`、`tests/test_state_machine.py`、`tests/test_returns_calculator.py`、`web/tests/test_library_regressions.py`、`tests/test_web_session_exports.py`、`tests/test_web_progress_state.py`、`tests/test_batch_session_cache.py`。
+
+### 12.3 明确不做
+
+- 不把 config cache、timing cache、board cache、Web progress state 合并进一个全局状态管理器。
+- 不在热路径自动调用 reset / clear。
+- 不引入常驻后台清理线程。
+- 不把测试 helper 改造成跨模块 fixture 框架；继续按触达点使用显式 API。
+
+### 12.4 验证要求
+
+```powershell
+python -m pytest tests/test_app_config.py tests/test_reset_registry.py tests/test_runtime_reset.py web/tests/test_library_regressions.py tests/test_web_session_exports.py tests/test_web_progress_state.py -q
+python -m pytest tests/test_engine_batch_support.py tests/test_batch_session_cache.py -q
+python -m pytest tests/test_documentation_contracts.py -q
+python tests/test_offline_smoke.py
+```

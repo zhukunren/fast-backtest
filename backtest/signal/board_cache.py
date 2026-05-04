@@ -4,6 +4,7 @@ Signal processing shared helpers.
 from __future__ import annotations
 
 import importlib
+from collections.abc import Callable
 
 import pandas as pd
 
@@ -13,7 +14,35 @@ from core.timing_flags import coerce_timing_flag_series
 
 from core.constants import COL_TRADE_DATE
 
-_BOARD_TIME_CACHE: dict[tuple[int, str, str, str, int], pd.Series] = {}
+class BoardTimeCache:
+    """Own cached board timing series for one runtime scope."""
+
+    def __init__(self) -> None:
+        self._cache: dict[tuple[int, str, str, str, int], pd.Series] = {}
+
+    def get_or_build(self, build_board_time_ok: Callable[[str], pd.DataFrame], board_code: str) -> pd.Series:
+        key = _build_board_time_cache_key(build_board_time_ok, board_code)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+
+        out = _build_board_time_series(build_board_time_ok(board_code), board_code=board_code)
+        self._cache[key] = out
+        return out
+
+    def clear(self) -> None:
+        self._cache.clear()
+
+    def size(self) -> int:
+        return len(self._cache)
+
+
+_BOARD_TIME_CACHE_STATE = BoardTimeCache()
+
+
+def create_board_time_cache() -> BoardTimeCache:
+    """Create an isolated board-time cache for tests or explicit embedding."""
+    return BoardTimeCache()
 
 
 def _load_get_config():
@@ -58,7 +87,12 @@ def _build_board_time_series(board_df: pd.DataFrame, *, board_code: str) -> pd.S
     return out[~out.index.duplicated(keep="last")]
 
 
-def get_board_time_series_cached(build_board_time_ok, board_code: str) -> pd.Series:
+def get_board_time_series_cached(
+    build_board_time_ok,
+    board_code: str,
+    *,
+    cache: BoardTimeCache | None = None,
+) -> pd.Series:
     """
     Cache board timing series by (callable identity, board code).
 
@@ -66,27 +100,31 @@ def get_board_time_series_cached(build_board_time_ok, board_code: str) -> pd.Ser
     only `board_code`, so different strategies can reuse their own board timing
     results without accidentally sharing precomputed frames across strategies.
     """
-    key = _build_board_time_cache_key(build_board_time_ok, board_code)
-    cached = _BOARD_TIME_CACHE.get(key)
-    if cached is not None:
-        return cached
-
-    out = _build_board_time_series(build_board_time_ok(board_code), board_code=board_code)
-    _BOARD_TIME_CACHE[key] = out
-    return out
+    cache_state = _BOARD_TIME_CACHE_STATE if cache is None else cache
+    return cache_state.get_or_build(build_board_time_ok, board_code)
 
 
-def clear_board_time_cache() -> None:
-    _BOARD_TIME_CACHE.clear()
+def clear_board_time_cache(*, cache: BoardTimeCache | None = None) -> None:
+    cache_state = _BOARD_TIME_CACHE_STATE if cache is None else cache
+    cache_state.clear()
+
+
+def get_board_time_cache_size(*, cache: BoardTimeCache | None = None) -> int:
+    cache_state = _BOARD_TIME_CACHE_STATE if cache is None else cache
+    return cache_state.size()
 
 
 register_reset_callback(
     "backtest.signal.board_cache.clear_board_time_cache",
     clear_board_time_cache,
+    default=True,
 )
 
 
 __all__ = [
+    "BoardTimeCache",
     "clear_board_time_cache",
+    "create_board_time_cache",
+    "get_board_time_cache_size",
     "get_board_time_series_cached",
 ]

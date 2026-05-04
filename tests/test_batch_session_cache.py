@@ -1760,7 +1760,7 @@ def test_run_one_syncs_config_cache_with_per_run_cfg(tmp_path):
     )
     out_root = tmp_path / "alpha"
     out_root.mkdir(parents=True, exist_ok=True)
-    original_cache = app_config_module._CONFIG_CACHE
+    original_cache = app_config_module._CONFIG_CACHE_STATE.peek()
     seen: dict[str, object] = {}
 
     def _fake_run(*args, **kwargs):
@@ -1793,7 +1793,7 @@ def test_run_one_syncs_config_cache_with_per_run_cfg(tmp_path):
     assert seen["cached_module"] == "strategies.generated.alpha"
     assert seen["cfg_data_root"] == out_root
     assert seen["cached_data_root"] == out_root
-    assert app_config_module._CONFIG_CACHE is original_cache
+    assert app_config_module._CONFIG_CACHE_STATE.peek() is original_cache
 
 
 def test_run_one_keeps_run_meta_when_cleanup_output_disabled(tmp_path):

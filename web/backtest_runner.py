@@ -14,7 +14,7 @@ from typing import Any
 from config import get_config
 
 from .execution import execute_web_backtest
-from .progress_state import empty_progress, finish_progress, snapshot_progress, start_progress
+from .progress_state import ProgressState
 from .run_config import build_batch_run_overrides
 from .run_result_payloads import apply_duration, build_batch_strategy_result
 
@@ -24,21 +24,23 @@ if str(_project_root) not in sys.path:
 
 
 def _empty_progress() -> dict[str, Any]:
-    return empty_progress(current_key="current_module", include_error=True)
+    return _progress_state.empty()
 
 
-_progress: dict[str, Any] = _empty_progress()
-_lock = threading.Lock()
+_progress_state = ProgressState(current_key="current_module", include_error=True)
 
 
 def get_progress() -> dict[str, Any]:
-    with _lock:
-        return snapshot_progress(_progress)
+    return _progress_state.snapshot()
 
 
 def is_running() -> bool:
-    with _lock:
-        return bool(_progress["running"])
+    return _progress_state.is_running()
+
+
+def reset_progress_state() -> dict[str, Any]:
+    """Reset dashboard batch progress state and return the empty snapshot."""
+    return _progress_state.reset()
 
 
 def discover_strategies() -> list[dict[str, str]]:
@@ -125,7 +127,6 @@ def start_backtest(modules: list[str] | None = None) -> bool:
     Start a batch backtest in a background thread.
     Returns False if already running.
     """
-    global _progress
     if modules is None:
         all_strats = discover_strategies()
         modules = [s["module"] for s in all_strats]
@@ -133,36 +134,28 @@ def start_backtest(modules: list[str] | None = None) -> bool:
     if not modules:
         return False
 
-    with _lock:
-        if _progress["running"]:
-            return False
-        _progress = start_progress(total=len(modules), current_key="current_module", include_error=True)
+    if not _progress_state.start(total=len(modules)):
+        return False
 
     def _worker():
-        global _progress
         output_root = _project_root / "output"
         try:
             for module in modules:
-                with _lock:
-                    _progress["current_module"] = module
+                _progress_state.set_current(module)
 
                 try:
                     res = _run_single_strategy(module, output_root)
                 except Exception as e:
                     res = build_batch_strategy_result(module, error=str(e))
 
-                with _lock:
-                    _progress["results"].append(res)
-                    _progress["completed"] += 1
+                _progress_state.append_result(res)
         finally:
-            with _lock:
-                finish_progress(_progress, current_key="current_module")
+            _progress_state.finish()
 
     thread = threading.Thread(target=_worker, daemon=True)
     try:
         thread.start()
     except Exception:
-        with _lock:
-            _progress = _empty_progress()
+        _progress_state.reset()
         raise
     return True

@@ -60,15 +60,15 @@ def test_runtime_reset_clears_loaded_strategy_cache():
 def test_runtime_reset_always_clears_board_and_timing_caches() -> None:
     _seed_timing_and_board_caches()
 
-    assert len(market_timing._INDEX_TIMING_CACHE) == 1
-    assert len(board_cache._BOARD_TIME_CACHE) == 1
+    assert market_timing.get_timing_cache_size() == 1
+    assert board_cache.get_board_time_cache_size() == 1
 
     executed = reset_runtime_state()
 
     assert "core.market_timing.clear_timing_cache" in executed
     assert "backtest.signal.board_cache.clear_board_time_cache" in executed
-    assert market_timing._INDEX_TIMING_CACHE == {}
-    assert board_cache._BOARD_TIME_CACHE == {}
+    assert market_timing.get_timing_cache_size() == 0
+    assert board_cache.get_board_time_cache_size() == 0
 
 
 def test_runtime_reset_can_keep_strategy_module_cache_while_clearing_other_runtime_state() -> None:
@@ -91,8 +91,8 @@ def test_runtime_reset_can_keep_strategy_module_cache_while_clearing_other_runti
     assert "backtest.signal.board_cache.clear_board_time_cache" in executed
     assert "strategy.reset_runtime_state" in executed
     assert strategy_reset_calls == ["called"]
-    assert market_timing._INDEX_TIMING_CACHE == {}
-    assert board_cache._BOARD_TIME_CACHE == {}
+    assert market_timing.get_timing_cache_size() == 0
+    assert board_cache.get_board_time_cache_size() == 0
     assert second is first
 
 

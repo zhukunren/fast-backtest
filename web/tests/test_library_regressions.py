@@ -30,10 +30,7 @@ from web.tools import check_strategy_library_health as health_tool
 
 
 def _snapshot_progress() -> dict:
-    with library._lock:
-        snapshot = dict(library._progress)
-        snapshot["results"] = list(library._progress["results"])
-        return snapshot
+    return library.get_progress()
 
 
 def test_sort_library_entries_treats_zero_return_as_real_value():
@@ -1098,8 +1095,8 @@ def test_resolve_module_file_rejects_path_traversal_and_private_parts(tmp_path, 
 def test_get_progress_returns_isolated_snapshot():
     original_progress = _snapshot_progress()
     try:
-        with library._lock:
-            library._progress = {
+        library._progress_state.replace(
+            {
                 "running": False,
                 "total": 1,
                 "completed": 0,
@@ -1108,17 +1105,43 @@ def test_get_progress_returns_isolated_snapshot():
                 "elapsed_sec": 0.0,
                 "start_time": 123.0,
             }
+        )
 
         snapshot = library.get_progress()
 
-        with library._lock:
-            library._progress["results"][0]["detail"]["codes"].append("BBB.SZ")
-            library._progress["results"].append({"name": "later"})
+        live = library._progress_state.snapshot(deep=True)
+        live["results"][0]["detail"]["codes"].append("BBB.SZ")
+        live["results"].append({"name": "later"})
+        library._progress_state.replace(live)
 
         assert snapshot["results"] == [{"name": "demo", "detail": {"codes": ["AAA.SZ"]}}]
     finally:
-        with library._lock:
-            library._progress = original_progress
+        library._progress_state.replace(original_progress)
+
+
+def test_reset_progress_state_clears_library_progress():
+    original_progress = _snapshot_progress()
+    try:
+        library._progress_state.replace(
+            {
+                "running": True,
+                "total": 1,
+                "completed": 1,
+                "current": "demo",
+                "results": [{"name": "demo"}],
+                "elapsed_sec": 0.0,
+                "start_time": 123.0,
+            }
+        )
+
+        snapshot = library.reset_progress_state()
+        snapshot["results"].append({"name": "mutated"})
+
+        assert library.get_progress() == library._empty_progress()
+        assert snapshot["running"] is False
+        assert snapshot["results"] == [{"name": "mutated"}]
+    finally:
+        library._progress_state.replace(original_progress)
 
 
 def test_write_json_atomic_replaces_target_and_cleans_temp_files(tmp_path):
@@ -1181,8 +1204,7 @@ def test_start_library_backtest_rejects_concurrent_requests(monkeypatch):
 
     monkeypatch.setattr(library, "_run_single", fake_run_single)
     monkeypatch.setattr(library, "list_library", lambda: [{"name": "demo"}])
-    with library._lock:
-        library._progress = library._empty_progress()
+    library.reset_progress_state()
 
     barrier = threading.Barrier(3)
     results: list[bool] = []
@@ -1206,20 +1228,17 @@ def test_start_library_backtest_rejects_concurrent_requests(monkeypatch):
         deadline = time.time() + 2
         while library.is_running() and time.time() < deadline:
             time.sleep(0.01)
-        with library._lock:
-            library._progress = original_progress
+        library._progress_state.replace(original_progress)
 
 
 def test_backtest_run_rejects_non_string_strategy_names():
     original_progress = _snapshot_progress()
-    with library._lock:
-        library._progress = library._empty_progress()
+    library.reset_progress_state()
     try:
         with app.test_client() as client:
             response = client.post("/api/backtest/run", json={"names": [123]})
     finally:
-        with library._lock:
-            library._progress = original_progress
+        library._progress_state.replace(original_progress)
 
     assert response.status_code == 400
     assert response.get_json()["error"] == "invalid name: 123"
@@ -2005,8 +2024,7 @@ def test_start_library_backtest_passes_per_strategy_date_overrides(monkeypatch):
 
     monkeypatch.setattr(library, "_run_single", fake_run_single)
     monkeypatch.setattr(library, "list_library", lambda: [{"name": "demo"}])
-    with library._lock:
-        library._progress = library._empty_progress()
+    library.reset_progress_state()
 
     try:
         started = library.start_library_backtest(
@@ -2025,8 +2043,7 @@ def test_start_library_backtest_passes_per_strategy_date_overrides(monkeypatch):
         deadline = time.time() + 2
         while library.is_running() and time.time() < deadline:
             time.sleep(0.01)
-        with library._lock:
-            library._progress = original_progress
+        library._progress_state.replace(original_progress)
 
 
 def test_codex_focus_medium_frontier_ge2_is_registered_in_web_library():

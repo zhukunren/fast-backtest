@@ -2,7 +2,15 @@
 配置管理模块
 """
 from . import models as _models
-from .app_config import get_config, load_config
+from .app_config import (
+    ConfigCache,
+    clear_config_cache,
+    config_cache_scope,
+    create_config_cache,
+    get_config,
+    load_config,
+    replace_config_cache,
+)
 from .models import (
     AppConfig,
     AIConfig,
@@ -27,6 +35,11 @@ _MODEL_EXPORTS = tuple(_models.__all__)
 __all__ = [
     "get_config",
     "load_config",
+    "ConfigCache",
+    "clear_config_cache",
+    "config_cache_scope",
+    "create_config_cache",
+    "replace_config_cache",
     "apply_config_overrides",
     *_MODEL_EXPORTS,
 ]

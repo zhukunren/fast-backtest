@@ -8,7 +8,7 @@
 - `docs/architecture/SLOT_BROKER_IMPLEMENTATION_PLAN_2026-04-16.md`（`slot_broker` 新模式实施方案：保留槽位资金语义并补券商账单产物，现已扩展到 Web risk-order 视图、真实策略验收记录，以及审查后回修的仓位上限 / 账单排序口径）
 - `docs/architecture/WEB_DAILY_HOLDINGS_REVIEW_PLAN_2026-04-17.md`（Web 每日持仓回看实施方案：先接入策略库详情页，再扩充字段，补齐 broker 与通用导出口径，并追加历史表 + CSV/Excel 导出交互、券商式日级账户摘要、成本价 / 浮动盈亏 / 已实现盈亏口径、当日成交调仓摘要与股票/槽位汇总视图，以及后续“只读新版 payload + 初始焦点日优先定位到最近非空持仓日”的收口修正、无效缓存提示、导出链路回修、缩放股数回填、有效股数 / 原始股数拆分与风控缩放标签、最近一轮摘要去重与策略库缓存安全加固，以及最新一轮普通/专业模式降认知负担改造）
 - `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`（当前生效的可维护性保留/延期执行计划）
-- `docs/architecture/TECH_DEBT_REMEDIATION_PLAN_2026-04-04.md`（2026-04-04 技术债审计 + 细化执行方案；2026-05-03 非 V2 / 非 AI 复审后，测试 env/sample 清理降级为 helper 使用规则，并补 `_codex_run/` scratch ignore 边界；2026-05-04 批量 runner 已接入 policy/runtime/price-cache-adapter 收口并保留 `auto` / `serial` / `loky` / `threading`）
+- `docs/architecture/TECH_DEBT_REMEDIATION_PLAN_2026-04-04.md`（2026-04-04 技术债审计 + 细化执行方案；2026-05-03 非 V2 / 非 AI 复审后，测试 env/sample 清理降级为 helper 使用规则，并补 `_codex_run/` scratch ignore 边界；2026-05-04 批量 runner 已接入 policy/runtime/price-cache-adapter 收口并保留 `auto` / `serial` / `loky` / `threading`，全局状态已收口为显式 state object）
 - `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md`（剩余结构性技术债正式处置准则）
 - `docs/architecture/REPLACEMENT_WINDOW_IMPLEMENTATION_GUIDELINES_2026-04-07.md`（替换窗口正式实施准则）
 - `docs/architecture/V1_CLI_EXIT_CODE_PLAN_2026-04-08.md`（V1 CLI 非零退出语义最小实施方案；V2 CLI 继续独立孵化）

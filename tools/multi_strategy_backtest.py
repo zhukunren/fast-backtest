@@ -152,14 +152,8 @@ _CLEANABLE_OUTPUT_NAMES = {"summary.csv", "_work", "artifacts", "run_meta", "log
 
 @contextmanager
 def _config_cache_scope(cfg) -> Iterable[None]:
-    with app_config_module._CONFIG_LOCK:
-        previous = app_config_module._CONFIG_CACHE
-        app_config_module._CONFIG_CACHE = cfg
-    try:
+    with app_config_module.config_cache_scope(cfg):
         yield
-    finally:
-        with app_config_module._CONFIG_LOCK:
-            app_config_module._CONFIG_CACHE = previous
 
 
 class SummaryCsvWriter:
