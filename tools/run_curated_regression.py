@@ -20,7 +20,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUP_ORDER = ("unit", "integration", "e2e")
-SPECIAL_GROUP_ORDER = ("debt", "audit", "perf")
+SPECIAL_GROUP_ORDER = ("debt", "audit", "perf", "hotpath")
 SELECTABLE_GROUPS = (*GROUP_ORDER, "all", *SPECIAL_GROUP_ORDER, "gate")
 CURATED_GROUPS: dict[str, tuple[str, ...]] = {
     "unit": (
@@ -114,6 +114,14 @@ def _build_command(group: str) -> CuratedCommand:
         return CuratedCommand(
             command=command,
             display_command="python tools/perf_smoke.py",
+            env={},
+            kind="command",
+        )
+    if group == "hotpath":
+        command = (sys.executable, "tools/hotpath_smoke.py")
+        return CuratedCommand(
+            command=command,
+            display_command="python tools/hotpath_smoke.py",
             env={},
             kind="command",
         )

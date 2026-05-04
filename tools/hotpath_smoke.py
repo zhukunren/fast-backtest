@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from statistics import median
-from typing import Callable
+from typing import Any, Callable
 
 import pandas as pd
 
@@ -21,6 +21,7 @@ from core.price_frame_cache import slice_price_frame_by_date
 from core.shared_price_cache import SharedPriceFrameCache
 
 DEFAULT_CASES = ("price_normalize", "price_slice", "shared_slice")
+DEFAULT_BASELINE_PATH = ROOT / "tools" / "hotpath_baseline.json"
 
 
 def _build_price_frame(*, rows: int, code: str = "AAA.SZ", include_direction: bool = True) -> pd.DataFrame:
@@ -50,6 +51,71 @@ def _time_call(fn: Callable[[], object], *, repeat: int) -> dict[str, object]:
         "elapsed_ms": float(median(samples)),
         "samples_ms": [round(value, 6) for value in samples],
         "result_rows": int(len(last_result)) if hasattr(last_result, "__len__") else None,
+    }
+
+
+def _load_json(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
+
+
+def _case_elapsed(payload: dict[str, Any], case: str) -> float:
+    cases = payload.get("cases")
+    if not isinstance(cases, dict):
+        return 0.0
+    result = cases.get(case)
+    if not isinstance(result, dict):
+        return 0.0
+    try:
+        value = float(result.get("elapsed_ms") or 0.0)
+    except Exception:
+        return 0.0
+    return value if value > 0 else 0.0
+
+
+def compare_hotpath_baseline(
+    payload: dict[str, Any],
+    baseline: dict[str, Any] | None,
+    *,
+    tolerance_pct: float,
+) -> dict[str, Any]:
+    if not baseline:
+        return {"ok": True, "status": "missing_baseline", "failures": []}
+    current_cases = payload.get("cases")
+    baseline_cases = baseline.get("cases")
+    if not isinstance(current_cases, dict) or not isinstance(baseline_cases, dict):
+        return {"ok": True, "status": "invalid_baseline", "failures": []}
+
+    failures: list[dict[str, Any]] = []
+    for case in sorted(current_cases, key=str.casefold):
+        current_ms = _case_elapsed(payload, case)
+        baseline_ms = _case_elapsed(baseline, case)
+        if current_ms <= 0 or baseline_ms <= 0:
+            continue
+        allowed_ms = baseline_ms * (1.0 + float(tolerance_pct) / 100.0)
+        if current_ms > allowed_ms:
+            failures.append(
+                {
+                    "case": case,
+                    "current_ms": current_ms,
+                    "baseline_ms": baseline_ms,
+                    "allowed_ms": allowed_ms,
+                }
+            )
+    return {
+        "ok": not failures,
+        "status": "completed" if not failures else "regression",
+        "failures": failures,
     }
 
 
@@ -113,6 +179,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--rows", type=int, default=5000, help="生成的本地价格行数。")
     parser.add_argument("--repeat", type=int, default=5, help="每个 case 重复次数，记录中位数。")
     parser.add_argument("--max-ms", type=float, default=0.0, help="可选：任一 case 超过该中位数则失败。")
+    parser.add_argument("--baseline", default=str(DEFAULT_BASELINE_PATH), help="hotpath baseline JSON 路径。")
+    parser.add_argument("--update-baseline", action="store_true", help="用本次结果更新 baseline。")
+    parser.add_argument("--tolerance-pct", type=float, default=50.0, help="相对 baseline 允许的回退百分比。")
     parser.add_argument("--json-out", default="", help="可选：写出 JSON 报告。")
     return parser.parse_args(argv)
 
@@ -126,9 +195,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.json_out:
         out_path = Path(args.json_out)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
+        _write_json(out_path, payload)
     print(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True))
+
+    baseline_path = Path(args.baseline)
+    baseline = _load_json(baseline_path)
+    if args.update_baseline or baseline is None:
+        _write_json(baseline_path, payload)
+        print(f"[OK] hotpath baseline updated: {baseline_path}")
+        return 0
+
+    comparison = compare_hotpath_baseline(payload, baseline, tolerance_pct=float(args.tolerance_pct))
+    if not comparison["ok"]:
+        print(
+            "[FAIL] hotpath regression detected: "
+            + json.dumps(comparison["failures"], ensure_ascii=True, sort_keys=True)
+        )
+        return 1
+    print(f"[OK] hotpath within tolerance: tol={float(args.tolerance_pct):.1f}% status={comparison['status']}")
+
     max_ms = float(args.max_ms or 0.0)
     if max_ms > 0:
         slow = {

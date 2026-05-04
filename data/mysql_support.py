@@ -7,6 +7,7 @@ import configparser
 import logging
 import re
 from pathlib import Path
+from typing import Any
 
 from config import MysqlConfig, get_config
 from core.exceptions import DataSourceError, DataValidationError
@@ -43,6 +44,41 @@ def clear_mysql_engine_cache(*, dispose: bool = False) -> int:
                 except Exception:
                     pass
     return removed
+
+
+def mysql_engine_cache_snapshot() -> dict[str, Any]:
+    """Return a diagnostic snapshot of cached MySQL engines without connecting."""
+    engines = list(_MYSQL_ENGINE_CACHE.values())
+    return {
+        "size": len(_MYSQL_ENGINE_CACHE),
+        "urls": sorted((str(url) for url in _MYSQL_ENGINE_CACHE), key=str.casefold),
+        "pool_policy": {
+            "pool_size": 1,
+            "max_overflow": 0,
+            "pool_pre_ping": True,
+        },
+        "dispose_supported_count": sum(1 for engine in engines if callable(getattr(engine, "dispose", None))),
+    }
+
+
+def mysql_config_diagnostics(*, cfg=None) -> dict[str, Any]:
+    """Return a redacted MySQL config diagnostic payload without opening a connection."""
+    cfg = cfg or get_config()
+    mysql = cfg.mysql
+    return {
+        "host": str(getattr(mysql, "host", "")),
+        "port": int(getattr(mysql, "port", 0) or 0),
+        "user": str(getattr(mysql, "user", "")),
+        "driver": str(getattr(mysql, "driver", "")),
+        "databases": {
+            "stock_db": str(getattr(mysql, "stock_db", "")),
+            "index_db": str(getattr(mysql, "index_db", "")),
+            "ths_index_db": str(getattr(mysql, "ths_index_db", "")),
+            "ths_index_member_db": str(getattr(mysql, "ths_index_member_db", "")),
+        },
+        "pool_policy": mysql_engine_cache_snapshot()["pool_policy"],
+        "cache": mysql_engine_cache_snapshot(),
+    }
 
 
 def _quote_sql_identifier(identifier: str, *, kind: str, allow_dot: bool = False) -> str:
@@ -212,6 +248,8 @@ register_reset_callback(
 __all__ = [
     "TableNotFoundError",
     "clear_mysql_engine_cache",
+    "mysql_config_diagnostics",
+    "mysql_engine_cache_snapshot",
     "_get_mysql_engine",
     "_is_access_denied",
     "_load_mysql_cfg_from_files",

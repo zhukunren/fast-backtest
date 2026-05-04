@@ -47,6 +47,11 @@ def reset_progress_state() -> dict[str, Any]:
     return _progress_state.reset()
 
 
+def cancel_progress_state(reason: str = "cancelled") -> dict[str, Any]:
+    """Mark dashboard batch progress as cancelled and return a detached snapshot."""
+    return _progress_state.cancel(reason=reason)
+
+
 def discover_strategies() -> list[dict[str, str]]:
     """Discover all strategy files from builtin + generated + custom + validated."""
     strategies = []

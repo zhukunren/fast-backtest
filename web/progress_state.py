@@ -24,6 +24,18 @@ def _touch_progress(progress: dict[str, Any], *, finished: bool = False) -> None
         progress["finished_at"] = progress.get("updated_at") or time.time()
 
 
+def _update_task_age(progress: dict[str, Any]) -> None:
+    if "task_age_sec" not in progress:
+        return
+    start_time = float(progress.get("start_time", 0.0) or 0.0)
+    if start_time <= 0:
+        progress["task_age_sec"] = 0.0
+        return
+    finished_at = float(progress.get("finished_at", 0.0) or 0.0)
+    end_time = finished_at if not bool(progress.get("running")) and finished_at > 0 else time.time()
+    progress["task_age_sec"] = round(max(end_time - start_time, 0.0), 1)
+
+
 def empty_progress(
     *,
     current_key: str,
@@ -45,6 +57,8 @@ def empty_progress(
         progress["task_id"] = ""
         progress["updated_at"] = 0.0
         progress["finished_at"] = 0.0
+        progress["task_age_sec"] = 0.0
+        progress["cancelled"] = False
     return progress
 
 
@@ -78,6 +92,7 @@ def snapshot_progress(progress: Mapping[str, Any]) -> dict[str, Any]:
         out["results"] = [dict(item) if isinstance(item, dict) else item for item in results]
     if bool(out.get("running")):
         out["elapsed_sec"] = round(time.time() - float(out.get("start_time", 0.0) or 0.0), 1)
+    _update_task_age(out)
     return out
 
 
@@ -86,6 +101,19 @@ def finish_progress(progress: dict[str, Any], *, current_key: str) -> dict[str, 
     progress[current_key] = ""
     progress["elapsed_sec"] = round(time.time() - float(progress.get("start_time", 0.0) or 0.0), 1)
     _touch_progress(progress, finished=True)
+    _update_task_age(progress)
+    return progress
+
+
+def cancel_progress(progress: dict[str, Any], *, current_key: str, reason: str = "") -> dict[str, Any]:
+    progress["running"] = False
+    progress[current_key] = ""
+    progress["cancelled"] = True
+    if "error" in progress:
+        progress["error"] = str(reason or "cancelled")
+    progress["elapsed_sec"] = round(time.time() - float(progress.get("start_time", 0.0) or 0.0), 1)
+    _touch_progress(progress, finished=True)
+    _update_task_age(progress)
     return progress
 
 
@@ -122,12 +150,22 @@ class ProgressState:
                 out = copy.deepcopy(self._progress)
                 if bool(out.get("running")):
                     out["elapsed_sec"] = round(time.time() - float(out.get("start_time", 0.0) or 0.0), 1)
+                _update_task_age(out)
                 return out
             return snapshot_progress(self._progress)
 
     def is_running(self) -> bool:
         with self._lock:
             return bool(self._progress["running"])
+
+    def is_stale(self, *, stale_after_sec: float) -> bool:
+        with self._lock:
+            if not bool(self._progress.get("running")):
+                return False
+            updated_at = float(self._progress.get("updated_at", 0.0) or self._progress.get("start_time", 0.0) or 0.0)
+            if updated_at <= 0:
+                return False
+            return (time.time() - updated_at) > float(stale_after_sec)
 
     def reset(self, *, deep: bool = False) -> dict[str, Any]:
         with self._lock:
@@ -171,9 +209,15 @@ class ProgressState:
             finish_progress(self._progress, current_key=self._current_key)
             return copy.deepcopy(self._progress) if deep else snapshot_progress(self._progress)
 
+    def cancel(self, *, reason: str = "", deep: bool = False) -> dict[str, Any]:
+        with self._lock:
+            cancel_progress(self._progress, current_key=self._current_key, reason=reason)
+            return copy.deepcopy(self._progress) if deep else snapshot_progress(self._progress)
+
 
 __all__ = [
     "ProgressState",
+    "cancel_progress",
     "empty_progress",
     "finish_progress",
     "snapshot_progress",

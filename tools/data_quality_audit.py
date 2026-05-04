@@ -38,6 +38,36 @@ def build_audit_command(*, target: str) -> list[str]:
             "tests/test_thsindex_local_source.py",
             "-q",
         ]
+    if normalized == "trade-calendar":
+        return [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/test_trade_calendar_local.py",
+            "tests/test_trade_calendar_offsets.py",
+            "-q",
+        ]
+    if normalized == "stock-basic":
+        return [sys.executable, "-m", "pytest", "tests/test_stock_basic_local.py", "-q"]
+    if normalized == "mysql-boundary-dry-run":
+        return [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/test_mysql_support.py",
+            "tests/test_read_daily_aliases.py",
+            "tests/test_read_ohlcv_fallback.py",
+            "-q",
+        ]
+    if normalized == "price-cache-normalization":
+        return [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/test_price_frame_cache.py",
+            "tests/test_runtime_cache_diagnostics.py",
+            "-q",
+        ]
     raise ValueError(f"unsupported audit target: {target!r}")
 
 
@@ -52,7 +82,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--target",
-        choices=("offline-smoke", "pytest-offline-smoke", "local-source"),
+        choices=(
+            "offline-smoke",
+            "pytest-offline-smoke",
+            "local-source",
+            "trade-calendar",
+            "stock-basic",
+            "mysql-boundary-dry-run",
+            "price-cache-normalization",
+        ),
         default="offline-smoke",
         help="审计目标。",
     )

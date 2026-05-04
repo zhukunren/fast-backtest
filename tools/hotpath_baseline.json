@@ -1,0 +1,40 @@
+{
+  "cases": {
+    "price_normalize": {
+      "elapsed_ms": 2.9961999971419573,
+      "result_rows": 5000,
+      "samples_ms": [
+        3.3966,
+        2.8285,
+        2.8554,
+        2.9962,
+        3.4044
+      ]
+    },
+    "price_slice": {
+      "elapsed_ms": 0.7426999800372869,
+      "result_rows": 24,
+      "samples_ms": [
+        1.575,
+        0.8695,
+        0.7427,
+        0.7361,
+        0.7378
+      ]
+    },
+    "shared_slice": {
+      "elapsed_ms": 0.30020001577213407,
+      "result_rows": 24,
+      "samples_ms": [
+        0.4782,
+        0.331,
+        0.3002,
+        0.2588,
+        0.2342
+      ]
+    }
+  },
+  "repeat": 5,
+  "rows": 5000,
+  "timestamp": "2026-05-04T10:29:34"
+}

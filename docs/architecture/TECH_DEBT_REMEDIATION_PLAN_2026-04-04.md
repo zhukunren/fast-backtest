@@ -20,10 +20,10 @@
 
 2026-05-04 补充执行记录：
 
-- 固定回归入口新增 `gate` 组合，串起 debt-boundary tests、Pydantic audit smoke 与 perf smoke。
-- `tools/perf_smoke.py` 支持重复采样并用中位数比较，默认一次采样保持兼容。
-- 新增 `tools/data_quality_audit.py` 与 `tools/hotpath_smoke.py`，分别用于显式数据质量审计和无 DB 的核心局部热路径计时。
-- `data.mysql_support.clear_mysql_engine_cache` 已接入 runtime reset，MySQL engine cache 不再只能靠测试直接清字典。
+- 固定回归入口新增 `gate` 组合，串起 debt-boundary tests、Pydantic audit smoke、perf smoke 与 hotpath smoke；`tools/ci_smoke.py` 默认接入该 gate。
+- `tools/perf_smoke.py` 支持重复采样并用中位数比较，默认一次采样保持兼容；`tools/hotpath_smoke.py` 已补 `tools/hotpath_baseline.json`、`--update-baseline` 与 tolerance 比较。
+- 新增 `tools/data_quality_audit.py`，用于显式数据质量审计，当前覆盖 offline smoke、local-source、trade-calendar、stock-basic、mysql-boundary-dry-run 与 price-cache-normalization。
+- `data.mysql_support.clear_mysql_engine_cache` 已接入 runtime reset，MySQL engine cache 不再只能靠测试直接清字典；`mysql_engine_cache_snapshot()` / `mysql_config_diagnostics()` 提供不连接 DB 的脱敏诊断。
 - `core/price_cache.py` 与 `core/shared_price_cache.py` 已共用 `core/price_frame_cache.py` 的代码规范化、日期切片和 normalized 标记 helper；两类缓存都暴露可诊断的 slice/available-codes 表面。
 
 ---

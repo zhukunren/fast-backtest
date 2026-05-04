@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tools.data_quality_audit as data_quality_audit
+import tools.ci_smoke as ci_smoke
 import tools.evaluate_factor as evaluate_factor
 import tools.run_curated_regression as run_curated_regression
 import tools.validate_strategy as validate_strategy
@@ -207,8 +208,10 @@ def test_run_curated_regression_gate_dry_run_prints_debt_audit_perf_commands(mon
         run_curated_regression.format_curated_command("debt"),
         run_curated_regression.format_curated_command("audit"),
         run_curated_regression.format_curated_command("perf"),
+        run_curated_regression.format_curated_command("hotpath"),
     ]
     assert "tools/data_quality_audit.py" in lines[1]
+    assert "tools/hotpath_smoke.py" in lines[3]
 
 
 def test_run_curated_regression_runs_audit_as_data_quality_command(monkeypatch) -> None:
@@ -305,3 +308,55 @@ def test_data_quality_audit_main_sets_validation_env_and_writes_report(monkeypat
     assert seen["env"]["PYDANTIC_VALIDATE_SAMPLE"] == "50"
     assert payload["ok"] is True
     assert payload["target"] == "local-source"
+
+
+@pytest.mark.parametrize(
+    "target, expected_paths",
+    [
+        ("trade-calendar", ("tests/test_trade_calendar_local.py", "tests/test_trade_calendar_offsets.py")),
+        ("stock-basic", ("tests/test_stock_basic_local.py",)),
+        ("mysql-boundary-dry-run", ("tests/test_mysql_support.py", "tests/test_read_daily_aliases.py")),
+        ("price-cache-normalization", ("tests/test_price_frame_cache.py", "tests/test_runtime_cache_diagnostics.py")),
+    ],
+)
+def test_data_quality_audit_builds_expanded_targets(target: str, expected_paths: tuple[str, ...]) -> None:
+    command = data_quality_audit.build_audit_command(target=target)
+
+    for path in expected_paths:
+        assert path in command
+
+
+def test_ci_smoke_runs_curated_gate_by_default(monkeypatch) -> None:
+    seen: list[list[str]] = []
+
+    def _fake_run(cmd, *, env=None):
+        _ = env
+        seen.append(list(cmd))
+        return 0
+
+    monkeypatch.setattr(ci_smoke, "_run", _fake_run)
+
+    rc = ci_smoke.main([])
+
+    assert rc == 0
+    assert seen[0][:3] == [sys.executable, "-m", "compileall"]
+    assert seen[1][:2] == [sys.executable, "tests/test_offline_smoke.py"]
+    assert seen[2][:2] == [sys.executable, "tools/run_curated_regression.py"]
+    assert seen[3][:3] == [sys.executable, "-m", "pytest"]
+    assert seen[2][-2:] == ["--group", "gate"]
+
+
+def test_ci_smoke_can_skip_curated_gate(monkeypatch) -> None:
+    seen: list[list[str]] = []
+
+    def _fake_run(cmd, *, env=None):
+        _ = env
+        seen.append(list(cmd))
+        return 0
+
+    monkeypatch.setattr(ci_smoke, "_run", _fake_run)
+
+    rc = ci_smoke.main(["--skip-gate"])
+
+    assert rc == 0
+    assert all("tools/run_curated_regression.py" not in cmd for cmd in seen)

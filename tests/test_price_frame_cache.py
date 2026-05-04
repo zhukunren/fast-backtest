@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from backtest.engine_batch_support import MappingPriceFrameCacheAdapter, SlicePriceFrameCacheAdapter
 from core.exceptions import DataValidationError
 from core.price_cache import PriceDataCache
 from core.price_frame_cache import (
@@ -83,3 +84,26 @@ def test_shared_price_frame_cache_exposes_available_codes_and_casefold_slice() -
         assert sliced["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240103", "20240104"]
     finally:
         cache.cleanup()
+
+
+def test_price_slice_contract_is_consistent_across_cache_surfaces(tmp_path: Path) -> None:
+    cfg = SimpleNamespace(paths=SimpleNamespace(stock_data=tmp_path))
+    frame = _price_frame("AAA.SZ")
+    price_cache = PriceDataCache(cfg=cfg, frames={"AAA.SZ": frame})
+    mapping_adapter = MappingPriceFrameCacheAdapter({"AAA.SZ": frame})
+    shared_cache = SharedPriceFrameCache.from_frames({"AAA.SZ": frame})
+    slice_adapter = SlicePriceFrameCacheAdapter(shared_cache)
+    try:
+        caches = (price_cache, mapping_adapter, shared_cache, slice_adapter)
+        for cache in caches:
+            sliced = cache.slice_df("aaa.sz", "20240103", "20240104")
+            assert sliced is not None
+            assert sliced["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240103", "20240104"]
+            assert sliced["close"].tolist() == [10.6, 11.1]
+
+        assert price_cache.available_codes() == {"AAA.SZ"}
+        assert mapping_adapter.available_codes() == {"AAA.SZ"}
+        assert shared_cache.available_codes() == {"AAA.SZ"}
+        assert slice_adapter.available_codes() == {"AAA.SZ"}
+    finally:
+        shared_cache.cleanup()

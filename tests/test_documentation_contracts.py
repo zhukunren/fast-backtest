@@ -15,6 +15,7 @@ pytestmark = pytest.mark.unit
 
 DOC_CONTRACTS = {
     ROOT / "docs" / "README.md": {
+        "active_entrypoints": "`docs/ACTIVE_ENTRYPOINTS.md`",
         "active_plan": "`docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`",
         "current_architecture": "`docs/architecture/CURRENT_ARCHITECTURE.md`",
         "curated_runner": "`tools/run_curated_regression.py`",
@@ -50,6 +51,9 @@ def test_docs_indexes_keep_current_source_of_truth_links() -> None:
         current_architecture = contract.get("current_architecture")
         curated_runner = contract.get("curated_runner")
         archive_index = contract.get("archive_index")
+        active_entrypoints = contract.get("active_entrypoints")
+        if active_entrypoints is not None:
+            assert active_entrypoints in text, f"{path.relative_to(ROOT)} should point to ACTIVE_ENTRYPOINTS.md"
         if active_plan is not None:
             assert active_plan in text, f"{path.relative_to(ROOT)} should point to the active maintainability plan"
         if current_architecture is not None:

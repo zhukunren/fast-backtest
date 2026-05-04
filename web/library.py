@@ -188,6 +188,11 @@ def reset_progress_state() -> dict[str, Any]:
     return _progress_state.reset(deep=True)
 
 
+def cancel_progress_state(reason: str = "cancelled") -> dict[str, Any]:
+    """Mark library backtest progress as cancelled and return a detached snapshot."""
+    return _progress_state.cancel(reason=reason, deep=True)
+
+
 # ---------------------------------------------------------------------------
 # 策略库扫描
 # ---------------------------------------------------------------------------

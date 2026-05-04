@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import json
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -108,6 +109,44 @@ def test_clear_mysql_engine_cache_optionally_disposes_cached_engines() -> None:
     assert removed == 1
     assert disposed == ["called"]
     assert mysql_support._MYSQL_ENGINE_CACHE == {}
+
+
+def test_mysql_engine_cache_snapshot_reports_pool_policy_without_connecting() -> None:
+    class _Engine:
+        def dispose(self) -> None:
+            pass
+
+    mysql_support._MYSQL_ENGINE_CACHE["mysql://primary/index_data"] = object()
+    mysql_support._MYSQL_ENGINE_CACHE["mysql://primary/stock_data"] = _Engine()
+
+    snapshot = mysql_support.mysql_engine_cache_snapshot()
+
+    assert snapshot["size"] == 2
+    assert snapshot["urls"] == ["mysql://primary/index_data", "mysql://primary/stock_data"]
+    assert snapshot["pool_policy"] == {"pool_size": 1, "max_overflow": 0, "pool_pre_ping": True}
+    assert snapshot["dispose_supported_count"] == 1
+
+
+def test_mysql_config_diagnostics_redacts_password_and_lists_databases() -> None:
+    cfg = SimpleNamespace(
+        mysql=SimpleNamespace(
+            host="db.local",
+            port=3306,
+            user="tester",
+            password="secret",
+            driver="pymysql",
+            stock_db="stock_data",
+            index_db="index_data",
+            ths_index_db="ths_index_daily",
+            ths_index_member_db="ths_index_member",
+        )
+    )
+
+    diag = mysql_support.mysql_config_diagnostics(cfg=cfg)
+
+    assert "password" not in json.dumps(diag, ensure_ascii=False)
+    assert diag["host"] == "db.local"
+    assert diag["databases"]["stock_db"] == "stock_data"
 
 
 def test_get_mysql_engine_falls_back_to_file_cfg_after_access_denied(

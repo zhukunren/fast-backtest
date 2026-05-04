@@ -447,6 +447,28 @@ def test_build_batch_backend_policy_records_loky_fallback_guard_without_changing
     assert "未提供 price_cache" in policy.fallback_guard_message
 
 
+def test_loky_fallback_guard_reports_partial_price_cache_coverage() -> None:
+    class _PartialSliceCache:
+        def available_codes(self):
+            return {"AAA.SZ"}
+
+        def slice_df(self, stock_code, start_date, end_date):
+            return pd.DataFrame()
+
+    policy = _build_batch_backend_policy(
+        "loky",
+        n_jobs=4,
+        price_cache=_PartialSliceCache(),
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+    )
+
+    assert policy.effective_backend == "loky"
+    assert policy.fallback_backends == ("loky",)
+    assert policy.fallback_guard_message is not None
+    assert "缺失 1 支" in policy.fallback_guard_message
+    assert "BBB.SZ" in policy.fallback_guard_message
+
+
 def test_build_batch_backend_policy_keeps_threading_fallback_when_cache_is_proven() -> None:
     policy = _build_batch_backend_policy(
         "auto",

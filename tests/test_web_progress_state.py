@@ -9,7 +9,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from web.progress_state import ProgressState, empty_progress, finish_progress, snapshot_progress, start_progress
+from web.progress_state import (
+    ProgressState,
+    cancel_progress,
+    empty_progress,
+    finish_progress,
+    snapshot_progress,
+    start_progress,
+)
 
 
 pytestmark = pytest.mark.unit
@@ -96,5 +103,36 @@ def test_progress_state_can_include_task_metadata(monkeypatch) -> None:
     assert finished["start_time"] == 100.0
     assert finished["updated_at"] == 104.0
     assert finished["finished_at"] == 104.0
+    assert finished["task_age_sec"] == 4.0
     assert finished["elapsed_sec"] == 3.0
     assert state.reset()["task_id"] == ""
+
+
+def test_progress_state_can_cancel_and_detect_stale_task(monkeypatch) -> None:
+    timeline = iter([200.0, 201.0, 260.0, 261.0, 262.0])
+    monkeypatch.setattr("web.progress_state.time.time", lambda: next(timeline))
+    state = ProgressState(current_key="current", include_error=True, include_task_metadata=True)
+
+    assert state.start(total=1, task_id="manual-task") is True
+    state.set_current("demo")
+    assert state.is_stale(stale_after_sec=30.0) is True
+
+    cancelled = state.cancel(reason="user_cancelled", deep=True)
+
+    assert cancelled["running"] is False
+    assert cancelled["cancelled"] is True
+    assert cancelled["current"] == ""
+    assert cancelled["error"] == "user_cancelled"
+    assert cancelled["finished_at"] == 262.0
+
+
+def test_cancel_progress_helper_preserves_plain_progress_shape(monkeypatch) -> None:
+    timeline = iter([10.0, 12.0])
+    monkeypatch.setattr("web.progress_state.time.time", lambda: next(timeline))
+    progress = start_progress(total=1, current_key="current")
+
+    cancelled = cancel_progress(progress, current_key="current")
+
+    assert cancelled["running"] is False
+    assert cancelled["cancelled"] is True
+    assert "task_id" not in cancelled
