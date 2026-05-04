@@ -1,7 +1,7 @@
 # Engine V2 historical docs index
 
 **文档状态**: active index
-**更新日期**: 2026-05-04
+**更新日期**: 2026-05-05
 
 本文件用于清理 `docs/README.md` 的历史流水账入口。历史计划文档保留为审计链路，不再代表当前 V2 状态；当前事实以 `ENGINE_V2_CURRENT_STATUS_2026-04-25.md`、manifest contract 与测试断言为准。
 
@@ -11,7 +11,8 @@
 - `docs/README.md` - compact current-docs index。
 - `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 gate、surface、技术债判断。
 - `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 主线推进规则。
-- `ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md` - 最近一轮已完成 debt-stop 主线。
+- `ENGINE_V2_TEST_ORDERBOOK_CASE_SPLIT_PLAN_2026-05-05.md` - 最近一轮已完成 debt-stop 主线。
+- `ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成 debt-stop 主线。
 - `ENGINE_V2_TEST_CONTROL_CASE_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成 debt-stop 主线。
 - `ENGINE_V2_TEST_SELECTOR_CONTRACT_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成 debt-stop 主线。
 - `ENGINE_V2_TEST_MANIFEST_CONTRACT_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成 debt-stop 主线。

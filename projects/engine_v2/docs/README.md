@@ -6,34 +6,36 @@
 
 1. `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 V2 gate、允许 / 禁止 surface、技术债判断。
 2. `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则。
-3. `ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md` - 最新已完成清债主线：cash / proceeds / settlement case 断言已拆到 `tests/test_cli_shadow_cash_cases.py`。
-4. `ENGINE_V2_TEST_CONTROL_CASE_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成清债主线：GTC control-order case 断言已拆到 `tests/test_cli_shadow_control_cases.py`。
-5. `ENGINE_V2_TEST_SELECTOR_CONTRACT_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成清债主线：CLI selector contract 断言已拆到 `tests/test_cli_shadow_selectors.py`。
-6. `ENGINE_V2_TEST_MANIFEST_CONTRACT_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成清债主线：full-suite manifest contract 断言已拆到 `tests/test_cli_shadow_manifest_contract.py`。
-7. `ENGINE_V2_EXECUTION_CONTROL_EVENT_METADATA_SPLIT_PLAN_2026-05-03.md` - 上一轮已完成清债主线：priority metadata、control terminal rejection 与 replace / cancel ack event builders 已拆到 `execution/order_control.py`。
-8. `ENGINE_V2_EXECUTION_TERMINAL_REJECTION_ORCHESTRATION_SPLIT_PLAN_2026-05-03.md` - 再上一轮已完成清债主线：terminal rejection orchestration 已拆到 `execution/terminal_rejections.py`。
-9. `ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-05-03.md` - 最新已完成有限孵化主线：rollout observability implementation execution approval descriptor 已冻结，但 approval / execution / entrypoint 仍关闭。
-10. `ENGINE_V2_PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-05-02.md` - 上一轮已完成有限孵化主线：broker rule profile implementation execution approval descriptor 已冻结，但 approval / execution / entrypoint 仍关闭。
-11. `ENGINE_V2_DOCS_ACTIVE_ARCHIVE_STATUS_PLAN_2026-05-01.md` - 已完成 docs 收口主线：stale `active` / `draft` 状态已降级，当前入口与历史索引角色重新收紧。
-12. `ENGINE_V2_EXECUTION_ATTEMPT_DECISION_SPLIT_PLAN_2026-05-01.md` - 上一轮已完成清债主线：无行为变更拆分 attempt quantity / before-state metadata decision；`execution/attempt_decisions.py` 承接 long-only / long-short 成交前 cap snapshot。
-13. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
+3. `ENGINE_V2_TEST_ORDERBOOK_CASE_SPLIT_PLAN_2026-05-05.md` - 最新已完成清债主线：orderbook / liquidity / limit-marketability case 断言已拆到 `tests/test_cli_shadow_orderbook_cases.py`。
+4. `ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成清债主线：cash / proceeds / settlement case 断言已拆到 `tests/test_cli_shadow_cash_cases.py`。
+5. `ENGINE_V2_TEST_CONTROL_CASE_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成清债主线：GTC control-order case 断言已拆到 `tests/test_cli_shadow_control_cases.py`。
+6. `ENGINE_V2_TEST_SELECTOR_CONTRACT_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成清债主线：CLI selector contract 断言已拆到 `tests/test_cli_shadow_selectors.py`。
+7. `ENGINE_V2_TEST_MANIFEST_CONTRACT_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成清债主线：full-suite manifest contract 断言已拆到 `tests/test_cli_shadow_manifest_contract.py`。
+8. `ENGINE_V2_EXECUTION_CONTROL_EVENT_METADATA_SPLIT_PLAN_2026-05-03.md` - 上一轮已完成清债主线：priority metadata、control terminal rejection 与 replace / cancel ack event builders 已拆到 `execution/order_control.py`。
+9. `ENGINE_V2_EXECUTION_TERMINAL_REJECTION_ORCHESTRATION_SPLIT_PLAN_2026-05-03.md` - 再上一轮已完成清债主线：terminal rejection orchestration 已拆到 `execution/terminal_rejections.py`。
+10. `ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-05-03.md` - 最新已完成有限孵化主线：rollout observability implementation execution approval descriptor 已冻结，但 approval / execution / entrypoint 仍关闭。
+11. `ENGINE_V2_PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-05-02.md` - 上一轮已完成有限孵化主线：broker rule profile implementation execution approval descriptor 已冻结，但 approval / execution / entrypoint 仍关闭。
+12. `ENGINE_V2_DOCS_ACTIVE_ARCHIVE_STATUS_PLAN_2026-05-01.md` - 已完成 docs 收口主线：stale `active` / `draft` 状态已降级，当前入口与历史索引角色重新收紧。
+13. `ENGINE_V2_EXECUTION_ATTEMPT_DECISION_SPLIT_PLAN_2026-05-01.md` - 上一轮已完成清债主线：无行为变更拆分 attempt quantity / before-state metadata decision；`execution/attempt_decisions.py` 承接 long-only / long-short 成交前 cap snapshot。
+14. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
 
 ## 近期已完成主线
 
-1. `ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md` - cash / proceeds / settlement case 断言已拆到 `tests/test_cli_shadow_cash_cases.py`。
-2. `ENGINE_V2_TEST_CONTROL_CASE_SPLIT_PLAN_2026-05-04.md` - GTC control-order case 断言已拆到 `tests/test_cli_shadow_control_cases.py`。
-3. `ENGINE_V2_TEST_SELECTOR_CONTRACT_SPLIT_PLAN_2026-05-04.md` - CLI selector contract 断言已拆到 `tests/test_cli_shadow_selectors.py`。
-4. `ENGINE_V2_TEST_MANIFEST_CONTRACT_SPLIT_PLAN_2026-05-04.md` - full-suite manifest contract 断言已拆到 `tests/test_cli_shadow_manifest_contract.py`。
-5. `ENGINE_V2_EXECUTION_CONTROL_EVENT_METADATA_SPLIT_PLAN_2026-05-03.md` - control event metadata builders 已拆到 `execution/order_control.py`。
-6. `ENGINE_V2_EXECUTION_TERMINAL_REJECTION_ORCHESTRATION_SPLIT_PLAN_2026-05-03.md` - terminal rejection orchestration 已拆到 `execution/terminal_rejections.py`。
-7. `ENGINE_V2_EXECUTION_RUN_END_ORCHESTRATION_SPLIT_PLAN_2026-05-01.md` - run-end cash / closeout roll orchestration 已拆到 `execution/run_end_orchestration.py`。
-8. `ENGINE_V2_EXECUTION_ATTEMPT_ORCHESTRATION_SPLIT_PLAN_2026-05-01.md` - shared simulate-loop entry prep、attempt lineage prelude 与 pending-control finalize 已拆到 `execution/attempt_orchestration.py`。
-9. `ENGINE_V2_EXECUTION_LONG_SHORT_MAINTENANCE_CLOSEOUT_SPLIT_PLAN_2026-04-28.md` - long-short maintenance closeout helpers 已拆到 `execution/long_short_maintenance_closeout.py`。
-10. `ENGINE_V2_EXECUTION_LONG_SHORT_BORROW_LOCATE_SPLIT_PLAN_2026-04-28.md` - long-short borrow / locate helpers 已拆到 `execution/long_short_borrow_locate.py`。
-11. `ENGINE_V2_EXECUTION_CASH_MARGIN_CLOSEOUT_SPLIT_PLAN_2026-04-28.md` - cash / margin closeout helpers 已拆到 `execution/cash_margin_closeout.py`。
-12. `ENGINE_V2_EXECUTION_ORDERBOOK_LIQUIDITY_SPLIT_PLAN_2026-04-28.md` - orderbook / liquidity helpers 已拆到 `execution/orderbook_liquidity.py`。
-13. `ENGINE_V2_EXECUTION_CONTROL_ORDER_SPLIT_PLAN_2026-04-28.md` - pending-GTC control-order helpers 已拆到 `execution/order_control.py`。
-14. 更早的 completed plan / contract / audit docs 统一收纳到 `ARCHIVE_INDEX.md`。
+1. `ENGINE_V2_TEST_ORDERBOOK_CASE_SPLIT_PLAN_2026-05-05.md` - orderbook / liquidity / limit-marketability case 断言已拆到 `tests/test_cli_shadow_orderbook_cases.py`。
+2. `ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md` - cash / proceeds / settlement case 断言已拆到 `tests/test_cli_shadow_cash_cases.py`。
+3. `ENGINE_V2_TEST_CONTROL_CASE_SPLIT_PLAN_2026-05-04.md` - GTC control-order case 断言已拆到 `tests/test_cli_shadow_control_cases.py`。
+4. `ENGINE_V2_TEST_SELECTOR_CONTRACT_SPLIT_PLAN_2026-05-04.md` - CLI selector contract 断言已拆到 `tests/test_cli_shadow_selectors.py`。
+5. `ENGINE_V2_TEST_MANIFEST_CONTRACT_SPLIT_PLAN_2026-05-04.md` - full-suite manifest contract 断言已拆到 `tests/test_cli_shadow_manifest_contract.py`。
+6. `ENGINE_V2_EXECUTION_CONTROL_EVENT_METADATA_SPLIT_PLAN_2026-05-03.md` - control event metadata builders 已拆到 `execution/order_control.py`。
+7. `ENGINE_V2_EXECUTION_TERMINAL_REJECTION_ORCHESTRATION_SPLIT_PLAN_2026-05-03.md` - terminal rejection orchestration 已拆到 `execution/terminal_rejections.py`。
+8. `ENGINE_V2_EXECUTION_RUN_END_ORCHESTRATION_SPLIT_PLAN_2026-05-01.md` - run-end cash / closeout roll orchestration 已拆到 `execution/run_end_orchestration.py`。
+9. `ENGINE_V2_EXECUTION_ATTEMPT_ORCHESTRATION_SPLIT_PLAN_2026-05-01.md` - shared simulate-loop entry prep、attempt lineage prelude 与 pending-control finalize 已拆到 `execution/attempt_orchestration.py`。
+10. `ENGINE_V2_EXECUTION_LONG_SHORT_MAINTENANCE_CLOSEOUT_SPLIT_PLAN_2026-04-28.md` - long-short maintenance closeout helpers 已拆到 `execution/long_short_maintenance_closeout.py`。
+11. `ENGINE_V2_EXECUTION_LONG_SHORT_BORROW_LOCATE_SPLIT_PLAN_2026-04-28.md` - long-short borrow / locate helpers 已拆到 `execution/long_short_borrow_locate.py`。
+12. `ENGINE_V2_EXECUTION_CASH_MARGIN_CLOSEOUT_SPLIT_PLAN_2026-04-28.md` - cash / margin closeout helpers 已拆到 `execution/cash_margin_closeout.py`。
+13. `ENGINE_V2_EXECUTION_ORDERBOOK_LIQUIDITY_SPLIT_PLAN_2026-04-28.md` - orderbook / liquidity helpers 已拆到 `execution/orderbook_liquidity.py`。
+14. `ENGINE_V2_EXECUTION_CONTROL_ORDER_SPLIT_PLAN_2026-04-28.md` - pending-GTC control-order helpers 已拆到 `execution/order_control.py`。
+15. 更早的 completed plan / contract / audit docs 统一收纳到 `ARCHIVE_INDEX.md`。
 
 ## 当前 Gate 快照
 
@@ -60,12 +62,13 @@ V2 当前只能作为 repo-local diagnostics 与 V2 内部 adapter-facing contra
 ```powershell
 New-Item -ItemType Directory -Force .tmp_pyc | Out-Null
 $env:PYTHONPYCACHEPREFIX=(Resolve-Path '.tmp_pyc').Path
-python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/gate_assessment.py src/engine_v2/adapters/gate_production_evidence.py src/engine_v2/adapters/shadow_contracts.py src/engine_v2/adapters/shadow_case_registry.py src/engine_v2/adapters/shadow_cases/__init__.py src/engine_v2/adapters/shadow_cases/builders.py src/engine_v2/adapters/shadow_cases/basic.py src/engine_v2/adapters/shadow_cases/control.py src/engine_v2/adapters/shadow_cases/cash.py src/engine_v2/adapters/shadow_cases/microstructure.py src/engine_v2/adapters/shadow_cases/trade_function.py src/engine_v2/adapters/shadow_runner.py src/engine_v2/adapters/shadow_v1_bridge.py src/engine_v2/adapters/shadow_diff.py src/engine_v2/adapters/shadow_utils.py src/engine_v2/adapters/shadow.py src/engine_v2/adapters/runtime.py src/engine_v2/adapters/runtime_surfaces.py src/engine_v2/adapters/production_contracts.py src/engine_v2/execution/terminal_rejections.py src/engine_v2/execution/attempt_decisions.py src/engine_v2/execution/fill_state_transitions.py src/engine_v2/execution/run_end_orchestration.py src/engine_v2/execution/attempt_orchestration.py src/engine_v2/execution/fill_rejections.py src/engine_v2/execution/long_short_maintenance_closeout.py src/engine_v2/execution/long_short_borrow_locate.py src/engine_v2/execution/cash_margin_closeout.py src/engine_v2/execution/orderbook_liquidity.py src/engine_v2/execution/order_control.py src/engine_v2/execution/simulator.py src/engine_v2/execution/long_short_simulator.py tests/test_cli_shadow.py tests/test_cli_shadow_cash_cases.py tests/test_cli_shadow_control_cases.py tests/test_cli_shadow_manifest_contract.py tests/test_cli_shadow_selectors.py tests/test_runtime_adapter.py tests/test_execution_policy.py
+python -m py_compile src/engine_v2/adapters/cli.py src/engine_v2/adapters/gate_assessment.py src/engine_v2/adapters/gate_production_evidence.py src/engine_v2/adapters/shadow_contracts.py src/engine_v2/adapters/shadow_case_registry.py src/engine_v2/adapters/shadow_cases/__init__.py src/engine_v2/adapters/shadow_cases/builders.py src/engine_v2/adapters/shadow_cases/basic.py src/engine_v2/adapters/shadow_cases/control.py src/engine_v2/adapters/shadow_cases/cash.py src/engine_v2/adapters/shadow_cases/microstructure.py src/engine_v2/adapters/shadow_cases/trade_function.py src/engine_v2/adapters/shadow_runner.py src/engine_v2/adapters/shadow_v1_bridge.py src/engine_v2/adapters/shadow_diff.py src/engine_v2/adapters/shadow_utils.py src/engine_v2/adapters/shadow.py src/engine_v2/adapters/runtime.py src/engine_v2/adapters/runtime_surfaces.py src/engine_v2/adapters/production_contracts.py src/engine_v2/execution/terminal_rejections.py src/engine_v2/execution/attempt_decisions.py src/engine_v2/execution/fill_state_transitions.py src/engine_v2/execution/run_end_orchestration.py src/engine_v2/execution/attempt_orchestration.py src/engine_v2/execution/fill_rejections.py src/engine_v2/execution/long_short_maintenance_closeout.py src/engine_v2/execution/long_short_borrow_locate.py src/engine_v2/execution/cash_margin_closeout.py src/engine_v2/execution/orderbook_liquidity.py src/engine_v2/execution/order_control.py src/engine_v2/execution/simulator.py src/engine_v2/execution/long_short_simulator.py tests/test_cli_shadow.py tests/test_cli_shadow_cash_cases.py tests/test_cli_shadow_orderbook_cases.py tests/test_cli_shadow_control_cases.py tests/test_cli_shadow_manifest_contract.py tests/test_cli_shadow_selectors.py tests/test_runtime_adapter.py tests/test_execution_policy.py
 Get-ChildItem docs -Filter *.md | ForEach-Object { $first = Get-Content $_.FullName -TotalCount 5; $status = ($first | Select-String "\\*\\*文档状态\\*\\*:").Line; if ($status -match '^\\*\\*文档状态\\*\\*:\\s*(active|Draft|active draft|active planning note)') { Write-Output ($_.Name + '|' + $status) } }
 python -m pytest tests/test_cli_shadow_manifest_contract.py -q
 python -m pytest tests/test_cli_shadow_selectors.py -q
 python -m pytest tests/test_cli_shadow_control_cases.py -q
 python -m pytest tests/test_cli_shadow_cash_cases.py -q
+python -m pytest tests/test_cli_shadow_orderbook_cases.py -q
 python -m pytest tests -q
 $env:PYTHONPATH=(Resolve-Path 'src').Path
 python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir .tmp_shadow_smoke
