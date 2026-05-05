@@ -94,6 +94,13 @@ class SharedPriceFrameCache:
     def available_codes(self) -> set[str]:
         return set(normalized_price_cache_codes(self._blocks))
 
+    def row_count(self, stock_code: str) -> int:
+        code = normalize_price_cache_code(stock_code)
+        spec = self._blocks.get(code)
+        if spec is None or not spec.shape:
+            return 0
+        return int(spec.shape[0])
+
     @classmethod
     def from_frames(cls, frames: Mapping[str, pd.DataFrame]) -> SharedPriceFrameCache:
         blocks: dict[str, SharedPriceBlockSpec] = {}

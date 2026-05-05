@@ -9,6 +9,7 @@ from core.execution_policy import get_execution_policy
 from core.logging import get_run_logger, log_kv
 from core.output_utils import clear_output_files
 from core.runtime_cache import create_runtime_cache
+from core.run_events import JsonlRunEventLogger, default_run_events_path, run_events_enabled_from_env
 from core.run_metadata import create_run_id
 from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
 from strategies import load_strategy
@@ -114,6 +115,12 @@ class RuntimeBootstrapService:
         runtime_cache = create_runtime_cache()
         output_root, run_meta_dir, log_path = _build_runtime_layout(cfg, run_id=run_id)
         logger = get_run_logger(run_id, output_root / "logs")
+        event_logger = JsonlRunEventLogger(
+            path=default_run_events_path(run_meta_dir, run_id=run_id),
+            run_id=run_id,
+            enabled=run_events_enabled_from_env(),
+            common={"strategy_module": cfg.strategy.module},
+        )
         warn_collector.set_logger(logger)
 
         return RuntimeContext(
@@ -131,6 +138,7 @@ class RuntimeBootstrapService:
             strategy_spec=None,
             risk_cfg=None,
             meta=None,
+            event_logger=event_logger,
         )
 
     def log_execution_policy(self, ctx: RuntimeContext):

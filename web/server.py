@@ -49,6 +49,7 @@ from web.library import (
 )
 from web.api_models import api_error_payload, api_success_payload
 from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
+from web.run_event_service import list_run_event_files, read_run_events_for_web
 
 app = Flask(
     __name__,
@@ -467,6 +468,33 @@ def api_logs_client():
         fields=fields,
     )
     return jsonify({"ok": True})
+
+
+@app.route("/api/run_events")
+def api_run_events():
+    try:
+        limit = int(request.args.get("limit", "50"))
+    except ValueError:
+        return jsonify({"error": "invalid limit"}), 400
+    limit = min(max(limit, 1), 200)
+    files = list_run_event_files(limit=limit)
+    latest = files[-1]["run_id"] if files else ""
+    return jsonify({"files": files, "latest": latest})
+
+
+@app.route("/api/run_events/<run_id>")
+def api_run_events_detail(run_id: str):
+    try:
+        lines = int(request.args.get("lines", "200"))
+    except ValueError:
+        return jsonify({"error": "invalid lines"}), 400
+    try:
+        payload = read_run_events_for_web(run_id, lines=lines)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except FileNotFoundError:
+        return jsonify({"error": "run events not found"}), 404
+    return jsonify(payload)
 
 
 # ---- 回测执行 ----

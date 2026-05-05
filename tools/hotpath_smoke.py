@@ -17,10 +17,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.dataframe_schema import normalize_price_frame
+from core.price_l2_cache import PriceParquetL2Cache
 from core.price_frame_cache import slice_price_frame_by_date
 from core.shared_price_cache import SharedPriceFrameCache
 
-DEFAULT_CASES = ("price_normalize", "price_slice", "shared_slice")
+DEFAULT_CASES = ("price_normalize", "price_slice", "shared_slice", "parquet_l2_roundtrip")
 DEFAULT_BASELINE_PATH = ROOT / "tools" / "hotpath_baseline.json"
 
 
@@ -150,6 +151,13 @@ def run_hotpath_cases(*, cases: tuple[str, ...], rows: int, repeat: int) -> dict
                     shared_cache = SharedPriceFrameCache.from_frames({"AAA.SZ": normalized})
                 results[case] = _time_call(
                     lambda: shared_cache.slice_df("AAA.SZ", "20240115", "20240215"),
+                    repeat=repeat,
+                )
+            elif case == "parquet_l2_roundtrip":
+                cache = PriceParquetL2Cache(ROOT / "_pytest_tmp" / "hotpath_l2_cache")
+                cache.write("AAA.SZ", normalized)
+                results[case] = _time_call(
+                    lambda: cache.read_if_fresh("AAA.SZ").frame,
                     repeat=repeat,
                 )
             else:

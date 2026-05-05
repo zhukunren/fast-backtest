@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -308,6 +309,41 @@ def test_data_quality_audit_main_sets_validation_env_and_writes_report(monkeypat
     assert seen["env"]["PYDANTIC_VALIDATE_SAMPLE"] == "50"
     assert payload["ok"] is True
     assert payload["target"] == "local-source"
+
+
+def test_data_quality_audit_price_frame_quality_target_writes_reports(tmp_path) -> None:
+    prices_dir = tmp_path / "prices"
+    prices_dir.mkdir()
+    pd.DataFrame(
+        {
+            "trade_date": ["20240102", "20240103"],
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "open": [10.0, 10.2],
+            "high": [10.5, 10.4],
+            "low": [9.9, 10.0],
+            "close": [10.1, 10.3],
+            "volume": [1000.0, 1100.0],
+        }
+    ).to_csv(prices_dir / "AAA.SZ.csv", index=False)
+    json_out = tmp_path / "price_quality.json"
+
+    rc = data_quality_audit.main(
+        [
+            "--target",
+            "price-frame-quality",
+            "--input",
+            str(tmp_path),
+            "--json-out",
+            str(json_out),
+        ]
+    )
+
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert rc == 0
+    assert payload["ok"] is True
+    assert payload["target"] == "price-frame-quality"
+    assert payload["file_count"] == 1
+    assert payload["reports"][0]["ok"] is True
 
 
 @pytest.mark.parametrize(

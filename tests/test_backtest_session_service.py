@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import json
 import sys
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ if str(ROOT) not in sys.path:
 
 import app.backtest_session_service as session_service
 from backtest.results import PortfolioRunResult
+from core.run_events import JsonlRunEventLogger
 
 
 pytestmark = pytest.mark.integration
@@ -40,6 +42,7 @@ def _make_ctx(cfg: SimpleNamespace) -> SimpleNamespace:
         risk_cfg=None,
         execution_policy=None,
         meta=None,
+        event_logger=None,
     )
 
 
@@ -215,3 +218,54 @@ def test_run_backtest_session_does_not_clear_outputs_when_strategy_load_fails() 
     assert outcome.strategy is None
     assert outcome.result is None
     assert clear_calls == []
+
+
+def test_run_backtest_session_writes_jsonl_run_events(monkeypatch, tmp_path) -> None:
+    cfg = _make_cfg()
+    ctx = _make_ctx(cfg)
+    ctx.event_logger = JsonlRunEventLogger(path=tmp_path / "events.jsonl", run_id=ctx.run_id)
+    strategy = SimpleNamespace(trade_function=lambda df: df)
+    spec = SimpleNamespace(top_n=3)
+    risk_cfg = SimpleNamespace(enabled=False)
+    execution_policy = SimpleNamespace(name="policy")
+    bootstrap = _BootstrapStub(ctx, strategy, spec, risk_cfg, execution_policy)
+
+    fake_result = PortfolioRunResult(
+        mode="curve",
+        data=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        final_net_value=1.0,
+        max_drawdown=0.0,
+    )
+
+    monkeypatch.setattr(
+        session_service,
+        "write_running_metadata",
+        lambda ctx_arg, *, strategy_meta, risk_cfg=None: {"extra": {"status": "running"}},
+    )
+    monkeypatch.setattr(
+        session_service,
+        "write_completed_metadata",
+        lambda ctx_arg, *, result, strategy_meta=None, risk_cfg=None: {"duration_sec": 1.0},
+    )
+    monkeypatch.setattr(
+        session_service,
+        "run_portfolio_backtest_result",
+        lambda *args, **kwargs: fake_result,
+    )
+
+    outcome = session_service.run_backtest_session(
+        cfg,
+        raw_print=lambda *args, **kwargs: None,
+        print_summary=False,
+        bootstrap=bootstrap,
+        summary=_SummaryStub(),
+        diagnostics=_DiagnosticsStub(),
+    )
+
+    rows = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    events = [row["event"] for row in rows]
+    stages = [row.get("stage") for row in rows if row["event"] == "stage_end"]
+    assert outcome.result is fake_result
+    assert events[0] == "run_start"
+    assert "run_complete" in events
+    assert "run_portfolio_backtest_result" in stages

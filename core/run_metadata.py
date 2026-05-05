@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from core.artifact_schema import RUN_METADATA_SCHEMA_VERSION
+from core.price_l2_cache import PriceParquetL2Cache, default_price_l2_cache_dir
 
 
 _SENSITIVE_ENV_KEYS = {
@@ -187,6 +188,23 @@ def _dir_stats(path: Path, *, max_files: int = 200000) -> dict[str, Any]:
         stats["latest_mtime"] = datetime.fromtimestamp(latest_mtime).isoformat(timespec="seconds")
     if earliest_mtime is not None:
         stats["earliest_mtime"] = datetime.fromtimestamp(earliest_mtime).isoformat(timespec="seconds")
+    return stats
+
+
+def _price_l2_cache_manifest(cfg) -> dict[str, Any] | None:
+    include = os.environ.get("RUN_META_PRICE_L2_CACHE")
+    if include is None:
+        include_enabled = _truthy(os.environ.get("PRICE_L2_CACHE"), default=False)
+    else:
+        include_enabled = _truthy(include, default=False)
+    if not include_enabled:
+        return None
+    cache = PriceParquetL2Cache(default_price_l2_cache_dir(cfg))
+    root = cache.root
+    stats = _dir_stats(root)
+    stats["enabled"] = True
+    if root.exists() and root.is_dir():
+        stats["available_codes_count"] = len(cache.available_codes())
     return stats
 
 
@@ -390,6 +408,10 @@ def build_run_metadata(
         "DATA_MANIFEST_HASH_MAX_MB",
         "DATA_MANIFEST_ROWS_MAX_MB",
         "DATA_MANIFEST_MAX_FILES",
+        "PRICE_L2_CACHE",
+        "PRICE_L2_CACHE_WRITE",
+        "PRICE_L2_CACHE_DIR",
+        "RUN_META_PRICE_L2_CACHE",
         "EXPERIMENT_NAME",
         "EXPERIMENT_TAG",
         "SUBMISSION_SUITE_CASE",
@@ -454,6 +476,9 @@ def build_run_metadata(
         data_manifest = _build_data_manifest()
         if data_manifest is not None:
             meta["data_manifest"] = data_manifest
+    price_l2_manifest = _price_l2_cache_manifest(cfg)
+    if price_l2_manifest is not None:
+        meta["price_l2_cache"] = price_l2_manifest
     if execution_policy is None:
         meta["execution_policy"] = None
     elif hasattr(execution_policy, "to_dict"):

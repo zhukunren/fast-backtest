@@ -9,6 +9,7 @@ import pytest
 from backtest.engine_batch_support import MappingPriceFrameCacheAdapter, SlicePriceFrameCacheAdapter
 from core.exceptions import DataValidationError
 from core.price_cache import PriceDataCache
+from core.price_l2_cache import PriceParquetL2Cache
 from core.price_frame_cache import (
     normalize_price_cache_code,
     normalized_price_cache_codes,
@@ -73,12 +74,50 @@ def test_price_data_cache_exposes_slice_contract_for_frames(tmp_path: Path) -> N
     assert len(cache) == 1
 
 
+def test_price_data_cache_writes_and_reads_parquet_l2_cache(tmp_path: Path) -> None:
+    stock_dir = tmp_path / "stock_data"
+    stock_dir.mkdir()
+    frame = _price_frame("AAA.SZ")
+    csv_path = stock_dir / "AAA.SZ_data.csv"
+    frame.to_csv(csv_path, index=False)
+    cfg = SimpleNamespace(paths=SimpleNamespace(stock_data=stock_dir, data_root=tmp_path))
+    l2_cache = PriceParquetL2Cache(tmp_path / "l2")
+
+    cold_cache = PriceDataCache(
+        cfg=cfg,
+        l2_cache=l2_cache,
+        use_l2_cache=True,
+        write_l2_cache=True,
+    )
+    loaded = cold_cache.get("AAA.SZ")
+
+    assert loaded is not None
+    assert l2_cache.parquet_path("AAA.SZ").exists()
+    assert l2_cache.read_manifest("AAA.SZ")["rows"] == 3
+
+    csv_path.unlink()
+    warm_cache = PriceDataCache(
+        cfg=cfg,
+        l2_cache=l2_cache,
+        use_l2_cache=True,
+        write_l2_cache=False,
+        allow_missing=True,
+    )
+    restored = warm_cache.get("AAA.SZ")
+
+    assert restored is not None
+    assert restored["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103", "20240104"]
+    assert warm_cache.cache_hits == 1
+    assert warm_cache.row_count("AAA.SZ") == 3
+
+
 def test_shared_price_frame_cache_exposes_available_codes_and_casefold_slice() -> None:
     cache = SharedPriceFrameCache.from_frames({"aaa.sz": _price_frame("aaa.sz")})
     try:
         sliced = cache.slice_df("AAA.SZ", "20240103", "20240104")
 
         assert cache.available_codes() == {"AAA.SZ"}
+        assert cache.row_count("AAA.SZ") == 3
         assert sliced is not None
         assert sliced["stock_code"].tolist() == ["AAA.SZ", "AAA.SZ"]
         assert sliced["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240103", "20240104"]

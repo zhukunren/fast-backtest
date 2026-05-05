@@ -3,13 +3,23 @@ Market data readers (daily bars, THS index data, members).
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Iterable, Optional
 
 import pandas as pd
 from config import get_config
 
+from core.dataframe_schema import normalize_price_frame
 from core.exceptions import DataSourceError, DataValidationError, PriceDataError
+from core.price_l2_cache import (
+    PriceParquetL2Cache,
+    default_price_l2_cache_dir,
+    price_l2_cache_enabled_from_env,
+    price_l2_cache_write_enabled_from_env,
+)
 from .local_source import _coerce_trade_date_series, _get_local_data_dir, _read_local_daily
+from .local_source import _resolve_local_price_path
 from .mysql_support import (
     TableNotFoundError,
     _format_sa_error,
@@ -17,6 +27,26 @@ from .mysql_support import (
     _quote_sql_identifier,
 )
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
+
+
+_MYSQL_L2_MODE_OFF = "off"
+_MYSQL_L2_MODE_WRITE_THROUGH = "write_through"
+_MYSQL_L2_MODE_READ_STALE = "read_stale"
+_MYSQL_L2_MODE_ALIASES = {
+    "0": _MYSQL_L2_MODE_OFF,
+    "false": _MYSQL_L2_MODE_OFF,
+    "no": _MYSQL_L2_MODE_OFF,
+    "off": _MYSQL_L2_MODE_OFF,
+    "none": _MYSQL_L2_MODE_OFF,
+    "write": _MYSQL_L2_MODE_WRITE_THROUGH,
+    "write_through": _MYSQL_L2_MODE_WRITE_THROUGH,
+    "write-through": _MYSQL_L2_MODE_WRITE_THROUGH,
+    "read": _MYSQL_L2_MODE_READ_STALE,
+    "read_stale": _MYSQL_L2_MODE_READ_STALE,
+    "read-stale": _MYSQL_L2_MODE_READ_STALE,
+    "allow_stale": _MYSQL_L2_MODE_READ_STALE,
+    "allow-stale": _MYSQL_L2_MODE_READ_STALE,
+}
 
 
 def _normalize_ths_index_code_column(df: pd.DataFrame) -> pd.DataFrame:
@@ -257,6 +287,149 @@ def _try_read_local_market_daily(
     )
 
 
+def _mysql_l2_mode_from_env() -> str:
+    raw = str(os.environ.get("PRICE_L2_MYSQL_MODE") or _MYSQL_L2_MODE_OFF).strip().lower()
+    return _MYSQL_L2_MODE_ALIASES.get(raw, _MYSQL_L2_MODE_OFF)
+
+
+def _safe_l2_path_part(value: object) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return "default"
+    return "".join(ch if ch.isalnum() or ch in {"-", "_", "."} else "_" for ch in text)
+
+
+def _default_mysql_l2_cache_dir(cfg, *, db_name: str) -> Path:
+    configured = str(os.environ.get("PRICE_L2_MYSQL_CACHE_DIR") or "").strip()
+    if configured:
+        return Path(configured).expanduser().resolve()
+    base_dir = default_price_l2_cache_dir(cfg).parent
+    return base_dir / "mysql_ohlcv" / _safe_l2_path_part(db_name)
+
+
+def _build_mysql_l2_cache_bundle(
+    cfg,
+    *,
+    db_name: str,
+) -> tuple[PriceParquetL2Cache | None, str, bool]:
+    mode = _mysql_l2_mode_from_env()
+    if mode == _MYSQL_L2_MODE_OFF or not price_l2_cache_enabled_from_env():
+        return None, _MYSQL_L2_MODE_OFF, False
+    write_l2 = price_l2_cache_write_enabled_from_env(default=True)
+    return PriceParquetL2Cache(_default_mysql_l2_cache_dir(cfg, db_name=db_name)), mode, write_l2
+
+
+def _l2_frame_covers_window(
+    df: pd.DataFrame,
+    *,
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> bool:
+    if not start_date or not end_date or "trade_date" not in df.columns or df.empty:
+        return False
+    try:
+        trade_dates = _coerce_trade_date_series(df["trade_date"])
+        start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+        end_ts = _parse_date_yyyymmdd_or_iso(end_date)
+    except Exception:
+        return False
+    if start_ts is None or end_ts is None or trade_dates.isna().any():
+        return False
+    return bool(trade_dates.min() <= start_ts and trade_dates.max() >= end_ts)
+
+
+def _build_local_l2_cache_bundle(cfg=None) -> tuple[PriceParquetL2Cache | None, bool, bool]:
+    use_l2 = price_l2_cache_enabled_from_env()
+    write_l2 = price_l2_cache_write_enabled_from_env(default=use_l2)
+    if not use_l2 and not write_l2:
+        return None, False, False
+    cfg = cfg or get_config()
+    return PriceParquetL2Cache(default_price_l2_cache_dir(cfg)), use_l2, write_l2
+
+
+def _slice_l2_price_window(
+    df: pd.DataFrame,
+    *,
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> pd.DataFrame:
+    if "trade_date" not in df.columns:
+        raise DataValidationError("Parquet L2 行情缺少 trade_date 列")
+    out = df.copy()
+    trade_dates = _coerce_trade_date_series(out["trade_date"])
+    if trade_dates.isna().any():
+        bad = out.loc[trade_dates.isna()].head(5).to_dict(orient="records")
+        raise DataValidationError(f"Parquet L2 行情 trade_date 存在 NaT: {bad}")
+
+    start_ts = _parse_date_yyyymmdd_or_iso(start_date)
+    end_ts = _parse_date_yyyymmdd_or_iso(end_date)
+    if start_ts is not None:
+        mask = trade_dates.ge(start_ts)
+        if not bool(mask.all()):
+            out = out.loc[mask].copy()
+            trade_dates = trade_dates.loc[mask]
+    if end_ts is not None:
+        mask = trade_dates.le(end_ts)
+        if not bool(mask.all()):
+            out = out.loc[mask].copy()
+            trade_dates = trade_dates.loc[mask]
+    out["trade_date"] = trade_dates
+    if not trade_dates.is_monotonic_increasing:
+        out.sort_values(by="trade_date", kind="mergesort", inplace=True)
+    return out.reset_index(drop=True)
+
+
+def _try_read_local_ohlcv_from_l2(
+    symbol_code: str,
+    *,
+    l2_cache: PriceParquetL2Cache | None,
+    source_path: Path | None,
+    start_date: Optional[str],
+    end_date: Optional[str],
+    base_cols: list[str],
+) -> pd.DataFrame | None:
+    if l2_cache is None:
+        return None
+    try:
+        cached = l2_cache.read_if_fresh(symbol_code, source_csv_path=source_path)
+    except Exception:
+        return None
+    if cached is None:
+        return None
+    try:
+        df = _slice_l2_price_window(cached.frame, start_date=start_date, end_date=end_date)
+        return _finalize_ohlcv_frame(df, base_cols)
+    except Exception:
+        return None
+
+
+def _write_local_ohlcv_to_l2(
+    symbol_code: str,
+    *,
+    local_dir: Path,
+    l2_cache: PriceParquetL2Cache | None,
+    source_path: Path | None,
+) -> None:
+    if l2_cache is None or source_path is None:
+        return
+    try:
+        cache_df = _read_local_daily(
+            local_dir,
+            symbol_code,
+            start_date=None,
+            end_date=None,
+            columns=None,
+        )
+        if cache_df.empty:
+            return
+        if "direction" not in cache_df.columns:
+            cache_df["direction"] = ""
+        normalized = normalize_price_frame(cache_df, stock_code=symbol_code, source=str(source_path))
+        l2_cache.write(symbol_code, normalized, source_csv_path=source_path)
+    except Exception:
+        return
+
+
 def _try_read_local_thsindex_daily(
     ths_index_code: str,
     *,
@@ -281,8 +454,27 @@ def _try_read_local_ohlcv_frame(
     start_date: Optional[str],
     end_date: Optional[str],
     base_cols: list[str],
+    cfg=None,
 ) -> pd.DataFrame | None:
-    local_df = _try_read_local_market_daily(
+    local_dir = _get_local_data_dir()
+    if local_dir is None:
+        return None
+    source_path = _resolve_local_price_path(local_dir, symbol_code)
+    l2_cache, use_l2, write_l2 = _build_local_l2_cache_bundle(cfg)
+    if use_l2:
+        l2_df = _try_read_local_ohlcv_from_l2(
+            symbol_code,
+            l2_cache=l2_cache,
+            source_path=source_path,
+            start_date=start_date,
+            end_date=end_date,
+            base_cols=base_cols,
+        )
+        if l2_df is not None:
+            return l2_df
+
+    local_df = _read_local_daily(
+        local_dir,
         symbol_code,
         start_date=start_date,
         end_date=end_date,
@@ -290,7 +482,61 @@ def _try_read_local_ohlcv_frame(
     )
     if local_df is None:
         return None
+    if write_l2:
+        _write_local_ohlcv_to_l2(
+            symbol_code,
+            local_dir=local_dir,
+            l2_cache=l2_cache,
+            source_path=source_path,
+        )
     return _finalize_ohlcv_frame(local_df, base_cols)
+
+
+def _try_read_mysql_ohlcv_from_l2(
+    symbol_code: str,
+    *,
+    l2_cache: PriceParquetL2Cache | None,
+    mode: str,
+    start_date: Optional[str],
+    end_date: Optional[str],
+    base_cols: list[str],
+) -> pd.DataFrame | None:
+    if l2_cache is None or mode != _MYSQL_L2_MODE_READ_STALE:
+        return None
+    try:
+        cached = l2_cache.read_if_fresh(symbol_code, source_csv_path=None)
+    except Exception:
+        return None
+    if cached is None or not _l2_frame_covers_window(
+        cached.frame,
+        start_date=start_date,
+        end_date=end_date,
+    ):
+        return None
+    try:
+        df = _slice_l2_price_window(cached.frame, start_date=start_date, end_date=end_date)
+        return _finalize_ohlcv_frame(df, base_cols)
+    except Exception:
+        return None
+
+
+def _write_mysql_ohlcv_to_l2(
+    symbol_code: str,
+    df: pd.DataFrame,
+    *,
+    l2_cache: PriceParquetL2Cache | None,
+    write_l2: bool,
+) -> None:
+    if not write_l2 or l2_cache is None or df.empty:
+        return
+    try:
+        cache_df = df.copy()
+        if "direction" not in cache_df.columns:
+            cache_df["direction"] = ""
+        normalized = normalize_price_frame(cache_df, stock_code=symbol_code, source="mysql_ohlcv")
+        l2_cache.write(symbol_code, normalized, source_csv_path=None)
+    except Exception:
+        return
 
 
 def _resolve_mysql_select_columns(
@@ -841,9 +1087,25 @@ def read_ohlcv_from_mysql(
         start_date=start_date,
         end_date=end_date,
         base_cols=base_cols,
+        cfg=cfg,
     )
     if local_df is not None:
         return local_df
+
+    cfg = cfg or get_config()
+    db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
+    l2_cache, l2_mode, write_l2 = _build_mysql_l2_cache_bundle(cfg, db_name=db_name)
+
+    l2_df = _try_read_mysql_ohlcv_from_l2(
+        symbol_code,
+        l2_cache=l2_cache,
+        mode=l2_mode,
+        start_date=start_date,
+        end_date=end_date,
+        base_cols=base_cols,
+    )
+    if l2_df is not None:
+        return l2_df
 
     df = _probe_ohlcv_mysql_candidates(
         symbol_code=symbol_code,
@@ -853,7 +1115,14 @@ def read_ohlcv_from_mysql(
         base_cols=base_cols,
         cfg=cfg,
     )
-    return _finalize_ohlcv_frame(df, base_cols)
+    out = _finalize_ohlcv_frame(df, base_cols)
+    _write_mysql_ohlcv_to_l2(
+        symbol_code,
+        out,
+        l2_cache=l2_cache,
+        write_l2=write_l2,
+    )
+    return out
 
 
 def preload_ohlcv_frames(

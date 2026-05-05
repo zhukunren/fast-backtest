@@ -29,6 +29,7 @@ from backtest.engine_batch_support import (
     _normalize_batch_backend_mode,
     _normalize_stock_industry_frame,
     _normalized_nonempty_stock_codes,
+    _sort_stock_codes_for_batch_schedule,
     _registered_st_stock_codes,
     _requires_thread_backend,
     _resolve_parallel_backend,
@@ -519,3 +520,30 @@ def test_build_batch_plan_normalizes_jobs_codes_and_batch_size() -> None:
     assert plan.n_jobs == 1
     assert plan.batch_size == 17
     assert plan.should_run_serial is True
+
+
+def test_sort_stock_codes_for_batch_schedule_prioritizes_larger_cached_frames(monkeypatch) -> None:
+    monkeypatch.delenv("BATCH_SCHEDULE_MODE", raising=False)
+    cache = {
+        "AAA.SZ": pd.DataFrame({"close": [1.0]}),
+        "BBB.SZ": pd.DataFrame({"close": [1.0, 2.0, 3.0]}),
+        "CCC.SZ": pd.DataFrame({"close": [1.0, 2.0]}),
+    }
+
+    ordered = _sort_stock_codes_for_batch_schedule(
+        ["AAA.SZ", "CCC.SZ", "BBB.SZ"],
+        price_cache=cache,
+    )
+
+    assert ordered == ("BBB.SZ", "CCC.SZ", "AAA.SZ")
+
+
+def test_sort_stock_codes_for_batch_schedule_can_preserve_input_order(monkeypatch) -> None:
+    monkeypatch.setenv("BATCH_SCHEDULE_MODE", "none")
+
+    ordered = _sort_stock_codes_for_batch_schedule(
+        ["BBB.SZ", "AAA.SZ"],
+        price_cache={"AAA.SZ": pd.DataFrame({"close": [1.0, 2.0, 3.0]})},
+    )
+
+    assert ordered == ("BBB.SZ", "AAA.SZ")

@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Dict, Optional
 
 import pandas as pd
 
 from core.dataframe_schema import normalize_price_frame
 from core.exceptions import PriceDataError
+from core.price_l2_cache import (
+    PriceParquetL2Cache,
+    default_price_l2_cache_dir,
+    price_l2_cache_enabled_from_env,
+    price_l2_cache_write_enabled_from_env,
+)
 from core.price_frame_cache import (
     is_price_frame_normalized,
     mark_price_frame_normalized,
@@ -34,6 +41,9 @@ class PriceDataCache:
         frames: Dict[str, pd.DataFrame] | None = None,
         use_runtime_cache: bool = False,
         allow_missing: bool = False,
+        l2_cache: PriceParquetL2Cache | None = None,
+        use_l2_cache: bool | None = None,
+        write_l2_cache: bool | None = None,
     ) -> None:
         if cfg is None:
             raise ValueError("PriceDataCache 需要显式传入 cfg。")
@@ -43,6 +53,11 @@ class PriceDataCache:
         self.use_runtime_cache = bool(use_runtime_cache)
         self.allow_missing = bool(allow_missing)
         self._mem_cache: Dict[str, pd.DataFrame] = {}
+        self._l2_cache = l2_cache
+        self.use_l2_cache = price_l2_cache_enabled_from_env() if use_l2_cache is None else bool(use_l2_cache)
+        self.write_l2_cache = price_l2_cache_write_enabled_from_env(
+            default=self.use_l2_cache,
+        ) if write_l2_cache is None else bool(write_l2_cache)
         self.cache_hits = 0
         self.cache_misses = 0
         self.requires_thread_backend = True
@@ -117,6 +132,13 @@ class PriceDataCache:
         self._mem_cache[code] = df
         self._record_write("mem")
 
+    def _get_l2_cache(self) -> PriceParquetL2Cache | None:
+        if not self.use_l2_cache and not self.write_l2_cache:
+            return None
+        if self._l2_cache is None:
+            self._l2_cache = PriceParquetL2Cache(default_price_l2_cache_dir(self.cfg))
+        return self._l2_cache
+
     def __len__(self) -> int:
         return len(self.available_codes())
 
@@ -126,7 +148,30 @@ class PriceDataCache:
             codes.update(str(code) for code in self.frames)
         if self.use_runtime_cache and self.runtime_cache is not None:
             codes.update(str(code) for code in self.runtime_cache.prices.stock_data_dict)
+        l2_cache = self._get_l2_cache()
+        if self.use_l2_cache and l2_cache is not None:
+            codes.update(l2_cache.available_codes())
         return set(normalized_price_cache_codes(codes))
+
+    def row_count(self, stock_code: str) -> int:
+        code = normalize_price_cache_code(stock_code)
+        df, _source = self._get_from_runtime_cache(code)
+        if df is None:
+            df = self._get_from_mem(code)
+        if df is not None:
+            try:
+                return max(0, int(len(df)))
+            except Exception:
+                return 0
+        l2_cache = self._get_l2_cache()
+        if self.use_l2_cache and l2_cache is not None:
+            manifest = l2_cache.read_manifest(code)
+            if isinstance(manifest, dict):
+                try:
+                    return max(0, int(manifest.get("rows") or 0))
+                except Exception:
+                    return 0
+        return 0
 
     def get(self, code: str, *, allow_missing: Optional[bool] = None) -> Optional[pd.DataFrame]:
         code = normalize_price_cache_code(code)
@@ -147,8 +192,25 @@ class PriceDataCache:
             self._record_hit("mem")
             return df
 
-        path = os.path.join(str(self.cfg.paths.stock_data), f"{code}_data.csv")
-        if not os.path.exists(path):
+        path = Path(str(self.cfg.paths.stock_data)) / f"{code}_data.csv"
+        l2_cache = self._get_l2_cache()
+        if self.use_l2_cache and l2_cache is not None:
+            try:
+                cached = l2_cache.read_if_fresh(code, source_csv_path=path)
+            except Exception:
+                cached = None
+                self._record_miss("l2_read_error")
+            if cached is not None:
+                df = self._normalize_if_needed(cached.frame, code=code, source=str(cached.path))
+                self.cache_hits += 1
+                self._record_hit("l2_parquet")
+                if self.use_runtime_cache:
+                    self._put_to_runtime_cache(code, df)
+                else:
+                    self._put_to_mem(code, df)
+                return df
+
+        if not path.exists():
             self.cache_misses += 1
             self._record_miss("missing_file")
             if allow_missing:
@@ -162,9 +224,15 @@ class PriceDataCache:
             self._record_miss("read_error")
             raise PriceDataError(f"{code}: stock_data 读取失败：{e}") from e
 
-        df = self._normalize_if_needed(df, code=code, source=path)
+        df = self._normalize_if_needed(df, code=code, source=str(path))
         self.cache_misses += 1
         self._record_miss("disk_read")
+        if self.write_l2_cache and l2_cache is not None:
+            try:
+                l2_cache.write(code, df, source_csv_path=path)
+                self._record_write("l2_parquet")
+            except Exception:
+                self._record_miss("l2_write_error")
         # 缓存到 runtime cache 或进程内存
         if self.use_runtime_cache:
             self._put_to_runtime_cache(code, df)
@@ -199,7 +267,10 @@ class PriceDataCache:
             "misses": self.cache_misses,
             "hit_rate": hit_rate,
             "mem_cache": len(self._mem_cache),
+            "l2_cache_enabled": bool(self.use_l2_cache),
         }
+        if self._l2_cache is not None:
+            stats["l2_cache_dir"] = str(self._l2_cache.root)
         runtime_cache = self.runtime_cache
         if runtime_cache is not None and hasattr(runtime_cache, "diagnostics_snapshot"):
             stats["runtime_cache"] = runtime_cache.diagnostics_snapshot()

@@ -39,6 +39,9 @@ core/                    # 通用能力（异常、日志、执行策略、运�
   runtime_reset.py       #   主执行链显式 reset 入口
   reset_registry.py      #   全局 reset 回调注册（兼容/测试 fallback）
   run_metadata.py        #   运行元数据构建与写入
+  price_l2_cache.py      #   Parquet L2 行情缓存
+  data_quality.py        #   轻量数据质量报告
+  run_events.py          #   JSONL 结构化运行事件
   schema.py              #   轻量 schema attrs / sort contract
   dataframe_schema.py    #   DataFrame 规范化重逻辑（normalize_*）
   models.py              #   Pydantic 数据模型
@@ -225,6 +228,9 @@ docs/                    # 项目文档
 - `[portfolio].engine=slot_broker` 时，净值与仓位口径继续复用 `slot`，但会额外输出组合级 `portfolio_orders_df` / `portfolio_fills_df`；其中 `portfolio_orders_df` 现可显式区分 `filled/skipped/rejected` 与对应 `reason`，并会通过 `risk_orders_df` attrs 合并 synthetic 风控订单；fills 也会把策略成交与 synthetic risk fills 通过 `risk_fills_df` attrs 统一暴露给 stage output。
 - `core.schema` 现只保留轻量契约；`core.dataframe_schema` 承接 `normalize_*` DataFrame 规范化逻辑。
 - `pydantic_validate=1` 时才会真正按需导入 `core.models` / `pydantic` 并执行记录级抽样校验；默认关闭时不会为启动链引入这部分成本。
+- `PRICE_L2_CACHE=1` 可启用 Parquet L2 行情缓存；默认目录为 `data_root/_price_l2_cache/stock_data`，可用 `PRICE_L2_CACHE_DIR` 覆盖。除 `PriceDataCache` 外，本地 `LOCAL_DATA_DIR/SAMPLE_DATA_DIR` 的 OHLCV 读取也会优先读取新鲜 L2，再回落 CSV。MySQL OHLCV 默认只走 MySQL，不读 L2；如需接入缓存，必须显式设置 `PRICE_L2_MYSQL_MODE=write_through|read_stale`。`write_through` 仅在 MySQL 读成功后回写缓存；`read_stale` 允许在缓存覆盖请求窗口时跳过 MySQL，适合只读快照或已预热场景。`PRICE_L2_MYSQL_CACHE_DIR` 可单独覆盖 MySQL L2 目录。`PRICE_L2_CACHE_WRITE` 控制从数据源读取后是否回写 Parquet，run metadata 可通过 `RUN_META_PRICE_L2_CACHE=1` 记录 L2 缓存目录与可用代码数。
+- `core.data_quality.check_price_frame_quality()` 提供轻量行情完整性/异常值报告，覆盖缺列、日期乱序、重复交易日、OHLC 关系、成交量异常与极端收益，可作为数据接入和缓存生成后的审计入口。
+- `core.run_events.JsonlRunEventLogger` 提供 JSONL 事件与 stage span 基础能力，字段包括 `run_id`、`event`、`stage`、`duration_ms` 等；主会话可用 `RUN_EVENTS_JSONL=1` 落盘到 `run_meta/run_events_<run_id>.jsonl`，Web API `/api/run_events` 和 `/api/run_events/<run_id>?lines=200` 可读取事件列表、尾部与阶段摘要。
 
 ### 组合资金语义补充
 
@@ -268,6 +274,7 @@ output/
   net_value_unique_date/    # 净值曲线
   run_meta/                 # 运行元数据 JSON
                            # 以及主程序回测诊断 <run_id>_diagnostics.json
+                           # 以及可选结构化事件 run_events_<run_id>.jsonl
   logs/                     # 回测日志
   multi_strategy/           # 多策略批量回测结果
   library/                  # Web 策略库运行态目录（config.ini / strategy.py / cache）
@@ -309,7 +316,15 @@ python tools/profile_backtest.py --case offline_smoke
 
 `perf_smoke.py` 默认走 `tools/profile_backtest.py --case offline_smoke`，会先做 1 次 warmup 再记录测量值，并同时记录总耗时与结构化阶段耗时；smoke 仍会注入 `RUN_QUIET=1`，但 profile 入口会显式打开阶段计时，因此 baseline JSON 中会稳定包含 `stage_timings_sec`。在存在 structured profile payload 时，smoke 会优先使用 `profile.elapsed_sec` 做基线比较，外层 subprocess 总耗时继续作为观测值记录；默认 warmup 用来吸收 Windows 文件系统/模块冷路径波动，避免一次正常运行被误判成性能回退，必要时可用 `--warmup-runs 0` 关闭。
 
-批量回测 backend 覆盖：`JOBLIB_BACKEND=auto|serial|loky|threading`。默认 `auto` 会结合 `n_jobs`、price cache 能力和 threading guard 选择实际 backend；`serial` 用于确定性排障，`loky` 保留进程并行，`threading` 仍会在无法证明 price cache 覆盖全部股票时显式降级串行，避免多线程回落 MySQL 单连接池。
+批量回测 backend 覆盖：`JOBLIB_BACKEND=auto|serial|loky|threading`。默认 `auto` 会结合 `n_jobs`、price cache 能力和 threading guard 选择实际 backend；`serial` 用于确定性排障，`loky` 保留进程并行，`threading` 仍会在无法证明 price cache 覆盖全部股票时显式降级串行，避免多线程回落 MySQL 单连接池。`BATCH_SCHEDULE_MODE=size_desc|none|code` 控制批量股票任务顺序，默认在 cache 可估算行数时优先调度长任务，降低并行尾部等待；如需完全复现输入顺序可设为 `none`。
+
+局部热路径 smoke：
+
+```bash
+python tools/hotpath_smoke.py --case price_slice,shared_slice,parquet_l2_roundtrip
+```
+
+其中 `parquet_l2_roundtrip` 覆盖 Parquet L2 写入后的读取开销，适合在启用 `PRICE_L2_CACHE=1` 前后做快速对比。
 
 切片核验：
 

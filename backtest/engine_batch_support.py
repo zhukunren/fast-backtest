@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import os
 from typing import Iterable
 
 import pandas as pd
@@ -411,6 +412,49 @@ def _thread_backend_coverage_message(
     return f"无法证明 {type(price_cache).__name__} 已覆盖全部股票"
 
 
+def _price_cache_estimated_rows(price_cache: object | None, stock_code: str) -> int:
+    if price_cache is None:
+        return 0
+    code = _normalize_stock_code_key(stock_code)
+    if isinstance(price_cache, Mapping):
+        for raw_code, value in price_cache.items():
+            if _normalize_stock_code_key(raw_code) == code:
+                try:
+                    return max(0, int(len(value)))  # type: ignore[arg-type]
+                except Exception:
+                    return 0
+        return 0
+    if hasattr(price_cache, "row_count"):
+        try:
+            return max(0, int(price_cache.row_count(code)))
+        except Exception:
+            return 0
+    return 0
+
+
+def _sort_stock_codes_for_batch_schedule(
+    stock_code_list: list[str],
+    *,
+    price_cache: object | None,
+) -> tuple[str, ...]:
+    mode = str(os.environ.get("BATCH_SCHEDULE_MODE") or "size_desc").strip().lower()
+    normalized_codes = tuple(str(code) for code in stock_code_list)
+    if mode in {"none", "input", "off", "0"}:
+        return normalized_codes
+    if mode in {"code", "code_asc"}:
+        return tuple(sorted(normalized_codes, key=str.casefold))
+    if mode not in {"size_desc", "rows_desc", "length_desc"}:
+        mode = "size_desc"
+    if price_cache is None:
+        return normalized_codes
+    return tuple(
+        sorted(
+            normalized_codes,
+            key=lambda code: (-_price_cache_estimated_rows(price_cache, code), str(code).casefold()),
+        )
+    )
+
+
 def _thread_backend_mysql_guard_message(
     *,
     price_cache: object | None,
@@ -514,8 +558,12 @@ def _build_batch_plan(
     price_cache: object | None,
 ) -> BatchPlan:
     normalized_jobs = max(1, int(n_jobs or 1))
+    normalized_stock_codes = _sort_stock_codes_for_batch_schedule(
+        stock_code_list,
+        price_cache=price_cache,
+    )
     return BatchPlan(
-        stock_code_list=tuple(str(code) for code in stock_code_list),
+        stock_code_list=normalized_stock_codes,
         n_jobs=normalized_jobs,
         batch_size=batch_size,
         backend_policy=_build_batch_backend_policy(
@@ -537,9 +585,11 @@ __all__ = [
     "_load_stock_industry_map",
     "_normalize_batch_backend_mode",
     "_normalize_parallel_backend_name",
+    "_price_cache_estimated_rows",
     "_requires_thread_backend",
     "_resolve_parallel_backend",
     "_should_attach_industry_to_signals",
+    "_sort_stock_codes_for_batch_schedule",
     "adapt_batch_price_cache",
     "build_backtest_universe_df",
     "get_all_stocks",

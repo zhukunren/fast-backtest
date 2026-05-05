@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from contextlib import nullcontext
 from typing import Any, Callable, Mapping
 
 from backtest.portfolio_runner import run_portfolio_backtest_result
@@ -75,6 +76,15 @@ def _complete_successful_session(
         risk_cfg=ctx.risk_cfg,
     )
     ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
+    event_logger = getattr(ctx, "event_logger", None)
+    if event_logger is not None:
+        event_logger.emit(
+            "run_complete",
+            status="completed",
+            duration_sec=round(float(meta["duration_sec"]), 6),
+            final_net_value=getattr(result, "final_net_value", None),
+            max_drawdown=getattr(result, "max_drawdown", None),
+        )
     return _outcome(ctx, strategy=strategy, result=result)
 
 
@@ -102,6 +112,15 @@ def _run_backtest_execution(
         )
     except Exception as exc:
         ctx.logger.exception("run_portfolio_backtest_failed run_id=%s", ctx.run_id)
+        event_logger = getattr(ctx, "event_logger", None)
+        if event_logger is not None:
+            event_logger.emit(
+                "run_failed",
+                stage="run_portfolio_backtest_result",
+                status="failed",
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
         ctx.meta = write_failed_metadata(
             ctx,
             reason=f"run_portfolio_backtest_result: {exc}",
@@ -137,43 +156,69 @@ def run_backtest_session(
         quiet=bool(cfg.run.quiet),
         tag_log_path=ctx.tag_log_path,
     ):
+        event_logger = getattr(ctx, "event_logger", None)
+        if event_logger is not None:
+            event_logger.emit(
+                "run_start",
+                status="starting",
+                start_time=cfg.backtest.start_time,
+                end_time=cfg.backtest.end_time,
+                fast_pipeline=bool(getattr(cfg.run, "fast_pipeline", False)),
+                run_mode=getattr(cfg.run, "run_mode", None),
+            )
         reset_runtime_state(clear_strategy_cache=True)
         execution_policy = bootstrap.log_execution_policy(ctx)
         ctx.execution_policy = execution_policy
         if not bootstrap.validate_and_log_config(ctx):
+            if event_logger is not None:
+                event_logger.emit("run_failed", stage="config_validation", status="failed")
             return _outcome(ctx)
 
         bootstrap.log_run_start(ctx)
-        strategy = bootstrap.load_strategy_or_fail(ctx)
+        load_span = event_logger.span("load_strategy") if event_logger is not None else nullcontext()
+        with load_span:
+            strategy = bootstrap.load_strategy_or_fail(ctx)
         if strategy is None:
+            if event_logger is not None:
+                event_logger.emit("run_failed", stage="load_strategy", status="failed")
             return _outcome(ctx)
-        bootstrap.clear_outputs_if_needed(ctx)
+        clear_span = event_logger.span("clear_outputs") if event_logger is not None else nullcontext()
+        with clear_span:
+            bootstrap.clear_outputs_if_needed(ctx)
 
-        spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
+        contract_span = event_logger.span("strategy_contract") if event_logger is not None else nullcontext()
+        with contract_span:
+            spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
         ensure_meta = _bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)
 
-        result = _run_backtest_execution(
-            ctx,
-            strategy,
-            spec=spec,
-            execution_policy=execution_policy,
-            risk_cfg=risk_cfg,
-        )
-        diagnostics.collect_and_write(
-            ctx,
-            result,
-            strategy,
-            spec=spec,
-            execution_policy=execution_policy,
-            risk_cfg=risk_cfg,
-            ensure_meta=ensure_meta,
-        )
-        if print_summary:
-            summary.print_final_summary(
+        backtest_span = event_logger.span("run_portfolio_backtest_result") if event_logger is not None else nullcontext()
+        with backtest_span:
+            result = _run_backtest_execution(
+                ctx,
+                strategy,
+                spec=spec,
+                execution_policy=execution_policy,
+                risk_cfg=risk_cfg,
+            )
+        diagnostics_span = event_logger.span("diagnostics") if event_logger is not None else nullcontext()
+        with diagnostics_span:
+            diagnostics.collect_and_write(
                 ctx,
                 result,
+                strategy,
+                spec=spec,
+                execution_policy=execution_policy,
+                risk_cfg=risk_cfg,
                 ensure_meta=ensure_meta,
             )
+        if print_summary:
+            summary_span = event_logger.span("summary") if event_logger is not None else nullcontext()
+            with summary_span:
+                summary.print_final_summary(
+                    ctx,
+                    result,
+                    ensure_meta=ensure_meta,
+                )
         return _complete_successful_session(ctx, strategy=strategy, result=result)
 
 

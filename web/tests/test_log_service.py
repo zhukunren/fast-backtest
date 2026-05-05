@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 import web.log_service as log_service
+import web.run_event_service as run_event_service
+from core.run_events import JsonlRunEventLogger
 from web.server import app
 
 
@@ -87,3 +89,48 @@ def test_log_api_lists_files_reads_tail_and_accepts_client_events(tmp_path, monk
 
     events = _read_jsonl(tmp_path / list_payload["latest"])
     assert any(event["message"] == "client side warning" for event in events)
+
+
+def test_run_event_service_lists_and_reads_safe_event_files(tmp_path: Path) -> None:
+    event_path = tmp_path / "run_events_run-1.jsonl"
+    logger = JsonlRunEventLogger(path=event_path, run_id="run-1")
+    logger.emit("run_start")
+    with logger.span("load_data"):
+        pass
+    logger.emit("run_complete", status="completed")
+
+    files = run_event_service.list_run_event_files(roots=[tmp_path])
+    payload = run_event_service.read_run_events_for_web("run-1", lines=20, roots=[tmp_path])
+
+    assert [item["run_id"] for item in files] == ["run-1"]
+    assert payload["run_id"] == "run-1"
+    assert payload["summary"]["status"] == "completed"
+    assert payload["summary"]["stage_count"] == 1
+
+    with pytest.raises(ValueError):
+        run_event_service.read_run_events_for_web("../run-1", roots=[tmp_path])
+
+
+def test_run_event_api_lists_and_reads_tail(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("WEB_RUN_EVENT_ROOTS", str(tmp_path))
+    logger = JsonlRunEventLogger(path=tmp_path / "run_events_api-run.jsonl", run_id="api-run")
+    logger.emit("run_start")
+    logger.emit("run_complete", status="completed")
+
+    with app.test_client() as client:
+        list_response = client.get("/api/run_events")
+        assert list_response.status_code == 200
+        list_payload = list_response.get_json()
+        assert list_payload["latest"] == "api-run"
+        assert list_payload["files"][0]["run_id"] == "api-run"
+
+        detail_response = client.get("/api/run_events/api-run?lines=5")
+        assert detail_response.status_code == 200
+        detail_payload = detail_response.get_json()
+        assert detail_payload["summary"]["status"] == "completed"
+
+        invalid_response = client.get("/api/run_events/bad$id")
+        assert invalid_response.status_code == 400
+
+        missing_response = client.get("/api/run_events/missing-run")
+        assert missing_response.status_code == 404

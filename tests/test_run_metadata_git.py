@@ -161,6 +161,32 @@ def test_build_run_metadata_collects_data_manifest_when_explicitly_enabled():
     manifest_mock.assert_called_once()
 
 
+def test_build_run_metadata_includes_price_l2_cache_manifest_when_enabled(tmp_path):
+    cfg = get_config(reload=True)
+
+    with patch.dict(
+        os.environ,
+        {
+            "PRICE_L2_CACHE": "1",
+            "PRICE_L2_CACHE_DIR": str(tmp_path / "l2"),
+        },
+        clear=False,
+    ):
+        meta = build_run_metadata(
+            cfg,
+            run_id="test_run",
+            start_time="20240101",
+            end_time="20241231",
+            fast_pipeline=True,
+            strategy_module="strategies.builtin.breakout_20",
+            strategy_meta=None,
+            git_snapshot=None,
+        )
+
+    assert meta["price_l2_cache"]["enabled"] is True
+    assert meta["price_l2_cache"]["path"] == str((tmp_path / "l2").resolve())
+
+
 def test_build_run_metadata_masks_sensitive_nested_config_values():
     cfg = get_config(reload=True)
     cfg = replace(

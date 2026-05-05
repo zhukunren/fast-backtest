@@ -206,6 +206,7 @@ python tools/benchmark_ai_models.py `
 - 股票池过滤：`universe_prefixes`，`exclude_bj`，`exclude_st`
 - 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`。其中 `signal_close` 正常情况下按卖出信号日收盘价成交；若当日因停牌/无量/跌停封死等约束无法卖出，`legacy`/`slot`/`slot_broker` 与 `broker` 当前统一顺延为后续可成交交易日按开盘价补卖。`next_open` 买入若某只候选在执行日因停牌/无量、涨停封死或成交量约束无法成交，`broker` 会继续按当日候补顺序补下一只，和 `legacy`/`slot`/`slot_broker` 的同日补位口径保持一致；失败买单不会顺延到后续交易日重试
 - 管道：`FAST_PIPELINE`，`allow_missing_stock_data`（缺行情是否允许跳过），`clear_outputs` / `clear_all_tables`（现仅清理输出目录，更安全），`build_topn_trade_segments_report`（额外生成 TopN 交易段报告），`compute_metrics`，`profile_timing`，`quiet`（仅 WARN/ERROR/最终摘要）；`profile_timing=1` 时阶段耗时也会挂到 `PortfolioRunResult.stage_timings_sec`
+- 价格 L2 缓存：`PRICE_L2_CACHE=1` 会在内存缓存之后、本地 CSV 之前启用 Parquet L2 行情缓存；本地 `LOCAL_DATA_DIR/SAMPLE_DATA_DIR` 行情读取也会优先使用新鲜 Parquet L2；MySQL OHLCV 默认不读 L2，需显式设置 `PRICE_L2_MYSQL_MODE=write_through|read_stale`，其中 `read_stale` 只在缓存覆盖请求窗口时跳过 MySQL；`PRICE_L2_MYSQL_CACHE_DIR` 可单独覆盖 MySQL L2 目录；`PRICE_L2_CACHE_WRITE=0|1` 控制是否从数据源读取后回写 Parquet；`PRICE_L2_CACHE_DIR` 可覆盖默认本地 L2 目录；run metadata 可通过 `RUN_META_PRICE_L2_CACHE=1` 记录 L2 缓存目录与覆盖概况
 - Pydantic 校验：默认关闭；当前默认这样设计是为了不给常规回测与批量运行增加启动/校验成本。建议只在数据接入排查、离线审计、CI 守卫或问题复现时显式打开；`core.schema` 为轻量契约层，`core.dataframe_schema` 承接 `normalize_*`；只有 `pydantic_validate=1` 且实际进入 `maybe_validate_*()` 时才会按需加载 `core.models` / `pydantic`
 - 信号预检：`precheck_tradable_topn`（默认 0），`topn_candidate_factor`（候补倍数，默认 1.0），`require_next_bar`（默认 1，缺 next_bar/行情视为不可成交并过滤）
 - 组合：`[portfolio] engine=legacy|slot|slot_broker|broker`，`empty_reentry_mode=fill_all|staggered`，`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
@@ -217,7 +218,7 @@ python tools/benchmark_ai_models.py `
 - `max_single_position_pct` 现已同时约束 `slot` / `slot_broker` 的实际买入预算：口径会先按隐含槽位数折算成“单槽位权益可滚动的仓位上限比例”，因此槽位盈利后可继续滚动复利，但单票仍不会超过当前槽位权益允许的比例上限。
 - 例子：初始资金 `1000000`、`max_positions=2` 时，`legacy`/`slot`/`slot_broker` 默认仍是两槽位各 `500000`；`broker` 在 `position_size_method=equal` 下通常也是近似各半，但在 `position_size_method=score_weighted` 且两只候选 score 为 `9:1` 时，会按同一个全局账户把资金分成约 `900000:100000`，因此净值结果可能明显不同于 `legacy`/`slot`/`slot_broker`。
 - 成本/约束：`[transaction_cost] enable`，`[trade_constraints] enable_no_trade_day/enable_limit/enable_volume_limit`；涨跌停幅可不填，默认主板 ±10%，科/创 ±19.8%，北交所 ±29.8%，ST ±4.9%，可用环境变量 `TC_LIMIT_UP_PCT/TC_LIMIT_DOWN_PCT` 覆写
-- 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`n_jobs` / `batch_size`；`JOBLIB_BACKEND=auto|serial|loky|threading` 可覆盖批量回测调度形态，其中 `auto` 会按 `n_jobs`、price cache 能力和 threading guard 选择实际 backend
+- 性能：`STATE_MACHINE_JIT`，`NET_VALUE_JIT`，`n_jobs` / `batch_size`；`JOBLIB_BACKEND=auto|serial|loky|threading` 可覆盖批量回测调度形态，其中 `auto` 会按 `n_jobs`、price cache 能力和 threading guard 选择实际 backend；`BATCH_SCHEDULE_MODE=size_desc|none|code` 控制批量股票任务顺序，默认在可估算缓存行数时优先调度长任务以减少尾部等待
 - AI：`[ai] provider=qwen|openai|codex`，`model`，`api_key/base_url/output_dir`，`candidates_per_iter`，`candidate_gen_workers`
 - 诊断：`[diagnostics] enabled`，`multi_start_*`，`robust_lambda/robust_gamma`，`max_top1_profit_share`，`max_trade_return_hhi`，`min_multi_start_robust_score`
 - 因子：`[factors] output_dir/registry_path/horizons/quantiles/min_cross_section_size/max_stocks_per_run`，`neutralize_size/neutralize_industry`，`min_validation_rankic/min_validation_icir/min_coverage_ratio/max_corr_with_pool`
@@ -240,6 +241,7 @@ python tools/benchmark_ai_models.py `
 - 主程序回测诊断：`output/run_meta/<run_id>_diagnostics.json`
 - 策略验真报告：`output/strategy_validation/<run_id>_<strategy_slug>/validation_report.json`
 - 运行元信息包含 Git 信息与数据清单；若设置 `LOCAL_DATA_DIR`，默认会写入 `<LOCAL_DATA_DIR>/manifest.json`（可用 `DATA_MANIFEST_WRITE=0` 关闭）
+- 结构化运行事件：`core.run_events.JsonlRunEventLogger` 提供 JSONL stage/event 记录基础能力；`RUN_EVENTS_JSONL=1` 会在 `run_meta` 目录写出 `run_events_<run_id>.jsonl`；Web 可通过 `/api/run_events` 与 `/api/run_events/<run_id>?lines=200` 读取事件尾部与阶段摘要
 - 日志：`output/logs/backtest_<run_id>.log`
 - 控制台：以 `[TAG]` 开头的行不再逐条打印，统一汇总；详细内容写入日志（`[ERROR]`/`[FAIL]` 仍直接输出）
 - 可选净值图：`run.plot_net_value=1`
@@ -256,6 +258,7 @@ python tools/benchmark_ai_models.py `
 - 因子域：`python -m pytest tests/test_factor_loader.py tests/test_factor_bridge.py tests/test_factor_evaluator.py tests/test_factor_runner_offline.py -q`
 - 端到端一致性：`python tests/test_end_to_end_consistency.py`
 - 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线；默认走 `tools/profile_backtest.py --case offline_smoke`，先做 1 次 warmup 再记录测量值，同时记录总耗时与结构化阶段耗时；profile 入口会显式打开阶段计时；存在 structured profile 时会优先用 `profile.elapsed_sec` 做基线比较；可用 `--warmup-runs 0` 关闭 warmup）
+- 局部热路径：`python tools/hotpath_smoke.py --case price_slice,shared_slice,parquet_l2_roundtrip` 可验证日期切片、共享缓存切片与 Parquet L2 读取开销
 
 ---
 

@@ -41,8 +41,8 @@ STRATEGY_META = {
     "use_board_timing": True,  # 是否启用板块指数择时
     "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
     "require_board_member": True,  # True=仅放行目标板块成分股；False=仅做显式板块集合的日级开关
-    "portfolio_num_j": 5,  # 滚动仓位，资金分为j个仓位
-    "portfolio_num_i": 2,  # 每个仓位分平均分i个子仓位
+    "portfolio_num_j": 5,  # 滚动仓位，资金分为j个仓位,>=2
+    "portfolio_num_i": 2,  # 每个仓位分平均分i个子仓位,>=2
     "risk_control": {
         "enable_nv": False,   # 净值风控开关
         "enable_dd": False,   # 回撤风控开关

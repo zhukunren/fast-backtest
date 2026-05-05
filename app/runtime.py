@@ -8,6 +8,7 @@ from typing import Any, Callable
 from config import AppConfig
 from core.execution_policy import ExecutionPolicy
 from core.runtime_cache import RuntimeCache
+from core.run_events import JsonlRunEventLogger
 from core.strategy_spec import RiskControlSpec, StrategySpec
 
 from .console import WarningCollector
@@ -31,4 +32,5 @@ class RuntimeContext:
     meta: dict[str, Any] | None = None
     diagnostic_report: dict[str, Any] | None = None
     diagnostic_path: Path | None = None
+    event_logger: JsonlRunEventLogger | None = None
 

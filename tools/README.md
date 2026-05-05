@@ -35,6 +35,7 @@ python tools/<script>.py --help
     ```powershell
     python tools/data_quality_audit.py --target offline-smoke
     python tools/data_quality_audit.py --target local-source --json-out output/agent_evidence/data_quality_audit_local_source.json
+    python tools/data_quality_audit.py --target price-frame-quality --input tests_support/fixtures/offline_smoke --json-out output/agent_evidence/price_frame_quality.json
     python tools/data_quality_audit.py --target trade-calendar
     python tools/data_quality_audit.py --target mysql-boundary-dry-run
     python tools/data_quality_audit.py --target price-cache-normalization
@@ -48,11 +49,12 @@ python tools/<script>.py --help
     python tools/perf_smoke.py --update-baseline
     ```
 - `tools/hotpath_smoke.py`
-  - 用途：无 DB 的核心局部热路径计时，覆盖价格规范化、日期切片、共享缓存切片，并与 `tools/hotpath_baseline.json` 比较
+  - 用途：无 DB 的核心局部热路径计时，覆盖价格规范化、日期切片、共享缓存切片、Parquet L2 读取，并与 `tools/hotpath_baseline.json` 比较
   - 常用：
     ```powershell
     python tools/hotpath_smoke.py
     python tools/hotpath_smoke.py --case price_slice,shared_slice --rows 10000 --repeat 5
+    python tools/hotpath_smoke.py --case parquet_l2_roundtrip --rows 10000 --repeat 5
     python tools/hotpath_smoke.py --update-baseline
     ```
 - `tools/profile_backtest.py`
@@ -64,6 +66,14 @@ python tools/<script>.py --help
     python tools/profile_backtest.py --case mysql_real --stock-limit 200 --start-date 20240101 --end-date 20251231
     ```
   - `mysql_real` 会从 MySQL `stock_db` 的真实行情表枚举股票代码；也可用 `--stock-codes 300001.SZ,300002.SZ` 显式指定。`--stock-limit 0` 表示不限数量。
+- `tools/prewarm_price_l2_cache.py`
+  - 用途：从本地 `*_data.csv` 预热并验证 Parquet L2 行情缓存
+  - 常用：
+    ```powershell
+    python tools/prewarm_price_l2_cache.py --stock-data-dir output/pipeline/stock_data --limit 100
+    python tools/prewarm_price_l2_cache.py --stock-data-dir _pytest_tmp/test_basic_sample --json-out output/agent_evidence/prewarm_l2.json
+    ```
+  - 启用 `PRICE_L2_CACHE=1` 后，主行情读取链路会在本地 CSV 前优先尝试新鲜 Parquet L2；MySQL OHLCV 需额外设置 `PRICE_L2_MYSQL_MODE=write_through|read_stale` 才接入 L2，`read_stale` 只在缓存覆盖请求窗口时跳过 MySQL；可用 `PRICE_L2_CACHE_WRITE=0` 临时关闭回写。
 
 ### 策略 / 信号
 

@@ -27,13 +27,17 @@ class PriceCacheDiagnostics:
     frame_hits: int = 0
     runtime_hits: int = 0
     mem_hits: int = 0
+    l2_hits: int = 0
     disk_reads: int = 0
     missing_files: int = 0
     read_errors: int = 0
+    l2_read_errors: int = 0
+    l2_write_errors: int = 0
     normalized_frames: int = 0
     frame_writes: int = 0
     runtime_writes: int = 0
     mem_writes: int = 0
+    l2_writes: int = 0
 
     def record_hit(self, source: str) -> None:
         self.hits += 1
@@ -44,6 +48,8 @@ class PriceCacheDiagnostics:
             self.runtime_hits += 1
         elif source == "mem":
             self.mem_hits += 1
+        elif source in {"l2", "l2_parquet"}:
+            self.l2_hits += 1
 
     def record_miss(self, reason: str) -> None:
         self.misses += 1
@@ -54,6 +60,10 @@ class PriceCacheDiagnostics:
             self.missing_files += 1
         elif reason == "read_error":
             self.read_errors += 1
+        elif reason == "l2_read_error":
+            self.l2_read_errors += 1
+        elif reason == "l2_write_error":
+            self.l2_write_errors += 1
 
     def record_normalized(self) -> None:
         self.normalized_frames += 1
@@ -66,6 +76,8 @@ class PriceCacheDiagnostics:
             self.runtime_writes += 1
         elif target == "mem":
             self.mem_writes += 1
+        elif target in {"l2", "l2_parquet"}:
+            self.l2_writes += 1
 
     def snapshot(self) -> dict[str, object]:
         total = self.hits + self.misses
@@ -76,13 +88,17 @@ class PriceCacheDiagnostics:
             "frame_hits": int(self.frame_hits),
             "runtime_hits": int(self.runtime_hits),
             "mem_hits": int(self.mem_hits),
+            "l2_hits": int(self.l2_hits),
             "disk_reads": int(self.disk_reads),
             "missing_files": int(self.missing_files),
             "read_errors": int(self.read_errors),
+            "l2_read_errors": int(self.l2_read_errors),
+            "l2_write_errors": int(self.l2_write_errors),
             "normalized_frames": int(self.normalized_frames),
             "frame_writes": int(self.frame_writes),
             "runtime_writes": int(self.runtime_writes),
             "mem_writes": int(self.mem_writes),
+            "l2_writes": int(self.l2_writes),
         }
 
     def clear(self) -> None:
@@ -91,13 +107,17 @@ class PriceCacheDiagnostics:
         self.frame_hits = 0
         self.runtime_hits = 0
         self.mem_hits = 0
+        self.l2_hits = 0
         self.disk_reads = 0
         self.missing_files = 0
         self.read_errors = 0
+        self.l2_read_errors = 0
+        self.l2_write_errors = 0
         self.normalized_frames = 0
         self.frame_writes = 0
         self.runtime_writes = 0
         self.mem_writes = 0
+        self.l2_writes = 0
 
 
 @dataclass(slots=True)
