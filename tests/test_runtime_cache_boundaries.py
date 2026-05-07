@@ -120,6 +120,9 @@ def test_runtime_context_contract_uses_runtime_cache_field() -> None:
 
     assert "runtime_cache" in backtest_fields
     assert "runtime_cache" in runtime_fields
+    assert "io_context" in dir(RuntimeContext)
+    assert "strategy_context" in dir(RuntimeContext)
+    assert "diagnostics_context" in dir(RuntimeContext)
     assert "store" not in backtest_fields
     assert "store" not in runtime_fields
 

@@ -20,8 +20,18 @@ class BoardTimeCache:
     def __init__(self) -> None:
         self._cache: dict[tuple[int, str, str, str, int], pd.Series] = {}
 
-    def get_or_build(self, build_board_time_ok: Callable[[str], pd.DataFrame], board_code: str) -> pd.Series:
-        key = _build_board_time_cache_key(build_board_time_ok, board_code)
+    def get_or_build(
+        self,
+        build_board_time_ok: Callable[[str], pd.DataFrame],
+        board_code: str,
+        *,
+        cache_key_scope: tuple[str, str, int] | None = None,
+    ) -> pd.Series:
+        key = _build_board_time_cache_key(
+            build_board_time_ok,
+            board_code,
+            cache_key_scope=cache_key_scope,
+        )
         cached = self._cache.get(key)
         if cached is not None:
             return cached
@@ -53,7 +63,12 @@ def _load_get_config():
     return get_config
 
 
-def _build_board_time_cache_key(build_board_time_ok, board_code: str) -> tuple[int, str, str, str, int]:
+def _resolve_board_time_cache_key_scope(
+    cache_key_scope: tuple[str, str, int] | None = None,
+) -> tuple[str, str, int]:
+    if cache_key_scope is not None:
+        start_time, end_time, offset_days = cache_key_scope
+        return str(start_time), str(end_time), int(offset_days or 0)
     try:
         cfg = _load_get_config()()
         start_time = str(cfg.backtest.start_time)
@@ -63,6 +78,25 @@ def _build_board_time_cache_key(build_board_time_ok, board_code: str) -> tuple[i
         start_time = ""
         end_time = ""
         offset_days = 0
+    return start_time, end_time, offset_days
+
+
+def build_board_time_cache_scope(cfg) -> tuple[str, str, int]:
+    backtest_cfg = getattr(cfg, "backtest", None)
+    return (
+        str(getattr(backtest_cfg, "start_time", "") or ""),
+        str(getattr(backtest_cfg, "end_time", "") or ""),
+        int(getattr(backtest_cfg, "offset_days", 0) or 0),
+    )
+
+
+def _build_board_time_cache_key(
+    build_board_time_ok,
+    board_code: str,
+    *,
+    cache_key_scope: tuple[str, str, int] | None = None,
+) -> tuple[int, str, str, str, int]:
+    start_time, end_time, offset_days = _resolve_board_time_cache_key_scope(cache_key_scope)
     return (id(build_board_time_ok), str(board_code), start_time, end_time, offset_days)
 
 
@@ -92,6 +126,7 @@ def get_board_time_series_cached(
     board_code: str,
     *,
     cache: BoardTimeCache | None = None,
+    cache_key_scope: tuple[str, str, int] | None = None,
 ) -> pd.Series:
     """
     Cache board timing series by (callable identity, board code).
@@ -101,7 +136,11 @@ def get_board_time_series_cached(
     results without accidentally sharing precomputed frames across strategies.
     """
     cache_state = _BOARD_TIME_CACHE_STATE if cache is None else cache
-    return cache_state.get_or_build(build_board_time_ok, board_code)
+    return cache_state.get_or_build(
+        build_board_time_ok,
+        board_code,
+        cache_key_scope=cache_key_scope,
+    )
 
 
 def clear_board_time_cache(*, cache: BoardTimeCache | None = None) -> None:
@@ -123,6 +162,7 @@ register_reset_callback(
 
 __all__ = [
     "BoardTimeCache",
+    "build_board_time_cache_scope",
     "clear_board_time_cache",
     "create_board_time_cache",
     "get_board_time_cache_size",

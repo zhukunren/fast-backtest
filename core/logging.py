@@ -8,6 +8,40 @@ from typing import Any
 from .runtime_flags import get_tag_log_path, is_quiet_mode
 
 
+class RunLoggerFacade:
+    """Small facade that routes plain, tagged and JSONL event logs through one object."""
+
+    def __init__(self, logger: Any = None, *, event_logger: Any = None) -> None:
+        self.logger = logger
+        self.event_logger = event_logger
+
+    def info(self, msg: str) -> None:
+        log_info(msg, self.logger)
+
+    def warning(self, msg: str) -> None:
+        log_warn(msg, self.logger)
+
+    def error(self, msg: str) -> None:
+        log_error(msg, self.logger)
+
+    def event(self, event: str, **fields: Any) -> None:
+        emit = getattr(self.event_logger, "emit", None)
+        if callable(emit):
+            emit(event, **fields)
+
+    def span(self, stage: str, **fields: Any):
+        span = getattr(self.event_logger, "span", None)
+        if callable(span):
+            return span(stage, **fields)
+        from contextlib import nullcontext
+
+        return nullcontext()
+
+
+def create_run_logger_facade(logger: Any = None, *, event_logger: Any = None) -> RunLoggerFacade:
+    return RunLoggerFacade(logger, event_logger=event_logger)
+
+
 def get_run_logger(run_id: str, log_dir: Path, *, name: str = "backtest") -> logging.Logger:
     log_dir = Path(log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -141,6 +175,8 @@ def log_stage(stage: str, status: str, *, logger: Any = None, duration_ms: float
 
 
 __all__ = [
+    "RunLoggerFacade",
+    "create_run_logger_facade",
     "get_run_logger",
     "log_error",
     "log_info",

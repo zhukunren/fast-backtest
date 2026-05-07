@@ -7,7 +7,7 @@ import configparser
 import logging
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from config import MysqlConfig, get_config
 from core.exceptions import DataSourceError, DataValidationError
@@ -22,6 +22,14 @@ logger = logging.getLogger(__name__)
 _MYSQL_ENGINE_CACHE: dict[str, object] = {}
 _SQL_TABLE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.]+$")
 _SQL_COLUMN_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
+ConfigLoader = Callable[[], object]
+
+
+def _resolve_cfg(cfg=None, *, config_loader: ConfigLoader | None = None):
+    if cfg is not None:
+        return cfg
+    loader = config_loader or get_config
+    return loader()
 
 
 def clear_mysql_engine_cache(*, dispose: bool = False) -> int:
@@ -61,9 +69,13 @@ def mysql_engine_cache_snapshot() -> dict[str, Any]:
     }
 
 
-def mysql_config_diagnostics(*, cfg=None) -> dict[str, Any]:
+def mysql_config_diagnostics(
+    *,
+    cfg=None,
+    config_loader: ConfigLoader | None = None,
+) -> dict[str, Any]:
     """Return a redacted MySQL config diagnostic payload without opening a connection."""
-    cfg = cfg or get_config()
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
     mysql = cfg.mysql
     return {
         "host": str(getattr(mysql, "host", "")),
@@ -164,7 +176,12 @@ def _load_mysql_cfg_from_files() -> MysqlConfig | None:
     )
 
 
-def _get_mysql_engine(db_name: str, *, cfg=None):
+def _get_mysql_engine(
+    db_name: str,
+    *,
+    cfg=None,
+    config_loader: ConfigLoader | None = None,
+):
     """
     Return a cached SQLAlchemy engine for ``db_name``.
 
@@ -175,7 +192,7 @@ def _get_mysql_engine(db_name: str, *, cfg=None):
     failures trigger the local-config fallback path; other SQLAlchemy errors
     fail fast with contextual db/url information.
     """
-    cfg = cfg or get_config()
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
     url = cfg.mysql.sqlalchemy_url(db_name)
 
     engine = _MYSQL_ENGINE_CACHE.get(url)

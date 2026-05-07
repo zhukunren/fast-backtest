@@ -41,6 +41,7 @@ def _read_benchmark_daily(
     *,
     start_date: str,
     end_date: str,
+    cfg=None,
 ) -> pd.DataFrame:
     request_df = pd.DataFrame({"trade_date": pd.to_datetime(trade_dates, errors="coerce")})
     from core.market_timing import read_index_cached
@@ -51,6 +52,7 @@ def _read_benchmark_daily(
         start_date=start_date,
         end_date=end_date,
         columns=["trade_date", "close"],
+        cfg=cfg,
     )
 
 
@@ -60,15 +62,18 @@ def _read_benchmark_daily_from_tushare(
     start_date: str,
     end_date: str,
     cfg=None,
+    config_loader=None,
 ) -> pd.DataFrame:
     token = str(os.environ.get("TUSHARE_TOKEN") or "").strip()
     if not token and cfg is not None:
         token = str(getattr(getattr(cfg, "tushare", None), "token", "") or "").strip()
     if not token:
         try:
-            from config.app_config import get_config
+            if config_loader is None:
+                from config.app_config import get_config
 
-            token = str(get_config().tushare.token or "").strip()
+                config_loader = get_config
+            token = str(config_loader().tushare.token or "").strip()
         except Exception:
             token = ""
 
@@ -119,6 +124,7 @@ def build_benchmark_curves_from_net_value_payload(
     payload: dict[str, Any],
     *,
     cfg=None,
+    config_loader=None,
 ) -> dict[str, Any]:
     benchmark_name, benchmark_display_code, benchmark_source_codes = _benchmark_settings(cfg)
     dates = payload.get("dates")
@@ -151,6 +157,7 @@ def build_benchmark_curves_from_net_value_payload(
                 request_dates,
                 start_date=start_date,
                 end_date=end_date,
+                cfg=cfg,
             )
         except Exception:
             try:
@@ -159,6 +166,7 @@ def build_benchmark_curves_from_net_value_payload(
                     start_date=start_date,
                     end_date=end_date,
                     cfg=cfg,
+                    config_loader=config_loader,
                 )
             except Exception:
                 continue

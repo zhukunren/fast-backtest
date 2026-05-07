@@ -144,3 +144,27 @@ def test_clear_custom_reset_callbacks_restores_overwritten_default_callback():
     assert default_name not in removed
     assert get_reset_callback(default_name, load_defaults=False) is original_callback
     assert replacement_calls == []
+
+
+def test_default_reset_callbacks_include_portfolio_runner_dep_caches():
+    names = list_reset_callbacks()
+
+    assert "backtest.portfolio_runner.dep_caches" in names
+    assert "core.dataframe_schema.clear_dataframe_schema_cache" in names
+    assert "core.market_timing.clear_board_member_cache" in names
+    assert "core.validation.clear_validation_cache" in names
+
+
+def test_portfolio_runner_dependency_loaders_do_not_expose_lru_state():
+    import backtest.portfolio_runner as portfolio_runner
+
+    for name in (
+        "_load_signal_pipeline_deps",
+        "_load_broker_stage_deps",
+        "_load_vectorized_stage_deps",
+        "_load_assess_mode_deps",
+        "_load_output_deps",
+    ):
+        loader = getattr(portfolio_runner, name)
+        assert not hasattr(loader, "cache_info")
+        assert not hasattr(loader, "cache_clear")

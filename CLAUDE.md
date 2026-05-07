@@ -79,12 +79,11 @@ strategies/                  # Strategy modules own their indicator calculations
   └─ generated/              # Auto-generated/AI strategies (gitignored *.py)
 
 backtest/                    # Backtest engine
-  ├─ engine.py               # Public API facade (delegates to submodules)
+  ├─ portfolio_runner.py     # Public portfolio runner (run_portfolio_backtest_result)
   ├─ engine_batch.py         # Joblib parallel batch backtest (all stocks)
   ├─ engine_one_stock.py     # Single-stock backtest logic
   ├─ engine_metrics.py       # Trade building & equity curve from signals
   ├─ engine_helpers.py       # Shared helpers for engine modules
-  ├─ portfolio_runner.py     # Full portfolio pipeline orchestration
   ├─ results.py              # Structured result dataclasses (run/stage/artifacts)
   ├─ single_runner.py        # Single-strategy runner
   ├─ risk_control.py         # Risk control (drawdown/NV-based position sizing)

@@ -124,6 +124,29 @@ def test_get_all_stocks_tushare_reuses_stock_basic_alias_promotion() -> None:
     assert df["stock_name"].tolist() == ["AAA", "BBB"]
 
 
+def test_get_all_stocks_tushare_accepts_injected_config_loader() -> None:
+    seen_token: list[object] = []
+
+    class _FakePro:
+        def stock_basic(self, **kwargs):
+            return pd.DataFrame({"ts_code": ["AAA.SZ"], "name": ["AAA"]})
+
+    fake_tushare = ModuleType("tushare")
+    fake_tushare.pro_api = lambda token=None: seen_token.append(token) or _FakePro()
+    cfg = SimpleNamespace(
+        tushare=SimpleNamespace(token="loader-token"),
+        performance=SimpleNamespace(debug_stock_list=False),
+    )
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("data.universe_utils._get_local_data_dir", lambda: None)
+        mp.setitem(sys.modules, "tushare", fake_tushare)
+        df = get_all_stocks(config_loader=lambda: cfg)
+
+    assert seen_token == ["loader-token"]
+    assert df["stock_code"].tolist() == ["AAA.SZ"]
+
+
 def test_get_all_stocks_tushare_without_token_uses_default_client() -> None:
     seen_token: list[object] = []
 

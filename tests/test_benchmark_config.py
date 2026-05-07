@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import configparser
+import sys
 from types import SimpleNamespace
 
 import pandas as pd
@@ -27,7 +28,7 @@ def test_build_backtest_parses_benchmark_config() -> None:
 def test_benchmark_payload_uses_configured_label_and_source_codes(monkeypatch) -> None:
     calls: list[str] = []
 
-    def _fake_read(symbol_code: str, trade_dates: list[str], *, start_date: str, end_date: str) -> pd.DataFrame:
+    def _fake_read(symbol_code: str, trade_dates: list[str], *, start_date: str, end_date: str, cfg=None) -> pd.DataFrame:
         calls.append(symbol_code)
         if symbol_code != "399300.SZ":
             raise FileNotFoundError(symbol_code)
@@ -63,3 +64,48 @@ def test_benchmark_payload_uses_configured_label_and_source_codes(monkeypatch) -
     assert out["benchmark_label"] == "沪深300 000300.SH"
     assert out["benchmark_source_code"] == "399300.SZ"
     assert out["benchmark_net_value"] == [1.0, 1.05, 1.1]
+
+
+def test_benchmark_tushare_fallback_accepts_injected_config_loader(monkeypatch) -> None:
+    seen_tokens: list[str] = []
+
+    class _FakePro:
+        def index_daily(self, **kwargs) -> pd.DataFrame:
+            return pd.DataFrame(
+                {
+                    "ts_code": ["000300.SH"],
+                    "trade_date": ["20240102"],
+                    "close": [100.0],
+                }
+            )
+
+    def _fake_pro_api(token=None):
+        seen_tokens.append(token)
+        return _FakePro()
+
+    monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
+    monkeypatch.setattr(
+        "backtest.benchmark._read_benchmark_daily",
+        lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("no local")),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "tushare.pro.data_pro",
+        SimpleNamespace(pro_api=_fake_pro_api),
+    )
+    cfg = SimpleNamespace(
+        backtest=SimpleNamespace(
+            benchmark_code="000300.SH",
+            benchmark_name="沪深300",
+            benchmark_source_codes=("000300.SH",),
+        )
+    )
+
+    out = build_benchmark_curves_from_net_value_payload(
+        {"dates": ["2024-01-02"], "net_value": [1.0]},
+        cfg=cfg,
+        config_loader=lambda: SimpleNamespace(tushare=SimpleNamespace(token="loader-token")),
+    )
+
+    assert seen_tokens == ["loader-token"]
+    assert out["benchmark_net_value"] == [1.0]

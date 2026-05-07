@@ -68,3 +68,31 @@ def test_completed_metadata_includes_runtime_cache_diagnostics(tmp_path: Path) -
     assert runtime_payload["price_cache"]["misses"] == 1
     assert runtime_payload["price_cache"]["disk_reads"] == 1
     assert runtime_payload["price_frames"]["stock_data_dict"] == 1
+
+
+def test_completed_metadata_includes_run_event_summary_when_enabled(tmp_path: Path) -> None:
+    from core.run_events import JsonlRunEventLogger
+
+    event_logger = JsonlRunEventLogger(
+        path=tmp_path / "events.jsonl",
+        run_id="events_run",
+        enabled=True,
+    )
+    event_logger.emit("run_start", status="starting")
+    event_logger.emit("run_complete", status="completed")
+    ctx = SimpleNamespace(
+        meta={"extra": {"status": "running"}},
+        run_meta_dir=tmp_path,
+        run_id="events_run",
+        start_ts=time.time() - 1.0,
+        runtime_cache=create_runtime_cache(),
+        event_logger=event_logger,
+    )
+    result = PortfolioRunResult(mode="curve", data=pd.DataFrame())
+
+    write_completed_metadata(ctx, result=result)
+
+    payload = json.loads((tmp_path / "events_run.json").read_text(encoding="utf-8"))
+    events_payload = payload["extra"]["run_events"]
+    assert events_payload["summary"]["event_count"] == 2
+    assert events_payload["summary"]["status"] == "completed"

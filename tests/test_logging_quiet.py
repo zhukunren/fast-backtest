@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.logging import log_info, log_warn
+from core.logging import create_run_logger_facade, log_info, log_warn
 
 
 @contextmanager
@@ -42,3 +42,27 @@ def test_log_info_prints_when_run_quiet_disabled():
     with _with_env("RUN_QUIET", "0"), _with_env("TAG_LOG_PATH", None):
         out = _capture_stdout(lambda: log_info("normal-info"))
     assert "normal-info" in out
+
+
+def test_run_logger_facade_routes_events_and_spans() -> None:
+    calls: list[tuple[str, object]] = []
+
+    class _EventLogger:
+        def emit(self, event: str, **fields) -> None:
+            calls.append((event, fields))
+
+        def span(self, stage: str, **fields):
+            from contextlib import nullcontext
+
+            calls.append(("span", (stage, fields)))
+            return nullcontext()
+
+    facade = create_run_logger_facade(event_logger=_EventLogger())
+    facade.event("run_start", status="starting")
+    with facade.span("load_data", stock_code="AAA.SZ"):
+        pass
+
+    assert calls == [
+        ("run_start", {"status": "starting"}),
+        ("span", ("load_data", {"stock_code": "AAA.SZ"})),
+    ]

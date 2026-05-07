@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from typing import Callable
 
 import pandas as pd
 
@@ -13,6 +14,16 @@ from core.exceptions import DataSourceError, DataValidationError
 from config import get_config
 
 from .local_source import _get_local_data_dir
+
+
+ConfigLoader = Callable[[], object]
+
+
+def _resolve_cfg(cfg=None, *, config_loader: ConfigLoader | None = None):
+    if cfg is not None:
+        return cfg
+    loader = config_loader or get_config
+    return loader()
 
 
 def _promote_local_stock_basic_aliases(data: pd.DataFrame) -> pd.DataFrame:
@@ -154,7 +165,7 @@ def _select_time_by_frame_structure(
     raise DataValidationError("既不存在 'trade_date' 列，且索引不是 DatetimeIndex，无法按时间筛选。")
 
 
-def get_all_stocks(*, cfg=None) -> pd.DataFrame:
+def get_all_stocks(*, cfg=None, config_loader: ConfigLoader | None = None) -> pd.DataFrame:
     """
     Get all A-share stocks from local source or Tushare.
     """
@@ -162,7 +173,7 @@ def get_all_stocks(*, cfg=None) -> pd.DataFrame:
     if local_dir is not None:
         return _read_local_stock_basic(local_dir)
 
-    cfg = cfg or get_config()
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
     return _read_tushare_stock_basic(cfg=cfg)
 
 

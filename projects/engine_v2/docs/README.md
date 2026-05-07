@@ -4,8 +4,11 @@
 
 ## 当前入口
 
-1. `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 V2 gate、允许 / 禁止 surface、技术债判断。
-2. `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则。
+1. `ENGINE_V2_INCUBATION_PROGRESS_2026-05-05.md` - **V2孵化进度报告**：当前阶段（adapter_gate_ready）、Gate状态、时间线、下一步行动（Production Rollout）。
+2. `ENGINE_V2_ARCHITECTURE_OVERVIEW_2026-05-05.md` - **V2架构总览**：Policy-based DDD架构说明、分层设计、与V1对比、为何不采用插件化。
+3. `ENGINE_V2_TECH_DEBT_ANALYSIS_2026-05-05.md` - **技术债与结构债分析**：已完成清理、剩余债务、优先级矩阵、建议路线图。
+4. `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 V2 gate、允许 / 禁止 surface、技术债判断。
+5. `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则。
 3. `ENGINE_V2_TEST_ORDERBOOK_CASE_SPLIT_PLAN_2026-05-05.md` - 最新已完成清债主线：orderbook / liquidity / limit-marketability case 断言已拆到 `tests/test_cli_shadow_orderbook_cases.py`。
 4. `ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成清债主线：cash / proceeds / settlement case 断言已拆到 `tests/test_cli_shadow_cash_cases.py`。
 5. `ENGINE_V2_TEST_CONTROL_CASE_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成清债主线：GTC control-order case 断言已拆到 `tests/test_cli_shadow_control_cases.py`。

@@ -9,13 +9,12 @@ from __future__ import annotations
 import configparser
 from contextlib import contextmanager
 from pathlib import Path
-import threading
-from collections.abc import Callable
 from collections.abc import Iterator
 from typing import Optional
 
 from core.exceptions import ConfigurationError
 
+from .config_cache import ConfigCache, compute_env_fingerprint, get_global_config_cache
 from .models import AppConfig, BacktestConfig
 from .sections import (
     build_ai,
@@ -33,41 +32,6 @@ from .sections import (
     build_transaction_cost,
     build_tushare,
 )
-
-class ConfigCache:
-    """Own one cached AppConfig snapshot."""
-
-    def __init__(self) -> None:
-        self._cache: Optional[AppConfig] = None
-        self._lock = threading.RLock()
-
-    def get(self, loader: Callable[[], AppConfig], *, reload: bool = False) -> AppConfig:
-        with self._lock:
-            if reload or self._cache is None:
-                self._cache = loader()
-            return self._cache
-
-    def clear(self) -> None:
-        with self._lock:
-            self._cache = None
-
-    def peek(self) -> Optional[AppConfig]:
-        with self._lock:
-            return self._cache
-
-    def replace(self, config: Optional[AppConfig]) -> Optional[AppConfig]:
-        with self._lock:
-            previous = self._cache
-            self._cache = config
-            return previous
-
-
-_CONFIG_CACHE_STATE = ConfigCache()
-
-
-def create_config_cache() -> ConfigCache:
-    """Create an isolated config cache for tests or explicit embedding."""
-    return ConfigCache()
 
 
 def _resolve_config_roots() -> tuple[Path, Path]:
@@ -91,6 +55,26 @@ def _build_parser(config_dir: Path, repo_root: Path) -> configparser.ConfigParse
     )
     parser.read([str(path) for path in _iter_config_candidate_paths(config_dir, repo_root)], encoding="utf-8")
     return parser
+
+
+def _iter_dynamic_config_env_keys(parser: configparser.ConfigParser) -> tuple[str, ...]:
+    keys: set[str] = set()
+    for section, option, fallback in (
+        ("mysql", "password_env", "MYSQL_PASSWORD"),
+        ("tushare", "token_env", "TUSHARE_TOKEN"),
+        ("tushare", "token_env_alt", "TS_TOKEN"),
+        ("ai", "api_key_env", ""),
+    ):
+        raw = str(parser.get(section, option, fallback=fallback) or "").strip()
+        if raw:
+            keys.add(raw)
+    return tuple(sorted(keys, key=str.casefold))
+
+
+def _config_env_fingerprint() -> str:
+    config_dir, repo_root = _resolve_config_roots()
+    parser = _build_parser(config_dir, repo_root)
+    return compute_env_fingerprint(_iter_dynamic_config_env_keys(parser))
 
 
 def _build_section(name: str, fn, *args, **kwargs):
@@ -139,19 +123,27 @@ def load_config() -> AppConfig:
 
 def get_config(*, reload: bool = False, cache: ConfigCache | None = None) -> AppConfig:
     """
-    Return a cached config snapshot.
+    获取配置（自动检测环境变量变更）
 
-    Environment or file changes made after the first call are not observed
-    until `reload=True` is requested. This keeps ordinary call sites cheap and
-    makes cache refresh an explicit boundary.
+    Args:
+        reload: 强制重新加载配置
+        cache: 自定义缓存实例（默认使用全局缓存）
+
+    Returns:
+        AppConfig 实例
+
+    Note:
+        - 环境变量变更会自动触发重新加载
+        - 多进程环境下每个进程有独立缓存
+        - 测试时建议使用独立的 cache 实例
     """
-    cache_state = _CONFIG_CACHE_STATE if cache is None else cache
-    return cache_state.get(load_config, reload=reload)
+    cache_state = cache if cache is not None else get_global_config_cache()
+    return cache_state.get(load_config, reload=reload, fingerprint_loader=_config_env_fingerprint)
 
 
 def clear_config_cache(*, cache: ConfigCache | None = None) -> None:
-    """Clear a config snapshot cache for tests or explicit reload boundaries."""
-    cache_state = _CONFIG_CACHE_STATE if cache is None else cache
+    """清空配置缓存（用于测试或显式重置）"""
+    cache_state = cache if cache is not None else get_global_config_cache()
     cache_state.clear()
 
 
@@ -160,17 +152,23 @@ def replace_config_cache(
     *,
     cache: ConfigCache | None = None,
 ) -> Optional[AppConfig]:
-    """Replace a config cache snapshot and return the previous value."""
-    cache_state = _CONFIG_CACHE_STATE if cache is None else cache
-    return cache_state.replace(config)
+    """替换配置缓存并返回之前的值（用于测试）"""
+    cache_state = cache if cache is not None else get_global_config_cache()
+    return cache_state.replace(config, fingerprint_loader=_config_env_fingerprint)
 
 
 @contextmanager
 def config_cache_scope(config: AppConfig, *, cache: ConfigCache | None = None) -> Iterator[None]:
-    """Temporarily expose a config object through a config cache."""
-    cache_state = _CONFIG_CACHE_STATE if cache is None else cache
-    previous = cache_state.replace(config)
+    """临时替换配置缓存的上下文管理器（用于测试）"""
+    cache_state = cache if cache is not None else get_global_config_cache()
+    previous = cache_state.replace(config, fingerprint_loader=_config_env_fingerprint)
     try:
         yield
     finally:
-        cache_state.replace(previous)
+        cache_state.replace(previous, fingerprint_loader=_config_env_fingerprint)
+
+
+def create_config_cache() -> ConfigCache:
+    """创建独立的配置缓存实例（用于测试隔离）"""
+    from .config_cache import create_config_cache as _create
+    return _create()

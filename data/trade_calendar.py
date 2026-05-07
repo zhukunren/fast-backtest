@@ -7,15 +7,68 @@ import datetime as dt
 import os
 import re
 from bisect import bisect_left, bisect_right
-from functools import lru_cache
 from pathlib import Path
+from typing import Callable
 
 import pandas as pd
 
 from config import get_config
 from core.exceptions import DataSourceError, DataValidationError
+from core.reset_registry import register_reset_callback
 
-_OFFSET_CLAMP_WARNED = False
+
+ConfigLoader = Callable[[], object]
+
+
+class TradeCalendarCache:
+    """Own trade-day cache and clamp-warning state for one runtime scope."""
+
+    def __init__(self) -> None:
+        self._trade_days: dict[tuple[str, str, str, str, str], tuple[pd.Timestamp, ...]] = {}
+        self.offset_clamp_warned = False
+
+    def get_trade_days(
+        self,
+        cal_start: str,
+        cal_end: str,
+        exchange: str,
+        token: str,
+        local_dir_key: str = "",
+    ) -> tuple[pd.Timestamp, ...]:
+        key = (cal_start, cal_end, exchange, token, local_dir_key)
+        cached = self._trade_days.get(key)
+        if cached is None:
+            cached = _load_trade_days(cal_start, cal_end, exchange, token)
+            self._trade_days[key] = cached
+        return cached
+
+    def mark_offset_clamp_warned(self) -> bool:
+        if self.offset_clamp_warned:
+            return False
+        self.offset_clamp_warned = True
+        return True
+
+    def clear(self) -> None:
+        self._trade_days.clear()
+        self.offset_clamp_warned = False
+
+    def size(self) -> int:
+        return len(self._trade_days)
+
+
+_TRADE_CALENDAR_CACHE_STATE = TradeCalendarCache()
+
+
+def create_trade_calendar_cache() -> TradeCalendarCache:
+    """Create an isolated trade-calendar cache for tests or explicit embedding."""
+    return TradeCalendarCache()
+
+
+def _resolve_cfg(cfg=None, *, config_loader: ConfigLoader | None = None):
+    if cfg is not None:
+        return cfg
+    loader = config_loader or get_config
+    return loader()
 
 
 def _get_local_data_dir() -> Path | None:
@@ -85,8 +138,13 @@ def _parse_date_yyyymmdd_or_iso(value):
     return pd.Timestamp(ts_val).normalize()
 
 
-def _resolve_tushare_runtime(*, cfg=None, exchange: str = "") -> tuple[str, str]:
-    cfg = cfg or get_config()
+def _resolve_tushare_runtime(
+    *,
+    cfg=None,
+    exchange: str = "",
+    config_loader: ConfigLoader | None = None,
+) -> tuple[str, str]:
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
     return (exchange or cfg.tushare.exchange, cfg.tushare.token)
 
 
@@ -96,6 +154,7 @@ def get_trade_calendar(
     exchange: str = "",
     *,
     cfg=None,
+    config_loader: ConfigLoader | None = None,
     token: str | None = None,
 ) -> pd.DataFrame:
     """
@@ -112,7 +171,11 @@ def get_trade_calendar(
         if path.exists():
             return _normalize_local_trade_calendar_frame(pd.read_csv(path), path=path)
 
-    exchange_val, cfg_token = _resolve_tushare_runtime(cfg=cfg, exchange=exchange)
+    exchange_val, cfg_token = _resolve_tushare_runtime(
+        cfg=cfg,
+        exchange=exchange,
+        config_loader=config_loader,
+    )
     token = cfg_token if token is None else token
     try:
         import tushare as ts
@@ -135,13 +198,11 @@ def get_trade_calendar(
     return df
 
 
-@lru_cache(maxsize=32)
-def _cached_trade_days(
+def _load_trade_days(
     cal_start: str,
     cal_end: str,
     exchange: str,
     token: str,
-    local_dir_key: str = "",
 ) -> tuple[pd.Timestamp, ...]:
     cal = get_trade_calendar(cal_start, cal_end, exchange=exchange or "", token=token or "")
     if cal is None or cal.empty:
@@ -160,6 +221,30 @@ def _cached_trade_days(
     return tuple(days.tolist())
 
 
+def _cached_trade_days(
+    cal_start: str,
+    cal_end: str,
+    exchange: str,
+    token: str,
+    local_dir_key: str = "",
+    *,
+    cache: TradeCalendarCache | None = None,
+) -> tuple[pd.Timestamp, ...]:
+    cache_state = _TRADE_CALENDAR_CACHE_STATE if cache is None else cache
+    return cache_state.get_trade_days(cal_start, cal_end, exchange, token, local_dir_key)
+
+
+def clear_trade_calendar_cache(*, cache: TradeCalendarCache | None = None) -> None:
+    cache_state = _TRADE_CALENDAR_CACHE_STATE if cache is None else cache
+    cache_state.clear()
+
+
+def get_trade_calendar_cache_size(*, cache: TradeCalendarCache | None = None) -> int:
+    cache_state = _TRADE_CALENDAR_CACHE_STATE if cache is None else cache
+    return cache_state.size()
+
+
+
 def compute_trade_date_offset(
     start_time: str,
     end_time: str,
@@ -172,6 +257,8 @@ def compute_trade_date_offset(
     stock_code: str | None = None,
     offset_clamp_log: bool | None = None,
     cfg=None,
+    config_loader: ConfigLoader | None = None,
+    calendar_cache: TradeCalendarCache | None = None,
 ) -> tuple[str, str]:
     """
     按交易日计算回测区间偏移（预热/缓冲）。
@@ -215,9 +302,21 @@ def compute_trade_date_offset(
 
     cal_start_str = cal_start_ts.strftime("%Y%m%d")
     cal_end_str = cal_end_ts.strftime("%Y%m%d")
-    exchange_val, token = _resolve_tushare_runtime(cfg=cfg, exchange=exchange)
+    exchange_val, token = _resolve_tushare_runtime(
+        cfg=cfg,
+        exchange=exchange,
+        config_loader=config_loader,
+    )
     local_dir_key = str(_get_local_data_dir() or "")
-    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange_val or "", token or "", local_dir_key)
+    calendar_cache_state = _TRADE_CALENDAR_CACHE_STATE if calendar_cache is None else calendar_cache
+    trade_days = _cached_trade_days(
+        cal_start_str,
+        cal_end_str,
+        exchange_val or "",
+        token or "",
+        local_dir_key,
+        cache=calendar_cache_state,
+    )
 
     start_idx = bisect_left(trade_days, start_ts)
     if start_idx >= len(trade_days):
@@ -240,9 +339,7 @@ def compute_trade_date_offset(
         start_offset_idx = max(0, start_offset_idx)
         end_offset_idx = min(len(trade_days) - 1, end_offset_idx)
         if _should_log_offset_clamp(offset_clamp_log):
-            global _OFFSET_CLAMP_WARNED
-            if not _OFFSET_CLAMP_WARNED:
-                _OFFSET_CLAMP_WARNED = True
+            if calendar_cache_state.mark_offset_clamp_warned():
                 print(
                     _format_offset_clamp_warning(
                         stock_code=stock_code,
@@ -263,6 +360,8 @@ def get_trade_days_cached(
     *,
     exchange: str = "",
     cfg=None,
+    config_loader: ConfigLoader | None = None,
+    calendar_cache: TradeCalendarCache | None = None,
 ) -> list[pd.Timestamp]:
     start_ts = _parse_date_yyyymmdd_or_iso(start_date)
     end_ts = _parse_date_yyyymmdd_or_iso(end_date)
@@ -273,16 +372,38 @@ def get_trade_days_cached(
 
     cal_start_str = start_ts.strftime("%Y%m%d")
     cal_end_str = end_ts.strftime("%Y%m%d")
-    exchange_val, token = _resolve_tushare_runtime(cfg=cfg, exchange=exchange)
+    exchange_val, token = _resolve_tushare_runtime(
+        cfg=cfg,
+        exchange=exchange,
+        config_loader=config_loader,
+    )
     local_dir_key = str(_get_local_data_dir() or "")
-    trade_days = _cached_trade_days(cal_start_str, cal_end_str, exchange_val or "", token or "", local_dir_key)
+    trade_days = _cached_trade_days(
+        cal_start_str,
+        cal_end_str,
+        exchange_val or "",
+        token or "",
+        local_dir_key,
+        cache=calendar_cache,
+    )
     return [d for d in trade_days if start_ts <= d <= end_ts]
+
+
+register_reset_callback(
+    "data.trade_calendar.clear_trade_calendar_cache",
+    clear_trade_calendar_cache,
+    default=True,
+)
 
 
 __all__ = [
     "_format_offset_clamp_warning",
     "_normalize_local_trade_calendar_frame",
+    "TradeCalendarCache",
     "compute_trade_date_offset",
+    "clear_trade_calendar_cache",
+    "create_trade_calendar_cache",
+    "get_trade_calendar_cache_size",
     "get_trade_calendar",
     "get_trade_days_cached",
     "_parse_date_yyyymmdd_or_iso",

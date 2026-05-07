@@ -524,6 +524,49 @@ def test_run_parallel_results_with_fallback_downgrades_non_loky_permission_error
     assert "已回退串行模式" in str(warn_mock.call_args[0][0])
 
 
+def test_run_parallel_results_with_fallback_retries_after_recoverable_os_error():
+    seen: list[str] = []
+
+    def _run_parallel(backend_name: str):
+        seen.append(backend_name)
+        if backend_name == "loky":
+            raise OSError(12, "Cannot allocate memory")
+        return f"{backend_name}-result"
+
+    out = _run_parallel_results_with_fallback(
+        BatchBackendPolicy(
+            requested_mode="auto",
+            candidate_backend="loky",
+            effective_backend="loky",
+            reason="test",
+            fallback_backends=("loky", "threading"),
+        ),
+        run_parallel_results=_run_parallel,
+        run_serial_results=lambda: "serial-result",
+    )
+
+    assert out == "threading-result"
+    assert seen == ["loky", "threading"]
+
+
+def test_run_parallel_results_with_fallback_reraises_unrecoverable_backend_error():
+    def _run_parallel(backend_name: str):
+        raise ImportError("missing backend")
+
+    with pytest.raises(ImportError, match="missing backend"):
+        _run_parallel_results_with_fallback(
+            BatchBackendPolicy(
+                requested_mode="auto",
+                candidate_backend="loky",
+                effective_backend="loky",
+                reason="test",
+                fallback_backends=("loky", "threading"),
+            ),
+            run_parallel_results=_run_parallel,
+            run_serial_results=lambda: "serial-result",
+        )
+
+
 def test_build_batch_plan_keeps_serial_for_single_job() -> None:
     plan = _build_batch_plan(
         stock_code_list=["AAA.SZ"],
@@ -1760,7 +1803,8 @@ def test_run_one_syncs_config_cache_with_per_run_cfg(tmp_path):
     )
     out_root = tmp_path / "alpha"
     out_root.mkdir(parents=True, exist_ok=True)
-    original_cache = app_config_module._CONFIG_CACHE_STATE.peek()
+    cache_state = app_config_module.get_global_config_cache()
+    original_cache = cache_state.peek()
     seen: dict[str, object] = {}
 
     def _fake_run(*args, **kwargs):
@@ -1793,7 +1837,7 @@ def test_run_one_syncs_config_cache_with_per_run_cfg(tmp_path):
     assert seen["cached_module"] == "strategies.generated.alpha"
     assert seen["cfg_data_root"] == out_root
     assert seen["cached_data_root"] == out_root
-    assert app_config_module._CONFIG_CACHE_STATE.peek() is original_cache
+    assert cache_state.peek() is original_cache
 
 
 def test_run_one_keeps_run_meta_when_cleanup_output_disabled(tmp_path):

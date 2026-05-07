@@ -9,8 +9,12 @@
 
 - `README.md` - repo-level V2 简短入口。
 - `docs/README.md` - compact current-docs index。
+- `ENGINE_V2_INCUBATION_PROGRESS_2026-05-05.md` - **V2孵化进度报告**：当前阶段、Gate状态、时间线、下一步行动。
+- `ENGINE_V2_ARCHITECTURE_OVERVIEW_2026-05-05.md` - **V2架构总览**：Policy-based DDD架构说明、分层设计、与V1对比、为何不采用插件化。
+- `ENGINE_V2_TECH_DEBT_ANALYSIS_2026-05-05.md` - **技术债与结构债分析**：已完成清理、剩余债务、优先级矩阵、建议路线图。
 - `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 gate、surface、技术债判断。
 - `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 主线推进规则。
+- `ENGINE_V2_DOCS_DEBT_CLEANUP_2026-05-05.md` - 本轮文档债务清理记录：废弃PLUGGABLE_ENGINE_REFACTOR_PLAN、新增架构总览文档。
 - `ENGINE_V2_TEST_ORDERBOOK_CASE_SPLIT_PLAN_2026-05-05.md` - 最近一轮已完成 debt-stop 主线。
 - `ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成 debt-stop 主线。
 - `ENGINE_V2_TEST_CONTROL_CASE_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成 debt-stop 主线。
@@ -33,7 +37,20 @@
 
 ## Historical audit docs
 
-不要从下面列表推断当前 gate；这些文档用于追溯每轮决策与验证，状态字段也已按 historical/completed 语义收口。若未来需要物理移动到 `docs/archive/`，必须同步修正交叉引用并跑文档回归。
+不要从下面列表推断当前 gate；这些文档用于追溯每轮决策与验证，状态字段也已按 historical/completed 语义收口。
+
+### Archived documents (moved to docs/archive/)
+
+以下文档已物理移动到 `docs/archive/` 目录：
+
+- `archive/ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` (29.5 KB) - **historical draft**: V2替换V1的早期规划草案
+- `archive/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` (447.2 KB) - **historical draft**: V2独立项目的早期详细规划
+- `archive/ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` (149.9 KB) - **historical baseline audit**: V1/V2基线差异审计
+- `archive/PLUGGABLE_ENGINE_REFACTOR_PLAN_2026-04-05.md` (16.2 KB) - **obsolete_not_executed**: 插件化重构方案未被采纳，V2实际采用Policy-based DDD架构
+
+### Active historical audit docs (in docs/ root)
+
+以下文档保留在 `docs/` 根目录作为活跃审计链路：
 
 - `ENGINE_V2_CLI_SHADOW_PLAN_2026-04-08.md` (6.4 KB)
 - `ENGINE_V2_CONTROL_ORDER_CORRECTNESS_PLAN_2026-04-08.md` (6.9 KB)
@@ -41,7 +58,6 @@
 - `ENGINE_V2_NEXT_STEP_SEQUENCE_PLAN_2026-04-08.md` (78.0 KB)
 - `ENGINE_V2_ORDER_INTERACTION_QUEUE_PLAN_2026-04-07.md` (5.7 KB)
 - `ENGINE_V2_PRIORITY_PROVENANCE_PLAN_2026-04-08.md` (6.1 KB)
-- `ENGINE_V2_REPLACEMENT_PLAN_2026-04-05.md` (29.5 KB)
 - `ENGINE_V2_RESIDUAL_QUANTITY_POLICY_PLAN_2026-04-08.md` (7.9 KB)
 - `ENGINE_V2_SHADOW_ADAPTER_CONSUMER_BOUNDARY_PLAN_2026-04-22.md` (6.3 KB)
 - `ENGINE_V2_SHADOW_ADAPTER_GATE_CHECKLIST_PLAN_2026-04-22.md` (6.0 KB)
@@ -144,6 +160,3 @@
 - `ENGINE_V2_SHADOW_TERMINAL_TARGET_MULTIBRANCH_PLAN_2026-04-10.md` (8.5 KB)
 - `ENGINE_V2_SHADOW_TERMINAL_TARGET_PRECEDENCE_PLAN_2026-04-09.md` (9.2 KB)
 - `ENGINE_V2_SHADOW_V1_BRIDGE_PLAN_2026-04-08.md` (6.6 KB)
-- `ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md` (447.2 KB)
-- `ENGINE_V2_V1_BASELINE_DIFF_2026-04-05.md` (149.9 KB)
-- `PLUGGABLE_ENGINE_REFACTOR_PLAN_2026-04-05.md` (16.2 KB)

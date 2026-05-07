@@ -125,6 +125,25 @@ def test_shared_price_frame_cache_exposes_available_codes_and_casefold_slice() -
         cache.cleanup()
 
 
+def test_shared_price_frame_cache_preserves_extra_numeric_price_fields() -> None:
+    frame = _price_frame("AAA.SZ").assign(
+        amount=[900000.0, 950000.0, 980000.0],
+        net_amount=[1200.0, 1500.0, 900.0],
+        net_amount_rate=[11.0, 12.0, 8.0],
+    )
+    cache = SharedPriceFrameCache.from_frames({"AAA.SZ": frame})
+    try:
+        sliced = cache.slice_df("AAA.SZ", "20240103", "20240103")
+
+        assert sliced is not None
+        assert sliced["amount"].tolist() == [950000.0]
+        assert sliced["net_amount"].tolist() == [1500.0]
+        assert sliced["net_amount_rate"].tolist() == [12.0]
+        assert "net_amount_rate" in cache.columns_for("AAA.SZ")
+    finally:
+        cache.cleanup()
+
+
 def test_price_slice_contract_is_consistent_across_cache_surfaces(tmp_path: Path) -> None:
     cfg = SimpleNamespace(paths=SimpleNamespace(stock_data=tmp_path))
     frame = _price_frame("AAA.SZ")

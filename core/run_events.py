@@ -141,6 +141,28 @@ def summarize_run_events(entries: Iterable[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def build_run_event_snapshot(
+    event_logger: object | None,
+    *,
+    lines: int = 200,
+) -> dict[str, Any] | None:
+    """Return a tail summary for a JSONL event logger, or None when unavailable."""
+    if event_logger is None:
+        return None
+    if not bool(getattr(event_logger, "enabled", False)):
+        return None
+    path = getattr(event_logger, "path", None)
+    if path is None:
+        return None
+    try:
+        path = Path(path)
+        if not path.exists():
+            return None
+        return read_run_event_tail(path, lines=lines)
+    except Exception:
+        return None
+
+
 def read_run_event_tail(path: Path | str, *, lines: int = 200) -> dict[str, Any]:
     """Return the newest JSONL run events plus a compact summary."""
     path = Path(path)
@@ -208,6 +230,7 @@ class JsonlRunEventLogger:
 __all__ = [
     "RUN_EVENT_SCHEMA_VERSION",
     "JsonlRunEventLogger",
+    "build_run_event_snapshot",
     "default_run_events_path",
     "read_run_event_entries",
     "read_run_event_tail",

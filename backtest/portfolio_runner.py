@@ -8,7 +8,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field
 from dataclasses import replace
-from functools import lru_cache
 import time
 from pathlib import Path
 from typing import Iterator
@@ -132,7 +131,6 @@ class _StageInputs:
         )
 
 
-@lru_cache(maxsize=1)
 def _load_signal_pipeline_deps() -> _SignalPipelineDeps:
     from .allocation.trade_extraction import build_all_trade_segments
     from .engine_batch import run_backtest_all_stocks
@@ -145,7 +143,6 @@ def _load_signal_pipeline_deps() -> _SignalPipelineDeps:
     )
 
 
-@lru_cache(maxsize=1)
 def _load_broker_stage_deps() -> _BrokerStageDeps:
     from .broker.runner import run_broker_portfolio
     from .evaluation.assess import (
@@ -160,7 +157,6 @@ def _load_broker_stage_deps() -> _BrokerStageDeps:
     )
 
 
-@lru_cache(maxsize=1)
 def _load_vectorized_stage_deps() -> _VectorizedStageDeps:
     from .allocation.allocator import build_trade_segments
     from .netvalue.merge import merge_net_value_result_from_trading_dfs
@@ -171,7 +167,6 @@ def _load_vectorized_stage_deps() -> _VectorizedStageDeps:
     )
 
 
-@lru_cache(maxsize=1)
 def _load_assess_mode_deps() -> _AssessModeDeps:
     from .evaluation.assess import attach_topn_trade_segments_summary, build_assess_summary
     from .evaluation.topn_signal_segments import evaluate_topn_signal_trade_segments
@@ -183,7 +178,6 @@ def _load_assess_mode_deps() -> _AssessModeDeps:
     )
 
 
-@lru_cache(maxsize=1)
 def _load_output_deps() -> _OutputDeps:
     from core.strategy_spec import write_strategy_spec
     from .artifact_outputs import write_portfolio_artifact_outputs
@@ -194,6 +188,11 @@ def _load_output_deps() -> _OutputDeps:
         write_portfolio_artifact_outputs=write_portfolio_artifact_outputs,
         plot_net_value=plot_net_value,
     )
+
+
+def clear_portfolio_runner_dep_caches() -> None:
+    """Compatibility reset hook; portfolio deps are no longer process-cached."""
+    return None
 
 
 def _build_assess_stock_scope(top10_df: pd.DataFrame) -> tuple[set[str] | None, int]:
@@ -917,4 +916,16 @@ def run_portfolio_backtest_result(
         trade_func=trade_func,
     )
     return runner.run()
+
+
+try:
+    from core.reset_registry import register_reset_callback
+
+    register_reset_callback(
+        "backtest.portfolio_runner.dep_caches",
+        clear_portfolio_runner_dep_caches,
+        default=True,
+    )
+except Exception:
+    pass
 

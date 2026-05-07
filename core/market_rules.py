@@ -90,11 +90,16 @@ def infer_limit_pct(
     return up, down
 
 
-def resolve_main_limit_percent(*, limit_up_pct: float | None = None, cfg=None) -> float:
+def resolve_main_limit_percent(
+    *,
+    limit_up_pct: float | None = None,
+    cfg=None,
+    config_loader=None,
+) -> float:
     """
     读取配置中的主板涨停幅度（百分比）。
     - 优先使用显式传入的 limit_up_pct（小数）
-    - 否则读取 cfg.trade_constraints.limit_up_pct（未传 cfg 时使用 get_config()）
+    - 否则读取 cfg.trade_constraints.limit_up_pct（未传 cfg 时使用 config_loader/get_config()）
     - 若不可用或非法，回退到默认常量。
     """
     if limit_up_pct is not None:
@@ -102,7 +107,11 @@ def resolve_main_limit_percent(*, limit_up_pct: float | None = None, cfg=None) -
         if math.isfinite(raw) and raw > 0:
             return raw
     try:
-        cfg_obj = cfg or _load_get_config()()
+        if cfg is not None:
+            cfg_obj = cfg
+        else:
+            loader = config_loader or _load_get_config()
+            cfg_obj = loader()
         raw = float(getattr(cfg_obj.trade_constraints, "limit_up_pct", 0.0)) * 100.0
         if math.isfinite(raw) and raw > 0:
             return raw

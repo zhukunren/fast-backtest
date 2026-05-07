@@ -11,11 +11,15 @@ ResetCallback = Callable[[], None]
 
 _DEFAULT_RESET_MODULES: tuple[str, ...] = (
     "backtest.netvalue.positions",
+    "backtest.portfolio_runner",
     "backtest.signal.board_cache",
+    "core.dataframe_schema",
     "core.market_timing",
     "core.trade_state_machine",
     "core.strategy_runtime",
+    "core.validation",
     "data.mysql_support",
+    "data.trade_calendar",
 )
 
 

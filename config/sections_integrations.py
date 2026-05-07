@@ -106,6 +106,13 @@ def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
             fallback="ths_index_member",
         ),
         driver=_pick_section_text(parser, "mysql", "driver", env="MYSQL_DRIVER", fallback="pymysql"),
+        daily_fields=split_csv_items(
+            pick_env_aliases(
+                "MYSQL_DAILY_FIELDS",
+                "DAILY_FIELDS",
+                fallback=parser.get("mysql", "daily_fields", fallback=""),
+            )
+        ),
     )
 
 

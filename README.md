@@ -199,7 +199,7 @@ python tools/benchmark_ai_models.py `
 ```
 
 ## 配置速查（常用开关）
-- 配置覆盖优先级：环境变量 `>` `config.local.ini` `>` `config.ini`；建议把团队默认值留在 `config.ini`，本机临时覆盖放进 `config.local.ini`，只把当前命令必须生效的开关放到环境变量；如果当前进程已经调用过 `get_config()`，后续环境变量变更要配合 `get_config(reload=True)` 才会生效
+- 配置覆盖优先级：环境变量 `>` `config.local.ini` `>` `config.ini`；建议把团队默认值留在 `config.ini`，本机临时覆盖放进 `config.local.ini`，只把当前命令必须生效的开关放到环境变量；当前进程内受跟踪的配置环境变量变更会触发 `get_config()` 自动刷新，配置文件变更仍建议配合 `get_config(reload=True)` 或 `clear_config_cache()`
 - 回测窗口：`[backtest] start_time/end_time/offset_days`
 - 运行模式：`[run] run_mode=curve|assess|single`（`signal` 作为 `single` 别名）
 - `single` 模式可直接对指数代码（如 `000300.SH`）回测；若 `stock_data` 无对应表，会自动回退读取 `index_data`

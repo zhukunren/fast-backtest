@@ -1,3 +1,6 @@
+"""
+价格数据异常 - 细化错误类型以支持精确捕获
+"""
 from __future__ import annotations
 
 
@@ -10,7 +13,19 @@ class DataValidationError(BacktestError, ValueError):
 
 
 class PriceDataError(BacktestError, FileNotFoundError):
-    """价格数据相关错误。"""
+    """价格数据相关错误（基类）。"""
+
+
+class PriceDataNotFoundError(PriceDataError):
+    """价格数据文件不存在。"""
+
+
+class PriceDataReadError(PriceDataError):
+    """价格数据读取失败（文件损坏、格式错误等）。"""
+
+
+class PriceCacheError(PriceDataError):
+    """价格缓存操作失败（L2 缓存读写错误等）。"""
 
 
 class DataSourceError(BacktestError, RuntimeError):

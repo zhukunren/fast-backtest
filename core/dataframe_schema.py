@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from functools import lru_cache
-
 import pandas as pd
 
 from core.constants import (
@@ -21,12 +19,37 @@ from core.normalizers import normalize_direction_series
 from core.schema import PRICE_NORMALIZED_ATTR, SIGNAL_NORMALIZED_ATTR, _extract_sort_columns
 from core.timing_flags import coerce_timing_flag_series
 
+try:
+    from core.reset_registry import register_reset_callback
+except Exception:  # pragma: no cover - defensive for unusual import environments
+    register_reset_callback = None
 
-@lru_cache(maxsize=1)
+
+_VALIDATION_HOOKS = None
+
+
 def _get_validation_hooks():
+    global _VALIDATION_HOOKS
+    if _VALIDATION_HOOKS is not None:
+        return _VALIDATION_HOOKS
     from core.validation import maybe_validate_price_frame, maybe_validate_signal_frame
 
-    return maybe_validate_signal_frame, maybe_validate_price_frame
+    _VALIDATION_HOOKS = maybe_validate_signal_frame, maybe_validate_price_frame
+    return _VALIDATION_HOOKS
+
+
+def clear_dataframe_schema_cache() -> None:
+    """Clear lazy validation hook imports for test/runtime isolation."""
+    global _VALIDATION_HOOKS
+    _VALIDATION_HOOKS = None
+
+
+if register_reset_callback is not None:
+    register_reset_callback(
+        "core.dataframe_schema.clear_dataframe_schema_cache",
+        clear_dataframe_schema_cache,
+        default=True,
+    )
 
 
 def _maybe_validate_signal_frame(df: pd.DataFrame, *, source: str) -> None:
@@ -183,6 +206,7 @@ def normalize_trade_output(
 
 
 __all__ = [
+    "clear_dataframe_schema_cache",
     "normalize_price_frame",
     "normalize_signal_frame",
     "normalize_signal_frame_strict",

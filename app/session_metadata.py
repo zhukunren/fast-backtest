@@ -4,6 +4,7 @@ import time
 from typing import Any
 
 from backtest.results import PortfolioRunResult
+from core.run_events import build_run_event_snapshot
 from core.run_metadata import build_run_metadata, write_run_metadata
 
 from .runtime import RuntimeContext
@@ -42,6 +43,10 @@ def _runtime_cache_diagnostics(ctx: RuntimeContext) -> dict[str, Any] | None:
             return None
         return snapshot if isinstance(snapshot, dict) else None
     return None
+
+
+def _run_event_snapshot(ctx: RuntimeContext) -> dict[str, Any] | None:
+    return build_run_event_snapshot(getattr(ctx, "event_logger", None))
 
 
 def _ensure_session_metadata(
@@ -138,6 +143,11 @@ def write_completed_metadata(
         extra["runtime_cache"] = runtime_cache
     else:
         extra.pop("runtime_cache", None)
+    run_events = _run_event_snapshot(ctx)
+    if run_events:
+        extra["run_events"] = run_events
+    else:
+        extra.pop("run_events", None)
     meta["extra"] = extra
     meta["duration_sec"] = float(time.time() - ctx.start_ts)
     write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")

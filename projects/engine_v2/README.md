@@ -2,6 +2,14 @@
 
 `projects/engine_v2/` is an intentionally independent subproject that hosts the future V2 backtest kernel.
 
+## Architecture
+
+V2 采用 **Policy-based DDD (Domain-Driven Design)** 架构，而非插件化架构。详见：
+
+- **`docs/ENGINE_V2_ARCHITECTURE_OVERVIEW_2026-05-05.md`** - 架构总览、分层设计、与V1对比、为何不采用插件化
+
+## Current Status
+
 Current source of truth:
 
 - `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - current gate, allowed surfaces, blocked rollout surfaces, and debt-stop judgment.

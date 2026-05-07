@@ -3,15 +3,17 @@ Market data readers (daily bars, THS index data, members).
 """
 from __future__ import annotations
 
+import errno
+import logging
 import os
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 
 import pandas as pd
 from config import get_config
 
 from core.dataframe_schema import normalize_price_frame
-from core.exceptions import DataSourceError, DataValidationError, PriceDataError
+from core.exceptions import DataSourceError, DataValidationError, PriceCacheError, PriceDataError
 from core.price_l2_cache import (
     PriceParquetL2Cache,
     default_price_l2_cache_dir,
@@ -28,6 +30,9 @@ from .mysql_support import (
 )
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
+
+logger = logging.getLogger(__name__)
+ConfigLoader = Callable[[], object]
 
 _MYSQL_L2_MODE_OFF = "off"
 _MYSQL_L2_MODE_WRITE_THROUGH = "write_through"
@@ -47,6 +52,21 @@ _MYSQL_L2_MODE_ALIASES = {
     "allow_stale": _MYSQL_L2_MODE_READ_STALE,
     "allow-stale": _MYSQL_L2_MODE_READ_STALE,
 }
+_SERIOUS_L2_ERRNOS = {
+    errno.EACCES,
+    errno.EPERM,
+    errno.ENOSPC,
+    errno.EROFS,
+}
+if hasattr(errno, "EIO"):
+    _SERIOUS_L2_ERRNOS.add(errno.EIO)
+
+
+def _resolve_cfg(cfg=None, *, config_loader: ConfigLoader | None = None):
+    if cfg is not None:
+        return cfg
+    loader = config_loader or get_config
+    return loader()
 
 
 def _normalize_ths_index_code_column(df: pd.DataFrame) -> pd.DataFrame:
@@ -90,6 +110,9 @@ def _ensure_trade_date_requested(raw_cols: list[str]) -> list[str]:
     return ["trade_date", *raw_cols]
 
 
+_DEFAULT_OHLCV_BASE_COLS = ("trade_date", "stock_code", "open", "high", "low", "close")
+
+
 def _clean_requested_columns(columns: Optional[list[str]]) -> list[str]:
     raw_cols: list[str] = []
     for c in columns or []:
@@ -99,6 +122,25 @@ def _clean_requested_columns(columns: Optional[list[str]]) -> list[str]:
         if cs:
             raw_cols.append(cs)
     return raw_cols
+
+
+def _normalize_ohlcv_output_column_name(column: str) -> str:
+    folded = str(column).strip().lower()
+    if folded in {"ts_code", "stock_code"}:
+        return "stock_code"
+    if folded in {"vol", "volume"}:
+        return "volume"
+    return str(column).strip()
+
+
+def _resolve_ohlcv_base_columns(cfg) -> list[str]:
+    base_cols = list(_DEFAULT_OHLCV_BASE_COLS)
+    raw_fields = tuple(getattr(getattr(cfg, "mysql", None), "daily_fields", ()) or ())
+    for raw_col in _clean_requested_columns(list(raw_fields)):
+        col = _normalize_ohlcv_output_column_name(raw_col)
+        if col:
+            base_cols.append(col)
+    return _dedupe_requested_columns(base_cols)
 
 
 def _normalize_daily_requested_columns(columns: Optional[list[str]]) -> list[str]:
@@ -206,8 +248,21 @@ def _build_ohlcv_keep_columns(df: pd.DataFrame, base_cols: list[str]) -> list[st
     return keep_cols
 
 
+def _require_ohlcv_base_columns(df: pd.DataFrame, base_cols: list[str]) -> None:
+    missing = []
+    for col in base_cols:
+        if col in df.columns:
+            continue
+        if col == "volume" and "vol" in df.columns:
+            continue
+        missing.append(col)
+    if missing:
+        raise DataValidationError(f"行情缺少配置列: {missing}")
+
+
 def _finalize_ohlcv_frame(df: pd.DataFrame, base_cols: list[str]) -> pd.DataFrame:
     df = _promote_volume_alias_column(df)
+    _require_ohlcv_base_columns(df, base_cols)
     return df.loc[:, _build_ohlcv_keep_columns(df, base_cols)]
 
 
@@ -338,13 +393,39 @@ def _l2_frame_covers_window(
     return bool(trade_dates.min() <= start_ts and trade_dates.max() >= end_ts)
 
 
-def _build_local_l2_cache_bundle(cfg=None) -> tuple[PriceParquetL2Cache | None, bool, bool]:
+def _build_local_l2_cache_bundle(
+    cfg=None,
+    *,
+    config_loader: ConfigLoader | None = None,
+) -> tuple[PriceParquetL2Cache | None, bool, bool]:
     use_l2 = price_l2_cache_enabled_from_env()
     write_l2 = price_l2_cache_write_enabled_from_env(default=use_l2)
     if not use_l2 and not write_l2:
         return None, False, False
-    cfg = cfg or get_config()
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
     return PriceParquetL2Cache(default_price_l2_cache_dir(cfg)), use_l2, write_l2
+
+
+def _is_serious_l2_os_error(exc: BaseException) -> bool:
+    if isinstance(exc, PermissionError):
+        return True
+    return isinstance(exc, OSError) and getattr(exc, "errno", None) in _SERIOUS_L2_ERRNOS
+
+
+def _handle_l2_read_error(exc: Exception, *, symbol_code: str, operation: str) -> None:
+    if _is_serious_l2_os_error(exc):
+        logger.error("L2 cache %s failed for %s: %s", operation, symbol_code, exc)
+        raise PriceCacheError(f"{operation} L2 缓存读取失败 {symbol_code}: {exc}") from exc
+    logger.warning("L2 cache %s failed for %s; falling back: %s", operation, symbol_code, exc)
+    logger.debug("L2 cache %s traceback for %s", operation, symbol_code, exc_info=True)
+
+
+def _handle_l2_write_error(exc: Exception, *, symbol_code: str, operation: str) -> None:
+    if _is_serious_l2_os_error(exc):
+        logger.error("L2 cache %s write failed for %s; skipped: %s", operation, symbol_code, exc)
+    else:
+        logger.warning("L2 cache %s write failed for %s; skipped: %s", operation, symbol_code, exc)
+    logger.debug("L2 cache %s write traceback for %s", operation, symbol_code, exc_info=True)
 
 
 def _slice_l2_price_window(
@@ -392,14 +473,16 @@ def _try_read_local_ohlcv_from_l2(
         return None
     try:
         cached = l2_cache.read_if_fresh(symbol_code, source_csv_path=source_path)
-    except Exception:
+    except Exception as exc:
+        _handle_l2_read_error(exc, symbol_code=symbol_code, operation="local_ohlcv")
         return None
     if cached is None:
         return None
     try:
         df = _slice_l2_price_window(cached.frame, start_date=start_date, end_date=end_date)
         return _finalize_ohlcv_frame(df, base_cols)
-    except Exception:
+    except Exception as exc:
+        _handle_l2_read_error(exc, symbol_code=symbol_code, operation="local_ohlcv_normalize")
         return None
 
 
@@ -426,7 +509,8 @@ def _write_local_ohlcv_to_l2(
             cache_df["direction"] = ""
         normalized = normalize_price_frame(cache_df, stock_code=symbol_code, source=str(source_path))
         l2_cache.write(symbol_code, normalized, source_csv_path=source_path)
-    except Exception:
+    except Exception as exc:
+        _handle_l2_write_error(exc, symbol_code=symbol_code, operation="local_ohlcv")
         return
 
 
@@ -455,12 +539,13 @@ def _try_read_local_ohlcv_frame(
     end_date: Optional[str],
     base_cols: list[str],
     cfg=None,
+    config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame | None:
     local_dir = _get_local_data_dir()
     if local_dir is None:
         return None
     source_path = _resolve_local_price_path(local_dir, symbol_code)
-    l2_cache, use_l2, write_l2 = _build_local_l2_cache_bundle(cfg)
+    l2_cache, use_l2, write_l2 = _build_local_l2_cache_bundle(cfg, config_loader=config_loader)
     if use_l2:
         l2_df = _try_read_local_ohlcv_from_l2(
             symbol_code,
@@ -505,7 +590,8 @@ def _try_read_mysql_ohlcv_from_l2(
         return None
     try:
         cached = l2_cache.read_if_fresh(symbol_code, source_csv_path=None)
-    except Exception:
+    except Exception as exc:
+        _handle_l2_read_error(exc, symbol_code=symbol_code, operation="mysql_ohlcv")
         return None
     if cached is None or not _l2_frame_covers_window(
         cached.frame,
@@ -516,7 +602,8 @@ def _try_read_mysql_ohlcv_from_l2(
     try:
         df = _slice_l2_price_window(cached.frame, start_date=start_date, end_date=end_date)
         return _finalize_ohlcv_frame(df, base_cols)
-    except Exception:
+    except Exception as exc:
+        _handle_l2_read_error(exc, symbol_code=symbol_code, operation="mysql_ohlcv_normalize")
         return None
 
 
@@ -535,7 +622,8 @@ def _write_mysql_ohlcv_to_l2(
             cache_df["direction"] = ""
         normalized = normalize_price_frame(cache_df, stock_code=symbol_code, source="mysql_ohlcv")
         l2_cache.write(symbol_code, normalized, source_csv_path=None)
-    except Exception:
+    except Exception as exc:
+        _handle_l2_write_error(exc, symbol_code=symbol_code, operation="mysql_ohlcv")
         return
 
 
@@ -550,13 +638,28 @@ def _resolve_mysql_select_columns(
 
 def _build_ohlcv_mysql_probe_columns(base_cols: list[str]) -> list[list[str]]:
     candidates: list[list[str]] = []
+    seen: set[tuple[str, ...]] = set()
     for name_col in ["stock_name", None]:
         for vol_col in ("volume", "vol"):
-            req_cols = list(base_cols)
-            if name_col:
+            req_cols: list[str] = []
+            volume_requested = False
+            for base_col in base_cols:
+                if str(base_col).lower() in {"volume", "vol"}:
+                    if not volume_requested:
+                        req_cols.append(vol_col)
+                        volume_requested = True
+                    continue
+                req_cols.append(base_col)
+            if name_col and not any(str(c).lower() == "stock_name" for c in req_cols):
                 req_cols.append(name_col)
-            req_cols.append(vol_col)
-            candidates.append(req_cols)
+            if not volume_requested:
+                req_cols.append(vol_col)
+            deduped_cols = _dedupe_requested_columns(req_cols)
+            key = tuple(str(c).lower() for c in deduped_cols)
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append(deduped_cols)
     return candidates
 
 
@@ -590,10 +693,15 @@ def _require_mysql_engine(
     db_name: str,
     *,
     cfg,
+    config_loader: ConfigLoader | None = None,
     code_label: str,
     code_value: str,
 ):
-    engine = _get_mysql_engine(db_name, cfg=cfg)
+    engine = (
+        _get_mysql_engine(db_name, cfg=cfg)
+        if config_loader is None
+        else _get_mysql_engine(db_name, cfg=cfg, config_loader=config_loader)
+    )
     if engine is None:
         raise DataSourceError(
             _missing_mysql_engine_message(
@@ -608,18 +716,21 @@ def _require_mysql_engine(
 def _build_mysql_read_runtime(
     *,
     cfg,
+    config_loader: ConfigLoader | None = None,
     db_name: str,
     code_label: str,
     code_value: str,
     start_date: Optional[str],
     end_date: Optional[str],
 ):
-    engine = _require_mysql_engine(
-        db_name,
-        cfg=cfg,
-        code_label=code_label,
-        code_value=code_value,
-    )
+    engine_kwargs = {
+        "cfg": cfg,
+        "code_label": code_label,
+        "code_value": code_value,
+    }
+    if config_loader is not None:
+        engine_kwargs["config_loader"] = config_loader
+    engine = _require_mysql_engine(db_name, **engine_kwargs)
     where, params = _build_trade_date_query_window(start_date, end_date)
     return engine, where, params
 
@@ -859,6 +970,7 @@ def read_daily_from_mysql(
     columns: Optional[list[str]] = None,
     *,
     cfg=None,
+    config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     """
     Read daily bars from MySQL/local source for stock/index symbol.
@@ -872,11 +984,12 @@ def read_daily_from_mysql(
     if local_df is not None:
         return local_df
 
-    cfg = cfg or get_config()
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
     db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
 
     engine, where, params = _build_mysql_read_runtime(
         cfg=cfg,
+        config_loader=config_loader,
         db_name=db_name,
         code_label="symbol_code",
         code_value=symbol_code,
@@ -920,6 +1033,7 @@ def read_thsindex_daily_from_mysql(
     columns: Optional[list[str]] = None,
     *,
     cfg=None,
+    config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     """
     Read THS index daily bars from MySQL/local source.
@@ -939,11 +1053,12 @@ def read_thsindex_daily_from_mysql(
         return local_df
 
     table_candidates = _ths_index_daily_table_candidates(ths_index_code)
-    cfg = cfg or get_config()
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
     db_name = cfg.mysql.ths_index_db
 
     engine, where, params = _build_mysql_read_runtime(
         cfg=cfg,
+        config_loader=config_loader,
         db_name=db_name,
         code_label="ths_index_code",
         code_value=ths_index_code,
@@ -1003,15 +1118,21 @@ def _ensure_thsindex_member_mysql_table_exists(
             )
 
 
-def read_thsindex_member_from_mysql(ths_index_code: str, *, cfg=None) -> pd.DataFrame:
+def read_thsindex_member_from_mysql(
+    ths_index_code: str,
+    *,
+    cfg=None,
+    config_loader: ConfigLoader | None = None,
+) -> pd.DataFrame:
     table_name = _thsindex_member_table_name(ths_index_code)
     table_ident = _quote_sql_identifier(table_name, kind="table")
 
-    cfg = cfg or get_config()
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
     db_name = cfg.mysql.ths_index_member_db
     engine = _require_mysql_engine(
         db_name,
         cfg=cfg,
+        config_loader=config_loader,
         code_label="ths_index_code",
         code_value=ths_index_code,
     )
@@ -1071,6 +1192,7 @@ def read_ohlcv_from_mysql(
     end_date: Optional[str] = None,
     *,
     cfg=None,
+    config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     """
     Read minimum OHLCV columns required by strategies.
@@ -1080,7 +1202,8 @@ def read_ohlcv_from_mysql(
     `stock_name` availability so older schemas do not break the main strategy
     path.
     """
-    base_cols = ["trade_date", "stock_code", "open", "high", "low", "close"]
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    base_cols = _resolve_ohlcv_base_columns(cfg)
 
     local_df = _try_read_local_ohlcv_frame(
         symbol_code,
@@ -1088,11 +1211,11 @@ def read_ohlcv_from_mysql(
         end_date=end_date,
         base_cols=base_cols,
         cfg=cfg,
+        config_loader=config_loader,
     )
     if local_df is not None:
         return local_df
 
-    cfg = cfg or get_config()
     db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
     l2_cache, l2_mode, write_l2 = _build_mysql_l2_cache_bundle(cfg, db_name=db_name)
 
@@ -1132,6 +1255,7 @@ def preload_ohlcv_frames(
     end_date: Optional[str] = None,
     *,
     cfg=None,
+    config_loader: ConfigLoader | None = None,
     allow_missing: bool = True,
     progress_desc: str | None = None,
     show_progress: bool = False,
@@ -1156,6 +1280,7 @@ def preload_ohlcv_frames(
             start_date=start_date,
             end_date=end_date,
             cfg=cfg,
+            config_loader=config_loader,
             allow_missing=allow_missing,
         )
         if frame is not None:
@@ -1189,6 +1314,7 @@ def _read_preload_ohlcv_frame(
     start_date: Optional[str],
     end_date: Optional[str],
     cfg,
+    config_loader: ConfigLoader | None = None,
     allow_missing: bool,
 ) -> pd.DataFrame | None:
     try:
@@ -1198,6 +1324,7 @@ def _read_preload_ohlcv_frame(
             start_date=start_date,
             end_date=end_date,
             cfg=cfg,
+            config_loader=config_loader,
         )
     except (FileNotFoundError, PriceDataError):
         if not allow_missing:

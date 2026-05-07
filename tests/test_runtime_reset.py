@@ -66,8 +66,13 @@ def test_runtime_reset_always_clears_board_and_timing_caches() -> None:
     executed = reset_runtime_state()
 
     assert "core.market_timing.clear_timing_cache" in executed
+    assert "backtest.portfolio_runner.dep_caches" in executed
     assert "backtest.signal.board_cache.clear_board_time_cache" in executed
+    assert "core.dataframe_schema.clear_dataframe_schema_cache" in executed
+    assert "core.market_timing.clear_board_member_cache" in executed
     assert "data.mysql_support.clear_mysql_engine_cache" in executed
+    assert "data.trade_calendar.clear_trade_calendar_cache" in executed
+    assert "core.validation.clear_validation_cache" in executed
     assert market_timing.get_timing_cache_size() == 0
     assert board_cache.get_board_time_cache_size() == 0
 

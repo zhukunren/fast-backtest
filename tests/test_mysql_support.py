@@ -95,6 +95,41 @@ def test_get_mysql_engine_uses_conservative_single_connection_pool_and_url_cache
     assert mysql_support._MYSQL_ENGINE_CACHE == {"mysql://primary/stock_data": first}
 
 
+def test_get_mysql_engine_accepts_injected_config_loader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    create_calls: list[str] = []
+
+    class _FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            return False
+
+        def execute(self, query) -> None:
+            pass
+
+    class _FakeEngine:
+        def __init__(self, url: str) -> None:
+            self.url = url
+
+        def connect(self) -> _FakeConnection:
+            return _FakeConnection()
+
+    def fake_create_engine(url: str, **kwargs):
+        create_calls.append(url)
+        return _FakeEngine(url)
+
+    _install_fake_sqlalchemy(monkeypatch, fake_create_engine)
+    cfg = SimpleNamespace(mysql=_FakeMysqlCfg("mysql://loader", user="tester", password="secret"))
+
+    engine = mysql_support._get_mysql_engine("stock_data", config_loader=lambda: cfg)
+
+    assert engine.url == "mysql://loader/stock_data"
+    assert create_calls == ["mysql://loader/stock_data"]
+
+
 def test_clear_mysql_engine_cache_optionally_disposes_cached_engines() -> None:
     disposed: list[str] = []
 
@@ -147,6 +182,28 @@ def test_mysql_config_diagnostics_redacts_password_and_lists_databases() -> None
     assert "password" not in json.dumps(diag, ensure_ascii=False)
     assert diag["host"] == "db.local"
     assert diag["databases"]["stock_db"] == "stock_data"
+
+
+def test_mysql_config_diagnostics_accepts_injected_config_loader() -> None:
+    cfg = SimpleNamespace(
+        mysql=SimpleNamespace(
+            host="loader.db",
+            port=3307,
+            user="loader",
+            password="secret",
+            driver="pymysql",
+            stock_db="loader_stock",
+            index_db="loader_index",
+            ths_index_db="loader_ths",
+            ths_index_member_db="loader_member",
+        )
+    )
+
+    diag = mysql_support.mysql_config_diagnostics(config_loader=lambda: cfg)
+
+    assert diag["host"] == "loader.db"
+    assert diag["port"] == 3307
+    assert diag["databases"]["stock_db"] == "loader_stock"
 
 
 def test_get_mysql_engine_falls_back_to_file_cfg_after_access_denied(

@@ -88,7 +88,7 @@ def test_get_config_caches_until_reload(monkeypatch) -> None:
     assert third == "cfg-b"
 
 
-def test_get_config_requires_reload_to_observe_env_change(monkeypatch) -> None:
+def test_get_config_auto_reloads_when_tracked_env_changes(monkeypatch) -> None:
     cache = app_config.create_config_cache()
     monkeypatch.setattr(app_config, "load_config", lambda: {"fast_pipeline": os.environ.get("FAST_PIPELINE", "")})
 
@@ -100,8 +100,62 @@ def test_get_config_requires_reload_to_observe_env_change(monkeypatch) -> None:
     third = app_config.get_config(reload=True, cache=cache)
 
     assert first == {"fast_pipeline": "0"}
-    assert second == {"fast_pipeline": "0"}
+    assert second == {"fast_pipeline": "1"}
     assert third == {"fast_pipeline": "1"}
+
+
+def test_get_config_tracks_price_l2_env_keys(monkeypatch) -> None:
+    cache = app_config.create_config_cache()
+    monkeypatch.setattr(app_config, "load_config", lambda: {"price_l2_cache": os.environ.get("PRICE_L2_CACHE", "")})
+
+    monkeypatch.setenv("PRICE_L2_CACHE", "0")
+    first = app_config.get_config(cache=cache)
+
+    monkeypatch.setenv("PRICE_L2_CACHE", "1")
+    second = app_config.get_config(cache=cache)
+
+    assert first == {"price_l2_cache": "0"}
+    assert second == {"price_l2_cache": "1"}
+
+
+def test_get_config_ignores_untracked_env_keys(monkeypatch) -> None:
+    values = iter(["cfg-a", "cfg-b"])
+    cache = app_config.create_config_cache()
+    monkeypatch.setattr(app_config, "load_config", lambda: next(values))
+
+    first = app_config.get_config(cache=cache)
+    monkeypatch.setenv("UNTRACKED_TEST_ONLY_ENV", "changed")
+    second = app_config.get_config(cache=cache)
+
+    assert first == "cfg-a"
+    assert second == "cfg-a"
+
+
+def test_get_config_tracks_dynamic_password_env_only_when_present(monkeypatch, tmp_path: Path) -> None:
+    config_dir = tmp_path / "config"
+    repo_root = tmp_path / "repo"
+    config_dir.mkdir(parents=True)
+    repo_root.mkdir(parents=True)
+    (config_dir / "config.ini").write_text(
+        "[mysql]\npassword_env = CUSTOM_DB_PASSWORD\n",
+        encoding="utf-8",
+    )
+    values = iter(["cfg-a", "cfg-b", "cfg-c"])
+    cache = app_config.create_config_cache()
+
+    monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
+    monkeypatch.setattr(app_config, "load_config", lambda: next(values))
+    monkeypatch.delenv("CUSTOM_DB_PASSWORD", raising=False)
+
+    first = app_config.get_config(cache=cache)
+    second = app_config.get_config(cache=cache)
+
+    monkeypatch.setenv("CUSTOM_DB_PASSWORD", "secret")
+    third = app_config.get_config(cache=cache)
+
+    assert first == "cfg-a"
+    assert second == "cfg-a"
+    assert third == "cfg-b"
 
 
 def test_clear_config_cache_forces_next_load(monkeypatch) -> None:
@@ -170,3 +224,21 @@ def test_load_config_prefers_env_over_config_local_ini(monkeypatch, tmp_path: Pa
     cfg = app_config.get_config(reload=True)
 
     assert cfg.run.fast_pipeline is False
+
+
+def test_mysql_daily_fields_are_loaded_from_config(monkeypatch, tmp_path: Path) -> None:
+    config_dir = tmp_path / "config"
+    repo_root = tmp_path / "repo"
+    config_dir.mkdir(parents=True)
+    repo_root.mkdir(parents=True)
+    (config_dir / "config.ini").write_text(
+        "[mysql]\ndaily_fields = amount, net_amount, net_amount_rate\n",
+        encoding="utf-8",
+    )
+
+    app_config.clear_config_cache()
+    monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
+
+    cfg = app_config.get_config(reload=True)
+
+    assert cfg.mysql.daily_fields == ("amount", "net_amount", "net_amount_rate")

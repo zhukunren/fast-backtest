@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
@@ -12,10 +13,19 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests_support import build_price_frame
-from core.exceptions import DataValidationError
+from core.exceptions import DataValidationError, PriceCacheError
 from core.price_l2_cache import PriceParquetL2Cache
 from data import market_data
 from tests_support.env import temporary_env
+
+
+@pytest.fixture(autouse=True)
+def _default_empty_mysql_daily_fields(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg = SimpleNamespace(
+        mysql=SimpleNamespace(stock_db="stock_data", index_db="index_data", daily_fields=()),
+        paths=SimpleNamespace(data_root=tmp_path, stock_data=tmp_path / "stock_data"),
+    )
+    monkeypatch.setattr(market_data, "get_config", lambda: cfg)
 
 
 def test_read_ohlcv_mysql_fallback_drops_stock_name_when_column_missing() -> None:
@@ -90,6 +100,74 @@ def test_build_ohlcv_keep_columns_preserves_base_then_optional_output_columns() 
         "volume",
         "vol",
     ]
+
+
+def test_read_ohlcv_uses_configured_mysql_daily_fields() -> None:
+    calls: list[list[str]] = []
+    cfg = SimpleNamespace(
+        mysql=SimpleNamespace(
+            stock_db="stock_data",
+            index_db="index_data",
+            daily_fields=("amount", "net_amount", "net_amount_rate", "pct_chg", "pre_close"),
+        ),
+        paths=SimpleNamespace(data_root=ROOT, stock_data=ROOT / "stock_data"),
+    )
+
+    def fake_read_daily(
+        symbol_code: str,
+        symbol_type: str = "stock",
+        start_date: str | None = None,
+        end_date: str | None = None,
+        columns: list[str] | None = None,
+        *,
+        cfg=None,
+    ) -> pd.DataFrame:
+        calls.append(list(columns or []))
+        return _make_df().assign(
+            amount=[900000.0, 950000.0],
+            net_amount=[1200.0, 1500.0],
+            net_amount_rate=[11.0, 12.0],
+            pct_chg=[2.0, 3.0],
+            pre_close=[10.0, 10.2],
+        )
+
+    with patch("data.market_data._try_read_local_ohlcv_frame", return_value=None):
+        with patch("data.market_data._build_mysql_l2_cache_bundle", return_value=(None, "off", False)):
+            with patch("data.market_data.read_daily_from_mysql", side_effect=fake_read_daily):
+                df = market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240101", end_date="20240131", cfg=cfg)
+
+    assert calls[:1] == [
+        [
+            "trade_date",
+            "stock_code",
+            "open",
+            "high",
+            "low",
+            "close",
+            "amount",
+            "net_amount",
+            "net_amount_rate",
+            "pct_chg",
+            "pre_close",
+            "stock_name",
+            "volume",
+        ]
+    ]
+    assert df.columns.tolist() == [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "amount",
+        "net_amount",
+        "net_amount_rate",
+        "pct_chg",
+        "pre_close",
+        "volume",
+    ]
+    assert df["net_amount_rate"].tolist() == [11.0, 12.0]
 
 
 def test_read_ohlcv_mysql_l2_read_stale_uses_cache_when_window_covered(tmp_path: Path) -> None:
@@ -367,6 +445,80 @@ def test_read_ohlcv_local_source_uses_parquet_l2_when_fresh(tmp_path: Path) -> N
 
     assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240103"]
     assert df["close"].tolist() == [11.2]
+
+
+def test_read_ohlcv_local_l2_uses_injected_config_loader(tmp_path: Path) -> None:
+    local_dir = tmp_path / "sample"
+    prices_dir = local_dir / "prices"
+    prices_dir.mkdir(parents=True)
+    source_path = prices_dir / "AAA.SZ.csv"
+    frame = _make_df()
+    frame.to_csv(source_path, index=False)
+    l2_root = tmp_path / "l2"
+    l2_cache = PriceParquetL2Cache(l2_root)
+    l2_cache.write("AAA.SZ", frame.assign(direction=""), source_csv_path=source_path)
+    loaded: list[str] = []
+
+    def _load_cfg():
+        loaded.append("called")
+        return type(
+            "Cfg",
+            (),
+            {"paths": type("Paths", (), {"data_root": tmp_path, "stock_data": tmp_path / "stock_data"})()},
+        )()
+
+    with patch.dict(
+        os.environ,
+        {"LOCAL_DATA_DIR": str(local_dir), "PRICE_L2_CACHE": "1", "PRICE_L2_CACHE_DIR": str(l2_root)},
+        clear=False,
+    ):
+        df = market_data.read_ohlcv_from_mysql(
+            "AAA.SZ",
+            start_date="20240103",
+            end_date="20240103",
+            config_loader=_load_cfg,
+        )
+
+    assert loaded == ["called"]
+    assert df["close"].tolist() == [11.2]
+
+
+def test_read_ohlcv_local_l2_parse_error_logs_and_falls_back(tmp_path: Path, caplog) -> None:
+    local_dir = tmp_path / "sample"
+    prices_dir = local_dir / "prices"
+    prices_dir.mkdir(parents=True)
+    source_path = prices_dir / "AAA.SZ.csv"
+    frame = _make_df()
+    frame.to_csv(source_path, index=False)
+
+    class _BrokenL2:
+        def read_if_fresh(self, *args, **kwargs):
+            raise ValueError("bad parquet")
+
+    with patch.dict(os.environ, {"LOCAL_DATA_DIR": str(local_dir)}, clear=False):
+        with patch("data.market_data._build_local_l2_cache_bundle", return_value=(_BrokenL2(), True, False)):
+            with caplog.at_level("WARNING", logger="data.market_data"):
+                df = market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240103", end_date="20240103")
+
+    assert df["close"].tolist() == [11.2]
+    assert "L2 cache local_ohlcv failed for AAA.SZ; falling back: bad parquet" in caplog.text
+
+
+def test_read_ohlcv_local_l2_permission_error_raises_price_cache_error(tmp_path: Path) -> None:
+    local_dir = tmp_path / "sample"
+    prices_dir = local_dir / "prices"
+    prices_dir.mkdir(parents=True)
+    source_path = prices_dir / "AAA.SZ.csv"
+    _make_df().to_csv(source_path, index=False)
+
+    class _PermissionDeniedL2:
+        def read_if_fresh(self, *args, **kwargs):
+            raise PermissionError(13, "denied")
+
+    with patch.dict(os.environ, {"LOCAL_DATA_DIR": str(local_dir)}, clear=False):
+        with patch("data.market_data._build_local_l2_cache_bundle", return_value=(_PermissionDeniedL2(), True, False)):
+            with pytest.raises(PriceCacheError, match="local_ohlcv L2 缓存读取失败 AAA\\.SZ"):
+                market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240103", end_date="20240103")
 
 
 def test_read_ohlcv_local_source_writes_parquet_l2_after_csv_read(tmp_path: Path) -> None:

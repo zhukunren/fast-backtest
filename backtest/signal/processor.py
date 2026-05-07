@@ -24,7 +24,7 @@ from core.strategy_spec import validate_board_timing_config
 from core.strategy_runtime import resolve_strategy
 from core.timing_flags import coerce_timing_flag_series
 
-from .board_cache import get_board_time_series_cached
+from .board_cache import build_board_time_cache_scope, get_board_time_series_cached
 from ..context import BacktestContext
 from ..results import SignalSelectionResult
 from .inputs import (
@@ -135,7 +135,9 @@ def _resolve_index_timing_mask(
     build_time_ok = getattr(strategy_obj, "build_time_ok", None)
     if build_time_ok is None:
         raise AttributeError("策略模块缺少 build_time_ok，无法在汇总后应用择时过滤。")
-    from core.market_timing import apply_timing_filter
+    from core.market_timing import apply_timing_filter, build_timing_cache_scope
+
+    cache_key_scope = build_timing_cache_scope(cfg) if cfg is not None else None
 
     return (
         apply_timing_filter(
@@ -143,6 +145,7 @@ def _resolve_index_timing_mask(
             build_time_ok=build_time_ok,
             use_index_timing=True,
             apply_filter=True,
+            cache_key_scope=cache_key_scope,
         ),
         strategy_obj,
     )
@@ -208,6 +211,7 @@ def _apply_board_filters(
         return df_temp
 
     date_series = df_temp[COL_TRADE_DATE]
+    board_cache_scope = build_board_time_cache_scope(cfg) if cfg is not None else None
     reuse_precomputed_board_time, strategy_obj, build_board_time_ok = _resolve_board_timing_runtime(
         df_temp,
         board_codes=board_codes,
@@ -234,7 +238,11 @@ def _apply_board_filters(
             day_keep = pd.Series(False, index=unique_days)
             for code in board_codes:
                 try:
-                    board_series = get_board_time_series_cached(build_board_time_ok, code)
+                    board_series = get_board_time_series_cached(
+                        build_board_time_ok,
+                        code,
+                        cache_key_scope=board_cache_scope,
+                    )
                 except Exception as _e:
                     board_failures.append(f"{code}: {_e}")
                     log_warn(f"board_timing_skip: {code}: {_e}", logger)
@@ -271,7 +279,11 @@ def _apply_board_filters(
                     else:
                         if build_board_time_ok is None:
                             raise AttributeError("策略模块缺少 build_board_time_ok，无法在汇总后应用板块择时。")
-                        board_series = get_board_time_series_cached(build_board_time_ok, code)
+                        board_series = get_board_time_series_cached(
+                            build_board_time_ok,
+                            code,
+                            cache_key_scope=board_cache_scope,
+                        )
                         time_mask = board_series.reindex(date_series, fill_value=False).astype(bool)
                         time_mask.index = df_temp.index
                 else:

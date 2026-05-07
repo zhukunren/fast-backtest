@@ -134,10 +134,6 @@ class RuntimeBootstrapService:
             logger=logger,
             raw_print=raw_print,
             warn_collector=warn_collector,
-            execution_policy=None,
-            strategy_spec=None,
-            risk_cfg=None,
-            meta=None,
             event_logger=event_logger,
         )
 

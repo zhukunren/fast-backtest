@@ -3,7 +3,6 @@ from __future__ import annotations
 import importlib
 import json
 from collections.abc import Callable as AbcCallable
-from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Optional, Set, Tuple
 
@@ -12,6 +11,65 @@ import pandas as pd
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.reset_registry import register_reset_callback
 from core.timing_flags import coerce_timing_flag_series as _coerce_timing_flag_series
+
+
+class BoardMemberCache:
+    """Own cached board-member dictionary and lookup results."""
+
+    def __init__(self) -> None:
+        self._member_dict: dict | None = None
+        self._members_by_code: dict[str, set[str]] = {}
+        self._all_codes: Tuple[str, ...] | None = None
+
+    def _load_member_dict(self) -> dict:
+        if self._member_dict is None:
+            self._member_dict = _read_board_member_dict()
+        return self._member_dict
+
+    def get_members(self, ths_index_code: str) -> Set[str]:
+        code = str(ths_index_code or "").strip()
+        if not code:
+            return set()
+        cached = self._members_by_code.get(code)
+        if cached is not None:
+            return set(cached)
+
+        data = self._load_member_dict()
+        members = data.get(code) or data.get(code.upper()) or data.get(code.lower())
+        if members is None:
+            import logging as _logging
+
+            _logging.getLogger(__name__).warning(
+                "board_members_not_found: %s (not in ths_index_member_dict.json), returning empty set",
+                code,
+            )
+            cached_members: set[str] = set()
+        else:
+            if not isinstance(members, (list, tuple)):
+                raise TypeError(f"板块成分应为列表，{code} 实际为 {type(members).__name__}")
+            cached_members = {str(member).strip().upper() for member in members if str(member).strip()}
+
+        self._members_by_code[code] = cached_members
+        return set(cached_members)
+
+    def get_all_codes(self) -> Tuple[str, ...]:
+        if self._all_codes is None:
+            data = self._load_member_dict()
+            self._all_codes = tuple(sorted(data.keys(), key=str.casefold))
+        return self._all_codes
+
+    def clear(self) -> None:
+        self._member_dict = None
+        self._members_by_code.clear()
+        self._all_codes = None
+
+    def size(self) -> dict[str, int]:
+        return {
+            "member_dict_loaded": int(self._member_dict is not None),
+            "members_by_code": len(self._members_by_code),
+            "all_codes_loaded": int(self._all_codes is not None),
+        }
+
 
 class IndexTimingCache:
     """Own cached index timing frames for one runtime scope."""
@@ -23,8 +81,14 @@ class IndexTimingCache:
         self,
         build_time_ok: AbcCallable[[str], pd.DataFrame],
         stock_code: str,
+        *,
+        cache_key_scope: tuple[str, str, int] | None = None,
     ) -> pd.DataFrame:
-        cache_key = _build_timing_cache_key(build_time_ok, stock_code)
+        cache_key = _build_timing_cache_key(
+            build_time_ok,
+            stock_code,
+            cache_key_scope=cache_key_scope,
+        )
         cached = self._cache.get(cache_key)
         if cached is None:
             cached = _normalize_timing_frame(build_time_ok(stock_code))
@@ -39,11 +103,17 @@ class IndexTimingCache:
 
 
 _INDEX_TIMING_CACHE_STATE = IndexTimingCache()
+_BOARD_MEMBER_CACHE_STATE = BoardMemberCache()
 
 
 def create_index_timing_cache() -> IndexTimingCache:
     """Create an isolated index-timing cache for tests or explicit embedding."""
     return IndexTimingCache()
+
+
+def create_board_member_cache() -> BoardMemberCache:
+    """Create an isolated board-member cache for tests or explicit embedding."""
+    return BoardMemberCache()
 
 
 def _normalize_timing_frame(index_df: pd.DataFrame) -> pd.DataFrame:
@@ -97,9 +167,24 @@ def get_timing_cache_size(*, cache: IndexTimingCache | None = None) -> int:
     return cache_state.size()
 
 
+def clear_board_member_cache(*, cache: BoardMemberCache | None = None) -> None:
+    cache_state = _BOARD_MEMBER_CACHE_STATE if cache is None else cache
+    cache_state.clear()
+
+
+def get_board_member_cache_size(*, cache: BoardMemberCache | None = None) -> dict[str, int]:
+    cache_state = _BOARD_MEMBER_CACHE_STATE if cache is None else cache
+    return cache_state.size()
+
+
 register_reset_callback(
     "core.market_timing.clear_timing_cache",
     clear_timing_cache,
+    default=True,
+)
+register_reset_callback(
+    "core.market_timing.clear_board_member_cache",
+    clear_board_member_cache,
     default=True,
 )
 
@@ -125,14 +210,12 @@ def align_timing_signal(timing_ok: pd.Series, df: pd.DataFrame) -> pd.Series:
     return _coerce_timing_flag_series(timing_ok, column_name="time_ok")
 
 
-def _build_timing_cache_key(build_time_ok: Callable[[str], pd.DataFrame], stock_code: str) -> tuple[object, str, str, str, int]:
-    """
-    Build the per-process timing cache key.
-
-    By default the cache is scoped to the timing builder plus backtest window.
-    Callables that truly vary by stock can opt into per-stock cache separation
-    by setting `_timing_cache_by_stock = True`.
-    """
+def _resolve_timing_cache_key_scope(
+    cache_key_scope: tuple[str, str, int] | None = None,
+) -> tuple[str, str, int]:
+    if cache_key_scope is not None:
+        start_time, end_time, offset_days = cache_key_scope
+        return str(start_time), str(end_time), int(offset_days or 0)
     try:
         cfg = _load_get_config()()
         start_time = str(cfg.backtest.start_time)
@@ -142,6 +225,32 @@ def _build_timing_cache_key(build_time_ok: Callable[[str], pd.DataFrame], stock_
         start_time = ""
         end_time = ""
         offset_days = 0
+    return start_time, end_time, offset_days
+
+
+def build_timing_cache_scope(cfg) -> tuple[str, str, int]:
+    backtest_cfg = getattr(cfg, "backtest", None)
+    return (
+        str(getattr(backtest_cfg, "start_time", "") or ""),
+        str(getattr(backtest_cfg, "end_time", "") or ""),
+        int(getattr(backtest_cfg, "offset_days", 0) or 0),
+    )
+
+
+def _build_timing_cache_key(
+    build_time_ok: Callable[[str], pd.DataFrame],
+    stock_code: str,
+    *,
+    cache_key_scope: tuple[str, str, int] | None = None,
+) -> tuple[object, str, str, str, int]:
+    """
+    Build the per-process timing cache key.
+
+    By default the cache is scoped to the timing builder plus backtest window.
+    Callables that truly vary by stock can opt into per-stock cache separation
+    by setting `_timing_cache_by_stock = True`.
+    """
+    start_time, end_time, offset_days = _resolve_timing_cache_key_scope(cache_key_scope)
     cache_by_stock = bool(getattr(build_time_ok, "_timing_cache_by_stock", False))
     stock_key = str(stock_code or "") if cache_by_stock else ""
     return (build_time_ok, stock_key, start_time, end_time, offset_days)
@@ -165,13 +274,17 @@ def _resolve_cached_timing_index_frame(
     stock_code: str,
     *,
     cache: IndexTimingCache | None = None,
+    cache_key_scope: tuple[str, str, int] | None = None,
 ) -> pd.DataFrame:
     cache_state = _INDEX_TIMING_CACHE_STATE if cache is None else cache
-    return cache_state.get_or_build(build_time_ok, stock_code)
+    return cache_state.get_or_build(
+        build_time_ok,
+        stock_code,
+        cache_key_scope=cache_key_scope,
+    )
 
 
-@lru_cache(maxsize=1)
-def _load_board_member_dict() -> dict:
+def _read_board_member_dict() -> dict:
     repo_root = Path(__file__).resolve().parent.parent
     json_path = repo_root / "data" / "ths_index_member_dict.json"
     if not json_path.exists():
@@ -185,33 +298,20 @@ def _load_board_member_dict() -> dict:
     return data
 
 
-@lru_cache(maxsize=256)
-def get_board_members(ths_index_code: str) -> Set[str]:
+def _load_board_member_dict() -> dict:
+    return _BOARD_MEMBER_CACHE_STATE._load_member_dict()
+
+
+def get_board_members(ths_index_code: str, *, cache: BoardMemberCache | None = None) -> Set[str]:
     """Read board members from the local member dictionary cache."""
-    ths_index_code = str(ths_index_code or "").strip()
-    if not ths_index_code:
-        return set()
-
-    data = _load_board_member_dict()
-    members = data.get(ths_index_code) or data.get(ths_index_code.upper()) or data.get(ths_index_code.lower())
-    if members is None:
-        import logging as _logging
-
-        _logging.getLogger(__name__).warning(
-            "board_members_not_found: %s (not in ths_index_member_dict.json), returning empty set",
-            ths_index_code,
-        )
-        return set()
-    if not isinstance(members, (list, tuple)):
-        raise TypeError(f"板块成分应为列表，{ths_index_code} 实际为 {type(members).__name__}")
-    return {str(code).strip().upper() for code in members if str(code).strip()}
+    cache_state = _BOARD_MEMBER_CACHE_STATE if cache is None else cache
+    return cache_state.get_members(ths_index_code)
 
 
-@lru_cache(maxsize=1)
-def get_all_board_codes() -> Tuple[str, ...]:
+def get_all_board_codes(*, cache: BoardMemberCache | None = None) -> Tuple[str, ...]:
     """Return all locally available board codes in stable sorted order."""
-    data = _load_board_member_dict()
-    return tuple(sorted(data.keys(), key=str.casefold))
+    cache_state = _BOARD_MEMBER_CACHE_STATE if cache is None else cache
+    return cache_state.get_all_codes()
 
 
 def read_board_index_cached(
@@ -221,6 +321,7 @@ def read_board_index_cached(
     start_date: str | None = None,
     end_date: str | None = None,
     columns: list[str] | None = None,
+    cfg=None,
 ) -> pd.DataFrame:
     """Read THS board index data. Timing-result caching is handled elsewhere."""
     return _load_read_thsindex_daily_from_mysql()(
@@ -228,6 +329,7 @@ def read_board_index_cached(
         start_date=start_date,
         end_date=end_date,
         columns=columns,
+        cfg=cfg,
     )
 
 
@@ -238,6 +340,7 @@ def apply_timing_filter(
     use_index_timing: bool = False,
     apply_filter: Optional[bool] = None,
     timing_cache: IndexTimingCache | None = None,
+    cache_key_scope: tuple[str, str, int] | None = None,
 ) -> pd.Series:
     """
     Align timing signal and optionally apply it immediately.
@@ -258,7 +361,12 @@ def apply_timing_filter(
             if len(codes) == 1:
                 stock_code = codes[0]
 
-        index_df = _resolve_cached_timing_index_frame(build_time_ok, stock_code, cache=timing_cache)
+        index_df = _resolve_cached_timing_index_frame(
+            build_time_ok,
+            stock_code,
+            cache=timing_cache,
+            cache_key_scope=cache_key_scope,
+        )
 
         idx_series = pd.Series(
             index_df["time_ok"].to_numpy(dtype=bool),
@@ -278,6 +386,7 @@ def read_index_cached(
     start_date: str | None = None,
     end_date: str | None = None,
     columns: list[str] | None = None,
+    cfg=None,
 ) -> pd.DataFrame:
     """Read index data. Timing-result caching is handled by apply_timing_filter."""
     if start_date is None or end_date is None:
@@ -296,18 +405,24 @@ def read_index_cached(
         start_date=start_date,
         end_date=end_date,
         columns=columns,
+        cfg=cfg,
     )
     return out.copy()
 
 
 __all__ = [
+    "BoardMemberCache",
     "IndexTimingCache",
     "_should_apply_timing_in_trade_func",
     "align_timing_signal",
     "apply_timing_filter",
+    "build_timing_cache_scope",
+    "clear_board_member_cache",
     "clear_timing_cache",
+    "create_board_member_cache",
     "create_index_timing_cache",
     "get_all_board_codes",
+    "get_board_member_cache_size",
     "get_board_members",
     "get_timing_cache_size",
     "read_board_index_cached",

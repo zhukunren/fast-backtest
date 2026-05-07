@@ -109,13 +109,16 @@ def run_offline_smoke_backtest(*, profile_timing: bool = False) -> OfflineSmokeR
         prepare_sample_data(sample_dir)
         with with_test_env(sample_dir, profile_timing=profile_timing):
             from backtest.portfolio_runner import run_portfolio_backtest_result
-            from config import get_config
+            from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
             from core.runtime_reset import reset_runtime_state
             from core.strategy_spec import get_strategy_risk_config, get_strategy_spec
             from strategies import load_strategy
 
-            cfg = get_config()
+            cfg = apply_config_overrides(
+                get_config(),
+                {"mysql.daily_fields": ()},
+            )
             reset_runtime_state(clear_strategy_cache=True)
             strategy = load_strategy(cfg.strategy.module)
             spec = get_strategy_spec(module=strategy)

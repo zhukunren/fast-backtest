@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -11,7 +12,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.constants import LIMIT_UP_PCT_ST, LIMIT_UP_PERCENT_ST
-from core.market_rules import infer_limit_pct, infer_limit_percent_series, register_st_codes
+from core.market_rules import (
+    infer_limit_pct,
+    infer_limit_percent_series,
+    register_st_codes,
+    resolve_main_limit_percent,
+)
 
 
 def test_infer_limit_pct_with_stock_name() -> None:
@@ -44,6 +50,12 @@ def test_infer_limit_series_with_registered_codes() -> None:
     out = infer_limit_percent_series(code_series, base_main_pct=9.8)
     assert np.isclose(float(out.iloc[0]), LIMIT_UP_PERCENT_ST)
     assert np.isclose(float(out.iloc[1]), 9.8)
+
+
+def test_resolve_main_limit_percent_accepts_injected_config_loader() -> None:
+    cfg = SimpleNamespace(trade_constraints=SimpleNamespace(limit_up_pct=0.123))
+
+    assert np.isclose(resolve_main_limit_percent(config_loader=lambda: cfg), 12.3)
 
 
 def main() -> int:

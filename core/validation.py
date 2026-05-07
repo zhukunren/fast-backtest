@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Iterable, Optional
 
 import pandas as pd
 
 from core.exceptions import ValidationError
+
+try:
+    from core.reset_registry import register_reset_callback
+except Exception:  # pragma: no cover - defensive for unusual import environments
+    register_reset_callback = None
 
 
 @dataclass(frozen=True)
@@ -16,18 +20,44 @@ class ValidationSettings:
     sample_size: int
 
 
-@lru_cache(maxsize=1)
+_PYDANTIC_VALIDATION_ERROR_CLS = None
+_MODEL_CLS_CACHE: dict[str, object] = {}
+
+
 def _get_pydantic_validation_error_cls():
+    global _PYDANTIC_VALIDATION_ERROR_CLS
+    if _PYDANTIC_VALIDATION_ERROR_CLS is not None:
+        return _PYDANTIC_VALIDATION_ERROR_CLS
     from pydantic import ValidationError as PydanticValidationError
 
+    _PYDANTIC_VALIDATION_ERROR_CLS = PydanticValidationError
     return PydanticValidationError
 
 
-@lru_cache(maxsize=None)
 def _get_model_cls(name: str):
+    cached = _MODEL_CLS_CACHE.get(name)
+    if cached is not None:
+        return cached
     from core import models as core_models
 
-    return getattr(core_models, name)
+    model_cls = getattr(core_models, name)
+    _MODEL_CLS_CACHE[name] = model_cls
+    return model_cls
+
+
+def clear_validation_cache() -> None:
+    """Clear lazily imported validation classes for test/runtime isolation."""
+    global _PYDANTIC_VALIDATION_ERROR_CLS
+    _PYDANTIC_VALIDATION_ERROR_CLS = None
+    _MODEL_CLS_CACHE.clear()
+
+
+if register_reset_callback is not None:
+    register_reset_callback(
+        "core.validation.clear_validation_cache",
+        clear_validation_cache,
+        default=True,
+    )
 
 
 def _parse_bool(value: Optional[str], default: bool) -> bool:
@@ -149,3 +179,13 @@ def maybe_validate_metrics(metrics: dict, *, source: str = "backtest_metrics", c
     if not settings.enabled:
         return
     _validate_records([metrics], "BacktestMetrics", source=source)
+
+
+__all__ = [
+    "ValidationSettings",
+    "clear_validation_cache",
+    "maybe_validate_metrics",
+    "maybe_validate_price_frame",
+    "maybe_validate_signal_frame",
+    "maybe_validate_trade_records",
+]

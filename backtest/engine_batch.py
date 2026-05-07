@@ -13,6 +13,7 @@ from core.logging import log_info, log_warn
 from core.output_utils import is_fast_pipeline, should_write_outputs
 from data import compute_trade_date_offset
 
+from .joblib_backend import classify_joblib_backend_error
 from .engine_batch_support import (
     _backtest_stock_code_list,
     _build_batch_plan,
@@ -63,13 +64,22 @@ def _run_parallel_results_with_fallback(
     for index, backend_name in enumerate(fallback_backends):
         try:
             return run_parallel_results(backend_name)
-        except PermissionError as exc:
+        except Exception as exc:
+            backend_error = classify_joblib_backend_error(backend_name, exc)
+            if not backend_error.is_recoverable:
+                raise
             remaining_backends = fallback_backends[index + 1:]
             if backend_name == "loky":
                 if "threading" in remaining_backends:
-                    log_warn(f"Joblib loky 初始化失败，尝试回退 threading backend: {exc}")
+                    log_warn(
+                        f"Joblib loky 初始化失败 ({backend_error.error_type})，"
+                        f"尝试回退 threading backend: {exc}"
+                    )
                     continue
-                log_warn(f"Joblib loky 初始化失败，尝试回退 threading backend: {exc}")
+                log_warn(
+                    f"Joblib loky 初始化失败 ({backend_error.error_type})，"
+                    f"尝试回退 threading backend: {exc}"
+                )
                 if backend_policy.fallback_guard_message:
                     log_warn(
                         f"Joblib loky 初始化失败后禁止回退 threading: "
@@ -78,7 +88,7 @@ def _run_parallel_results_with_fallback(
                 else:
                     log_warn(f"Joblib loky 初始化失败，已回退串行模式: {exc}")
                 return run_serial_results()
-            log_warn(f"Joblib {backend_name} 初始化失败，已回退串行模式: {exc}")
+            log_warn(f"Joblib {backend_name} 初始化失败 ({backend_error.error_type})，已回退串行模式: {exc}")
             return run_serial_results()
 
     return run_serial_results()
