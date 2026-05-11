@@ -95,6 +95,42 @@ PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_PAYLOAD_
     "submission_channel",
     "authorization_owner",
 )
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_DRAFT_SURFACE = (
+    "production_io_artifact_manifest_submission_evidence_submission_receipt_draft"
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_DRAFT_STATUS = (
+    "blocked_until_submission_receipt_review"
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_DRAFT_ENTRYPOINT = (
+    "engine_v2.adapters.production_io_evidence."
+    "build_production_io_artifact_manifest_submission_evidence_submission_receipt_draft"
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_REQUIRED_ARTIFACTS = (
+    "submission_evidence_submission_payload_snapshot",
+    "submission_receipt_payload_snapshot",
+    "submission_receipt_schema_validation_report",
+    "submission_receipt_hash_integrity_report",
+    "submission_receipt_storage_scope_attestation",
+    "submission_receipt_secret_redaction_attestation",
+    "approval_status_post_receipt_snapshot",
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_REQUIRED_PAYLOAD_FIELDS = (
+    "receipt_id",
+    "submission_id",
+    "submission_evidence_submission_contract",
+    "submission_evidence_contract",
+    "artifact_manifest_contract",
+    "receipt_hash",
+    "received_at_utc",
+    "receipt_channel",
+    "authorization_owner",
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_BLOCKED_ACTIONS = (
+    "do_not_record_submission_receipt",
+    "do_not_mark_submission_evidence_submission_receipted",
+    "do_not_mark_artifact_manifest_submission_evidence_submitted",
+    *PRODUCTION_IO_EVIDENCE_BLOCKED_ACTIONS,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,6 +317,57 @@ class ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraft:
 
 
 @dataclass(frozen=True, slots=True)
+class ProductionIOArtifactManifestSubmissionEvidenceSubmissionReceiptDraftInput:
+    """Input envelope for validating a receipt draft after submission evidence submission."""
+
+    submission_receipt_ready: bool
+    receipt_payload: Mapping[str, Any] = field(default_factory=dict)
+    artifacts: Sequence[Mapping[str, Any]] = field(default_factory=tuple)
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionIOArtifactManifestSubmissionEvidenceSubmissionReceiptDraft:
+    """Auditable receipt draft; it never records a production IO submission receipt."""
+
+    surface: str
+    status: str
+    callable_entrypoint: str
+    submission_receipt_ready: bool
+    missing_payload_fields: tuple[str, ...]
+    missing_required_artifacts: tuple[str, ...]
+    incomplete_artifact_ids: tuple[str, ...]
+    duplicate_artifact_ids: tuple[str, ...]
+    blocked_actions: tuple[str, ...]
+    evidence: Mapping[str, Any]
+
+    @property
+    def is_ready_for_receipt_review(self) -> bool:
+        return (
+            self.submission_receipt_ready
+            and not self.missing_payload_fields
+            and not self.missing_required_artifacts
+            and not self.incomplete_artifact_ids
+            and not self.duplicate_artifact_ids
+        )
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "status": self.status,
+            "callable_entrypoint": self.callable_entrypoint,
+            "submission_receipt_ready": self.submission_receipt_ready,
+            "missing_payload_fields": list(self.missing_payload_fields),
+            "missing_required_artifacts": list(self.missing_required_artifacts),
+            "incomplete_artifact_ids": list(self.incomplete_artifact_ids),
+            "duplicate_artifact_ids": list(self.duplicate_artifact_ids),
+            "blocked_actions": list(self.blocked_actions),
+            "evidence": dict(self.evidence),
+            "is_ready_for_receipt_review": self.is_ready_for_receipt_review,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class _ArtifactValidationResult:
     artifacts: tuple[Mapping[str, Any], ...]
     missing_required_artifacts: tuple[str, ...]
@@ -403,10 +490,15 @@ def _validate_artifact_manifest(
     )
 
 
-def _missing_payload_fields(payload: Mapping[str, Any]) -> tuple[str, ...]:
+def _missing_payload_fields(
+    payload: Mapping[str, Any],
+    required_fields: Sequence[str] = (
+        PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_PAYLOAD_FIELDS
+    ),
+) -> tuple[str, ...]:
     missing = [
         field_name
-        for field_name in PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_PAYLOAD_FIELDS
+        for field_name in required_fields
         if not payload.get(field_name)
     ]
     return tuple(missing)
@@ -543,6 +635,56 @@ def build_production_io_artifact_manifest_submission_evidence_submission_draft(
     )
 
 
+def build_production_io_artifact_manifest_submission_evidence_submission_receipt_draft(
+    payload: ProductionIOArtifactManifestSubmissionEvidenceSubmissionReceiptDraftInput,
+) -> ProductionIOArtifactManifestSubmissionEvidenceSubmissionReceiptDraft:
+    """Validate a receipt payload without recording the production IO receipt."""
+
+    validation = _validate_artifact_manifest(
+        artifacts=payload.artifacts,
+        metadata=payload.metadata,
+        required_artifacts=(
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_REQUIRED_ARTIFACTS
+        ),
+        status_fields={
+            "submission_receipt_ready": payload.submission_receipt_ready,
+            "submission_receipt_status": "not_recorded",
+            "submission_evidence_submission_status": "not_submitted",
+            "submission_evidence_status": "not_submitted",
+            "manifest_status": "not_submitted",
+            "evidence_status": "not_submitted",
+            "approval_status": "not_approved",
+        },
+    )
+    evidence = {
+        "required_payload_fields": list(
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_REQUIRED_PAYLOAD_FIELDS
+        ),
+        **validation.evidence,
+    }
+    return ProductionIOArtifactManifestSubmissionEvidenceSubmissionReceiptDraft(
+        surface=(
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_DRAFT_SURFACE
+        ),
+        status=(
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_DRAFT_STATUS
+        ),
+        callable_entrypoint="not_open",
+        submission_receipt_ready=payload.submission_receipt_ready,
+        missing_payload_fields=_missing_payload_fields(
+            payload.receipt_payload,
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_REQUIRED_PAYLOAD_FIELDS,
+        ),
+        missing_required_artifacts=validation.missing_required_artifacts,
+        incomplete_artifact_ids=validation.incomplete_artifact_ids,
+        duplicate_artifact_ids=validation.duplicate_artifact_ids,
+        blocked_actions=(
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_BLOCKED_ACTIONS
+        ),
+        evidence=evidence,
+    )
+
+
 __all__ = [
     "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_ENTRYPOINT",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_STATUS",
@@ -558,6 +700,12 @@ __all__ = [
     "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_DRAFT_SURFACE",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_PAYLOAD_FIELDS",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_BLOCKED_ACTIONS",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_DRAFT_ENTRYPOINT",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_DRAFT_STATUS",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_DRAFT_SURFACE",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_REQUIRED_ARTIFACTS",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_REQUIRED_PAYLOAD_FIELDS",
     "PRODUCTION_IO_EVIDENCE_BLOCKED_ACTIONS",
     "PRODUCTION_IO_EVIDENCE_DRAFT_ENTRYPOINT",
     "PRODUCTION_IO_EVIDENCE_DRAFT_STATUS",
@@ -569,10 +717,13 @@ __all__ = [
     "ProductionIOArtifactManifestSubmissionEvidenceDraftInput",
     "ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraft",
     "ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraftInput",
+    "ProductionIOArtifactManifestSubmissionEvidenceSubmissionReceiptDraft",
+    "ProductionIOArtifactManifestSubmissionEvidenceSubmissionReceiptDraftInput",
     "ProductionIOEvidenceDraft",
     "ProductionIOEvidenceDraftInput",
     "build_production_io_artifact_manifest_draft",
     "build_production_io_artifact_manifest_submission_evidence_draft",
     "build_production_io_artifact_manifest_submission_evidence_submission_draft",
+    "build_production_io_artifact_manifest_submission_evidence_submission_receipt_draft",
     "build_production_io_evidence_draft",
 ]
