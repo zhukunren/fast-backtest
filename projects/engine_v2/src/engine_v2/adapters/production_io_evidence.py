@@ -340,6 +340,35 @@ def _missing_required_artifacts(
     return tuple(missing)
 
 
+def _metadata_keys(metadata: Mapping[str, Any]) -> list[str]:
+    return sorted((str(key) for key in metadata), key=str.casefold)
+
+
+def _artifact_types(artifacts: Sequence[Mapping[str, Any]]) -> list[str]:
+    return sorted(
+        (str(artifact.get("artifact_type", "")) for artifact in artifacts),
+        key=str.casefold,
+    )
+
+
+def _artifact_manifest_evidence(
+    *,
+    artifacts: Sequence[Mapping[str, Any]],
+    metadata: Mapping[str, Any],
+    required_artifacts: Sequence[str],
+    status_fields: Mapping[str, Any],
+) -> dict[str, Any]:
+    evidence = {
+        "required_artifacts": list(required_artifacts),
+        "required_fields": list(PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS),
+        "artifact_count": len(artifacts),
+        "artifact_types": _artifact_types(artifacts),
+        "metadata_keys": _metadata_keys(metadata),
+    }
+    evidence.update(status_fields)
+    return evidence
+
+
 def _missing_payload_fields(payload: Mapping[str, Any]) -> tuple[str, ...]:
     missing = [
         field_name
@@ -364,7 +393,7 @@ def build_production_io_evidence_draft(
             "present" if payload.secret_redaction_attestation is not None else "missing"
         ),
         "rollback_reference_status": "present" if payload.rollback_reference is not None else "missing",
-        "metadata_keys": sorted((str(key) for key in payload.metadata), key=str.casefold),
+        "metadata_keys": _metadata_keys(payload.metadata),
         "production_io_adapter_status": "not_implemented",
         "production_source_binding_status": "not_bound",
         "production_sink_persistence_status": "not_bound",
@@ -385,20 +414,16 @@ def build_production_io_artifact_manifest_draft(
     """Validate artifact manifest structure without submitting production IO evidence."""
 
     artifacts = tuple(payload.artifacts)
-    artifact_types = sorted(
-        (str(artifact.get("artifact_type", "")) for artifact in artifacts),
-        key=str.casefold,
+    evidence = _artifact_manifest_evidence(
+        artifacts=artifacts,
+        metadata=payload.metadata,
+        required_artifacts=PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_ARTIFACTS,
+        status_fields={
+            "manifest_status": "not_submitted",
+            "evidence_status": "not_submitted",
+            "approval_status": "not_approved",
+        },
     )
-    evidence = {
-        "required_artifacts": list(PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_ARTIFACTS),
-        "required_fields": list(PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS),
-        "artifact_count": len(artifacts),
-        "artifact_types": artifact_types,
-        "metadata_keys": sorted((str(key) for key in payload.metadata), key=str.casefold),
-        "manifest_status": "not_submitted",
-        "evidence_status": "not_submitted",
-        "approval_status": "not_approved",
-    }
     return ProductionIOArtifactManifestDraft(
         surface=PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_SURFACE,
         status=PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_STATUS,
@@ -417,24 +442,18 @@ def build_production_io_artifact_manifest_submission_evidence_draft(
     """Validate submission evidence without submitting the artifact manifest."""
 
     artifacts = tuple(payload.artifacts)
-    artifact_types = sorted(
-        (str(artifact.get("artifact_type", "")) for artifact in artifacts),
-        key=str.casefold,
+    evidence = _artifact_manifest_evidence(
+        artifacts=artifacts,
+        metadata=payload.metadata,
+        required_artifacts=PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS,
+        status_fields={
+            "artifact_manifest_ready": payload.artifact_manifest_ready,
+            "submission_evidence_status": "not_submitted",
+            "manifest_status": "not_submitted",
+            "evidence_status": "not_submitted",
+            "approval_status": "not_approved",
+        },
     )
-    evidence = {
-        "required_artifacts": list(
-            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS
-        ),
-        "required_fields": list(PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS),
-        "artifact_count": len(artifacts),
-        "artifact_types": artifact_types,
-        "metadata_keys": sorted((str(key) for key in payload.metadata), key=str.casefold),
-        "artifact_manifest_ready": payload.artifact_manifest_ready,
-        "submission_evidence_status": "not_submitted",
-        "manifest_status": "not_submitted",
-        "evidence_status": "not_submitted",
-        "approval_status": "not_approved",
-    }
     return ProductionIOArtifactManifestSubmissionEvidenceDraft(
         surface=PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_SURFACE,
         status=PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_STATUS,
@@ -457,27 +476,26 @@ def build_production_io_artifact_manifest_submission_evidence_submission_draft(
     """Validate final submission payload without submitting production IO evidence."""
 
     artifacts = tuple(payload.artifacts)
-    artifact_types = sorted(
-        (str(artifact.get("artifact_type", "")) for artifact in artifacts),
-        key=str.casefold,
+    evidence = _artifact_manifest_evidence(
+        artifacts=artifacts,
+        metadata=payload.metadata,
+        required_artifacts=(
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS
+        ),
+        status_fields={
+            "submission_evidence_ready": payload.submission_evidence_ready,
+            "submission_evidence_submission_status": "not_submitted",
+            "submission_evidence_status": "not_submitted",
+            "manifest_status": "not_submitted",
+            "evidence_status": "not_submitted",
+            "approval_status": "not_approved",
+        },
     )
     evidence = {
         "required_payload_fields": list(
             PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_PAYLOAD_FIELDS
         ),
-        "required_artifacts": list(
-            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS
-        ),
-        "required_fields": list(PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS),
-        "artifact_count": len(artifacts),
-        "artifact_types": artifact_types,
-        "metadata_keys": sorted((str(key) for key in payload.metadata), key=str.casefold),
-        "submission_evidence_ready": payload.submission_evidence_ready,
-        "submission_evidence_submission_status": "not_submitted",
-        "submission_evidence_status": "not_submitted",
-        "manifest_status": "not_submitted",
-        "evidence_status": "not_submitted",
-        "approval_status": "not_approved",
+        **evidence,
     }
     return ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraft(
         surface=(
