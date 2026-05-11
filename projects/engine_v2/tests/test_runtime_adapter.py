@@ -86,6 +86,7 @@ PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NE
     "module_name",
     [
         "engine_v2.adapters.production_boundary_contracts",
+        "engine_v2.adapters.production_io_evidence",
         "engine_v2.adapters.production_io_contracts",
         "engine_v2.adapters.production_request_builder",
         "engine_v2.adapters.production_runtime_contracts",
@@ -684,6 +685,11 @@ def test_production_io_adapter_contract_freezes_descriptor_not_implementation() 
     assert contract.runtime_surface == "production_runtime_surface"
     assert contract.request_payload == "EngineRequest"
     assert contract.result_payload == "RunResult"
+    assert contract.evidence_draft_contract == "production_io_evidence_draft_contract"
+    assert contract.evidence_draft_entrypoint == (
+        "engine_v2.adapters.production_io_evidence.build_production_io_evidence_draft"
+    )
+    assert contract.evidence_draft_status == "blocked_until_production_io_approval"
     assert contract.adapter_entrypoint == "not_implemented"
     assert contract.callable_entrypoint == "not_open"
     assert contract.invocation_policy == "descriptor_only_no_production_io"
@@ -706,6 +712,11 @@ def test_production_io_adapter_contract_freezes_descriptor_not_implementation() 
     manifest = contract.to_manifest()
     assert manifest["surface"] == "production_io_adapter"
     assert manifest["implementation_plan_contract"] == "production_io_implementation_plan_contract"
+    assert manifest["evidence_draft_contract"] == "production_io_evidence_draft_contract"
+    assert manifest["evidence_draft_entrypoint"] == (
+        "engine_v2.adapters.production_io_evidence.build_production_io_evidence_draft"
+    )
+    assert manifest["evidence_draft_status"] == "blocked_until_production_io_approval"
     assert manifest["adapter_entrypoint"] == "not_implemented"
     assert manifest["callable_entrypoint"] == "not_open"
     assert manifest["input_channels"] == list(contract.input_channels)

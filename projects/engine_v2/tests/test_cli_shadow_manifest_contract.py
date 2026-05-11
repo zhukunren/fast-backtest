@@ -219,6 +219,11 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         ),
         "production_io_adapter_contract": "production_io_adapter_contract",
         "production_io_adapter_maturity": "production_io_adapter_contract_frozen_not_implemented",
+        "production_io_evidence_draft_contract": "production_io_evidence_draft_contract",
+        "production_io_evidence_draft_entrypoint": (
+            "engine_v2.adapters.production_io_evidence.build_production_io_evidence_draft"
+        ),
+        "production_io_evidence_draft_status": "blocked_until_production_io_approval",
         "production_io_implementation_plan_contract": "production_io_implementation_plan_contract",
         "production_io_implementation_plan_maturity": (
             "production_io_implementation_plan_contract_frozen_not_executed"
@@ -379,6 +384,11 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "production_runtime_implementation_boundary_contract"
         ),
         "production_io_adapter_contract": "production_io_adapter_contract",
+        "production_io_evidence_draft_contract": "production_io_evidence_draft_contract",
+        "production_io_evidence_draft_entrypoint": (
+            "engine_v2.adapters.production_io_evidence.build_production_io_evidence_draft"
+        ),
+        "production_io_evidence_draft_status": "blocked_until_production_io_approval",
         "production_io_implementation_plan_contract": "production_io_implementation_plan_contract",
         "production_io_implementation_execution_approval_contract": (
             "production_io_implementation_execution_approval_contract"
@@ -817,6 +827,15 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_io_adapter_item["evidence"]["contract"] == "production_io_adapter_contract"
     assert production_io_adapter_item["evidence"]["implementation_plan_contract"] == (
         "production_io_implementation_plan_contract"
+    )
+    assert production_io_adapter_item["evidence"]["evidence_draft_contract"] == (
+        "production_io_evidence_draft_contract"
+    )
+    assert production_io_adapter_item["evidence"]["evidence_draft_entrypoint"] == (
+        "engine_v2.adapters.production_io_evidence.build_production_io_evidence_draft"
+    )
+    assert production_io_adapter_item["evidence"]["evidence_draft_status"] == (
+        "blocked_until_production_io_approval"
     )
     assert production_io_adapter_item["evidence"]["adapter_entrypoint"] == "not_implemented"
     assert production_io_adapter_item["evidence"]["callable_entrypoint"] == "not_open"
@@ -1381,6 +1400,15 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     ] == "engine_v2.adapters.production_request_builder.build_production_request_draft"
     assert production_runtime_surfaces_closed_item["evidence"][
         "production_request_builder_draft_status"
+    ] == "blocked_until_production_io_approval"
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_evidence_draft_contract"
+    ] == "production_io_evidence_draft_contract"
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_evidence_draft_entrypoint"
+    ] == "engine_v2.adapters.production_io_evidence.build_production_io_evidence_draft"
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_evidence_draft_status"
     ] == "blocked_until_production_io_approval"
     assert "production_request_builder_draft_contract" in (
         production_runtime_surfaces_closed_item["evidence"]["production_runtime_frozen_child_contracts"]

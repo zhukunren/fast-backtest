@@ -65,6 +65,11 @@ PRODUCTION_IO_ADAPTER_OPEN_ITEMS = (
     "production_result_persistence_not_implemented",
     "production_audit_redaction_not_implemented",
 )
+PRODUCTION_IO_EVIDENCE_DRAFT_CONTRACT = "production_io_evidence_draft_contract"
+PRODUCTION_IO_EVIDENCE_DRAFT_ENTRYPOINT = (
+    "engine_v2.adapters.production_io_evidence.build_production_io_evidence_draft"
+)
+PRODUCTION_IO_EVIDENCE_DRAFT_STATUS = "blocked_until_production_io_approval"
 PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT = "production_io_implementation_plan_contract"
 PRODUCTION_IO_IMPLEMENTATION_PLAN_MATURITY = "production_io_implementation_plan_contract_frozen_not_executed"
 PRODUCTION_IO_IMPLEMENTATION_PLAN_PHASES = (
@@ -410,6 +415,9 @@ class ProductionIOAdapterContract:
     runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
     request_payload: str = "EngineRequest"
     result_payload: str = "RunResult"
+    evidence_draft_contract: str = PRODUCTION_IO_EVIDENCE_DRAFT_CONTRACT
+    evidence_draft_entrypoint: str = PRODUCTION_IO_EVIDENCE_DRAFT_ENTRYPOINT
+    evidence_draft_status: str = PRODUCTION_IO_EVIDENCE_DRAFT_STATUS
     adapter_entrypoint: str = "not_implemented"
     callable_entrypoint: str = "not_open"
     invocation_policy: str = "descriptor_only_no_production_io"
@@ -432,6 +440,9 @@ class ProductionIOAdapterContract:
             "runtime_surface": self.runtime_surface,
             "request_payload": self.request_payload,
             "result_payload": self.result_payload,
+            "evidence_draft_contract": self.evidence_draft_contract,
+            "evidence_draft_entrypoint": self.evidence_draft_entrypoint,
+            "evidence_draft_status": self.evidence_draft_status,
             "adapter_entrypoint": self.adapter_entrypoint,
             "callable_entrypoint": self.callable_entrypoint,
             "invocation_policy": self.invocation_policy,
@@ -975,6 +986,9 @@ __all__ = [
     "PRODUCTION_IO_ADAPTER_MATURITY",
     "PRODUCTION_IO_ADAPTER_OPEN_ITEMS",
     "PRODUCTION_IO_ADAPTER_OUTPUT_CHANNELS",
+    "PRODUCTION_IO_EVIDENCE_DRAFT_CONTRACT",
+    "PRODUCTION_IO_EVIDENCE_DRAFT_ENTRYPOINT",
+    "PRODUCTION_IO_EVIDENCE_DRAFT_STATUS",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_EVIDENCE_REQUIREMENTS",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_ACCEPTANCE_GATES",

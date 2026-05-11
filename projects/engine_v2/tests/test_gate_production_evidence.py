@@ -131,6 +131,15 @@ def test_adapter_boundary_production_evidence_exposes_submission_artifact_manife
     }
 
     boundary_evidence = build_adapter_boundary_production_evidence(contracts)
+    assert boundary_evidence["production_io_evidence_draft_contract"] == (
+        "production_io_evidence_draft_contract"
+    )
+    assert boundary_evidence["production_io_evidence_draft_entrypoint"] == (
+        "engine_v2.adapters.production_io_evidence.build_production_io_evidence_draft"
+    )
+    assert boundary_evidence["production_io_evidence_draft_status"] == (
+        "blocked_until_production_io_approval"
+    )
     assert boundary_evidence[
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
     ] == "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
@@ -155,6 +164,15 @@ def test_adapter_boundary_production_evidence_exposes_submission_artifact_manife
     ] == "not_submitted"
 
     runtime_evidence = build_runtime_adapter_production_evidence(contracts)
+    assert runtime_evidence["production_io_evidence_draft_contract"] == (
+        "production_io_evidence_draft_contract"
+    )
+    assert runtime_evidence["production_io_evidence_draft_entrypoint"] == (
+        "engine_v2.adapters.production_io_evidence.build_production_io_evidence_draft"
+    )
+    assert runtime_evidence["production_io_evidence_draft_status"] == (
+        "blocked_until_production_io_approval"
+    )
     assert runtime_evidence[
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
     ] == "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
@@ -249,6 +267,13 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
         "engine_v2.adapters.production_request_builder.build_production_request_draft"
     )
     assert evidence["production_request_builder_draft_status"] == (
+        "blocked_until_production_io_approval"
+    )
+    assert evidence["production_io_evidence_draft_contract"] == "production_io_evidence_draft_contract"
+    assert evidence["production_io_evidence_draft_entrypoint"] == (
+        "engine_v2.adapters.production_io_evidence.build_production_io_evidence_draft"
+    )
+    assert evidence["production_io_evidence_draft_status"] == (
         "blocked_until_production_io_approval"
     )
     assert "production_request_builder_draft_contract" in (
