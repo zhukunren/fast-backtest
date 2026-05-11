@@ -103,6 +103,21 @@ def _build_gate_check_item(
     }
 
 
+def _build_descriptor_gate_check_item(
+    *,
+    item_id: str,
+    summary: str,
+    descriptor: Any,
+    status: str = "ready",
+) -> dict[str, Any]:
+    return _build_gate_check_item(
+        item_id=item_id,
+        status=status,
+        summary=summary,
+        evidence=descriptor.to_manifest(),
+    )
+
+
 def _build_approval_execution_closed_evidence(*, prefix: str, approval: Any) -> dict[str, Any]:
     return {
         f"{prefix}_contract": approval.contract,
@@ -112,6 +127,22 @@ def _build_approval_execution_closed_evidence(*, prefix: str, approval: Any) -> 
         f"{prefix}_validation_gates": list(approval.validation_gates),
         f"{prefix}_evidence_requirements": list(approval.evidence_requirements),
     }
+
+
+def _build_prefixed_descriptor_evidence(
+    *,
+    prefix: str,
+    descriptor: Any,
+    scalar_fields: Mapping[str, str],
+    sequence_fields: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    evidence = {
+        f"{prefix}_{field_name}": getattr(descriptor, attribute_name)
+        for field_name, attribute_name in scalar_fields.items()
+    }
+    for field_name, attribute_name in (sequence_fields or {}).items():
+        evidence[f"{prefix}_{field_name}"] = list(getattr(descriptor, attribute_name))
+    return evidence
 
 
 def build_production_gate_contracts() -> ProductionGateContracts:
@@ -435,89 +466,80 @@ def build_production_runtime_surfaces_closed_evidence(
             prefix="production_io_implementation_execution_approval",
             approval=io_approval,
         ),
-        "production_io_implementation_execution_approval_grant_evidence_contract": (
-            io_grant_evidence.contract
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_maturity": (
-            io_grant_evidence.maturity
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_status": (
-            io_grant_evidence.evidence_status
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_required_artifacts": list(
-            io_grant_evidence.required_artifacts
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_acceptance_gates": list(
-            io_grant_evidence.acceptance_gates
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_blocked_actions": list(
-            io_grant_evidence.blocked_actions
+        **_build_prefixed_descriptor_evidence(
+            prefix="production_io_implementation_execution_approval_grant_evidence",
+            descriptor=io_grant_evidence,
+            scalar_fields={
+                "contract": "contract",
+                "maturity": "maturity",
+                "status": "evidence_status",
+            },
+            sequence_fields={
+                "required_artifacts": "required_artifacts",
+                "acceptance_gates": "acceptance_gates",
+                "blocked_actions": "blocked_actions",
+            },
         ),
         "production_io_implementation_execution_approval_grant_evidence_next_required_decision": (
             io_grant_evidence.next_required_decision
         ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract": (
-            io_submission_manifest.contract
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_maturity": (
-            io_submission_manifest.maturity
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_status": (
-            io_submission_manifest.manifest_status
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_sections": list(
-            io_submission_manifest.manifest_sections
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_artifact_fields": list(
-            io_submission_manifest.artifact_fields
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_acceptance_checks": list(
-            io_submission_manifest.acceptance_checks
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_blocked_actions": list(
-            io_submission_manifest.blocked_actions
+        **_build_prefixed_descriptor_evidence(
+            prefix=(
+                "production_io_implementation_execution_approval_grant_evidence_"
+                "submission_artifact_manifest"
+            ),
+            descriptor=io_submission_manifest,
+            scalar_fields={
+                "contract": "contract",
+                "maturity": "maturity",
+                "status": "manifest_status",
+            },
+            sequence_fields={
+                "sections": "manifest_sections",
+                "artifact_fields": "artifact_fields",
+                "acceptance_checks": "acceptance_checks",
+                "blocked_actions": "blocked_actions",
+            },
         ),
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_next_required_decision": (
             io_submission_manifest.next_required_decision
         ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract": (
-            io_submission_evidence.contract
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_maturity": (
-            io_submission_evidence.maturity
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_status": (
-            io_submission_evidence.submission_evidence_status
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_required_artifacts": list(
-            io_submission_evidence.required_artifacts
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_acceptance_checks": list(
-            io_submission_evidence.acceptance_checks
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_blocked_actions": list(
-            io_submission_evidence.blocked_actions
+        **_build_prefixed_descriptor_evidence(
+            prefix=(
+                "production_io_implementation_execution_approval_grant_evidence_"
+                "submission_artifact_manifest_submission_evidence"
+            ),
+            descriptor=io_submission_evidence,
+            scalar_fields={
+                "contract": "contract",
+                "maturity": "maturity",
+                "status": "submission_evidence_status",
+            },
+            sequence_fields={
+                "required_artifacts": "required_artifacts",
+                "acceptance_checks": "acceptance_checks",
+                "blocked_actions": "blocked_actions",
+            },
         ),
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_next_required_decision": (
             io_submission_evidence.next_required_decision
         ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract": (
-            io_submission_evidence_submission.contract
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_maturity": (
-            io_submission_evidence_submission.maturity
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_status": (
-            io_submission_evidence_submission.submission_evidence_submission_status
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_required_artifacts": list(
-            io_submission_evidence_submission.required_artifacts
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_acceptance_checks": list(
-            io_submission_evidence_submission.acceptance_checks
-        ),
-        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_blocked_actions": list(
-            io_submission_evidence_submission.blocked_actions
+        **_build_prefixed_descriptor_evidence(
+            prefix=(
+                "production_io_implementation_execution_approval_grant_evidence_"
+                "submission_artifact_manifest_submission_evidence_submission"
+            ),
+            descriptor=io_submission_evidence_submission,
+            scalar_fields={
+                "contract": "contract",
+                "maturity": "maturity",
+                "status": "submission_evidence_submission_status",
+            },
+            sequence_fields={
+                "required_artifacts": "required_artifacts",
+                "acceptance_checks": "acceptance_checks",
+                "blocked_actions": "blocked_actions",
+            },
         ),
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_next_required_decision": (
             io_submission_evidence_submission.next_required_decision
@@ -605,238 +627,190 @@ def build_production_rollout_readiness_items(
     replace_gate_status: str,
     adapter_gate_status: str,
 ) -> tuple[dict[str, Any], ...]:
-    runtime_surface_manifest = contracts.runtime_surface.to_manifest()
-    runtime_implementation_manifest = contracts.runtime_implementation_boundary.to_manifest()
-    runtime_consumer_ownership_manifest = contracts.runtime_consumer_ownership.to_manifest()
-    io_adapter_manifest = contracts.io_adapter.to_manifest()
-    io_plan_manifest = contracts.io_implementation_plan.to_manifest()
-    io_approval_manifest = contracts.io_implementation_execution_approval.to_manifest()
-    io_grant_evidence_manifest = (
-        contracts.io_implementation_execution_approval_grant_evidence.to_manifest()
-    )
-    io_submission_artifact_manifest = (
-        contracts.io_implementation_execution_approval_grant_evidence_submission_artifact_manifest.to_manifest()
-    )
-    io_submission_evidence_manifest = (
-        contracts
-        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence
-        .to_manifest()
-    )
-    io_submission_evidence_submission_manifest = (
-        contracts
-        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission
-        .to_manifest()
-    )
-    calendar_adapter_manifest = contracts.calendar_corporate_action_adapter.to_manifest()
-    calendar_plan_manifest = contracts.calendar_corporate_action_implementation_plan.to_manifest()
-    calendar_approval_manifest = contracts.calendar_corporate_action_implementation_execution_approval.to_manifest()
-    broker_rule_profile_manifest = contracts.broker_rule_profile.to_manifest()
-    broker_plan_manifest = contracts.broker_rule_profile_implementation_plan.to_manifest()
-    broker_approval_manifest = (
-        contracts.broker_rule_profile_implementation_execution_approval.to_manifest()
-    )
-    rollout_observability_manifest = contracts.rollout_observability.to_manifest()
-    rollout_observability_plan_manifest = contracts.rollout_observability_implementation_plan.to_manifest()
-    rollout_observability_approval_manifest = (
-        contracts.rollout_observability_implementation_execution_approval.to_manifest()
-    )
-    grant_discussion_manifest = contracts.execution_approval_grant_discussion.to_manifest()
-
     return (
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_runtime_surface_contract_frozen",
-            status="ready",
             summary=(
                 "Production runtime surface now has a machine-readable descriptor, but no callable production "
                 "entrypoint is open."
             ),
-            evidence=runtime_surface_manifest,
+            descriptor=contracts.runtime_surface,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_runtime_implementation_boundary_frozen",
-            status="ready",
             summary=(
                 "Production runtime implementation boundary is frozen as a descriptor only; implementation "
                 "entrypoint remains not implemented."
             ),
-            evidence=runtime_implementation_manifest,
+            descriptor=contracts.runtime_implementation_boundary,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_runtime_consumer_ownership_frozen",
-            status="ready",
             summary=(
                 "Production runtime consumer ownership is frozen for pre-rollout use; main-project consumers "
                 "remain blocked."
             ),
-            evidence=runtime_consumer_ownership_manifest,
+            descriptor=contracts.runtime_consumer_ownership,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_io_adapter_contract_frozen",
-            status="ready",
             summary=(
                 "Production IO adapter contract is frozen as a descriptor only; production source binding and "
                 "result persistence remain unimplemented."
             ),
-            evidence=io_adapter_manifest,
+            descriptor=contracts.io_adapter,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_io_implementation_plan_contract_frozen",
-            status="ready",
             summary=(
                 "Production IO implementation plan contract is frozen as a descriptor only; implementation "
                 "execution remains not executed and callable entrypoint stays closed."
             ),
-            evidence=io_plan_manifest,
+            descriptor=contracts.io_implementation_plan,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_io_implementation_execution_approval_contract_frozen",
-            status="ready",
             summary=(
                 "Production IO implementation execution approval contract is frozen as a descriptor only; "
                 "approval remains not approved, execution remains not started, and callable entrypoint stays "
                 "closed."
             ),
-            evidence=io_approval_manifest,
+            descriptor=contracts.io_implementation_execution_approval,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_io_implementation_execution_approval_grant_evidence_contract_frozen",
-            status="ready",
             summary=(
                 "Production IO approval grant evidence pack is frozen as a descriptor only; evidence remains "
                 "not submitted and approval remains not granted."
             ),
-            evidence=io_grant_evidence_manifest,
+            descriptor=contracts.io_implementation_execution_approval_grant_evidence,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id=(
                 "production_io_implementation_execution_approval_grant_evidence_"
                 "submission_artifact_manifest_contract_frozen"
             ),
-            status="ready",
             summary=(
                 "Production IO approval grant evidence submission artifact manifest is frozen as a "
                 "descriptor only; the manifest and evidence remain not submitted."
             ),
-            evidence=io_submission_artifact_manifest,
+            descriptor=(
+                contracts
+                .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest
+            ),
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id=(
                 "production_io_implementation_execution_approval_grant_evidence_"
                 "submission_artifact_manifest_submission_evidence_contract_frozen"
             ),
-            status="ready",
             summary=(
                 "Production IO approval grant evidence submission artifact manifest submission evidence is "
                 "frozen as a descriptor only; submission evidence, manifest, and grant evidence remain not "
                 "submitted."
             ),
-            evidence=io_submission_evidence_manifest,
+            descriptor=(
+                contracts
+                .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence
+            ),
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id=(
                 "production_io_implementation_execution_approval_grant_evidence_"
                 "submission_artifact_manifest_submission_evidence_submission_contract_frozen"
             ),
-            status="ready",
             summary=(
                 "Production IO approval grant evidence submission artifact manifest submission evidence "
                 "submission is frozen as a descriptor only; no submission evidence, manifest, or grant "
                 "evidence has been submitted."
             ),
-            evidence=io_submission_evidence_submission_manifest,
+            descriptor=(
+                contracts
+                .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission
+            ),
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_calendar_corporate_action_adapter_contract_frozen",
-            status="ready",
             summary=(
                 "Production calendar/corporate-action adapter contract is frozen as a descriptor only; provider "
                 "binding and adjustment policy remain unimplemented."
             ),
-            evidence=calendar_adapter_manifest,
+            descriptor=contracts.calendar_corporate_action_adapter,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_calendar_corporate_action_implementation_plan_contract_frozen",
-            status="ready",
             summary=(
                 "Production calendar/corporate-action implementation plan contract is frozen as a descriptor "
                 "only; implementation execution remains not executed and callable entrypoint stays closed."
             ),
-            evidence=calendar_plan_manifest,
+            descriptor=contracts.calendar_corporate_action_implementation_plan,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_calendar_corporate_action_implementation_execution_approval_contract_frozen",
-            status="ready",
             summary=(
                 "Production calendar/corporate-action implementation execution approval contract is frozen as "
                 "a descriptor only; approval remains not approved, execution remains not started, and callable "
                 "entrypoint stays closed."
             ),
-            evidence=calendar_approval_manifest,
+            descriptor=contracts.calendar_corporate_action_implementation_execution_approval,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_broker_rule_profile_contract_frozen",
-            status="ready",
             summary=(
                 "Production broker rule profile contract is frozen as a descriptor only; broker rule provider "
                 "binding and policy validation remain unimplemented."
             ),
-            evidence=broker_rule_profile_manifest,
+            descriptor=contracts.broker_rule_profile,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_broker_rule_profile_implementation_plan_contract_frozen",
-            status="ready",
             summary=(
                 "Production broker rule profile implementation plan contract is frozen as a descriptor only; "
                 "implementation execution remains not executed and callable entrypoint stays closed."
             ),
-            evidence=broker_plan_manifest,
+            descriptor=contracts.broker_rule_profile_implementation_plan,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_broker_rule_profile_implementation_execution_approval_contract_frozen",
-            status="ready",
             summary=(
                 "Production broker rule profile implementation execution approval contract is frozen as a "
                 "descriptor only; approval remains not approved, execution remains not started, and callable "
                 "entrypoint stays closed."
             ),
-            evidence=broker_approval_manifest,
+            descriptor=contracts.broker_rule_profile_implementation_execution_approval,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_rollout_observability_contract_frozen",
-            status="ready",
             summary=(
                 "Production rollout observability contract is frozen as a descriptor only; observability "
                 "pipeline, alert thresholds, and rollback evidence store remain unimplemented."
             ),
-            evidence=rollout_observability_manifest,
+            descriptor=contracts.rollout_observability,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_rollout_observability_implementation_plan_contract_frozen",
-            status="ready",
             summary=(
                 "Production rollout observability implementation plan contract is frozen as a descriptor only; "
                 "implementation execution remains not executed and callable entrypoint stays closed."
             ),
-            evidence=rollout_observability_plan_manifest,
+            descriptor=contracts.rollout_observability_implementation_plan,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_rollout_observability_implementation_execution_approval_contract_frozen",
-            status="ready",
             summary=(
                 "Production rollout observability implementation execution approval contract is frozen as "
                 "a descriptor only; approval remains not approved, execution remains not started, and callable "
                 "entrypoint stays closed."
             ),
-            evidence=rollout_observability_approval_manifest,
+            descriptor=contracts.rollout_observability_implementation_execution_approval,
         ),
-        _build_gate_check_item(
+        _build_descriptor_gate_check_item(
             item_id="production_execution_approval_grant_discussion_contract_frozen",
-            status="ready",
             summary=(
                 "Execution-approval grant discussion is now frozen as a descriptor-only sequencing surface; "
                 "it defines the mandatory grant discussion path without granting approval or opening rollout."
             ),
-            evidence=grant_discussion_manifest,
+            descriptor=contracts.execution_approval_grant_discussion,
         ),
         _build_gate_check_item(
             item_id="production_runtime_surfaces_closed",

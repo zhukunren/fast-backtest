@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import importlib
+
 import pandas as pd
 import pytest
 
@@ -76,6 +78,42 @@ pytestmark = pytest.mark.unit
 PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION = (
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt"
 )
+
+
+@pytest.mark.parametrize(
+    "module_name",
+    [
+        "engine_v2.adapters.production_io_contracts",
+        "engine_v2.adapters.production_contracts",
+        "engine_v2.adapters.runtime",
+        "engine_v2.adapters",
+    ],
+)
+def test_adapter_public_all_exports_resolve(module_name: str) -> None:
+    module = importlib.import_module(module_name)
+
+    missing = [name for name in module.__all__ if not hasattr(module, name)]
+
+    assert missing == []
+
+
+def test_production_io_describe_reexports_match_split_manifests() -> None:
+    split_module = importlib.import_module("engine_v2.adapters.production_io_contracts")
+    reexport_modules = [
+        importlib.import_module("engine_v2.adapters.production_contracts"),
+        importlib.import_module("engine_v2.adapters.runtime"),
+        importlib.import_module("engine_v2.adapters"),
+    ]
+    describe_names = [
+        name
+        for name in split_module.__all__
+        if name.startswith("describe_production_io_")
+    ]
+
+    for name in describe_names:
+        split_manifest = getattr(split_module, name)().to_manifest()
+        for module in reexport_modules:
+            assert getattr(module, name)().to_manifest() == split_manifest
 
 
 def _make_request() -> EngineRequest:
