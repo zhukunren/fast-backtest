@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from collections import Counter
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -19,7 +21,7 @@ from engine_v2.adapters.shadow_case_registry import (
     _build_shadow_signal_df,
     _resolve_shadow_signal_input_mode,
     _sorted_fixed_orders,
-    build_shadow_case_registry,
+    get_cached_shadow_case_registry,
     list_shadow_case_ids,
 )
 from engine_v2.adapters.shadow_contracts import (
@@ -65,6 +67,9 @@ from engine_v2.portfolio import (
 
 DEFAULT_OUTPUT_ROOT = PROJECT_ROOT / "out" / "v2_shadow"
 ENGINE_MODES = ("v1", "v2_shadow", "v2")
+_V1_RESULT_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+_V2_RESULT_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+_SHADOW_DIFF_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
 
 
 class _EmptyLegacyStrategy:
@@ -91,17 +96,23 @@ def run_shadow_suite(
     if engine_mode not in ENGINE_MODES:
         raise ValueError(f"Unsupported engine_mode={engine_mode!r}.")
 
-    registry = build_shadow_case_registry()
+    registry = get_cached_shadow_case_registry()
     selected_case_ids = (
         tuple(sorted(registry, key=str.casefold))
         if case_ids is None
         else tuple(case_ids)
     )
+    unknown_case_ids = tuple(case_id for case_id in selected_case_ids if case_id not in registry)
+    if unknown_case_ids:
+        available = ", ".join(sorted(registry, key=str.casefold))
+        unknown = ", ".join(unknown_case_ids)
+        raise ValueError(f"Unknown shadow case_id={unknown!r}. Available: {available}")
+
     root = Path(output_root) if output_root is not None else DEFAULT_OUTPUT_ROOT
     root.mkdir(parents=True, exist_ok=True)
 
     runs = tuple(
-        run_shadow_case(case_id=case_id, engine_mode=engine_mode, output_root=root)
+        _run_shadow_case(case=registry[case_id], engine_mode=engine_mode, output_root=root)
         for case_id in selected_case_ids
     )
     suite_manifest = _build_shadow_suite_manifest(
@@ -129,12 +140,21 @@ def run_shadow_case(
     if engine_mode not in ENGINE_MODES:
         raise ValueError(f"Unsupported engine_mode={engine_mode!r}.")
 
-    registry = build_shadow_case_registry()
+    registry = get_cached_shadow_case_registry()
     if case_id not in registry:
         available = ", ".join(sorted(registry, key=str.casefold))
         raise ValueError(f"Unknown shadow case_id={case_id!r}. Available: {available}")
 
     case = registry[case_id]
+    return _run_shadow_case(case=case, engine_mode=engine_mode, output_root=output_root)
+
+
+def _run_shadow_case(
+    *,
+    case: ShadowCase,
+    engine_mode: str,
+    output_root: str | Path | None,
+) -> ShadowRunArtifacts:
     root = Path(output_root) if output_root is not None else DEFAULT_OUTPUT_ROOT
     output_dir = root / case.case_id
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -142,17 +162,17 @@ def run_shadow_case(
     manifest = _build_case_manifest(case=case, engine_mode=engine_mode, output_dir=output_dir)
     _write_json(output_dir / "case_manifest.json", manifest)
 
-    v1_result = _run_v1_case(case=case) if engine_mode in {"v1", "v2_shadow"} else None
+    v1_result = _get_cached_v1_result(case=case) if engine_mode in {"v1", "v2_shadow"} else None
     if v1_result is not None:
         _write_json(output_dir / "v1_result.json", v1_result)
 
-    v2_result = _run_v2_case(case=case) if engine_mode in {"v2", "v2_shadow"} else None
+    v2_result = _get_cached_v2_result(case=case) if engine_mode in {"v2", "v2_shadow"} else None
     if v2_result is not None:
         _write_json(output_dir / "v2_result.json", v2_result)
 
     shadow_diff = None
     if engine_mode == "v2_shadow":
-        shadow_diff = _build_shadow_diff(case=case, v1_result=v1_result, v2_result=v2_result)
+        shadow_diff = _get_cached_shadow_diff(case=case, v1_result=v1_result, v2_result=v2_result)
         _write_json(output_dir / "shadow_diff.json", shadow_diff)
 
     return ShadowRunArtifacts(
@@ -164,6 +184,71 @@ def run_shadow_case(
         v2_result=v2_result,
         shadow_diff=shadow_diff,
     )
+
+
+def _get_cached_v1_result(*, case: ShadowCase) -> dict[str, Any]:
+    cache_key = _shadow_case_cache_key(case)
+    cached = _V1_RESULT_CACHE.get(cache_key)
+    if cached is None:
+        cached = _run_v1_case(case=case)
+        _V1_RESULT_CACHE[cache_key] = cached
+    return deepcopy(cached)
+
+
+def _get_cached_v2_result(*, case: ShadowCase) -> dict[str, Any]:
+    cache_key = _shadow_case_cache_key(case)
+    cached = _V2_RESULT_CACHE.get(cache_key)
+    if cached is None:
+        cached = _run_v2_case(case=case)
+        _V2_RESULT_CACHE[cache_key] = cached
+    return deepcopy(cached)
+
+
+def _get_cached_shadow_diff(
+    *,
+    case: ShadowCase,
+    v1_result: Mapping[str, Any] | None,
+    v2_result: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    cache_key = _shadow_case_cache_key(case)
+    cached = _SHADOW_DIFF_CACHE.get(cache_key)
+    if cached is None:
+        cached = _build_shadow_diff(case=case, v1_result=v1_result, v2_result=v2_result)
+        _SHADOW_DIFF_CACHE[cache_key] = cached
+    return deepcopy(cached)
+
+
+def _shadow_case_cache_key(case: ShadowCase) -> tuple[str, str]:
+    return case.case_id, _shadow_case_cache_fingerprint(case)
+
+
+def _shadow_case_cache_fingerprint(case: ShadowCase) -> str:
+    normalized = _normalize_shadow_frame(case.frame)
+    frame_payload = normalized.to_json(orient="split", date_format="iso", double_precision=12)
+    fixed_orders_payload = [_to_jsonable(order) for order in _sorted_fixed_orders(case)]
+    trade_function = case.legacy_trade_function
+    payload = {
+        "case_id": case.case_id,
+        "comparison_type": case.comparison_type,
+        "expectation": _build_case_expectation_manifest(case),
+        "frame": frame_payload,
+        "symbol": case.symbol,
+        "top_n": int(case.top_n),
+        "initial_capital": float(case.initial_capital),
+        "run_spec_start_date": case.run_spec_start_date,
+        "run_spec_end_date": case.run_spec_end_date,
+        "portfolio_policy_mode": case.portfolio_policy_mode,
+        "v1_bridge_mode": case.v1_bridge_mode,
+        "fixed_orders": fixed_orders_payload,
+        "legacy_trade_function": (
+            f"{getattr(trade_function, '__module__', '')}.{getattr(trade_function, '__qualname__', '')}"
+            if trade_function is not None
+            else None
+        ),
+        "max_volume_fraction": float(case.max_volume_fraction),
+        "sell_cash_settlement_lag": int(case.sell_cash_settlement_lag),
+    }
+    return json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
 
 
 def _build_case_manifest(*, case: ShadowCase, engine_mode: str, output_dir: Path) -> dict[str, Any]:

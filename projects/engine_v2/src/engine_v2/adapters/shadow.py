@@ -9,7 +9,7 @@ from engine_v2.adapters.shadow_runner import (
     ENGINE_MODES,
     run_shadow_suite,
 )
-from engine_v2.adapters.shadow_case_registry import build_shadow_case_registry
+from engine_v2.adapters.shadow_case_registry import get_cached_shadow_case_registry
 from engine_v2.adapters.shadow_contracts import (
     SHADOW_CASE_SELECTORS,
     ShadowSuiteArtifacts,
@@ -50,7 +50,7 @@ def run_shadow_adapter(request: ShadowAdapterRequest) -> ShadowAdapterResult:
     if request.engine_mode not in ENGINE_MODES:
         raise ValueError(f"Unsupported engine_mode={request.engine_mode!r}.")
 
-    registry = build_shadow_case_registry()
+    registry = get_cached_shadow_case_registry()
     case_ids = _resolve_shadow_case_selector(selector=request.selector, registry=registry)
     artifacts = run_shadow_suite(
         case_ids=case_ids,

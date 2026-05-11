@@ -136,7 +136,21 @@ from engine_v2.adapters.shadow_cases import (
 )
 
 
+_SHADOW_CASE_REGISTRY_CACHE: dict[str, ShadowCase] | None = None
+
+
 def build_shadow_case_registry() -> dict[str, ShadowCase]:
+    return _build_shadow_case_registry()
+
+
+def get_cached_shadow_case_registry() -> dict[str, ShadowCase]:
+    global _SHADOW_CASE_REGISTRY_CACHE
+    if _SHADOW_CASE_REGISTRY_CACHE is None:
+        _SHADOW_CASE_REGISTRY_CACHE = _build_shadow_case_registry()
+    return dict(_SHADOW_CASE_REGISTRY_CACHE)
+
+
+def _build_shadow_case_registry() -> dict[str, ShadowCase]:
     return {
         "legacy_next_open_ask_spread_cash_limit_hold_divergence": _case_legacy_next_open_ask_spread_cash_limit_hold_divergence(),
         "legacy_next_open_bid_ask_round_trip_divergence": _case_legacy_next_open_bid_ask_round_trip_divergence(),
@@ -259,7 +273,7 @@ def build_shadow_case_registry() -> dict[str, ShadowCase]:
 
 
 def list_shadow_case_ids() -> tuple[str, ...]:
-    return tuple(sorted(build_shadow_case_registry(), key=str.casefold))
+    return tuple(sorted(get_cached_shadow_case_registry(), key=str.casefold))
 
 
 __all__ = [
@@ -277,5 +291,6 @@ __all__ = [
     "_resolve_shadow_signal_input_mode",
     "_sorted_fixed_orders",
     "build_shadow_case_registry",
+    "get_cached_shadow_case_registry",
     "list_shadow_case_ids",
 ]

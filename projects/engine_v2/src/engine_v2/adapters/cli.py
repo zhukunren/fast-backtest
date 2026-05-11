@@ -4,7 +4,11 @@ from __future__ import annotations
 import argparse
 from typing import Sequence
 
-from engine_v2.adapters.shadow_case_registry import build_shadow_case_registry, list_shadow_case_ids
+from engine_v2.adapters.shadow_case_registry import (
+    build_shadow_case_registry,
+    get_cached_shadow_case_registry,
+    list_shadow_case_ids,
+)
 from engine_v2.adapters.shadow_contracts import (
     DIFF_CATEGORIES,
     ShadowCase,
@@ -57,7 +61,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    registry = build_shadow_case_registry()
+    registry = get_cached_shadow_case_registry()
     if args.list_cases:
         for case_id in sorted(registry, key=str.casefold):
             print(case_id)

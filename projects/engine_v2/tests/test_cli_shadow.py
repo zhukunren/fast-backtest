@@ -9,10 +9,13 @@ from engine_v2.adapters.cli import (
     ShadowRunArtifacts,
     _build_shadow_diff,
     _build_shadow_suite_manifest,
+    build_shadow_case_registry,
+    get_cached_shadow_case_registry,
     list_shadow_case_ids,
     run_shadow_case,
 )
 from engine_v2.adapters.shadow import ShadowAdapterRequest, run_shadow_adapter
+from engine_v2.adapters.shadow_runner import _shadow_case_cache_key
 
 
 pytestmark = pytest.mark.unit
@@ -161,6 +164,51 @@ def test_shadow_case_registry_is_stable() -> None:
     )
 
 
+def test_shadow_case_registry_returns_mapping_copy() -> None:
+    registry = build_shadow_case_registry()
+    registry.pop("legacy_next_open_hold")
+
+    assert "legacy_next_open_hold" in build_shadow_case_registry()
+
+
+def test_cached_shadow_case_registry_exposes_public_mapping_copy() -> None:
+    registry = get_cached_shadow_case_registry()
+    registry.pop("legacy_next_open_hold")
+
+    assert "legacy_next_open_hold" in get_cached_shadow_case_registry()
+
+
+def test_shadow_case_cache_key_includes_case_input_fingerprint() -> None:
+    registry = build_shadow_case_registry()
+    base_case = registry["legacy_next_open_hold"]
+    changed_frame_case = type(base_case)(
+        case_id=base_case.case_id,
+        title=base_case.title,
+        description=base_case.description,
+        comparison_type=base_case.comparison_type,
+        frame=base_case.frame.assign(score=base_case.frame["score"] + 1),
+        expectation=base_case.expectation,
+        symbol=base_case.symbol,
+        top_n=base_case.top_n,
+        initial_capital=base_case.initial_capital,
+        run_spec_start_date=base_case.run_spec_start_date,
+        run_spec_end_date=base_case.run_spec_end_date,
+        legacy_surface=base_case.legacy_surface,
+        portfolio_shape=base_case.portfolio_shape,
+        trade_pattern=base_case.trade_pattern,
+        orderbook_shape=base_case.orderbook_shape,
+        cash_shape=base_case.cash_shape,
+        portfolio_policy_mode=base_case.portfolio_policy_mode,
+        v1_bridge_mode=base_case.v1_bridge_mode,
+        fixed_orders=base_case.fixed_orders,
+        legacy_trade_function=base_case.legacy_trade_function,
+        max_volume_fraction=base_case.max_volume_fraction,
+        sell_cash_settlement_lag=base_case.sell_cash_settlement_lag,
+    )
+
+    assert _shadow_case_cache_key(base_case) != _shadow_case_cache_key(changed_frame_case)
+
+
 @pytest.mark.parametrize(
     "case_id",
     (
@@ -217,6 +265,28 @@ def test_v2_shadow_case_writes_expected_artifacts(tmp_path, case_id: str) -> Non
     assert "broker_report" in v2_result
     assert len(v2_result["execution_replay"]) >= 1
     assert len(v2_result["broker_report"]) >= 1
+
+
+def test_v2_shadow_case_cache_keeps_output_manifests_independent(tmp_path) -> None:
+    first = run_shadow_case(
+        case_id="legacy_next_open_hold",
+        engine_mode="v2_shadow",
+        output_root=tmp_path / "first",
+    )
+    second = run_shadow_case(
+        case_id="legacy_next_open_hold",
+        engine_mode="v2_shadow",
+        output_root=tmp_path / "second",
+    )
+
+    first_manifest = json.loads((first.output_dir / "case_manifest.json").read_text(encoding="utf-8"))
+    second_manifest = json.loads((second.output_dir / "case_manifest.json").read_text(encoding="utf-8"))
+    assert first.output_dir != second.output_dir
+    assert first_manifest["output_dir"] == str(first.output_dir)
+    assert second_manifest["output_dir"] == str(second.output_dir)
+    assert first.v1_result == second.v1_result
+    assert first.v2_result == second.v2_result
+    assert first.shadow_diff == second.shadow_diff
 
 
 @pytest.mark.parametrize(
