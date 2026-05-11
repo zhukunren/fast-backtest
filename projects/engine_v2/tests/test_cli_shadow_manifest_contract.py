@@ -332,9 +332,15 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
         ),
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
+        "production_request_builder_draft_contract": "production_request_builder_draft_contract",
+        "production_request_builder_draft_entrypoint": (
+            "engine_v2.adapters.production_request_builder.build_production_request_draft"
+        ),
+        "production_request_builder_draft_status": "blocked_until_production_io_approval",
         "production_runtime_frozen_child_contracts": [
             "production_runtime_implementation_boundary_contract",
             "production_runtime_consumer_ownership_contract",
+            "production_request_builder_draft_contract",
         ],
         "production_runtime_required_boundaries": [
             "production_io_boundary",
@@ -416,6 +422,11 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "production_execution_approval_grant_discussion_contract"
         ),
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
+        "production_request_builder_draft_contract": "production_request_builder_draft_contract",
+        "production_request_builder_draft_entrypoint": (
+            "engine_v2.adapters.production_request_builder.build_production_request_draft"
+        ),
+        "production_request_builder_draft_status": "blocked_until_production_io_approval",
         "default_entrypoint_surface": "not_frozen",
     }
     ledger_cash_policy_item = manifest["gate_assessment"]["adapter_gate"]["readiness_items"][3]
@@ -656,6 +667,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_runtime_contract_item["evidence"]["frozen_child_contracts"] == [
         "production_runtime_implementation_boundary_contract",
         "production_runtime_consumer_ownership_contract",
+        "production_request_builder_draft_contract",
     ]
     production_runtime_implementation_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][2]
     assert production_runtime_implementation_item["item_id"] == (
@@ -691,6 +703,15 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     ] == (
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
     )
+    assert production_runtime_implementation_item["evidence"][
+        "production_request_builder_draft_contract"
+    ] == "production_request_builder_draft_contract"
+    assert production_runtime_implementation_item["evidence"][
+        "production_request_builder_draft_entrypoint"
+    ] == "engine_v2.adapters.production_request_builder.build_production_request_draft"
+    assert production_runtime_implementation_item["evidence"][
+        "production_request_builder_draft_status"
+    ] == "blocked_until_production_io_approval"
     assert production_runtime_implementation_item["evidence"][
         "production_calendar_corporate_action_adapter_contract"
     ] == "production_calendar_corporate_action_adapter_contract"
@@ -729,6 +750,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract",
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract",
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract",
+        "production_request_builder_draft_contract",
         "production_calendar_corporate_action_adapter_contract",
         "production_calendar_corporate_action_implementation_plan_contract",
         "production_calendar_corporate_action_implementation_execution_approval_contract",
@@ -759,6 +781,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
     )
     assert "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted" in (
+        production_runtime_implementation_item["evidence"]["open_implementation_items"]
+    )
+    assert "production_request_builder_draft_not_approved" in (
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
     )
     assert "production_calendar_corporate_action_implementation_plan_not_executed" in (
@@ -1348,6 +1373,21 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_runtime_surfaces_closed_item["evidence"][
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_next_required_decision"
     ] == PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_request_builder_draft_contract"
+    ] == "production_request_builder_draft_contract"
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_request_builder_draft_entrypoint"
+    ] == "engine_v2.adapters.production_request_builder.build_production_request_draft"
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_request_builder_draft_status"
+    ] == "blocked_until_production_io_approval"
+    assert "production_request_builder_draft_contract" in (
+        production_runtime_surfaces_closed_item["evidence"]["production_runtime_frozen_child_contracts"]
+    )
+    assert "production_request_builder_draft_not_approved" in (
+        production_runtime_surfaces_closed_item["evidence"]["remaining_blockers"]
+    )
     assert manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert manifest["summary"]["cash_runtime_contract_counts"] == {
         "benign_parity": 3,

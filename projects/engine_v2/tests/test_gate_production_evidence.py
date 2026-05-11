@@ -168,6 +168,15 @@ def test_adapter_boundary_production_evidence_exposes_submission_artifact_manife
     ] == (
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
     )
+    assert runtime_evidence["production_request_builder_draft_contract"] == (
+        "production_request_builder_draft_contract"
+    )
+    assert runtime_evidence["production_request_builder_draft_entrypoint"] == (
+        "engine_v2.adapters.production_request_builder.build_production_request_draft"
+    )
+    assert runtime_evidence["production_request_builder_draft_status"] == (
+        "blocked_until_production_io_approval"
+    )
 
 
 def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest_blockers() -> None:
@@ -233,6 +242,18 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
     assert evidence[
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_next_required_decision"
     ] == NEXT_DECISION
+    assert evidence["production_request_builder_draft_contract"] == (
+        "production_request_builder_draft_contract"
+    )
+    assert evidence["production_request_builder_draft_entrypoint"] == (
+        "engine_v2.adapters.production_request_builder.build_production_request_draft"
+    )
+    assert evidence["production_request_builder_draft_status"] == (
+        "blocked_until_production_io_approval"
+    )
+    assert "production_request_builder_draft_contract" in (
+        evidence["production_runtime_frozen_child_contracts"]
+    )
     assert evidence["production_execution_approval_grant_discussion_next_required_decision"] == NEXT_DECISION
     assert (
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted"
@@ -246,3 +267,4 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted"
         in evidence["remaining_blockers"]
     )
+    assert "production_request_builder_draft_not_approved" in evidence["remaining_blockers"]

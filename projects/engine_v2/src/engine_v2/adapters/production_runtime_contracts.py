@@ -143,9 +143,14 @@ PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_CONTRACT = "production_runtime_consumer_ow
 PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_MATURITY = (
     "production_runtime_consumer_ownership_contract_frozen_rollout_closed"
 )
+PRODUCTION_REQUEST_BUILDER_DRAFT_CONTRACT = "production_request_builder_draft_contract"
+PRODUCTION_REQUEST_BUILDER_DRAFT_ENTRYPOINT = (
+    "engine_v2.adapters.production_request_builder.build_production_request_draft"
+)
 PRODUCTION_RUNTIME_FROZEN_CHILD_CONTRACTS = (
     PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT,
     PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_CONTRACT,
+    PRODUCTION_REQUEST_BUILDER_DRAFT_CONTRACT,
 )
 PRODUCTION_RUNTIME_IMPLEMENTATION_COMPONENTS = (
     "production_request_validation_boundary",
@@ -163,6 +168,7 @@ PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS = (
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted",
     "production_io_implementation_execution_approval_grant_evidence_not_submitted",
     "production_io_implementation_execution_approval_not_granted",
+    "production_request_builder_draft_not_approved",
     "trading_calendar_corporate_action_adapter_not_implemented",
     "production_calendar_corporate_action_implementation_plan_not_executed",
     "production_calendar_corporate_action_implementation_execution_approval_not_granted",
@@ -251,6 +257,7 @@ PRODUCTION_RUNTIME_REMAINING_BLOCKERS = (
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted",
     "production_io_implementation_execution_approval_grant_evidence_not_submitted",
     "production_io_implementation_execution_approval_not_granted",
+    "production_request_builder_draft_not_approved",
     "trading_calendar_corporate_action_adapter_not_implemented",
     "production_calendar_corporate_action_implementation_plan_not_executed",
     "production_calendar_corporate_action_implementation_execution_approval_not_granted",
@@ -288,6 +295,9 @@ class ProductionRuntimeSurfaceContract:
     callable_entrypoint: str = "not_open"
     implementation_boundary_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
     consumer_ownership_contract: str = PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_CONTRACT
+    request_builder_draft_contract: str = PRODUCTION_REQUEST_BUILDER_DRAFT_CONTRACT
+    request_builder_draft_entrypoint: str = PRODUCTION_REQUEST_BUILDER_DRAFT_ENTRYPOINT
+    request_builder_draft_status: str = "blocked_until_production_io_approval"
     approval_grant_discussion_contract: str = PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT
     frozen_child_contracts: tuple[str, ...] = PRODUCTION_RUNTIME_FROZEN_CHILD_CONTRACTS
     adapter_gate: str = "ready"
@@ -318,6 +328,9 @@ class ProductionRuntimeSurfaceContract:
             "callable_entrypoint": self.callable_entrypoint,
             "implementation_boundary_contract": self.implementation_boundary_contract,
             "consumer_ownership_contract": self.consumer_ownership_contract,
+            "request_builder_draft_contract": self.request_builder_draft_contract,
+            "request_builder_draft_entrypoint": self.request_builder_draft_entrypoint,
+            "request_builder_draft_status": self.request_builder_draft_status,
             "approval_grant_discussion_contract": self.approval_grant_discussion_contract,
             "frozen_child_contracts": list(self.frozen_child_contracts),
             "adapter_gate": self.adapter_gate,
@@ -367,6 +380,9 @@ class ProductionRuntimeImplementationBoundaryContract:
     production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract: str = (
         PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT
     )
+    production_request_builder_draft_contract: str = PRODUCTION_REQUEST_BUILDER_DRAFT_CONTRACT
+    production_request_builder_draft_entrypoint: str = PRODUCTION_REQUEST_BUILDER_DRAFT_ENTRYPOINT
+    production_request_builder_draft_status: str = "blocked_until_production_io_approval"
     production_calendar_corporate_action_adapter_contract: str = (
         PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT
     )
@@ -401,6 +417,7 @@ class ProductionRuntimeImplementationBoundaryContract:
         PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_CONTRACT,
         PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_CONTRACT,
         PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT,
+        PRODUCTION_REQUEST_BUILDER_DRAFT_CONTRACT,
         PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT,
         PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT,
         PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
@@ -449,6 +466,15 @@ class ProductionRuntimeImplementationBoundaryContract:
             ),
             "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract": (
                 self.production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract
+            ),
+            "production_request_builder_draft_contract": (
+                self.production_request_builder_draft_contract
+            ),
+            "production_request_builder_draft_entrypoint": (
+                self.production_request_builder_draft_entrypoint
+            ),
+            "production_request_builder_draft_status": (
+                self.production_request_builder_draft_status
             ),
             "production_calendar_corporate_action_adapter_contract": (
                 self.production_calendar_corporate_action_adapter_contract
@@ -609,6 +635,8 @@ __all__ = [
     "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_OPEN_ITEMS",
     "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_PREREQUISITES",
     "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_REQUIRED_DECISIONS",
+    "PRODUCTION_REQUEST_BUILDER_DRAFT_CONTRACT",
+    "PRODUCTION_REQUEST_BUILDER_DRAFT_ENTRYPOINT",
     "PRODUCTION_RUNTIME_BLOCKED_CALLERS",
     "PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_CONTRACT",
     "PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_MATURITY",

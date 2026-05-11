@@ -49,6 +49,15 @@ from engine_v2.adapters.production_contracts import (
     describe_production_runtime_implementation_boundary_contract,
     describe_production_runtime_surface_contract,
 )
+from engine_v2.adapters.production_request_builder import (
+    PRODUCTION_REQUEST_BUILDER_ENTRYPOINT,
+    PRODUCTION_REQUEST_BUILDER_STATUS,
+    PRODUCTION_REQUEST_BUILDER_SURFACE,
+    PRODUCTION_REQUEST_REQUIRED_INPUTS,
+    ProductionRequestDraft,
+    ProductionRequestDraftInput,
+    build_production_request_draft,
+)
 from engine_v2.adapters.runtime import (
     RuntimeAdapterRequest,
     RuntimeAdapterResult,
@@ -78,6 +87,12 @@ __all__ = [
     "ProductionRuntimeConsumerOwnershipContract",
     "ProductionRuntimeImplementationBoundaryContract",
     "ProductionRuntimeSurfaceContract",
+    "ProductionRequestDraft",
+    "ProductionRequestDraftInput",
+    "PRODUCTION_REQUEST_BUILDER_ENTRYPOINT",
+    "PRODUCTION_REQUEST_BUILDER_STATUS",
+    "PRODUCTION_REQUEST_BUILDER_SURFACE",
+    "PRODUCTION_REQUEST_REQUIRED_INPUTS",
     "RuntimeAdapterRequest",
     "RuntimeAdapterResult",
     "RuntimeSurfaceContract",
@@ -104,6 +119,7 @@ __all__ = [
     "describe_production_runtime_implementation_boundary_contract",
     "describe_production_runtime_surface_contract",
     "describe_runtime_surface_contract",
+    "build_production_request_draft",
     "list_shadow_adapter_selectors",
     "run_runtime_adapter",
     "run_shadow_adapter",

@@ -87,6 +87,7 @@ PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NE
     [
         "engine_v2.adapters.production_boundary_contracts",
         "engine_v2.adapters.production_io_contracts",
+        "engine_v2.adapters.production_request_builder",
         "engine_v2.adapters.production_runtime_contracts",
         "engine_v2.adapters.production_contracts",
         "engine_v2.adapters.runtime",
@@ -321,9 +322,15 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
     assert contract.callable_entrypoint == "not_open"
     assert contract.implementation_boundary_contract == "production_runtime_implementation_boundary_contract"
     assert contract.consumer_ownership_contract == "production_runtime_consumer_ownership_contract"
+    assert contract.request_builder_draft_contract == "production_request_builder_draft_contract"
+    assert contract.request_builder_draft_entrypoint == (
+        "engine_v2.adapters.production_request_builder.build_production_request_draft"
+    )
+    assert contract.request_builder_draft_status == "blocked_until_production_io_approval"
     assert contract.frozen_child_contracts == (
         "production_runtime_implementation_boundary_contract",
         "production_runtime_consumer_ownership_contract",
+        "production_request_builder_draft_contract",
     )
     assert contract.adapter_gate == "ready"
     assert contract.rollout_gate == "not_ready"
@@ -346,6 +353,7 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
         in contract.remaining_blockers
     )
     assert "production_io_implementation_execution_approval_not_granted" in contract.remaining_blockers
+    assert "production_request_builder_draft_not_approved" in contract.remaining_blockers
     assert "trading_calendar_corporate_action_adapter_not_implemented" in contract.remaining_blockers
     assert (
         "production_calendar_corporate_action_implementation_plan_not_executed"
@@ -377,6 +385,9 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
     assert manifest["callable_entrypoint"] == "not_open"
     assert manifest["implementation_boundary_contract"] == contract.implementation_boundary_contract
     assert manifest["consumer_ownership_contract"] == contract.consumer_ownership_contract
+    assert manifest["request_builder_draft_contract"] == contract.request_builder_draft_contract
+    assert manifest["request_builder_draft_entrypoint"] == contract.request_builder_draft_entrypoint
+    assert manifest["request_builder_draft_status"] == "blocked_until_production_io_approval"
     assert manifest["frozen_child_contracts"] == list(contract.frozen_child_contracts)
     assert manifest["required_boundaries"] == list(contract.required_boundaries)
     assert manifest["remaining_blockers"] == list(contract.remaining_blockers)
@@ -428,6 +439,16 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         contract.production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract
         == "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
     )
+    assert (
+        contract.production_request_builder_draft_contract
+        == "production_request_builder_draft_contract"
+    )
+    assert contract.production_request_builder_draft_entrypoint == (
+        "engine_v2.adapters.production_request_builder.build_production_request_draft"
+    )
+    assert contract.production_request_builder_draft_status == (
+        "blocked_until_production_io_approval"
+    )
     assert contract.production_calendar_corporate_action_adapter_contract == (
         "production_calendar_corporate_action_adapter_contract"
     )
@@ -462,6 +483,7 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract",
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract",
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract",
+        "production_request_builder_draft_contract",
         "production_calendar_corporate_action_adapter_contract",
         "production_calendar_corporate_action_implementation_plan_contract",
         "production_calendar_corporate_action_implementation_execution_approval_contract",
@@ -495,6 +517,7 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         "production_io_implementation_execution_approval_grant_evidence_not_submitted"
         in contract.open_implementation_items
     )
+    assert "production_request_builder_draft_not_approved" in contract.open_implementation_items
     assert "trading_calendar_corporate_action_adapter_not_implemented" in contract.open_implementation_items
     assert (
         "production_calendar_corporate_action_implementation_plan_not_executed"
@@ -546,6 +569,15 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
     ] == (
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert manifest["production_request_builder_draft_contract"] == (
+        "production_request_builder_draft_contract"
+    )
+    assert manifest["production_request_builder_draft_entrypoint"] == (
+        "engine_v2.adapters.production_request_builder.build_production_request_draft"
+    )
+    assert manifest["production_request_builder_draft_status"] == (
+        "blocked_until_production_io_approval"
     )
     assert manifest["production_calendar_corporate_action_adapter_contract"] == (
         "production_calendar_corporate_action_adapter_contract"

@@ -339,6 +339,9 @@ def build_adapter_boundary_production_evidence(
             grant_discussion.next_required_decision
         ),
         "production_runtime_consumer_ownership_contract": runtime_consumer_ownership.contract,
+        "production_request_builder_draft_contract": runtime_surface.request_builder_draft_contract,
+        "production_request_builder_draft_entrypoint": runtime_surface.request_builder_draft_entrypoint,
+        "production_request_builder_draft_status": runtime_surface.request_builder_draft_status,
         "production_runtime_frozen_child_contracts": list(runtime_surface.frozen_child_contracts),
         "production_runtime_required_boundaries": list(runtime_surface.required_boundaries),
     }
@@ -393,6 +396,15 @@ def build_runtime_adapter_production_evidence(
         ),
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract": (
             io_submission_evidence_submission.contract
+        ),
+        "production_request_builder_draft_contract": (
+            runtime_implementation.production_request_builder_draft_contract
+        ),
+        "production_request_builder_draft_entrypoint": (
+            runtime_implementation.production_request_builder_draft_entrypoint
+        ),
+        "production_request_builder_draft_status": (
+            runtime_implementation.production_request_builder_draft_status
         ),
         "production_calendar_corporate_action_adapter_contract": calendar_adapter.contract,
         "production_calendar_corporate_action_implementation_plan_contract": calendar_plan.contract,
@@ -615,6 +627,9 @@ def build_production_runtime_surfaces_closed_evidence(
             grant_discussion.next_required_decision
         ),
         "production_runtime_consumer_ownership_contract": runtime_consumer_ownership.contract,
+        "production_request_builder_draft_contract": runtime_surface.request_builder_draft_contract,
+        "production_request_builder_draft_entrypoint": runtime_surface.request_builder_draft_entrypoint,
+        "production_request_builder_draft_status": runtime_surface.request_builder_draft_status,
         "production_runtime_frozen_child_contracts": list(runtime_surface.frozen_child_contracts),
         "required_boundaries": list(runtime_surface.required_boundaries),
         "remaining_blockers": list(runtime_surface.remaining_blockers),
