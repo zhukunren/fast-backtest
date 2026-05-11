@@ -180,6 +180,15 @@ PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFA
 PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_NEXT_DECISION = (
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt"
 )
+PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_CONTRACT = (
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract"
+)
+PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_MATURITY = (
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract_frozen_not_recorded"
+)
+PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_NEXT_DECISION = (
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_review"
+)
 PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_REQUIRED_ARTIFACTS = (
     "production_io_implementation_plan_manifest_snapshot",
     "source_sink_contract_inventory_manifest",
@@ -214,6 +223,7 @@ PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_NON_GOALS = (
     "no_default_entrypoint_cutover",
 )
 PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_OPEN_ITEMS = (
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_not_recorded",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted",
@@ -268,6 +278,7 @@ PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFA
     "no_default_entrypoint_cutover",
 )
 PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_OPEN_ITEMS = (
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_not_recorded",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted",
@@ -316,6 +327,7 @@ PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFA
     "no_default_entrypoint_cutover",
 )
 PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_OPEN_ITEMS = (
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_not_recorded",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted",
@@ -364,6 +376,59 @@ PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFA
     "no_default_entrypoint_cutover",
 )
 PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_OPEN_ITEMS = (
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_not_recorded",
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_not_submitted",
+    "production_io_implementation_execution_approval_not_granted",
+    "production_io_implementation_plan_not_executed",
+    "production_io_adapter_not_implemented",
+)
+PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_REQUIRED_ARTIFACTS = (
+    "submission_evidence_submission_payload_snapshot",
+    "submission_receipt_payload_snapshot",
+    "submission_receipt_schema_validation_report",
+    "submission_receipt_hash_integrity_report",
+    "submission_receipt_storage_scope_attestation",
+    "submission_receipt_secret_redaction_attestation",
+    "approval_status_post_receipt_snapshot",
+)
+PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_ACCEPTANCE_CHECKS = (
+    "receipt_payload_references_submission_evidence_submission_contract",
+    "receipt_schema_validation_report_present",
+    "receipt_hashes_recomputed",
+    "receipt_channel_confined_to_configured_output_roots",
+    "receipt_authorization_owner_acknowledged",
+    "secret_redaction_attestation_signed",
+    "approval_contract_status_still_not_approved_after_receipt_draft",
+)
+PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_BLOCKED_ACTIONS = (
+    "do_not_record_submission_receipt",
+    "do_not_mark_submission_evidence_submission_receipted",
+    "do_not_submit_artifact_manifest_submission_evidence",
+    "do_not_submit_artifact_manifest",
+    "do_not_mark_grant_evidence_submitted",
+    "do_not_grant_production_io_implementation_execution_approval",
+    "do_not_execute_production_io_implementation_plan",
+    "do_not_bind_real_production_sources_or_sinks",
+    "do_not_open_default_entrypoint",
+    "do_not_open_rollout_gate",
+)
+PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_NON_GOALS = (
+    "no_submission_receipt_recorded",
+    "no_artifact_manifest_submission_evidence_submission_completed",
+    "no_artifact_manifest_submission_evidence_submitted",
+    "no_submission_artifact_manifest_submitted",
+    "no_grant_evidence_submitted",
+    "no_execution_approval_granted",
+    "no_production_io_adapter_implementation",
+    "no_real_source_or_sink_binding",
+    "no_main_project_consumer_invocation",
+    "no_default_entrypoint_cutover",
+)
+PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_OPEN_ITEMS = (
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_not_recorded",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted",
     "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted",
@@ -578,6 +643,9 @@ class ProductionIOImplementationExecutionApprovalGrantEvidenceContract:
     submission_artifact_manifest_submission_evidence_submission_contract: str = (
         PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT
     )
+    submission_artifact_manifest_submission_evidence_submission_receipt_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_CONTRACT
+    )
     implementation_boundary_contract: str = _PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
     adapter_contract: str = PRODUCTION_IO_ADAPTER_CONTRACT
     implementation_plan_contract: str = PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT
@@ -627,6 +695,9 @@ class ProductionIOImplementationExecutionApprovalGrantEvidenceContract:
             "submission_artifact_manifest_submission_evidence_submission_contract": (
                 self.submission_artifact_manifest_submission_evidence_submission_contract
             ),
+            "submission_artifact_manifest_submission_evidence_submission_receipt_contract": (
+                self.submission_artifact_manifest_submission_evidence_submission_receipt_contract
+            ),
             "implementation_boundary_contract": self.implementation_boundary_contract,
             "adapter_contract": self.adapter_contract,
             "implementation_plan_contract": self.implementation_plan_contract,
@@ -670,6 +741,9 @@ class ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifact
     )
     submission_artifact_manifest_submission_evidence_submission_contract: str = (
         PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT
+    )
+    submission_artifact_manifest_submission_evidence_submission_receipt_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_CONTRACT
     )
     execution_approval_contract: str = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
     grant_discussion_contract: str = _PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT
@@ -725,6 +799,9 @@ class ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifact
             "submission_artifact_manifest_submission_evidence_submission_contract": (
                 self.submission_artifact_manifest_submission_evidence_submission_contract
             ),
+            "submission_artifact_manifest_submission_evidence_submission_receipt_contract": (
+                self.submission_artifact_manifest_submission_evidence_submission_receipt_contract
+            ),
             "execution_approval_contract": self.execution_approval_contract,
             "grant_discussion_contract": self.grant_discussion_contract,
             "implementation_boundary_contract": self.implementation_boundary_contract,
@@ -774,6 +851,9 @@ class ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifact
     submission_evidence_submission_contract: str = (
         PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT
     )
+    submission_evidence_submission_receipt_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_CONTRACT
+    )
     grant_evidence_contract: str = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_CONTRACT
     execution_approval_contract: str = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
     grant_discussion_contract: str = _PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT
@@ -819,6 +899,9 @@ class ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifact
             "depends_on_contract": self.depends_on_contract,
             "submission_artifact_manifest_contract": self.submission_artifact_manifest_contract,
             "submission_evidence_submission_contract": self.submission_evidence_submission_contract,
+            "submission_evidence_submission_receipt_contract": (
+                self.submission_evidence_submission_receipt_contract
+            ),
             "grant_evidence_contract": self.grant_evidence_contract,
             "execution_approval_contract": self.execution_approval_contract,
             "grant_discussion_contract": self.grant_discussion_contract,
@@ -868,6 +951,9 @@ class ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifact
     submission_artifact_manifest_contract: str = (
         PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_CONTRACT
     )
+    submission_receipt_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_CONTRACT
+    )
     grant_evidence_contract: str = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_CONTRACT
     execution_approval_contract: str = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
     grant_discussion_contract: str = _PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT
@@ -914,6 +1000,7 @@ class ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifact
             "depends_on_contract": self.depends_on_contract,
             "submission_evidence_contract": self.submission_evidence_contract,
             "submission_artifact_manifest_contract": self.submission_artifact_manifest_contract,
+            "submission_receipt_contract": self.submission_receipt_contract,
             "grant_evidence_contract": self.grant_evidence_contract,
             "execution_approval_contract": self.execution_approval_contract,
             "grant_discussion_contract": self.grant_discussion_contract,
@@ -921,6 +1008,110 @@ class ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifact
             "adapter_contract": self.adapter_contract,
             "implementation_plan_contract": self.implementation_plan_contract,
             "runtime_surface": self.runtime_surface,
+            "submission_evidence_submission_status": self.submission_evidence_submission_status,
+            "submission_evidence_status": self.submission_evidence_status,
+            "manifest_status": self.manifest_status,
+            "evidence_status": self.evidence_status,
+            "approval_status": self.approval_status,
+            "execution_status": self.execution_status,
+            "implementation_status": self.implementation_status,
+            "callable_entrypoint": self.callable_entrypoint,
+            "invocation_policy": self.invocation_policy,
+            "rollout_gate": self.rollout_gate,
+            "required_artifacts": list(self.required_artifacts),
+            "acceptance_checks": list(self.acceptance_checks),
+            "blocked_actions": list(self.blocked_actions),
+            "non_goals": list(self.non_goals),
+            "open_items": list(self.open_items),
+            "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
+            "blocked_callers": list(self.blocked_callers),
+            "next_required_decision": self.next_required_decision,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionReceiptContract:
+    """Descriptor for receipt evidence after submission-evidence submission, without recording it."""
+
+    surface: str = (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt"
+    )
+    contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_CONTRACT
+    )
+    maturity: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_MATURITY
+    )
+    depends_on_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT
+    )
+    submission_evidence_submission_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT
+    )
+    submission_evidence_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_CONTRACT
+    )
+    submission_artifact_manifest_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_CONTRACT
+    )
+    grant_evidence_contract: str = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_CONTRACT
+    execution_approval_contract: str = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
+    grant_discussion_contract: str = _PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT
+    implementation_boundary_contract: str = _PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
+    adapter_contract: str = PRODUCTION_IO_ADAPTER_CONTRACT
+    implementation_plan_contract: str = PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT
+    runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
+    submission_receipt_status: str = "not_recorded"
+    submission_evidence_submission_status: str = "not_submitted"
+    submission_evidence_status: str = "not_submitted"
+    manifest_status: str = "not_submitted"
+    evidence_status: str = "not_submitted"
+    approval_status: str = "not_approved"
+    execution_status: str = "not_started"
+    implementation_status: str = "not_executed"
+    callable_entrypoint: str = "not_open"
+    invocation_policy: str = "artifact_manifest_submission_evidence_submission_receipt_descriptor_only_no_recording"
+    rollout_gate: str = "not_ready"
+    required_artifacts: tuple[str, ...] = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_REQUIRED_ARTIFACTS
+    )
+    acceptance_checks: tuple[str, ...] = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_ACCEPTANCE_CHECKS
+    )
+    blocked_actions: tuple[str, ...] = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_BLOCKED_ACTIONS
+    )
+    non_goals: tuple[str, ...] = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_NON_GOALS
+    )
+    open_items: tuple[str, ...] = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_OPEN_ITEMS
+    )
+    pre_rollout_allowed_consumers: tuple[str, ...] = _PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
+    blocked_callers: tuple[str, ...] = _PRODUCTION_RUNTIME_BLOCKED_CALLERS
+    next_required_decision: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_NEXT_DECISION
+    )
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "contract": self.contract,
+            "maturity": self.maturity,
+            "depends_on_contract": self.depends_on_contract,
+            "submission_evidence_submission_contract": (
+                self.submission_evidence_submission_contract
+            ),
+            "submission_evidence_contract": self.submission_evidence_contract,
+            "submission_artifact_manifest_contract": self.submission_artifact_manifest_contract,
+            "grant_evidence_contract": self.grant_evidence_contract,
+            "execution_approval_contract": self.execution_approval_contract,
+            "grant_discussion_contract": self.grant_discussion_contract,
+            "implementation_boundary_contract": self.implementation_boundary_contract,
+            "adapter_contract": self.adapter_contract,
+            "implementation_plan_contract": self.implementation_plan_contract,
+            "runtime_surface": self.runtime_surface,
+            "submission_receipt_status": self.submission_receipt_status,
             "submission_evidence_submission_status": self.submission_evidence_submission_status,
             "submission_evidence_status": self.submission_evidence_status,
             "manifest_status": self.manifest_status,
@@ -979,6 +1170,13 @@ def describe_production_io_implementation_execution_approval_grant_evidence_subm
     )
 
 
+def describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract(
+) -> ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionReceiptContract:
+    return (
+        ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionReceiptContract()
+    )
+
+
 __all__ = [
     "PRODUCTION_IO_ADAPTER_CONTRACT",
     "PRODUCTION_IO_ADAPTER_DETERMINISM_REQUIREMENTS",
@@ -1020,6 +1218,14 @@ __all__ = [
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_NEXT_DECISION",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_NON_GOALS",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_OPEN_ITEMS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_ACCEPTANCE_CHECKS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_BLOCKED_ACTIONS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_CONTRACT",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_MATURITY",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_NEXT_DECISION",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_NON_GOALS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_OPEN_ITEMS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_RECEIPT_REQUIRED_ARTIFACTS",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_MATURITY",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS",
@@ -1039,6 +1245,7 @@ __all__ = [
     "ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract",
     "ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract",
     "ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract",
+    "ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionReceiptContract",
     "ProductionIOImplementationPlanContract",
     "describe_production_io_adapter_contract",
     "describe_production_io_implementation_execution_approval_contract",
@@ -1046,5 +1253,6 @@ __all__ = [
     "describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract",
     "describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract",
     "describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract",
+    "describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract",
     "describe_production_io_implementation_plan_contract",
 ]

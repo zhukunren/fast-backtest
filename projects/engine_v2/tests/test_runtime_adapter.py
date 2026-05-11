@@ -441,6 +441,10 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         == "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
     )
     assert (
+        contract.production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract
+        == "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract"
+    )
+    assert (
         contract.production_request_builder_draft_contract
         == "production_request_builder_draft_contract"
     )
@@ -484,6 +488,7 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract",
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract",
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract",
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract",
         "production_request_builder_draft_contract",
         "production_calendar_corporate_action_adapter_contract",
         "production_calendar_corporate_action_implementation_plan_contract",
@@ -508,6 +513,10 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     )
     assert (
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted"
+        in contract.open_implementation_items
+    )
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_not_recorded"
         in contract.open_implementation_items
     )
     assert (

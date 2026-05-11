@@ -18,6 +18,7 @@ from engine_v2.adapters.production_contracts import (
     ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract,
     ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract,
     ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionReceiptContract,
     ProductionIOImplementationPlanContract,
     ProductionRolloutObservabilityContract,
     ProductionRolloutObservabilityImplementationExecutionApprovalContract,
@@ -38,6 +39,7 @@ from engine_v2.adapters.production_contracts import (
     describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract,
     describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract,
     describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract,
     describe_production_io_implementation_plan_contract,
     describe_production_rollout_observability_contract,
     describe_production_rollout_observability_implementation_execution_approval_contract,
@@ -69,6 +71,9 @@ class ProductionGateContracts:
     )
     io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission: (
         ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract
+    )
+    io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt: (
+        ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionReceiptContract
     )
     calendar_corporate_action_adapter: ProductionCalendarCorporateActionAdapterContract
     calendar_corporate_action_implementation_plan: ProductionCalendarCorporateActionImplementationPlanContract
@@ -167,6 +172,9 @@ def build_production_gate_contracts() -> ProductionGateContracts:
         io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission=(
             describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract()
         ),
+        io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt=(
+            describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract()
+        ),
         calendar_corporate_action_adapter=describe_production_calendar_corporate_action_adapter_contract(),
         calendar_corporate_action_implementation_plan=(
             describe_production_calendar_corporate_action_implementation_plan_contract()
@@ -232,6 +240,14 @@ def build_adapter_boundary_production_evidence(
         contracts
         .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission
     )
+    io_submission_receipt = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt
+    )
+    io_submission_receipt = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt
+    )
     calendar_adapter = contracts.calendar_corporate_action_adapter
     calendar_plan = contracts.calendar_corporate_action_implementation_plan
     calendar_approval = contracts.calendar_corporate_action_implementation_execution_approval
@@ -294,6 +310,15 @@ def build_adapter_boundary_production_evidence(
         ),
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_status": (
             io_submission_evidence_submission.submission_evidence_submission_status
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract": (
+            io_submission_receipt.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_maturity": (
+            io_submission_receipt.maturity
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_status": (
+            io_submission_receipt.submission_receipt_status
         ),
         "production_calendar_corporate_action_adapter_contract": calendar_adapter.contract,
         "production_calendar_corporate_action_adapter_maturity": calendar_adapter.maturity,
@@ -371,6 +396,10 @@ def build_runtime_adapter_production_evidence(
         contracts
         .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission
     )
+    io_submission_receipt = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt
+    )
     calendar_adapter = contracts.calendar_corporate_action_adapter
     calendar_plan = contracts.calendar_corporate_action_implementation_plan
     calendar_approval = contracts.calendar_corporate_action_implementation_execution_approval
@@ -402,6 +431,9 @@ def build_runtime_adapter_production_evidence(
         ),
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract": (
             io_submission_evidence_submission.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract": (
+            io_submission_receipt.contract
         ),
         "production_request_builder_draft_contract": (
             runtime_implementation.production_request_builder_draft_contract
@@ -451,6 +483,10 @@ def build_production_runtime_surfaces_closed_evidence(
     io_submission_evidence_submission = (
         contracts
         .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission
+    )
+    io_submission_receipt = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt
     )
     calendar_adapter = contracts.calendar_corporate_action_adapter
     calendar_plan = contracts.calendar_corporate_action_implementation_plan
@@ -564,6 +600,26 @@ def build_production_runtime_surfaces_closed_evidence(
         ),
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_next_required_decision": (
             io_submission_evidence_submission.next_required_decision
+        ),
+        **_build_prefixed_descriptor_evidence(
+            prefix=(
+                "production_io_implementation_execution_approval_grant_evidence_"
+                "submission_artifact_manifest_submission_evidence_submission_receipt"
+            ),
+            descriptor=io_submission_receipt,
+            scalar_fields={
+                "contract": "contract",
+                "maturity": "maturity",
+                "status": "submission_receipt_status",
+            },
+            sequence_fields={
+                "required_artifacts": "required_artifacts",
+                "acceptance_checks": "acceptance_checks",
+                "blocked_actions": "blocked_actions",
+            },
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_next_required_decision": (
+            io_submission_receipt.next_required_decision
         ),
         "production_calendar_corporate_action_adapter_contract": calendar_adapter.contract,
         "production_calendar_corporate_action_adapter_maturity": calendar_adapter.maturity,
@@ -751,6 +807,21 @@ def build_production_rollout_readiness_items(
             descriptor=(
                 contracts
                 .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission
+            ),
+        ),
+        _build_descriptor_gate_check_item(
+            item_id=(
+                "production_io_implementation_execution_approval_grant_evidence_"
+                "submission_artifact_manifest_submission_evidence_submission_receipt_contract_frozen"
+            ),
+            summary=(
+                "Production IO approval grant evidence submission artifact manifest submission evidence "
+                "submission receipt is frozen as a descriptor only; no receipt is recorded and all "
+                "production execution surfaces stay closed."
+            ),
+            descriptor=(
+                contracts
+                .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt
             ),
         ),
         _build_descriptor_gate_check_item(

@@ -35,7 +35,7 @@ def test_production_rollout_readiness_items_include_submission_evidence_submissi
     )
 
     item_ids = [item["item_id"] for item in items]
-    assert item_ids[:11] == [
+    assert item_ids[:12] == [
         "production_runtime_surface_contract_frozen",
         "production_runtime_implementation_boundary_frozen",
         "production_runtime_consumer_ownership_frozen",
@@ -46,6 +46,7 @@ def test_production_rollout_readiness_items_include_submission_evidence_submissi
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract_frozen",
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract_frozen",
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract_frozen",
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract_frozen",
         "production_calendar_corporate_action_adapter_contract_frozen",
     ]
     assert item_ids[-1] == "production_runtime_surfaces_closed"
@@ -122,6 +123,31 @@ def test_production_rollout_readiness_items_include_submission_evidence_submissi
     )
     assert submission_evidence_submission["next_required_decision"] == NEXT_DECISION
 
+    submission_receipt_item = _item_by_id(
+        items,
+        (
+            "production_io_implementation_execution_approval_grant_evidence_"
+            "submission_artifact_manifest_submission_evidence_submission_receipt_contract_frozen"
+        ),
+    )
+    submission_receipt = submission_receipt_item["evidence"]
+
+    assert submission_receipt_item["status"] == "ready"
+    assert submission_receipt["contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract"
+    )
+    assert submission_receipt["submission_receipt_status"] == "not_recorded"
+    assert submission_receipt["submission_evidence_submission_status"] == "not_submitted"
+    assert submission_receipt["approval_status"] == "not_approved"
+    assert "submission_receipt_payload_snapshot" in submission_receipt["required_artifacts"]
+    assert "receipt_payload_references_submission_evidence_submission_contract" in (
+        submission_receipt["acceptance_checks"]
+    )
+    assert "do_not_record_submission_receipt" in submission_receipt["blocked_actions"]
+    assert submission_receipt["next_required_decision"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_review"
+    )
+
 
 def test_adapter_boundary_production_evidence_exposes_submission_artifact_manifest_next_surface() -> None:
     contracts = build_production_gate_contracts()
@@ -162,6 +188,14 @@ def test_adapter_boundary_production_evidence_exposes_submission_artifact_manife
     assert boundary_evidence[
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_status"
     ] == "not_submitted"
+    assert boundary_evidence[
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract"
+    ] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract"
+    )
+    assert boundary_evidence[
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_status"
+    ] == "not_recorded"
 
     runtime_evidence = build_runtime_adapter_production_evidence(contracts)
     assert runtime_evidence["production_io_evidence_draft_contract"] == (
@@ -185,6 +219,11 @@ def test_adapter_boundary_production_evidence_exposes_submission_artifact_manife
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
     ] == (
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert runtime_evidence[
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract"
+    ] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract"
     )
     assert runtime_evidence["production_request_builder_draft_contract"] == (
         "production_request_builder_draft_contract"
@@ -260,6 +299,25 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
     assert evidence[
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_next_required_decision"
     ] == NEXT_DECISION
+    assert evidence[
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract"
+    ] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_contract"
+    )
+    assert evidence[
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_status"
+    ] == "not_recorded"
+    assert "submission_receipt_hash_integrity_report" in evidence[
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_required_artifacts"
+    ]
+    assert "do_not_record_submission_receipt" in evidence[
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_blocked_actions"
+    ]
+    assert evidence[
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_next_required_decision"
+    ] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_review"
+    )
     assert evidence["production_request_builder_draft_contract"] == (
         "production_request_builder_draft_contract"
     )
@@ -280,6 +338,10 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
         evidence["production_runtime_frozen_child_contracts"]
     )
     assert evidence["production_execution_approval_grant_discussion_next_required_decision"] == NEXT_DECISION
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_not_recorded"
+        in evidence["remaining_blockers"]
+    )
     assert (
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted"
         in evidence["remaining_blockers"]
