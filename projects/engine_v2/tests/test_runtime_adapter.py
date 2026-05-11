@@ -56,10 +56,12 @@ from engine_v2.adapters import (
 )
 from engine_v2.adapters.production_contracts import (
     describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract as describe_production_io_submission_evidence_submission_contract_from_split,
-    describe_production_runtime_surface_contract as describe_production_runtime_surface_contract_from_split,
 )
 from engine_v2.adapters.production_io_contracts import (
     describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract as describe_production_io_submission_evidence_submission_contract_from_io_split,
+)
+from engine_v2.adapters.production_runtime_contracts import (
+    describe_production_runtime_surface_contract as describe_production_runtime_surface_contract_from_runtime_split,
 )
 from engine_v2.adapters.runtime import (
     describe_production_runtime_surface_contract as describe_production_runtime_surface_contract_from_runtime,
@@ -85,6 +87,7 @@ PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NE
     [
         "engine_v2.adapters.production_boundary_contracts",
         "engine_v2.adapters.production_io_contracts",
+        "engine_v2.adapters.production_runtime_contracts",
         "engine_v2.adapters.production_contracts",
         "engine_v2.adapters.runtime",
         "engine_v2.adapters",
@@ -130,6 +133,26 @@ def test_production_boundary_describe_reexports_match_split_manifests() -> None:
         if name.startswith("describe_production_calendar_")
         or name.startswith("describe_production_broker_")
         or name.startswith("describe_production_rollout_")
+    ]
+
+    for name in describe_names:
+        split_manifest = getattr(split_module, name)().to_manifest()
+        for module in reexport_modules:
+            assert getattr(module, name)().to_manifest() == split_manifest
+
+
+def test_production_runtime_describe_reexports_match_split_manifests() -> None:
+    split_module = importlib.import_module("engine_v2.adapters.production_runtime_contracts")
+    reexport_modules = [
+        importlib.import_module("engine_v2.adapters.production_contracts"),
+        importlib.import_module("engine_v2.adapters.runtime"),
+        importlib.import_module("engine_v2.adapters"),
+    ]
+    describe_names = [
+        name
+        for name in split_module.__all__
+        if name.startswith("describe_production_runtime_")
+        or name.startswith("describe_production_execution_")
     ]
 
     for name in describe_names:
@@ -235,7 +258,7 @@ def test_runtime_adapter_runs_non_fixed_engine_request() -> None:
 
 
 def test_production_descriptor_split_preserves_runtime_reexport() -> None:
-    split_contract = describe_production_runtime_surface_contract_from_split()
+    split_contract = describe_production_runtime_surface_contract_from_runtime_split()
     runtime_reexport_contract = describe_production_runtime_surface_contract_from_runtime()
 
     assert split_contract.to_manifest() == runtime_reexport_contract.to_manifest()
