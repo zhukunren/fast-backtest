@@ -280,6 +280,15 @@ class ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraft:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class _ArtifactValidationResult:
+    artifacts: tuple[Mapping[str, Any], ...]
+    missing_required_artifacts: tuple[str, ...]
+    incomplete_artifact_ids: tuple[str, ...]
+    duplicate_artifact_ids: tuple[str, ...]
+    evidence: Mapping[str, Any]
+
+
 def _missing_sections(payload: ProductionIOEvidenceDraftInput) -> tuple[str, ...]:
     missing = []
     if not payload.source_contract_inventory:
@@ -369,6 +378,31 @@ def _artifact_manifest_evidence(
     return evidence
 
 
+def _validate_artifact_manifest(
+    *,
+    artifacts: Sequence[Mapping[str, Any]],
+    metadata: Mapping[str, Any],
+    required_artifacts: Sequence[str],
+    status_fields: Mapping[str, Any],
+) -> _ArtifactValidationResult:
+    artifact_tuple = tuple(artifacts)
+    return _ArtifactValidationResult(
+        artifacts=artifact_tuple,
+        missing_required_artifacts=_missing_required_artifacts(
+            artifact_tuple,
+            required_artifacts,
+        ),
+        incomplete_artifact_ids=_incomplete_artifact_ids(artifact_tuple),
+        duplicate_artifact_ids=_duplicate_artifact_ids(artifact_tuple),
+        evidence=_artifact_manifest_evidence(
+            artifacts=artifact_tuple,
+            metadata=metadata,
+            required_artifacts=required_artifacts,
+            status_fields=status_fields,
+        ),
+    )
+
+
 def _missing_payload_fields(payload: Mapping[str, Any]) -> tuple[str, ...]:
     missing = [
         field_name
@@ -413,9 +447,8 @@ def build_production_io_artifact_manifest_draft(
 ) -> ProductionIOArtifactManifestDraft:
     """Validate artifact manifest structure without submitting production IO evidence."""
 
-    artifacts = tuple(payload.artifacts)
-    evidence = _artifact_manifest_evidence(
-        artifacts=artifacts,
+    validation = _validate_artifact_manifest(
+        artifacts=payload.artifacts,
         metadata=payload.metadata,
         required_artifacts=PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_ARTIFACTS,
         status_fields={
@@ -428,11 +461,11 @@ def build_production_io_artifact_manifest_draft(
         surface=PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_SURFACE,
         status=PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_STATUS,
         callable_entrypoint="not_open",
-        missing_required_artifacts=_missing_required_artifacts(artifacts),
-        incomplete_artifact_ids=_incomplete_artifact_ids(artifacts),
-        duplicate_artifact_ids=_duplicate_artifact_ids(artifacts),
+        missing_required_artifacts=validation.missing_required_artifacts,
+        incomplete_artifact_ids=validation.incomplete_artifact_ids,
+        duplicate_artifact_ids=validation.duplicate_artifact_ids,
         blocked_actions=PRODUCTION_IO_EVIDENCE_BLOCKED_ACTIONS,
-        evidence=evidence,
+        evidence=validation.evidence,
     )
 
 
@@ -441,9 +474,8 @@ def build_production_io_artifact_manifest_submission_evidence_draft(
 ) -> ProductionIOArtifactManifestSubmissionEvidenceDraft:
     """Validate submission evidence without submitting the artifact manifest."""
 
-    artifacts = tuple(payload.artifacts)
-    evidence = _artifact_manifest_evidence(
-        artifacts=artifacts,
+    validation = _validate_artifact_manifest(
+        artifacts=payload.artifacts,
         metadata=payload.metadata,
         required_artifacts=PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS,
         status_fields={
@@ -459,14 +491,11 @@ def build_production_io_artifact_manifest_submission_evidence_draft(
         status=PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_STATUS,
         callable_entrypoint="not_open",
         artifact_manifest_ready=payload.artifact_manifest_ready,
-        missing_required_artifacts=_missing_required_artifacts(
-            artifacts,
-            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS,
-        ),
-        incomplete_artifact_ids=_incomplete_artifact_ids(artifacts),
-        duplicate_artifact_ids=_duplicate_artifact_ids(artifacts),
+        missing_required_artifacts=validation.missing_required_artifacts,
+        incomplete_artifact_ids=validation.incomplete_artifact_ids,
+        duplicate_artifact_ids=validation.duplicate_artifact_ids,
         blocked_actions=PRODUCTION_IO_EVIDENCE_BLOCKED_ACTIONS,
-        evidence=evidence,
+        evidence=validation.evidence,
     )
 
 
@@ -475,9 +504,8 @@ def build_production_io_artifact_manifest_submission_evidence_submission_draft(
 ) -> ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraft:
     """Validate final submission payload without submitting production IO evidence."""
 
-    artifacts = tuple(payload.artifacts)
-    evidence = _artifact_manifest_evidence(
-        artifacts=artifacts,
+    validation = _validate_artifact_manifest(
+        artifacts=payload.artifacts,
         metadata=payload.metadata,
         required_artifacts=(
             PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS
@@ -495,7 +523,7 @@ def build_production_io_artifact_manifest_submission_evidence_submission_draft(
         "required_payload_fields": list(
             PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_PAYLOAD_FIELDS
         ),
-        **evidence,
+        **validation.evidence,
     }
     return ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraft(
         surface=(
@@ -507,12 +535,9 @@ def build_production_io_artifact_manifest_submission_evidence_submission_draft(
         callable_entrypoint="not_open",
         submission_evidence_ready=payload.submission_evidence_ready,
         missing_payload_fields=_missing_payload_fields(payload.submission_payload),
-        missing_required_artifacts=_missing_required_artifacts(
-            artifacts,
-            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS,
-        ),
-        incomplete_artifact_ids=_incomplete_artifact_ids(artifacts),
-        duplicate_artifact_ids=_duplicate_artifact_ids(artifacts),
+        missing_required_artifacts=validation.missing_required_artifacts,
+        incomplete_artifact_ids=validation.incomplete_artifact_ids,
+        duplicate_artifact_ids=validation.duplicate_artifact_ids,
         blocked_actions=PRODUCTION_IO_EVIDENCE_BLOCKED_ACTIONS,
         evidence=evidence,
     )
