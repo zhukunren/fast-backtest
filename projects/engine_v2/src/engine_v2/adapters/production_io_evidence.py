@@ -48,6 +48,25 @@ PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS = (
     "storage_scope",
     "redaction_status",
 )
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_SURFACE = (
+    "production_io_artifact_manifest_submission_evidence_draft"
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_STATUS = (
+    "blocked_until_artifact_manifest_submission_evidence_submission"
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_ENTRYPOINT = (
+    "engine_v2.adapters.production_io_evidence."
+    "build_production_io_artifact_manifest_submission_evidence_draft"
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS = (
+    "submission_artifact_manifest_draft_snapshot",
+    "artifact_manifest_schema_validation_report",
+    "artifact_hash_integrity_report",
+    "artifact_storage_scope_attestation",
+    "secret_redaction_review_attestation",
+    "rollback_reference_reachability_report",
+    "approval_status_pre_submission_snapshot",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +152,55 @@ class ProductionIOArtifactManifestDraft:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class ProductionIOArtifactManifestSubmissionEvidenceDraftInput:
+    """Input envelope for validating evidence before artifact manifest submission."""
+
+    artifact_manifest_ready: bool
+    artifacts: Sequence[Mapping[str, Any]] = field(default_factory=tuple)
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionIOArtifactManifestSubmissionEvidenceDraft:
+    """Auditable submission-evidence draft; it never submits the artifact manifest."""
+
+    surface: str
+    status: str
+    callable_entrypoint: str
+    artifact_manifest_ready: bool
+    missing_required_artifacts: tuple[str, ...]
+    incomplete_artifact_ids: tuple[str, ...]
+    duplicate_artifact_ids: tuple[str, ...]
+    blocked_actions: tuple[str, ...]
+    evidence: Mapping[str, Any]
+
+    @property
+    def is_ready_for_submission_evidence_submission(self) -> bool:
+        return (
+            self.artifact_manifest_ready
+            and not self.missing_required_artifacts
+            and not self.incomplete_artifact_ids
+            and not self.duplicate_artifact_ids
+        )
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "status": self.status,
+            "callable_entrypoint": self.callable_entrypoint,
+            "artifact_manifest_ready": self.artifact_manifest_ready,
+            "missing_required_artifacts": list(self.missing_required_artifacts),
+            "incomplete_artifact_ids": list(self.incomplete_artifact_ids),
+            "duplicate_artifact_ids": list(self.duplicate_artifact_ids),
+            "blocked_actions": list(self.blocked_actions),
+            "evidence": dict(self.evidence),
+            "is_ready_for_submission_evidence_submission": (
+                self.is_ready_for_submission_evidence_submission
+            ),
+        }
+
+
 def _missing_sections(payload: ProductionIOEvidenceDraftInput) -> tuple[str, ...]:
     missing = []
     if not payload.source_contract_inventory:
@@ -159,11 +227,12 @@ def _artifact_id(artifact: Mapping[str, Any], index: int) -> str:
 
 def _incomplete_artifact_ids(
     artifacts: Sequence[Mapping[str, Any]],
+    required_fields: Sequence[str] = PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS,
 ) -> tuple[str, ...]:
     incomplete = [
         _artifact_id(artifact, index)
         for index, artifact in enumerate(artifacts)
-        if any(not artifact.get(field_name) for field_name in PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS)
+        if any(not artifact.get(field_name) for field_name in required_fields)
     ]
     return tuple(sorted(incomplete, key=str.casefold))
 
@@ -181,11 +250,12 @@ def _duplicate_artifact_ids(artifacts: Sequence[Mapping[str, Any]]) -> tuple[str
 
 def _missing_required_artifacts(
     artifacts: Sequence[Mapping[str, Any]],
+    required_artifacts: Sequence[str] = PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_ARTIFACTS,
 ) -> tuple[str, ...]:
     present_types = {str(artifact.get("artifact_type")) for artifact in artifacts}
     missing = [
         artifact_type
-        for artifact_type in PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_ARTIFACTS
+        for artifact_type in required_artifacts
         if artifact_type not in present_types
     ]
     return tuple(missing)
@@ -253,12 +323,56 @@ def build_production_io_artifact_manifest_draft(
     )
 
 
+def build_production_io_artifact_manifest_submission_evidence_draft(
+    payload: ProductionIOArtifactManifestSubmissionEvidenceDraftInput,
+) -> ProductionIOArtifactManifestSubmissionEvidenceDraft:
+    """Validate submission evidence without submitting the artifact manifest."""
+
+    artifacts = tuple(payload.artifacts)
+    artifact_types = sorted(
+        (str(artifact.get("artifact_type", "")) for artifact in artifacts),
+        key=str.casefold,
+    )
+    evidence = {
+        "required_artifacts": list(
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS
+        ),
+        "required_fields": list(PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS),
+        "artifact_count": len(artifacts),
+        "artifact_types": artifact_types,
+        "metadata_keys": sorted((str(key) for key in payload.metadata), key=str.casefold),
+        "artifact_manifest_ready": payload.artifact_manifest_ready,
+        "submission_evidence_status": "not_submitted",
+        "manifest_status": "not_submitted",
+        "evidence_status": "not_submitted",
+        "approval_status": "not_approved",
+    }
+    return ProductionIOArtifactManifestSubmissionEvidenceDraft(
+        surface=PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_SURFACE,
+        status=PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_STATUS,
+        callable_entrypoint="not_open",
+        artifact_manifest_ready=payload.artifact_manifest_ready,
+        missing_required_artifacts=_missing_required_artifacts(
+            artifacts,
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS,
+        ),
+        incomplete_artifact_ids=_incomplete_artifact_ids(artifacts),
+        duplicate_artifact_ids=_duplicate_artifact_ids(artifacts),
+        blocked_actions=PRODUCTION_IO_EVIDENCE_BLOCKED_ACTIONS,
+        evidence=evidence,
+    )
+
+
 __all__ = [
     "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_ENTRYPOINT",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_STATUS",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_SURFACE",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_ARTIFACTS",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_ENTRYPOINT",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_STATUS",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_SURFACE",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS",
     "PRODUCTION_IO_EVIDENCE_BLOCKED_ACTIONS",
     "PRODUCTION_IO_EVIDENCE_DRAFT_ENTRYPOINT",
     "PRODUCTION_IO_EVIDENCE_DRAFT_STATUS",
@@ -266,8 +380,11 @@ __all__ = [
     "PRODUCTION_IO_EVIDENCE_REQUIRED_SECTIONS",
     "ProductionIOArtifactManifestDraft",
     "ProductionIOArtifactManifestDraftInput",
+    "ProductionIOArtifactManifestSubmissionEvidenceDraft",
+    "ProductionIOArtifactManifestSubmissionEvidenceDraftInput",
     "ProductionIOEvidenceDraft",
     "ProductionIOEvidenceDraftInput",
     "build_production_io_artifact_manifest_draft",
+    "build_production_io_artifact_manifest_submission_evidence_draft",
     "build_production_io_evidence_draft",
 ]

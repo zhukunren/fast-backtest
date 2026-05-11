@@ -10,6 +10,10 @@ from engine_v2.adapters import (
     PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_SURFACE,
     PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_ARTIFACTS,
     PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS,
+    PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_ENTRYPOINT,
+    PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_STATUS,
+    PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_SURFACE,
+    PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS,
     PRODUCTION_IO_EVIDENCE_BLOCKED_ACTIONS,
     PRODUCTION_IO_EVIDENCE_DRAFT_ENTRYPOINT,
     PRODUCTION_IO_EVIDENCE_DRAFT_STATUS,
@@ -17,9 +21,12 @@ from engine_v2.adapters import (
     PRODUCTION_IO_EVIDENCE_REQUIRED_SECTIONS,
     ProductionIOArtifactManifestDraft,
     ProductionIOArtifactManifestDraftInput,
+    ProductionIOArtifactManifestSubmissionEvidenceDraft,
+    ProductionIOArtifactManifestSubmissionEvidenceDraftInput,
     ProductionIOEvidenceDraft,
     ProductionIOEvidenceDraftInput,
     build_production_io_artifact_manifest_draft,
+    build_production_io_artifact_manifest_submission_evidence_draft,
     build_production_io_evidence_draft,
 )
 
@@ -61,6 +68,13 @@ def _artifact(artifact_type: str, artifact_id: str | None = None) -> dict[str, s
 
 def _complete_artifacts() -> tuple[dict[str, str], ...]:
     return tuple(_artifact(artifact_type) for artifact_type in PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_ARTIFACTS)
+
+
+def _complete_submission_evidence_artifacts() -> tuple[dict[str, str], ...]:
+    return tuple(
+        _artifact(artifact_type)
+        for artifact_type in PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS
+    )
 
 
 def test_production_io_evidence_draft_blocks_binding_even_when_sections_complete() -> None:
@@ -148,6 +162,77 @@ def test_production_io_artifact_manifest_draft_reports_missing_incomplete_and_du
     )
 
 
+def test_production_io_artifact_manifest_submission_evidence_draft_blocks_submission_when_ready() -> None:
+    draft = build_production_io_artifact_manifest_submission_evidence_draft(
+        ProductionIOArtifactManifestSubmissionEvidenceDraftInput(
+            artifact_manifest_ready=True,
+            artifacts=_complete_submission_evidence_artifacts(),
+            metadata={"z_source": "fixture", "A_owner": "test"},
+        )
+    )
+
+    assert isinstance(draft, ProductionIOArtifactManifestSubmissionEvidenceDraft)
+    assert draft.surface == PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_SURFACE
+    assert draft.status == PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_STATUS
+    assert draft.callable_entrypoint == "not_open"
+    assert draft.artifact_manifest_ready is True
+    assert draft.missing_required_artifacts == ()
+    assert draft.incomplete_artifact_ids == ()
+    assert draft.duplicate_artifact_ids == ()
+    assert draft.is_ready_for_submission_evidence_submission is True
+    assert "do_not_bind_real_production_sources_or_sinks" in draft.blocked_actions
+
+    manifest = draft.to_manifest()
+    assert manifest["evidence"]["artifact_count"] == len(
+        PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS
+    )
+    assert manifest["evidence"]["metadata_keys"] == ["A_owner", "z_source"]
+    assert manifest["evidence"]["artifact_manifest_ready"] is True
+    assert manifest["evidence"]["submission_evidence_status"] == "not_submitted"
+    assert manifest["evidence"]["manifest_status"] == "not_submitted"
+    assert manifest["evidence"]["approval_status"] == "not_approved"
+
+
+def test_production_io_artifact_manifest_submission_evidence_draft_requires_manifest_ready() -> None:
+    draft = build_production_io_artifact_manifest_submission_evidence_draft(
+        ProductionIOArtifactManifestSubmissionEvidenceDraftInput(
+            artifact_manifest_ready=False,
+            artifacts=_complete_submission_evidence_artifacts(),
+        )
+    )
+
+    assert draft.missing_required_artifacts == ()
+    assert draft.artifact_manifest_ready is False
+    assert draft.is_ready_for_submission_evidence_submission is False
+    assert draft.to_manifest()["artifact_manifest_ready"] is False
+
+
+def test_production_io_artifact_manifest_submission_evidence_draft_reports_artifact_defects() -> None:
+    incomplete = _artifact("artifact_manifest_schema_validation_report")
+    incomplete.pop("storage_scope")
+    draft = build_production_io_artifact_manifest_submission_evidence_draft(
+        ProductionIOArtifactManifestSubmissionEvidenceDraftInput(
+            artifact_manifest_ready=True,
+            artifacts=(
+                _artifact("submission_artifact_manifest_draft_snapshot", artifact_id="dup"),
+                _artifact("submission_artifact_manifest_draft_snapshot", artifact_id="dup"),
+                incomplete,
+            ),
+        )
+    )
+
+    assert draft.missing_required_artifacts == (
+        "artifact_hash_integrity_report",
+        "artifact_storage_scope_attestation",
+        "secret_redaction_review_attestation",
+        "rollback_reference_reachability_report",
+        "approval_status_pre_submission_snapshot",
+    )
+    assert draft.incomplete_artifact_ids == ("artifact_manifest_schema_validation_report",)
+    assert draft.duplicate_artifact_ids == ("dup",)
+    assert draft.is_ready_for_submission_evidence_submission is False
+
+
 def test_production_io_evidence_public_exports_resolve() -> None:
     assert PRODUCTION_IO_EVIDENCE_DRAFT_ENTRYPOINT == (
         "engine_v2.adapters.production_io_evidence.build_production_io_evidence_draft"
@@ -162,12 +247,25 @@ def test_production_io_evidence_public_exports_resolve() -> None:
     artifact_module = importlib.import_module(artifact_module_name)
 
     assert getattr(artifact_module, artifact_attribute_name) is build_production_io_artifact_manifest_draft
+    submission_module_name, _, submission_attribute_name = (
+        PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_ENTRYPOINT.rpartition(".")
+    )
+    submission_module = importlib.import_module(submission_module_name)
+
+    assert (
+        getattr(submission_module, submission_attribute_name)
+        is build_production_io_artifact_manifest_submission_evidence_draft
+    )
     assert module.__all__ == [
         "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_ENTRYPOINT",
         "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_STATUS",
         "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_SURFACE",
         "PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_ARTIFACTS",
         "PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS",
+        "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_ENTRYPOINT",
+        "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_STATUS",
+        "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_SURFACE",
+        "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS",
         "PRODUCTION_IO_EVIDENCE_BLOCKED_ACTIONS",
         "PRODUCTION_IO_EVIDENCE_DRAFT_ENTRYPOINT",
         "PRODUCTION_IO_EVIDENCE_DRAFT_STATUS",
@@ -175,8 +273,11 @@ def test_production_io_evidence_public_exports_resolve() -> None:
         "PRODUCTION_IO_EVIDENCE_REQUIRED_SECTIONS",
         "ProductionIOArtifactManifestDraft",
         "ProductionIOArtifactManifestDraftInput",
+        "ProductionIOArtifactManifestSubmissionEvidenceDraft",
+        "ProductionIOArtifactManifestSubmissionEvidenceDraftInput",
         "ProductionIOEvidenceDraft",
         "ProductionIOEvidenceDraftInput",
         "build_production_io_artifact_manifest_draft",
+        "build_production_io_artifact_manifest_submission_evidence_draft",
         "build_production_io_evidence_draft",
     ]
