@@ -67,6 +67,34 @@ PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS = (
     "rollback_reference_reachability_report",
     "approval_status_pre_submission_snapshot",
 )
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_DRAFT_SURFACE = (
+    "production_io_artifact_manifest_submission_evidence_submission_draft"
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_DRAFT_STATUS = (
+    "blocked_until_submission_evidence_submission_receipt"
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_DRAFT_ENTRYPOINT = (
+    "engine_v2.adapters.production_io_evidence."
+    "build_production_io_artifact_manifest_submission_evidence_submission_draft"
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS = (
+    "submission_evidence_payload_snapshot",
+    "submission_evidence_schema_validation_report",
+    "submission_evidence_payload_hash_integrity_report",
+    "submission_channel_scope_attestation",
+    "submission_authorization_owner_acknowledgement",
+    "submission_secret_redaction_attestation",
+    "approval_status_pre_submission_snapshot",
+)
+PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_PAYLOAD_FIELDS = (
+    "submission_id",
+    "submission_evidence_contract",
+    "artifact_manifest_contract",
+    "payload_hash",
+    "created_at_utc",
+    "submission_channel",
+    "authorization_owner",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +229,57 @@ class ProductionIOArtifactManifestSubmissionEvidenceDraft:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraftInput:
+    """Input envelope for validating the submission-evidence submission payload."""
+
+    submission_evidence_ready: bool
+    submission_payload: Mapping[str, Any] = field(default_factory=dict)
+    artifacts: Sequence[Mapping[str, Any]] = field(default_factory=tuple)
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraft:
+    """Auditable final submission draft; it never submits production IO evidence."""
+
+    surface: str
+    status: str
+    callable_entrypoint: str
+    submission_evidence_ready: bool
+    missing_payload_fields: tuple[str, ...]
+    missing_required_artifacts: tuple[str, ...]
+    incomplete_artifact_ids: tuple[str, ...]
+    duplicate_artifact_ids: tuple[str, ...]
+    blocked_actions: tuple[str, ...]
+    evidence: Mapping[str, Any]
+
+    @property
+    def is_ready_for_submission_receipt(self) -> bool:
+        return (
+            self.submission_evidence_ready
+            and not self.missing_payload_fields
+            and not self.missing_required_artifacts
+            and not self.incomplete_artifact_ids
+            and not self.duplicate_artifact_ids
+        )
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "status": self.status,
+            "callable_entrypoint": self.callable_entrypoint,
+            "submission_evidence_ready": self.submission_evidence_ready,
+            "missing_payload_fields": list(self.missing_payload_fields),
+            "missing_required_artifacts": list(self.missing_required_artifacts),
+            "incomplete_artifact_ids": list(self.incomplete_artifact_ids),
+            "duplicate_artifact_ids": list(self.duplicate_artifact_ids),
+            "blocked_actions": list(self.blocked_actions),
+            "evidence": dict(self.evidence),
+            "is_ready_for_submission_receipt": self.is_ready_for_submission_receipt,
+        }
+
+
 def _missing_sections(payload: ProductionIOEvidenceDraftInput) -> tuple[str, ...]:
     missing = []
     if not payload.source_contract_inventory:
@@ -257,6 +336,15 @@ def _missing_required_artifacts(
         artifact_type
         for artifact_type in required_artifacts
         if artifact_type not in present_types
+    ]
+    return tuple(missing)
+
+
+def _missing_payload_fields(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    missing = [
+        field_name
+        for field_name in PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_PAYLOAD_FIELDS
+        if not payload.get(field_name)
     ]
     return tuple(missing)
 
@@ -363,6 +451,55 @@ def build_production_io_artifact_manifest_submission_evidence_draft(
     )
 
 
+def build_production_io_artifact_manifest_submission_evidence_submission_draft(
+    payload: ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraftInput,
+) -> ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraft:
+    """Validate final submission payload without submitting production IO evidence."""
+
+    artifacts = tuple(payload.artifacts)
+    artifact_types = sorted(
+        (str(artifact.get("artifact_type", "")) for artifact in artifacts),
+        key=str.casefold,
+    )
+    evidence = {
+        "required_payload_fields": list(
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_PAYLOAD_FIELDS
+        ),
+        "required_artifacts": list(
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS
+        ),
+        "required_fields": list(PRODUCTION_IO_ARTIFACT_MANIFEST_REQUIRED_FIELDS),
+        "artifact_count": len(artifacts),
+        "artifact_types": artifact_types,
+        "metadata_keys": sorted((str(key) for key in payload.metadata), key=str.casefold),
+        "submission_evidence_ready": payload.submission_evidence_ready,
+        "submission_evidence_submission_status": "not_submitted",
+        "submission_evidence_status": "not_submitted",
+        "manifest_status": "not_submitted",
+        "evidence_status": "not_submitted",
+        "approval_status": "not_approved",
+    }
+    return ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraft(
+        surface=(
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_DRAFT_SURFACE
+        ),
+        status=(
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_DRAFT_STATUS
+        ),
+        callable_entrypoint="not_open",
+        submission_evidence_ready=payload.submission_evidence_ready,
+        missing_payload_fields=_missing_payload_fields(payload.submission_payload),
+        missing_required_artifacts=_missing_required_artifacts(
+            artifacts,
+            PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS,
+        ),
+        incomplete_artifact_ids=_incomplete_artifact_ids(artifacts),
+        duplicate_artifact_ids=_duplicate_artifact_ids(artifacts),
+        blocked_actions=PRODUCTION_IO_EVIDENCE_BLOCKED_ACTIONS,
+        evidence=evidence,
+    )
+
+
 __all__ = [
     "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_ENTRYPOINT",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_STATUS",
@@ -373,6 +510,11 @@ __all__ = [
     "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_STATUS",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_DRAFT_SURFACE",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_DRAFT_ENTRYPOINT",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_DRAFT_STATUS",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_DRAFT_SURFACE",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS",
+    "PRODUCTION_IO_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_PAYLOAD_FIELDS",
     "PRODUCTION_IO_EVIDENCE_BLOCKED_ACTIONS",
     "PRODUCTION_IO_EVIDENCE_DRAFT_ENTRYPOINT",
     "PRODUCTION_IO_EVIDENCE_DRAFT_STATUS",
@@ -382,9 +524,12 @@ __all__ = [
     "ProductionIOArtifactManifestDraftInput",
     "ProductionIOArtifactManifestSubmissionEvidenceDraft",
     "ProductionIOArtifactManifestSubmissionEvidenceDraftInput",
+    "ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraft",
+    "ProductionIOArtifactManifestSubmissionEvidenceSubmissionDraftInput",
     "ProductionIOEvidenceDraft",
     "ProductionIOEvidenceDraftInput",
     "build_production_io_artifact_manifest_draft",
     "build_production_io_artifact_manifest_submission_evidence_draft",
+    "build_production_io_artifact_manifest_submission_evidence_submission_draft",
     "build_production_io_evidence_draft",
 ]
