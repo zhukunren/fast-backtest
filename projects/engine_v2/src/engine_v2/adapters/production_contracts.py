@@ -18,6 +18,72 @@ from engine_v2.adapters.runtime_surfaces import (
     RUNTIME_UNDERLYING_RUNNER,
     WEB_SURFACE,
 )
+from engine_v2.adapters.production_io_contracts import (
+    PRODUCTION_IO_ADAPTER_CONTRACT,
+    PRODUCTION_IO_ADAPTER_DETERMINISM_REQUIREMENTS,
+    PRODUCTION_IO_ADAPTER_INPUT_CHANNELS,
+    PRODUCTION_IO_ADAPTER_MATURITY,
+    PRODUCTION_IO_ADAPTER_OPEN_ITEMS,
+    PRODUCTION_IO_ADAPTER_OUTPUT_CHANNELS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_EVIDENCE_REQUIREMENTS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_ACCEPTANCE_GATES,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_BLOCKED_ACTIONS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_CONTRACT,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_MATURITY,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_NON_GOALS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_OPEN_ITEMS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_REQUIRED_ARTIFACTS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_ACCEPTANCE_CHECKS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_ARTIFACT_FIELDS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_BLOCKED_ACTIONS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_CONTRACT,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_MATURITY,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_NON_GOALS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_OPEN_ITEMS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SECTIONS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_ACCEPTANCE_CHECKS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_BLOCKED_ACTIONS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_CONTRACT,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_MATURITY,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NON_GOALS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_OPEN_ITEMS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_ACCEPTANCE_CHECKS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_BLOCKED_ACTIONS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_MATURITY,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_NEXT_DECISION,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_NON_GOALS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_OPEN_ITEMS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_MATURITY,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_PREREQUISITES,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_ROLLBACK_GUARDRAILS,
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_VALIDATION_GATES,
+    PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT,
+    PRODUCTION_IO_IMPLEMENTATION_PLAN_MATURITY,
+    PRODUCTION_IO_IMPLEMENTATION_PLAN_NON_GOALS,
+    PRODUCTION_IO_IMPLEMENTATION_PLAN_PHASES,
+    PRODUCTION_IO_IMPLEMENTATION_PLAN_REQUIRED_WORK_ITEMS,
+    PRODUCTION_IO_IMPLEMENTATION_PLAN_ROLLBACK_CONSTRAINTS,
+    PRODUCTION_IO_IMPLEMENTATION_PLAN_VALIDATION_GATES,
+    ProductionIOAdapterContract,
+    ProductionIOImplementationExecutionApprovalContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract,
+    ProductionIOImplementationPlanContract,
+    describe_production_io_adapter_contract,
+    describe_production_io_implementation_execution_approval_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract,
+    describe_production_io_implementation_plan_contract,
+)
 
 
 PRODUCTION_RUNTIME_SURFACE_CONTRACT = "production_runtime_surface_contract"
@@ -45,6 +111,10 @@ PRODUCTION_RUNTIME_IMPLEMENTATION_COMPONENTS = (
 PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS = (
     "production_io_adapter_not_implemented",
     "production_io_implementation_plan_not_executed",
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_not_submitted",
     "production_io_implementation_execution_approval_not_granted",
     "trading_calendar_corporate_action_adapter_not_implemented",
     "production_calendar_corporate_action_implementation_plan_not_executed",
@@ -55,122 +125,6 @@ PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS = (
     "rollout_observability_not_implemented",
     "production_rollout_observability_implementation_plan_not_executed",
     "production_rollout_observability_implementation_execution_approval_not_granted",
-)
-PRODUCTION_IO_ADAPTER_CONTRACT = "production_io_adapter_contract"
-PRODUCTION_IO_ADAPTER_MATURITY = "production_io_adapter_contract_frozen_not_implemented"
-PRODUCTION_IO_ADAPTER_INPUT_CHANNELS = (
-    "run_spec_source",
-    "strategy_signal_source",
-    "market_data_source",
-    "trading_calendar_source",
-    "corporate_action_source",
-    "broker_rule_profile_source",
-    "config_policy_source",
-)
-PRODUCTION_IO_ADAPTER_OUTPUT_CHANNELS = (
-    "run_result_sink",
-    "orders_sink",
-    "fills_sink",
-    "events_sink",
-    "ledger_sink",
-    "positions_sink",
-    "rejections_sink",
-    "diagnostics_audit_sink",
-)
-PRODUCTION_IO_ADAPTER_DETERMINISM_REQUIREMENTS = (
-    "sorted_file_lists_by_casefold",
-    "trade_date_sorted_before_shift_or_rolling",
-    "stable_universe_ordering",
-    "explicit_timezone_and_calendar_policy",
-)
-PRODUCTION_IO_ADAPTER_OPEN_ITEMS = (
-    "production_source_binding_not_implemented",
-    "production_schema_validation_not_implemented",
-    "production_result_persistence_not_implemented",
-    "production_audit_redaction_not_implemented",
-)
-PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT = "production_io_implementation_plan_contract"
-PRODUCTION_IO_IMPLEMENTATION_PLAN_MATURITY = "production_io_implementation_plan_contract_frozen_not_executed"
-PRODUCTION_IO_IMPLEMENTATION_PLAN_PHASES = (
-    "source_contract_binding_phase",
-    "schema_validation_phase",
-    "deterministic_ordering_phase",
-    "result_persistence_phase",
-    "audit_redaction_phase",
-    "shadow_reconciliation_dry_run_phase",
-)
-PRODUCTION_IO_IMPLEMENTATION_PLAN_REQUIRED_WORK_ITEMS = (
-    "bind_run_spec_and_config_policy_sources",
-    "bind_strategy_signal_and_market_data_sources",
-    "define_engine_request_builder_validation",
-    "implement_run_result_and_diagnostics_sinks",
-    "implement_audit_redaction_before_persistence",
-    "record_shadow_reconciliation_evidence",
-)
-PRODUCTION_IO_IMPLEMENTATION_PLAN_VALIDATION_GATES = (
-    "offline_smoke_passes_without_db",
-    "schema_contract_tests_pass",
-    "deterministic_file_order_snapshot_passes",
-    "trade_date_sorting_guardrails_verified",
-    "full_shadow_gate_contract_unchanged",
-    "rollback_evidence_dry_run_recorded",
-)
-PRODUCTION_IO_IMPLEMENTATION_PLAN_ROLLBACK_CONSTRAINTS = (
-    "do_not_open_default_entrypoint_before_rollout_approval",
-    "keep_v1_default_entrypoint_until_cutover_approval",
-    "persist_only_under_configured_output_roots",
-    "redact_secrets_before_audit_artifacts",
-    "retain_last_known_v1_baseline_reference",
-)
-PRODUCTION_IO_IMPLEMENTATION_PLAN_NON_GOALS = (
-    "no_real_production_source_binding",
-    "no_real_production_sink_persistence",
-    "no_main_project_consumer_invocation",
-    "no_default_entrypoint_cutover",
-)
-PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT = (
-    "production_io_implementation_execution_approval_contract"
-)
-PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_MATURITY = (
-    "production_io_implementation_execution_approval_contract_frozen_not_approved"
-)
-PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_PREREQUISITES = (
-    "production_io_implementation_plan_contract_frozen",
-    "adapter_gate_ready",
-    "source_sink_contract_inventory_defined",
-    "schema_validation_fixture_scope_defined",
-    "deterministic_ordering_guardrails_reviewed",
-    "rollback_owner_and_evidence_store_identified",
-)
-PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_EVIDENCE_REQUIREMENTS = (
-    "implementation_plan_manifest_snapshot",
-    "source_sink_contract_inventory",
-    "schema_validation_fixture_snapshot",
-    "determinism_guardrail_review",
-    "shadow_reconciliation_dry_run_plan",
-    "rollback_evidence_pack",
-)
-PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_VALIDATION_GATES = (
-    "offline_smoke_passes_without_db",
-    "schema_contract_tests_pass",
-    "deterministic_file_order_snapshot_passes",
-    "trade_date_sorting_guardrails_verified",
-    "approval_evidence_manifest_complete",
-    "no_secret_material_in_audit_artifacts",
-)
-PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_ROLLBACK_GUARDRAILS = (
-    "approval_does_not_open_default_entrypoint",
-    "approval_does_not_bind_real_production_sources",
-    "keep_v1_default_entrypoint_until_cutover_approval",
-    "retain_last_known_v1_baseline_reference",
-    "require_explicit_rollback_owner_acknowledgement",
-)
-PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS = (
-    "no_execution_approval_granted",
-    "no_production_io_adapter_implementation",
-    "no_real_source_or_sink_binding",
-    "no_main_project_consumer_invocation",
-    "no_default_entrypoint_cutover",
 )
 PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT = (
     "production_calendar_corporate_action_adapter_contract"
@@ -568,6 +522,64 @@ PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS = (
     "no_main_project_consumer_invocation",
     "no_default_entrypoint_cutover",
 )
+PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT = (
+    "production_execution_approval_grant_discussion_contract"
+)
+PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_MATURITY = (
+    "production_execution_approval_grant_discussion_contract_frozen_pending_grant_sequence"
+)
+PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_APPROVAL_CONTRACTS = (
+    PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
+    PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
+    PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
+    PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
+)
+PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_REQUIRED_DECISIONS = (
+    "production_io_implementation_execution_approval_grant",
+    "production_calendar_corporate_action_implementation_execution_approval_grant",
+    "production_broker_rule_profile_implementation_execution_approval_grant",
+    "production_rollout_observability_implementation_execution_approval_grant",
+)
+PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_PREREQUISITES = (
+    "execution_approval_contracts_frozen",
+    "approval_owner_identified",
+    "grant_sequence_defined",
+    "cross_contract_evidence_pack_index_defined",
+    "default_entrypoint_cutover_remains_blocked",
+)
+PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_AGENDA = (
+    "review_io_grant_scope_and_blockers",
+    "review_io_grant_evidence_pack_requirements",
+    "review_calendar_corporate_action_grant_scope_and_blockers",
+    "review_broker_rule_profile_grant_scope_and_blockers",
+    "review_rollout_observability_grant_scope_and_blockers",
+    "confirm_grant_sequence_and_non_grant_exit_rules",
+)
+PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_BLOCKED_ACTIONS = (
+    "do_not_grant_any_execution_approval_inside_discussion_descriptor",
+    "do_not_execute_implementation_plans",
+    "do_not_bind_real_production_sources_or_providers",
+    "do_not_open_default_entrypoint",
+    "do_not_open_rollout_gate",
+)
+PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_NON_GOALS = (
+    "no_execution_approval_granted",
+    "no_implementation_plan_execution",
+    "no_real_provider_or_monitoring_binding",
+    "no_main_project_consumer_invocation",
+    "no_default_entrypoint_cutover",
+    "no_rollout_gate_open",
+)
+PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_OPEN_ITEMS = (
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_not_submitted",
+    "production_io_implementation_execution_approval_not_granted",
+    "production_calendar_corporate_action_implementation_execution_approval_not_granted",
+    "production_broker_rule_profile_implementation_execution_approval_not_granted",
+    "production_rollout_observability_implementation_execution_approval_not_granted",
+)
 PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS = (
     "projects_engine_v2_contract_tests",
     "projects_engine_v2_shadow_manifest",
@@ -583,6 +595,10 @@ PRODUCTION_RUNTIME_REQUIRED_BOUNDARIES = (
 PRODUCTION_RUNTIME_REMAINING_BLOCKERS = (
     "production_io_adapter_not_implemented",
     "production_io_implementation_plan_not_executed",
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted",
+    "production_io_implementation_execution_approval_grant_evidence_not_submitted",
     "production_io_implementation_execution_approval_not_granted",
     "trading_calendar_corporate_action_adapter_not_implemented",
     "production_calendar_corporate_action_implementation_plan_not_executed",
@@ -650,6 +666,7 @@ class ProductionRuntimeSurfaceContract:
     callable_entrypoint: str = "not_open"
     implementation_boundary_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
     consumer_ownership_contract: str = PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_CONTRACT
+    approval_grant_discussion_contract: str = PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT
     frozen_child_contracts: tuple[str, ...] = PRODUCTION_RUNTIME_FROZEN_CHILD_CONTRACTS
     adapter_gate: str = "ready"
     rollout_gate: str = "not_ready"
@@ -661,7 +678,9 @@ class ProductionRuntimeSurfaceContract:
     remaining_blockers: tuple[str, ...] = PRODUCTION_RUNTIME_REMAINING_BLOCKERS
     blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
     blocked_runtime_surfaces: tuple[str, ...] = BLOCKED_RUNTIME_SURFACES
-    next_required_decision: str = "production_runtime_surface_implementation_and_rollout_approval"
+    next_required_decision: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_NEXT_DECISION
+    )
 
     def to_manifest(self) -> dict[str, Any]:
         return {
@@ -677,6 +696,7 @@ class ProductionRuntimeSurfaceContract:
             "callable_entrypoint": self.callable_entrypoint,
             "implementation_boundary_contract": self.implementation_boundary_contract,
             "consumer_ownership_contract": self.consumer_ownership_contract,
+            "approval_grant_discussion_contract": self.approval_grant_discussion_contract,
             "frozen_child_contracts": list(self.frozen_child_contracts),
             "adapter_gate": self.adapter_gate,
             "rollout_gate": self.rollout_gate,
@@ -713,6 +733,18 @@ class ProductionRuntimeImplementationBoundaryContract:
     production_io_implementation_execution_approval_contract: str = (
         PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
     )
+    production_io_implementation_execution_approval_grant_evidence_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_CONTRACT
+    )
+    production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_CONTRACT
+    )
+    production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_CONTRACT
+    )
+    production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT
+    )
     production_calendar_corporate_action_adapter_contract: str = (
         PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT
     )
@@ -736,10 +768,17 @@ class ProductionRuntimeImplementationBoundaryContract:
     production_rollout_observability_implementation_execution_approval_contract: str = (
         PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
     )
+    production_execution_approval_grant_discussion_contract: str = (
+        PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT
+    )
     frozen_child_contracts: tuple[str, ...] = (
         PRODUCTION_IO_ADAPTER_CONTRACT,
         PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT,
         PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_CONTRACT,
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_CONTRACT,
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_CONTRACT,
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT,
         PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT,
         PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT,
         PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
@@ -749,6 +788,7 @@ class ProductionRuntimeImplementationBoundaryContract:
         PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT,
         PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_CONTRACT,
         PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT,
+        PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT,
     )
     open_implementation_items: tuple[str, ...] = PRODUCTION_RUNTIME_IMPLEMENTATION_OPEN_ITEMS
     disallowed_shortcuts: tuple[str, ...] = (
@@ -776,6 +816,18 @@ class ProductionRuntimeImplementationBoundaryContract:
             "production_io_implementation_execution_approval_contract": (
                 self.production_io_implementation_execution_approval_contract
             ),
+            "production_io_implementation_execution_approval_grant_evidence_contract": (
+                self.production_io_implementation_execution_approval_grant_evidence_contract
+            ),
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract": (
+                self.production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract
+            ),
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract": (
+                self.production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract
+            ),
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract": (
+                self.production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract
+            ),
             "production_calendar_corporate_action_adapter_contract": (
                 self.production_calendar_corporate_action_adapter_contract
             ),
@@ -799,156 +851,13 @@ class ProductionRuntimeImplementationBoundaryContract:
             "production_rollout_observability_implementation_execution_approval_contract": (
                 self.production_rollout_observability_implementation_execution_approval_contract
             ),
+            "production_execution_approval_grant_discussion_contract": (
+                self.production_execution_approval_grant_discussion_contract
+            ),
             "frozen_child_contracts": list(self.frozen_child_contracts),
             "open_implementation_items": list(self.open_implementation_items),
             "disallowed_shortcuts": list(self.disallowed_shortcuts),
         }
-
-
-@dataclass(frozen=True, slots=True)
-class ProductionIOAdapterContract:
-    """Descriptor for the future production IO adapter boundary."""
-
-    surface: str = "production_io_adapter"
-    contract: str = PRODUCTION_IO_ADAPTER_CONTRACT
-    maturity: str = PRODUCTION_IO_ADAPTER_MATURITY
-    depends_on_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
-    implementation_plan_contract: str = PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT
-    runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
-    request_payload: str = "EngineRequest"
-    result_payload: str = "RunResult"
-    adapter_entrypoint: str = "not_implemented"
-    callable_entrypoint: str = "not_open"
-    invocation_policy: str = "descriptor_only_no_production_io"
-    rollout_gate: str = "not_ready"
-    input_channels: tuple[str, ...] = PRODUCTION_IO_ADAPTER_INPUT_CHANNELS
-    output_channels: tuple[str, ...] = PRODUCTION_IO_ADAPTER_OUTPUT_CHANNELS
-    determinism_requirements: tuple[str, ...] = PRODUCTION_IO_ADAPTER_DETERMINISM_REQUIREMENTS
-    open_items: tuple[str, ...] = PRODUCTION_IO_ADAPTER_OPEN_ITEMS
-    pre_rollout_allowed_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
-    blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
-    next_required_decision: str = "production_io_adapter_implementation_plan"
-
-    def to_manifest(self) -> dict[str, Any]:
-        return {
-            "surface": self.surface,
-            "contract": self.contract,
-            "maturity": self.maturity,
-            "depends_on_contract": self.depends_on_contract,
-            "implementation_plan_contract": self.implementation_plan_contract,
-            "runtime_surface": self.runtime_surface,
-            "request_payload": self.request_payload,
-            "result_payload": self.result_payload,
-            "adapter_entrypoint": self.adapter_entrypoint,
-            "callable_entrypoint": self.callable_entrypoint,
-            "invocation_policy": self.invocation_policy,
-            "rollout_gate": self.rollout_gate,
-            "input_channels": list(self.input_channels),
-            "output_channels": list(self.output_channels),
-            "determinism_requirements": list(self.determinism_requirements),
-            "open_items": list(self.open_items),
-            "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
-            "blocked_callers": list(self.blocked_callers),
-            "next_required_decision": self.next_required_decision,
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class ProductionIOImplementationPlanContract:
-    """Descriptor for the future production IO implementation execution plan."""
-
-    surface: str = "production_io_implementation_plan"
-    contract: str = PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT
-    maturity: str = PRODUCTION_IO_IMPLEMENTATION_PLAN_MATURITY
-    depends_on_contract: str = PRODUCTION_IO_ADAPTER_CONTRACT
-    implementation_boundary_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
-    adapter_contract: str = PRODUCTION_IO_ADAPTER_CONTRACT
-    execution_approval_contract: str = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
-    runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
-    implementation_status: str = "not_executed"
-    implementation_entrypoint: str = "not_implemented"
-    callable_entrypoint: str = "not_open"
-    invocation_policy: str = "plan_descriptor_only_no_production_io"
-    rollout_gate: str = "not_ready"
-    implementation_phases: tuple[str, ...] = PRODUCTION_IO_IMPLEMENTATION_PLAN_PHASES
-    required_work_items: tuple[str, ...] = PRODUCTION_IO_IMPLEMENTATION_PLAN_REQUIRED_WORK_ITEMS
-    validation_gates: tuple[str, ...] = PRODUCTION_IO_IMPLEMENTATION_PLAN_VALIDATION_GATES
-    rollback_constraints: tuple[str, ...] = PRODUCTION_IO_IMPLEMENTATION_PLAN_ROLLBACK_CONSTRAINTS
-    non_goals: tuple[str, ...] = PRODUCTION_IO_IMPLEMENTATION_PLAN_NON_GOALS
-    open_items: tuple[str, ...] = PRODUCTION_IO_ADAPTER_OPEN_ITEMS
-    pre_rollout_allowed_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
-    blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
-    next_required_decision: str = "production_io_implementation_execution_approval"
-
-    def to_manifest(self) -> dict[str, Any]:
-        return {
-            "surface": self.surface,
-            "contract": self.contract,
-            "maturity": self.maturity,
-            "depends_on_contract": self.depends_on_contract,
-            "implementation_boundary_contract": self.implementation_boundary_contract,
-            "adapter_contract": self.adapter_contract,
-            "execution_approval_contract": self.execution_approval_contract,
-            "runtime_surface": self.runtime_surface,
-            "implementation_status": self.implementation_status,
-            "implementation_entrypoint": self.implementation_entrypoint,
-            "callable_entrypoint": self.callable_entrypoint,
-            "invocation_policy": self.invocation_policy,
-            "rollout_gate": self.rollout_gate,
-            "implementation_phases": list(self.implementation_phases),
-            "required_work_items": list(self.required_work_items),
-            "validation_gates": list(self.validation_gates),
-            "rollback_constraints": list(self.rollback_constraints),
-            "non_goals": list(self.non_goals),
-            "open_items": list(self.open_items),
-            "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
-            "blocked_callers": list(self.blocked_callers),
-            "next_required_decision": self.next_required_decision,
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class ProductionIOImplementationExecutionApprovalContract:
-    """Descriptor for approval evidence before any production IO plan execution."""
-
-    surface: str = "production_io_implementation_execution_approval"
-    contract: str = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT
-    maturity: str = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_MATURITY
-    depends_on_contract: str = PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT
-    implementation_boundary_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
-    adapter_contract: str = PRODUCTION_IO_ADAPTER_CONTRACT
-    implementation_plan_contract: str = PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT
-    runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
-    approval_status: str = "not_approved"
-    execution_status: str = "not_started"
-    implementation_status: str = "not_executed"
-    implementation_entrypoint: str = "not_implemented"
-    callable_entrypoint: str = "not_open"
-    invocation_policy: str = "approval_descriptor_only_no_production_io_execution"
-    rollout_gate: str = "not_ready"
-    approval_prerequisites: tuple[str, ...] = (
-        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_PREREQUISITES
-    )
-    evidence_requirements: tuple[str, ...] = (
-        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_EVIDENCE_REQUIREMENTS
-    )
-    validation_gates: tuple[str, ...] = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_VALIDATION_GATES
-    rollback_guardrails: tuple[str, ...] = (
-        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_ROLLBACK_GUARDRAILS
-    )
-    non_goals: tuple[str, ...] = PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS
-    open_items: tuple[str, ...] = (
-        "production_io_implementation_execution_approval_not_granted",
-        "production_io_adapter_not_implemented",
-        "production_source_binding_not_implemented",
-        "production_result_persistence_not_implemented",
-    )
-    pre_rollout_allowed_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
-    blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
-    next_required_decision: str = "production_io_implementation_execution_approval_grant"
-
-    def to_manifest(self) -> dict[str, Any]:
-        return _build_implementation_execution_approval_manifest(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1426,6 +1335,64 @@ class ProductionRolloutObservabilityImplementationExecutionApprovalContract:
 
 
 @dataclass(frozen=True, slots=True)
+class ProductionExecutionApprovalGrantDiscussionContract:
+    """Descriptor for the explicit pre-rollout execution-approval grant discussion."""
+
+    surface: str = "production_execution_approval_grant_discussion"
+    contract: str = PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT
+    maturity: str = PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_MATURITY
+    depends_on_contract: str = PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT
+    runtime_surface: str = PRODUCTION_RUNTIME_SURFACE
+    approval_owner: str = "rollout_gate"
+    discussion_status: str = "structured_pending"
+    callable_entrypoint: str = "not_open"
+    invocation_policy: str = "discussion_descriptor_only_no_execution_approval_granted"
+    rollout_gate: str = "not_ready"
+    approval_contracts: tuple[str, ...] = (
+        PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_APPROVAL_CONTRACTS
+    )
+    required_grant_decisions: tuple[str, ...] = (
+        PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_REQUIRED_DECISIONS
+    )
+    discussion_prerequisites: tuple[str, ...] = (
+        PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_PREREQUISITES
+    )
+    discussion_agenda: tuple[str, ...] = PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_AGENDA
+    blocked_actions: tuple[str, ...] = PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_BLOCKED_ACTIONS
+    non_goals: tuple[str, ...] = PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_NON_GOALS
+    open_items: tuple[str, ...] = PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_OPEN_ITEMS
+    pre_rollout_allowed_consumers: tuple[str, ...] = PRODUCTION_RUNTIME_PRE_ROLLOUT_ALLOWED_CONSUMERS
+    blocked_callers: tuple[str, ...] = PRODUCTION_RUNTIME_BLOCKED_CALLERS
+    next_required_decision: str = (
+        PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_NEXT_DECISION
+    )
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "surface": self.surface,
+            "contract": self.contract,
+            "maturity": self.maturity,
+            "depends_on_contract": self.depends_on_contract,
+            "runtime_surface": self.runtime_surface,
+            "approval_owner": self.approval_owner,
+            "discussion_status": self.discussion_status,
+            "callable_entrypoint": self.callable_entrypoint,
+            "invocation_policy": self.invocation_policy,
+            "rollout_gate": self.rollout_gate,
+            "approval_contracts": list(self.approval_contracts),
+            "required_grant_decisions": list(self.required_grant_decisions),
+            "discussion_prerequisites": list(self.discussion_prerequisites),
+            "discussion_agenda": list(self.discussion_agenda),
+            "blocked_actions": list(self.blocked_actions),
+            "non_goals": list(self.non_goals),
+            "open_items": list(self.open_items),
+            "pre_rollout_allowed_consumers": list(self.pre_rollout_allowed_consumers),
+            "blocked_callers": list(self.blocked_callers),
+            "next_required_decision": self.next_required_decision,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class ProductionRuntimeConsumerOwnershipContract:
     """Descriptor for pre-rollout production consumer ownership."""
 
@@ -1475,19 +1442,6 @@ def describe_production_runtime_implementation_boundary_contract(
     return ProductionRuntimeImplementationBoundaryContract()
 
 
-def describe_production_io_adapter_contract() -> ProductionIOAdapterContract:
-    return ProductionIOAdapterContract()
-
-
-def describe_production_io_implementation_plan_contract() -> ProductionIOImplementationPlanContract:
-    return ProductionIOImplementationPlanContract()
-
-
-def describe_production_io_implementation_execution_approval_contract(
-) -> ProductionIOImplementationExecutionApprovalContract:
-    return ProductionIOImplementationExecutionApprovalContract()
-
-
 def describe_production_calendar_corporate_action_adapter_contract(
 ) -> ProductionCalendarCorporateActionAdapterContract:
     return ProductionCalendarCorporateActionAdapterContract()
@@ -1529,6 +1483,11 @@ def describe_production_rollout_observability_implementation_plan_contract(
 def describe_production_rollout_observability_implementation_execution_approval_contract(
 ) -> ProductionRolloutObservabilityImplementationExecutionApprovalContract:
     return ProductionRolloutObservabilityImplementationExecutionApprovalContract()
+
+
+def describe_production_execution_approval_grant_discussion_contract(
+) -> ProductionExecutionApprovalGrantDiscussionContract:
+    return ProductionExecutionApprovalGrantDiscussionContract()
 
 
 def describe_production_runtime_consumer_ownership_contract() -> ProductionRuntimeConsumerOwnershipContract:
@@ -1576,6 +1535,15 @@ __all__ = [
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_INPUT_CHANNELS",
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_OPEN_ITEMS",
     "PRODUCTION_CALENDAR_CORPORATE_ACTION_OUTPUT_SURFACES",
+    "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_AGENDA",
+    "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_APPROVAL_CONTRACTS",
+    "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_BLOCKED_ACTIONS",
+    "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT",
+    "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_MATURITY",
+    "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_NON_GOALS",
+    "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_OPEN_ITEMS",
+    "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_PREREQUISITES",
+    "PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_REQUIRED_DECISIONS",
     "PRODUCTION_IO_ADAPTER_CONTRACT",
     "PRODUCTION_IO_ADAPTER_DETERMINISM_REQUIREMENTS",
     "PRODUCTION_IO_ADAPTER_INPUT_CHANNELS",
@@ -1584,6 +1552,36 @@ __all__ = [
     "PRODUCTION_IO_ADAPTER_OUTPUT_CHANNELS",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_EVIDENCE_REQUIREMENTS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_ACCEPTANCE_GATES",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_BLOCKED_ACTIONS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_CONTRACT",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_MATURITY",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_NON_GOALS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_OPEN_ITEMS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_REQUIRED_ARTIFACTS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_ACCEPTANCE_CHECKS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_ARTIFACT_FIELDS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_BLOCKED_ACTIONS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_CONTRACT",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_MATURITY",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_NON_GOALS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_OPEN_ITEMS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SECTIONS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_ACCEPTANCE_CHECKS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_BLOCKED_ACTIONS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_CONTRACT",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_MATURITY",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NON_GOALS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_OPEN_ITEMS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_REQUIRED_ARTIFACTS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_ACCEPTANCE_CHECKS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_BLOCKED_ACTIONS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_MATURITY",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_NEXT_DECISION",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_NON_GOALS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_OPEN_ITEMS",
+    "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_REQUIRED_ARTIFACTS",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_MATURITY",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_NON_GOALS",
     "PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_PREREQUISITES",
@@ -1636,8 +1634,13 @@ __all__ = [
     "ProductionCalendarCorporateActionAdapterContract",
     "ProductionCalendarCorporateActionImplementationExecutionApprovalContract",
     "ProductionCalendarCorporateActionImplementationPlanContract",
+    "ProductionExecutionApprovalGrantDiscussionContract",
     "ProductionIOAdapterContract",
     "ProductionIOImplementationExecutionApprovalContract",
+    "ProductionIOImplementationExecutionApprovalGrantEvidenceContract",
+    "ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract",
+    "ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract",
+    "ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract",
     "ProductionIOImplementationPlanContract",
     "ProductionRuntimeConsumerOwnershipContract",
     "ProductionRuntimeImplementationBoundaryContract",
@@ -1651,8 +1654,13 @@ __all__ = [
     "describe_production_calendar_corporate_action_adapter_contract",
     "describe_production_calendar_corporate_action_implementation_execution_approval_contract",
     "describe_production_calendar_corporate_action_implementation_plan_contract",
+    "describe_production_execution_approval_grant_discussion_contract",
     "describe_production_io_adapter_contract",
     "describe_production_io_implementation_execution_approval_contract",
+    "describe_production_io_implementation_execution_approval_grant_evidence_contract",
+    "describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract",
+    "describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract",
+    "describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract",
     "describe_production_io_implementation_plan_contract",
     "describe_production_runtime_consumer_ownership_contract",
     "describe_production_runtime_implementation_boundary_contract",

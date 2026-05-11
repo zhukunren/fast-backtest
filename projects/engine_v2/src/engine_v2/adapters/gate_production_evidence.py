@@ -11,8 +11,13 @@ from engine_v2.adapters.production_contracts import (
     ProductionCalendarCorporateActionAdapterContract,
     ProductionCalendarCorporateActionImplementationExecutionApprovalContract,
     ProductionCalendarCorporateActionImplementationPlanContract,
+    ProductionExecutionApprovalGrantDiscussionContract,
     ProductionIOAdapterContract,
     ProductionIOImplementationExecutionApprovalContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract,
     ProductionIOImplementationPlanContract,
     ProductionRolloutObservabilityContract,
     ProductionRolloutObservabilityImplementationExecutionApprovalContract,
@@ -26,8 +31,13 @@ from engine_v2.adapters.production_contracts import (
     describe_production_calendar_corporate_action_adapter_contract,
     describe_production_calendar_corporate_action_implementation_execution_approval_contract,
     describe_production_calendar_corporate_action_implementation_plan_contract,
+    describe_production_execution_approval_grant_discussion_contract,
     describe_production_io_adapter_contract,
     describe_production_io_implementation_execution_approval_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract,
     describe_production_io_implementation_plan_contract,
     describe_production_rollout_observability_contract,
     describe_production_rollout_observability_implementation_execution_approval_contract,
@@ -48,6 +58,18 @@ class ProductionGateContracts:
     io_adapter: ProductionIOAdapterContract
     io_implementation_plan: ProductionIOImplementationPlanContract
     io_implementation_execution_approval: ProductionIOImplementationExecutionApprovalContract
+    io_implementation_execution_approval_grant_evidence: (
+        ProductionIOImplementationExecutionApprovalGrantEvidenceContract
+    )
+    io_implementation_execution_approval_grant_evidence_submission_artifact_manifest: (
+        ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract
+    )
+    io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence: (
+        ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract
+    )
+    io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission: (
+        ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract
+    )
     calendar_corporate_action_adapter: ProductionCalendarCorporateActionAdapterContract
     calendar_corporate_action_implementation_plan: ProductionCalendarCorporateActionImplementationPlanContract
     calendar_corporate_action_implementation_execution_approval: (
@@ -63,6 +85,7 @@ class ProductionGateContracts:
     rollout_observability_implementation_execution_approval: (
         ProductionRolloutObservabilityImplementationExecutionApprovalContract
     )
+    execution_approval_grant_discussion: ProductionExecutionApprovalGrantDiscussionContract
 
 
 def _build_gate_check_item(
@@ -101,6 +124,18 @@ def build_production_gate_contracts() -> ProductionGateContracts:
         io_adapter=describe_production_io_adapter_contract(),
         io_implementation_plan=describe_production_io_implementation_plan_contract(),
         io_implementation_execution_approval=describe_production_io_implementation_execution_approval_contract(),
+        io_implementation_execution_approval_grant_evidence=(
+            describe_production_io_implementation_execution_approval_grant_evidence_contract()
+        ),
+        io_implementation_execution_approval_grant_evidence_submission_artifact_manifest=(
+            describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract()
+        ),
+        io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence=(
+            describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract()
+        ),
+        io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission=(
+            describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract()
+        ),
         calendar_corporate_action_adapter=describe_production_calendar_corporate_action_adapter_contract(),
         calendar_corporate_action_implementation_plan=(
             describe_production_calendar_corporate_action_implementation_plan_contract()
@@ -117,6 +152,9 @@ def build_production_gate_contracts() -> ProductionGateContracts:
         rollout_observability_implementation_plan=describe_production_rollout_observability_implementation_plan_contract(),
         rollout_observability_implementation_execution_approval=(
             describe_production_rollout_observability_implementation_execution_approval_contract()
+        ),
+        execution_approval_grant_discussion=(
+            describe_production_execution_approval_grant_discussion_contract()
         ),
     )
 
@@ -151,6 +189,18 @@ def build_adapter_boundary_production_evidence(
     io_adapter = contracts.io_adapter
     io_plan = contracts.io_implementation_plan
     io_approval = contracts.io_implementation_execution_approval
+    io_grant_evidence = contracts.io_implementation_execution_approval_grant_evidence
+    io_submission_manifest = (
+        contracts.io_implementation_execution_approval_grant_evidence_submission_artifact_manifest
+    )
+    io_submission_evidence = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence
+    )
+    io_submission_evidence_submission = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission
+    )
     calendar_adapter = contracts.calendar_corporate_action_adapter
     calendar_plan = contracts.calendar_corporate_action_implementation_plan
     calendar_approval = contracts.calendar_corporate_action_implementation_execution_approval
@@ -160,6 +210,7 @@ def build_adapter_boundary_production_evidence(
     rollout_observability = contracts.rollout_observability
     rollout_observability_plan = contracts.rollout_observability_implementation_plan
     rollout_observability_approval = contracts.rollout_observability_implementation_execution_approval
+    grant_discussion = contracts.execution_approval_grant_discussion
     return {
         "production_runtime_surface": runtime_surface.production_runtime_surface,
         "production_runtime_surface_contract": runtime_surface.contract,
@@ -174,6 +225,42 @@ def build_adapter_boundary_production_evidence(
         "production_io_implementation_execution_approval_contract": io_approval.contract,
         "production_io_implementation_execution_approval_maturity": io_approval.maturity,
         "production_io_implementation_execution_approval_status": io_approval.approval_status,
+        "production_io_implementation_execution_approval_grant_evidence_contract": (
+            io_grant_evidence.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_maturity": (
+            io_grant_evidence.maturity
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_status": (
+            io_grant_evidence.evidence_status
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract": (
+            io_submission_manifest.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_maturity": (
+            io_submission_manifest.maturity
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_status": (
+            io_submission_manifest.manifest_status
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract": (
+            io_submission_evidence.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_maturity": (
+            io_submission_evidence.maturity
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_status": (
+            io_submission_evidence.submission_evidence_status
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract": (
+            io_submission_evidence_submission.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_maturity": (
+            io_submission_evidence_submission.maturity
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_status": (
+            io_submission_evidence_submission.submission_evidence_submission_status
+        ),
         "production_calendar_corporate_action_adapter_contract": calendar_adapter.contract,
         "production_calendar_corporate_action_adapter_maturity": calendar_adapter.maturity,
         "production_calendar_corporate_action_implementation_plan_contract": calendar_plan.contract,
@@ -214,6 +301,12 @@ def build_adapter_boundary_production_evidence(
         "production_rollout_observability_implementation_execution_approval_status": (
             rollout_observability_approval.approval_status
         ),
+        "production_execution_approval_grant_discussion_contract": grant_discussion.contract,
+        "production_execution_approval_grant_discussion_maturity": grant_discussion.maturity,
+        "production_execution_approval_grant_discussion_status": grant_discussion.discussion_status,
+        "production_execution_approval_grant_discussion_next_required_decision": (
+            grant_discussion.next_required_decision
+        ),
         "production_runtime_consumer_ownership_contract": runtime_consumer_ownership.contract,
         "production_runtime_frozen_child_contracts": list(runtime_surface.frozen_child_contracts),
         "production_runtime_required_boundaries": list(runtime_surface.required_boundaries),
@@ -229,6 +322,18 @@ def build_runtime_adapter_production_evidence(
     io_adapter = contracts.io_adapter
     io_plan = contracts.io_implementation_plan
     io_approval = contracts.io_implementation_execution_approval
+    io_grant_evidence = contracts.io_implementation_execution_approval_grant_evidence
+    io_submission_manifest = (
+        contracts.io_implementation_execution_approval_grant_evidence_submission_artifact_manifest
+    )
+    io_submission_evidence = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence
+    )
+    io_submission_evidence_submission = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission
+    )
     calendar_adapter = contracts.calendar_corporate_action_adapter
     calendar_plan = contracts.calendar_corporate_action_implementation_plan
     calendar_approval = contracts.calendar_corporate_action_implementation_execution_approval
@@ -238,6 +343,7 @@ def build_runtime_adapter_production_evidence(
     rollout_observability = contracts.rollout_observability
     rollout_observability_plan = contracts.rollout_observability_implementation_plan
     rollout_observability_approval = contracts.rollout_observability_implementation_execution_approval
+    grant_discussion = contracts.execution_approval_grant_discussion
     return {
         "production_runtime_surface": runtime_surface.production_runtime_surface,
         "production_runtime_surface_contract": runtime_surface.contract,
@@ -245,6 +351,18 @@ def build_runtime_adapter_production_evidence(
         "production_io_adapter_contract": io_adapter.contract,
         "production_io_implementation_plan_contract": io_plan.contract,
         "production_io_implementation_execution_approval_contract": io_approval.contract,
+        "production_io_implementation_execution_approval_grant_evidence_contract": (
+            io_grant_evidence.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract": (
+            io_submission_manifest.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract": (
+            io_submission_evidence.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract": (
+            io_submission_evidence_submission.contract
+        ),
         "production_calendar_corporate_action_adapter_contract": calendar_adapter.contract,
         "production_calendar_corporate_action_implementation_plan_contract": calendar_plan.contract,
         "production_calendar_corporate_action_implementation_execution_approval_contract": calendar_approval.contract,
@@ -256,6 +374,7 @@ def build_runtime_adapter_production_evidence(
         "production_rollout_observability_implementation_execution_approval_contract": (
             rollout_observability_approval.contract
         ),
+        "production_execution_approval_grant_discussion_contract": grant_discussion.contract,
         "production_runtime_consumer_ownership_contract": runtime_consumer_ownership.contract,
     }
 
@@ -272,6 +391,18 @@ def build_production_runtime_surfaces_closed_evidence(
     io_adapter = contracts.io_adapter
     io_plan = contracts.io_implementation_plan
     io_approval = contracts.io_implementation_execution_approval
+    io_grant_evidence = contracts.io_implementation_execution_approval_grant_evidence
+    io_submission_manifest = (
+        contracts.io_implementation_execution_approval_grant_evidence_submission_artifact_manifest
+    )
+    io_submission_evidence = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence
+    )
+    io_submission_evidence_submission = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission
+    )
     calendar_adapter = contracts.calendar_corporate_action_adapter
     calendar_plan = contracts.calendar_corporate_action_implementation_plan
     calendar_approval = contracts.calendar_corporate_action_implementation_execution_approval
@@ -281,6 +412,7 @@ def build_production_runtime_surfaces_closed_evidence(
     rollout_observability = contracts.rollout_observability
     rollout_observability_plan = contracts.rollout_observability_implementation_plan
     rollout_observability_approval = contracts.rollout_observability_implementation_execution_approval
+    grant_discussion = contracts.execution_approval_grant_discussion
     return {
         "replace_gate_status": replace_gate_status,
         "adapter_gate_status": adapter_gate_status,
@@ -302,6 +434,93 @@ def build_production_runtime_surfaces_closed_evidence(
         **_build_approval_execution_closed_evidence(
             prefix="production_io_implementation_execution_approval",
             approval=io_approval,
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_contract": (
+            io_grant_evidence.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_maturity": (
+            io_grant_evidence.maturity
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_status": (
+            io_grant_evidence.evidence_status
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_required_artifacts": list(
+            io_grant_evidence.required_artifacts
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_acceptance_gates": list(
+            io_grant_evidence.acceptance_gates
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_blocked_actions": list(
+            io_grant_evidence.blocked_actions
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_next_required_decision": (
+            io_grant_evidence.next_required_decision
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract": (
+            io_submission_manifest.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_maturity": (
+            io_submission_manifest.maturity
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_status": (
+            io_submission_manifest.manifest_status
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_sections": list(
+            io_submission_manifest.manifest_sections
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_artifact_fields": list(
+            io_submission_manifest.artifact_fields
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_acceptance_checks": list(
+            io_submission_manifest.acceptance_checks
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_blocked_actions": list(
+            io_submission_manifest.blocked_actions
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_next_required_decision": (
+            io_submission_manifest.next_required_decision
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract": (
+            io_submission_evidence.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_maturity": (
+            io_submission_evidence.maturity
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_status": (
+            io_submission_evidence.submission_evidence_status
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_required_artifacts": list(
+            io_submission_evidence.required_artifacts
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_acceptance_checks": list(
+            io_submission_evidence.acceptance_checks
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_blocked_actions": list(
+            io_submission_evidence.blocked_actions
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_next_required_decision": (
+            io_submission_evidence.next_required_decision
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract": (
+            io_submission_evidence_submission.contract
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_maturity": (
+            io_submission_evidence_submission.maturity
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_status": (
+            io_submission_evidence_submission.submission_evidence_submission_status
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_required_artifacts": list(
+            io_submission_evidence_submission.required_artifacts
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_acceptance_checks": list(
+            io_submission_evidence_submission.acceptance_checks
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_blocked_actions": list(
+            io_submission_evidence_submission.blocked_actions
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_next_required_decision": (
+            io_submission_evidence_submission.next_required_decision
         ),
         "production_calendar_corporate_action_adapter_contract": calendar_adapter.contract,
         "production_calendar_corporate_action_adapter_maturity": calendar_adapter.maturity,
@@ -355,6 +574,24 @@ def build_production_runtime_surfaces_closed_evidence(
             prefix="production_rollout_observability_implementation_execution_approval",
             approval=rollout_observability_approval,
         ),
+        "production_execution_approval_grant_discussion_contract": grant_discussion.contract,
+        "production_execution_approval_grant_discussion_maturity": grant_discussion.maturity,
+        "production_execution_approval_grant_discussion_status": grant_discussion.discussion_status,
+        "production_execution_approval_grant_discussion_prerequisites": list(
+            grant_discussion.discussion_prerequisites
+        ),
+        "production_execution_approval_grant_discussion_agenda": list(
+            grant_discussion.discussion_agenda
+        ),
+        "production_execution_approval_grant_discussion_blocked_actions": list(
+            grant_discussion.blocked_actions
+        ),
+        "production_execution_approval_grant_discussion_required_grant_decisions": list(
+            grant_discussion.required_grant_decisions
+        ),
+        "production_execution_approval_grant_discussion_next_required_decision": (
+            grant_discussion.next_required_decision
+        ),
         "production_runtime_consumer_ownership_contract": runtime_consumer_ownership.contract,
         "production_runtime_frozen_child_contracts": list(runtime_surface.frozen_child_contracts),
         "required_boundaries": list(runtime_surface.required_boundaries),
@@ -374,6 +611,22 @@ def build_production_rollout_readiness_items(
     io_adapter_manifest = contracts.io_adapter.to_manifest()
     io_plan_manifest = contracts.io_implementation_plan.to_manifest()
     io_approval_manifest = contracts.io_implementation_execution_approval.to_manifest()
+    io_grant_evidence_manifest = (
+        contracts.io_implementation_execution_approval_grant_evidence.to_manifest()
+    )
+    io_submission_artifact_manifest = (
+        contracts.io_implementation_execution_approval_grant_evidence_submission_artifact_manifest.to_manifest()
+    )
+    io_submission_evidence_manifest = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence
+        .to_manifest()
+    )
+    io_submission_evidence_submission_manifest = (
+        contracts
+        .io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission
+        .to_manifest()
+    )
     calendar_adapter_manifest = contracts.calendar_corporate_action_adapter.to_manifest()
     calendar_plan_manifest = contracts.calendar_corporate_action_implementation_plan.to_manifest()
     calendar_approval_manifest = contracts.calendar_corporate_action_implementation_execution_approval.to_manifest()
@@ -387,6 +640,7 @@ def build_production_rollout_readiness_items(
     rollout_observability_approval_manifest = (
         contracts.rollout_observability_implementation_execution_approval.to_manifest()
     )
+    grant_discussion_manifest = contracts.execution_approval_grant_discussion.to_manifest()
 
     return (
         _build_gate_check_item(
@@ -443,6 +697,53 @@ def build_production_rollout_readiness_items(
                 "closed."
             ),
             evidence=io_approval_manifest,
+        ),
+        _build_gate_check_item(
+            item_id="production_io_implementation_execution_approval_grant_evidence_contract_frozen",
+            status="ready",
+            summary=(
+                "Production IO approval grant evidence pack is frozen as a descriptor only; evidence remains "
+                "not submitted and approval remains not granted."
+            ),
+            evidence=io_grant_evidence_manifest,
+        ),
+        _build_gate_check_item(
+            item_id=(
+                "production_io_implementation_execution_approval_grant_evidence_"
+                "submission_artifact_manifest_contract_frozen"
+            ),
+            status="ready",
+            summary=(
+                "Production IO approval grant evidence submission artifact manifest is frozen as a "
+                "descriptor only; the manifest and evidence remain not submitted."
+            ),
+            evidence=io_submission_artifact_manifest,
+        ),
+        _build_gate_check_item(
+            item_id=(
+                "production_io_implementation_execution_approval_grant_evidence_"
+                "submission_artifact_manifest_submission_evidence_contract_frozen"
+            ),
+            status="ready",
+            summary=(
+                "Production IO approval grant evidence submission artifact manifest submission evidence is "
+                "frozen as a descriptor only; submission evidence, manifest, and grant evidence remain not "
+                "submitted."
+            ),
+            evidence=io_submission_evidence_manifest,
+        ),
+        _build_gate_check_item(
+            item_id=(
+                "production_io_implementation_execution_approval_grant_evidence_"
+                "submission_artifact_manifest_submission_evidence_submission_contract_frozen"
+            ),
+            status="ready",
+            summary=(
+                "Production IO approval grant evidence submission artifact manifest submission evidence "
+                "submission is frozen as a descriptor only; no submission evidence, manifest, or grant "
+                "evidence has been submitted."
+            ),
+            evidence=io_submission_evidence_submission_manifest,
         ),
         _build_gate_check_item(
             item_id="production_calendar_corporate_action_adapter_contract_frozen",
@@ -527,6 +828,15 @@ def build_production_rollout_readiness_items(
                 "entrypoint stays closed."
             ),
             evidence=rollout_observability_approval_manifest,
+        ),
+        _build_gate_check_item(
+            item_id="production_execution_approval_grant_discussion_contract_frozen",
+            status="ready",
+            summary=(
+                "Execution-approval grant discussion is now frozen as a descriptor-only sequencing surface; "
+                "it defines the mandatory grant discussion path without granting approval or opening rollout."
+            ),
+            evidence=grant_discussion_manifest,
         ),
         _build_gate_check_item(
             item_id="production_runtime_surfaces_closed",

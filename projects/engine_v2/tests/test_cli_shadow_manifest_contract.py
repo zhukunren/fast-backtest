@@ -10,6 +10,11 @@ from engine_v2.adapters.cli import list_shadow_case_ids, run_shadow_suite
 pytestmark = pytest.mark.unit
 
 
+PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION = (
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt"
+)
+
+
 def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     artifacts = run_shadow_suite(
         engine_mode="v2_shadow",
@@ -191,7 +196,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
                 "required_contract": "default_entrypoint_cutover_decision",
             },
         ],
-        "required_next_surface": "production_runtime_surface_implementation_and_rollout_approval",
+        "required_next_surface": (
+            PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+        ),
         "lift_decision_status": "non_fixed_runtime_surface_lifted",
         "full_suite_selector": "all",
         "replace_gate_selector": "replace_gate_contract",
@@ -224,6 +231,40 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "production_io_implementation_execution_approval_contract_frozen_not_approved"
         ),
         "production_io_implementation_execution_approval_status": "not_approved",
+        "production_io_implementation_execution_approval_grant_evidence_contract": (
+            "production_io_implementation_execution_approval_grant_evidence_contract"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_maturity": (
+            "production_io_implementation_execution_approval_grant_evidence_contract_frozen_not_submitted"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_status": "not_submitted",
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract": (
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_maturity": (
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract_frozen_not_submitted"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_status": (
+            "not_submitted"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract": (
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_maturity": (
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract_frozen_not_submitted"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_status": (
+            "not_submitted"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract": (
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_maturity": (
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract_frozen_not_submitted"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_status": (
+            "not_submitted"
+        ),
         "production_calendar_corporate_action_adapter_contract": (
             "production_calendar_corporate_action_adapter_contract"
         ),
@@ -280,6 +321,16 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "production_rollout_observability_implementation_execution_approval_contract_frozen_not_approved"
         ),
         "production_rollout_observability_implementation_execution_approval_status": "not_approved",
+        "production_execution_approval_grant_discussion_contract": (
+            "production_execution_approval_grant_discussion_contract"
+        ),
+        "production_execution_approval_grant_discussion_maturity": (
+            "production_execution_approval_grant_discussion_contract_frozen_pending_grant_sequence"
+        ),
+        "production_execution_approval_grant_discussion_status": "structured_pending",
+        "production_execution_approval_grant_discussion_next_required_decision": (
+            PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+        ),
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
         "production_runtime_frozen_child_contracts": [
             "production_runtime_implementation_boundary_contract",
@@ -326,6 +377,18 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_io_implementation_execution_approval_contract": (
             "production_io_implementation_execution_approval_contract"
         ),
+        "production_io_implementation_execution_approval_grant_evidence_contract": (
+            "production_io_implementation_execution_approval_grant_evidence_contract"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract": (
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract": (
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+        ),
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract": (
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+        ),
         "production_calendar_corporate_action_adapter_contract": (
             "production_calendar_corporate_action_adapter_contract"
         ),
@@ -348,6 +411,9 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         ),
         "production_rollout_observability_implementation_execution_approval_contract": (
             "production_rollout_observability_implementation_execution_approval_contract"
+        ),
+        "production_execution_approval_grant_discussion_contract": (
+            "production_execution_approval_grant_discussion_contract"
         ),
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
         "default_entrypoint_surface": "not_frozen",
@@ -528,6 +594,19 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_io_adapter_contract_frozen",
         "production_io_implementation_plan_contract_frozen",
         "production_io_implementation_execution_approval_contract_frozen",
+        "production_io_implementation_execution_approval_grant_evidence_contract_frozen",
+        (
+            "production_io_implementation_execution_approval_grant_evidence_"
+            "submission_artifact_manifest_contract_frozen"
+        ),
+        (
+            "production_io_implementation_execution_approval_grant_evidence_"
+            "submission_artifact_manifest_submission_evidence_contract_frozen"
+        ),
+        (
+            "production_io_implementation_execution_approval_grant_evidence_"
+            "submission_artifact_manifest_submission_evidence_submission_contract_frozen"
+        ),
         "production_calendar_corporate_action_adapter_contract_frozen",
         "production_calendar_corporate_action_implementation_plan_contract_frozen",
         "production_calendar_corporate_action_implementation_execution_approval_contract_frozen",
@@ -537,10 +616,16 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_rollout_observability_contract_frozen",
         "production_rollout_observability_implementation_plan_contract_frozen",
         "production_rollout_observability_implementation_execution_approval_contract_frozen",
+        "production_execution_approval_grant_discussion_contract_frozen",
         "production_runtime_surfaces_closed",
         "default_entrypoint_cutover_approved",
     ]
     assert [item["status"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
         "ready",
         "ready",
         "ready",
@@ -591,6 +676,22 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_io_implementation_execution_approval_contract"
     ] == "production_io_implementation_execution_approval_contract"
     assert production_runtime_implementation_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_contract"
+    ] == "production_io_implementation_execution_approval_grant_evidence_contract"
+    assert production_runtime_implementation_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    ] == "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    assert production_runtime_implementation_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    ] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert production_runtime_implementation_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    ] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert production_runtime_implementation_item["evidence"][
         "production_calendar_corporate_action_adapter_contract"
     ] == "production_calendar_corporate_action_adapter_contract"
     assert production_runtime_implementation_item["evidence"][
@@ -617,10 +718,17 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_runtime_implementation_item["evidence"][
         "production_rollout_observability_implementation_execution_approval_contract"
     ] == "production_rollout_observability_implementation_execution_approval_contract"
+    assert production_runtime_implementation_item["evidence"][
+        "production_execution_approval_grant_discussion_contract"
+    ] == "production_execution_approval_grant_discussion_contract"
     assert production_runtime_implementation_item["evidence"]["frozen_child_contracts"] == [
         "production_io_adapter_contract",
         "production_io_implementation_plan_contract",
         "production_io_implementation_execution_approval_contract",
+        "production_io_implementation_execution_approval_grant_evidence_contract",
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract",
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract",
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract",
         "production_calendar_corporate_action_adapter_contract",
         "production_calendar_corporate_action_implementation_plan_contract",
         "production_calendar_corporate_action_implementation_execution_approval_contract",
@@ -630,6 +738,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_rollout_observability_contract",
         "production_rollout_observability_implementation_plan_contract",
         "production_rollout_observability_implementation_execution_approval_contract",
+        "production_execution_approval_grant_discussion_contract",
     ]
     assert "production_io_adapter_not_implemented" in (
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
@@ -638,6 +747,18 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
     )
     assert "production_io_implementation_execution_approval_not_granted" in (
+        production_runtime_implementation_item["evidence"]["open_implementation_items"]
+    )
+    assert "production_io_implementation_execution_approval_grant_evidence_not_submitted" in (
+        production_runtime_implementation_item["evidence"]["open_implementation_items"]
+    )
+    assert "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted" in (
+        production_runtime_implementation_item["evidence"]["open_implementation_items"]
+    )
+    assert "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted" in (
+        production_runtime_implementation_item["evidence"]["open_implementation_items"]
+    )
+    assert "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted" in (
         production_runtime_implementation_item["evidence"]["open_implementation_items"]
     )
     assert "production_calendar_corporate_action_implementation_plan_not_executed" in (
@@ -729,7 +850,129 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_io_approval_item["evidence"]["rollback_guardrails"]
     )
     assert "no_execution_approval_granted" in production_io_approval_item["evidence"]["non_goals"]
-    production_calendar_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][7]
+    assert production_io_approval_item["evidence"]["grant_evidence_contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_contract"
+    )
+    production_io_grant_evidence_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][7]
+    assert production_io_grant_evidence_item["item_id"] == (
+        "production_io_implementation_execution_approval_grant_evidence_contract_frozen"
+    )
+    assert production_io_grant_evidence_item["evidence"]["surface"] == (
+        "production_io_implementation_execution_approval_grant_evidence"
+    )
+    assert production_io_grant_evidence_item["evidence"]["contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_contract"
+    )
+    assert production_io_grant_evidence_item["evidence"]["maturity"] == (
+        "production_io_implementation_execution_approval_grant_evidence_contract_frozen_not_submitted"
+    )
+    assert production_io_grant_evidence_item["evidence"]["evidence_status"] == "not_submitted"
+    assert production_io_grant_evidence_item["evidence"]["approval_status"] == "not_approved"
+    assert production_io_grant_evidence_item["evidence"]["execution_status"] == "not_started"
+    assert "source_sink_contract_inventory_manifest" in (
+        production_io_grant_evidence_item["evidence"]["required_artifacts"]
+    )
+    assert "no_secret_material_in_artifacts" in (
+        production_io_grant_evidence_item["evidence"]["acceptance_gates"]
+    )
+    assert "do_not_grant_production_io_implementation_execution_approval" in (
+        production_io_grant_evidence_item["evidence"]["blocked_actions"]
+    )
+    assert "no_evidence_submission_completed" in (
+        production_io_grant_evidence_item["evidence"]["non_goals"]
+    )
+    assert production_io_grant_evidence_item["evidence"]["next_required_decision"] == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+    production_io_submission_artifact_manifest_item = (
+        manifest["gate_assessment"]["rollout_gate"]["readiness_items"][8]
+    )
+    assert production_io_submission_artifact_manifest_item["item_id"] == (
+        "production_io_implementation_execution_approval_grant_evidence_"
+        "submission_artifact_manifest_contract_frozen"
+    )
+    assert production_io_submission_artifact_manifest_item["evidence"]["surface"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest"
+    )
+    assert production_io_submission_artifact_manifest_item["evidence"]["contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    )
+    assert production_io_submission_artifact_manifest_item["evidence"]["manifest_status"] == "not_submitted"
+    assert production_io_submission_artifact_manifest_item["evidence"]["evidence_status"] == "not_submitted"
+    assert production_io_submission_artifact_manifest_item["evidence"]["approval_status"] == "not_approved"
+    assert "required_artifact_index" in (
+        production_io_submission_artifact_manifest_item["evidence"]["manifest_sections"]
+    )
+    assert "do_not_mark_grant_evidence_submitted" in (
+        production_io_submission_artifact_manifest_item["evidence"]["blocked_actions"]
+    )
+    assert production_io_submission_artifact_manifest_item["evidence"]["next_required_decision"] == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+    production_io_submission_evidence_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][9]
+    assert production_io_submission_evidence_item["item_id"] == (
+        "production_io_implementation_execution_approval_grant_evidence_"
+        "submission_artifact_manifest_submission_evidence_contract_frozen"
+    )
+    assert production_io_submission_evidence_item["evidence"]["surface"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence"
+    )
+    assert production_io_submission_evidence_item["evidence"]["contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert production_io_submission_evidence_item["evidence"]["submission_evidence_status"] == "not_submitted"
+    assert production_io_submission_evidence_item["evidence"]["manifest_status"] == "not_submitted"
+    assert production_io_submission_evidence_item["evidence"]["evidence_status"] == "not_submitted"
+    assert "submission_artifact_manifest_draft_snapshot" in (
+        production_io_submission_evidence_item["evidence"]["required_artifacts"]
+    )
+    assert "manifest_schema_validation_report_present" in (
+        production_io_submission_evidence_item["evidence"]["acceptance_checks"]
+    )
+    assert "do_not_submit_artifact_manifest" in (
+        production_io_submission_evidence_item["evidence"]["blocked_actions"]
+    )
+    assert production_io_submission_evidence_item["evidence"]["next_required_decision"] == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+    production_io_submission_evidence_submission_item = (
+        manifest["gate_assessment"]["rollout_gate"]["readiness_items"][10]
+    )
+    assert production_io_submission_evidence_submission_item["item_id"] == (
+        "production_io_implementation_execution_approval_grant_evidence_"
+        "submission_artifact_manifest_submission_evidence_submission_contract_frozen"
+    )
+    assert production_io_submission_evidence_submission_item["evidence"]["surface"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission"
+    )
+    assert production_io_submission_evidence_submission_item["evidence"]["contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert (
+        production_io_submission_evidence_submission_item["evidence"][
+            "submission_evidence_submission_status"
+        ]
+        == "not_submitted"
+    )
+    assert production_io_submission_evidence_submission_item["evidence"][
+        "submission_evidence_status"
+    ] == "not_submitted"
+    assert production_io_submission_evidence_submission_item["evidence"]["manifest_status"] == (
+        "not_submitted"
+    )
+    assert "submission_evidence_payload_snapshot" in (
+        production_io_submission_evidence_submission_item["evidence"]["required_artifacts"]
+    )
+    assert "submission_payload_references_submission_evidence_contract" in (
+        production_io_submission_evidence_submission_item["evidence"]["acceptance_checks"]
+    )
+    assert "do_not_submit_artifact_manifest_submission_evidence" in (
+        production_io_submission_evidence_submission_item["evidence"]["blocked_actions"]
+    )
+    assert production_io_submission_evidence_submission_item["evidence"]["next_required_decision"] == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+    production_calendar_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][11]
     assert production_calendar_item["item_id"] == "production_calendar_corporate_action_adapter_contract_frozen"
     assert production_calendar_item["evidence"]["surface"] == "production_calendar_corporate_action_adapter"
     assert production_calendar_item["evidence"]["contract"] == (
@@ -745,7 +988,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_calendar_item["evidence"]["normalized_output_surfaces"]
     )
     assert "explicit_adjustment_policy" in production_calendar_item["evidence"]["determinism_requirements"]
-    production_calendar_plan_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][8]
+    production_calendar_plan_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][12]
     assert production_calendar_plan_item["item_id"] == (
         "production_calendar_corporate_action_implementation_plan_contract_frozen"
     )
@@ -776,7 +1019,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert "retain_last_known_adjustment_policy_reference" in (
         production_calendar_plan_item["evidence"]["rollback_constraints"]
     )
-    production_calendar_approval_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][9]
+    production_calendar_approval_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][13]
     assert production_calendar_approval_item["item_id"] == (
         "production_calendar_corporate_action_implementation_execution_approval_contract_frozen"
     )
@@ -807,7 +1050,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_calendar_approval_item["evidence"]["rollback_guardrails"]
     )
     assert "no_execution_approval_granted" in production_calendar_approval_item["evidence"]["non_goals"]
-    production_broker_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][10]
+    production_broker_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][14]
     assert production_broker_item["item_id"] == "production_broker_rule_profile_contract_frozen"
     assert production_broker_item["evidence"]["surface"] == "production_broker_rule_profile"
     assert production_broker_item["evidence"]["contract"] == "production_broker_rule_profile_contract"
@@ -819,7 +1062,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert "margin_rate_source" in production_broker_item["evidence"]["input_channels"]
     assert "short_borrow_policy_surface" in production_broker_item["evidence"]["normalized_rule_surfaces"]
     assert "explicit_rounding_policy" in production_broker_item["evidence"]["determinism_requirements"]
-    production_broker_plan_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][11]
+    production_broker_plan_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][15]
     assert production_broker_plan_item["item_id"] == (
         "production_broker_rule_profile_implementation_plan_contract_frozen"
     )
@@ -850,7 +1093,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert "retain_last_known_fee_tax_schedule_reference" in (
         production_broker_plan_item["evidence"]["rollback_constraints"]
     )
-    production_broker_approval_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][12]
+    production_broker_approval_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][16]
     assert production_broker_approval_item["item_id"] == (
         "production_broker_rule_profile_implementation_execution_approval_contract_frozen"
     )
@@ -881,7 +1124,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_broker_approval_item["evidence"]["rollback_guardrails"]
     )
     assert "no_execution_approval_granted" in production_broker_approval_item["evidence"]["non_goals"]
-    production_observability_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][13]
+    production_observability_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][17]
     assert production_observability_item["item_id"] == "production_rollout_observability_contract_frozen"
     assert production_observability_item["evidence"]["surface"] == "production_rollout_observability"
     assert production_observability_item["evidence"]["contract"] == "production_rollout_observability_contract"
@@ -894,7 +1137,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert "rollback_decision_log_artifact" in production_observability_item["evidence"]["audit_artifacts"]
     assert "rollback_required_alert" in production_observability_item["evidence"]["alert_surfaces"]
     assert "rollback_owner_acknowledgement" in production_observability_item["evidence"]["rollback_evidence"]
-    production_observability_plan_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][14]
+    production_observability_plan_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][18]
     assert production_observability_plan_item["item_id"] == (
         "production_rollout_observability_implementation_plan_contract_frozen"
     )
@@ -925,7 +1168,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert "retain_last_known_rollout_decision_log_reference" in (
         production_observability_plan_item["evidence"]["rollback_constraints"]
     )
-    production_observability_approval_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][15]
+    production_observability_approval_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][19]
     assert production_observability_approval_item["item_id"] == (
         "production_rollout_observability_implementation_execution_approval_contract_frozen"
     )
@@ -956,7 +1199,43 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         production_observability_approval_item["evidence"]["rollback_guardrails"]
     )
     assert "no_execution_approval_granted" in production_observability_approval_item["evidence"]["non_goals"]
-    production_runtime_surfaces_closed_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][16]
+    production_grant_discussion_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][20]
+    assert production_grant_discussion_item["item_id"] == (
+        "production_execution_approval_grant_discussion_contract_frozen"
+    )
+    assert production_grant_discussion_item["evidence"]["surface"] == (
+        "production_execution_approval_grant_discussion"
+    )
+    assert production_grant_discussion_item["evidence"]["contract"] == (
+        "production_execution_approval_grant_discussion_contract"
+    )
+    assert production_grant_discussion_item["evidence"]["maturity"] == (
+        "production_execution_approval_grant_discussion_contract_frozen_pending_grant_sequence"
+    )
+    assert production_grant_discussion_item["evidence"]["approval_owner"] == "rollout_gate"
+    assert production_grant_discussion_item["evidence"]["discussion_status"] == "structured_pending"
+    assert production_grant_discussion_item["evidence"]["callable_entrypoint"] == "not_open"
+    assert "production_io_implementation_execution_approval_contract" in (
+        production_grant_discussion_item["evidence"]["approval_contracts"]
+    )
+    assert "production_io_implementation_execution_approval_grant" in (
+        production_grant_discussion_item["evidence"]["required_grant_decisions"]
+    )
+    assert "grant_sequence_defined" in (
+        production_grant_discussion_item["evidence"]["discussion_prerequisites"]
+    )
+    assert "review_rollout_observability_grant_scope_and_blockers" in (
+        production_grant_discussion_item["evidence"]["discussion_agenda"]
+    )
+    assert "review_io_grant_evidence_pack_requirements" in (
+        production_grant_discussion_item["evidence"]["discussion_agenda"]
+    )
+    assert "do_not_open_rollout_gate" in production_grant_discussion_item["evidence"]["blocked_actions"]
+    assert "no_execution_approval_granted" in production_grant_discussion_item["evidence"]["non_goals"]
+    assert production_grant_discussion_item["evidence"]["next_required_decision"] == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+    production_runtime_surfaces_closed_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][21]
     assert production_runtime_surfaces_closed_item["item_id"] == "production_runtime_surfaces_closed"
     assert production_runtime_surfaces_closed_item["status"] == "blocked"
     assert production_runtime_surfaces_closed_item["evidence"][
@@ -978,6 +1257,97 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "production_rollout_observability_implementation_execution_approval_evidence_requirements"
         ]
     )
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_execution_approval_grant_discussion_contract"
+    ] == "production_execution_approval_grant_discussion_contract"
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_execution_approval_grant_discussion_status"
+    ] == "structured_pending"
+    assert "grant_sequence_defined" in (
+        production_runtime_surfaces_closed_item["evidence"][
+            "production_execution_approval_grant_discussion_prerequisites"
+        ]
+    )
+    assert "do_not_open_rollout_gate" in (
+        production_runtime_surfaces_closed_item["evidence"][
+            "production_execution_approval_grant_discussion_blocked_actions"
+        ]
+    )
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_execution_approval_grant_discussion_next_required_decision"
+    ] == PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_contract"
+    ] == "production_io_implementation_execution_approval_grant_evidence_contract"
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_status"
+    ] == "not_submitted"
+    assert "source_sink_contract_inventory_manifest" in (
+        production_runtime_surfaces_closed_item["evidence"][
+            "production_io_implementation_execution_approval_grant_evidence_required_artifacts"
+        ]
+    )
+    assert "do_not_grant_production_io_implementation_execution_approval" in (
+        production_runtime_surfaces_closed_item["evidence"][
+            "production_io_implementation_execution_approval_grant_evidence_blocked_actions"
+        ]
+    )
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    ] == "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_status"
+    ] == "not_submitted"
+    assert "do_not_mark_grant_evidence_submitted" in (
+        production_runtime_surfaces_closed_item["evidence"][
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_blocked_actions"
+        ]
+    )
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_next_required_decision"
+    ] == PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    ] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_status"
+    ] == "not_submitted"
+    assert "artifact_hash_integrity_report" in (
+        production_runtime_surfaces_closed_item["evidence"][
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_required_artifacts"
+        ]
+    )
+    assert "do_not_submit_artifact_manifest" in (
+        production_runtime_surfaces_closed_item["evidence"][
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_blocked_actions"
+        ]
+    )
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_next_required_decision"
+    ] == PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    ] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_status"
+    ] == "not_submitted"
+    assert "submission_evidence_payload_hash_integrity_report" in (
+        production_runtime_surfaces_closed_item["evidence"][
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_required_artifacts"
+        ]
+    )
+    assert "do_not_submit_artifact_manifest_submission_evidence" in (
+        production_runtime_surfaces_closed_item["evidence"][
+            "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_blocked_actions"
+        ]
+    )
+    assert production_runtime_surfaces_closed_item["evidence"][
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_next_required_decision"
+    ] == PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
     assert manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert manifest["summary"]["cash_runtime_contract_counts"] == {
         "benign_parity": 3,

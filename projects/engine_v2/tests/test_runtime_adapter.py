@@ -12,8 +12,13 @@ from engine_v2.adapters import (
     ProductionCalendarCorporateActionAdapterContract,
     ProductionCalendarCorporateActionImplementationExecutionApprovalContract,
     ProductionCalendarCorporateActionImplementationPlanContract,
+    ProductionExecutionApprovalGrantDiscussionContract,
     ProductionIOAdapterContract,
     ProductionIOImplementationExecutionApprovalContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract,
+    ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract,
     ProductionIOImplementationPlanContract,
     ProductionRolloutObservabilityContract,
     ProductionRolloutObservabilityImplementationExecutionApprovalContract,
@@ -30,8 +35,13 @@ from engine_v2.adapters import (
     describe_production_calendar_corporate_action_adapter_contract,
     describe_production_calendar_corporate_action_implementation_execution_approval_contract,
     describe_production_calendar_corporate_action_implementation_plan_contract,
+    describe_production_execution_approval_grant_discussion_contract,
     describe_production_io_adapter_contract,
     describe_production_io_implementation_execution_approval_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract,
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract,
     describe_production_io_implementation_plan_contract,
     describe_production_rollout_observability_contract,
     describe_production_rollout_observability_implementation_execution_approval_contract,
@@ -43,7 +53,11 @@ from engine_v2.adapters import (
     run_runtime_adapter,
 )
 from engine_v2.adapters.production_contracts import (
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract as describe_production_io_submission_evidence_submission_contract_from_split,
     describe_production_runtime_surface_contract as describe_production_runtime_surface_contract_from_split,
+)
+from engine_v2.adapters.production_io_contracts import (
+    describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract as describe_production_io_submission_evidence_submission_contract_from_io_split,
 )
 from engine_v2.adapters.runtime import (
     describe_production_runtime_surface_contract as describe_production_runtime_surface_contract_from_runtime,
@@ -57,6 +71,11 @@ from engine_v2.strategy import LegacySignalAdapter
 
 
 pytestmark = pytest.mark.unit
+
+
+PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION = (
+    "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt"
+)
 
 
 def _make_request() -> EngineRequest:
@@ -162,6 +181,13 @@ def test_production_descriptor_split_preserves_runtime_reexport() -> None:
     assert split_contract.to_manifest() == runtime_reexport_contract.to_manifest()
 
 
+def test_production_io_descriptor_split_preserves_compat_reexport() -> None:
+    split_contract = describe_production_io_submission_evidence_submission_contract_from_io_split()
+    compat_contract = describe_production_io_submission_evidence_submission_contract_from_split()
+
+    assert split_contract.to_manifest() == compat_contract.to_manifest()
+
+
 def test_runtime_surface_contract_freezes_internal_boundary() -> None:
     contract = describe_runtime_surface_contract()
 
@@ -228,6 +254,14 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
     assert "global_expected_parity_scope_decision" in contract.required_boundaries
     assert "production_io_adapter_not_implemented" in contract.remaining_blockers
     assert "production_io_implementation_plan_not_executed" in contract.remaining_blockers
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted"
+        in contract.remaining_blockers
+    )
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted"
+        in contract.remaining_blockers
+    )
     assert "production_io_implementation_execution_approval_not_granted" in contract.remaining_blockers
     assert "trading_calendar_corporate_action_adapter_not_implemented" in contract.remaining_blockers
     assert (
@@ -264,7 +298,12 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
     assert manifest["required_boundaries"] == list(contract.required_boundaries)
     assert manifest["remaining_blockers"] == list(contract.remaining_blockers)
     assert manifest["blocked_callers"] == list(contract.blocked_callers)
-    assert manifest["next_required_decision"] == "production_runtime_surface_implementation_and_rollout_approval"
+    assert manifest["approval_grant_discussion_contract"] == (
+        "production_execution_approval_grant_discussion_contract"
+    )
+    assert manifest["next_required_decision"] == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
 
 
 def test_production_runtime_implementation_boundary_contract_freezes_non_callable_plan() -> None:
@@ -291,6 +330,21 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert contract.production_io_implementation_execution_approval_contract == (
         "production_io_implementation_execution_approval_contract"
     )
+    assert contract.production_io_implementation_execution_approval_grant_evidence_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_contract"
+    )
+    assert (
+        contract.production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract
+        == "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    )
+    assert (
+        contract.production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract
+        == "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert (
+        contract.production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract
+        == "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
     assert contract.production_calendar_corporate_action_adapter_contract == (
         "production_calendar_corporate_action_adapter_contract"
     )
@@ -314,10 +368,17 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert contract.production_rollout_observability_implementation_execution_approval_contract == (
         "production_rollout_observability_implementation_execution_approval_contract"
     )
+    assert contract.production_execution_approval_grant_discussion_contract == (
+        "production_execution_approval_grant_discussion_contract"
+    )
     assert contract.frozen_child_contracts == (
         "production_io_adapter_contract",
         "production_io_implementation_plan_contract",
         "production_io_implementation_execution_approval_contract",
+        "production_io_implementation_execution_approval_grant_evidence_contract",
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract",
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract",
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract",
         "production_calendar_corporate_action_adapter_contract",
         "production_calendar_corporate_action_implementation_plan_contract",
         "production_calendar_corporate_action_implementation_execution_approval_contract",
@@ -327,11 +388,28 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         "production_rollout_observability_contract",
         "production_rollout_observability_implementation_plan_contract",
         "production_rollout_observability_implementation_execution_approval_contract",
+        "production_execution_approval_grant_discussion_contract",
     )
     assert "production_io_adapter_not_implemented" in contract.open_implementation_items
     assert "production_io_implementation_plan_not_executed" in contract.open_implementation_items
     assert (
         "production_io_implementation_execution_approval_not_granted"
+        in contract.open_implementation_items
+    )
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted"
+        in contract.open_implementation_items
+    )
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted"
+        in contract.open_implementation_items
+    )
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted"
+        in contract.open_implementation_items
+    )
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_not_submitted"
         in contract.open_implementation_items
     )
     assert "trading_calendar_corporate_action_adapter_not_implemented" in contract.open_implementation_items
@@ -370,6 +448,22 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert manifest["production_io_implementation_execution_approval_contract"] == (
         "production_io_implementation_execution_approval_contract"
     )
+    assert manifest["production_io_implementation_execution_approval_grant_evidence_contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_contract"
+    )
+    assert manifest[
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    ] == "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    assert manifest[
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    ] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert manifest[
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    ] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
     assert manifest["production_calendar_corporate_action_adapter_contract"] == (
         "production_calendar_corporate_action_adapter_contract"
     )
@@ -393,9 +487,74 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
     assert manifest["production_rollout_observability_implementation_execution_approval_contract"] == (
         "production_rollout_observability_implementation_execution_approval_contract"
     )
+    assert manifest["production_execution_approval_grant_discussion_contract"] == (
+        "production_execution_approval_grant_discussion_contract"
+    )
     assert manifest["frozen_child_contracts"] == list(contract.frozen_child_contracts)
     assert manifest["open_implementation_items"] == list(contract.open_implementation_items)
     assert manifest["disallowed_shortcuts"] == list(contract.disallowed_shortcuts)
+
+
+def test_production_execution_approval_grant_discussion_contract_freezes_structured_discussion() -> None:
+    contract = describe_production_execution_approval_grant_discussion_contract()
+
+    assert isinstance(contract, ProductionExecutionApprovalGrantDiscussionContract)
+    assert contract.surface == "production_execution_approval_grant_discussion"
+    assert contract.contract == "production_execution_approval_grant_discussion_contract"
+    assert contract.maturity == (
+        "production_execution_approval_grant_discussion_contract_frozen_pending_grant_sequence"
+    )
+    assert contract.depends_on_contract == "production_runtime_implementation_boundary_contract"
+    assert contract.runtime_surface == "production_runtime_surface"
+    assert contract.approval_owner == "rollout_gate"
+    assert contract.discussion_status == "structured_pending"
+    assert contract.callable_entrypoint == "not_open"
+    assert contract.invocation_policy == "discussion_descriptor_only_no_execution_approval_granted"
+    assert contract.rollout_gate == "not_ready"
+    assert contract.approval_contracts == (
+        "production_io_implementation_execution_approval_contract",
+        "production_calendar_corporate_action_implementation_execution_approval_contract",
+        "production_broker_rule_profile_implementation_execution_approval_contract",
+        "production_rollout_observability_implementation_execution_approval_contract",
+    )
+    assert contract.required_grant_decisions == (
+        "production_io_implementation_execution_approval_grant",
+        "production_calendar_corporate_action_implementation_execution_approval_grant",
+        "production_broker_rule_profile_implementation_execution_approval_grant",
+        "production_rollout_observability_implementation_execution_approval_grant",
+    )
+    assert "grant_sequence_defined" in contract.discussion_prerequisites
+    assert "review_io_grant_scope_and_blockers" in contract.discussion_agenda
+    assert "review_io_grant_evidence_pack_requirements" in contract.discussion_agenda
+    assert "do_not_open_rollout_gate" in contract.blocked_actions
+    assert "no_execution_approval_granted" in contract.non_goals
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted"
+        in contract.open_items
+    )
+    assert "production_io_implementation_execution_approval_grant_evidence_not_submitted" in contract.open_items
+    assert "production_io_implementation_execution_approval_not_granted" in contract.open_items
+    assert "main_project_runtime_chain" in contract.blocked_callers
+    assert contract.next_required_decision == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+
+    manifest = contract.to_manifest()
+    assert manifest["surface"] == "production_execution_approval_grant_discussion"
+    assert manifest["approval_owner"] == "rollout_gate"
+    assert manifest["discussion_status"] == "structured_pending"
+    assert manifest["callable_entrypoint"] == "not_open"
+    assert manifest["approval_contracts"] == list(contract.approval_contracts)
+    assert manifest["required_grant_decisions"] == list(contract.required_grant_decisions)
+    assert manifest["discussion_prerequisites"] == list(contract.discussion_prerequisites)
+    assert manifest["discussion_agenda"] == list(contract.discussion_agenda)
+    assert manifest["blocked_actions"] == list(contract.blocked_actions)
+    assert manifest["non_goals"] == list(contract.non_goals)
+    assert manifest["open_items"] == list(contract.open_items)
+    assert manifest["blocked_callers"] == list(contract.blocked_callers)
+    assert manifest["next_required_decision"] == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
 
 
 def test_production_io_adapter_contract_freezes_descriptor_not_implementation() -> None:
@@ -501,6 +660,9 @@ def test_production_io_implementation_execution_approval_contract_freezes_not_ap
     assert contract.implementation_boundary_contract == "production_runtime_implementation_boundary_contract"
     assert contract.adapter_contract == "production_io_adapter_contract"
     assert contract.implementation_plan_contract == "production_io_implementation_plan_contract"
+    assert contract.grant_evidence_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_contract"
+    )
     assert "source_sink_contract_inventory_defined" in contract.approval_prerequisites
     assert "deterministic_ordering_guardrails_reviewed" in contract.approval_prerequisites
     assert "implementation_plan_manifest_snapshot" in contract.evidence_requirements
@@ -510,11 +672,347 @@ def test_production_io_implementation_execution_approval_contract_freezes_not_ap
     assert "approval_does_not_bind_real_production_sources" in contract.rollback_guardrails
     assert "production_io_implementation_execution_approval_not_granted" in contract.open_items
 
-    _assert_production_approval_descriptor_closed(
+    manifest = _assert_production_approval_descriptor_closed(
         contract,
         surface="production_io_implementation_execution_approval",
         invocation_policy="approval_descriptor_only_no_production_io_execution",
-        next_required_decision="production_io_implementation_execution_approval_grant",
+        next_required_decision=(
+            PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+        ),
+    )
+    assert manifest["grant_evidence_contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_contract"
+    )
+
+
+def test_production_io_implementation_execution_approval_grant_evidence_contract_freezes_not_submitted_pack() -> None:
+    contract = describe_production_io_implementation_execution_approval_grant_evidence_contract()
+
+    assert isinstance(contract, ProductionIOImplementationExecutionApprovalGrantEvidenceContract)
+    assert contract.surface == "production_io_implementation_execution_approval_grant_evidence"
+    assert contract.contract == "production_io_implementation_execution_approval_grant_evidence_contract"
+    assert contract.maturity == (
+        "production_io_implementation_execution_approval_grant_evidence_contract_frozen_not_submitted"
+    )
+    assert contract.depends_on_contract == "production_io_implementation_execution_approval_contract"
+    assert contract.grant_discussion_contract == "production_execution_approval_grant_discussion_contract"
+    assert contract.submission_artifact_manifest_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    )
+    assert contract.submission_artifact_manifest_submission_evidence_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert contract.submission_artifact_manifest_submission_evidence_submission_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert contract.execution_approval_contract == "production_io_implementation_execution_approval_contract"
+    assert contract.evidence_status == "not_submitted"
+    assert contract.approval_status == "not_approved"
+    assert contract.execution_status == "not_started"
+    assert contract.implementation_status == "not_executed"
+    assert contract.callable_entrypoint == "not_open"
+    assert contract.invocation_policy == "grant_evidence_descriptor_only_no_approval_granted"
+    assert contract.rollout_gate == "not_ready"
+    assert "source_sink_contract_inventory_manifest" in contract.required_artifacts
+    assert "secret_redaction_attestation" in contract.required_artifacts
+    assert "source_sink_contract_inventory_defined" in contract.source_approval_prerequisites
+    assert "implementation_plan_manifest_snapshot" in contract.source_evidence_requirements
+    assert "no_secret_material_in_artifacts" in contract.acceptance_gates
+    assert "do_not_grant_production_io_implementation_execution_approval" in contract.blocked_actions
+    assert "no_execution_approval_granted" in contract.non_goals
+    assert "no_artifact_manifest_submission_evidence_submission_completed" in contract.non_goals
+    assert "no_evidence_submission_completed" in contract.non_goals
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted"
+        in contract.open_items
+    )
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted"
+        in contract.open_items
+    )
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted"
+        in contract.open_items
+    )
+    assert "production_io_implementation_execution_approval_grant_evidence_not_submitted" in (
+        contract.open_items
+    )
+    assert "main_project_runtime_chain" in contract.blocked_callers
+    assert contract.next_required_decision == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+
+    manifest = contract.to_manifest()
+    assert manifest["surface"] == "production_io_implementation_execution_approval_grant_evidence"
+    assert manifest["submission_artifact_manifest_contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    )
+    assert manifest["submission_artifact_manifest_submission_evidence_contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert manifest["submission_artifact_manifest_submission_evidence_submission_contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert manifest["evidence_status"] == "not_submitted"
+    assert manifest["approval_status"] == "not_approved"
+    assert manifest["execution_status"] == "not_started"
+    assert manifest["implementation_status"] == "not_executed"
+    assert manifest["required_artifacts"] == list(contract.required_artifacts)
+    assert manifest["source_approval_prerequisites"] == list(contract.source_approval_prerequisites)
+    assert manifest["source_evidence_requirements"] == list(contract.source_evidence_requirements)
+    assert manifest["acceptance_gates"] == list(contract.acceptance_gates)
+    assert manifest["blocked_actions"] == list(contract.blocked_actions)
+    assert manifest["non_goals"] == list(contract.non_goals)
+    assert manifest["open_items"] == list(contract.open_items)
+    assert manifest["blocked_callers"] == list(contract.blocked_callers)
+    assert manifest["next_required_decision"] == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+
+
+def test_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract_freezes_not_submitted_manifest() -> None:
+    contract = (
+        describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract()
+    )
+
+    assert isinstance(
+        contract,
+        ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract,
+    )
+    assert contract.surface == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest"
+    )
+    assert contract.contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    )
+    assert contract.maturity == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract_frozen_not_submitted"
+    )
+    assert contract.depends_on_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_contract"
+    )
+    assert contract.submission_artifact_manifest_submission_evidence_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert contract.submission_artifact_manifest_submission_evidence_submission_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert contract.manifest_status == "not_submitted"
+    assert contract.evidence_status == "not_submitted"
+    assert contract.approval_status == "not_approved"
+    assert contract.execution_status == "not_started"
+    assert contract.implementation_status == "not_executed"
+    assert contract.callable_entrypoint == "not_open"
+    assert contract.invocation_policy == (
+        "submission_artifact_manifest_descriptor_only_no_evidence_submission"
+    )
+    assert "source_sink_contract_inventory_manifest" in contract.required_artifacts
+    assert "required_artifact_index" in contract.manifest_sections
+    assert "content_hash" in contract.artifact_fields
+    assert "manifest_lists_every_required_artifact" in contract.acceptance_checks
+    assert "do_not_mark_grant_evidence_submitted" in contract.blocked_actions
+    assert "no_submission_artifact_manifest_submitted" in contract.non_goals
+    assert "no_artifact_manifest_submission_evidence_submission_completed" in contract.non_goals
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted"
+        in contract.open_items
+    )
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_not_submitted"
+        in contract.open_items
+    )
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted"
+        in contract.open_items
+    )
+    assert "main_project_runtime_chain" in contract.blocked_callers
+    assert contract.next_required_decision == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+
+    manifest = contract.to_manifest()
+    assert manifest["surface"] == contract.surface
+    assert manifest["submission_artifact_manifest_submission_evidence_contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert manifest["submission_artifact_manifest_submission_evidence_submission_contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert manifest["manifest_status"] == "not_submitted"
+    assert manifest["evidence_status"] == "not_submitted"
+    assert manifest["approval_status"] == "not_approved"
+    assert manifest["execution_status"] == "not_started"
+    assert manifest["implementation_status"] == "not_executed"
+    assert manifest["required_artifacts"] == list(contract.required_artifacts)
+    assert manifest["manifest_sections"] == list(contract.manifest_sections)
+    assert manifest["artifact_fields"] == list(contract.artifact_fields)
+    assert manifest["acceptance_checks"] == list(contract.acceptance_checks)
+    assert manifest["blocked_actions"] == list(contract.blocked_actions)
+    assert manifest["non_goals"] == list(contract.non_goals)
+    assert manifest["open_items"] == list(contract.open_items)
+    assert manifest["blocked_callers"] == list(contract.blocked_callers)
+    assert manifest["next_required_decision"] == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+
+
+def test_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract_freezes_not_submitted_evidence() -> None:
+    contract = (
+        describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract()
+    )
+
+    assert isinstance(
+        contract,
+        ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract,
+    )
+    assert contract.surface == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence"
+    )
+    assert contract.contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert contract.maturity == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract_frozen_not_submitted"
+    )
+    assert contract.depends_on_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    )
+    assert contract.submission_artifact_manifest_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    )
+    assert contract.submission_evidence_submission_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert contract.submission_evidence_status == "not_submitted"
+    assert contract.manifest_status == "not_submitted"
+    assert contract.evidence_status == "not_submitted"
+    assert contract.approval_status == "not_approved"
+    assert contract.execution_status == "not_started"
+    assert contract.implementation_status == "not_executed"
+    assert contract.callable_entrypoint == "not_open"
+    assert contract.invocation_policy == (
+        "artifact_manifest_submission_evidence_descriptor_only_no_submission"
+    )
+    assert "submission_artifact_manifest_draft_snapshot" in contract.required_artifacts
+    assert "artifact_hash_integrity_report" in contract.required_artifacts
+    assert "manifest_schema_validation_report_present" in contract.acceptance_checks
+    assert "all_artifact_hashes_recomputed" in contract.acceptance_checks
+    assert "do_not_submit_artifact_manifest" in contract.blocked_actions
+    assert "do_not_grant_production_io_implementation_execution_approval" in contract.blocked_actions
+    assert "no_artifact_manifest_submission_evidence_submitted" in contract.non_goals
+    assert "no_artifact_manifest_submission_evidence_submission_completed" in contract.non_goals
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted"
+        in contract.open_items
+    )
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_not_submitted"
+        in contract.open_items
+    )
+    assert "main_project_runtime_chain" in contract.blocked_callers
+    assert contract.next_required_decision == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+
+    manifest = contract.to_manifest()
+    assert manifest["surface"] == contract.surface
+    assert manifest["submission_evidence_submission_contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert manifest["submission_evidence_status"] == "not_submitted"
+    assert manifest["manifest_status"] == "not_submitted"
+    assert manifest["evidence_status"] == "not_submitted"
+    assert manifest["approval_status"] == "not_approved"
+    assert manifest["execution_status"] == "not_started"
+    assert manifest["implementation_status"] == "not_executed"
+    assert manifest["required_artifacts"] == list(contract.required_artifacts)
+    assert manifest["acceptance_checks"] == list(contract.acceptance_checks)
+    assert manifest["blocked_actions"] == list(contract.blocked_actions)
+    assert manifest["non_goals"] == list(contract.non_goals)
+    assert manifest["open_items"] == list(contract.open_items)
+    assert manifest["blocked_callers"] == list(contract.blocked_callers)
+    assert manifest["next_required_decision"] == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+
+
+def test_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract_freezes_not_submitted_submission() -> None:
+    contract = (
+        describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract()
+    )
+
+    assert isinstance(
+        contract,
+        ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract,
+    )
+    assert contract.surface == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission"
+    )
+    assert contract.contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract"
+    )
+    assert contract.maturity == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract_frozen_not_submitted"
+    )
+    assert contract.depends_on_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert contract.submission_evidence_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert contract.submission_artifact_manifest_contract == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract"
+    )
+    assert contract.submission_evidence_submission_status == "not_submitted"
+    assert contract.submission_evidence_status == "not_submitted"
+    assert contract.manifest_status == "not_submitted"
+    assert contract.evidence_status == "not_submitted"
+    assert contract.approval_status == "not_approved"
+    assert contract.execution_status == "not_started"
+    assert contract.implementation_status == "not_executed"
+    assert contract.callable_entrypoint == "not_open"
+    assert contract.invocation_policy == (
+        "artifact_manifest_submission_evidence_submission_descriptor_only_no_submission"
+    )
+    assert "submission_evidence_payload_snapshot" in contract.required_artifacts
+    assert "submission_evidence_payload_hash_integrity_report" in contract.required_artifacts
+    assert "submission_payload_references_submission_evidence_contract" in contract.acceptance_checks
+    assert (
+        "approval_contract_status_still_not_approved_before_submission_evidence_submission"
+        in contract.acceptance_checks
+    )
+    assert "do_not_submit_artifact_manifest_submission_evidence" in contract.blocked_actions
+    assert "do_not_submit_artifact_manifest" in contract.blocked_actions
+    assert "no_artifact_manifest_submission_evidence_submission_completed" in contract.non_goals
+    assert (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_not_submitted"
+        in contract.open_items
+    )
+    assert "main_project_runtime_chain" in contract.blocked_callers
+    assert contract.next_required_decision == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
+    )
+
+    manifest = contract.to_manifest()
+    assert manifest["surface"] == contract.surface
+    assert manifest["submission_evidence_contract"] == (
+        "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract"
+    )
+    assert manifest["submission_evidence_submission_status"] == "not_submitted"
+    assert manifest["submission_evidence_status"] == "not_submitted"
+    assert manifest["manifest_status"] == "not_submitted"
+    assert manifest["evidence_status"] == "not_submitted"
+    assert manifest["approval_status"] == "not_approved"
+    assert manifest["execution_status"] == "not_started"
+    assert manifest["implementation_status"] == "not_executed"
+    assert manifest["required_artifacts"] == list(contract.required_artifacts)
+    assert manifest["acceptance_checks"] == list(contract.acceptance_checks)
+    assert manifest["blocked_actions"] == list(contract.blocked_actions)
+    assert manifest["non_goals"] == list(contract.non_goals)
+    assert manifest["open_items"] == list(contract.open_items)
+    assert manifest["blocked_callers"] == list(contract.blocked_callers)
+    assert manifest["next_required_decision"] == (
+        PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NEXT_DECISION
     )
 
 
