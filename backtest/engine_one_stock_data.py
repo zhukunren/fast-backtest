@@ -24,6 +24,9 @@ _EXPECTED_MISSING_DATA_HINTS = (
     "本地行情文件不存在",
     "表不存在",
     "no such table",
+    "mysql 查询列不存在",
+    "行情缺少配置列",
+    "unknown column",
 )
 
 

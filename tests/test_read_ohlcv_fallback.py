@@ -230,6 +230,30 @@ def test_read_ohlcv_mysql_l2_write_through_populates_cache(tmp_path: Path) -> No
     assert l2_cache.read_manifest("AAA.SZ")["rows"] == 2
 
 
+def test_read_ohlcv_drops_incomplete_mysql_rows() -> None:
+    dirty = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+            "stock_code": ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+            "open": [10.0, None, 12.0],
+            "high": [10.5, None, 12.5],
+            "low": [9.8, None, 11.8],
+            "close": [10.2, 11.2, 12.2],
+            "volume": [1000.0, None, 1300.0],
+        }
+    )
+
+    with patch("data.market_data._try_read_local_ohlcv_frame", return_value=None):
+        with patch("data.market_data._build_mysql_l2_cache_bundle", return_value=(None, "off", False)):
+            with patch("data.market_data.read_daily_from_mysql", return_value=dirty):
+                df = market_data.read_ohlcv_from_mysql("AAA.SZ", start_date="20240101", end_date="20240131")
+
+    assert df["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240104"]
+    assert df["open"].tolist() == [10.0, 12.0]
+    assert df["close"].tolist() == [10.2, 12.2]
+    assert df["volume"].tolist() == [1000.0, 1300.0]
+
+
 def test_build_mysql_l2_cache_bundle_requires_explicit_stale_policy_and_global_l2_flag(tmp_path: Path) -> None:
     cfg = type(
         "Cfg",
