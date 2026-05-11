@@ -1,7 +1,7 @@
 # Engine V2 historical docs index
 
 **文档状态**: active index
-**更新日期**: 2026-05-05
+**更新日期**: 2026-05-09
 
 本文件用于清理 `docs/README.md` 的历史流水账入口。历史计划文档保留为审计链路，不再代表当前 V2 状态；当前事实以 `ENGINE_V2_CURRENT_STATUS_2026-04-25.md`、manifest contract 与测试断言为准。
 
@@ -14,6 +14,11 @@
 - `ENGINE_V2_TECH_DEBT_ANALYSIS_2026-05-05.md` - **技术债与结构债分析**：已完成清理、剩余债务、优先级矩阵、建议路线图。
 - `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 gate、surface、技术债判断。
 - `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 主线推进规则。
+- `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT_PLAN_2026-05-09.md` - 最新有限孵化：production IO grant evidence artifact manifest submission evidence submission descriptor。
+- `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_CONTRACT_PLAN_2026-05-08.md` - 上一轮有限孵化：production IO grant evidence artifact manifest submission evidence descriptor。
+- `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_CONTRACT_PLAN_2026-05-08.md` - 上一轮有限孵化：production IO grant evidence submission artifact manifest descriptor。
+- `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_CONTRACT_PLAN_2026-05-08.md` - 上一轮有限孵化：production IO approval grant evidence descriptor。
+- `ENGINE_V2_PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT_PLAN_2026-05-07.md` - 上一轮有限孵化：execution approval grant discussion descriptor。
 - `ENGINE_V2_DOCS_DEBT_CLEANUP_2026-05-05.md` - 本轮文档债务清理记录：废弃PLUGGABLE_ENGINE_REFACTOR_PLAN、新增架构总览文档。
 - `ENGINE_V2_TEST_ORDERBOOK_CASE_SPLIT_PLAN_2026-05-05.md` - 最近一轮已完成 debt-stop 主线。
 - `ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md` - 上一轮已完成 debt-stop 主线。
