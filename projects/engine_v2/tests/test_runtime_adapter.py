@@ -83,6 +83,7 @@ PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NE
 @pytest.mark.parametrize(
     "module_name",
     [
+        "engine_v2.adapters.production_boundary_contracts",
         "engine_v2.adapters.production_io_contracts",
         "engine_v2.adapters.production_contracts",
         "engine_v2.adapters.runtime",
@@ -108,6 +109,27 @@ def test_production_io_describe_reexports_match_split_manifests() -> None:
         name
         for name in split_module.__all__
         if name.startswith("describe_production_io_")
+    ]
+
+    for name in describe_names:
+        split_manifest = getattr(split_module, name)().to_manifest()
+        for module in reexport_modules:
+            assert getattr(module, name)().to_manifest() == split_manifest
+
+
+def test_production_boundary_describe_reexports_match_split_manifests() -> None:
+    split_module = importlib.import_module("engine_v2.adapters.production_boundary_contracts")
+    reexport_modules = [
+        importlib.import_module("engine_v2.adapters.production_contracts"),
+        importlib.import_module("engine_v2.adapters.runtime"),
+        importlib.import_module("engine_v2.adapters"),
+    ]
+    describe_names = [
+        name
+        for name in split_module.__all__
+        if name.startswith("describe_production_calendar_")
+        or name.startswith("describe_production_broker_")
+        or name.startswith("describe_production_rollout_")
     ]
 
     for name in describe_names:
