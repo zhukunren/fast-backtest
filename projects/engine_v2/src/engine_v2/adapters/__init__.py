@@ -60,6 +60,27 @@ from engine_v2.adapters.production_request_builder import (
     ProductionRequestDraftInput,
     build_production_request_draft,
 )
+from engine_v2.adapters.production_runtime import (
+    BrokerRuleProfile,
+    ProductionRolloutImplementation,
+    ProductionRuntimeApproval,
+    ProductionRuntimeRequest,
+    ProductionRuntimeResult,
+    RolloutObservabilityRecord,
+    build_broker_rule_profile,
+    build_production_engine_request,
+    build_rollout_observability,
+    describe_production_rollout_implementation,
+    run_production_runtime,
+)
+from engine_v2.adapters.app import run_default_engine_entrypoint
+from engine_v2.adapters.web import run_web_runtime
+from engine_v2.adapters.ai import run_ai_runtime
+from engine_v2.adapters.mysql import (
+    ProductionIOBundle,
+    ProductionIOSourceConfig,
+    load_production_io_bundle,
+)
 from engine_v2.adapters.production_io_evidence import (
     PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_ENTRYPOINT,
     PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_STATUS,
@@ -142,6 +163,13 @@ __all__ = [
     "ProductionRuntimeConsumerOwnershipContract",
     "ProductionRuntimeImplementationBoundaryContract",
     "ProductionRuntimeSurfaceContract",
+    "BrokerRuleProfile",
+    "ProductionRolloutImplementation",
+    "ProductionRuntimeApproval",
+    "ProductionRuntimeRequest",
+    "ProductionRuntimeResult",
+    "ProductionIOBundle",
+    "ProductionIOSourceConfig",
     "ProductionRequestDraft",
     "ProductionRequestDraftInput",
     "PRODUCTION_REQUEST_BUILDER_ENTRYPOINT",
@@ -173,6 +201,7 @@ __all__ = [
     "PRODUCTION_IO_EVIDENCE_DRAFT_STATUS",
     "PRODUCTION_IO_EVIDENCE_DRAFT_SURFACE",
     "PRODUCTION_IO_EVIDENCE_REQUIRED_SECTIONS",
+    "RolloutObservabilityRecord",
     "RuntimeAdapterRequest",
     "RuntimeAdapterResult",
     "RuntimeSurfaceContract",
@@ -205,8 +234,17 @@ __all__ = [
     "build_production_io_artifact_manifest_submission_evidence_submission_draft",
     "build_production_io_artifact_manifest_submission_evidence_submission_receipt_draft",
     "build_production_io_evidence_draft",
+    "build_broker_rule_profile",
+    "build_production_engine_request",
     "build_production_request_draft",
+    "build_rollout_observability",
+    "describe_production_rollout_implementation",
     "list_shadow_adapter_selectors",
+    "load_production_io_bundle",
+    "run_ai_runtime",
+    "run_default_engine_entrypoint",
+    "run_production_runtime",
     "run_runtime_adapter",
     "run_shadow_adapter",
+    "run_web_runtime",
 ]

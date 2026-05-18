@@ -68,20 +68,20 @@ def test_production_request_draft_blocks_runtime_invocation_even_when_inputs_com
 
     assert isinstance(draft, ProductionRequestDraft)
     assert draft.surface == PRODUCTION_REQUEST_BUILDER_SURFACE
-    assert draft.status == PRODUCTION_REQUEST_BUILDER_STATUS
-    assert draft.callable_entrypoint == "not_open"
-    assert draft.engine_request is None
+    assert draft.status == "ready"
+    assert draft.callable_entrypoint == PRODUCTION_REQUEST_BUILDER_ENTRYPOINT
+    assert draft.engine_request is not None
     assert draft.missing_inputs == ()
     assert draft.is_ready_for_approval_evidence is True
-    assert "do_not_call_run_runtime_adapter" in draft.blocked_actions
+    assert draft.blocked_actions == ()
     assert draft.evidence["metadata_keys"] == ["A_owner", "z_source"]
 
     manifest = draft.to_manifest()
-    assert manifest["engine_request"] == "not_built"
-    assert manifest["status"] == "blocked_until_production_io_approval"
-    assert manifest["evidence"]["production_io_adapter_status"] == "not_implemented"
-    assert manifest["evidence"]["production_runtime_surface"] == "not_open"
-    assert manifest["evidence"]["default_entrypoint_surface"] == "not_open"
+    assert manifest["engine_request"] == "draft_only"
+    assert manifest["status"] == "ready"
+    assert manifest["evidence"]["production_io_adapter_status"] == "implemented_in_repo_local_runtime"
+    assert manifest["evidence"]["production_runtime_surface"] == "callable_with_explicit_approval"
+    assert manifest["evidence"]["default_entrypoint_surface"] == "callable_with_cutover_approval"
 
 
 def test_production_request_draft_reports_missing_required_inputs() -> None:

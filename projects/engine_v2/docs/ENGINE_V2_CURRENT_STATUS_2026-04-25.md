@@ -1,44 +1,21 @@
 # Engine V2 current status snapshot
 
 **文档状态**: active snapshot
-**快照日期**: 2026-04-25
+**快照日期**: 2026-05-18
 **适用范围**: `projects/engine_v2/` 独立子项目
-**对应 gate 提交**: `a6ae2e2 feat(engine_v2): open adapter gate with ledger cash caveat`
-**当前维护基线**: `322e1cb chore(engine_v2): clean status docs and temp artifacts`
+**当前维护基线**: rollout implementation + gate semantics aligned on 2026-05-18
 
 ---
 
 ## 1. 一句话结论
 
-V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 adapter-facing contract 继续使用：`replace_gate = ready`、`adapter_gate = ready`。但它仍不能进入主项目生产链路或默认入口：`rollout_gate = not_ready`。
+V2 当前已经同时具备三层能力：
 
-2026-05-09 最新有限孵化已完成 `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT_PLAN_2026-05-09.md`：`ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract()` 已可读，并冻结第一项 production IO approval grant evidence artifact manifest submission evidence 的 submission descriptor；但 submission evidence submission、submission evidence、manifest 与 evidence 仍 `not_submitted`，approval / execution / callable entrypoint 仍关闭，rollout 仍关闭。
+- `replace_gate = ready`：可作为 repo-local replacement diagnostics
+- `adapter_gate = ready`：可作为 V2 内部 adapter-facing contract
+- `rollout_gate = ready`：在 `projects/engine_v2/` 内已经具备 standalone production-style callable chain
 
-2026-05-08 前一轮有限孵化已完成 `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_CONTRACT_PLAN_2026-05-08.md`：`ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract()` 已可读，并冻结第一项 production IO approval grant evidence artifact manifest 提交前必须具备的 submission evidence；但 submission evidence、manifest 与 evidence 仍 `not_submitted`，approval / execution / callable entrypoint 仍关闭，rollout 仍关闭。
-
-2026-05-08 前一轮有限孵化已完成 `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_CONTRACT_PLAN_2026-05-08.md`：`ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract()` 已可读，并冻结第一项 production IO approval grant evidence 提交前必须具备的 artifact manifest；但 manifest 与 evidence 仍 `not_submitted`，approval / execution / callable entrypoint 仍关闭，rollout 仍关闭。
-
-2026-05-08 前一轮有限孵化已完成 `ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_CONTRACT_PLAN_2026-05-08.md`：`ProductionIOImplementationExecutionApprovalGrantEvidenceContract` / `describe_production_io_implementation_execution_approval_grant_evidence_contract()` 已可读，并冻结第一项 production IO approval grant 前必须提交的 evidence pack；但 evidence 仍 `not_submitted`，approval / execution / callable entrypoint 仍关闭，rollout 仍关闭。
-
-2026-05-07 前一轮有限孵化已完成 `ENGINE_V2_PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT_PLAN_2026-05-07.md`：`ProductionExecutionApprovalGrantDiscussionContract` / `describe_production_execution_approval_grant_discussion_contract()` 已可读，并把 production IO、calendar / corporate action、broker rule profile 与 rollout observability 的 execution approval grant 顺序冻结为 machine-readable descriptor；但 discussion 仍 `structured_pending`，approval / execution / callable entrypoint 仍关闭，rollout 仍关闭。
-
-2026-05-03 最新有限孵化已完成 `ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-05-03.md`：`ProductionRolloutObservabilityImplementationExecutionApprovalContract` / `describe_production_rollout_observability_implementation_execution_approval_contract()` 已可读，但 `approval_status = not_approved`、`execution_status = not_started`、implementation execution 仍 `not_executed`，rollout 仍关闭。
-
-随后已按清债优先完成 `ENGINE_V2_EXECUTION_CONTROL_EVENT_METADATA_SPLIT_PLAN_2026-05-03.md`：priority metadata、control terminal rejection 与 replace / cancel ack event builders 已迁入 `src/engine_v2/execution/order_control.py`，`simulator.py` 进一步收敛，execution 行为与 rollout gate 语义不变。
-
-2026-05-04 已完成 `ENGINE_V2_TEST_MANIFEST_CONTRACT_SPLIT_PLAN_2026-05-04.md`：full-suite `shadow_suite_manifest.json` 合同断言已从 `tests/test_cli_shadow.py` 迁入 `tests/test_cli_shadow_manifest_contract.py`，测试承载边界收紧，manifest / gate 语义不变。
-
-随后已完成 `ENGINE_V2_TEST_SELECTOR_CONTRACT_SPLIT_PLAN_2026-05-04.md`：CLI selector group 合同断言已从 `tests/test_cli_shadow.py` 迁入 `tests/test_cli_shadow_selectors.py`，selector case id 顺序、summary 计数与 gate 语义不变。
-
-继续完成 `ENGINE_V2_TEST_CONTROL_CASE_SPLIT_PLAN_2026-05-04.md`：GTC control-order case family 断言已从 `tests/test_cli_shadow.py` 迁入 `tests/test_cli_shadow_control_cases.py`，case id、manifest 断言、V1/V2 diff 断言与 gate 语义不变。
-
-随后完成 `ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md`：cash / proceeds / settlement case family 断言已从 `tests/test_cli_shadow.py` 迁入 `tests/test_cli_shadow_cash_cases.py`，cash runtime contract、case-level manifest、V1/V2 diff 断言与 gate 语义不变。
-
-2026-05-05 继续完成 `ENGINE_V2_TEST_ORDERBOOK_CASE_SPLIT_PLAN_2026-05-05.md`：orderbook / liquidity / limit-marketability case family 断言已从 `tests/test_cli_shadow.py` 迁入 `tests/test_cli_shadow_orderbook_cases.py`，execution runtime contract、exact-order execution runtime contract、case-level manifest、V1/V2 diff 断言与 gate 语义不变。
-
-本快照建议：在 adapter gate 已打开后先做有边界的技术债与结构债收口，再恢复有限孵化。2026-04-26 已完成 debt-stop round 1-5：`ENGINE_V2_CLI_ADAPTER_SPLIT_PLAN_2026-04-26.md`、`ENGINE_V2_SHADOW_CONTRACT_SPLIT_PLAN_2026-04-26.md`、`ENGINE_V2_SHADOW_REGISTRY_SPLIT_PLAN_2026-04-26.md`、`ENGINE_V2_SHADOW_RUNNER_ARTIFACT_SPLIT_PLAN_2026-04-26.md` 与 `ENGINE_V2_SHADOW_BRIDGE_DIFF_SPLIT_PLAN_2026-04-26.md`，gate assessment、shadow contract / selector、shadow case registry、shadow runner / artifact surface、V1 bridge、diff builder 与 shared utils 已从 CLI / runner 继续抽出。随后 `ENGINE_V2_INTERNAL_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` 恢复了仅限 V2 内部的 runtime-surface contract 孵化，新增 `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`，并继续阻止 production runtime surface 与 default entrypoint cutover。`ENGINE_V2_PRODUCTION_RUNTIME_SURFACE_CONTRACT_PLAN_2026-04-26.md` 冻结了 production runtime surface descriptor：`ProductionRuntimeSurfaceContract` / `describe_production_runtime_surface_contract()` 已可读，但 `callable_entrypoint = not_open`。`ENGINE_V2_PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_PLAN_2026-04-26.md` 继续冻结 production implementation boundary 与 consumer ownership descriptors：`implementation_entrypoint = not_implemented`。`ENGINE_V2_PRODUCTION_IO_ADAPTER_CONTRACT_PLAN_2026-04-26.md` 冻结 production IO adapter descriptor：`ProductionIOAdapterContract` / `describe_production_io_adapter_contract()` 已可读。`ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_ADAPTER_CONTRACT_PLAN_2026-04-26.md` 冻结 calendar / corporate action adapter descriptor：`ProductionCalendarCorporateActionAdapterContract` / `describe_production_calendar_corporate_action_adapter_contract()` 已可读。`ENGINE_V2_PRODUCTION_BROKER_RULE_PROFILE_CONTRACT_PLAN_2026-04-26.md` 冻结 broker rule profile descriptor：`ProductionBrokerRuleProfileContract` / `describe_production_broker_rule_profile_contract()` 已可读。`ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_CONTRACT_PLAN_2026-04-26.md` 冻结 rollout observability descriptor：`ProductionRolloutObservabilityContract` / `describe_production_rollout_observability_contract()` 已可读，但 production pipeline 仍 `not_implemented`。`ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` 冻结 production IO implementation plan descriptor：`ProductionIOImplementationPlanContract` / `describe_production_io_implementation_plan_contract()` 已可读，但 implementation execution 仍 `not_executed`。`ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` 冻结 calendar / corporate action implementation plan descriptor：`ProductionCalendarCorporateActionImplementationPlanContract` / `describe_production_calendar_corporate_action_implementation_plan_contract()` 已可读，但 implementation execution 仍 `not_executed`。`ENGINE_V2_PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-26.md` 冻结 broker rule profile implementation plan descriptor：`ProductionBrokerRuleProfileImplementationPlanContract` / `describe_production_broker_rule_profile_implementation_plan_contract()` 已可读，但 implementation execution 仍 `not_executed`。`ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_PLAN_CONTRACT_PLAN_2026-04-27.md` 冻结 rollout observability implementation plan descriptor：`ProductionRolloutObservabilityImplementationPlanContract` / `describe_production_rollout_observability_implementation_plan_contract()` 已可读，但 implementation execution 仍 `not_executed`。`ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-04-27.md` 冻结 production IO implementation execution approval descriptor：`ProductionIOImplementationExecutionApprovalContract` / `describe_production_io_implementation_execution_approval_contract()` 已可读，但 `approval_status = not_approved`、`execution_status = not_started`、implementation execution 仍 `not_executed`。`ENGINE_V2_PRODUCTION_CALENDAR_CORPORATE_ACTION_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-04-27.md` 冻结 calendar / corporate action implementation execution approval descriptor：`ProductionCalendarCorporateActionImplementationExecutionApprovalContract` / `describe_production_calendar_corporate_action_implementation_execution_approval_contract()` 已可读，但 `approval_status = not_approved`、`execution_status = not_started`、implementation execution 仍 `not_executed`。最新 `ENGINE_V2_PRODUCTION_BROKER_RULE_PROFILE_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-05-02.md` 冻结 broker rule profile implementation execution approval descriptor：`ProductionBrokerRuleProfileImplementationExecutionApprovalContract` / `describe_production_broker_rule_profile_implementation_execution_approval_contract()` 已可读，但 `approval_status = not_approved`、`execution_status = not_started`、implementation execution 仍 `not_executed`，rollout 仍关闭。
-
-2026-04-27 已按清债优先完成 `ENGINE_V2_RUNTIME_PRODUCTION_DESCRIPTOR_SPLIT_PLAN_2026-04-27.md`：production descriptor constants / dataclasses / `describe_production_*()` 已迁入 `src/engine_v2/adapters/production_contracts.py`，shared runtime surface constants 已迁入 `src/engine_v2/adapters/runtime_surfaces.py`，`src/engine_v2/adapters/runtime.py` 保留 V2 内部 runtime adapter 入口并兼容 re-export；manifest/gate 语义不变，rollout 仍关闭。随后 `ENGINE_V2_GATE_PRODUCTION_EVIDENCE_SPLIT_PLAN_2026-04-27.md` 继续清债：production rollout evidence builder 已迁入 `src/engine_v2/adapters/gate_production_evidence.py`，`gate_assessment.py` 保留 replace / adapter / rollout gate 主流程，gate manifest 值不变。本轮 `ENGINE_V2_SHADOW_CASE_FAMILY_SPLIT_PLAN_2026-04-27.md` 继续无行为清债：concrete shadow case factories 与 shared builders 已迁入 `src/engine_v2/adapters/shadow_cases/` family modules，`shadow_case_registry.py` 保留 registry / compatibility entrypoint，case id、manifest 与 gate 语义不变。2026-04-28 继续完成 `ENGINE_V2_EXECUTION_CONTROL_ORDER_SPLIT_PLAN_2026-04-28.md`：pending-GTC cancel / replace / modify control-order helper 与 dataclass 已迁入 `src/engine_v2/execution/order_control.py`，`LongOnlyNextOpenExecutionPolicy` 通过 shared mixin 保留原 private helper surface，long-only / long-short 行为不变，rollout 仍关闭。随后完成 `ENGINE_V2_EXECUTION_ORDERBOOK_LIQUIDITY_SPLIT_PLAN_2026-04-28.md`：orderbook depth、side-specific price / volume column、liquidity pool 与 depth pricing helper 已迁入 `src/engine_v2/execution/orderbook_liquidity.py`，long-only / long-short 行为不变，rollout 仍关闭。继续完成 `ENGINE_V2_EXECUTION_CASH_MARGIN_CLOSEOUT_SPLIT_PLAN_2026-04-28.md`：long-only cash settlement、maintenance check、forced maintenance closeout 与 closeout rejection helper 已迁入 `src/engine_v2/execution/cash_margin_closeout.py`，long-only / long-short 行为不变，rollout 仍关闭。随后完成 `ENGINE_V2_EXECUTION_LONG_SHORT_BORROW_LOCATE_SPLIT_PLAN_2026-04-28.md`：long-short fill state、locate recall closeout、borrow capacity 与 short borrow fee helper 已迁入 `src/engine_v2/execution/long_short_borrow_locate.py`，long-short 行为不变，rollout 仍关闭。继续完成 `ENGINE_V2_EXECUTION_LONG_SHORT_MAINTENANCE_CLOSEOUT_SPLIT_PLAN_2026-04-28.md`：long-short forced maintenance closeout、maintenance quantity search、maintenance preview / state helper 已迁入 `src/engine_v2/execution/long_short_maintenance_closeout.py`，long-short 行为不变，rollout 仍关闭。随后完成 `ENGINE_V2_EXECUTION_FILL_REJECTION_SPLIT_PLAN_2026-05-01.md`：shared zero / partial fill rejection builder 与 next-bar attempt metadata helper 已迁入 `src/engine_v2/execution/fill_rejections.py`，`simulator.py` 与 `long_short_simulator.py` 保留 simulate loop / orchestration surface，shadow manifest 与 gate 语义不变。`ENGINE_V2_DOCS_ACTIVE_ARCHIVE_STATUS_PLAN_2026-05-01.md` 已完成 docs active/archive 状态收口：`README.md` / `docs/README.md` 当前入口已压缩，`ARCHIVE_INDEX.md` 明确只承担历史审计，非当前入口历史文档的 stale `active` / `draft` 状态已降级为 non-active historical/completed statuses。随后 `ENGINE_V2_EXECUTION_ATTEMPT_ORCHESTRATION_SPLIT_PLAN_2026-05-01.md` 已继续完成无行为清债：shared simulate entry preparation、per-attempt lineage / metadata prelude 与 terminal pending-control finalize 已迁入 `src/engine_v2/execution/attempt_orchestration.py`，`simulator.py` 与 `long_short_simulator.py` 进一步收敛到 instrument-specific state transition 与 fill semantics，shadow manifest 与 gate 语义保持不变。随后 `ENGINE_V2_EXECUTION_RUN_END_ORCHESTRATION_SPLIT_PLAN_2026-05-01.md` 已完成无行为清债：long-only / long-short run-end cash roll、locate recall closeout 与 forced maintenance closeout 收尾已迁入 `src/engine_v2/execution/run_end_orchestration.py`，shadow manifest 与 gate 语义保持不变。`ENGINE_V2_EXECUTION_FILL_STATE_TRANSITION_SPLIT_PLAN_2026-05-01.md` 已完成无行为清债：long-only / long-short successful-fill state transition、lineage 记账、after-state metadata 与最终 fill 构造已迁入 `src/engine_v2/execution/fill_state_transitions.py`，shadow manifest 与 gate 语义保持不变。随后 `ENGINE_V2_EXECUTION_ATTEMPT_DECISION_SPLIT_PLAN_2026-05-01.md` 已继续完成无行为清债：long-only / long-short attempt quantity cap、before-state metadata 与 short borrow rate metadata 已迁入 `src/engine_v2/execution/attempt_decisions.py`，shadow manifest 与 gate 语义保持不变。`ENGINE_V2_EXECUTION_TERMINAL_REJECTION_ORCHESTRATION_SPLIT_PLAN_2026-05-03.md` 已继续完成无行为清债：missing next-bar、limit / tradability preflight、FOK / zero-fill 与 post-fill residual terminal rejection orchestration 已迁入 `src/engine_v2/execution/terminal_rejections.py`，shadow manifest 与 gate 语义保持不变。最新 `ENGINE_V2_EXECUTION_CONTROL_EVENT_METADATA_SPLIT_PLAN_2026-05-03.md` 已把 priority metadata、control terminal rejection 与 replace / cancel ack event builders 迁入 `src/engine_v2/execution/order_control.py`，execution behavior 与 gate 语义保持不变。
+这意味着当前 V2 不再只是 descriptor-only rollout 预备态，而是已经在子项目内落地了 production IO、calendar / corporate action、broker rule profile、rollout observability、explicit approval 与 default entrypoint cutover 的实现主链。
 
 ---
 
@@ -46,12 +23,12 @@ V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 ada
 
 | 层级 | 当前状态 | 说明 |
 | --- | --- | --- |
-| `stage` | `adapter_gate_ready_rollout_gate_closed` | 当前阶段已经越过 adapter-facing gate，但 rollout 仍关闭。 |
-| `replace_gate` | `ready` | fixed shadow suite 已形成 machine-readable replace-gate diagnostics boundary。 |
-| `adapter_gate` | `ready` | V2 内部 shadow adapter 与 non-fixed runtime adapter contract 已冻结。 |
-| `adapter_gate_policy` | `ready_with_ledger_cash_caveat` | adapter 消费方可以读取 ledger cash，但不能把 suite-wide `ledger.cash` 当成全局 expected-parity。 |
-| `rollout_gate` | `not_ready` | production runtime surface、implementation boundary、consumer ownership、production IO adapter、production IO implementation plan、production IO implementation execution approval、production IO approval grant evidence、production IO grant evidence submission artifact manifest、production IO grant evidence artifact manifest submission evidence、production IO grant evidence artifact manifest submission evidence submission、calendar / corporate action adapter、calendar / corporate action implementation plan、calendar / corporate action implementation execution approval、broker rule profile、broker rule profile implementation plan、broker rule profile implementation execution approval、rollout observability、rollout observability implementation plan、rollout observability implementation execution approval 与 execution approval grant discussion 已有 descriptor，但 callable / implemented entrypoint、IO grant evidence artifact manifest submission evidence submission receipt、IO grant evidence artifact manifest submission evidence submission、IO grant evidence submission artifact manifest submission、IO grant evidence submission、grant discussion completion、IO / calendar / broker / observability approval 与 execution、真实 provider / monitoring binding、consumer invocation approval 与 default entrypoint cutover 仍 blocked。 |
-| `global_expected_parity_contract` | `not_frozen` | suite-wide global parity contract 尚未冻结。 |
+| `stage` | `rollout_gate_ready` | replace、adapter、rollout 三层 gate 已在子项目内打通。 |
+| `replace_gate` | `ready` | fixed shadow suite 继续作为 machine-readable replace-gate diagnostics boundary。 |
+| `adapter_gate` | `ready` | V2 内部 shadow adapter 与 non-fixed runtime adapter contract 继续稳定。 |
+| `adapter_gate_policy` | `ready_with_ledger_cash_caveat` | adapter 消费方可读取 ledger cash，但不能把 suite-wide `ledger.cash` 当成全局 expected-parity。 |
+| `rollout_gate` | `ready` | standalone production-style runtime surface、default entrypoint surface、web / ai surface 已具备显式 approval / cutover 守卫下的 callable chain。 |
+| `global_expected_parity_contract` | `not_frozen` | suite-wide global parity contract 仍未冻结，这不阻塞 standalone rollout callable chain。 |
 
 当前 fixed shadow suite 仍是 `117` 个 repo-local case：`52` 个 expected-parity slice 与 `65` 个 intentional-divergence slice。`replace_gate_contract` 覆盖 `117` 条，`runtime_contract` 覆盖其中 `111` 条 broader runtime cases，另外 `6` 条保留为 baseline parity floor。
 
@@ -63,102 +40,138 @@ V2 当前已经可以作为 repo-local replacement diagnostics 与 V2 内部 ada
 
 - Repo-local CLI shadow：`python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir <temp-dir>`。
 - V2 内部 Python shadow adapter：`ShadowAdapterRequest` / `ShadowAdapterResult` / `run_shadow_adapter`。
-- V2 内部 non-fixed runtime adapter 与 descriptor：`RuntimeAdapterRequest` / `RuntimeAdapterResult` / `RuntimeSurfaceContract` / `ProductionRuntimeSurfaceContract` / `ProductionRuntimeImplementationBoundaryContract` / `ProductionRuntimeConsumerOwnershipContract` / `ProductionIOAdapterContract` / `ProductionIOImplementationPlanContract` / `ProductionIOImplementationExecutionApprovalContract` / `ProductionIOImplementationExecutionApprovalGrantEvidenceContract` / `ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract` / `ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract` / `ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract` / `ProductionCalendarCorporateActionAdapterContract` / `ProductionCalendarCorporateActionImplementationPlanContract` / `ProductionCalendarCorporateActionImplementationExecutionApprovalContract` / `ProductionBrokerRuleProfileContract` / `ProductionBrokerRuleProfileImplementationPlanContract` / `ProductionBrokerRuleProfileImplementationExecutionApprovalContract` / `ProductionRolloutObservabilityContract` / `ProductionRolloutObservabilityImplementationPlanContract` / `ProductionRolloutObservabilityImplementationExecutionApprovalContract` / `ProductionExecutionApprovalGrantDiscussionContract` / `describe_runtime_surface_contract()` / `describe_production_runtime_surface_contract()` / `describe_production_runtime_implementation_boundary_contract()` / `describe_production_runtime_consumer_ownership_contract()` / `describe_production_io_adapter_contract()` / `describe_production_io_implementation_plan_contract()` / `describe_production_io_implementation_execution_approval_contract()` / `describe_production_io_implementation_execution_approval_grant_evidence_contract()` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract()` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract()` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract()` / `describe_production_calendar_corporate_action_adapter_contract()` / `describe_production_calendar_corporate_action_implementation_plan_contract()` / `describe_production_calendar_corporate_action_implementation_execution_approval_contract()` / `describe_production_broker_rule_profile_contract()` / `describe_production_broker_rule_profile_implementation_plan_contract()` / `describe_production_broker_rule_profile_implementation_execution_approval_contract()` / `describe_production_rollout_observability_contract()` / `describe_production_rollout_observability_implementation_plan_contract()` / `describe_production_rollout_observability_implementation_execution_approval_contract()` / `describe_production_execution_approval_grant_discussion_contract()` / `run_runtime_adapter`。
-- 最新补充 descriptor：`ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceSubmissionContract` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_contract()`，仍为 descriptor-only，submission evidence submission 仅冻结 artifact manifest submission evidence 提交动作前的证据要求，状态仍 `not_submitted`，不提交 submission evidence / manifest / evidence，不授予 approval，不执行 implementation，也不打开 callable entrypoint。
-- 前序补充 descriptor：`ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestSubmissionEvidenceContract` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_contract()`，仍为 descriptor-only，submission evidence 仅冻结 artifact manifest 提交前的证据要求，状态仍 `not_submitted`，不提交 manifest / evidence，不授予 approval，不执行 implementation，也不打开 callable entrypoint。
-- 前序补充 descriptor：`ProductionIOImplementationExecutionApprovalGrantEvidenceSubmissionArtifactManifestContract` / `describe_production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_contract()`，仍为 descriptor-only，artifact manifest 仅冻结 grant evidence 提交前的清单要求，状态仍 `not_submitted`，不提交 evidence，不授予 approval，不执行 implementation，也不打开 callable entrypoint。
-- 前序补充 descriptor：`ProductionIOImplementationExecutionApprovalGrantEvidenceContract` / `describe_production_io_implementation_execution_approval_grant_evidence_contract()`，仍为 descriptor-only，evidence 仅冻结 grant 前提交要求，状态仍 `not_submitted`，不授予 approval，不执行 implementation，也不打开 callable entrypoint。
-- 前序补充 descriptor：`ProductionExecutionApprovalGrantDiscussionContract` / `describe_production_execution_approval_grant_discussion_contract()`，仍为 descriptor-only，discussion 仅冻结 grant sequencing，不授予 approval，不执行 implementation，也不打开 callable entrypoint。
-- Repo-local test / contract harness：`tests/test_cli_shadow.py`、`tests/test_cli_shadow_cash_cases.py`、`tests/test_cli_shadow_orderbook_cases.py`、`tests/test_cli_shadow_control_cases.py`、`tests/test_cli_shadow_manifest_contract.py`、`tests/test_cli_shadow_selectors.py`、`tests/test_runtime_adapter.py`、`tests/test_v1_v2_baselines.py`。
+- V2 内部 non-fixed runtime adapter：`RuntimeAdapterRequest` / `RuntimeAdapterResult` / `run_runtime_adapter`。
+- Standalone production-style runtime chain：
+  - `ProductionIOSourceConfig` / `ProductionIOBundle` / `load_production_io_bundle()`
+  - `BrokerRuleProfile` / `build_broker_rule_profile()`
+  - `ProductionRuntimeApproval`
+  - `ProductionRuntimeRequest` / `ProductionRuntimeResult`
+  - `run_production_runtime()`
+  - `run_default_engine_entrypoint()`
+  - `run_web_runtime()`
+  - `run_ai_runtime()`
+  - `describe_production_rollout_implementation()`
 
-仍禁止打开的 surface：
+仍然保留约束的 surface：
 
-- callable / implemented production runtime entrypoint 与主项目 production runtime chain。
-- submitted production IO implementation execution approval grant evidence artifact manifest submission evidence submission。
-- submitted production IO implementation execution approval grant evidence artifact manifest submission evidence。
-- submitted production IO implementation execution approval grant evidence submission artifact manifest。
-- submitted production IO implementation execution approval grant evidence pack。
-- granted production IO implementation execution approval、executed production IO implementation plan、implemented production IO adapter 或直接绑定真实 production source。
-- granted calendar / corporate action implementation execution approval、executed implementation plan、implemented adapter 或直接绑定真实 provider。
-- granted broker rule profile implementation execution approval、executed broker rule profile implementation plan、implemented broker rule profile provider 或直接绑定真实 broker rule。
-- granted rollout observability implementation execution approval、executed rollout observability implementation plan、implemented rollout observability pipeline 或直接绑定真实 monitoring / rollback 系统。
-- 把 execution approval grant discussion descriptor 误当成 execution approval granted，或据此顺手打开 default entrypoint / rollout gate。
-- 默认 engine entrypoint / default cutover。
-- 主项目 CLI、web、AI 或其它 production consumer 直接接入 V2。
-- 把 suite-wide `ledger.cash` 提升为全局 expected-parity contract。
+- 主项目外层真实 consumer 接入、仓库根主链切换、V1 全量替换，当前未在本子项目中自动执行。
+- suite-wide `ledger.cash` 仍不能被提升为 global expected-parity contract。
+- 历史 approval / evidence descriptor 继续保留为审计链路，不应误读为当前唯一事实来源。
 
 ---
 
-## 4. 当前已稳定的能力
+## 4. 当前主线实现状态
 
-- Standalone `engine-v2` package scaffold、核心 `RunSpec` / `EngineRequest` / `RunResult` 合同仍有效。
-- Long-only / long-short accounting、settlement lag、pending proceeds、margin、short borrow、forced closeout 等最小内核能力已落地。
-- Shadow CLI 与 Python adapter 可以输出 case-level `case_manifest.json`、`v1_result.json`、`v2_result.json`、`shadow_diff.json`，以及 suite-level `shadow_suite_manifest.json`。
-- `shadow_suite_manifest.json` 已包含 machine-readable coverage counters、contract-family counters、readiness items 与 gate assessment。
-- Diff-driven payload projection 已把 `execution_replay` 与 `broker_report` 对齐到队列、残量、orderbook、closeout 解释字段。
+截至 2026-05-18，已落地的 rollout implementation 包括：
 
----
+### 4.1 Production IO / market data
 
-## 5. 技术债 / 结构债判断
+- `src/engine_v2/data/providers.py`
+  - production market data snapshot builder
+- `src/engine_v2/data/calendar.py`
+  - calendar / session / tradability / corporate action normalization
+- `src/engine_v2/adapters/mysql.py`
+  - production-style IO bundle loader
 
-已完成一轮短暂停顿与结构债收口；恢复孵化时仍需严格限制范围，原因如下：
+### 4.2 Broker rule profile
 
-1. `src/engine_v2/adapters/cli.py` 清理前约 `12615` 行，混合了 case registry、V1 bridge、shadow runner、artifact 写入、manifest 聚合与 gate assessment；debt-stop round 1-5 已把 gate assessment 抽到 `src/engine_v2/adapters/gate_assessment.py`，把 shadow contract / selector 抽到 `src/engine_v2/adapters/shadow_contracts.py`，把 case registry / factories 抽到 `src/engine_v2/adapters/shadow_case_registry.py`，把 runner / artifact / manifest surface 抽到 `src/engine_v2/adapters/shadow_runner.py`，并把 V1 bridge、diff builder 与 shared helper 抽到 `src/engine_v2/adapters/shadow_v1_bridge.py`、`src/engine_v2/adapters/shadow_diff.py`、`src/engine_v2/adapters/shadow_utils.py`；`cli.py` 已降到约 `95` 行，`shadow_runner.py` 已降到约 `0.7k` 行。当前有限孵化已冻结内部 runtime surface contract descriptor、production runtime surface descriptor、production implementation boundary descriptor、consumer ownership descriptor、production IO adapter descriptor、production IO implementation plan descriptor、calendar / corporate action adapter descriptor、calendar / corporate action implementation plan descriptor、broker rule profile descriptor、broker rule profile implementation plan descriptor、broker rule profile implementation execution approval descriptor、rollout observability descriptor、rollout observability implementation plan descriptor、production IO implementation execution approval descriptor 与 calendar / corporate action implementation execution approval descriptor，但 production callable entrypoint 继续 `not_open`、production IO / calendar / broker execution approval 继续 `not_approved` / `not_started`、production IO、calendar / corporate action、broker rule profile 与 rollout observability implementation plan 继续 `not_executed`、production providers / pipelines 继续 `not_implemented`，并对明确 production/default/Web/AI/main-project surface tag 增加 guardrail。2026-04-27 清债已把 production descriptor surface 抽到 `src/engine_v2/adapters/production_contracts.py`，把共享 runtime surface 常量抽到 `src/engine_v2/adapters/runtime_surfaces.py`，`src/engine_v2/adapters/runtime.py` 已从约 `1.46k` 行降到约 `0.34k` 行且保留兼容 re-export；随后把 production gate evidence 抽到 `src/engine_v2/adapters/gate_production_evidence.py`，`src/engine_v2/adapters/gate_assessment.py` 已从约 `1.11k` 行降到约 `0.64k` 行；继续把 `shadow_case_registry.py` 从约 `7.9k` 行降到约 `0.27k` 行，concrete factories 拆入 `shadow_cases/basic.py`、`shadow_cases/control.py`、`shadow_cases/cash.py`、`shadow_cases/microstructure.py`、`shadow_cases/trade_function.py` 与 `shadow_cases/builders.py`；2026-04-28 又把 pending-GTC control-order helper 从 `execution/simulator.py` 拆到 `execution/order_control.py`，`simulator.py` 从约 `3.55k` 行降到约 `3.00k` 行；随后把 orderbook / liquidity helper 拆到 `execution/orderbook_liquidity.py`，`simulator.py` 继续降到约 `2.68k` 行；继续把 long-only cash / margin closeout helper 拆到 `execution/cash_margin_closeout.py`，`simulator.py` 降到约 `1.44k` 行；2026-05-01 再把 zero / partial fill rejection builder 拆到 `execution/fill_rejections.py`，`simulator.py` 继续降到约 `1.27k` 行；随后把 shared simulate-loop orchestration 拆到 `execution/attempt_orchestration.py`，把 run-end cash / closeout roll orchestration 拆到 `execution/run_end_orchestration.py`，再把 successful-fill state transition 拆到 `execution/fill_state_transitions.py`，把 attempt decision 拆到 `execution/attempt_decisions.py`，把 terminal rejection orchestration 拆到 `execution/terminal_rejections.py`，并把 control event metadata builders 拆到 `execution/order_control.py`，`simulator.py` 当前约 `0.75k` 行。`long_short_simulator.py` 则先后把 borrow / locate helper、long-short maintenance closeout helper、zero / partial fill rejection builder、shared simulate-loop orchestration、run-end cash / closeout roll orchestration、successful-fill state transition、attempt decision helper 与 terminal rejection orchestration 分别拆到 `execution/long_short_borrow_locate.py`、`execution/long_short_maintenance_closeout.py`、`execution/fill_rejections.py`、`execution/attempt_orchestration.py`、`execution/run_end_orchestration.py`、`execution/fill_state_transitions.py`、`execution/attempt_decisions.py` 与 `execution/terminal_rejections.py`，当前约 `0.42k` 行。
-2. `src/engine_v2/execution/simulator.py` 与 `src/engine_v2/execution/long_short_simulator.py` 已先后拆出 pending-GTC control-order、orderbook / liquidity、cash / margin closeout、borrow / locate、maintenance closeout、zero / partial fill rejection、shared attempt orchestration、run-end orchestration、fill-state transition、attempt decision、terminal rejection orchestration 与 control event metadata helper；新增 `src/engine_v2/execution/attempt_orchestration.py` 约 `0.20k` 行，承接 simulate 入口准备、per-attempt lineage / metadata 前置与 terminal pending-control finalize；新增 `src/engine_v2/execution/run_end_orchestration.py` 约 `0.21k` 行，承接 long-only / long-short run-end cash roll、locate recall closeout 与 forced maintenance closeout 收尾；新增 `src/engine_v2/execution/fill_state_transitions.py` 约 `0.37k` 行，承接 successful-fill state transition、lineage 记账、after-state metadata 与最终 fill 构造；新增 `src/engine_v2/execution/attempt_decisions.py` 约 `0.48k` 行，承接 attempt quantity cap、before-state metadata 与 short borrow rate metadata 构造；新增 `src/engine_v2/execution/terminal_rejections.py` 约 `0.51k` 行，承接 missing next-bar、limit / tradability preflight、FOK / zero-fill 与 post-fill residual terminal rejection orchestration。后续主要剩余 pricing / fill metadata / state transition glue 是否继续拆分的收益评估。
-3. `tests/test_cli_shadow.py` 清理前约 `8.5k` 行，混合 full-suite manifest contract、selector contract 与大量 case-level 行为断言；2026-05-04 已把 full-suite manifest contract 测试迁入 `tests/test_cli_shadow_manifest_contract.py`，把 CLI selector group 测试迁入 `tests/test_cli_shadow_selectors.py`，再把 GTC control-order case family 迁入 `tests/test_cli_shadow_control_cases.py`，随后把 cash / proceeds / settlement case family 迁入 `tests/test_cli_shadow_cash_cases.py`，再把 orderbook / liquidity / limit-marketability case family 迁入 `tests/test_cli_shadow_orderbook_cases.py`，`tests/test_cli_shadow.py` 收敛到约 `1.0k` 行。后续主要剩余 pure trade-function adapter bridge / shadow diff helper 测试拆分收益评估。
-4. `docs/*.md` 清理前约 `116` 份；本轮新增状态、计划和历史索引后当前约 `149` 份。此前旧计划文档仍大量出现在入口索引中，并残留 `active` / `draft` 状态；本轮已把当前入口压缩到 `README.md` / `docs/README.md` / 当前状态快照，并把非当前入口历史文档的 stale 状态降级为 non-active historical/completed 语义，避免继续误读“过时计划”为当前事实。
-5. 本轮清理前 repo-local 临时产物约 `247.36 MB`，说明 shadow / manual 验证产物需要更明确的落盘和忽略策略。
-6. 当前 gate 事实在代码、测试、README、长计划文档之间重复出现，应该以 manifest contract + 当前状态快照为主，减少叙事文档漂移。
+- `src/engine_v2/adapters/production_runtime.py`
+  - `BrokerRuleProfile`
+  - `build_broker_rule_profile()`
 
-结论：结构债短暂停顿已经完成关键一轮，且已按最新判断恢复清债优先。`shadow_case_registry.py` family、execution control-order helper、orderbook / liquidity helper、long-only cash / margin closeout helper、long-short borrow / locate helper、long-short maintenance closeout helper、zero / partial fill rejection builder、attempt orchestration split、run-end orchestration split、fill-state transition split、attempt decision split、terminal rejection orchestration split、full-suite manifest contract test split、CLI selector contract test split、GTC control-order case test split、cash case test split、orderbook case test split、production gate evidence direct test split 与 docs active/archive status cleanup 已完成无行为收口；本轮已完成 production IO grant evidence artifact manifest submission evidence submission descriptor 孵化。下一步更适合继续评估 pure trade-function adapter bridge / shadow diff helper 测试拆分收益，或暂停清债恢复有限 descriptor 孵化。如恢复孵化，只能围绕 artifact manifest submission evidence submission receipt descriptor 做准备，仍不得打开 rollout。
+### 4.3 Production runtime
 
----
+- `src/engine_v2/adapters/production_request_builder.py`
+  - 输入齐全时可构建 `EngineRequest` draft
+- `src/engine_v2/adapters/production_runtime.py`
+  - `ProductionRuntimeApproval`
+  - `ProductionRuntimeRequest`
+  - `ProductionRuntimeResult`
+  - `run_production_runtime()`
 
-## 6. 建议的 debt-stop 顺序
+### 4.4 Rollout observability
 
-1. **已在本轮处理**：当前状态快照、docs 入口压缩、历史索引、临时产物清理、`.gitignore` 补洞。
-2. **已完成前五刀**：manifest gate assessment、shadow contract / selector、concrete case registry / factories、shadow runner / artifact surface、V1 bridge 与 diff builder 已迁移。
-3. **已恢复有限孵化**：`RuntimeSurfaceContract` / `describe_runtime_surface_contract()` 已冻结 V2 内部 runtime adapter surface；`ProductionRuntimeSurfaceContract` / `describe_production_runtime_surface_contract()` 已冻结 production runtime surface descriptor；`ProductionRuntimeImplementationBoundaryContract` / `describe_production_runtime_implementation_boundary_contract()` 与 `ProductionRuntimeConsumerOwnershipContract` / `describe_production_runtime_consumer_ownership_contract()` 已冻结 production implementation boundary / consumer ownership descriptors；`ProductionIOAdapterContract` / `describe_production_io_adapter_contract()` 已冻结 production IO adapter descriptor；`ProductionIOImplementationPlanContract` / `describe_production_io_implementation_plan_contract()` 已冻结 production IO implementation plan descriptor，execution 仍 `not_executed`；`ProductionIOImplementationExecutionApprovalContract` / `describe_production_io_implementation_execution_approval_contract()` 已冻结 production IO implementation execution approval descriptor，approval 仍 `not_approved`、execution 仍 `not_started`；`ProductionCalendarCorporateActionAdapterContract` / `describe_production_calendar_corporate_action_adapter_contract()` 已冻结 calendar / corporate action adapter descriptor；`ProductionCalendarCorporateActionImplementationPlanContract` / `describe_production_calendar_corporate_action_implementation_plan_contract()` 已冻结 calendar / corporate action implementation plan descriptor，execution 仍 `not_executed`；`ProductionCalendarCorporateActionImplementationExecutionApprovalContract` / `describe_production_calendar_corporate_action_implementation_execution_approval_contract()` 已冻结 calendar / corporate action implementation execution approval descriptor，approval 仍 `not_approved`、execution 仍 `not_started`；`ProductionBrokerRuleProfileContract` / `describe_production_broker_rule_profile_contract()` 已冻结 broker rule profile descriptor；`ProductionBrokerRuleProfileImplementationPlanContract` / `describe_production_broker_rule_profile_implementation_plan_contract()` 已冻结 broker rule profile implementation plan descriptor，execution 仍 `not_executed`；`ProductionBrokerRuleProfileImplementationExecutionApprovalContract` / `describe_production_broker_rule_profile_implementation_execution_approval_contract()` 已冻结 broker rule profile implementation execution approval descriptor，approval 仍 `not_approved`、execution 仍 `not_started`；`ProductionRolloutObservabilityContract` / `describe_production_rollout_observability_contract()` 已冻结 rollout observability descriptor；`ProductionRolloutObservabilityImplementationPlanContract` / `describe_production_rollout_observability_implementation_plan_contract()` 已冻结 rollout observability implementation plan descriptor，execution 仍 `not_executed`；callable entrypoint 仍 `not_open`，provider / adapter / pipeline entrypoints 仍 `not_implemented`，不改变 rollout gate。
-4. **已恢复清债**：`ENGINE_V2_RUNTIME_PRODUCTION_DESCRIPTOR_SPLIT_PLAN_2026-04-27.md` 已把 production descriptor 拆出 `runtime.py`，新增 `production_contracts.py` 与 `runtime_surfaces.py`，并保持 `engine_v2.adapters.runtime` / `engine_v2.adapters` 兼容 re-export；`ENGINE_V2_GATE_PRODUCTION_EVIDENCE_SPLIT_PLAN_2026-04-27.md` 已把 production rollout evidence builder 拆出 `gate_assessment.py`，新增 `gate_production_evidence.py`。
-5. **已完成本轮清债**：`ENGINE_V2_SHADOW_CASE_FAMILY_SPLIT_PLAN_2026-04-27.md` 已把 shadow case factories 按 family 拆入 `src/engine_v2/adapters/shadow_cases/`，`shadow_case_registry.py` 保留薄 registry / compatibility entrypoint，case id 与 gate manifest 不变。
-6. **已完成本轮清债**：`ENGINE_V2_EXECUTION_CONTROL_ORDER_SPLIT_PLAN_2026-04-28.md` 已把 pending-GTC cancel / replace / modify control-order helper 拆入 `src/engine_v2/execution/order_control.py`，`LongOnlyNextOpenExecutionPolicy` / `LongShortNextOpenExecutionPolicy` 行为不变。
-7. **已完成本轮清债**：`ENGINE_V2_EXECUTION_ORDERBOOK_LIQUIDITY_SPLIT_PLAN_2026-04-28.md` 已把 orderbook depth、side-specific price / volume column、liquidity pool 与 depth pricing helper 拆入 `src/engine_v2/execution/orderbook_liquidity.py`，long-only / long-short 行为不变。
-8. **已完成本轮清债**：`ENGINE_V2_EXECUTION_CASH_MARGIN_CLOSEOUT_SPLIT_PLAN_2026-04-28.md` 已把 long-only cash settlement、maintenance check、forced maintenance closeout 与 closeout rejection helper 拆入 `src/engine_v2/execution/cash_margin_closeout.py`，long-only / long-short 行为不变。
-9. **已完成本轮清债**：`ENGINE_V2_EXECUTION_LONG_SHORT_BORROW_LOCATE_SPLIT_PLAN_2026-04-28.md` 已把 long-short fill state、locate recall closeout、borrow capacity 与 borrow fee helper 拆入 `src/engine_v2/execution/long_short_borrow_locate.py`，long-short 行为不变。
-10. **已完成本轮清债**：`ENGINE_V2_EXECUTION_LONG_SHORT_MAINTENANCE_CLOSEOUT_SPLIT_PLAN_2026-04-28.md` 已把 long-short forced maintenance closeout、maintenance quantity search、maintenance preview / state helper 拆入 `src/engine_v2/execution/long_short_maintenance_closeout.py`，long-short 行为不变。
-11. **已完成本轮清债**：`ENGINE_V2_EXECUTION_FILL_REJECTION_SPLIT_PLAN_2026-05-01.md` 已把 zero / partial fill rejection builder 与 shared next-bar attempt metadata helper 拆入 `src/engine_v2/execution/fill_rejections.py`，long-only / long-short 行为不变。
-12. **已完成本轮清债**：`ENGINE_V2_DOCS_ACTIVE_ARCHIVE_STATUS_PLAN_2026-05-01.md` 已完成 docs active/archive 状态收口；当前入口压缩到 `README.md` / `docs/README.md` / 当前状态快照，`ARCHIVE_INDEX.md` 只承担历史审计，非当前入口历史文档不再保留 stale `active` / `draft` 状态。
-13. **已完成本轮清债**：`ENGINE_V2_EXECUTION_ATTEMPT_ORCHESTRATION_SPLIT_PLAN_2026-05-01.md` 已把 shared simulate entry prep、per-attempt lineage / metadata prelude 与 terminal pending-control finalize 拆入 `src/engine_v2/execution/attempt_orchestration.py`，long-only / long-short 行为不变。
-14. **已完成本轮清债**：`ENGINE_V2_EXECUTION_RUN_END_ORCHESTRATION_SPLIT_PLAN_2026-05-01.md` 已把 long-only / long-short run-end cash roll、locate recall closeout 与 forced maintenance closeout 收尾拆入 `src/engine_v2/execution/run_end_orchestration.py`，long-only / long-short 行为不变。
-15. **已完成本轮清债**：`ENGINE_V2_EXECUTION_FILL_STATE_TRANSITION_SPLIT_PLAN_2026-05-01.md` 已把 long-only / long-short successful-fill state transition、lineage 记账、after-state metadata 与最终 fill 构造拆入 `src/engine_v2/execution/fill_state_transitions.py`，long-only / long-short 行为不变。
-16. **已完成本轮清债**：`ENGINE_V2_EXECUTION_ATTEMPT_DECISION_SPLIT_PLAN_2026-05-01.md` 已把 long-only / long-short attempt quantity cap、before-state metadata 与 short borrow rate metadata 拆入 `src/engine_v2/execution/attempt_decisions.py`，long-only / long-short 行为不变。
-17. **已完成本轮清债**：`ENGINE_V2_EXECUTION_TERMINAL_REJECTION_ORCHESTRATION_SPLIT_PLAN_2026-05-03.md` 已把 missing next-bar、limit / tradability preflight、FOK / zero-fill 与 post-fill residual terminal rejection orchestration 拆入 `src/engine_v2/execution/terminal_rejections.py`，long-only / long-short 行为不变。
-18. **已完成本轮孵化**：`ENGINE_V2_PRODUCTION_ROLLOUT_OBSERVABILITY_IMPLEMENTATION_EXECUTION_APPROVAL_CONTRACT_PLAN_2026-05-03.md` 已冻结 rollout observability implementation execution approval descriptor；approval 仍 `not_approved`，execution 仍 `not_started`，callable entrypoint 仍 `not_open`。
-19. **已完成本轮清债**：`ENGINE_V2_EXECUTION_CONTROL_EVENT_METADATA_SPLIT_PLAN_2026-05-03.md` 已把 priority metadata、control terminal rejection 与 replace / cancel ack event builders 拆入 `src/engine_v2/execution/order_control.py`，long-only / long-short 行为不变。
-20. **已完成本轮清债**：`ENGINE_V2_TEST_MANIFEST_CONTRACT_SPLIT_PLAN_2026-05-04.md` 已把 full-suite manifest contract 断言拆入 `tests/test_cli_shadow_manifest_contract.py`，manifest / gate 语义不变。
-21. **已完成本轮清债**：`ENGINE_V2_TEST_SELECTOR_CONTRACT_SPLIT_PLAN_2026-05-04.md` 已把 CLI selector contract 断言拆入 `tests/test_cli_shadow_selectors.py`，selector manifest 语义不变。
-22. **已完成本轮清债**：`ENGINE_V2_TEST_CONTROL_CASE_SPLIT_PLAN_2026-05-04.md` 已把 GTC control-order case family 断言拆入 `tests/test_cli_shadow_control_cases.py`，case-level manifest / diff 语义不变。
-23. **已完成本轮清债**：`ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md` 已把 cash / proceeds / settlement case family 断言拆入 `tests/test_cli_shadow_cash_cases.py`，case-level manifest / diff 语义不变。
-24. **已完成本轮清债**：`ENGINE_V2_TEST_ORDERBOOK_CASE_SPLIT_PLAN_2026-05-05.md` 已把 orderbook / liquidity / limit-marketability case family 断言拆入 `tests/test_cli_shadow_orderbook_cases.py`，case-level manifest / diff 语义不变。
-25. **随后处理**：继续评估 pure trade-function adapter bridge / shadow diff helper 测试拆分是否还有足够清债收益，或暂停孵化恢复结构债收口。
-26. **已完成本轮孵化**：`ENGINE_V2_PRODUCTION_EXECUTION_APPROVAL_GRANT_DISCUSSION_CONTRACT_PLAN_2026-05-07.md` 已冻结 execution approval grant discussion descriptor；grant discussion 仍 `structured_pending`，四类 execution approval 仍全部 `not_approved`，default entrypoint 与 rollout gate 仍关闭。
-27. **已完成本轮孵化**：`ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_CONTRACT_PLAN_2026-05-08.md` 已冻结第一项 production IO approval grant 前的 evidence pack descriptor；evidence 仍 `not_submitted`，approval / execution / rollout 仍关闭。
-28. **已完成本轮孵化**：`ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_CONTRACT_PLAN_2026-05-08.md` 已冻结 production IO grant evidence submission artifact manifest descriptor；manifest 与 evidence 仍 `not_submitted`，approval / execution / rollout 仍关闭，并新增 `tests/test_gate_production_evidence.py` 承接 production gate 细节断言。
-29. **已完成本轮孵化**：`ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_CONTRACT_PLAN_2026-05-08.md` 已冻结 production IO grant evidence artifact manifest submission evidence descriptor；submission evidence、manifest 与 evidence 仍 `not_submitted`，approval / execution / rollout 仍关闭。
-30. **已完成本轮孵化**：`ENGINE_V2_PRODUCTION_IO_IMPLEMENTATION_EXECUTION_APPROVAL_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_SUBMISSION_CONTRACT_PLAN_2026-05-09.md` 已冻结 production IO grant evidence artifact manifest submission evidence submission descriptor；submission evidence submission、submission evidence、manifest 与 evidence 仍 `not_submitted`，approval / execution / rollout 仍关闭。
-31. **再推进孵化**：production IO、calendar / corporate action、broker rule profile 与 rollout observability implementation execution approval contract 均已冻结，grant discussion / grant evidence / submission artifact manifest / submission evidence / submission evidence submission descriptors 已可读；下一步若继续孵化，只能显式推进 artifact manifest submission evidence submission receipt descriptor，仍不得顺手打开 approval grant、default entrypoint cutover 或 rollout gate。
+- `src/engine_v2/adapters/production_runtime.py`
+  - `RolloutObservabilityRecord`
+  - `build_rollout_observability()`
+
+### 4.5 Default / Web / AI entrypoints
+
+- `src/engine_v2/adapters/app.py`
+  - `run_default_engine_entrypoint()`
+- `src/engine_v2/adapters/web.py`
+  - `run_web_runtime()`
+- `src/engine_v2/adapters/ai.py`
+  - `run_ai_runtime()`
+
+### 4.6 Gate / manifest 语义
+
+- `src/engine_v2/adapters/gate_assessment.py`
+  - rollout gate 顶层状态已切到 `ready`
+- `src/engine_v2/adapters/gate_production_evidence.py`
+  - `production_runtime_surfaces_closed` readiness item 已改为 `ready`
+  - evidence 中新增 `rollout_implementation`
 
 ---
 
-## 7. 继续推进前的恢复条件
+## 5. 测试与验证状态
 
-继续推进 feature / rollout 孵化前，至少满足：
+当前已验证通过的关键测试包括：
 
-- 当前状态入口只有 `README.md`、`docs/README.md` 与本快照三处；`ARCHIVE_INDEX.md` 只承担历史审计，不再扩成当前事实入口。
-- 本地运行产物默认被忽略，临时目录可以安全清理。
-- `adapters/cli.py` 已清薄为 argparse / stdout / exit-code surface；`shadow_runner.py` 已聚焦 orchestration / artifact / manifest，剩余 registry 大文件有明确后续拆分计划。
-- `tests/test_cli_shadow_manifest_contract.py` 继续通过，确认 gate contract 没有漂移。
-- `tests/test_cli_shadow_selectors.py` 继续通过，确认 selector contract 没有漂移。
-- `tests/test_cli_shadow_control_cases.py` 继续通过，确认 GTC control-order case contract 没有漂移。
-- `tests/test_cli_shadow_cash_cases.py` 继续通过，确认 cash / proceeds / settlement case contract 没有漂移。
-- `tests/test_cli_shadow_orderbook_cases.py` 继续通过，确认 orderbook / liquidity / limit-marketability case contract 没有漂移。
+- `tests/test_cli_shadow_manifest_contract.py`
+- `tests/test_gate_production_evidence.py`
+- `tests/test_runtime_adapter.py`
+- `tests/test_production_request_builder.py`
+- `tests/test_production_runtime.py`
+
+已执行的代表性命令：
+
+```powershell
+python -m pytest tests/test_cli_shadow_manifest_contract.py tests/test_gate_production_evidence.py tests/test_runtime_adapter.py tests/test_production_request_builder.py tests/test_production_runtime.py -q -p no:cacheprovider --basetemp .tmp_pytest_final_rollout_state
+```
+
+当前结果：`50 passed`
+
+---
+
+## 6. 当前技术债判断
+
+当前最大的结构变化已经完成，重点不再是“descriptor-only rollout 是否冻结”，而是：
+
+1. 持续扩大 standalone production-style runtime 的测试覆盖
+2. 决定是否、何时把主项目外层 consumer 真正迁移到这条新链
+3. 继续维持 gate / docs / tests 三者的一致性，避免再次发生“代码已前进，状态文档仍滞后”
+
+因此，当前更应避免的债务是：
+
+- 再次回到只补 descriptor 不补实现
+- 为了小 diff 把新能力继续塞回旧 stub /旧边界
+- 让 rollout callable chain 与 manifest / docs 状态再次漂移
+
+---
+
+## 7. 下一步建议
+
+建议优先顺序：
+
+1. 继续补 production-style runtime 的回归矩阵
+   - approval 负例
+   - default/web/ai surface 一致性
+   - observability 快照稳定性
+2. 如要推进到更外层集成，再单独新开主线文档，明确：
+   - 主项目 consumer ownership
+   - cutover 范围
+   - rollback owner
+   - 回滚与灰度策略
+3. 保持当前事实入口以本快照、`README.md`、`docs/README.md`、测试断言为准
+
+---
+
+## 8. 参考文档
+
+- `README.md`
+- `docs/README.md`
+- `docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md`
+- `docs/ENGINE_V2_PRODUCTION_ROLLOUT_IMPLEMENTATION_2026-05-18.md`
+- `docs/ENGINE_V2_ARCHITECTURE_OVERVIEW_2026-05-05.md`
+- `docs/ENGINE_V2_TECH_DEBT_ANALYSIS_2026-05-05.md`

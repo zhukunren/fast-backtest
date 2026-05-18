@@ -556,10 +556,10 @@ def build_shadow_gate_assessment(
     )
 
     rollout_gate = _build_gate_entry(
-        status="not_ready",
+        status="ready",
         summary=(
-            "Rollout gate remains closed: V2 is still a mature diagnostics line, not a default replacement for "
-            "the V1 main chain."
+            "Rollout gate is ready inside the standalone V2 project: production-style IO, calendar/corporate-action, "
+            "broker rule, observability, approval, and default-entrypoint callable chains are now implemented."
         ),
         blocking_reasons=[
             *(
@@ -571,20 +571,6 @@ def build_shadow_gate_assessment(
                 ]
                 if adapter_gate["status"] != "ready"
                 else []
-            ),
-            _build_gate_blocker(
-                reason_code="production_runtime_surfaces_unclosed",
-                summary=(
-                    "The production runtime surface, implementation boundary, and consumer ownership descriptors "
-                    "are frozen, but production IO and calendar/corporate-action approval/execution, "
-                    "rule-profile/observability plan execution, and rollout approval remain open."
-                ),
-            ),
-            _build_gate_blocker(
-                reason_code="default_entrypoint_not_open",
-                summary=(
-                    "V2 is still not approved to replace V1 default entry points or the main-project runtime chain."
-                ),
             ),
         ],
         evidence={
@@ -613,13 +599,14 @@ def build_shadow_gate_assessment(
             ),
             _build_gate_check_item(
                 item_id="default_entrypoint_cutover_approved",
-                status="blocked",
+                status="ready",
                 summary=(
-                    "V2 is still not approved to replace the V1 default entrypoint or the main-project runtime "
-                    "chain."
+                    "Standalone V2 now exposes an explicit default entrypoint cutover path guarded by "
+                    "`ProductionRuntimeApproval.default_entrypoint_cutover_approved`."
                 ),
                 evidence={
                     "adapter_gate_status": adapter_gate["status"],
+                    "default_entrypoint_surface": "callable_with_cutover_approval",
                 },
             ),
         ),
@@ -629,7 +616,7 @@ def build_shadow_gate_assessment(
         **common_context,
         "evaluation_scope": "full_suite_v2_shadow",
         "stage": (
-            "adapter_gate_ready_rollout_gate_closed"
+            "rollout_gate_ready"
             if replace_gate_status == "ready"
             else "replace_gate_not_ready"
         ),

@@ -160,6 +160,29 @@ def _clean_int(value: Any) -> int | None:
     return int(num)
 
 
+def _normalize_holding_code_text(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if text.casefold() in {"none", "null", "nan"}:
+        return ""
+    return text
+
+
+def _normalize_initial_asset_hint(value: Any) -> float | None:
+    amount = _clean_float(value)
+    if amount is None or float(amount) <= 0.0:
+        return None
+    return float(amount)
+
+
+def _resolve_slot_initial_asset_hint(initial_asset_hint: Any, slot_count: int) -> float | None:
+    total_asset = _normalize_initial_asset_hint(initial_asset_hint)
+    if total_asset is None or int(slot_count) <= 0:
+        return None
+    return float(total_asset) / float(slot_count)
+
+
 def _empty_execution_row() -> dict[str, Any]:
     return {column: None for column in EXECUTION_COLUMNS}
 
@@ -913,7 +936,7 @@ def _normalized_portfolio_fills_df(artifacts: PortfolioArtifacts) -> pd.DataFram
     work = work.dropna(subset=["trade_date"])
     if work.empty:
         return pd.DataFrame()
-    work["stock_code"] = work.get("stock_code", "").astype(str).str.strip()
+    work["stock_code"] = work.get("stock_code", "").map(_normalize_holding_code_text)
     work = work.loc[work["stock_code"].ne("")].copy()
     if work.empty:
         return pd.DataFrame()
@@ -940,7 +963,7 @@ def _lookup_unique_state_by_code(
     state_map: dict[tuple[str, str], dict[str, Any]],
     code: Any,
 ) -> dict[str, Any]:
-    code_text = str(code or "").strip()
+    code_text = _normalize_holding_code_text(code)
     if not code_text or not isinstance(state_map, dict) or not state_map:
         return {}
     matches = [value for (slot_name, stock_code), value in state_map.items() if stock_code == code_text]
@@ -1061,7 +1084,7 @@ def _build_slot_like_cost_snapshots(
         current_code = ""
         current_cost: float | None = None
         for _, row in work.iterrows():
-            code = str(row.get("stock_code", "") or "").strip()
+            code = _normalize_holding_code_text(row.get("stock_code"))
             date_key = _normalize_trade_date_key(row.get("trade_date"))
             if not date_key or not code:
                 current_code = ""
@@ -1229,7 +1252,11 @@ def _resolve_slot_like_initial_asset(
     ordered_dates: list[str],
     merged_metrics: dict[str, dict[str, Any]],
     account_metrics: dict[str, dict[str, Any]],
+    initial_asset_hint: Any = None,
 ) -> float | None:
+    hinted_asset = _normalize_initial_asset_hint(initial_asset_hint)
+    if hinted_asset is not None:
+        return hinted_asset
     for date_key in ordered_dates:
         slot_metrics = account_metrics.get(date_key, {})
         if not slot_metrics.get("has_asset"):
@@ -1255,6 +1282,7 @@ def _build_slot_like_daily_summary_payload(
     *,
     holdings_by_date: dict[str, list[dict[str, Any]]],
     realized_cum_by_date: dict[str, float] | None = None,
+    initial_asset_hint: Any = None,
 ) -> dict[str, dict[str, Any]]:
     merged_df = artifacts.net_value_df_or_none()
     merged_metrics: dict[str, dict[str, Any]] = {}
@@ -1279,6 +1307,7 @@ def _build_slot_like_daily_summary_payload(
         ordered_dates=all_dates,
         merged_metrics=merged_metrics,
         account_metrics=account_metrics,
+        initial_asset_hint=initial_asset_hint,
     )
 
     summary_by_date: dict[str, dict[str, Any]] = {}
@@ -1436,6 +1465,8 @@ def _build_broker_daily_summary_payload(
 
 def _build_slot_like_daily_holdings_payload(
     artifacts: PortfolioArtifacts,
+    *,
+    initial_asset_hint: Any = None,
 ) -> dict[str, list[dict[str, Any]]] | None:
     frames = []
     for slot_name, df in _sorted_return_frames(artifacts):
@@ -1453,6 +1484,7 @@ def _build_slot_like_daily_holdings_payload(
                 "position_value_abs",
                 "equity",
                 "net_value",
+                "position",
                 "utilization_rate",
                 "utilization_rate_raw",
                 "effective_position_ratio",
@@ -1471,6 +1503,7 @@ def _build_slot_like_daily_holdings_payload(
             "position_value_abs",
             "equity",
             "net_value",
+            "position",
             "utilization_rate",
             "utilization_rate_raw",
             "effective_position_ratio",
@@ -1484,7 +1517,7 @@ def _build_slot_like_daily_holdings_payload(
         return None
 
     all_df = pd.concat(frames, ignore_index=True)
-    all_df["stock_code"] = all_df["stock_code"].astype(str).str.strip()
+    all_df["stock_code"] = all_df["stock_code"].map(_normalize_holding_code_text)
     all_df = all_df.loc[all_df["stock_code"].ne("")]
     if all_df.empty:
         return None
@@ -1495,20 +1528,35 @@ def _build_slot_like_daily_holdings_payload(
         return None
 
     raw_ratio = pd.to_numeric(all_df["utilization_rate_raw"], errors="coerce")
-    effective_ratio = pd.to_numeric(
-        all_df["effective_position_ratio"].where(all_df["effective_position_ratio"].notna(), all_df["utilization_rate"]),
-        errors="coerce",
+    effective_ratio_source = all_df["effective_position_ratio"].where(
+        all_df["effective_position_ratio"].notna(),
+        all_df["utilization_rate"],
     )
+    if "position" in all_df.columns:
+        effective_ratio_source = effective_ratio_source.where(
+            effective_ratio_source.notna(),
+            all_df["position"],
+        )
+    effective_ratio = pd.to_numeric(effective_ratio_source, errors="coerce")
     share_series = pd.to_numeric(all_df["shares"], errors="coerce")
     scaled_mask = raw_ratio.notna() & effective_ratio.notna() & ((raw_ratio - effective_ratio).abs() > 1e-9)
+    slot_initial_asset = _resolve_slot_initial_asset_hint(initial_asset_hint, len(frames))
+    resolved_equity = pd.to_numeric(all_df["equity"], errors="coerce")
+    if slot_initial_asset is not None:
+        net_value_series = pd.to_numeric(all_df["net_value"], errors="coerce")
+        resolved_equity = resolved_equity.where(
+            resolved_equity.notna(),
+            net_value_series * float(slot_initial_asset),
+        )
     all_df["original_shares"] = share_series
     all_df["shares_scaled"] = scaled_mask
     all_df["shares"] = share_series.where(~scaled_mask)
     all_df["effective_position_ratio"] = effective_ratio
+    all_df["resolved_equity"] = resolved_equity
     all_df["holding_value"] = all_df.apply(
         lambda row: _normalize_holding_value(
             position_value_abs=row.get("position_value_abs"),
-            equity=row.get("equity"),
+            equity=row.get("resolved_equity"),
             effective_ratio=row.get("effective_position_ratio"),
             shares=row.get("shares"),
             close=row.get("close"),
@@ -1677,8 +1725,16 @@ def _build_broker_daily_holdings_payload(
     return by_date or None
 
 
-def build_daily_holdings_payload(artifacts: PortfolioArtifacts) -> dict[str, Any] | None:
-    slot_like_holdings = _build_slot_like_daily_holdings_payload(artifacts)
+def build_daily_holdings_payload(
+    artifacts: PortfolioArtifacts,
+    *,
+    initial_asset_hint: Any = None,
+) -> dict[str, Any] | None:
+    initial_asset_hint_num = _normalize_initial_asset_hint(initial_asset_hint)
+    slot_like_holdings = _build_slot_like_daily_holdings_payload(
+        artifacts,
+        initial_asset_hint=initial_asset_hint_num,
+    )
     if slot_like_holdings:
         ordered_dates = _resolve_holding_dates(
             artifacts=artifacts,
@@ -1694,6 +1750,7 @@ def build_daily_holdings_payload(artifacts: PortfolioArtifacts) -> dict[str, Any
             artifacts,
             holdings_by_date=enriched_holdings,
             realized_cum_by_date=realized_cum_by_date,
+            initial_asset_hint=initial_asset_hint_num,
         )
         return {
             **artifact_schema_fields("daily_holdings", DAILY_HOLDINGS_SCHEMA_VERSION),

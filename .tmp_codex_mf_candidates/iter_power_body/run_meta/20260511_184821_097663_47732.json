@@ -1,0 +1,318 @@
+{
+  "artifact_type": "run_metadata",
+  "schema_version": 1,
+  "run_id": "20260511_184821_097663_47732",
+  "timestamp": "2026-05-11T18:48:21",
+  "strategy_module": "strategies.generated.codex_net_mf_amount_pulse",
+  "strategy_meta": {
+    "top_n": 1,
+    "sort_spec": [
+      [
+        "score",
+        false
+      ]
+    ],
+    "use_index_timing": true,
+    "use_board_timing": false,
+    "board_index_codes": [],
+    "require_board_member": false,
+    "portfolio_num_j": 1,
+    "portfolio_num_i": 1
+  },
+  "backtest": {
+    "start_time": "20240101",
+    "end_time": "20260506",
+    "fast_pipeline": true,
+    "offset_days": 250
+  },
+  "config": {
+    "paths": {
+      "repo_root": "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248",
+      "data_root": "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248",
+      "signal_data": "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248\\.tmp_codex_mf_candidates\\iter_power_body\\signal_data",
+      "stock_data": "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248\\.tmp_codex_mf_candidates\\iter_power_body\\stock_data",
+      "trade_data": "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248\\.tmp_codex_mf_candidates\\iter_power_body\\trade_data",
+      "return_date": "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248\\.tmp_codex_mf_candidates\\iter_power_body\\return_date",
+      "return_date_with_returns": "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248\\.tmp_codex_mf_candidates\\iter_power_body\\return_date_with_returns",
+      "net_value_unique_date": "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248\\.tmp_codex_mf_candidates\\iter_power_body\\net_value_unique_date"
+    },
+    "backtest": {
+      "default_stock_code": "688766.SH",
+      "start_time": "20240101",
+      "end_time": "20260506",
+      "offset_days": 250,
+      "universe_prefixes": [
+        "300",
+        "301",
+        "688"
+      ],
+      "exclude_bj": true,
+      "exclude_st": true,
+      "benchmark_code": "399006.SZ",
+      "benchmark_name": "\u521b\u4e1a\u677f\u6307",
+      "benchmark_source_codes": [
+        "399006.SZ",
+        "399006.SH"
+      ]
+    },
+    "run": {
+      "run_mode": "curve",
+      "clear_outputs": true,
+      "clear_all_tables": false,
+      "plot_net_value": false,
+      "compute_metrics": false,
+      "fast_pipeline": true,
+      "build_topn_trade_segments_report": false,
+      "profile_timing": true,
+      "quiet": true,
+      "apply_timing_in_trade_function": false,
+      "precheck_tradable_topn": true,
+      "topn_candidate_factor": 1.0,
+      "signal_read_fail_ratio": 0.0,
+      "exec_buy_timing": "next_open",
+      "exec_sell_timing": "signal_close",
+      "exec_shift_t1": true,
+      "exec_allow_intraday": false,
+      "check_trade_calendar": true,
+      "trade_calendar_missing_warn_ratio": 0.05,
+      "pydantic_validate": false,
+      "pydantic_validate_sample": 200,
+      "allow_missing_stock_data": false
+    },
+    "joblib": {
+      "n_jobs": 24,
+      "batch_size": "auto"
+    },
+    "performance": {
+      "debug_stock_list": false,
+      "state_machine_jit": true,
+      "net_value_jit": true
+    },
+    "strategy": {
+      "module": "strategies.generated.codex_net_mf_amount_pulse"
+    },
+    "mysql": {
+      "host": "localhost",
+      "port": 3306,
+      "user": "root",
+      "password": "<set>",
+      "charset": "utf8mb4",
+      "stock_db": "stock_data_qfq",
+      "index_db": "index_data",
+      "ths_index_db": "ths_index_daily",
+      "ths_index_member_db": "ths_index_member",
+      "driver": "mysqldb",
+      "daily_fields": [
+        "amount",
+        "net_mf_amount",
+        "pre_close",
+        "pct_chg"
+      ]
+    },
+    "tushare": {
+      "token": "<set>",
+      "exchange": "",
+      "trade_cal_start": "20240101",
+      "trade_cal_end": "20260506"
+    },
+    "ai": {
+      "provider": "qwen",
+      "api_key": "<set>",
+      "model": "qwen3-max",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "temperature": 0.2,
+      "max_tokens": 8192,
+      "timeout_sec": 180,
+      "max_iters": 5,
+      "candidates_per_iter": 1,
+      "candidate_gen_workers": 0,
+      "output_dir": "output/app/ai_runs",
+      "promote_on_success": false,
+      "static_validate": true,
+      "min_trades": 0,
+      "min_num_days": 2
+    },
+    "diagnostics": {
+      "enabled": true,
+      "multi_start_enabled": false,
+      "multi_start_step_days": 20,
+      "multi_start_window_days": 250,
+      "multi_start_max_starts": 8,
+      "robust_lambda": 0.5,
+      "robust_gamma": 1.0,
+      "max_top1_profit_share": 1.0,
+      "max_trade_return_hhi": 1.0,
+      "min_multi_start_robust_score": -1000000000.0
+    },
+    "factors": {
+      "output_dir": "output/tools/factorlab",
+      "registry_path": "output/tools/factorlab/registry.jsonl",
+      "horizons": [
+        1,
+        5,
+        10,
+        20
+      ],
+      "quantiles": 5,
+      "min_cross_section_size": 5,
+      "max_stocks_per_run": 0,
+      "neutralize_size": false,
+      "neutralize_industry": false,
+      "min_validation_rankic": 0.0,
+      "min_validation_icir": 0.0,
+      "min_coverage_ratio": 0.0,
+      "max_corr_with_pool": 0.95
+    },
+    "transaction_cost": {
+      "enable": true,
+      "commission_rate": 0.0003,
+      "min_commission": 5.0,
+      "stamp_duty_rate": 0.0005,
+      "slippage_bps": 5.0,
+      "include_buy_commission": true,
+      "include_sell_commission": true
+    },
+    "portfolio": {
+      "engine": "legacy",
+      "empty_reentry_mode": "fill_all",
+      "slot_assignment_mode": "round_robin",
+      "enable_group_diversify": false,
+      "diversify_group_by": "industry",
+      "max_per_group_per_day": 10,
+      "group_cap_fallback": "strict",
+      "initial_capital": 1000000.0,
+      "position_size_method": "equal",
+      "max_positions": 0,
+      "max_single_position_pct": 0.25,
+      "max_gross_exposure": 1.0,
+      "cash_buffer_pct": 0.05,
+      "allow_partial_fill": true,
+      "lot_size": 100
+    },
+    "trade_constraints": {
+      "enable_no_trade_day": true,
+      "enable_limit": true,
+      "limit_up_pct": 0.098,
+      "limit_down_pct": 0.098,
+      "enable_volume_limit": false,
+      "max_participation_rate": 0.05,
+      "require_next_bar": true
+    }
+  },
+  "env_overrides": {
+    "STRATEGY_MODULE": "strategies.generated.codex_net_mf_amount_pulse",
+    "FAST_PIPELINE": "1",
+    "RUN_QUIET": "1",
+    "TUSHARE_TOKEN": "<set>",
+    "QWEN_API_KEY": "<set>"
+  },
+  "versions": {
+    "python": "3.12.5",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "numpy": "1.26.4",
+    "pandas": "2.3.1",
+    "joblib": "1.5.1"
+  },
+  "git": {
+    "commit": "520c4d4aa142bb05417658da221df030c1d1861c",
+    "branch": "main",
+    "describe": "520c4d4-dirty",
+    "dirty": true,
+    "status": {
+      "staged": 1,
+      "unstaged": 1,
+      "untracked": 3
+    }
+  },
+  "execution_policy": {
+    "buy_timing": "next_open",
+    "sell_timing": "signal_close",
+    "shift_t1_sell": true,
+    "allow_intraday": false
+  },
+  "risk_control": {
+    "enable_nv": false,
+    "enable_dd": false,
+    "warn_dd": -0.05,
+    "danger_dd": -0.08,
+    "lock_dd": -0.12,
+    "nv_warn": 0.9,
+    "nv_danger": 0.8,
+    "nv_clear": 0.5,
+    "nv_ratios": [
+      1.0,
+      0.8,
+      0.5,
+      0.3
+    ],
+    "dd_ratios": [
+      1.0,
+      0.8,
+      0.5,
+      0.3
+    ]
+  },
+  "extra": {
+    "status": "completed",
+    "stage_timings_sec": {
+      "backtest_all_stocks": 14.916117600048892,
+      "build_trade_segments": 0.022688299999572337,
+      "merge_net_value": 0.44361099996604025,
+      "run_signal_pipeline": 1.6528079999843612
+    },
+    "runtime_cache": {
+      "price_cache": {
+        "hits": 326,
+        "misses": 0,
+        "hit_rate": 1.0,
+        "frame_hits": 326,
+        "runtime_hits": 0,
+        "mem_hits": 0,
+        "l2_hits": 0,
+        "disk_reads": 0,
+        "missing_files": 0,
+        "read_errors": 0,
+        "l2_read_errors": 0,
+        "l2_write_errors": 0,
+        "normalized_frames": 0,
+        "frame_writes": 326,
+        "runtime_writes": 326,
+        "mem_writes": 0,
+        "l2_writes": 0
+      },
+      "price_frames": {
+        "stock_data_dict": 266,
+        "trade_data_dict": 0
+      }
+    }
+  },
+  "artifacts": {
+    "diagnostics_path": "D:\\\u9879\u76ee\\\u6025\u901f\u56de\u6d4b_\u91cd\u6784\u7248\\.tmp_codex_mf_candidates\\iter_power_body\\run_meta\\20260511_184821_097663_47732_diagnostics.json"
+  },
+  "diagnostics": {
+    "issue_count": 1,
+    "issue_types": [
+      "slot_profit_concentration_high"
+    ],
+    "feedback_lines": [
+      "\u6536\u76ca\u8fc7\u5ea6\u96c6\u4e2d\u4e8e\u5355\u4e00\u69fd\u4f4d: top1_slot_profit_share=100.00%\u3002"
+    ],
+    "top1_slot_profit_share": 1.0,
+    "trade_return_hhi": 0.05900936434402259,
+    "avg_trade_return": 0.007842689679482788,
+    "stock_equal_avg_trade_return": 0.005902574047876011,
+    "robust_score": null,
+    "oos_gap": null,
+    "worst_cum_return": null
+  },
+  "result": {
+    "final_net_value": 1.1944168477698163,
+    "cum_return": 0.19441684776981627,
+    "max_drawdown": 0.47357689650362794,
+    "signal_stock_count": 266,
+    "actual_segment_trade_count": 60,
+    "actual_segment_avg_trade_return": 0.007842689679482788,
+    "actual_segment_win_rate": 0.45
+  },
+  "duration_sec": 17.41903066635132
+}

@@ -87,13 +87,40 @@ def _load_artifacts(strategy_dir: Path) -> PortfolioArtifacts:
     return PortfolioArtifacts(merged_df=merged_df, stage=stage)
 
 
+def _load_initial_asset_hint(strategy_dir: Path) -> float | None:
+    meta_path = strategy_dir / "cache" / "meta.json"
+    if not meta_path.is_file():
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(meta, dict):
+        return None
+    value = (
+        meta.get("config", {})
+        .get("portfolio", {})
+        .get("initial_capital")
+        if isinstance(meta.get("config"), dict)
+        else None
+    )
+    try:
+        amount = float(value)
+    except Exception:
+        return None
+    return amount if amount > 0 else None
+
+
 def rebuild_strategy_daily_holdings(name: str) -> RebuildResult:
     strategy_dir = LIBRARY_ROOT / name
     if not strategy_dir.is_dir():
         raise FileNotFoundError(f"策略目录不存在: {strategy_dir}")
 
     artifacts = _load_artifacts(strategy_dir)
-    payload = build_daily_holdings_payload(artifacts)
+    payload = build_daily_holdings_payload(
+        artifacts,
+        initial_asset_hint=_load_initial_asset_hint(strategy_dir),
+    )
     if not isinstance(payload, dict) or not payload:
         raise ValueError(f"无法重建每日持仓缓存: {name}")
 

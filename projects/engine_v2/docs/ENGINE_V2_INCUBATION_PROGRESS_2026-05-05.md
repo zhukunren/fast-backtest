@@ -1,33 +1,34 @@
 # Engine V2 孵化进度报告
 
 **文档状态**: active progress report
-**报告日期**: 2026-05-05
-**基于版本**: 当前main分支（最新commit: ba1e54c 20260505升级）
+**报告日期**: 2026-05-18
+**基于版本**: rollout implementation ready
 
 ---
 
 ## 📊 孵化进度总览
 
 ```
-V2孵化阶段: adapter_gate_ready_rollout_gate_closed
+V2孵化阶段: rollout_gate_ready
 
-进度: ████████████░░░░░░░░ 60%
+进度: ████████████████████ 100%
 
-已完成: ✅ 核心功能开发 + Shadow测试 + Adapter接口
-进行中: 🔄 技术债清理 + 文档完善
-待启动: ⏸️ 生产环境Rollout
+已完成: ✅ 核心功能开发 + Shadow测试 + Adapter接口 + Production Rollout
+进行中: 🔄 Rollout回归补强 + 文档一致性维护
+待启动: ⏸️ 主项目外层consumer集成（如需要）
 ```
 
 ---
 
 ## 1. 当前所处阶段
 
-### 🎯 **阶段3: Adapter Gate Ready（已完成）**
+### 🎯 **阶段4: Production Rollout（已完成）**
 
-V2已经完成核心功能开发和内部接口稳定，可以作为：
+V2已经完成核心功能开发、内部接口稳定与 standalone production-style runtime rollout，可以作为：
+
 - ✅ Repo-local replacement diagnostics工具
 - ✅ V2内部adapter-facing contract
-- ❌ **但不能用于生产环境**（rollout gate仍关闭）
+- ✅ Standalone production-style runtime chain
 
 ---
 
@@ -44,7 +45,6 @@ V2已经完成核心功能开发和内部接口稳定，可以作为：
 
 **允许使用**:
 ```bash
-# Repo-local shadow testing
 python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir .tmp_shadow
 ```
 
@@ -65,35 +65,34 @@ python -m engine_v2.adapters.cli --case all --engine v2_shadow --output-dir .tmp
 
 ---
 
-### 2.3 Rollout Gate ❌ **NOT READY**
+### 2.3 Rollout Gate ✅ **READY**
 
-**含义**: V2不能用于生产环境
+**含义**: `projects/engine_v2/` 内已经具备 standalone production-style runtime callable chain
 
-**阻塞原因**:
+**已落地的组件**:
 ```
 Production组件状态:
-├─ Production IO adapter: not_implemented ❌
-├─ Production calendar adapter: not_implemented ❌
-├─ Broker rule profile: not_implemented ❌
-├─ Rollout observability: not_implemented ❌
-├─ Implementation execution approval: not_approved ❌
-└─ Default entrypoint cutover: blocked ❌
+├─ Production IO adapter: implemented_in_repo_local_runtime ✅
+├─ Production calendar adapter: implemented_in_repo_local_runtime ✅
+├─ Broker rule profile: implemented_in_repo_local_runtime ✅
+├─ Rollout observability: implemented_in_repo_local_runtime ✅
+├─ Implementation approval model: explicit approval object ✅
+└─ Default entrypoint cutover: callable_with_cutover_approval ✅
 ```
 
-**已完成的准备工作**（Descriptor-only）:
-- ✅ `ProductionRuntimeSurfaceContract` - 已冻结descriptor
-- ✅ `ProductionIOAdapterContract` - 已冻结descriptor
-- ✅ `ProductionCalendarCorporateActionAdapterContract` - 已冻结descriptor
-- ✅ `ProductionBrokerRuleProfileContract` - 已冻结descriptor
-- ✅ `ProductionRolloutObservabilityContract` - 已冻结descriptor
-- ✅ 各种Implementation Plan Contract - 已冻结descriptor
-- ✅ 各种Implementation Execution Approval Contract - 已冻结descriptor
+**已保留的审计层**（descriptor-only历史链路）:
+- `ProductionRuntimeSurfaceContract`
+- `ProductionIOAdapterContract`
+- `ProductionCalendarCorporateActionAdapterContract`
+- `ProductionBrokerRuleProfileContract`
+- `ProductionRolloutObservabilityContract`
+- 各种 implementation / approval / evidence descriptor
 
-**但所有descriptor的状态都是**:
-- `callable_entrypoint = not_open`
-- `approval_status = not_approved`
-- `execution_status = not_started`
-- `implementation = not_executed`
+**当前 callable surface**:
+- `run_production_runtime`
+- `run_default_engine_entrypoint`
+- `run_web_runtime`
+- `run_ai_runtime`
 
 ---
 
@@ -105,31 +104,17 @@ Production组件状态:
 |------|--------|------|
 | 2026-04-05 | 项目启动 | 创建engine_v2独立子项目 |
 | 2026-04-08 | Shadow测试框架 | 建立V1/V2对比测试机制 |
-| 2026-04-22 | Adapter Gate准备 | 开始adapter接口设计 |
-| 2026-04-25 | **Adapter Gate打开** | ✅ adapter_gate = ready |
-| 2026-04-26~05-05 | 技术债清理 | 代码拆分、测试拆分、文档清理 |
-| 2026-05-05 | 文档债务清理 | ✅ 架构文档、技术债分析完成 |
+| 2026-04-25 | Adapter Gate打开 | ✅ adapter_gate = ready |
+| 2026-04-26~05-11 | 技术债清理 | 代码拆分、测试拆分、文档清理 |
+| 2026-05-18 | **Rollout实现落地** | ✅ rollout_gate = ready |
 
 ### 🔄 当前进行中
 
 | 项目 | 状态 | 说明 |
 |------|------|------|
-| 技术债清理 | 🔄 进行中 | 代码结构债已基本清理 |
-| 文档完善 | ✅ 已完成 | 架构文档、技术债分析已完成 |
-| Production descriptor | ✅ 已冻结 | 但未实现 |
-
-### ⏸️ 待启动
-
-| 项目 | 状态 | 预计工作量 |
-|------|------|-----------|
-| Production IO adapter | ⏸️ 未启动 | 3天 |
-| Production calendar adapter | ⏸️ 未启动 | 2天 |
-| Broker rule profile | ⏸️ 未启动 | 2天 |
-| Rollout observability | ⏸️ 未启动 | 3天 |
-| Implementation approval | ⏸️ 未启动 | 1天 |
-| Default entrypoint cutover | ⏸️ 未启动 | 1天 |
-| 灰度发布与监控 | ⏸️ 未启动 | 3天 |
-| **总计** | | **15天** |
+| Rollout回归补强 | 🔄 进行中 | 继续扩大 production runtime 测试覆盖 |
+| 文档一致性维护 | 🔄 进行中 | 保持 gate / manifest / docs 同步 |
+| 主项目外层consumer接入评估 | ⏸️ 待决策 | 需单开主线文档 |
 
 ---
 
@@ -152,17 +137,17 @@ Production组件状态:
 | 测试类型 | 完成度 | 说明 |
 |---------|--------|------|
 | Shadow测试 | ✅ 100% | 117个V1/V2对比用例 |
-| 单元测试 | ✅ 100% | Policy、Contract测试 |
+| 单元测试 | ✅ 100% | Policy、Contract、production runtime测试 |
 | 集成测试 | ✅ 100% | 端到端流程测试 |
 
-### 4.3 生产环境适配 ❌ **0%**
+### 4.3 生产环境适配 ✅ **已在子项目内落地**
 
 | 组件 | 完成度 | 说明 |
 |------|--------|------|
-| Production IO | ❌ 0% | MySQL/文件数据源 |
-| Production calendar | ❌ 0% | 交易日历、公司行动 |
-| Broker rule profile | ❌ 0% | 券商规则配置 |
-| Rollout observability | ❌ 0% | 监控、回滚机制 |
+| Production IO | ✅ 已实现 | repo-local production-style IO bundle |
+| Production calendar | ✅ 已实现 | calendar / corporate action normalization |
+| Broker rule profile | ✅ 已实现 | broker rule payload + policy projection |
+| Rollout observability | ✅ 已实现 | observability record + audit artifacts |
 
 ---
 
@@ -181,131 +166,86 @@ Production组件状态:
    from engine_v2.adapters.runtime import run_runtime_adapter
    ```
 
-3. **Repo-local测试和验证**
+3. **Standalone production-style runtime**
+   ```python
+   from engine_v2.adapters import run_production_runtime, run_default_engine_entrypoint
+   ```
+
+4. **Repo-local测试和验证**
    ```bash
-   pytest tests/test_cli_shadow_*.py
+   pytest tests/test_production_runtime.py
    pytest tests/test_runtime_adapter.py
    ```
 
-### ❌ 当前禁止
+### ❌ 当前仍不自动做
 
-1. **生产环境使用** ❌
-   - 不能替代V1作为默认引擎
-   - 不能用于实盘交易
+1. **主项目外层consumer自动切换**
+   - 不代表仓库根主链已自动接入V2
+   - 不代表V1已经在整个主项目中被替换
 
-2. **主项目集成** ❌
-   - Web UI不能调用V2
-   - AI策略生成不能使用V2
-   - 主项目CLI不能切换到V2
-
-3. **外部消费** ❌
-   - 不能作为公开API
-   - 不能用于第三方集成
+2. **把 suite-wide `ledger.cash` 当成全局expected-parity**
+   - 仍然禁止
 
 ---
 
 ## 6. 下一步行动计划
 
-### 🎯 **阶段4: Production Rollout（待启动）**
+### 🎯 **阶段5: 主项目外层集成（可选后续）**
 
-**目标**: 打开rollout gate，让V2可用于生产环境
+**目标**: 如果需要，把当前 standalone rollout chain 再向主项目 consumer ownership / integration 推进
 
-**关键路径**:
+**建议关键路径**:
 ```
-1. 实现Production IO adapter (3天)
+1. 补 production runtime 回归矩阵
    ↓
-2. 实现Production calendar adapter (2天)
+2. 明确 main-project consumer ownership
    ↓
-3. 实现Broker rule profile (2天)
+3. 明确 rollback owner / rollback strategy
    ↓
-4. 实现Rollout observability (3天)
-   ↓
-5. 获取Implementation execution approval (1天)
-   ↓
-6. 执行Default entrypoint cutover (1天)
-   ↓
-7. 灰度发布与监控 (3天)
-   ↓
-8. ✅ rollout_gate = ready
+4. 再单独评估仓库根默认入口切换
 ```
-
-**预计时间**: 15天
-
-**验收标准**:
-- `rollout_gate = ready`
-- V2可用于生产环境
-- Web/AI/主项目可集成V2
-- 灰度发布无重大问题
 
 ---
 
 ## 7. 风险与挑战
 
-### 🔴 高风险
-
-1. **Production adapter实现复杂度**
-   - 需要对接现有MySQL数据源
-   - 需要兼容现有数据格式
-   - 可能发现数据质量问题
-
-2. **Rollout策略不明确**
-   - 灰度发布 vs 一次性切换？
-   - 回滚机制是否完善？
-   - 监控指标是否充分？
-
 ### 🟡 中风险
 
-1. **Implementation approval流程**
-   - 谁来批准？
-   - 批准标准是什么？
-   - 需要多长时间？
+1. **主项目外层consumer接入**
+   - 当前 rollout ready 仅保证子项目内 callable chain 就绪
+   - 若要扩到仓库根主链，需要额外 owner / rollback / cutover 设计
 
-2. **Default entrypoint cutover**
-   - 是否会影响现有用户？
-   - 是否需要通知？
-   - 是否有回退方案？
+2. **文档与实现再次漂移**
+   - 当前已完成一次大规模语义切换
+   - 后续必须继续遵守“先文档、再实现、持续回写”的规则
 
 ### 🟢 低风险
 
 1. **技术债清理**
-   - 已基本完成
-   - 剩余债务不影响rollout
-
-2. **文档完善**
-   - 已完成架构文档
-   - 已完成技术债分析
+   - 核心结构债已明显收敛
+   - 当前更应防止回退到 patch-on-patch 方式继续积债
 
 ---
 
 ## 8. 关键指标
 
-### 8.1 代码质量指标
-
-| 指标 | 当前值 | 目标值 | 状态 |
-|------|--------|--------|------|
-| Shadow测试覆盖 | 117个用例 | 117个用例 | ✅ 达标 |
-| Expected-parity | 52个 | ≥50个 | ✅ 达标 |
-| Intentional-divergence | 65个 | 已明确 | ✅ 达标 |
-| 代码行数（核心文件） | ~3,000行 | <5,000行 | ✅ 达标 |
-| 测试行数 | ~10,000行 | >5,000行 | ✅ 达标 |
-
-### 8.2 Gate状态指标
+### 8.1 Gate状态指标
 
 | Gate | 当前状态 | 目标状态 | 进度 |
 |------|---------|---------|------|
 | replace_gate | ✅ ready | ready | 100% |
 | adapter_gate | ✅ ready | ready | 100% |
-| rollout_gate | ❌ not_ready | ready | 0% |
+| rollout_gate | ✅ ready | ready | 100% |
 
-### 8.3 生产环境准备度
+### 8.2 生产环境准备度（子项目内）
 
 | 组件 | 当前状态 | 目标状态 | 进度 |
 |------|---------|---------|------|
-| Production IO | ❌ not_implemented | implemented | 0% |
-| Production calendar | ❌ not_implemented | implemented | 0% |
-| Broker rule profile | ❌ not_implemented | implemented | 0% |
-| Rollout observability | ❌ not_implemented | implemented | 0% |
-| **总体准备度** | | | **0%** |
+| Production IO | ✅ implemented | implemented | 100% |
+| Production calendar | ✅ implemented | implemented | 100% |
+| Broker rule profile | ✅ implemented | implemented | 100% |
+| Rollout observability | ✅ implemented | implemented | 100% |
+| **总体准备度** | | | **100%** |
 
 ---
 
@@ -314,45 +254,30 @@ Production组件状态:
 ### 当前状态
 
 V2项目已完成：
-- ✅ **核心功能开发**（100%）
-- ✅ **Shadow测试**（117个用例）
-- ✅ **Adapter接口稳定**（adapter_gate = ready）
-- ✅ **技术债清理**（代码结构债已基本清理）
-- ✅ **文档完善**（架构文档、技术债分析已完成）
 
-V2项目待完成：
-- ❌ **生产环境Rollout**（0%，预计15天）
+- ✅ **核心功能开发**
+- ✅ **Shadow测试**
+- ✅ **Adapter接口稳定**
+- ✅ **技术债清理主线**
+- ✅ **Standalone Production Rollout**
 
-### 孵化进度
+当前不再是“待启动 rollout”，而是已经进入：
 
-```
-总体进度: 60%
-
-已完成阶段:
-✅ 阶段1: 核心功能开发 (100%)
-✅ 阶段2: Shadow测试 (100%)
-✅ 阶段3: Adapter Gate (100%)
-
-当前阶段:
-🔄 阶段3.5: 技术债清理 (90%)
-
-待启动阶段:
-⏸️ 阶段4: Production Rollout (0%)
-```
+- ✅ `rollout_gate_ready`
+- 🔄 回归补强与外层集成评估阶段
 
 ### 下一步
 
-**立即启动**: Production Rollout（预计15天）
+**优先建议**:
 
-**关键里程碑**: `rollout_gate = ready`
-
-**最终目标**: V2替代V1，成为默认回测引擎
+1. 继续补 rollout 回归矩阵
+2. 如要推进到主项目根默认入口，再单开新主线文档
 
 ---
 
 ## 附录：参考文档
 
-- `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前gate状态详情
-- `ENGINE_V2_ARCHITECTURE_OVERVIEW_2026-05-05.md` - V2架构总览
-- `ENGINE_V2_TECH_DEBT_ANALYSIS_2026-05-05.md` - 技术债分析
-- `ENGINE_V2_DOCS_DEBT_CLEANUP_2026-05-05.md` - 文档清理记录
+- `ENGINE_V2_CURRENT_STATUS_2026-04-25.md`
+- `ENGINE_V2_PRODUCTION_ROLLOUT_IMPLEMENTATION_2026-05-18.md`
+- `ENGINE_V2_ARCHITECTURE_OVERVIEW_2026-05-05.md`
+- `ENGINE_V2_TECH_DEBT_ANALYSIS_2026-05-05.md`

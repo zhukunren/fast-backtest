@@ -338,6 +338,30 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
         evidence["production_runtime_frozen_child_contracts"]
     )
     assert evidence["production_execution_approval_grant_discussion_next_required_decision"] == NEXT_DECISION
+    assert evidence["rollout_implementation"] == {
+        "ai_entrypoint": "engine_v2.adapters.ai.run_ai_runtime",
+        "approval_model": "ProductionRuntimeApproval",
+        "broker_rule_profile_status": "implemented_in_repo_local_runtime",
+        "calendar_corporate_action_status": "implemented_in_repo_local_runtime",
+        "callable_surfaces": [
+            "production_runtime_surface",
+            "default_entrypoint_surface",
+            "web_surface",
+            "ai_surface",
+        ],
+        "default_entrypoint": "engine_v2.adapters.app.run_default_engine_entrypoint",
+        "default_entrypoint_status": "callable_with_cutover_approval",
+        "io_bundle_object": "ProductionIOBundle",
+        "observability_status": "implemented_in_repo_local_runtime",
+        "production_io_status": "implemented_in_repo_local_runtime",
+        "production_runtime_status": "callable_with_explicit_approval",
+        "remaining_blockers": [],
+        "rollout_gate": "ready",
+        "runtime_entrypoint": "engine_v2.adapters.production_runtime.run_production_runtime",
+        "runtime_request_object": "ProductionRuntimeRequest",
+        "runtime_result_object": "ProductionRuntimeResult",
+        "web_entrypoint": "engine_v2.adapters.web.run_web_runtime",
+    }
     assert (
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_not_recorded"
         in evidence["remaining_blockers"]

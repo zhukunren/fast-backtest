@@ -1829,7 +1829,14 @@ def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) ->
     trades_data = build_trades_payload(artifacts)
     _write_json_or_remove(cache_dir / "trades.json", trades_data)
 
-    daily_holdings = build_daily_holdings_payload(artifacts)
+    initial_asset_hint = (
+        meta.get("config", {})
+        .get("portfolio", {})
+        .get("initial_capital")
+        if isinstance(meta, dict)
+        else None
+    )
+    daily_holdings = build_daily_holdings_payload(artifacts, initial_asset_hint=initial_asset_hint)
     _write_json_or_remove(cache_dir / "daily_holdings.json", daily_holdings)
 
     positions_data = build_positions_payload(artifacts)
@@ -1870,11 +1877,12 @@ def _export_daily_holdings(runtime_obj, cache_dir: Path) -> None:
     if not isinstance(rwr, dict) or not rwr:
         return
     merged_df = getattr(runtime_obj.portfolio, "merged_df", None)
+    initial_asset_hint = getattr(getattr(getattr(runtime_obj, "cfg", None), "portfolio", None), "initial_capital", None)
     artifacts = PortfolioArtifacts(
         merged_df=merged_df if hasattr(merged_df, "columns") else None,
         stage=PortfolioStageResult(return_date_with_returns_dict=rwr),
     )
-    payload = build_daily_holdings_payload(artifacts)
+    payload = build_daily_holdings_payload(artifacts, initial_asset_hint=initial_asset_hint)
     if isinstance(payload, dict) and payload:
         _write_json_atomic(cache_dir / "daily_holdings.json", payload)
 

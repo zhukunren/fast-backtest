@@ -12,8 +12,10 @@ V2 采用 **Policy-based DDD (Domain-Driven Design)** 架构，而非插件化�
 
 Current source of truth:
 
+- `docs/ENGINE_V2_PRODUCTION_ROLLOUT_IMPLEMENTATION_2026-05-18.md` - current rollout implementation mainline for production IO, calendar / corporate action, broker rule, observability, approval, and default entrypoint cutover.
+- `docs/ENGINE_V2_MAIN_PROJECT_CONSUMER_CUTOVER_PLAN_2026-05-18.md` - next mainline plan for main-project consumer integration, ownership, rollback, and true cutover.
 - `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - current gate, allowed surfaces, blocked rollout surfaces, and debt-stop judgment.
-- `docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - required workflow for every V2 mainline.
+- `docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - required workflow for every V2 mainline, including the rule to prefer the cleanest in-scope solution over minimal edits when reducing future debt.
 - `docs/ENGINE_V2_TEST_ORDERBOOK_CASE_SPLIT_PLAN_2026-05-05.md` - latest completed debt-stop round: orderbook / liquidity / limit-marketability case assertions now live in `tests/test_cli_shadow_orderbook_cases.py`.
 - `docs/ENGINE_V2_TEST_CASH_CASE_SPLIT_PLAN_2026-05-04.md` - previous completed debt-stop round: cash / proceeds / settlement case assertions now live in `tests/test_cli_shadow_cash_cases.py`.
 - `docs/ENGINE_V2_TEST_CONTROL_CASE_SPLIT_PLAN_2026-05-04.md` - previous completed debt-stop round: GTC control-order case assertions now live in `tests/test_cli_shadow_control_cases.py`.
@@ -38,18 +40,18 @@ Current source of truth:
 
 ## Current Status
 
-As of 2026-04-25:
+As of 2026-05-18:
 
-- `stage = adapter_gate_ready_rollout_gate_closed`
+- `stage = rollout_gate_ready`
 - `replace_gate = ready`
 - `adapter_gate = ready`
 - `adapter_gate_policy = ready_with_ledger_cash_caveat`
-- `rollout_gate = not_ready`
+- `rollout_gate = ready`
 - `global_expected_parity_contract = not_frozen`
 
-V2 can be used as a repo-local diagnostics and V2-internal adapter-facing contract surface. It is still blocked for production runtime, default entrypoint cutover, and main-project consumers.
+V2 can be used as a repo-local diagnostics line, a V2-internal adapter-facing contract surface, and a standalone production-style runtime chain with explicit approval and cutover objects.
 
-Current move: debt cleanup remains active after the descriptor incubation burst, with a new descriptor-only production IO grant evidence artifact manifest submission evidence submission incubation completed. The internal runtime surface exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, and the future production surface exposes descriptor-only contracts for the surface, implementation boundary, consumer ownership, production IO adapter, production IO implementation plan, production IO implementation execution approval, production IO approval grant evidence, production IO grant evidence submission artifact manifest, production IO grant evidence artifact manifest submission evidence, production IO grant evidence artifact manifest submission evidence submission, calendar/corporate-action adapter, calendar/corporate-action implementation plan, calendar/corporate-action implementation execution approval, broker rule profile, broker rule profile implementation plan, broker rule profile implementation execution approval, rollout observability, rollout observability implementation plan, rollout observability implementation execution approval, and the cross-contract execution approval grant discussion surface. Production descriptors now live outside `runtime.py`, production gate evidence now lives outside `gate_assessment.py`, production gate details are now covered by lightweight `tests/test_gate_production_evidence.py`, shadow case factories now live under focused `shadow_cases/` family modules, pending-GTC control-order helpers and control event metadata builders now live in `execution/order_control.py`, orderbook / liquidity helpers now live in `execution/orderbook_liquidity.py`, long-only cash / margin closeout helpers now live in `execution/cash_margin_closeout.py`, long-short borrow / locate helpers now live in `execution/long_short_borrow_locate.py`, long-short maintenance closeout helpers now live in `execution/long_short_maintenance_closeout.py`, shared zero / partial fill rejection builders now live in `execution/fill_rejections.py`, shared simulate-loop entry preparation / attempt lineage prelude / pending control finalize now live in `execution/attempt_orchestration.py`, run-end cash / closeout roll orchestration now lives in `execution/run_end_orchestration.py`, successful-fill state transition helpers now live in `execution/fill_state_transitions.py`, attempt quantity / before-state metadata decision helpers now live in `execution/attempt_decisions.py`, terminal rejection orchestration now lives in `execution/terminal_rejections.py`, full-suite manifest contract assertions now live in `tests/test_cli_shadow_manifest_contract.py`, CLI selector contract assertions now live in `tests/test_cli_shadow_selectors.py`, GTC control-order case assertions now live in `tests/test_cli_shadow_control_cases.py`, cash / proceeds / settlement case assertions now live in `tests/test_cli_shadow_cash_cases.py`, orderbook / liquidity / limit-marketability case assertions now live in `tests/test_cli_shadow_orderbook_cases.py`, and docs active/archive status semantics have been normalized so stale historical plans no longer present themselves as current active docs. The callable production entrypoint remains `not_open`, artifact manifest submission evidence submission remains `not_submitted`, artifact manifest submission evidence remains `not_submitted`, the production IO grant evidence submission artifact manifest remains `not_submitted`, the production IO grant evidence remains `not_submitted`, the production execution approvals remain `not_approved` / `not_started`, the grant discussion remains descriptor-only and structured-pending, the production implementation plans remain `not_executed`, production providers and pipelines remain `not_implemented`, and explicit production/default/Web/AI/main-project surface tags are still rejected until rollout opens.
+Current move: rollout implementation is now active. The internal runtime surface still exposes `RuntimeSurfaceContract` / `describe_runtime_surface_contract()`, while the standalone production path now also has callable repo-local implementation pieces for production IO loading, calendar / corporate-action normalization, broker rule profile construction, rollout observability, explicit approval handling, and default/web/AI runtime entrypoints. Historical production descriptors and gate evidence remain in place for auditability, but the current standalone gate semantics now report `rollout_gate = ready`.
 
 ## Allowed Surfaces
 
@@ -106,6 +108,7 @@ From repo root, prefix paths with `projects/engine_v2/`.
 - Treat `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md` as the current V2 status snapshot.
 - Treat `docs/README.md` as the compact current-docs index and `docs/ARCHIVE_INDEX.md` as historical audit only.
 - Treat `docs/ARCHIVE_INDEX.md` as the historical audit index.
+- For in-scope code changes, do not optimize for the smallest diff by default; prefer the cleanest boundary and structure that avoids accumulating technical debt and structural debt.
 - Do not infer current gate state from old `ENGINE_V2_*_PLAN_*.md` files unless the current status document points to them.
 - Only `docs/ENGINE_V2_CURRENT_STATUS_2026-04-25.md`, `docs/ARCHIVE_INDEX.md`, and `docs/ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` should retain `active*` statuses; other docs should be completed or historical records.
 - Keep local outputs in ignored directories such as `.tmp*/`, `tmp*/`, `manual_*/`, or `out/`; promote durable evidence into tests or docs before cleanup.

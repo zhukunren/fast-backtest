@@ -77,7 +77,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert manifest["summary"]["unexpected_diff_total"] == 0
     assert manifest["summary"]["unexpected_diff_case_count"] == 0
     assert manifest["gate_assessment"]["evaluation_scope"] == "full_suite_v2_shadow"
-    assert manifest["gate_assessment"]["stage"] == "adapter_gate_ready_rollout_gate_closed"
+    assert manifest["gate_assessment"]["stage"] == "rollout_gate_ready"
     assert manifest["gate_assessment"]["replace_gate"]["status"] == "ready"
     assert manifest["gate_assessment"]["replace_gate"]["blocking_reasons"] == []
     assert manifest["gate_assessment"]["replace_gate"]["evidence"]["replace_gate_contract_case_count"] == 117
@@ -618,11 +618,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "unexpected_diff_exit_code_rule": "any_unexpected_diff_sets_exit_code_1",
         "non_cli_orchestrator": "run_shadow_adapter",
     }
-    assert manifest["gate_assessment"]["rollout_gate"]["status"] == "not_ready"
-    assert [reason["reason_code"] for reason in manifest["gate_assessment"]["rollout_gate"]["blocking_reasons"]] == [
-        "production_runtime_surfaces_unclosed",
-        "default_entrypoint_not_open",
-    ]
+    assert manifest["gate_assessment"]["rollout_gate"]["status"] == "ready"
+    assert manifest["gate_assessment"]["rollout_gate"]["blocking_reasons"] == []
     assert [item["item_id"] for item in manifest["gate_assessment"]["rollout_gate"]["readiness_items"]] == [
         "adapter_gate_open",
         "production_runtime_surface_contract_frozen",
@@ -684,8 +681,8 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "ready",
         "ready",
         "ready",
-        "blocked",
-        "blocked",
+        "ready",
+        "ready",
     ]
     production_runtime_contract_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][1]
     assert production_runtime_contract_item["item_id"] == "production_runtime_surface_contract_frozen"
@@ -1339,7 +1336,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     )
     production_runtime_surfaces_closed_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][22]
     assert production_runtime_surfaces_closed_item["item_id"] == "production_runtime_surfaces_closed"
-    assert production_runtime_surfaces_closed_item["status"] == "blocked"
+    assert production_runtime_surfaces_closed_item["status"] == "ready"
     assert production_runtime_surfaces_closed_item["evidence"][
         "production_rollout_observability_implementation_execution_approval_contract"
     ] == "production_rollout_observability_implementation_execution_approval_contract"
@@ -1459,6 +1456,30 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert production_runtime_surfaces_closed_item["evidence"][
         "production_request_builder_draft_status"
     ] == "blocked_until_production_io_approval"
+    assert production_runtime_surfaces_closed_item["evidence"]["rollout_implementation"] == {
+        "ai_entrypoint": "engine_v2.adapters.ai.run_ai_runtime",
+        "approval_model": "ProductionRuntimeApproval",
+        "broker_rule_profile_status": "implemented_in_repo_local_runtime",
+        "calendar_corporate_action_status": "implemented_in_repo_local_runtime",
+        "callable_surfaces": [
+            "production_runtime_surface",
+            "default_entrypoint_surface",
+            "web_surface",
+            "ai_surface",
+        ],
+        "default_entrypoint": "engine_v2.adapters.app.run_default_engine_entrypoint",
+        "default_entrypoint_status": "callable_with_cutover_approval",
+        "io_bundle_object": "ProductionIOBundle",
+        "observability_status": "implemented_in_repo_local_runtime",
+        "production_io_status": "implemented_in_repo_local_runtime",
+        "production_runtime_status": "callable_with_explicit_approval",
+        "remaining_blockers": [],
+        "rollout_gate": "ready",
+        "runtime_entrypoint": "engine_v2.adapters.production_runtime.run_production_runtime",
+        "runtime_request_object": "ProductionRuntimeRequest",
+        "runtime_result_object": "ProductionRuntimeResult",
+        "web_entrypoint": "engine_v2.adapters.web.run_web_runtime",
+    }
     assert production_runtime_surfaces_closed_item["evidence"][
         "production_io_evidence_draft_contract"
     ] == "production_io_evidence_draft_contract"
@@ -1474,6 +1495,13 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     assert "production_request_builder_draft_not_approved" in (
         production_runtime_surfaces_closed_item["evidence"]["remaining_blockers"]
     )
+    default_entrypoint_item = manifest["gate_assessment"]["rollout_gate"]["readiness_items"][23]
+    assert default_entrypoint_item["item_id"] == "default_entrypoint_cutover_approved"
+    assert default_entrypoint_item["status"] == "ready"
+    assert default_entrypoint_item["evidence"] == {
+        "adapter_gate_status": "ready",
+        "default_entrypoint_surface": "callable_with_cutover_approval",
+    }
     assert manifest["summary"]["cash_runtime_contract_case_count"] == 25
     assert manifest["summary"]["cash_runtime_contract_counts"] == {
         "benign_parity": 3,

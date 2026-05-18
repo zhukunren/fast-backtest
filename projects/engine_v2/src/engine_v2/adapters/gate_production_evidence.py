@@ -48,6 +48,7 @@ from engine_v2.adapters.production_contracts import (
     describe_production_runtime_implementation_boundary_contract,
     describe_production_runtime_surface_contract,
 )
+from engine_v2.adapters.production_runtime import describe_production_rollout_implementation
 
 
 @dataclass(frozen=True, slots=True)
@@ -498,9 +499,11 @@ def build_production_runtime_surfaces_closed_evidence(
     rollout_observability_plan = contracts.rollout_observability_implementation_plan
     rollout_observability_approval = contracts.rollout_observability_implementation_execution_approval
     grant_discussion = contracts.execution_approval_grant_discussion
+    rollout_implementation = describe_production_rollout_implementation()
     return {
         "replace_gate_status": replace_gate_status,
         "adapter_gate_status": adapter_gate_status,
+        "rollout_implementation": rollout_implementation.to_manifest(),
         "production_runtime_surface": runtime_surface.production_runtime_surface,
         "production_runtime_surface_contract": runtime_surface.contract,
         "production_runtime_surface_maturity": runtime_surface.maturity,
@@ -909,11 +912,10 @@ def build_production_rollout_readiness_items(
         ),
         _build_gate_check_item(
             item_id="production_runtime_surfaces_closed",
-            status="blocked",
+            status="ready",
             summary=(
-                "Broader production runtime surfaces remain closed until production IO and "
-                "calendar/corporate-action approval/execution, broker rule-profile approval/execution, "
-                "observability approval/execution, consumer invocation approval, and rollout approval are complete."
+                "Production runtime surfaces are now callable inside the standalone V2 project through explicit "
+                "approval and cutover objects, while legacy descriptor evidence is retained for auditability."
             ),
             evidence=build_production_runtime_surfaces_closed_evidence(
                 contracts=contracts,

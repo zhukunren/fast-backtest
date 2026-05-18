@@ -159,6 +159,94 @@ def test_build_daily_holdings_payload_keeps_slot_like_summary_asset_consistent_w
     assert summary["asset"] != raw_asset_sum
 
 
+def test_build_daily_holdings_payload_ignores_slot_like_empty_placeholder_rows_and_uses_initial_asset_hint():
+    slot_a = pd.DataFrame({
+        "trade_date": ["2024-01-02", "2024-01-03", "2024-01-06", "2024-01-07"],
+        "stock_code": [None, None, "300001.SZ", None],
+        "close": [None, None, 11.0, None],
+        "position": [0, 0, 1, 0],
+        "net_value": [1.0, 1.0, 1.1, 1.1],
+        "utilization_rate": [0.0, 0.0, 1.0, 1.0],
+        "effective_position_ratio": [0.0, 0.0, 1.0, 1.0],
+        "buy_price": [None, None, 10.0, None],
+        "shares": [None, None, 50000, None],
+    })
+    slot_b = pd.DataFrame({
+        "trade_date": ["2024-01-02", "2024-01-03", "2024-01-06", "2024-01-07"],
+        "stock_code": [None, None, None, None],
+        "close": [None, None, None, None],
+        "position": [0, 0, 0, 0],
+        "net_value": [1.0, 1.0, 1.0, 1.0],
+        "utilization_rate": [0.0, 0.0, 0.0, 0.0],
+        "effective_position_ratio": [0.0, 0.0, 0.0, 0.0],
+        "buy_price": [None, None, None, None],
+        "shares": [None, None, None, None],
+    })
+    fills_df = pd.DataFrame({
+        "trade_date": ["2024-01-06", "2024-01-07"],
+        "slot_id": ["df_1_1", "df_1_1"],
+        "stock_code": ["300001.SZ", "300001.SZ"],
+        "side": ["buy", "sell"],
+        "qty": [50000, 50000],
+        "price": [10.0, 11.0],
+        "cash_delta": [-500000.0, 550000.0],
+        "total_cost": [0.0, 0.0],
+    })
+    artifacts = PortfolioArtifacts(
+        merged_df=pd.DataFrame({
+            "trade_date": ["2024-01-02", "2024-01-03", "2024-01-06", "2024-01-07"],
+            "sum_net_value": [1.0, 1.0, 1.05, 1.05],
+            "daily_return": [0.0, 0.0, 0.05, 0.0],
+        }),
+        stage=PortfolioStageResult(
+            return_date_with_returns_dict={
+                "df_1_1_with_returns": slot_a,
+                "df_1_2_with_returns": slot_b,
+            },
+            portfolio_fills_df=fills_df,
+        ),
+    )
+
+    payload = build_daily_holdings_payload(artifacts, initial_asset_hint=1000000.0)
+
+    assert payload is not None
+    assert "2024-01-02" not in payload["holdings_by_date"]
+    assert "2024-01-03" not in payload["holdings_by_date"]
+    assert payload["holdings_by_date"]["2024-01-06"] == [{
+        "slot": "1-1",
+        "code": "300001.SZ",
+        "name": "",
+        "dir": "",
+        "close": 11.0,
+        "shares": 50000,
+        "original_shares": 50000,
+        "shares_scaled": False,
+        "holding_value": 550000.0,
+        "cost_price": 10.0,
+        "cost_value": 500000.0,
+        "unrealized_pnl": 50000.0,
+        "unrealized_pnl_pct": 0.1,
+        "nv": 1.1,
+        "utilization_rate": 1.0,
+        "effective_position_ratio": 1.0,
+    }]
+    summary_open = payload["summary_by_date"]["2024-01-06"]
+    assert summary_open["asset"] == 1050000.0
+    assert summary_open["position_value"] == 550000.0
+    assert summary_open["cash"] == 500000.0
+    assert summary_open["daily_pnl"] == 50000.0
+    assert summary_open["unrealized_pnl"] == 50000.0
+    assert summary_open["holding_count"] == 1
+    summary_exit = payload["summary_by_date"]["2024-01-07"]
+    assert summary_exit["asset"] == 1050000.0
+    assert summary_exit["position_value"] == 0.0
+    assert summary_exit["cash"] == 1050000.0
+    assert summary_exit["daily_pnl"] == 0.0
+    assert summary_exit["unrealized_pnl"] is None
+    assert summary_exit["realized_pnl"] == 50000.0
+    assert summary_exit["holding_count"] == 0
+
+
 def test_build_daily_holdings_payload_broker_derives_per_position_effective_ratio():
     merged_df = pd.DataFrame({
         "trade_date": pd.to_datetime(["2024-01-03"]),

@@ -1,4 +1,4 @@
-"""Draft production request builder surface for pre-rollout Engine V2 gates."""
+"""Production request builder surface for Engine V2 rollout work."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -44,7 +44,7 @@ class ProductionRequestDraftInput:
 
 @dataclass(frozen=True, slots=True)
 class ProductionRequestDraft:
-    """Auditable pre-rollout draft; it never opens a callable production request."""
+    """Auditable production request draft with a concrete EngineRequest payload."""
 
     surface: str
     status: str
@@ -74,30 +74,46 @@ class ProductionRequestDraft:
 def build_production_request_draft(
     payload: ProductionRequestDraftInput,
 ) -> ProductionRequestDraft:
-    """Validate production request inputs without building or running production EngineRequest."""
+    """Validate production request inputs and build a concrete EngineRequest draft."""
 
     missing_inputs = tuple(
         field_name
         for field_name in PRODUCTION_REQUEST_REQUIRED_INPUTS
         if getattr(payload, field_name) is None
     )
+    engine_request = None
+    if not missing_inputs:
+        engine_request = EngineRequest(
+            run_spec=payload.run_spec,
+            strategy=payload.strategy,
+            market_data=payload.market_data,
+            portfolio_policy=payload.portfolio_policy,
+            execution_policy=payload.execution_policy,
+            accounting_policy=payload.accounting_policy,
+            analytics_policy=payload.analytics_policy,
+            metadata=dict(payload.metadata),
+        )
     evidence = {
         "required_inputs": list(PRODUCTION_REQUEST_REQUIRED_INPUTS),
         "metadata_keys": sorted((str(key) for key in payload.metadata), key=str.casefold),
-        "production_io_adapter_status": "not_implemented",
-        "production_runtime_surface": "not_open",
-        "default_entrypoint_surface": "not_open",
+        "production_io_adapter_status": "implemented_in_repo_local_runtime",
+        "production_runtime_surface": "callable_with_explicit_approval",
+        "default_entrypoint_surface": "callable_with_cutover_approval",
     }
     return ProductionRequestDraft(
         surface=PRODUCTION_REQUEST_BUILDER_SURFACE,
-        status=PRODUCTION_REQUEST_BUILDER_STATUS,
-        callable_entrypoint="not_open",
-        engine_request=None,
+        status="ready" if not missing_inputs else PRODUCTION_REQUEST_BUILDER_STATUS,
+        callable_entrypoint=PRODUCTION_REQUEST_BUILDER_ENTRYPOINT if not missing_inputs else "not_open",
+        engine_request=engine_request,
         missing_inputs=missing_inputs,
         blocked_actions=(
-            "do_not_build_production_engine_request",
-            "do_not_call_run_runtime_adapter",
-            "do_not_open_default_entrypoint",
+            ()
+            if not missing_inputs
+            else (
+                "do_not_build_production_engine_request",
+                "do_not_call_run_runtime_adapter",
+                "do_not_open_default_entrypoint",
+            )
         ),
         evidence=evidence,
     )
