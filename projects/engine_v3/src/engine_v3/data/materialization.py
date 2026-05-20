@@ -30,6 +30,10 @@ def _resolve_path(raw_path: str, *, project_root: Path | None = None) -> Path:
     if path.is_absolute():
         return path
     if project_root is not None:
+        normalized = str(raw_path).replace("\\", "/")
+        prefix = "projects/engine_v3/"
+        if project_root.name == "engine_v3" and normalized.startswith(prefix):
+            return (project_root / normalized[len(prefix) :]).resolve()
         return (project_root / path).resolve()
     return path.resolve()
 

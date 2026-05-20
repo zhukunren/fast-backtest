@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import traceback
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import main as main_module
+import app
 import web.__main__ as web_main_module
+from tests_support.v2_runtime_smoke import offline_runtime_default_env
 
 
 pytestmark = pytest.mark.unit
@@ -29,6 +32,29 @@ def test_main_entrypoint_loads_run_application_lazily(monkeypatch) -> None:
 
     assert seen["called"] is True
     assert rc == 7
+
+
+def test_main_entrypoint_default_v2_offline_smoke(tmp_path: Path, monkeypatch) -> None:
+    get_config, run_backtest_session, read_status, read_reason = app._load_run_application_deps()
+    captured: dict[str, str] = {}
+
+    def _capturing_run_backtest_session(*args, **kwargs):
+        try:
+            return run_backtest_session(*args, **kwargs)
+        except Exception:
+            captured["traceback"] = traceback.format_exc()
+            raise
+
+    monkeypatch.setattr(
+        app,
+        "_load_run_application_deps",
+        lambda: (get_config, _capturing_run_backtest_session, read_status, read_reason),
+    )
+
+    with offline_runtime_default_env(tmp_path):
+        rc = main_module.main()
+
+    assert rc == 0, captured.get("traceback", "")
 
 
 def test_web_module_entrypoint_loads_server_main_lazily(monkeypatch) -> None:

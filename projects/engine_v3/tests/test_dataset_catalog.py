@@ -24,6 +24,10 @@ def test_find_by_status_returns_pending_export_dataset() -> None:
 
     assert len(pending) == 1
     assert pending[0].dataset_id == "d2_ashare_growth_pool_mysql_logical_20240101_20251231"
+    sample = pending[0].payload.get("sample_snapshot")
+    assert isinstance(sample, dict)
+    assert sample["status"] == "available_csv_sample_snapshot"
+    assert sample["row_count"] == 440
 
 
 def test_require_raises_for_missing_dataset() -> None:

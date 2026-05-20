@@ -10,7 +10,8 @@
 - `docs/handbook.md`（综合使用手册）
 - `docs/architecture/CURRENT_ARCHITECTURE.md`（当前架构总览）
 - `docs/validation/pydantic.md`（数据校验）
-- `projects/engine_v2/docs/ENGINE_V2_STANDALONE_PROJECT_PLAN_2026-04-05.md`（独立 V2 子项目实施计划）
+- `projects/engine_v2/docs/ENGINE_V2_MAIN_PROJECT_CONSUMER_CUTOVER_PLAN_2026-05-18.md`（V2 主项目 consumer cutover：session selector、AI / validation / Web execution runtime smoke、rollback gate、默认 interleaved cutover 与 post-cutover 性能观测）
+- `projects/engine_v2/docs/README.md`（V2 当前文档索引）
 - `docs/validation/strategy_validation.md`（策略验真）
 - `docs/ai/README.md`（AI 工作流）
 - `docs/agent/RUNBOOK.md`（Codex-native 当前运行手册）
@@ -43,7 +44,7 @@
 - 离线 smoke 测试（运行时自动生成本地样例数据）；AI（Qwen/OpenAI/Codex 兼容）生成策略可直接回测
 - 独立因子研究子系统：模板因子、静态/安全校验、RankIC/ICIR/分组收益评估、注册表、桥接接口与离线 CLI
 - 研究策略、参数搜索与批量扫描脚本已从 `data/` 拆出到 `research/`
-- 独立 V2 子项目位于 `projects/engine_v2/`，采用自己的 `pyproject.toml`、`src/`、`tests/` 与 `docs/`；当前已具备最小可运行链（legacy signal adapter -> execution-aware portfolio -> execution -> accounting -> analytics），并已补结构化拒单、显式 `OrderEvent` 生命周期事件、reserved cash、账本可见的 `blocked_cash` / `available_cash` / `pending_proceeds` / `buying_power` / `intraday_credit_headroom` / `margin_loan` / `margin_headroom` / `maintenance_margin_requirement` / `maintenance_margin_excess`、公共 `RunSpec.sell_cash_settlement_lag` / `max_margin_loan` / `margin_interest_daily_rate` / `intraday_credit_limit` / `margin_buffer_ratio` / `long_maintenance_margin_ratio` / `short_maintenance_margin_ratio` / `house_maintenance_margin_buffer_ratio` / `short_borrow_daily_rate` / `short_borrow_rate_tiers`、同 execution bar 共享流动性队列、sell position-limit partial fill、基础 margin buying power、intraday credit、margin buffer、maintenance-margin gating、house maintenance buffer、later-date forced liquidation、forced closeout residual rejection、maintenance-burden 排序的强平候选与 house-buffer trigger 识别、minimal long-short borrow/collateral 语义、short borrow availability queue、cross-day locate headroom、locate recall closeout、borrow pricing tiers、side-specific bid/ask orderbook pools、多档 orderbook depth、`Order.limit_price` + `LIMIT/IOC/FOK/GTC`、pending GTC cancel/replace/modify、跨 bar priority 审计、replace lineage / cancel ack / modify ack、multi-revision modify + cancel 交互、same-day modify->replace crossover、replacement lineage active-leaf modify 语义、mixed long/short forced-closeout chain、执行顺序保真的同日 accounting apply、`ask_price` / `bid_price` 价位引用、多 bar GTC residual carry、short-side maintenance forced closeout 的显式 `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` 覆盖，以及 fill / order-event / rejection / execution replay / `broker_report` 中的 `reference_price_source` / `execution_attempt_index` / `execution_attempt_count` / `attempted_execution_dates` / `queue_sequence` / `depth_levels_consumed` / `lineage_path` / `target_lineage_path` / `bar_liquidity_before` / `closeout_executable_quantity_before` / `closeout_candidate_rank` / `closeout_trigger_kind` / `modify_revision_index` 等诊断元数据；当前共 45 个 V1/V2 baseline cases，但仍未接入主运行链
+- 独立 V2 子项目位于 `projects/engine_v2/`，采用自己的 `pyproject.toml`、`src/`、`tests/` 与 `docs/`；当前已具备最小可运行链（legacy signal adapter -> execution-aware portfolio -> execution -> accounting -> analytics），并已补结构化拒单、显式 `OrderEvent` 生命周期事件、reserved cash、账本可见的 `blocked_cash` / `available_cash` / `pending_proceeds` / `buying_power` / `intraday_credit_headroom` / `margin_loan` / `margin_headroom` / `maintenance_margin_requirement` / `maintenance_margin_excess`、公共 `RunSpec.sell_cash_settlement_lag` / `max_margin_loan` / `margin_interest_daily_rate` / `intraday_credit_limit` / `margin_buffer_ratio` / `long_maintenance_margin_ratio` / `short_maintenance_margin_ratio` / `house_maintenance_margin_buffer_ratio` / `short_borrow_daily_rate` / `short_borrow_rate_tiers`、同 execution bar 共享流动性队列、sell position-limit partial fill、基础 margin buying power、intraday credit、margin buffer、maintenance-margin gating、house maintenance buffer、later-date forced liquidation、forced closeout residual rejection、maintenance-burden 排序的强平候选与 house-buffer trigger 识别、minimal long-short borrow/collateral 语义、short borrow availability queue、cross-day locate headroom、locate recall closeout、borrow pricing tiers、side-specific bid/ask orderbook pools、多档 orderbook depth、`Order.limit_price` + `LIMIT/IOC/FOK/GTC`、pending GTC cancel/replace/modify、跨 bar priority 审计、replace lineage / cancel ack / modify ack、multi-revision modify + cancel 交互、same-day modify->replace crossover、replacement lineage active-leaf modify 语义、mixed long/short forced-closeout chain、执行顺序保真的同日 accounting apply、`ask_price` / `bid_price` 价位引用、多 bar GTC residual carry、short-side maintenance forced closeout 的显式 `forced_closeout_insufficient_cash` / `forced_closeout_unresolved` 覆盖，以及 fill / order-event / rejection / execution replay / `broker_report` 中的 `reference_price_source` / `execution_attempt_index` / `execution_attempt_count` / `attempted_execution_dates` / `queue_sequence` / `depth_levels_consumed` / `lineage_path` / `target_lineage_path` / `bar_liquidity_before` / `closeout_executable_quantity_before` / `closeout_candidate_rank` / `closeout_trigger_kind` / `modify_revision_index` 等诊断元数据；规则产品化已从 broker/execution/accounting 扩展到 portfolio section，long-only 模板可编译出 `top_n + max_positions + fixed_slots + exit_releases_slot + equal_weight` 的 `PortfolioPolicy`，production request builder 的 long-only 入口已从 compiled bundle 获取 portfolio policy，AI draft / explain / diff 已覆盖 portfolio 规则；当前主项目默认入口已通过 shared session selector 切到 `run.engine=v2`，真实数据验收已扩展到 3 窗口矩阵并全部完成且记录 IO skip diagnostics，V1 通过 `RUN_ENGINE=v1` 或配置覆盖保留为 rollback；semantic gap report 已升级到 `schema_version=8`，当前剩余 primary 已归因到 V2 production portfolio sizing 与 V1 legacy slot/vectorized 资金口径差异；全量 parity 未冻结；V2 内部 runner 默认已切到 `interleaved`，按交易日组合构建/执行/记账循环，`batch` 通过 `RUN_V2_RUNNER_MODE=batch` 或 `[run] v2_runner_mode=batch` 保留为显式 rollback / diagnostic mode；默认 interleaved post-cutover 三窗口 V2-only matrix 已完成且无 V2 blockers，但 root pipeline 三窗口耗时约 `22.95min`，下一步是性能剖析与缓存/数据加载优化。
 - 运行时策略模块统一导出 `Strategy` 类；模板通过 `strategies.factory.create_strategy_class(...)` 暴露标准类契约
 
 --- 
@@ -61,7 +62,7 @@ pip install -r requirements.txt
 2. 选择策略：`$env:STRATEGY_MODULE="strategies.builtin.breakout_20"`
 3. 运行：`python main.py`
 
-`python main.py` 现返回稳定退出码：`0=成功`、`2=配置校验失败`、`3=策略加载失败`、`4=其他软失败`；未捕获异常仍保留默认 traceback + 非零退出。V2 CLI 仍在 `projects/engine_v2/` 单独孵化。
+`python main.py` 现返回稳定退出码：`0=成功`、`2=配置校验失败`、`3=策略加载失败`、`4=其他软失败`；未捕获异常仍保留默认 traceback + 非零退出。默认引擎为 V2；如需回滚到 V1，可设置 `RUN_ENGINE=v1` 或 `[run] engine=v1`。
 
 ### 离线样例（无需 DB/Tushare）
 ```powershell
@@ -202,6 +203,8 @@ python tools/benchmark_ai_models.py `
 - 配置覆盖优先级：环境变量 `>` `config.local.ini` `>` `config.ini`；建议把团队默认值留在 `config.ini`，本机临时覆盖放进 `config.local.ini`，只把当前命令必须生效的开关放到环境变量；当前进程内受跟踪的配置环境变量变更会触发 `get_config()` 自动刷新，配置文件变更仍建议配合 `get_config(reload=True)` 或 `clear_config_cache()`
 - 回测窗口：`[backtest] start_time/end_time/offset_days`
 - 运行模式：`[run] run_mode=curve|assess|single`（`signal` 作为 `single` 别名）
+- 引擎选择：`[run] engine=v1|v2` 或 `RUN_ENGINE=v1|v2`；默认 `v2`。`v1` 保留为显式 rollback 路径。
+- V2 runner：`[run] v2_runner_mode=interleaved|batch` 或 `RUN_V2_RUNNER_MODE=interleaved|batch`；默认 `interleaved`。`batch` 保留为显式 rollback / diagnostic mode；full V1 parity 仍未冻结。
 - `single` 模式可直接对指数代码（如 `000300.SH`）回测；若 `stock_data` 无对应表，会自动回退读取 `index_data`
 - 股票池过滤：`universe_prefixes`，`exclude_bj`，`exclude_st`
 - 执行语义：`[run] exec_buy_timing=next_open`；`exec_sell_timing=signal_close|next_open`；`exec_shift_t1`；`exec_allow_intraday`。其中 `signal_close` 正常情况下按卖出信号日收盘价成交；若当日因停牌/无量/跌停封死等约束无法卖出，`legacy`/`slot`/`slot_broker` 与 `broker` 当前统一顺延为后续可成交交易日按开盘价补卖。`next_open` 买入若某只候选在执行日因停牌/无量、涨停封死或成交量约束无法成交，`broker` 会继续按当日候补顺序补下一只，和 `legacy`/`slot`/`slot_broker` 的同日补位口径保持一致；失败买单不会顺延到后续交易日重试
@@ -231,6 +234,7 @@ python tools/benchmark_ai_models.py `
 - FAST_PIPELINE=1：运行时价格缓存与输出清理由 `core/runtime_cache.py` 承载；主执行链结果优先通过 `PortfolioRunResult.summary_df_or_none()` / `require_artifacts()` 与 `PortfolioArtifacts.*_or_none()` 暴露显式结果对象；runner 不再写 `strategy_spec.json`，也不会触发 artifact writer
 - FAST_PIPELINE=0：CSV 写入 `output/`（signal_data / stock_data / trade_data / return_date / return_date_with_returns / net_value_unique_date）
 - run artifact 写盘由 `backtest/artifact_outputs.py` 统一负责；其中 stage 文件仍由 `backtest/stage_outputs.py` 落盘，signal / evaluation / allocator / broker / netvalue 低层 API 不再直接写 CSV
+- V2 / ledger-style stage result 如包含 `portfolio_daily_state_df`，会额外输出 `net_value_unique_date/portfolio_daily_state.csv`，用于审计每日 active holdings、settled cash、pending proceeds、buying power、position value 与 equity；同一信息也会进入 V2 diagnostics / semantic gap `daily_state_summary`
 - Web 策略库运行目录：`output/library/`
 - Web 策略库详情页现支持“每日持仓回看”：可跟随净值图十字光标或直接指定交易日，查看类似券商持仓页的净值/资产/盈亏/持仓摘要，区分浮动盈亏与已实现盈亏，展示指定日期的成交/调仓摘要，并在“原始明细 / 按股票汇总 / 按槽位汇总”之间切换当前持仓视图；持仓股数现拆分为“有效股数 / 原始股数”，风控缩放后的有效股数会带标签提示；同时支持浏览按日持仓历史表，并导出当前焦点日持仓 CSV / Excel；若净值曲线最后一个交易日已空仓，详情页会优先回落到最近一个仍有持仓的交易日，避免“当日持仓”初始即为空；若每日持仓缓存缺失或无效，页面会明确提示重新回测生成新版缓存
 - AI Web 前端静态资源目录：`output/ui/ai_frontend_dist/`
@@ -259,6 +263,14 @@ python tools/benchmark_ai_models.py `
 - 端到端一致性：`python tests/test_end_to_end_consistency.py`
 - 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线；默认走 `tools/profile_backtest.py --case offline_smoke`，先做 1 次 warmup 再记录测量值，同时记录总耗时与结构化阶段耗时；profile 入口会显式打开阶段计时；存在 structured profile 时会优先用 `profile.elapsed_sec` 做基线比较；可用 `--warmup-runs 0` 关闭 warmup）
 - 局部热路径：`python tools/hotpath_smoke.py --case price_slice,shared_slice,parquet_l2_roundtrip` 可验证日期切片、共享缓存切片与 Parquet L2 读取开销
+
+---
+
+## Documentation Policy / Workflow
+- 变更前先更新或确认目标文档；实现过程中同步更新进度，完成后同步索引。
+- 涉及使用方式时同步更新根 `README.md`；涉及 V2 主线时同步更新 `projects/engine_v2/docs/README.md` 与对应 V2 目标文档。
+- 修改代码不默认追求最小 diff；优先采用当前范围内最干净的边界和结构，避免技术债与结构债积累。
+- V2 consumer cutover 必须先经过 shared session engine selector；不得在 CLI / AI / validation / Web 中各自复制 V2 分叉。
 
 ---
 

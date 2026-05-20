@@ -1,14 +1,14 @@
-"""Errors raised by the Engine V2 API surface."""
+"""API-compatible error exports for Engine V2."""
 from __future__ import annotations
 
+from engine_v2.core.errors import (
+    EngineV2Error,
+    EngineV2NotImplementedError,
+    InvalidEngineRequestError,
+)
 
-class EngineV2Error(RuntimeError):
-    """Base exception for Engine V2 failures."""
-
-
-class InvalidEngineRequestError(EngineV2Error):
-    """Raised when a request violates the Engine V2 contract."""
-
-
-class EngineV2NotImplementedError(EngineV2Error):
-    """Raised while the package only exposes the contract skeleton."""
+__all__ = [
+    "EngineV2Error",
+    "EngineV2NotImplementedError",
+    "InvalidEngineRequestError",
+]

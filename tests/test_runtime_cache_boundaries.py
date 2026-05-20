@@ -208,6 +208,7 @@ def test_portfolio_artifacts_contract_stays_nested_and_accessor_based() -> None:
         "cost_summary_df_or_none",
         "portfolio_orders_df_or_none",
         "portfolio_fills_df_or_none",
+        "portfolio_daily_state_df_or_none",
     ):
         assert hasattr(PortfolioArtifacts, name)
 
@@ -226,6 +227,7 @@ def test_portfolio_artifacts_contract_stays_nested_and_accessor_based() -> None:
         "cost_summary_df",
         "portfolio_orders_df",
         "portfolio_fills_df",
+        "portfolio_daily_state_df",
     ):
         assert legacy_name not in PortfolioArtifacts.__dataclass_fields__
 

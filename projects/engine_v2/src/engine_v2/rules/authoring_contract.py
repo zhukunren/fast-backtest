@@ -1,0 +1,263 @@
+"""Machine-readable AI rule authoring contract for Engine V2."""
+from __future__ import annotations
+
+from typing import Any
+
+
+def build_ai_rule_authoring_contract() -> dict[str, Any]:
+    """Return the rule DSL contract AI authors should follow.
+
+    Status meanings:
+    - implemented: accepted by schema and compiled into runtime behavior.
+    - partial: available on a narrower runtime surface, not the default productized path.
+    - planned: documented for authoring direction, rejected or ignored by current compiler.
+    """
+
+    return {
+        "artifact_type": "engine_v2_ai_rule_authoring_contract",
+        "schema_version": 1,
+        "authoring_model": "ai_generates_rule_profile_dsl_not_python_engine_code",
+        "production_compiler": "engine_v2.rules.compile_rule_profile",
+        "current_default_template_id": "cn_a_share_cash_v1",
+        "current_default_portfolio_family": "topn_equal_weight",
+        "field_status_values": ("implemented", "partial", "planned"),
+        "rule_family_status_values": ("implemented", "partial", "planned"),
+        "global_constraints": (
+            "Unknown RuleProfileSpec section fields are rejected by validate_rule_profile_schema().",
+            "Production compilation accepts only implemented rule families.",
+            "planned rule families may be used for draft authoring but must not be routed to production runtime.",
+            "AI should output rule profile data, not arbitrary Python portfolio policy code.",
+        ),
+        "portfolio_rule_families": {
+            "topn_equal_weight": {
+                "status": "implemented",
+                "description": "Select TopN entry intents and allocate target budget from portfolio equity by fixed max_positions slots.",
+                "compiled_policy": "MaxPositionsPortfolioPolicy(TopNEqualWeightPortfolioPolicy)",
+            },
+            "signal_passthrough": {
+                "status": "partial",
+                "description": "Materialize explicit quantities from signal metadata; mainly used for tests and advanced adapters.",
+                "compiled_policy": "SignalPassthroughPortfolioPolicy",
+            },
+            "sequential_entry": {
+                "status": "implemented",
+                "description": "Build entries one by one in signal rank order while consuming live buying power.",
+                "compiled_policy": "MaxPositionsPortfolioPolicy(SequentialEntryPortfolioPolicy)",
+            },
+            "pyramid_add": {
+                "status": "planned",
+                "description": "Add to existing winners or strengthening signals under max add count and size constraints.",
+            },
+            "rebalance_to_target": {
+                "status": "planned",
+                "description": "Rebalance existing holdings toward target weights on a schedule or signal trigger.",
+            },
+            "risk_overlay_reduce": {
+                "status": "planned",
+                "description": "Reduce or clear positions when a risk overlay fires.",
+            },
+        },
+        "sections": {
+            "portfolio": {
+                "purpose": "Portfolio construction, sizing, add/reduce, and capacity rules.",
+                "fields": {
+                    "policy": {
+                        "status": "implemented",
+                        "allowed_values": ("topn_equal_weight",),
+                        "description": "Portfolio policy family compiled by the current production runtime.",
+                    },
+                    "top_n": {
+                        "status": "implemented",
+                        "type": "positive_int",
+                        "description": "Maximum number of ranked entry intents selected per decision date.",
+                    },
+                    "max_positions": {
+                        "status": "implemented",
+                        "type": "positive_int",
+                        "description": "Maximum simultaneously active long symbols.",
+                    },
+                    "sizing_method": {
+                        "status": "implemented",
+                        "allowed_values": ("equal_weight",),
+                        "description": "Entry sizing method for selected intents.",
+                    },
+                    "cash_allocation": {
+                        "status": "implemented",
+                        "allowed_values": ("buying_power_equal_weight",),
+                        "description": "Cash allocation basis; topn_equal_weight targets portfolio_equity/max_positions per entry, capped by live buying power.",
+                    },
+                    "allow_position_expansion": {
+                        "status": "implemented",
+                        "type": "bool",
+                        "description": "When false, max_positions constrains new long entries.",
+                    },
+                    "entry_capacity_mode": {
+                        "status": "implemented",
+                        "allowed_values": ("fixed_slots", "unbounded"),
+                        "description": "Whether entry capacity is constrained by fixed position slots.",
+                    },
+                    "replacement_policy": {
+                        "status": "implemented",
+                        "allowed_values": ("exit_releases_slot", "none"),
+                        "description": "How closed positions release capacity for new entries.",
+                    },
+                    "entry_mode": {
+                        "status": "implemented",
+                        "allowed_values": ("batch_topn", "sequential_entry", "signal_passthrough"),
+                        "description": "High-level entry construction mode; signal_passthrough remains draft-only.",
+                    },
+                    "add_position_mode": {
+                        "status": "planned",
+                        "allowed_values": ("disabled", "allow_same_symbol", "pyramid"),
+                        "description": "Same-symbol add-position mode; planned values are draft-only.",
+                    },
+                    "max_add_count": {
+                        "status": "planned",
+                        "type": "non_negative_int",
+                        "description": "Maximum add-position count per symbol.",
+                    },
+                    "add_sizing_mode": {
+                        "status": "planned",
+                        "allowed_values": ("same_as_entry", "fixed_cash", "fixed_pct", "decay"),
+                        "description": "Sizing rule for add-position orders; planned values are draft-only.",
+                    },
+                    "reduce_mode": {
+                        "status": "planned",
+                        "allowed_values": ("signal_exit", "partial_reduce", "risk_overlay"),
+                        "description": "How positions are reduced before full exit; planned values are draft-only.",
+                    },
+                    "rebalance_mode": {
+                        "status": "planned",
+                        "allowed_values": ("disabled", "periodic", "signal_triggered"),
+                        "description": "Portfolio rebalance trigger mode; planned values are draft-only.",
+                    },
+                },
+                "implemented_constraints": (
+                    "policy must be topn_equal_weight or sequential_entry.",
+                    "policy=topn_equal_weight requires entry_mode=batch_topn.",
+                    "policy=sequential_entry requires entry_mode=sequential_entry.",
+                    "sizing_method must be equal_weight.",
+                    "cash_allocation must be buying_power_equal_weight.",
+                    "topn_equal_weight entry sizing uses portfolio_equity/max_positions as the target budget, not same-day selected_count.",
+                    "allow_position_expansion=false requires max_positions >= top_n.",
+                    "entry_capacity_mode=fixed_slots requires replacement_policy=exit_releases_slot.",
+                    "add_position_mode=disabled requires max_add_count=0 and add_sizing_mode=same_as_entry.",
+                    "rebalance_mode=disabled is the only production-compilable rebalance mode.",
+                ),
+            },
+            "execution": {
+                "purpose": "Order timing, order type, slippage, volume, and price-column rules.",
+                "implemented_fields": (
+                    "timing",
+                    "buy_timing",
+                    "sell_timing",
+                    "supported_order_types",
+                    "supported_tif",
+                    "lot_size",
+                    "slippage_bps",
+                    "volume_limit_enabled",
+                    "max_volume_fraction",
+                    "open_col",
+                    "buy_price_col",
+                    "sell_price_col",
+                    "buy_volume_col",
+                    "sell_volume_col",
+                ),
+                "implemented_constraints": (
+                    "timing is retained as a global compatibility field and should normally stay next_open.",
+                    "buy_timing currently supports next_open.",
+                    "sell_timing currently supports next_open and signal_close.",
+                    "lot_size must be positive.",
+                    "slippage_bps must be non-negative.",
+                    "max_volume_fraction must be positive.",
+                ),
+            },
+            "fees_taxes": {
+                "purpose": "Commission, stamp duty, and rounding rules.",
+                "implemented_fields": ("commission_rate", "stamp_duty_rate"),
+            },
+            "settlement": {
+                "purpose": "Cash release rules.",
+                "implemented_fields": ("sell_cash_settlement_lag",),
+            },
+            "margin": {
+                "purpose": "Margin loan, intraday credit, interest, and maintenance constraints.",
+                "implemented_fields": (
+                    "enabled",
+                    "max_margin_loan",
+                    "margin_interest_daily_rate",
+                    "intraday_credit_limit",
+                    "margin_buffer_ratio",
+                    "long_maintenance_margin_ratio",
+                    "short_maintenance_margin_ratio",
+                    "house_maintenance_margin_buffer_ratio",
+                ),
+            },
+            "short_borrow": {
+                "purpose": "Short borrow and locate constraints for long-short runtime.",
+                "implemented_fields": (
+                    "enabled",
+                    "short_borrow_daily_rate",
+                    "short_borrow_available_col",
+                    "short_locate_available_col",
+                    "borrow_rate_tiers",
+                    "missing_borrow_policy",
+                ),
+            },
+        },
+        "implemented_profile_example": _topn_equal_weight_profile_example(),
+        "sequential_entry_profile_example": _sequential_entry_profile_example(),
+        "planned_profile_example": _sequential_entry_profile_example(),
+    }
+
+
+def _topn_equal_weight_profile_example() -> dict[str, Any]:
+    return {
+        "execution": {
+            "timing": "next_open",
+            "buy_timing": "next_open",
+            "sell_timing": "signal_close",
+        },
+        "portfolio": {
+            "policy": "topn_equal_weight",
+            "entry_mode": "batch_topn",
+            "top_n": 4,
+            "max_positions": 4,
+            "sizing_method": "equal_weight",
+            "cash_allocation": "buying_power_equal_weight",
+            "allow_position_expansion": False,
+            "entry_capacity_mode": "fixed_slots",
+            "replacement_policy": "exit_releases_slot",
+            "add_position_mode": "disabled",
+            "max_add_count": 0,
+            "add_sizing_mode": "same_as_entry",
+            "reduce_mode": "signal_exit",
+            "rebalance_mode": "disabled",
+        }
+    }
+
+
+def _sequential_entry_profile_example() -> dict[str, Any]:
+    return {
+        "execution": {
+            "timing": "next_open",
+            "buy_timing": "next_open",
+            "sell_timing": "signal_close",
+        },
+        "portfolio": {
+            "policy": "sequential_entry",
+            "entry_mode": "sequential_entry",
+            "top_n": 4,
+            "max_positions": 4,
+            "sizing_method": "equal_weight",
+            "cash_allocation": "buying_power_equal_weight",
+            "add_position_mode": "disabled",
+            "max_add_count": 0,
+            "add_sizing_mode": "same_as_entry",
+            "reduce_mode": "signal_exit",
+            "rebalance_mode": "disabled",
+        }
+    }
+
+
+__all__ = ["build_ai_rule_authoring_contract"]

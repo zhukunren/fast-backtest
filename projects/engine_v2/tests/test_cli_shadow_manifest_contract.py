@@ -352,7 +352,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
         "production_request_builder_draft_contract": "production_request_builder_draft_contract",
         "production_request_builder_draft_entrypoint": (
-            "engine_v2.adapters.production_request_builder.build_production_request_draft"
+            "engine_v2.adapters.production.request_builder.build_production_request_draft"
         ),
         "production_request_builder_draft_status": "blocked_until_production_io_approval",
         "production_runtime_frozen_child_contracts": [
@@ -450,7 +450,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
         "production_runtime_consumer_ownership_contract": "production_runtime_consumer_ownership_contract",
         "production_request_builder_draft_contract": "production_request_builder_draft_contract",
         "production_request_builder_draft_entrypoint": (
-            "engine_v2.adapters.production_request_builder.build_production_request_draft"
+            "engine_v2.adapters.production.request_builder.build_production_request_draft"
         ),
         "production_request_builder_draft_status": "blocked_until_production_io_approval",
         "default_entrypoint_surface": "not_frozen",
@@ -741,7 +741,7 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     ] == "production_request_builder_draft_contract"
     assert production_runtime_implementation_item["evidence"][
         "production_request_builder_draft_entrypoint"
-    ] == "engine_v2.adapters.production_request_builder.build_production_request_draft"
+    ] == "engine_v2.adapters.production.request_builder.build_production_request_draft"
     assert production_runtime_implementation_item["evidence"][
         "production_request_builder_draft_status"
     ] == "blocked_until_production_io_approval"
@@ -1452,12 +1452,13 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
     ] == "production_request_builder_draft_contract"
     assert production_runtime_surfaces_closed_item["evidence"][
         "production_request_builder_draft_entrypoint"
-    ] == "engine_v2.adapters.production_request_builder.build_production_request_draft"
+    ] == "engine_v2.adapters.production.request_builder.build_production_request_draft"
     assert production_runtime_surfaces_closed_item["evidence"][
         "production_request_builder_draft_status"
     ] == "blocked_until_production_io_approval"
-    assert production_runtime_surfaces_closed_item["evidence"]["rollout_implementation"] == {
-        "ai_entrypoint": "engine_v2.adapters.ai.run_ai_runtime",
+    rollout_implementation = production_runtime_surfaces_closed_item["evidence"]["rollout_implementation"]
+    expected_rollout_fields = {
+        "ai_entrypoint": "engine_v2.adapters.production.ai.run_ai_runtime",
         "approval_model": "ProductionRuntimeApproval",
         "broker_rule_profile_status": "implemented_in_repo_local_runtime",
         "calendar_corporate_action_status": "implemented_in_repo_local_runtime",
@@ -1467,19 +1468,39 @@ def test_shadow_suite_manifest_summarizes_coverage_contract(tmp_path) -> None:
             "web_surface",
             "ai_surface",
         ],
-        "default_entrypoint": "engine_v2.adapters.app.run_default_engine_entrypoint",
+        "default_entrypoint": "engine_v2.adapters.production.app.run_default_engine_entrypoint",
         "default_entrypoint_status": "callable_with_cutover_approval",
         "io_bundle_object": "ProductionIOBundle",
         "observability_status": "implemented_in_repo_local_runtime",
         "production_io_status": "implemented_in_repo_local_runtime",
         "production_runtime_status": "callable_with_explicit_approval",
         "remaining_blockers": [],
+        "rules_entry_status": "compiled_rule_runtime_bundle_supported",
         "rollout_gate": "ready",
-        "runtime_entrypoint": "engine_v2.adapters.production_runtime.run_production_runtime",
+        "runtime_entrypoint": "engine_v2.adapters.production.runtime.run_production_runtime",
         "runtime_request_object": "ProductionRuntimeRequest",
         "runtime_result_object": "ProductionRuntimeResult",
-        "web_entrypoint": "engine_v2.adapters.web.run_web_runtime",
+        "web_entrypoint": "engine_v2.adapters.production.web.run_web_runtime",
     }
+    for key, value in expected_rollout_fields.items():
+        assert rollout_implementation[key] == value
+    assert rollout_implementation["main_project_consumer_cutover_status"] == (
+        "root_default_entrypoint_cutover_applied"
+    )
+    assert rollout_implementation["main_project_consumer_cutover_entrypoint"] == (
+        "engine_v2.adapters.production.consumer_cutover.describe_main_project_consumer_cutover"
+    )
+    cutover = rollout_implementation["main_project_consumer_cutover"]
+    assert cutover["first_patch_boundary"] == "session_engine_selector"
+    assert cutover["first_patch_policy"] == "v1_default_v2_opt_in_mapper_landed"
+    assert cutover["ordered_steps"][0]["consumer_surface"] == "main_project_session_engine_selector"
+    assert cutover["ordered_steps"][1]["consumer_surface"] == "multi_start_diagnostics"
+    assert cutover["ordered_steps"][-1]["consumer_surface"] == "root_default_entrypoint_cutover"
+    assert cutover["default_entrypoint_cutover_approval_evidence"]["status"] == "submitted"
+    assert (
+        cutover["default_entrypoint_cutover_approval_evidence"]["default_switch_applied"]
+        is True
+    )
     assert production_runtime_surfaces_closed_item["evidence"][
         "production_io_evidence_draft_contract"
     ] == "production_io_evidence_draft_contract"

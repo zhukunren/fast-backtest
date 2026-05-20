@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from engine_v2.api.errors import InvalidEngineRequestError
+from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.enums import ExecutionSide
 
 
@@ -77,6 +77,8 @@ class LongOnlyOrderbookLiquidityMixin:
         return price
 
     def _coerce_liquidity_from_column(self, *, column: str, bar: dict[str, object]) -> float:
+        if not self.volume_limit_enabled:
+            return float("inf")
         try:
             quantity = float(bar[column]) * float(self.max_volume_fraction)
         except (TypeError, ValueError) as exc:
@@ -252,6 +254,8 @@ class LongOnlyOrderbookLiquidityMixin:
         return self._single_level_liquidity_column_for_side(side=side, bar=bar)
 
     def _liquidity_pool_name(self, *, side: ExecutionSide, bar: dict[str, object]) -> str:
+        if not self.volume_limit_enabled:
+            return "unbounded"
         if self._has_multi_level_depth(side=side, bar=bar):
             _, _, pool_side = self._depth_bases_for_side(side=side)
             return f"{pool_side}_depth"
@@ -277,6 +281,8 @@ class LongOnlyOrderbookLiquidityMixin:
         remaining_liquidity: float | None = None,
         limit_price: float | None = None,
     ) -> float:
+        if not self.volume_limit_enabled:
+            return float(requested_quantity)
         capacity = self._executable_liquidity_quantity(
             side=side,
             bar=bar,
@@ -312,6 +318,8 @@ class LongOnlyOrderbookLiquidityMixin:
                 reference_price=level.price,
             ):
                 break
+            if level.quantity == float("inf"):
+                return float("inf")
             total += float(level.quantity)
         return self._normalize_fill_quantity(total)
 
@@ -439,22 +447,31 @@ class LongOnlyOrderbookLiquidityMixin:
                 reference_price=level.price,
             ):
                 break
-            executed_price, _ = self.slippage_model.apply(
-                side=side,
-                reference_price=level.price,
-                quantity=1.0,
-            )
-            per_share_total = float(
-                executed_price
-                + self.fee_model.estimate(notional=float(executed_price))
-                + self.tax_model.estimate(side=side, notional=float(executed_price))
-            )
-            if per_share_total <= 0:
-                raise InvalidEngineRequestError("per_share_total must be positive.")
+            per_share_total = self._per_share_total(side=side, reference_price=level.price)
+            if level.quantity == float("inf"):
+                affordable_here = float(remaining_power / per_share_total)
+                total_quantity += float(affordable_here)
+                remaining_power = 0.0
+                break
             affordable_here = min(float(level.quantity), float(remaining_power / per_share_total))
             total_quantity += float(affordable_here)
             remaining_power = max(0.0, float(remaining_power - affordable_here * per_share_total))
         return self._normalize_fill_quantity(total_quantity)
+
+    def _per_share_total(self, *, side: ExecutionSide, reference_price: float) -> float:
+        executed_price, _ = self.slippage_model.apply(
+            side=side,
+            reference_price=reference_price,
+            quantity=1.0,
+        )
+        per_share_total = float(
+            executed_price
+            + self.fee_model.estimate(notional=float(executed_price))
+            + self.tax_model.estimate(side=side, notional=float(executed_price))
+        )
+        if per_share_total <= 0:
+            raise InvalidEngineRequestError("per_share_total must be positive.")
+        return per_share_total
 
     def _consume_bar_liquidity(self, *, remaining_liquidity: float, consumed_quantity: float) -> float:
         if remaining_liquidity == float("inf"):

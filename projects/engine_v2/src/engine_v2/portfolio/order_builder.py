@@ -7,8 +7,15 @@ from typing import Any, Mapping, Sequence
 
 import pandas as pd
 
-from engine_v2.api.errors import InvalidEngineRequestError
-from engine_v2.domain.enums import ExecutionSide, ExecutionTiming, OrderType, PositionSide, TimeInForce
+from engine_v2.core.errors import InvalidEngineRequestError
+from engine_v2.domain.cashflow import (
+    PendingCashBucket,
+    add_pending_cash,
+    pending_cash_total,
+    settle_pending_cash,
+    spend_cash,
+)
+from engine_v2.domain.enums import ExecutionSide, ExecutionTiming, IntentSide, OrderType, PositionSide, TimeInForce
 from engine_v2.domain.intents import IntentLike, SignalIntent
 from engine_v2.domain.orders import Order
 from engine_v2.domain.rejections import OrderRejection
@@ -39,6 +46,9 @@ class TopNEqualWeightPortfolioPolicy:
     commission_rate: float = 0.0
     stamp_duty_rate: float = 0.0
     slippage_bps: float = 0.0
+    sizing_denominator: int | None = None
+    buy_timing: str = "next_open"
+    sell_timing: str = "next_open"
     intent_normalizer: IntentNormalizer = field(default_factory=IntentNormalizer)
     sizing_policy: EqualWeightSizingPolicy = field(default_factory=EqualWeightSizingPolicy)
     rank_policy: TopNRankPolicy = field(init=False)
@@ -46,6 +56,23 @@ class TopNEqualWeightPortfolioPolicy:
     def __post_init__(self) -> None:
         if self.lot_size <= 0:
             raise InvalidEngineRequestError("TopNEqualWeightPortfolioPolicy.lot_size must be positive.")
+        self.buy_timing = _normalize_portfolio_execution_timing(
+            self.buy_timing,
+            field_name="TopNEqualWeightPortfolioPolicy.buy_timing",
+            allowed=("next_open",),
+        )
+        self.sell_timing = _normalize_portfolio_execution_timing(
+            self.sell_timing,
+            field_name="TopNEqualWeightPortfolioPolicy.sell_timing",
+            allowed=("next_open", "signal_close"),
+        )
+        if self.sizing_denominator is not None and self.sizing_denominator <= 0:
+            raise InvalidEngineRequestError("TopNEqualWeightPortfolioPolicy.sizing_denominator must be positive.")
+        if self.sizing_denominator is not None:
+            self.sizing_policy = EqualWeightSizingPolicy(
+                gross_weight=float(self.sizing_policy.gross_weight),
+                denominator=int(self.sizing_denominator),
+            )
         self.rank_policy = TopNRankPolicy(top_n=self.top_n)
 
     def build_orders(
@@ -63,17 +90,33 @@ class TopNEqualWeightPortfolioPolicy:
         order_index = 1
         max_margin_loan = resolve_max_margin_loan(run_spec=context.run_spec, override=None)
         margin_buffer_ratio = resolve_margin_buffer_ratio(run_spec=context.run_spec, override=None)
-        available_cash = float(
-            (context.cash if context.cash > 0 else context.run_spec.initial_cash)
-            + effective_max_margin_loan(
+        settled_cash = float(context.run_spec.initial_cash if context.cash is None else context.cash)
+        margin_headroom = (
+            float(context.margin_headroom)
+            if context.margin_headroom is not None
+            else effective_max_margin_loan(
                 max_margin_loan=max_margin_loan,
                 margin_buffer_ratio=margin_buffer_ratio,
             )
+        )
+        cash_state = _PortfolioSizingCashState(
+            settled_cash=settled_cash,
+            pending_proceeds=tuple(context.pending_proceeds),
+            margin_headroom=margin_headroom,
+            margin_debt=float(context.margin_debt),
+            trade_dates=_resolve_calendar_trade_dates(context=context),
+            settlement_lag=int(getattr(context.run_spec, "sell_cash_settlement_lag", 1)),
         )
         position_qty = _aggregate_long_positions(context)
 
         for trade_date, grouped in groupby(normalized, key=lambda item: item.trade_date):
             day_intents = list(grouped)
+            exit_sizing_cash_date = self._estimated_execution_date(
+                trade_date=trade_date,
+                context=context,
+                side=ExecutionSide.SELL,
+            )
+            cash_state = cash_state.roll_to(exit_sizing_cash_date)
             exit_intents = sorted(
                 (intent for intent in day_intents if intent.side.value == "exit_long"),
                 key=lambda item: item.symbol,
@@ -90,8 +133,13 @@ class TopNEqualWeightPortfolioPolicy:
                     side=ExecutionSide.SELL,
                 )
                 if reference_price is not None:
-                    available_cash += quantity * self._estimate_sell_net_per_share(reference_price=reference_price)
+                    sell_net_estimate = quantity * self._estimate_sell_net_per_share(reference_price=reference_price)
+                else:
+                    sell_net_estimate = None
                 position_qty[intent.symbol] = 0.0
+                cash_state_before = cash_state
+                if sell_net_estimate is not None:
+                    cash_state = cash_state.add_pending(amount=sell_net_estimate, trade_date=exit_sizing_cash_date)
                 orders.append(
                     Order(
                         order_id=_make_order_id(trade_date=trade_date, symbol=intent.symbol, index=order_index),
@@ -107,7 +155,14 @@ class TopNEqualWeightPortfolioPolicy:
                             "order_sequence": order_index,
                             "intent_score": intent.score,
                             "price_proxy": reference_price,
-                            "price_proxy_timing": self._proxy_timing(context=context),
+                            "price_proxy_timing": self._proxy_timing(side=ExecutionSide.SELL),
+                            "estimated_cash_release": sell_net_estimate,
+                            "sizing_cash_date": exit_sizing_cash_date,
+                            **_cash_state_metadata(
+                                prefix="sizing",
+                                before=cash_state_before,
+                                after=cash_state,
+                            ),
                             "source": "topn_equal_weight_policy",
                             **order_request.metadata,
                         },
@@ -119,7 +174,14 @@ class TopNEqualWeightPortfolioPolicy:
             if not selected:
                 continue
 
-            start_cash = available_cash
+            entry_sizing_cash_date = self._estimated_execution_date(
+                trade_date=trade_date,
+                context=context,
+                side=ExecutionSide.BUY,
+            )
+            cash_state = cash_state.roll_to(entry_sizing_cash_date)
+            day_budget_base = _topn_budget_base(context=context, cash_state=cash_state)
+            day_available_cash = cash_state.buying_power
             weights = self.sizing_policy.allocate(selected)
             for intent in selected:
                 order_request = _resolve_signal_order_request(intent=intent, default_reason="top_n_entry")
@@ -146,7 +208,8 @@ class TopNEqualWeightPortfolioPolicy:
                     continue
 
                 target_weight = weights[intent.symbol]
-                budget = min(start_cash * target_weight, available_cash)
+                sizing_buying_power_before = cash_state.buying_power
+                budget = min(day_budget_base * target_weight, day_available_cash)
                 quantity = self._shares_from_budget(budget=budget, reference_price=reference_price)
                 if quantity <= 0:
                     rejections.append(
@@ -162,6 +225,12 @@ class TopNEqualWeightPortfolioPolicy:
                                 "price_proxy": reference_price,
                                 "target_weight": target_weight,
                                 "order_sequence": order_index,
+                                "sizing_buying_power_before": sizing_buying_power_before,
+                                "sizing_settled_cash_before": cash_state.settled_cash,
+                                "sizing_pending_proceeds_before": cash_state.pending_total,
+                                "sizing_margin_headroom_before": cash_state.margin_headroom,
+                                "sizing_margin_debt_before": cash_state.margin_debt,
+                                "sizing_cash_date": entry_sizing_cash_date,
                             },
                         )
                     )
@@ -169,8 +238,8 @@ class TopNEqualWeightPortfolioPolicy:
                     continue
 
                 estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=reference_price)
-                if estimated_cash_cost > available_cash + 1e-9:
-                    quantity = self._shares_from_budget(budget=available_cash, reference_price=reference_price)
+                if estimated_cash_cost > day_available_cash + 1e-9:
+                    quantity = self._shares_from_budget(budget=day_available_cash, reference_price=reference_price)
                     estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=reference_price)
                 if quantity <= 0:
                     rejections.append(
@@ -182,16 +251,24 @@ class TopNEqualWeightPortfolioPolicy:
                             reason_code="insufficient_cash",
                             message="Available cash was exhausted after earlier orders on the same day.",
                             metadata={
-                                "available_cash": available_cash,
-                                "price_proxy": reference_price,
-                                "order_sequence": order_index,
+                            "available_cash": day_available_cash,
+                            "price_proxy": reference_price,
+                            "order_sequence": order_index,
+                            "sizing_cash_date": entry_sizing_cash_date,
+                            "sizing_buying_power_before": sizing_buying_power_before,
+                                "sizing_settled_cash_before": cash_state.settled_cash,
+                                "sizing_pending_proceeds_before": cash_state.pending_total,
+                                "sizing_margin_headroom_before": cash_state.margin_headroom,
+                                "sizing_margin_debt_before": cash_state.margin_debt,
                             },
                         )
                     )
                     order_index += 1
                     continue
 
-                available_cash -= estimated_cash_cost
+                cash_state_before = cash_state
+                cash_state = cash_state.spend(amount=estimated_cash_cost)
+                day_available_cash -= estimated_cash_cost
                 position_qty[intent.symbol] = position_qty.get(intent.symbol, 0.0) + quantity
                 orders.append(
                     Order(
@@ -208,10 +285,16 @@ class TopNEqualWeightPortfolioPolicy:
                             "order_sequence": order_index,
                             "intent_score": intent.score,
                             "price_proxy": reference_price,
-                            "price_proxy_timing": self._proxy_timing(context=context),
+                            "price_proxy_timing": self._proxy_timing(side=ExecutionSide.BUY),
                             "target_weight": target_weight,
                             "reserved_cash": estimated_cash_cost,
                             "estimated_cash_cost": estimated_cash_cost,
+                            "sizing_cash_date": entry_sizing_cash_date,
+                            **_cash_state_metadata(
+                                prefix="sizing",
+                                before=cash_state_before,
+                                after=cash_state,
+                            ),
                             "source": "topn_equal_weight_policy",
                             **order_request.metadata,
                         },
@@ -237,7 +320,7 @@ class TopNEqualWeightPortfolioPolicy:
         normalized = frame.copy()
         normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
         normalized = normalized.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        timing = self._proxy_timing(context=context)
+        timing = self._proxy_timing(side=side)
 
         if timing == "next_open":
             if self.next_open_proxy_col not in normalized.columns:
@@ -275,10 +358,274 @@ class TopNEqualWeightPortfolioPolicy:
         fill_price = reference_price * (1.0 - self.slippage_bps / 10_000.0)
         return float(fill_price * (1.0 - self.commission_rate - self.stamp_duty_rate))
 
-    def _proxy_timing(self, *, context: PortfolioContext) -> str:
-        if context.run_spec.execution_timing is ExecutionTiming.NEXT_OPEN:
-            return "next_open"
-        return "same_day"
+    def _proxy_timing(self, *, side: ExecutionSide) -> str:
+        return self._timing_for_side(side=side)
+
+    def _timing_for_side(self, *, side: ExecutionSide) -> str:
+        if side in {ExecutionSide.BUY, ExecutionSide.BUY_TO_COVER, ExecutionSide.SHORT_SELL}:
+            return self.buy_timing
+        return self.sell_timing
+
+    def _estimated_execution_date(
+        self,
+        *,
+        trade_date: str,
+        context: PortfolioContext,
+        side: ExecutionSide,
+    ) -> str:
+        return _estimated_execution_date(
+            trade_date=trade_date,
+            context=context,
+            timing=self._timing_for_side(side=side),
+        )
+
+
+@dataclass(slots=True)
+class SequentialEntryPortfolioPolicy(TopNEqualWeightPortfolioPolicy):
+    """Build entries one by one while consuming current buying power."""
+
+    def build_orders(
+        self,
+        *,
+        intents: Sequence[IntentLike],
+        context: PortfolioContext,
+    ) -> tuple[Order, ...]:
+        normalized = self.intent_normalizer.normalize(intents)
+        if not normalized:
+            return PortfolioBuildResult()
+
+        orders: list[Order] = []
+        rejections: list[OrderRejection] = []
+        order_index = 1
+        max_margin_loan = resolve_max_margin_loan(run_spec=context.run_spec, override=None)
+        margin_buffer_ratio = resolve_margin_buffer_ratio(run_spec=context.run_spec, override=None)
+        settled_cash = float(context.run_spec.initial_cash if context.cash is None else context.cash)
+        margin_headroom = (
+            float(context.margin_headroom)
+            if context.margin_headroom is not None
+            else effective_max_margin_loan(
+                max_margin_loan=max_margin_loan,
+                margin_buffer_ratio=margin_buffer_ratio,
+            )
+        )
+        cash_state = _PortfolioSizingCashState(
+            settled_cash=settled_cash,
+            pending_proceeds=tuple(context.pending_proceeds),
+            margin_headroom=margin_headroom,
+            margin_debt=float(context.margin_debt),
+            trade_dates=_resolve_calendar_trade_dates(context=context),
+            settlement_lag=int(getattr(context.run_spec, "sell_cash_settlement_lag", 1)),
+        )
+        position_qty = _aggregate_long_positions(context)
+
+        for trade_date, grouped in groupby(normalized, key=lambda item: item.trade_date):
+            day_intents = list(grouped)
+            exit_sizing_cash_date = self._estimated_execution_date(
+                trade_date=trade_date,
+                context=context,
+                side=ExecutionSide.SELL,
+            )
+            cash_state = cash_state.roll_to(exit_sizing_cash_date)
+            exit_intents = sorted(
+                (intent for intent in day_intents if intent.side.value == "exit_long"),
+                key=lambda item: item.symbol,
+            )
+            for intent in exit_intents:
+                quantity = position_qty.get(intent.symbol, 0.0)
+                if quantity <= 0:
+                    continue
+                order_request = _resolve_signal_order_request(intent=intent, default_reason="signal_exit")
+                reference_price = self._lookup_price_proxy(
+                    symbol=intent.symbol,
+                    trade_date=trade_date,
+                    context=context,
+                    side=ExecutionSide.SELL,
+                )
+                if reference_price is not None:
+                    sell_net_estimate = quantity * self._estimate_sell_net_per_share(reference_price=reference_price)
+                else:
+                    sell_net_estimate = None
+                position_qty[intent.symbol] = 0.0
+                cash_state_before = cash_state
+                if sell_net_estimate is not None:
+                    cash_state = cash_state.add_pending(amount=sell_net_estimate, trade_date=exit_sizing_cash_date)
+                orders.append(
+                    Order(
+                        order_id=_make_order_id(trade_date=trade_date, symbol=intent.symbol, index=order_index),
+                        trade_date=trade_date,
+                        symbol=intent.symbol,
+                        side=ExecutionSide.SELL,
+                        quantity=quantity,
+                        order_type=order_request.order_type,
+                        tif=order_request.tif,
+                        limit_price=order_request.limit_price,
+                        reason=order_request.reason,
+                        metadata={
+                            "order_sequence": order_index,
+                            "intent_score": intent.score,
+                            "price_proxy": reference_price,
+                            "price_proxy_timing": self._proxy_timing(side=ExecutionSide.SELL),
+                            "estimated_cash_release": sell_net_estimate,
+                            "sizing_cash_date": exit_sizing_cash_date,
+                            "entry_mode": "sequential_entry",
+                            **_cash_state_metadata(
+                                prefix="sizing",
+                                before=cash_state_before,
+                                after=cash_state,
+                            ),
+                            "source": "sequential_entry_policy",
+                            **order_request.metadata,
+                        },
+                    )
+                )
+                order_index += 1
+
+            selected = list(self.rank_policy.select(day_intents))
+            if selected:
+                entry_sizing_cash_date = self._estimated_execution_date(
+                    trade_date=trade_date,
+                    context=context,
+                    side=ExecutionSide.BUY,
+                )
+                cash_state = cash_state.roll_to(entry_sizing_cash_date)
+            while selected:
+                intent = selected.pop(0)
+                remaining_candidates = len(selected) + 1
+                order_request = _resolve_signal_order_request(intent=intent, default_reason="sequential_entry")
+                reference_price = self._lookup_price_proxy(
+                    symbol=intent.symbol,
+                    trade_date=trade_date,
+                    context=context,
+                    side=ExecutionSide.BUY,
+                )
+                candidate_order_id = _make_order_id(trade_date=trade_date, symbol=intent.symbol, index=order_index)
+                if reference_price is None:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            requested_quantity=0.0,
+                            reason_code="missing_price_proxy",
+                            message="No execution-aware price proxy was available for sizing.",
+                            metadata={
+                                "intent_score": intent.score,
+                                "entry_mode": "sequential_entry",
+                                "sequential_budget_mode": "remaining_candidates_equal_weight",
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                target_weight = 1.0 / float(remaining_candidates)
+                sizing_buying_power_before = cash_state.buying_power
+                budget = sizing_buying_power_before * target_weight
+                quantity = self._shares_from_budget(budget=budget, reference_price=reference_price)
+                if quantity <= 0:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            requested_quantity=0.0,
+                            reason_code="insufficient_cash",
+                            message="Budget was insufficient for the minimum trade lot under the current price proxy.",
+                            metadata={
+                                "budget": budget,
+                                "price_proxy": reference_price,
+                                "target_weight": target_weight,
+                                "order_sequence": order_index,
+                                "entry_mode": "sequential_entry",
+                                "sequential_budget_mode": "remaining_candidates_equal_weight",
+                                "remaining_entry_candidates_before": remaining_candidates,
+                                "sizing_buying_power_before": sizing_buying_power_before,
+                                "sizing_settled_cash_before": cash_state.settled_cash,
+                                "sizing_pending_proceeds_before": cash_state.pending_total,
+                                "sizing_margin_headroom_before": cash_state.margin_headroom,
+                                "sizing_margin_debt_before": cash_state.margin_debt,
+                                "sizing_cash_date": entry_sizing_cash_date,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=reference_price)
+                if estimated_cash_cost > cash_state.buying_power + 1e-9:
+                    quantity = self._shares_from_budget(
+                        budget=cash_state.buying_power,
+                        reference_price=reference_price,
+                    )
+                    estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=reference_price)
+                if quantity <= 0:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            requested_quantity=0.0,
+                            reason_code="insufficient_cash",
+                            message="Buying power was exhausted after earlier sequential entries.",
+                            metadata={
+                                "available_cash": cash_state.buying_power,
+                                "price_proxy": reference_price,
+                                "order_sequence": order_index,
+                                "entry_mode": "sequential_entry",
+                                "sequential_budget_mode": "remaining_candidates_equal_weight",
+                                "remaining_entry_candidates_before": remaining_candidates,
+                                "sizing_cash_date": entry_sizing_cash_date,
+                                "sizing_buying_power_before": sizing_buying_power_before,
+                                "sizing_settled_cash_before": cash_state.settled_cash,
+                                "sizing_pending_proceeds_before": cash_state.pending_total,
+                                "sizing_margin_headroom_before": cash_state.margin_headroom,
+                                "sizing_margin_debt_before": cash_state.margin_debt,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                cash_state_before = cash_state
+                cash_state = cash_state.spend(amount=estimated_cash_cost)
+                position_qty[intent.symbol] = position_qty.get(intent.symbol, 0.0) + quantity
+                orders.append(
+                    Order(
+                        order_id=candidate_order_id,
+                        trade_date=trade_date,
+                        symbol=intent.symbol,
+                        side=ExecutionSide.BUY,
+                        quantity=quantity,
+                        order_type=order_request.order_type,
+                        tif=order_request.tif,
+                        limit_price=order_request.limit_price,
+                        reason=order_request.reason,
+                        metadata={
+                            "order_sequence": order_index,
+                            "intent_score": intent.score,
+                            "price_proxy": reference_price,
+                            "price_proxy_timing": self._proxy_timing(side=ExecutionSide.BUY),
+                            "target_weight": target_weight,
+                            "budget": budget,
+                            "reserved_cash": estimated_cash_cost,
+                            "estimated_cash_cost": estimated_cash_cost,
+                            "sizing_cash_date": entry_sizing_cash_date,
+                            "entry_mode": "sequential_entry",
+                            "sequential_budget_mode": "remaining_candidates_equal_weight",
+                            "remaining_entry_candidates_before": remaining_candidates,
+                            **_cash_state_metadata(
+                                prefix="sizing",
+                                before=cash_state_before,
+                                after=cash_state,
+                            ),
+                            "source": "sequential_entry_policy",
+                            **order_request.metadata,
+                        },
+                    )
+                )
+                order_index += 1
+
+        return PortfolioBuildResult(orders=tuple(orders), rejections=tuple(rejections))
 
 
 @dataclass(slots=True)
@@ -291,7 +638,18 @@ class SignalPassthroughPortfolioPolicy:
     orders without equal-weight sizing or cash preallocation.
     """
 
-    intent_normalizer: IntentNormalizer = field(default_factory=IntentNormalizer)
+    intent_normalizer: IntentNormalizer = field(
+        default_factory=lambda: IntentNormalizer(
+            frozenset(
+                (
+                    IntentSide.LONG,
+                    IntentSide.EXIT_LONG,
+                    IntentSide.SHORT,
+                    IntentSide.EXIT_SHORT,
+                )
+            )
+        )
+    )
 
     def build_orders(
         self,
@@ -362,6 +720,110 @@ def _aggregate_long_positions(context: PortfolioContext) -> dict[str, float]:
     return quantities
 
 
+def _topn_budget_base(*, context: PortfolioContext, cash_state: "_PortfolioSizingCashState") -> float:
+    if context.equity is None:
+        return cash_state.buying_power
+    equity = float(context.equity)
+    if equity <= 0:
+        return 0.0
+    return equity
+
+
+@dataclass(frozen=True, slots=True)
+class _PortfolioSizingCashState:
+    settled_cash: float
+    pending_proceeds: tuple[PendingCashBucket, ...]
+    margin_headroom: float
+    margin_debt: float
+    trade_dates: tuple[str, ...]
+    settlement_lag: int
+
+    @property
+    def pending_total(self) -> float:
+        return pending_cash_total(self.pending_proceeds)
+
+    @property
+    def buying_power(self) -> float:
+        return float(self.settled_cash + self.pending_total + self.margin_headroom)
+
+    def roll_to(self, trade_date: str) -> "_PortfolioSizingCashState":
+        settled_cash, pending_proceeds = settle_pending_cash(
+            settled_cash=self.settled_cash,
+            buckets=self.pending_proceeds,
+            trade_date=trade_date,
+        )
+        settled_cash, margin_headroom, margin_debt = _repay_sizing_margin_debt(
+            settled_cash=settled_cash,
+            margin_headroom=self.margin_headroom,
+            margin_debt=self.margin_debt,
+        )
+        return _PortfolioSizingCashState(
+            settled_cash=settled_cash,
+            pending_proceeds=pending_proceeds,
+            margin_headroom=margin_headroom,
+            margin_debt=margin_debt,
+            trade_dates=self.trade_dates,
+            settlement_lag=self.settlement_lag,
+        )
+
+    def spend(self, *, amount: float) -> "_PortfolioSizingCashState":
+        if amount < 0:
+            raise InvalidEngineRequestError("Portfolio sizing spend amount must be non-negative.")
+        if amount > self.buying_power + 1e-9:
+            raise InvalidEngineRequestError("Portfolio sizing spend amount exceeded total buying power.")
+        cash_buying_power = float(self.settled_cash + self.pending_total)
+        cash_spend = min(float(amount), cash_buying_power)
+        settled_cash, pending_proceeds = spend_cash(
+            amount=cash_spend,
+            settled_cash=self.settled_cash,
+            buckets=self.pending_proceeds,
+        )
+        margin_spend = max(0.0, float(amount) - cash_spend)
+        return _PortfolioSizingCashState(
+            settled_cash=settled_cash,
+            pending_proceeds=pending_proceeds,
+            margin_headroom=max(0.0, float(self.margin_headroom - margin_spend)),
+            margin_debt=float(self.margin_debt + margin_spend),
+            trade_dates=self.trade_dates,
+            settlement_lag=self.settlement_lag,
+        )
+
+    def add_pending(self, *, amount: float, trade_date: str) -> "_PortfolioSizingCashState":
+        release_date = _resolve_cash_settlement_date(
+            trade_date=trade_date,
+            trade_dates=self.trade_dates,
+            settlement_lag=self.settlement_lag,
+        )
+        if release_date is None:
+            release_date = "9999-12-31"
+        if release_date <= trade_date:
+            settled_cash, margin_headroom, margin_debt = _repay_sizing_margin_debt(
+                settled_cash=float(self.settled_cash + amount),
+                margin_headroom=self.margin_headroom,
+                margin_debt=self.margin_debt,
+            )
+            return _PortfolioSizingCashState(
+                settled_cash=settled_cash,
+                pending_proceeds=self.pending_proceeds,
+                margin_headroom=margin_headroom,
+                margin_debt=margin_debt,
+                trade_dates=self.trade_dates,
+                settlement_lag=self.settlement_lag,
+            )
+        return _PortfolioSizingCashState(
+            settled_cash=self.settled_cash,
+            pending_proceeds=add_pending_cash(
+                amount=amount,
+                release_date=release_date,
+                buckets=self.pending_proceeds,
+            ),
+            margin_headroom=self.margin_headroom,
+            margin_debt=self.margin_debt,
+            trade_dates=self.trade_dates,
+            settlement_lag=self.settlement_lag,
+        )
+
+
 def _make_order_id(*, trade_date: str, symbol: str, index: int) -> str:
     return f"{trade_date}:{symbol}:{index:04d}"
 
@@ -424,8 +886,12 @@ def _resolve_signal_execution_side(intent: SignalIntent) -> ExecutionSide:
         return ExecutionSide.BUY
     if intent.side.value == "exit_long":
         return ExecutionSide.SELL
+    if intent.side.value == "short":
+        return ExecutionSide.SHORT_SELL
+    if intent.side.value == "exit_short":
+        return ExecutionSide.BUY_TO_COVER
     raise InvalidEngineRequestError(
-        "SignalPassthroughPortfolioPolicy only supports long/exit_long SignalIntent inputs."
+        "SignalPassthroughPortfolioPolicy only supports long/exit_long/short/exit_short SignalIntent inputs."
     )
 
 
@@ -478,6 +944,88 @@ def _build_portfolio_rejection(
         reason_code=reason_code,
         message=message,
         metadata=metadata or {},
+    )
+
+
+def _resolve_calendar_trade_dates(*, context: PortfolioContext) -> tuple[str, ...]:
+    if not context.market_data.calendar.trade_dates:
+        return ()
+    dates = pd.to_datetime(list(context.market_data.calendar.trade_dates), errors="raise")
+    return tuple(sorted(pd.Timestamp(value).strftime("%Y-%m-%d") for value in dates))
+
+
+def _estimated_execution_date(*, trade_date: str, context: PortfolioContext, timing: str = "next_open") -> str:
+    if timing == "signal_close":
+        return trade_date
+    if context.run_spec.execution_timing is not ExecutionTiming.NEXT_OPEN:
+        return trade_date
+    for candidate in _resolve_calendar_trade_dates(context=context):
+        if candidate > trade_date:
+            return candidate
+    return trade_date
+
+
+def _normalize_portfolio_execution_timing(
+    value: object,
+    *,
+    field_name: str,
+    allowed: tuple[str, ...],
+) -> str:
+    normalized = str(value or "").strip().lower()
+    if normalized == "close":
+        normalized = "signal_close"
+    if normalized not in allowed:
+        allowed_text = ", ".join(allowed)
+        raise InvalidEngineRequestError(f"{field_name} must be one of: {allowed_text}.")
+    return normalized
+
+
+def _resolve_cash_settlement_date(*, trade_date: str, trade_dates: Sequence[str], settlement_lag: int) -> str | None:
+    if settlement_lag <= 0:
+        return trade_date
+    try:
+        current_index = list(trade_dates).index(trade_date)
+    except ValueError:
+        return None
+    release_index = current_index + settlement_lag
+    if release_index >= len(trade_dates):
+        return None
+    return trade_dates[release_index]
+
+
+def _cash_state_metadata(
+    *,
+    prefix: str,
+    before: _PortfolioSizingCashState,
+    after: _PortfolioSizingCashState,
+) -> dict[str, float]:
+    return {
+        f"{prefix}_settled_cash_before": float(before.settled_cash),
+        f"{prefix}_pending_proceeds_before": float(before.pending_total),
+        f"{prefix}_margin_headroom_before": float(before.margin_headroom),
+        f"{prefix}_margin_debt_before": float(before.margin_debt),
+        f"{prefix}_buying_power_before": float(before.buying_power),
+        f"{prefix}_settled_cash_after": float(after.settled_cash),
+        f"{prefix}_pending_proceeds_after": float(after.pending_total),
+        f"{prefix}_margin_headroom_after": float(after.margin_headroom),
+        f"{prefix}_margin_debt_after": float(after.margin_debt),
+        f"{prefix}_buying_power_after": float(after.buying_power),
+    }
+
+
+def _repay_sizing_margin_debt(
+    *,
+    settled_cash: float,
+    margin_headroom: float,
+    margin_debt: float,
+) -> tuple[float, float, float]:
+    repay_amount = min(float(settled_cash), float(margin_debt))
+    if repay_amount <= 0:
+        return float(settled_cash), float(margin_headroom), float(margin_debt)
+    return (
+        float(settled_cash - repay_amount),
+        float(margin_headroom + repay_amount),
+        float(margin_debt - repay_amount),
     )
 
 
@@ -556,4 +1104,8 @@ def _optional_lower_text(value: object, *, normalize_case: bool = True) -> str |
     return text.lower() if normalize_case else text
 
 
-__all__ = ["TopNEqualWeightPortfolioPolicy"]
+__all__ = [
+    "SequentialEntryPortfolioPolicy",
+    "SignalPassthroughPortfolioPolicy",
+    "TopNEqualWeightPortfolioPolicy",
+]

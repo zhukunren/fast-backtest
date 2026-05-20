@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Sequence
 
-from engine_v2.api.errors import InvalidEngineRequestError
+from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.cashflow import PendingCashBucket, add_pending_cash, pending_cash_total
 from engine_v2.domain.enums import ExecutionSide
 from engine_v2.domain.fills import Fill
@@ -70,7 +70,14 @@ class LongShortAccountingPolicy(LongOnlyAccountingPolicy):
         market_data,
         run_spec,
     ) -> tuple[tuple[DailyLedgerSnapshot, ...], tuple[PositionLot, ...]]:
-        trade_dates = _resolve_trade_dates(market_data=market_data, run_spec=run_spec)
+        settlement_lag = self._resolve_settlement_lag(run_spec=run_spec)
+        trade_dates = _resolve_trade_dates(
+            market_data=market_data,
+            run_spec=run_spec,
+            fills=fills,
+            rejections=rejections,
+            settlement_lag=settlement_lag,
+        )
         fills_by_date = _group_fills_by_date(fills)
         reservations = _build_cash_reservations(
             orders=orders,
@@ -78,7 +85,6 @@ class LongShortAccountingPolicy(LongOnlyAccountingPolicy):
             rejections=rejections,
             trade_dates=trade_dates,
         )
-        settlement_lag = self._resolve_settlement_lag(run_spec=run_spec)
         max_margin_loan = effective_max_margin_loan(
             max_margin_loan=self._resolve_max_margin_loan(run_spec=run_spec),
             margin_buffer_ratio=self._resolve_margin_buffer_ratio(run_spec=run_spec),

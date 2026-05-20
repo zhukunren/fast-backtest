@@ -6,7 +6,7 @@ from typing import Any, Mapping, Sequence
 
 import pandas as pd
 
-from engine_v2.api.errors import InvalidEngineRequestError
+from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.data.bundle import (
     BenchmarkSeries,
     CorporateActions,

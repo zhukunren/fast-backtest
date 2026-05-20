@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from contextlib import nullcontext
 from typing import Any, Callable, Mapping
 
-from backtest.portfolio_runner import run_portfolio_backtest_result
 from backtest.results import PortfolioRunResult
 from config import AppConfig, apply_config_overrides
 from core.runtime_flags import runtime_flags_scope
@@ -15,6 +14,7 @@ from .diagnostics_service import BacktestDiagnosticsService
 from .run_summary_service import RunSummaryService
 from .runtime import RuntimeContext
 from .runtime_bootstrap_service import RuntimeBootstrapService
+from .session_engine_selector import resolve_session_engine
 from .session_metadata import (
     write_completed_metadata,
     write_failed_metadata,
@@ -96,39 +96,42 @@ def _run_backtest_execution(
     execution_policy,
     risk_cfg,
 ) -> PortfolioRunResult:
+    engine = resolve_session_engine(getattr(ctx.cfg.run, "engine", "v1"))
+    failure_stage = "run_portfolio_backtest_result" if engine.name == "v1" else f"session_engine:{engine.name}"
     try:
-        return run_portfolio_backtest_result(
-            ctx.cfg.backtest.start_time,
-            ctx.cfg.backtest.end_time,
-            trade_func=strategy.trade_function,
-            logger=ctx.logger,
-            run_id=ctx.run_id,
-            cfg=ctx.cfg,
+        return engine.run(
+            ctx,
+            strategy,
             spec=spec,
             execution_policy=execution_policy,
             risk_cfg=risk_cfg,
-            runtime_cache=getattr(ctx, "runtime_cache", None),
-            strategy=strategy,
         )
     except Exception as exc:
-        ctx.logger.exception("run_portfolio_backtest_failed run_id=%s", ctx.run_id)
+        ctx.logger.exception("session_engine_failed run_id=%s engine=%s", ctx.run_id, engine.name)
         event_logger = getattr(ctx, "event_logger", None)
         if event_logger is not None:
             event_logger.emit(
                 "run_failed",
-                stage="run_portfolio_backtest_result",
+                stage=failure_stage,
                 status="failed",
                 error_type=type(exc).__name__,
                 error=str(exc),
             )
         ctx.meta = write_failed_metadata(
             ctx,
-            reason=f"run_portfolio_backtest_result: {exc}",
+            reason=f"{failure_stage}: {exc}",
             strategy_meta=ctx.strategy_spec,
             risk_cfg=ctx.risk_cfg,
         )
         ctx.warn_collector.emit_summary(ctx.raw_print)
         raise
+
+
+def _session_engine_stage_name(cfg: AppConfig) -> str:
+    engine_name = str(getattr(cfg.run, "engine", "v1") or "v1").strip().lower()
+    if engine_name == "v1":
+        return "run_portfolio_backtest_result"
+    return f"session_engine:{engine_name}"
 
 
 def run_backtest_session(
@@ -165,6 +168,7 @@ def run_backtest_session(
                 end_time=cfg.backtest.end_time,
                 fast_pipeline=bool(getattr(cfg.run, "fast_pipeline", False)),
                 run_mode=getattr(cfg.run, "run_mode", None),
+                engine=getattr(cfg.run, "engine", "v1"),
             )
         reset_runtime_state(clear_strategy_cache=True)
         execution_policy = bootstrap.log_execution_policy(ctx)
@@ -191,7 +195,8 @@ def run_backtest_session(
             spec, risk_cfg = bootstrap.log_strategy_contract(ctx, strategy)
         ensure_meta = _bind_strategy_runtime_context(ctx, spec=spec, risk_cfg=risk_cfg)
 
-        backtest_span = event_logger.span("run_portfolio_backtest_result") if event_logger is not None else nullcontext()
+        backtest_stage = _session_engine_stage_name(cfg)
+        backtest_span = event_logger.span(backtest_stage) if event_logger is not None else nullcontext()
         with backtest_span:
             result = _run_backtest_execution(
                 ctx,
@@ -205,10 +210,6 @@ def run_backtest_session(
             diagnostics.collect_and_write(
                 ctx,
                 result,
-                strategy,
-                spec=spec,
-                execution_policy=execution_policy,
-                risk_cfg=risk_cfg,
                 ensure_meta=ensure_meta,
             )
         if print_summary:

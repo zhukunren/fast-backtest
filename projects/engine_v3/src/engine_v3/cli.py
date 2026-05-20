@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,18 @@ from typing import Any
 from engine_v3.api import ResearchRequest
 from engine_v3.benchmarks import BenchmarkRunnerSkeleton
 from engine_v3.compiler import TemplateCompilerPlaceholder
-from engine_v3.data import DatasetCatalog, inspect_dataset_entry
+from engine_v3.data import (
+    D2_DATASET_ID,
+    DEFAULT_D2_SAMPLE_COLUMNS,
+    DEFAULT_D2_SAMPLE_END_DATE,
+    DEFAULT_D2_SAMPLE_MAX_SYMBOLS,
+    DEFAULT_D2_SAMPLE_SCAN_LIMIT,
+    DEFAULT_D2_SAMPLE_START_DATE,
+    DatasetCatalog,
+    export_d2_sample_snapshot,
+    inspect_dataset_entry,
+    preflight_snapshot_manifest,
+)
 from engine_v3.research import (
     BatchTemplateInput,
     FixtureResearchEngine,
@@ -38,6 +50,29 @@ def _load_template_inputs_from_dir(path: str) -> list[BatchTemplateInput]:
     return [BatchTemplateInput(template_ref=item.name, payload=_load_json_file(str(item))) for item in template_paths]
 
 
+def _load_default_d2_readers(project_root: Path):
+    repo_root = project_root.resolve().parents[1]
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+    try:
+        from data import get_all_stocks, read_ohlcv_from_mysql
+    except Exception as exc:
+        raise RuntimeError(f"main project data readers are unavailable: {exc}") from exc
+
+    def _stock_universe_reader():
+        return get_all_stocks()
+
+    def _ohlcv_reader(symbol_code: str, start_date: str, end_date: str, columns):
+        return read_ohlcv_from_mysql(
+            symbol_code,
+            "stock",
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+    return _stock_universe_reader, _ohlcv_reader
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Engine V3 local incubation CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -50,6 +85,26 @@ def _build_parser() -> argparse.ArgumentParser:
     inspect_dataset.add_argument("--dataset-id", required=True)
     inspect_dataset.add_argument("--dataset-manifest", default="")
     inspect_dataset.add_argument("--project-root", default="")
+
+    preflight_snapshot = subparsers.add_parser(
+        "preflight-snapshot",
+        help="Preflight a materialized snapshot manifest",
+    )
+    preflight_snapshot.add_argument("--snapshot-manifest", required=True)
+    preflight_snapshot.add_argument("--expected-dataset-id", default="")
+
+    export_d2 = subparsers.add_parser(
+        "export-d2-sample-snapshot",
+        help="Export a D2 sample snapshot and validate it with snapshot preflight",
+    )
+    export_d2.add_argument("--dataset-manifest", default="")
+    export_d2.add_argument("--project-root", default="")
+    export_d2.add_argument("--output-root", default="")
+    export_d2.add_argument("--start-date", default=DEFAULT_D2_SAMPLE_START_DATE)
+    export_d2.add_argument("--end-date", default=DEFAULT_D2_SAMPLE_END_DATE)
+    export_d2.add_argument("--max-symbols", type=int, default=DEFAULT_D2_SAMPLE_MAX_SYMBOLS)
+    export_d2.add_argument("--scan-limit", type=int, default=DEFAULT_D2_SAMPLE_SCAN_LIMIT)
+    export_d2.add_argument("--created-at", default="")
 
     compile_template = subparsers.add_parser("compile-template", help="Compile a template JSON file to StrategyIR")
     compile_template.add_argument("--template-file", required=True)
@@ -113,6 +168,37 @@ def main(argv: list[str] | None = None) -> int:
             catalog = DatasetCatalog.load_default(project_root=project_root)
         inspection = inspect_dataset_entry(catalog.require(args.dataset_id), project_root=project_root)
         print(json.dumps(inspection.as_dict(), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "preflight-snapshot":
+        preflight = preflight_snapshot_manifest(
+            args.snapshot_manifest,
+            expected_dataset_id=str(args.expected_dataset_id).strip() or None,
+        )
+        print(json.dumps(preflight.as_dict(), ensure_ascii=True, indent=2))
+        return 0
+
+    if args.command == "export-d2-sample-snapshot":
+        project_root = Path(args.project_root) if str(args.project_root).strip() else Path(__file__).resolve().parents[2]
+        if str(args.dataset_manifest).strip():
+            catalog = DatasetCatalog.from_manifest_path(args.dataset_manifest)
+        else:
+            catalog = DatasetCatalog.load_default(project_root=project_root)
+        stock_universe_reader, ohlcv_reader = _load_default_d2_readers(project_root)
+        result = export_d2_sample_snapshot(
+            catalog.require(D2_DATASET_ID),
+            project_root=project_root,
+            output_root=Path(args.output_root) if str(args.output_root).strip() else None,
+            start_date=args.start_date,
+            end_date=args.end_date,
+            max_symbols=args.max_symbols,
+            scan_limit=args.scan_limit,
+            created_at=str(args.created_at).strip() or None,
+            columns=DEFAULT_D2_SAMPLE_COLUMNS,
+            stock_universe_reader=stock_universe_reader,
+            ohlcv_reader=ohlcv_reader,
+        )
+        print(json.dumps(result.as_dict(), ensure_ascii=True, indent=2))
         return 0
 
     if args.command == "compile-template":

@@ -14,6 +14,8 @@ from engine_v2.domain import (
     Fill,
     Frequency,
     ExecutionSide,
+    IntentSide,
+    SignalIntent,
 )
 from engine_v2.execution import LongOnlyNextOpenExecutionPolicy
 from engine_v2.portfolio import TopNEqualWeightPortfolioPolicy
@@ -44,6 +46,14 @@ def _make_result() -> RunResult:
     return RunResult(
         run_id="engine_v2:test",
         request=request,
+        intents=(
+            SignalIntent(
+                trade_date="2024-01-02",
+                symbol="AAA.SZ",
+                side=IntentSide.LONG,
+                score=1.5,
+            ),
+        ),
         orders=(),
         fills=(
             Fill(
@@ -191,6 +201,9 @@ def test_default_analytics_policy_builds_curve_assess_and_trade_log() -> None:
     assert diagnostics["status"] == "ok"
     assert diagnostics["tag"] == "unit"
     assert diagnostics["has_activity"] is True
+    assert diagnostics["intent_count"] == 1
+    assert diagnostics["intent_side_counts"] == {"long": 1}
+    assert diagnostics["intent_head"][0]["symbol"] == "AAA.SZ"
     assert diagnostics["assess"]["start_equity"] == pytest.approx(10_000.0)
     assert diagnostics["assess"]["end_equity"] == pytest.approx(10_100.0)
     assert diagnostics["assess"]["total_return"] == pytest.approx(0.01)

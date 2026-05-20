@@ -2290,12 +2290,33 @@ def compute_derived_metrics(name: str) -> dict[str, Any] | None:
     dd_arr = _drawdown_series_from_values(nv_arr)
 
     result: dict[str, Any] = {}
+    trade_profile = _build_trade_profile(trades_data)
+    if trade_profile:
+        result["total_trades"] = trade_profile.get("record_count")
+        result["win_rate"] = trade_profile.get("win_rate")
+        result["profit_factor"] = trade_profile.get("profit_factor")
+        result["avg_trade_return"] = trade_profile.get("avg_pnl")
+
+    pnl_values = _extract_trade_pnl_values(trades_data)
+    wins = [value for value in pnl_values if value > 0]
+    losses = [value for value in pnl_values if value < 0]
+    if wins and losses:
+        avg_win = sum(wins) / len(wins)
+        avg_loss = abs(sum(losses) / len(losses))
+        if avg_loss > 1e-12:
+            result["profit_loss_ratio"] = round(avg_win / avg_loss, 6)
+
+    holding_days = _extract_trade_holding_days(trades_data)
+    if holding_days:
+        result["avg_holding_days"] = round(sum(holding_days) / len(holding_days), 4)
+        result["median_holding_days"] = round(_median([float(day) for day in holding_days]) or 0.0, 4)
 
     # --- 年化收益 & 夏普 ---
     n_days = len(nv_arr)
     interval_count = n_days - 1
     if interval_count > 0 and nv_arr[0] > 0:
         total_return_ratio = nv_arr[-1] / nv_arr[0]
+        result["cum_return"] = round(total_return_ratio - 1.0, 6)
         ann_factor = 250.0 / interval_count
         ann_return = (total_return_ratio ** ann_factor) - 1.0
         result["ann_return"] = round(ann_return, 6)
@@ -2314,10 +2335,32 @@ def compute_derived_metrics(name: str) -> dict[str, Any] | None:
 
         # Calmar = 年化收益 / 最大回撤
         max_dd = min(dd_arr) if dd_arr else 0.0
+        result["max_drawdown"] = round(max_dd, 6)
         if max_dd < 0:
             result["calmar"] = round(ann_return / abs(max_dd), 4)
         else:
             result["calmar"] = None
+
+        if dd_arr:
+            max_dd_index = min(range(len(dd_arr)), key=lambda index: dd_arr[index])
+            peak_index = 0
+            peak_value = nv_arr[0]
+            for index in range(0, max_dd_index + 1):
+                if nv_arr[index] >= peak_value:
+                    peak_index = index
+                    peak_value = nv_arr[index]
+
+            result["max_drawdown_start_date"] = _display_yyyymmdd(dates[peak_index])
+            result["max_drawdown_end_date"] = _display_yyyymmdd(dates[max_dd_index])
+            recovery_days: int | None = None
+            recovery_date = ""
+            for index in range(max_dd_index + 1, len(nv_arr)):
+                if nv_arr[index] >= peak_value:
+                    recovery_days = index - max_dd_index
+                    recovery_date = _display_yyyymmdd(dates[index])
+                    break
+            result["max_dd_recovery_days"] = recovery_days
+            result["max_dd_recovery_date"] = recovery_date
 
         # 最大回撤持续天数
         if dd_arr:
@@ -2351,47 +2394,42 @@ def compute_derived_metrics(name: str) -> dict[str, Any] | None:
         ret = (nv_arr[-1] / prev_nv - 1.0) if prev_nv > 0 else 0.0
         monthly.setdefault(year, {})[month] = round(ret, 6)
         result["monthly_returns"] = monthly
+        monthly_trend = [
+            {"period": f"{year}-{month}", "return": value}
+            for year, month_map in sorted(monthly.items(), key=lambda item: item[0])
+            for month, value in sorted(month_map.items(), key=lambda item: item[0])
+        ]
+        result["monthly_trend"] = monthly_trend[-12:]
 
     # --- 交易盈亏分布 ---
-    if trades_data and "records" in trades_data:
-        pnl_values = []
-        for rec in trades_data["records"]:
-            for key in ("盈亏", "pnl", "return_pct", "profit_loss"):
-                if key in rec and rec[key] is not None:
-                    try:
-                        pnl_values.append(float(rec[key]))
-                    except (TypeError, ValueError):
-                        pass
+    if pnl_values:
+        # 分桶: [-inf,-10%,-5%,-2%,0,2%,5%,10%,inf]
+        edges = [-1e9, -0.10, -0.05, -0.02, 0.0, 0.02, 0.05, 0.10, 1e9]
+        labels = ["<-10%", "-10~-5%", "-5~-2%", "-2~0%", "0~2%", "2~5%", "5~10%", ">10%"]
+        counts = [0] * len(labels)
+        for v in pnl_values:
+            for j in range(len(edges) - 1):
+                if edges[j] <= v < edges[j + 1]:
+                    counts[j] += 1
                     break
+        result["pnl_distribution"] = {"labels": labels, "counts": counts}
 
-        if pnl_values:
-            # 分桶: [-inf,-10%,-5%,-2%,0,2%,5%,10%,inf]
-            edges = [-1e9, -0.10, -0.05, -0.02, 0.0, 0.02, 0.05, 0.10, 1e9]
-            labels = ["<-10%", "-10~-5%", "-5~-2%", "-2~0%", "0~2%", "2~5%", "5~10%", ">10%"]
-            counts = [0] * len(labels)
-            for v in pnl_values:
-                for j in range(len(edges) - 1):
-                    if edges[j] <= v < edges[j + 1]:
-                        counts[j] += 1
-                        break
-            result["pnl_distribution"] = {"labels": labels, "counts": counts}
-
-            # 连续盈亏统计
-            max_win_streak = max_loss_streak = 0
-            cur_win = cur_loss = 0
-            for v in pnl_values:
-                if v > 0:
-                    cur_win += 1
-                    cur_loss = 0
-                elif v < 0:
-                    cur_loss += 1
-                    cur_win = 0
-                else:
-                    cur_win = cur_loss = 0
-                max_win_streak = max(max_win_streak, cur_win)
-                max_loss_streak = max(max_loss_streak, cur_loss)
-            result["max_win_streak"] = max_win_streak
-            result["max_loss_streak"] = max_loss_streak
+        # 连续盈亏统计
+        max_win_streak = max_loss_streak = 0
+        cur_win = cur_loss = 0
+        for v in pnl_values:
+            if v > 0:
+                cur_win += 1
+                cur_loss = 0
+            elif v < 0:
+                cur_loss += 1
+                cur_win = 0
+            else:
+                cur_win = cur_loss = 0
+            max_win_streak = max(max_win_streak, cur_win)
+            max_loss_streak = max(max_loss_streak, cur_loss)
+        result["max_win_streak"] = max_win_streak
+        result["max_loss_streak"] = max_loss_streak
 
     return result
 
@@ -2589,6 +2627,50 @@ def _build_trade_profile(trades_data: dict[str, Any] | None) -> dict[str, Any]:
         "profit_factor": round(gross_profit / gross_loss, 6) if gross_loss > 0 else None,
         "profit_concentration": round(profit_concentration, 6) if profit_concentration is not None else None,
     }
+
+
+def _trade_date_key(record: dict[str, Any], keys: tuple[str, ...]) -> str:
+    for key in keys:
+        if key not in record:
+            continue
+        date_key = _normalize_yyyymmdd_text(record.get(key))
+        if date_key:
+            return date_key
+    return ""
+
+
+def _trade_holding_days(record: dict[str, Any]) -> int | None:
+    explicit = _record_number(record, ("holding_days", "hold_days", "持仓天数", "持仓日"))
+    if explicit is not None and explicit >= 0:
+        return int(round(explicit))
+
+    buy_date = _trade_date_key(record, ("buy_date", "entry_date", "买入日", "买入日期", "入场日", "入场日期"))
+    sell_date = _trade_date_key(record, ("sell_date", "exit_date", "卖出日", "卖出日期", "出场日", "出场日期"))
+    if not buy_date or not sell_date:
+        return None
+    try:
+        start = datetime.strptime(buy_date, "%Y%m%d")
+        end = datetime.strptime(sell_date, "%Y%m%d")
+    except ValueError:
+        return None
+    return max(0, (end - start).days)
+
+
+def _extract_trade_holding_days(trades_data: dict[str, Any] | None) -> list[int]:
+    if not isinstance(trades_data, dict):
+        return []
+    records = trades_data.get("records")
+    if not isinstance(records, list):
+        return []
+
+    values: list[int] = []
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        days = _trade_holding_days(record)
+        if days is not None:
+            values.append(days)
+    return values
 
 
 def _analysis_warning(code: str, label: str) -> dict[str, str]:

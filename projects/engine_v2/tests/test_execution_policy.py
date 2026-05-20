@@ -119,6 +119,52 @@ def test_long_only_next_open_execution_policy_applies_costs() -> None:
     assert fills[1].taxes == pytest.approx(0.8991)
 
 
+def test_long_only_execution_policy_can_sell_on_signal_close() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [
+                            pd.Timestamp("2024-01-02"),
+                            pd.Timestamp("2024-01-03"),
+                            pd.Timestamp("2024-01-04"),
+                        ],
+                        "open": [10.0, 11.0, 7.0],
+                        "close": [10.5, 13.0, 8.0],
+                        "volume": [1000, 1000, 1000],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03", "2024-01-04")),
+    )
+    orders = (
+        _make_order(order_id="buy-1", trade_date="2024-01-02", symbol="AAA.SZ", side=ExecutionSide.BUY, quantity=100.0),
+        _make_order(order_id="sell-1", trade_date="2024-01-03", symbol="AAA.SZ", side=ExecutionSide.SELL, quantity=100.0),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(
+        lot_size=1,
+        sell_timing="signal_close",
+        buy_price_col=None,
+        sell_price_col=None,
+    ).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(),
+    )
+
+    fills = result.fills
+    assert [(fill.order_id, fill.trade_date, fill.price) for fill in fills] == [
+        ("buy-1", "2024-01-03", 11.0),
+        ("sell-1", "2024-01-03", 13.0),
+    ]
+    assert result.rejections == ()
+    assert fills[1].metadata["execution_timing"] == "signal_close"
+    assert fills[1].metadata["reference_price_source"] == "close"
+
+
 def test_long_only_next_open_execution_policy_skips_untradable_or_missing_next_bar() -> None:
     market_data = MarketDataBundle(
         prices=PricePanel(
@@ -306,6 +352,51 @@ def test_long_only_next_open_execution_policy_shares_bar_liquidity_across_same_b
     assert result.fills[1].metadata["bar_liquidity_before"] == pytest.approx(2.0)
     assert result.fills[1].metadata["bar_liquidity_after"] == pytest.approx(0.0)
     assert [item.reason_code for item in result.rejections] == ["partial_fill_volume_cap"]
+
+
+def test_long_only_next_open_execution_policy_can_disable_volume_capacity_limit() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")],
+                        "open": [10.0, 10.0],
+                        "volume": [1000.0, 10.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03")),
+    )
+    run_spec = RunSpec(
+        start_date="2024-01-02",
+        end_date="2024-01-03",
+        universe=("AAA.SZ",),
+        benchmark=None,
+        frequency=Frequency.DAILY,
+        execution_timing=ExecutionTiming.NEXT_OPEN,
+        initial_cash=100.0,
+    )
+    orders = (
+        _make_order(order_id="buy-no-cap", trade_date="2024-01-02", symbol="AAA.SZ", side=ExecutionSide.BUY, quantity=10.0),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(
+        lot_size=1,
+        volume_limit_enabled=False,
+        max_volume_fraction=0.01,
+    ).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=run_spec,
+    )
+
+    assert [(fill.order_id, fill.quantity) for fill in result.fills] == [("buy-no-cap", 10.0)]
+    assert result.fills[0].metadata["liquidity_pool"] == "unbounded"
+    assert result.fills[0].metadata["bar_liquidity_before"] is None
+    assert result.fills[0].metadata["bar_liquidity_after"] is None
+    assert result.rejections == ()
 
 
 def test_long_only_next_open_execution_policy_uses_side_specific_orderbook_pools() -> None:

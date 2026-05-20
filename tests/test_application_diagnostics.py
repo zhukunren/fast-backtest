@@ -17,11 +17,16 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.console import WarningCollector
-from app.diagnostics.multi_start import resolve_multi_start_report_kwargs
+from app.diagnostics.multi_start import (
+    build_multi_start_rerun_cfg,
+    resolve_multi_start_report_kwargs,
+    run_multi_start_window_metrics,
+)
 from app.diagnostics.snapshot import build_diagnostic_snapshot
 from app.diagnostics_service import BacktestDiagnosticsService
 from app.run_summary_service import RunSummaryService
 from backtest.results import PortfolioRunResult
+from config import apply_config_overrides, get_config
 from core.runtime_cache import create_runtime_cache
 
 
@@ -87,15 +92,6 @@ def test_collect_and_write_diagnostics_writes_json_and_updates_meta(tmp_path: Pa
         service.collect_and_write(
             ctx,
             result,
-            strategy=SimpleNamespace(trade_function=lambda df: df),
-            spec=SimpleNamespace(top_n=1),
-            execution_policy=SimpleNamespace(
-                buy_timing="next_open",
-                sell_timing="signal_close",
-                shift_t1_sell=False,
-                allow_intraday=False,
-            ),
-            risk_cfg=SimpleNamespace(enabled=False),
             ensure_meta=lambda: ctx.meta,
         )
 
@@ -182,6 +178,95 @@ def test_resolve_multi_start_report_kwargs_coerces_and_defaults() -> None:
     assert resolve_multi_start_report_kwargs(None, multi_start_enabled=False)["multi_start_enabled"] is False
 
 
+def test_multi_start_rerun_cfg_preserves_engine_and_disables_nested_diagnostics(tmp_path: Path) -> None:
+    cfg = apply_config_overrides(
+        get_config(reload=True),
+        {
+            "run.engine": "v2",
+            "diagnostics.enabled": "1",
+            "diagnostics.multi_start_enabled": "1",
+        },
+    )
+
+    rerun_cfg = build_multi_start_rerun_cfg(cfg, root_dir=tmp_path)
+
+    assert rerun_cfg.run.engine == "v2"
+    assert rerun_cfg.run.clear_outputs is False
+    assert rerun_cfg.run.compute_metrics is False
+    assert rerun_cfg.run.fast_pipeline is True
+    assert rerun_cfg.run.quiet is True
+    assert rerun_cfg.diagnostics.enabled is False
+    assert rerun_cfg.diagnostics.multi_start_enabled is False
+    assert rerun_cfg.paths.data_root == tmp_path
+    assert rerun_cfg.paths.signal_data == tmp_path / "signal_data"
+
+
+def test_run_multi_start_window_metrics_uses_session_runner_and_selector_config() -> None:
+    cfg = apply_config_overrides(
+        get_config(reload=True),
+        {
+            "run.engine": "v2",
+            "diagnostics.enabled": "1",
+            "diagnostics.multi_start_enabled": "1",
+        },
+    )
+    result = PortfolioRunResult.from_data(
+        mode="curve",
+        data=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "sum_net_value": [1.0, 1.1],
+            }
+        ),
+    )
+    captured: list[tuple[object, dict[str, object]]] = []
+
+    def _session_runner(*, cfg, overrides):
+        captured.append((cfg, dict(overrides)))
+        return SimpleNamespace(ctx=SimpleNamespace(meta={"extra": {"status": "completed"}}), result=result)
+
+    metrics = run_multi_start_window_metrics(
+        cfg=cfg,
+        start_time="20240102",
+        end_time="20240103",
+        session_runner=_session_runner,
+    )
+
+    assert captured == [
+        (
+            cfg,
+            {
+                "backtest.start_time": "20240102",
+                "backtest.end_time": "20240103",
+                "diagnostics.enabled": False,
+                "diagnostics.multi_start_enabled": False,
+            },
+        )
+    ]
+    assert captured[0][0].run.engine == "v2"
+    assert metrics["num_days"] == 2.0
+    assert metrics["cum_return"] == pytest.approx(0.1)
+
+
+def test_run_multi_start_window_metrics_surfaces_session_failure_reason() -> None:
+    cfg = get_config(reload=True)
+
+    def _session_runner(*, cfg, overrides):
+        _ = cfg, overrides
+        return SimpleNamespace(
+            ctx=SimpleNamespace(meta={"extra": {"reason": "session_engine:v2: missing approval"}}),
+            result=None,
+        )
+
+    with pytest.raises(RuntimeError, match="session_engine:v2: missing approval"):
+        run_multi_start_window_metrics(
+            cfg=cfg,
+            start_time="20240102",
+            end_time="20240103",
+            session_runner=_session_runner,
+        )
+
+
 def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
     ctx = _make_ctx(tmp_path)
     ctx.cfg.diagnostics.multi_start_enabled = True
@@ -224,15 +309,6 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
                     base_report,
                     merged_df=merged_df,
                     ctx=ctx,
-                    strategy=SimpleNamespace(trade_function=lambda df: df),
-                    spec=SimpleNamespace(top_n=1),
-                    execution_policy=SimpleNamespace(
-                        buy_timing="next_open",
-                        sell_timing="signal_close",
-                        shift_t1_sell=False,
-                        allow_intraday=False,
-                    ),
-                    risk_cfg=SimpleNamespace(enabled=False),
                 )
 
     assert report["multi_start"]["robust_score"] == -0.1

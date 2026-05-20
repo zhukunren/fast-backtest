@@ -121,6 +121,59 @@ def _build_trade_stats(trades_df: pd.DataFrame | None) -> dict[str, float]:
     }
 
 
+def _build_fill_stats(fills_df: pd.DataFrame | None) -> dict[str, float]:
+    if not isinstance(fills_df, pd.DataFrame) or fills_df.empty:
+        return {
+            "fill_count": 0.0,
+            "buy_fill_count": 0.0,
+            "sell_fill_count": 0.0,
+            "traded_stock_count": 0.0,
+        }
+    side = fills_df["side"].astype(str).str.strip().str.lower() if "side" in fills_df.columns else pd.Series("", index=fills_df.index)
+    stock_count = 0
+    if "stock_code" in fills_df.columns:
+        codes = fills_df["stock_code"].astype(str).str.strip()
+        stock_count = int(codes.loc[codes.ne("") & codes.str.lower().ne("nan")].nunique())
+    return {
+        "fill_count": float(len(fills_df)),
+        "buy_fill_count": float(side.eq("buy").sum()),
+        "sell_fill_count": float(side.eq("sell").sum()),
+        "traded_stock_count": float(stock_count),
+    }
+
+
+def _build_trade_diagnostics(
+    trades_df: pd.DataFrame | None,
+    fills_df: pd.DataFrame | None,
+) -> dict[str, float]:
+    trade_stats = _build_trade_stats(trades_df)
+    fill_stats = _build_fill_stats(fills_df)
+    if trade_stats["trade_count"] <= 0 and fill_stats["fill_count"] > 0:
+        trade_stats["trade_count"] = fill_stats["fill_count"]
+    return {**trade_stats, **fill_stats}
+
+
+def _build_fill_concentration(fills_df: pd.DataFrame | None) -> dict[str, Any]:
+    if not isinstance(fills_df, pd.DataFrame) or fills_df.empty or "stock_code" not in fills_df.columns:
+        return {"fill_stock_contributions": []}
+    codes = fills_df["stock_code"].astype(str).str.strip()
+    valid = codes.ne("") & codes.str.lower().ne("nan")
+    if not bool(valid.any()):
+        return {"fill_stock_contributions": []}
+    rows: list[dict[str, Any]] = []
+    counts = codes.loc[valid].value_counts(sort=True)
+    total = float(counts.sum())
+    for code, count in counts.items():
+        rows.append(
+            {
+                "stock_code": str(code),
+                "fill_count": int(count),
+                "fill_count_share": float(count / total) if total > 0 else 0.0,
+            }
+        )
+    return {"fill_stock_contributions": rows[:20]}
+
+
 def _align_slot_net_values(
     processed_dfs: dict[str, pd.DataFrame] | None,
     *,
@@ -504,6 +557,8 @@ def _build_report_core(
     merged_df = _normalize_dates(merged_df, column="trade_date") if isinstance(merged_df, pd.DataFrame) else merged_df
     resolved_artifacts = artifacts if isinstance(artifacts, PortfolioArtifacts) else PortfolioArtifacts.empty()
     trades_df = resolved_artifacts.trade_segments_df_or_none()
+    fills_df = resolved_artifacts.portfolio_fills_df_or_none()
+    daily_state_df = resolved_artifacts.portfolio_daily_state_df_or_none()
     processed_dfs = resolved_artifacts.return_date_with_returns_dict_or_none()
     return {
         "window": {
@@ -512,10 +567,11 @@ def _build_report_core(
             "num_days": int(len(merged_df)) if isinstance(merged_df, pd.DataFrame) else 0,
         },
         "metrics": _metrics_from_equity(merged_df),
-        "trade_diagnostics": _build_trade_stats(trades_df),
+        "trade_diagnostics": _build_trade_diagnostics(trades_df, fills_df),
         "concentration": {
             **_build_slot_concentration(processed_dfs, merged_df=merged_df),
             **_build_trade_concentration(trades_df),
+            **_build_fill_concentration(fills_df),
         },
         "actual_trade_segments_summary": _summary_row(resolved_artifacts.trade_segments_summary_df_or_none()),
         "topn_trade_segments_summary": _summary_row(resolved_artifacts.topn_trade_segments_summary_df_or_none()),
@@ -524,6 +580,8 @@ def _build_report_core(
         "risk_control_events_head": _head_records(resolved_artifacts.risk_control_events_df_or_none()),
         "cost_summary_head": _head_records(resolved_artifacts.cost_summary_df_or_none()),
         "trade_segments_head": _head_records(trades_df),
+        "portfolio_fills_head": _head_records(fills_df),
+        "portfolio_daily_state_head": _head_records(daily_state_df),
         "multi_start": None,
     }
 

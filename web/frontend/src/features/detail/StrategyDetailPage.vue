@@ -95,6 +95,17 @@ interface DetailSectionNavItem {
   note: string
 }
 
+interface DashboardMetricCard {
+  key: string
+  label: string
+  value: string
+  valueClass?: string
+  note: string
+  accent: 'return' | 'risk' | 'quality' | 'trade'
+  tone: string
+  progress: number
+}
+
 type DetailSectionId = 'overview' | 'performance' | 'holdings' | 'details'
 type DetailPanelId =
   | 'scoreDetails'
@@ -297,21 +308,96 @@ const holdingHistoryFilteredRows = computed<DailyHoldingHistoryRow[]>(() => {
 const holdingHistoryDisplayRows = computed<TableRow[]>(() => {
   return holdingHistoryFilteredRows.value.map(row => buildDetailHoldingDisplayRow(row, row.trade_date || ''))
 })
-const summaryCards = computed(() => {
+const dashboardMetricCards = computed<DashboardMetricCard[]>(() => {
+  const metricPayload = metrics.value
+  const annReturn = metricPayload?.ann_return
+  const maxDrawdown = readNumber(metricPayload?.max_drawdown) ?? entry.value.max_drawdown
+  const winRate = readNumber(metricPayload?.win_rate) ?? entry.value.win_rate
+  const totalTrades = readNumber(metricPayload?.total_trades) ?? entry.value.trade_count
+  const avgHoldingDays = metricPayload?.avg_holding_days
+  const profitLossRatio = metricPayload?.profit_loss_ratio ?? metricPayload?.profit_factor
+
   return [
-    { label: '累计收益', value: formatPercent(entry.value.cum_return), valueClass: metricTrendClass(entry.value.cum_return) },
-    { label: '最大回撤', value: formatDrawdown(entry.value.max_drawdown), valueClass: '' },
-    { label: '胜率', value: formatPercent(entry.value.win_rate), valueClass: '' },
-    { label: '交易笔数', value: formatInteger(entry.value.trade_count), valueClass: '' },
-  ]
-})
-const derivedMetricCards = computed(() => {
-  if (!metrics.value) return []
-  return [
-    { label: '年化收益', value: formatPercent(metrics.value.ann_return), valueClass: metricTrendClass(metrics.value.ann_return) },
-    { label: '夏普比率', value: formatPlainNumber(metrics.value.sharpe, 4), valueClass: '' },
-    { label: 'Calmar', value: formatPlainNumber(metrics.value.calmar, 4), valueClass: '' },
-    { label: '最大回撤天数', value: formatInteger(metrics.value.max_dd_days), valueClass: '' },
+    {
+      key: 'ann_return',
+      label: '年化收益率',
+      value: formatPercent(annReturn),
+      valueClass: metricTrendClass(annReturn),
+      note: buildReturnMetricNote(),
+      accent: 'return',
+      tone: buildReturnTone(annReturn),
+      progress: scaleMetricProgress(annReturn, -0.1, 0.5),
+    },
+    {
+      key: 'max_drawdown',
+      label: '最大回撤',
+      value: formatDrawdown(maxDrawdown),
+      valueClass: 'metric-down',
+      note: buildDrawdownMetricNote(),
+      accent: 'risk',
+      tone: buildDrawdownTone(maxDrawdown),
+      progress: scaleMetricProgress(Math.abs(readNumber(maxDrawdown) ?? 0), 0.35, 0.05),
+    },
+    {
+      key: 'sharpe',
+      label: '夏普比率',
+      value: formatPlainNumber(metricPayload?.sharpe, 2),
+      valueClass: metricQualityClass(metricPayload?.sharpe, 1.5, 0.5),
+      note: buildSharpeMetricNote(),
+      accent: 'quality',
+      tone: buildSharpeTone(metricPayload?.sharpe),
+      progress: scaleMetricProgress(metricPayload?.sharpe, 0, 2.5),
+    },
+    {
+      key: 'win_rate',
+      label: '胜率',
+      value: formatPercent(winRate),
+      valueClass: metricQualityClass(winRate, 0.55, 0.45),
+      note: buildWinRateMetricNote(),
+      accent: 'quality',
+      tone: buildWinRateTone(winRate),
+      progress: scaleMetricProgress(winRate, 0.35, 0.7),
+    },
+    {
+      key: 'total_trades',
+      label: '总交易次数',
+      value: formatInteger(totalTrades),
+      valueClass: '',
+      note: `成交样本 ${formatInteger(totalTrades)} 笔`,
+      accent: 'trade',
+      tone: buildSampleTone(totalTrades),
+      progress: scaleMetricProgress(totalTrades, 0, 300),
+    },
+    {
+      key: 'avg_holding_days',
+      label: '平均持仓天数',
+      value: formatDayCount(avgHoldingDays),
+      valueClass: '',
+      note: `中位数 ${formatDayCount(metricPayload?.median_holding_days)}`,
+      accent: 'trade',
+      tone: buildHoldingTone(avgHoldingDays),
+      progress: scaleMetricProgress(avgHoldingDays, 0, 20),
+    },
+    {
+      key: 'profit_loss_ratio',
+      label: '盈亏比',
+      value: formatPlainNumber(profitLossRatio, 2),
+      valueClass: metricQualityClass(profitLossRatio, 1.5, 1),
+      note: metricPayload?.profit_loss_ratio != null ? '平均盈利 / 平均亏损' : '使用 Profit Factor 兜底',
+      accent: 'quality',
+      tone: buildRatioTone(profitLossRatio),
+      progress: scaleMetricProgress(profitLossRatio, 0.5, 2.5),
+    },
+    {
+      key: 'calmar',
+      label: '卡玛比率',
+      value: formatPlainNumber(metricPayload?.calmar, 2),
+      valueClass: metricQualityClass(metricPayload?.calmar, 1, 0.3),
+      note: `最大回撤持续 ${formatDayCount(metricPayload?.max_dd_days)}`,
+      accent: 'risk',
+      tone: buildCalmarTone(metricPayload?.calmar),
+      progress: scaleMetricProgress(metricPayload?.calmar, 0, 2.5),
+    },
   ]
 })
 const strategyReportUrl = computed(() => libraryReportUrl(props.name))
@@ -653,6 +739,32 @@ const showLegacyDetailLink = computed(() => hasSeparateLegacyOrigin())
 const legacyDetailUrl = computed(() => buildLegacyDetailUrl(props.name))
 const pageTitle = computed(() => entry.value.title || props.name)
 const detailStatusClass = computed(() => statusClass(entry.value.status))
+const strategyIconText = computed(() => resolveStrategyIconText(pageTitle.value, entry.value.name))
+const strategySummary = computed(() => {
+  const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
+  return readString(catalogEntry.summary) || readString(detail.value?.summary) || '暂无策略说明。'
+})
+const strategyMetaItems = computed(() => {
+  const catalogEntry = isRecord(detail.value?.catalog_entry) ? detail.value.catalog_entry : {}
+  const familyLabel = readString(catalogEntry.family_label) || readString(catalogEntry.family) || '策略库'
+  const moduleText = readString(catalogEntry.module_short) || readString(catalogEntry.module) || props.name
+  const windowStart = formatDateText(readString(catalogEntry.cache_actual_start_time) || readString(catalogEntry.start_time))
+  const windowEnd = formatDateText(readString(catalogEntry.cache_actual_end_time) || readString(catalogEntry.end_time))
+  const dateSource = readString(catalogEntry.cache_date_source)
+  const sourceFile = readString(catalogEntry.local_source_file) || readString(catalogEntry.source_file)
+  return [
+    { label: '分类', value: familyLabel },
+    { label: '模块', value: moduleText },
+    { label: '区间', value: [windowStart, windowEnd].filter(Boolean).join(' ~ ') || '-' },
+    { label: '数据源', value: dateSource === 'override' ? '临时区间' : '配置区间' },
+    { label: '源码', value: sourceFile || '-' },
+  ]
+})
+const detailHeaderStats = computed(() => [
+  { label: '最终净值', value: formatPlainNumber(entry.value.final_net_value, 4), valueClass: '' },
+  { label: '累计收益', value: formatPercent(entry.value.cum_return), valueClass: metricTrendClass(entry.value.cum_return) },
+  { label: '交易笔数', value: formatInteger(metrics.value?.total_trades ?? entry.value.trade_count), valueClass: '' },
+])
 
 function isDetailSectionId(value: string): value is DetailSectionId {
   return DETAIL_SECTIONS.some(section => section.id === value)
@@ -1325,6 +1437,128 @@ function metricTrendClass(value: unknown): string {
   return ''
 }
 
+function metricQualityClass(value: unknown, goodThreshold: number, weakThreshold: number): string {
+  const num = readNumber(value)
+  if (num == null) return ''
+  if (num >= goodThreshold) return 'metric-up'
+  if (num < weakThreshold) return 'metric-down'
+  return ''
+}
+
+function scaleMetricProgress(value: unknown, min: number, max: number): number {
+  const num = readNumber(value)
+  if (num == null || min === max) return 0
+  const ratio = (num - min) / (max - min)
+  return Math.round(Math.max(0, Math.min(1, ratio)) * 100)
+}
+
+function buildReturnTone(value: unknown): string {
+  const num = readNumber(value)
+  if (num == null) return '待评估'
+  if (num >= 0.3) return '强收益'
+  if (num >= 0.1) return '稳健'
+  if (num >= 0) return '温和'
+  return '承压'
+}
+
+function buildDrawdownTone(value: unknown): string {
+  const num = Math.abs(readNumber(value) ?? Number.NaN)
+  if (!Number.isFinite(num)) return '待评估'
+  if (num < 0.1) return '低风险'
+  if (num <= 0.2) return '中风险'
+  return '高风险'
+}
+
+function buildSharpeTone(value: unknown): string {
+  const num = readNumber(value)
+  if (num == null) return '待评估'
+  if (num >= 2) return '卓越'
+  if (num >= 1.5) return '优秀'
+  if (num >= 1) return '良好'
+  if (num >= 0.5) return '一般'
+  return '偏弱'
+}
+
+function buildWinRateTone(value: unknown): string {
+  const num = readNumber(value)
+  if (num == null) return '待评估'
+  if (num >= 0.6) return '高胜率'
+  if (num >= 0.5) return '均衡'
+  if (num >= 0.45) return '偏低'
+  return '低胜率'
+}
+
+function buildSampleTone(value: unknown): string {
+  const num = readNumber(value)
+  if (num == null) return '待评估'
+  if (num >= 200) return '样本充足'
+  if (num >= 50) return '样本可用'
+  if (num > 0) return '样本偏少'
+  return '无交易'
+}
+
+function buildHoldingTone(value: unknown): string {
+  const num = readNumber(value)
+  if (num == null) return '待评估'
+  if (num <= 3) return '短持'
+  if (num <= 10) return '中短持'
+  if (num <= 30) return '波段'
+  return '长持'
+}
+
+function buildRatioTone(value: unknown): string {
+  const num = readNumber(value)
+  if (num == null) return '待评估'
+  if (num >= 2) return '盈亏优'
+  if (num >= 1.2) return '可接受'
+  if (num >= 1) return '临界'
+  return '不利'
+}
+
+function buildCalmarTone(value: unknown): string {
+  const num = readNumber(value)
+  if (num == null) return '待评估'
+  if (num >= 1.5) return '高效率'
+  if (num >= 1) return '有效'
+  if (num >= 0.3) return '一般'
+  return '偏弱'
+}
+
+function buildReturnMetricNote(): string {
+  const monthlyTrend = metrics.value?.monthly_trend
+  if (Array.isArray(monthlyTrend) && monthlyTrend.length) {
+    const latest = monthlyTrend[monthlyTrend.length - 1]
+    const period = String(latest?.period || '').trim()
+    return `${period || '最近月'} ${formatPercent(latest?.return)}`
+  }
+  return `累计 ${formatPercent(entry.value.cum_return)}`
+}
+
+function buildDrawdownMetricNote(): string {
+  const endDate = readString(metrics.value?.max_drawdown_end_date)
+  const recoveryDays = readNumber(metrics.value?.max_dd_recovery_days)
+  const recoveryText = recoveryDays == null ? '未恢复' : `${formatInteger(recoveryDays)} 天恢复`
+  return endDate ? `${endDate} · ${recoveryText}` : recoveryText
+}
+
+function buildSharpeMetricNote(): string {
+  const sharpe = readNumber(metrics.value?.sharpe)
+  if (sharpe == null) return '等待净值波动率样本'
+  if (sharpe >= 2) return '评级：卓越'
+  if (sharpe >= 1.5) return '评级：优秀'
+  if (sharpe >= 1) return '评级：良好'
+  if (sharpe >= 0.5) return '评级：一般'
+  return '评级：偏弱'
+}
+
+function buildWinRateMetricNote(): string {
+  const winRate = readNumber(metrics.value?.win_rate) ?? entry.value.win_rate
+  const totalTrades = readNumber(metrics.value?.total_trades) ?? entry.value.trade_count
+  if (winRate == null || totalTrades == null) return '等待交易样本'
+  const wins = Math.round(winRate * totalTrades)
+  return `${wins}/${Math.round(totalTrades)} 笔盈利`
+}
+
 function formatPercent(value: unknown, digits = 2): string {
   const num = readNumber(value)
   if (num == null) return '-'
@@ -1367,10 +1601,30 @@ function formatInteger(value: unknown): string {
   return `${Math.round(num)}`
 }
 
+function formatDayCount(value: unknown): string {
+  const num = readNumber(value)
+  if (num == null) return '-'
+  return `${num.toFixed(num >= 10 ? 1 : 2)} 天`
+}
+
 function formatPlainNumber(value: unknown, digits: number): string {
   const num = readNumber(value)
   if (num == null) return '-'
   return num.toFixed(digits)
+}
+
+function formatDateText(value: unknown): string {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  if (/^\d{8}$/.test(text)) return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
+  return text.replace('T', ' ').slice(0, 10)
+}
+
+function resolveStrategyIconText(title: string, fallback: string): string {
+  const source = String(title || fallback || 'S').trim()
+  if (!source) return 'S'
+  const firstWord = source.match(/[A-Za-z0-9]/)?.[0]
+  return (firstWord || source.slice(0, 1)).toUpperCase()
 }
 
 function formatTimestamp(value: string | null): string {
@@ -1461,59 +1715,90 @@ function readRateValue(value: unknown): number | null {
     <template v-else>
       <section class="detail-page-head">
         <div class="detail-page-main">
-          <p class="eyebrow">Strategy Detail</p>
+          <div class="detail-breadcrumb">
+            <a href="/">策略库</a>
+            <span>/</span>
+            <span>{{ entry.name }}</span>
+          </div>
           <div class="detail-title-row">
+            <span class="detail-strategy-icon" aria-hidden="true">{{ strategyIconText }}</span>
             <h2 class="detail-page-title">{{ pageTitle }}</h2>
             <span class="status-pill" :class="detailStatusClass">{{ entry.status_label }}</span>
           </div>
-          <p class="panel-note">最近更新：{{ formatTimestamp(entry.timestamp) }}</p>
+          <p class="detail-strategy-code">{{ entry.name }}</p>
+          <p class="detail-strategy-summary">{{ strategySummary }}</p>
+          <div class="detail-meta-grid">
+            <span v-for="item in strategyMetaItems" :key="item.label" class="detail-meta-item">
+              <span>{{ item.label }}</span>
+              <strong>{{ item.value }}</strong>
+            </span>
+          </div>
         </div>
         <div class="detail-page-side">
-          <div class="page-count">最终净值 {{ formatPlainNumber(entry.final_net_value, 4) }}</div>
-          <span class="page-side-note">左侧切换主区域，右侧按“结论—分析—核对”顺序展示内容。</span>
+          <span class="status-pill" :class="detailStatusClass">{{ entry.status_label }}</span>
+          <div class="detail-header-stat-grid">
+            <div v-for="stat in detailHeaderStats" :key="stat.label" class="detail-header-stat">
+              <span>{{ stat.label }}</span>
+              <strong :class="stat.valueClass">{{ stat.value }}</strong>
+            </div>
+          </div>
+          <span class="page-side-note">最近更新：{{ formatTimestamp(entry.timestamp) }}</span>
+          <div class="detail-action-row">
+            <button class="primary-btn" type="button" disabled>运行回测</button>
+            <a class="secondary-btn" :href="strategyReportUrl" target="_blank" rel="noreferrer">查看报告</a>
+          </div>
         </div>
       </section>
 
-      <div id="detail-workspace" class="detail-content-shell">
-        <aside class="detail-sidebar">
-          <SectionNav
-            :items="DETAIL_SECTIONS"
-            :active="activeSection"
-            @navigate="scrollToSection"
-          />
-        </aside>
+      <section class="panel metric-dashboard-panel">
+        <header class="panel-head metric-dashboard-head">
+          <div>
+            <p class="eyebrow">Key Metrics</p>
+            <h2 class="panel-title">关键指标仪表盘</h2>
+            <p class="panel-note">用于快速判断收益、风险、交易质量和样本规模。</p>
+          </div>
+          <button class="toolbar-btn" type="button" :disabled="loading" @click="loadPage">
+            {{ loading ? '刷新中...' : '刷新指标' }}
+          </button>
+        </header>
+        <div class="metric-dashboard-grid">
+          <article
+            v-for="card in dashboardMetricCards"
+            :key="card.key"
+            class="metric-dashboard-card"
+            :class="`metric-dashboard-card-${card.accent}`"
+          >
+            <div class="metric-dashboard-card-head">
+              <span class="metric-dashboard-label">{{ card.label }}</span>
+              <span class="metric-dashboard-tone">{{ card.tone }}</span>
+            </div>
+            <strong class="metric-dashboard-value" :class="card.valueClass">{{ card.value }}</strong>
+            <div class="metric-dashboard-meter" aria-hidden="true">
+              <span :style="{ width: `${card.progress}%` }"></span>
+            </div>
+            <span class="metric-dashboard-note">{{ card.note }}</span>
+          </article>
+        </div>
+      </section>
 
+      <div class="detail-tab-nav">
+        <SectionNav
+          :items="DETAIL_SECTIONS"
+          :active="activeSection"
+          @navigate="scrollToSection"
+        />
+      </div>
+
+      <div id="detail-workspace" class="detail-content-shell">
         <main class="detail-section-stack">
           <section id="overview" class="detail-section">
             <header class="detail-section-head">
               <div>
                 <p class="eyebrow">Overview</p>
                 <h2>概览</h2>
-                <p class="panel-note">先看策略状态、最终净值、核心收益指标、评分摘要与主要风险标签。</p>
+                <p class="panel-note">先看评分摘要与主要风险标签；核心收益指标已固定在上方仪表盘。</p>
               </div>
             </header>
-
-            <section class="panel overview-metrics-panel">
-              <div class="detail-metrics">
-                <PanelSummaryCard
-                  v-for="card in summaryCards"
-                  :key="card.label"
-                  :label="card.label"
-                  :value="card.value"
-                  :value-class="card.valueClass"
-                />
-              </div>
-
-              <div v-if="derivedMetricCards.length" class="detail-metrics detail-summary-grid-secondary">
-                <PanelSummaryCard
-                  v-for="card in derivedMetricCards"
-                  :key="card.label"
-                  :label="card.label"
-                  :value="card.value"
-                  :value-class="card.valueClass"
-                />
-              </div>
-            </section>
 
             <section class="panel insight-panel">
               <header class="panel-head">

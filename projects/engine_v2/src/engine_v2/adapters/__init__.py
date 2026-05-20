@@ -51,7 +51,7 @@ from engine_v2.adapters.production_contracts import (
     describe_production_runtime_implementation_boundary_contract,
     describe_production_runtime_surface_contract,
 )
-from engine_v2.adapters.production_request_builder import (
+from engine_v2.adapters.production.request_builder import (
     PRODUCTION_REQUEST_BUILDER_ENTRYPOINT,
     PRODUCTION_REQUEST_BUILDER_STATUS,
     PRODUCTION_REQUEST_BUILDER_SURFACE,
@@ -60,23 +60,56 @@ from engine_v2.adapters.production_request_builder import (
     ProductionRequestDraftInput,
     build_production_request_draft,
 )
-from engine_v2.adapters.production_runtime import (
+from engine_v2.adapters.production.consumer_cutover import (
+    MAIN_PROJECT_CONSUMER_CUTOVER_ENTRYPOINT,
+    MAIN_PROJECT_CONSUMER_CUTOVER_STATUS,
+    MAIN_PROJECT_CONSUMER_CUTOVER_SURFACE,
+    MAIN_PROJECT_EXECUTION_TARGET,
+    MAIN_PROJECT_ROOT_ENTRYPOINT,
+    MAIN_PROJECT_RUNTIME_CHAIN_TARGET,
+    PRODUCTION_RUNTIME_ENTRYPOINT,
+    MainProjectConsumerCutoverPlan,
+    MainProjectConsumerCutoverStep,
+    MainProjectConsumerInventoryItem,
+    describe_main_project_consumer_cutover,
+)
+from engine_v2.adapters.production.default_entrypoint_approval import (
+    DEFAULT_ENTRYPOINT_CUTOVER_APPROVAL_DECISION,
+    DEFAULT_ENTRYPOINT_CUTOVER_APPROVAL_EVIDENCE_ENTRYPOINT,
+    DEFAULT_ENTRYPOINT_CUTOVER_APPROVAL_EVIDENCE_STATUS,
+    DEFAULT_ENTRYPOINT_CUTOVER_APPROVAL_EVIDENCE_SURFACE,
+    DefaultEntrypointCutoverApprovalEvidence,
+    describe_default_entrypoint_cutover_approval_evidence,
+)
+from engine_v2.adapters.production.interleaved_default_switch_approval import (
+    INTERLEAVED_DEFAULT_SWITCH_APPROVAL_EVIDENCE_ENTRYPOINT,
+    INTERLEAVED_DEFAULT_SWITCH_APPROVAL_EVIDENCE_STATUS,
+    INTERLEAVED_DEFAULT_SWITCH_APPROVAL_EVIDENCE_SURFACE,
+    INTERLEAVED_DEFAULT_SWITCH_DECISION,
+    InterleavedDefaultSwitchApprovalEvidence,
+    describe_interleaved_default_switch_approval_evidence,
+)
+from engine_v2.adapters.production.runtime import (
     BrokerRuleProfile,
+    PRODUCTION_RUNNER_MODE_BATCH,
+    PRODUCTION_RUNNER_MODE_DEFAULT,
+    PRODUCTION_RUNNER_MODE_INTERLEAVED,
+    PRODUCTION_RUNNER_MODES,
     ProductionRolloutImplementation,
     ProductionRuntimeApproval,
     ProductionRuntimeRequest,
     ProductionRuntimeResult,
     RolloutObservabilityRecord,
-    build_broker_rule_profile,
     build_production_engine_request,
     build_rollout_observability,
     describe_production_rollout_implementation,
+    describe_runner_mode_decision,
     run_production_runtime,
 )
-from engine_v2.adapters.app import run_default_engine_entrypoint
-from engine_v2.adapters.web import run_web_runtime
-from engine_v2.adapters.ai import run_ai_runtime
-from engine_v2.adapters.mysql import (
+from engine_v2.adapters.production.app import run_default_engine_entrypoint
+from engine_v2.adapters.production.web import run_web_runtime
+from engine_v2.adapters.production.ai import run_ai_runtime
+from engine_v2.adapters.production.io import (
     ProductionIOBundle,
     ProductionIOSourceConfig,
     load_production_io_bundle,
@@ -164,6 +197,26 @@ __all__ = [
     "ProductionRuntimeImplementationBoundaryContract",
     "ProductionRuntimeSurfaceContract",
     "BrokerRuleProfile",
+    "DEFAULT_ENTRYPOINT_CUTOVER_APPROVAL_DECISION",
+    "DEFAULT_ENTRYPOINT_CUTOVER_APPROVAL_EVIDENCE_ENTRYPOINT",
+    "DEFAULT_ENTRYPOINT_CUTOVER_APPROVAL_EVIDENCE_STATUS",
+    "DEFAULT_ENTRYPOINT_CUTOVER_APPROVAL_EVIDENCE_SURFACE",
+    "INTERLEAVED_DEFAULT_SWITCH_APPROVAL_EVIDENCE_ENTRYPOINT",
+    "INTERLEAVED_DEFAULT_SWITCH_APPROVAL_EVIDENCE_STATUS",
+    "INTERLEAVED_DEFAULT_SWITCH_APPROVAL_EVIDENCE_SURFACE",
+    "INTERLEAVED_DEFAULT_SWITCH_DECISION",
+    "MAIN_PROJECT_CONSUMER_CUTOVER_ENTRYPOINT",
+    "MAIN_PROJECT_CONSUMER_CUTOVER_STATUS",
+    "MAIN_PROJECT_CONSUMER_CUTOVER_SURFACE",
+    "MAIN_PROJECT_EXECUTION_TARGET",
+    "MAIN_PROJECT_ROOT_ENTRYPOINT",
+    "MAIN_PROJECT_RUNTIME_CHAIN_TARGET",
+    "PRODUCTION_RUNTIME_ENTRYPOINT",
+    "MainProjectConsumerCutoverPlan",
+    "MainProjectConsumerCutoverStep",
+    "MainProjectConsumerInventoryItem",
+    "DefaultEntrypointCutoverApprovalEvidence",
+    "InterleavedDefaultSwitchApprovalEvidence",
     "ProductionRolloutImplementation",
     "ProductionRuntimeApproval",
     "ProductionRuntimeRequest",
@@ -176,6 +229,10 @@ __all__ = [
     "PRODUCTION_REQUEST_BUILDER_STATUS",
     "PRODUCTION_REQUEST_BUILDER_SURFACE",
     "PRODUCTION_REQUEST_REQUIRED_INPUTS",
+    "PRODUCTION_RUNNER_MODE_BATCH",
+    "PRODUCTION_RUNNER_MODE_DEFAULT",
+    "PRODUCTION_RUNNER_MODE_INTERLEAVED",
+    "PRODUCTION_RUNNER_MODES",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_ENTRYPOINT",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_STATUS",
     "PRODUCTION_IO_ARTIFACT_MANIFEST_DRAFT_SURFACE",
@@ -229,16 +286,19 @@ __all__ = [
     "describe_production_runtime_implementation_boundary_contract",
     "describe_production_runtime_surface_contract",
     "describe_runtime_surface_contract",
+    "describe_main_project_consumer_cutover",
+    "describe_default_entrypoint_cutover_approval_evidence",
+    "describe_interleaved_default_switch_approval_evidence",
     "build_production_io_artifact_manifest_draft",
     "build_production_io_artifact_manifest_submission_evidence_draft",
     "build_production_io_artifact_manifest_submission_evidence_submission_draft",
     "build_production_io_artifact_manifest_submission_evidence_submission_receipt_draft",
     "build_production_io_evidence_draft",
-    "build_broker_rule_profile",
     "build_production_engine_request",
     "build_production_request_draft",
     "build_rollout_observability",
     "describe_production_rollout_implementation",
+    "describe_runner_mode_decision",
     "list_shadow_adapter_selectors",
     "load_production_io_bundle",
     "run_ai_runtime",

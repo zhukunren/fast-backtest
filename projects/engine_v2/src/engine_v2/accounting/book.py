@@ -7,7 +7,7 @@ from typing import Sequence
 
 import pandas as pd
 
-from engine_v2.api.errors import InvalidEngineRequestError
+from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.cashflow import (
     PendingCashBucket,
     add_pending_cash,
@@ -104,7 +104,14 @@ class LongOnlyAccountingPolicy:
         market_data,
         run_spec,
     ) -> tuple[tuple[DailyLedgerSnapshot, ...], tuple[PositionLot, ...]]:
-        trade_dates = _resolve_trade_dates(market_data=market_data, run_spec=run_spec)
+        settlement_lag = self._resolve_settlement_lag(run_spec=run_spec)
+        trade_dates = _resolve_trade_dates(
+            market_data=market_data,
+            run_spec=run_spec,
+            fills=fills,
+            rejections=rejections,
+            settlement_lag=settlement_lag,
+        )
         fills_by_date = _group_fills_by_date(fills)
         reservations = _build_cash_reservations(
             orders=orders,
@@ -112,7 +119,6 @@ class LongOnlyAccountingPolicy:
             rejections=rejections,
             trade_dates=trade_dates,
         )
-        settlement_lag = self._resolve_settlement_lag(run_spec=run_spec)
         max_margin_loan = effective_max_margin_loan(
             max_margin_loan=self._resolve_max_margin_loan(run_spec=run_spec),
             margin_buffer_ratio=self._resolve_margin_buffer_ratio(run_spec=run_spec),
@@ -322,15 +328,59 @@ def _group_rejections_by_order_id(rejections: Sequence[OrderRejection]) -> dict[
     return groups
 
 
-def _resolve_trade_dates(*, market_data, run_spec) -> tuple[str, ...]:
+def _resolve_trade_dates(
+    *,
+    market_data,
+    run_spec,
+    fills: Sequence[Fill] = (),
+    rejections: Sequence[OrderRejection] = (),
+    settlement_lag: int = 0,
+) -> tuple[str, ...]:
     if market_data.calendar.trade_dates:
         dates = pd.to_datetime(list(market_data.calendar.trade_dates), errors="raise")
         start = pd.Timestamp(run_spec.start_date)
-        end = pd.Timestamp(run_spec.end_date)
+        end = _resolve_ledger_end_date(
+            calendar_trade_dates=tuple(pd.Timestamp(value).strftime("%Y-%m-%d") for value in sorted(dates)),
+            run_spec=run_spec,
+            fills=fills,
+            rejections=rejections,
+            settlement_lag=settlement_lag,
+        )
         filtered = dates[(dates >= start) & (dates <= end)]
         return tuple(pd.Timestamp(value).strftime("%Y-%m-%d") for value in filtered)
 
     raise InvalidEngineRequestError("LongOnlyAccountingPolicy requires market_data.calendar.trade_dates.")
+
+
+def _resolve_ledger_end_date(
+    *,
+    calendar_trade_dates: Sequence[str],
+    run_spec,
+    fills: Sequence[Fill],
+    rejections: Sequence[OrderRejection],
+    settlement_lag: int,
+) -> pd.Timestamp:
+    end = pd.Timestamp(run_spec.end_date)
+
+    for fill in fills:
+        fill_date = _normalize_trade_date(fill.trade_date)
+        end = max(end, pd.Timestamp(fill_date))
+        if fill.side is not ExecutionSide.SELL:
+            continue
+        release_date = _resolve_cash_settlement_date(
+            trade_date=fill_date,
+            trade_dates=calendar_trade_dates,
+            settlement_lag=settlement_lag,
+        )
+        if release_date is not None:
+            end = max(end, pd.Timestamp(release_date))
+
+    for rejection in rejections:
+        rejection_date = _effective_rejection_date(rejection=rejection, trade_dates=calendar_trade_dates)
+        if rejection_date:
+            end = max(end, pd.Timestamp(rejection_date))
+
+    return end
 
 
 def _build_cash_reservations(

@@ -214,8 +214,11 @@ class PortfolioStageResult:
     risk_control_summary_df: pd.DataFrame | None = None
     risk_control_events_df: pd.DataFrame | None = None
     cost_summary_df: pd.DataFrame | None = None
+    portfolio_intents_df: pd.DataFrame | None = None
     portfolio_orders_df: pd.DataFrame | None = None
     portfolio_fills_df: pd.DataFrame | None = None
+    portfolio_rejections_df: pd.DataFrame | None = None
+    portfolio_daily_state_df: pd.DataFrame | None = None
     diagnostics: dict[str, object] | None = None
 
     @classmethod
@@ -239,8 +242,10 @@ class PortfolioStageResult:
                 if isinstance(trade_segments_summary_df, pd.DataFrame)
                 else None
             ),
+            portfolio_intents_df=None,
             portfolio_orders_df=broker_result.orders_df,
             portfolio_fills_df=broker_result.fills_df,
+            portfolio_rejections_df=None,
             diagnostics=diagnostics,
         )
 
@@ -272,6 +277,7 @@ class PortfolioStageResult:
             cost_summary_df=merge_result.cost_summary_df,
             portfolio_orders_df=merge_result.portfolio_orders_df,
             portfolio_fills_df=merge_result.portfolio_fills_df,
+            portfolio_rejections_df=None,
             diagnostics=diagnostics,
         )
 
@@ -429,6 +435,18 @@ class PortfolioArtifacts:
 
     def portfolio_fills_df_or_none(self) -> pd.DataFrame | None:
         df = self.stage_or_empty().portfolio_fills_df
+        return df if isinstance(df, pd.DataFrame) else None
+
+    def portfolio_intents_df_or_none(self) -> pd.DataFrame | None:
+        df = self.stage_or_empty().portfolio_intents_df
+        return df if isinstance(df, pd.DataFrame) else None
+
+    def portfolio_rejections_df_or_none(self) -> pd.DataFrame | None:
+        df = self.stage_or_empty().portfolio_rejections_df
+        return df if isinstance(df, pd.DataFrame) else None
+
+    def portfolio_daily_state_df_or_none(self) -> pd.DataFrame | None:
+        df = self.stage_or_empty().portfolio_daily_state_df
         return df if isinstance(df, pd.DataFrame) else None
 
     def sorted_return_date_with_returns_items(self) -> list[tuple[str, pd.DataFrame]]:
@@ -589,6 +607,15 @@ class PortfolioRunResult:
 
     def portfolio_fills_df_or_none(self) -> pd.DataFrame | None:
         return self._artifact_df_or_none("portfolio_fills_df_or_none")
+
+    def portfolio_intents_df_or_none(self) -> pd.DataFrame | None:
+        return self._artifact_df_or_none("portfolio_intents_df_or_none")
+
+    def portfolio_rejections_df_or_none(self) -> pd.DataFrame | None:
+        return self._artifact_df_or_none("portfolio_rejections_df_or_none")
+
+    def portfolio_daily_state_df_or_none(self) -> pd.DataFrame | None:
+        return self._artifact_df_or_none("portfolio_daily_state_df_or_none")
 
     def return_date_with_returns_dict_or_none(self) -> dict[str, pd.DataFrame] | None:
         artifacts = self.artifacts_or_none()

@@ -7,7 +7,10 @@ from engine_v2.api.models import RunSpec
 from engine_v2.data import MarketDataBundle, PricePanel, TradingCalendar
 from engine_v2.domain import ExecutionTiming, Frequency, IntentSide
 from engine_v2.strategy import LegacySignalAdapter
-from engine_v2.strategy.legacy_signal_adapter import convert_legacy_trade_frame_to_intents
+from engine_v2.strategy.legacy_signal_adapter import (
+    build_legacy_state_machine_signal_frame,
+    convert_legacy_trade_frame_to_intents,
+)
 from engine_v2.api.errors import InvalidEngineRequestError
 
 
@@ -74,9 +77,12 @@ def test_legacy_signal_adapter_converts_trade_function_rows_to_sorted_intents() 
     assert intents[0].metadata["legacy_direction"] == "buy"
 
 
-def test_legacy_signal_adapter_filters_window_and_supplies_symbol_and_default_score() -> None:
+def test_legacy_signal_adapter_keeps_warmup_input_and_filters_output_window() -> None:
     class LegacyStrategy:
+        seen_trade_dates: list[str] = []
+
         def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
+            self.seen_trade_dates = df["trade_date"].dt.strftime("%Y-%m-%d").tolist()
             out = df.loc[:, ["trade_date", "alpha"]].copy()
             out["direction"] = ["buy"] * len(out)
             return out
@@ -89,18 +95,98 @@ def test_legacy_signal_adapter_filters_window_and_supplies_symbol_and_default_sc
     )
     frame_bbb = pd.DataFrame(columns=["trade_date", "alpha"])
 
-    adapter = LegacySignalAdapter(legacy_strategy=LegacyStrategy())
+    strategy = LegacyStrategy()
+    adapter = LegacySignalAdapter(legacy_strategy=strategy)
     intents = adapter.generate_intents(
         run_spec=_make_run_spec(start_date="2024-01-01", end_date="2024-01-10"),
         market_data=_make_market_data({"AAA.SZ": frame_aaa, "BBB.SZ": frame_bbb}),
     )
 
+    assert strategy.seen_trade_dates == ["2023-12-29", "2024-01-02"]
     assert len(intents) == 1
     assert intents[0].trade_date == "2024-01-02"
     assert intents[0].symbol == "AAA.SZ"
     assert intents[0].score == 1.0
     assert intents[0].side == IntentSide.LONG
     assert intents[0].metadata["alpha"] == 0.8
+
+
+def test_legacy_signal_adapter_prefers_raw_signal_state_machine_over_direction() -> None:
+    class LegacyStrategy:
+        STRATEGY_META = {"use_index_timing": True}
+
+        def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
+            out = df.loc[:, ["trade_date", "stock_code", "score", "time_ok"]].copy()
+            out["buy_signal_raw"] = [True, False, False, False]
+            out["sell_signal_raw"] = [False, True, True, False]
+            out["direction"] = ["sell", "sell", "sell", "sell"]
+            return out
+
+    frame_aaa = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+            "stock_code": ["AAA.SZ"] * 4,
+            "score": [4.0, 3.0, 2.0, 1.0],
+            "time_ok": [True, True, True, True],
+        }
+    )
+    adapter = LegacySignalAdapter(legacy_strategy=LegacyStrategy())
+    intents = adapter.generate_intents(
+        run_spec=_make_run_spec(start_date="2024-01-02", end_date="2024-01-05"),
+        market_data=_make_market_data({"AAA.SZ": frame_aaa, "BBB.SZ": frame_aaa.iloc[0:0].copy()}),
+    )
+
+    assert [(intent.trade_date, intent.side) for intent in intents] == [
+        ("2024-01-02", IntentSide.LONG),
+        ("2024-01-03", IntentSide.EXIT_LONG),
+    ]
+    assert intents[0].metadata["legacy_direction_source"] == "raw_state_machine"
+
+
+def test_build_legacy_state_machine_signal_frame_filters_time_ok_and_window_end_buy() -> None:
+    frame = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+            "stock_code": ["AAA.SZ"] * 3,
+            "buy_signal_raw": [True, True, True],
+            "sell_signal_raw": [False, False, False],
+            "time_ok": [False, True, True],
+            "score": [3.0, 2.0, 1.0],
+        }
+    )
+
+    out = build_legacy_state_machine_signal_frame(
+        frame,
+        start_date="2024-01-02",
+        end_date="2024-01-04",
+        apply_time_ok=True,
+        allow_terminal_buy=False,
+    )
+
+    assert out["direction"].tolist() == ["", "buy", ""]
+    assert out["buy_signal"].tolist() == [False, True, False]
+
+
+def test_build_legacy_state_machine_signal_frame_uses_calendar_terminal_date() -> None:
+    frame = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-30", "2024-01-31"]),
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "buy_signal_raw": [True, True],
+            "sell_signal_raw": [False, False],
+            "score": [2.0, 1.0],
+        }
+    )
+
+    out = build_legacy_state_machine_signal_frame(
+        frame,
+        start_date="2024-01-30",
+        end_date="2024-02-01",
+        calendar_trade_dates=("2024-01-30", "2024-01-31"),
+        allow_terminal_buy=False,
+    )
+
+    assert out["direction"].tolist() == ["buy", ""]
 
 
 def test_convert_legacy_trade_frame_to_intents_rejects_invalid_direction() -> None:

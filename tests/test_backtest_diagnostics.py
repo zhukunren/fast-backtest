@@ -107,6 +107,53 @@ def test_build_backtest_diagnostic_report_computes_concentration_metrics():
     )
 
 
+def test_build_backtest_diagnostic_report_uses_portfolio_fills_when_trade_segments_absent():
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+            "sum_net_value": [1.0, 1.01, 1.02],
+        }
+    )
+    fills_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-03", "2024-01-04", "2024-01-04"]),
+            "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ"],
+            "side": ["buy", "sell", "buy"],
+            "qty": [100, 100, 200],
+            "price": [10.0, 11.0, 20.0],
+        }
+    )
+
+    report = build_backtest_diagnostic_report(
+        merged_df=merged_df,
+        artifacts=PortfolioArtifacts(
+            stage=PortfolioStageResult(
+                portfolio_fills_df=fills_df,
+                portfolio_daily_state_df=pd.DataFrame(
+                    {
+                        "trade_date": pd.to_datetime(["2024-01-02"]),
+                        "active_position_count": [1],
+                        "active_symbols": ["AAA.SZ"],
+                        "buying_power": [900.0],
+                    }
+                ),
+            ),
+        ),
+        start_time="20240102",
+        end_time="20240104",
+        multi_start_enabled=False,
+    )
+
+    assert report["trade_diagnostics"]["trade_count"] == 3.0
+    assert report["trade_diagnostics"]["fill_count"] == 3.0
+    assert report["trade_diagnostics"]["buy_fill_count"] == 2.0
+    assert report["trade_diagnostics"]["sell_fill_count"] == 1.0
+    assert report["trade_diagnostics"]["traded_stock_count"] == 2.0
+    assert report["portfolio_fills_head"][0]["stock_code"] == "AAA.SZ"
+    assert report["portfolio_daily_state_head"][0]["active_symbols"] == "AAA.SZ"
+    assert report["concentration"]["fill_stock_contributions"][0]["stock_code"] == "AAA.SZ"
+
+
 def test_build_backtest_diagnostic_report_summarizes_multi_start_robustness():
     signal_daily_summary_df, trade_segments_summary_df = _make_base_artifacts()
     merged_df = pd.DataFrame(

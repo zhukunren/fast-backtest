@@ -54,6 +54,24 @@
         ],
         "target_location": "projects/engine_v3/benchmarks/data/"
       },
+      "sample_snapshot": {
+        "status": "available_csv_sample_snapshot",
+        "manifest_path": "benchmarks/data/d2_ashare_growth_pool_mysql_logical_20240101_20251231/manifest.json",
+        "partition_path": "benchmarks/data/d2_ashare_growth_pool_mysql_logical_20240101_20251231/part-000.csv",
+        "snapshot_format": "csv",
+        "window": {
+          "start_time": "20240102",
+          "end_time": "20240131"
+        },
+        "row_count": 440,
+        "symbol_count": 20,
+        "sha256": "5031595e68af8bb0e8252c65f22b2e4dcb48c6755bb3f255d496d6350a7031bb",
+        "created_at": "2026-05-20T00:00:00Z",
+        "notes": [
+          "Small D2 CSV sample snapshot for Engine V3 data contract validation.",
+          "This is not the full columnar export and must not be used as performance proof."
+        ]
+      },
       "evidence_refs": [
         "output/tools/multi_strategy_custom_scan/run_meta/20260316_171939_203407_32724.json",
         "output/tools/multi_strategy_qualified_scan/run_meta/20260316_162630_476783_49588.json",
@@ -61,7 +79,8 @@
       ],
       "notes": [
         "This is the main market dataset family for W1/W2/W3/W4.",
-        "Phase 0a freezes the logical boundary only; immutable export plus hash is deferred to the next round."
+        "Phase 0a freezes the logical boundary only; immutable full export plus hash is deferred to a later round.",
+        "A small CSV sample snapshot is now available for V3 data contract validation, not performance proof."
       ]
     },
     {

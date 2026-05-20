@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Sequence
 
 from engine_v2.accounting.lot_matcher import consume_short_lots, open_short_lot
-from engine_v2.api.errors import InvalidEngineRequestError
+from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.cashflow import PendingCashBucket, add_pending_cash, pending_cash_total
 from engine_v2.domain.enums import ExecutionSide, OrderType, TimeInForce
 from engine_v2.domain.fills import Fill

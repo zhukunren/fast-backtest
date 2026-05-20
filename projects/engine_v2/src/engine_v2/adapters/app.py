@@ -1,15 +1,10 @@
-"""Default production entrypoint helpers for Engine V2."""
+"""Compatibility wrapper for the default production entrypoint.
+
+Canonical imports live under ``engine_v2.adapters.production.app``.
+"""
 from __future__ import annotations
 
-from engine_v2.adapters.production_runtime import (
-    ProductionRuntimeRequest,
-    ProductionRuntimeResult,
-    run_production_runtime,
-)
+from engine_v2.adapters.production.app import *  # noqa: F401,F403
+from engine_v2.adapters.production.app import __all__ as _APP_ALL
 
-
-def run_default_engine_entrypoint(request: ProductionRuntimeRequest) -> ProductionRuntimeResult:
-    return run_production_runtime(request)
-
-
-__all__ = ["run_default_engine_entrypoint"]
+__all__ = list(_APP_ALL)

@@ -6,7 +6,7 @@ from typing import Sequence
 
 import pandas as pd
 
-from engine_v2.api.errors import InvalidEngineRequestError
+from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.cashflow import PendingCashBucket
 from engine_v2.domain.enums import ExecutionSide, ExecutionTiming, OrderType, TimeInForce
 from engine_v2.domain.events import OrderEvent
@@ -62,14 +62,18 @@ class LongOnlyNextOpenExecutionPolicy(
     LongOnlyOrderbookLiquidityMixin,
     LongOnlyOrderControlMixin,
 ):
-    """Fill BUY/SELL orders on the next available bar open."""
+    """Fill BUY/SELL orders using side-specific daily timing rules."""
 
     commission_rate: float = 0.0
     stamp_duty_rate: float = 0.0
     slippage_bps: float = 0.0
     lot_size: int = 1
+    buy_timing: str = "next_open"
+    sell_timing: str = "next_open"
+    volume_limit_enabled: bool = True
     max_volume_fraction: float = 1.0
     open_col: str = "open"
+    signal_close_price_col: str = "close"
     buy_price_col: str | None = "ask_price"
     sell_price_col: str | None = "bid_price"
     buy_volume_col: str | None = "ask_volume"
@@ -90,8 +94,20 @@ class LongOnlyNextOpenExecutionPolicy(
     def __post_init__(self) -> None:
         if self.lot_size <= 0:
             raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy.lot_size must be positive.")
+        self.buy_timing = _normalize_side_execution_timing(
+            self.buy_timing,
+            field_name="LongOnlyNextOpenExecutionPolicy.buy_timing",
+            allowed=("next_open",),
+        )
+        self.sell_timing = _normalize_side_execution_timing(
+            self.sell_timing,
+            field_name="LongOnlyNextOpenExecutionPolicy.sell_timing",
+            allowed=("next_open", "signal_close"),
+        )
         if self.max_volume_fraction <= 0:
             raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy.max_volume_fraction must be positive.")
+        if not str(self.signal_close_price_col).strip():
+            raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy.signal_close_price_col must be non-empty.")
         if self.buy_price_col is not None and not self.buy_price_col.strip():
             raise InvalidEngineRequestError(
                 "LongOnlyNextOpenExecutionPolicy.buy_price_col must be non-empty when provided."
@@ -437,6 +453,7 @@ class LongOnlyNextOpenExecutionPolicy(
             all_candidate_bars = self._lookup_candidate_bars(
                 symbol=order.symbol,
                 trade_date=order.trade_date,
+                side=order.side,
                 market_data=market_data,
             )
             if not all_candidate_bars:
@@ -503,7 +520,14 @@ class LongOnlyNextOpenExecutionPolicy(
         return tuple(sorted(resolved, key=self._attempt_sort_key))
 
 
-    def _lookup_candidate_bars(self, *, symbol: str, trade_date: str, market_data) -> tuple[dict[str, object], ...]:
+    def _lookup_candidate_bars(
+        self,
+        *,
+        symbol: str,
+        trade_date: str,
+        side: ExecutionSide,
+        market_data,
+    ) -> tuple[dict[str, object], ...]:
         frame = market_data.prices.frames.get(symbol)
         if not isinstance(frame, pd.DataFrame):
             raise InvalidEngineRequestError(f"Missing price frame for symbol={symbol!r}.")
@@ -514,16 +538,42 @@ class LongOnlyNextOpenExecutionPolicy(
         normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
         normalized = normalized.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
 
-        later = normalized.loc[normalized["trade_date"] > pd.Timestamp(trade_date)]
-        if later.empty:
+        signal_date = pd.Timestamp(trade_date)
+        timing = self._timing_for_side(side=side)
+        if timing == "next_open":
+            candidate_rows = normalized.loc[normalized["trade_date"] > signal_date]
+        elif timing == "signal_close":
+            candidate_rows = normalized.loc[normalized["trade_date"] >= signal_date]
+        else:
+            raise InvalidEngineRequestError(f"Unsupported execution timing {timing!r}.")
+        if candidate_rows.empty:
             return ()
 
         rows: list[dict[str, object]] = []
-        for _, row in later.iterrows():
+        for _, row in candidate_rows.iterrows():
             payload = row.to_dict()
             payload["trade_date"] = pd.Timestamp(payload["trade_date"]).strftime("%Y-%m-%d")
             rows.append(payload)
         return tuple(rows)
+
+    def _timing_for_side(self, *, side: ExecutionSide) -> str:
+        if side in {ExecutionSide.BUY, ExecutionSide.BUY_TO_COVER, ExecutionSide.SHORT_SELL}:
+            return self.buy_timing
+        return self.sell_timing
+
+    def _depth_bases_for_side(self, *, side: ExecutionSide) -> tuple[str | None, str | None, str]:
+        price_base, volume_base, pool_side = LongOnlyOrderbookLiquidityMixin._depth_bases_for_side(
+            self,
+            side=side,
+        )
+        if self._timing_for_side(side=side) == "signal_close":
+            return self.signal_close_price_col, volume_base, pool_side
+        return price_base, volume_base, pool_side
+
+    def _has_multi_level_depth(self, *, side: ExecutionSide, bar: dict[str, object]) -> bool:
+        if self._timing_for_side(side=side) == "signal_close":
+            return False
+        return LongOnlyOrderbookLiquidityMixin._has_multi_level_depth(self, side=side, bar=bar)
 
 
     def _build_attempt_order(self, *, order: Order, quantity: float) -> Order:
@@ -549,6 +599,7 @@ class LongOnlyNextOpenExecutionPolicy(
         metadata: dict[str, object] = {
             "order_type": order.order_type.value,
             "time_in_force": order.tif.value,
+            "order_execution_timing": self._timing_for_side(side=order.side),
             "order_requested_quantity": float(order.quantity),
             "attempt_requested_quantity": float(attempt_quantity),
             "queue_sequence": queue_sequence,
@@ -747,3 +798,18 @@ def _resolve_calendar_trade_dates(*, market_data) -> tuple[str, ...]:
     dates = pd.to_datetime(list(market_data.calendar.trade_dates), errors="raise")
     ordered = sorted(pd.Timestamp(value).strftime("%Y-%m-%d") for value in dates)
     return tuple(ordered)
+
+
+def _normalize_side_execution_timing(
+    value: object,
+    *,
+    field_name: str,
+    allowed: tuple[str, ...],
+) -> str:
+    normalized = str(value or "").strip().lower()
+    if normalized == "close":
+        normalized = "signal_close"
+    if normalized not in allowed:
+        allowed_text = ", ".join(allowed)
+        raise InvalidEngineRequestError(f"{field_name} must be one of: {allowed_text}.")
+    return normalized

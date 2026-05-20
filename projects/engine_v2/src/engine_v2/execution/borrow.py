@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any, Iterable, Mapping, Sequence
 
-from engine_v2.api.errors import InvalidEngineRequestError
+from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.cashflow import PendingCashBucket
 from engine_v2.domain.enums import PositionSide
 from engine_v2.domain.positions import PositionLot

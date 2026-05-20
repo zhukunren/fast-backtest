@@ -67,11 +67,12 @@
 - `src/engine_v2/data/price_panel.py`
 - `src/engine_v2/data/calendar.py`
 - `src/engine_v2/data/corporate_actions.py`
-- `src/engine_v2/adapters/mysql.py`
-- `src/engine_v2/adapters/production_request_builder.py`
-- `src/engine_v2/adapters/app.py`
-- `src/engine_v2/adapters/web.py`
-- `src/engine_v2/adapters/ai.py`
+- `src/engine_v2/adapters/production/io.py`
+- `src/engine_v2/adapters/production/request_builder.py`
+- `src/engine_v2/adapters/production/runtime.py`
+- `src/engine_v2/adapters/production/app.py`
+- `src/engine_v2/adapters/production/web.py`
+- `src/engine_v2/adapters/production/ai.py`
 - 新增 production runtime / broker / observability / approval 相关模块
 - `src/engine_v2/adapters/__init__.py`
 - `src/engine_v2/__init__.py`
@@ -135,10 +136,11 @@
 
 - `src/engine_v2/data/providers.py`：新增 production market data snapshot builder
 - `src/engine_v2/data/calendar.py`：新增 production calendar / corporate action normalization
-- `src/engine_v2/adapters/mysql.py`：新增 production IO bundle loader
-- `src/engine_v2/adapters/production_runtime.py`：新增 broker rule profile、approval、production runtime、observability 主链
-- `src/engine_v2/adapters/app.py` / `src/engine_v2/adapters/web.py` / `src/engine_v2/adapters/ai.py`：新增 default / web / ai 三个 callable surface
-- `src/engine_v2/adapters/production_request_builder.py`：从只会阻断的 draft 改为可构建 `EngineRequest` draft
+- `src/engine_v2/adapters/production/io.py`：production IO bundle loader 的 canonical implementation
+- `src/engine_v2/adapters/production/runtime.py`：approval、production runtime、observability 主链
+- `src/engine_v2/adapters/production/app.py` / `src/engine_v2/adapters/production/web.py` / `src/engine_v2/adapters/production/ai.py`：default / web / ai 三个 callable surface
+- `src/engine_v2/adapters/production/request_builder.py`：从只会阻断的 draft 改为可构建 `EngineRequest` draft
+- `src/engine_v2/adapters/mysql.py` / `src/engine_v2/adapters/production_runtime.py` / `src/engine_v2/adapters/production_request_builder.py` / `src/engine_v2/adapters/app.py` / `src/engine_v2/adapters/web.py` / `src/engine_v2/adapters/ai.py`：保留为兼容 wrapper
 
 已执行验证：
 

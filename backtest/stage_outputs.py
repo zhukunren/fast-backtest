@@ -137,6 +137,9 @@ def write_portfolio_stage_outputs(*, cfg, stage_result: PortfolioStageResult | N
     if isinstance(stage_result.risk_control_events_df, pd.DataFrame) and not stage_result.risk_control_events_df.empty:
         _write_csv(stage_result.risk_control_events_df, net_value_dir / "risk_control_events.csv")
 
+    if isinstance(stage_result.portfolio_daily_state_df, pd.DataFrame):
+        _write_csv(stage_result.portfolio_daily_state_df, net_value_dir / "portfolio_daily_state.csv")
+
     if is_ledger_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy")):
         _write_csv(_merge_broker_orders_for_output(stage_result.portfolio_orders_df), net_value_dir / "portfolio_orders.csv")
         _write_csv(_merge_broker_fills_for_output(stage_result.portfolio_fills_df), net_value_dir / "portfolio_fills.csv")

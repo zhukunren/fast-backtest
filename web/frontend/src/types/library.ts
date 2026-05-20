@@ -57,10 +57,27 @@ export interface LibraryDetailResponse extends Record<string, unknown> {
 }
 
 export interface LibraryMetricsResponse extends Record<string, unknown> {
+  cum_return?: number | null
+  max_drawdown?: number | null
   ann_return?: number | null
   sharpe?: number | null
   calmar?: number | null
   max_dd_days?: number | null
+  max_dd_recovery_days?: number | null
+  max_drawdown_start_date?: string | null
+  max_drawdown_end_date?: string | null
+  max_dd_recovery_date?: string | null
+  win_rate?: number | null
+  total_trades?: number | null
+  avg_holding_days?: number | null
+  median_holding_days?: number | null
+  profit_loss_ratio?: number | null
+  profit_factor?: number | null
+  avg_trade_return?: number | null
+  monthly_trend?: Array<{
+    period?: string
+    return?: number | null
+  }>
 }
 
 export interface LibraryHealthItem {

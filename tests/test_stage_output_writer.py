@@ -74,6 +74,31 @@ def test_stage_output_writer_overwrites_stale_ledger_fill_outputs(tmp_path: Path
     assert (cfg.paths.net_value_unique_date / "portfolio_orders.csv").exists()
 
 
+@pytest.mark.parametrize("engine", ["legacy", "broker", "slot_broker"])
+def test_stage_output_writer_persists_portfolio_daily_state_csv(tmp_path: Path, engine: str) -> None:
+    cfg = _make_cfg(tmp_path, engine=engine)
+    daily_state_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "active_position_count": [1],
+            "active_symbols": ["AAA.SZ"],
+            "buying_power": [1000.0],
+        }
+    )
+    stage_result = PortfolioStageResult(
+        merged_df=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
+        portfolio_orders_df=pd.DataFrame(),
+        portfolio_fills_df=pd.DataFrame(),
+        portfolio_daily_state_df=daily_state_df,
+    )
+
+    write_portfolio_stage_outputs(cfg=cfg, stage_result=stage_result)
+
+    out_df = pd.read_csv(cfg.paths.net_value_unique_date / "portfolio_daily_state.csv")
+    assert out_df["active_position_count"].tolist() == [1]
+    assert out_df["active_symbols"].tolist() == ["AAA.SZ"]
+
+
 @pytest.mark.parametrize("engine", ["broker", "slot_broker"])
 def test_stage_output_writer_persists_risk_fills_into_portfolio_fills_csv(tmp_path: Path, engine: str) -> None:
     cfg = _make_cfg(tmp_path, engine=engine)

@@ -16,6 +16,7 @@ test = ["pytest>=8"]
 
 [project.scripts]
 engine-v2-shadow = "engine_v2.adapters.cli:main"
+engine-v2-rules = "engine_v2.rules.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

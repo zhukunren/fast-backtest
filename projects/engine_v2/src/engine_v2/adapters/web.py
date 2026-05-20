@@ -1,15 +1,10 @@
-"""Web-facing production runtime adapter for Engine V2."""
+"""Compatibility wrapper for the web production entrypoint.
+
+Canonical imports live under ``engine_v2.adapters.production.web``.
+"""
 from __future__ import annotations
 
-from engine_v2.adapters.production_runtime import (
-    ProductionRuntimeRequest,
-    ProductionRuntimeResult,
-    run_production_runtime,
-)
+from engine_v2.adapters.production.web import *  # noqa: F401,F403
+from engine_v2.adapters.production.web import __all__ as _WEB_ALL
 
-
-def run_web_runtime(request: ProductionRuntimeRequest) -> ProductionRuntimeResult:
-    return run_production_runtime(request)
-
-
-__all__ = ["run_web_runtime"]
+__all__ = list(_WEB_ALL)

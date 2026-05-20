@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import is_dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -13,21 +13,22 @@ from backtest.diagnostics import (
     build_backtest_multi_start_summary,
     build_backtest_single_run_report,
 )
-from backtest.portfolio_runner import run_portfolio_backtest_result
+from backtest.results import PortfolioRunResult
 from config import AppConfig
-from core.runtime_reset import reset_runtime_state
 
 from ..runtime import RuntimeContext
+from ..session_metadata import read_session_meta_reason
+
+SessionRunner = Callable[[AppConfig, Mapping[str, Any]], Any]
 
 
 def build_multi_start_rerun_cfg(cfg: AppConfig, *, root_dir: Path) -> AppConfig:
-    if not is_dataclass(cfg) or not is_dataclass(getattr(cfg, "run", None)) or not is_dataclass(
-        getattr(cfg, "paths", None)
-    ):
+    if not is_dataclass(cfg):
         return cfg
-    return replace(
-        cfg,
-        run=replace(
+
+    updates: dict[str, Any] = {}
+    if is_dataclass(getattr(cfg, "run", None)):
+        updates["run"] = replace(
             cfg.run,
             clear_outputs=False,
             plot_net_value=False,
@@ -36,8 +37,9 @@ def build_multi_start_rerun_cfg(cfg: AppConfig, *, root_dir: Path) -> AppConfig:
             build_topn_trade_segments_report=False,
             profile_timing=False,
             quiet=True,
-        ),
-        paths=replace(
+        )
+    if is_dataclass(getattr(cfg, "paths", None)):
+        updates["paths"] = replace(
             cfg.paths,
             data_root=root_dir,
             signal_data=root_dir / "signal_data",
@@ -46,8 +48,16 @@ def build_multi_start_rerun_cfg(cfg: AppConfig, *, root_dir: Path) -> AppConfig:
             return_date=root_dir / "return_date",
             return_date_with_returns=root_dir / "return_date_with_returns",
             net_value_unique_date=root_dir / "net_value_unique_date",
-        ),
-    )
+        )
+    if is_dataclass(getattr(cfg, "diagnostics", None)):
+        updates["diagnostics"] = replace(
+            cfg.diagnostics,
+            enabled=False,
+            multi_start_enabled=False,
+        )
+    if not updates:
+        return cfg
+    return replace(cfg, **updates)
 
 
 def resolve_multi_start_report_kwargs(
@@ -65,27 +75,47 @@ def resolve_multi_start_report_kwargs(
     }
 
 
+def _default_session_runner(cfg: AppConfig, overrides: Mapping[str, Any]):
+    from app.backtest_session_service import run_backtest_session_with_overrides
+
+    return run_backtest_session_with_overrides(
+        cfg,
+        overrides,
+        raw_print=lambda *args, **kwargs: None,
+        print_summary=False,
+    )
+
+
+def _window_session_overrides(cfg: AppConfig, *, start_time: str, end_time: str) -> dict[str, Any]:
+    overrides: dict[str, Any] = {
+        "backtest.start_time": start_time,
+        "backtest.end_time": end_time,
+    }
+    if is_dataclass(getattr(cfg, "diagnostics", None)):
+        overrides["diagnostics.enabled"] = False
+        overrides["diagnostics.multi_start_enabled"] = False
+    return overrides
+
+
 def run_multi_start_window_metrics(
     *,
-    strategy,
     cfg: AppConfig,
-    spec,
-    execution_policy,
-    risk_cfg,
     start_time: str,
     end_time: str,
+    session_runner: SessionRunner | None = None,
 ) -> dict[str, float]:
-    reset_runtime_state(strategy=strategy, clear_strategy_cache=False)
-    result = run_portfolio_backtest_result(
-        start_time,
-        end_time,
-        trade_func=strategy.trade_function,
+    runner = session_runner or _default_session_runner
+    outcome = runner(
         cfg=cfg,
-        spec=spec,
-        execution_policy=execution_policy,
-        risk_cfg=risk_cfg,
-        strategy=strategy,
+        overrides=_window_session_overrides(cfg, start_time=start_time, end_time=end_time),
     )
+    result = getattr(outcome, "result", None)
+    if result is None:
+        ctx = getattr(outcome, "ctx", None)
+        reason = read_session_meta_reason(getattr(ctx, "meta", None), default="backtest_session_failed")
+        raise RuntimeError(f"多起始点窗口回测失败: {reason}")
+    if not isinstance(result, PortfolioRunResult):
+        raise RuntimeError(f"多起始点窗口回测结果类型无效: {type(result).__name__}")
     merged_df = result.net_value_df_or_none()
     if merged_df is None:
         raise RuntimeError("多起始点窗口回测结果为空")
@@ -103,10 +133,6 @@ def maybe_attach_multi_start_summary(
     *,
     merged_df: pd.DataFrame,
     ctx: RuntimeContext,
-    strategy,
-    spec,
-    execution_policy,
-    risk_cfg,
     window_metrics_runner: Callable[..., dict[str, float]],
 ) -> dict[str, Any]:
     diagnostics_cfg = getattr(ctx.cfg, "diagnostics", None)
@@ -118,11 +144,7 @@ def maybe_attach_multi_start_summary(
 
         def _runner(window_start: str, window_end: str) -> dict[str, float]:
             return window_metrics_runner(
-                strategy=strategy,
                 cfg=diag_cfg,
-                spec=spec,
-                execution_policy=execution_policy,
-                risk_cfg=risk_cfg,
                 start_time=window_start,
                 end_time=window_end,
             )
@@ -151,20 +173,12 @@ class MultiStartRerunDiagnosticsService:
     def run_window_metrics(
         self,
         *,
-        strategy,
         cfg: AppConfig,
-        spec,
-        execution_policy,
-        risk_cfg,
         start_time: str,
         end_time: str,
     ) -> dict[str, float]:
         return run_multi_start_window_metrics(
-            strategy=strategy,
             cfg=cfg,
-            spec=spec,
-            execution_policy=execution_policy,
-            risk_cfg=risk_cfg,
             start_time=start_time,
             end_time=end_time,
         )
@@ -175,19 +189,11 @@ class MultiStartRerunDiagnosticsService:
         *,
         merged_df: pd.DataFrame,
         ctx: RuntimeContext,
-        strategy,
-        spec,
-        execution_policy,
-        risk_cfg,
     ) -> dict[str, Any]:
         return maybe_attach_multi_start_summary(
             report,
             merged_df=merged_df,
             ctx=ctx,
-            strategy=strategy,
-            spec=spec,
-            execution_policy=execution_policy,
-            risk_cfg=risk_cfg,
             window_metrics_runner=self.run_window_metrics,
         )
 

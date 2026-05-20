@@ -150,11 +150,15 @@ def _apply_trade_func_and_state_machine(
     aggregate_t1_stats: bool = True,
 ) -> tuple[pd.DataFrame | None, float, float, dict, str | None]:
     t1_stats = {"shift": 0, "shift_fail": 0}
-    try:
-        from core.trade_state_machine import get_t1_stats, reset_t1_stats
-    except Exception:
-        reset_t1_stats = None
-        get_t1_stats = None
+    collect_t1_stats = bool(aggregate_t1_stats)
+    reset_t1_stats = None
+    get_t1_stats = None
+    if collect_t1_stats:
+        try:
+            from core.trade_state_machine import get_t1_stats, reset_t1_stats
+        except Exception:
+            reset_t1_stats = None
+            get_t1_stats = None
 
     if reset_t1_stats is not None:
         reset_t1_stats()
@@ -216,7 +220,7 @@ def _apply_trade_func_and_state_machine(
         print_on_shift=False,
         shift_t1_sell=resolved_shift_t1_sell,
         allow_terminal_buy=resolved_allow_terminal_buy,
-        aggregate_t1_stats=bool(aggregate_t1_stats),
+        aggregate_t1_stats=collect_t1_stats,
         cfg=cfg,
     )
     t_state_machine_sec = time.perf_counter() - t_state_start

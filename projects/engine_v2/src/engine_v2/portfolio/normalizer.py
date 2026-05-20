@@ -4,14 +4,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Sequence
 
-from engine_v2.api.errors import InvalidEngineRequestError
+from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.enums import IntentSide
 from engine_v2.domain.intents import IntentLike, SignalIntent
 
 
 @dataclass(frozen=True, slots=True)
 class IntentNormalizer:
-    """Normalize and validate the minimal long-only SignalIntent stream."""
+    """Normalize and validate a constrained SignalIntent stream."""
+
+    allowed_sides: frozenset[IntentSide] = frozenset((IntentSide.LONG, IntentSide.EXIT_LONG))
 
     def normalize(self, intents: Sequence[IntentLike]) -> tuple[SignalIntent, ...]:
         normalized: list[SignalIntent] = []
@@ -20,9 +22,9 @@ class IntentNormalizer:
                 raise InvalidEngineRequestError(
                     "Phase 4 portfolio policy only supports SignalIntent inputs."
                 )
-            if intent.side not in {IntentSide.LONG, IntentSide.EXIT_LONG}:
+            if intent.side not in self.allowed_sides:
                 raise InvalidEngineRequestError(
-                    "Phase 4 portfolio policy only supports long/exit_long intents."
+                    "Portfolio policy received an unsupported SignalIntent side."
                 )
             normalized.append(intent)
 

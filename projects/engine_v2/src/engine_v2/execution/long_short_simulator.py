@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Sequence
 
 from engine_v2.accounting.valuation import ClosePriceValuation
-from engine_v2.api.errors import InvalidEngineRequestError
+from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.cashflow import PendingCashBucket
 from engine_v2.domain.enums import ExecutionSide, ExecutionTiming, OrderType
 from engine_v2.domain.fills import Fill

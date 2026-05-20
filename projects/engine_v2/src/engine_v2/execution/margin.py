@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from engine_v2.api.errors import InvalidEngineRequestError
+from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.cashflow import PendingCashBucket, pending_cash_total, spend_cash
 
 

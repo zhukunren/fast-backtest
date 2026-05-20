@@ -26,6 +26,7 @@ from config.sections import (
     build_trade_constraints,
     build_tushare,
 )
+from config.config_cache import TRACKED_CONFIG_ENV_KEYS
 
 
 pytestmark = pytest.mark.unit
@@ -76,6 +77,48 @@ def test_build_run_prefers_env_override_and_normalizes_alias(monkeypatch) -> Non
     monkeypatch.setenv("RUN_MODE", "signal")
     run_cfg = build_run(_parser({"run": {"run_mode": "curve"}}))
     assert run_cfg.run_mode == "single"
+
+
+def test_build_run_defaults_to_v2_engine() -> None:
+    run_cfg = build_run(_parser({"run": {}}))
+
+    assert run_cfg.engine == "v2"
+    assert run_cfg.v2_runner_mode == "interleaved"
+
+
+def test_build_run_supports_v2_engine_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("RUN_ENGINE", "v2")
+
+    run_cfg = build_run(_parser({"run": {"engine": "v1"}}))
+
+    assert run_cfg.engine == "v2"
+
+
+def test_build_run_supports_v1_engine_env_rollback(monkeypatch) -> None:
+    monkeypatch.setenv("RUN_ENGINE", "v1")
+
+    run_cfg = build_run(_parser({"run": {"engine": "v2"}}))
+
+    assert run_cfg.engine == "v1"
+
+
+def test_run_engine_env_is_tracked_for_config_cache_invalidation() -> None:
+    assert "RUN_ENGINE" in TRACKED_CONFIG_ENV_KEYS
+    assert "RUN_V2_RUNNER_MODE" in TRACKED_CONFIG_ENV_KEYS
+
+
+def test_build_run_supports_v2_runner_mode_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("RUN_V2_RUNNER_MODE", "BATCH")
+
+    run_cfg = build_run(_parser({"run": {"v2_runner_mode": "interleaved"}}))
+
+    assert run_cfg.v2_runner_mode == "batch"
+
+
+def test_build_run_falls_back_to_v2_for_unknown_engine() -> None:
+    run_cfg = build_run(_parser({"run": {"engine": "unknown"}}))
+
+    assert run_cfg.engine == "v2"
 
 
 def test_build_run_keeps_pydantic_validation_disabled_by_default() -> None:

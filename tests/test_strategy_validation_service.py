@@ -5,17 +5,21 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backtest.results import PortfolioRunResult
 from app.strategy_validation.models import StrategyValidationCase, StrategyValidationProtocol
 from app.strategy_validation.runner import run_validation_case
 from app.strategy_validation.gates import build_verdict, evaluate_gates
 from app.strategy_validation.protocol import load_protocol
 from app.strategy_validation_service import StrategyValidationService
+from config import apply_config_overrides, get_config
+from tests_support.v2_runtime_smoke import load_offline_runtime_cfg, offline_runtime_env
 
 
 pytestmark = pytest.mark.integration
@@ -214,3 +218,146 @@ def test_run_validation_case_reads_failed_reason_from_session_meta(monkeypatch, 
 
     assert result["status"] == "failed"
     assert result["error"] == "config_validation: missing strategy.module"
+
+
+def test_run_validation_case_v2_opt_in_reaches_shared_session_selector(tmp_path: Path) -> None:
+    protocol = StrategyValidationProtocol(
+        version="v1",
+        description="",
+        promotion_target="strategies.validated",
+        defaults={"overrides": {"run.fast_pipeline": True}},
+        cases=(),
+        gates=(),
+    )
+    case = StrategyValidationCase(
+        name="base_case",
+        description="base",
+        start_time="20240101",
+        end_time="20240131",
+        gate_required=True,
+        overrides={"diagnostics.enabled": False},
+    )
+    cfg = apply_config_overrides(
+        get_config(reload=True),
+        {
+            "run.engine": "v2",
+            "diagnostics.enabled": "1",
+            "diagnostics.multi_start_enabled": "1",
+        },
+    )
+    run_result = PortfolioRunResult.from_data(
+        mode="curve",
+        data=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "sum_net_value": [1.0, 1.1],
+            }
+        ),
+    )
+    captured: dict[str, object] = {}
+
+    def _session(session_cfg, **kwargs):
+        captured["engine"] = session_cfg.run.engine
+        captured["strategy_module"] = session_cfg.strategy.module
+        captured["start_time"] = session_cfg.backtest.start_time
+        captured["end_time"] = session_cfg.backtest.end_time
+        captured["diagnostics_enabled"] = session_cfg.diagnostics.enabled
+        captured["print_summary"] = kwargs["print_summary"]
+        return SimpleNamespace(
+            result=run_result,
+            ctx=SimpleNamespace(
+                run_id="validation_v2",
+                run_meta_dir=tmp_path / "run_meta",
+                diagnostic_path=None,
+                diagnostic_report={},
+                meta={"extra": {"status": "completed"}},
+                tag_log_path=tmp_path / "validation.log",
+            ),
+        )
+
+    result = run_validation_case(
+        session=_session,
+        base_cfg=cfg,
+        module="strategies.demo",
+        protocol=protocol,
+        case=case,
+        root_dir=tmp_path,
+    )
+
+    assert result["status"] == "completed"
+    assert captured["engine"] == "v2"
+    assert captured["strategy_module"] == "strategies.demo"
+    assert captured["start_time"] == "20240101"
+    assert captured["end_time"] == "20240131"
+    assert captured["diagnostics_enabled"] is False
+    assert captured["print_summary"] is False
+
+
+def test_strategy_validation_service_v2_runtime_smoke_uses_offline_fixture(tmp_path: Path) -> None:
+    protocol = StrategyValidationProtocol(
+        version="v1",
+        description="runtime smoke",
+        promotion_target="strategies.validated",
+        defaults={"overrides": {}},
+        cases=(
+            StrategyValidationCase(
+                name="offline_v2",
+                description="offline fixture v2 runtime smoke",
+                start_time="20250102",
+                end_time="20250331",
+                gate_required=True,
+                overrides={},
+            ),
+        ),
+        gates=(),
+    )
+
+    with offline_runtime_env(tmp_path, engine="v2"):
+        cfg = load_offline_runtime_cfg(tmp_path, engine="v2")
+        report = StrategyValidationService().run(
+            base_cfg=cfg,
+            module="strategies.builtin.offline_smoke",
+            protocol=protocol,
+            output_root=tmp_path / "validation_out",
+        )
+
+    assert report["summary"]["passed"] is True
+    assert report["cases"][0]["status"] == "completed"
+    assert report["cases"][0]["meta"]["config"]["run"]["engine"] == "v2"
+    assert report["cases"][0]["meta"]["config"]["run"]["v2_runner_mode"] == "interleaved"
+    assert report["cases"][0]["result"]["final_net_value"] is not None
+
+
+def test_strategy_validation_service_v2_interleaved_runtime_smoke_uses_offline_fixture(tmp_path: Path) -> None:
+    protocol = StrategyValidationProtocol(
+        version="v1",
+        description="runtime smoke",
+        promotion_target="strategies.validated",
+        defaults={"overrides": {}},
+        cases=(
+            StrategyValidationCase(
+                name="offline_v2_interleaved",
+                description="offline fixture v2 interleaved runtime smoke",
+                start_time="20250102",
+                end_time="20250331",
+                gate_required=True,
+                overrides={},
+            ),
+        ),
+        gates=(),
+    )
+
+    with offline_runtime_env(tmp_path, engine="v2", v2_runner_mode="interleaved"):
+        cfg = load_offline_runtime_cfg(tmp_path, engine="v2", v2_runner_mode="interleaved")
+        report = StrategyValidationService().run(
+            base_cfg=cfg,
+            module="strategies.builtin.offline_smoke",
+            protocol=protocol,
+            output_root=tmp_path / "validation_out",
+        )
+
+    assert report["summary"]["passed"] is True
+    assert report["cases"][0]["status"] == "completed"
+    assert report["cases"][0]["meta"]["config"]["run"]["engine"] == "v2"
+    assert report["cases"][0]["meta"]["config"]["run"]["v2_runner_mode"] == "interleaved"
+    assert report["cases"][0]["result"]["final_net_value"] is not None

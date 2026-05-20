@@ -10,6 +10,7 @@ from engine_v2.data.bundle import MarketDataBundle
 from engine_v2.domain.enums import ExecutionTiming, Frequency
 from engine_v2.domain.events import OrderEvent
 from engine_v2.domain.fills import Fill
+from engine_v2.domain.intents import IntentLike
 from engine_v2.domain.orders import Order
 from engine_v2.domain.positions import PositionLot
 from engine_v2.domain.rejections import OrderRejection
@@ -130,6 +131,7 @@ class EngineRequest:
 class RunResult:
     run_id: str
     request: EngineRequest
+    intents: tuple[IntentLike, ...] = ()
     orders: tuple[Order, ...] = ()
     fills: tuple[Fill, ...] = ()
     events: tuple[OrderEvent, ...] = ()
@@ -156,4 +158,12 @@ class RunResult:
         return cls(run_id=run_id, request=request, diagnostics=payload)
 
     def has_activity(self) -> bool:
-        return bool(self.orders or self.fills or self.events or self.ledger or self.positions_end or self.rejections)
+        return bool(
+            self.intents
+            or self.orders
+            or self.fills
+            or self.events
+            or self.ledger
+            or self.positions_end
+            or self.rejections
+        )

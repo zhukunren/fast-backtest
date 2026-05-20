@@ -12,7 +12,7 @@ from typing import Any, Mapping, Sequence
 import pandas as pd
 
 from engine_v2 import EngineRequest, run_backtest_v2
-from engine_v2.adapters.gate_assessment import build_shadow_gate_assessment
+from engine_v2.adapters.gates.assessment import build_shadow_gate_assessment
 from engine_v2.adapters.shadow_case_registry import (
     _build_shadow_intents,
     _build_shadow_market_data,

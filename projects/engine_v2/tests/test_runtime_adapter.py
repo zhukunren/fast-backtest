@@ -88,7 +88,7 @@ PRODUCTION_IO_GRANT_EVIDENCE_SUBMISSION_ARTIFACT_MANIFEST_SUBMISSION_EVIDENCE_NE
         "engine_v2.adapters.production_boundary_contracts",
         "engine_v2.adapters.production_io_evidence",
         "engine_v2.adapters.production_io_contracts",
-        "engine_v2.adapters.production_request_builder",
+        "engine_v2.adapters.production.request_builder",
         "engine_v2.adapters.production_runtime_contracts",
         "engine_v2.adapters.production_contracts",
         "engine_v2.adapters.runtime",
@@ -325,7 +325,7 @@ def test_production_runtime_surface_contract_freezes_rollout_closed_descriptor()
     assert contract.consumer_ownership_contract == "production_runtime_consumer_ownership_contract"
     assert contract.request_builder_draft_contract == "production_request_builder_draft_contract"
     assert contract.request_builder_draft_entrypoint == (
-        "engine_v2.adapters.production_request_builder.build_production_request_draft"
+        "engine_v2.adapters.production.request_builder.build_production_request_draft"
     )
     assert contract.request_builder_draft_status == "blocked_until_production_io_approval"
     assert contract.frozen_child_contracts == (
@@ -449,7 +449,7 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         == "production_request_builder_draft_contract"
     )
     assert contract.production_request_builder_draft_entrypoint == (
-        "engine_v2.adapters.production_request_builder.build_production_request_draft"
+        "engine_v2.adapters.production.request_builder.build_production_request_draft"
     )
     assert contract.production_request_builder_draft_status == (
         "blocked_until_production_io_approval"
@@ -584,7 +584,7 @@ def test_production_runtime_implementation_boundary_contract_freezes_non_callabl
         "production_request_builder_draft_contract"
     )
     assert manifest["production_request_builder_draft_entrypoint"] == (
-        "engine_v2.adapters.production_request_builder.build_production_request_draft"
+        "engine_v2.adapters.production.request_builder.build_production_request_draft"
     )
     assert manifest["production_request_builder_draft_status"] == (
         "blocked_until_production_io_approval"

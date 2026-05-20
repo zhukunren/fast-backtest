@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from engine_v2.adapters.gate_production_evidence import (
+from engine_v2.adapters.gates.production_evidence import (
     build_adapter_boundary_production_evidence,
     build_adapter_boundary_required_next_surface_evidence,
     build_production_gate_contracts,
@@ -229,7 +229,7 @@ def test_adapter_boundary_production_evidence_exposes_submission_artifact_manife
         "production_request_builder_draft_contract"
     )
     assert runtime_evidence["production_request_builder_draft_entrypoint"] == (
-        "engine_v2.adapters.production_request_builder.build_production_request_draft"
+        "engine_v2.adapters.production.request_builder.build_production_request_draft"
     )
     assert runtime_evidence["production_request_builder_draft_status"] == (
         "blocked_until_production_io_approval"
@@ -322,7 +322,7 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
         "production_request_builder_draft_contract"
     )
     assert evidence["production_request_builder_draft_entrypoint"] == (
-        "engine_v2.adapters.production_request_builder.build_production_request_draft"
+        "engine_v2.adapters.production.request_builder.build_production_request_draft"
     )
     assert evidence["production_request_builder_draft_status"] == (
         "blocked_until_production_io_approval"
@@ -338,8 +338,9 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
         evidence["production_runtime_frozen_child_contracts"]
     )
     assert evidence["production_execution_approval_grant_discussion_next_required_decision"] == NEXT_DECISION
-    assert evidence["rollout_implementation"] == {
-        "ai_entrypoint": "engine_v2.adapters.ai.run_ai_runtime",
+    rollout_implementation = evidence["rollout_implementation"]
+    expected_rollout_fields = {
+        "ai_entrypoint": "engine_v2.adapters.production.ai.run_ai_runtime",
         "approval_model": "ProductionRuntimeApproval",
         "broker_rule_profile_status": "implemented_in_repo_local_runtime",
         "calendar_corporate_action_status": "implemented_in_repo_local_runtime",
@@ -349,19 +350,38 @@ def test_production_runtime_surfaces_closed_evidence_reports_submission_manifest
             "web_surface",
             "ai_surface",
         ],
-        "default_entrypoint": "engine_v2.adapters.app.run_default_engine_entrypoint",
+        "default_entrypoint": "engine_v2.adapters.production.app.run_default_engine_entrypoint",
         "default_entrypoint_status": "callable_with_cutover_approval",
         "io_bundle_object": "ProductionIOBundle",
         "observability_status": "implemented_in_repo_local_runtime",
         "production_io_status": "implemented_in_repo_local_runtime",
         "production_runtime_status": "callable_with_explicit_approval",
         "remaining_blockers": [],
+        "rules_entry_status": "compiled_rule_runtime_bundle_supported",
         "rollout_gate": "ready",
-        "runtime_entrypoint": "engine_v2.adapters.production_runtime.run_production_runtime",
+        "runtime_entrypoint": "engine_v2.adapters.production.runtime.run_production_runtime",
         "runtime_request_object": "ProductionRuntimeRequest",
         "runtime_result_object": "ProductionRuntimeResult",
-        "web_entrypoint": "engine_v2.adapters.web.run_web_runtime",
+        "web_entrypoint": "engine_v2.adapters.production.web.run_web_runtime",
     }
+    for key, value in expected_rollout_fields.items():
+        assert rollout_implementation[key] == value
+    assert rollout_implementation["main_project_consumer_cutover_status"] == (
+        "root_default_entrypoint_cutover_applied"
+    )
+    assert rollout_implementation["main_project_consumer_cutover_entrypoint"] == (
+        "engine_v2.adapters.production.consumer_cutover.describe_main_project_consumer_cutover"
+    )
+    cutover = rollout_implementation["main_project_consumer_cutover"]
+    assert cutover["first_patch_boundary"] == "session_engine_selector"
+    assert cutover["first_patch_policy"] == "v1_default_v2_opt_in_mapper_landed"
+    assert cutover["ordered_steps"][0]["consumer_surface"] == "main_project_session_engine_selector"
+    assert cutover["ordered_steps"][-1]["consumer_surface"] == "root_default_entrypoint_cutover"
+    assert cutover["default_entrypoint_cutover_approval_evidence"]["status"] == "submitted"
+    assert (
+        cutover["default_entrypoint_cutover_approval_evidence"]["default_switch_applied"]
+        is True
+    )
     assert (
         "production_io_implementation_execution_approval_grant_evidence_submission_artifact_manifest_submission_evidence_submission_receipt_not_recorded"
         in evidence["remaining_blockers"]

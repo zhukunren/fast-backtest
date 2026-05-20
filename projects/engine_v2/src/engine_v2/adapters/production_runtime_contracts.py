@@ -146,7 +146,7 @@ PRODUCTION_RUNTIME_CONSUMER_OWNERSHIP_MATURITY = (
 )
 PRODUCTION_REQUEST_BUILDER_DRAFT_CONTRACT = "production_request_builder_draft_contract"
 PRODUCTION_REQUEST_BUILDER_DRAFT_ENTRYPOINT = (
-    "engine_v2.adapters.production_request_builder.build_production_request_draft"
+    "engine_v2.adapters.production.request_builder.build_production_request_draft"
 )
 PRODUCTION_RUNTIME_FROZEN_CHILD_CONTRACTS = (
     PRODUCTION_RUNTIME_IMPLEMENTATION_BOUNDARY_CONTRACT,

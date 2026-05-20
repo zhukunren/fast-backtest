@@ -36,6 +36,8 @@ class BacktestConfig:
 
 @dataclass(frozen=True)
 class RunConfig:
+    engine: str
+    v2_runner_mode: str
     run_mode: str
     clear_outputs: bool
     clear_all_tables: bool

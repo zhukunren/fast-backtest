@@ -6,7 +6,7 @@ from typing import Any, Callable, Protocol, TYPE_CHECKING
 
 import pandas as pd
 
-from engine_v2.api.errors import InvalidEngineRequestError
+from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.enums import IntentSide
 from engine_v2.domain.intents import SignalIntent
 
@@ -45,6 +45,11 @@ class LegacySignalAdapterColumns:
     direction: str = "direction"
     score: str = "score"
     strength: str | None = "strength"
+    buy_raw: str = "buy_signal_raw"
+    sell_raw: str = "sell_signal_raw"
+    buy: str = "buy_signal"
+    sell: str = "sell_signal"
+    time_ok: str | None = "time_ok"
 
 
 def resolve_legacy_trade_function(strategy_like: LegacyStrategyLike | LegacyTradeFunction) -> LegacyTradeFunction:
@@ -167,6 +172,9 @@ class LegacySignalAdapter:
     frame_provider: LegacyFrameProvider = default_legacy_frame_provider
     columns: LegacySignalAdapterColumns = field(default_factory=LegacySignalAdapterColumns)
     default_score: float = 1.0
+    apply_time_ok: bool | None = None
+    shift_t1_sell: bool = False
+    allow_terminal_buy: bool | None = None
     trade_function: LegacyTradeFunction = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -193,6 +201,11 @@ class LegacySignalAdapter:
             output = self.trade_function(prepared.copy())
             if not isinstance(output, pd.DataFrame):
                 raise InvalidEngineRequestError("legacy trade_function must return pandas.DataFrame.")
+            output = self._prepare_output_frame_for_intents(
+                output=output,
+                run_spec=run_spec,
+                market_data=market_data,
+            )
 
             for intent in convert_legacy_trade_frame_to_intents(
                 output,
@@ -200,6 +213,8 @@ class LegacySignalAdapter:
                 default_score=self.default_score,
                 fallback_symbol=symbol,
             ):
+                if not self._intent_in_run_window(intent=intent, run_spec=run_spec):
+                    continue
                 ordered.append((intent.trade_date, intent.symbol, next_index, intent))
                 next_index += 1
 
@@ -223,15 +238,11 @@ class LegacySignalAdapter:
 
         prepared = frame.copy()
         trade_dates = pd.to_datetime(prepared[trade_date_col], errors="raise")
-        start = pd.Timestamp(run_spec.start_date)
-        end = pd.Timestamp(run_spec.end_date)
-        in_window = (trade_dates >= start) & (trade_dates <= end)
-
-        prepared = prepared.loc[in_window].copy()
+        prepared = prepared.copy()
         if prepared.empty:
             return prepared
 
-        prepared[trade_date_col] = trade_dates.loc[in_window].to_numpy()
+        prepared[trade_date_col] = trade_dates.to_numpy()
         if symbol_col not in prepared.columns:
             prepared[symbol_col] = symbol
         else:
@@ -240,6 +251,50 @@ class LegacySignalAdapter:
 
         prepared = prepared.sort_values(trade_date_col, kind="mergesort").reset_index(drop=True)
         return prepared
+
+    def _prepare_output_frame_for_intents(
+        self,
+        *,
+        output: pd.DataFrame,
+        run_spec: "RunSpec",
+        market_data: "MarketDataBundle",
+    ) -> pd.DataFrame:
+        if not _has_raw_signal_columns(output, columns=self.columns):
+            return output
+
+        return build_legacy_state_machine_signal_frame(
+            output,
+            columns=self.columns,
+            start_date=run_spec.start_date,
+            end_date=run_spec.end_date,
+            calendar_trade_dates=tuple(getattr(getattr(market_data, "calendar", None), "trade_dates", ()) or ()),
+            apply_time_ok=self._resolve_apply_time_ok(),
+            shift_t1_sell=bool(self.shift_t1_sell),
+            allow_terminal_buy=self._resolve_allow_terminal_buy(run_spec),
+        )
+
+    def _resolve_apply_time_ok(self) -> bool:
+        if self.apply_time_ok is not None:
+            return bool(self.apply_time_ok)
+        meta = getattr(self.legacy_strategy, "STRATEGY_META", None)
+        return bool(isinstance(meta, dict) and meta.get("use_index_timing", False))
+
+    def _resolve_allow_terminal_buy(self, run_spec: "RunSpec") -> bool:
+        if self.allow_terminal_buy is not None:
+            return bool(self.allow_terminal_buy)
+        timing = str(getattr(getattr(run_spec, "execution_timing", None), "value", "") or "").strip().lower()
+        return timing == "close"
+
+    @staticmethod
+    def _intent_in_run_window(
+        *,
+        intent: SignalIntent,
+        run_spec: "RunSpec",
+    ) -> bool:
+        trade_date = pd.Timestamp(intent.trade_date)
+        start = pd.Timestamp(run_spec.start_date)
+        end = pd.Timestamp(run_spec.end_date)
+        return bool(start <= trade_date <= end)
 
 
 def _normalize_direction(value: Any) -> str:
@@ -255,6 +310,151 @@ def _normalize_direction(value: Any) -> str:
     if text in {"", "buy", "sell"}:
         return text
     raise InvalidEngineRequestError(f"Legacy trade_function output has invalid direction={value!r}.")
+
+
+def _has_raw_signal_columns(frame: pd.DataFrame, *, columns: LegacySignalAdapterColumns) -> bool:
+    return columns.buy_raw in frame.columns and columns.sell_raw in frame.columns
+
+
+def build_legacy_state_machine_signal_frame(
+    frame: pd.DataFrame,
+    *,
+    columns: LegacySignalAdapterColumns | None = None,
+    start_date: str,
+    end_date: str,
+    calendar_trade_dates: tuple[str, ...] = (),
+    apply_time_ok: bool = False,
+    shift_t1_sell: bool = False,
+    allow_terminal_buy: bool = False,
+) -> pd.DataFrame:
+    """Normalize legacy raw buy/sell columns into one holding-state direction stream."""
+    cols = columns or LegacySignalAdapterColumns()
+    required = {cols.trade_date, cols.buy_raw, cols.sell_raw}
+    missing = sorted(required - set(frame.columns))
+    if missing:
+        raise InvalidEngineRequestError(f"Legacy trade_function raw signal output missing columns: {missing}")
+    if frame.empty:
+        return frame
+
+    out = frame.copy()
+    out[cols.trade_date] = pd.to_datetime(out[cols.trade_date], errors="raise")
+    sort_cols = [cols.trade_date]
+    if cols.symbol in out.columns:
+        sort_cols.append(cols.symbol)
+    out = out.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
+
+    buy_raw = _coerce_bool_series(out[cols.buy_raw])
+    sell_raw = _coerce_bool_series(out[cols.sell_raw])
+    if apply_time_ok and cols.time_ok is not None and cols.time_ok in out.columns:
+        buy_raw = buy_raw & _coerce_bool_series(out[cols.time_ok])
+
+    trade_dates = out[cols.trade_date]
+    window_mask = (trade_dates >= pd.Timestamp(start_date)) & (trade_dates <= pd.Timestamp(end_date))
+    buy_raw = buy_raw & window_mask
+    sell_raw = sell_raw & window_mask
+    if not allow_terminal_buy:
+        terminal_cutoff = _last_trade_date_in_window(
+            calendar_trade_dates=calendar_trade_dates,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        buy_raw = buy_raw & (trade_dates < terminal_cutoff)
+
+    buy_trade, sell_trade = _apply_legacy_state_machine(
+        buy_raw.tolist(),
+        sell_raw.tolist(),
+        shift_t1_sell=bool(shift_t1_sell),
+        allow_terminal_buy=bool(allow_terminal_buy),
+    )
+    directions = [""] * len(out)
+    for idx, is_buy in enumerate(buy_trade):
+        if is_buy:
+            directions[idx] = "buy"
+    for idx, is_sell in enumerate(sell_trade):
+        if is_sell:
+            directions[idx] = "sell"
+
+    out[cols.buy] = buy_trade
+    out[cols.sell] = sell_trade
+    out[cols.direction] = directions
+    out["legacy_direction_source"] = "raw_state_machine"
+    return out
+
+
+def _last_trade_date_in_window(
+    *,
+    calendar_trade_dates: tuple[str, ...],
+    start_date: str,
+    end_date: str,
+) -> pd.Timestamp:
+    if not calendar_trade_dates:
+        return pd.Timestamp(end_date)
+    dates = pd.to_datetime(list(calendar_trade_dates), errors="raise")
+    start = pd.Timestamp(start_date)
+    end = pd.Timestamp(end_date)
+    in_window = [pd.Timestamp(value) for value in dates if start <= pd.Timestamp(value) <= end]
+    if not in_window:
+        return end
+    return max(in_window)
+
+
+def _coerce_bool_series(series: pd.Series) -> pd.Series:
+    if pd.api.types.is_bool_dtype(series):
+        return series.fillna(False).astype(bool)
+    normalized = series.fillna(False)
+    if pd.api.types.is_numeric_dtype(normalized):
+        return normalized.astype(float).ne(0.0)
+    text = normalized.astype(str).str.strip().str.lower()
+    return text.isin({"1", "true", "t", "yes", "y", "buy", "sell"})
+
+
+def _apply_legacy_state_machine(
+    buy_raw: list[bool],
+    sell_raw: list[bool],
+    *,
+    shift_t1_sell: bool,
+    allow_terminal_buy: bool,
+) -> tuple[list[bool], list[bool]]:
+    if len(buy_raw) != len(sell_raw):
+        raise InvalidEngineRequestError("buy_raw and sell_raw length mismatch.")
+    n = len(buy_raw)
+    buy_trade = [False] * n
+    sell_trade = [False] * n
+    in_trade = False
+    buy_pos = -1
+    blocked_buy_pos = -1
+
+    for idx in range(n):
+        if idx == blocked_buy_pos:
+            blocked_buy_pos = -1
+            if buy_raw[idx]:
+                continue
+
+        if not in_trade:
+            if buy_raw[idx] and (idx < n - 1 or allow_terminal_buy):
+                buy_trade[idx] = True
+                in_trade = True
+                buy_pos = idx
+            continue
+
+        if buy_pos < 0:
+            in_trade = False
+            continue
+
+        if sell_raw[idx] and idx > buy_pos:
+            if shift_t1_sell and idx == buy_pos + 1:
+                shift_pos = idx + 1
+                if shift_pos < n:
+                    sell_trade[shift_pos] = True
+                    blocked_buy_pos = shift_pos
+                else:
+                    sell_trade[idx] = True
+            else:
+                sell_trade[idx] = True
+            in_trade = False
+            buy_pos = -1
+
+    return buy_trade, sell_trade
 
 
 def _normalize_trade_date(value: Any) -> str:
@@ -318,6 +518,7 @@ __all__ = [
     "LegacySignalAdapterColumns",
     "LegacyStrategyLike",
     "LegacyTradeFunction",
+    "build_legacy_state_machine_signal_frame",
     "convert_legacy_trade_frame_to_intents",
     "default_legacy_frame_provider",
     "resolve_legacy_trade_function",

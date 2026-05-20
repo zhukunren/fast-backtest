@@ -55,6 +55,7 @@ def test_run_backtest_v2_executes_minimal_pipeline_end_to_end() -> None:
 
     result = run_backtest_v2(request)
 
+    assert len(result.intents) == 1
     assert len(result.orders) == 1
     assert len(result.fills) == 1
     assert len(result.ledger) == 3
@@ -71,6 +72,9 @@ def test_run_backtest_v2_executes_minimal_pipeline_end_to_end() -> None:
     assert result.positions_end[0].quantity == pytest.approx(1000.0)
     assert result.rejections == ()
     assert result.diagnostics["status"] == "ok"
+    assert result.diagnostics["intent_count"] == 1
+    assert result.diagnostics["intent_side_counts"] == {"long": 1}
+    assert result.diagnostics["intent_head"][0]["symbol"] == "AAA.SZ"
     assert result.diagnostics["assess"]["fill_count"] == 1
     assert result.diagnostics["assess"]["rejection_count"] == 0
     assert result.diagnostics["curve"][-1]["equity"] == pytest.approx(result.ledger[-1].equity)

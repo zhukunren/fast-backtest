@@ -307,6 +307,53 @@ def test_long_only_accounting_policy_tracks_pending_proceeds_and_next_day_settle
     assert positions_end == ()
 
 
+def test_long_only_accounting_policy_extends_ledger_for_post_window_fill_and_settlement() -> None:
+    fills = (
+        Fill(
+            fill_id="buy-a",
+            order_id="buy-a",
+            trade_date="2024-01-03",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=100.0,
+            price=10.0,
+            gross_amount=1000.0,
+            fees=0.0,
+            taxes=0.0,
+        ),
+        Fill(
+            fill_id="sell-a",
+            order_id="sell-a",
+            trade_date="2024-01-05",
+            symbol="AAA.SZ",
+            side=ExecutionSide.SELL,
+            quantity=100.0,
+            price=12.0,
+            gross_amount=1200.0,
+            fees=0.0,
+            taxes=0.0,
+        ),
+    )
+
+    ledger, positions_end = LongOnlyAccountingPolicy().build_ledger(
+        fills=fills,
+        market_data=_make_extended_market_data(),
+        run_spec=_make_extended_run_spec(end_date="2024-01-04", sell_cash_settlement_lag=1),
+    )
+
+    assert [snapshot.trade_date for snapshot in ledger] == [
+        "2024-01-02",
+        "2024-01-03",
+        "2024-01-04",
+        "2024-01-05",
+        "2024-01-06",
+    ]
+    assert ledger[3].pending_proceeds == pytest.approx(1_200.0)
+    assert ledger[4].cash == pytest.approx(10_200.0)
+    assert ledger[4].pending_proceeds == pytest.approx(0.0)
+    assert positions_end == ()
+
+
 def test_long_only_accounting_policy_uses_run_spec_settlement_lag_configuration() -> None:
     fills = (
         Fill(

@@ -1,15 +1,10 @@
-"""AI-facing production runtime adapter for Engine V2."""
+"""Compatibility wrapper for the AI production entrypoint.
+
+Canonical imports live under ``engine_v2.adapters.production.ai``.
+"""
 from __future__ import annotations
 
-from engine_v2.adapters.production_runtime import (
-    ProductionRuntimeRequest,
-    ProductionRuntimeResult,
-    run_production_runtime,
-)
+from engine_v2.adapters.production.ai import *  # noqa: F401,F403
+from engine_v2.adapters.production.ai import __all__ as _AI_ALL
 
-
-def run_ai_runtime(request: ProductionRuntimeRequest) -> ProductionRuntimeResult:
-    return run_production_runtime(request)
-
-
-__all__ = ["run_ai_runtime"]
+__all__ = list(_AI_ALL)

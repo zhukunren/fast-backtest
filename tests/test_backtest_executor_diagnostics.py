@@ -14,6 +14,8 @@ if str(ROOT) not in sys.path:
 from backtest.results import PortfolioArtifacts, PortfolioStageResult, SignalArtifacts
 from ai.backtest_executor import BacktestExecutor
 from backtest.results import PortfolioRunResult
+from config import apply_config_overrides, get_config
+from tests_support.v2_runtime_smoke import offline_runtime_env
 
 
 pytestmark = pytest.mark.integration
@@ -190,3 +192,100 @@ def test_backtest_executor_multi_start_uses_shared_report_kwargs(monkeypatch, tm
     assert captured["robust_lambda"] == 0.3
     assert captured["robust_gamma"] == 1.4
     assert callable(captured["multi_start_runner"])
+
+
+def test_backtest_executor_v2_opt_in_reaches_shared_session_selector(monkeypatch, tmp_path: Path) -> None:
+    cfg = apply_config_overrides(
+        get_config(reload=True),
+        {
+            "run.engine": "v2",
+            "diagnostics.enabled": "0",
+            "diagnostics.multi_start_enabled": "0",
+        },
+    )
+    merged_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "sum_net_value": [1.0, 1.1],
+        }
+    )
+    run_result = PortfolioRunResult.from_data(mode="curve", data=merged_df)
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr("ai.backtest_executor.validate_strategy_path_security", lambda path: None)
+    monkeypatch.setattr("ai.backtest_executor.get_config", lambda: cfg)
+
+    def _fake_session(base_cfg, overrides, **kwargs):
+        captured["engine"] = base_cfg.run.engine
+        captured["overrides"] = dict(overrides)
+        captured["print_summary"] = kwargs["print_summary"]
+        return SimpleNamespace(
+            result=run_result,
+            ctx=SimpleNamespace(cfg=base_cfg, meta={"extra": {"status": "completed"}}),
+        )
+
+    monkeypatch.setattr("ai.backtest_executor.run_backtest_session_with_overrides", _fake_session)
+
+    executor = BacktestExecutor()
+    out = executor.run(tmp_path / "demo_strategy.py", "20240102", "20240103")
+
+    assert list(out["sum_net_value"]) == [1.0, 1.1]
+    assert captured["engine"] == "v2"
+    assert captured["overrides"] == {
+        "strategy.module": str(tmp_path / "demo_strategy.py"),
+        "backtest.start_time": "20240102",
+        "backtest.end_time": "20240103",
+    }
+    assert captured["print_summary"] is False
+
+
+def test_backtest_executor_v2_runtime_smoke_uses_offline_fixture(monkeypatch, tmp_path: Path) -> None:
+    strategy_path = ROOT / "strategies" / "builtin" / "offline_smoke.py"
+    with offline_runtime_env(tmp_path, engine="v2"):
+        monkeypatch.setattr("ai.backtest_executor.validate_strategy_path_security", lambda path: None)
+        monkeypatch.setattr(
+            "ai.backtest_executor.get_logger",
+            lambda name: SimpleNamespace(info=lambda *args, **kwargs: None, error=lambda *args, **kwargs: None),
+        )
+
+        executor = BacktestExecutor()
+        merged_df = executor.run(strategy_path, "20250102", "20250331")
+
+    run_result = executor.get_run_result()
+    assert run_result is not None
+    assert run_result.mode == "curve"
+    assert run_result.signal_stock_count == 1
+    assert merged_df is not None
+    assert "sum_net_value" in merged_df.columns
+    assert run_result.final_net_value is not None
+    assert run_result.artifacts is not None
+    assert run_result.artifacts.stage is not None
+    diagnostics = run_result.artifacts.stage.diagnostics
+    assert diagnostics["root_v2_runner_mode"] == "interleaved"
+    assert diagnostics["production_runner_mode"] == "interleaved"
+
+
+def test_backtest_executor_v2_interleaved_runtime_smoke_uses_offline_fixture(monkeypatch, tmp_path: Path) -> None:
+    strategy_path = ROOT / "strategies" / "builtin" / "offline_smoke.py"
+    with offline_runtime_env(tmp_path, engine="v2", v2_runner_mode="interleaved"):
+        monkeypatch.setattr("ai.backtest_executor.validate_strategy_path_security", lambda path: None)
+        monkeypatch.setattr(
+            "ai.backtest_executor.get_logger",
+            lambda name: SimpleNamespace(info=lambda *args, **kwargs: None, error=lambda *args, **kwargs: None),
+        )
+
+        executor = BacktestExecutor()
+        merged_df = executor.run(strategy_path, "20250102", "20250331")
+
+    run_result = executor.get_run_result()
+    assert run_result is not None
+    assert run_result.mode == "curve"
+    assert run_result.signal_stock_count == 1
+    assert merged_df is not None
+    assert "sum_net_value" in merged_df.columns
+    assert run_result.final_net_value is not None
+    assert run_result.artifacts is not None
+    assert run_result.artifacts.stage is not None
+    diagnostics = run_result.artifacts.stage.diagnostics
+    assert diagnostics["root_v2_runner_mode"] == "interleaved"
+    assert diagnostics["production_runner_mode"] == "interleaved"

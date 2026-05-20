@@ -31,11 +31,7 @@ class BacktestDiagnosticsService:
         self,
         ctx: RuntimeContext,
         result: PortfolioRunResult | None,
-        strategy,
         *,
-        spec,
-        execution_policy,
-        risk_cfg,
         ensure_meta: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         diagnostics_cfg = getattr(ctx.cfg, "diagnostics", None)
@@ -53,10 +49,6 @@ class BacktestDiagnosticsService:
                 report,
                 merged_df=merged_df,
                 ctx=ctx,
-                strategy=strategy,
-                spec=spec,
-                execution_policy=execution_policy,
-                risk_cfg=risk_cfg,
             )
             write_diagnostic_report(
                 ctx=ctx,
