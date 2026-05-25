@@ -145,6 +145,7 @@ def validate_rule_profile_schema(spec: RuleProfileSpec) -> dict[str, Any]:
     _require_positive_int(spec.portfolio.get("top_n"), "portfolio.top_n")
     _require_positive_int(spec.portfolio.get("max_positions"), "portfolio.max_positions")
     _require_non_negative_int(_portfolio_field(spec, "max_add_count"), "portfolio.max_add_count")
+    _validate_grid_schema_constraints(spec)
     _validate_add_position_schema_constraints(spec)
     _validate_enum_sequence(
         section="execution",
@@ -278,6 +279,7 @@ def validate_rule_profile_semantics(
                 "portfolio.replacement_policy='exit_releases_slot'."
             )
     _validate_add_position_schema_constraints(spec)
+    _validate_grid_schema_constraints(spec)
     _validate_portfolio_policy_entry_mode(spec)
 
     return {
@@ -362,12 +364,45 @@ def _validate_add_position_schema_constraints(spec: RuleProfileSpec) -> None:
         )
 
 
+def _validate_grid_schema_constraints(spec: RuleProfileSpec) -> None:
+    policy = str(spec.portfolio.get("policy"))
+    if policy != "grid_rebalance":
+        return
+    if _portfolio_field(spec, "entry_mode") != "grid_rebalance":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='grid_rebalance' requires portfolio.entry_mode='grid_rebalance'."
+        )
+    if _portfolio_field(spec, "add_position_mode") != "grid":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='grid_rebalance' requires portfolio.add_position_mode='grid'."
+        )
+    if _portfolio_field(spec, "add_sizing_mode") != "fixed_pct":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='grid_rebalance' requires portfolio.add_sizing_mode='fixed_pct'."
+        )
+    if _portfolio_field(spec, "reduce_mode") != "grid":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='grid_rebalance' requires portfolio.reduce_mode='grid'."
+        )
+    if _portfolio_field(spec, "rebalance_mode") != "grid":
+        raise InvalidEngineRequestError(
+            "portfolio.policy='grid_rebalance' requires portfolio.rebalance_mode='grid'."
+        )
+    _require_non_negative_int(_portfolio_field(spec, "max_add_count"), "portfolio.max_add_count")
+    _require_positive_number(_portfolio_field(spec, "grid_step_pct"), "portfolio.grid_step_pct")
+    _require_positive_number(_portfolio_field(spec, "grid_add_pct"), "portfolio.grid_add_pct")
+    _require_positive_number(_portfolio_field(spec, "grid_reduce_pct"), "portfolio.grid_reduce_pct")
+    if float(_portfolio_field(spec, "grid_reduce_pct")) > 1.0:
+        raise InvalidEngineRequestError("portfolio.grid_reduce_pct must be less than or equal to 1.")
+
+
 def _validate_portfolio_policy_entry_mode(spec: RuleProfileSpec) -> None:
     policy = str(spec.portfolio.get("policy"))
     entry_mode = str(_portfolio_field(spec, "entry_mode"))
     allowed_pairs = {
         "topn_equal_weight": "batch_topn",
         "sequential_entry": "sequential_entry",
+        "grid_rebalance": "grid_rebalance",
     }
     expected_entry_mode = allowed_pairs.get(policy)
     if expected_entry_mode is None:

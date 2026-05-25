@@ -261,6 +261,38 @@ def test_long_only_accounting_policy_keeps_remaining_fifo_positions() -> None:
     assert ledger[-1].equity == pytest.approx(10_300.0)
 
 
+def test_long_only_accounting_policy_persists_grid_add_metadata_on_new_lot() -> None:
+    fills = (
+        Fill(
+            fill_id="grid-add-fill",
+            order_id="grid-add",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=100.0,
+            price=10.0,
+            gross_amount=1000.0,
+            fees=0.0,
+            taxes=0.0,
+            metadata={
+                "grid_action": "add",
+                "grid_add_count_before": 0,
+                "grid_add_count_after": 1,
+            },
+        ),
+    )
+
+    _, positions_end = LongOnlyAccountingPolicy().build_ledger(
+        fills=fills,
+        market_data=_make_market_data(),
+        run_spec=_make_run_spec(),
+    )
+
+    assert len(positions_end) == 1
+    assert positions_end[0].metadata["grid_action"] == "add"
+    assert positions_end[0].metadata["grid_add_count"] == 1
+
+
 def test_long_only_accounting_policy_tracks_pending_proceeds_and_next_day_settlement() -> None:
     fills = (
         Fill(

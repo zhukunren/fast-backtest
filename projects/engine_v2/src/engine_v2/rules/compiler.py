@@ -6,6 +6,7 @@ from typing import Any, Mapping
 from engine_v2.accounting import LongOnlyAccountingPolicy, LongShortAccountingPolicy
 from engine_v2.execution import LongOnlyNextOpenExecutionPolicy, LongShortNextOpenExecutionPolicy, TradabilityGuard
 from engine_v2.portfolio import (
+    GridRebalancePortfolioPolicy,
     MaxPositionsPortfolioPolicy,
     SequentialEntryPortfolioPolicy,
     TopNEqualWeightPortfolioPolicy,
@@ -146,6 +147,9 @@ def _portfolio_policy_manifest(spec: RuleProfileSpec) -> dict[str, Any]:
         "add_sizing_mode": str(_portfolio_field(spec, "add_sizing_mode")),
         "reduce_mode": str(_portfolio_field(spec, "reduce_mode")),
         "rebalance_mode": str(_portfolio_field(spec, "rebalance_mode")),
+        "grid_step_pct": float(_portfolio_field(spec, "grid_step_pct")),
+        "grid_add_pct": float(_portfolio_field(spec, "grid_add_pct")),
+        "grid_reduce_pct": float(_portfolio_field(spec, "grid_reduce_pct")),
         "buy_timing": _execution_buy_timing(spec),
         "sell_timing": _execution_sell_timing(spec),
     }
@@ -166,6 +170,15 @@ def _build_inner_portfolio_policy(spec: RuleProfileSpec) -> Any:
     policy_name = str(spec.portfolio.get("policy", "topn_equal_weight"))
     if policy_name == "sequential_entry":
         return SequentialEntryPortfolioPolicy(**common)
+    if policy_name == "grid_rebalance":
+        return GridRebalancePortfolioPolicy(
+            **common,
+            sizing_denominator=max_positions,
+            grid_step_pct=float(_portfolio_field(spec, "grid_step_pct")),
+            grid_add_pct=float(_portfolio_field(spec, "grid_add_pct")),
+            grid_reduce_pct=float(_portfolio_field(spec, "grid_reduce_pct")),
+            max_add_count=int(_portfolio_field(spec, "max_add_count")),
+        )
     return TopNEqualWeightPortfolioPolicy(**common, sizing_denominator=max_positions)
 
 

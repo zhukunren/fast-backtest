@@ -661,6 +661,7 @@ def test_cache_invalidates_when_local_strategy_source_changes(tmp_path, monkeypa
 
     entry = library.get_library_catalog()["items"][0]
     assert entry["cache_status"] == "valid"
+    assert entry["version_status"] == "verified"
     assert entry["has_cache"] is True
     assert entry["top_n"] == 1
 
@@ -668,6 +669,7 @@ def test_cache_invalidates_when_local_strategy_source_changes(tmp_path, monkeypa
 
     entry = library.get_library_catalog()["items"][0]
     assert entry["cache_status"] == "invalid"
+    assert entry["version_status"] == "changed"
     assert entry["cache_reason"] == "策略源码不一致"
     assert entry["has_cache"] is False
     assert entry["top_n"] == 99
@@ -916,6 +918,7 @@ def test_library_research_export_health_and_report_api(tmp_path, monkeypatch):
 
     csv_text = library.build_library_catalog_csv()
     assert csv_text.startswith("\ufeffname,title,status")
+    assert "strategy_version" in csv_text.splitlines()[0]
     assert "demo_strategy" in csv_text
 
     report = library.build_strategy_markdown_report("demo_strategy")
@@ -1348,6 +1351,7 @@ def test_build_library_run_overrides_applies_explicit_date_overrides(tmp_path):
 
     assert overrides["backtest.start_time"] == "20240201"
     assert overrides["backtest.end_time"] == "20240229"
+    assert overrides["run.run_mode"] == "curve"
 
 
 def test_resolve_effective_backtest_window_clips_requested_end_time(monkeypatch):

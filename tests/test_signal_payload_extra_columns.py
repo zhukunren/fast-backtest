@@ -26,6 +26,7 @@ def test_build_signal_payload_preserves_strategy_extra_columns() -> None:
     spec = StrategySpec(
         top_n=1,
         sort_spec=(("score", False),),
+        price_columns=(),
         use_index_timing=False,
         use_board_timing=False,
         board_index_codes=(),
@@ -55,6 +56,7 @@ def test_build_signal_payload_attaches_industry_from_stock_basic_map() -> None:
     spec = StrategySpec(
         top_n=1,
         sort_spec=(("score", False),),
+        price_columns=(),
         use_index_timing=False,
         use_board_timing=False,
         board_index_codes=(),
@@ -71,3 +73,19 @@ def test_build_signal_payload_attaches_industry_from_stock_basic_map() -> None:
 
     assert "industry" in payload.columns
     assert payload["industry"].tolist() == ["电子"]
+
+
+def test_strategy_spec_serializes_price_columns() -> None:
+    spec = StrategySpec(
+        top_n=1,
+        sort_spec=(("score", False),),
+        price_columns=("trade_date", "open", "close", "volume"),
+        use_index_timing=False,
+        use_board_timing=False,
+        board_index_codes=(),
+        require_board_member=False,
+        portfolio_num_j=1,
+        portfolio_num_i=1,
+    )
+
+    assert spec.to_dict()["price_columns"] == ["trade_date", "open", "close", "volume"]

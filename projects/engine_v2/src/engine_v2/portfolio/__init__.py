@@ -4,6 +4,7 @@ from __future__ import annotations
 from .context import PortfolioContext
 from .normalizer import IntentNormalizer
 from .order_builder import (
+    GridRebalancePortfolioPolicy,
     SequentialEntryPortfolioPolicy,
     SignalPassthroughPortfolioPolicy,
     TopNEqualWeightPortfolioPolicy,
@@ -15,6 +16,7 @@ from .sizers import EqualWeightSizingPolicy
 
 __all__ = [
     "EqualWeightSizingPolicy",
+    "GridRebalancePortfolioPolicy",
     "IntentNormalizer",
     "MaxPositionsPortfolioPolicy",
     "PortfolioBuildResult",

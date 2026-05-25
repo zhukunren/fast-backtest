@@ -154,6 +154,7 @@ TRACKED_CONFIG_ENV_KEYS: tuple[str, ...] = (
     "TS_TOKEN",
     "TUSHARE_EXCHANGE",
     "TUSHARE_TOKEN",
+    "V2_RULE_MODULE",
 )
 
 

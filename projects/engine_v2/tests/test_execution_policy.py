@@ -165,6 +165,46 @@ def test_long_only_execution_policy_can_sell_on_signal_close() -> None:
     assert fills[1].metadata["reference_price_source"] == "close"
 
 
+def test_long_only_signal_close_sell_requires_signal_day_bar() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [pd.Timestamp("2024-01-03")],
+                        "open": [7.0],
+                        "close": [8.0],
+                        "volume": [1000],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03")),
+    )
+    orders = (
+        _make_order(
+            order_id="sell-missing-signal-day",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.SELL,
+            quantity=100.0,
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(
+        lot_size=1,
+        sell_timing="signal_close",
+        sell_price_col=None,
+    ).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(),
+    )
+
+    assert result.fills == ()
+    assert [item.reason_code for item in result.rejections] == ["no_next_bar"]
+
+
 def test_long_only_next_open_execution_policy_skips_untradable_or_missing_next_bar() -> None:
     market_data = MarketDataBundle(
         prices=PricePanel(
@@ -397,6 +437,47 @@ def test_long_only_next_open_execution_policy_can_disable_volume_capacity_limit(
     assert result.fills[0].metadata["bar_liquidity_before"] is None
     assert result.fills[0].metadata["bar_liquidity_after"] is None
     assert result.rejections == ()
+
+
+def test_long_only_execution_policy_passes_grid_metadata_to_fill() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")],
+                        "open": [10.0, 10.0],
+                        "volume": [1000.0, 1000.0],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03")),
+    )
+    orders = (
+        _make_order(
+            order_id="grid-add",
+            trade_date="2024-01-02",
+            symbol="AAA.SZ",
+            side=ExecutionSide.BUY,
+            quantity=10.0,
+            metadata={
+                "grid_action": "add",
+                "grid_add_count_before": 0,
+                "grid_add_count_after": 1,
+            },
+        ),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(lot_size=1).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=1_000.0),
+    )
+
+    assert len(result.fills) == 1
+    assert result.fills[0].metadata["grid_action"] == "add"
+    assert result.fills[0].metadata["grid_add_count_after"] == 1
 
 
 def test_long_only_next_open_execution_policy_uses_side_specific_orderbook_pools() -> None:

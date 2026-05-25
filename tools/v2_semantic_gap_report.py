@@ -225,6 +225,62 @@ def _frame_overview(df: pd.DataFrame | None) -> dict[str, Any]:
     }
 
 
+def _stage_sequence_frame(record: Mapping[str, Any], key: str, *, rename: Mapping[str, str] | None = None) -> pd.DataFrame | None:
+    stage = _stage_diagnostics(record)
+    rows = stage.get(key)
+    if not isinstance(rows, list) or not rows:
+        return None
+    normalized: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        item = dict(row)
+        for source, target in (rename or {}).items():
+            if target not in item and source in item:
+                item[target] = item[source]
+        if "symbol" in item and "stock_code" not in item:
+            item["stock_code"] = item["symbol"]
+        if "quantity" in item and "qty" not in item:
+            item["qty"] = item["quantity"]
+        if "filled_quantity" in item and "filled_qty" not in item:
+            item["filled_qty"] = item["filled_quantity"]
+        normalized.append(item)
+    if not normalized:
+        return None
+    return pd.DataFrame(normalized)
+
+
+def _native_intents_frame(record: Mapping[str, Any]) -> pd.DataFrame | None:
+    return _stage_sequence_frame(record, "intent_head")
+
+
+def _native_fills_frame(record: Mapping[str, Any]) -> pd.DataFrame | None:
+    return _stage_sequence_frame(record, "trade_log")
+
+
+def _native_rejections_frame(record: Mapping[str, Any]) -> pd.DataFrame | None:
+    return _stage_sequence_frame(record, "rejections")
+
+
+def _native_orders_frame(record: Mapping[str, Any]) -> pd.DataFrame | None:
+    df = _stage_sequence_frame(
+        record,
+        "broker_report",
+        rename={
+            "order_requested_quantity": "qty",
+            "filled_quantity": "filled_qty",
+        },
+    )
+    if df is not None and "priority_trade_date" in df.columns:
+        priority_dates = df["priority_trade_date"].fillna("").astype(str).str.strip()
+        df["trade_date"] = df["trade_date"].mask(priority_dates.ne(""), priority_dates)
+    return df
+
+
+def _native_daily_state_frame(record: Mapping[str, Any]) -> pd.DataFrame | None:
+    return _stage_sequence_frame(record, "curve")
+
+
 def _daily_symbol_summary(df: pd.DataFrame | None, *, limit_dates: int, symbols_per_date: int) -> list[dict[str, Any]]:
     if df is None or "trade_date" not in df.columns:
         return []
@@ -373,7 +429,10 @@ def _daily_state_summary(df: pd.DataFrame | None, *, max_records: int) -> dict[s
         )
         return summary
 
-    active_positions = pd.to_numeric(df.get("active_position_count"), errors="coerce").fillna(0)
+    if "active_position_count" in df.columns:
+        active_positions = pd.to_numeric(df["active_position_count"], errors="coerce").fillna(0)
+    else:
+        active_positions = pd.Series(0.0, index=df.index)
     final = df.iloc[-1]
     final_pending = to_float(final.get("pending_proceeds")) or 0.0
     summary.update(
@@ -815,13 +874,22 @@ def _price_io_summary(record: Mapping[str, Any]) -> dict[str, Any]:
     stage = _stage_diagnostics(record)
     if not isinstance(stage, Mapping):
         return {}
+    native_prefix = "v2_native_price_frame_"
+    legacy_prefix = "v2_price_frame_"
+
+    def _pick(suffix: str) -> Any:
+        native_key = f"{native_prefix}{suffix}"
+        if native_key in stage:
+            return stage.get(native_key)
+        return stage.get(f"{legacy_prefix}{suffix}")
+
     return {
-        "requested": stage.get("v2_price_frame_requested_count"),
-        "loaded": stage.get("v2_price_frame_loaded_count"),
-        "skipped": stage.get("v2_price_frame_skipped_count"),
-        "read_start_date": stage.get("v2_price_frame_read_start_date"),
-        "read_end_date": stage.get("v2_price_frame_read_end_date"),
-        "skipped_sample": stage.get("v2_price_frame_skipped"),
+        "requested": _pick("requested_count"),
+        "loaded": _pick("loaded_count"),
+        "skipped": _pick("skipped_count"),
+        "read_start_date": _pick("read_start_date"),
+        "read_end_date": _pick("read_end_date"),
+        "skipped_sample": _pick("skipped"),
     }
 
 
@@ -903,6 +971,16 @@ def build_engine_evidence(session_run: Any, *, max_records: int) -> dict[str, An
     fills_df = _accessor_frame(result, "portfolio_fills_df_or_none")
     rejections_df = _accessor_frame_allow_empty(result, "portfolio_rejections_df_or_none")
     daily_state_df = _accessor_frame_allow_empty(result, "portfolio_daily_state_df_or_none")
+    if intents_df is None:
+        intents_df = _native_intents_frame(record)
+    if orders_df is None:
+        orders_df = _native_orders_frame(record)
+    if fills_df is None:
+        fills_df = _native_fills_frame(record)
+    if rejections_df is None:
+        rejections_df = _native_rejections_frame(record)
+    if daily_state_df is None:
+        daily_state_df = _native_daily_state_frame(record)
     net_value_df = result.net_value_df_or_none() if result is not None and hasattr(result, "net_value_df_or_none") else None
     net_value_df = _as_frame(net_value_df)
     intent_summary = _intent_summary(record)
@@ -962,10 +1040,17 @@ def build_engine_evidence(session_run: Any, *, max_records: int) -> dict[str, An
 def _engine_frame_bundle(session_run: Any) -> dict[str, pd.DataFrame | None]:
     outcome = getattr(session_run, "outcome", None)
     result = getattr(outcome, "result", None) if outcome is not None else None
+    record = dict(getattr(session_run, "record", {}) or {})
+    intents_df = _accessor_frame(result, "portfolio_intents_df_or_none")
+    orders_df = _accessor_frame(result, "portfolio_orders_df_or_none")
+    if intents_df is None:
+        intents_df = _native_intents_frame(record)
+    if orders_df is None:
+        orders_df = _native_orders_frame(record)
     return {
         "topn": _resolve_root_topn_df(result),
-        "portfolio_intents": _accessor_frame(result, "portfolio_intents_df_or_none"),
-        "portfolio_orders": _accessor_frame(result, "portfolio_orders_df_or_none"),
+        "portfolio_intents": intents_df,
+        "portfolio_orders": orders_df,
     }
 
 
@@ -1027,7 +1112,11 @@ def _v2_price_skipped(evidence: Mapping[str, Any]) -> int:
     stage = record.get("stage_diagnostics")
     if not isinstance(stage, Mapping):
         return 0
-    return int(to_float(stage.get("v2_price_frame_skipped_count")) or 0)
+    for key in ("v2_native_price_frame_skipped_count", "v2_price_frame_skipped_count"):
+        value = to_float(stage.get(key))
+        if value is not None:
+            return int(value)
+    return 0
 
 
 def classify_semantic_gap(*, v2: Mapping[str, Any], v1: Mapping[str, Any]) -> dict[str, Any]:

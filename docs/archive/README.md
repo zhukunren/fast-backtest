@@ -32,3 +32,4 @@
 
 ### `docs/archive/reviews/`
 - `docs/archive/reviews/code_review.md`：已关闭的代码审查记录；正文问题已修复，仅保留追溯用途
+- `docs/archive/reviews/ENGINE_V1_CODE_REVIEW_2026-05-20.md`：V1 引擎代码审查记录；作为历史审计材料归档，不再放在 active docs 根目录

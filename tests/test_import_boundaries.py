@@ -122,6 +122,19 @@ def test_ai_backtest_executor_uses_app_session_facade_only():
     assert "strategies" not in imported
 
 
+def test_session_engine_selector_does_not_use_v2_compat_mapper():
+    imported = _imported_modules(ROOT / "app" / "session_engine_selector.py")
+
+    assert "app.v2_request_mapper" not in imported
+    assert "engine_v2_session_runner" in imported
+
+
+def test_engine_v2_session_runner_has_no_static_v1_engine_imports():
+    imported = _imported_modules(ROOT / "app" / "engine_v2_session_runner.py")
+
+    assert all(not module.startswith("backtest") for module in imported)
+
+
 def test_web_entrypoints_use_shared_web_execution_facade():
     runner_imported = _imported_modules(ROOT / "web" / "backtest_runner.py")
     library_imported = _imported_modules(ROOT / "web" / "library.py")

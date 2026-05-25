@@ -7,12 +7,14 @@ import pytest
 from engine_v2.accounting import LongOnlyAccountingPolicy, LongShortAccountingPolicy
 from engine_v2.execution import LongOnlyNextOpenExecutionPolicy, LongShortNextOpenExecutionPolicy, TradabilityGuard
 from engine_v2.portfolio import (
+    GridRebalancePortfolioPolicy,
     MaxPositionsPortfolioPolicy,
     SequentialEntryPortfolioPolicy,
     TopNEqualWeightPortfolioPolicy,
 )
 from engine_v2.rules import (
     build_cn_a_share_cash_v1_template,
+    build_cn_a_share_grid_v1_template,
     build_cn_a_share_margin_short_v1_template,
     build_cn_a_share_margin_v1_template,
     compile_rule_profile,
@@ -156,6 +158,23 @@ def test_compiler_builds_sequential_entry_portfolio_policy() -> None:
     assert bundle.portfolio_policy.inner.sell_timing == "signal_close"
     assert bundle.audit_manifest["portfolio_policy"]["policy"] == "sequential_entry"
     assert bundle.audit_manifest["portfolio_policy"]["entry_mode"] == "sequential_entry"
+
+
+def test_compiler_builds_grid_rebalance_portfolio_policy() -> None:
+    bundle = compile_rule_profile(
+        build_cn_a_share_grid_v1_template(),
+        runtime_mode="long_only",
+    )
+
+    assert isinstance(bundle.portfolio_policy, MaxPositionsPortfolioPolicy)
+    assert isinstance(bundle.portfolio_policy.inner, GridRebalancePortfolioPolicy)
+    assert bundle.portfolio_policy.inner.grid_step_pct == pytest.approx(0.05)
+    assert bundle.portfolio_policy.inner.grid_add_pct == pytest.approx(0.25)
+    assert bundle.portfolio_policy.inner.grid_reduce_pct == pytest.approx(0.25)
+    assert bundle.audit_manifest["portfolio_policy"]["policy"] == "grid_rebalance"
+    assert bundle.audit_manifest["portfolio_policy"]["entry_mode"] == "grid_rebalance"
+    assert bundle.audit_manifest["portfolio_policy"]["add_position_mode"] == "grid"
+    assert bundle.audit_manifest["portfolio_policy"]["rebalance_mode"] == "grid"
 
 
 def test_compiler_applies_defaults_for_legacy_portfolio_fields() -> None:

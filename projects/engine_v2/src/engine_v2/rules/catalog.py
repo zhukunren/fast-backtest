@@ -8,6 +8,7 @@ from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.rules.models import RuleProfileSpec, TemplateMetadata
 from engine_v2.rules.templates import (
     build_cn_a_share_cash_v1_template,
+    build_cn_a_share_grid_v1_template,
     build_cn_a_share_margin_short_v1_template,
     build_cn_a_share_margin_v1_template,
 )
@@ -16,6 +17,7 @@ from engine_v2.rules.templates import (
 def build_builtin_rule_template_catalog() -> dict[str, RuleProfileSpec]:
     templates = (
         build_cn_a_share_cash_v1_template(),
+        build_cn_a_share_grid_v1_template(),
         build_cn_a_share_margin_v1_template(),
         build_cn_a_share_margin_short_v1_template(),
     )

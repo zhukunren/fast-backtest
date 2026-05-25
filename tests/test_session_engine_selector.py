@@ -83,15 +83,15 @@ def test_v1_session_engine_delegates_to_existing_portfolio_runner(monkeypatch) -
     assert calls[0]["kwargs"]["strategy"] is strategy
 
 
-def test_v2_session_engine_delegates_to_root_request_mapper(monkeypatch) -> None:
+def test_v2_session_engine_delegates_to_native_v2_runner(monkeypatch) -> None:
     calls: list[dict[str, object]] = []
     expected = object()
 
-    def _fake_run_v2_session(*args, **kwargs):
+    def _fake_run_engine_v2_session(*args, **kwargs):
         calls.append({"args": args, "kwargs": kwargs})
         return expected
 
-    monkeypatch.setattr(selector, "run_v2_session", _fake_run_v2_session)
+    monkeypatch.setattr(selector, "run_engine_v2_session", _fake_run_engine_v2_session)
     ctx = _make_ctx()
     strategy = SimpleNamespace(trade_function=lambda df: df)
     spec = SimpleNamespace(top_n=3)

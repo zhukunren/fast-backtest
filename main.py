@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 
 def _load_run_application() -> Callable[[], int]:
+    
     from app import run_application
 
     return run_application

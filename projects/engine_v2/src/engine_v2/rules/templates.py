@@ -21,15 +21,15 @@ from engine_v2.rules.models import RuleProfileSpec, TemplateMetadata
 # - runtime_scope 当前支持 long_only / long_short。
 # - execution.timing 是全局兼容字段；buy_timing/sell_timing 是买卖侧真实成交时点。
 # - 当前 production 已实现 buy_timing=next_open；sell_timing 支持 next_open / signal_close。
-# - portfolio.policy 当前支持 topn_equal_weight / sequential_entry。
-# - portfolio.entry_mode 当前 production 支持 batch_topn / sequential_entry。
+# - portfolio.policy 当前支持 topn_equal_weight / sequential_entry / grid_rebalance。
+# - portfolio.entry_mode 当前 production 支持 batch_topn / sequential_entry / grid_rebalance。
 # - portfolio.sizing_method 当前只支持 equal_weight。
 # - portfolio.cash_allocation 当前只支持 buying_power_equal_weight。
 #   topn_equal_weight 会按固定槽位 max_positions 从组合权益切分目标预算，
 #   再受当前 buying power 上限约束，不按当天实际入选数量放大单票仓位。
-# - portfolio.add_position_mode 当前 production 只支持 disabled。
-# - portfolio.reduce_mode 当前 production 只支持 signal_exit。
-# - portfolio.rebalance_mode 当前 production 只支持 disabled。
+# - portfolio.add_position_mode 当前 production 支持 disabled / grid。
+# - portfolio.reduce_mode 当前 production 支持 signal_exit / grid。
+# - portfolio.rebalance_mode 当前 production 支持 disabled / grid。
 # - margin.enabled=false 时，所有 margin 金额/比例字段必须为 0。
 # - short_borrow.enabled=false 时，short borrow 利率和字段名必须为空或 0。
 # - long_only runtime 不能开启 short_borrow。
@@ -84,7 +84,7 @@ def build_cn_a_share_cash_v1_template() -> RuleProfileSpec:
         # ==========================================================
         # 组合规则（portfolio）
         # 字段说明：
-        # - policy: 组合构建策略；当前只支持 topn_equal_weight。
+        # - policy: 组合构建策略；cash 模板使用 topn_equal_weight。
         # - entry_mode: 建仓模式；batch_topn=按排名批量取 TopN。
         # - top_n: 每个调仓日最多接收的入场候选数量。
         # - max_positions: 最大同时持仓数量。
@@ -104,7 +104,7 @@ def build_cn_a_share_cash_v1_template() -> RuleProfileSpec:
         # 约束：
         # - allow_position_expansion=false 时 max_positions 必须 >= top_n。
         # - fixed_slots 必须搭配 exit_releases_slot。
-        # - production compiler 当前只接受 batch_topn + disabled add + disabled rebalance。
+        # - production compiler 当前接受 topn_equal_weight、sequential_entry 与 grid_rebalance。
         # ==========================================================
         portfolio={
             "policy": "topn_equal_weight",
@@ -406,8 +406,41 @@ def build_cn_a_share_margin_short_v1_template() -> RuleProfileSpec:
     )
 
 
+def build_cn_a_share_grid_v1_template() -> RuleProfileSpec:
+    base = build_cn_a_share_cash_v1_template()
+    return replace(
+        base,
+        metadata=replace(
+            base.metadata,
+            template_id="cn_a_share_grid_v1",
+            name="CN A Share Grid Rebalance",
+            description="A-share long-only grid rebalance trading rule template",
+            risk_level="medium",
+            approval_status="approved",
+            approved_by="engine_v2",
+            approval_note="builtin grid rebalance template",
+            base_template="cn_a_share_cash_v1",
+            tags=("cn", "equity", "grid", "rebalance"),
+        ),
+        portfolio={
+            **dict(base.portfolio),
+            "policy": "grid_rebalance",
+            "entry_mode": "grid_rebalance",
+            "add_position_mode": "grid",
+            "max_add_count": 1,
+            "add_sizing_mode": "fixed_pct",
+            "reduce_mode": "grid",
+            "rebalance_mode": "grid",
+            "grid_step_pct": 0.05,
+            "grid_add_pct": 0.25,
+            "grid_reduce_pct": 0.25,
+        },
+    )
+
+
 __all__ = [
     "build_cn_a_share_cash_v1_template",
+    "build_cn_a_share_grid_v1_template",
     "build_cn_a_share_margin_short_v1_template",
     "build_cn_a_share_margin_v1_template",
 ]

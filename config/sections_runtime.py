@@ -199,6 +199,13 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
         fallback="interleaved",
         lower=True,
     )
+    v2_rule_module = _pick_section_text(
+        parser,
+        "run",
+        "v2_rule_module",
+        env="V2_RULE_MODULE",
+        fallback="",
+    )
     run_mode = _pick_section_text(parser, "run", "run_mode", env="RUN_MODE", fallback="curve", lower=True)
     if run_mode in {"signal", "single_stock"}:
         run_mode = "single"
@@ -207,6 +214,7 @@ def build_run(parser: configparser.ConfigParser) -> RunConfig:
     return RunConfig(
         engine=engine,
         v2_runner_mode=v2_runner_mode,
+        v2_rule_module=v2_rule_module,
         run_mode=run_mode,
         clear_outputs=_pick_section_bool(parser, "run", "clear_outputs", env="CLEAR_OUTPUTS", fallback="0", default=False),
         clear_all_tables=_pick_section_bool(

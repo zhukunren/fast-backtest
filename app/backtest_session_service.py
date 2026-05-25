@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from contextlib import nullcontext
 from typing import Any, Callable, Mapping
 
-from backtest.results import PortfolioRunResult
 from config import AppConfig, apply_config_overrides
 from core.runtime_flags import runtime_flags_scope
 from core.runtime_reset import reset_runtime_state
@@ -26,14 +25,14 @@ from .session_metadata import (
 class BacktestSessionOutcome:
     ctx: RuntimeContext
     strategy: object | None
-    result: PortfolioRunResult | None
+    result: object | None
 
 
 def _outcome(
     ctx: RuntimeContext,
     *,
     strategy: object | None = None,
-    result: PortfolioRunResult | None = None,
+    result: object | None = None,
 ) -> BacktestSessionOutcome:
     return BacktestSessionOutcome(ctx=ctx, strategy=strategy, result=result)
 
@@ -67,7 +66,7 @@ def _complete_successful_session(
     ctx: RuntimeContext,
     *,
     strategy: object,
-    result: PortfolioRunResult,
+    result: object,
 ) -> BacktestSessionOutcome:
     meta = write_completed_metadata(
         ctx,
@@ -95,7 +94,7 @@ def _run_backtest_execution(
     spec,
     execution_policy,
     risk_cfg,
-) -> PortfolioRunResult:
+) -> object:
     engine = resolve_session_engine(getattr(ctx.cfg.run, "engine", "v1"))
     failure_stage = "run_portfolio_backtest_result" if engine.name == "v1" else f"session_engine:{engine.name}"
     try:
@@ -108,6 +107,8 @@ def _run_backtest_execution(
         )
     except Exception as exc:
         ctx.logger.exception("session_engine_failed run_id=%s engine=%s", ctx.run_id, engine.name)
+        ctx.raw_print(f"[ERROR] 回测失败: {exc}")
+        ctx.raw_print(f"详情见日志: {ctx.tag_log_path}")
         event_logger = getattr(ctx, "event_logger", None)
         if event_logger is not None:
             event_logger.emit(

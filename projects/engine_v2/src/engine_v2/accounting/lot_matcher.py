@@ -12,13 +12,17 @@ from engine_v2.domain.positions import PositionLot
 
 def open_long_lot(*, fill: Fill) -> PositionLot:
     """Create a new long lot from a buy fill."""
+    metadata = {"source_fill_id": fill.fill_id}
+    metadata.update({key: value for key, value in fill.metadata.items() if str(key).startswith("grid_")})
+    if "grid_add_count_after" in metadata:
+        metadata["grid_add_count"] = metadata["grid_add_count_after"]
     return PositionLot(
         symbol=fill.symbol,
         side=PositionSide.LONG,
         open_date=fill.trade_date,
         quantity=float(fill.quantity),
         cost_basis=_buy_cost_per_share(fill),
-        metadata={"source_fill_id": fill.fill_id},
+        metadata=metadata,
     )
 
 

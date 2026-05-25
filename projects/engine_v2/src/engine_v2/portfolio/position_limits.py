@@ -54,13 +54,18 @@ class MaxPositionsPortfolioPolicy:
         result: PortfolioBuildResult,
         context: PortfolioContext,
     ) -> PortfolioBuildResult:
-        active_symbols = _active_long_symbols(context)
+        active_quantities = _active_long_quantities(context)
         allowed_orders: list[Order] = []
         rejections: list[OrderRejection] = []
         for order in result.orders:
             if order.side is ExecutionSide.SELL:
-                active_position_count_before = len(active_symbols)
-                active_symbols.discard(order.symbol)
+                active_position_count_before = _active_position_count(active_quantities)
+                current_quantity = active_quantities.get(order.symbol, 0.0)
+                remaining_quantity = max(0.0, current_quantity - float(order.quantity))
+                if remaining_quantity > 1e-9:
+                    active_quantities[order.symbol] = remaining_quantity
+                else:
+                    active_quantities.pop(order.symbol, None)
                 allowed_orders.append(
                     self._with_slot_metadata(
                         order=order,
@@ -68,11 +73,27 @@ class MaxPositionsPortfolioPolicy:
                     )
                 )
                 continue
-            if order.side is not ExecutionSide.BUY or order.symbol in active_symbols:
-                allowed_orders.append(self._with_slot_metadata(order=order, active_position_count=len(active_symbols)))
+            active_position_count_before = _active_position_count(active_quantities)
+            if order.side is not ExecutionSide.BUY:
+                allowed_orders.append(
+                    self._with_slot_metadata(
+                        order=order,
+                        active_position_count=active_position_count_before,
+                    )
+                )
                 continue
 
-            if len(active_symbols) >= self.max_positions:
+            if order.symbol in active_quantities:
+                active_quantities[order.symbol] = active_quantities.get(order.symbol, 0.0) + float(order.quantity)
+                allowed_orders.append(
+                    self._with_slot_metadata(
+                        order=order,
+                        active_position_count=active_position_count_before,
+                    )
+                )
+                continue
+
+            if active_position_count_before >= self.max_positions:
                 rejections.append(
                     OrderRejection(
                         rejection_id=f"{order.order_id}:rejected:max_positions_reached",
@@ -85,10 +106,10 @@ class MaxPositionsPortfolioPolicy:
                         reason_code="max_positions_reached",
                         message="Portfolio max_positions constraint rejected a new long entry.",
                         metadata={
-                            **self._slot_metadata(active_position_count=len(active_symbols)),
+                            **self._slot_metadata(active_position_count=active_position_count_before),
                             "max_positions": self.max_positions,
-                            "active_position_count": len(active_symbols),
-                            "active_position_count_before": len(active_symbols),
+                            "active_position_count": active_position_count_before,
+                            "active_position_count_before": active_position_count_before,
                             "available_entry_slots_before": 0,
                             "rejected_order_quantity": float(order.quantity),
                             "source": "max_positions_portfolio_policy",
@@ -97,8 +118,13 @@ class MaxPositionsPortfolioPolicy:
                 )
                 continue
 
-            active_symbols.add(order.symbol)
-            allowed_orders.append(self._with_slot_metadata(order=order, active_position_count=len(active_symbols) - 1))
+            active_quantities[order.symbol] = float(order.quantity)
+            allowed_orders.append(
+                self._with_slot_metadata(
+                    order=order,
+                    active_position_count=active_position_count_before,
+                )
+            )
 
         return PortfolioBuildResult(
             orders=tuple(allowed_orders),
@@ -122,14 +148,18 @@ class MaxPositionsPortfolioPolicy:
         }
 
 
-def _active_long_symbols(context: PortfolioContext) -> set[str]:
-    symbols: set[str] = set()
+def _active_long_quantities(context: PortfolioContext) -> dict[str, float]:
+    quantities: dict[str, float] = {}
     for lot in context.existing_positions:
         if lot.side is not PositionSide.LONG:
             raise InvalidEngineRequestError("MaxPositionsPortfolioPolicy only supports long positions.")
         if lot.quantity > 0:
-            symbols.add(lot.symbol)
-    return symbols
+            quantities[lot.symbol] = quantities.get(lot.symbol, 0.0) + float(lot.quantity)
+    return quantities
+
+
+def _active_position_count(quantities: dict[str, float]) -> int:
+    return sum(1 for quantity in quantities.values() if quantity > 1e-9)
 
 
 def _normalize_portfolio_result(result: PortfolioBuildResult | Sequence[Order]) -> PortfolioBuildResult:

@@ -203,6 +203,7 @@ class LegacySignalAdapter:
                 raise InvalidEngineRequestError("legacy trade_function must return pandas.DataFrame.")
             output = self._prepare_output_frame_for_intents(
                 output=output,
+                symbol=symbol,
                 run_spec=run_spec,
                 market_data=market_data,
             )
@@ -256,11 +257,19 @@ class LegacySignalAdapter:
         self,
         *,
         output: pd.DataFrame,
+        symbol: str,
         run_spec: "RunSpec",
         market_data: "MarketDataBundle",
     ) -> pd.DataFrame:
         if not _has_raw_signal_columns(output, columns=self.columns):
             return output
+
+        apply_time_ok = self._resolve_apply_time_ok()
+        if apply_time_ok:
+            output = self._ensure_time_ok_for_raw_signals(
+                output=output,
+                fallback_symbol=symbol,
+            )
 
         return build_legacy_state_machine_signal_frame(
             output,
@@ -268,10 +277,53 @@ class LegacySignalAdapter:
             start_date=run_spec.start_date,
             end_date=run_spec.end_date,
             calendar_trade_dates=tuple(getattr(getattr(market_data, "calendar", None), "trade_dates", ()) or ()),
-            apply_time_ok=self._resolve_apply_time_ok(),
+            apply_time_ok=apply_time_ok,
             shift_t1_sell=bool(self.shift_t1_sell),
             allow_terminal_buy=self._resolve_allow_terminal_buy(run_spec),
         )
+
+    def _ensure_time_ok_for_raw_signals(
+        self,
+        *,
+        output: pd.DataFrame,
+        fallback_symbol: str,
+    ) -> pd.DataFrame:
+        cols = self.columns
+        if cols.time_ok is None:
+            raise InvalidEngineRequestError(
+                "Legacy signal adapter cannot apply index timing because time_ok column mapping is disabled."
+            )
+        if cols.time_ok in output.columns:
+            return output
+
+        build_time_ok = getattr(self.legacy_strategy, "build_time_ok", None)
+        if not callable(build_time_ok):
+            raise InvalidEngineRequestError(
+                "Legacy strategy declares use_index_timing but raw signal output has no time_ok column "
+                "and no callable build_time_ok(stock_code)."
+            )
+
+        timing_frame = build_time_ok(_single_symbol_from_frame(output, cols.symbol, fallback=fallback_symbol))
+        if not isinstance(timing_frame, pd.DataFrame):
+            raise InvalidEngineRequestError("legacy build_time_ok(stock_code) must return pandas.DataFrame.")
+
+        timing = _normalize_time_ok_frame(
+            timing_frame,
+            trade_date_col=cols.trade_date,
+            time_ok_col=cols.time_ok,
+        )
+        out = output.copy()
+        if cols.trade_date not in out.columns:
+            raise InvalidEngineRequestError(
+                f"Legacy trade_function raw signal output missing columns: {[cols.trade_date]}"
+            )
+        out[cols.trade_date] = pd.to_datetime(out[cols.trade_date], errors="raise")
+        lookup = pd.Series(
+            timing[cols.time_ok].to_numpy(dtype=bool),
+            index=timing[cols.trade_date],
+        )
+        out[cols.time_ok] = out[cols.trade_date].dt.normalize().map(lookup).fillna(False).to_numpy(dtype=bool)
+        return out
 
     def _resolve_apply_time_ok(self) -> bool:
         if self.apply_time_ok is not None:
@@ -396,6 +448,41 @@ def _last_trade_date_in_window(
     if not in_window:
         return end
     return max(in_window)
+
+
+def _single_symbol_from_frame(frame: pd.DataFrame, symbol_col: str, *, fallback: str) -> str:
+    if symbol_col not in frame.columns:
+        return _resolve_symbol(fallback, field_name=symbol_col)
+
+    symbols = frame[symbol_col].dropna().astype(str).str.strip()
+    symbols = symbols.loc[symbols.ne("")]
+    unique = tuple(dict.fromkeys(symbols.tolist()))
+    if len(unique) == 1:
+        return unique[0]
+    return _resolve_symbol(fallback, field_name=symbol_col)
+
+
+def _normalize_time_ok_frame(
+    frame: pd.DataFrame,
+    *,
+    trade_date_col: str,
+    time_ok_col: str,
+) -> pd.DataFrame:
+    required = {trade_date_col, time_ok_col}
+    missing = sorted(required - set(frame.columns))
+    if missing:
+        raise InvalidEngineRequestError(f"legacy build_time_ok output missing columns: {missing}")
+    if frame.empty:
+        raise InvalidEngineRequestError("legacy build_time_ok output must not be empty.")
+
+    normalized = frame.loc[:, [trade_date_col, time_ok_col]].copy()
+    normalized[trade_date_col] = pd.to_datetime(normalized[trade_date_col], errors="raise").dt.normalize()
+    normalized[time_ok_col] = _coerce_bool_series(normalized[time_ok_col]).to_numpy(dtype=bool)
+    return (
+        normalized.sort_values(trade_date_col, kind="mergesort")
+        .drop_duplicates(subset=[trade_date_col], keep="last")
+        .reset_index(drop=True)
+    )
 
 
 def _coerce_bool_series(series: pd.Series) -> pd.Series:

@@ -13,7 +13,7 @@ from app.backtest_session_service import BacktestSessionOutcome, run_backtest_se
 from app.session_metadata import read_session_meta_reason, read_session_meta_status
 from backtest.results import PortfolioArtifacts, PortfolioRunResult
 
-from .exporter import export_run, require_explicit_artifacts
+from .exporter import export_engine_v2_run, export_run, require_explicit_artifacts
 from .log_service import log_event
 
 
@@ -23,7 +23,7 @@ class WebExecutionResult:
     error: str | None
     meta: dict[str, Any]
     outcome: BacktestSessionOutcome | None
-    run_result: PortfolioRunResult | None
+    run_result: object | None
     artifacts: PortfolioArtifacts | None
     merged_df: pd.DataFrame | None
 
@@ -62,6 +62,33 @@ def execute_web_backtest(
                 run_result=None,
                 artifacts=None,
                 merged_df=None,
+            )
+
+        if not isinstance(run_result, PortfolioRunResult):
+            try:
+                export_engine_v2_run(
+                    outcome.ctx.run_id,
+                    getattr(run_result, "run_result", run_result),
+                    cfg=getattr(outcome.ctx, "cfg", None),
+                )
+            except Exception as exc:
+                log_event(
+                    "WARNING",
+                    "backtest_execution",
+                    "Web Engine V2 export failed",
+                    run_id=getattr(outcome.ctx, "run_id", ""),
+                    error=str(exc),
+                    exception_type=type(exc).__name__,
+                )
+            merged_df = _engine_v2_net_value_frame(run_result)
+            return WebExecutionResult(
+                status="completed",
+                error=None,
+                meta=meta,
+                outcome=outcome,
+                run_result=run_result,
+                artifacts=None,
+                merged_df=merged_df,
             )
 
         artifacts = require_explicit_artifacts(run_result=run_result)
@@ -121,6 +148,27 @@ def execute_web_backtest(
             artifacts=None,
             merged_df=None,
         )
+
+
+def _engine_v2_net_value_frame(result: object) -> pd.DataFrame | None:
+    run_result = getattr(result, "run_result", result)
+    ledger = tuple(getattr(run_result, "ledger", ()) or ())
+    if not ledger:
+        return None
+    request = getattr(run_result, "request", None)
+    run_spec = getattr(request, "run_spec", None)
+    initial_cash = float(getattr(run_spec, "initial_cash", 0.0) or 0.0)
+    rows = []
+    for snapshot in sorted(ledger, key=lambda item: str(getattr(item, "trade_date", ""))):
+        equity = float(getattr(snapshot, "equity", 0.0) or 0.0)
+        rows.append(
+            {
+                "trade_date": pd.Timestamp(str(getattr(snapshot, "trade_date", "") or "")),
+                "sum_net_value": equity / initial_cash if initial_cash else 0.0,
+                "equity": equity,
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 __all__ = ["WebExecutionResult", "execute_web_backtest"]

@@ -91,8 +91,11 @@ def _price_skip_count(v2: Mapping[str, Any]) -> int:
     stage = v2.get("stage_diagnostics")
     if not isinstance(stage, Mapping):
         return 0
-    value = to_float(stage.get("v2_price_frame_skipped_count"))
-    return int(value or 0)
+    for key in ("v2_native_price_frame_skipped_count", "v2_price_frame_skipped_count"):
+        value = to_float(stage.get(key))
+        if value is not None:
+            return int(value)
+    return 0
 
 
 def classify_engine_pair(

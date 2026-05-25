@@ -112,13 +112,95 @@ V2 production 现已支持买卖侧执行时点拆分：
 
 撮合层对 `sell_timing=signal_close` 的卖单使用信号日 bar，并按 `close` 列作为默认成交参考；组合 sizing 层同步使用同一卖出时点估算回款，并在买入侧继续按 next open 估算成本。类默认值仍保留 `next_open/next_open`，以维持旧 shadow / unit case 的兼容性；通过规则模板编译进入 production runtime 时才采用 A 股默认 side-specific timing。
 
-完成该补丁后，剩余真实 parity 差异的优先方向转为 V1-compatible fixed-slot identity / `slot_assignment_mode=round_robin` / slot equity ledger，而不是继续调整单账户 TopN 权重。
+三窗口真实复验输出目录：
+
+```text
+.tmp_v2_side_timing_gap_report_root/
+```
+
+| 窗口 | V1 final | V2 final | delta | TopN overlap | V2 fills | primary |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 2025-03 | 1.068072300 | 1.066998136 | -0.001074164 | 5/5 | 10 | `ledger_or_net_value_gap` |
+| 2025-04 | 1.016839802 | 1.017521655 | 0.000681853 | 3/3 | 4 | `ledger_or_net_value_gap` |
+| 2025-05 | 1.032038278 | 1.032091668 | 0.000053390 | 6/6 | 12 | `ledger_or_net_value_gap` |
+
+这证明 side-specific timing 已把卖出日差异收敛掉，V2 entry intent / buy order 与 V1 TopN 在三窗口内全部对齐，且无拒单。剩余差异已压到净值记账、费用、取整和 V1 slot merge 口径级别。
+
+同次复验的性能结论：
+
+| 窗口 | V1 elapsed | V2 elapsed | V2/V1 | V2 主要耗时 |
+| --- | ---: | ---: | ---: | --- |
+| 2025-03 | 19.768s | 99.701s | 5.04x | price frame load 38.250s; root signal frame/selection 52.289s/53.067s |
+| 2025-04 | 19.776s | 86.693s | 4.38x | price frame load 38.630s; root signal frame/selection 41.299s/42.069s |
+| 2025-05 | 19.011s | 91.446s | 4.81x | price frame load 41.216s; root signal frame/selection 42.875s/43.814s |
+
+因此下一步应分两条线处理：精确 V1 parity 继续做 V1-compatible fixed-slot identity / `slot_assignment_mode=round_robin` / slot equity ledger；性能优先做 price-frame 批量读取/缓存与 root signal frame 复用，而不是继续调整单账户 TopN 权重。
+
+## 2026-05-21 补充：price-frame load diagnostics
+
+root `app/v2_request_mapper.py` 已补 price-frame 读取 diagnostics，并保留 `V2_PRICE_FRAME_N_JOBS` 作为显式并发覆盖；未设置覆盖时 price-frame 读取仍按串行执行，避免 MySQL 连接池与线程争用被默认放大。该改动只影响行情读取诊断和调度，不改变策略、撮合、账本或净值语义。
+
+2025-04 单窗口最终代码真实 probe：
+
+```text
+projects/engine_v2/.tmp_v2_perf_probe_202504/gap_report.json
+```
+
+| 指标 | 值 |
+| --- | ---: |
+| V1 elapsed | 23.575s |
+| V2 elapsed | 281.001s |
+| V2/V1 | 11.92x |
+| `v2_price_frame_load_backend` | `threading` |
+| `v2_price_frame_load_n_jobs` | 8 |
+| `v2_price_frame_source_read_count` | 1942 |
+| `v2_load_price_frames_sec` | 98.638s |
+| `v2_build_root_signal_frames_sec` | 174.400s |
+| `v2_production_runtime_sec` | 4.073s |
+
+结论：本次 probe 显式启用了 price-frame threading，但当前单窗口仍会对全 universe 做 1942 次逐股读取；真实耗时会随 MySQL/CPU 状态波动，且最终代码 probe 中 root signal frame 全量构建成为更大的热点。V1 也会逐标的读数和逐标的构建信号，因此 11.92x 不能只解释为“逐标的”问题；更准确的归因是 root V2 mapper 把 V1 已融合的路径拆成独立 price-frame load、DataFrame copy、root signal-frame rebuild、Engine V2 request packing，且 root signal-frame 之前默认直接使用 `joblib.n_jobs=24` 的 threading 并发，容易放大 Pandas/state-machine 的线程争用和内存带宽成本。
+
+后续新增轻量阶段 benchmark：
+
+```powershell
+$env:V2_PRICE_FRAME_N_JOBS='8'
+python tools\v2_mapper_stage_benchmark.py --start-date 20250401 --end-date 20250430 --joblib-n-jobs 24 --root-signal-n-jobs 1,4,8,24 --json-out output\tools\v2_mapper_stage_benchmark\202504_root_signal_njobs.json
+```
+
+该工具只测 root V2 mapper 的 `load_price_frames` 与 `build_root_signal_frames` 两个热点阶段，并支持一次加载行情后连续对比 `V2_ROOT_SIGNAL_FRAME_N_JOBS=1/4/8/24`，避免每档重复读取行情。
+
+2025-04 全量 benchmark 证据：
+
+```text
+output/tools/v2_mapper_stage_benchmark/202504_root_signal_njobs.json
+```
+
+| root signal n_jobs | build_root_signal_frames |
+| ---: | ---: |
+| 1 | 47.448s |
+| 4 | 61.546s |
+| 8 | 170.468s |
+| 24 | 41.315s |
+
+同次 price-frame load 为 44.375s，`v2_price_frame_source_read_count=1943`，loaded=1443，skipped=500。结果证明 root signal-frame threading 不具备单调收益，`n_jobs=8` 反而是本次最差点；因此默认策略改为串行，只允许 `V2_ROOT_SIGNAL_FRAME_N_JOBS` 显式 opt-in。下一步真正的性能解法应是 V2 原生跨窗口/跨 run price-frame cache、root signal-frame 构建复用或增量 prefix evaluation；继续只调交易 runtime 不会解决数量级差距。
+
+## 2026-05-21 补充：V1 batch signal-frame reuse opt-in
+
+根项目已增加默认关闭的 `V2_REUSE_V1_SIGNAL_FRAMES=1` 兼容复用分支。启用后，root signal-frame builder 会调用 V1 batch fast-pipeline，并把 root 已加载的 `price_frames` 作为 `price_cache` 传入；V1 batch 结果新增 `runtime_signal_frames` 承载完整买/卖事件流，原 `signal_frames` 继续作为 TopN/precheck selection payload。
+
+该分支是性能实验开关，不是默认语义路径；真实窗口语义/性能 probe 通过前不建议常规启用。主线仍优先通过 root signal-frame build diagnostics 观测 `trade_func`、state machine、postprocess 与 selection materialization 耗时，再决定是否转向 V2 原生缓存、策略字段契约或增量 evaluation。
 
 ## 验证
 
 ```powershell
+python -B -m py_compile app\v2_request_mapper.py tests\test_v2_request_mapper.py
+python -B -m pytest tests\test_v2_request_mapper.py -q
+$env:PYTHONPYCACHEPREFIX='D:\tmp\engine_v2_pycache'; python -B tools\v2_mapper_stage_benchmark.py --start-date 20250401 --end-date 20250403 --stock-codes 301156.SZ --joblib-n-jobs 4 --root-signal-n-jobs 1,2,4
+$env:PYTHONPYCACHEPREFIX='D:\tmp\engine_v2_pycache'; $env:V2_PRICE_FRAME_N_JOBS='8'; python -B tools\v2_mapper_stage_benchmark.py --start-date 20250401 --end-date 20250430 --joblib-n-jobs 24 --root-signal-n-jobs 1,4,8,24 --json-out output\tools\v2_mapper_stage_benchmark\202504_root_signal_njobs.json
 python -B -m py_compile src\engine_v2\portfolio\sizers.py src\engine_v2\portfolio\order_builder.py src\engine_v2\rules\compiler.py
 python -B -m pytest tests/test_portfolio_policy.py tests/test_rule_profile_compiler.py -q
 python -B -m pytest tests/test_execution_policy.py tests/test_portfolio_policy.py tests/test_rule_profile_templates.py tests/test_rule_profile_compiler.py tests/test_rule_profile_ai_contract.py -q
 python -B D:\tmp\run_v2_sequential_compare.py --output-dir D:\项目\急速回测_重构版\projects\engine_v2\.tmp_v2_fixed_slot_sizing_compare --json-out D:\项目\急速回测_重构版\projects\engine_v2\.tmp_v2_fixed_slot_sizing_compare\comparison.json --max-records 10
+$env:RUN_V2_RUNNER_MODE='interleaved'; $env:PYTHONPYCACHEPREFIX='D:\tmp\engine_v2_side_timing_gap_pycache'; python tools\v2_semantic_gap_report.py --output-dir projects\engine_v2\.tmp_v2_side_timing_gap_report_root --json-out projects\engine_v2\.tmp_v2_side_timing_gap_report_root\gap_report.json --max-records 20
+$env:RUN_V2_RUNNER_MODE='interleaved'; $env:PYTHONPYCACHEPREFIX='D:\tmp\engine_v2_perf_probe_pycache'; python tools\v2_semantic_gap_report.py --window 20250401:20250430 --output-dir projects\engine_v2\.tmp_v2_perf_probe_202504 --json-out projects\engine_v2\.tmp_v2_perf_probe_202504\gap_report.json --max-records 5
 ```

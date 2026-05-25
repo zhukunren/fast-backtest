@@ -22,6 +22,7 @@ def test_rule_profile_catalog_exposes_builtin_templates() -> None:
 
     assert sorted(catalog) == [
         "cn_a_share_cash_v1",
+        "cn_a_share_grid_v1",
         "cn_a_share_margin_short_v1",
         "cn_a_share_margin_v1",
     ]
@@ -56,6 +57,7 @@ def test_list_builtin_rule_templates_returns_sorted_templates() -> None:
 
     assert [template.metadata.template_id for template in templates] == [
         "cn_a_share_cash_v1",
+        "cn_a_share_grid_v1",
         "cn_a_share_margin_short_v1",
         "cn_a_share_margin_v1",
     ]
@@ -68,9 +70,11 @@ def test_publishable_rule_templates_only_include_approved() -> None:
         "approved",
         "approved",
         "approved",
+        "approved",
     ]
     assert [template.metadata.template_id for template in templates] == [
         "cn_a_share_cash_v1",
+        "cn_a_share_grid_v1",
         "cn_a_share_margin_short_v1",
         "cn_a_share_margin_v1",
     ]

@@ -271,6 +271,50 @@ def test_run_backtest_session_writes_jsonl_run_events(monkeypatch, tmp_path) -> 
     assert "run_portfolio_backtest_result" in stages
 
 
+def test_run_backtest_session_prints_error_when_engine_fails(monkeypatch) -> None:
+    cfg = _make_cfg()
+    printed: list[str] = []
+    ctx = _make_ctx(cfg)
+    ctx.raw_print = lambda *args, **kwargs: printed.append(" ".join(str(arg) for arg in args))
+    strategy = SimpleNamespace(trade_function=lambda df: df)
+    spec = SimpleNamespace(top_n=3)
+    risk_cfg = SimpleNamespace(enabled=False)
+    execution_policy = SimpleNamespace(name="policy")
+    bootstrap = _BootstrapStub(ctx, strategy, spec, risk_cfg, execution_policy)
+
+    monkeypatch.setattr(
+        session_service,
+        "write_running_metadata",
+        lambda ctx_arg, *, strategy_meta, risk_cfg=None: {"extra": {"status": "running"}},
+    )
+    monkeypatch.setattr(
+        session_service,
+        "write_failed_metadata",
+        lambda ctx_arg, *, reason, strategy_meta=None, risk_cfg=None: {"extra": {"status": "failed", "reason": reason}},
+    )
+    monkeypatch.setattr(
+        session_service,
+        "resolve_session_engine",
+        lambda engine_name: SimpleNamespace(
+            name=engine_name,
+            run=lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("database offline")),
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="database offline"):
+        session_service.run_backtest_session(
+            cfg,
+            raw_print=lambda *args, **kwargs: None,
+            print_summary=False,
+            bootstrap=bootstrap,
+            summary=_SummaryStub(),
+            diagnostics=_DiagnosticsStub(),
+        )
+
+    assert printed[0] == "[ERROR] 回测失败: database offline"
+    assert printed[1] == f"详情见日志: {ctx.tag_log_path}"
+
+
 def test_run_backtest_session_passes_v2_opt_in_to_session_engine(monkeypatch) -> None:
     cfg = _make_cfg()
     cfg.run.engine = "v2"

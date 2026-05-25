@@ -505,12 +505,12 @@ def test_interleaved_production_runtime_feeds_prior_ledger_state_into_next_day_s
 
     assert [(order.symbol, order.quantity) for order in batch.run_result.orders] == [
         ("AAA.SZ", pytest.approx(50.0)),
-        ("BBB.SZ", pytest.approx(25.0)),
+        ("BBB.SZ", pytest.approx(50.0)),
     ]
     assert [order.symbol for order in interleaved.run_result.orders] == ["AAA.SZ", "BBB.SZ"]
     assert [fill.symbol for fill in interleaved.run_result.fills] == ["AAA.SZ", "BBB.SZ"]
     assert interleaved.run_result.fills[0].quantity == pytest.approx(10.0)
-    assert interleaved.run_result.fills[1].quantity == pytest.approx(45.0)
+    assert interleaved.run_result.fills[1].quantity == pytest.approx(50.0)
 
     batch_bbb_order = batch.run_result.orders[1]
     assert batch_bbb_order.metadata["sizing_settled_cash_before"] == pytest.approx(500.0)
@@ -539,23 +539,30 @@ def test_interleaved_default_candidate_gate_covers_month_end_execution_settlemen
         if fill.trade_date == "2024-02-01"
     ]
     assert [(fill.symbol, fill.side, fill.quantity) for fill in post_window_fills] == [
-        ("AAA.SZ", ExecutionSide.SELL, pytest.approx(10.0)),
         ("BBB.SZ", ExecutionSide.BUY, pytest.approx(45.0)),
+    ]
+    signal_close_fills = [
+        fill
+        for fill in interleaved.run_result.fills
+        if fill.trade_date == "2024-01-31" and fill.side is ExecutionSide.SELL
+    ]
+    assert [(fill.symbol, fill.quantity, fill.metadata["execution_timing"]) for fill in signal_close_fills] == [
+        ("AAA.SZ", pytest.approx(10.0), "signal_close"),
     ]
 
     bbb_order = interleaved.run_result.orders[2]
     assert bbb_order.symbol == "BBB.SZ"
     assert bbb_order.metadata["sizing_cash_date"] == "2024-02-01"
-    assert bbb_order.metadata["sizing_settled_cash_before"] == pytest.approx(900.0)
-    assert bbb_order.metadata["sizing_pending_proceeds_before"] == pytest.approx(100.0)
+    assert bbb_order.metadata["sizing_settled_cash_before"] == pytest.approx(1_000.0)
+    assert bbb_order.metadata["sizing_pending_proceeds_before"] == pytest.approx(0.0)
     assert bbb_order.metadata["sizing_buying_power_before"] == pytest.approx(1_000.0)
     assert bbb_order.metadata["active_position_count_before"] == 0
 
     ledger_by_date = {snapshot.trade_date: snapshot for snapshot in interleaved.run_result.ledger}
-    assert tuple(ledger_by_date) == ("2024-01-30", "2024-01-31", "2024-02-01", "2024-02-02")
-    assert ledger_by_date["2024-02-01"].pending_proceeds == pytest.approx(100.0)
-    assert ledger_by_date["2024-02-02"].pending_proceeds == pytest.approx(0.0)
-    assert ledger_by_date["2024-02-02"].cash == pytest.approx(505.0)
+    assert tuple(ledger_by_date) == ("2024-01-30", "2024-01-31", "2024-02-01")
+    assert ledger_by_date["2024-01-31"].pending_proceeds == pytest.approx(100.0)
+    assert ledger_by_date["2024-02-01"].pending_proceeds == pytest.approx(0.0)
+    assert ledger_by_date["2024-02-01"].cash == pytest.approx(505.0)
     assert interleaved.observability.audit_artifacts["interleaved_prefix_evaluation_refresh_count"] >= 2
     assert interleaved.observability.audit_artifacts["interleaved_prefix_evaluation_reuse_count"] >= 0
 

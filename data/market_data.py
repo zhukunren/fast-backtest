@@ -344,6 +344,25 @@ def _build_mysql_select_query(
     return query
 
 
+def _normalize_symbol_table_name(symbol_code: str) -> str:
+    return str(symbol_code or "").strip().replace(".", "_")
+
+
+def _build_mysql_coverage_query_context(
+    symbol_code: str,
+    *,
+    where: list[str],
+) -> tuple[str, str]:
+    table_name = _normalize_symbol_table_name(symbol_code)
+    table_ident = _quote_sql_identifier(table_name, kind="table")
+    query = _build_mysql_select_query(
+        table_ident=table_ident,
+        cols_sql="COUNT(*) AS row_count",
+        where=where,
+    )
+    return table_name, query
+
+
 def _try_read_local_market_daily(
     symbol_code: str,
     *,
@@ -762,7 +781,7 @@ def _build_daily_mysql_query_context(
     columns: Optional[list[str]],
     where: list[str],
 ) -> tuple[str, list[str] | None, str]:
-    table_name = symbol_code.replace(".", "_")
+    table_name = _normalize_symbol_table_name(symbol_code)
     table_ident = _quote_sql_identifier(table_name, kind="table")
 
     wanted_cols: list[str] | None = None
@@ -1269,6 +1288,93 @@ def read_ohlcv_from_mysql(
     return out
 
 
+def probe_ohlcv_availability(
+    symbol_codes: Iterable[str],
+    symbol_type: str = "stock",
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    *,
+    cfg=None,
+    config_loader: ConfigLoader | None = None,
+) -> dict[str, bool]:
+    """
+    Return whether each symbol has at least one price row in the requested window.
+
+    This is a cheap adapter-level probe used before expensive OHLCV reads. It
+    intentionally treats missing tables as unavailable while preserving other
+    data-source errors as failures.
+    """
+    symbols = tuple(_iter_unique_nonempty_symbol_codes(symbol_codes))
+    if not symbols:
+        return {}
+    if _get_local_data_dir() is not None:
+        return _probe_local_ohlcv_availability(
+            symbols,
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+    cfg = _resolve_cfg(cfg, config_loader=config_loader)
+    db_name = cfg.mysql.stock_db if symbol_type == "stock" else cfg.mysql.index_db
+    engine, where, params = _build_mysql_read_runtime(
+        cfg=cfg,
+        config_loader=config_loader,
+        db_name=db_name,
+        code_label="symbol_code",
+        code_value=",".join(symbols[:5]),
+        start_date=start_date,
+        end_date=end_date,
+    )
+    out: dict[str, bool] = {}
+    for symbol in symbols:
+        table_name, query = _build_mysql_coverage_query_context(symbol, where=where)
+        try:
+            df = _read_mysql_query_frame(
+                query=query,
+                engine=engine,
+                params=params,
+                db_name=db_name,
+                table_name=table_name,
+                code_label="symbol_code",
+                code_value=symbol,
+                wanted_cols=("trade_date",),
+            )
+        except FileNotFoundError:
+            out[symbol] = False
+            continue
+        if df.empty or "row_count" not in df.columns:
+            out[symbol] = False
+            continue
+        out[symbol] = int(df["row_count"].iloc[0] or 0) > 0
+    return out
+
+
+def _probe_local_ohlcv_availability(
+    symbol_codes: tuple[str, ...],
+    *,
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> dict[str, bool]:
+    local_dir = _get_local_data_dir()
+    if local_dir is None:
+        return {symbol: False for symbol in symbol_codes}
+    out: dict[str, bool] = {}
+    for symbol in symbol_codes:
+        try:
+            frame = _read_local_daily(
+                local_dir,
+                symbol,
+                start_date=start_date,
+                end_date=end_date,
+                columns=["trade_date"],
+            )
+        except (FileNotFoundError, PriceDataError):
+            out[symbol] = False
+            continue
+        out[symbol] = not frame.empty
+    return out
+
+
 def preload_ohlcv_frames(
     symbol_codes: Iterable[str],
     symbol_type: str = "stock",
@@ -1357,6 +1463,7 @@ __all__ = [
     "TableNotFoundError",
     "_thsindex_member_table_name",
     "preload_ohlcv_frames",
+    "probe_ohlcv_availability",
     "read_daily_from_mysql",
     "read_ohlcv_from_mysql",
     "read_thsindex_daily_from_mysql",

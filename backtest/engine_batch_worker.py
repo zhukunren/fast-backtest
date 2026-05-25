@@ -449,6 +449,7 @@ def _run_batch_single_stock(
         "summary": item["summary"],
         "stock_code": item.get("stock_code"),
         "signal_df": item.get("signal_df"),
+        "runtime_signal_df": item.get("runtime_signal_df"),
         "price_df": _compact_batch_price_payload(item.get("price_df")),
     }
 

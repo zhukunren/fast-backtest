@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 _MYSQL_ENGINE_CACHE: dict[str, object] = {}
 _SQL_TABLE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.]+$")
 _SQL_COLUMN_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
+_MYSQL_URL_PASSWORD_RE = re.compile(r"((?:mysql(?:\+[A-Za-z0-9_]+)?://)[^:\s/@]+:)([^@\s]+)(@)")
 ConfigLoader = Callable[[], object]
 
 
@@ -106,12 +107,16 @@ def _quote_sql_identifier(identifier: str, *, kind: str, allow_dot: bool = False
     return f"`{raw}`"
 
 
+def _redact_mysql_url_passwords(text: object) -> str:
+    return _MYSQL_URL_PASSWORD_RE.sub(r"\1***\3", str(text))
+
+
 def _format_sa_error(exc) -> str:
     orig = getattr(exc, "__dict__", {}).get("orig")
     if orig is None:
-        return str(exc)
+        return _redact_mysql_url_passwords(exc)
     orig_text = str(orig)
-    return orig_text or str(exc)
+    return _redact_mysql_url_passwords(orig_text or str(exc))
 
 
 def _is_access_denied(err_msg: str) -> bool:
@@ -194,6 +199,7 @@ def _get_mysql_engine(
     """
     cfg = _resolve_cfg(cfg, config_loader=config_loader)
     url = cfg.mysql.sqlalchemy_url(db_name)
+    safe_url = _redact_mysql_url_passwords(url)
 
     engine = _MYSQL_ENGINE_CACHE.get(url)
     if engine is not None:
@@ -226,7 +232,7 @@ def _get_mysql_engine(
         err_msg = _format_sa_error(exc)
         if not _is_access_denied(err_msg):
             raise DataSourceError(
-                f"创建/验证 SQLAlchemy engine 失败: db={db_name!r} url={url!r} err={err_msg}"
+                f"创建/验证 SQLAlchemy engine 失败: db={db_name!r} url={safe_url!r} err={err_msg}"
             ) from exc
 
         fallback_cfg = _load_mysql_cfg_from_files()

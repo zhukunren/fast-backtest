@@ -82,7 +82,7 @@ class MainProjectConsumerCutoverPlan:
     central_execution_target: str = MAIN_PROJECT_EXECUTION_TARGET
     production_runtime_entrypoint: str = PRODUCTION_RUNTIME_ENTRYPOINT
     first_patch_boundary: str = "session_engine_selector"
-    first_patch_policy: str = "v1_default_v2_opt_in_mapper_landed"
+    first_patch_policy: str = "v1_default_v2_native_runner_landed"
     default_cutover_policy: str = "default_engine_config_switched_to_v2_with_v1_rollback"
     inventory: tuple[MainProjectConsumerInventoryItem, ...] = ()
     ordered_steps: tuple[MainProjectConsumerCutoverStep, ...] = ()
@@ -204,7 +204,7 @@ def _build_ordered_steps() -> tuple[MainProjectConsumerCutoverStep, ...]:
             consumer_surface="main_project_session_engine_selector",
             status="landed_v2_runtime_smoke_and_rollback_passed",
             target_files=(
-                "app/v2_request_mapper.py",
+                "app/engine_v2_session_runner.py",
                 "app/session_engine_selector.py",
                 "app/backtest_session_service.py",
                 "config/models.py",
@@ -218,8 +218,8 @@ def _build_ordered_steps() -> tuple[MainProjectConsumerCutoverStep, ...]:
             validation_gates=(
                 "python tests/test_offline_smoke.py",
                 "main_project_cli_v1_default_smoke",
-                "main_project_cli_v2_opt_in_request_mapper_smoke_passed",
-                "tests/test_v2_request_mapper.py::test_run_backtest_session_can_rollback_from_v2_to_v1_with_same_entrypoint",
+                "main_project_cli_v2_native_session_smoke_passed",
+                "tests/test_engine_v2_session_runner.py::test_run_backtest_session_v2_returns_native_engine_v2_result",
             ),
         ),
         MainProjectConsumerCutoverStep(
@@ -288,7 +288,7 @@ def _build_ordered_steps() -> tuple[MainProjectConsumerCutoverStep, ...]:
             consumer_surface="web_read_model",
             status="v2_artifact_contract_smoke_passed",
             target_files=(
-                "app/v2_request_mapper.py",
+                "app/engine_v2_session_runner.py",
                 "tests/test_web_execution.py",
                 "web/data_reader.py",
                 "web/exporter.py",

@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.results import PortfolioArtifacts, PortfolioRunResult
 from config import apply_config_overrides, get_config
-from tests_support.v2_runtime_smoke import load_offline_runtime_cfg, offline_runtime_env
+from tests_support.v2_runtime_smoke import OFFLINE_SMOKE_STOCK_CODE, load_offline_runtime_cfg, offline_runtime_env
 from web import data_reader as web_data_reader
 import web.exporter as web_exporter
 import web.execution as web_execution
@@ -146,14 +146,13 @@ def test_execute_web_backtest_v2_runtime_smoke_uses_offline_fixture(monkeypatch,
 
     assert execution_result.status == "completed"
     assert execution_result.run_result is not None
-    assert execution_result.run_result.signal_stock_count == 1
+    assert execution_result.run_result.run_result.request.run_spec.universe == (OFFLINE_SMOKE_STOCK_CODE,)
     assert execution_result.merged_df is not None
     assert "sum_net_value" in execution_result.merged_df.columns
-    assert execution_result.run_result.artifacts is not None
-    assert execution_result.run_result.artifacts.stage is not None
-    diagnostics = execution_result.run_result.artifacts.stage.diagnostics
+    assert execution_result.artifacts is None
+    diagnostics = execution_result.run_result.run_result.diagnostics
     assert diagnostics["root_v2_runner_mode"] == "interleaved"
-    assert diagnostics["production_runner_mode"] == "interleaved"
+    assert diagnostics["engine_v2_session_mode"] == "native"
 
 
 def test_execute_web_backtest_v2_interleaved_runtime_smoke_uses_offline_fixture(monkeypatch, tmp_path: Path) -> None:
@@ -168,14 +167,13 @@ def test_execute_web_backtest_v2_interleaved_runtime_smoke_uses_offline_fixture(
 
     assert execution_result.status == "completed"
     assert execution_result.run_result is not None
-    assert execution_result.run_result.signal_stock_count == 1
+    assert execution_result.run_result.run_result.request.run_spec.universe == (OFFLINE_SMOKE_STOCK_CODE,)
     assert execution_result.merged_df is not None
     assert "sum_net_value" in execution_result.merged_df.columns
-    assert execution_result.run_result.artifacts is not None
-    assert execution_result.run_result.artifacts.stage is not None
-    diagnostics = execution_result.run_result.artifacts.stage.diagnostics
+    assert execution_result.artifacts is None
+    diagnostics = execution_result.run_result.run_result.diagnostics
     assert diagnostics["root_v2_runner_mode"] == "interleaved"
-    assert diagnostics["production_runner_mode"] == "interleaved"
+    assert diagnostics["engine_v2_session_mode"] == "native"
 
 
 def test_execute_web_backtest_v2_runtime_exports_readable_web_artifacts(monkeypatch, tmp_path: Path) -> None:

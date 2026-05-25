@@ -24,6 +24,7 @@ def test_apply_config_overrides_coerces_scalar_and_tuple_values() -> None:
             "run.quiet": "1",
             "run.engine": "v2",
             "run.v2_runner_mode": "interleaved",
+            "run.v2_rule_module": "strategies.templates.v2_rule_template",
             "backtest.offset_days": "12",
             "run.topn_candidate_factor": "1.5",
             "backtest.universe_prefixes": " 300, , 688 ,301 ,, ",
@@ -33,6 +34,7 @@ def test_apply_config_overrides_coerces_scalar_and_tuple_values() -> None:
     assert new_cfg.run.quiet is True
     assert new_cfg.run.engine == "v2"
     assert new_cfg.run.v2_runner_mode == "interleaved"
+    assert new_cfg.run.v2_rule_module == "strategies.templates.v2_rule_template"
     assert new_cfg.backtest.offset_days == 12
     assert new_cfg.run.topn_candidate_factor == 1.5
     assert new_cfg.backtest.universe_prefixes == ("300", "688", "301")

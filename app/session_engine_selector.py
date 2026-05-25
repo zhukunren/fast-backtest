@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from backtest.portfolio_runner import run_portfolio_backtest_result
 from backtest.results import PortfolioRunResult
 
+from .engine_v2_session_runner import run_engine_v2_session
 from .runtime import RuntimeContext
-from .v2_request_mapper import run_v2_session
 
 
 class SessionEngine(Protocol):
@@ -21,7 +21,7 @@ class SessionEngine(Protocol):
         spec,
         execution_policy,
         risk_cfg,
-    ) -> PortfolioRunResult:
+    ) -> Any:
         ...
 
 
@@ -65,8 +65,8 @@ class V2SessionEngine:
         spec,
         execution_policy,
         risk_cfg,
-    ) -> PortfolioRunResult:
-        return run_v2_session(
+    ) -> Any:
+        return run_engine_v2_session(
             ctx,
             strategy,
             spec=spec,

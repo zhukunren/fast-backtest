@@ -57,6 +57,7 @@ from .serialization import (
 )
 from .templates import (
     build_cn_a_share_cash_v1_template,
+    build_cn_a_share_grid_v1_template,
     build_cn_a_share_margin_short_v1_template,
     build_cn_a_share_margin_v1_template,
 )
@@ -81,6 +82,7 @@ __all__ = [
     "build_builtin_rule_template_catalog",
     "build_broker_rule_profile",
     "build_cn_a_share_cash_v1_template",
+    "build_cn_a_share_grid_v1_template",
     "build_cn_a_share_margin_short_v1_template",
     "build_cn_a_share_margin_v1_template",
     "build_rule_profile_approval_event",

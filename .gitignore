@@ -84,6 +84,7 @@ projects/engine_v2/projects/engine_v2/pytest-cache-files-*/
 !data/sample/**/*.csv
 
 # 临时文件
+/.tmp_*
 *.tmp
 *.bak
 

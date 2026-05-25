@@ -60,6 +60,38 @@ def test_read_ohlcv_mysql_fallback_drops_stock_name_when_column_missing() -> Non
     assert df["volume"].tolist() == [1000, 1200]
 
 
+def test_probe_ohlcv_availability_reads_mysql_row_counts() -> None:
+    queries = []
+
+    def fake_read_query(**kwargs):
+        queries.append((kwargs["table_name"], kwargs["query"], dict(kwargs["params"] or {})))
+        if kwargs["table_name"] == "BBB_SZ":
+            raise FileNotFoundError("missing table")
+        count = 2 if kwargs["table_name"] == "AAA_SZ" else 0
+        return pd.DataFrame({"row_count": [count]})
+
+    cfg = SimpleNamespace(
+        mysql=SimpleNamespace(stock_db="stock_data", index_db="index_data", daily_fields=()),
+        paths=SimpleNamespace(data_root=ROOT, stock_data=ROOT / "stock_data"),
+    )
+
+    with patch("data.market_data._get_local_data_dir", return_value=None):
+        with patch("data.market_data._build_mysql_l2_cache_bundle", return_value=(None, "off", False)):
+            with patch("data.market_data._require_mysql_engine", return_value=object()):
+                with patch("data.market_data._read_mysql_query_frame", side_effect=fake_read_query):
+                    availability = market_data.probe_ohlcv_availability(
+                        ["AAA.SZ", "BBB.SZ", "CCC.SZ"],
+                        start_date="20240101",
+                        end_date="20240131",
+                        cfg=cfg,
+                    )
+
+    assert availability == {"AAA.SZ": True, "BBB.SZ": False, "CCC.SZ": False}
+    assert queries[0][0] == "AAA_SZ"
+    assert "COUNT(*) AS row_count" in queries[0][1]
+    assert queries[0][2] == {"start_date": "20240101", "end_excl": "20240201"}
+
+
 def test_build_ohlcv_mysql_probe_columns_preserves_stock_name_then_volume_fallback_order() -> None:
     assert market_data._build_ohlcv_mysql_probe_columns(
         ["trade_date", "stock_code", "open", "high", "low", "close"]

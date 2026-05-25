@@ -13,6 +13,7 @@ _LIBRARY_OVERRIDE_KEYS: frozenset[str] = frozenset(
         "backtest.universe_prefixes",
         "backtest.exclude_bj",
         "backtest.exclude_st",
+        "run.run_mode",
         "run.fast_pipeline",
         "run.compute_metrics",
         "run.build_topn_trade_segments_report",
@@ -79,6 +80,7 @@ def build_library_run_overrides(
             overrides["backtest.end_time"] = end_time
 
     overrides.setdefault("run.fast_pipeline", True)
+    overrides["run.run_mode"] = "curve"
     overrides["run.quiet"] = True
     overrides["run.plot_net_value"] = False
     overrides["run.clear_outputs"] = False

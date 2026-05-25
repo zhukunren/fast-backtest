@@ -143,6 +143,47 @@ def test_legacy_signal_adapter_prefers_raw_signal_state_machine_over_direction()
     assert intents[0].metadata["legacy_direction_source"] == "raw_state_machine"
 
 
+def test_legacy_signal_adapter_applies_external_index_timing_when_output_has_no_time_ok() -> None:
+    class LegacyStrategy:
+        STRATEGY_META = {"use_index_timing": True}
+
+        def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
+            out = df.loc[:, ["trade_date", "stock_code", "score"]].copy()
+            out["buy_signal_raw"] = [True, True, True, False]
+            out["sell_signal_raw"] = [False, False, False, True]
+            out["direction"] = ["buy", "buy", "buy", "sell"]
+            return out
+
+        def build_time_ok(self, stock_code: str) -> pd.DataFrame:
+            assert stock_code == "AAA.SZ"
+            return pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+                    "time_ok": [False, True, False, True],
+                }
+            )
+
+    frame_aaa = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+            "stock_code": ["AAA.SZ"] * 4,
+            "score": [4.0, 3.0, 2.0, 1.0],
+        }
+    )
+    adapter = LegacySignalAdapter(legacy_strategy=LegacyStrategy())
+    intents = adapter.generate_intents(
+        run_spec=_make_run_spec(start_date="2024-01-02", end_date="2024-01-05"),
+        market_data=_make_market_data({"AAA.SZ": frame_aaa, "BBB.SZ": frame_aaa.iloc[0:0].copy()}),
+    )
+
+    assert [(intent.trade_date, intent.side) for intent in intents] == [
+        ("2024-01-03", IntentSide.LONG),
+        ("2024-01-05", IntentSide.EXIT_LONG),
+    ]
+    assert intents[0].metadata["time_ok"] is True
+    assert intents[0].metadata["legacy_direction_source"] == "raw_state_machine"
+
+
 def test_build_legacy_state_machine_signal_frame_filters_time_ok_and_window_end_buy() -> None:
     frame = pd.DataFrame(
         {

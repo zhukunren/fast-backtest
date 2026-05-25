@@ -110,6 +110,30 @@ def test_rule_profile_schema_accepts_legacy_portfolio_without_new_ai_fields() ->
     assert result["status"] == "ok"
 
 
+def test_rule_profile_schema_accepts_grid_rebalance_fields() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    grid = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "policy": "grid_rebalance",
+            "entry_mode": "grid_rebalance",
+            "add_position_mode": "grid",
+            "max_add_count": 1,
+            "add_sizing_mode": "fixed_pct",
+            "reduce_mode": "grid",
+            "rebalance_mode": "grid",
+            "grid_step_pct": 0.05,
+            "grid_add_pct": 0.25,
+            "grid_reduce_pct": 0.25,
+        },
+    )
+
+    result = validate_rule_profile_schema(grid)
+
+    assert result["status"] == "ok"
+
+
 def test_rule_profile_schema_rejects_disabled_add_with_nonzero_add_count() -> None:
     spec = build_cn_a_share_cash_v1_template()
     invalid = replace(
@@ -122,6 +146,29 @@ def test_rule_profile_schema_rejects_disabled_add_with_nonzero_add_count() -> No
     )
 
     with pytest.raises(InvalidEngineRequestError, match="max_add_count"):
+        validate_rule_profile_schema(invalid)
+
+
+def test_rule_profile_schema_rejects_invalid_grid_reduce_pct() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    invalid = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "policy": "grid_rebalance",
+            "entry_mode": "grid_rebalance",
+            "add_position_mode": "grid",
+            "max_add_count": 1,
+            "add_sizing_mode": "fixed_pct",
+            "reduce_mode": "grid",
+            "rebalance_mode": "grid",
+            "grid_step_pct": 0.05,
+            "grid_add_pct": 0.25,
+            "grid_reduce_pct": 1.25,
+        },
+    )
+
+    with pytest.raises(InvalidEngineRequestError, match="grid_reduce_pct"):
         validate_rule_profile_schema(invalid)
 
 

@@ -146,20 +146,119 @@ def json_safe(value: Any) -> Any:
     return str(value)
 
 
+def _native_v2_run_result(result: Any) -> Any | None:
+    run_result = getattr(result, "run_result", result)
+    if run_result is None:
+        return None
+    required_attrs = ("intents", "orders", "fills", "ledger", "request")
+    if all(hasattr(run_result, attr) for attr in required_attrs):
+        return run_result
+    return None
+
+
+def _count_sequence(owner: Any, attr: str) -> int:
+    value = getattr(owner, attr, ())
+    if value is None:
+        return 0
+    try:
+        return int(len(value))
+    except Exception:
+        return 0
+
+
+def _native_v2_counts(run_result: Any) -> dict[str, int]:
+    return {
+        "intent_count": _count_sequence(run_result, "intents"),
+        "order_count": _count_sequence(run_result, "orders"),
+        "fill_count": _count_sequence(run_result, "fills"),
+        "event_count": _count_sequence(run_result, "events"),
+        "rejection_count": _count_sequence(run_result, "rejections"),
+        "ledger_rows": _count_sequence(run_result, "ledger"),
+    }
+
+
+def _native_v2_universe_count(run_result: Any) -> int:
+    request = getattr(run_result, "request", None)
+    run_spec = getattr(request, "run_spec", None)
+    universe = getattr(run_spec, "universe", ())
+    if universe is None:
+        return 0
+    try:
+        return int(len(universe))
+    except Exception:
+        return 0
+
+
+def _native_v2_net_value_df(result: Any) -> Any:
+    run_result = _native_v2_run_result(result)
+    if run_result is None:
+        return None
+    ledger = tuple(getattr(run_result, "ledger", ()) or ())
+    if not ledger:
+        return None
+
+    import pandas as pd
+
+    request = getattr(run_result, "request", None)
+    run_spec = getattr(request, "run_spec", None)
+    initial_cash = float(getattr(run_spec, "initial_cash", 0.0) or 0.0)
+    rows = []
+    for snapshot in sorted(ledger, key=lambda item: str(getattr(item, "trade_date", ""))):
+        equity = float(getattr(snapshot, "equity", 0.0) or 0.0)
+        rows.append(
+            {
+                "trade_date": str(getattr(snapshot, "trade_date", "") or "")[:10],
+                "sum_net_value": equity / initial_cash if initial_cash else 0.0,
+                "equity": equity,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def _df_last_net_value(df: Any) -> Any:
+    try:
+        if df is None or df.empty or "sum_net_value" not in df.columns:
+            return None
+        return df["sum_net_value"].iloc[-1]
+    except Exception:
+        return None
+
+
 def result_record_from_result(result: Any, diagnostic_report: Any) -> dict[str, Any]:
     df = result.net_value_df_or_none() if hasattr(result, "net_value_df_or_none") else None
-    return {
+    native_run_result = _native_v2_run_result(result)
+    if df is None and native_run_result is not None:
+        df = _native_v2_net_value_df(result)
+
+    trade = trade_diagnostics(diagnostic_report)
+    final_net_value = getattr(result, "final_net_value", None)
+    if final_net_value is None:
+        final_net_value = _df_last_net_value(df)
+
+    record = {
         "rows": df_len(df),
         "first_trade_date": df_trade_date(df, 0),
         "last_trade_date": df_trade_date(df, -1),
-        "final_net_value": to_json_number(getattr(result, "final_net_value", None)),
+        "final_net_value": to_json_number(final_net_value),
         "max_drawdown": to_json_number(getattr(result, "max_drawdown", None)),
         "duration_sec": to_json_number(getattr(result, "duration_sec", None)),
         "signal_stock_count": to_json_number(getattr(result, "signal_stock_count", None)),
         "actual_segment_trade_count": to_json_number(getattr(result, "actual_segment_trade_count", None)),
-        "diagnostic_trade_count": to_json_number(trade_diagnostics(diagnostic_report).get("trade_count")),
-        "diagnostic_fill_count": to_json_number(trade_diagnostics(diagnostic_report).get("fill_count")),
+        "diagnostic_trade_count": to_json_number(trade.get("trade_count")),
+        "diagnostic_fill_count": to_json_number(trade.get("fill_count")),
     }
+    if native_run_result is not None:
+        counts = _native_v2_counts(native_run_result)
+        record.update({key: to_json_number(value) for key, value in counts.items()})
+        record.update(
+            {
+                "signal_stock_count": to_json_number(_native_v2_universe_count(native_run_result)),
+                "actual_segment_trade_count": to_json_number(counts["fill_count"]),
+                "diagnostic_trade_count": to_json_number(counts["fill_count"]),
+                "diagnostic_fill_count": to_json_number(counts["fill_count"]),
+            }
+        )
+    return record
 
 
 def df_len(df: Any) -> int:
@@ -177,18 +276,39 @@ def df_trade_date(df: Any, index: int) -> str | None:
 
 def stage_diagnostics(result: Any) -> dict[str, Any]:
     artifacts = result.artifacts_or_none() if hasattr(result, "artifacts_or_none") else None
-    if artifacts is None:
+    if artifacts is not None:
+        stage = artifacts.stage_or_empty()
+        diagnostics = getattr(stage, "diagnostics", None)
+        if not isinstance(diagnostics, Mapping):
+            return {}
+        out: dict[str, Any] = {}
+        for key, value in sorted(diagnostics.items(), key=lambda item: str(item[0]).casefold()):
+            if key == "observability":
+                out[key] = value
+            else:
+                out[str(key)] = json_safe(value)
+        return out
+
+    native_run_result = _native_v2_run_result(result)
+    if native_run_result is None:
         return {}
-    stage = artifacts.stage_or_empty()
-    diagnostics = getattr(stage, "diagnostics", None)
+    diagnostics = getattr(result, "diagnostics", None)
     if not isinstance(diagnostics, Mapping):
-        return {}
-    out: dict[str, Any] = {}
-    for key, value in sorted(diagnostics.items(), key=lambda item: str(item[0]).casefold()):
-        if key == "observability":
-            out[key] = value
-        else:
+        diagnostics = getattr(native_run_result, "diagnostics", {}) or {}
+
+    out = {"engine": "v2"}
+    if isinstance(diagnostics, Mapping):
+        for key, value in sorted(diagnostics.items(), key=lambda item: str(item[0]).casefold()):
             out[str(key)] = json_safe(value)
+    out.update({key: to_json_number(value) for key, value in _native_v2_counts(native_run_result).items()})
+    out["signal_stock_count"] = to_json_number(_native_v2_universe_count(native_run_result))
+
+    stage_timings = {}
+    stage_timings_fn = getattr(result, "stage_timings_or_empty", None)
+    if callable(stage_timings_fn):
+        stage_timings = stage_timings_fn()
+    if stage_timings:
+        out["stage_timings_sec"] = json_safe(stage_timings)
     return out
 
 

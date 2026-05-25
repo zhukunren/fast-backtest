@@ -52,6 +52,90 @@ def test_classify_semantic_gap_marks_intent_generation_gap() -> None:
     assert gap["deltas"]["v2_order_rows"] == 0
 
 
+def test_semantic_gap_reads_native_v2_price_io_diagnostics() -> None:
+    tool = _load_tool_module()
+
+    record = {
+        "stage_diagnostics": {
+            "v2_native_price_frame_requested_count": 10,
+            "v2_native_price_frame_loaded_count": 8,
+            "v2_native_price_frame_skipped_count": 2,
+            "v2_native_price_frame_skipped": [{"symbol": "000001.SZ", "reason": "missing_price"}],
+        }
+    }
+
+    assert tool._price_io_summary(record) == {
+        "requested": 10,
+        "loaded": 8,
+        "skipped": 2,
+        "read_start_date": None,
+        "read_end_date": None,
+        "skipped_sample": [{"symbol": "000001.SZ", "reason": "missing_price"}],
+    }
+    assert tool._v2_price_skipped({"record": record}) == 2
+
+
+def test_build_engine_evidence_projects_native_v2_diagnostics() -> None:
+    tool = _load_tool_module()
+    record = {
+        "status": "completed",
+        "metrics": {"final_net_value": 1.02, "max_drawdown": -0.01},
+        "stage_diagnostics": {
+            "intent_count": 1,
+            "intent_side_counts": {"long": 1},
+            "intent_head": [
+                {"trade_date": "2025-03-03", "symbol": "301001.SZ", "side": "long", "score": 1.5}
+            ],
+            "broker_report": [
+                {
+                    "order_id": "order-1",
+                    "trade_date": "2025-03-03",
+                    "symbol": "301001.SZ",
+                    "side": "buy",
+                    "status": "filled",
+                    "order_requested_quantity": 100,
+                    "filled_quantity": 100,
+                }
+            ],
+            "trade_log": [
+                {
+                    "order_id": "order-1",
+                    "trade_date": "2025-03-04",
+                    "symbol": "301001.SZ",
+                    "side": "buy",
+                    "quantity": 100,
+                    "price": 10.0,
+                }
+            ],
+            "rejections": [
+                {
+                    "order_id": "order-2",
+                    "trade_date": "2025-03-05",
+                    "symbol": "301002.SZ",
+                    "side": "buy",
+                    "stage": "portfolio",
+                    "reason_code": "insufficient_cash",
+                    "requested_quantity": 0,
+                }
+            ],
+            "curve": [{"trade_date": "2025-03-03", "equity": 1000000}],
+        },
+    }
+    session_run = type("SessionRun", (), {"record": record, "outcome": None})()
+
+    evidence = tool.build_engine_evidence(session_run, max_records=10)
+
+    assert evidence["artifact_availability"]["portfolio_intents"]["rows"] == 1
+    assert evidence["artifact_availability"]["portfolio_orders"]["rows"] == 1
+    assert evidence["artifact_availability"]["portfolio_fills"]["rows"] == 1
+    assert evidence["artifact_availability"]["rejections_detail"]["rows"] == 1
+    assert evidence["artifact_availability"]["portfolio_daily_state"]["rows"] == 1
+    assert evidence["entry_intent_keys"] == [{"trade_date": "2025-03-03", "stock_code": "301001.SZ"}]
+    assert evidence["fills_summary"]["head"][0]["stock_code"] == "301001.SZ"
+    assert evidence["rejections_summary"]["by_reason"] == [{"reason_code": "insufficient_cash", "count": 1}]
+    assert evidence["order_execution_attribution"]["fully_filled_orders"] == 1
+
+
 def test_classify_semantic_gap_marks_entry_intent_generation_gap_when_only_exit_intents_exist() -> None:
     tool = _load_tool_module()
 

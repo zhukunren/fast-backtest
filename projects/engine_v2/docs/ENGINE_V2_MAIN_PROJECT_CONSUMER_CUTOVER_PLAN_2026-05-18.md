@@ -2,14 +2,21 @@
 
 **文档状态**: implementation in progress
 **创建日期**: 2026-05-18
-**最近更新**: 2026-05-20
+**最近更新**: 2026-05-21
 **主线主题**: 推进主项目外层 consumer 集成与真实 cutover
 
 ---
 
 ## 1. 当前结论
 
-V2 standalone production runtime 已 ready，但这不等于仓库根主项目已经替换 V1。
+V2 standalone production runtime 已 ready，仓库根主项目的 live V2 入口也已从历史兼容 mapper 解耦。
+
+当前主项目 V1/V2 边界：
+
+- `run.engine=v1`：通过 `backtest.portfolio_runner.run_portfolio_backtest_result()` 执行，返回 `PortfolioRunResult`。
+- `run.engine=v2`：通过 `app.engine_v2_session_runner.run_engine_v2_session()` 执行，独立解析 universe、加载/规范化 price frames、构造原生 `EngineRequest`，返回 `EngineV2SessionResult` + 原生 Engine V2 `RunResult`。
+- 主执行链不再经过 `app/v2_request_mapper.py`，也不再把 V2 结果兼容投影为 V1 `PortfolioRunResult`。
+- `app/v2_request_mapper.py` 下方历史记录仍作为 cutover 审计链路保留，不代表当前 live execution boundary。
 
 当前主项目真实入口链路为：
 
@@ -18,7 +25,9 @@ main.py
   -> app.run_application()
   -> app.backtest_session_service.run_backtest_session()
   -> app.backtest_session_service._run_backtest_execution()
-  -> backtest.portfolio_runner.run_portfolio_backtest_result()
+  -> app.session_engine_selector.resolve_session_engine()
+      -> V1: backtest.portfolio_runner.run_portfolio_backtest_result()
+      -> V2: app.engine_v2_session_runner.run_engine_v2_session()
 ```
 
 因此，干净 cutover 入口不是直接改 `main.py`，也不是分别改 Web / AI / tools，而是先在 `app.backtest_session_service` 建立统一的 session engine selector，然后让默认 CLI、AI executor、策略校验和 Web read model 逐步继承同一个选择面。
@@ -1560,6 +1569,184 @@ probe 说明：
 - 当前最高 ROI 不是改 V2 interleaved runner；production runtime 仅约 `13.7s`。
 - 最大瓶颈是 root mapper 串行构建 root processed signal frames，约 `75.1s`；第二瓶颈是 root serial price-frame loading，约 `44.3s`。
 - 下一步优先做 root signal frame 构建并行化 / 复用优化；不改变 selection、execution、accounting 或 daily ledger state sizing 语义。
+
+第二轮优化目标：
+
+- 第一轮 optimization 不改变语义，只把 root signal frame 构建改为受 `[joblib].n_jobs` 控制的并行构建，并在 V2 root diagnostics 中记录 backend / n_jobs / input / non-empty / rows。
+- 202504 单窗口复跑显示 elapsed 从约 `138.5s` 降到约 `126.0s`，语义指标保持一致：`final_net_value=1.017521655384`、`max_drawdown=0.014381992925`、orders/fills/rejections/skips=`4/4/0/2`，runner 仍为 default/root/production `interleaved`。
+- 仍未达到“显著优化”：`v2_build_root_signal_frames_sec=70.429s`，`v2_load_price_frames_sec=45.880s`，说明继续微调线程数不是最高 ROI。
+- 新发现：V2 price read window 的未来端被错误扩到 `20260518`，而 202504 的 `next_open + settlement` 只需要窗口结束后少量交易日；该错误同时放大 price loading 和每股 strategy/state-machine 计算。
+- 下一步优先修正 runtime calendar end：预热只向前扩展 start，未来端只扩展 next_open/settlement 所需交易日，不再借用 warmup offset 逻辑把 end 扩到全局交易日历末端。
+
+第二轮优化已完成，窗口 `20250401-20250430`，命令：
+
+- `Remove-Item Env:\RUN_V2_RUNNER_MODE -ErrorAction SilentlyContinue; python tools\v2_real_acceptance_matrix.py --engines v2 --window 20250401:20250430 --output-dir output\tools\v2_default_interleaved_profile_202504_read_window_fix --json-out output\tools\v2_default_interleaved_profile_202504_read_window_fix\matrix.json`
+
+优化内容：
+
+- `app.v2_request_mapper` 的 price read window 改为 start-only warmup：`offset_days` 只向前扩展 `read_start`，不再把 `read_end` 对称扩到远未来。
+- runtime calendar end 改为专用有限未来交易日解析，只覆盖 `NEXT_OPEN` 后置成交与卖出回款结算需要的交易日。
+- root processed signal frame 构建保持受 `[joblib].n_jobs` 控制的 threading 并行，并记录稳定 diagnostics。
+
+复跑对比：
+
+| run | elapsed | root total | read end | signal frame input / non-empty / rows | signal frames | price load | production runtime | final / dd | orders / fills / rejections / price skips |
+| --- | ---: | ---: | --- | --- | ---: | ---: | ---: | --- | --- |
+| baseline profiling | `138.486s` | `138.149s` | `20260518` | n/a | `75.097s` | `44.295s` | `13.740s` | `1.017521655384 / 0.014381992925` | `4 / 4 / 0 / 2` |
+| signal-frame threading | `125.964s` | `125.604s` | `20260518` | `1940 / 1442 / 30192` | `70.429s` | `45.880s` | `4.740s` | `1.017521655384 / 0.014381992925` | `4 / 4 / 0 / 2` |
+| read-window fix + threading | `93.633s` | `93.348s` | `20250506` | `1442 / 1442 / 30192` | `38.714s` | `47.686s` | `3.689s` | `1.017521655384 / 0.014381992925` | `4 / 4 / 0 / 500` |
+
+当前判断：
+
+- 单窗口 root total 从 `138.149s` 降到 `93.348s`，约 `32.4%` 降幅；相对第一轮 post-cutover 单窗 `425.158s` 的差异还包含冷启动 / 旧诊断链差异，但本轮同一 profiling harness 下已达显著优化。
+- 交易语义指标保持一致：final net value、max drawdown、orders/fills/rejections 全部不变，runner 仍为 default/root/production `interleaved`。
+- `v2_price_frame_skipped_count` 从 `2` 增到 `500` 是 IO 诊断口径变化：缩短 read window 后，窗口内无行情的股票被显式 skip；这些股票不会产生 202504 信号，不代表交易语义漂移。
+- 剩余主要耗时是 `v2_load_price_frames_sec≈47.7s` 与 `v2_build_root_signal_frames_sec≈38.7s`；下一步如继续优化，应做 price frame 批量读取 / 跨窗口缓存，而不是改 interleaved execution/accounting 语义。
+
+### 2.37 Read-window Fix Three-window Verification and Price-frame Optimization
+
+2026-05-21 下一步目标：验证 2.36 read-window fix 能推广到 documented 三窗口，并继续优化最高 ROI 的 root price-frame loading / reuse 路径。
+
+执行边界：
+
+- 不改变 default runner：`interleaved` 仍是 canonical default，`batch` 仅作显式 rollback / diagnostic。
+- 不改变 selection、execution、accounting、settlement、daily ledger state sizing 语义。
+- 不通过扩大/缩小策略窗口来追求性能；`RunSpec.end_date` 仍是策略窗口，price read end 只覆盖 `NEXT_OPEN` / settlement 需要的未来交易日。
+- 三窗口复验如果出现 final / orders / fills / rejections 非预期漂移，先停下归因，不继续实现缓存。
+- price-frame 优化优先考虑批量读取、跨窗口缓存、避免重复 SQL/CSV 读取；不得把缺行情或无窗口行情静默当作成功。
+
+验收目标：
+
+- 三窗口 V2-only matrix 均 completed，runner evidence 仍为 default/root/production `interleaved`。
+- 每个窗口记录 elapsed、root total、price load、signal frames、production runtime、read_start/read_end、orders/fills/rejections/skips。
+- 与 2.35 / 2.36 代表窗口相比，确认 read-window fix 对性能和语义的影响。
+- 若继续实现 price-frame 优化，必须有单元测试覆盖缓存/批量读取边界，并复跑同一窗口证明交易语义不漂移。
+
+三窗口 read-window fix 复验已完成，命令：
+
+- `Remove-Item Env:\RUN_V2_RUNNER_MODE -ErrorAction SilentlyContinue; python tools\v2_real_acceptance_matrix.py --engines v2 --output-dir output\tools\v2_default_interleaved_three_window_read_window_fix --json-out output\tools\v2_default_interleaved_three_window_read_window_fix\matrix.json`
+
+复验结果：
+
+| window | elapsed | root total | read window | price load | signal frames | production runtime | final / dd | orders / fills / rejections / price skips |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | --- | --- |
+| `20250301-20250331` | `111.480s` | `111.063s` | `20240219 -> 20250401` | `50.188s` | `50.693s` | `6.263s` | `1.066998136346 / 0.000385522171` | `10 / 10 / 0 / 504` |
+| `20250401-20250430` | `96.898s` | `96.800s` | `20240319 -> 20250506` | `38.798s` | `51.439s` | `4.132s` | `1.017521655384 / 0.014381992925` | `4 / 4 / 0 / 500` |
+| `20250501-20250531` | `96.626s` | `96.502s` | `20240419 -> 20250603` | `36.372s` | `52.850s` | `4.784s` | `1.032091668353 / 0.042720229107` | `12 / 12 / 0 / 497` |
+
+当前判断：
+
+- 三窗口 V2 runs 均 completed；工具 exit `1` 仅来自 `--engines v2` 的 intentional no-V1 `incomplete_matrix`，不是 V2 failure。
+- 三窗口总 elapsed=`305.004s`，相对 2.35 post-cutover 三窗口 `1377.218s` 已明显收敛；由于 2.35 到 2.37 之间已有组合规则、execution timing 与 read-window 修正，不能把 2.35 final/dd 作为 read-window fix 的单一语义对照。
+- `202504` 与 2.36 同一优化链对照保持交易语义稳定：final net value、max drawdown、orders/fills/rejections 与 2.36 read-window fix 单窗一致。
+- 剩余稳定瓶颈是 root price-frame loading 与 root signal-frame construction；price-frame 优化只允许在 IO adapter 边界内评估，不改变规则、撮合、组合或会计语义。
+
+price-frame 覆盖区间缓存评估：
+
+- 已评估 root mapper 内覆盖区间缓存：完整窗口命中较少，滑动窗口仍需要按 symbol 补读尾部区间，不能显著降低 `read_ohlcv_from_mysql` 调用次数。
+- 该缓存还会让缺行情 diagnostics 复用旧窗口错误文本，产生审计误导风险；按“最干净方案”原则，不保留该低 ROI 缓存。
+- 后续若要真正降低源读取次数，应在 data adapter 层实现 universe availability / 批量 IO / L2 source coverage，而不是在 V2 mapper 内维护复杂跨窗口状态。
+
+二阶段实现原则：
+
+- 如果覆盖区间缓存不能显著降低源读取次数，不把它包装成完成态；继续优化 IO adapter 本身。
+- price-frame 读取是纯 IO 阶段，下一步采用策略声明字段裁剪读取列；threading 并行只通过 `V2_PRICE_FRAME_N_JOBS` 显式 opt-in，不默认启用，避免当前单连接 MySQL pool 下放大连接排队。
+- 字段读取应由策略声明驱动；当前策略只使用 OHLCV 时，不应被 root 全局 `mysql.daily_fields` 强制读取资金流等额外列。
+- data adapter 级 price availability probe 已评估：逐 symbol `COUNT(*)` 虽能减少完整 OHLCV 读取次数，但额外探测 SQL 抵消收益，不能默认接入 V2 mapper；该能力只保留为后续批量 availability / L2 coverage 设计基础。
+
+最终采用与拒绝项：
+
+- 采用：新增 `StrategySpec.price_columns` 策略字段契约；当前 `codex_chase_dd_control_breakout` 显式声明 OHLCV，V2 root mapper 据此把 root `mysql.daily_fields` 裁剪为 `["volume"]`。
+- 采用：`V2_PRICE_FRAME_N_JOBS` 作为 price-frame 读取显式 opt-in；默认仍为 serial，避免当前 MySQL single-connection pool 下默认并发排队。
+- 采用：`data.market_data.probe_ohlcv_availability()` 作为 data adapter 能力保留，并有单元测试；不接入默认 V2 mapper。
+- 拒绝：root mapper 覆盖区间缓存不保留，原因是滑动窗口仍需逐 symbol 补读尾部区间，且容易污染缺行情 diagnostics。
+- 拒绝：逐 symbol `COUNT(*)` availability probe 不接入默认路径，原因是真实三窗口中额外 SQL 成本抵消完整 OHLCV 读取减少。
+
+最终验证：
+
+- `tests/test_v2_request_mapper.py tests/test_signal_payload_extra_columns.py tests/test_read_ohlcv_fallback.py` -> `50 passed`。
+- `projects/engine_v2` 内 `tests/test_portfolio_policy.py tests/test_rule_profile_compiler.py tests/test_production_runtime.py` -> `52 passed`。
+- `output/tools/v2_default_interleaved_three_window_price_columns_final/matrix.json` 三窗口 V2 runs 均 completed；exit `1` 仍仅来自 V2-only `incomplete_matrix`。
+
+| window | elapsed | root total | price load | signal frames | final / dd | orders / fills / rejections / skips | source reads / fields |
+| --- | ---: | ---: | ---: | ---: | --- | --- | --- |
+| `20250301-20250331` | `104.889s` | `104.515s` | `40.342s` | `47.173s` | `1.066998136346 / 0.000385522171` | `10 / 10 / 0 / 504` | `1943 / ["volume"]` |
+| `20250401-20250430` | `102.802s` | `102.703s` | `41.402s` | `53.302s` | `1.017521655384 / 0.014381992925` | `4 / 4 / 0 / 500` | `1943 / ["volume"]` |
+| `20250501-20250531` | `106.854s` | `106.726s` | `41.401s` | `55.402s` | `1.032091668353 / 0.042720229107` | `12 / 12 / 0 / 497` | `1943 / ["volume"]` |
+
+最终判断：
+
+- 交易语义稳定：三窗口 final net value、max drawdown、orders/fills/rejections 均与 read-window fix 基线一致。
+- 字段契约是干净结构改进，但不是稳定显著性能优化；真实耗时仍受 MySQL/CPU 状态波动影响。
+- 当前最大热点已转为 root signal-frame construction，下一步应优化策略指标计算 / signal-frame 构建，而不是继续在 V2 execution/accounting 语义层或低 ROI IO 缓存上加复杂度。
+
+### 2.38 Root signal-frame construction optimization
+
+目标：降低 `v2_run_root_signal_pipeline_sec` 与 signal-frame downstream 合并/排序开销，同时不改变策略指标、state machine、TopN、precheck、execution 或 accounting 语义。
+
+执行原则：
+
+- 不把完整 runtime signal frame 直接缩短成买入行；production intents 仍需要完整买/卖事件流，不能破坏卖出意图。
+- 在 root mapper 内显式拆分 `runtime_signal_frames` 与 `selection_signal_frames`：前者提供给 `LegacySignalAdapter`，后者只作为 TopN/precheck selection 输入。
+- `selection_signal_frames` 仅保留 `direction == buy` 的事件行和 TopN/precheck 必需列；空方向行不进入 `run_signal_pipeline()` 的 concat/sort/groupby。
+- `run_signal_pipeline()` 的 `price_frames` 必须继续传入 OHLCV price frames，不能继续用 signal frames 兼作行情源。
+- 新增 diagnostics 记录 runtime rows、selection rows、selection row reduction、selection column count，验证优化是结构性瘦身而非语义漂移。
+
+验收：
+
+- 单元测试覆盖 runtime frame 保留卖出行、selection frame 只含买入行，以及 precheck 使用 price frames。
+- 目标测试仍通过：`tests/test_v2_request_mapper.py tests/test_signal_payload_extra_columns.py tests/test_read_ohlcv_fallback.py`。
+- 真实三窗口复验时，final net value、max drawdown、orders/fills/rejections 应与 2.37 final artifact 对照；若漂移，必须先停下归因。若漂移来自修复旧路径错误，必须明确登记为语义修正，不得伪装成性能优化。
+
+当前实现：
+
+- 已把 `V2RootSignalFrameBuildResult` 拆为 `runtime_frames` 与 `selection_frames`；`RootSelectionFrameProvider` 只消费 runtime frames，确保 production intents 仍保留买/卖事件流。
+- 已把 `run_signal_pipeline()` 输入切到 selection frames；selection frames 仅保留买入事件行与 `trade_date/stock_code/direction/time_ok/board_time_ok/sort_spec` 必需列，降低 downstream concat/sort/precheck 数据量。
+- 已把 `run_signal_pipeline(price_frames=...)` 改为传入 OHLCV price frames，不再用 signal frames 兼作行情源；`prepare_v2_price_frame()` 显式补空 `direction`，满足 root `PriceDataCache` 的价格帧规范化边界。
+- 已补空 selection 边界：窗口内无买入事件时直接返回空 `SignalSelectionResult`，不进入 signal pipeline，也不把“无买入”升级为 failure。
+- 已取消旧的 V1 batch signal-frame 复用兼容分支；V2 root selection 只走 V2 原生 signal-frame 构建，避免为短期性能优化引入 V1 engine 结构债。
+- 已通过 `tests/test_v2_request_mapper.py` -> `32 passed`；`tests/test_v2_request_mapper.py tests/test_signal_payload_extra_columns.py tests/test_read_ohlcv_fallback.py` -> `56 passed`；相关 `py_compile` 通过。
+
+真实三窗口复验：
+
+- 命令：`python tools\v2_real_acceptance_matrix.py --engines v2 --output-dir output\tools\v2_default_interleaved_three_window_signal_split --json-out output\tools\v2_default_interleaved_three_window_signal_split\matrix.json`
+- `output/tools/v2_default_interleaved_three_window_signal_split/matrix.json` 三窗口 V2 runs 均 completed；exit `1` 仍仅来自 V2-only `incomplete_matrix`。
+
+| window | elapsed | root total | price load | signal build | signal pipeline | final / dd | orders / fills / rejections | selection rows / runtime rows |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |
+| `20250301-20250331` | `152.936s` | `152.637s` | `92.374s` | `44.464s` | `0.626s` | `1.066998136346 / 0.000385522171` | `10 / 10 / 0` | `5 / 30018` |
+| `20250401-20250430` | `124.947s` | `124.634s` | `46.747s` | `71.072s` | `0.535s` | `1.017521655384 / 0.014381992925` | `4 / 4 / 0` | `7 / 30212` |
+| `20250501-20250531` | `77.581s` | `77.487s` | `38.582s` | `32.492s` | `0.564s` | `1.035305882575 / 0.042720229107` | `13 / 13 / 0` | `7 / 27386` |
+
+归因：
+
+- `202503` 与 `202504` 的 final/dd/orders/fills/rejections 与 2.37 final artifact 一致。
+- `202505` 相比 2.37 多出 `2025-05-30 301093.SZ` long，orders/fills 从 `12/12` 变为 `13/13`，final net value 从 `1.032091668353` 变为 `1.035305882575`。
+- 该差异来自 2.37 旧路径把完整 signal frame 作为 `run_signal_pipeline(price_frames=...)`，导致 precheck 在窗口末 `NEXT_OPEN` 场景下使用缺少窗口后 next bar 的伪 price frame，误过滤 1 条可成交买入；2.38 改为传入扩展后的 OHLCV price frames 后，该信号被正确放行。
+- 因此 2.38 不再是严格语义不变优化，而是包含一个显式语义修正：root selection precheck 的价格源从 signal frame 修正为 OHLCV price frames。该修正符合 `NEXT_OPEN` / window-after fill / accounting ledger 扩展日期合同。
+
+### 2.39 V2-native root signal build profiling
+
+目标：继续优化 `v2_build_root_signal_frames_sec`，但先把 root signal-frame construction 拆成可审计的 V2 原生阶段耗时，再决定是否做策略指标计算、state machine 或 frame materialization 优化。
+
+执行原则：
+
+- 不恢复或新增 V1 batch engine signal-frame 复用分支；性能优化只能发生在 V2 root mapper、策略模板字段契约、V2 原生缓存或可验证的增量 evaluation 边界。
+- 不改变 `trade_function` 输出合同、state machine 语义、TopN/precheck、production intent 生成、execution 或 accounting。
+- 第一阶段只补 observability：记录 `trade_func`、state machine、postprocess/selection-frame materialization、skip count、processed row count 与 per-symbol 平均耗时。
+- 后续若要做显著优化，必须基于这些 diagnostics 判断热点；不能再用低 ROI cache 或兼容分支换短期耗时。
+
+验收：
+
+- `V2RootSignalFrameBuildResult.diagnostics` 输出 root signal-frame build stage breakdown。
+- 目标测试仍通过：`tests/test_v2_request_mapper.py tests/test_signal_payload_extra_columns.py tests/test_read_ohlcv_fallback.py`。
+- production runtime 相关测试仍通过：`projects/engine_v2/tests/test_portfolio_policy.py tests/test_rule_profile_compiler.py tests/test_production_runtime.py`。
+
+当前实现：
+
+- `build_v2_root_signal_frame_result()` 已聚合 V2 原生 build stats：processed / skipped symbol count、input / processed / selection rows、`trade_func` 总耗时与均值、state machine 总耗时与均值、postprocess 总耗时与均值、selection materialization 总耗时与均值、observed stage 总耗时。
+- 该变更只增加 diagnostics，不改变 runtime frames、selection frames、TopN/precheck、production intents、execution 或 accounting。
+- 已通过 targeted mapper regression：`python -m pytest tests\test_v2_request_mapper.py -q -p no:cacheprovider` -> `32 passed`；取消旧 V1 batch signal-frame reuse 测试后，root mapper 目标集合为 `56 passed`。
 
 ---
 

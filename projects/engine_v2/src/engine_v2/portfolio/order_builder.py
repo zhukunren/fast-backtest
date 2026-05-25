@@ -180,7 +180,11 @@ class TopNEqualWeightPortfolioPolicy:
                 side=ExecutionSide.BUY,
             )
             cash_state = cash_state.roll_to(entry_sizing_cash_date)
-            day_budget_base = _topn_budget_base(context=context, cash_state=cash_state)
+            day_budget_base = _topn_budget_base(
+                context=context,
+                cash_state=cash_state,
+                use_equity=self.sizing_policy.denominator is not None,
+            )
             day_available_cash = cash_state.buying_power
             weights = self.sizing_policy.allocate(selected)
             for intent in selected:
@@ -629,6 +633,494 @@ class SequentialEntryPortfolioPolicy(TopNEqualWeightPortfolioPolicy):
 
 
 @dataclass(slots=True)
+class GridRebalancePortfolioPolicy(TopNEqualWeightPortfolioPolicy):
+    """Long-only grid policy with base entry, threshold add, and threshold reduce."""
+
+    grid_step_pct: float = 0.05
+    grid_add_pct: float = 0.25
+    grid_reduce_pct: float = 0.25
+    max_add_count: int = 1
+
+    def __post_init__(self) -> None:
+        TopNEqualWeightPortfolioPolicy.__post_init__(self)
+        if self.grid_step_pct <= 0:
+            raise InvalidEngineRequestError("GridRebalancePortfolioPolicy.grid_step_pct must be positive.")
+        if self.grid_add_pct <= 0:
+            raise InvalidEngineRequestError("GridRebalancePortfolioPolicy.grid_add_pct must be positive.")
+        if self.grid_reduce_pct <= 0 or self.grid_reduce_pct > 1:
+            raise InvalidEngineRequestError("GridRebalancePortfolioPolicy.grid_reduce_pct must be in (0, 1].")
+        if self.max_add_count < 0:
+            raise InvalidEngineRequestError("GridRebalancePortfolioPolicy.max_add_count must be non-negative.")
+
+    def build_orders(
+        self,
+        *,
+        intents: Sequence[IntentLike],
+        context: PortfolioContext,
+    ) -> tuple[Order, ...]:
+        normalized = self.intent_normalizer.normalize(intents)
+        if not normalized:
+            return PortfolioBuildResult()
+
+        orders: list[Order] = []
+        rejections: list[OrderRejection] = []
+        order_index = 1
+        max_margin_loan = resolve_max_margin_loan(run_spec=context.run_spec, override=None)
+        margin_buffer_ratio = resolve_margin_buffer_ratio(run_spec=context.run_spec, override=None)
+        settled_cash = float(context.run_spec.initial_cash if context.cash is None else context.cash)
+        margin_headroom = (
+            float(context.margin_headroom)
+            if context.margin_headroom is not None
+            else effective_max_margin_loan(
+                max_margin_loan=max_margin_loan,
+                margin_buffer_ratio=margin_buffer_ratio,
+            )
+        )
+        cash_state = _PortfolioSizingCashState(
+            settled_cash=settled_cash,
+            pending_proceeds=tuple(context.pending_proceeds),
+            margin_headroom=margin_headroom,
+            margin_debt=float(context.margin_debt),
+            trade_dates=_resolve_calendar_trade_dates(context=context),
+            settlement_lag=int(getattr(context.run_spec, "sell_cash_settlement_lag", 1)),
+        )
+        position_qty = _aggregate_long_positions(context)
+        position_cost_basis = _aggregate_long_position_cost_basis(context)
+        grid_add_counts = _aggregate_grid_add_counts(context)
+
+        for trade_date, grouped in groupby(normalized, key=lambda item: item.trade_date):
+            day_intents = list(grouped)
+            exit_sizing_cash_date = self._estimated_execution_date(
+                trade_date=trade_date,
+                context=context,
+                side=ExecutionSide.SELL,
+            )
+            cash_state = cash_state.roll_to(exit_sizing_cash_date)
+            exit_intents = sorted(
+                (intent for intent in day_intents if intent.side.value == "exit_long"),
+                key=lambda item: item.symbol,
+            )
+            for intent in exit_intents:
+                quantity = position_qty.get(intent.symbol, 0.0)
+                if quantity <= 0:
+                    continue
+                order_request = _resolve_signal_order_request(intent=intent, default_reason="grid_exit")
+                reference_price = self._lookup_price_proxy(
+                    symbol=intent.symbol,
+                    trade_date=trade_date,
+                    context=context,
+                    side=ExecutionSide.SELL,
+                )
+                sell_net_estimate = (
+                    quantity * self._estimate_sell_net_per_share(reference_price=reference_price)
+                    if reference_price is not None
+                    else None
+                )
+                position_qty[intent.symbol] = 0.0
+                cash_state_before = cash_state
+                if sell_net_estimate is not None:
+                    cash_state = cash_state.add_pending(amount=sell_net_estimate, trade_date=exit_sizing_cash_date)
+                orders.append(
+                    Order(
+                        order_id=_make_order_id(trade_date=trade_date, symbol=intent.symbol, index=order_index),
+                        trade_date=trade_date,
+                        symbol=intent.symbol,
+                        side=ExecutionSide.SELL,
+                        quantity=quantity,
+                        order_type=order_request.order_type,
+                        tif=order_request.tif,
+                        limit_price=order_request.limit_price,
+                        reason=order_request.reason,
+                        metadata={
+                            "order_sequence": order_index,
+                            "intent_score": intent.score,
+                            "price_proxy": reference_price,
+                            "price_proxy_timing": self._proxy_timing(side=ExecutionSide.SELL),
+                            "estimated_cash_release": sell_net_estimate,
+                            "sizing_cash_date": exit_sizing_cash_date,
+                            "entry_mode": "grid_rebalance",
+                            "grid_action": "exit",
+                            "source": "grid_rebalance_policy",
+                            **_cash_state_metadata(
+                                prefix="sizing",
+                                before=cash_state_before,
+                                after=cash_state,
+                            ),
+                            **order_request.metadata,
+                        },
+                    )
+                )
+                order_index += 1
+
+            selected = list(self.rank_policy.select(day_intents))
+            if not selected:
+                continue
+
+            entry_sizing_cash_date = self._estimated_execution_date(
+                trade_date=trade_date,
+                context=context,
+                side=ExecutionSide.BUY,
+            )
+            cash_state = cash_state.roll_to(entry_sizing_cash_date)
+            day_budget_base = _topn_budget_base(
+                context=context,
+                cash_state=cash_state,
+                use_equity=self.sizing_policy.denominator is not None,
+            )
+            base_weight = 1.0 / float(self.sizing_policy.denominator or max(1, len(selected)))
+
+            for intent in selected:
+                order_request = _resolve_signal_order_request(intent=intent, default_reason="grid_rebalance")
+                candidate_order_id = _make_order_id(trade_date=trade_date, symbol=intent.symbol, index=order_index)
+                current_price = self._lookup_current_reference_price(
+                    symbol=intent.symbol,
+                    trade_date=trade_date,
+                    context=context,
+                )
+                if current_price is None:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            requested_quantity=0.0,
+                            reason_code="missing_price_proxy",
+                            message="No same-day grid reference price was available.",
+                            metadata={
+                                "intent_score": intent.score,
+                                "entry_mode": "grid_rebalance",
+                                "grid_step_pct": self.grid_step_pct,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                held_quantity = position_qty.get(intent.symbol, 0.0)
+                cost_basis = position_cost_basis.get(intent.symbol)
+                if held_quantity <= 0:
+                    budget = min(day_budget_base * base_weight, cash_state.buying_power)
+                    quantity = self._shares_from_budget(budget=budget, reference_price=current_price)
+                    estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=current_price)
+                    if quantity <= 0:
+                        rejections.append(
+                            _build_portfolio_rejection(
+                                order_id=candidate_order_id,
+                                trade_date=trade_date,
+                                symbol=intent.symbol,
+                                requested_quantity=0.0,
+                                reason_code="insufficient_cash",
+                                message="Grid base-entry budget was insufficient for the minimum trade lot.",
+                                metadata={
+                                    "budget": budget,
+                                    "price_proxy": current_price,
+                                    "order_sequence": order_index,
+                                    "entry_mode": "grid_rebalance",
+                                    "grid_action": "base_entry",
+                                    "sizing_cash_date": entry_sizing_cash_date,
+                                    "sizing_buying_power_before": cash_state.buying_power,
+                                },
+                            )
+                        )
+                        order_index += 1
+                        continue
+                    cash_state_before = cash_state
+                    cash_state = cash_state.spend(amount=estimated_cash_cost)
+                    position_qty[intent.symbol] = held_quantity + quantity
+                    position_cost_basis[intent.symbol] = current_price
+                    orders.append(
+                        Order(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            side=ExecutionSide.BUY,
+                            quantity=quantity,
+                            order_type=order_request.order_type,
+                            tif=order_request.tif,
+                            limit_price=order_request.limit_price,
+                            reason=order_request.reason,
+                            metadata={
+                                "order_sequence": order_index,
+                                "intent_score": intent.score,
+                                "price_proxy": current_price,
+                                "price_proxy_timing": self.reference_price_col,
+                                "target_weight": base_weight,
+                                "reserved_cash": estimated_cash_cost,
+                                "estimated_cash_cost": estimated_cash_cost,
+                                "sizing_cash_date": entry_sizing_cash_date,
+                                "entry_mode": "grid_rebalance",
+                                "grid_action": "base_entry",
+                                "grid_step_pct": self.grid_step_pct,
+                                "grid_add_pct": self.grid_add_pct,
+                                "grid_reduce_pct": self.grid_reduce_pct,
+                                "source": "grid_rebalance_policy",
+                                **_cash_state_metadata(
+                                    prefix="sizing",
+                                    before=cash_state_before,
+                                    after=cash_state,
+                                ),
+                                **order_request.metadata,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                if cost_basis is None or cost_basis <= 0:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            requested_quantity=0.0,
+                            reason_code="missing_cost_basis",
+                            message="Grid rebalance requires positive cost_basis for existing positions.",
+                            metadata={
+                                "entry_mode": "grid_rebalance",
+                                "held_quantity": held_quantity,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                add_trigger_price = cost_basis * (1.0 - self.grid_step_pct)
+                reduce_trigger_price = cost_basis * (1.0 + self.grid_step_pct)
+                grid_add_count_before = grid_add_counts.get(intent.symbol, 0)
+                if current_price <= add_trigger_price and grid_add_count_before < self.max_add_count:
+                    budget = min(day_budget_base * base_weight * self.grid_add_pct, cash_state.buying_power)
+                    quantity = self._shares_from_budget(budget=budget, reference_price=current_price)
+                    estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=current_price)
+                    if quantity <= 0:
+                        rejections.append(
+                            _build_portfolio_rejection(
+                                order_id=candidate_order_id,
+                                trade_date=trade_date,
+                                symbol=intent.symbol,
+                                requested_quantity=0.0,
+                                reason_code="insufficient_cash",
+                                message="Grid add budget was insufficient for the minimum trade lot.",
+                                metadata={
+                                    "budget": budget,
+                                    "price_proxy": current_price,
+                                    "order_sequence": order_index,
+                                    "entry_mode": "grid_rebalance",
+                                    "grid_action": "add",
+                                    "grid_add_trigger_price": add_trigger_price,
+                                    "grid_add_count_before": grid_add_count_before,
+                                    "max_add_count": self.max_add_count,
+                                    "cost_basis": cost_basis,
+                                    "sizing_cash_date": entry_sizing_cash_date,
+                                    "sizing_buying_power_before": cash_state.buying_power,
+                                },
+                            )
+                        )
+                        order_index += 1
+                        continue
+                    cash_state_before = cash_state
+                    cash_state = cash_state.spend(amount=estimated_cash_cost)
+                    position_qty[intent.symbol] = held_quantity + quantity
+                    position_cost_basis[intent.symbol] = (
+                        (held_quantity * cost_basis) + (quantity * current_price)
+                    ) / (held_quantity + quantity)
+                    grid_add_counts[intent.symbol] = grid_add_count_before + 1
+                    orders.append(
+                        Order(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            side=ExecutionSide.BUY,
+                            quantity=quantity,
+                            order_type=order_request.order_type,
+                            tif=order_request.tif,
+                            limit_price=order_request.limit_price,
+                            reason=order_request.reason,
+                            metadata={
+                                "order_sequence": order_index,
+                                "intent_score": intent.score,
+                                "price_proxy": current_price,
+                                "price_proxy_timing": self.reference_price_col,
+                                "target_weight": base_weight * self.grid_add_pct,
+                                "reserved_cash": estimated_cash_cost,
+                                "estimated_cash_cost": estimated_cash_cost,
+                                "sizing_cash_date": entry_sizing_cash_date,
+                                "entry_mode": "grid_rebalance",
+                                "grid_action": "add",
+                                "grid_step_pct": self.grid_step_pct,
+                                "grid_add_pct": self.grid_add_pct,
+                                "grid_add_trigger_price": add_trigger_price,
+                                "grid_add_count_before": grid_add_count_before,
+                                "grid_add_count_after": grid_add_counts[intent.symbol],
+                                "max_add_count": self.max_add_count,
+                                "cost_basis": cost_basis,
+                                "source": "grid_rebalance_policy",
+                                **_cash_state_metadata(
+                                    prefix="sizing",
+                                    before=cash_state_before,
+                                    after=cash_state,
+                                ),
+                                **order_request.metadata,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                if current_price <= add_trigger_price:
+                    rejections.append(
+                        _build_portfolio_rejection(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            requested_quantity=0.0,
+                            reason_code="grid_max_add_count_reached",
+                            message="Grid add trigger fired but max_add_count was already reached.",
+                            metadata={
+                                "entry_mode": "grid_rebalance",
+                                "grid_action": "add",
+                                "held_quantity": held_quantity,
+                                "cost_basis": cost_basis,
+                                "grid_reference_price": current_price,
+                                "grid_add_trigger_price": add_trigger_price,
+                                "grid_add_count_before": grid_add_count_before,
+                                "max_add_count": self.max_add_count,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                if current_price >= reduce_trigger_price:
+                    quantity = self._grid_reduce_quantity(held_quantity)
+                    if quantity <= 0:
+                        rejections.append(
+                            _build_portfolio_rejection(
+                                order_id=candidate_order_id,
+                                trade_date=trade_date,
+                                symbol=intent.symbol,
+                                requested_quantity=0.0,
+                                reason_code="grid_reduce_below_lot",
+                                message="Grid reduce trigger fired but quantity was below one lot.",
+                                metadata={
+                                    "entry_mode": "grid_rebalance",
+                                    "grid_action": "reduce",
+                                    "held_quantity": held_quantity,
+                                    "grid_reduce_pct": self.grid_reduce_pct,
+                                },
+                            )
+                        )
+                        order_index += 1
+                        continue
+                    sell_price = self._lookup_price_proxy(
+                        symbol=intent.symbol,
+                        trade_date=trade_date,
+                        context=context,
+                        side=ExecutionSide.SELL,
+                    )
+                    sell_net_estimate = (
+                        quantity * self._estimate_sell_net_per_share(reference_price=sell_price)
+                        if sell_price is not None
+                        else None
+                    )
+                    position_qty[intent.symbol] = max(0.0, held_quantity - quantity)
+                    cash_state_before = cash_state
+                    if sell_net_estimate is not None:
+                        cash_state = cash_state.add_pending(amount=sell_net_estimate, trade_date=exit_sizing_cash_date)
+                    orders.append(
+                        Order(
+                            order_id=candidate_order_id,
+                            trade_date=trade_date,
+                            symbol=intent.symbol,
+                            side=ExecutionSide.SELL,
+                            quantity=quantity,
+                            order_type=order_request.order_type,
+                            tif=order_request.tif,
+                            limit_price=order_request.limit_price,
+                            reason=order_request.reason,
+                            metadata={
+                                "order_sequence": order_index,
+                                "intent_score": intent.score,
+                                "price_proxy": sell_price,
+                                "price_proxy_timing": self._proxy_timing(side=ExecutionSide.SELL),
+                                "grid_reference_price": current_price,
+                                "estimated_cash_release": sell_net_estimate,
+                                "sizing_cash_date": exit_sizing_cash_date,
+                                "entry_mode": "grid_rebalance",
+                                "grid_action": "reduce",
+                                "grid_step_pct": self.grid_step_pct,
+                                "grid_reduce_pct": self.grid_reduce_pct,
+                                "grid_reduce_trigger_price": reduce_trigger_price,
+                                "cost_basis": cost_basis,
+                                "source": "grid_rebalance_policy",
+                                **_cash_state_metadata(
+                                    prefix="sizing",
+                                    before=cash_state_before,
+                                    after=cash_state,
+                                ),
+                                **order_request.metadata,
+                            },
+                        )
+                    )
+                    order_index += 1
+                    continue
+
+                rejections.append(
+                    _build_portfolio_rejection(
+                        order_id=candidate_order_id,
+                        trade_date=trade_date,
+                        symbol=intent.symbol,
+                        requested_quantity=0.0,
+                        reason_code="grid_no_trigger",
+                        message="Grid thresholds were not crossed.",
+                        metadata={
+                            "entry_mode": "grid_rebalance",
+                            "held_quantity": held_quantity,
+                            "cost_basis": cost_basis,
+                            "grid_reference_price": current_price,
+                            "grid_add_trigger_price": add_trigger_price,
+                            "grid_reduce_trigger_price": reduce_trigger_price,
+                            "grid_add_count_before": grid_add_count_before,
+                            "max_add_count": self.max_add_count,
+                            "grid_step_pct": self.grid_step_pct,
+                            "grid_add_pct": self.grid_add_pct,
+                            "grid_reduce_pct": self.grid_reduce_pct,
+                        },
+                    )
+                )
+                order_index += 1
+
+        return PortfolioBuildResult(orders=tuple(orders), rejections=tuple(rejections))
+
+    def _lookup_current_reference_price(
+        self,
+        *,
+        symbol: str,
+        trade_date: str,
+        context: PortfolioContext,
+    ) -> float | None:
+        frame = context.market_data.prices.frames.get(symbol)
+        if not isinstance(frame, pd.DataFrame):
+            raise InvalidEngineRequestError(f"Missing price frame for symbol={symbol!r}.")
+        if "trade_date" not in frame.columns:
+            raise InvalidEngineRequestError(f"Price frame for symbol={symbol!r} missing 'trade_date'.")
+        if self.reference_price_col not in frame.columns:
+            raise InvalidEngineRequestError(
+                f"Price frame for symbol={symbol!r} missing {self.reference_price_col!r}."
+            )
+        normalized = frame.copy()
+        normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
+        same_day = normalized.loc[normalized["trade_date"] == pd.Timestamp(trade_date), self.reference_price_col]
+        if same_day.empty:
+            return None
+        return _coerce_positive_price(price=same_day.iloc[0], symbol=symbol, column=self.reference_price_col)
+
+    def _grid_reduce_quantity(self, held_quantity: float) -> float:
+        raw_quantity = float(held_quantity) * float(self.grid_reduce_pct)
+        lots = int(raw_quantity // self.lot_size)
+        return float(lots * self.lot_size)
+
+
+@dataclass(slots=True)
 class SignalPassthroughPortfolioPolicy:
     """
     Minimal portfolio policy that preserves exact order instructions from signal metadata.
@@ -720,13 +1212,55 @@ def _aggregate_long_positions(context: PortfolioContext) -> dict[str, float]:
     return quantities
 
 
-def _topn_budget_base(*, context: PortfolioContext, cash_state: "_PortfolioSizingCashState") -> float:
-    if context.equity is None:
-        return cash_state.buying_power
-    equity = float(context.equity)
-    if equity <= 0:
-        return 0.0
-    return equity
+def _aggregate_long_position_cost_basis(context: PortfolioContext) -> dict[str, float]:
+    quantities: dict[str, float] = {}
+    costs: dict[str, float] = {}
+    for lot in context.existing_positions:
+        if lot.side is not PositionSide.LONG:
+            raise InvalidEngineRequestError("Phase 4 portfolio policy only supports long existing positions.")
+        quantity = float(lot.quantity)
+        quantities[lot.symbol] = quantities.get(lot.symbol, 0.0) + quantity
+        costs[lot.symbol] = costs.get(lot.symbol, 0.0) + quantity * float(lot.cost_basis)
+    return {
+        symbol: costs[symbol] / quantity
+        for symbol, quantity in quantities.items()
+        if quantity > 0
+    }
+
+
+def _aggregate_grid_add_counts(context: PortfolioContext) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for lot in context.existing_positions:
+        if lot.side is not PositionSide.LONG:
+            raise InvalidEngineRequestError("Phase 4 portfolio policy only supports long existing positions.")
+        metadata = lot.metadata if isinstance(lot.metadata, Mapping) else {}
+        raw_count = metadata.get("grid_add_count")
+        if raw_count is None:
+            raw_count = metadata.get("grid_add_count_after")
+        if raw_count is None:
+            continue
+        try:
+            count = int(raw_count)
+        except (TypeError, ValueError) as exc:
+            raise InvalidEngineRequestError("PositionLot.metadata.grid_add_count must be an integer.") from exc
+        if count < 0:
+            raise InvalidEngineRequestError("PositionLot.metadata.grid_add_count must be non-negative.")
+        counts[lot.symbol] = max(counts.get(lot.symbol, 0), count)
+    return counts
+
+
+def _topn_budget_base(
+    *,
+    context: PortfolioContext,
+    cash_state: "_PortfolioSizingCashState",
+    use_equity: bool,
+) -> float:
+    if use_equity and context.equity is not None:
+        equity = float(context.equity)
+        if equity <= 0 and cash_state.margin_headroom <= 0:
+            return 0.0
+        return max(0.0, equity) + max(0.0, cash_state.margin_headroom)
+    return cash_state.buying_power
 
 
 @dataclass(frozen=True, slots=True)
@@ -1105,6 +1639,7 @@ def _optional_lower_text(value: object, *, normalize_case: bool = True) -> str |
 
 
 __all__ = [
+    "GridRebalancePortfolioPolicy",
     "SequentialEntryPortfolioPolicy",
     "SignalPassthroughPortfolioPolicy",
     "TopNEqualWeightPortfolioPolicy",

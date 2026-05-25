@@ -543,7 +543,7 @@ class LongOnlyNextOpenExecutionPolicy(
         if timing == "next_open":
             candidate_rows = normalized.loc[normalized["trade_date"] > signal_date]
         elif timing == "signal_close":
-            candidate_rows = normalized.loc[normalized["trade_date"] >= signal_date]
+            candidate_rows = normalized.loc[normalized["trade_date"] == signal_date]
         else:
             raise InvalidEngineRequestError(f"Unsupported execution timing {timing!r}.")
         if candidate_rows.empty:
@@ -616,6 +616,9 @@ class LongOnlyNextOpenExecutionPolicy(
         if order.limit_price is not None:
             metadata["limit_price"] = float(order.limit_price)
         if order.metadata:
+            for key, value in order.metadata.items():
+                if str(key).startswith("grid_"):
+                    metadata[str(key)] = value
             initial_order_requested_quantity = order.metadata.get("initial_order_requested_quantity")
             if initial_order_requested_quantity is not None:
                 metadata["initial_order_requested_quantity"] = float(initial_order_requested_quantity)

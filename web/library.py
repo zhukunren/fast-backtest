@@ -139,6 +139,12 @@ _STRATEGY_DISPLAY_OVERRIDES: dict[str, dict[str, str]] = {
         "sell_logic": "持有满 4 天，或当天涨幅达到 1.2%，或 3 个交易日累计涨幅达到 2.6%，或当天下跌达到 4.3%，或 3 个交易日累计跌幅达到 5.2%，或收盘价跌回短期均线下方",
         "style_label": "趋势反转型",
     },
+    "codex_2024_2026_qualified_reclaim_chase": {
+        "title": "双段追击修复",
+        "buy_logic": "自 2024 年起启用突破追击，要求创 20 日新高、短均线强势、近 3 至 5 日加速、实体和收盘位置强，并通过创业板指择时过滤 2026 年后的过热段；2024-2025 年同时保留趋势回撤修复入口，要求多周期均线向上、单日回撤和日内结构符合修复形态并放量",
+        "sell_logic": "持有满 5 天，或 3 个交易日累计涨幅达到 4%，或单日跌幅达到 4.3%，或 3 个交易日累计跌幅达到 5.2%，或收盘价跌回 20 日均线下方",
+        "style_label": "择时追击型",
+    },
     "gen_1004": {
         "title": "长下影确认反转",
         "buy_logic": "下探回升部分超过当天波动的 10%、实体部分不超过当天波动的 90%、当天下跌超过 3%、6 日强弱值低于 75、成交量比近阶段平均水平放大至少 30%、短期均线继续向上、收盘重新站上短期均线，并且当天高低波动超过 1%",
@@ -525,6 +531,24 @@ def _source_file_signature(directory: Path, source_path: Path | None) -> dict[st
     }
 
 
+def _stable_payload_hash(payload: Any) -> str:
+    text = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _short_hash(value: Any, length: int = 12) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    return text[:length]
+
+
 def _expected_source_signature(directory: Path | None, strat_cfg: dict[str, Any]) -> dict[str, Any]:
     if directory is None:
         return {}
@@ -904,6 +928,84 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _build_strategy_version_summary(
+    directory: Path,
+    strat_cfg: dict[str, Any],
+    *,
+    source_path: Path | None,
+    cached_meta: dict[str, Any] | None,
+    cache_status: Any = "",
+) -> dict[str, Any]:
+    source_signature = _source_file_signature(directory, source_path)
+    static_signature = _cache_static_signature(strat_cfg)
+    config_hash = _stable_payload_hash({
+        "static": static_signature,
+        "configured_window": _configured_backtest_window(strat_cfg),
+    })
+    version_hash = _stable_payload_hash({
+        "source": source_signature,
+        "config_hash": config_hash,
+    })
+
+    cached_signature = {}
+    if isinstance(cached_meta, dict):
+        signature = cached_meta.get("cache_config")
+        if isinstance(signature, dict):
+            cached_signature = signature
+
+    cached_source = cached_signature.get("source") if isinstance(cached_signature, dict) else {}
+    cached_static = cached_signature.get("static") if isinstance(cached_signature, dict) else {}
+    cached_window = cached_signature.get("configured_window") if isinstance(cached_signature, dict) else {}
+    cached_config_hash = ""
+    if cached_static or cached_window:
+        cached_config_hash = _stable_payload_hash({
+            "static": cached_static,
+            "configured_window": cached_window,
+        })
+
+    status = "untracked"
+    status_label = "待回测"
+    if source_signature:
+        status = "current"
+        status_label = "当前版本"
+    if str(cache_status or "").strip().lower() in {"valid", "failed"} and cached_meta is not None:
+        status = "verified" if str(cache_status).strip().lower() == "valid" else "failed"
+        status_label = "已验证" if status == "verified" else "运行失败"
+    elif cached_signature or cached_meta is not None:
+        status = "changed"
+        status_label = "已变更"
+
+    return {
+        "strategy_version": f"v-{_short_hash(version_hash, 8)}" if version_hash else "",
+        "version_status": status,
+        "version_status_label": status_label,
+        "version_hash": version_hash,
+        "source_sha256": source_signature.get("sha256") if source_signature else "",
+        "source_hash": _short_hash(source_signature.get("sha256") if source_signature else ""),
+        "source_size": source_signature.get("size") if source_signature else None,
+        "config_hash": _short_hash(config_hash),
+        "full_config_hash": config_hash,
+        "run_source_hash": _short_hash(cached_source.get("sha256") if isinstance(cached_source, dict) else ""),
+        "run_config_hash": _short_hash(cached_config_hash),
+        "run_id": cached_meta.get("run_id") if isinstance(cached_meta, dict) else None,
+        "git_commit": (
+            cached_meta.get("git", {}).get("commit")
+            if isinstance(cached_meta, dict) and isinstance(cached_meta.get("git"), dict)
+            else ""
+        ),
+        "git_describe": (
+            cached_meta.get("git", {}).get("describe")
+            if isinstance(cached_meta, dict) and isinstance(cached_meta.get("git"), dict)
+            else ""
+        ),
+        "git_dirty": (
+            cached_meta.get("git", {}).get("dirty")
+            if isinstance(cached_meta, dict) and isinstance(cached_meta.get("git"), dict)
+            else None
+        ),
+    }
+
+
 def _date_overrides_change_config_window(
     strat_cfg: dict[str, Any],
     date_overrides: dict[str, Any] | None,
@@ -1214,6 +1316,7 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     source_snapshot = _local_source_file_name(directory, source_path)
     source_meta = _extract_strategy_meta(source_path)
     cache_diag = diagnose_library_cache(directory.name)
+    raw_cached_meta = _read_cached_meta_raw(directory.name)
     cached_meta = None
     if cache_diag.get("cache_status") in {"valid", "failed"}:
         cached_meta = _read_cached_meta(directory.name, expected_module=module)
@@ -1262,6 +1365,13 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
     if top_n is None and pj is not None and pi is not None:
         top_n = pj * pi
     portfolio_label = f"{pj}x{pi}" if pj not in (None, "") and pi not in (None, "") else None
+    version_summary = _build_strategy_version_summary(
+        directory,
+        cfg,
+        source_path=source_path,
+        cached_meta=raw_cached_meta,
+        cache_status=cache_diag.get("cache_status"),
+    )
 
     return {
         "name": directory.name,
@@ -1277,6 +1387,7 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         "family_label": family_label,
         "source_file": _relative_source_path(source_path),
         "local_source_file": source_snapshot,
+        **version_summary,
         "status": status,
         "status_label": _STATUS_LABELS.get(status, status),
         "error": error,
@@ -1286,7 +1397,6 @@ def _build_library_entry(directory: Path) -> dict[str, Any]:
         "cache_actual_start_time": cache_diag.get("cache_actual_start_time"),
         "cache_actual_end_time": cache_diag.get("cache_actual_end_time"),
         "cache_date_source": cache_diag.get("cache_date_source"),
-        "run_id": cached_meta.get("run_id") if cached_meta else None,
         "timestamp": cached_meta.get("timestamp") if cached_meta else None,
         "duration_sec": cached_meta.get("duration_sec") if cached_meta else None,
         "start_time": start,
@@ -1836,7 +1946,10 @@ def _export_cache(artifacts: PortfolioArtifacts, meta: dict, cache_dir: Path) ->
         if isinstance(meta, dict)
         else None
     )
-    daily_holdings = build_daily_holdings_payload(artifacts, initial_asset_hint=initial_asset_hint)
+    try:
+        daily_holdings = build_daily_holdings_payload(artifacts, initial_asset_hint=initial_asset_hint)
+    except TypeError:
+        daily_holdings = build_daily_holdings_payload(artifacts)
     _write_json_or_remove(cache_dir / "daily_holdings.json", daily_holdings)
 
     positions_data = build_positions_payload(artifacts)
@@ -3437,6 +3550,13 @@ def get_library_health() -> dict[str, Any]:
             "name": directory.name,
             "status": status,
             "module": module,
+            **_build_strategy_version_summary(
+                directory,
+                cfg,
+                source_path=_resolve_library_strategy_file(directory, module),
+                cached_meta=_read_cached_meta_raw(directory.name),
+                cache_status=cache_status,
+            ),
             "cache_status": cache_status,
             "cache_reason": cache_reason,
             "issues": issues,
@@ -3474,6 +3594,13 @@ def build_library_catalog_csv() -> str:
         "status_label",
         "family",
         "module",
+        "strategy_version",
+        "version_status",
+        "source_hash",
+        "config_hash",
+        "run_source_hash",
+        "run_config_hash",
+        "run_id",
         "start_time",
         "end_time",
         "cum_return",

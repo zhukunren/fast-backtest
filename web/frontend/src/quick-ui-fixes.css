@@ -1,0 +1,322 @@
+/* ========================================
+   快速应用补丁 - 关键 UI 优化
+   在现有 style.css 末尾添加这些样式
+   ======================================== */
+
+/* 1. 全局交互优化 - 添加 cursor-pointer */
+button:not(:disabled),
+a:not([aria-disabled="true"]),
+[role="button"]:not([aria-disabled="true"]),
+.toolbar-btn:not(:disabled),
+.primary-btn:not(:disabled),
+.secondary-btn:not(:disabled) {
+  cursor: pointer !important;
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed !important;
+  opacity: 0.5;
+}
+
+/* 2. 焦点状态 - 键盘导航可访问性 */
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid #1E40AF !important;
+  outline-offset: 2px !important;
+}
+
+/* 3. 按钮 Hover 优化 */
+.primary-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 6px rgba(15, 23, 42, 0.15);
+  transition: all 150ms ease;
+}
+
+.secondary-btn:hover:not(:disabled) {
+  border-color: #1E40AF;
+  background: #F8FAFC;
+  transition: all 150ms ease;
+}
+
+.toolbar-btn:hover:not(:disabled) {
+  background: #F8FAFC;
+  border-color: #CBD5E1;
+  transition: all 150ms ease;
+}
+
+/* 4. 指标卡片 Hover 效果 */
+.metric-dashboard-card {
+  transition: all 200ms ease;
+}
+
+.metric-dashboard-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 15px rgba(15, 23, 42, 0.1);
+}
+
+/* 5. 表格行 Hover 高亮 */
+.data-table tbody tr {
+  transition: background-color 150ms ease;
+}
+
+.data-table tbody tr:hover {
+  background: #F8FAFC;
+}
+
+/* 6. 色彩对比度优化 - WCAG AA 合规 */
+.panel-note,
+.detail-strategy-code,
+.metric-dashboard-note {
+  color: #475569 !important; /* 对比度 4.5:1 */
+}
+
+.detail-page-title,
+.panel-title,
+h2, h3 {
+  color: #1E3A8A !important; /* 对比度 7:1 */
+}
+
+/* 7. 数据表格对比度 */
+.data-table th {
+  color: #1E3A8A !important;
+  font-weight: 600;
+}
+
+.data-table td {
+  color: #334155 !important;
+}
+
+/* 8. 成功/失败色彩增强 */
+.metric-up {
+  color: #059669 !important; /* 深绿，更高对比度 */
+  font-weight: 600;
+}
+
+.metric-down {
+  color: #DC2626 !important; /* 深红，更高对比度 */
+  font-weight: 600;
+}
+
+/* 9. 响应式表格 - 移动端横向滚动 */
+@media (max-width: 768px) {
+  .panel {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .data-table {
+    min-width: 600px; /* 防止表格过度压缩 */
+  }
+}
+
+/* 10. 减少动画 - 尊重用户偏好 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* 11. 加载状态优化 */
+.loading-state,
+.error-state,
+.empty-state {
+  padding: 32px;
+  text-align: center;
+  border-radius: 8px;
+}
+
+.error-state {
+  background: #FEF2F2;
+  color: #991B1B;
+  border: 1px solid #FECACA;
+}
+
+.loading-state {
+  background: #F0F9FF;
+  color: #1E40AF;
+  border: 1px solid #BFDBFE;
+}
+
+/* 12. 状态标签对比度 */
+.status-pill {
+  font-weight: 600;
+  border: 1px solid currentColor;
+}
+
+.status-pill.status-completed {
+  background: #D1FAE5 !important;
+  color: #065F46 !important;
+}
+
+.status-pill.status-failed {
+  background: #FEE2E2 !important;
+  color: #991B1B !important;
+}
+
+/* 13. 面包屑导航优化 */
+.detail-breadcrumb a {
+  color: #1E40AF;
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.detail-breadcrumb a:hover {
+  color: #1E3A8A;
+  text-decoration: underline;
+}
+
+/* 14. 指标仪表盘左侧色条 */
+.metric-dashboard-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.metric-dashboard-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 100%;
+  background: currentColor;
+  opacity: 0.3;
+  transition: opacity 150ms ease;
+}
+
+.metric-dashboard-card:hover::before {
+  opacity: 0.6;
+}
+
+.metric-dashboard-card-return::before {
+  background: #10B981;
+}
+
+.metric-dashboard-card-risk::before {
+  background: #EF4444;
+}
+
+.metric-dashboard-card-quality::before {
+  background: #3B82F6;
+}
+
+.metric-dashboard-card-trade::before {
+  background: #F59E0B;
+}
+
+/* 15. 固定导航栏优化 */
+.detail-page-nav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+/* 16. 卡片阴影层次 */
+.panel,
+.metric-dashboard-card {
+  box-shadow: 0 2px 8px rgba(30, 64, 175, 0.08);
+}
+
+.panel:hover,
+.metric-dashboard-card:hover {
+  box-shadow: 0 10px 15px rgba(30, 64, 175, 0.12);
+}
+
+/* 17. 输入框和选择器优化 */
+select.detail-date-select,
+input.backtest-input {
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  padding: 8px 12px;
+  transition: border-color 150ms ease;
+}
+
+select.detail-date-select:hover:not(:disabled),
+input.backtest-input:hover:not(:disabled) {
+  border-color: #1E40AF;
+}
+
+select.detail-date-select:focus,
+input.backtest-input:focus {
+  outline: 2px solid #1E40AF;
+  outline-offset: 2px;
+  border-color: #1E40AF;
+}
+
+/* 18. 信号卡片优化 */
+.signal-card {
+  border: 2px solid #E2E8F0;
+  transition: all 200ms ease;
+}
+
+.signal-card:hover {
+  border-color: #1E40AF;
+  box-shadow: 0 4px 6px rgba(30, 64, 175, 0.1);
+}
+
+.signal-card.buy {
+  border-left: 4px solid #10B981;
+}
+
+.signal-card.sell {
+  border-left: 4px solid #EF4444;
+}
+
+/* 19. 诊断标签优化 */
+.diagnostic-pill {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid currentColor;
+}
+
+.diagnostic-pill.diagnostic-warning {
+  background: #FEF3C7;
+  color: #92400E;
+}
+
+.diagnostic-pill.diagnostic-error {
+  background: #FEE2E2;
+  color: #991B1B;
+}
+
+.diagnostic-pill.diagnostic-ok {
+  background: #D1FAE5;
+  color: #065F46;
+}
+
+/* 20. 工具栏按钮组优化 */
+.range-chip-group {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #F1F5F9;
+  border-radius: 8px;
+}
+
+.range-chip-group .toolbar-btn {
+  border-radius: 6px;
+}
+
+.range-chip-group .toolbar-btn.active {
+  background: #1E40AF;
+  color: white;
+  box-shadow: 0 1px 2px rgba(30, 64, 175, 0.2);
+}
+
+/* ========================================
+   应用说明：
+   1. 复制这些样式到 web/frontend/src/style.css 末尾
+   2. 或创建新文件 quick-fixes.css 并在 main.ts 中导入
+   3. 无需修改 Vue 组件代码即可生效
+   ======================================== */

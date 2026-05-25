@@ -16,6 +16,7 @@ from core.exceptions import ConfigurationError, StrategyError
 class StrategySpec:
     top_n: int
     sort_spec: tuple[tuple[str, bool], ...]  # (col, ascending), required
+    price_columns: tuple[str, ...]
     use_index_timing: bool
     use_board_timing: bool
     board_index_codes: tuple[str, ...]  # 支持多个板块
@@ -27,6 +28,7 @@ class StrategySpec:
         return {
             "top_n": int(self.top_n),
             "sort_spec": [{"col": c, "ascending": bool(a)} for c, a in self.sort_spec],
+            "price_columns": list(self.price_columns),
             "use_index_timing": bool(self.use_index_timing),
             "use_board_timing": bool(self.use_board_timing),
             "board_index_codes": list(self.board_index_codes),
@@ -183,6 +185,31 @@ def parse_sort_spec(raw: Any) -> tuple[tuple[str, bool], ...]:
 
     if not out:
         raise ConfigurationError("sort_spec 不能为空（需要至少一个排序字段）")
+    return tuple(out)
+
+
+def parse_price_columns(raw: Any) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        tokens = [item.strip() for item in raw.split(",")]
+    elif isinstance(raw, (list, tuple, set)):
+        tokens = [str(item).strip() for item in raw]
+    else:
+        raise ConfigurationError(
+            f"price_columns 类型不支持: {type(raw).__name__} (支持 str/list/tuple/set)"
+        )
+    out: list[str] = []
+    seen: set[str] = set()
+    for token in tokens:
+        if not token:
+            continue
+        name = str(token).strip()
+        key = name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(name)
     return tuple(out)
 
 
@@ -358,6 +385,7 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
                 f"无需显式配置（当前推导为 {top_n}，收到 {top_n_val}）"
             )
     sort_spec = parse_sort_spec(meta.get("sort_spec"))
+    price_columns = parse_price_columns(meta.get("price_columns", meta.get("required_price_columns")))
     use_index_timing = _require_bool(meta.get("use_index_timing", False), field="use_index_timing")
     use_board_timing = _require_bool(meta.get("use_board_timing", False), field="use_board_timing")
     board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
@@ -378,6 +406,7 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
     return StrategySpec(
         top_n=top_n,
         sort_spec=sort_spec,
+        price_columns=price_columns,
         use_index_timing=use_index_timing,
         use_board_timing=use_board_timing,
         board_index_codes=board_tokens,

@@ -290,6 +290,44 @@ def test_get_mysql_engine_does_not_fallback_for_non_auth_sqlalchemy_errors(
     assert mysql_support._MYSQL_ENGINE_CACHE == {}
 
 
+def test_get_mysql_engine_redacts_password_in_non_auth_connection_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _FakeConnection:
+        def __enter__(self):
+            raise _FakeSQLAlchemyError(
+                "connect failed",
+                orig=(
+                    "could not connect to "
+                    "mysql+pymysql://tester:plain_secret@localhost:3306/stock_data?charset=utf8mb4"
+                ),
+            )
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            return False
+
+        def execute(self, query) -> None:
+            raise AssertionError("should not execute query after connect failure")
+
+    class _FakeEngine:
+        def connect(self) -> _FakeConnection:
+            return _FakeConnection()
+
+    def fake_create_engine(url: str, **kwargs):
+        return _FakeEngine()
+
+    _install_fake_sqlalchemy(monkeypatch, fake_create_engine)
+    cfg = SimpleNamespace(mysql=_FakeMysqlCfg("mysql+pymysql://tester:cfg_secret@localhost:3306", user="tester"))
+
+    with pytest.raises(mysql_support.DataSourceError) as exc_info:
+        mysql_support._get_mysql_engine("stock_data", cfg=cfg)
+
+    text = str(exc_info.value)
+    assert "plain_secret" not in text
+    assert "cfg_secret" not in text
+    assert "mysql+pymysql://tester:***@localhost:3306/stock_data" in text
+
+
 def test_format_sa_error_prefers_orig_and_falls_back_when_orig_missing_or_blank() -> None:
     class _PlainError(Exception):
         pass

@@ -3,14 +3,26 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = ROOT / "tools" / "v2_real_acceptance_matrix.py"
+SUPPORT_MODULE_PATH = ROOT / "tools" / "v2_acceptance_support.py"
 
 
 def _load_tool_module():
     spec = importlib.util.spec_from_file_location("v2_real_acceptance_matrix", MODULE_PATH)
+    module = importlib.util.module_from_spec(spec)
+    assert spec is not None
+    assert spec.loader is not None
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_support_module():
+    spec = importlib.util.spec_from_file_location("v2_acceptance_support", SUPPORT_MODULE_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec is not None
     assert spec.loader is not None
@@ -51,6 +63,36 @@ def test_classify_engine_pair_flags_semantic_gap_and_io_skip() -> None:
     assert "trade_count_gap" in comparison["flags"]
 
 
+def test_classify_engine_pair_reads_native_v2_price_skip_count() -> None:
+    tool = _load_tool_module()
+
+    comparison = tool.classify_engine_pair(
+        v2={
+            "status": "completed",
+            "metrics": {
+                "final_net_value": 1.0,
+                "max_drawdown": 0.0,
+                "diagnostic_trade_count": 1,
+                "diagnostic_fill_count": 1,
+            },
+            "stage_diagnostics": {"v2_native_price_frame_skipped_count": 3},
+        },
+        v1={
+            "status": "completed",
+            "metrics": {
+                "final_net_value": 1.0,
+                "max_drawdown": 0.0,
+                "diagnostic_trade_count": 1,
+                "diagnostic_fill_count": 1,
+            },
+        },
+    )
+
+    assert comparison["classification"] == "completed_within_tolerance"
+    assert comparison["v2_price_frame_skipped_count"] == 3
+    assert "v2_io_skip_diagnostics" in comparison["flags"]
+
+
 def test_classify_engine_pair_marks_v2_blocker() -> None:
     tool = _load_tool_module()
 
@@ -76,3 +118,53 @@ def test_matrix_exit_code_fails_on_any_blocking_summary() -> None:
 
     assert tool.matrix_exit_code({"v2_blockers": 0, "engine_failures": 0}) == 0
     assert tool.matrix_exit_code({"v2_blockers": 0, "engine_failures": 1}) == 1
+
+
+def test_acceptance_support_reads_native_v2_session_result() -> None:
+    support = _load_support_module()
+    run_result = SimpleNamespace(
+        request=SimpleNamespace(run_spec=SimpleNamespace(initial_cash=1000.0, universe=("300001.SZ",))),
+        intents=(object(), object()),
+        orders=(object(),),
+        fills=(object(),),
+        events=(),
+        rejections=(),
+        ledger=(
+            SimpleNamespace(trade_date="2025-01-02", equity=1000.0),
+            SimpleNamespace(trade_date="2025-01-03", equity=1015.0),
+        ),
+        diagnostics={
+            "assess": {"max_drawdown": -0.02},
+            "engine_v2_session_mode": "native",
+            "root_v2_runner_mode": "interleaved",
+            "v2_native_price_frame_skipped_count": 0,
+        },
+    )
+    session_result = SimpleNamespace(
+        run_result=run_result,
+        duration_sec=0.5,
+        diagnostics=run_result.diagnostics,
+        max_drawdown=-0.02,
+        stage_timings_or_empty=lambda: {"v2_native_total_sec": 0.5},
+    )
+
+    record = support.result_record_from_result(session_result, diagnostic_report={})
+    stage = support.stage_diagnostics(session_result)
+
+    assert record["rows"] == 2
+    assert record["first_trade_date"] == "2025-01-02"
+    assert record["last_trade_date"] == "2025-01-03"
+    assert record["final_net_value"] == 1.015
+    assert record["max_drawdown"] == -0.02
+    assert record["intent_count"] == 2
+    assert record["order_count"] == 1
+    assert record["fill_count"] == 1
+    assert record["rejection_count"] == 0
+    assert record["ledger_rows"] == 2
+    assert record["diagnostic_trade_count"] == 1
+    assert record["diagnostic_fill_count"] == 1
+    assert stage["engine"] == "v2"
+    assert stage["engine_v2_session_mode"] == "native"
+    assert stage["root_v2_runner_mode"] == "interleaved"
+    assert stage["v2_native_price_frame_skipped_count"] == 0
+    assert stage["stage_timings_sec"]["v2_native_total_sec"] == 0.5

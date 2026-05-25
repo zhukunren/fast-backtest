@@ -6,6 +6,7 @@ from engine_v2.accounting import LongOnlyAccountingPolicy, LongShortAccountingPo
 from engine_v2.execution import LongOnlyNextOpenExecutionPolicy, LongShortNextOpenExecutionPolicy, TradabilityGuard
 from engine_v2.rules import (
     build_cn_a_share_cash_v1_template,
+    build_cn_a_share_grid_v1_template,
     compile_rule_profile,
 )
 from engine_v2.rules.validators import validate_rule_profile_semantics
@@ -64,6 +65,22 @@ def test_compile_rule_profile_builds_long_only_runtime_components() -> None:
     assert bundle.audit_manifest["portfolio_policy"]["entry_mode"] == "batch_topn"
     assert bundle.audit_manifest["portfolio_policy"]["add_position_mode"] == "disabled"
     assert bundle.audit_manifest["portfolio_policy"]["max_add_count"] == 0
+
+
+def test_cn_a_share_grid_v1_template_exposes_grid_fields() -> None:
+    spec = build_cn_a_share_grid_v1_template()
+
+    assert spec.metadata.template_id == "cn_a_share_grid_v1"
+    assert spec.metadata.base_template == "cn_a_share_cash_v1"
+    assert spec.portfolio["policy"] == "grid_rebalance"
+    assert spec.portfolio["entry_mode"] == "grid_rebalance"
+    assert spec.portfolio["add_position_mode"] == "grid"
+    assert spec.portfolio["add_sizing_mode"] == "fixed_pct"
+    assert spec.portfolio["reduce_mode"] == "grid"
+    assert spec.portfolio["rebalance_mode"] == "grid"
+    assert spec.portfolio["grid_step_pct"] == pytest.approx(0.05)
+    assert spec.portfolio["grid_add_pct"] == pytest.approx(0.25)
+    assert spec.portfolio["grid_reduce_pct"] == pytest.approx(0.25)
 
 
 def test_compile_rule_profile_can_target_long_short_mode() -> None:

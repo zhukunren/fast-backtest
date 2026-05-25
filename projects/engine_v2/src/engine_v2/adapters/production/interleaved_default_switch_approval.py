@@ -60,9 +60,8 @@ class InterleavedDefaultSwitchApprovalEvidence:
     validation_commands: tuple[str, ...] = (
         "python -m pytest projects/engine_v2/tests/test_production_runtime.py "
         "projects/engine_v2/tests/test_production_request_builder.py -q -p no:cacheprovider",
-        "python -m pytest tests/test_v2_request_mapper.py::test_build_v2_runtime_request_from_offline_fixture "
-        "tests/test_v2_request_mapper.py::test_run_v2_session_offline_smoke_returns_root_portfolio_result "
-        "tests/test_v2_request_mapper.py::test_run_backtest_session_v2_batch_rollback_offline_smoke "
+        "python -m pytest tests/test_engine_v2_session_runner.py::test_run_backtest_session_v2_returns_native_engine_v2_result "
+        "tests/test_engine_v2_session_runner.py::test_run_engine_v2_session_accepts_native_v2_strategy "
         "tests/test_config_sections.py::test_build_run_supports_v2_runner_mode_env_override -q -p no:cacheprovider",
     )
     blocked_actions: tuple[str, ...] = (

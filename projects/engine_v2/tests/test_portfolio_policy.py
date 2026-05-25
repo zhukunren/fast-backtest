@@ -11,6 +11,7 @@ from engine_v2.domain.intents import TargetIntent
 from engine_v2.domain.positions import PositionLot
 from engine_v2.portfolio import (
     EqualWeightSizingPolicy,
+    GridRebalancePortfolioPolicy,
     IntentNormalizer,
     MaxPositionsPortfolioPolicy,
     PortfolioContext,
@@ -818,6 +819,160 @@ def test_signal_passthrough_portfolio_policy_requires_requested_quantity() -> No
         )
 
 
+def test_grid_rebalance_portfolio_policy_builds_base_entry() -> None:
+    result = GridRebalancePortfolioPolicy(
+        top_n=1,
+        lot_size=1,
+        sizing_denominator=4,
+        grid_step_pct=0.05,
+        grid_add_pct=0.25,
+        grid_reduce_pct=0.25,
+    ).build_orders(
+        intents=(SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 2.0),),
+        context=_make_context(cash=1_000.0, equity=1_000.0),
+    )
+
+    assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", "buy", 25.0),
+    ]
+    assert result.rejections == ()
+    assert result.orders[0].metadata["source"] == "grid_rebalance_policy"
+    assert result.orders[0].metadata["grid_action"] == "base_entry"
+    assert result.orders[0].metadata["target_weight"] == pytest.approx(0.25)
+
+
+def test_grid_rebalance_portfolio_policy_adds_when_price_breaks_lower_grid() -> None:
+    existing = (
+        PositionLot(
+            symbol="AAA.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=100.0,
+            cost_basis=10.0,
+        ),
+    )
+    context = _make_context(existing_positions=existing, cash=1_000.0, equity=1_000.0)
+    context.market_data.prices.frames["AAA.SZ"].loc[0, "close"] = 9.0
+
+    result = GridRebalancePortfolioPolicy(
+        top_n=1,
+        lot_size=1,
+        sizing_denominator=4,
+        grid_step_pct=0.05,
+        grid_add_pct=0.25,
+        grid_reduce_pct=0.25,
+    ).build_orders(
+        intents=(SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 2.0),),
+        context=context,
+    )
+
+    assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", "buy", 6.0),
+    ]
+    assert result.rejections == ()
+    assert result.orders[0].metadata["grid_action"] == "add"
+    assert result.orders[0].metadata["grid_add_trigger_price"] == pytest.approx(9.5)
+
+
+def test_grid_rebalance_portfolio_policy_reduces_when_price_breaks_upper_grid() -> None:
+    existing = (
+        PositionLot(
+            symbol="AAA.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=100.0,
+            cost_basis=10.0,
+        ),
+    )
+    context = _make_context(existing_positions=existing, cash=0.0, equity=1_100.0)
+    context.market_data.prices.frames["AAA.SZ"].loc[0, "close"] = 11.0
+
+    result = GridRebalancePortfolioPolicy(
+        top_n=1,
+        lot_size=1,
+        sizing_denominator=4,
+        grid_step_pct=0.05,
+        grid_add_pct=0.25,
+        grid_reduce_pct=0.25,
+        sell_timing="signal_close",
+    ).build_orders(
+        intents=(SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 2.0),),
+        context=context,
+    )
+
+    assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", "sell", 25.0),
+    ]
+    assert result.rejections == ()
+    assert result.orders[0].metadata["grid_action"] == "reduce"
+    assert result.orders[0].metadata["grid_reduce_trigger_price"] == pytest.approx(10.5)
+    assert result.orders[0].metadata["price_proxy"] == pytest.approx(11.0)
+
+
+def test_grid_rebalance_portfolio_policy_records_no_trigger_rejection() -> None:
+    existing = (
+        PositionLot(
+            symbol="AAA.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=100.0,
+            cost_basis=10.0,
+        ),
+    )
+
+    result = GridRebalancePortfolioPolicy(
+        top_n=1,
+        lot_size=1,
+        sizing_denominator=4,
+        grid_step_pct=0.05,
+        grid_add_pct=0.25,
+        grid_reduce_pct=0.25,
+    ).build_orders(
+        intents=(SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 2.0),),
+        context=_make_context(existing_positions=existing, cash=1_000.0, equity=1_000.0),
+    )
+
+    assert result.orders == ()
+    assert len(result.rejections) == 1
+    assert result.rejections[0].reason_code == "grid_no_trigger"
+    assert result.rejections[0].metadata["grid_add_trigger_price"] == pytest.approx(9.5)
+    assert result.rejections[0].metadata["grid_reduce_trigger_price"] == pytest.approx(10.5)
+
+
+def test_grid_rebalance_portfolio_policy_respects_max_add_count_from_position_metadata() -> None:
+    existing = (
+        PositionLot(
+            symbol="AAA.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=100.0,
+            cost_basis=10.0,
+            metadata={"grid_add_count": 1},
+        ),
+    )
+    context = _make_context(existing_positions=existing, cash=1_000.0, equity=1_000.0)
+    context.market_data.prices.frames["AAA.SZ"].loc[0, "close"] = 9.0
+
+    result = GridRebalancePortfolioPolicy(
+        top_n=1,
+        lot_size=1,
+        sizing_denominator=4,
+        grid_step_pct=0.05,
+        grid_add_pct=0.25,
+        grid_reduce_pct=0.25,
+        max_add_count=1,
+    ).build_orders(
+        intents=(SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 2.0),),
+        context=context,
+    )
+
+    assert result.orders == ()
+    assert len(result.rejections) == 1
+    assert result.rejections[0].reason_code == "grid_max_add_count_reached"
+    assert result.rejections[0].metadata["grid_add_count_before"] == 1
+    assert result.rejections[0].metadata["max_add_count"] == 1
+
+
 def test_max_positions_policy_rejects_new_entries_when_capacity_is_full() -> None:
     existing = (
         PositionLot(
@@ -879,6 +1034,50 @@ def test_max_positions_policy_allows_same_day_exit_to_release_capacity() -> None
     assert result.orders[1].metadata["slot_capacity_mode"] == "fixed_slots"
     assert result.orders[1].metadata["active_position_count_before"] == 0
     assert result.orders[1].metadata["available_entry_slots_before"] == 1
+
+
+def test_max_positions_policy_keeps_slot_after_partial_grid_reduce() -> None:
+    existing = (
+        PositionLot(
+            symbol="AAA.SZ",
+            side=PositionSide.LONG,
+            open_date="2024-01-01",
+            quantity=100.0,
+            cost_basis=10.0,
+        ),
+    )
+    context = _make_context(existing_positions=existing, cash=10_000.0, equity=1_100.0)
+    context.market_data.prices.frames["AAA.SZ"].loc[0, "close"] = 11.0
+    policy = MaxPositionsPortfolioPolicy(
+        inner=GridRebalancePortfolioPolicy(
+            top_n=2,
+            lot_size=1,
+            sizing_denominator=2,
+            grid_step_pct=0.05,
+            grid_add_pct=0.25,
+            grid_reduce_pct=0.25,
+            sell_timing="signal_close",
+        ),
+        max_positions=1,
+    )
+
+    result = policy.build_orders(
+        intents=(
+            SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 2.0),
+            SignalIntent("2024-01-02", "BBB.SZ", IntentSide.LONG, 1.0),
+        ),
+        context=context,
+    )
+
+    assert [(order.symbol, order.side.value, order.quantity) for order in result.orders] == [
+        ("AAA.SZ", "sell", 25.0),
+    ]
+    assert result.orders[0].metadata["grid_action"] == "reduce"
+    assert result.orders[0].metadata["active_position_count_before"] == 1
+    assert len(result.rejections) == 1
+    assert result.rejections[0].symbol == "BBB.SZ"
+    assert result.rejections[0].reason_code == "max_positions_reached"
+    assert result.rejections[0].metadata["active_position_count_before"] == 1
 
 
 def test_max_positions_policy_preserves_inner_topn_ordering() -> None:

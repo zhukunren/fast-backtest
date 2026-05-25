@@ -37,7 +37,7 @@ class DefaultEntrypointCutoverApprovalEvidence:
     )
     prerequisite_gates: tuple[str, ...] = (
         "root_session_selector_v1_default_v2_opt_in_smoke_passed",
-        "root_v2_request_mapper_runtime_smoke_passed",
+        "root_engine_v2_session_runner_runtime_smoke_passed",
         "ai_executor_v2_runtime_smoke_passed",
         "strategy_validation_v2_runtime_smoke_passed",
         "web_execution_v2_runtime_smoke_passed",
@@ -49,7 +49,7 @@ class DefaultEntrypointCutoverApprovalEvidence:
     evidence_artifacts: tuple[str, ...] = (
         "projects/engine_v2/docs/ENGINE_V2_MAIN_PROJECT_CONSUMER_CUTOVER_PLAN_2026-05-18.md",
         "projects/engine_v2/tests/test_main_project_consumer_cutover.py",
-        "tests/test_v2_request_mapper.py",
+        "tests/test_engine_v2_session_runner.py",
         "tests/test_backtest_executor_diagnostics.py",
         "tests/test_strategy_validation_service.py",
         "tests/test_web_execution.py",

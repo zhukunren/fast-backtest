@@ -84,6 +84,7 @@ def test_build_run_defaults_to_v2_engine() -> None:
 
     assert run_cfg.engine == "v2"
     assert run_cfg.v2_runner_mode == "interleaved"
+    assert run_cfg.v2_rule_module == ""
 
 
 def test_build_run_supports_v2_engine_env_override(monkeypatch) -> None:
@@ -105,6 +106,7 @@ def test_build_run_supports_v1_engine_env_rollback(monkeypatch) -> None:
 def test_run_engine_env_is_tracked_for_config_cache_invalidation() -> None:
     assert "RUN_ENGINE" in TRACKED_CONFIG_ENV_KEYS
     assert "RUN_V2_RUNNER_MODE" in TRACKED_CONFIG_ENV_KEYS
+    assert "V2_RULE_MODULE" in TRACKED_CONFIG_ENV_KEYS
 
 
 def test_build_run_supports_v2_runner_mode_env_override(monkeypatch) -> None:
@@ -113,6 +115,14 @@ def test_build_run_supports_v2_runner_mode_env_override(monkeypatch) -> None:
     run_cfg = build_run(_parser({"run": {"v2_runner_mode": "interleaved"}}))
 
     assert run_cfg.v2_runner_mode == "batch"
+
+
+def test_build_run_supports_v2_rule_module_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("V2_RULE_MODULE", "strategies.templates.v2_rule_template")
+
+    run_cfg = build_run(_parser({"run": {"v2_rule_module": ""}}))
+
+    assert run_cfg.v2_rule_module == "strategies.templates.v2_rule_template"
 
 
 def test_build_run_falls_back_to_v2_for_unknown_engine() -> None:

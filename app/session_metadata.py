@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import time
 from typing import Any
-
-from backtest.results import PortfolioRunResult
 from core.run_events import build_run_event_snapshot
 from core.run_metadata import build_run_metadata, write_run_metadata
 
@@ -121,7 +119,7 @@ def write_failed_metadata(
 def write_completed_metadata(
     ctx: RuntimeContext,
     *,
-    result: PortfolioRunResult | None,
+    result: object | None,
     strategy_meta=None,
     risk_cfg=None,
 ) -> dict[str, Any]:
@@ -133,7 +131,8 @@ def write_completed_metadata(
     extra = dict(meta.get("extra") or {})
     extra["status"] = "completed"
     extra.pop("reason", None)
-    stage_timings = result.stage_timings_or_empty() if isinstance(result, PortfolioRunResult) else {}
+    stage_timings_fn = getattr(result, "stage_timings_or_empty", None)
+    stage_timings = stage_timings_fn() if callable(stage_timings_fn) else {}
     if stage_timings:
         extra["stage_timings_sec"] = stage_timings
     else:

@@ -40,9 +40,11 @@ def test_ai_rule_authoring_contract_exposes_portfolio_rule_families() -> None:
     assert contract["current_default_portfolio_family"] == "topn_equal_weight"
     assert contract["portfolio_rule_families"]["topn_equal_weight"]["status"] == "implemented"
     assert contract["portfolio_rule_families"]["sequential_entry"]["status"] == "implemented"
+    assert contract["portfolio_rule_families"]["grid_rebalance"]["status"] == "implemented"
     assert contract["portfolio_rule_families"]["pyramid_add"]["status"] == "planned"
     assert "buy_timing" in contract["sections"]["execution"]["implemented_fields"]
     assert "sell_timing" in contract["sections"]["execution"]["implemented_fields"]
+    assert contract["planned_profile_example"]["portfolio"]["policy"] == "pyramid_add"
 
 
 def test_ai_rule_authoring_contract_implemented_example_is_compilable() -> None:
@@ -88,7 +90,24 @@ def test_ai_rule_authoring_contract_sequential_example_is_compilable() -> None:
     bundle = compile_rule_profile(draft, runtime_mode="long_only")
     assert bundle.audit_manifest["portfolio_policy"]["policy"] == "sequential_entry"
     assert bundle.audit_manifest["portfolio_policy"]["entry_mode"] == "sequential_entry"
-    assert contract["planned_profile_example"] == example
+
+
+def test_ai_rule_authoring_contract_grid_example_is_compilable() -> None:
+    contract = build_ai_rule_authoring_contract()
+    example = contract["grid_rebalance_profile_example"]
+    draft = build_ai_draft_rule_profile(
+        template_id="cn_a_share_cash_v1",
+        owner="ai_generator",
+        overrides={"portfolio": example["portfolio"]},
+    )
+
+    result = validate_rule_profile_schema(draft)
+
+    assert result["status"] == "ok"
+    bundle = compile_rule_profile(draft, runtime_mode="long_only")
+    assert bundle.audit_manifest["portfolio_policy"]["policy"] == "grid_rebalance"
+    assert bundle.audit_manifest["portfolio_policy"]["entry_mode"] == "grid_rebalance"
+    assert bundle.audit_manifest["portfolio_policy"]["grid_step_pct"] == pytest.approx(0.05)
 
 
 def test_ai_contract_can_override_portfolio_rules_with_template_constraints() -> None:

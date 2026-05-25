@@ -35,24 +35,27 @@ V2 规则模板当前没有使用 Pydantic model 承载，而是使用 `RuleProf
 - `add_sizing_mode`
 - `reduce_mode`
 - `rebalance_mode`
+- `grid_step_pct`
+- `grid_add_pct`
+- `grid_reduce_pct`
 
 当前 production 可编译组合为：
 
 ```text
-policy = topn_equal_weight | sequential_entry
-entry_mode = batch_topn | sequential_entry
+policy = topn_equal_weight | sequential_entry | grid_rebalance
+entry_mode = batch_topn | sequential_entry | grid_rebalance
 sizing_method = equal_weight
 cash_allocation = buying_power_equal_weight
-add_position_mode = disabled
-max_add_count = 0
-add_sizing_mode = same_as_entry
-reduce_mode = signal_exit
-rebalance_mode = disabled
+add_position_mode = disabled | grid
+max_add_count = 0 for disabled, non-negative for grid
+add_sizing_mode = same_as_entry | fixed_pct
+reduce_mode = signal_exit | grid
+rebalance_mode = disabled | grid
 ```
 
-`sequential_entry` 已进入 production compiler。`pyramid_add`、`rebalance_to_target`、`risk_overlay_reduce` 等 family 已进入 authoring contract，但状态仍是 `planned`。它们可用于 AI draft 表达，不可进入 production runtime。
+`sequential_entry` 与 `grid_rebalance` 已进入 production compiler。`pyramid_add`、`rebalance_to_target`、`risk_overlay_reduce` 等 family 已进入 authoring contract，但状态仍是 `planned`。它们可用于 AI draft 表达，不可进入 production runtime。
 
-`topn_equal_weight` 的 production sizing 语义为固定槽位等权：单笔入场目标预算使用 `portfolio_equity / max_positions`，不是 `buying_power / 当天实际入选数量`，同时仍受 live buying power 上限约束。`sequential_entry` 保持逐笔建仓语义，按剩余候选数量逐笔分配当前 buying power。
+`topn_equal_weight` 的 production sizing 语义为固定槽位等权：单笔入场目标预算使用 `portfolio_equity / max_positions`，不是 `buying_power / 当天实际入选数量`，同时仍受 live buying power 上限约束。`sequential_entry` 保持逐笔建仓语义，按剩余候选数量逐笔分配当前 buying power。`grid_rebalance` 第一版为 long-only 状态型规则：无持仓先建基础仓；已有持仓时，当前价低于 `cost_basis * (1 - grid_step_pct)` 加仓，高于 `cost_basis * (1 + grid_step_pct)` 减仓，未触发阈值则在 portfolio 阶段记录 `grid_no_trigger`。
 
 `execution` section 当前允许 AI 表达这些执行时点字段：
 

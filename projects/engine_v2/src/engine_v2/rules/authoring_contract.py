@@ -44,6 +44,11 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
                 "description": "Build entries one by one in signal rank order while consuming live buying power.",
                 "compiled_policy": "MaxPositionsPortfolioPolicy(SequentialEntryPortfolioPolicy)",
             },
+            "grid_rebalance": {
+                "status": "implemented",
+                "description": "Long-only signal-driven grid: base entry, threshold add below cost basis, threshold reduce above cost basis.",
+                "compiled_policy": "MaxPositionsPortfolioPolicy(GridRebalancePortfolioPolicy)",
+            },
             "pyramid_add": {
                 "status": "planned",
                 "description": "Add to existing winners or strengthening signals under max add count and size constraints.",
@@ -63,7 +68,7 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
                 "fields": {
                     "policy": {
                         "status": "implemented",
-                        "allowed_values": ("topn_equal_weight",),
+                        "allowed_values": ("topn_equal_weight", "sequential_entry", "grid_rebalance"),
                         "description": "Portfolio policy family compiled by the current production runtime.",
                     },
                     "top_n": {
@@ -103,46 +108,62 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
                     },
                     "entry_mode": {
                         "status": "implemented",
-                        "allowed_values": ("batch_topn", "sequential_entry", "signal_passthrough"),
+                        "allowed_values": ("batch_topn", "sequential_entry", "grid_rebalance", "signal_passthrough"),
                         "description": "High-level entry construction mode; signal_passthrough remains draft-only.",
                     },
                     "add_position_mode": {
-                        "status": "planned",
-                        "allowed_values": ("disabled", "allow_same_symbol", "pyramid"),
-                        "description": "Same-symbol add-position mode; planned values are draft-only.",
+                        "status": "implemented",
+                        "allowed_values": ("disabled", "grid", "allow_same_symbol", "pyramid"),
+                        "description": "Same-symbol add-position mode; grid is production-ready, other add modes are draft-only.",
                     },
                     "max_add_count": {
-                        "status": "planned",
+                        "status": "implemented",
                         "type": "non_negative_int",
                         "description": "Maximum add-position count per symbol.",
                     },
                     "add_sizing_mode": {
-                        "status": "planned",
+                        "status": "implemented",
                         "allowed_values": ("same_as_entry", "fixed_cash", "fixed_pct", "decay"),
-                        "description": "Sizing rule for add-position orders; planned values are draft-only.",
+                        "description": "Sizing rule for add-position orders; fixed_pct is used by grid_rebalance.",
                     },
                     "reduce_mode": {
-                        "status": "planned",
-                        "allowed_values": ("signal_exit", "partial_reduce", "risk_overlay"),
-                        "description": "How positions are reduced before full exit; planned values are draft-only.",
+                        "status": "implemented",
+                        "allowed_values": ("signal_exit", "grid", "partial_reduce", "risk_overlay"),
+                        "description": "How positions are reduced before full exit; grid is production-ready, other reduce modes are draft-only.",
                     },
                     "rebalance_mode": {
-                        "status": "planned",
-                        "allowed_values": ("disabled", "periodic", "signal_triggered"),
-                        "description": "Portfolio rebalance trigger mode; planned values are draft-only.",
+                        "status": "implemented",
+                        "allowed_values": ("disabled", "grid", "periodic", "signal_triggered"),
+                        "description": "Portfolio rebalance trigger mode; grid is production-ready, schedule-based modes are draft-only.",
+                    },
+                    "grid_step_pct": {
+                        "status": "implemented",
+                        "type": "positive_number",
+                        "description": "Grid trigger distance from cost basis; 0.05 means +/-5%.",
+                    },
+                    "grid_add_pct": {
+                        "status": "implemented",
+                        "type": "positive_number",
+                        "description": "Fraction of one base slot budget used when grid add triggers.",
+                    },
+                    "grid_reduce_pct": {
+                        "status": "implemented",
+                        "type": "positive_number_lte_1",
+                        "description": "Fraction of current position quantity sold when grid reduce triggers.",
                     },
                 },
                 "implemented_constraints": (
-                    "policy must be topn_equal_weight or sequential_entry.",
+                    "policy must be topn_equal_weight, sequential_entry, or grid_rebalance.",
                     "policy=topn_equal_weight requires entry_mode=batch_topn.",
                     "policy=sequential_entry requires entry_mode=sequential_entry.",
+                    "policy=grid_rebalance requires entry_mode=grid_rebalance, add_position_mode=grid, add_sizing_mode=fixed_pct, reduce_mode=grid, rebalance_mode=grid.",
                     "sizing_method must be equal_weight.",
                     "cash_allocation must be buying_power_equal_weight.",
                     "topn_equal_weight entry sizing uses portfolio_equity/max_positions as the target budget, not same-day selected_count.",
                     "allow_position_expansion=false requires max_positions >= top_n.",
                     "entry_capacity_mode=fixed_slots requires replacement_policy=exit_releases_slot.",
                     "add_position_mode=disabled requires max_add_count=0 and add_sizing_mode=same_as_entry.",
-                    "rebalance_mode=disabled is the only production-compilable rebalance mode.",
+                    "rebalance_mode=disabled or grid is production-compilable.",
                 ),
             },
             "execution": {
@@ -207,7 +228,8 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
         },
         "implemented_profile_example": _topn_equal_weight_profile_example(),
         "sequential_entry_profile_example": _sequential_entry_profile_example(),
-        "planned_profile_example": _sequential_entry_profile_example(),
+        "grid_rebalance_profile_example": _grid_rebalance_profile_example(),
+        "planned_profile_example": _planned_pyramid_add_profile_example(),
     }
 
 
@@ -257,6 +279,61 @@ def _sequential_entry_profile_example() -> dict[str, Any]:
             "reduce_mode": "signal_exit",
             "rebalance_mode": "disabled",
         }
+    }
+
+
+def _grid_rebalance_profile_example() -> dict[str, Any]:
+    return {
+        "execution": {
+            "timing": "next_open",
+            "buy_timing": "next_open",
+            "sell_timing": "signal_close",
+        },
+        "portfolio": {
+            "policy": "grid_rebalance",
+            "entry_mode": "grid_rebalance",
+            "top_n": 4,
+            "max_positions": 4,
+            "sizing_method": "equal_weight",
+            "cash_allocation": "buying_power_equal_weight",
+            "allow_position_expansion": False,
+            "entry_capacity_mode": "fixed_slots",
+            "replacement_policy": "exit_releases_slot",
+            "add_position_mode": "grid",
+            "max_add_count": 1,
+            "add_sizing_mode": "fixed_pct",
+            "reduce_mode": "grid",
+            "rebalance_mode": "grid",
+            "grid_step_pct": 0.05,
+            "grid_add_pct": 0.25,
+            "grid_reduce_pct": 0.25,
+        },
+    }
+
+
+def _planned_pyramid_add_profile_example() -> dict[str, Any]:
+    return {
+        "execution": {
+            "timing": "next_open",
+            "buy_timing": "next_open",
+            "sell_timing": "signal_close",
+        },
+        "portfolio": {
+            "policy": "pyramid_add",
+            "entry_mode": "sequential_entry",
+            "top_n": 4,
+            "max_positions": 4,
+            "sizing_method": "equal_weight",
+            "cash_allocation": "buying_power_equal_weight",
+            "allow_position_expansion": True,
+            "entry_capacity_mode": "unbounded",
+            "replacement_policy": "none",
+            "add_position_mode": "pyramid",
+            "max_add_count": 2,
+            "add_sizing_mode": "decay",
+            "reduce_mode": "partial_reduce",
+            "rebalance_mode": "signal_triggered",
+        },
     }
 
 

@@ -173,6 +173,12 @@ STRATEGY_META = {
     assert items[0]["style_label"] == "综合选股型"
     assert items[0]["portfolio_label"] == "4x2"
     assert items[0]["local_source_file"] == "strategy.py"
+    assert items[0]["strategy_version"].startswith("v-")
+    assert items[0]["version_status"] == "verified"
+    assert items[0]["version_status_label"] == "已验证"
+    assert len(items[0]["source_hash"]) == 12
+    assert len(items[0]["config_hash"]) == 12
+    assert items[0]["run_id"] == "20260314_220000_00001"
     assert items[0]["rank"] == 1
     assert items[0]["sparkline"] == [1.0, 1.08, 1.18, 1.32]
     assert items[1]["family"] == "library"
@@ -186,6 +192,11 @@ STRATEGY_META = {
     assert items[1]["position_text"] == "6*2"
     assert items[1]["style_label"] == "综合选股型"
     assert items[1]["local_source_file"] == "strategy.py"
+    assert items[1]["strategy_version"].startswith("v-")
+    assert items[1]["version_status"] == "current"
+    assert items[1]["version_status_label"] == "当前版本"
+    assert len(items[1]["source_hash"]) == 12
+    assert len(items[1]["config_hash"]) == 12
 
     assert (library_root / "demo_alpha" / "strategy.py").read_text(encoding="utf-8").strip().startswith("class Strategy:")
     assert (library_root / "demo_beta" / "strategy.py").read_text(encoding="utf-8").strip().startswith("STRATEGY_META = {")
@@ -200,6 +211,8 @@ STRATEGY_META = {
         assert response.status_code == 200
         payload = response.get_json()
         assert payload["items"][0]["sparkline"] == [1.0, 1.08, 1.18, 1.32]
+        assert payload["items"][0]["version_status"] == "verified"
+
         index_page = client.get("/")
         assert index_page.status_code == 200
         index_html = index_page.get_data(as_text=True)

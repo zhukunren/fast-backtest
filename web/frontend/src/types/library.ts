@@ -13,6 +13,14 @@ export interface CatalogOverview {
 export interface StrategyLibraryItem {
   name: string
   title?: string
+  summary?: string | null
+  buy_logic?: string | null
+  sell_logic?: string | null
+  style_label?: string | null
+  portfolio_label?: string | null
+  family?: string | null
+  family_label?: string | null
+  rank?: number | null
   status?: string
   status_label?: string
   start_time?: string | null
@@ -24,6 +32,21 @@ export interface StrategyLibraryItem {
   trade_count?: number | null
   sparkline?: Array<number | null> | null
   error?: string | null
+  strategy_version?: string | null
+  version_status?: string | null
+  version_status_label?: string | null
+  version_hash?: string | null
+  source_sha256?: string | null
+  source_hash?: string | null
+  source_size?: number | null
+  config_hash?: string | null
+  full_config_hash?: string | null
+  run_source_hash?: string | null
+  run_config_hash?: string | null
+  run_id?: string | null
+  git_commit?: string | null
+  git_describe?: string | null
+  git_dirty?: boolean | null
   cache_status?: string | null
   cache_reason?: string | null
   cache_actual_start_time?: string | null
@@ -84,6 +107,14 @@ export interface LibraryHealthItem {
   name: string
   status: string
   module?: string
+  strategy_version?: string
+  version_status?: string
+  version_status_label?: string
+  source_hash?: string
+  config_hash?: string
+  run_source_hash?: string
+  run_config_hash?: string
+  run_id?: string
   cache_status?: string
   cache_reason?: string
   issues?: string[]

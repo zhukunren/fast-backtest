@@ -1,9 +1,9 @@
 # Engine V2 current status snapshot
 
 **文档状态**: active snapshot
-**快照日期**: 2026-05-20
+**快照日期**: 2026-05-21
 **适用范围**: `projects/engine_v2/` 独立子项目
-**当前维护基线**: root default V2 + default interleaved post-cutover monitoring aligned on 2026-05-20
+**当前维护基线**: root default V2 + default interleaved performance profiling aligned on 2026-05-21
 
 ---
 
@@ -29,7 +29,7 @@ V2 当前已经同时具备三层能力：
 | `adapter_gate_policy` | `ready_with_ledger_cash_caveat` | adapter 消费方可读取 ledger cash，但不能把 suite-wide `ledger.cash` 当成全局 expected-parity。 |
 | `rollout_gate` | `ready` | standalone production-style runtime surface、default entrypoint surface、web / ai surface 已具备显式 approval / cutover 守卫下的 callable chain。 |
 | `v2_runner_default` | `interleaved_default_approved_applied` | root `[run] v2_runner_mode`、production runtime default、request-builder evidence 与 rollout observability 均已切到 `interleaved`。 |
-| `post_cutover_monitoring` | `completed_with_performance_risk` | 默认三窗口 V2-only matrix 已 completed；功能路径正确，但 root pipeline 总耗时约 `22.95min`，需要继续性能剖析。 |
+| `post_cutover_monitoring` | `completed_with_performance_optimization_started` | 默认三窗口 V2-only matrix 已 completed；2.36 已完成单窗口 profiling 与首轮显著优化，三窗口复验仍待跑。 |
 | `global_expected_parity_contract` | `not_frozen` | suite-wide global parity contract 仍未冻结，这不阻塞 standalone rollout callable chain。 |
 
 当前 fixed shadow suite 仍是 `117` 个 repo-local case：`52` 个 expected-parity slice 与 `65` 个 intentional-divergence slice。`replace_gate_contract` 覆盖 `117` 条，`runtime_contract` 覆盖其中 `111` 条 broader runtime cases，另外 `6` 条保留为 baseline parity floor。
@@ -465,13 +465,57 @@ python -m pytest tests/test_cli_shadow_manifest_contract.py tests/test_gate_prod
 - 多窗口 root pipeline 性能风险明确：三窗口总 elapsed=`1377.218s` / `22.95min`，下一步优先做性能剖析与缓存/数据加载优化。
 - full V1 parity 仍未冻结；`incomplete_matrix` 仅来自 V2-only 工具缺少 V1 对照，不代表 V2 run 失败。
 
+### 5.15 Default Interleaved Performance Profiling and First Optimization
+
+2026-05-21 已完成 2.36 单窗口性能剖析与首轮语义不变优化：
+
+- profiling artifact：`output/tools/v2_default_interleaved_profile_202504_read_window_fix/matrix.json`。
+- 优化点：root signal frame 构建改为 `[joblib].n_jobs` 控制的 threading 并行；V2 price read window 改为 start-only warmup，future end 只扩展 `NEXT_OPEN` / settlement 必需交易日。
+- `20250401-20250430` 同一 profiling harness 下，elapsed 从 `138.486s` 降至 `93.633s`，root total 从 `138.149s` 降至 `93.348s`。
+- 交易语义未漂移：final net value=`1.017521655384`，max drawdown=`0.014381992925`，orders/fills/rejections=`4/4/0` 均保持不变。
+- IO diagnostics 有预期变化：`v2_price_frame_read_end_date` 从 `20260518` 收敛到 `20250506`，`v2_price_frame_skipped_count` 从 `2` 增到 `500`，原因是缩短 read window 后窗口内无行情股票被显式 skip，不代表交易语义变化。
+- 剩余性能热点：`v2_load_price_frames_sec≈47.7s`、`v2_build_root_signal_frames_sec≈38.7s`；下一轮最高 ROI 是 price frame 批量读取 / 跨窗口缓存。
+
+### 5.16 Three-window Performance Follow-up
+
+2026-05-21 已完成 2.37 三窗口复验与 price-frame 优化评估：
+
+- 三窗口 read-window fix 复验 artifact：`output/tools/v2_default_interleaved_three_window_read_window_fix/matrix.json`，三窗口 V2 runs 均 completed，总 elapsed=`305.004s`。
+- 最终采用项：新增 `StrategySpec.price_columns`；当前默认生成策略声明 OHLCV，V2 root mapper 据此把 price-frame `daily_fields` 裁剪为 `["volume"]`。
+- 不采用项：root mapper 覆盖区间缓存与逐 symbol `COUNT(*)` availability probe 均已真实评估但不接入默认路径，原因是不能稳定降低总耗时且会增加结构复杂度。
+- 最终实现 artifact：`output/tools/v2_default_interleaved_three_window_price_columns_final/matrix.json`；三窗口交易语义与 read-window fix 基线一致，final/drawdown/orders/fills/rejections 不变。
+- 性能结论：字段契约是干净结构改进，但不是稳定显著性能优化；最终三窗口 elapsed=`314.545s`，瓶颈仍是 `v2_load_price_frames_sec≈40-41s` 与 `v2_build_root_signal_frames_sec≈47-55s`。
+- 下一步优先级调整：停止在低 ROI price-frame 缓存上加复杂度，转向 root signal-frame construction / 策略指标计算优化。
+
+### 5.17 Root Selection Signal-frame Split
+
+2026-05-21 已完成 2.38 代码实现、单元验证与真实三窗口复验：
+
+- 干净结构：root mapper 已显式拆分 `runtime_signal_frames` 与 `selection_signal_frames`；runtime frames 供 `LegacySignalAdapter` 生成 production intents，selection frames 只供 TopN/precheck。
+- 性能意图：selection frames 只保留买入事件行和 selection 必需列，避免把完整日级空方向行与无关指标列送入 `run_signal_pipeline()` 的 concat/sort/groupby。
+- 语义保护：`run_signal_pipeline(price_frames=...)` 已改为传入 OHLCV price frames，不再用 signal frames 兼作行情源；窗口内无买入事件时显式返回空 selection result。
+- 验证：`tests/test_v2_request_mapper.py` -> `32 passed`；`tests/test_v2_request_mapper.py tests/test_signal_payload_extra_columns.py tests/test_read_ohlcv_fallback.py` -> `56 passed`；相关 `py_compile` 通过。
+- 真实三窗口 artifact：`output/tools/v2_default_interleaved_three_window_signal_split/matrix.json`，三窗口 V2 runs 均 completed。
+- 对照结论：`202503` / `202504` 与 2.37 final artifact 的 final/drawdown/orders/fills/rejections 一致；`202505` 多出 `2025-05-30 301093.SZ` long，orders/fills 从 `12/12` 变为 `13/13`，final net value 从 `1.032091668353` 变为 `1.035305882575`。
+- 归因：差异来自旧路径把 signal frames 兼作 precheck price frames，导致窗口末 `NEXT_OPEN` 买入缺窗口后 next bar 被误过滤；2.38 改用 OHLCV price frames 后正确放行。该项应登记为语义修正，不是纯性能优化漂移。
+
+### 5.18 Root Signal Build Profiling
+
+2026-05-21 已启动 2.39 V2-native root signal build profiling：
+
+- 目标：继续优化 `v2_build_root_signal_frames_sec`，但先把 root signal-frame construction 拆成可审计阶段耗时，再决定是否优化策略指标、state machine 或 frame materialization。
+- 干净边界：不恢复 V1 batch signal-frame reuse；不改变 `trade_function` 输出合同、state machine、TopN/precheck、production intent、execution 或 accounting 语义。
+- 已实现 diagnostics：processed / skipped symbol count、input / processed / selection rows、`trade_func`、state machine、postprocess、selection materialization 的总耗时与均值，以及 observed stage 总耗时。
+- 验证：`tests/test_v2_request_mapper.py` -> `32 passed`；`tests/test_v2_request_mapper.py tests/test_signal_payload_extra_columns.py tests/test_read_ohlcv_fallback.py` -> `56 passed`；`projects/engine_v2` 内 `tests/test_portfolio_policy.py tests/test_rule_profile_compiler.py tests/test_production_runtime.py` -> `52 passed`。
+- 当前判断：2.39 第一阶段是观测能力，不是最终性能优化；下一步应基于真实三窗口 diagnostics 判断 `trade_func`、state machine 与 materialization 的主要耗时占比，再选择可显著优化的 V2 原生方案。
+
 ---
 
 ## 6. 当前技术债判断
 
 当前最大的结构变化已经完成，重点不再是“descriptor-only rollout 是否冻结”，而是：
 
-1. 对 default interleaved root pipeline 做性能剖析，解释单窗口 `425-498s` 的主要耗时来源
+1. 继续做 default interleaved root pipeline 性能优化，优先 root signal-frame construction / 策略指标计算
 2. 继续维持 batch / V1 rollback 路径，但不把它们当作默认开发主线
 3. 继续维持 gate / docs / tests 三者的一致性，避免再次发生“代码已前进，状态文档仍滞后”
 
@@ -488,11 +532,10 @@ python -m pytest tests/test_cli_shadow_manifest_contract.py tests/test_gate_prod
 
 建议优先顺序：
 
-1. 进入 default interleaved 性能 profiling
-   - 区分 root data loading / signal pipeline / V2 interleaved prefix evaluation / artifact export 的耗时占比
-   - 优先复用跨窗口数据与已有 prefix cache，不改变交易语义
-2. 继续补 default / Web / AI surface 的 observability snapshot 稳定性测试
-3. 保持当前事实入口以本快照、`README.md`、`docs/README.md`、测试断言为准
+1. 优化 root signal-frame construction / 策略指标计算，目标压低 `v2_build_root_signal_frames_sec`
+2. 后续如继续 price-frame 优化，应先做 data adapter 批量 availability / L2 coverage，而不是 root mapper 跨窗口状态缓存
+3. 继续补 default / Web / AI surface 的 observability snapshot 稳定性测试
+4. 保持当前事实入口以本快照、`README.md`、`docs/README.md`、测试断言为准
 
 ---
 

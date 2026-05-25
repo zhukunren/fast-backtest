@@ -34,7 +34,7 @@ def test_main_project_consumer_cutover_manifest_freezes_root_consumer_order() ->
     assert manifest["central_runtime_target"] == MAIN_PROJECT_RUNTIME_CHAIN_TARGET
     assert manifest["production_runtime_entrypoint"] == PRODUCTION_RUNTIME_ENTRYPOINT
     assert manifest["first_patch_boundary"] == "session_engine_selector"
-    assert manifest["first_patch_policy"] == "v1_default_v2_opt_in_mapper_landed"
+    assert manifest["first_patch_policy"] == "v1_default_v2_native_runner_landed"
     assert manifest["default_cutover_policy"] == (
         "default_engine_config_switched_to_v2_with_v1_rollback"
     )
@@ -70,7 +70,7 @@ def test_main_project_consumer_cutover_manifest_freezes_root_consumer_order() ->
         "config_default_v2_with_explicit_v1_rollback"
     )
     assert "app/backtest_session_service.py" in manifest["root_patch_required_before_invocation"]
-    assert "v2_request_mapper_lands_in_root_project" not in manifest["blocked_default_cutover_until"]
+    assert "engine_v2_session_runner_lands_in_root_project" not in manifest["blocked_default_cutover_until"]
     assert "ai_executor_optional_switch_smoke_passes" not in manifest["blocked_default_cutover_until"]
     assert "strategy_validation_v2_opt_in_smoke_passes" not in manifest["blocked_default_cutover_until"]
     assert "web_execution_v2_runtime_smoke_passes" not in manifest["blocked_default_cutover_until"]

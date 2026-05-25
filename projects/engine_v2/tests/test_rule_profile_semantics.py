@@ -69,6 +69,28 @@ def test_rule_profile_semantics_rejects_policy_entry_mode_mismatch() -> None:
         validate_rule_profile_semantics(invalid, runtime_mode="long_only")
 
 
+def test_rule_profile_semantics_rejects_grid_mode_mismatch() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    invalid = replace(
+        spec,
+        portfolio={
+            **dict(spec.portfolio),
+            "policy": "grid_rebalance",
+            "entry_mode": "grid_rebalance",
+            "add_position_mode": "disabled",
+            "add_sizing_mode": "fixed_pct",
+            "reduce_mode": "grid",
+            "rebalance_mode": "grid",
+            "grid_step_pct": 0.05,
+            "grid_add_pct": 0.25,
+            "grid_reduce_pct": 0.25,
+        },
+    )
+
+    with pytest.raises(InvalidEngineRequestError, match="add_position_mode"):
+        validate_rule_profile_semantics(invalid, runtime_mode="long_only")
+
+
 def test_rule_profile_compatibility_requires_borrow_fields_when_short_enabled() -> None:
     spec = build_cn_a_share_cash_v1_template()
     invalid = replace(
