@@ -18,6 +18,7 @@ DOC_CONTRACTS = {
         "active_entrypoints": "`docs/ACTIVE_ENTRYPOINTS.md`",
         "active_plan": "`docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`",
         "current_architecture": "`docs/architecture/CURRENT_ARCHITECTURE.md`",
+        "slim_boundary": "`docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md`",
         "curated_runner": "`tools/run_curated_regression.py`",
         "archive_index": "`docs/archive/README.md`",
         "quick_regression_heading": "当前固定快速回归入口建议分三组维护：",
@@ -25,6 +26,7 @@ DOC_CONTRACTS = {
     ROOT / "docs" / "architecture" / "README.md": {
         "active_plan": "`docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md`",
         "current_architecture": "`docs/architecture/CURRENT_ARCHITECTURE.md`",
+        "slim_boundary": "`docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md`",
         "curated_runner": "`tools/run_curated_regression.py`",
         "archive_index": "`docs/archive/README.md`",
         "quick_regression_heading": "固定快速回归清单建议分三组执行：",
@@ -52,12 +54,15 @@ def test_docs_indexes_keep_current_source_of_truth_links() -> None:
         curated_runner = contract.get("curated_runner")
         archive_index = contract.get("archive_index")
         active_entrypoints = contract.get("active_entrypoints")
+        slim_boundary = contract.get("slim_boundary")
         if active_entrypoints is not None:
             assert active_entrypoints in text, f"{path.relative_to(ROOT)} should point to ACTIVE_ENTRYPOINTS.md"
         if active_plan is not None:
             assert active_plan in text, f"{path.relative_to(ROOT)} should point to the active maintainability plan"
         if current_architecture is not None:
             assert current_architecture in text, f"{path.relative_to(ROOT)} should point to CURRENT_ARCHITECTURE.md"
+        if slim_boundary is not None:
+            assert slim_boundary in text, f"{path.relative_to(ROOT)} should point to the repository slim boundary"
         if curated_runner is not None:
             assert curated_runner in text, f"{path.relative_to(ROOT)} should mention the curated regression runner"
         if archive_index is not None:
@@ -100,7 +105,7 @@ def test_agent_docs_index_and_rule_stay_wired() -> None:
     boundaries = (
         ROOT / "docs" / "agent" / "STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md"
     ).read_text(encoding="utf-8")
-    dry_run = (ROOT / "docs" / "agent" / "DRY_RUN_2026-04-22.md").read_text(encoding="utf-8")
+    dry_run = (ROOT / "docs" / "agent" / "archive" / "DRY_RUN_2026-04-22.md").read_text(encoding="utf-8")
     roadmap = (ROOT / "docs" / "ai" / "CODEX_NATIVE_ROADMAP_2026-04-22.md").read_text(
         encoding="utf-8"
     )
@@ -114,7 +119,7 @@ def test_agent_docs_index_and_rule_stay_wired() -> None:
     assert "`docs/agent/CLI_CONTRACT.md`" in docs_index
     assert "`docs/agent/MCP_CONTRACT.md`" in docs_index
     assert "`docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`" in docs_index
-    assert "`docs/agent/DRY_RUN_2026-04-22.md`" in docs_index
+    assert "`docs/agent/archive/DRY_RUN_2026-04-22.md`" in docs_index
     assert "`docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`" in docs_index
     assert "`integrations/agent_runtime/README.md`" in docs_index
     assert "`docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`" in agent_index
@@ -123,7 +128,7 @@ def test_agent_docs_index_and_rule_stay_wired() -> None:
     assert "`docs/agent/CLI_CONTRACT.md`" in agent_index
     assert "`docs/agent/MCP_CONTRACT.md`" in agent_index
     assert "`docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`" in agent_index
-    assert "`docs/agent/DRY_RUN_2026-04-22.md`" in agent_index
+    assert "`docs/agent/archive/DRY_RUN_2026-04-22.md`" in agent_index
     assert "`docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`" in agent_index
     assert "`integrations/agent_runtime/README.md`" in agent_index
     assert "`docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`" in roadmap

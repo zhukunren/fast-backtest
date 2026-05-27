@@ -107,11 +107,11 @@ python tools/<script>.py --help
     ```powershell
     python tools/benchmark_ai_models.py --max-iters 2 --candidate-count 3
     ```
-- `tools/evaluate_factor.py`
+- 因子工具已迁入独立项目：`projects/factor_research/tools/evaluate_factor.py`
   - 用途：评估单个因子模块并输出结果 JSON
   - 常用：
     ```powershell
-    python tools/evaluate_factor.py factors.builtin.price_volume_trend
+    python -m projects.factor_research.factorlab.tools.evaluate_factor projects.factor_research.factors.builtin.price_volume_trend
     ```
 - `tools/research_limitup_gene_pullback_board_top2.py`
   - 用途：针对 `limitup_gene_pullback_board_top2` 的定向参数研究

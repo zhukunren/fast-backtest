@@ -4,7 +4,7 @@ This folder contains canonical templates used for AI or manual strategy creation
 
 ## Templates
 - `template.py`: TopN derived from portfolio 5x2 starter with clear `<editable>` blocks.
-- `factor_driven_template.py`: factor-aware strategy template; approved factors enter through `factorlab.bridge` instead of being hardcoded inside the strategy.
+- `factor_driven_template.py`: factor-aware strategy template; approved factors enter through `projects.factor_research.factorlab.bridge` instead of being hardcoded inside the strategy.
 - Imports shared helpers from `core/dataframe_utils.py`, `core/market_timing.py`, and `strategies/validation.py` (do not duplicate these).
 - Runtime contract is class-only: the loader only accepts `class Strategy(BaseStrategy)`.
 - Templates keep module-level editable blocks, then export `Strategy` via `strategies.factory.create_strategy_class(...)`.
@@ -17,7 +17,7 @@ This folder contains canonical templates used for AI or manual strategy creation
 2. Edit only the `<editable>` blocks plus `STRATEGY_META`.
 3. For factor injection, either:
    - set `factor_specs=[("alias", "factor.module_or_path")]`, or
-   - enable `use_registered_factors=1` and let the template load approved factors from `output/factorlab/registry.jsonl`.
+   - enable `use_registered_factors=1` and let the template load approved factors from `projects/factor_research/output/registry.jsonl`.
 4. Point the runner to your module:
    ```powershell
    $env:STRATEGY_MODULE="strategies.builtin.my_strategy"

@@ -162,6 +162,7 @@ def _build_inner_portfolio_policy(spec: RuleProfileSpec) -> Any:
         "top_n": top_n,
         "lot_size": int(spec.execution.get("lot_size", 1)),
         "commission_rate": float(spec.fees_taxes.get("commission_rate", 0.0)),
+        "min_commission": float(spec.fees_taxes.get("min_commission", 0.0)),
         "stamp_duty_rate": float(spec.fees_taxes.get("stamp_duty_rate", 0.0)),
         "slippage_bps": float(spec.execution.get("slippage_bps", 0.0)),
         "buy_timing": _execution_buy_timing(spec),
@@ -261,6 +262,7 @@ def _compile_execution_policy(
 ) -> Any:
     common = {
         "commission_rate": float(spec.fees_taxes.get("commission_rate", 0.0)),
+        "min_commission": float(spec.fees_taxes.get("min_commission", 0.0)),
         "stamp_duty_rate": float(spec.fees_taxes.get("stamp_duty_rate", 0.0)),
         "slippage_bps": float(spec.execution.get("slippage_bps", 0.0)),
         "lot_size": int(spec.execution.get("lot_size", 1)),
@@ -342,6 +344,7 @@ def build_broker_rule_profile(payload: Mapping[str, Any] | None = None) -> Broke
     payload = dict(payload or {})
     return BrokerRuleProfile(
         commission_rate=float(payload.get("commission_rate", 0.0)),
+        min_commission=float(payload.get("min_commission", 0.0)),
         stamp_duty_rate=float(payload.get("stamp_duty_rate", 0.0)),
         slippage_bps=float(payload.get("slippage_bps", 0.0)),
         lot_size=int(payload.get("lot_size", 1)),
@@ -362,6 +365,7 @@ def build_broker_rule_profile(payload: Mapping[str, Any] | None = None) -> Broke
             if key
             not in {
                 "commission_rate",
+                "min_commission",
                 "stamp_duty_rate",
                 "slippage_bps",
                 "lot_size",

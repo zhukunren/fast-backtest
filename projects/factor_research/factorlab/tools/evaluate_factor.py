@@ -3,8 +3,8 @@
 - 可选把结果登记到因子注册表，适合做单因子离线验证和研究留档。
 
 用法:
-- 评估模块：`python tools/evaluate_factor.py factors.my_factor --start 20240101 --end 20251231`
-- 限定股票并登记：`python tools/evaluate_factor.py path/to/factor.py --stock 000001.SZ --register`
+- 评估模块：`python -m projects.factor_research.factorlab.tools.evaluate_factor projects.factor_research.factors.my_factor --start 20240101 --end 20251231`
+- 限定股票并登记：`python -m projects.factor_research.factorlab.tools.evaluate_factor path/to/factor.py --stock 000001.SZ --register`
 """
 from __future__ import annotations
 
@@ -13,14 +13,14 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[4]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
 def _load_factor_eval_deps():
     from config import get_config
-    from factorlab import FactorEvaluationRequest, FactorResearchRunner
+    from projects.factor_research.factorlab import FactorEvaluationRequest, FactorResearchRunner
 
     return get_config, FactorEvaluationRequest, FactorResearchRunner
 
@@ -45,8 +45,8 @@ def main() -> int:
         formatter_class=argparse.RawTextHelpFormatter,
         epilog=(
             "示例:\n"
-            "  python tools/evaluate_factor.py factors.builtin.price_volume_trend\n"
-            "  python tools/evaluate_factor.py path/to/factor.py --start 20240101 --end 20251231 --register"
+            "  python -m projects.factor_research.factorlab.tools.evaluate_factor projects.factor_research.factors.builtin.price_volume_trend\n"
+            "  python -m projects.factor_research.factorlab.tools.evaluate_factor path/to/factor.py --start 20240101 --end 20251231 --register"
         ),
     )
     parser.add_argument("factor_ref", help="因子模块路径，支持 Python import path 或文件路径。")
@@ -58,6 +58,9 @@ def main() -> int:
     parser.add_argument("--quantiles", type=int, default=cfg.factors.quantiles, help="分组数量。")
     parser.add_argument("--min-cross-section-size", type=int, default=cfg.factors.min_cross_section_size, help="最小截面样本数。")
     parser.add_argument("--max-stocks", type=int, default=cfg.factors.max_stocks_per_run, help="单次运行最多股票数。")
+    parser.add_argument("--n-jobs", type=int, default=0, help="因子面板逐票计算并行数；0 表示使用 [joblib] n_jobs。")
+    parser.add_argument("--preload-prices", action="store_true", help="先把本次股票池行情预加载到共享缓存，再并行计算因子。")
+    parser.add_argument("--progress", action="store_true", help="显示行情预加载和逐票因子计算进度条。")
     parser.add_argument("--output-dir", default=cfg.factors.output_dir, help="结果输出目录。")
     parser.add_argument("--stock", action="append", default=[], help="仅评估指定股票代码；可重复传入。")
     parser.add_argument("--register", action="store_true", help="将结果追加写入因子注册表。")
@@ -80,6 +83,9 @@ def main() -> int:
         train_end_time=args.train_end,
         validation_end_time=args.validation_end,
         limit_stock_codes=tuple(args.stock),
+        n_jobs=args.n_jobs,
+        preload_prices=bool(args.preload_prices),
+        progress=bool(args.progress),
     )
     runner = FactorResearchRunner(cfg=cfg)
     result = runner.evaluate(request)

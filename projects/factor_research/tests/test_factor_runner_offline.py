@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from tests_support import build_price_frame, temporary_env, write_local_market_dataset
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -45,6 +45,11 @@ def _prepare_sample_data(sample_dir: Path) -> None:
             close=close.round(4),
             volume=volume.astype(int),
         )
+        close_series = pd.Series(close.round(4))
+        price_df["amount"] = (close_series * pd.Series(volume)).round(4)
+        price_df["net_mf_amount"] = (100.0 + idx * 10.0 + x * 0.1).round(4)
+        price_df["pre_close"] = close_series.shift(1).fillna(close_series.iloc[0]).round(4)
+        price_df["pct_chg"] = ((close_series / price_df["pre_close"] - 1.0) * 100.0).round(6)
         price_frames[stock_code] = price_df
         stock_rows.append(
             {
@@ -89,7 +94,7 @@ def test_factor_runner_offline_generates_artifacts_and_registry() -> None:
         _prepare_sample_data(sample_dir)
         with _with_factor_env(sample_dir, output_root):
             from config import get_config
-            from factorlab import FactorEvaluationRequest, FactorResearchRunner
+            from projects.factor_research.factorlab import FactorEvaluationRequest, FactorResearchRunner
 
             cfg = get_config(reload=True)
             assert str(cfg.factors.output_dir).strip()
@@ -97,7 +102,7 @@ def test_factor_runner_offline_generates_artifacts_and_registry() -> None:
             runner = FactorResearchRunner(cfg=cfg)
             result = runner.evaluate(
                 FactorEvaluationRequest(
-                    factor_ref="factors.builtin.price_volume_trend",
+                    factor_ref="projects.factor_research.factors.builtin.price_volume_trend",
                     start_time="20240102",
                     end_time="20240628",
                     horizons=(1, 5),
@@ -123,5 +128,42 @@ def test_factor_runner_offline_generates_artifacts_and_registry() -> None:
             if not registry_path.is_absolute():
                 registry_path = (cfg.paths.repo_root / registry_path).resolve()
             assert registry_path.exists()
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+
+
+def test_factor_runner_preloaded_price_cache_accepts_iso_dates() -> None:
+    tmp_root = Path(tempfile.gettempdir()) / f"factor_runner_preload_{uuid4().hex}"
+    sample_dir = tmp_root / "sample"
+    output_root = tmp_root / "artifacts"
+    sample_dir.mkdir(parents=True, exist_ok=True)
+    output_root.mkdir(parents=True, exist_ok=True)
+
+    try:
+        _prepare_sample_data(sample_dir)
+        with _with_factor_env(sample_dir, output_root):
+            from config import get_config
+            from projects.factor_research.factorlab import FactorEvaluationRequest, FactorResearchRunner
+
+            cfg = get_config(reload=True)
+            runner = FactorResearchRunner(cfg=cfg)
+            result = runner.evaluate(
+                FactorEvaluationRequest(
+                    factor_ref="projects.factor_research.factors.builtin.price_volume_trend",
+                    start_time="2024-01-02",
+                    end_time="2024-06-28",
+                    horizons=(1,),
+                    quantiles=3,
+                    min_cross_section_size=2,
+                    max_stocks=2,
+                    n_jobs=2,
+                    preload_prices=True,
+                )
+            )
+
+            assert result.summary["stock_count"] == 2
+            assert result.summary["preload_prices"] is True
+            assert result.summary["n_jobs"] == 2
+            assert result.summary["skipped_stock_count"] == 0
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)

@@ -2,6 +2,8 @@
 
 本目录存放研究策略、参数搜索脚本、批量筛选脚本，以及仅服务于研究流程的辅助模块。
 
+当前状态：独立研究子系统，不属于主回测运行时。仓库瘦身边界见 `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md`；新增研究脚本必须有可运行入口或明确归档位置，默认产物写入 `research/_runs/`。
+
 约定：
 
 - `research/` 不属于主回测运行时数据域
@@ -14,6 +16,13 @@
 - `research/requirements.txt` 作为 research 子系统的单独依赖入口
 - 顶层 `research/*.py` 只保留真实可运行入口或研究编排模块，不再保留策略 wrapper
 - `research.strategies.*` 与 `research.searches.*` 是唯一真实实现路径
+
+瘦身边界：
+
+- 本轮不批量搬迁 `research/` 源码；当前目录里的多数文件是策略、搜索或批量筛选实现，不能仅凭文件数量判定为历史包袱。
+- 新增顶层脚本必须能被 `python -m research list` 发现，或明确放入 `research/searches/`、`research/probes/`、`research/common/` 等子目录。
+- 一次性实验源码若不再作为入口，应先形成候选清单，再移动到明确的归档位置；不要在没有依赖审计时批量删除。
+- 所有研究运行产物默认写入 `research/_runs/`；不要把 CSV/JSON/Excel 等实验输出散落到仓库其他路径。
 
 当前已迁入：
 

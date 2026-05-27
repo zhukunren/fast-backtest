@@ -1,48 +1,25 @@
 # Engine V3 Docs
 
-本目录存放 V3 独立子项目自己的总规划、流程规则、benchmark 规范与后续轮次实施文档。
+本目录存放 V3 独立子项目自己的总规划、流程规则、benchmark 规范与冻结状态说明。
 
-当前阅读顺序：
+当前状态：冻结孵化快照。V3 不是主项目默认执行链，也不是 V2 的替代品；当前保留的是 "manifest + contracts + fixture runtime + placeholder bridge/CLI" 阶段结果。历史 Phase 0-4 轮次记录已经移入 `projects/engine_v3/docs/archive/`，不再作为当前入口平铺。
 
-1. `projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md` - V3 总体规划单点：目标、架构、Phase、当前边界
-2. `projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md` - V3 硬性推进规则：每轮必须先文档、按文档实施、回写进度、更新索引后才能进入下一轮
-3. `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md` - Phase 0 benchmark 冻结规范：工作负载、数据快照、指标、验收口径
-4. `projects/engine_v3/docs/ENGINE_V3_PHASE4_D2_SAMPLE_SNAPSHOT_EXPORT_PLAN_2026-05-20.md` - 当前轮次记录：按 snapshot contract 导出 d2 主战场小样本
-5. `projects/engine_v3/docs/ENGINE_V3_PHASE4_COLUMNAR_SNAPSHOT_CONTRACT_PLAN_2026-05-20.md` - 最近完成轮次记录：固定 materialized snapshot manifest contract 与 preflight
-6. `projects/engine_v3/docs/ENGINE_V3_PHASE3_ASHARE_CSV_SAMPLE_SNAPSHOT_PLAN_2026-04-26.md` - 更早轮次记录：接入真实 A 股 CSV 小样本 snapshot
-7. `projects/engine_v3/docs/ENGINE_V3_PHASE3_MANIFEST_BACKED_SLICE_RUN_PLAN_2026-04-26.md` - 更早轮次记录：补 manifest-backed slice run 与 preflight gate
-8. `projects/engine_v3/docs/ENGINE_V3_PHASE3_LOCAL_RUN_RECORD_PLAN_2026-04-12.md` - 更早轮次记录：补 local run record 与 stable run dir 布局
-9. `projects/engine_v3/docs/ENGINE_V3_PHASE3_BATCH_ARTIFACT_REPORT_PLAN_2026-04-12.md` - 更早轮次记录：补 batch artifact writer，把批量研究结果落成稳定 JSON/Markdown 报告
-10. `projects/engine_v3/docs/ENGINE_V3_PHASE3_BATCH_RESEARCH_RUNNER_PLAN_2026-04-12.md` - 更早轮次记录：补 fixture-backed batch research runner，把 V3 推进到最小批量候选筛选
-11. `projects/engine_v3/docs/ENGINE_V3_PHASE3_RANKING_KERNEL_PLAN_2026-04-12.md` - 更早轮次记录：抽离最小 ranking kernel，并让 request 时间窗真正生效
-12. `projects/engine_v3/docs/ENGINE_V3_PHASE3_DATASET_INSPECTION_AND_PANEL_PLAN_2026-04-12.md` - 更早轮次记录：补 dataset inspection/materialization plan 与最小 panel projection
-13. `projects/engine_v3/docs/ENGINE_V3_INCUBATION_STATUS_2026-04-12.md` - 上一阶段收口文档：冻结 V3 初始孵化已完成能力、边界与 deferred 项
-14. `projects/engine_v3/docs/ENGINE_V3_PHASE2_BRIDGE_AND_CLI_PLAN_2026-04-12.md` - 更早轮次记录：补 V2 bridge payload 与 V3 本地 CLI/runner
-15. `projects/engine_v3/docs/ENGINE_V3_PHASE2_FIXTURE_RESEARCH_EXECUTION_PLAN_2026-04-12.md` - 更早轮次记录：在受控 CSV fixture 上跑通最小 `TemplateSpec -> StrategyIR -> ResearchResult`
-16. `projects/engine_v3/docs/ENGINE_V3_PHASE1_COMPILER_PLACEHOLDER_PLAN_2026-04-12.md` - 更早轮次记录：把模板入口接成最小 `TemplateSpec -> StrategyIR` 编译链
-17. `projects/engine_v3/docs/ENGINE_V3_PHASE1_BENCHMARK_RUNNER_SKELETON_PLAN_2026-04-12.md` - 更早轮次记录：把 workload manifest 接成最小 benchmark runner skeleton
-18. `projects/engine_v3/docs/ENGINE_V3_PHASE1_DATASET_CATALOG_SKELETON_PLAN_2026-04-12.md` - 更早轮次记录：把 `datasets.json` 接成最小 typed dataset catalog
-19. `projects/engine_v3/docs/ENGINE_V3_PHASE1_CONTRACTS_SKELETON_PLAN_2026-04-11.md` - 更早轮次记录：定义最小 `StrategyIR / ResearchRequest / ResearchResult` contract skeleton
-20. `projects/engine_v3/docs/ENGINE_V3_PHASE0_BASELINE_SAMPLING_PLAN_2026-04-11.md` - 更早轮次记录：冻结首批正式环境信息与 W1/W3 的 V1 baseline
-21. `projects/engine_v3/docs/ENGINE_V3_PHASE0_MANIFEST_FREEZE_PLAN_2026-04-11.md` - 更早轮次记录：把 benchmark 规范落成 manifest、目录骨架与负控说明
-22. `projects/engine_v3/docs/ENGINE_V3_STANDALONE_PROJECT_PLAN_2026-04-11.md` - V3 详细项目计划与架构分层说明
-23. `projects/engine_v3/README.md` - V3 子项目总览、边界与目录结构
+## 当前入口
 
-当前生效文档：
+1. `projects/engine_v3/README.md` - V3 子项目总览、边界与目录结构
+2. `projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md` - V3 总体规划单点：目标、架构、Phase、当前边界
+3. `projects/engine_v3/docs/ENGINE_V3_INCUBATION_STATUS_2026-04-12.md` - 冻结孵化快照：已完成能力、边界与 deferred 项
+4. `projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md` - V3 推进规则：每轮必须先文档、按文档实施、回写进度、更新索引后才能进入下一轮
+5. `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md` - Phase 0 benchmark 冻结规范：工作负载、数据快照、指标、验收口径
+6. `projects/engine_v3/docs/ENGINE_V3_STANDALONE_PROJECT_PLAN_2026-04-11.md` - V3 详细项目计划与架构分层说明
+7. `projects/engine_v3/docs/archive/README.md` - 历史 Phase 0-4 轮次记录索引
 
-- 总规划单点：`projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md`
-- 流程规则单点：`projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md`
-- benchmark 规范单点：`projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md`
-- 当前轮次单点：`projects/engine_v3/docs/ENGINE_V3_PHASE4_D2_SAMPLE_SNAPSHOT_EXPORT_PLAN_2026-05-20.md`
-
-说明：
+## 边界
 
 - V3 当前不是主项目默认执行链，也不是 V2 的替代品。
 - 当 V2 与 V3 并行推进时，隔离规则以 `docs/architecture/V2_V3_ISOLATION_POLICY_2026-04-12.md` 为准；正式 V3 主线应放在独立 worktree + `track/v3/...` 分支前缀下推进。
 - V3 的第一优先级不是写内核，而是冻结真实主战场 benchmark，避免再次在缺乏目标负载的情况下空转优化。
 - V3 研究引擎和 V2 执行引擎是分工关系：V3 负责高吞吐搜索，V2 负责执行真实性验证。
 - 在 V3 中，AI 策略默认应生成模板/DSL/IR，而不是直接生成自由回测主逻辑。
-- 从现在起，任何 V3 新一轮实施都必须先新增/更新轮次实施文档，并在结束后同步更新本索引，才允许进入下一轮。
 - 当前轮次已固定 materialized snapshot manifest contract 与 `preflight-snapshot` 验收入口；这不是列式 runtime loader 完成标志。
-- 最近完成轮次已接入真实 A 股 CSV 小样本 snapshot，让 manifest-backed run 不只跑 fixture。
-- V3 当前遵守额外约束：每轮结束后只提交 `projects/engine_v3/` 下的改动，不动其他条线。
+- V3 恢复推进前，先更新当前入口和冻结状态，不直接在历史 Phase 轮次文档上继续叠加。

@@ -7,6 +7,7 @@ This file is the short, current entry map. Use `docs/README.md` only when you ne
 - `docs/handbook.md` - run flow, config, output conventions.
 - `docs/architecture/CURRENT_ARCHITECTURE.md` - current code structure.
 - `docs/architecture/MAINTAINABILITY_KEEP_DEFER_EXECUTION_PLAN_2026-04-03.md` - active cleanup boundary.
+- `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md` - repository slimness boundary and anti-bloat rules.
 - `docs/architecture/STRUCTURAL_TECH_DEBT_HANDLING_GUIDELINES_2026-04-07.md` - structural-debt rules.
 - `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md` - strategy lifecycle rules.
 

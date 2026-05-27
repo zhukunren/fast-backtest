@@ -5,6 +5,8 @@
 ---
 
 ## 文档入口
+- `docs/ACTIVE_ENTRYPOINTS.md`（日常最短入口）
+- `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md`（仓库瘦身边界与防回潮规则）
 - `docs/README.md`（索引）
 - `docs/agent/README.md`（Agent 化实施索引）
 - `docs/handbook.md`（综合使用手册）
@@ -16,11 +18,13 @@
 - `docs/validation/strategy_validation.md`（策略验真）
 - `docs/ai/README.md`（AI 工作流）
 - `docs/agent/RUNBOOK.md`（Codex-native 当前运行手册）
-- `docs/factor_subsystem_implementation_plan.md`（独立因子子系统实施记录）
+- `projects/factor_research/README.md`（独立因子研究项目入口）
 - `integrations/agent_runtime/README.md`（阶段 2 通用 agent runtime 骨架）
 - `integrations/openclaw/README.md`（OpenClaw 独立集成入口：CLI 包装、策略工作流、本地 HTTP 适配层）
 - `integrations/openclaw/OPENCLAW_OPERATOR_GUIDE.md`（OpenClaw 调用顺序、Prompt 协议与 JSON 契约）
 - `tools/README.md`（常用工具脚本总览与命令速查）
+
+说明：根 README 只保留当前入口和关键事实；V2、Web、AI、Agent、Research 的详细历史与计划只从各自索引进入，避免把实验线和审计链路混成日常主线。
 
 ---
 
@@ -73,7 +77,10 @@ python tests/test_offline_smoke.py
 
 ### 因子评估入口
 ```powershell
-python tools/evaluate_factor.py factors.builtin.price_volume_trend
+python projects/factor_research/main.py
+python projects/factor_research/main.py projects.factor_research.factors.builtin.price_volume_trend --summary-only
+python projects/factor_research/main.py projects.factor_research.factors.builtin.price_volume_trend --n-jobs 8 --preload-prices --progress --summary-only
+python -m projects.factor_research.factorlab.tools.evaluate_factor projects.factor_research.factors.builtin.price_volume_trend
 ```
 
 ### 策略验真入口
@@ -243,7 +250,7 @@ python tools/benchmark_ai_models.py `
 - AI Web 前端静态资源目录：`output/ui/ai_frontend_dist/`
 - AI 迭代输出默认目录：`output/ai_runs/`
 - AI 日志默认目录：`output/logs/ai/`
-- 因子研究默认输出：`output/factorlab/`
+- 因子研究默认输出：`projects/factor_research/output/`
 - 运行元信息：`output/run_meta/<run_id>.json`
 - 主程序回测诊断：`output/run_meta/<run_id>_diagnostics.json`
 - 策略验真报告：`output/strategy_validation/<run_id>_<strategy_slug>/validation_report.json`
@@ -262,7 +269,7 @@ python tools/benchmark_ai_models.py `
 - 执行语义：`python tests/test_execution_semantics.py`
 - 风控/约束：`python tests/test_risk_control.py`，`python tests/test_risk_config.py`，`python tests/test_segment_order.py`
 - 离线：`python tests/test_offline_smoke.py`
-- 因子域：`python -m pytest tests/test_factor_loader.py tests/test_factor_bridge.py tests/test_factor_evaluator.py tests/test_factor_runner_offline.py -q`
+- 因子域：`python -m pytest projects/factor_research/tests -q`
 - 端到端一致性：`python tests/test_end_to_end_consistency.py`
 - 性能冒烟（含基线对比）：`python tools/perf_smoke.py`（首次可用 `--update-baseline` 生成基线；默认走 `tools/profile_backtest.py --case offline_smoke`，先做 1 次 warmup 再记录测量值，同时记录总耗时与结构化阶段耗时；profile 入口会显式打开阶段计时；存在 structured profile 时会优先用 `profile.elapsed_sec` 做基线比较；可用 `--warmup-runs 0` 关闭 warmup）
 - 局部热路径：`python tools/hotpath_smoke.py --case price_slice,shared_slice,parquet_l2_roundtrip` 可验证日期切片、共享缓存切片与 Parquet L2 读取开销
@@ -281,6 +288,6 @@ python tools/benchmark_ai_models.py `
 `docs/README.md` -> 索引
 `docs/handbook.md` -> 详细手册
 `docs/ai/README.md` -> AI 工作流
-`docs/factor_subsystem_implementation_plan.md` -> 因子域实施记录
+`projects/factor_research/README.md` -> 因子域项目入口
 `docs/validation/pydantic.md` -> Pydantic 校验
 `docs/validation/strategy_validation.md` -> 策略验真

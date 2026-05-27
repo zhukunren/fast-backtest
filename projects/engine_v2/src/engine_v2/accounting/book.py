@@ -35,7 +35,6 @@ from engine_v2.execution.margin import (
 )
 
 from .lot_matcher import consume_long_lots, open_long_lot
-from .pnl import calculate_unrealized_pnl
 from .snapshots import build_daily_snapshot
 from .valuation import ClosePriceValuation
 
@@ -104,6 +103,7 @@ class LongOnlyAccountingPolicy:
         market_data,
         run_spec,
     ) -> tuple[tuple[DailyLedgerSnapshot, ...], tuple[PositionLot, ...]]:
+        self.valuation.clear_cache()
         settlement_lag = self._resolve_settlement_lag(run_spec=run_spec)
         trade_dates = _resolve_trade_dates(
             market_data=market_data,
@@ -170,17 +170,15 @@ class LongOnlyAccountingPolicy:
             realized_pnl -= financing_cost
 
             flat_positions = _flatten_open_lots(open_lots)
-            market_value = self.valuation.market_value(
-                positions=flat_positions,
-                trade_date=trade_date,
-                market_data=market_data,
-            ) if flat_positions else 0.0
-            unrealized_pnl = calculate_unrealized_pnl(
-                positions=flat_positions,
-                trade_date=trade_date,
-                market_data=market_data,
-                valuation=self.valuation,
-            ) if flat_positions else 0.0
+            market_value, unrealized_pnl = (
+                self._value_positions(
+                    positions=flat_positions,
+                    trade_date=trade_date,
+                    market_data=market_data,
+                )
+                if flat_positions
+                else (0.0, 0.0)
+            )
             ledger.append(
                 build_daily_snapshot(
                     trade_date=trade_date,
@@ -199,6 +197,26 @@ class LongOnlyAccountingPolicy:
             )
 
         return tuple(ledger), _flatten_open_lots(open_lots)
+
+    def _value_positions(
+        self,
+        *,
+        positions: Sequence[PositionLot],
+        trade_date: str,
+        market_data,
+    ) -> tuple[float, float]:
+        market_value = 0.0
+        unrealized_pnl = 0.0
+        for lot in positions:
+            close_price = self.valuation.close_price(
+                symbol=lot.symbol,
+                trade_date=trade_date,
+                market_data=market_data,
+            )
+            quantity = float(lot.quantity)
+            market_value += quantity * close_price
+            unrealized_pnl += (close_price - float(lot.cost_basis)) * quantity
+        return float(market_value), float(unrealized_pnl)
 
     def _apply_fill(
         self,

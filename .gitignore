@@ -7,10 +7,12 @@ __pycache__/
 env/
 venv/
 .venv/
+.venv-wsl/
 
 # 输出目录
 output/
 ai/output/
+projects/factor_research/output/
 signal_data/
 stock_data/
 trade_data/
@@ -28,6 +30,7 @@ _compare_*/
 
 # Web 临时会话数据
 web/data/
+web/user_workspaces/
 web/strategy_library/
 !web/strategy_library/
 web/strategy_library/*

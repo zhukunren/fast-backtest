@@ -14,7 +14,7 @@ from engine_v2.rules.models import RuleProfileSpec, TemplateMetadata
 #   accounting_policy、tradability_guard、broker_rule_profile 与 run_spec_overrides。
 # - 当前根项目默认从 build_cn_a_share_cash_v1_template() 开始，再用根配置覆盖：
 #   lot_size / slippage_bps / volume_limit_enabled / max_volume_fraction /
-#   commission_rate / stamp_duty_rate。
+#   commission_rate / min_commission / stamp_duty_rate。
 #
 # 通用约束：
 # - 只能使用 rules/schema.py 中声明过的字段名；未知字段会被 schema 校验拒绝。
@@ -180,13 +180,15 @@ def build_cn_a_share_cash_v1_template() -> RuleProfileSpec:
         # 费用税费规则（fees_taxes）
         # 字段说明：
         # - commission_rate: 佣金率。
+        # - min_commission: 单笔最低佣金；0 表示不启用最低佣金。
         # - stamp_duty_rate: 印花税率。
         # - fee_rounding_policy/tax_rounding_policy: 费用/税费舍入口径。
         # 约束：
-        # - 当前编译到 runtime 的核心字段是 commission_rate / stamp_duty_rate。
+        # - 当前编译到 runtime 的核心字段是 commission_rate / min_commission / stamp_duty_rate。
         # ==========================================================
         fees_taxes={
             "commission_rate": 0.0003,
+            "min_commission": 0.0,
             "stamp_duty_rate": 0.001,
             "fee_rounding_policy": "exact_float",
             "tax_rounding_policy": "exact_float",

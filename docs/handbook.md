@@ -5,7 +5,7 @@
 急速回测系统用于 A 股策略回测，并扩展出独立的因子研究子系统。当前支持两条主线：
 
 1. `curve` / `assess` / `single` 回测执行链
-2. `factors/` + `factorlab/` 因子研究链
+2. `projects/factor_research/` 因子研究链
 
 ## 2. 目录分层
 
@@ -53,24 +53,27 @@ strategies/              # 策略函数、策略元信息与模块内指标实�
   templates/             #   策略模板
   generated/             #   AI 生成策略 (gitignored)
   validated/            #   经协议验真的 AI 策略
-factors/                 # 因子定义域
-  base.py                #   因子元信息、输出契约、build_factor 适配
-  loader.py              #   因子模块加载与源码定位
-  builtin/               #   内置基线因子
-  templates/             #   因子模板
-  generated/             #   生成因子（预留）
-factorlab/               # 因子研究域
-  schema.py              #   评估请求/结果/注册表 dataclass
-  validator.py           #   因子结构校验
-  security.py            #   因子源码安全校验
-  labels.py              #   forward return 标签
-  neutralizer.py         #   市值/行业中性化
-  evaluator.py           #   RankIC / ICIR / 分组收益 / 单调性
-  selector.py            #   质量门槛与因子池相关性
-  registry.py            #   因子注册表（JSONL）
-  bridge.py              #   因子接入策略层的桥接接口
-  runner.py              #   因子研究运行器
-  __init__.py            #   惰性导出，避免 factors/factorlab 环路
+projects/
+  factor_research/       # 独立因子研究项目
+    factors/             #   因子定义域
+      base.py            #     因子元信息、输出契约、build_factor 适配
+      loader.py          #     因子模块加载与源码定位
+      builtin/           #     内置基线因子
+      templates/         #     因子模板
+      generated/         #     生成因子（预留）
+    factorlab/           #   因子研究域
+      schema.py          #     评估请求/结果/注册表 dataclass
+      validator.py       #     因子结构校验
+      security.py        #     因子源码安全校验
+      labels.py          #     forward return 标签
+      neutralizer.py     #     市值/行业中性化
+      evaluator.py       #     RankIC / ICIR / 分组收益 / 单调性
+      selector.py        #     质量门槛与因子池相关性
+      registry.py        #     因子注册表（JSONL）
+      bridge.py          #     因子接入策略层的桥接接口
+      runner.py          #     因子研究运行器
+    tools/               #   因子项目工具入口
+    tests/               #   因子项目测试
 data/                    # 行情与交易日历读取
   data_loader.py         #   数据 Facade
   local_source.py        #   本地 CSV 数据源
@@ -110,7 +113,7 @@ web/                     # 策略库浏览器与回测 Web 服务
   data_reader.py         #   数据读取
   execution.py           #   Web 共享执行链
   backtest_runner.py     #   Web 回测执行
-tools/                   # 辅助脚本（切片核验、性能、多策略批测、因子评估）
+tools/                   # 辅助脚本（切片核验、性能、多策略批测等；因子工具在 projects/factor_research/tools/）
 tests/                   # 单测与 smoke
 docs/                    # 项目文档
 ```
@@ -253,12 +256,13 @@ cfg = get_config()
 
 因子域通过独立入口运行，不嵌入主回测链：
 
-- 入口：`tools/evaluate_factor.py`
-- 运行器：`factorlab.runner.FactorResearchRunner`
+- 推荐入口：`python projects/factor_research/main.py`
+- 底层工具入口：`python -m projects.factor_research.factorlab.tools.evaluate_factor`
+- 运行器：`projects.factor_research.factorlab.runner.FactorResearchRunner`
 - 输入：因子模块（路径或 import path）+ 时间窗口 + `[factors]` 配置
 - 过程：股票池加载 -> 因子面板计算 -> forward return 标签 -> train/validation/test 切分 -> RankIC/ICIR/分组收益 -> 注册表/产物写入
-- 策略接入接口：`factorlab.bridge.attach_factor_module()` / `attach_factor_modules()` / `attach_registered_factors()`
-- 批准因子列表：`factorlab.registry.FactorRegistry.load_approved_factor_refs()`
+- 策略接入接口：`projects.factor_research.factorlab.bridge.attach_factor_module()` / `attach_factor_modules()` / `attach_registered_factors()`
+- 批准因子列表：`projects.factor_research.factorlab.registry.FactorRegistry.load_approved_factor_refs()`
 
 推荐的策略侧接入方式是在模板 `indicators` 区显式调用桥接函数，而不是把因子逻辑塞回主回测链。可直接参考 `strategies/templates/factor_driven_template.py`。
 
@@ -282,7 +286,9 @@ output/
     ai_frontend_dist/       # AI Web 前端构建产物
   ai_runs/                  # AI 迭代输出目录
   strategy_validation/      # 策略验真协议与正式报告输出
-  factorlab/                # 因子研究产物（summary/panel/registry 等）
+projects/factor_research/output/
+  registry.jsonl            # 因子注册表
+  <factor>_<run_id>/         # 因子研究产物（summary/panel/registry snapshot 等）
 ```
 
 所有输出目录在 `.gitignore` 中已排除。清理方式：
@@ -359,7 +365,8 @@ python tools/validate_strategy.py
 因子评估：
 
 ```bash
-python tools/evaluate_factor.py factors.builtin.price_volume_trend
+python projects/factor_research/main.py projects.factor_research.factors.builtin.price_volume_trend --summary-only
+python projects/factor_research/main.py projects.factor_research.factors.builtin.price_volume_trend --n-jobs 8 --preload-prices --progress --summary-only
 ```
 
 Web 策略库浏览器：
@@ -385,6 +392,6 @@ python integrations/openclaw/cli_adapter.py health
 7. 需要完整本地行情样本的测试优先用 `tests_support.build_price_frame()` / `write_local_market_dataset()`；列别名、缺列、异常路径测试可以继续手写最小 CSV。
 8. 测试临时目录统一放在 `_pytest_tmp/`（已 gitignored），conftest.py 自动清理旧运行。
 9. 避免在 print 日志中使用 emoji（Windows GBK 编码兼容）。
-10. 因子域保持与主回测链解耦；若要接入策略层，优先走 `factorlab.bridge`，不要把研究逻辑塞进 `backtest/`。
+10. 因子域保持与主回测链解耦；若要接入策略层，优先走 `projects.factor_research.factorlab.bridge`，不要把研究逻辑塞进 `backtest/`。
 11. 指标实现保持在策略模块文件内，按策略自带所需 EMA/SMA/RSI 等计算，不再维护独立指标库。
 

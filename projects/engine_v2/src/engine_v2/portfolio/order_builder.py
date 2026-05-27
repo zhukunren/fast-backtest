@@ -1,11 +1,13 @@
 """Minimal order-building policy for Phase 4 of Engine V2."""
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from itertools import groupby
 from typing import Any, Mapping, Sequence
 
 import pandas as pd
+from pandas.api.types import is_datetime64_any_dtype
 
 from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.cashflow import (
@@ -44,6 +46,7 @@ class TopNEqualWeightPortfolioPolicy:
     reference_price_col: str = "close"
     next_open_proxy_col: str = "open"
     commission_rate: float = 0.0
+    min_commission: float = 0.0
     stamp_duty_rate: float = 0.0
     slippage_bps: float = 0.0
     sizing_denominator: int | None = None
@@ -52,10 +55,28 @@ class TopNEqualWeightPortfolioPolicy:
     intent_normalizer: IntentNormalizer = field(default_factory=IntentNormalizer)
     sizing_policy: EqualWeightSizingPolicy = field(default_factory=EqualWeightSizingPolicy)
     rank_policy: TopNRankPolicy = field(init=False)
+    _price_proxy_frame_cache: dict[tuple[object, ...], tuple[pd.DatetimeIndex, pd.DataFrame]] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+        compare=False,
+    )
+    _calendar_trade_dates_cache: dict[tuple[int, int], tuple[str, ...]] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+        compare=False,
+    )
 
     def __post_init__(self) -> None:
         if self.lot_size <= 0:
             raise InvalidEngineRequestError("TopNEqualWeightPortfolioPolicy.lot_size must be positive.")
+        if self.commission_rate < 0:
+            raise InvalidEngineRequestError("TopNEqualWeightPortfolioPolicy.commission_rate must be non-negative.")
+        if self.min_commission < 0:
+            raise InvalidEngineRequestError("TopNEqualWeightPortfolioPolicy.min_commission must be non-negative.")
+        if self.stamp_duty_rate < 0:
+            raise InvalidEngineRequestError("TopNEqualWeightPortfolioPolicy.stamp_duty_rate must be non-negative.")
         self.buy_timing = _normalize_portfolio_execution_timing(
             self.buy_timing,
             field_name="TopNEqualWeightPortfolioPolicy.buy_timing",
@@ -104,7 +125,7 @@ class TopNEqualWeightPortfolioPolicy:
             pending_proceeds=tuple(context.pending_proceeds),
             margin_headroom=margin_headroom,
             margin_debt=float(context.margin_debt),
-            trade_dates=_resolve_calendar_trade_dates(context=context),
+            trade_dates=self._calendar_trade_dates(context=context),
             settlement_lag=int(getattr(context.run_spec, "sell_cash_settlement_lag", 1)),
         )
         position_qty = _aggregate_long_positions(context)
@@ -133,7 +154,10 @@ class TopNEqualWeightPortfolioPolicy:
                     side=ExecutionSide.SELL,
                 )
                 if reference_price is not None:
-                    sell_net_estimate = quantity * self._estimate_sell_net_per_share(reference_price=reference_price)
+                    sell_net_estimate = self._estimate_sell_order_net(
+                        reference_price=reference_price,
+                        quantity=quantity,
+                    )
                 else:
                     sell_net_estimate = None
                 position_qty[intent.symbol] = 0.0
@@ -241,10 +265,16 @@ class TopNEqualWeightPortfolioPolicy:
                     order_index += 1
                     continue
 
-                estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=reference_price)
+                estimated_cash_cost = self._estimate_buy_order_cost(
+                    reference_price=reference_price,
+                    quantity=quantity,
+                )
                 if estimated_cash_cost > day_available_cash + 1e-9:
                     quantity = self._shares_from_budget(budget=day_available_cash, reference_price=reference_price)
-                    estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=reference_price)
+                    estimated_cash_cost = self._estimate_buy_order_cost(
+                        reference_price=reference_price,
+                        quantity=quantity,
+                    )
                 if quantity <= 0:
                     rejections.append(
                         _build_portfolio_rejection(
@@ -321,9 +351,7 @@ class TopNEqualWeightPortfolioPolicy:
             raise InvalidEngineRequestError(f"Missing price frame for symbol={symbol!r}.")
         if "trade_date" not in frame.columns:
             raise InvalidEngineRequestError(f"Price frame for symbol={symbol!r} missing 'trade_date'.")
-        normalized = frame.copy()
-        normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
-        normalized = normalized.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+        dates, normalized = self._normalized_price_frame(frame=frame)
         timing = self._proxy_timing(side=side)
 
         if timing == "next_open":
@@ -331,36 +359,112 @@ class TopNEqualWeightPortfolioPolicy:
                 raise InvalidEngineRequestError(
                     f"Price frame for symbol={symbol!r} missing {self.next_open_proxy_col!r}."
                 )
-            later = normalized.loc[normalized["trade_date"] > pd.Timestamp(trade_date), self.next_open_proxy_col]
-            if later.empty:
+            position = int(dates.searchsorted(pd.Timestamp(trade_date), side="right"))
+            if position >= len(normalized):
                 return None
-            return _coerce_positive_price(price=later.iloc[0], symbol=symbol, column=self.next_open_proxy_col)
+            return _coerce_positive_price(
+                price=normalized[self.next_open_proxy_col].iloc[position],
+                symbol=symbol,
+                column=self.next_open_proxy_col,
+            )
 
         if self.reference_price_col not in normalized.columns:
             raise InvalidEngineRequestError(
                 f"Price frame for symbol={symbol!r} missing {self.reference_price_col!r}."
             )
-        same_day = normalized.loc[normalized["trade_date"] == pd.Timestamp(trade_date), self.reference_price_col]
-        if same_day.empty:
+        target_date = pd.Timestamp(trade_date)
+        position = int(dates.searchsorted(target_date, side="left"))
+        if position >= len(normalized) or dates[position] != target_date:
             return None
-        return _coerce_positive_price(price=same_day.iloc[0], symbol=symbol, column=self.reference_price_col)
+        return _coerce_positive_price(
+            price=normalized[self.reference_price_col].iloc[position],
+            symbol=symbol,
+            column=self.reference_price_col,
+        )
+
+    def _normalized_price_frame(self, *, frame: pd.DataFrame) -> tuple[pd.DatetimeIndex, pd.DataFrame]:
+        cache_key = (id(frame), len(frame), tuple(frame.columns))
+        cached = self._price_proxy_frame_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        normalized = frame
+        if not is_datetime64_any_dtype(frame["trade_date"]):
+            normalized = frame.copy()
+            normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
+
+        if not normalized["trade_date"].is_monotonic_increasing:
+            normalized = normalized.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+
+        result = (pd.DatetimeIndex(normalized["trade_date"]), normalized)
+        self._price_proxy_frame_cache[cache_key] = result
+        return result
 
     def _shares_from_budget(self, *, budget: float, reference_price: float) -> float:
-        estimated_per_share = self._estimate_buy_cost_per_share(reference_price=reference_price)
-        if estimated_per_share <= 0:
+        fill_price = self._estimate_buy_fill_price(reference_price=reference_price)
+        if fill_price <= 0:
             raise InvalidEngineRequestError("estimated_per_share must be positive.")
         if budget <= 0:
             return 0.0
-        lots = int((budget / estimated_per_share) // self.lot_size)
-        return float(lots * self.lot_size)
+        raw_quantity = self._affordable_buy_quantity_from_budget(budget=budget, fill_price=fill_price)
+        return self._round_down_to_lot(raw_quantity)
 
     def _estimate_buy_cost_per_share(self, *, reference_price: float) -> float:
+        return self._estimate_buy_order_cost(reference_price=reference_price, quantity=1.0)
+
+    def _estimate_buy_order_cost(self, *, reference_price: float, quantity: float) -> float:
+        if quantity <= 0:
+            return 0.0
+        fill_price = self._estimate_buy_fill_price(reference_price=reference_price)
+        return self._buy_order_cost_from_fill_price(fill_price=fill_price, quantity=quantity)
+
+    def _estimate_buy_fill_price(self, *, reference_price: float) -> float:
         fill_price = reference_price * (1.0 + self.slippage_bps / 10_000.0)
-        return float(fill_price * (1.0 + self.commission_rate))
+        return float(fill_price)
+
+    def _affordable_buy_quantity_from_budget(self, *, budget: float, fill_price: float) -> float:
+        if budget <= 0:
+            return 0.0
+        upper_bound = float(budget / fill_price)
+        if upper_bound <= 0:
+            raise InvalidEngineRequestError("estimated_per_share must be positive.")
+        if self._buy_order_cost_from_fill_price(fill_price=fill_price, quantity=upper_bound) <= budget + 1e-9:
+            return upper_bound
+        low = 0.0
+        high = upper_bound
+        for _ in range(48):
+            mid = float((low + high) / 2.0)
+            required_cash = self._buy_order_cost_from_fill_price(fill_price=fill_price, quantity=mid)
+            if required_cash <= budget + 1e-9:
+                low = mid
+            else:
+                high = mid
+        return float(low)
+
+    def _buy_order_cost_from_fill_price(self, *, fill_price: float, quantity: float) -> float:
+        if quantity <= 0:
+            return 0.0
+        gross_amount = float(fill_price * quantity)
+        commission = max(float(gross_amount * self.commission_rate), float(self.min_commission))
+        return float(gross_amount + commission)
+
+    def _round_down_to_lot(self, quantity: float) -> float:
+        if quantity <= 0:
+            return 0.0
+        lots = int(float(quantity) // self.lot_size)
+        return float(lots * self.lot_size)
 
     def _estimate_sell_net_per_share(self, *, reference_price: float) -> float:
+        return self._estimate_sell_order_net(reference_price=reference_price, quantity=1.0)
+
+    def _estimate_sell_order_net(self, *, reference_price: float, quantity: float) -> float:
+        if quantity <= 0:
+            return 0.0
         fill_price = reference_price * (1.0 - self.slippage_bps / 10_000.0)
-        return float(fill_price * (1.0 - self.commission_rate - self.stamp_duty_rate))
+        gross_amount = float(fill_price * quantity)
+        commission = max(float(gross_amount * self.commission_rate), float(self.min_commission))
+        taxes = float(gross_amount * self.stamp_duty_rate)
+        return float(gross_amount - commission - taxes)
 
     def _proxy_timing(self, *, side: ExecutionSide) -> str:
         return self._timing_for_side(side=side)
@@ -377,11 +481,29 @@ class TopNEqualWeightPortfolioPolicy:
         context: PortfolioContext,
         side: ExecutionSide,
     ) -> str:
-        return _estimated_execution_date(
-            trade_date=trade_date,
-            context=context,
-            timing=self._timing_for_side(side=side),
-        )
+        timing = self._timing_for_side(side=side)
+        if timing == "signal_close":
+            return trade_date
+        if context.run_spec.execution_timing is not ExecutionTiming.NEXT_OPEN:
+            return trade_date
+        trade_dates = self._calendar_trade_dates(context=context)
+        position = bisect_right(trade_dates, trade_date)
+        if position >= len(trade_dates):
+            return trade_date
+        return trade_dates[position]
+
+    def _calendar_trade_dates(self, *, context: PortfolioContext) -> tuple[str, ...]:
+        raw_dates = context.market_data.calendar.trade_dates
+        if not raw_dates:
+            return ()
+        cache_key = (id(raw_dates), len(raw_dates))
+        cached = self._calendar_trade_dates_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        dates = pd.to_datetime(list(raw_dates), errors="raise")
+        resolved = tuple(sorted(pd.Timestamp(value).strftime("%Y-%m-%d") for value in dates))
+        self._calendar_trade_dates_cache[cache_key] = resolved
+        return resolved
 
 
 @dataclass(slots=True)
@@ -417,7 +539,7 @@ class SequentialEntryPortfolioPolicy(TopNEqualWeightPortfolioPolicy):
             pending_proceeds=tuple(context.pending_proceeds),
             margin_headroom=margin_headroom,
             margin_debt=float(context.margin_debt),
-            trade_dates=_resolve_calendar_trade_dates(context=context),
+            trade_dates=self._calendar_trade_dates(context=context),
             settlement_lag=int(getattr(context.run_spec, "sell_cash_settlement_lag", 1)),
         )
         position_qty = _aggregate_long_positions(context)
@@ -446,7 +568,10 @@ class SequentialEntryPortfolioPolicy(TopNEqualWeightPortfolioPolicy):
                     side=ExecutionSide.SELL,
                 )
                 if reference_price is not None:
-                    sell_net_estimate = quantity * self._estimate_sell_net_per_share(reference_price=reference_price)
+                    sell_net_estimate = self._estimate_sell_order_net(
+                        reference_price=reference_price,
+                        quantity=quantity,
+                    )
                 else:
                     sell_net_estimate = None
                 position_qty[intent.symbol] = 0.0
@@ -555,13 +680,19 @@ class SequentialEntryPortfolioPolicy(TopNEqualWeightPortfolioPolicy):
                     order_index += 1
                     continue
 
-                estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=reference_price)
+                estimated_cash_cost = self._estimate_buy_order_cost(
+                    reference_price=reference_price,
+                    quantity=quantity,
+                )
                 if estimated_cash_cost > cash_state.buying_power + 1e-9:
                     quantity = self._shares_from_budget(
                         budget=cash_state.buying_power,
                         reference_price=reference_price,
                     )
-                    estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=reference_price)
+                    estimated_cash_cost = self._estimate_buy_order_cost(
+                        reference_price=reference_price,
+                        quantity=quantity,
+                    )
                 if quantity <= 0:
                     rejections.append(
                         _build_portfolio_rejection(
@@ -681,7 +812,7 @@ class GridRebalancePortfolioPolicy(TopNEqualWeightPortfolioPolicy):
             pending_proceeds=tuple(context.pending_proceeds),
             margin_headroom=margin_headroom,
             margin_debt=float(context.margin_debt),
-            trade_dates=_resolve_calendar_trade_dates(context=context),
+            trade_dates=self._calendar_trade_dates(context=context),
             settlement_lag=int(getattr(context.run_spec, "sell_cash_settlement_lag", 1)),
         )
         position_qty = _aggregate_long_positions(context)
@@ -712,7 +843,7 @@ class GridRebalancePortfolioPolicy(TopNEqualWeightPortfolioPolicy):
                     side=ExecutionSide.SELL,
                 )
                 sell_net_estimate = (
-                    quantity * self._estimate_sell_net_per_share(reference_price=reference_price)
+                    self._estimate_sell_order_net(reference_price=reference_price, quantity=quantity)
                     if reference_price is not None
                     else None
                 )
@@ -801,7 +932,10 @@ class GridRebalancePortfolioPolicy(TopNEqualWeightPortfolioPolicy):
                 if held_quantity <= 0:
                     budget = min(day_budget_base * base_weight, cash_state.buying_power)
                     quantity = self._shares_from_budget(budget=budget, reference_price=current_price)
-                    estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=current_price)
+                    estimated_cash_cost = self._estimate_buy_order_cost(
+                        reference_price=current_price,
+                        quantity=quantity,
+                    )
                     if quantity <= 0:
                         rejections.append(
                             _build_portfolio_rejection(
@@ -890,7 +1024,10 @@ class GridRebalancePortfolioPolicy(TopNEqualWeightPortfolioPolicy):
                 if current_price <= add_trigger_price and grid_add_count_before < self.max_add_count:
                     budget = min(day_budget_base * base_weight * self.grid_add_pct, cash_state.buying_power)
                     quantity = self._shares_from_budget(budget=budget, reference_price=current_price)
-                    estimated_cash_cost = quantity * self._estimate_buy_cost_per_share(reference_price=current_price)
+                    estimated_cash_cost = self._estimate_buy_order_cost(
+                        reference_price=current_price,
+                        quantity=quantity,
+                    )
                     if quantity <= 0:
                         rejections.append(
                             _build_portfolio_rejection(
@@ -1018,7 +1155,7 @@ class GridRebalancePortfolioPolicy(TopNEqualWeightPortfolioPolicy):
                         side=ExecutionSide.SELL,
                     )
                     sell_net_estimate = (
-                        quantity * self._estimate_sell_net_per_share(reference_price=sell_price)
+                        self._estimate_sell_order_net(reference_price=sell_price, quantity=quantity)
                         if sell_price is not None
                         else None
                     )
@@ -1107,12 +1244,16 @@ class GridRebalancePortfolioPolicy(TopNEqualWeightPortfolioPolicy):
             raise InvalidEngineRequestError(
                 f"Price frame for symbol={symbol!r} missing {self.reference_price_col!r}."
             )
-        normalized = frame.copy()
-        normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
-        same_day = normalized.loc[normalized["trade_date"] == pd.Timestamp(trade_date), self.reference_price_col]
-        if same_day.empty:
+        dates, normalized = self._normalized_price_frame(frame=frame)
+        target_date = pd.Timestamp(trade_date)
+        position = int(dates.searchsorted(target_date, side="left"))
+        if position >= len(normalized) or dates[position] != target_date:
             return None
-        return _coerce_positive_price(price=same_day.iloc[0], symbol=symbol, column=self.reference_price_col)
+        return _coerce_positive_price(
+            price=normalized[self.reference_price_col].iloc[position],
+            symbol=symbol,
+            column=self.reference_price_col,
+        )
 
     def _grid_reduce_quantity(self, held_quantity: float) -> float:
         raw_quantity = float(held_quantity) * float(self.grid_reduce_pct)

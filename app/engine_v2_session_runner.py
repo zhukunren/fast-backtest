@@ -476,6 +476,7 @@ def _engine_v2_portfolio_policy(
         sizing_denominator=int(getattr(spec, "top_n", 1)),
         lot_size=int(cfg.portfolio.lot_size),
         commission_rate=_enabled_commission_rate(cfg),
+        min_commission=_enabled_min_commission(cfg),
         stamp_duty_rate=_enabled_stamp_duty_rate(cfg),
         slippage_bps=_enabled_slippage_bps(cfg),
         buy_timing="next_open",
@@ -493,6 +494,7 @@ def _engine_v2_execution_policy(
         return rule_bundle.compiled.execution_policy
     return runtime.LongOnlyNextOpenExecutionPolicy(
         commission_rate=_enabled_commission_rate(cfg),
+        min_commission=_enabled_min_commission(cfg),
         stamp_duty_rate=_enabled_stamp_duty_rate(cfg),
         slippage_bps=_enabled_slippage_bps(cfg),
         lot_size=int(cfg.portfolio.lot_size),
@@ -718,6 +720,12 @@ def _enabled_commission_rate(cfg: object) -> float:
     if not bool(getattr(cfg.transaction_cost, "enable", False)):
         return 0.0
     return float(getattr(cfg.transaction_cost, "commission_rate", 0.0) or 0.0)
+
+
+def _enabled_min_commission(cfg: object) -> float:
+    if not bool(getattr(cfg.transaction_cost, "enable", False)):
+        return 0.0
+    return float(getattr(cfg.transaction_cost, "min_commission", 0.0) or 0.0)
 
 
 def _enabled_stamp_duty_rate(cfg: object) -> float:

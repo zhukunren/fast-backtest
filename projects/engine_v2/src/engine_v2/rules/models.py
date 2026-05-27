@@ -28,6 +28,7 @@ class BrokerRuleProfile:
     """Concrete broker-rule payload compiled from rule templates or manual payloads."""
 
     commission_rate: float = 0.0
+    min_commission: float = 0.0
     stamp_duty_rate: float = 0.0
     slippage_bps: float = 0.0
     lot_size: int = 1
@@ -45,6 +46,7 @@ class BrokerRuleProfile:
     def to_manifest(self) -> dict[str, Any]:
         return {
             "commission_rate": float(self.commission_rate),
+            "min_commission": float(self.min_commission),
             "stamp_duty_rate": float(self.stamp_duty_rate),
             "slippage_bps": float(self.slippage_bps),
             "lot_size": int(self.lot_size),

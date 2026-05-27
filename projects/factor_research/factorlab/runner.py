@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import os
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -21,7 +22,7 @@ from core.dataframe_utils import (
     validate_no_duplicate_dates,
     validate_required_columns,
 )
-from .evaluator import evaluate_factor_panel
+from .evaluator import evaluate_factor_panel_splits
 from .labels import add_forward_returns
 from .neutralizer import neutralize_factor_panel
 from .registry import FactorRegistry
@@ -31,14 +32,14 @@ from .selector import choose_primary_horizon, estimate_factor_pool_correlation, 
 
 @lru_cache(maxsize=1)
 def _load_factors_module():
-    return importlib.import_module("factors")
+    return importlib.import_module("projects.factor_research.factors")
 
 
 @lru_cache(maxsize=None)
 def _load_factors_attr(name: str):
     attr = getattr(_load_factors_module(), name, None)
     if not callable(attr):
-        raise RuntimeError(f"factors.{name} 不可用。")
+        raise RuntimeError(f"projects.factor_research.factors.{name} 不可用。")
     return attr
 
 def _json_default(value):
@@ -57,6 +58,130 @@ def _serialize_frame(df: pd.DataFrame) -> pd.DataFrame:
         if pd.api.types.is_datetime64_any_dtype(out[col]):
             out[col] = pd.to_datetime(out[col], errors="raise").dt.strftime("%Y-%m-%d")
     return out
+
+
+def _resolve_factor_n_jobs(cfg, request_n_jobs: int) -> int:
+    if int(request_n_jobs or 0) > 0:
+        return max(1, int(request_n_jobs))
+    env_raw = str(os.environ.get("FACTOR_N_JOBS") or "").strip()
+    if env_raw:
+        if env_raw.casefold() == "auto":
+            return max(1, int(getattr(getattr(cfg, "joblib", None), "n_jobs", 1) or 1))
+        try:
+            return max(1, int(env_raw))
+        except ValueError:
+            return 1
+    return max(1, int(getattr(getattr(cfg, "joblib", None), "n_jobs", 1) or 1))
+
+
+def _resolve_preload_prices(request_preload: bool) -> bool:
+    env_raw = str(os.environ.get("FACTOR_PRELOAD_PRICES") or "").strip().casefold()
+    if env_raw in {"1", "true", "yes", "on"}:
+        return True
+    if env_raw in {"0", "false", "no", "off"}:
+        return False
+    return bool(request_preload)
+
+
+def _resolve_progress(request_progress: bool) -> bool:
+    env_raw = str(os.environ.get("FACTOR_PROGRESS") or "").strip().casefold()
+    if env_raw in {"1", "true", "yes", "on"}:
+        return True
+    if env_raw in {"0", "false", "no", "off"}:
+        return False
+    return bool(request_progress)
+
+
+def _progress_iter(iterable, *, enabled: bool, total: int | None = None, desc: str = ""):
+    if not enabled:
+        return iterable
+    from tqdm import tqdm
+
+    return tqdm(iterable, total=total, desc=desc or None, unit="stock", dynamic_ncols=True)
+
+
+def _factor_joblib_backends() -> tuple[str, ...]:
+    preferred = str(os.environ.get("FACTOR_JOBLIB_BACKEND") or os.environ.get("JOBLIB_BACKEND") or "").strip().lower()
+    if preferred:
+        return (preferred,)
+    return ("loky", "threading")
+
+
+def _prepare_factor_price_frame(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out = normalize_columns(out)
+    out = parse_trade_date(out)
+    out = out.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+    validate_no_duplicate_dates(out)
+    validate_required_columns(out)
+    out["stock_code"] = out["stock_code"].astype(str).str.strip().str.upper()
+    return out
+
+
+def _format_price_cache_date(value: str) -> str:
+    return pd.to_datetime(value, errors="raise").strftime("%Y%m%d")
+
+
+def _build_single_factor_panel(
+    *,
+    stock_code: str,
+    module: ModuleType,
+    request: FactorEvaluationRequest,
+    cfg,
+    stock_info: dict,
+    price_cache=None,
+) -> tuple[pd.DataFrame | None, dict[str, str] | None]:
+    try:
+        if price_cache is not None and hasattr(price_cache, "slice_df"):
+            price_df = price_cache.slice_df(
+                stock_code,
+                _format_price_cache_date(request.start_time),
+                _format_price_cache_date(request.end_time),
+            )
+            if price_df is None or price_df.empty:
+                raise ValueError(
+                    f"price_cache 查询结果为空: symbol_code={stock_code!r} "
+                    f"start_date={request.start_time!r} end_date={request.end_time!r}"
+                )
+        else:
+            price_df = read_ohlcv_from_mysql(
+                stock_code,
+                "stock",
+                start_date=request.start_time,
+                end_date=request.end_time,
+                cfg=cfg,
+            )
+        price_df = _prepare_factor_price_frame(price_df)
+        apply_factor_module = _load_factors_attr("apply_factor_module")
+        factor_df = apply_factor_module(module, price_df, factor_col="factor_score")
+
+        merge_keys = ["trade_date"]
+        if "stock_code" in factor_df.columns:
+            merge_keys.append("stock_code")
+        factor_cols: list[str] = []
+        for col in factor_df.columns:
+            if col in merge_keys:
+                continue
+            if col == "factor_score" or col not in price_df.columns:
+                factor_cols.append(col)
+        merged = price_df.merge(
+            factor_df.loc[:, [*merge_keys, *factor_cols]],
+            on=merge_keys,
+            how="left",
+            sort=False,
+        )
+
+        if "industry_code" not in merged.columns:
+            industry_val = (
+                stock_info.get("industry_code")
+                or stock_info.get("industry")
+                or stock_info.get("industry_name")
+                or ""
+            )
+            merged["industry_code"] = str(industry_val or "").strip()
+        return merged, None
+    except Exception as exc:
+        return None, {"stock_code": stock_code, "reason": str(exc)}
 
 
 class FactorResearchRunner:
@@ -94,34 +219,16 @@ class FactorResearchRunner:
             evaluation_factor_col = "factor_score_neutralized"
 
         split_boundaries = self._resolve_split_boundaries(panel_df, req)
-        split_panels = self._split_panel(panel_df, split_boundaries)
 
-        overall_summary, overall_tables = evaluate_factor_panel(
+        overall_summary, split_summaries, artifact_tables = evaluate_factor_panel_splits(
             panel_df,
+            split_boundaries=split_boundaries,
             factor_col=evaluation_factor_col,
             horizons=req.horizons,
             quantiles=req.quantiles,
             min_cross_section_size=req.min_cross_section_size,
             direction=meta.direction,
         )
-
-        split_summaries: dict[str, dict] = {}
-        artifact_tables: dict[str, pd.DataFrame] = {}
-        for split_name in ("train", "validation", "test"):
-            split_df = split_panels[split_name]
-            summary, tables = evaluate_factor_panel(
-                split_df,
-                factor_col=evaluation_factor_col,
-                horizons=req.horizons,
-                quantiles=req.quantiles,
-                min_cross_section_size=req.min_cross_section_size,
-                direction=meta.direction,
-            )
-            split_summaries[split_name] = summary
-            for table_name, table_df in tables.items():
-                artifact_tables[f"{split_name}_{table_name}"] = table_df
-        for table_name, table_df in overall_tables.items():
-            artifact_tables[f"overall_{table_name}"] = table_df
 
         primary_horizon = choose_primary_horizon(req.horizons)
         correlation_with_pool = estimate_factor_pool_correlation(
@@ -146,6 +253,9 @@ class FactorResearchRunner:
             "quantiles": int(req.quantiles),
             "min_cross_section_size": int(req.min_cross_section_size),
             "max_stocks": int(req.max_stocks),
+            "n_jobs": int(req.n_jobs),
+            "preload_prices": bool(req.preload_prices),
+            "progress": bool(req.progress),
             "row_count": int(len(panel_df)),
             "date_count": int(panel_df["trade_date"].nunique()),
             "stock_count": int(panel_df["stock_code"].nunique()),
@@ -225,6 +335,9 @@ class FactorResearchRunner:
             output_dir=output_dir,
             neutralize_size=bool(request.neutralize_size or self.cfg.factors.neutralize_size),
             neutralize_industry=bool(request.neutralize_industry or self.cfg.factors.neutralize_industry),
+            n_jobs=_resolve_factor_n_jobs(self.cfg, request.n_jobs),
+            preload_prices=_resolve_preload_prices(request.preload_prices),
+            progress=_resolve_progress(request.progress),
         )
 
     def _build_run_dir(self, request: FactorEvaluationRequest, factor_name: str) -> Path:
@@ -264,14 +377,7 @@ class FactorResearchRunner:
         return universe_df
 
     def _prepare_price_frame(self, df: pd.DataFrame) -> pd.DataFrame:
-        out = df.copy()
-        out = normalize_columns(out)
-        out = parse_trade_date(out)
-        out = out.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        validate_no_duplicate_dates(out)
-        validate_required_columns(out)
-        out["stock_code"] = out["stock_code"].astype(str).str.strip().str.upper()
-        return out
+        return _prepare_factor_price_frame(df)
 
     def _build_factor_panel(
         self,
@@ -284,41 +390,14 @@ class FactorResearchRunner:
         skipped: list[dict[str, str]] = []
 
         industry_map = universe_df.set_index("stock_code").to_dict(orient="index")
-        for stock_code in universe_df["stock_code"].tolist():
-            try:
-                price_df = read_ohlcv_from_mysql(
-                    stock_code,
-                    "stock",
-                    start_date=request.start_time,
-                    end_date=request.end_time,
-                    cfg=self.cfg,
-                )
-                price_df = self._prepare_price_frame(price_df)
-                factor_df = apply_factor_module(module, price_df, factor_col="factor_score")
-
-                merge_keys = ["trade_date"]
-                if "stock_code" in factor_df.columns:
-                    merge_keys.append("stock_code")
-                factor_cols: list[str] = []
-                for col in factor_df.columns:
-                    if col in merge_keys:
-                        continue
-                    if col == "factor_score" or col not in price_df.columns:
-                        factor_cols.append(col)
-                merged = price_df.merge(
-                    factor_df.loc[:, [*merge_keys, *factor_cols]],
-                    on=merge_keys,
-                    how="left",
-                    sort=False,
-                )
-
-                info = industry_map.get(stock_code, {})
-                if "industry_code" not in merged.columns:
-                    industry_val = info.get("industry_code") or info.get("industry") or info.get("industry_name") or ""
-                    merged["industry_code"] = str(industry_val or "").strip()
-                frames.append(merged)
-            except Exception as exc:
-                skipped.append({"stock_code": stock_code, "reason": str(exc)})
+        stock_codes = [str(item) for item in universe_df["stock_code"].tolist()]
+        _ = apply_factor_module
+        results = self._run_factor_panel_jobs(module, request, stock_codes, industry_map)
+        for frame, error in results:
+            if frame is not None and not frame.empty:
+                frames.append(frame)
+            if error is not None:
+                skipped.append(error)
 
         if not frames:
             return pd.DataFrame(), skipped
@@ -326,6 +405,96 @@ class FactorResearchRunner:
         panel_df = pd.concat(frames, ignore_index=True)
         panel_df = panel_df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
         return panel_df, skipped
+
+    def _run_factor_panel_jobs(
+        self,
+        module: ModuleType,
+        request: FactorEvaluationRequest,
+        stock_codes: list[str],
+        industry_map: dict,
+    ) -> list[tuple[pd.DataFrame | None, dict[str, str] | None]]:
+        n_jobs = max(1, int(request.n_jobs or 1))
+        price_cache = self._build_price_cache(request, stock_codes) if request.preload_prices else None
+
+        def _serial() -> list[tuple[pd.DataFrame | None, dict[str, str] | None]]:
+            return [
+                _build_single_factor_panel(
+                    stock_code=stock_code,
+                    module=module,
+                    request=request,
+                    cfg=self.cfg,
+                    stock_info=industry_map.get(stock_code, {}),
+                    price_cache=price_cache,
+                )
+                for stock_code in _progress_iter(
+                    stock_codes,
+                    enabled=bool(request.progress),
+                    total=len(stock_codes),
+                    desc="Factor panel",
+                )
+            ]
+
+        try:
+            if n_jobs <= 1 or len(stock_codes) <= 1:
+                return _serial()
+
+            def _parallel(backend_name: str):
+                from joblib import Parallel, delayed
+
+                results = Parallel(
+                        n_jobs=n_jobs,
+                        backend=backend_name,
+                        batch_size=getattr(self.cfg.joblib, "batch_size", "auto"),
+                        pre_dispatch="2*n_jobs",
+                        return_as="generator",
+                    )(
+                        delayed(_build_single_factor_panel)(
+                            stock_code=stock_code,
+                            module=module,
+                            request=request,
+                            cfg=self.cfg,
+                            stock_info=industry_map.get(stock_code, {}),
+                            price_cache=price_cache,
+                        )
+                        for stock_code in stock_codes
+                    )
+                return list(
+                    _progress_iter(
+                        results,
+                        enabled=bool(request.progress),
+                        total=len(stock_codes),
+                        desc="Factor panel",
+                    )
+                )
+
+            last_error: Exception | None = None
+            for backend_name in _factor_joblib_backends():
+                try:
+                    return _parallel(backend_name)
+                except Exception as exc:
+                    last_error = exc
+                    if isinstance(exc, ImportError):
+                        raise
+            if last_error is not None:
+                return _serial()
+            return _serial()
+        finally:
+            if price_cache is not None and hasattr(price_cache, "cleanup"):
+                price_cache.cleanup()
+
+    def _build_price_cache(self, request: FactorEvaluationRequest, stock_codes: list[str]):
+        from core.shared_price_cache import SharedPriceFrameCache
+
+        return SharedPriceFrameCache.from_mysql(
+            stock_codes,
+            start_date=request.start_time,
+            end_date=request.end_time,
+            symbol_type="stock",
+            cfg=self.cfg,
+            allow_missing=True,
+            progress_desc="Preload prices",
+            show_progress=bool(request.progress),
+        )
 
     def _enrich_panel_exposures(self, panel_df: pd.DataFrame, universe_df: pd.DataFrame) -> tuple[pd.DataFrame, str]:
         out = panel_df.copy()

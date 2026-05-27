@@ -2,6 +2,8 @@
 
 `web/` 提供一个面向策略目录的 Flask 面板，用于浏览、回测和对比策略。
 
+当前状态：独立 Web 策略库子系统。仓库瘦身边界见 `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md`；策略库 Web 功能和前端迁移细节只在 `web/README.md` 与 `web/docs/` 维护，不再扩写根 README。
+
 ## 文档
 
 `web/` 子系统专属文档统一放在：
@@ -19,7 +21,8 @@ web/docs/README.md
 当前已新增：
 
 - `web/docs/WORKFLOW_RULES.md`：文档先行规则
-- `web/docs/VUE3_MIGRATION_IMPLEMENTATION_PLAN_2026-04-20.md`：Vue 3 渐进迁移方案与进度记录
+- `web/docs/CODEX_TERMINAL_BRIDGE_PLAN_2026-05-26.md`：当前 Codex 终端桥接实施记录
+- `web/docs/archive/`：Vue 3 迁移、日志服务、策略库扩展与历史修复记录
 
 ## 启动
 
@@ -140,10 +143,36 @@ npm run build
 
 - 旧版 `static/library.js` 仍作为回滚路径保留
 
+## Codex 终端桥接预览
+
+`web/` 已新增 Codex CLI Web 终端桥接的第一片控制面，设计文档见：
+
+```text
+web/docs/CODEX_TERMINAL_BRIDGE_PLAN_2026-05-26.md
+```
+
+当前入口：
+
+```text
+http://127.0.0.1:5000/codex
+http://127.0.0.1:5000/terminal
+http://127.0.0.1:5000/strategy/<name>/codex
+```
+
+当前状态：
+
+- 已提供 bridge / codex / workspace / transport 状态 API
+- 已提供真实 Codex CLI 启动 argv 预览
+- 已接入 `xterm.js + node-pty sidecar` 的真实 PTY/WebSocket 终端
+- 策略详情页可进入 Codex 开发者终端，并把策略上下文写入 session workspace 的 `.codex_context.md`
+- Codex workspace 中的候选策略可通过显式导入 API 复制到 `web/strategy_library/`，导入后需重新回测生成正式缓存
+- 未启用 PTY/WebSocket adapter 前，不启动假交互进程
+
 回滚方式：
 
 - 任意页面追加 `?legacy=1` 可强制打开旧版页面
 - 若未执行 `npm run build` 且未配置 `WEB_VUE_DEV_SERVER`，Flask 默认也会自动回落旧版页面
+
 
 ## 策略目录
 

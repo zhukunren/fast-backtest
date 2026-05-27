@@ -5,7 +5,7 @@ from strategies.factory import create_strategy_class
 import numpy as np
 import pandas as pd
 
-from factorlab.bridge import attach_factor_modules, attach_registered_factors
+from projects.factor_research.factorlab.bridge import attach_factor_modules, attach_registered_factors
 from strategies.builtin.common import finalize_signals, preprocess_ohlcv
 from strategies.validation import validate_sort_spec_columns
 
@@ -18,7 +18,7 @@ STRATEGY_META = {
     "registered_factor_limit": 3,
     # 优先级更高：显式指定要接入的批准因子（alias, factor_ref）
     "factor_specs": [
-        ("factor_pvt", "factors.builtin.price_volume_trend"),
+        ("factor_pvt", "projects.factor_research.factors.builtin.price_volume_trend"),
     ],
 }
 

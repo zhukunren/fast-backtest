@@ -147,8 +147,8 @@ class DiagnosticsConfig:
 
 @dataclass(frozen=True)
 class FactorsConfig:
-    output_dir: str = "output/factorlab"
-    registry_path: str = "output/factorlab/registry.jsonl"
+    output_dir: str = "projects/factor_research/output"
+    registry_path: str = "projects/factor_research/output/registry.jsonl"
     horizons: tuple[int, ...] = (1, 5, 10, 20)
     quantiles: int = 5
     min_cross_section_size: int = 5

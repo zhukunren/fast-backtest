@@ -64,6 +64,35 @@ def test_rule_profile_schema_rejects_invalid_max_positions() -> None:
         validate_rule_profile_schema(invalid)
 
 
+def test_rule_profile_schema_accepts_min_commission() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    with_min_fee = replace(
+        spec,
+        fees_taxes={
+            **dict(spec.fees_taxes),
+            "min_commission": 5.0,
+        },
+    )
+
+    result = validate_rule_profile_schema(with_min_fee)
+
+    assert result["status"] == "ok"
+
+
+def test_rule_profile_schema_rejects_negative_min_commission() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    invalid = replace(
+        spec,
+        fees_taxes={
+            **dict(spec.fees_taxes),
+            "min_commission": -1.0,
+        },
+    )
+
+    with pytest.raises(InvalidEngineRequestError, match="fees_taxes.min_commission"):
+        validate_rule_profile_schema(invalid)
+
+
 def test_rule_profile_schema_accepts_planned_portfolio_family_in_draft() -> None:
     spec = build_cn_a_share_cash_v1_template()
     draft = replace(spec, metadata=replace(spec.metadata, approval_status="draft", approved_by=None, approval_note=None))

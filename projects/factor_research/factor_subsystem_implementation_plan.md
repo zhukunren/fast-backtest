@@ -70,7 +70,7 @@ factorlab/
 
 - [x] 新增 `factors/` 包
 - [x] 新增 `factorlab/` 包
-- [x] 建立 `factors/templates/factor_template.py`
+- [x] 建立 `projects/factor_research/factors/templates/factor_template.py`
 - [x] 建立内置基线因子模块
 
 ### P2
@@ -92,7 +92,7 @@ factorlab/
 - [x] `factorlab/registry.py`
 - [x] `factorlab/selector.py`
 - [x] `factorlab/runner.py`
-- [x] `tools/evaluate_factor.py`
+- [x] `projects/factor_research/factorlab/tools/evaluate_factor.py`（`projects/factor_research/tools/evaluate_factor.py` 保留项目内兼容转发）
 
 ### P5
 
@@ -112,14 +112,14 @@ factorlab/
 ### 配置与边界
 
 - 新增独立 `[factors]` 配置段，接入 `AppConfig.factors`
-- 因子域与主回测链解耦，独立入口为 `tools/evaluate_factor.py`
+- 因子域与主回测链解耦，独立入口为 `python -m projects.factor_research.factorlab.tools.evaluate_factor`
 - `factorlab.__init__` 改为惰性导出，消除 `factors <-> factorlab` 导入环路
 
 ### 因子定义域
 
 - `factors/base.py`：因子元信息、输出契约、`build_factor` 适配
 - `factors/loader.py`：路径 / 模块双形态加载，接入安全与结构校验
-- `factors/templates/factor_template.py`：三块 editable 因子模板
+- `projects/factor_research/factors/templates/factor_template.py`：三块 editable 因子模板
 - `factors/builtin/price_volume_trend.py`：基线量价趋势因子
 
 ### 因子研究域
@@ -145,7 +145,7 @@ factorlab/
 已执行：
 
 ```text
-python -m pytest tests/test_factor_loader.py tests/test_factor_bridge.py tests/test_factor_evaluator.py tests/test_factor_runner_offline.py -q
+python -m pytest projects/factor_research/tests -q
 python -m pytest tests/test_basic.py -q
 ```
 
@@ -158,6 +158,7 @@ python -m pytest tests/test_basic.py -q
 
 - 2026-03-20：建立规划文件，准备按“架构合理优先”实施因子域分层。
 - 2026-03-20：完成独立 `[factors]` 配置段接入与 `factors/` / `factorlab/` 基础骨架。
-- 2026-03-20：完成 `registry / selector / bridge / runner / tools/evaluate_factor.py`，形成独立因子研究链路。
-- 2026-03-20：完成离线测试、基础回归与文档收口，当前计划项全部完成。`factorlab.bridge.attach_registered_factors()` 与 `strategies/templates/factor_driven_template.py` 已作为策略接入样板补充。
+- 2026-03-20：完成 `registry / selector / bridge / runner / projects/factor_research/factorlab/tools/evaluate_factor.py`，形成独立因子研究链路。
+- 2026-05-26：因子域整体迁入 `projects/factor_research/`，默认输出同步迁到 `projects/factor_research/output/`。
+- 2026-03-20：完成离线测试、基础回归与文档收口，当前计划项全部完成。`projects.factor_research.factorlab.bridge.attach_registered_factors()` 与 `strategies/templates/factor_driven_template.py` 已作为策略接入样板补充。
 

@@ -5,15 +5,15 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from factors import get_factor_meta, get_factor_source_path, load_factor
+from projects.factor_research.factors import get_factor_meta, get_factor_source_path, load_factor
 
 
 def test_load_builtin_factor_module() -> None:
-    module = load_factor("factors.builtin.price_volume_trend")
+    module = load_factor("projects.factor_research.factors.builtin.price_volume_trend")
     meta = get_factor_meta(module)
     source_path = get_factor_source_path(module)
 

@@ -14,7 +14,8 @@ if str(ROOT) not in sys.path:
 
 import tools.data_quality_audit as data_quality_audit
 import tools.ci_smoke as ci_smoke
-import tools.evaluate_factor as evaluate_factor
+import projects.factor_research.factorlab.tools.evaluate_factor as evaluate_factor
+import projects.factor_research.tools.evaluate_factor as factor_project_evaluate_factor
 import tools.run_curated_regression as run_curated_regression
 import tools.validate_strategy as validate_strategy
 
@@ -116,6 +117,9 @@ def test_evaluate_factor_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, capsy
             quantiles=7,
             min_cross_section_size=12,
             max_stocks=30,
+            n_jobs=3,
+            preload_prices=True,
+            progress=True,
             output_dir=str(tmp_path / "out"),
             stock=["000001.SZ", "000002.SZ"],
             register=True,
@@ -143,9 +147,28 @@ def test_evaluate_factor_main_uses_lazy_loaded_deps(monkeypatch, tmp_path, capsy
         "train_end_time": "20240215",
         "validation_end_time": "20240220",
         "limit_stock_codes": ("000001.SZ", "000002.SZ"),
+        "n_jobs": 3,
+        "preload_prices": True,
+        "progress": True,
     }
     payload = json.loads(capsys.readouterr().out)
     assert payload["status"] == "ok"
+
+
+def test_legacy_evaluate_factor_wrapper_delegates_to_factorlab_tool(monkeypatch) -> None:
+    seen: dict[str, bool] = {}
+
+    class _FakeImpl:
+        argparse = None
+
+        def main(self) -> int:
+            seen["called"] = True
+            return 0
+
+    monkeypatch.setattr(factor_project_evaluate_factor, "_load_impl", lambda: _FakeImpl())
+
+    assert factor_project_evaluate_factor.main() == 0
+    assert seen["called"] is True
 
 
 def test_run_curated_regression_dry_run_prints_curated_pytest_commands(monkeypatch, capsys) -> None:

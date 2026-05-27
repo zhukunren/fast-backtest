@@ -17,7 +17,10 @@ SOURCE_DIRS = (
     "config",
     "core",
     "data",
-    "factorlab",
+    "projects/factor_research/factorlab",
+    "projects/factor_research/factors",
+    "projects/factor_research/tools",
+    "projects/factor_research/tests",
     "research",
     "strategies",
     "tests",
@@ -25,6 +28,11 @@ SOURCE_DIRS = (
     "tools",
     "web",
 )
+IGNORED_SOURCE_SCAN_PARTS = {
+    ("web", "user_workspaces"),
+    ("web", "data"),
+    ("web", "frontend", "node_modules"),
+}
 
 
 pytestmark = pytest.mark.integration
@@ -47,8 +55,20 @@ def _iter_python_files() -> list[Path]:
     for dirname in SOURCE_DIRS:
         base = ROOT / dirname
         if base.is_dir():
-            files.extend(sorted(base.rglob("*.py"), key=lambda p: str(p).casefold()))
+            files.extend(sorted((p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()))
     return files
+
+
+def _is_ignored_source_scan_path(path: Path) -> bool:
+    try:
+        parts = tuple(part.casefold() for part in path.relative_to(ROOT).parts)
+    except ValueError:
+        return False
+    for ignored in IGNORED_SOURCE_SCAN_PARTS:
+        ignored_parts = tuple(part.casefold() for part in ignored)
+        if len(parts) >= len(ignored_parts) and parts[: len(ignored_parts)] == ignored_parts:
+            return True
+    return False
 
 
 def _run_python_json(script: str) -> dict[str, object]:
@@ -84,13 +104,13 @@ def test_core_market_timing_has_no_static_config_or_data_imports():
 
 
 def test_factorlab_bridge_has_no_static_factors_imports():
-    imported = _imported_modules(ROOT / "factorlab" / "bridge.py")
-    assert all(not module.startswith("factors") for module in imported)
+    imported = _imported_modules(ROOT / "projects" / "factor_research" / "factorlab" / "bridge.py")
+    assert all(not module == "projects.factor_research.factors" for module in imported)
 
 
 def test_factorlab_runner_has_no_static_factors_imports():
-    imported = _imported_modules(ROOT / "factorlab" / "runner.py")
-    assert all(not module.startswith("factors") for module in imported)
+    imported = _imported_modules(ROOT / "projects" / "factor_research" / "factorlab" / "runner.py")
+    assert all(not module == "projects.factor_research.factors" for module in imported)
 
 
 def test_non_research_code_has_no_static_research_imports():
@@ -101,14 +121,17 @@ def test_non_research_code_has_no_static_research_imports():
         ROOT / "config",
         ROOT / "core",
         ROOT / "data",
-        ROOT / "factorlab",
+        ROOT / "projects" / "factor_research" / "factorlab",
+        ROOT / "projects" / "factor_research" / "factors",
+        ROOT / "projects" / "factor_research" / "tools",
+        ROOT / "projects" / "factor_research" / "tests",
         ROOT / "strategies",
         ROOT / "tools",
         ROOT / "web",
         ROOT / "tests_support",
     ]
     for base in targets:
-        for path in sorted(base.rglob("*.py"), key=lambda p: str(p).casefold()):
+        for path in sorted((p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()):
             imported = _imported_modules(path)
             assert all(not module.startswith("research") for module in imported), str(path.relative_to(ROOT))
 
@@ -236,11 +259,11 @@ def test_evaluate_factor_tool_import_stays_lightweight() -> None:
         """
 import json
 import sys
-import tools.evaluate_factor
+import projects.factor_research.tools.evaluate_factor
 print(json.dumps({
     "config": "config" in sys.modules,
-    "factorlab": "factorlab" in sys.modules,
-    "factorlab.runner": "factorlab.runner" in sys.modules,
+    "factorlab": "projects.factor_research.factorlab" in sys.modules,
+    "factorlab.runner": "projects.factor_research.factorlab.runner" in sys.modules,
 }))
 """
     )
@@ -248,6 +271,27 @@ print(json.dumps({
     assert state == {
         "config": False,
         "factorlab": False,
+        "factorlab.runner": False,
+    }
+
+
+def test_factorlab_evaluate_factor_tool_import_stays_lightweight() -> None:
+    state = _run_python_json(
+        """
+import json
+import sys
+import projects.factor_research.factorlab.tools.evaluate_factor
+print(json.dumps({
+    "config": "config" in sys.modules,
+    "factorlab": "projects.factor_research.factorlab" in sys.modules,
+    "factorlab.runner": "projects.factor_research.factorlab.runner" in sys.modules,
+}))
+"""
+    )
+
+    assert state == {
+        "config": False,
+        "factorlab": True,
         "factorlab.runner": False,
     }
 

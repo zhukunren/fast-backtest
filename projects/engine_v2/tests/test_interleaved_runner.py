@@ -7,9 +7,11 @@ import pytest
 
 from engine_v2 import EngineRequest, RunSpec, run_backtest_v2_interleaved
 from engine_v2.accounting import LongOnlyAccountingPolicy
+from engine_v2.analytics import DefaultAnalyticsPolicy
 from engine_v2.data import CorporateActions, MarketDataBundle, PricePanel, TradingCalendar
-from engine_v2.api.interleaved_runner import _can_reuse_prefix_evaluation
-from engine_v2.api.pipeline import PipelineEvaluation
+from engine_v2.api.interleaved_runner import _can_reuse_prefix_evaluation, _supports_incremental_context
+from engine_v2.api.runner import run_backtest_v2
+from engine_v2.api.pipeline import PipelineEvaluation, evaluate_orders
 from engine_v2.domain import (
     ExecutionSide,
     ExecutionTiming,
@@ -24,7 +26,7 @@ from engine_v2.domain.orders import Order
 from engine_v2.domain.positions import PositionLot
 from engine_v2.domain.snapshots import DailyLedgerSnapshot
 from engine_v2.execution import LongOnlyNextOpenExecutionPolicy
-from engine_v2.portfolio import PortfolioBuildResult, PortfolioContext
+from engine_v2.portfolio import PortfolioBuildResult, PortfolioContext, TopNEqualWeightPortfolioPolicy
 
 
 pytestmark = pytest.mark.unit
@@ -214,6 +216,88 @@ def test_interleaved_prefix_evaluation_truncates_effective_date_corporate_action
     assert accounting_policy.seen_action_rows[:2] == [(), ("AAA.SZ:2024-01-02",)]
 
 
+def test_interleaved_incremental_context_matches_batch_orders_without_prefix_replay() -> None:
+    request = EngineRequest(
+        run_spec=RunSpec(
+            start_date="2024-01-02",
+            end_date="2024-01-04",
+            universe=("AAA.SZ",),
+            benchmark=None,
+            frequency=Frequency.DAILY,
+            execution_timing=ExecutionTiming.NEXT_OPEN,
+            initial_cash=1_000.0,
+        ),
+        strategy=_StaticStrategy(
+            intents=(
+                SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 1.0),
+                SignalIntent("2024-01-03", "AAA.SZ", IntentSide.EXIT_LONG, 1.0),
+            )
+        ),
+        market_data=_make_market_data(),
+        portfolio_policy=TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1),
+        execution_policy=LongOnlyNextOpenExecutionPolicy(lot_size=1),
+        accounting_policy=LongOnlyAccountingPolicy(),
+        analytics_policy=DefaultAnalyticsPolicy(),
+    )
+
+    batch = run_backtest_v2(request)
+    interleaved = run_backtest_v2_interleaved(request)
+    authoritative = evaluate_orders(request, orders=interleaved.orders)
+
+    assert [(order.trade_date, order.symbol, order.side, order.quantity) for order in interleaved.orders] == [
+        (order.trade_date, order.symbol, order.side, order.quantity) for order in batch.orders
+    ]
+    assert _fill_signature(interleaved.fills) == _fill_signature(authoritative.fills)
+    assert _ledger_signature(interleaved.ledger) == _ledger_signature(authoritative.ledger)
+    assert _position_signature(interleaved.positions_end) == _position_signature(authoritative.positions_end)
+    assert _rejection_signature(interleaved.rejections) == _rejection_signature(authoritative.rejections)
+    assert interleaved.request.metadata["interleaved_prefix_evaluation_refresh_count"] == 0
+    assert interleaved.request.metadata["interleaved_prefix_evaluation_reuse_count"] == 3
+
+
+def test_interleaved_incremental_context_guard_excludes_advanced_cash_semantics() -> None:
+    request = EngineRequest(
+        run_spec=RunSpec(
+            start_date="2024-01-02",
+            end_date="2024-01-04",
+            universe=("AAA.SZ",),
+            benchmark=None,
+            frequency=Frequency.DAILY,
+            execution_timing=ExecutionTiming.NEXT_OPEN,
+            initial_cash=1_000.0,
+            max_margin_loan=100.0,
+        ),
+        strategy=_StaticStrategy(intents=()),
+        market_data=_make_market_data(),
+        portfolio_policy=TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1),
+        execution_policy=LongOnlyNextOpenExecutionPolicy(lot_size=1),
+        accounting_policy=LongOnlyAccountingPolicy(),
+    )
+
+    assert _supports_incremental_context(request) is False
+
+
+def test_interleaved_incremental_context_guard_requires_next_open_portfolio_timing() -> None:
+    request = EngineRequest(
+        run_spec=RunSpec(
+            start_date="2024-01-02",
+            end_date="2024-01-04",
+            universe=("AAA.SZ",),
+            benchmark=None,
+            frequency=Frequency.DAILY,
+            execution_timing=ExecutionTiming.NEXT_OPEN,
+            initial_cash=1_000.0,
+        ),
+        strategy=_StaticStrategy(intents=()),
+        market_data=_make_market_data(),
+        portfolio_policy=TopNEqualWeightPortfolioPolicy(top_n=1, lot_size=1, sell_timing="signal_close"),
+        execution_policy=LongOnlyNextOpenExecutionPolicy(lot_size=1, sell_timing="signal_close"),
+        accounting_policy=LongOnlyAccountingPolicy(),
+    )
+
+    assert _supports_incremental_context(request) is False
+
+
 def test_prefix_evaluation_reuse_guard_blocks_time_dependent_state() -> None:
     stable = PipelineEvaluation(
         ledger=(_snapshot(pending_proceeds=0.0, margin_loan=0.0),),
@@ -321,4 +405,66 @@ def _snapshot(*, blocked_cash: float = 0.0, pending_proceeds: float, margin_loan
         realized_pnl=0.0,
         unrealized_pnl=0.0,
         equity=1_000.0,
+    )
+
+
+def _fill_signature(fills) -> tuple[tuple[object, ...], ...]:
+    return tuple(
+        (
+            fill.order_id,
+            fill.trade_date,
+            fill.symbol,
+            fill.side,
+            round(float(fill.quantity), 8),
+            round(float(fill.price), 8),
+            round(float(fill.gross_amount), 8),
+            round(float(fill.fees), 8),
+            round(float(fill.taxes), 8),
+        )
+        for fill in fills
+    )
+
+
+def _ledger_signature(ledger) -> tuple[tuple[object, ...], ...]:
+    return tuple(
+        (
+            row.trade_date,
+            round(float(row.cash), 8),
+            round(float(row.blocked_cash), 8),
+            round(float(row.available_cash), 8),
+            round(float(row.pending_proceeds), 8),
+            round(float(row.market_value_long), 8),
+            round(float(row.realized_pnl), 8),
+            round(float(row.unrealized_pnl), 8),
+            round(float(row.equity), 8),
+        )
+        for row in ledger
+    )
+
+
+def _position_signature(positions) -> tuple[tuple[object, ...], ...]:
+    return tuple(
+        (
+            position.symbol,
+            position.side,
+            position.open_date,
+            round(float(position.quantity), 8),
+            round(float(position.cost_basis), 8),
+        )
+        for position in positions
+    )
+
+
+def _rejection_signature(rejections) -> tuple[tuple[object, ...], ...]:
+    return tuple(
+        (
+            rejection.order_id,
+            rejection.stage,
+            rejection.trade_date,
+            rejection.symbol,
+            rejection.side,
+            round(float(rejection.requested_quantity), 8),
+            rejection.reason_code,
+        )
+        for rejection in rejections
     )

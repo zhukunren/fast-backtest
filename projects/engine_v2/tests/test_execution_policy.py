@@ -119,6 +119,40 @@ def test_long_only_next_open_execution_policy_applies_costs() -> None:
     assert fills[1].taxes == pytest.approx(0.8991)
 
 
+def test_long_only_next_open_execution_policy_applies_min_commission() -> None:
+    market_data = MarketDataBundle(
+        prices=PricePanel(
+            frames={
+                "AAA.SZ": pd.DataFrame(
+                    {
+                        "trade_date": [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")],
+                        "open": [10.0, 10.0],
+                        "volume": [1000, 1000],
+                    }
+                ),
+            }
+        ),
+        calendar=TradingCalendar(("2024-01-02", "2024-01-03")),
+    )
+    orders = (
+        _make_order(order_id="buy-1", trade_date="2024-01-02", symbol="AAA.SZ", side=ExecutionSide.BUY, quantity=10.0),
+    )
+
+    result = LongOnlyNextOpenExecutionPolicy(
+        commission_rate=0.0003,
+        min_commission=5.0,
+        lot_size=1,
+    ).simulate(
+        orders=orders,
+        market_data=market_data,
+        run_spec=_make_run_spec(initial_cash=200.0),
+    )
+
+    assert result.rejections == ()
+    assert result.fills[0].gross_amount == pytest.approx(100.0)
+    assert result.fills[0].fees == pytest.approx(5.0)
+
+
 def test_long_only_execution_policy_can_sell_on_signal_close() -> None:
     market_data = MarketDataBundle(
         prices=PricePanel(

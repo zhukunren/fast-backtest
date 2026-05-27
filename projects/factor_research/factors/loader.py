@@ -6,24 +6,34 @@ from pathlib import Path
 from types import ModuleType
 from uuid import uuid4
 
-from factorlab.security import validate_factor_code_security
-from factorlab.validator import validate_factor_structure
+from projects.factor_research.factorlab.security import validate_factor_code_security
+from projects.factor_research.factorlab.validator import validate_factor_structure
 
 from .base import FactorMeta, normalize_factor_meta
 
 
-def _resolve_module_source(ref: str) -> tuple[Path, bool]:
+def _canonical_factor_ref(ref: str) -> str:
+    text = str(ref or "").strip()
+    if text == "factors":
+        return "projects.factor_research.factors"
+    if text.startswith("factors."):
+        return f"projects.factor_research.{text}"
+    return text
+
+
+def _resolve_module_source(ref: str) -> tuple[Path, bool, str]:
     candidate = Path(ref)
     if candidate.suffix.lower() == ".py" and candidate.exists():
-        return candidate.resolve(), True
+        return candidate.resolve(), True, ref
 
-    spec = importlib.util.find_spec(ref)
+    module_ref = _canonical_factor_ref(ref)
+    spec = importlib.util.find_spec(module_ref)
     if spec is None or not spec.origin:
         raise FileNotFoundError(f"无法定位因子模块源码: {ref}")
     path = Path(spec.origin).resolve()
     if not path.exists():
         raise FileNotFoundError(f"因子模块源码不存在: {path}")
-    return path, False
+    return path, False, module_ref
 
 
 def _load_module_from_path(path: Path) -> ModuleType:
@@ -37,7 +47,7 @@ def _load_module_from_path(path: Path) -> ModuleType:
 
 
 def load_factor(ref: str) -> ModuleType:
-    source_path, is_path_ref = _resolve_module_source(ref)
+    source_path, is_path_ref, module_ref = _resolve_module_source(ref)
     source = source_path.read_text(encoding="utf-8")
     validate_factor_code_security(source, source=str(source_path))
     errors = validate_factor_structure(source)
@@ -47,7 +57,7 @@ def load_factor(ref: str) -> ModuleType:
     if is_path_ref:
         module = _load_module_from_path(source_path)
     else:
-        module = importlib.import_module(ref)
+        module = importlib.import_module(module_ref)
     meta = normalize_factor_meta(getattr(module, "FACTOR_META", None), getattr(module, "__name__", ref))
     setattr(module, "_FACTOR_META_NORMALIZED", meta)
     setattr(module, "__factor_source_path__", str(source_path))

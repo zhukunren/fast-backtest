@@ -21,6 +21,7 @@ from .qwen_client import QwenClient
 from .openai_client import OpenAIClient
 from .constraint_parser import Constraint, ConstraintParser
 from .strategy_generator import StrategyGenerator
+from .v2_rule_generator import V2RuleGenerator
 from .backtest_executor import BacktestExecutor
 from .metrics_analyzer import MetricsAnalyzer
 from .iteration_engine import IterationEngine, IterationResult
@@ -51,6 +52,7 @@ __all__ = [
     "ConstraintParser",
     "Constraint",
     "StrategyGenerator",
+    "V2RuleGenerator",
     "BacktestExecutor",
     "MetricsAnalyzer",
     "IterationEngine",
@@ -67,6 +69,7 @@ __components__ = {
         "OpenAIClient",      # OpenAI API客户端
         "ConstraintParser",  # 约束条件解析
         "StrategyGenerator", # 策略代码生成
+        "V2RuleGenerator",   # Engine V2 交易规则生成
         "BacktestExecutor",  # 回测执行
         "MetricsAnalyzer",   # 性能指标计算
         "IterationEngine",   # 迭代优化引擎

@@ -2,6 +2,8 @@
 
 本目录用于沉淀项目 agent 化实施文档，并作为 Codex-native / agent runtime / sidecar service 三阶段工作的统一入口。
 
+仓库瘦身边界见 `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md`。当前 Agent 轨道默认处于维护期，新增能力必须先更新本索引和对应 contract，不再把过渡状态写入根 README。
+
 ## 当前入口
 
 - `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md` - 三阶段总规划与当前执行批次 source of truth。
@@ -10,7 +12,7 @@
 - `docs/agent/CLI_CONTRACT.md` - 当前 `agent_runtime` CLI 合约：已落地命令、通用 JSON 字段、`compare-runs` payload 与 guarded promotion 说明。
 - `docs/agent/MCP_CONTRACT.md` - 当前 `agent_runtime` MCP-style contract：最小工具目录、`initialize/tools/list/tools/call` 子集、stdio 过渡约定与 `promote_candidate` 说明。
 - `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md` - 当前阶段 `generated / validated / builtin` 的目录职责、默认动作矩阵与晋级门槛。
-- `docs/agent/DRY_RUN_2026-04-22.md` - 首轮 dry run 与 follow-up 记录：保留最初超时点，并补充 `preflight` / `offline-smoke` 成功链路验证。
+- `docs/agent/archive/DRY_RUN_2026-04-22.md` - 首轮 dry run 与 follow-up 历史记录。
 - `docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md` - 当前阶段冻结说明：冻结范围、允许维护范围、恢复开发触发条件与推荐恢复顺序。
 - `integrations/agent_runtime/README.md` - 阶段 2 通用 runtime 命名空间 skeleton 与迁移原则。
 
@@ -38,7 +40,7 @@
 - [x] 建立 `integrations/agent_runtime/cli.py` 最小过渡命令面
 - [x] 建立 `integrations/agent_runtime/result_pack.py` 最小结果打包骨架
 - [x] 建立 `integrations/agent_runtime/memory_store.py` 最小实验记忆骨架
-- [x] 完成阶段 1 首轮 dry run，并回写缺口到 `docs/agent/DRY_RUN_2026-04-22.md`
+- [x] 完成阶段 1 首轮 dry run，并回写缺口到 `docs/agent/archive/DRY_RUN_2026-04-22.md`
 - [x] 把 RUNBOOK 与 agent_runtime skeleton 接入索引
 - [x] 为 `agent_runtime` 增加 `preflight` 与 `offline-smoke` 过渡命令
 - [x] 为 `agent_runtime` 增加 offline-friendly fast path，并验证 `pack` / `record-memory` 成功链路
@@ -91,7 +93,7 @@
 6. `docs/agent/CLI_CONTRACT.md`
 7. `docs/agent/MCP_CONTRACT.md`
 8. `docs/agent/STRATEGY_PROMOTION_BOUNDARIES_2026-04-22.md`
-9. `docs/agent/DRY_RUN_2026-04-22.md`
+9. `docs/agent/archive/DRY_RUN_2026-04-22.md`
 10. `docs/agent/STAGE_FREEZE_DECISION_2026-04-23.md`
 11. `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`
 12. `docs/validation/strategy_validation.md`

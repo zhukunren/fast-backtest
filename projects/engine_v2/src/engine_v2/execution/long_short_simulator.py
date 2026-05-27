@@ -80,6 +80,8 @@ class LongShortNextOpenExecutionPolicy(
             raise InvalidEngineRequestError(
                 "LongShortNextOpenExecutionPolicy only supports execution_timing=NEXT_OPEN."
             )
+        self._price_frame_cache.clear()
+        self.borrow_valuation.clear_cache()
 
         simulation_inputs = self._prepare_simulation_inputs(orders=orders)
         fills: list[Fill] = []

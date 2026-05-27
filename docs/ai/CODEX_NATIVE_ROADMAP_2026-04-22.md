@@ -24,7 +24,7 @@
 - [x] 建立 `integrations/agent_runtime/cli.py` 最小过渡命令面
 - [x] 建立 `integrations/agent_runtime/result_pack.py` 最小结果打包骨架
 - [x] 建立 `integrations/agent_runtime/memory_store.py` 最小实验记忆骨架
-- [x] 完成阶段 1 首轮 dry run，并把缺口回写到 `docs/agent/DRY_RUN_2026-04-22.md`
+- [x] 完成阶段 1 首轮 dry run，并把缺口回写到 `docs/agent/archive/DRY_RUN_2026-04-22.md`
 - [x] 为 `agent_runtime` 增加 `preflight` 与 `offline-smoke` 过渡命令
 - [x] 完成 offline-friendly fast path，并验证 `pack` / `record-memory` 成功链路
 - [x] 为 `agent_runtime` 增加 `compare-runs` 过渡命令
@@ -388,7 +388,7 @@ API 返回只做摘要；完整细节仍保留在 repo 输出目录。agent 可�
 
 当前进展（2026-04-22）：
 
-- 已完成首轮 dry run，记录见 `docs/agent/DRY_RUN_2026-04-22.md`
+- 已完成首轮 dry run，记录见 `docs/agent/archive/DRY_RUN_2026-04-22.md`
 - 当前确认可用：
   - `python tests/test_offline_smoke.py`
   - `python -m integrations.agent_runtime.cli health`

@@ -65,6 +65,14 @@ rebalance_mode = disabled | grid
 
 真实 V1 parity 需要的根配置语义为 `buy_timing=next_open`、`sell_timing=signal_close`、`shift_t1_sell=true`。V2 production 已能通过规则模板表达买卖侧 execution timing；`RunSpec.execution_timing=NEXT_OPEN` 仍保留为全局兼容字段和 interleaved runner 校验项。后续 parity 校验应继续覆盖卖出日 off-by-one，并把剩余差异重点放到 V1 `round_robin` fixed-slot identity / slot ledger。
 
+`fees_taxes` section 当前允许 AI 表达这些交易成本字段：
+
+- `commission_rate`: 非负佣金率
+- `min_commission`: 非负单笔最低佣金，0 表示不启用最低佣金
+- `stamp_duty_rate`: 非负印花税率
+
+`min_commission` 已进入 schema、compiler、broker manifest、portfolio sizing 现金预估和 execution fee model。默认 `cn_a_share_cash_v1` 模板保持 `min_commission=0.0`，避免改变历史 V2 回测结果；复刻当前根项目 V1 默认交易成本时应由 AI override 或根配置显式设置为 5.0。
+
 为兼容旧的 `cn_a_share_cash_v1` 快照，新增的 AI DSL 字段在 validator/compiler 中有 production 默认值。新生成模板必须显式写出这些字段；旧快照缺省时按上述 production 可编译组合补默认。
 
 ## 机器可读契约

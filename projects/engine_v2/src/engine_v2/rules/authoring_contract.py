@@ -195,7 +195,7 @@ def build_ai_rule_authoring_contract() -> dict[str, Any]:
             },
             "fees_taxes": {
                 "purpose": "Commission, stamp duty, and rounding rules.",
-                "implemented_fields": ("commission_rate", "stamp_duty_rate"),
+                "implemented_fields": ("commission_rate", "min_commission", "stamp_duty_rate"),
             },
             "settlement": {
                 "purpose": "Cash release rules.",

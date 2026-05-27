@@ -305,9 +305,19 @@ def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
 
 
 def build_factors(parser: configparser.ConfigParser) -> FactorsConfig:
-    output_dir = _pick_section_text(parser, "factors", "output_dir", env="FACTOR_OUTPUT_DIR", fallback="output/factorlab")
+    output_dir = _pick_section_text(
+        parser,
+        "factors",
+        "output_dir",
+        env="FACTOR_OUTPUT_DIR",
+        fallback="projects/factor_research/output",
+    )
     registry_path = _pick_section_text(
-        parser, "factors", "registry_path", env="FACTOR_REGISTRY_PATH", fallback="output/factorlab/registry.jsonl"
+        parser,
+        "factors",
+        "registry_path",
+        env="FACTOR_REGISTRY_PATH",
+        fallback="projects/factor_research/output/registry.jsonl",
     )
     horizons_raw = _pick_section_text(parser, "factors", "horizons", env="FACTOR_HORIZONS", fallback="1,5,10,20")
     horizons_list: list[int] = []

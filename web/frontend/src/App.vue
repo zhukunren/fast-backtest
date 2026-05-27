@@ -5,17 +5,23 @@ import StrategyLibraryPage from './features/catalog/StrategyLibraryPage.vue'
 const StrategyDetailPage = defineAsyncComponent(() => import('./features/detail/StrategyDetailPage.vue'))
 const StrategyDetailModern = defineAsyncComponent(() => import('./features/detail/StrategyDetailModern.vue'))
 const StrategyComparePage = defineAsyncComponent(() => import('./features/compare/StrategyComparePage.vue'))
+const CodexTerminalPage = defineAsyncComponent(() => import('./features/codex/CodexTerminalPage.vue'))
+const CodexStrategyWorkspace = defineAsyncComponent(() => import('./features/codex/CodexStrategyWorkspace.vue'))
 
 type AppRoute =
   | { kind: 'catalog' }
   | { kind: 'detail'; name: string }
   | { kind: 'detailModern'; name: string }
   | { kind: 'compare'; names: string[] }
+  | { kind: 'codexTerminal' }
+  | { kind: 'codexStrategy'; name: string }
 
 const route = ref<AppRoute>(resolveRoute(window.location.pathname))
 const currentSectionLabel = computed(() => {
   if (route.value.kind === 'catalog') return '策略库'
   if (route.value.kind === 'compare') return '多策略对比'
+  if (route.value.kind === 'codexTerminal') return 'Codex 终端'
+  if (route.value.kind === 'codexStrategy') return 'Codex 策略开发'
   if (route.value.kind === 'detailModern') return '策略详情新版'
   return '策略详情'
 })
@@ -29,6 +35,14 @@ watchEffect(() => {
     document.title = '策略对比'
     return
   }
+  if (route.value.kind === 'codexTerminal') {
+    document.title = 'Codex 终端'
+    return
+  }
+  if (route.value.kind === 'codexStrategy') {
+    document.title = 'Codex 策略开发'
+    return
+  }
   if (route.value.kind === 'detailModern') {
     document.title = '策略详情新版'
     return
@@ -37,6 +51,13 @@ watchEffect(() => {
 })
 
 function resolveRoute(pathname: string): AppRoute {
+  const codexStrategyMatch = pathname.match(/^\/strategy\/(.+)\/codex\/?$/)
+  if (codexStrategyMatch?.[1]) {
+    return {
+      kind: 'codexStrategy',
+      name: safeDecodeURIComponent(codexStrategyMatch[1]),
+    }
+  }
   const modernMatch = pathname.match(/^\/strategy\/(.+)\/modern\/?$/)
   if (modernMatch?.[1]) {
     return {
@@ -62,6 +83,9 @@ function resolveRoute(pathname: string): AppRoute {
       kind: 'compare',
       names,
     }
+  }
+  if (path === '/codex' || path === '/terminal') {
+    return { kind: 'codexTerminal' }
   }
   return { kind: 'catalog' }
 }
@@ -103,6 +127,8 @@ onBeforeUnmount(() => {
       <StrategyDetailModern v-if="route.kind === 'detailModern'" :name="route.name" />
       <StrategyDetailPage v-else-if="route.kind === 'detail'" :name="route.name" />
       <StrategyComparePage v-else-if="route.kind === 'compare'" :names="route.names" />
+      <CodexTerminalPage v-else-if="route.kind === 'codexTerminal'" />
+      <CodexStrategyWorkspace v-else-if="route.kind === 'codexStrategy'" :name="route.name" />
       <StrategyLibraryPage v-else />
     </main>
   </div>

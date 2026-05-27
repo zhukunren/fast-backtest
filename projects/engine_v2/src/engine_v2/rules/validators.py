@@ -198,6 +198,18 @@ def validate_rule_profile_schema(spec: RuleProfileSpec) -> dict[str, Any]:
     _require_positive_int(spec.execution.get("lot_size"), "execution.lot_size")
     _require_positive_number(spec.execution.get("max_volume_fraction"), "execution.max_volume_fraction")
     _require_non_negative_number(spec.execution.get("slippage_bps"), "execution.slippage_bps")
+    _require_non_negative_number(
+        spec.fees_taxes.get("commission_rate", 0.0),
+        "fees_taxes.commission_rate",
+    )
+    _require_non_negative_number(
+        spec.fees_taxes.get("min_commission", 0.0),
+        "fees_taxes.min_commission",
+    )
+    _require_non_negative_number(
+        spec.fees_taxes.get("stamp_duty_rate", 0.0),
+        "fees_taxes.stamp_duty_rate",
+    )
 
     return {
         "status": "ok",

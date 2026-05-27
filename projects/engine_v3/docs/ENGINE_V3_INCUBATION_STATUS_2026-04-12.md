@@ -9,7 +9,7 @@
 相关文档：
 - 总规划：`projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md`
 - 工作流规则：`projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md`
-- 最近一轮实施记录：`projects/engine_v3/docs/ENGINE_V3_PHASE2_BRIDGE_AND_CLI_PLAN_2026-04-12.md`
+- 最近一轮实施记录：`projects/engine_v3/docs/archive/ENGINE_V3_PHASE2_BRIDGE_AND_CLI_PLAN_2026-04-12.md`
 
 ## 2. 当前结论
 
@@ -35,8 +35,8 @@
 对应文档：
 
 - `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md`
-- `projects/engine_v3/docs/ENGINE_V3_PHASE0_MANIFEST_FREEZE_PLAN_2026-04-11.md`
-- `projects/engine_v3/docs/ENGINE_V3_PHASE0_BASELINE_SAMPLING_PLAN_2026-04-11.md`
+- `projects/engine_v3/docs/archive/ENGINE_V3_PHASE0_MANIFEST_FREEZE_PLAN_2026-04-11.md`
+- `projects/engine_v3/docs/archive/ENGINE_V3_PHASE0_BASELINE_SAMPLING_PLAN_2026-04-11.md`
 
 ### 3.2 Phase 1 - contracts and scaffold
 

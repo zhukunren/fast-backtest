@@ -3,9 +3,10 @@
 `projects/engine_v3/` is the planned standalone V3 research-engine track.
 
 Status:
-- Scaffold plus Phase 4 snapshot manifest contract/preflight, Phase 3 fixture batch runtime, artifact writer, local run record layout, manifest-backed slice run, real A-share CSV sample snapshot, bridge payload, and local CLI
+- Frozen incubation snapshot covering the snapshot manifest contract/preflight, fixture batch runtime, artifact writer, local run record layout, manifest-backed slice run, real A-share CSV sample snapshot, bridge payload, and local CLI
 - Phase 0 starts with freezing a real benchmark suite before any kernel work
 - V3 is intentionally independent from the current V1 mainline and the V2 execution-engine track
+- Historical phase implementation notes live under `projects/engine_v3/docs/archive/` and are not current execution entrypoints
 
 V3 goal:
 - Build a benchmark-first, high-throughput research engine for large-scale factor/strategy search
@@ -40,6 +41,7 @@ Current implemented surface:
 Current incubation milestone:
 - Initial standalone prototype is now closed at the "manifest + contracts + fixture runtime + placeholder bridge/CLI" stage
 - The latest status checkpoint is `projects/engine_v3/docs/ENGINE_V3_INCUBATION_STATUS_2026-04-12.md`
+- Historical Phase 0-4 round notes are archived under `projects/engine_v3/docs/archive/`
 - Latest Phase 3 add-on: `run-fixture-batch --output-root <dir> [--run-id <id>]` writes `<output-root>/<run-id>/run_record.json` plus batch artifacts
 - Latest manifest-backed entry: `preflight-fixture-batch-manifest` / `run-fixture-batch-manifest` fixes dataset/template/window/output in a JSON run spec
 - Latest data add-on: `d8_ashare_signal_panel_sample_20240219_20240221` is a V3-owned real A-share CSV sample snapshot for runtime smoke, not performance proof
@@ -49,13 +51,11 @@ Current incubation milestone:
 
 Recommended reading order:
 1. `projects/engine_v3/docs/ENGINE_V3_MASTER_PLAN_2026-04-11.md`
-2. `projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md`
-3. `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md`
-4. `projects/engine_v3/docs/ENGINE_V3_PHASE4_D2_SAMPLE_SNAPSHOT_EXPORT_PLAN_2026-05-20.md`
-5. `projects/engine_v3/docs/ENGINE_V3_PHASE4_COLUMNAR_SNAPSHOT_CONTRACT_PLAN_2026-05-20.md`
-6. `projects/engine_v3/docs/ENGINE_V3_STANDALONE_PROJECT_PLAN_2026-04-11.md`
-7. `projects/engine_v3/docs/ENGINE_V3_INCUBATION_STATUS_2026-04-12.md`
-8. `projects/engine_v3/docs/README.md`
+2. `projects/engine_v3/docs/ENGINE_V3_INCUBATION_STATUS_2026-04-12.md`
+3. `projects/engine_v3/docs/ENGINE_V3_CHANGE_WORKFLOW_RULE_2026-04-11.md`
+4. `projects/engine_v3/docs/ENGINE_V3_BENCHMARK_FREEZE_SPEC_2026-04-11.md`
+5. `projects/engine_v3/docs/ENGINE_V3_STANDALONE_PROJECT_PLAN_2026-04-11.md`
+6. `projects/engine_v3/docs/README.md`
 
 Current implementation boundary:
 - Do not couple V3 to the current `main.py` / V1 run chain

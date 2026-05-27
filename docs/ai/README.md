@@ -4,7 +4,7 @@ AI策略Agent 使用指南
 这是一个完整的AI驱动策略生成和优化系统。
 
 重要: 2025年重构 - 模块现已分为核心引擎和可选基础设施
-详见: AI_ARCHITECTURE.md
+历史架构说明见: archive/AI_ARCHITECTURE.md
 """
 
 # AI Strategy Agent - Complete Implementation Guide
@@ -13,6 +13,7 @@ AI策略Agent 使用指南
 
 - 当前项目的 agent 化主方向已调整为 `Codex-native`，详细规划见 `docs/ai/CODEX_NATIVE_ROADMAP_2026-04-22.md`。
 - `ai/` 目录后续更适合作为“可复用工具库 + 历史实现参考”，而不是项目未来唯一主策略编排入口。
+- 仓库瘦身边界见 `docs/architecture/REPOSITORY_SLIM_BOUNDARY_2026-05-26.md`；AI 相关新增能力优先进入 `docs/agent/` 或 `integrations/agent_runtime/` 的当前索引，不再扩写根 README。
 - 如果你要规划后续 agent 化演进，建议阅读顺序为：
   1. `docs/agent/README.md`
   2. `docs/agent/CHANGE_WORKFLOW_RULE_2026-04-22.md`
@@ -28,7 +29,7 @@ AI策略Agent 使用指南
 
 ## 📋 快速导航
 
-**新用户请先阅读**: [AI_ARCHITECTURE.md](AI_ARCHITECTURE.md) - 完整的架构设计和最佳实践
+**新用户请先阅读**: [CODEX_NATIVE_ROADMAP_2026-04-22.md](CODEX_NATIVE_ROADMAP_2026-04-22.md) - 当前 agent 化方向；历史 AI 架构说明在 [archive/AI_ARCHITECTURE.md](archive/AI_ARCHITECTURE.md)
 
 ### 核心功能 (推荐使用)
 - **IterationEngine** - 自动优化循环

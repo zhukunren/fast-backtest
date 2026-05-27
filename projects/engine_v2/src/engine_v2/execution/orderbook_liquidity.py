@@ -436,6 +436,7 @@ class LongOnlyOrderbookLiquidityMixin:
         )
         remaining_power = float(max(0.0, buying_power))
         total_quantity = 0.0
+        gross_amount = 0.0
         for level in levels:
             if remaining_power <= 1e-9:
                 break
@@ -447,31 +448,74 @@ class LongOnlyOrderbookLiquidityMixin:
                 reference_price=level.price,
             ):
                 break
-            per_share_total = self._per_share_total(side=side, reference_price=level.price)
+            executed_price, _ = self.slippage_model.apply(
+                side=side,
+                reference_price=level.price,
+                quantity=1.0,
+            )
             if level.quantity == float("inf"):
-                affordable_here = float(remaining_power / per_share_total)
+                upper_bound = max(1.0, float(remaining_power / executed_price))
+                affordable_here = self._affordable_quantity_for_gross_budget(
+                    side=side,
+                    gross_amount_before=gross_amount,
+                    executed_price=float(executed_price),
+                    max_level_quantity=upper_bound,
+                    buying_power=buying_power,
+                )
                 total_quantity += float(affordable_here)
-                remaining_power = 0.0
                 break
-            affordable_here = min(float(level.quantity), float(remaining_power / per_share_total))
+            affordable_here = self._affordable_quantity_for_gross_budget(
+                side=side,
+                gross_amount_before=gross_amount,
+                executed_price=float(executed_price),
+                max_level_quantity=float(level.quantity),
+                buying_power=buying_power,
+            )
             total_quantity += float(affordable_here)
-            remaining_power = max(0.0, float(remaining_power - affordable_here * per_share_total))
+            gross_amount += float(affordable_here * executed_price)
+            remaining_power = max(0.0, float(buying_power - self._order_total_cost(side=side, gross_amount=gross_amount)))
+            if affordable_here + 1e-9 < float(level.quantity):
+                break
         return self._normalize_fill_quantity(total_quantity)
 
-    def _per_share_total(self, *, side: ExecutionSide, reference_price: float) -> float:
-        executed_price, _ = self.slippage_model.apply(
+    def _affordable_quantity_for_gross_budget(
+        self,
+        *,
+        side: ExecutionSide,
+        gross_amount_before: float,
+        executed_price: float,
+        max_level_quantity: float,
+        buying_power: float,
+    ) -> float:
+        if buying_power <= 0 or executed_price <= 0:
+            return 0.0
+        if self._order_total_cost(side=side, gross_amount=gross_amount_before) > buying_power + 1e-9:
+            return 0.0
+        high = float(max_level_quantity)
+        if self._order_total_cost(
             side=side,
-            reference_price=reference_price,
-            quantity=1.0,
+            gross_amount=float(gross_amount_before + high * executed_price),
+        ) <= buying_power + 1e-9:
+            return high
+        low = 0.0
+        for _ in range(48):
+            mid = float((low + high) / 2.0)
+            required_cash = self._order_total_cost(
+                side=side,
+                gross_amount=float(gross_amount_before + mid * executed_price),
+            )
+            if required_cash <= buying_power + 1e-9:
+                low = mid
+            else:
+                high = mid
+        return float(low)
+
+    def _order_total_cost(self, *, side: ExecutionSide, gross_amount: float) -> float:
+        return float(
+            gross_amount
+            + self.fee_model.estimate(notional=gross_amount)
+            + self.tax_model.estimate(side=side, notional=gross_amount)
         )
-        per_share_total = float(
-            executed_price
-            + self.fee_model.estimate(notional=float(executed_price))
-            + self.tax_model.estimate(side=side, notional=float(executed_price))
-        )
-        if per_share_total <= 0:
-            raise InvalidEngineRequestError("per_share_total must be positive.")
-        return per_share_total
 
     def _consume_bar_liquidity(self, *, remaining_liquidity: float, consumed_quantity: float) -> float:
         if remaining_liquidity == float("inf"):

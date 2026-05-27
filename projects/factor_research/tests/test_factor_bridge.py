@@ -7,13 +7,13 @@ import numpy as np
 import pandas as pd
 from tests_support import build_price_frame
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from factorlab.bridge import attach_factor_module, attach_factor_modules, attach_registered_factors
-from factorlab.registry import FactorRegistry
-from factorlab.schema import FactorRegistryEntry
+from projects.factor_research.factorlab.bridge import attach_factor_module, attach_factor_modules, attach_registered_factors
+from projects.factor_research.factorlab.registry import FactorRegistry
+from projects.factor_research.factorlab.schema import FactorRegistryEntry
 
 
 def _build_price_frame() -> pd.DataFrame:
@@ -37,7 +37,11 @@ def _build_price_frame() -> pd.DataFrame:
 
 def test_attach_factor_module_adds_named_column_without_reordering() -> None:
     df = _build_price_frame()
-    out = attach_factor_module(df, "factors.builtin.price_volume_trend", output_col="pvt_score")
+    out = attach_factor_module(
+        df,
+        "projects.factor_research.factors.builtin.price_volume_trend",
+        output_col="pvt_score",
+    )
 
     assert list(pd.to_datetime(out["trade_date"])) == list(pd.to_datetime(df["trade_date"]))
     assert "pvt_score" in out.columns
@@ -49,8 +53,8 @@ def test_attach_factor_modules_supports_alias_tuples() -> None:
     out = attach_factor_modules(
         df,
         [
-            ("trend_a", "factors.builtin.price_volume_trend"),
-            ("trend_b", "factors.builtin.price_volume_trend"),
+            ("trend_a", "projects.factor_research.factors.builtin.price_volume_trend"),
+            ("trend_b", "projects.factor_research.factors.builtin.price_volume_trend"),
         ],
     )
 
@@ -67,7 +71,7 @@ def test_attach_registered_factors_loads_approved_refs_from_registry() -> None:
     registry.append(
         FactorRegistryEntry(
             created_at="2026-03-20T00:00:00",
-            factor_ref="factors.builtin.price_volume_trend",
+            factor_ref="projects.factor_research.factors.builtin.price_volume_trend",
             factor_name="price_volume_trend",
             source_path="",
             code_sha256="",

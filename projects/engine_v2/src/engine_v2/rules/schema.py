@@ -57,6 +57,7 @@ RULE_PROFILE_SECTION_KEYS: dict[str, tuple[str, ...]] = {
     ),
     "fees_taxes": (
         "commission_rate",
+        "min_commission",
         "stamp_duty_rate",
         "fee_rounding_policy",
         "tax_rounding_policy",

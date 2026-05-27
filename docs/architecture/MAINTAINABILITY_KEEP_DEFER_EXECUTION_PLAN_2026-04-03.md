@@ -394,7 +394,7 @@ python tools/run_curated_regression.py --group e2e
 
 - 2026-04-04 Batch J completed
   - `tools/validate_strategy.py` 已改为通过私有 loader 在运行时解析 `config` 与 `StrategyValidationService`
-  - `tools/evaluate_factor.py` 已改为通过私有 loader 在运行时解析 `config` 与 `factorlab` 依赖
+  - `projects/factor_research/factorlab/tools/evaluate_factor.py` 已改为通过私有 loader 在运行时解析 `config` 与 `factorlab` 依赖；`projects/factor_research/tools/evaluate_factor.py` 仅作为因子项目内兼容转发
   - `tools/check_topn_slice.py` 已把 pandas 装载延后到实际执行路径，纯导入脚本保持轻量
   - 已新增 `tests/test_tool_entrypoints.py`，并在 `tests/test_import_boundaries.py` 补充 tool 入口轻量导入守卫
 

@@ -12,8 +12,8 @@
 
 核心原则：
 
-- 因子开发使用 `factors/templates/factor_template.py`
-- 因子评估使用 `tools/evaluate_factor.py`
+- 因子开发使用 `projects/factor_research/factors/templates/factor_template.py`
+- 因子评估使用 `python -m projects.factor_research.factorlab.tools.evaluate_factor`
 - 策略组合使用 `strategies/templates/factor_driven_template.py`
 - 不走旧 `ai/` 执行器
 - 每次都要求编码工具直接改文件并运行命令，不要只输出建议
@@ -27,10 +27,10 @@
 ```text
 你在当前仓库中工作，请直接修改代码并执行必要命令，不要只给建议。
 
-目标：基于当前项目的因子域，实现一个新因子，并保证它可以被 `tools/evaluate_factor.py` 直接评估。
+目标：基于当前项目的因子域，实现一个新因子，并保证它可以被 `python -m projects.factor_research.factorlab.tools.evaluate_factor` 直接评估。
 
 要求：
-1. 参考 `factors/templates/factor_template.py` 新建因子文件到 `factors/generated/`。
+1. 参考 `projects/factor_research/factors/templates/factor_template.py` 新建因子文件到 `projects/factor_research/factors/generated/`。
 2. 因子必须满足当前仓库契约：
    - 定义 `FACTOR_META`
    - 定义 `build_factor(df)`
@@ -42,7 +42,7 @@
    - 不引入文件/网络访问
 4. 因子方向请在 `FACTOR_META["direction"]` 中明确写成 `higher_better` 或 `lower_better`。
 5. 写完后直接运行：
-   `python tools/evaluate_factor.py <你的因子模块> --start 20240101 --end 20251231 --train-end 2024-12-31 --validation-end 2025-06-30`
+   `python -m projects.factor_research.factorlab.tools.evaluate_factor <你的因子模块> --start 20240101 --end 20251231 --train-end 2024-12-31 --validation-end 2025-06-30`
 6. 如果评估失败，修复代码直到评估可运行。
 7. 最终汇报：
    - 新建了哪个因子文件
@@ -84,7 +84,7 @@
    - 引入未来函数
    - 通过删除大量样本换取更好指标
 5. 修改后重新运行：
-   `python tools/evaluate_factor.py {因子模块路径} --start {start} --end {end} --train-end {train_end} --validation-end {validation_end}`
+   `python -m projects.factor_research.factorlab.tools.evaluate_factor {因子模块路径} --start {start} --end {end} --train-end {train_end} --validation-end {validation_end}`
 6. 如仍不达标，继续修改，直到出现明确改进或你判断该方向应放弃。
 7. 最终输出：
    - 本轮改了什么
@@ -120,7 +120,7 @@
    - `max_corr_with_pool`
 3. 如果不满足门槛，不要注册，说明原因。
 4. 如果满足门槛，则运行：
-   `python tools/evaluate_factor.py {因子模块路径} --start {start} --end {end} --train-end {train_end} --validation-end {validation_end} --register`
+   `python -m projects.factor_research.factorlab.tools.evaluate_factor {因子模块路径} --start {start} --end {end} --train-end {train_end} --validation-end {validation_end} --register`
 5. 最终输出：
    - 是否注册成功
    - 注册表路径
@@ -221,8 +221,8 @@
 你在当前仓库中完成一个两阶段任务，请直接改代码和运行命令，不要只给方案。
 
 阶段 1：因子开发
-1. 基于 `factors/templates/factor_template.py` 新建 1 个候选因子到 `factors/generated/`
-2. 用 `tools/evaluate_factor.py` 评估
+1. 基于 `projects/factor_research/factors/templates/factor_template.py` 新建 1 个候选因子到 `projects/factor_research/factors/generated/`
+2. 用 `python -m projects.factor_research.factorlab.tools.evaluate_factor` 评估
 3. 如果 validation 太弱，继续迭代该因子
 4. 如果达到门槛，则 `--register`
 
@@ -268,19 +268,19 @@
 ### 8.1 因子生成
 
 ```text
-参考 `factors/templates/factor_template.py`，在 `factors/generated/` 下实现一个短周期反转+放量确认因子。要求输出 `factor_score`，不能使用未来数据，完成后直接运行 `tools/evaluate_factor.py` 在 20240101-20251231 上评估；如果 validation 指标不理想则继续修改，直到可运行并给出明确结论。
+参考 `projects/factor_research/factors/templates/factor_template.py`，在 `projects/factor_research/factors/generated/` 下实现一个短周期反转+放量确认因子。要求输出 `factor_score`，不能使用未来数据，完成后直接运行 `python -m projects.factor_research.factorlab.tools.evaluate_factor` 在 20240101-20251231 上评估；如果 validation 指标不理想则继续修改，直到可运行并给出明确结论。
 ```
 
 ### 8.2 因子迭代
 
 ```text
-继续迭代 `factors/generated/my_factor.py`。最近一次评估中 validation RankIC=0.018，ICIR=0.21，coverage=0.93，但分组单调性较弱。请直接修改代码并重新评估，优先改善 validation 稳定性与分组单调性，不要为了单次区间过拟合。
+继续迭代 `projects/factor_research/factors/generated/my_factor.py`。最近一次评估中 validation RankIC=0.018，ICIR=0.21，coverage=0.93，但分组单调性较弱。请直接修改代码并重新评估，优先改善 validation 稳定性与分组单调性，不要为了单次区间过拟合。
 ```
 
 ### 8.3 策略组合
 
 ```text
-基于 `strategies/templates/factor_driven_template.py` 新建策略，显式接入 `factors.generated.my_factor` 和 `factors.builtin.price_volume_trend` 两个因子。目标是在 20240101-20251231 回测中实现累计收益>100%、最大回撤>-20%、胜率>55%；如不达标则继续修改策略并重新回测。
+基于 `strategies/templates/factor_driven_template.py` 新建策略，显式接入 `projects.factor_research.factors.generated.my_factor` 和 `projects.factor_research.factors.builtin.price_volume_trend` 两个因子。目标是在 20240101-20251231 回测中实现累计收益>100%、最大回撤>-20%、胜率>55%；如不达标则继续修改策略并重新回测。
 ```
 
 ### 8.4 从批准因子池自动接入

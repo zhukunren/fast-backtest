@@ -41,6 +41,7 @@ def test_cn_a_share_cash_v1_template_exposes_expected_metadata() -> None:
     assert spec.execution["volume_limit_enabled"] is True
     assert spec.tradability["volume_col"] == "volume"
     assert spec.fees_taxes["commission_rate"] == 0.0003
+    assert spec.fees_taxes["min_commission"] == 0.0
     assert spec.margin["enabled"] is False
 
 
@@ -53,6 +54,7 @@ def test_compile_rule_profile_builds_long_only_runtime_components() -> None:
     assert isinstance(bundle.execution_policy, LongOnlyNextOpenExecutionPolicy)
     assert isinstance(bundle.accounting_policy, LongOnlyAccountingPolicy)
     assert bundle.broker_rule_profile.commission_rate == pytest.approx(0.0003)
+    assert bundle.broker_rule_profile.min_commission == pytest.approx(0.0)
     assert bundle.broker_rule_profile.stamp_duty_rate == pytest.approx(0.001)
     assert bundle.broker_rule_profile.lot_size == 100
     assert bundle.broker_rule_profile.volume_limit_enabled is True

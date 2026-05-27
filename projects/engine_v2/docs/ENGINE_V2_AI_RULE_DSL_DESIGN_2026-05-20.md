@@ -151,6 +151,7 @@ planned 规则族可以进入 draft 规则表达，但不能进入 production ru
 - `execution.buy_volume_col`
 - `execution.sell_volume_col`
 - `fees_taxes.commission_rate`
+- `fees_taxes.min_commission`
 - `fees_taxes.stamp_duty_rate`
 - `settlement.sell_cash_settlement_lag`
 - `margin.*`

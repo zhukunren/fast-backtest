@@ -334,7 +334,7 @@ engine_batch.backtest_all_stocks()
 - `ci_smoke.py`: CI smoke 测试。
 - `benchmark_ai_models.py`: AI 模型基准测试。
 - `add_trade_date_indexes.py`: 数据库索引工具。
-- `tools/validate_strategy.py` 与 `tools/evaluate_factor.py` 现保持薄 CLI 入口：运行时才解析 config/app/factorlab 依赖，纯导入模块不会提前拉起主执行链或因子研究链。
+- `tools/validate_strategy.py` 与 `projects/factor_research/factorlab/tools/evaluate_factor.py` 现保持薄 CLI 入口；`projects/factor_research/tools/evaluate_factor.py` 仅保留因子项目内兼容转发。运行时才解析 config/app/factorlab 依赖，纯导入模块不会提前拉起主执行链或因子研究链。
 - `tools/check_topn_slice.py` 继续作为校验脚本，但已把 config fallback 与 pandas 装载延后到真正执行路径，纯导入模块保持轻量；默认 `paths.signal_data` 缺失时会继续尝试 `output/_compare_results/current|clean` 中的 `merged_signals.csv`，避免固定切片核验被单一路径漂移阻塞。
 
 ### strategies/validated/（验证通过的 AI 策略）

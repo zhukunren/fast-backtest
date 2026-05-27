@@ -21,6 +21,9 @@ class FactorEvaluationRequest:
     train_end_time: str = ""
     validation_end_time: str = ""
     limit_stock_codes: tuple[str, ...] = ()
+    n_jobs: int = 0
+    preload_prices: bool = False
+    progress: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

@@ -220,6 +220,22 @@ def test_topn_equal_weight_portfolio_policy_uses_next_open_proxy_and_records_cas
     assert result.rejections[0].symbol == "BBB.SZ"
 
 
+def test_topn_equal_weight_portfolio_policy_reserves_min_commission_in_sizing() -> None:
+    context = _make_context(cash=104.0, equity=104.0, run_spec=_make_run_spec(initial_cash=104.0))
+    intents = (SignalIntent("2024-01-02", "AAA.SZ", IntentSide.LONG, 1.0),)
+
+    result = TopNEqualWeightPortfolioPolicy(
+        top_n=1,
+        lot_size=1,
+        min_commission=5.0,
+    ).build_orders(intents=intents, context=context)
+
+    assert result.rejections == ()
+    assert len(result.orders) == 1
+    assert result.orders[0].quantity == pytest.approx(9.0)
+    assert result.orders[0].metadata["reserved_cash"] == pytest.approx(95.0)
+
+
 def test_topn_equal_weight_portfolio_policy_uses_signal_close_sell_proxy() -> None:
     existing = (
         PositionLot(

@@ -124,6 +124,25 @@ def test_compiler_normalizes_volume_limit_enabled_string_values() -> None:
     assert bundle.audit_manifest["broker_rule_profile"]["volume_limit_enabled"] is False
 
 
+def test_compiler_maps_min_commission_to_runtime_components() -> None:
+    spec = build_cn_a_share_cash_v1_template()
+    with_min_fee = replace(
+        spec,
+        fees_taxes={
+            **dict(spec.fees_taxes),
+            "min_commission": 5.0,
+        },
+    )
+
+    bundle = compile_rule_profile(with_min_fee, runtime_mode="long_only")
+
+    assert bundle.broker_rule_profile.min_commission == pytest.approx(5.0)
+    assert bundle.execution_policy.min_commission == pytest.approx(5.0)
+    assert bundle.execution_policy.fee_model.min_fee == pytest.approx(5.0)
+    assert bundle.portfolio_policy.inner.min_commission == pytest.approx(5.0)
+    assert bundle.audit_manifest["broker_rule_profile"]["min_commission"] == pytest.approx(5.0)
+
+
 def test_compiler_rejects_planned_portfolio_family() -> None:
     spec = build_cn_a_share_cash_v1_template()
     planned = replace(

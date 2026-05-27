@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import Sequence
 
 import pandas as pd
+from pandas.api.types import is_datetime64_any_dtype
 
 from engine_v2.core.errors import InvalidEngineRequestError
 from engine_v2.domain.cashflow import PendingCashBucket
@@ -65,6 +66,7 @@ class LongOnlyNextOpenExecutionPolicy(
     """Fill BUY/SELL orders using side-specific daily timing rules."""
 
     commission_rate: float = 0.0
+    min_commission: float = 0.0
     stamp_duty_rate: float = 0.0
     slippage_bps: float = 0.0
     lot_size: int = 1
@@ -90,6 +92,12 @@ class LongOnlyNextOpenExecutionPolicy(
     fee_model: PercentageFeeModel = field(init=False)
     tax_model: SellOnlyPercentageTaxModel = field(init=False)
     tradability_guard: TradabilityGuard = field(default_factory=TradabilityGuard)
+    _price_frame_cache: dict[tuple[int, int], tuple[pd.DatetimeIndex, pd.DataFrame]] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+        compare=False,
+    )
 
     def __post_init__(self) -> None:
         if self.lot_size <= 0:
@@ -106,6 +114,12 @@ class LongOnlyNextOpenExecutionPolicy(
         )
         if self.max_volume_fraction <= 0:
             raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy.max_volume_fraction must be positive.")
+        if self.commission_rate < 0:
+            raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy.commission_rate must be non-negative.")
+        if self.min_commission < 0:
+            raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy.min_commission must be non-negative.")
+        if self.stamp_duty_rate < 0:
+            raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy.stamp_duty_rate must be non-negative.")
         if not str(self.signal_close_price_col).strip():
             raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy.signal_close_price_col must be non-empty.")
         if self.buy_price_col is not None and not self.buy_price_col.strip():
@@ -152,7 +166,7 @@ class LongOnlyNextOpenExecutionPolicy(
                 "LongOnlyNextOpenExecutionPolicy.house_maintenance_margin_buffer_ratio must be non-negative."
             )
         self.slippage_model = BpsSlippageModel(bps=self.slippage_bps)
-        self.fee_model = PercentageFeeModel(rate=self.commission_rate)
+        self.fee_model = PercentageFeeModel(rate=self.commission_rate, min_fee=self.min_commission)
         self.tax_model = SellOnlyPercentageTaxModel(rate=self.stamp_duty_rate)
 
     def simulate(
@@ -164,6 +178,7 @@ class LongOnlyNextOpenExecutionPolicy(
     ) -> ExecutionResult:
         if run_spec.execution_timing is not ExecutionTiming.NEXT_OPEN:
             raise InvalidEngineRequestError("LongOnlyNextOpenExecutionPolicy only supports execution_timing=NEXT_OPEN.")
+        self._price_frame_cache.clear()
 
         simulation_inputs = self._prepare_simulation_inputs(orders=orders)
         fills: list[Fill] = []
@@ -450,11 +465,13 @@ class LongOnlyNextOpenExecutionPolicy(
                 executable_order_ids=selected_interactions.executable_order_ids,
             ):
                 continue
+            needs_pending_candidates = order.order_type is OrderType.LIMIT and order.tif is TimeInForce.GTC
             all_candidate_bars = self._lookup_candidate_bars(
                 symbol=order.symbol,
                 trade_date=order.trade_date,
                 side=order.side,
                 market_data=market_data,
+                max_candidates=None if needs_pending_candidates else 1,
             )
             if not all_candidate_bars:
                 resolved.append(
@@ -527,6 +544,7 @@ class LongOnlyNextOpenExecutionPolicy(
         trade_date: str,
         side: ExecutionSide,
         market_data,
+        max_candidates: int | None = None,
     ) -> tuple[dict[str, object], ...]:
         frame = market_data.prices.frames.get(symbol)
         if not isinstance(frame, pd.DataFrame):
@@ -534,20 +552,22 @@ class LongOnlyNextOpenExecutionPolicy(
         if "trade_date" not in frame.columns:
             raise InvalidEngineRequestError(f"Price frame for symbol={symbol!r} missing 'trade_date'.")
 
-        normalized = frame.copy()
-        normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
-        normalized = normalized.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-
+        dates, normalized = self._normalized_price_frame(frame)
         signal_date = pd.Timestamp(trade_date)
         timing = self._timing_for_side(side=side)
         if timing == "next_open":
-            candidate_rows = normalized.loc[normalized["trade_date"] > signal_date]
+            start_position = int(dates.searchsorted(signal_date, side="right"))
+            candidate_rows = normalized.iloc[start_position:]
         elif timing == "signal_close":
-            candidate_rows = normalized.loc[normalized["trade_date"] == signal_date]
+            start_position = int(dates.searchsorted(signal_date, side="left"))
+            end_position = int(dates.searchsorted(signal_date, side="right"))
+            candidate_rows = normalized.iloc[start_position:end_position]
         else:
             raise InvalidEngineRequestError(f"Unsupported execution timing {timing!r}.")
         if candidate_rows.empty:
             return ()
+        if max_candidates is not None:
+            candidate_rows = candidate_rows.iloc[:max(0, int(max_candidates))]
 
         rows: list[dict[str, object]] = []
         for _, row in candidate_rows.iterrows():
@@ -555,6 +575,28 @@ class LongOnlyNextOpenExecutionPolicy(
             payload["trade_date"] = pd.Timestamp(payload["trade_date"]).strftime("%Y-%m-%d")
             rows.append(payload)
         return tuple(rows)
+
+    def _normalized_price_frame(self, frame: pd.DataFrame) -> tuple[pd.DatetimeIndex, pd.DataFrame]:
+        cache_key = (id(frame), len(frame))
+        cached = self._price_frame_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        dates = frame["trade_date"]
+        normalized = frame
+        if not is_datetime64_any_dtype(dates):
+            normalized = frame.copy()
+            normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="raise")
+            dates = normalized["trade_date"]
+        if not dates.is_monotonic_increasing:
+            normalized = normalized.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+            dates = normalized["trade_date"]
+        elif normalized.index.has_duplicates or not normalized.index.equals(pd.RangeIndex(len(normalized))):
+            normalized = normalized.reset_index(drop=True)
+            dates = normalized["trade_date"]
+        out = (pd.DatetimeIndex(dates), normalized)
+        self._price_frame_cache[cache_key] = out
+        return out
 
     def _timing_for_side(self, *, side: ExecutionSide) -> str:
         if side in {ExecutionSide.BUY, ExecutionSide.BUY_TO_COVER, ExecutionSide.SHORT_SELL}:
@@ -781,10 +823,15 @@ class LongOnlyNextOpenExecutionPolicy(
 
 
     def _max_affordable_buy_quantity(self, *, buying_power: float, fill_price: float) -> float:
+        if fill_price <= 0:
+            raise InvalidEngineRequestError("per_share_total must be positive.")
+        affordable_notional = float(buying_power - self.min_commission)
+        if affordable_notional <= 0:
+            return 0.0
         per_share_total = fill_price * (1.0 + self.commission_rate)
         if per_share_total <= 0:
             raise InvalidEngineRequestError("per_share_total must be positive.")
-        return self._normalize_fill_quantity(buying_power / per_share_total)
+        return self._normalize_fill_quantity(affordable_notional / per_share_total)
 
     def _normalize_fill_quantity(self, quantity: float) -> float:
         if quantity <= 0:

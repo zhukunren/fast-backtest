@@ -18,14 +18,14 @@ from .registry import FactorRegistry
 
 @lru_cache(maxsize=1)
 def _load_factors_module():
-    return importlib.import_module("factors")
+    return importlib.import_module("projects.factor_research.factors")
 
 
 @lru_cache(maxsize=None)
 def _load_factors_attr(name: str):
     attr = getattr(_load_factors_module(), name, None)
     if not callable(attr):
-        raise RuntimeError(f"factors.{name} 不可用。")
+        raise RuntimeError(f"projects.factor_research.factors.{name} 不可用。")
     return attr
 
 
