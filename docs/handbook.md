@@ -93,6 +93,7 @@ backtest/                # 回测域逻辑
   engine_batch.py        #   批量调度 orchestration
   engine_batch_worker.py #   批量 worker 生命周期 helper
   engine_batch_support.py #  universe / industry / backend helper
+  market_rank.py         #   全市场横截面特征预计算与日级排名注入
   engine_metrics.py      #   指标 orchestration
   engine_metrics_trade_ops.py # trade/equity helper
   engine_metrics_stats.py #  benchmark/statistics helper
@@ -185,6 +186,7 @@ docs/                    # 项目文档
 - `single_runner.py`：single 模式执行与绘图
 - `engine_one_stock.py` + `engine_one_stock_data.py` + `engine_one_stock_signals.py`
 - `engine_batch.py` + `engine_batch_worker.py` + `engine_batch_support.py`
+- `market_rank.py`：全市场横截面特征预计算；在单票 `trade_function` 前按 `trade_date` 注入市场排名列
 - `engine_metrics.py` + `engine_metrics_trade_ops.py` + `engine_metrics_stats.py` + `engine_metrics_fastpath.py` + `execution_semantics.py`
 - `signal/processor.py` + `signal/inputs.py` + `signal/precheck.py` + `signal/board_cache.py`
 - `allocation/allocator.py` + `allocation/segment.py` + `allocation/candidates.py` + `allocation/trade_extraction.py` + `allocation/reentry_policy.py`
@@ -234,6 +236,37 @@ docs/                    # 项目文档
 - `PRICE_L2_CACHE=1` 可启用 Parquet L2 行情缓存；默认目录为 `data_root/_price_l2_cache/stock_data`，可用 `PRICE_L2_CACHE_DIR` 覆盖。除 `PriceDataCache` 外，本地 `LOCAL_DATA_DIR/SAMPLE_DATA_DIR` 的 OHLCV 读取也会优先读取新鲜 L2，再回落 CSV。MySQL OHLCV 默认只走 MySQL，不读 L2；如需接入缓存，必须显式设置 `PRICE_L2_MYSQL_MODE=write_through|read_stale`。`write_through` 仅在 MySQL 读成功后回写缓存；`read_stale` 允许在缓存覆盖请求窗口时跳过 MySQL，适合只读快照或已预热场景。`PRICE_L2_MYSQL_CACHE_DIR` 可单独覆盖 MySQL L2 目录。`PRICE_L2_CACHE_WRITE` 控制从数据源读取后是否回写 Parquet，run metadata 可通过 `RUN_META_PRICE_L2_CACHE=1` 记录 L2 缓存目录与可用代码数。
 - `core.data_quality.check_price_frame_quality()` 提供轻量行情完整性/异常值报告，覆盖缺列、日期乱序、重复交易日、OHLC 关系、成交量异常与极端收益，可作为数据接入和缓存生成后的审计入口。
 - `core.run_events.JsonlRunEventLogger` 提供 JSONL 事件与 stage span 基础能力，字段包括 `run_id`、`event`、`stage`、`duration_ms` 等；主会话可用 `RUN_EVENTS_JSONL=1` 落盘到 `run_meta/run_events_<run_id>.jsonl`，Web API `/api/run_events` 和 `/api/run_events/<run_id>?lines=200` 可读取事件列表、尾部与阶段摘要。
+
+### 策略横截面排名契约
+
+需要“全市场排名 / 市场分位数”这类横截面因子的策略，应把排名放在批量信号链的市场预计算层，而不是在 TopN 合并阶段重复读取单票数据。策略启用方式：
+
+```python
+STRATEGY_META = {
+    "use_market_rank": True,
+    "market_rank_feature_col": "score",
+    "market_rank_passthrough_cols": ["mom_20", "ma_20"],
+    "market_rank_ascending": False,
+    "sort_spec": ["+market_rank"],
+}
+
+def build_market_features(df):
+    out = df.loc[:, ["trade_date", "stock_code", "close"]].copy()
+    out["score"] = out["close"]
+    return out.loc[:, ["trade_date", "stock_code", "score"]]
+```
+
+框架会先遍历股票池读取行情，调用 `build_market_features(df)` 生成窄表，再按 `trade_date` 做全市场排序，并在每只股票进入 `trade_function(df)` 前注入：
+
+- `market_rank`：日内全市场名次，默认分数越大名次越靠前
+- `market_pct_rank`：`market_rank / 当日有效股票数`
+- `market_rank_count`：当日参与排名的股票数
+- `market_rank_feature_col` 指定的原始特征列，默认 `score`
+- `market_rank_passthrough_cols` 指定的额外特征列（可选）：随排名窄表一起按 `trade_date` 注入单票 `trade_function(df)`，用于复用 `build_market_features()` 已计算的 rolling/动量/均线等指标，避免在 `trade_function()` 内重复计算
+
+这些列会随单票信号输出进入后续 TopN，因此 TopN 阶段只负责排序和截取，可直接用 `sort_spec=["+market_rank"]` 或组合其他排序列。若要改列名，可在 `STRATEGY_META` 中设置 `market_rank_output_col`、`market_rank_pct_col`、`market_rank_count_col`；若低值更优，设置 `market_rank_ascending=True`。
+
+性能注意：横截面预计算默认保持串行，以避免无缓存场景并发打数据库或在 pandas rolling 上发生线程竞争。若已确认 `price_cache` 完整且本机数据/策略函数适合并行，可临时设置 `MARKET_RANK_N_JOBS=<N>` 做 A/B；若实测变慢，保留默认即可。
 
 ### 组合资金语义补充
 

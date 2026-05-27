@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.engine_one_stock import backtest_one_stock
+from backtest.market_rank import MarketRankStore
 from core.constants import DIRECTION_BUY
 
 
@@ -102,3 +103,88 @@ def test_backtest_one_stock_skips_strategy_resolution_when_trade_func_is_callabl
     assert result is not None
     assert result["stock_code"] == "AAA.SZ"
     assert result["代码"] == "AAA.SZ"
+
+
+def test_backtest_one_stock_attaches_market_rank_before_trade_func():
+    raw_price_df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "stock_code": ["AAA.SZ", "AAA.SZ"],
+            "open": [10.0, 10.5],
+            "high": [10.1, 10.6],
+            "low": [9.9, 10.4],
+            "close": [10.0, 10.5],
+            "volume": [1000.0, 1200.0],
+        }
+    )
+    rank_store = MarketRankStore(
+        frames_by_stock={
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                    "score": [10.0, 10.5],
+                    "market_rank": [2, 1],
+                    "market_pct_rank": [1.0, 0.5],
+                    "market_rank_count": [2, 2],
+                }
+            )
+        },
+        feature_col="score",
+        rank_col="market_rank",
+        pct_col="market_pct_rank",
+        count_col="market_rank_count",
+        row_count=2,
+        stock_count=1,
+        date_count=2,
+    )
+    seen: dict[str, list] = {}
+    processed_df = raw_price_df.copy()
+    processed_df["score"] = [10.0, 10.5]
+    processed_df["market_rank"] = [2, 1]
+    processed_df["direction"] = ["", DIRECTION_BUY]
+    signal_payload = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-03"]),
+            "stock_code": ["AAA.SZ"],
+            "direction": [DIRECTION_BUY],
+            "market_rank": [1],
+        }
+    )
+
+    def _trade_func(df):
+        seen["market_rank"] = df["market_rank"].tolist()
+        seen["score"] = df["score"].tolist()
+        return df
+
+    with patch("backtest.engine_one_stock._read_price_df", return_value=(raw_price_df, 0.0)), patch(
+        "backtest.engine_one_stock._apply_trade_func_and_state_machine",
+        side_effect=lambda df, **kwargs: (
+            _trade_func(df).assign(direction=["", DIRECTION_BUY]),
+            0.0,
+            0.0,
+            {"shift": 0, "shift_fail": 0},
+            None,
+        ),
+    ), patch(
+        "backtest.engine_one_stock._build_signal_payload",
+        return_value=(signal_payload, signal_payload),
+    ), patch(
+        "backtest.engine_one_stock._write_signal_and_price_outputs",
+    ), patch(
+        "backtest.engine_one_stock.backtest_results",
+        return_value=({"收益率": 0.1}, None, None),
+    ):
+        result = backtest_one_stock(
+            stock_code="AAA.SZ",
+            start_time="20240102",
+            end_time="20240103",
+            trade_func=_trade_func,
+            execution_policy=_make_policy(),
+            cfg=_make_cfg(),
+            spec=SimpleNamespace(sort_spec=[("market_rank", True)]),
+            market_rank_store=rank_store,
+        )
+
+    assert result is not None
+    assert seen["market_rank"] == [2, 1]
+    assert seen["score"] == [10.0, 10.5]

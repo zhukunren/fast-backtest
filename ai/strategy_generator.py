@@ -7,6 +7,7 @@
   2. refine(code, feedback, constraints) - 根据回测结果迭代改进
 
 编辑块 (可被AI修改的代码段):
+  - market_features: 全市场横截面排名特征
   - indicators: 技术指标计算
   - topn_features: TopN排名特征
   - timing_filter: 市场时机过滤
@@ -101,11 +102,13 @@ class StrategyGenerator:
     _EDITABLE_BLOCKS = (
         "index_code",
         "timing_filter",
+        "market_features",
         "indicators",
         "topn_features",
         "timing",
         "conditions",
     )
+    _OPTIONAL_EDITABLE_BLOCKS = {"market_features"}
 
     def __init__(
         self,
@@ -215,7 +218,7 @@ class StrategyGenerator:
 {constraint_text}
 
 **重要规则**:
-1. 只允许修改<editable>标签内的代码块（index_code/timing_filter/indicators/topn_features/timing/conditions），其余代码保持不变
+1. 只允许修改<editable>标签内的代码块（index_code/timing_filter/market_features/indicators/topn_features/timing/conditions），其余代码保持不变
 2. 输出中必须保留所有 # <editable id="xxx"> 和 # </editable> 注释行，不要删除或修改这些标记
 3. 不允许新增/删除类、函数、全局变量或导入
 3. 不允许新增/删除类、函数、全局变量或导入
@@ -231,6 +234,7 @@ class StrategyGenerator:
 13. 禁止使用三引号或多行字符串；注释只用#单行
 14. 仅输出完整的Python代码，不要包含Markdown或解释文字
 15. STRATEGY_META中 board_index_codes 只能使用同花顺行业指数代码(如883300.TI)，不能使用市场指数(如399006.SZ)；建议保持 require_board_member=False 和 board_index_codes=[]
+16. 如需全市场横截面排名，设置 STRATEGY_META["use_market_rank"]=True，build_market_features 的 market_features 块必须返回 market_rank_feature_col 对应的数值列，TopN 建议用 sort_spec=["+market_rank"]
 
 **策略模板**:
 [模板开始]
@@ -310,8 +314,15 @@ class StrategyGenerator:
 
         for block_id in self._EDITABLE_BLOCKS:
             if block_id not in blocks:
+                if block_id in self._OPTIONAL_EDITABLE_BLOCKS:
+                    continue
                 raise RuntimeError(f"缺少 <editable id=\"{block_id}\"> 代码块")
-            code = self._replace_editable_block(code, block_id, blocks[block_id])
+            try:
+                code = self._replace_editable_block(code, block_id, blocks[block_id])
+            except RuntimeError:
+                if block_id in self._OPTIONAL_EDITABLE_BLOCKS:
+                    continue
+                raise
 
         return code
 
@@ -361,6 +372,8 @@ class StrategyGenerator:
         for block_id in self._EDITABLE_BLOCKS:
             block = self._extract_editable_block(code, block_id)
             if block is None:
+                if block_id in self._OPTIONAL_EDITABLE_BLOCKS:
+                    continue
                 raise RuntimeError(f"未找到 <editable id=\"{block_id}\"> 代码块")
             if not block and not allow_empty:
                 raise RuntimeError(f"未找到 <editable id=\"{block_id}\"> 代码块")
@@ -426,6 +439,7 @@ class StrategyGenerator:
         return (
             _wrap("index_code", blocks.get("index_code", ""))
             + _wrap("timing_filter", blocks.get("timing_filter", ""))
+            + _wrap("market_features", blocks.get("market_features", ""))
             + _wrap("indicators", blocks.get("indicators", ""))
             + _wrap("topn_features", blocks.get("topn_features", ""))
             + _wrap("timing", blocks.get("timing", ""))

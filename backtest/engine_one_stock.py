@@ -31,6 +31,7 @@ from .engine_one_stock_data import (
     _write_signal_and_price_outputs,
 )
 from .engine_one_stock_signals import _apply_trade_func_and_state_machine, _build_signal_payload
+from .market_rank import attach_market_rank_columns
 
 
 def backtest_one_stock(
@@ -53,6 +54,7 @@ def backtest_one_stock(
     spec=None,
     price_cache: object | None = None,
     stock_industry_map: Mapping[str, object] | None = None,
+    market_rank_store: object | None = None,
 ) -> Optional[Dict[str, Any]]:
     """
     单票回测。
@@ -140,6 +142,12 @@ def backtest_one_stock(
 
     if df is None or df.empty:
         return _skip("empty_price_df")
+
+    df = attach_market_rank_columns(
+        df,
+        stock_code=stock_code,
+        rank_store=market_rank_store,
+    )
 
     if bool(cfg.run.check_trade_calendar) and (not bool(cfg.run.quiet)):
         start_ts = pd.to_datetime(start_time_read, format="%Y%m%d", errors="raise").normalize()

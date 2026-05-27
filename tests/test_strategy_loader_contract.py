@@ -178,6 +178,51 @@ def test_load_strategy_rejects_index_timing_without_build_time_ok(tmp_path: Path
         load_strategy(str(strategy_path))
 
 
+def test_load_strategy_rejects_market_rank_without_build_market_features(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "missing_build_market_features.py"
+    strategy_path.write_text(
+        "from __future__ import annotations\n\n"
+        "import pandas as pd\n\n"
+        "from strategies.base import BaseStrategy\n\n"
+        "class Strategy(BaseStrategy):\n"
+        "    STRATEGY_META = {\n"
+        "        'sort_spec': ['+market_rank'],\n"
+        "        'portfolio_num_j': 1,\n"
+        "        'portfolio_num_i': 1,\n"
+        "        'use_market_rank': True,\n"
+        "    }\n\n"
+        "    def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:\n"
+        "        return df.assign(score=1.0)\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="build_market_features"):
+        load_strategy(str(strategy_path))
+
+
+def test_basic_template_exposes_market_rank_feature_builder() -> None:
+    strategy = load_strategy("strategies.templates.template")
+    df = pd.DataFrame(
+        {
+            "trade_date": pd.date_range("2024-01-02", periods=80),
+            "stock_code": ["000001.SZ"] * 80,
+            "open": [10.0] * 80,
+            "high": [11.0] * 80,
+            "low": [9.0] * 80,
+            "close": [10.0 + i * 0.1 for i in range(80)],
+            "volume": [1000.0] * 80,
+        }
+    )
+
+    signals = strategy.trade_function(df)
+    features = strategy.build_market_features(df)
+
+    assert strategy.STRATEGY_META["use_market_rank"] is False
+    assert "score" in signals.columns
+    assert features.columns.tolist() == ["trade_date", "stock_code", "score"]
+    assert len(features) == len(df)
+
+
 def test_load_strategy_rejects_board_timing_without_build_board_time_ok(tmp_path: Path) -> None:
     strategy_path = tmp_path / "missing_build_board_time_ok.py"
     strategy_path.write_text(

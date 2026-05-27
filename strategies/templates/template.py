@@ -30,6 +30,7 @@ from strategies.templates.guardrails import apply_guardrails
 # 约束：
 # - sort_spec 必填；必须在 trade_function 返回的 df 中存在，且尽量为数值型（越大越优先用 '-' 降序）
 # - 系统会自动使用 stock_code 作为稳定排序的最后一层（无需配置）
+# - 若需要全市场横截面排名，设置 use_market_rank=True，并把 sort_spec 改为 ["+market_rank"]
 # - sort_spec 支持三种写法：
 #     1) "-a, b"（逗号分隔字符串）
 #     2) ["-a", "b"]（列表）
@@ -37,6 +38,9 @@ from strategies.templates.guardrails import apply_guardrails
 # ==========================================================
 STRATEGY_META = {
     "sort_spec": ["-score"],
+    "use_market_rank": False,  # True=先全市场计算每日排名，再注入 market_rank 给 trade_function/TopN 使用
+    "market_rank_feature_col": "score",  # build_market_features 返回的特征列名
+    "market_rank_ascending": False,  # False=特征值越大排名越靠前；True=特征值越小排名越靠前
     "use_index_timing": True,  # 是否启用择时
     "use_board_timing": True,  # 是否启用板块指数择时
     "board_index_codes": [],    # 支持多个板块代码，逗号分隔或列表，空值则使用所有板块
@@ -72,6 +76,7 @@ STRATEGY_META = {
 # - 择时逻辑通过公共函数 apply_timing_filter 调用 build_time_ok
 # - 是否启用择时通过 STRATEGY_META["use_index_timing"] 控制
 # - 风控通过 STRATEGY_META["risk_control"] 控制（enable_nv/enable_dd）
+# - 横截面排名通过 STRATEGY_META["use_market_rank"] 控制；启用后只修改 build_market_features 的 market_features 区
 # - time_ok: bool，True=允许买入；仅影响 buy_cond
 # - score: sort_spec 必填时，必须提供对应字段，必须数值型，NaN 建议填极小值
 # - direction: 只能在信号生成区写入 buy/sell/""
@@ -210,6 +215,44 @@ def _board_timing_builder(board_code: str):
     _fn._timing_cache_by_stock = False  # type: ignore[attr-defined]
     return _fn
 
+
+# ==========================================================
+# 全市场横截面排名特征（可选）
+# - 默认不启用；启用方式：
+#   STRATEGY_META["use_market_rank"] = True
+#   STRATEGY_META["sort_spec"] = ["+market_rank"]
+# - 本函数只返回窄表：trade_date / stock_code / market_rank_feature_col
+# - 禁止使用未来数据；shift/rolling 前必须按 trade_date 排序
+# ==========================================================
+def build_market_features(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    df = normalize_columns(df)
+    df = parse_trade_date(df)
+    df = df.sort_values(by="trade_date", kind="mergesort").reset_index(drop=True)
+    validate_required_columns(df)
+
+    feature_col = str(STRATEGY_META.get("market_rank_feature_col", "score") or "score")
+
+    # <editable id="market_features">
+    df["ma_fast"] = df["close"].rolling(10, min_periods=10).mean()
+    df["ma_mid"] = df["close"].rolling(20, min_periods=20).mean()
+    df["ma_slow"] = df["close"].rolling(60, min_periods=60).mean()
+    df["ret_1"] = df["close"].pct_change(1)
+    df["mom_20"] = df["close"].pct_change(20)
+    df["vol_20"] = df["ret_1"].rolling(20, min_periods=20).std()
+    df["vol_ma_20"] = df["volume"].rolling(20, min_periods=20).mean()
+    df["vol_ratio"] = (df["volume"] / df["vol_ma_20"]).replace([np.inf, -np.inf], np.nan)
+
+    trend = (df["ma_fast"] / df["ma_mid"] - 1.0) + (df["ma_mid"] / df["ma_slow"] - 1.0)
+    mom = df["mom_20"].clip(lower=-0.5, upper=0.8)
+    vol_boost = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
+    vol_penalty = df["vol_20"].clip(lower=0.0, upper=0.15)
+    raw_score = 1.0 * trend + 1.5 * mom + 0.5 * vol_boost - 1.0 * vol_penalty
+    df[feature_col] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+    # </editable>
+
+    return df.loc[:, ["trade_date", "stock_code", feature_col]].copy()
+
 # ==========================================================
 # 主策略函数
 # ==========================================================
@@ -223,6 +266,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     - AI 每轮只允许修改：
       1) 指标计算区（新增/修改指标列）
       1.2) TopN 排名特征计算区（使用 STRATEGY_META["sort_spec"]）
+      1.3) 全市场横截面排名特征区（build_market_features；仅 use_market_rank=True 时使用）
       1.5) 择时计算区（可选：读取指数行情做择时过滤）
       2) 条件计算区（定义 buy_cond / sell_cond；可选定义 score 用于同日 TopN 排序）
     - 3) 信号生成区（状态机/字段名）禁止修改，确保回测口径一致：
@@ -274,23 +318,29 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     # <editable id="topn_features">
     # ======示例： TopN 评分：趋势 + 动量 + 量能 - 波动惩罚 ======
 
-    # 趋势强度：短中长均线多头程度
-    trend = (df["ma_fast"] / df["ma_mid"] - 1.0) + (df["ma_mid"] / df["ma_slow"] - 1.0)
+    market_feature_col = str(STRATEGY_META.get("market_rank_feature_col", "score") or "score")
+    if bool(STRATEGY_META.get("use_market_rank", False)) and market_feature_col in df.columns:
+        df[market_feature_col] = pd.to_numeric(df[market_feature_col], errors="coerce").fillna(-1e9).astype(float)
+        if market_feature_col != "score":
+            df["score"] = df[market_feature_col]
+    else:
+        # 趋势强度：短中长均线多头程度
+        trend = (df["ma_fast"] / df["ma_mid"] - 1.0) + (df["ma_mid"] / df["ma_slow"] - 1.0)
 
-    # 动量：20日涨幅（截断极端）
-    mom = df["mom_20"].clip(lower=-0.5, upper=0.8)
+        # 动量：20日涨幅（截断极端）
+        mom = df["mom_20"].clip(lower=-0.5, upper=0.8)
 
-    # 量能加分：放量确认（截断）
-    vol_boost = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
+        # 量能加分：放量确认（截断）
+        vol_boost = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=2.0)
 
-    # 波动惩罚：波动越大分越低（截断）
-    vol_penalty = df["vol_20"].clip(lower=0.0, upper=0.15)
+        # 波动惩罚：波动越大分越低（截断）
+        vol_penalty = df["vol_20"].clip(lower=0.0, upper=0.15)
 
-    # 综合评分（权重保持简单稳健）
-    raw_score = 1.0 * trend + 1.5 * mom + 0.5 * vol_boost - 1.0 * vol_penalty
+        # 综合评分（权重保持简单稳健）
+        raw_score = 1.0 * trend + 1.5 * mom + 0.5 * vol_boost - 1.0 * vol_penalty
 
-    # 关键：避免 NaN 导致排序退化
-    df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+        # 关键：避免 NaN 导致排序退化
+        df["score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
     # </editable>
 
     # ==========================================================
@@ -400,6 +450,7 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
 Strategy = create_strategy_class(
     trade_function=trade_function,
     strategy_meta=STRATEGY_META,
+    build_market_features=build_market_features,
     build_time_ok=build_time_ok,
     build_board_time_ok=build_board_time_ok,
 )

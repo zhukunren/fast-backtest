@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import pandas as pd
+
+from core.strategy_spec import get_strategy_spec
+from strategies import load_strategy
+
+
+def _sample_price_frame(stock_code: str = "000001.SZ", periods: int = 90) -> pd.DataFrame:
+    dates = pd.date_range("2024-01-02", periods=periods)
+    close = [10.0 + idx * 0.05 for idx in range(periods)]
+    return pd.DataFrame(
+        {
+            "trade_date": dates,
+            "stock_code": [stock_code] * periods,
+            "open": close,
+            "high": [value * 1.02 for value in close],
+            "low": [value * 0.98 for value in close],
+            "close": close,
+            "volume": [1_000_000.0] * periods,
+        }
+    )
+
+
+def test_cross_sectional_momentum_rank_strategy_contract() -> None:
+    strategy = load_strategy("strategies.generated.codex_cross_sectional_momentum_rank")
+    df = _sample_price_frame()
+
+    feature_df = strategy.build_market_features(df)
+    ranked_df = df.merge(feature_df, on=["trade_date", "stock_code"], how="left", sort=False)
+    ranked_df["market_rank"] = 1
+    ranked_df["market_rank_count"] = 1
+    ranked_df["market_pct_rank"] = 1.0
+
+    out = strategy.trade_function(ranked_df)
+
+    assert strategy.STRATEGY_META["use_market_rank"] is True
+    assert feature_df.columns.tolist() == [
+        "trade_date",
+        "stock_code",
+        "cross_section_score",
+        "mom_20",
+        "mom_60",
+        "ma_20",
+        "ma_60",
+        "volume_ratio_20",
+    ]
+    assert strategy.STRATEGY_META["market_rank_passthrough_cols"] == [
+        "mom_20",
+        "mom_60",
+        "ma_20",
+        "ma_60",
+        "volume_ratio_20",
+    ]
+    assert "cross_section_score" in out.columns
+    assert "mom_20" in out.columns
+    assert "market_rank" in out.columns
+    assert "buy_signal_raw" in out.columns
+    assert "sell_signal_raw" in out.columns
+    assert "direction" in out.columns
+
+
+def test_cross_sectional_momentum_rank_strategy_spec_passthrough_contract() -> None:
+    strategy = load_strategy("strategies.generated.codex_cross_sectional_momentum_rank")
+    spec = get_strategy_spec(module=strategy)
+
+    assert spec.use_market_rank is True
+    assert spec.market_rank_feature_col == "cross_section_score"
+    assert spec.market_rank_passthrough_cols == (
+        "mom_20",
+        "mom_60",
+        "ma_20",
+        "ma_60",
+        "volume_ratio_20",
+    )

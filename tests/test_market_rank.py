@@ -1,0 +1,236 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from backtest.market_rank import attach_market_rank_columns, build_market_rank_store
+from core.exceptions import StrategyError
+
+
+def _price_frame(code: str, closes: list[float]) -> pd.DataFrame:
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03"][: len(closes)])
+    return pd.DataFrame(
+        {
+            "trade_date": dates,
+            "stock_code": [code] * len(closes),
+            "open": closes,
+            "high": closes,
+            "low": closes,
+            "close": closes,
+            "volume": [100.0] * len(closes),
+        }
+    )
+
+
+def test_build_market_rank_store_computes_daily_full_universe_rank() -> None:
+    price_cache = {
+        "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
+        "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
+    }
+    spec = SimpleNamespace(
+        use_market_rank=True,
+        market_rank_feature_col="score",
+        market_rank_ascending=False,
+        market_rank_output_col="market_rank",
+        market_rank_pct_col="market_pct_rank",
+        market_rank_count_col="market_rank_count",
+    )
+
+    strategy = SimpleNamespace(
+        build_market_features=lambda df: df.loc[:, ["trade_date", "stock_code", "close"]].rename(
+            columns={"close": "score"}
+        )
+    )
+
+    store = build_market_rank_store(
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+        start_time_read="20240102",
+        end_time_read="20240103",
+        strategy=strategy,
+        spec=spec,
+        cfg=None,
+        price_cache=price_cache,
+    )
+
+    assert store is not None
+    aaa = store.get("AAA.SZ")
+    bbb = store.get("BBB.SZ")
+    assert aaa is not None
+    assert bbb is not None
+    assert aaa["market_rank"].tolist() == [2, 1]
+    assert bbb["market_rank"].tolist() == [1, 2]
+    assert aaa["market_rank_count"].tolist() == [2, 2]
+    assert aaa["market_pct_rank"].tolist() == [1.0, 0.5]
+    assert store.diagnostics["price_rows"] == 4
+    assert store.diagnostics["rank_rows"] == 4
+    assert store.diagnostics["stock_count"] == 2
+    assert store.diagnostics["date_count"] == 2
+    assert store.diagnostics["skipped_count"] == 0
+    assert store.diagnostics["elapsed_sec"] >= 0.0
+    assert store.diagnostics["build_feature_sec"] >= 0.0
+    assert store.diagnostics["rank_sec"] >= 0.0
+    assert store.diagnostics["split_sec"] >= 0.0
+    assert store.diagnostics["n_jobs"] == 1
+
+
+def test_build_market_rank_store_parallel_feature_build_matches_serial(monkeypatch) -> None:
+    price_cache = {
+        "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
+        "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
+        "CCC.SZ": _price_frame("CCC.SZ", [25.0, 25.0]),
+    }
+    spec = SimpleNamespace(
+        use_market_rank=True,
+        market_rank_feature_col="score",
+        market_rank_ascending=False,
+        market_rank_output_col="market_rank",
+        market_rank_pct_col="market_pct_rank",
+        market_rank_count_col="market_rank_count",
+    )
+
+    strategy = SimpleNamespace(
+        build_market_features=lambda df: pd.DataFrame(
+            {
+                "trade_date": df["trade_date"],
+                "stock_code": df["stock_code"],
+                "score": df["close"],
+            }
+        )
+    )
+    serial_cfg = SimpleNamespace(joblib=SimpleNamespace(n_jobs=1))
+    parallel_cfg = SimpleNamespace(joblib=SimpleNamespace(n_jobs=2))
+
+    monkeypatch.setenv("MARKET_RANK_N_JOBS", "1")
+    serial = build_market_rank_store(
+        stock_code_list=["CCC.SZ", "AAA.SZ", "BBB.SZ"],
+        start_time_read="20240102",
+        end_time_read="20240103",
+        strategy=strategy,
+        spec=spec,
+        cfg=serial_cfg,
+        price_cache=price_cache,
+    )
+    monkeypatch.setenv("MARKET_RANK_N_JOBS", "2")
+    parallel = build_market_rank_store(
+        stock_code_list=["CCC.SZ", "AAA.SZ", "BBB.SZ"],
+        start_time_read="20240102",
+        end_time_read="20240103",
+        strategy=strategy,
+        spec=spec,
+        cfg=parallel_cfg,
+        price_cache=price_cache,
+    )
+
+    assert parallel.diagnostics["n_jobs"] == 2
+    for code in ["AAA.SZ", "BBB.SZ", "CCC.SZ"]:
+        pd.testing.assert_frame_equal(serial.get(code), parallel.get(code))
+
+
+def test_build_market_rank_store_injects_passthrough_feature_columns() -> None:
+    price_cache = {
+        "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
+        "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
+    }
+    spec = SimpleNamespace(
+        use_market_rank=True,
+        market_rank_feature_col="score",
+        market_rank_passthrough_cols=("momentum",),
+        market_rank_ascending=False,
+        market_rank_output_col="market_rank",
+        market_rank_pct_col="market_pct_rank",
+        market_rank_count_col="market_rank_count",
+    )
+
+    strategy = SimpleNamespace(
+        build_market_features=lambda df: pd.DataFrame(
+            {
+                "trade_date": df["trade_date"],
+                "stock_code": df["stock_code"],
+                "score": df["close"],
+                "momentum": df["close"].pct_change().fillna(0.0),
+            }
+        )
+    )
+
+    store = build_market_rank_store(
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+        start_time_read="20240102",
+        end_time_read="20240103",
+        strategy=strategy,
+        spec=spec,
+        cfg=None,
+        price_cache=price_cache,
+    )
+    out = attach_market_rank_columns(price_cache["AAA.SZ"], stock_code="AAA.SZ", rank_store=store)
+
+    assert store.passthrough_cols == ("momentum",)
+    assert store.diagnostics["passthrough_col_count"] == 1
+    assert "momentum" in out.columns
+    assert out["momentum"].tolist() == [0.0, 1.0]
+
+
+def test_attach_market_rank_columns_preserves_existing_frame_order_and_columns() -> None:
+    price_cache = {
+        "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
+        "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
+    }
+    spec = SimpleNamespace(
+        use_market_rank=True,
+        market_rank_feature_col="score",
+        market_rank_ascending=False,
+        market_rank_output_col="market_rank",
+        market_rank_pct_col="market_pct_rank",
+        market_rank_count_col="market_rank_count",
+    )
+    strategy = SimpleNamespace(
+        build_market_features=lambda df: pd.DataFrame(
+            {
+                "trade_date": df["trade_date"],
+                "stock_code": df["stock_code"],
+                "score": df["close"],
+            }
+        )
+    )
+    store = build_market_rank_store(
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+        start_time_read="20240102",
+        end_time_read="20240103",
+        strategy=strategy,
+        spec=spec,
+        cfg=None,
+        price_cache=price_cache,
+    )
+    df = price_cache["AAA.SZ"].iloc[[1, 0]].copy()
+    df["CustomFlag"] = ["later", "earlier"]
+
+    out = attach_market_rank_columns(df, stock_code="AAA.SZ", rank_store=store)
+
+    assert out["trade_date"].dt.strftime("%Y-%m-%d").tolist() == ["2024-01-03", "2024-01-02"]
+    assert out["CustomFlag"].tolist() == ["later", "earlier"]
+    assert out["market_rank"].tolist() == [1, 2]
+    assert out["score"].tolist() == [20.0, 10.0]
+
+
+def test_build_market_rank_store_rejects_missing_feature_column() -> None:
+    spec = SimpleNamespace(
+        use_market_rank=True,
+        market_rank_feature_col="score",
+        market_rank_ascending=False,
+        market_rank_output_col="market_rank",
+        market_rank_pct_col="market_pct_rank",
+        market_rank_count_col="market_rank_count",
+    )
+    strategy = SimpleNamespace(build_market_features=lambda df: df.loc[:, ["trade_date", "stock_code"]])
+
+    with pytest.raises(StrategyError, match="build_market_features 缺少列"):
+        build_market_rank_store(
+            stock_code_list=["AAA.SZ"],
+            start_time_read="20240102",
+            end_time_read="20240103",
+            strategy=strategy,
+            spec=spec,
+            cfg=None,
+            price_cache={"AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0])},
+        )

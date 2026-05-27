@@ -40,7 +40,7 @@
 - `core` 公共边界也已瘦身：`import core` 与 `import core.schema` 都保持轻量；`core.schema` 只保留 attrs / sort contract / `SignalSchema`，DataFrame 规范化入口统一迁到 `core.dataframe_schema`
 - 单票 / 批量 / 指标热路径已拆成 orchestration + helper：`engine_one_stock_*`、`engine_batch_*`、`engine_metrics_*` 负责承接数据读取、worker 生命周期、trade/equity/stats fastpath 等细节
 - 交易成本、涨跌停/停牌/成交量约束（`legacy` / `slot` / `slot_broker` / `broker`）
-- 策略元信息驱动：`sort_spec`、指数/板块择时、组合维度、净值/回撤风控
+- 策略元信息驱动：`sort_spec`、横截面市场排名、指数/板块择时、组合维度、净值/回撤风控
 - 板块择时语义已收口：`require_board_member=False` 仅表示“显式 `board_index_codes` 集合的日级开关”；`use_board_timing=True` 且 `require_board_member=False` 时必须显式配置 `board_index_codes`，且全部板块构建失败会直接中断，不再静默放行
 - 策略目录分层已固定：`strategies/builtin/` 为生产基线，`strategies/generated/` 为待验真策略，`strategies/validated/` 为已通过协议验真的策略
 - TopN 前置信号预检（涨停/停牌，板块化涨跌停幅）与候补截取（`topn_candidate_factor`）
@@ -222,6 +222,7 @@ python tools/benchmark_ai_models.py `
 - 价格 L2 缓存：`PRICE_L2_CACHE=1` 会在内存缓存之后、本地 CSV 之前启用 Parquet L2 行情缓存；本地 `LOCAL_DATA_DIR/SAMPLE_DATA_DIR` 行情读取也会优先使用新鲜 Parquet L2；MySQL OHLCV 默认不读 L2，需显式设置 `PRICE_L2_MYSQL_MODE=write_through|read_stale`，其中 `read_stale` 只在缓存覆盖请求窗口时跳过 MySQL；`PRICE_L2_MYSQL_CACHE_DIR` 可单独覆盖 MySQL L2 目录；`PRICE_L2_CACHE_WRITE=0|1` 控制是否从数据源读取后回写 Parquet；`PRICE_L2_CACHE_DIR` 可覆盖默认本地 L2 目录；run metadata 可通过 `RUN_META_PRICE_L2_CACHE=1` 记录 L2 缓存目录与覆盖概况
 - Pydantic 校验：默认关闭；当前默认这样设计是为了不给常规回测与批量运行增加启动/校验成本。建议只在数据接入排查、离线审计、CI 守卫或问题复现时显式打开；`core.schema` 为轻量契约层，`core.dataframe_schema` 承接 `normalize_*`；只有 `pydantic_validate=1` 且实际进入 `maybe_validate_*()` 时才会按需加载 `core.models` / `pydantic`
 - 信号预检：`precheck_tradable_topn`（默认 0），`topn_candidate_factor`（候补倍数，默认 1.0），`require_next_bar`（默认 1，缺 next_bar/行情视为不可成交并过滤）
+- 横截面排名：策略 `STRATEGY_META.use_market_rank=True` 后，需提供 `build_market_features(df)`；框架会在单票 `trade_function` 前预计算全市场每日排名，并注入 `market_rank`、`market_pct_rank`、`market_rank_count`（可用 `market_rank_*_col` 覆盖列名）；`market_rank_passthrough_cols` 可把预计算阶段已算好的指标列一并注入，避免 `trade_function()` 重复 rolling；TopN 可直接通过 `sort_spec=["+market_rank"]` 使用
 - 组合：`[portfolio] engine=legacy|slot|slot_broker|broker`，`empty_reentry_mode=fill_all|staggered`，`initial_capital`，`position_size_method`，`max_positions`，`lot_size`，`allow_partial_fill`，`cash_buffer_pct`
 - 槽位分配 / 同日候选分散：`[portfolio_signal_allocation] slot_assignment_mode=fixed|round_robin`（仅 `legacy`/`slot`/`slot_broker`，控制同日多个空槽位先拿 TopN 的顺序，`round_robin` 通常是降低固定槽位收益集中度的首选），`enable_group_diversify=0|1`（同日候选分散总开关），`diversify_group_by=<signal列名>` + `max_per_group_per_day` + `group_cap_fallback=relax|strict`（仅在总开关开启时生效，例如 `industry`、`cluster_id`；`relax`=优先分散但尽量满仓，`strict`=宁可少买也不放宽）；旧配置继续写在 `[portfolio]` 中也兼容
 - allocator 与 broker 现共享同一套组合信号预处理口径，候补合并、同日 `next_open` 补位顺序与窗口末日过滤保持一致。

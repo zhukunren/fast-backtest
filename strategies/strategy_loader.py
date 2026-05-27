@@ -173,6 +173,9 @@ def validate_strategy(strategy: BaseStrategy) -> None:
     use_board_timing = False
     if "use_board_timing" in meta:
         use_board_timing = _require_bool(meta.get("use_board_timing"), field="use_board_timing")
+    use_market_rank = False
+    if "use_market_rank" in meta:
+        use_market_rank = _require_bool(meta.get("use_market_rank"), field="use_market_rank")
     board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
     if isinstance(board_raw, str):
         board_tokens = tuple(s.strip() for s in board_raw.split(",") if s.strip())
@@ -202,6 +205,12 @@ def validate_strategy(strategy: BaseStrategy) -> None:
             strategy,
             attr_name="build_board_time_ok",
             meta_flag="use_board_timing",
+        )
+    if use_market_rank:
+        _require_strategy_callable(
+            strategy,
+            attr_name="build_market_features",
+            meta_flag="use_market_rank",
         )
 
     if 'top_n' in meta:

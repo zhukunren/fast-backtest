@@ -219,6 +219,7 @@ def _build_batch_worker_params(
     cfg,
     price_cache: object | None,
     stock_industry_map: Mapping[str, object] | None,
+    market_rank_store: object | None = None,
 ) -> dict[str, object]:
     return {
         "start_time": start_time,
@@ -237,6 +238,7 @@ def _build_batch_worker_params(
         "spec": None,
         "price_cache": price_cache,
         "stock_industry_map": dict(stock_industry_map or {}),
+        "market_rank_store": market_rank_store,
         "strategy": None,
     }
 
@@ -278,6 +280,7 @@ def _build_batch_worker_run_kwargs(params: Mapping[str, object]) -> dict[str, ob
         "spec": params["spec"],
         "price_cache": params["price_cache"],
         "stock_industry_map": params.get("stock_industry_map"),
+        "market_rank_store": params.get("market_rank_store"),
     }
 
 
@@ -357,6 +360,7 @@ def _init_batch_worker(
     price_cache: object | None,
     worker_df_cache_limit: int | None,
     stock_industry_map: Mapping[str, object] | None = None,
+    market_rank_store: object | None = None,
 ) -> None:
     """
     Initialize per-worker static state for a batch run.
@@ -395,6 +399,7 @@ def _init_batch_worker(
                 cfg=cfg,
                 price_cache=worker_price_cache,
                 stock_industry_map=stock_industry_map,
+                market_rank_store=market_rank_store,
             ),
             shared_proxy=shared_proxy,
             shared_proxy_key=shared_proxy_key,
@@ -422,6 +427,7 @@ def _run_batch_single_stock(
     spec=None,
     price_cache: object | None = None,
     stock_industry_map: Mapping[str, object] | None = None,
+    market_rank_store: object | None = None,
 ):
     item = backtest_one_stock(
         stock_code,
@@ -442,6 +448,7 @@ def _run_batch_single_stock(
         spec=spec,
         price_cache=price_cache,
         stock_industry_map=stock_industry_map,
+        market_rank_store=market_rank_store,
     )
     if not return_payload or not isinstance(item, dict) or "summary" not in item:
         return item

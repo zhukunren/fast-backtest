@@ -85,6 +85,7 @@ main.py
 - `core/dataframe_schema.py` 集中承接 `normalize_signal_frame()` / `normalize_price_frame()` / `normalize_trade_output()` 等 DataFrame 规范化入口。
 - `core.validation.py` 默认保持轻量：仅在 `pydantic_validate=1` 时按需导入 `pydantic` 与 `core.models`，避免普通运行为校验链支付启动成本。
 - `backtest/execution_semantics.py` 是执行语义 helper 单点：统一解析 `direction` / `buy_trade` / `sell_trade`，并向 `engine_metrics.py`、summary fastpath 等消费侧输出一致的 entry/exit flags。
+- `backtest/market_rank.py` 是全市场横截面排名预计算层：批量信号链先按股票池生成日级特征面板，再在单票 `trade_function` 前把排名、分位数和参与数量注入价格帧，TopN 阶段只消费已存在的排序列。
 - `backtest/artifact_outputs.py` 是 run artifact 写盘总入口：signal / evaluation / allocator / broker / netvalue 低层函数只做阶段计算并返回结构化结果；其中 `backtest/stage_outputs.py` 专门负责组合 stage 文件落盘。
 - `backtest/allocation`、`backtest/netvalue`、`backtest/evaluation` 包级 `__init__` 已切为懒导出，避免纯包导入时提前装载重子模块。
 - `backtest/allocation/allocator.py` 在不改热路径语义的前提下，已进一步把交易段结束位置判定、已分配 segment 写回、group-cap 递延候选选择、group-cap 配置解析、初始槽位行构造、日级 slot 准备、日级 signal queue、slot schedule priming、slot 开仓判定、slot/day 收尾、price meta 构造与约束/分散摘要日志收口到私有 helper；主日循环继续保持 `check_meta()` / `check_group()` fast path 与局部变量绑定，不引入新的约束层级。
@@ -213,6 +214,7 @@ engine_batch.backtest_all_stocks()
 - `engine_batch.py`: 批量回测 orchestration 入口。
 - `engine_batch_worker.py`: batch worker shared cache、worker runtime preload、worker 执行包装。
 - `engine_batch_support.py`: universe 构建、industry map 与 backend resolve helper。
+- `market_rank.py`: 全市场横截面特征预计算与日级排名注入。
 - `engine_metrics.py`: 指标 orchestration 入口；执行语义解析统一委托给 `execution_semantics.py`。
 - `engine_metrics_trade_ops.py`: trade 明细、daily equity 与 exec-flag summary helper。
 - `engine_metrics_stats.py`: benchmark/statistics/helper summary builder。

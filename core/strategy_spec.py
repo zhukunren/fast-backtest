@@ -23,6 +23,13 @@ class StrategySpec:
     require_board_member: bool
     portfolio_num_j: int
     portfolio_num_i: int
+    use_market_rank: bool = False
+    market_rank_feature_col: str = "score"
+    market_rank_passthrough_cols: tuple[str, ...] = ()
+    market_rank_ascending: bool = False
+    market_rank_output_col: str = "market_rank"
+    market_rank_pct_col: str = "market_pct_rank"
+    market_rank_count_col: str = "market_rank_count"
 
     def to_dict(self) -> dict:
         return {
@@ -35,6 +42,13 @@ class StrategySpec:
             "require_board_member": bool(self.require_board_member),
             "portfolio_num_j": int(self.portfolio_num_j),
             "portfolio_num_i": int(self.portfolio_num_i),
+            "use_market_rank": bool(self.use_market_rank),
+            "market_rank_feature_col": str(self.market_rank_feature_col),
+            "market_rank_passthrough_cols": list(self.market_rank_passthrough_cols),
+            "market_rank_ascending": bool(self.market_rank_ascending),
+            "market_rank_output_col": str(self.market_rank_output_col),
+            "market_rank_pct_col": str(self.market_rank_pct_col),
+            "market_rank_count_col": str(self.market_rank_count_col),
         }
 
 
@@ -99,6 +113,15 @@ def _optional_bool(value: Any, *, field: str, default: bool) -> bool:
     if value is None:
         return default
     return _require_bool(value, field=field)
+
+
+def _optional_string(value: Any, *, field: str, default: str) -> str:
+    if value is None:
+        return default
+    out = str(value).strip()
+    if not out:
+        raise ConfigurationError(f"{field} 不能为空字符串。")
+    return out
 
 
 def _optional_float(value: Any, *, field: str, default: float) -> float:
@@ -210,6 +233,30 @@ def parse_price_columns(raw: Any) -> tuple[str, ...]:
             continue
         seen.add(key)
         out.append(name)
+    return tuple(out)
+
+
+def parse_string_columns(raw: Any, *, field: str) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        tokens = [item.strip() for item in raw.split(",")]
+    elif isinstance(raw, (list, tuple, set)):
+        tokens = [str(item).strip() for item in raw]
+    else:
+        raise ConfigurationError(
+            f"{field} 类型不支持: {type(raw).__name__} (支持 str/list/tuple/set)"
+        )
+    out: list[str] = []
+    seen: set[str] = set()
+    for token in tokens:
+        if not token:
+            continue
+        key = str(token).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(str(token))
     return tuple(out)
 
 
@@ -388,6 +435,36 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
     price_columns = parse_price_columns(meta.get("price_columns", meta.get("required_price_columns")))
     use_index_timing = _require_bool(meta.get("use_index_timing", False), field="use_index_timing")
     use_board_timing = _require_bool(meta.get("use_board_timing", False), field="use_board_timing")
+    use_market_rank = _optional_bool(meta.get("use_market_rank"), field="use_market_rank", default=False)
+    market_rank_feature_col = _optional_string(
+        meta.get("market_rank_feature_col", meta.get("market_rank_col")),
+        field="market_rank_feature_col",
+        default="score",
+    )
+    market_rank_passthrough_cols = parse_string_columns(
+        meta.get("market_rank_passthrough_cols"),
+        field="market_rank_passthrough_cols",
+    )
+    market_rank_ascending = _optional_bool(
+        meta.get("market_rank_ascending"),
+        field="market_rank_ascending",
+        default=False,
+    )
+    market_rank_output_col = _optional_string(
+        meta.get("market_rank_output_col"),
+        field="market_rank_output_col",
+        default="market_rank",
+    )
+    market_rank_pct_col = _optional_string(
+        meta.get("market_rank_pct_col"),
+        field="market_rank_pct_col",
+        default="market_pct_rank",
+    )
+    market_rank_count_col = _optional_string(
+        meta.get("market_rank_count_col"),
+        field="market_rank_count_col",
+        default="market_rank_count",
+    )
     board_raw = meta.get("board_index_code", meta.get("board_index_codes", ""))
     if isinstance(board_raw, str):
         board_tokens = [s.strip() for s in str(board_raw).split(",") if s.strip()]
@@ -413,6 +490,13 @@ def _build_strategy_spec_from_meta(meta: dict[str, Any]) -> StrategySpec:
         require_board_member=require_board_member,
         portfolio_num_j=num_j,
         portfolio_num_i=num_i,
+        use_market_rank=use_market_rank,
+        market_rank_feature_col=market_rank_feature_col,
+        market_rank_passthrough_cols=market_rank_passthrough_cols,
+        market_rank_ascending=market_rank_ascending,
+        market_rank_output_col=market_rank_output_col,
+        market_rank_pct_col=market_rank_pct_col,
+        market_rank_count_col=market_rank_count_col,
     )
 
 

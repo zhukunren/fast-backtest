@@ -69,7 +69,7 @@ python tools/run_curated_regression.py --group gate
 
 补充：Pydantic 负责行记录级数据校验；运行期的轻量类型契约由普通 Python 类型承担，例如：
 - `core/strategy_protocol.py:StrategyLike`：约束策略对象至少提供 `trade_function(df) -> DataFrame`
-- `strategies/strategy_loader.py`：约束策略模块必须导出 `class Strategy(BaseStrategy)`，模板可通过 `strategies.factory.create_strategy_class(...)` 满足该契约
+- `strategies/strategy_loader.py`：约束策略模块必须导出 `class Strategy(BaseStrategy)`，模板可通过 `strategies.factory.create_strategy_class(...)` 满足该契约；当 `STRATEGY_META.use_market_rank=True` 时，还必须提供可调用的 `build_market_features(df)` 供全市场横截面排名预计算使用；`market_rank_passthrough_cols` 声明的列必须由该函数输出，并会注入后续 `trade_function(df)`
 - `docs/validation/strategy_validation_protocol_template.json`：策略验真协议默认将通过 gate 的策略晋级到 `strategies.validated`，与真实目录分层保持一致
 - `backtest/context.py:BacktestContext`：显式收拢 `cfg/spec/execution_policy/risk_cfg/runtime_cache/strategy`；`create_backtest_context(runtime_cache=None)` 时会自动创建最小 `RuntimeCache`
 - `backtest/results.py`：`SignalArtifacts` / `SignalPipelineResult` / `PortfolioStageResult` / `PortfolioArtifacts` / `PortfolioRunResult` 等结果契约统一集中定义，并通过显式工厂构造；`PortfolioArtifacts` 顶层只保留 `merged_df + signals + topn_segments + stage`，`PortfolioRunResult.stage_timings_sec` 进一步暴露结构化阶段耗时；派生访问统一经由 `summary_df_or_none()` / `require_artifacts()` / `*_or_none()` 等显式入口，不再要求调用方从旧缓存镜像回读，也不再保留宽松 builder

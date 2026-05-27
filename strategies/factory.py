@@ -11,6 +11,7 @@ import pandas as pd
 from .base import BaseStrategy
 
 TradeFunction = Callable[[pd.DataFrame], pd.DataFrame]
+MarketFeatureFunction = Callable[[pd.DataFrame], pd.DataFrame]
 TimingFunction = Callable[..., Any]
 ResetFunction = Callable[[], None]
 
@@ -42,6 +43,7 @@ def create_strategy_class(
     *,
     trade_function: TradeFunction,
     strategy_meta: dict[str, Any],
+    build_market_features: MarketFeatureFunction | None = None,
     build_time_ok: TimingFunction | None = None,
     build_board_time_ok: TimingFunction | None = None,
     reset_runtime_state: ResetFunction | None = None,
@@ -75,4 +77,6 @@ def create_strategy_class(
         namespace["build_time_ok"] = staticmethod(build_time_ok)
     if callable(build_board_time_ok):
         namespace["build_board_time_ok"] = staticmethod(build_board_time_ok)
+    if callable(build_market_features):
+        namespace["build_market_features"] = staticmethod(build_market_features)
     return type(class_name, (BaseStrategy,), namespace)

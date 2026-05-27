@@ -11,7 +11,8 @@ import pandas as pd
 from core.exceptions import ConfigurationError
 from core.logging import log_info, log_warn
 from core.output_utils import is_fast_pipeline, should_write_outputs
-from data import compute_trade_date_offset
+from core.shared_price_cache import SharedPriceFrameCache
+from data import compute_trade_date_offset, preload_ohlcv_frames
 
 from .joblib_backend import classify_joblib_backend_error
 from .engine_batch_support import (
@@ -32,6 +33,7 @@ from .engine_batch_worker import (
     _run_batch_single_stock_worker,
     _worker_df_cache_limit,
 )
+from .market_rank import build_market_rank_store, market_rank_enabled
 from .results import BatchBacktestResult
 
 
@@ -106,6 +108,7 @@ def _build_loky_parallel_kwargs(
     price_cache: object | None,
     shared_worker_df_cache_limit: int | None,
     stock_industry_map,
+    market_rank_store: object | None,
 ) -> dict[str, object]:
     return {
         "inner_max_num_threads": 1,
@@ -125,6 +128,7 @@ def _build_loky_parallel_kwargs(
             price_cache,
             shared_worker_df_cache_limit,
             stock_industry_map,
+            market_rank_store,
         ),
     }
 
@@ -140,6 +144,7 @@ def _build_single_stock_run_kwargs(
     worker_spec,
     price_cache: object | None,
     stock_industry_map,
+    market_rank_store: object | None,
 ) -> dict[str, object]:
     return {
         "compute_metrics": compute_metrics,
@@ -154,6 +159,7 @@ def _build_single_stock_run_kwargs(
         "spec": worker_spec,
         "price_cache": price_cache,
         "stock_industry_map": stock_industry_map,
+        "market_rank_store": market_rank_store,
     }
 
 
@@ -227,6 +233,46 @@ def run_backtest_all_stocks(
     strategy_module_name = str(cfg.strategy.module)
     worker_spec = ctx.spec
     serial_strategy = getattr(ctx, "strategy", None)
+    market_rank_store = None
+    rank_precompute_cache = None
+    owned_shared_cache = None
+    if market_rank_enabled(worker_spec):
+        if serial_strategy is None:
+            raise ConfigurationError("use_market_rank=True 时，run context 必须提供 strategy。")
+        market_rank_start_read = resolved_window[0] if resolved_window is not None else start_time
+        market_rank_end_read = resolved_window[1] if resolved_window is not None else end_time
+        if price_cache is None:
+            owned_shared_cache = SharedPriceFrameCache.from_mysql(
+                stock_code_list,
+                start_date=market_rank_start_read,
+                end_date=market_rank_end_read,
+                cfg=cfg,
+                allow_missing=True,
+                progress_desc="MarketRank preload",
+                show_progress=not bool(cfg.run.quiet),
+            )
+            price_cache = adapt_batch_price_cache(owned_shared_cache)
+            batch_plan = _build_batch_plan(
+                stock_code_list=stock_code_list,
+                n_jobs=int(cfg.joblib.n_jobs or 1),
+                batch_size=cfg.joblib.batch_size,
+                backend_mode=os.environ.get("JOBLIB_BACKEND"),
+                price_cache=price_cache,
+            )
+            stock_code_list = list(batch_plan.stock_code_list)
+            n_jobs = batch_plan.n_jobs
+            batch_size = batch_plan.batch_size
+        else:
+            rank_precompute_cache = price_cache
+        market_rank_store = build_market_rank_store(
+            stock_code_list=stock_code_list,
+            start_time_read=market_rank_start_read,
+            end_time_read=market_rank_end_read,
+            strategy=serial_strategy,
+            spec=worker_spec,
+            cfg=cfg,
+            price_cache=rank_precompute_cache if rank_precompute_cache is not None else price_cache,
+        )
     single_stock_run_kwargs = _build_single_stock_run_kwargs(
         compute_metrics=compute_metrics,
         fast_pipeline=fast_pipeline,
@@ -237,6 +283,7 @@ def run_backtest_all_stocks(
         worker_spec=worker_spec,
         price_cache=price_cache,
         stock_industry_map=stock_industry_map,
+        market_rank_store=market_rank_store,
     )
 
     skip_items = []
@@ -303,6 +350,7 @@ def run_backtest_all_stocks(
                     price_cache=price_cache,
                     shared_worker_df_cache_limit=shared_worker_df_cache_limit,
                     stock_industry_map=stock_industry_map,
+                    market_rank_store=market_rank_store,
                 )
             )
             return Parallel(**parallel_kwargs)(
@@ -446,13 +494,19 @@ def run_backtest_all_stocks(
         )
 
     df_summary = pd.DataFrame(all_results) if all_results else None
-    return BatchBacktestResult(
+    result = BatchBacktestResult(
         summaries=all_results,
         summary_df=df_summary,
         signal_frames=signal_frames or None,
         price_frames=price_frames or None,
         skipped=skip_items or None,
     )
+    if owned_shared_cache is not None:
+        try:
+            owned_shared_cache.cleanup()
+        except Exception as exc:
+            log_warn(f"shared price cache cleanup failed: {exc}")
+    return result
 
 
 __all__ = [

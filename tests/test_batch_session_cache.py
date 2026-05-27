@@ -82,6 +82,21 @@ def _make_spec():
     return SimpleNamespace(top_n=1, sort_spec=[("score", False)], portfolio_num_j=1, portfolio_num_i=1)
 
 
+def _make_market_rank_spec():
+    return SimpleNamespace(
+        top_n=1,
+        sort_spec=[("market_rank", True)],
+        portfolio_num_j=1,
+        portfolio_num_i=1,
+        use_market_rank=True,
+        market_rank_feature_col="score",
+        market_rank_ascending=False,
+        market_rank_output_col="market_rank",
+        market_rank_pct_col="market_pct_rank",
+        market_rank_count_col="market_rank_count",
+    )
+
+
 def _make_worker_runtime(
     *,
     params: dict[str, object] | None = None,
@@ -263,6 +278,257 @@ def test_run_backtest_all_stocks_uses_ctx_cache_and_stock_list():
     sliced = seen_cache.slice_df("AAA.SZ", "20240102", "20240102")
     assert sliced is not None
     assert sliced["close"].tolist() == [1.0]
+
+
+def test_run_backtest_all_stocks_precomputes_market_rank_and_passes_store():
+    cfg = _make_cfg()
+    price_cache = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02"]),
+                "stock_code": ["AAA.SZ"],
+                "open": [1.0],
+                "high": [1.0],
+                "low": [1.0],
+                "close": [10.0],
+                "volume": [100.0],
+            }
+        ),
+        "BBB.SZ": pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02"]),
+                "stock_code": ["BBB.SZ"],
+                "open": [1.0],
+                "high": [1.0],
+                "low": [1.0],
+                "close": [20.0],
+                "volume": [100.0],
+            }
+        ),
+    }
+    strategy = SimpleNamespace(
+        build_market_features=lambda df: pd.DataFrame(
+            {
+                "trade_date": df["trade_date"],
+                "stock_code": df["stock_code"],
+                "score": df["close"],
+            }
+        )
+    )
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_market_rank_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=price_cache,
+        stock_code_list=("AAA.SZ", "BBB.SZ"),
+        strategy=strategy,
+    )
+    seen: list[tuple[str, object]] = []
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        seen.append((stock_code, kwargs.get("market_rank_store")))
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+        results = run_backtest_all_stocks(
+            "20240102",
+            "20240102",
+            trade_func=lambda df: df,
+            execution_policy=ctx.execution_policy,
+            compute_metrics_override=False,
+            ctx=ctx,
+        )
+
+    assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ", "BBB.SZ"]
+    assert seen[0][1] is seen[1][1]
+    store = seen[0][1]
+    assert store.get("AAA.SZ")["market_rank"].tolist() == [2]
+    assert store.get("BBB.SZ")["market_rank"].tolist() == [1]
+
+
+def test_run_backtest_all_stocks_market_rank_preload_does_not_force_threading(monkeypatch):
+    import backtest.engine_batch as engine_batch_module
+    from backtest.results import BatchBacktestResult
+
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 4
+    shared_cache = SharedPriceFrameCache.from_frames(
+        {
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "stock_code": ["AAA.SZ"],
+                    "open": [1.0],
+                    "high": [1.0],
+                    "low": [1.0],
+                    "close": [1.0],
+                    "volume": [100.0],
+                }
+            ),
+            "BBB.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "stock_code": ["BBB.SZ"],
+                    "open": [2.0],
+                    "high": [2.0],
+                    "low": [2.0],
+                    "close": [2.0],
+                    "volume": [100.0],
+                }
+            ),
+        }
+    )
+    ctx = SimpleNamespace(
+        cfg=cfg,
+        spec=_make_market_rank_spec(),
+        execution_policy=None,
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+        price_cache=shared_cache,
+        strategy=SimpleNamespace(
+            build_market_features=lambda df: pd.DataFrame(
+                {
+                    "trade_date": df["trade_date"],
+                    "stock_code": df["stock_code"],
+                    "score": df["close"],
+                }
+            )
+        ),
+    )
+    seen = {}
+
+    def _fake_parallel_policy(*, stock_code_list, n_jobs, batch_size, backend_mode, price_cache):
+        seen["price_cache"] = price_cache
+        return SimpleNamespace(
+            stock_code_list=tuple(stock_code_list),
+            n_jobs=n_jobs,
+            batch_size=batch_size,
+            backend="loky",
+            thread_guard_msg=None,
+            should_run_serial=True,
+            backend_policy=SimpleNamespace(
+                backend="loky",
+                is_serial=False,
+                fallback_backends=(),
+                fallback_guard_message=None,
+            ),
+        )
+
+    monkeypatch.setattr(engine_batch_module, "_build_batch_plan", _fake_parallel_policy)
+    monkeypatch.setattr(
+        engine_batch_module,
+        "_run_batch_single_stock",
+        lambda *args, **kwargs: {"summary": {"stock_code": args[0], "stock_name": args[0]}},
+    )
+
+    try:
+        result = run_backtest_all_stocks(
+            "20240102",
+            "20240131",
+            lambda df: df,
+            ctx=ctx,
+        )
+    finally:
+        shared_cache.cleanup()
+
+    assert isinstance(result, BatchBacktestResult)
+    assert seen["price_cache"] is not None
+    assert getattr(seen["price_cache"], "worker_shared_proxy_enabled", False) is True
+
+
+def test_run_backtest_all_stocks_market_rank_uses_shared_cache_when_price_cache_missing(monkeypatch):
+    import backtest.engine_batch as engine_batch_module
+    from backtest.results import BatchBacktestResult
+
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 4
+    shared_cache = SharedPriceFrameCache.from_frames(
+        {
+            "AAA.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "stock_code": ["AAA.SZ"],
+                    "open": [1.0],
+                    "high": [1.0],
+                    "low": [1.0],
+                    "close": [1.0],
+                    "volume": [100.0],
+                }
+            ),
+            "BBB.SZ": pd.DataFrame(
+                {
+                    "trade_date": pd.to_datetime(["2024-01-02"]),
+                    "stock_code": ["BBB.SZ"],
+                    "open": [2.0],
+                    "high": [2.0],
+                    "low": [2.0],
+                    "close": [2.0],
+                    "volume": [100.0],
+                }
+            ),
+        }
+    )
+    seen = {}
+    ctx = SimpleNamespace(
+        cfg=cfg,
+        spec=_make_market_rank_spec(),
+        execution_policy=None,
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+        price_cache=None,
+        strategy=SimpleNamespace(
+            build_market_features=lambda df: pd.DataFrame(
+                {
+                    "trade_date": df["trade_date"],
+                    "stock_code": df["stock_code"],
+                    "score": df["close"],
+                }
+            )
+        ),
+    )
+
+    monkeypatch.setattr(
+        engine_batch_module.SharedPriceFrameCache,
+        "from_mysql",
+        lambda *args, **kwargs: shared_cache,
+    )
+
+    def _fake_parallel_policy(*, stock_code_list, n_jobs, batch_size, backend_mode, price_cache):
+        seen["price_cache"] = price_cache
+        return SimpleNamespace(
+            stock_code_list=tuple(stock_code_list),
+            n_jobs=n_jobs,
+            batch_size=batch_size,
+            backend="loky",
+            thread_guard_msg=None,
+            should_run_serial=True,
+            backend_policy=SimpleNamespace(
+                backend="loky",
+                is_serial=False,
+                fallback_backends=(),
+                fallback_guard_message=None,
+            ),
+        )
+
+    monkeypatch.setattr(engine_batch_module, "_build_batch_plan", _fake_parallel_policy)
+    monkeypatch.setattr(
+        engine_batch_module,
+        "_run_batch_single_stock",
+        lambda *args, **kwargs: {"summary": {"stock_code": args[0], "stock_name": args[0]}},
+    )
+
+    try:
+        result = run_backtest_all_stocks(
+            "20240102",
+            "20240131",
+            lambda df: df,
+            ctx=ctx,
+        )
+    finally:
+        shared_cache.cleanup()
+
+    assert isinstance(result, BatchBacktestResult)
+    assert seen["price_cache"] is not None
+    assert getattr(seen["price_cache"], "worker_shared_proxy_enabled", False) is True
 
 
 def test_run_backtest_all_stocks_reuses_shared_stock_code_list_helper_for_universe_df():
@@ -628,6 +894,7 @@ def test_build_loky_parallel_kwargs_preserves_worker_init_contract() -> None:
         price_cache=price_cache,
         shared_worker_df_cache_limit=7,
         stock_industry_map=stock_industry_map,
+        market_rank_store="rank-store",
     )
 
     assert kwargs["inner_max_num_threads"] == 1
@@ -647,6 +914,7 @@ def test_build_loky_parallel_kwargs_preserves_worker_init_contract() -> None:
         price_cache,
         7,
         stock_industry_map,
+        "rank-store",
     )
 
 
@@ -668,6 +936,7 @@ def test_build_single_stock_run_kwargs_preserves_direct_runner_contract() -> Non
         worker_spec=spec,
         price_cache=price_cache,
         stock_industry_map=stock_industry_map,
+        market_rank_store="rank-store",
     )
 
     assert kwargs == {
@@ -683,6 +952,7 @@ def test_build_single_stock_run_kwargs_preserves_direct_runner_contract() -> Non
         "spec": spec,
         "price_cache": price_cache,
         "stock_industry_map": stock_industry_map,
+        "market_rank_store": "rank-store",
     }
 
 
@@ -1189,6 +1459,7 @@ def test_build_batch_worker_run_kwargs_preserves_worker_forwarding_contract():
         cfg=_make_cfg(),
         price_cache={"AAA.SZ": object()},
         stock_industry_map={"AAA.SZ": "计算机"},
+        market_rank_store="rank-store",
     )
     params["strategy"] = "strategy-object"
     params["strategy_module_name"] = "strategies.generated.alpha"
@@ -1210,6 +1481,7 @@ def test_build_batch_worker_run_kwargs_preserves_worker_forwarding_contract():
         "spec": params["spec"],
         "price_cache": {"AAA.SZ": params["price_cache"]["AAA.SZ"]},
         "stock_industry_map": {"AAA.SZ": "计算机"},
+        "market_rank_store": "rank-store",
     }
 
 
