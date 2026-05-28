@@ -6,6 +6,7 @@ This folder contains canonical templates used for AI or manual strategy creation
 - `template.py`: TopN derived from portfolio 5x2 starter with clear `<editable>` blocks.
 - `factor_driven_template.py`: factor-aware strategy template; approved factors enter through `projects.factor_research.factorlab.bridge` instead of being hardcoded inside the strategy.
 - Both V1 signal templates include optional full-market cross-sectional rank support through `use_market_rank` and `build_market_features(df)`.
+- Strategies may also expose optional `build_panel_features(panel)` for the `stock_daily_all` panel fast path; it computes shared single-stock and cross-sectional columns before the engine splits the panel back into per-stock `trade_function(df)` inputs. Advanced strategies may expose `build_panel_signals(panel)` to return final `direction` rows directly and skip per-stock `trade_function()`.
 - Imports shared helpers from `core/dataframe_utils.py`, `core/market_timing.py`, and `strategies/validation.py` (do not duplicate these).
 - Runtime contract is class-only: the loader only accepts `class Strategy(BaseStrategy)`.
 - Templates keep module-level editable blocks, then export `Strategy` via `strategies.factory.create_strategy_class(...)`.
@@ -28,6 +29,7 @@ This folder contains canonical templates used for AI or manual strategy creation
 ## Editable Blocks
 - `indicators`: compute rolling indicators (no future data).
 - `market_features`: compute the narrow feature column used for full-market daily ranking when `STRATEGY_META["use_market_rank"] = True`.
+- `panel_features`: optional panel-wide feature hook. Sort by `["stock_code", "trade_date"]`, compute time-series features with `groupby("stock_code")`, compute cross-sectional features with `groupby("trade_date")`, and return a DataFrame that still contains `trade_date` and `stock_code`.
 - `topn_features`: compute ranking columns used by `sort_spec` (required).
 - `timing`: optional index timing filter.
 - `conditions`: define `buy_cond` / `sell_cond`.
@@ -40,6 +42,7 @@ This folder contains canonical templates used for AI or manual strategy creation
 - TopN sorting appends `stock_code` as the final stable tie-breaker.
 - `sort_spec` is required; its columns must exist in the returned df and be numeric.
 - For full-market rank, set `use_market_rank=True`, keep `market_rank_feature_col` aligned with `build_market_features()`, and use `sort_spec=["+market_rank"]` or another configured rank column.
+- For panel fast path, keep `trade_function(df)` single-stock compatible. It may read columns produced by `build_panel_features(panel)`, such as `ma5`, `ma10`, or `volume_rank_pct`, but should not require a full-market dataframe. Use `build_panel_signals(panel)` only when the strategy can produce final `direction`/`score` for all stocks at panel level.
 - Strategies must output `buy_signal_raw/sell_signal_raw`; the engine will derive final signals.
 - `build_time_ok(stock_code)` should return an index df with `time_ok`, and `apply_timing_filter` aligns it to the stock df.
 - Execution semantics: buy at next-day open, sell at signal-day close; next-day sell signals are shifted to avoid T+1 violations.

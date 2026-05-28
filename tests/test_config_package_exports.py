@@ -25,6 +25,7 @@ def test_config_package_reexports_model_symbols() -> None:
         "FactorsConfig",
         "JoblibConfig",
         "MysqlConfig",
+        "PanelConfig",
         "PathConfig",
         "PerformanceConfig",
         "PortfolioConfig",

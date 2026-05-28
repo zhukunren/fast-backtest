@@ -15,6 +15,7 @@ from core.logging import log_warn
 from core.price_frame_cache import (
     normalize_price_cache_code,
     normalized_price_cache_codes,
+    parse_price_cache_trade_day,
     slice_price_frame_by_date,
 )
 from data import get_all_stocks
@@ -206,8 +207,20 @@ class MappingPriceFrameCacheAdapter:
     worker_shared_proxy_enabled = False
     _batch_price_cache_adapter = True
 
-    def __init__(self, price_cache: Mapping[object, pd.DataFrame]) -> None:
+    def __init__(
+        self,
+        price_cache: Mapping[object, pd.DataFrame],
+        *,
+        start_date: object | None = None,
+        end_date: object | None = None,
+    ) -> None:
         self._price_cache = price_cache
+        self._full_window: tuple[pd.Timestamp, pd.Timestamp] | None = None
+        if start_date is not None and end_date is not None:
+            self._full_window = (
+                parse_price_cache_trade_day(start_date),
+                parse_price_cache_trade_day(end_date),
+            )
         self._key_by_code: dict[str, object] = {}
         for raw_code, value in price_cache.items():
             code = _normalize_stock_code_key(raw_code)
@@ -228,6 +241,11 @@ class MappingPriceFrameCacheAdapter:
         cached_df = self._price_cache.get(raw_key)
         if cached_df is None:
             return None
+        if self._full_window is not None:
+            start_ts = parse_price_cache_trade_day(start_date)
+            end_ts = parse_price_cache_trade_day(end_date)
+            if (start_ts, end_ts) == self._full_window:
+                return cached_df.copy(deep=False).reset_index(drop=True)
         return _slice_batch_price_frame(
             cached_df,
             stock_code=code,
@@ -266,13 +284,18 @@ class SlicePriceFrameCacheAdapter:
         return self._price_cache.slice_df(str(stock_code).strip(), str(start_date), str(end_date))
 
 
-def adapt_batch_price_cache(price_cache: object | None) -> object | None:
+def adapt_batch_price_cache(
+    price_cache: object | None,
+    *,
+    start_date: object | None = None,
+    end_date: object | None = None,
+) -> object | None:
     if price_cache is None:
         return None
     if bool(getattr(price_cache, "_batch_price_cache_adapter", False)):
         return price_cache
     if isinstance(price_cache, Mapping):
-        return MappingPriceFrameCacheAdapter(price_cache)
+        return MappingPriceFrameCacheAdapter(price_cache, start_date=start_date, end_date=end_date)
     if hasattr(price_cache, "slice_df"):
         return SlicePriceFrameCacheAdapter(price_cache)
     return price_cache

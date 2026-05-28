@@ -56,6 +56,7 @@ def test_load_sections_passes_backtest_to_tushare(monkeypatch, tmp_path: Path) -
     monkeypatch.setattr(app_config, "build_run", lambda parser: "run")
     monkeypatch.setattr(app_config, "build_joblib", lambda parser: "joblib")
     monkeypatch.setattr(app_config, "build_performance", lambda parser: "performance")
+    monkeypatch.setattr(app_config, "build_panel", lambda parser: "panel")
     monkeypatch.setattr(app_config, "build_strategy", lambda parser: "strategy")
     monkeypatch.setattr(app_config, "build_mysql", lambda parser: "mysql")
     monkeypatch.setattr(app_config, "build_tushare", _build_tushare)
@@ -70,6 +71,7 @@ def test_load_sections_passes_backtest_to_tushare(monkeypatch, tmp_path: Path) -
 
     assert sections["backtest"] is backtest_cfg
     assert sections["paths"] == ("paths", tmp_path)
+    assert sections["panel"] == "panel"
     assert sections["tushare"] == "tushare"
     assert seen["tushare_backtest"] is backtest_cfg
 
@@ -242,3 +244,25 @@ def test_mysql_daily_fields_are_loaded_from_config(monkeypatch, tmp_path: Path) 
     cfg = app_config.get_config(reload=True)
 
     assert cfg.mysql.daily_fields == ("amount", "net_amount", "net_amount_rate")
+
+
+def test_panel_config_is_loaded_from_config_and_env(monkeypatch, tmp_path: Path) -> None:
+    config_dir = tmp_path / "config"
+    repo_root = tmp_path / "repo"
+    config_dir.mkdir(parents=True)
+    repo_root.mkdir(parents=True)
+    (config_dir / "config.ini").write_text(
+        "[panel]\nsource = summary\nbatch_codes = 250\ninject_market_rank = 0\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("PRICE_PANEL_TABLE", "stock_daily_all_env")
+    app_config.clear_config_cache()
+    monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
+
+    cfg = app_config.get_config(reload=True)
+
+    assert cfg.panel.source == "summary_table"
+    assert cfg.panel.table == "stock_daily_all_env"
+    assert cfg.panel.batch_codes == 250
+    assert cfg.panel.inject_market_rank is False

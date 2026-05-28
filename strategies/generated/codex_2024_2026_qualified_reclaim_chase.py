@@ -18,6 +18,18 @@ from core.market_timing import (
     read_board_index_cached,
     read_index_cached,
 )
+from core.constants import (
+    DIRECTION_BUY,
+    DIRECTION_NONE,
+    DIRECTION_SELL,
+    RISK_COL_NEXT_UP_LIMIT_OK,
+    SIGNAL_COL_BUY,
+    SIGNAL_COL_BUY_RAW,
+    SIGNAL_COL_DIRECTION,
+    SIGNAL_COL_SELL,
+    SIGNAL_COL_SELL_RAW,
+)
+from core.market_rules import infer_limit_percent_series, resolve_main_limit_percent
 from strategies.factory import create_strategy_class
 from strategies.templates.guardrails import apply_guardrails
 
@@ -228,12 +240,35 @@ def _board_timing_builder(board_code: str):
     return _fn
 
 
-def trade_function(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    模板化 RAW 信号策略：趋势回撤修复为主体，2026 后叠加强势突破追击。
+FEATURE_COLUMNS = (
+    "ret_1",
+    "ret_3",
+    "ret_5",
+    "ret_20",
+    "ret_60",
+    "prev_ret_1",
+    "ma5",
+    "ma10",
+    "ma_fast",
+    "ma_mid",
+    "ma_slow",
+    "ma20",
+    "ma60",
+    "high_20_prior",
+    "vol_ma_20",
+    "vol_ma_30",
+    "vol_ratio20",
+    "vol_ratio",
+    "range_pct",
+    "close_pos",
+    "body_pct",
+    "body_pct_abs",
+    "lower_shadow_pct",
+    "upper_shadow_pct",
+)
 
-    所有 rolling/shift 均在按 trade_date 排序之后计算，不使用未来数据。
-    """
+
+def _prepare_single_stock_frame(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df = normalize_columns(df)
     df = parse_trade_date(df)
@@ -241,7 +276,10 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
 
     validate_no_duplicate_dates(df)
     validate_required_columns(df)
+    return df
 
+
+def _compute_single_stock_features(df: pd.DataFrame) -> pd.DataFrame:
     df["ret_1"] = df["close"].pct_change(1)
     df["ret_3"] = df["close"].pct_change(3)
     df["ret_5"] = df["close"].pct_change(5)
@@ -273,7 +311,63 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     upper_shadow = (df["high"] - df[["open", "close"]].max(axis=1)).clip(lower=0)
     df["lower_shadow_pct"] = (lower_shadow / candle_range).replace([np.inf, -np.inf], np.nan)
     df["upper_shadow_pct"] = (upper_shadow / candle_range).replace([np.inf, -np.inf], np.nan)
+    return df
 
+
+def _ensure_single_stock_features(df: pd.DataFrame) -> pd.DataFrame:
+    if all(col in df.columns for col in FEATURE_COLUMNS):
+        return df
+    return _compute_single_stock_features(df)
+
+
+def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:
+    panel = panel.copy()
+    panel = normalize_columns(panel)
+    panel = parse_trade_date(panel)
+    panel = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    validate_required_columns(panel)
+
+    duplicate_mask = panel.duplicated(subset=["stock_code", "trade_date"], keep=False)
+    if duplicate_mask.any():
+        sample = panel.loc[duplicate_mask, ["trade_date", "stock_code"]].head(10).to_dict(orient="records")
+        raise ValueError(f"panel has duplicate stock_code+trade_date rows: {sample}")
+
+    grouped = panel.groupby("stock_code", sort=False)
+    panel["ret_1"] = grouped["close"].pct_change(1)
+    panel["ret_3"] = grouped["close"].pct_change(3)
+    panel["ret_5"] = grouped["close"].pct_change(5)
+    panel["ret_20"] = grouped["close"].pct_change(20)
+    panel["ret_60"] = grouped["close"].pct_change(60)
+    panel["prev_ret_1"] = grouped["ret_1"].shift(1)
+
+    panel["ma5"] = grouped["close"].transform(lambda s: s.rolling(5, min_periods=5).mean())
+    panel["ma10"] = grouped["close"].transform(lambda s: s.rolling(10, min_periods=10).mean())
+    panel["ma_fast"] = grouped["close"].transform(lambda s: s.rolling(20, min_periods=20).mean())
+    panel["ma_mid"] = grouped["close"].transform(lambda s: s.rolling(60, min_periods=60).mean())
+    panel["ma_slow"] = grouped["close"].transform(lambda s: s.rolling(120, min_periods=120).mean())
+    panel["ma20"] = panel["ma_fast"]
+    panel["ma60"] = panel["ma_mid"]
+
+    panel["high_20_prior"] = grouped["high"].transform(lambda s: s.shift(1).rolling(20, min_periods=20).max())
+    panel["vol_ma_20"] = grouped["volume"].transform(lambda s: s.rolling(20, min_periods=20).mean())
+    panel["vol_ma_30"] = grouped["volume"].transform(lambda s: s.rolling(30, min_periods=30).mean())
+    panel["vol_ratio20"] = (panel["volume"] / panel["vol_ma_20"]).replace([np.inf, -np.inf], np.nan)
+    panel["vol_ratio"] = (panel["volume"] / panel["vol_ma_30"]).replace([np.inf, -np.inf], np.nan)
+    panel["range_pct"] = (panel["high"] - panel["low"]) / panel["close"]
+
+    candle_range = (panel["high"] - panel["low"]).replace(0, np.nan)
+    panel["close_pos"] = ((panel["close"] - panel["low"]) / candle_range).replace([np.inf, -np.inf], np.nan)
+    panel["body_pct"] = ((panel["close"] - panel["open"]) / candle_range).replace([np.inf, -np.inf], np.nan)
+    body_abs = (panel["close"] - panel["open"]).abs()
+    panel["body_pct_abs"] = (body_abs / candle_range).replace([np.inf, -np.inf], np.nan)
+    lower_shadow = (panel[["open", "close"]].min(axis=1) - panel["low"]).clip(lower=0)
+    upper_shadow = (panel["high"] - panel[["open", "close"]].max(axis=1)).clip(lower=0)
+    panel["lower_shadow_pct"] = (lower_shadow / candle_range).replace([np.inf, -np.inf], np.nan)
+    panel["upper_shadow_pct"] = (upper_shadow / candle_range).replace([np.inf, -np.inf], np.nan)
+    return panel
+
+
+def _build_raw_signal_conditions(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series]:
     drop_score = (-df["ret_1"]).clip(lower=0.0, upper=0.08)
     vol_score = (df["vol_ratio"] - 1.0).clip(lower=-0.5, upper=4.0)
     trend_score = (df["ma_fast"] / df["ma_mid"] - 1.0).clip(lower=-0.08, upper=0.25)
@@ -292,13 +386,6 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
         + PARAMS["chase_score_vol20_w"] * df["vol_ratio20"].clip(lower=0.0, upper=5.0)
         + PARAMS["chase_score_close_pos_w"] * df["close_pos"].clip(lower=0.0, upper=1.0)
         - PARAMS["chase_score_upper_w"] * df["upper_shadow_pct"].clip(lower=0.0, upper=1.0)
-    )
-
-    apply_timing_filter(
-        df,
-        build_time_ok=build_time_ok,
-        use_index_timing=bool(STRATEGY_META.get("use_index_timing", False)),
-        apply_filter=_should_apply_timing_in_trade_func(),
     )
 
     pull_trend = (
@@ -346,21 +433,93 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     chase_recent = chase_raw.shift(1).rolling(PARAMS["chase_cooldown_days"], min_periods=1).sum()
     chase_buy = chase_raw & (chase_recent.fillna(0) <= 0)
 
-    df["score"] = np.where(chase_buy, PARAMS["chase_score_bonus"] + chase_score, pull_score)
-    df["score"] = pd.to_numeric(df["score"], errors="coerce")
-    df["score"] = df["score"].replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
-
-    buy_cond = pull_buy | chase_buy
+    score = np.where(chase_buy, PARAMS["chase_score_bonus"] + chase_score, pull_score)
+    score = pd.Series(score, index=df.index)
+    buy_cond = (pull_buy | chase_buy).fillna(False)
     pull_exit = pull_buy.shift(PARAMS["exit_hold_days"])
     chase_exit = chase_buy.shift(PARAMS["exit_hold_days"])
     take_profit = df["ret_3"] >= PARAMS["exit_take_ret3"]
     stop_loss = (df["ret_1"] <= PARAMS["exit_stop_ret1"]) | (df["ret_3"] <= PARAMS["exit_stop_ret3"])
     if PARAMS["exit_ma_stop"]:
         stop_loss = stop_loss | (df["close"] < df["ma_fast"])
-    sell_cond = pull_exit | chase_exit | take_profit | stop_loss
+    sell_cond = (pull_exit | chase_exit | take_profit | stop_loss).fillna(False)
+    return buy_cond, sell_cond, score
 
-    buy_cond = buy_cond.fillna(False)
-    sell_cond = sell_cond.fillna(False)
+
+def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    if not all(col in panel.columns for col in FEATURE_COLUMNS):
+        panel = build_panel_features(panel)
+    out = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
+    buy_cond, sell_cond, score = _build_raw_signal_conditions(out)
+    out["score"] = pd.to_numeric(score, errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+
+    buy_raw = pd.Series(buy_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
+    sell_raw = pd.Series(sell_cond, index=out.index, copy=False).fillna(False).to_numpy(dtype=bool, copy=False)
+    next_open = out.groupby("stock_code", sort=False)["open"].shift(-1).to_numpy(dtype="float64", copy=False)
+    close_arr = out["close"].to_numpy(dtype="float64", copy=True)
+    close_arr[close_arr == 0.0] = np.nan
+    next_open_chg_pct = (next_open / close_arr - 1.0) * 100.0
+    name_series = out["stock_name"] if "stock_name" in out.columns else None
+    limit_pct = infer_limit_percent_series(
+        out["stock_code"].astype(str),
+        base_main_pct=resolve_main_limit_percent(),
+        name_series=name_series,
+    ).to_numpy(dtype="float64", copy=False)
+    next_up_limit_ok = next_open_chg_pct < limit_pct
+    buy_trade = np.logical_and(buy_raw, next_up_limit_ok)
+
+    out[RISK_COL_NEXT_UP_LIMIT_OK] = next_up_limit_ok
+    out[SIGNAL_COL_BUY_RAW] = buy_raw
+    out[SIGNAL_COL_SELL_RAW] = sell_raw
+    out[SIGNAL_COL_BUY] = buy_trade
+    out[SIGNAL_COL_SELL] = sell_raw
+    direction_arr = np.full(len(out), DIRECTION_NONE, dtype=object)
+    direction_arr[buy_trade] = DIRECTION_BUY
+    direction_arr[sell_raw] = DIRECTION_SELL
+    out[SIGNAL_COL_DIRECTION] = direction_arr
+    keep_cols = [
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "score",
+        RISK_COL_NEXT_UP_LIMIT_OK,
+        SIGNAL_COL_BUY_RAW,
+        SIGNAL_COL_SELL_RAW,
+        SIGNAL_COL_BUY,
+        SIGNAL_COL_SELL,
+        SIGNAL_COL_DIRECTION,
+    ]
+    if "time_ok" in out.columns:
+        keep_cols.append("time_ok")
+    if "stock_name" in out.columns:
+        keep_cols.append("stock_name")
+    return out.loc[:, [col for col in keep_cols if col in out.columns]]
+
+
+def trade_function(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    模板化 RAW 信号策略：趋势回撤修复为主体，2026 后叠加强势突破追击。
+
+    所有 rolling/shift 均在按 trade_date 排序之后计算，不使用未来数据。
+    """
+    df = _prepare_single_stock_frame(df)
+    df = _ensure_single_stock_features(df)
+
+    apply_timing_filter(
+        df,
+        build_time_ok=build_time_ok,
+        use_index_timing=bool(STRATEGY_META.get("use_index_timing", False)),
+        apply_filter=_should_apply_timing_in_trade_func(),
+    )
+
+    buy_cond, sell_cond, score = _build_raw_signal_conditions(df)
+    df["score"] = score
+    df["score"] = pd.to_numeric(df["score"], errors="coerce")
+    df["score"] = df["score"].replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
 
     # === SIGNAL BLOCK BEGIN (DO NOT EDIT) ===
     df = apply_guardrails(df, buy_cond, sell_cond, STRATEGY_META["sort_spec"])
@@ -372,6 +531,8 @@ def trade_function(df: pd.DataFrame) -> pd.DataFrame:
 Strategy = create_strategy_class(
     trade_function=trade_function,
     strategy_meta=STRATEGY_META,
+    build_panel_features=build_panel_features,
+    build_panel_signals=build_panel_signals,
     build_time_ok=build_time_ok,
     build_board_time_ok=build_board_time_ok,
 )

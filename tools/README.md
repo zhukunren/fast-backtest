@@ -66,6 +66,19 @@ python tools/<script>.py --help
     python tools/profile_backtest.py --case mysql_real --stock-limit 200 --start-date 20240101 --end-date 20251231
     ```
   - `mysql_real` 会从 MySQL `stock_db` 的真实行情表枚举股票代码；也可用 `--stock-codes 300001.SZ,300002.SZ` 显式指定。`--stock-limit 0` 表示不限数量。
+- `tools/benchmark_panel_fastpath.py`
+  - 用途：基于真实 MySQL 回测，多轮对比 `PRICE_PANEL_SOURCE=off` 与 `summary_table` 的一致性和性能。
+  - 常用：
+    ```powershell
+    python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429 --n-jobs 1
+    python tools/benchmark_panel_fastpath.py --strategies strategies/generated/codex_cross_sectional_momentum_rank.py --offset-days 80 --repeats 3
+    ```
+  - 输出位于 `output/tools/panel_benchmark/`，包含每轮 profile JSON、汇总 JSON、median/p95 和 `final_net_value`/`signal_stock_count` 一致性检查。
+  - 大股票池 panel 总表读取可配合：
+    ```powershell
+    $env:PRICE_PANEL_BATCH_CODES="250"
+    $env:PRICE_PANEL_READ_WORKERS="8"
+    ```
 - `tools/prewarm_price_l2_cache.py`
   - 用途：从本地 `*_data.csv` 预热并验证 Parquet L2 行情缓存
   - 常用：
@@ -74,6 +87,21 @@ python tools/<script>.py --help
     python tools/prewarm_price_l2_cache.py --stock-data-dir _pytest_tmp/test_basic_sample --json-out output/agent_evidence/prewarm_l2.json
     ```
   - 启用 `PRICE_L2_CACHE=1` 后，主行情读取链路会在本地 CSV 前优先尝试新鲜 Parquet L2；MySQL OHLCV 需额外设置 `PRICE_L2_MYSQL_MODE=write_through|read_stale` 才接入 L2，`read_stale` 只在缓存覆盖请求窗口时跳过 MySQL；可用 `PRICE_L2_CACHE_WRITE=0` 临时关闭回写。
+- `tools/builde_summary_table.py`
+  - 用途：从 MySQL 单股表（如 `000001_sz`）聚合生成全市场列式总表，默认目标表为 `stock_daily_all`，默认 dry-run。
+  - 常用：
+    ```powershell
+    python tools/builde_summary_table.py --limit 20 --dry-run
+    python tools/builde_summary_table.py --target-table stock_daily_all --execute --replace --verify
+    python tools/builde_summary_table.py --target-table stock_daily_all --workers 4 --execute --verify
+    ```
+- `tools/check_summary_table_indexes.py`
+  - 用途：检查 `stock_daily_all` 是否具备 panel 快路径需要的 `stock_code,trade_date` 与 `trade_date,stock_code` 复合索引；默认只读检查。
+  - 常用：
+    ```powershell
+    python tools/check_summary_table_indexes.py --table stock_daily_all --json-out output/tools/panel_benchmark/summary_table_indexes.json
+    python tools/check_summary_table_indexes.py --table stock_daily_all --apply
+    ```
 
 ### 策略 / 信号
 

@@ -77,6 +77,15 @@ class PerformanceConfig:
 
 
 @dataclass(frozen=True)
+class PanelConfig:
+    source: str
+    table: str
+    batch_codes: int
+    read_workers: int
+    inject_market_rank: bool
+
+
+@dataclass(frozen=True)
 class StrategyConfig:
     module: str
 
@@ -209,6 +218,7 @@ class AppConfig:
     run: RunConfig
     joblib: JoblibConfig
     performance: PerformanceConfig
+    panel: PanelConfig
     strategy: StrategyConfig
     mysql: MysqlConfig
     tushare: TushareConfig
@@ -228,6 +238,7 @@ __all__ = [
     "FactorsConfig",
     "JoblibConfig",
     "MysqlConfig",
+    "PanelConfig",
     "PathConfig",
     "PerformanceConfig",
     "PortfolioConfig",

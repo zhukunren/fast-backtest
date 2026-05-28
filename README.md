@@ -41,6 +41,7 @@
 - 单票 / 批量 / 指标热路径已拆成 orchestration + helper：`engine_one_stock_*`、`engine_batch_*`、`engine_metrics_*` 负责承接数据读取、worker 生命周期、trade/equity/stats fastpath 等细节
 - 交易成本、涨跌停/停牌/成交量约束（`legacy` / `slot` / `slot_broker` / `broker`）
 - 策略元信息驱动：`sort_spec`、横截面市场排名、指数/板块择时、组合维度、净值/回撤风控
+- 列式总表快路径实施中：`stock_daily_all` 可作为批量行情 panel 来源，并支持策略可选 `build_panel_features(panel)` 在拆分单股前计算横截面与共享单股指标；并行 panel 模式会使用共享内存 cache 支持 `loky` 多进程。进阶策略也可用 `build_panel_signals(panel)` 直接输出全市场信号，跳过逐股 `trade_function()`；详见 `docs/architecture/PANEL_SUMMARY_TABLE_FASTPATH_PLAN_2026-05-28.md`
 - 板块择时语义已收口：`require_board_member=False` 仅表示“显式 `board_index_codes` 集合的日级开关”；`use_board_timing=True` 且 `require_board_member=False` 时必须显式配置 `board_index_codes`，且全部板块构建失败会直接中断，不再静默放行
 - 策略目录分层已固定：`strategies/builtin/` 为生产基线，`strategies/generated/` 为待验真策略，`strategies/validated/` 为已通过协议验真的策略
 - TopN 前置信号预检（涨停/停牌，板块化涨跌停幅）与候补截取（`topn_candidate_factor`）
@@ -69,6 +70,34 @@ pip install -r requirements.txt
 3. 运行：`python main.py`
 
 `python main.py` 现返回稳定退出码：`0=成功`、`2=配置校验失败`、`3=策略加载失败`、`4=其他软失败`；未捕获异常仍保留默认 traceback + 非零退出。默认引擎为 V2；如需回滚到 V1，可设置 `RUN_ENGINE=v1` 或 `[run] engine=v1`。
+
+V1 批量回测可显式启用 `stock_daily_all` panel 快路径。推荐写入 `config.ini`：
+
+```ini
+[panel]
+source = summary_table
+table = stock_daily_all
+batch_codes = 0
+inject_market_rank = 0
+```
+
+也可以用环境变量临时覆盖：
+
+```powershell
+$env:PRICE_PANEL_SOURCE="summary_table"
+$env:PRICE_PANEL_TABLE="stock_daily_all"
+$env:PRICE_PANEL_BATCH_CODES="250"
+$env:PRICE_PANEL_READ_WORKERS="8"
+python main.py
+```
+
+策略可选实现 `build_panel_features(panel)`，在引擎拆分单股并调用旧 `trade_function(df)` 前计算横截面与共享单股指标。若策略实现 `build_panel_signals(panel)`，可直接生成全市场信号并跳过逐股 `trade_function()`；大股票池推荐设置 `PRICE_PANEL_BATCH_CODES` 和 `PRICE_PANEL_READ_WORKERS` 并发读取总表。
+
+真实策略性能对比可运行：
+
+```powershell
+python tools/benchmark_panel_fastpath.py --repeats 3 --stock-limit 500 --start-date 20260401 --end-date 20260429 --n-jobs 1 --strategy-offsets codex_cross_sectional_momentum_rank=80
+```
 
 ### 离线样例（无需 DB/Tushare）
 ```powershell

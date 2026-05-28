@@ -37,9 +37,8 @@ class Strategy(BaseStrategy):
         df["volume_ratio_20"] = (df["volume"] / df["volume_ma_20"]).replace([np.inf, -np.inf], np.nan)
         return df
 
-    def build_market_features(self, df: pd.DataFrame) -> pd.DataFrame:
-        df = self._attach_time_series_features(df)
-
+    @staticmethod
+    def _attach_cross_section_score(df: pd.DataFrame) -> pd.DataFrame:
         trend_strength = (df["close"] / df["ma_60"] - 1.0).replace([np.inf, -np.inf], np.nan)
         volume_confirm = (df["volume_ratio_20"] - 1.0).replace([np.inf, -np.inf], np.nan)
         raw_score = (
@@ -50,6 +49,36 @@ class Strategy(BaseStrategy):
             - 0.35 * df["vol_20"].clip(lower=0.00, upper=0.12)
         )
         df["cross_section_score"] = raw_score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
+        return df
+
+    def build_panel_features(self, panel: pd.DataFrame) -> pd.DataFrame:
+        panel = panel.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
+        for col in ("close", "volume"):
+            panel[col] = pd.to_numeric(panel[col], errors="raise")
+
+        g = panel.groupby("stock_code", sort=False)
+        panel["ret_1"] = g["close"].pct_change(1)
+        panel["mom_20"] = g["close"].pct_change(20)
+        panel["mom_60"] = g["close"].pct_change(60)
+        panel["ma_20"] = g["close"].transform(lambda s: s.rolling(20, min_periods=20).mean())
+        panel["ma_60"] = g["close"].transform(lambda s: s.rolling(60, min_periods=60).mean())
+        panel["vol_20"] = g["ret_1"].transform(lambda s: s.rolling(20, min_periods=20).std())
+        panel["volume_ma_20"] = g["volume"].transform(lambda s: s.rolling(20, min_periods=20).mean())
+        panel["volume_ratio_20"] = (panel["volume"] / panel["volume_ma_20"]).replace([np.inf, -np.inf], np.nan)
+        return self._attach_cross_section_score(panel)
+
+    def build_market_features(self, df: pd.DataFrame) -> pd.DataFrame:
+        required_feature_cols = {
+            "cross_section_score",
+            "mom_20",
+            "mom_60",
+            "ma_20",
+            "ma_60",
+            "volume_ratio_20",
+        }
+        if not required_feature_cols.issubset(df.columns):
+            df = self._attach_time_series_features(df)
+            df = self._attach_cross_section_score(df)
         return df.loc[
             :,
             [

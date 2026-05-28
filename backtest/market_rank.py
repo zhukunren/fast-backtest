@@ -243,6 +243,32 @@ def _resolve_market_rank_n_jobs(cfg, stock_count: int, *, price_cache: object | 
     return 1
 
 
+def _resolve_market_rank_columns(spec: object) -> tuple[str, tuple[str, ...], str, str, str, bool]:
+    feature_col = str(getattr(spec, "market_rank_feature_col", "score") or "score").strip()
+    raw_passthrough_cols = getattr(spec, "market_rank_passthrough_cols", ()) or ()
+    if isinstance(raw_passthrough_cols, str):
+        passthrough_cols = tuple(item.strip() for item in raw_passthrough_cols.split(",") if item.strip())
+    else:
+        passthrough_cols = tuple(str(item).strip() for item in raw_passthrough_cols if str(item).strip())
+    rank_col = str(getattr(spec, "market_rank_output_col", "market_rank") or "market_rank").strip()
+    pct_col = str(getattr(spec, "market_rank_pct_col", "market_pct_rank") or "market_pct_rank").strip()
+    count_col = str(getattr(spec, "market_rank_count_col", "market_rank_count") or "market_rank_count").strip()
+    ascending = bool(getattr(spec, "market_rank_ascending", False))
+    return feature_col, passthrough_cols, rank_col, pct_col, count_col, ascending
+
+
+def _normalize_stock_code_list(stock_code_list: list[str] | tuple[str, ...]) -> list[str]:
+    out: list[str] = []
+    seen_codes: set[str] = set()
+    for raw_code in stock_code_list:
+        stock_code = _normalize_stock_code(raw_code)
+        if not stock_code or stock_code in seen_codes:
+            continue
+        seen_codes.add(stock_code)
+        out.append(stock_code)
+    return out
+
+
 def _iter_market_feature_results(
     stock_codes: list[str],
     *,
@@ -295,6 +321,107 @@ def _iter_market_feature_results(
     return [(stock_code, *results_by_code[stock_code]) for stock_code in stock_codes]
 
 
+def build_market_rank_store_from_feature_panel(
+    *,
+    feature_panel: pd.DataFrame,
+    stock_code_list: list[str] | tuple[str, ...],
+    spec: object,
+) -> MarketRankStore | None:
+    if not market_rank_enabled(spec):
+        return None
+    if feature_panel is None or feature_panel.empty:
+        return None
+
+    feature_col, passthrough_cols, rank_col, pct_col, count_col, ascending = _resolve_market_rank_columns(spec)
+    required_cols = [COL_TRADE_DATE, COL_STOCK_CODE, feature_col]
+    required_cols.extend(col for col in passthrough_cols if col not in required_cols)
+    missing = [col for col in required_cols if col not in feature_panel.columns]
+    if missing:
+        return None
+
+    start = time.perf_counter()
+    normalized_stock_codes = _normalize_stock_code_list(stock_code_list)
+    allowed_codes = set(normalized_stock_codes)
+    work = feature_panel.loc[:, required_cols].copy()
+    work = parse_trade_date(work)
+    work[COL_STOCK_CODE] = work[COL_STOCK_CODE].astype(str).str.strip().str.upper()
+    if allowed_codes:
+        work = work.loc[work[COL_STOCK_CODE].isin(allowed_codes)].copy()
+    work[feature_col] = pd.to_numeric(work[feature_col], errors="coerce")
+    work = work.loc[work[feature_col].notna()].copy()
+    if work.empty:
+        return None
+    work = work.sort_values([COL_TRADE_DATE, COL_STOCK_CODE], kind="mergesort").reset_index(drop=True)
+    dup_mask = work.duplicated(subset=[COL_TRADE_DATE, COL_STOCK_CODE], keep=False)
+    if dup_mask.any():
+        sample = work.loc[dup_mask, [COL_TRADE_DATE, COL_STOCK_CODE]].head(5).to_dict(orient="records")
+        raise DataValidationError(f"market rank panel 存在重复 trade_date+stock_code: {sample}")
+
+    normalize_sec = time.perf_counter() - start
+    rank_start = time.perf_counter()
+    rank_panel = _compute_market_ranks(
+        work,
+        feature_col=feature_col,
+        ascending=ascending,
+        rank_col=rank_col,
+        pct_col=pct_col,
+        count_col=count_col,
+        passthrough_cols=passthrough_cols,
+    )
+    rank_sec = time.perf_counter() - rank_start
+    split_start = time.perf_counter()
+    by_stock = _split_rank_panel_by_stock(
+        rank_panel,
+        feature_col=feature_col,
+        rank_col=rank_col,
+        pct_col=pct_col,
+        count_col=count_col,
+        passthrough_cols=passthrough_cols,
+    )
+    split_sec = time.perf_counter() - split_start
+    elapsed = time.perf_counter() - start
+    diagnostics = {
+        "source": "feature_panel",
+        "elapsed_sec": _round_sec(elapsed),
+        "read_sec": 0.0,
+        "normalize_price_sec": 0.0,
+        "build_feature_sec": 0.0,
+        "normalize_feature_sec": _round_sec(normalize_sec),
+        "stock_loop_sec": 0.0,
+        "concat_sec": 0.0,
+        "rank_sec": _round_sec(rank_sec),
+        "split_sec": _round_sec(split_sec),
+        "price_rows": int(len(feature_panel)),
+        "feature_rows_before_rank": int(len(work)),
+        "rank_rows": int(len(rank_panel)),
+        "stock_count": int(len(by_stock)),
+        "date_count": int(rank_panel[COL_TRADE_DATE].nunique()),
+        "skipped_count": 0,
+        "n_jobs": 1,
+        "passthrough_col_count": int(len(passthrough_cols)),
+    }
+    log_info(
+        "market_rank_precompute "
+        f"source=feature_panel rows={len(rank_panel)} stocks={len(by_stock)} "
+        f"dates={rank_panel[COL_TRADE_DATE].nunique()} "
+        f"feature_col={feature_col} rank_col={rank_col} "
+        f"elapsed_sec={elapsed:.3f} read_sec=0.000 build_feature_sec=0.000 "
+        f"rank_sec={diagnostics['rank_sec']:.3f} split_sec={diagnostics['split_sec']:.3f}"
+    )
+    return MarketRankStore(
+        frames_by_stock=by_stock,
+        feature_col=feature_col,
+        passthrough_cols=passthrough_cols,
+        rank_col=rank_col,
+        pct_col=pct_col,
+        count_col=count_col,
+        row_count=int(len(rank_panel)),
+        stock_count=int(len(by_stock)),
+        date_count=int(rank_panel[COL_TRADE_DATE].nunique()),
+        diagnostics=diagnostics,
+    )
+
+
 def build_market_rank_store(
     *,
     stock_code_list: list[str] | tuple[str, ...],
@@ -312,16 +439,7 @@ def build_market_rank_store(
     if not callable(build_market_features):
         raise StrategyError("use_market_rank=True 时，策略必须提供 build_market_features(df)。")
 
-    feature_col = str(getattr(spec, "market_rank_feature_col", "score") or "score").strip()
-    raw_passthrough_cols = getattr(spec, "market_rank_passthrough_cols", ()) or ()
-    if isinstance(raw_passthrough_cols, str):
-        passthrough_cols = tuple(item.strip() for item in raw_passthrough_cols.split(",") if item.strip())
-    else:
-        passthrough_cols = tuple(str(item).strip() for item in raw_passthrough_cols if str(item).strip())
-    rank_col = str(getattr(spec, "market_rank_output_col", "market_rank") or "market_rank").strip()
-    pct_col = str(getattr(spec, "market_rank_pct_col", "market_pct_rank") or "market_pct_rank").strip()
-    count_col = str(getattr(spec, "market_rank_count_col", "market_rank_count") or "market_rank_count").strip()
-    ascending = bool(getattr(spec, "market_rank_ascending", False))
+    feature_col, passthrough_cols, rank_col, pct_col, count_col, ascending = _resolve_market_rank_columns(spec)
 
     start = time.perf_counter()
     frames: list[pd.DataFrame] = []
@@ -335,16 +453,7 @@ def build_market_rank_store(
     }
     price_rows = 0
     feature_rows_before_rank = 0
-    normalized_stock_codes: list[str] = []
-    seen_codes: set[str] = set()
-    for raw_code in stock_code_list:
-        stock_code = _normalize_stock_code(raw_code)
-        if not stock_code:
-            continue
-        if stock_code in seen_codes:
-            continue
-        seen_codes.add(stock_code)
-        normalized_stock_codes.append(stock_code)
+    normalized_stock_codes = _normalize_stock_code_list(stock_code_list)
 
     n_jobs = _resolve_market_rank_n_jobs(cfg, len(normalized_stock_codes), price_cache=price_cache)
     feature_results = _iter_market_feature_results(
@@ -457,15 +566,96 @@ def attach_market_rank_columns(
         return df
 
     out = parse_trade_date(df.copy())
+    keep_existing_feature_col = (
+        str((rank_store.diagnostics or {}).get("source") or "") == "feature_panel"
+        and rank_store.feature_col in out.columns
+    )
+    replace_cols = [rank_store.rank_col, rank_store.pct_col, rank_store.count_col]
+    if not keep_existing_feature_col:
+        replace_cols.insert(0, rank_store.feature_col)
     drop_cols = [
         col
-        for col in (rank_store.feature_col, rank_store.rank_col, rank_store.pct_col, rank_store.count_col)
+        for col in replace_cols
         if col in out.columns
     ]
     if drop_cols:
         out = out.drop(columns=drop_cols)
+
+    merge_cols = [COL_TRADE_DATE]
+    passthrough_cols = tuple(getattr(rank_store, "passthrough_cols", ()) or ())
+    for col in (
+        *(() if keep_existing_feature_col else (rank_store.feature_col,)),
+        *[item for item in passthrough_cols if item not in out.columns],
+        rank_store.rank_col,
+        rank_store.pct_col,
+        rank_store.count_col,
+    ):
+        if col != COL_TRADE_DATE and col in rank_df.columns and col not in merge_cols:
+            merge_cols.append(col)
+
     out["__market_rank_row_order__"] = range(len(out))
-    merged = out.merge(rank_df, on=COL_TRADE_DATE, how="left", sort=False)
+    merged = out.merge(rank_df.loc[:, merge_cols], on=COL_TRADE_DATE, how="left", sort=False)
+    merged = merged.sort_values("__market_rank_row_order__", kind="mergesort").reset_index(drop=True)
+    return merged.drop(columns=["__market_rank_row_order__"])
+
+
+def _market_rank_store_to_panel(rank_store: MarketRankStore) -> pd.DataFrame:
+    frames: list[pd.DataFrame] = []
+    for stock_code in sorted(rank_store.frames_by_stock, key=str.casefold):
+        rank_df = rank_store.frames_by_stock.get(stock_code)
+        if rank_df is None or rank_df.empty:
+            continue
+        part = rank_df.copy()
+        part[COL_STOCK_CODE] = _normalize_stock_code(stock_code)
+        frames.append(part)
+    if not frames:
+        return pd.DataFrame(columns=[COL_TRADE_DATE, COL_STOCK_CODE])
+    out = pd.concat(frames, ignore_index=True)
+    out = parse_trade_date(out)
+    out[COL_STOCK_CODE] = out[COL_STOCK_CODE].astype(str).str.strip().str.upper()
+    return out
+
+
+def attach_market_rank_columns_to_panel(
+    panel: pd.DataFrame,
+    *,
+    rank_store: MarketRankStore | None,
+) -> pd.DataFrame:
+    if rank_store is None or panel is None or panel.empty:
+        return panel
+    rank_panel = _market_rank_store_to_panel(rank_store)
+    if rank_panel.empty:
+        return panel
+
+    out = parse_trade_date(panel.copy())
+    if COL_STOCK_CODE not in out.columns:
+        raise DataValidationError("market rank panel attach 需要 stock_code 列")
+    out[COL_STOCK_CODE] = out[COL_STOCK_CODE].astype(str).str.strip().str.upper()
+    keep_existing_feature_col = (
+        str((rank_store.diagnostics or {}).get("source") or "") == "feature_panel"
+        and rank_store.feature_col in out.columns
+    )
+    replace_cols = [rank_store.rank_col, rank_store.pct_col, rank_store.count_col]
+    if not keep_existing_feature_col:
+        replace_cols.insert(0, rank_store.feature_col)
+    drop_cols = [col for col in replace_cols if col in out.columns]
+    if drop_cols:
+        out = out.drop(columns=drop_cols)
+
+    merge_cols = [COL_TRADE_DATE, COL_STOCK_CODE]
+    passthrough_cols = tuple(getattr(rank_store, "passthrough_cols", ()) or ())
+    for col in (
+        *(() if keep_existing_feature_col else (rank_store.feature_col,)),
+        *[item for item in passthrough_cols if item not in out.columns],
+        rank_store.rank_col,
+        rank_store.pct_col,
+        rank_store.count_col,
+    ):
+        if col not in {COL_TRADE_DATE, COL_STOCK_CODE} and col in rank_panel.columns and col not in merge_cols:
+            merge_cols.append(col)
+
+    out["__market_rank_row_order__"] = range(len(out))
+    merged = out.merge(rank_panel.loc[:, merge_cols], on=[COL_TRADE_DATE, COL_STOCK_CODE], how="left", sort=False)
     merged = merged.sort_values("__market_rank_row_order__", kind="mergesort").reset_index(drop=True)
     return merged.drop(columns=["__market_rank_row_order__"])
 
@@ -473,6 +663,8 @@ def attach_market_rank_columns(
 __all__ = [
     "MarketRankStore",
     "attach_market_rank_columns",
+    "attach_market_rank_columns_to_panel",
+    "build_market_rank_store_from_feature_panel",
     "build_market_rank_store",
     "market_rank_enabled",
 ]

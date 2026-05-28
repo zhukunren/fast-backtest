@@ -17,6 +17,7 @@ from config.sections import (
     build_factors,
     build_joblib,
     build_mysql,
+    build_panel,
     build_paths,
     build_performance,
     build_portfolio,
@@ -329,6 +330,30 @@ def test_build_performance_honors_env_override(monkeypatch) -> None:
 
     assert cfg.debug_stock_list is True
     assert cfg.net_value_jit is False
+
+
+def test_build_panel_normalizes_source_and_env_overrides(monkeypatch) -> None:
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "panel")
+    monkeypatch.setenv("PRICE_PANEL_TABLE", "stock_daily_all_test")
+    monkeypatch.setenv("PRICE_PANEL_BATCH_CODES", "500")
+    monkeypatch.setenv("PRICE_PANEL_READ_WORKERS", "4")
+    monkeypatch.setenv("PRICE_PANEL_INJECT_MARKET_RANK", "1")
+
+    cfg = build_panel(_parser({"panel": {"source": "off", "table": "stock_daily_all"}}))
+
+    assert cfg.source == "summary_table"
+    assert cfg.table == "stock_daily_all_test"
+    assert cfg.batch_codes == 500
+    assert cfg.read_workers == 4
+    assert cfg.inject_market_rank is True
+
+
+def test_price_panel_env_is_tracked_for_config_cache_invalidation() -> None:
+    assert "PRICE_PANEL_SOURCE" in TRACKED_CONFIG_ENV_KEYS
+    assert "PRICE_PANEL_TABLE" in TRACKED_CONFIG_ENV_KEYS
+    assert "PRICE_PANEL_BATCH_CODES" in TRACKED_CONFIG_ENV_KEYS
+    assert "PRICE_PANEL_READ_WORKERS" in TRACKED_CONFIG_ENV_KEYS
+    assert "PRICE_PANEL_INJECT_MARKET_RANK" in TRACKED_CONFIG_ENV_KEYS
 
 
 def test_build_diagnostics_honors_env_override_and_minimums(monkeypatch) -> None:

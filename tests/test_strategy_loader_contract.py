@@ -90,6 +90,85 @@ def test_load_strategy_accepts_helper_exported_strategy_class(tmp_path: Path) ->
     assert bool(timing_df["time_ok"].iloc[0]) is True
 
 
+def test_load_strategy_accepts_helper_exported_panel_feature_hook(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "panel_hook_strategy.py"
+    strategy_path.write_text(
+        "from __future__ import annotations\n\n"
+        "import pandas as pd\n\n"
+        "from strategies.factory import create_strategy_class\n\n"
+        "STRATEGY_META = {\n"
+        "    'sort_spec': ['-score'],\n"
+        "    'portfolio_num_j': 1,\n"
+        "    'portfolio_num_i': 1,\n"
+        "}\n\n"
+        "def build_panel_features(panel: pd.DataFrame) -> pd.DataFrame:\n"
+        "    return panel.assign(volume_rank_pct=0.2)\n\n"
+        "def trade_function(df: pd.DataFrame) -> pd.DataFrame:\n"
+        "    return df.assign(score=df['volume_rank_pct'])\n\n"
+        "Strategy = create_strategy_class(\n"
+        "    trade_function=trade_function,\n"
+        "    strategy_meta=STRATEGY_META,\n"
+        "    build_panel_features=build_panel_features,\n"
+        ")\n",
+        encoding="utf-8",
+    )
+
+    strategy = load_strategy(str(strategy_path))
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "stock_code": ["000001.SZ"],
+            "volume": [100.0],
+        }
+    )
+
+    enriched = strategy.build_panel_features(panel)
+    result = strategy.trade_function(enriched)
+
+    assert enriched["volume_rank_pct"].tolist() == [0.2]
+    assert result["score"].tolist() == [0.2]
+
+
+def test_load_strategy_accepts_helper_exported_panel_signal_hook(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "panel_signal_hook_strategy.py"
+    strategy_path.write_text(
+        "from __future__ import annotations\n\n"
+        "import pandas as pd\n\n"
+        "from strategies.factory import create_strategy_class\n\n"
+        "STRATEGY_META = {\n"
+        "    'sort_spec': ['-score'],\n"
+        "    'portfolio_num_j': 1,\n"
+        "    'portfolio_num_i': 1,\n"
+        "}\n\n"
+        "def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:\n"
+        "    out = panel.copy()\n"
+        "    out['score'] = 1.0\n"
+        "    out['direction'] = 'buy'\n"
+        "    return out\n\n"
+        "def trade_function(df: pd.DataFrame) -> pd.DataFrame:\n"
+        "    return df.assign(score=1.0)\n\n"
+        "Strategy = create_strategy_class(\n"
+        "    trade_function=trade_function,\n"
+        "    strategy_meta=STRATEGY_META,\n"
+        "    build_panel_signals=build_panel_signals,\n"
+        ")\n",
+        encoding="utf-8",
+    )
+
+    strategy = load_strategy(str(strategy_path))
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "stock_code": ["000001.SZ"],
+        }
+    )
+
+    signals = strategy.build_panel_signals(panel)
+
+    assert signals["direction"].tolist() == ["buy"]
+    assert signals["score"].tolist() == [1.0]
+
+
 def test_load_strategy_rejects_external_path_without_explicit_opt_in() -> None:
     with tempfile.TemporaryDirectory(prefix="external_strategy_") as tmp_dir:
         strategy_path = Path(tmp_dir) / "external_strategy.py"

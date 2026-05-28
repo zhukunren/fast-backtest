@@ -5,7 +5,12 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest.market_rank import attach_market_rank_columns, build_market_rank_store
+from backtest.market_rank import (
+    attach_market_rank_columns,
+    attach_market_rank_columns_to_panel,
+    build_market_rank_store,
+    build_market_rank_store_from_feature_panel,
+)
 from core.exceptions import StrategyError
 
 
@@ -169,6 +174,156 @@ def test_build_market_rank_store_injects_passthrough_feature_columns() -> None:
     assert store.diagnostics["passthrough_col_count"] == 1
     assert "momentum" in out.columns
     assert out["momentum"].tolist() == [0.0, 1.0]
+
+
+def test_build_market_rank_store_from_feature_panel_uses_existing_features() -> None:
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02", "2024-01-03", "2024-01-03"]),
+            "stock_code": ["AAA.SZ", "BBB.SZ", "AAA.SZ", "BBB.SZ"],
+            "score": [10.0, 30.0, 20.0, 15.0],
+            "momentum": [0.1, 0.3, 0.2, 0.15],
+        }
+    )
+    spec = SimpleNamespace(
+        use_market_rank=True,
+        market_rank_feature_col="score",
+        market_rank_passthrough_cols=("momentum",),
+        market_rank_ascending=False,
+        market_rank_output_col="market_rank",
+        market_rank_pct_col="market_pct_rank",
+        market_rank_count_col="market_rank_count",
+    )
+
+    store = build_market_rank_store_from_feature_panel(
+        feature_panel=panel,
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+        spec=spec,
+    )
+
+    assert store is not None
+    assert store.diagnostics["source"] == "feature_panel"
+    assert store.diagnostics["build_feature_sec"] == 0.0
+    assert store.get("AAA.SZ")["market_rank"].tolist() == [2, 1]
+    assert store.get("BBB.SZ")["market_rank"].tolist() == [1, 2]
+    assert store.get("AAA.SZ")["momentum"].tolist() == [0.1, 0.2]
+
+
+def test_attach_market_rank_columns_keeps_existing_passthrough_without_suffixes() -> None:
+    price_cache = {
+        "AAA.SZ": _price_frame("AAA.SZ", [10.0, 20.0]),
+        "BBB.SZ": _price_frame("BBB.SZ", [30.0, 15.0]),
+    }
+    spec = SimpleNamespace(
+        use_market_rank=True,
+        market_rank_feature_col="score",
+        market_rank_passthrough_cols=("momentum",),
+        market_rank_ascending=False,
+        market_rank_output_col="market_rank",
+        market_rank_pct_col="market_pct_rank",
+        market_rank_count_col="market_rank_count",
+    )
+
+    strategy = SimpleNamespace(
+        build_market_features=lambda df: pd.DataFrame(
+            {
+                "trade_date": df["trade_date"],
+                "stock_code": df["stock_code"],
+                "score": df["close"],
+                "momentum": df["close"].pct_change().fillna(0.0),
+            }
+        )
+    )
+
+    store = build_market_rank_store(
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+        start_time_read="20240102",
+        end_time_read="20240103",
+        strategy=strategy,
+        spec=spec,
+        cfg=None,
+        price_cache=price_cache,
+    )
+    df = price_cache["AAA.SZ"].copy()
+    df["momentum"] = [9.0, 10.0]
+
+    out = attach_market_rank_columns(df, stock_code="AAA.SZ", rank_store=store)
+
+    assert "momentum_x" not in out.columns
+    assert "momentum_y" not in out.columns
+    assert out["momentum"].tolist() == [9.0, 10.0]
+    assert out["score"].tolist() == [10.0, 20.0]
+    assert out["market_rank"].tolist() == [2, 1]
+
+
+def test_attach_market_rank_columns_keeps_existing_feature_for_feature_panel_store() -> None:
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02"]),
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+            "score": [10.0, 20.0],
+        }
+    )
+    spec = SimpleNamespace(
+        use_market_rank=True,
+        market_rank_feature_col="score",
+        market_rank_ascending=False,
+        market_rank_output_col="market_rank",
+        market_rank_pct_col="market_pct_rank",
+        market_rank_count_col="market_rank_count",
+    )
+    store = build_market_rank_store_from_feature_panel(
+        feature_panel=panel,
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+        spec=spec,
+    )
+    df = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02"]),
+            "stock_code": ["AAA.SZ"],
+            "close": [1.0],
+            "score": [999.0],
+        }
+    )
+
+    out = attach_market_rank_columns(df, stock_code="AAA.SZ", rank_store=store)
+
+    assert "score_x" not in out.columns
+    assert "score_y" not in out.columns
+    assert out["score"].tolist() == [999.0]
+    assert out["market_rank"].tolist() == [2]
+
+
+def test_attach_market_rank_columns_to_panel_injects_rank_once() -> None:
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02"]),
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+            "close": [10.0, 20.0],
+            "score": [10.0, 20.0],
+        }
+    )
+    spec = SimpleNamespace(
+        use_market_rank=True,
+        market_rank_feature_col="score",
+        market_rank_ascending=False,
+        market_rank_output_col="market_rank",
+        market_rank_pct_col="market_pct_rank",
+        market_rank_count_col="market_rank_count",
+    )
+    store = build_market_rank_store_from_feature_panel(
+        feature_panel=panel,
+        stock_code_list=["AAA.SZ", "BBB.SZ"],
+        spec=spec,
+    )
+
+    out = attach_market_rank_columns_to_panel(panel.assign(score=[999.0, 888.0]), rank_store=store)
+
+    assert "score_x" not in out.columns
+    assert "score_y" not in out.columns
+    assert out["score"].tolist() == [999.0, 888.0]
+    assert out["market_rank"].tolist() == [2, 1]
+    assert out["market_rank_count"].tolist() == [2, 2]
 
 
 def test_attach_market_rank_columns_preserves_existing_frame_order_and_columns() -> None:

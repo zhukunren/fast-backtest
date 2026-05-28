@@ -19,6 +19,7 @@ from .models import (
     FactorsConfig,
     JoblibConfig,
     MysqlConfig,
+    PanelConfig,
     PathConfig,
     PerformanceConfig,
     PortfolioConfig,

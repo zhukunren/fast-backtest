@@ -306,6 +306,29 @@ def test_adapt_batch_price_cache_wraps_mapping_with_slice_contract() -> None:
     assert isinstance(out.index, pd.RangeIndex)
 
 
+def test_mapping_price_cache_adapter_uses_full_window_fast_path() -> None:
+    frame = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+            "close": [1.0, 2.0, 3.0],
+        },
+        index=[9, 8, 7],
+    )
+    adapter = adapt_batch_price_cache(
+        {"AAA.SZ": frame},
+        start_date="20240101",
+        end_date="20240103",
+    )
+
+    full = adapter.slice_df("AAA.SZ", "20240101", "20240103")
+    partial = adapter.slice_df("AAA.SZ", "20240102", "20240103")
+
+    assert full is not frame
+    assert full["close"].tolist() == [1.0, 2.0, 3.0]
+    assert isinstance(full.index, pd.RangeIndex)
+    assert partial["close"].tolist() == [2.0, 3.0]
+
+
 def test_adapt_batch_price_cache_wraps_slice_cache_and_preserves_signature_codes() -> None:
     class _FakeSliceCache:
         def __len__(self):

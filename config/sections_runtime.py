@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 from .loader_utils import pick_bool, pick_env_aliases, pick_float, pick_int, pick_text, split_csv_items
-from .models import BacktestConfig, JoblibConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
+from .models import BacktestConfig, JoblibConfig, PanelConfig, PathConfig, PerformanceConfig, RunConfig, StrategyConfig
 from .parsing import parse_int, resolve_path
 
 
@@ -327,6 +327,78 @@ def build_performance(parser: configparser.ConfigParser) -> PerformanceConfig:
     )
 
 
+def _normalize_panel_source(raw: str) -> str:
+    value = str(raw or "").strip().lower()
+    aliases = {
+        "": "off",
+        "0": "off",
+        "false": "off",
+        "no": "off",
+        "off": "off",
+        "none": "off",
+        "1": "summary_table",
+        "true": "summary_table",
+        "yes": "summary_table",
+        "on": "summary_table",
+        "summary": "summary_table",
+        "summary_table": "summary_table",
+        "panel": "summary_table",
+        "auto": "auto",
+    }
+    return aliases.get(value, "off")
+
+
+def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
+    source = _normalize_panel_source(
+        _pick_section_text(
+            parser,
+            "panel",
+            "source",
+            env="PRICE_PANEL_SOURCE",
+            fallback="off",
+            lower=True,
+        )
+    )
+    table = _pick_section_text(
+        parser,
+        "panel",
+        "table",
+        env="PRICE_PANEL_TABLE",
+        fallback="stock_daily_all",
+        default="stock_daily_all",
+    )
+    batch_codes = _pick_section_int(
+        parser,
+        "panel",
+        "batch_codes",
+        env="PRICE_PANEL_BATCH_CODES",
+        fallback="0",
+        default=0,
+    )
+    read_workers = _pick_section_int(
+        parser,
+        "panel",
+        "read_workers",
+        env="PRICE_PANEL_READ_WORKERS",
+        fallback="1",
+        default=1,
+    )
+    return PanelConfig(
+        source=source,
+        table=table,
+        batch_codes=max(0, int(batch_codes)),
+        read_workers=max(1, int(read_workers)),
+        inject_market_rank=_pick_section_bool(
+            parser,
+            "panel",
+            "inject_market_rank",
+            env="PRICE_PANEL_INJECT_MARKET_RANK",
+            fallback="0",
+            default=False,
+        ),
+    )
+
+
 def build_strategy(parser: configparser.ConfigParser) -> StrategyConfig:
     return StrategyConfig(
         module=_pick_section_text(
@@ -343,6 +415,7 @@ def build_strategy(parser: configparser.ConfigParser) -> StrategyConfig:
 __all__ = [
     "build_backtest",
     "build_joblib",
+    "build_panel",
     "build_paths",
     "build_performance",
     "build_run",

@@ -43,6 +43,7 @@ from config import get_config
 from core.execution_policy import get_execution_policy
 from core.strategy_spec import get_strategy_risk_config, get_strategy_runtime_specs, get_strategy_spec
 from core.shared_price_cache import SharedPriceFrameCache
+from data.market_panel import PanelPreloadResult
 from tools.multi_strategy_backtest import (
     SummaryCsvWriter,
     StrategyResult,
@@ -278,6 +279,529 @@ def test_run_backtest_all_stocks_uses_ctx_cache_and_stock_list():
     sliced = seen_cache.slice_df("AAA.SZ", "20240102", "20240102")
     assert sliced is not None
     assert sliced["close"].tolist() == [1.0]
+
+
+def test_run_backtest_all_stocks_uses_panel_preload_when_enabled(monkeypatch):
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 1
+    panel_cache = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02"]),
+                "stock_code": ["AAA.SZ"],
+                "open": [1.0],
+                "high": [1.0],
+                "low": [1.0],
+                "close": [10.0],
+                "volume": [100.0],
+                "volume_rank_pct": [0.5],
+            }
+        ),
+        "BBB.SZ": pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02"]),
+                "stock_code": ["BBB.SZ"],
+                "open": [1.0],
+                "high": [1.0],
+                "low": [1.0],
+                "close": [20.0],
+                "volume": [200.0],
+                "volume_rank_pct": [1.0],
+            }
+        ),
+    }
+    strategy = SimpleNamespace(build_panel_features=lambda panel: panel.assign(panel_feature=1.0))
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ", "BBB.SZ"),
+        strategy=strategy,
+    )
+    seen: list[object] = []
+
+    def _fake_preload(stock_codes, **kwargs):
+        assert list(stock_codes) == ["AAA.SZ", "BBB.SZ"]
+        assert kwargs["strategy"] is strategy
+        return PanelPreloadResult(panel=pd.concat(panel_cache.values(), ignore_index=True), frames_by_stock=panel_cache)
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        seen.append(kwargs.get("price_cache"))
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
+        with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+            results = run_backtest_all_stocks(
+                "20240102",
+                "20240102",
+                trade_func=lambda df: df,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ", "BBB.SZ"]
+    assert seen[0] is seen[1]
+    sliced = seen[0].slice_df("AAA.SZ", "20240102", "20240102")
+    assert sliced["volume_rank_pct"].tolist() == [0.5]
+
+
+def test_run_backtest_all_stocks_filters_panel_missing_codes_before_parallel_plan(monkeypatch):
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 4
+    panel_cache = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02"]),
+                "stock_code": ["AAA.SZ"],
+                "open": [1.0],
+                "high": [1.0],
+                "low": [1.0],
+                "close": [10.0],
+                "volume": [100.0],
+            }
+        )
+    }
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ", "MISSING.SZ"),
+        strategy=SimpleNamespace(),
+    )
+    plan_inputs: list[list[str]] = []
+
+    def _fake_preload(stock_codes, **kwargs):
+        assert list(stock_codes) == ["AAA.SZ", "MISSING.SZ"]
+        return PanelPreloadResult(panel=panel_cache["AAA.SZ"], frames_by_stock=panel_cache)
+
+    def _fake_build_batch_plan(*, stock_code_list, n_jobs, batch_size, backend_mode, price_cache):
+        plan_inputs.append(list(stock_code_list))
+        return _build_batch_plan(
+            stock_code_list=stock_code_list,
+            n_jobs=1,
+            batch_size=batch_size,
+            backend_mode="serial",
+            price_cache=price_cache,
+        )
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
+        with patch("backtest.engine_batch._build_batch_plan", side_effect=_fake_build_batch_plan):
+            with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+                results = run_backtest_all_stocks(
+                    "20240102",
+                    "20240102",
+                    trade_func=lambda df: df,
+                    execution_policy=ctx.execution_policy,
+                    compute_metrics_override=False,
+                    ctx=ctx,
+                )
+
+    assert plan_inputs[0] == ["AAA.SZ", "MISSING.SZ"]
+    assert plan_inputs[-1] == ["AAA.SZ"]
+    assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ"]
+
+
+def test_run_backtest_all_stocks_panel_preload_uses_shared_cache_when_parallel(monkeypatch):
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 4
+    panel_cache = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+                "stock_code": ["AAA.SZ", "AAA.SZ"],
+                "open": [1.0, 1.1],
+                "high": [1.2, 1.3],
+                "low": [0.9, 1.0],
+                "close": [10.0, 11.0],
+                "volume": [100.0, 120.0],
+                "factor": [0.5, 0.6],
+            }
+        )
+    }
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ",),
+        strategy=SimpleNamespace(),
+    )
+    seen_plan_caches: list[object] = []
+    seen_worker_cache: list[object] = []
+
+    def _fake_preload(stock_codes, **kwargs):
+        return PanelPreloadResult(panel=panel_cache["AAA.SZ"], frames_by_stock=panel_cache)
+
+    def _fake_build_batch_plan(*, stock_code_list, n_jobs, batch_size, backend_mode, price_cache):
+        seen_plan_caches.append(price_cache)
+        return _build_batch_plan(
+            stock_code_list=stock_code_list,
+            n_jobs=1,
+            batch_size=batch_size,
+            backend_mode="serial",
+            price_cache=price_cache,
+        )
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        cache = kwargs.get("price_cache")
+        seen_worker_cache.append(cache)
+        frame = cache.slice_df(stock_code, "20240102", "20240103")
+        assert frame["factor"].tolist() == [0.5, 0.6]
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    monkeypatch.delenv("PRICE_PANEL_SHARED_CACHE", raising=False)
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
+        with patch("backtest.engine_batch._build_batch_plan", side_effect=_fake_build_batch_plan):
+            with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+                results = run_backtest_all_stocks(
+                    "20240102",
+                    "20240103",
+                    trade_func=lambda df: df,
+                    execution_policy=ctx.execution_policy,
+                    compute_metrics_override=False,
+                    ctx=ctx,
+                )
+
+    assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ"]
+    assert getattr(seen_plan_caches[-1], "worker_shared_proxy_enabled", False) is True
+    assert getattr(seen_plan_caches[-1], "requires_thread_backend", True) is False
+    assert seen_worker_cache and seen_worker_cache[0] is seen_plan_caches[-1]
+
+
+def test_run_backtest_all_stocks_panel_preload_passes_price_columns(monkeypatch):
+    cfg = _make_cfg()
+    spec = _make_spec()
+    spec.price_columns = ("amount", "turnover_rate")
+    panel_cache = {
+        "AAA.SZ": pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02"]),
+                "stock_code": ["AAA.SZ"],
+                "open": [1.0],
+                "high": [1.0],
+                "low": [1.0],
+                "close": [10.0],
+                "volume": [100.0],
+                "amount": [1000.0],
+                "turnover_rate": [1.5],
+            }
+        )
+    }
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=spec,
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ",),
+        strategy=SimpleNamespace(),
+    )
+    seen_columns: list[tuple[str, ...]] = []
+
+    def _fake_preload(stock_codes, **kwargs):
+        seen_columns.append(tuple(kwargs.get("columns") or ()))
+        return PanelPreloadResult(panel=panel_cache["AAA.SZ"], frames_by_stock=panel_cache)
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        frame = kwargs["price_cache"].slice_df(stock_code, "20240102", "20240102")
+        assert frame["amount"].tolist() == [1000.0]
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
+        with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+            run_backtest_all_stocks(
+                "20240102",
+                "20240102",
+                trade_func=lambda df: df,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert seen_columns == [("amount", "turnover_rate")]
+
+
+def test_run_backtest_all_stocks_panel_signals_skips_per_stock_trade_function(monkeypatch):
+    cfg = _make_cfg()
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-02", "2024-01-03"]),
+            "stock_code": ["AAA.SZ", "AAA.SZ", "BBB.SZ", "BBB.SZ"],
+            "open": [1.0, 1.1, 2.0, 2.1],
+            "high": [1.2, 1.3, 2.2, 2.3],
+            "low": [0.9, 1.0, 1.9, 2.0],
+            "close": [10.0, 11.0, 20.0, 21.0],
+            "volume": [100.0, 120.0, 200.0, 220.0],
+            "score": [1.0, 2.0, 3.0, 4.0],
+        }
+    )
+    frames = {code: group.reset_index(drop=True) for code, group in panel.groupby("stock_code", sort=False)}
+
+    def _build_panel_signals(raw: pd.DataFrame) -> pd.DataFrame:
+        out = raw.copy()
+        out["direction"] = ""
+        out.loc[(out["stock_code"] == "BBB.SZ") & (out["trade_date"] == pd.Timestamp("2024-01-02")), "direction"] = "buy"
+        out.loc[(out["stock_code"] == "BBB.SZ") & (out["trade_date"] == pd.Timestamp("2024-01-03")), "direction"] = "sell"
+        return out
+
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ", "BBB.SZ"),
+        strategy=SimpleNamespace(build_panel_signals=_build_panel_signals),
+    )
+
+    def _fake_preload(stock_codes, **kwargs):
+        return PanelPreloadResult(panel=panel, frames_by_stock=frames)
+
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
+        with patch(
+            "backtest.engine_batch_worker.backtest_one_stock",
+            side_effect=AssertionError("panel signal fast path should skip per-stock backtest"),
+        ):
+            result = run_backtest_all_stocks(
+                "20240102",
+                "20240103",
+                trade_func=lambda df: df,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert [row["stock_code"] for row in result.summaries] == ["BBB.SZ"]
+    assert sorted(result.signal_frames or {}) == ["BBB.SZ"]
+    assert result.signal_frames["BBB.SZ"]["direction"].tolist() == ["buy"]
+    assert result.price_frames["BBB.SZ"]["direction"].tolist() == ["buy", "sell"]
+    assert result.signal_frames["BBB.SZ"]["score"].tolist() == [3.0]
+
+
+def test_run_backtest_all_stocks_panel_preload_features_reach_trade_function(monkeypatch):
+    cfg = _make_cfg()
+    raw_panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02"]),
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+            "open": [1.0, 1.0],
+            "high": [1.0, 1.0],
+            "low": [1.0, 1.0],
+            "close": [10.0, 20.0],
+            "volume": [100.0, 300.0],
+        }
+    )
+
+    def _build_panel_features(panel):
+        out = panel.copy()
+        out["volume_rank_pct"] = out.groupby("trade_date")["volume"].rank(
+            ascending=False,
+            pct=True,
+            method="min",
+        )
+        return out
+
+    strategy = SimpleNamespace(build_panel_features=_build_panel_features)
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ", "BBB.SZ"),
+        strategy=strategy,
+    )
+    seen: dict[str, list[float]] = {}
+
+    def _fake_preload(stock_codes, **kwargs):
+        from data.market_panel import _build_panel_features_if_available, split_panel_by_stock
+
+        enriched = _build_panel_features_if_available(raw_panel, strategy=kwargs["strategy"])
+        return PanelPreloadResult(panel=enriched, frames_by_stock=split_panel_by_stock(enriched))
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        frame = kwargs["price_cache"].slice_df(stock_code, "20240102", "20240102")
+        seen[stock_code] = frame["volume_rank_pct"].tolist()
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
+        with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+            run_backtest_all_stocks(
+                "20240102",
+                "20240102",
+                trade_func=lambda df: df,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert seen == {"AAA.SZ": [1.0], "BBB.SZ": [0.5]}
+
+
+def test_run_backtest_all_stocks_market_rank_uses_panel_feature_source(monkeypatch):
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 1
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02"]),
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+            "open": [1.0, 1.0],
+            "high": [1.0, 1.0],
+            "low": [1.0, 1.0],
+            "close": [10.0, 20.0],
+            "volume": [100.0, 200.0],
+            "score": [10.0, 20.0],
+        }
+    )
+    frames = {
+        code: group.reset_index(drop=True)
+        for code, group in panel.groupby("stock_code", sort=False)
+    }
+
+    def _unexpected_build_market_features(df):
+        raise AssertionError("panel feature source should avoid per-stock build_market_features")
+
+    strategy = SimpleNamespace(build_market_features=_unexpected_build_market_features)
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_market_rank_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ", "BBB.SZ"),
+        strategy=strategy,
+    )
+    seen: dict[str, object] = {}
+
+    def _fake_preload(stock_codes, **kwargs):
+        assert list(stock_codes) == ["AAA.SZ", "BBB.SZ"]
+        return PanelPreloadResult(panel=panel, frames_by_stock=frames)
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        store = kwargs.get("market_rank_store")
+        seen[stock_code] = store.get(stock_code)["market_rank"].tolist()
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
+        with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+            run_backtest_all_stocks(
+                "20240102",
+                "20240102",
+                trade_func=lambda df: df,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert seen == {"AAA.SZ": [2], "BBB.SZ": [1]}
+
+
+def test_run_backtest_all_stocks_can_inject_panel_rank_when_enabled(monkeypatch):
+    cfg = _make_cfg()
+    cfg.joblib.n_jobs = 1
+    panel = pd.DataFrame(
+        {
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-02"]),
+            "stock_code": ["AAA.SZ", "BBB.SZ"],
+            "open": [1.0, 1.0],
+            "high": [1.0, 1.0],
+            "low": [1.0, 1.0],
+            "close": [10.0, 20.0],
+            "volume": [100.0, 200.0],
+            "score": [10.0, 20.0],
+        }
+    )
+    frames = {
+        code: group.reset_index(drop=True)
+        for code, group in panel.groupby("stock_code", sort=False)
+    }
+    strategy = SimpleNamespace(
+        build_market_features=lambda df: (_ for _ in ()).throw(
+            AssertionError("panel feature source should avoid per-stock build_market_features")
+        )
+    )
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_market_rank_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ", "BBB.SZ"),
+        strategy=strategy,
+    )
+    seen: dict[str, object] = {}
+
+    def _fake_preload(stock_codes, **kwargs):
+        return PanelPreloadResult(panel=panel, frames_by_stock=frames)
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        assert kwargs.get("market_rank_store") is None
+        frame = kwargs["price_cache"].slice_df(stock_code, "20240102", "20240102")
+        seen[stock_code] = frame["market_rank"].tolist()
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "summary_table")
+    monkeypatch.setenv("PRICE_PANEL_INJECT_MARKET_RANK", "1")
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=_fake_preload):
+        with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+            run_backtest_all_stocks(
+                "20240102",
+                "20240102",
+                trade_func=lambda df: df,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert seen == {"AAA.SZ": [2], "BBB.SZ": [1]}
+
+
+def test_run_backtest_all_stocks_panel_auto_falls_back_on_failure(monkeypatch):
+    cfg = _make_cfg()
+    ctx = create_backtest_context(
+        cfg=cfg,
+        spec=_make_spec(),
+        execution_policy=_make_policy(),
+        risk_cfg=None,
+        price_cache=None,
+        stock_code_list=("AAA.SZ",),
+    )
+    seen: list[object] = []
+
+    def _fake_backtest_one_stock(stock_code, *args, **kwargs):
+        seen.append(kwargs.get("price_cache"))
+        return {"stock_code": stock_code, "_t_read_sec": 0.0}
+
+    monkeypatch.setenv("PRICE_PANEL_SOURCE", "auto")
+    with patch("backtest.engine_batch.preload_panel_ohlcv_result", side_effect=RuntimeError("panel unavailable")):
+        with patch("backtest.engine_batch_worker.backtest_one_stock", side_effect=_fake_backtest_one_stock):
+            results = run_backtest_all_stocks(
+                "20240102",
+                "20240102",
+                trade_func=lambda df: df,
+                execution_policy=ctx.execution_policy,
+                compute_metrics_override=False,
+                ctx=ctx,
+            )
+
+    assert [row["stock_code"] for row in results.summaries] == ["AAA.SZ"]
+    assert seen == [None]
 
 
 def test_run_backtest_all_stocks_precomputes_market_rank_and_passes_store():
