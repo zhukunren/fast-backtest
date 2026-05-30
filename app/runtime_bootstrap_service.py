@@ -186,7 +186,10 @@ class RuntimeBootstrapService:
 
     def load_strategy_or_fail(self, ctx: RuntimeContext):
         try:
-            strategy = load_strategy(ctx.cfg.strategy.module)
+            strategy = load_strategy(
+                ctx.cfg.strategy.module,
+                engine=str(getattr(ctx.cfg.run, "engine", "v1") or "v1"),
+            )
             self.print_info(ctx, f"[STRATEGY] 已加载策略: {strategy}")
             return strategy
         except Exception as exc:

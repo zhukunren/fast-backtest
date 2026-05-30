@@ -14,14 +14,15 @@
 6. `ENGINE_V2_GRID_REBALANCE_RULE_IMPLEMENTATION_2026-05-21.md` - **网格再平衡规则实现**：把 `grid_rebalance` 提升为 production 可编译 portfolio family，支持基础建仓、阈值加仓、阈值减仓、`max_add_count` 计数透传和固定槽位部分减仓容量保护。
 7. `validation/pydantic.md` - **规则 DSL 校验协议**：记录 `RuleProfileSpec` schema / semantic / production compiler 三层校验，以及 AI rule DSL 已进入 schema 但 planned family 不可进入 production runtime 的边界。
 8. `ENGINE_V2_RULE_PROFILE_PRODUCTIZATION_IMPLEMENTATION_2026-05-18.md` - **规则生成产品化实现**：规则领域层、模板、校验、catalog、explain、编译器与单入口 runtime 接线已落地；已扩展 portfolio section，并完成 long-only `topn_equal_weight`、`sequential_entry`、`grid_rebalance` 模板到 `PortfolioPolicy` 的编译闭环，production request builder 的 long-only portfolio policy 已从 compiled bundle 获取；AI draft / explain / diff 已覆盖 portfolio 规则；后续目标已登记 interleaved runtime，用于承接依赖真实 ledger state 的组合规则。
-9. `ENGINE_V2_PANEL_PRICE_FASTPATH_IMPLEMENTATION_2026-05-30.md` - **当前 V2 性能主线**：让 root native runner 复用 V1 panel / Parquet 行情读取层，减少逐股 MySQL 读取耗时，同时保持 V2 engine 语义不变。
-10. `ENGINE_V2_MAIN_PROJECT_CONSUMER_CUTOVER_PLAN_2026-05-18.md` - **当前主项目 consumer cutover 主线**：根项目默认引擎仍为 `run.engine=v2`，V1 通过 `RUN_ENGINE=v1` / `[run] engine=v1` 显式 rollback；当前 live V2 入口已从历史 root V2 request mapper 解耦，`app/session_engine_selector.py` 直接调度 `app/engine_v2_session_runner.py`，由该 runner 独立解析 universe、加载/规范化 price frames、构造原生 `EngineRequest` 并返回 `EngineV2SessionResult` + 原生 `RunResult`；V1 仍返回 `PortfolioRunResult`。历史 mapper、parity 和性能记录继续作为审计资料保留，不再代表当前主执行边界。
-11. `ENGINE_V2_INCUBATION_PROGRESS_2026-05-05.md` - **V2孵化进度报告**：当前阶段（rollout_gate_ready）、Gate状态、时间线、下一步行动。
-12. `ENGINE_V2_ARCHITECTURE_OVERVIEW_2026-05-05.md` - **V2架构总览**：Policy-based DDD架构说明、分层设计、与V1对比、为何不采用插件化。
-13. `ENGINE_V2_TECH_DEBT_ANALYSIS_2026-05-05.md` - **技术债与结构债分析**：已完成清理、剩余债务、优先级矩阵、建议路线图。
-14. `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 V2 gate、允许 / 禁止 surface、技术债判断。
-15. `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则，包含优先采用干净方案、避免以最小修改累积技术债和结构债。
-16. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
+9. `ENGINE_V2_NATIVE_PANEL_STRATEGY_IMPLEMENTATION_2026-05-31.md` - **当前 V2 原生策略主线**：把 legacy strategy adapter 降级为 fallback，新增 LLM 模板友好的 panel signals -> intents 原生路径，并继续让交易规则通过 RuleProfileSpec 编译。
+10. `ENGINE_V2_PANEL_PRICE_FASTPATH_IMPLEMENTATION_2026-05-30.md` - **已完成 V2 行情性能主线**：让 root native runner 复用 V1 panel / Parquet 行情读取层，减少逐股 MySQL 读取耗时，同时保持 V2 engine 语义不变。
+11. `ENGINE_V2_MAIN_PROJECT_CONSUMER_CUTOVER_PLAN_2026-05-18.md` - **当前主项目 consumer cutover 主线**：根项目默认引擎仍为 `run.engine=v2`，V1 通过 `RUN_ENGINE=v1` / `[run] engine=v1` 显式 rollback；当前 live V2 入口已从历史 root V2 request mapper 解耦，`app/session_engine_selector.py` 直接调度 `app/engine_v2_session_runner.py`，由该 runner 独立解析 universe、加载/规范化 price frames、构造原生 `EngineRequest` 并返回 `EngineV2SessionResult` + 原生 `RunResult`；V1 仍返回 `PortfolioRunResult`。历史 mapper、parity 和性能记录继续作为审计资料保留，不再代表当前主执行边界。
+12. `ENGINE_V2_INCUBATION_PROGRESS_2026-05-05.md` - **V2孵化进度报告**：当前阶段（rollout_gate_ready）、Gate状态、时间线、下一步行动。
+13. `ENGINE_V2_ARCHITECTURE_OVERVIEW_2026-05-05.md` - **V2架构总览**：Policy-based DDD架构说明、分层设计、与V1对比、为何不采用插件化。
+14. `ENGINE_V2_TECH_DEBT_ANALYSIS_2026-05-05.md` - **技术债与结构债分析**：已完成清理、剩余债务、优先级矩阵、建议路线图。
+15. `ENGINE_V2_CURRENT_STATUS_2026-04-25.md` - 当前 V2 gate、允许 / 禁止 surface、技术债判断。
+16. `ENGINE_V2_CHANGE_WORKFLOW_RULE_2026-04-07.md` - V2 后续主线必须遵守的推进规则，包含优先采用干净方案、避免以最小修改累积技术债和结构债。
+17. `ARCHIVE_INDEX.md` - 历史计划 / 审计文档索引。
 
 ## 近期已完成主线
 

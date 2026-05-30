@@ -63,6 +63,25 @@ def test_run_backtest_session_v2_returns_native_engine_v2_result(tmp_path: Path)
     assert "v2_native_run_engine_sec" in outcome.result.stage_timings_or_empty()
 
 
+def test_run_backtest_session_v2_loads_native_module_strategy_without_base_strategy(tmp_path: Path) -> None:
+    with offline_runtime_env(tmp_path, engine="v2", v2_runner_mode="interleaved"):
+        cfg = load_offline_runtime_cfg(tmp_path, engine="v2", v2_runner_mode="interleaved")
+        cfg = replace(
+            cfg,
+            strategy=replace(cfg.strategy, module="strategies.templates.v2_panel_strategy_template"),
+        )
+
+        outcome = run_backtest_session(
+            cfg,
+            raw_print=lambda *args, **kwargs: None,
+            print_summary=False,
+        )
+
+    assert isinstance(outcome.result, EngineV2SessionResult)
+    assert outcome.strategy.__class__.__name__ == "NativeV2ModuleStrategy"
+    assert outcome.result.run_result.request.strategy.__class__.__name__ == "PanelSignalAdapter"
+
+
 def test_resolve_engine_v2_universe_prefers_local_price_files(tmp_path: Path) -> None:
     with offline_runtime_env(tmp_path, engine="v2"):
         cfg = load_offline_runtime_cfg(tmp_path, engine="v2")
@@ -306,6 +325,60 @@ def test_run_engine_v2_session_accepts_native_v2_strategy(tmp_path: Path) -> Non
     assert result.run_result.request.strategy.__class__.__name__ == "NativeV2Strategy"
     assert result.run_result.request.run_spec.universe == (OFFLINE_SMOKE_STOCK_CODE,)
     assert result.run_result.request.portfolio_policy.sizing_policy.denominator == 1
+
+
+def test_run_engine_v2_session_prefers_native_panel_signals_before_legacy_adapter(tmp_path: Path) -> None:
+    class NativePanelStrategy:
+        called = False
+
+        def build_v2_signals(self, panel: pd.DataFrame) -> pd.DataFrame:
+            self.called = True
+            assert sorted(panel["stock_code"].unique(), key=str.casefold) == [OFFLINE_SMOKE_STOCK_CODE]
+            signals = panel.loc[:, ["trade_date", "stock_code"]].copy()
+            signals["side"] = "long"
+            signals["score"] = 1.0
+            return signals
+
+        def trade_function(self, df: pd.DataFrame) -> pd.DataFrame:
+            raise AssertionError("native panel strategy should not use legacy trade_function")
+
+    strategy = NativePanelStrategy()
+    with offline_runtime_env(tmp_path, engine="v2", v2_runner_mode="interleaved"):
+        cfg = load_offline_runtime_cfg(tmp_path, engine="v2", v2_runner_mode="interleaved")
+        ctx = RuntimeContext(
+            cfg=cfg,
+            start_ts=time.time(),
+            run_id="native_panel_v2_strategy",
+            runtime_cache=create_runtime_cache(),
+            output_root=tmp_path,
+            run_meta_dir=tmp_path,
+            tag_log_path=tmp_path / "tags.log",
+            logger=logging.getLogger("test_engine_v2_session_runner"),
+            raw_print=lambda *args, **kwargs: None,
+            warn_collector=WarningCollector(),
+        )
+
+        result = run_engine_v2_session(
+            ctx,
+            strategy,
+            spec=StrategySpec(
+                top_n=1,
+                sort_spec=(("score", False),),
+                price_columns=("open", "high", "low", "close", "volume"),
+                use_index_timing=False,
+                use_board_timing=False,
+                board_index_codes=(),
+                require_board_member=False,
+                portfolio_num_j=1,
+                portfolio_num_i=1,
+            ),
+            execution_policy=object(),
+            risk_cfg=object(),
+        )
+
+    assert strategy.called
+    assert result.run_result.request.strategy.__class__.__name__ == "PanelSignalAdapter"
+    assert result.run_result.intents[0].symbol == OFFLINE_SMOKE_STOCK_CODE
 
 
 def test_run_engine_v2_session_uses_topn_as_sizing_denominator(tmp_path: Path) -> None:

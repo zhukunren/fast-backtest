@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from strategies import load_strategy
+from strategies.strategy_loader import NativeV2ModuleStrategy
 from tests_support import temporary_env
 
 
@@ -44,6 +45,45 @@ def test_load_strategy_rejects_function_only_module(tmp_path: Path) -> None:
         "}\n\n"
         "def trade_function(df: pd.DataFrame) -> pd.DataFrame:\n"
         "    return df.assign(score=1.0)\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=r"class Strategy\(BaseStrategy\)"):
+        load_strategy(str(strategy_path))
+
+
+def test_load_strategy_accepts_v2_native_module_without_base_strategy(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "v2_native_panel_strategy.py"
+    strategy_path.write_text(
+        "from __future__ import annotations\n\n"
+        "import pandas as pd\n\n"
+        "STRATEGY_META = {\n"
+        "    'sort_spec': ['-score'],\n"
+        "    'price_columns': ['trade_date', 'stock_code', 'open', 'high', 'low', 'close', 'volume'],\n"
+        "    'portfolio_num_j': 1,\n"
+        "    'portfolio_num_i': 1,\n"
+        "}\n\n"
+        "def build_v2_signals(panel: pd.DataFrame) -> pd.DataFrame:\n"
+        "    return panel.loc[:, ['trade_date', 'stock_code']].assign(side='long', score=1.0)\n",
+        encoding="utf-8",
+    )
+
+    strategy = load_strategy(str(strategy_path), engine="v2")
+
+    assert isinstance(strategy, NativeV2ModuleStrategy)
+    assert strategy.STRATEGY_META["portfolio_num_j"] == 1
+    signals = strategy.build_v2_signals(
+        pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "stock_code": ["000001.SZ"]})
+    )
+    assert signals["side"].tolist() == ["long"]
+
+
+def test_load_strategy_keeps_v1_rejection_for_v2_native_module(tmp_path: Path) -> None:
+    strategy_path = tmp_path / "v2_native_panel_strategy.py"
+    strategy_path.write_text(
+        "STRATEGY_META = {'sort_spec': ['-score'], 'portfolio_num_j': 1, 'portfolio_num_i': 1}\n"
+        "def build_v2_signals(panel):\n"
+        "    return panel\n",
         encoding="utf-8",
     )
 

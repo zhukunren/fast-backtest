@@ -500,6 +500,48 @@ def build_panel_signals(panel: pd.DataFrame) -> pd.DataFrame:
     return out.loc[:, [col for col in keep_cols if col in out.columns]]
 
 
+def build_v2_signals(panel: pd.DataFrame) -> pd.DataFrame:
+    """
+    V2 原生事件流入口：一次性处理全市场 panel，仅返回买入事件。
+
+    V2 的退出、仓位与再平衡语义由独立 rule profile / portfolio policy
+    负责；这里不复用 V1 的 per-symbol 状态机。
+    """
+    signals = build_panel_signals(panel)
+    if signals.empty:
+        return pd.DataFrame(columns=["trade_date", "stock_code", "side", "score"])
+
+    event_mask = signals[SIGNAL_COL_BUY].fillna(False).astype(bool)
+    if not event_mask.any():
+        return pd.DataFrame(columns=["trade_date", "stock_code", "side", "score"])
+
+    out = signals.loc[event_mask].copy()
+    out[SIGNAL_COL_DIRECTION] = DIRECTION_BUY
+    out["side"] = "long"
+    keep_cols = [
+        "trade_date",
+        "stock_code",
+        "side",
+        "score",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        RISK_COL_NEXT_UP_LIMIT_OK,
+        SIGNAL_COL_BUY_RAW,
+        SIGNAL_COL_SELL_RAW,
+        SIGNAL_COL_BUY,
+        SIGNAL_COL_SELL,
+        SIGNAL_COL_DIRECTION,
+    ]
+    if "time_ok" in out.columns:
+        keep_cols.append("time_ok")
+    if "stock_name" in out.columns:
+        keep_cols.append("stock_name")
+    return out.loc[:, [col for col in keep_cols if col in out.columns]]
+
+
 def trade_function(df: pd.DataFrame) -> pd.DataFrame:
     """
     模板化 RAW 信号策略：趋势回撤修复为主体，2026 后叠加强势突破追击。
@@ -533,6 +575,7 @@ Strategy = create_strategy_class(
     strategy_meta=STRATEGY_META,
     build_panel_features=build_panel_features,
     build_panel_signals=build_panel_signals,
+    build_v2_signals=build_v2_signals,
     build_time_ok=build_time_ok,
     build_board_time_ok=build_board_time_ok,
 )

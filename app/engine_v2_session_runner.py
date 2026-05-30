@@ -80,6 +80,7 @@ class V2PriceFrameLoadResult:
     source: str = "mysql_per_symbol"
     fallback_reason: str = ""
     panel_rows: int = 0
+    panel: pd.DataFrame | None = None
 
     def diagnostics(self) -> dict[str, Any]:
         payload = {
@@ -148,16 +149,20 @@ def run_engine_v2_session(
     _record_stage_timing(timings, "v2_native_build_run_spec_sec", stage_started)
 
     stage_started = time.perf_counter()
+    universe_metadata = {
+        "source": "engine_v2_native_session_runner",
+        "root_run_id": ctx.run_id,
+        **price_frame_result.diagnostics(),
+    }
+    if price_frame_result.panel is not None:
+        universe_metadata["price_panel"] = price_frame_result.panel
+
     market_data = runtime.MarketDataBundle(
         prices=runtime.PricePanel(frames=price_frames),
         calendar=runtime.TradingCalendar(trade_dates=trade_dates),
         universe_info=runtime.UniverseInfo(
             symbols=universe,
-            metadata={
-                "source": "engine_v2_native_session_runner",
-                "root_run_id": ctx.run_id,
-                **price_frame_result.diagnostics(),
-            },
+            metadata=universe_metadata,
         ),
     )
     _record_stage_timing(timings, "v2_native_build_market_data_sec", stage_started)
@@ -417,6 +422,7 @@ def _load_engine_v2_price_frames_from_panel(
             skipped.append({"symbol": symbol, "reason": "missing_price"})
 
     loaded_universe = tuple(sorted(frames, key=str.casefold))
+    prepared_panel = prepare_engine_v2_panel_frame(panel=panel, universe=loaded_universe)
     return V2PriceFrameLoadResult(
         frames=frames,
         requested_universe=tuple(sorted(universe, key=str.casefold)),
@@ -424,7 +430,27 @@ def _load_engine_v2_price_frames_from_panel(
         skipped=tuple(skipped),
         source=f"panel:{panel_source}",
         panel_rows=int(len(panel)),
+        panel=prepared_panel,
     )
+
+
+def prepare_engine_v2_panel_frame(*, panel: pd.DataFrame, universe: tuple[str, ...]) -> pd.DataFrame:
+    if panel.empty:
+        return pd.DataFrame(columns=["trade_date", "stock_code"])
+    missing = sorted({"trade_date", "stock_code"} - set(panel.columns), key=str.casefold)
+    if missing:
+        raise DataSourceError(f"Engine V2 price panel missing columns: {missing}")
+
+    requested = {symbol.casefold(): symbol for symbol in sorted(universe, key=str.casefold)}
+    prepared = panel.copy()
+    prepared["trade_date"] = pd.to_datetime(prepared["trade_date"], errors="raise")
+    codes = prepared["stock_code"].fillna("").astype(str).str.strip()
+    casefolded = codes.str.casefold()
+    prepared = prepared.loc[casefolded.isin(requested)].copy()
+    if prepared.empty:
+        return pd.DataFrame(columns=list(panel.columns))
+    prepared["stock_code"] = casefolded.loc[prepared.index].map(requested)
+    return prepared.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
 
 
 def prepare_engine_v2_price_frame(*, symbol: str, frame: pd.DataFrame) -> pd.DataFrame:
@@ -501,7 +527,7 @@ def _load_engine_v2_runtime(repo_root: Path):
     from engine_v2.execution import LongOnlyNextOpenExecutionPolicy
     from engine_v2.portfolio import TopNEqualWeightPortfolioPolicy
     from engine_v2.rules import compile_rule_profile
-    from engine_v2.strategy import LegacySignalAdapter
+    from engine_v2.strategy import LegacySignalAdapter, PanelSignalAdapter, supports_native_panel_signals
     from engine_v2.adapters.production.runtime import (
         PRODUCTION_RUNNER_MODE_BATCH,
         PRODUCTION_RUNNER_MODE_INTERLEAVED,
@@ -520,6 +546,7 @@ def _load_engine_v2_runtime(repo_root: Path):
         PRODUCTION_RUNNER_MODE_BATCH=PRODUCTION_RUNNER_MODE_BATCH,
         PRODUCTION_RUNNER_MODE_INTERLEAVED=PRODUCTION_RUNNER_MODE_INTERLEAVED,
         PRODUCTION_RUNNER_MODES=PRODUCTION_RUNNER_MODES,
+        PanelSignalAdapter=PanelSignalAdapter,
         PricePanel=PricePanel,
         RunSpec=RunSpec,
         ShortBorrowRateTier=ShortBorrowRateTier,
@@ -529,6 +556,7 @@ def _load_engine_v2_runtime(repo_root: Path):
         compile_rule_profile=compile_rule_profile,
         run_backtest_v2=run_backtest_v2,
         run_backtest_v2_interleaved=run_backtest_v2_interleaved,
+        supports_native_panel_signals=supports_native_panel_signals,
     )
 
 
@@ -545,6 +573,7 @@ class _EngineV2Runtime:
     PRODUCTION_RUNNER_MODE_BATCH: str
     PRODUCTION_RUNNER_MODE_INTERLEAVED: str
     PRODUCTION_RUNNER_MODES: tuple[str, ...]
+    PanelSignalAdapter: Any
     PricePanel: Any
     RunSpec: Any
     ShortBorrowRateTier: Any
@@ -554,6 +583,7 @@ class _EngineV2Runtime:
     compile_rule_profile: Any
     run_backtest_v2: Any
     run_backtest_v2_interleaved: Any
+    supports_native_panel_signals: Any
 
 
 def _resolve_engine_v2_rule_bundle(cfg: object, runtime: _EngineV2Runtime) -> _EngineV2RuleBundle | None:
@@ -689,6 +719,9 @@ def _resolve_engine_v2_strategy(runtime: _EngineV2Runtime, strategy: object, *, 
     generate_intents = getattr(strategy, "generate_intents", None)
     if callable(generate_intents):
         return strategy
+    supports_panel_signals = getattr(runtime, "supports_native_panel_signals", None)
+    if callable(supports_panel_signals) and supports_panel_signals(strategy):
+        return runtime.PanelSignalAdapter(strategy=strategy)
     return runtime.LegacySignalAdapter(
         legacy_strategy=strategy,
         shift_t1_sell=bool(getattr(execution_policy, "shift_t1_sell", False)),

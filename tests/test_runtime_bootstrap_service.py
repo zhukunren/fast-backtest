@@ -99,7 +99,8 @@ def test_load_strategy_or_fail_marks_failed_once(monkeypatch) -> None:
     ctx.raw_print = lambda msg: emitted.append(msg)
     ctx.warn_collector = SimpleNamespace(emit_summary=lambda raw_print: warn_summary_calls.append(1))
 
-    def _raise_load(module_name: str):
+    def _raise_load(module_name: str, **kwargs):
+        assert kwargs == {"engine": "v1"}
         raise RuntimeError(f"boom:{module_name}")
 
     monkeypatch.setattr(bootstrap_module, "load_strategy", _raise_load)
